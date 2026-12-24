@@ -37,9 +37,8 @@ public sealed partial class MoverSim
             };
             return OrderResult.Ok;
         }
-        _routes ??= new MoverRoutes(this, _sim);
-        if (!_routes.Refresh(_layout)) return null;
-        if (_routes.Find(agent, _sim.RouteStartOf(agent), goal, maxExpanded) is not { } way) return Reason.Unreachable;
+        if (Routes() is not { } routes) return null;
+        if (routes.Find(agent, _sim.RouteStartOf(agent), goal, maxExpanded) is not { } way) return Reason.Unreachable;
         route = Foretell(agent, way);
         return OrderResult.Ok;
     }
@@ -48,8 +47,7 @@ public sealed partial class MoverSim
     internal (Int3 Landing, RideAhead Ride)? FirstRide(Agent agent, Int3 start, Int3 goal)
     {
         if (_movers.Count == 0) return null;
-        _routes ??= new MoverRoutes(this, _sim);
-        if (!_routes.Refresh(_layout) || _routes.Find(agent, start, goal, TurnRoutes.MaxCells) is not { Mover: { } m } way) return null;
+        if (Routes()?.Find(agent, start, goal, TurnRoutes.MaxCells) is not { Mover: { } m } way) return null;
         return (way.Walk[^1], Ahead(way, m, null, null, null));
     }
 

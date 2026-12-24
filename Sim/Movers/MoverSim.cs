@@ -61,7 +61,7 @@ public sealed partial class MoverSim
         sim.World.Reloaded += Reset; // the file's own block follows, if it has one
         sim.World.ChangedNow += NoteBuilt;
         // An entity that calls a lift says so in its data: "mover" and "stop" name where to.
-        if (sim.Verbs.Find(new EntityDef(""), CallVerb) == null) sim.Verbs.Register(CallVerb, CallFor);
+        if (sim.Verbs.Find(new EntityDef(""), CallVerb) == null) sim.Verbs.BuiltIn(CallVerb, WhyNoCall, CallFor);
     }
 
     /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
@@ -360,21 +360,27 @@ public sealed partial class MoverSim
     /// <summary>
     /// The verb for buttons and levers. An entity type that lists it, with the values "mover"
     /// and "stop" on the type or the instance, sends that mover there. Without "stop" the mover
-    /// goes to its next stop (from the last back to the first). A game may register its own handler for it.
+    /// goes to its next stop (from the last back to the first). A game may register its own handler for it,
+    /// and set terms for it (<see cref="VerbTerms"/>) as for every verb. What the mover does then is nobody's doing.
     /// </summary>
     public const string CallVerb = "call";
 
-    private static bool CallFor(Simulation sim, Agent agent, Entity target, Entity? with)
+    private static Reason WhyNoCall(Simulation sim, Agent agent, Entity target, Entity? with) =>
+        CalledBy(sim, target) is { Mover.Running: true } ? Reason.None : Reason.OutOfService;
+
+    private static void CallFor(Simulation sim, Agent agent, Entity target, Entity? with)
     {
-        if (sim.Movers.Find(target.Get("mover").AsText) is not { } m) return false;
+        if (CalledBy(sim, target) is { } call) sim.Movers.GoTo(call.Mover, call.Stop);
+    }
+
+    private static (Mover Mover, string Stop)? CalledBy(Simulation sim, Entity target)
+    {
+        if (sim.Movers.Find(target.Get("mover").AsText) is not { } m) return null;
         string stop = target.Get("stop").AsText;
-        if (stop.Length > 0) return sim.Movers.GoTo(m, stop);
+        if (stop.Length > 0) return m.StopIndex(stop) >= 0 ? (m, stop) : null;
         for (int k = 1; k <= m.Points.Count; k++)
-        {
-            int i = (m.At + k) % m.Points.Count;
-            if (m.Points[i].Stop is { } next) return sim.Movers.GoTo(m, next);
-        }
-        return false;
+            if (m.Points[(m.At + k) % m.Points.Count].Stop is { } next) return (m, next);
+        return null;
     }
 
     // ---- reading ----
@@ -471,20 +477,29 @@ public sealed partial class MoverSim
         int loads = World.LoadCount;
         Tell(); // what handlers caused last time, or what a file saved by one still had to tell
         if (loads != World.LoadCount || _movers.Count + _trips.Count + _agentOn.Count == 0) return;
+        // The game's terms for a door and its lock rule are asked while an agent looks for its way. If they
+        // fail, that agent's trip is over; everybody else's tick goes on, and the exception comes at the end.
+        List<Exception>? errors = null;
         World.BeginChange();
         try
         {
             for (int i = 0; i < info.Elapsed; i++)
             {
-                StepTrips();
+                StepTrips(ref errors);
                 foreach (var m in _movers.Values) // nothing calls out, so they stay the same
                     if (!Resting(m)) StepMover(m);
                 TrackAgents();
             }
         }
-        finally { World.EndChange(); }
+        finally
+        {
+            try { World.EndChange(); }
+            catch (Exception e) when (errors != null) { World.Note(e, ref errors); }
+        }
         // If a handler has loaded a file, what is here now was not in this tick, and has nothing to tell.
-        if (loads == World.LoadCount) Tell();
+        try { if (loads == World.LoadCount) Tell(); }
+        catch (Exception e) when (errors != null) { World.Note(e, ref errors); }
+        World.Throw(errors);
     }
 
     /// <summary>At a stop with nothing to do: called on demand and nobody calls, or stopped.</summary>

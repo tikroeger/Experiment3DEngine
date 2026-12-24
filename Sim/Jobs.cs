@@ -22,6 +22,8 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason Falling = new("falling");
     /// <summary>What it was waiting for did not come: a lift that is held up.</summary>
     public static readonly Reason WaitedTooLong = new("waited too long");
+    /// <summary>What it works does not run: the lift this button calls is stopped, or there is none.</summary>
+    public static readonly Reason OutOfService = new("out of service");
     public static readonly Reason NotEnoughPoints = new("not enough points");
     /// <summary>There is no way there.</summary>
     public static readonly Reason Unreachable = new("unreachable");

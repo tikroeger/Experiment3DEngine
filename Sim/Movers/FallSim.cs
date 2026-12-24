@@ -547,7 +547,9 @@ public sealed partial class FallSim
             foreach (var s in Around)
             {
                 var to = a.Cell + s;
-                if (cells.Exists(c => c.X == to.X && c.Z == to.Z) || !Nav.IsStandable(World, to, ignoreFill: true) || !Nav.CanStep(World, a.Cell, to, ignoreFill: true, mover: a)) continue;
+                if (cells.Exists(c => c.X == to.X && c.Z == to.Z) || !Nav.IsStandable(World, to, ignoreFill: true) || !Nav.CanStep(World, a.Cell, to, ignoreFill: true)) continue;
+                // Not through a shut door: opening one is an act of its own, with terms of its own.
+                if (World.Entities.FaceBlocksMovement(FaceRef.Between(a.Cell, to)) || World.Entities.FaceBlocksMovement(FaceRef.Between(a.Cell + Int3.Up, to + Int3.Up))) continue;
                 free = to;
                 break;
             }

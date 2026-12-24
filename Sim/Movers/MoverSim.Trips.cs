@@ -50,11 +50,26 @@ public sealed partial class MoverSim
         public Int3 Goal, Landing;
         public TripStage Stage;
         public int Waited, Replans;
+        /// <summary>Tells an agent's trips apart; not saved.</summary>
+        public long Number;
     }
+
+    private long _tripNumber;
+    /// <summary>Is the agent still on this trip? The game's functions that are asked about doors may have sent it elsewhere.</summary>
+    private bool On(in Trip t) => _trips.TryGetValue(t.Agent, out var now) && now.Number == t.Number;
 
     private readonly SortedDictionary<int, Trip> _trips = new();
     private readonly List<int> _tripIds = new();
     private MoverRoutes? _routes;
+
+    /// <summary>The search for ways, up to date; null if there is nothing to ride on.</summary>
+    private MoverRoutes? Routes()
+    {
+        // In the middle of a search the game may be asked about a door, and give an order there: that takes a search of its own.
+        var routes = _routes is { Busy: true } ? new MoverRoutes(this, _sim) : _routes ??= new MoverRoutes(this, _sim);
+        return routes.Refresh(_layout) ? routes : null;
+    }
+
     /// <summary>Goes up when stops or decks change, which the route search keeps a table of.</summary>
     private int _layout;
 
@@ -87,12 +102,11 @@ public sealed partial class MoverSim
                 Forget(agent);
                 return OrderResult.Ok;
             }
-            _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = under.Id, From = -1, To = -1, Goal = goal, Stage = TripStage.Riding };
+            _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = under.Id, From = -1, To = -1, Goal = goal, Stage = TripStage.Riding, Number = ++_tripNumber };
             return OrderResult.Ok;
         }
-        _routes ??= new MoverRoutes(this, _sim);
-        if (!_routes.Refresh(_layout)) return null; // no mover to ride on
-        if (_routes.Find(agent, _sim.RouteStartOf(agent), goal, maxExpanded) is not { } way) return Reason.Unreachable;
+        if (Routes() is not { } routes) return null; // no mover to ride on
+        if (routes.Find(agent, _sim.RouteStartOf(agent), goal, maxExpanded) is not { } way) return Reason.Unreachable;
         SetOut(agent, goal, way);
         return OrderResult.Ok;
     }
@@ -102,7 +116,7 @@ public sealed partial class MoverSim
         Forget(agent);
         _sim.SendAlong(agent, way.Walk);
         if (way.Mover is not { } m) return;
-        var trip = new Trip { Agent = agent.Id, Mover = m.Id, From = way.From, To = way.To, Goal = goal, Landing = way.Walk[^1], Stage = TripStage.Walking };
+        var trip = new Trip { Agent = agent.Id, Mover = m.Id, From = way.From, To = way.To, Goal = goal, Landing = way.Walk[^1], Stage = TripStage.Walking, Number = ++_tripNumber };
         if (way.OnDeck && way.Walk.Count == 1 && agent.Path == null)
         {
             trip.Stage = TripStage.Riding;
@@ -116,10 +130,10 @@ public sealed partial class MoverSim
     {
         int mover = _deckAt.GetValueOrDefault(agent.Path is { } path ? path[^1] : agent.Cell);
         if (mover == 0 || _trips.ContainsKey(agent.Id)) return;
-        _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = mover, From = _movers[mover].At, To = -1, Goal = goal, Stage = TripStage.Riding };
+        _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = mover, From = _movers[mover].At, To = -1, Goal = goal, Stage = TripStage.Riding, Number = ++_tripNumber };
     }
 
-    private void StepTrips()
+    private void StepTrips(ref List<Exception>? errors)
     {
         if (_trips.Count == 0) return;
         _tripIds.Clear();
@@ -128,10 +142,15 @@ public sealed partial class MoverSim
         {
             if (!_trips.TryGetValue(id, out var t)) continue;
             if (_sim.MoverAgent(id) is not { } agent || agent.Work != null || _sim.TakesTurnsNow(agent) || _sim.FallingIfAny?.IsFalling(agent) == true) { _trips.Remove(id); continue; }
-            if (StepTrip(agent, ref t))
+            bool goesOn;
+            try { goesOn = StepTrip(agent, ref t); }
+            catch (Exception e)
             {
-                if (_trips.ContainsKey(id)) _trips[id] = t;
+                World.Note(e, ref errors);
+                goesOn = false; // or it would fail again in every step
             }
+            if (!On(t)) continue; // over, or it has other orders by now
+            if (goesOn) _trips[id] = t;
             else _trips.Remove(id);
         }
     }
@@ -166,6 +185,7 @@ public sealed partial class MoverSim
                     return true;
                 }
                 if (PlaceOnDeck(m, agent) is not { } path) return true; // full: it waits for the next
+                if (!On(t)) return true;
                 _sim.SendAlong(agent, path);
                 t.Stage = TripStage.Boarding;
                 return true;
@@ -219,8 +239,8 @@ public sealed partial class MoverSim
     {
         if (m.BlockedBy == null || t.Replans >= MaxReplans) return false;
         if (t.Waited % HeldUpWait != 0 || !System.Numerics.BitOperations.IsPow2(t.Waited / HeldUpWait)) return false;
-        _routes ??= new MoverRoutes(this, _sim); // after a load
-        if (!_routes.Refresh(_layout) || _routes.Find(agent, agent.Cell, t.Goal, 20000, without: m) is not { } way) return false;
+        if (Routes()?.Find(agent, agent.Cell, t.Goal, 20000, without: m) is not { } way) return false;
+        if (!On(t)) return true;
         int replans = t.Replans + 1;
         _trips.Remove(agent.Id);
         SetOut(agent, t.Goal, way);

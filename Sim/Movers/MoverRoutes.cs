@@ -112,6 +112,16 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     /// <param name="without">A mover not to ride on.</param>
     public Way? Find(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without = null)
     {
+        Busy = true;
+        try { return Search(agent, start, goal, maxExpanded, without); }
+        finally { Busy = false; }
+    }
+
+    /// <summary>In the middle of a search.</summary>
+    internal bool Busy { get; private set; }
+
+    private Way? Search(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without)
+    {
         _without = without;
         int wade = agent.WadeBonus;
         if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
