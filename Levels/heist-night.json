@@ -33,7 +33,12 @@
     { "name": "opal_taken", "on": { "entity": "opal", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Tide Opal is yours." } ] },
     { "name": "idol_taken", "on": { "entity": "idol", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Heron Idol is yours." } ] },
     { "name": "bust_taken", "on": { "entity": "bust", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Harbourmaster is heavy. Mind your steps, they carry." } ] },
-    { "name": "loot_home", "on": { "enter": "van" }, "do": [ { "call": "stow" } ] },
+    // Loot goes into the van when its carrier gets there, and also when it is picked up right beside it.
+    { "name": "loot_home", "on": { "enter": "van" }, "do": [ { "call": "stow" }, { "raise": "regroup" } ] },
+    { "name": "crown_here", "on": { "entity": "crown", "state": "placement", "becomes": "held" }, "if": "inside(van)", "priority": -5, "do": [ { "call": "stow" }, { "raise": "regroup" } ] },
+    { "name": "opal_here", "on": { "entity": "opal", "state": "placement", "becomes": "held" }, "if": "inside(van)", "priority": -5, "do": [ { "call": "stow" } ] },
+    { "name": "idol_here", "on": { "entity": "idol", "state": "placement", "becomes": "held" }, "if": "inside(van)", "priority": -5, "do": [ { "call": "stow" } ] },
+    { "name": "bust_here", "on": { "entity": "bust", "state": "placement", "becomes": "held" }, "if": "inside(van)", "priority": -5, "do": [ { "call": "stow" } ] },
     { "name": "power_cut", "on": { "entity": "fuse_box", "state": "on", "becomes": false },
       "do": [ { "set": "power", "to": false }, { "call": "say", "arg": "The museum goes dark. A guard who notices will come to the fuse box." } ] },
     { "name": "power_back", "on": { "entity": "fuse_box", "state": "on", "becomes": true }, "do": [ { "set": "power", "to": true } ] },
@@ -68,7 +73,7 @@
       "do": [ { "start": "police" }, { "call": "guards_pace", "arg": "running" }, { "call": "say", "arg": "The police are on their way. Two minutes!" } ] },
 
     // ---- how it ends ----
-    { "name": "home", "on": { "enter": "van" }, "if": "aboard('crown') and count(van, 'crew') == agents('crew')", "priority": -10,
+    { "name": "home", "on": { "event": "regroup" }, "if": "aboard('crown') and agents('crew') > 0 and count(van, 'crew') == agents('crew')", "priority": -10,
       "do": [ { "objective": "get_out", "state": "done" }, { "call": "say", "arg": "Everybody is here. Click the van to drive off, or go back for more." } ] },
     { "name": "drive_off", "on": { "event": "drive_off" }, "if": "count(van, 'crew') == 3", "do": [ { "win": "The van pulls out into Lantern Street." } ] },
     { "name": "drive_off_short", "on": { "event": "drive_off" }, "if": "count(van, 'crew') < 3", "do": [ { "win": "The van pulls out into Lantern Street, not every seat taken." } ] },

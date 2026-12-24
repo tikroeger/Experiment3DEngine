@@ -398,6 +398,24 @@ public class HeistTests
         Assert.Equal(2, game.Result.Loot.Count);
     }
 
+    /// <summary>The carrier was caught beside the van, or one step short of it: whoever picks it up need not walk out and in again.</summary>
+    [Theory]
+    [InlineData(8)]
+    [InlineData(10)]
+    public void ACrownPickedUpBesideTheVanGoesIn(int x)
+    {
+        var game = Empty();
+        Assert.True(game.World.Entities.PlaceInCells(game.Find("crown"), new Int3(x, 1, 5)));
+        Do(game, Wren(game), "crown", VerbNames.Take);
+        Run(game, 0.1);
+        Assert.True(game.AtVan(Wren(game)));
+        Assert.True(game.Aboard(game.Find("crown")));
+        Assert.Equal(ObjectiveState.Done, game.Story.Objectives["get_out"].State);
+        Do(game, Wren(game), "van", HeistVerbs.DriveOff);
+        Run(game, 0.1);
+        Assert.True(game.Result is { Won: true }, "drive off did nothing");
+    }
+
     // ---- light, noise and guards ----
 
     [Fact]

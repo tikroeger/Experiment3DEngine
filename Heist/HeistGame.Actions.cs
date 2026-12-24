@@ -57,7 +57,9 @@ public sealed partial class HeistGame
         });
         Sim.Verbs.Register(HeistVerbs.DriveOff, (_, agent, _, _) =>
         {
-            if (MemberOf(agent) is not { Caught: false } || !Aboard(Find("crown"))) return false;
+            if (MemberOf(agent) is not { Caught: false }) return false;
+            foreach (var who in Free.Where(AtVan).ToArray()) Stow(who.Agent); // nobody drives off with it on their knees
+            if (!Aboard(Find("crown"))) return false;
             Story.Raise("drive_off", agent);
             return true;
         });
