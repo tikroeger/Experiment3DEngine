@@ -145,7 +145,7 @@ public sealed partial class HeistGame
         }
         if (e.Id == _fuseBox)
             list.Add(new(e.IsOn ? "Cut the power" : "Put the power back on", e, HeistVerbs.Wire,
-                Has(who, "locks") ? null : "that is a job for Odile", e.IsOn ? "the whole museum goes dark" : ""));
+                Has(who, "locks") ? null : "that is a job for Odile", e.IsOn ? "the whole museum goes dark, and that warns the guards" : ""));
         if (e.Def.Name == HeistDefs.Van)
         {
             // Whoever drives gets there by driving.

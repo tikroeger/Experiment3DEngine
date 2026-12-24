@@ -44,6 +44,11 @@ public sealed partial class HeistGame
 {
     /// <summary>In less light than this (0 to 255) somebody is only seen from close by.</summary>
     public const int HiddenBelow = 40;
+    /// <summary>
+    /// What a guard has for a turn: walking on the rounds, and running after somebody. Hunting they are a shade faster
+    /// than Wren (16), so nobody gets away in a straight line; one has to get out of sight.
+    /// </summary>
+    public const int RoundsPoints = 10, HuntingPoints = 17;
     public const string Winded = "winded";
     private const string OpenedByGuard = "guarded";
 
@@ -73,7 +78,7 @@ public sealed partial class HeistGame
             ShoutLoudness = 13, TurnSeconds = 2, ReactionSeconds = 0.6,
             Behaviours = [new Patrol(), new PutRight { Game = this }, new Investigate { LookSeconds = 4 }, new Pursue { UseGait = Gait.Run, SearchSeconds = 6, SearchRadius = 4 }],
         });
-        Rules.Effects.Define(new EffectDef { Name = Winded, Duration = Duration.Turns(2) });
+        Rules.Effects.Define(new EffectDef { Name = Winded, Duration = Duration.Turns(1) });
 
         if (_options.Guards)
         {
@@ -84,6 +89,7 @@ public sealed partial class HeistGame
         Npcs.TargetSpotted += (guard, target) => Story.Raise("spotted", target, guard.Id);
         Npcs.AlertChanged += (guard, _, now) =>
         {
+            guard.MaxActionPoints = now == AlertLevel.Alert ? HuntingPoints : RoundsPoints;
             if (now == AlertLevel.Suspicious && Npcs.BrainOf(guard)?.Interest is { Kind: InterestKind.Glimpse, Source: { } source }) Story.Raise("glimpse", source, guard.Id);
         };
         Npcs.NoiseHeard += (guard, noise, _) =>
@@ -100,6 +106,14 @@ public sealed partial class HeistGame
         Rules.Effects.Expired += (effect, _) =>
         {
             if (effect.Name == Winded && effect.Owner.Kind == OwnerKind.Agent && Npcs.BrainOf(Sim.Agents[effect.Owner.Id]) is { } brain) brain.Enabled = true;
+        };
+        Sim.TurnStarted += agent =>
+        {
+            if (MemberOf(agent) is { Caught: false } who && Known(who)) who.Warned = true;
+        };
+        Npcs.GaveUp += (_, target) =>
+        {
+            if (MemberOf(target) is { } who && !Known(who)) who.Warned = false;
         };
         Sim.TurnStarted += PassKeptTurn;
         Sim.AddSystem("heist.locks", StepPhase.BeforeAgents, 10, ScratchAtLocks);
@@ -130,7 +144,7 @@ public sealed partial class HeistGame
         points = [.. points[first..], .. points[..first]];
         var guard = Sim.Spawn(name, points[0].Cell);
         guard.Team = GuardTeam;
-        guard.MaxActionPoints = 10;
+        guard.MaxActionPoints = RoundsPoints;
         Npcs.Add(guard, _guard, new NpcParameters { Waypoints = points });
         SetPace(guard, 1.5f);
         return guard;
@@ -209,9 +223,17 @@ public sealed partial class HeistGame
     /// <summary>Is somebody in the dark, where only a guard two steps away would see them?</summary>
     public bool Hidden(CrewMember who) => LightOn(who) < HiddenBelow;
 
+    /// <summary>Has any guard recognised this one and not given up yet?</summary>
+    private bool Known(CrewMember who)
+    {
+        foreach (var brain in Npcs.Brains)
+            if (brain.PerceptOf(who.Agent) is { Detected: true }) return true;
+        return false;
+    }
+
     private void OnCaught(Agent guard, Agent target)
     {
-        if (MemberOf(target) is not { Caught: false } who) return;
+        if (MemberOf(target) is not { Caught: false, Warned: true } who) return;
         if (Rules.Stats.TrySpend(Rules.Stats.Get(RuleOwner.Of(target), "slips"), Fixed.One))
         {
             // Wriggled free: the guard needs a moment to recover.

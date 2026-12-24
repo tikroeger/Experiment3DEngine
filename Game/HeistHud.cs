@@ -178,7 +178,7 @@ public partial class HeistHud : Control
             + $"{Tint(Gold, "Stay in the dark.")} Where it is dark a guard only sees you from two steps away. The coloured floor is what a guard sees.\n"
             + $"{Tint(Gold, "Listen.")} Guards hear steps and noises. Sneak past them ({Key("C")}), or throw a coin ({Key("T")}) to send them somewhere else.\n"
             + $"{Tint(Gold, "Leave no trace.")} Guards notice open doors, dark rooms and empty cases, and the alarm rises.\n"
-            + $"{Tint(Gold, "If you are seen,")} the game goes on turn by turn. Get out of sight, and it runs again.\n\n"
+            + $"{Tint(Gold, "If you are seen,")} the game goes on turn by turn. A guard who hunts is faster than you: get out of sight, and it runs again.\n\n"
             + $"Click: walk, or do what the words beside the mouse say.  {Key("1 2 3")} choose somebody, {Key("4")} all.  {Key("H")} all keys.\n\n"
             + $"[center]{Tint(Good, "Click to begin")}[/center]");
     }

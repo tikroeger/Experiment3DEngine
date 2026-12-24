@@ -41,6 +41,11 @@ public sealed class CrewMember
     public Agent Agent => _game.Sim.Agents[Index];
 
     public bool Caught { get; internal set; }
+    /// <summary>
+    /// A guard knows of this one, and there has been a turn to do something about it since. Before that nobody
+    /// is caught: whoever comes into view while others are moving first gets a turn of their own.
+    /// </summary>
+    public bool Warned { get; internal set; }
     public bool Sneaking => _game.Npcs.GaitOf(Agent) == Gait.Sneak;
     /// <summary>Where the coin that is being thrown is to land.</summary>
     public Int3? CoinTarget { get; internal set; }

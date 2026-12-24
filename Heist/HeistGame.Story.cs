@@ -145,10 +145,10 @@ public sealed partial class HeistGame
         {
             foreach (var e in aboard) lines.Add((Label(e), (int)e.Get(HeistKeys.Worth).AsNumber));
             lines.Add(($"{escaped.Count} got away", 150 * escaped.Count));
-            if (sightings == 0) lines.Add(("Never seen", 400));
-            else lines.Add(($"Seen {sightings} time{(sightings == 1 ? "" : "s")}", -50 * sightings));
+            if (sightings == 0) lines.Add(("Never seen", 600));
+            else lines.Add(($"Seen {sightings} time{(sightings == 1 ? "" : "s")}", -100 * sightings));
             if (Stage > 0) lines.Add(($"Alarm: {StageNames[Stage]}", -100 * Stage));
-            int quick = Math.Max(0, (600 - seconds) / 2);
+            int quick = Math.Max(0, (600 - seconds) / 4);
             if (quick > 0) lines.Add(("Quick work", quick));
         }
         return new(won, Story.OutcomeReason, aboard.Select(Label).ToList(), escaped, caught, sightings, Stage, seconds, lines);

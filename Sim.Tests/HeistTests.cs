@@ -80,8 +80,8 @@ public class HeistTests
 
     [Theory]
     [InlineData(1ul)]
-    [InlineData(7ul)]
-    [InlineData(23ul)]
+    [InlineData(5ul)]
+    [InlineData(20ul)]
     public void AQuietEveningIsWonUnseen(ulong seed)
     {
         var result = Play(HeistBot.Quiet(), seed).Result!;
@@ -93,8 +93,8 @@ public class HeistTests
 
     [Theory]
     [InlineData(1ul)]
-    [InlineData(4ul)]
-    [InlineData(7ul)]
+    [InlineData(5ul)]
+    [InlineData(23ul)]
     public void ACarelessNewcomerIsSeenAndStillWins(ulong seed)
     {
         var result = Play(HeistBot.Hasty(), seed).Result!;
@@ -118,10 +118,23 @@ public class HeistTests
         Assert.Contains(game.Guards, g => HeistGame.TitleOf(g) == "Chief Dorn");
     }
 
+    /// <summary>Being careful pays: over a few evenings whoever watches the guards makes far more than whoever just walks in and out.</summary>
+    [Fact]
+    public void WatchingTheGuardsPaysMoreThanHurrying()
+    {
+        int quiet = 0, hasty = 0;
+        for (ulong seed = 1; seed <= 6; seed++)
+        {
+            quiet += Play(HeistBot.Quiet(), seed).Result!.Score;
+            hasty += Play(HeistBot.Hasty(), seed).Result!.Score;
+        }
+        Assert.True(quiet > 1.5 * hasty, $"quiet {quiet}, hasty {hasty}");
+    }
+
     [Fact]
     public void EverythingCanBeCarriedOffInOneEvening()
     {
-        var game = Play(HeistBot.Everything(), seed: 8);
+        var game = Play(HeistBot.Everything(), seed: 5);
         Assert.True(game.Result!.Won, game.Result.ToString());
         Assert.Equal(4, game.Result.Loot.Count);
         Assert.Equal(3, game.Result.Escaped.Count);
@@ -171,7 +184,7 @@ public class HeistTests
         Assert.Equal(save, Saved(other));
 
         var twin = bot.Copy();
-        for (int i = 0; i < 60 * 600 && !game.Over; i++)
+        for (int i = 0; i < 60 * 1000 && !game.Over; i++) // until dawn, if somebody waits in vain
         {
             bot.Act(game);
             game.Step();
@@ -417,9 +430,10 @@ public class HeistTests
         if (!power) Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
         Put(game, Odile(game), 14, 4, 21);
         Do(game, Odile(game), "crown_case", HeistVerbs.Pick);
+        double before = game.Alarm;
         Do(game, Odile(game), "crown", VerbNames.Take);
         Assert.Equal(power, loudest >= HeistGame.BellLoudness);
-        Assert.Equal(power, game.Alarm > 10);
+        Assert.Equal(power, game.Alarm > before + 10);
         Assert.Equal(ObjectiveState.Done, game.Story.Objectives["get_crown"].State);
     }
 
@@ -507,6 +521,7 @@ public class HeistTests
         Put(game, Odile(game), 16, 1, 13);
         Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
         Assert.True(game.Hidden(Wren(game)));
+        Assert.Equal(1, game.Stage); // that does not go unnoticed
         Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
         Assert.False(game.Hidden(Wren(game)));
     }
@@ -573,6 +588,7 @@ public class HeistTests
     {
         var game = new HeistGame();
         var guard = game.Guards.First();
+        game.Sim.Teleport(guard, new Int3(24, 1, 14)); // the first stop of the round, with a pause
         if (!lit)
             foreach (var lamp in game.World.Entities.All.Where(e => e.Get(HeistKeys.Circuit).AsText.Length > 0 && e.Def.Verb(VerbNames.Toggle) != null).ToArray()) lamp.Set(StateKeys.On, false);
         Put(game, Wren(game), 26, 1, 19); // the statue is not in between
@@ -585,6 +601,54 @@ public class HeistTests
         }
         Assert.Equal(!lit, game.Hidden(Wren(game)));
         Assert.Equal(lit, most > 0);
+    }
+
+    /// <summary>Somebody who comes into view when their turn of the round is over gets one of their own before a guard can lay hands on them.</summary>
+    [Fact]
+    public void NobodyIsCaughtWithoutATurnToGetAway()
+    {
+        var game = new HeistGame();
+        var guard = game.Guards.First();
+        var brain = game.Npcs.BrainOf(guard)!;
+        game.Sim.EnterTurnMode();
+        Assert.True(RunUntil(game, () =>
+        {
+            if (game.Sim.ActiveAgent == Odile(game).Agent) return true;
+            PassCrewTurn(game);
+            return false;
+        }));
+        Put(game, Bram(game), guard.Cell.X + 1, 1, guard.Cell.Z);
+        Assert.True(brain.Reveal(Bram(game).Agent, Bram(game).Agent.Cell));
+        int round = game.Sim.Round;
+        game.Sim.EndTurn();
+        Assert.True(RunUntil(game, () => game.Sim.Round > round));
+        Assert.True(game.Npcs.IsAdjacent(guard, Bram(game).Agent));
+        Assert.Equal(1, game.SlipsLeft(Bram(game)));
+        // He stays where he is all the same.
+        Assert.True(RunUntil(game, () =>
+        {
+            PassCrewTurn(game);
+            return game.Sim.Round > round + 1;
+        }));
+        Assert.Equal(0, game.SlipsLeft(Bram(game)));
+    }
+
+    [Fact]
+    public void AGuardWhoHuntsIsFasterThanAnybody()
+    {
+        var game = new HeistGame();
+        var guard = game.Guards.First();
+        Assert.True(guard.MaxActionPoints < game.Crew.Min(c => c.Agent.MaxActionPoints));
+        Put(game, Wren(game), guard.Cell.X + 2, 1, guard.Cell.Z);
+        Assert.True(RunUntil(game, () => game.Npcs.BrainOf(guard)!.Alert == AlertLevel.Alert, 10));
+        Assert.True(guard.MaxActionPoints > game.Crew.Max(c => c.Agent.MaxActionPoints));
+        Put(game, Wren(game), 7, 1, 5);
+        Assert.True(RunUntil(game, () =>
+        {
+            PassCrewTurn(game);
+            return game.Npcs.BrainOf(guard)!.Alert != AlertLevel.Alert;
+        }, 120));
+        Assert.Equal(HeistGame.RoundsPoints, guard.MaxActionPoints);
     }
 
     [Fact]

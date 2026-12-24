@@ -15,9 +15,10 @@ public sealed partial class HeistGame
     {
         World.Reloaded += () =>
         {
-            foreach (var who in _crew) (who.Caught, who.CoinTarget) = (false, null);
+            foreach (var who in _crew) (who.Caught, who.CoinTarget, who.Warned) = (false, null, false);
         };
-        World.AttachState(SaveKey, 1, w =>
+        // Version 2 adds who had a turn since being recognised.
+        World.AttachState(SaveKey, 2, w =>
         {
             w.Write(_crew.Count);
             foreach (var who in _crew)
@@ -28,19 +29,20 @@ public sealed partial class HeistGame
                 w.Write(c.X);
                 w.Write(c.Y);
                 w.Write(c.Z);
+                w.Write(who.Warned);
             }
-        }, (r, _) =>
+        }, (r, version) =>
         {
             if (r.ReadInt32() != _crew.Count) throw new InvalidDataException("The save is of another crew");
             var read = _crew.Select(_ =>
             {
                 bool caught = r.ReadBoolean(), throwing = r.ReadBoolean();
                 var c = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
-                return (caught, target: throwing ? c : (Int3?)null);
+                return (caught, target: throwing ? c : (Int3?)null, warned: version < 2 || r.ReadBoolean());
             }).ToArray();
             return () =>
             {
-                foreach (var who in _crew) (who.Caught, who.CoinTarget) = read[who.Index];
+                foreach (var who in _crew) (who.Caught, who.CoinTarget, who.Warned) = read[who.Index];
             };
         });
         World.Loaded += () =>

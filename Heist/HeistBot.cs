@@ -193,21 +193,23 @@ public sealed class HeistBot
 
     /// <summary>
     /// A greedy evening: when the crown is in the van, Bram fetches the bronze and Odile the opal while the guard sits in
-    /// the guard room, and Odile the idol while the other one is in the office. Nothing is left behind.
+    /// the guard room, and Odile the idol while the other one is in the office. They shut the doors behind them: with a
+    /// guard who comes to look at every open one there would be no evening long enough. Nothing is left behind.
     /// </summary>
     public static HeistBot Everything()
     {
         static bool CrownAboard(HeistGame g) => g.Aboard(g.Find("crown"));
-        var wren = Quiet()._plans[0];
+        var there = Quiet()._plans[0].GetRange(0, 13); // as far as the crown and a quiet moment to leave
+        List<Step> wren = [.. there, Go(22, 4, 24), Close("strongroom_door"), Go(20, 1, 13), Close("workshop_door"), Go(12, 1, 12), Home];
         return new(
             wren,
             [
-                Wait(CrownAboard), Go(18, 1, 13), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))), Take("bust"),
+                Wait(CrownAboard), Go(19, 1, 13), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))), Take("bust"),
                 Go(14, 1, 12), Home,
             ],
             [
                 Pick("service_door"), Go(8, 1, 12), Wait(CrownAboard), Go(17, 1, 12), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))),
-                Pick("opal_case"), Take("opal"), Go(14, 1, 12),
+                Go(22, 1, 14), Close("workshop_door"), Pick("opal_case"), Take("opal"), Go(14, 1, 12),
                 Wait(g => UpperGuardIn(g, "office") && !GroundGuardIn(g, "hall", "antiquities")), Pick("idol_case"), Take("idol"),
                 Go(12, 1, 12), Home,
             ]);
