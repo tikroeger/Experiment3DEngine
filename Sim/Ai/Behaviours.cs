@@ -124,11 +124,13 @@ public sealed class Patrol : Behaviour
     {
         var Waypoints = RouteOf(brain);
         if (Waypoints.Count == 0) return;
-        if (_index >= Waypoints.Count)
+        if (_index < 0 || _index >= Waypoints.Count)
         {
-            _index = 0; // the route was replaced by a shorter one
+            _index = 0; // the route was replaced by a shorter one, or the file was damaged
             _there = false;
         }
+        _direction = _direction < 0 ? -1 : 1;
+        _failures = Math.Clamp(_failures, 0, Waypoints.Count);
         if (_rest > 0)
         {
             _rest -= dt;

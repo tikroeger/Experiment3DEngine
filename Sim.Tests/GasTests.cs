@@ -275,4 +275,27 @@ public class GasTests
         Assert.Empty(w.TakeDirty());
         Assert.True(w.GasVersion > version);
     }
+
+    /// <summary>
+    /// A cell beyond the end of the world cannot be queued. When the world has grown since, the next change
+    /// beside it queues it: as in a list that was saved and loaded in between.
+    /// </summary>
+    [Fact]
+    public void ACellThatCameIntoTheWorldLaterIsQueuedByTheNextChange()
+    {
+        var w = new World(Table());
+        w.SetSolid(new(5, 0, 5), w.Materials.Id("stone"));
+        var front = new ActiveFront(w, gas: true);
+        front.MarkChanged(new(0, 3, 5));
+        long outside = CellKey.Pack(new(-1, 3, 5));
+        Assert.DoesNotContain(outside, front.Snapshot());
+        long[] saved = front.Snapshot();
+        w.SetSolid(new(-5, 0, 5), w.Materials.Id("stone"));
+        front.MarkChanged(new(0, 3, 5));
+        Assert.Contains(outside, front.Snapshot());
+        var loaded = new ActiveFront(w, gas: true);
+        loaded.Restore(saved);
+        loaded.MarkChanged(new(0, 3, 5));
+        Assert.Equal(loaded.Snapshot(), front.Snapshot());
+    }
 }

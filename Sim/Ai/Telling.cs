@@ -123,7 +123,7 @@ public sealed partial class NpcDirector
             }
         if (!seen.Broken || !(by.ShoutLoudness > 0)) return (news, null);
         var me = from.Agent;
-        var shout = new Noise(new Vec3d(me.X, me.Y + Perception.EyeHeight, me.Z), by.ShoutLoudness, NoiseKind.Report, me, About: cell);
+        var shout = new Noise(Sim.EyesOf(me), by.ShoutLoudness, NoiseKind.Report, me, About: cell);
         Enqueue(shout);
         return (news, shout);
     }
@@ -149,7 +149,7 @@ public sealed partial class NpcDirector
             foreach (var mate in _brains)
             {
                 if (!CanBeTold(brain, mate) || !mate.Driven || brain.DistanceTo(mate.Agent) > by.MeetingRange) continue;
-                if (!Perception.HasLineOfSight(Sim.World, Perception.EyePosition(brain.Agent), Perception.EyePosition(mate.Agent))) continue;
+                if (!Perception.HasLineOfSight(Sim.World, Sim.EyesOf(brain.Agent), Sim.EyesOf(mate.Agent))) continue;
                 Merge(mate, brain, ref news);
                 Merge(brain, mate, ref news);
             }

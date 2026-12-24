@@ -69,13 +69,11 @@ public class StructurePerfTests
         Assert.Equal(0, s.PiecesExamined); // building with the world's setters is no edit to check
         Assert.True(s.Idle);
 
-        long allocated = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
         for (int i = 0; i < 100_000; i++) s.Step();
         double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
 
-        Assert.Equal(0, allocated);
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 100_000; i++) s.Step(); }));
         Assert.Equal(0, s.PiecesExamined);
         Assert.True(ms < 50, $"100 000 idle steps took {ms:0.0} ms"); // measured: about 1 ms in a debug build
 
