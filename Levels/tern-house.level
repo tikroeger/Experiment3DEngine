@@ -176,52 +176,52 @@ object binding_place 13,7,21 name=place_2 which=2 label="cradle"
 object binding_place 28,7,20 name=place_3 which=3 label="great lamp"
 object flare_box 27,10,12 name=flare label="flare box"
 
-// ---- furniture ----
-object rowing_boat 27,1,12 facing=s
-object barrel 12,1,10
+// ---- furniture; what has "search" can be gone through, and may hold something ----
+object rowing_boat 27,1,12 facing=s label="rowing boat" search=true
+object barrel 12,1,10 search=true
 object barrel 13,1,10
 object wine_rack 15,1,10
-object wine_rack 16,1,13
-object crate 10,1,22
+object wine_rack 16,1,13 label="wine rack" search=true
+object crate 10,1,22 search=true
 object crate 20,1,10
-object crate 21,1,10
+object crate 21,1,10 search=true
 object barrel 18,1,16
 object stove 10,4,10
-object long_table 13,4,11
-object wine_rack 16,4,14
-object clock 18,4,9
-object small_table 23,4,9
+object long_table 13,4,11 label="kitchen table" search=true
+object wine_rack 16,4,14 label="pantry shelf" search=true
+object clock 18,4,9 label="tall clock" search=true
+object small_table 23,4,9 label="hall table" search=true
 object armchair 21,4,24
 object pew 11,4,18
-object pew 14,4,18
-object pew 11,4,20
+object pew 14,4,18 search=true
+object pew 11,4,20 search=true
 object pew 14,4,20
-object bookcase 26,4,15
+object bookcase 26,4,15 search=true
 object bookcase 28,4,15
-object bookcase 30,4,15
+object bookcase 30,4,15 search=true
 object armchair 28,4,11
 object globe 31,4,9
-object lectern 26,4,9
+object lectern 26,4,9 search=true
 object plant_pot 25,4,16
-object plant_pot 31,4,16
-object plant_pot 25,4,24
+object plant_pot 31,4,16 label="dead fern" search=true
+object plant_pot 25,4,24 label="dead palm" search=true
 object plant_pot 31,4,24
 object plant_pot 28,4,18
 object plant_pot 26,4,19
-object study_desk 12,7,10
+object study_desk 12,7,10 label="desk" search=true
 object bookcase 10,7,14
-object bookcase 10,7,12
+object bookcase 10,7,12 search=true
 object globe 16,7,9
-object bed 11,7,23
-object rocking_horse 15,7,17
-object wardrobe 10,7,16
+object bed 11,7,23 label="child's bed" search=true
+object rocking_horse 15,7,17 label="rocking horse" search=true
+object wardrobe 10,7,16 search=true
 object armchair 23,7,24
-object small_table 18,7,9
-object easel 28,7,12
-object bed 31,7,14
-object wardrobe 31,7,9
-object crate 26,7,24
-object barrel 27,7,24
+object small_table 18,7,9 label="side table" search=true
+object easel 28,7,12 search=true
+object bed 31,7,14 search=true
+object wardrobe 31,7,9 search=true
+object crate 26,7,24 search=true
+object barrel 27,7,24 search=true
 
 object painting 14,5,14 face=s motif=1
 object painting 22,5,24 face=s motif=2

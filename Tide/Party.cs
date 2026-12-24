@@ -6,7 +6,7 @@ namespace Tide;
 /// <summary>Who somebody of the party is, as numbers. The skills become stats of the rules toolkit.</summary>
 public sealed record MemberProfile(string Name, string Role, string Good)
 {
-    public float Speed { get; init; } = 2.5f;
+    public float Speed { get; init; } = 2.2f;
     public int Wounds { get; init; } = 4;
     public int Nerve { get; init; } = 6;
     public int Learning { get; init; } = 2;
@@ -21,7 +21,7 @@ public sealed record MemberProfile(string Name, string Role, string Good)
     [
         new("Ines Marrable", "the doctor", "Heals wounds and steadies the frightened. Keeps calm.") { Learning = 3, Calm = 4, Nerve = 7, Dressings = 4 },
         new("Berit Thole", "the ferrywoman", "Wades up to her chest. Forces what is stuck. Carries people.") { Strength = 5, Calm = 3, Learning = 1, Wounds = 5, Wades = 114 },
-        new("Emlyn Roake", "the schoolteacher", "Reads what others cannot, and faster.") { Learning = 5, Strength = 1, Nerve = 5, Wounds = 3, Speed = 2.7f },
+        new("Emlyn Roake", "the schoolteacher", "Reads what others cannot, and faster.") { Learning = 5, Strength = 1, Nerve = 5, Wounds = 3, Speed = 2.4f },
     ];
 }
 

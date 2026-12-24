@@ -130,25 +130,40 @@ public sealed partial class TideGame
     /// <summary>The riddle hangs on the seed alone, so a save need not hold it. The stream is one of its own: nothing else moves it.</summary>
     private Puzzle MakePuzzle() => Puzzle.Make(new RulesKit(new World(MaterialTable.CreateDefault()), Rules.Seed).Chance.Stream("riddle"), _options.Answer);
 
-    /// <summary>Puts the clues and the four things where they lie this evening.</summary>
+    /// <summary>Puts the clues and the four things where they lie this evening, and jams a door or two.</summary>
     private void LayOut()
     {
         var chance = Rules.Chance.Stream("layout");
-        // All floors have some: two in the cellar, four on the ground floor, four upstairs, taken from more places than that.
-        var spots = new List<Int3>();
-        foreach (var (floor, wanted) in new[] { (0, 2), (1, 4), (2, 4) })
-        {
-            var free = World.Markers.All.Where(m => m.Name.StartsWith("clue_", StringComparison.Ordinal) && FloorOf(m.Cell.Y) == floor).Select(m => m.Cell).ToList();
-            chance.Shuffle(free);
-            spots.AddRange(free.Take(wanted));
-        }
-        chance.Shuffle(spots);
+        // Two clues in the cellar, four on the ground floor, four upstairs. What is a mark or a picture is there to be seen, paper is in the furniture.
+        int[] floors = [0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
+        chance.Shuffle(floors);
+        var open = World.Markers.All.Where(m => m.Name.StartsWith("clue_", StringComparison.Ordinal)).Select(m => m.Cell).ToList();
+        var closed = Unsearched.ToList();
+        chance.Shuffle(open);
+        chance.Shuffle(closed);
         foreach (var clue in Puzzle.All)
         {
-            var e = Spawn(TideDefs.Clue, spots[clue.Id]);
+            var e = World.Entities.Create(TideDefs.Clue);
             e.Set(TideKeys.Name, $"clue_{clue.Id}");
             e.Set(TideKeys.Clue, clue.Id);
             e.Set(TideKeys.Look, clue.Look);
+            int floor = floors[clue.Id];
+            if (clue.Look is "prints" or "portrait" or "box")
+            {
+                int spot = open.FindIndex(c => FloorOf(c.Y) == floor);
+                World.Entities.PlaceInCells(e, open[spot]);
+                open.RemoveAt(spot);
+            }
+            else Hide($"clue_{clue.Id}", floor);
+        }
+        foreach (string find in new[] { HiddenOil, HiddenOil, HiddenDressing, HiddenBrandy }) Hide(find, null);
+        JamDoors();
+
+        void Hide(string what, int? floor)
+        {
+            int spot = closed.FindIndex(e => floor is not { } f || FloorOf(e.Cell.Y) == f);
+            closed[spot].Set(TideKeys.Hides, what);
+            closed.RemoveAt(spot);
         }
 
         // Two of the four things stand on the ground floor, two upstairs.

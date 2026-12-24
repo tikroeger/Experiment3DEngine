@@ -9,7 +9,7 @@ public sealed partial class TideGame
     /// <summary>From this light on (0 to 255) a cell counts as lit.</summary>
     public const int LitFrom = 64;
     /// <summary>Seconds of light in one flask of oil, and how many flasks the party brings and a can holds.</summary>
-    public const int FlaskSeconds = 90, FlasksAtFirst = 3, FlasksInCan = 2;
+    public const int FlaskSeconds = 120, FlasksAtFirst = 3, FlasksInCan = 1;
     /// <summary>Water this deep, in metres, puts out a lamp that stands or hangs in it, and one that is carried through it.</summary>
     private const double LampDrownsAt = 0.35, CarriedLampDrownsAt = 0.62, HighLampDrownsAt = 0.97;
 
@@ -44,16 +44,16 @@ public sealed partial class TideGame
     {
         int left = OilIn(lamp) - 1;
         lamp.Set(TideKeys.Oil, Math.Max(0, left));
-        string whose = MemberOf(BearerOf(lamp)) is { } who ? $"{who.First}'s lantern" : $"The {Label(lamp)}";
+        string whose = MemberOf(BearerOf(lamp)) is { } who ? $"{who.First}'s lantern" : $"the {Label(lamp)}";
         if (left <= 0)
         {
             lamp.Set(StateKeys.On, false);
-            Say($"{whose} has burnt dry.");
+            Say($"{char.ToUpperInvariant(whose[0]) + whose[1..]} has burnt dry.");
         }
         else if (Drowns(lamp))
         {
             lamp.Set(StateKeys.On, false);
-            Say($"The water puts {char.ToLowerInvariant(whose[0]) + whose[1..]} out!");
+            Say($"The water puts {whose} out!");
         }
         else if (left == 30 && lamp.Placement == EntityPlacement.Held) Say($"{whose} is burning low.");
     }

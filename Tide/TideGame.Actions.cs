@@ -52,14 +52,8 @@ public sealed partial class TideGame
                 if (token == "undertow") piece.Set(Check.ForceProperty, -1);
             }
 
-        foreach (string door in new[] { TideDefs.Door, TideDefs.GlassDoor })
-            Sim.Verbs.SetTerms(door, VerbNames.Close, new VerbTerms
-            {
-                Label = (_, u) => $"Shut the {Label(u.Target)}",
-                Note = (_, _) => "a shut door holds the water back, and the Drowned out",
-                Refusal = (_, u) => u.Target.Get(TideKeys.Broken).AsBool ? No("the water has broken it") : !u.Target.IsOpen ? Never : Reason.None,
-            });
-
+        SetUpDoors();
+        SetUpSearching();
         Lamp(TideVerbs.Light, (_, lamp) => lamp.IsOn ? Never : Drowns(lamp) ? No("it is under water") : OilIn(lamp) <= 0 ? No("it is dry: fill it first") : Reason.None,
             lamp => $"Light the {Label(lamp)}", lamp => $"{OilIn(lamp)} s of oil", lamp => lamp.Set(StateKeys.On, true));
         Lamp(TideVerbs.Douse, (_, lamp) => lamp.IsOn ? Reason.None : Never, lamp => $"Put the {Label(lamp)} out", lamp => $"saves its {OilIn(lamp)} s of oil", lamp => lamp.Set(StateKeys.On, false));
@@ -116,7 +110,8 @@ public sealed partial class TideGame
             Label = (_, u) => label(u),
             Note = (_, u) => note(u),
             Refusal = (_, u) => refusal(u),
-            Cost = verb == TideVerbs.Study ? (_, u, usual) => usual with { Seconds = Has(u.Agent, Hurdle.Learning) >= 5 ? 1.8 : usual.Seconds } : null,
+            // Who has read much finds things, and the sense in them, in half the time.
+            Cost = verb is TideVerbs.Study or TideVerbs.Search ? (_, u, usual) => Has(u.Agent, Hurdle.Learning) >= 5 ? new(usual.Seconds / 2, usual.ActionPoints / 2 + 1) : usual : null,
         });
         Sim.Verbs.Register(verb, (_, agent, e, _) => effect(agent, e));
     }
@@ -128,110 +123,10 @@ public sealed partial class TideGame
             return true;
         });
 
-    private VerbTerms DoorTerms() => new()
-    {
-        Label = (_, u) => $"Open the {Label(u.Target)}",
-        Note = (_, u) => HeadAt(u.Target) > 0.05 ? "WATER STANDS BEHIND IT" : "",
-        Refusal = (_, u) => u.Agent.Team == DrownedTeam ? Never : u.Target.IsOpen ? Never : HeadAt(u.Target) > PressedShut ? No($"the water presses it shut, {HeadAt(u.Target):0.0} m of it") : Reason.None,
-    };
-
     private int Has(Agent agent, Hurdle skill) => MemberOf(agent)?.Skill(skill) ?? 0;
 
     /// <summary>The one of the four things somebody has with them.</summary>
     public Entity? RelicOf(Agent agent) => World.Entities.HeldBy(agent).FirstOrDefault(e => e.Def.Name == TideDefs.Relic);
-
-    // ---- clues ----
-
-    private static string StudyLabel(Clue clue) => (clue.Hurdle, clue.Look) switch
-    {
-        (Hurdle.Learning, _) => $"Decipher: {clue.Title.ToLowerInvariant()}",
-        (Hurdle.Strength, _) => $"Force it open: {clue.Title.ToLowerInvariant()}",
-        (Hurdle.Calm, _) => $"Look closely: {clue.Title.ToLowerInvariant()}",
-        (_, "prints" or "portrait" or "box") => $"Look at: {clue.Title.ToLowerInvariant()}",
-        _ => $"Read: {clue.Title.ToLowerInvariant()}",
-    };
-
-    private string StudyNote(Agent agent, Entity e)
-    {
-        var clue = ClueOf(e);
-        if (clue.Hurdle == Hurdle.None) return "";
-        string risk = clue.Hurdle switch { Hurdle.Learning => "failing costs 1 nerve", Hurdle.Strength => "failing is loud", _ => "failing costs 2 nerve" };
-        return $"{Odds(MemberOf(agent)!, e)} % with {clue.Hurdle} {Has(agent, clue.Hurdle)}, {risk}";
-    }
-
-    private int Bonus(Member who, Entity e) => (int)e.Get(TideKeys.Tried).AsNumber + (HasCompany(who) ? 1 : 0);
-
-    /// <summary>The chance, in percent, of somebody making out a clue now: skill, one for each try before, one for company, and what is in the bag.</summary>
-    public int Odds(Member who, Entity e)
-    {
-        var clue = ClueOf(e);
-        return clue.Hurdle == Hurdle.None ? 100 : Percent(who.Skill(clue.Hurdle) + Bonus(who, e) - clue.Difficulty);
-    }
-
-    private static int Percent(int ahead)
-    {
-        int all = Bag.Sum(t => t.Count);
-        int good = Bag.Sum(t => t.Token == "gull" || t.Token != "undertow" && ahead + t.Value >= 0 ? t.Count : 0);
-        return (good * 100 + all / 2) / all;
-    }
-
-    private bool Test(Member who, Hurdle skill, int difficulty, int bonus)
-    {
-        int percent = Percent(who.Skill(skill) + bonus - difficulty);
-        var result = Rules.Check(RuleOwner.Of(who.Agent), skill.ToString().ToLowerInvariant()).Against(Fixed.Of(difficulty)).With("help and earlier tries", Fixed.Of(bonus)).Draw(_bag).Resolve();
-        string token = result.Drawn?.Kind ?? "";
-        if (result.Drawn is { } piece) _bag.Return(piece);
-        LastCheck = new(who, skill, who.Skill(skill) + bonus, difficulty, percent, token, (int)Fixed.Whole(result.DrawValue), result.Success);
-        Checked?.Invoke(LastCheck);
-        return result.Success;
-    }
-
-    private bool Study(Agent agent, Entity e)
-    {
-        var who = MemberOf(agent);
-        if (who == null) return false;
-        var clue = ClueOf(e);
-        if (clue.Hurdle != Hurdle.None && !Test(who, clue.Hurdle, clue.Difficulty, Bonus(who, e)))
-        {
-            e.Set(TideKeys.Tried, e.Get(TideKeys.Tried).AsNumber + 1);
-            switch (clue.Hurdle)
-            {
-                case Hurdle.Learning:
-                    Say($"{who.First} cannot make sense of it yet. The next try will be easier.");
-                    Unnerve(who, 1);
-                    break;
-                case Hurdle.Strength:
-                    Say($"It will not give yet, and the noise carries. The next try will be easier.");
-                    MakeNoise(agent.Cell, 16, agent);
-                    break;
-                default:
-                    Say($"{who.First} has to look away. The next try will be easier.");
-                    Unnerve(who, 2);
-                    break;
-            }
-            return true;
-        }
-        e.Set(TideKeys.Known, true);
-        Story.Raise("clue", agent, clue.Id, clue.Text);
-        return true;
-    }
-
-    /// <summary>The clues the party has understood, in the order of their numbers.</summary>
-    public IEnumerable<Clue> Known => World.Entities.All.Where(e => e.Def.Name == TideDefs.Clue && e.Get(TideKeys.Known).AsBool).Select(ClueOf).OrderBy(c => c.Id);
-
-    /// <summary>What a clue the party has says outright is out. The rest is for the player to think about.</summary>
-    public bool CrossedOut(Question q, int value) => Known.Any(c => c.CrossesOut is { } x && x.Question == q && x.Out == value);
-
-    /// <summary>The answers that were tried and were wrong.</summary>
-    public IEnumerable<Answer> Tried => Enumerable.Range(0, Answer.Count).Where(i => (_tried >> i & 1) != 0).Select(Answer.At);
-
-    /// <summary>All answers that fit what the party knows. For bots, and for telling the player afterwards; the screen does not show it.</summary>
-    public IEnumerable<Answer> StillPossible()
-    {
-        ulong left = ~_tried;
-        foreach (var clue in Known) left &= clue.Allows;
-        return Enumerable.Range(0, Answer.Count).Where(i => (left >> i & 1) != 0).Select(Answer.At);
-    }
 
     // ---- the player's own marks in the notebook ----
 
@@ -256,7 +151,7 @@ public sealed partial class TideGame
         _tried |= 1ul << said.Index;
         _called++;
         LeapUp();
-        foreach (var m in _party) Unnerve(m, 1);
+        foreach (var m in _party) Unnerve(m, 2);
         Story.Raise("wrong", agent, said.Index);
         if (_options.Drowned) Rise(agent.Cell);
         return true;

@@ -42,7 +42,7 @@ public sealed partial class TideGame
         {
             var lantern = World.Entities.Create(TideDefs.Lantern);
             lantern.Set(TideKeys.Name, $"lantern_{bearer + 1}");
-            lantern.Set(TideKeys.Oil, bearer == 0 ? TideDefs.LanternHolds : 150);
+            lantern.Set(TideKeys.Oil, bearer == 0 ? TideDefs.LanternHolds : 180);
             lantern.Set(StateKeys.On, bearer == 0);
             World.Entities.GiveTo(_party[bearer].Agent, lantern);
         }

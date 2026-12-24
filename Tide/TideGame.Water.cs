@@ -14,16 +14,14 @@ public sealed partial class TideGame
     /// <summary>One metre, in the units of the world's fill.</summary>
     public const int Metre = 255;
     /// <summary>How high the sea stands when, by itself: seconds, and metres above the zero of the level. The cellar's floor is at 1, the ground floor at 4, upstairs at 7, the roof at 10.</summary>
-    public static readonly IReadOnlyList<(int Second, double Level)> Tide = [(0, 0.8), (45, 1.05), (210, 2.0), (330, 4.0), (760, 7.0), (1170, 10.0), (1260, 10.8)];
+    public static readonly IReadOnlyList<(int Second, double Level)> Tide = [(0, 0.8), (45, 1.05), (210, 2.0), (300, 4.0), (760, 7.0), (1170, 10.0), (1260, 10.8)];
 
     /// <summary>What a wrong name costs, and how fast it comes and the tide goes, in units a world step (a tenth of a second).</summary>
-    private const int Leap = Metre * 3 / 4, LeapSpeed = 2, EbbSpeed = 4;
+    private const int Leap = Metre * 11 / 10, LeapSpeed = 2, EbbSpeed = 4;
     /// <summary>The sea is drawn and calculated in steps of a centimetre and a half: finer ones cost much and show nothing.</summary>
     private const int Ripple = 4;
     /// <summary>How fast a room fills that the sea has just got into: a hand's breadth in a second.</summary>
     private const int Welling = 2;
-    /// <summary>How long a door stands more water than it can hold, in world steps.</summary>
-    private const int DoorHoldsOn = 80;
 
     private ushort _water;
     private Int3 _low, _high;
@@ -195,45 +193,4 @@ public sealed partial class TideGame
 
     /// <summary>How deep somebody or something at a cell stands in water, in metres.</summary>
     public double DepthAt(Int3 cell) => Math.Max(0, Standing(cell) / (double)Metre - (Nav.FeetHeight(World, cell) - cell.Y));
-
-    // ---- doors ----
-
-    /// <summary>How much higher the water stands on one side of a door than on the other, in metres; 0 for an open one.</summary>
-    public double HeadAt(Entity door) =>
-        door.IsOpen ? 0 : Math.Abs(Standing(door.Cell) - Standing(new FaceRef(door.Cell, door.Axis).Opposite)) / (double)Metre;
-
-    private void StrainDoors()
-    {
-        foreach (var door in World.Entities.All)
-        {
-            if (door.Def.Name is not (TideDefs.Door or TideDefs.GlassDoor) || door.Get(TideKeys.Broken).AsBool) continue;
-            double part = HeadAt(door) * 100 / door.Get(TideKeys.Holds).AsNumber;
-            // The water laps: a door that has begun to groan does not stop for a ripple.
-            int before = (int)door.Get(TideKeys.Strain).AsNumber, strain = part >= 1 ? 2 : part >= 0.55 ? 1 : 0;
-            if (strain < before && part >= 0.45 * before) strain = before;
-            if (before != strain)
-            {
-                if (strain == 1) Say($"The {Label(door)} groans: the water stands high against it.");
-                if (strain == 2) Say($"The {Label(door)} IS GIVING WAY!");
-                door.Set(TideKeys.Strain, strain);
-                if (strain > 0) MakeNoise(door.Cell, 8 + 4 * strain);
-            }
-            if (strain < 2) _strained.Remove(door.Id);
-            else _strained[door.Id] = _strained.GetValueOrDefault(door.Id) + 5;
-        }
-        foreach (int id in _strained.Where(s => s.Value >= DoorHoldsOn).Select(s => s.Key).ToArray())
-        {
-            _strained.Remove(id);
-            var door = World.Entities.Get(id)!;
-            door.Set(TideKeys.Broken, true);
-            door.Set(TideKeys.Strain, 0);
-            door.Set(StateKeys.Open, true);
-            MakeNoise(door.Cell, 20);
-            Story.Raise("burst", value: door.Id, text: door.Get(TideKeys.Name).AsText);
-            Say($"The {Label(door)} has burst!");
-        }
-    }
-
-    /// <summary>Water, wood and voices: something that is heard and worth showing.</summary>
-    private void MakeNoise(Int3 at, double loudness, Agent? by = null) => Sim.EmitNoise(Vec3d.CentreOf(at), loudness, by);
 }

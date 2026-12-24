@@ -57,10 +57,13 @@ public sealed partial class TideGame
         if (Sim.Tick % 60 >= Simulation.MaterialInterval) return;
         foreach (var e in World.Entities.All)
         {
-            if (e.Def.Name != TideDefs.Clue || e.Get(TideKeys.Known).AsBool || e.Get(TideKeys.Lost).AsBool || DepthAt(e.Cell) < 1) continue;
-            e.Set(TideKeys.Lost, true);
-            Say($"The sea has taken something that lay in the {RoomAt(e.Cell)}.");
-            World.Entities.Unplace(e);
+            bool inside = e.Get(TideKeys.Hides).AsText.StartsWith("clue_", StringComparison.Ordinal), lies = e.Def.Name == TideDefs.Clue && e.Placement == EntityPlacement.Cells && !e.Get(TideKeys.Known).AsBool;
+            if (!inside && !lies || DepthAt(e.Cell) < 1) continue;
+            Say($"The sea has taken something that was in the {RoomAt(e.Cell)}.");
+            var clue = lies ? e : Find(e.Get(TideKeys.Hides).AsText);
+            clue.Set(TideKeys.Lost, true);
+            if (inside) e.Set(TideKeys.Hides, "");
+            else World.Entities.Unplace(e);
             break; // the list has changed; the others follow
         }
     }
@@ -86,8 +89,8 @@ public sealed partial class TideGame
         var lines = new List<(string, int)>();
         if (won)
         {
-            lines.Add(turned ? ("The tide is turned", 1000) : ("Taken off by the boat", 400));
-            lines.Add(($"{alive.Count} alive", 200 * alive.Count));
+            lines.Add(turned ? ("The tide is turned", 1000) : ("Taken off by the boat", 200));
+            lines.Add(($"{alive.Count} alive", (turned ? 200 : 100) * alive.Count));
             if (clues > 0) lines.Add(($"{clues} clues understood", 40 * clues));
             if (turned && Flasks > 0) lines.Add(($"{Flasks} flasks of oil left", 20 * Flasks));
             if (wrong > 0) lines.Add(($"{wrong} wrong name{(wrong == 1 ? "" : "s")}", -200 * wrong));

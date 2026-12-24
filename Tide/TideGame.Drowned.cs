@@ -11,7 +11,7 @@ namespace Tide;
 /// </summary>
 public sealed class Haunt : Behaviour
 {
-    private double _strike, _burning, _wait;
+    private double _strike, _burning, _wait, _stuck;
 
     public Haunt() { Priority = 10; }
 
@@ -23,6 +23,7 @@ public sealed class Haunt : Behaviour
     {
         _strike -= dt;
         _wait -= dt;
+        _stuck -= dt;
         var me = brain.Agent;
         if (me.Moving) return;
         if (Game.IsLit(me.Cell))
@@ -44,7 +45,14 @@ public sealed class Haunt : Behaviour
                 Game.Touch(me, prey);
                 return;
             }
-            if (Game.StepTowards(me, prey.Agent.Cell) is { } step) brain.MoveTo(step);
+            if (_stuck > 0) return; // there was no way a moment ago
+            if (Game.StepTowards(me, prey.Agent.Cell) is { } step)
+            {
+                brain.MoveTo(step);
+                return;
+            }
+            _stuck = 0.5;
+            if (Game.DoorBefore(me, prey.Agent.Cell) is { } shut) BeatOn(brain, shut);
             else brain.FaceTowards(prey.Agent.X, prey.Agent.Z);
             return;
         }
@@ -52,8 +60,21 @@ public sealed class Haunt : Behaviour
         if (_wait > 0) return;
         if (brain.Interest is { } heard && Game.StepTowards(me, heard.Cell) is { } there) brain.MoveTo(there);
         else if (Game.NearestTo(me) is { } near && Game.StepTowards(me, near.Agent.Cell) is { } closer) brain.MoveTo(closer);
+        else if (Game.NearestTo(me) is { } behind && Game.DoorBefore(me, behind.Agent.Cell) is { } door)
+        {
+            BeatOn(brain, door);
+            return;
+        }
         else brain.Face(me.Facing + brain.RandomDouble() * 2 - 1);
         _wait = 0.4 + brain.RandomDouble() * 1.6;
+    }
+
+    private void BeatOn(NpcBrain brain, Entity door)
+    {
+        brain.FaceTowards(door.Cell.X + (door.Axis == Axis.X ? 0 : 0.5), door.Cell.Z + (door.Axis == Axis.Z ? 0 : 0.5));
+        if (_strike > 0) return;
+        _strike = TideGame.StrikeEvery;
+        Game.Beat(brain.Agent, door);
     }
 }
 
@@ -88,9 +109,6 @@ public sealed partial class TideGame
             TurnSeconds = StrikeEvery, ReactionSeconds = 0,
             Behaviours = [new Haunt { Game = this }],
         });
-        World.Entities.UnlockRule = (agent, e) => agent.Team != DrownedTeam && World.Entities.HasKeyFor(agent, e);
-        Sim.Verbs.SetTerms(TideDefs.Door, VerbNames.Open, DoorTerms());
-        Sim.Verbs.SetTerms(TideDefs.GlassDoor, VerbNames.Open, DoorTerms());
         Sim.AddSystem("tide.drowned", StepPhase.AfterAgents, 40, step =>
         {
             foreach (int id in _dissolving)
@@ -121,13 +139,18 @@ public sealed partial class TideGame
     private bool Rise(Int3? near)
     {
         var places = new List<Int3>();
+        // Out of the sea at the front steps too, and to the front door.
+        foreach (var bed in _sea)
+            if (bed.Z is > 2 and < 9 && bed.X is > 16 and < 24) Consider(bed);
         for (int y = _low.Y; y <= _high.Y; y++)
         for (int z = _low.Z; z <= _high.Z; z++)
         for (int x = _low.X; x <= _high.X; x++)
+            Consider(new Int3(x, y, z));
+
+        void Consider(Int3 c)
         {
-            var c = new Int3(x, y, z);
-            if (World.GetFill(c).Amt < 60 || !Nav.IsStandable(World, c, wadeBonus: 114) || IsLit(c)) continue;
-            if (Sim.Agents.Any(a => a.IsHere() && Math.Abs(a.Cell.Y - y) < 3 && Math.Abs(a.X - x) + Math.Abs(a.Z - z) < 6)) continue;
+            if (World.GetFill(c).Amt < 60 || !Nav.IsStandable(World, c, wadeBonus: 114) || IsLit(c)) return;
+            if (Sim.Agents.Any(a => a.IsHere() && Math.Abs(a.Cell.Y - c.Y) < 3 && Math.Abs(a.X - c.X) + Math.Abs(a.Z - c.Z) < 6)) return;
             places.Add(c);
         }
         if (places.Count == 0) return false;
@@ -146,7 +169,7 @@ public sealed partial class TideGame
         if (Sim.Mode == TimeMode.TurnBased) Sim.JoinTurns(one);
         MakeNoise(cell, 14, one);
         string room = RoomAt(cell);
-        Say(room.Length > 0 ? $"Something rises from the water: {room}." : "Something rises from the water.");
+        Say(room.Length > 0 ? $"Something rises from the water: {room}." : "Something climbs out of the sea at the front steps.");
         return true;
     }
 
@@ -199,6 +222,9 @@ public sealed partial class TideGame
         return goal;
     }
 
+    /// <summary>How far one place is from another, roughly, with stairs counted double.</summary>
+    private static int Off(Int3 a, Int3 b) => Math.Abs(a.X - b.X) + Math.Abs(a.Z - b.Z) + 4 * Math.Abs(a.Y - b.Y);
+
     private bool TakenByAnother(Agent one, Int3 cell) => Sim.OccupantOf(cell) is { } other && other != one;
 
     internal Int3? WayIntoTheDark(Agent one) =>
@@ -208,7 +234,6 @@ public sealed partial class TideGame
     internal Int3? StepTowards(Agent one, Int3 place)
     {
         var start = one.Cell;
-        static int Off(Int3 a, Int3 b) => Math.Abs(a.X - b.X) + Math.Abs(a.Z - b.Z) + 4 * Math.Abs(a.Y - b.Y);
         Int3 best = start;
         int least = Off(start, place);
         if (least <= 1) return null;
