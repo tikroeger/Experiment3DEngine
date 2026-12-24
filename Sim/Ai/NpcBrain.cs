@@ -11,6 +11,21 @@ public enum AlertLevel
     Alert,
 }
 
+/// <summary>Who decides what an NPC does.</summary>
+public enum BrainControl : byte
+{
+    /// <summary>Its brain: it senses, thinks and acts, and in turn-based mode takes and ends its own turns.</summary>
+    Ai,
+    /// <summary>Nobody (stunned, asleep): it neither senses nor acts, and in turn-based mode its turns are passed for it.</summary>
+    Passes,
+    /// <summary>
+    /// The game (a scripted scene, a possessed guard): the brain neither senses nor acts and
+    /// in turn-based mode does NOT end the agent's turn — the game gives the orders and calls
+    /// <see cref="Simulation.EndTurn"/> itself, as for one of the player's agents.
+    /// </summary>
+    External,
+}
+
 /// <summary>What became of a request to walk somewhere.</summary>
 public enum MoveStatus
 {
@@ -220,7 +235,7 @@ public sealed partial class NpcBrain
     public World World => Director.Sim.World;
     public SenseConfig Senses => Archetype.Senses;
 
-    private bool _enabled = true;
+    private BrainControl _control = BrainControl.Ai;
     private Int3? _besideTarget;
     private int _besideRejected;
     private long _besideRetryAt;
@@ -229,18 +244,31 @@ public sealed partial class NpcBrain
     internal bool Removed;
 
     /// <summary>
-    /// Set to false to take the NPC out of the brain's hands (a cutscene, a stun): it stops
-    /// sensing and deciding, any walk it had asked for but not begun is dropped, and in
-    /// turn-based mode it passes its turns. The agent keeps whatever order it is carrying out.
+    /// Who drives the NPC. Taken out of the brain's hands (<see cref="BrainControl.Passes"/>,
+    /// <see cref="BrainControl.External"/>) it stops sensing and deciding and any walk it had
+    /// asked for but not begun is dropped; the agent keeps whatever order it is carrying out.
+    /// What the brain knew stays as it was until it is in charge again.
+    /// </summary>
+    public BrainControl Control
+    {
+        get => _control;
+        set
+        {
+            if (value > BrainControl.External) throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown kind of control");
+            _control = value;
+            if (value != BrainControl.Ai) CancelMove();
+        }
+    }
+
+    /// <summary>
+    /// True while the brain is in charge (<see cref="BrainControl.Ai"/>). Setting it to false
+    /// is <see cref="BrainControl.Passes"/>: in turn-based mode the NPC's turns are passed for
+    /// it. To give the orders yourself there, set <see cref="Control"/> to <see cref="BrainControl.External"/>.
     /// </summary>
     public bool Enabled
     {
-        get => _enabled;
-        set
-        {
-            _enabled = value;
-            if (!value) CancelMove();
-        }
+        get => _control == BrainControl.Ai;
+        set => Control = value ? BrainControl.Ai : BrainControl.Passes;
     }
 
     /// <summary>Is this brain in charge? Never for an agent on the player's team.</summary>

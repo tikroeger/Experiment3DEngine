@@ -461,7 +461,7 @@ public class NpcSaveTests
             case "relation out of range": bytes[0] = 3; break;
             case "far too many teams": BitConverter.GetBytes(int.MaxValue).CopyTo(bytes, 1); break;
             case "negative count of teams": BitConverter.GetBytes(-2).CopyTo(bytes, 1); break;
-            case "enabled neither yes nor no": bytes[brain] = 2; break;
+            case "enabled neither yes nor no": bytes[brain] = 3; break; // from layout 4 on: who controls it, 0 to 2
             case "alert level out of range": bytes[brain + 1] = 3; break;
             case "inner length wrong":
             {

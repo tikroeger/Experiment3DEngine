@@ -333,6 +333,7 @@ public sealed partial class NpcDirector
         }
         if (_turnEnded) return;
         if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
+        if (brain.Control == BrainControl.External) return; // the game gives the orders and ends the turn
         if (active.Moving || active.ShovelTarget != null) return; // let the order play out
 
         // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.

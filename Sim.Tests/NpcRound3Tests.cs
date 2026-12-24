@@ -714,4 +714,102 @@ public class NpcRound3Tests
         var near = new SenseConfig { MinLight = 40, ProximityRange = 5 };
         Assert.True(SecondsToDetect(near, 0) < 30);
     }
+
+    // ---- who is in control ----
+
+    private static (Scene, Agent Hero, Agent Guard, NpcBrain Brain) TurnScene()
+    {
+        var s = Flat();
+        var hero = s.Sim.Spawn("hero", new(30, 1, 30));
+        hero.Initiative = 1;
+        var guard = s.Guard("guard", new(5, 1, 5), GuardKind, new NpcParameters { Waypoints = Square(5, 5, 4) });
+        return (s, hero, guard, s.Npcs.BrainOf(guard)!);
+    }
+
+    [Fact]
+    public void AnExternallyControlledNpcKeepsItsTurnUntilTheGameEndsIt()
+    {
+        var (s, hero, guard, brain) = TurnScene();
+        brain.Control = BrainControl.External;
+        Assert.False(brain.Enabled);
+        Assert.False(brain.Driven);
+        s.Sim.EnterTurnMode();
+        s.Sim.EndTurn();
+        Assert.Same(guard, s.Sim.ActiveAgent);
+        s.Run(2);
+        Assert.Same(guard, s.Sim.ActiveAgent); // nobody passed for it
+        Assert.Equal(new Int3(5, 1, 5), guard.Cell);
+        Assert.Null(brain.Current);
+
+        // The game scripts it: an order, played out, and the turn ended by the game.
+        Assert.True(s.Sim.OrderMove(guard, new(7, 1, 5)));
+        Assert.True(s.RunUntil(() => !guard.Moving, 5));
+        Assert.Equal(new Int3(7, 1, 5), guard.Cell);
+        Assert.Same(guard, s.Sim.ActiveAgent);
+        s.Sim.EndTurn();
+        Assert.Same(hero, s.Sim.ActiveAgent);
+    }
+
+    [Fact]
+    public void ASwitchedOffNpcPassesItsTurnsAndABrainInChargeTakesThem()
+    {
+        var (s, hero, guard, brain) = TurnScene();
+        brain.Enabled = false;
+        Assert.Equal(BrainControl.Passes, brain.Control);
+        s.Sim.EnterTurnMode();
+        s.Sim.EndTurn();
+        Assert.True(s.RunUntil(() => s.Sim.ActiveAgent == hero, 2));
+        Assert.Equal(new Int3(5, 1, 5), guard.Cell);
+
+        brain.Enabled = true;
+        Assert.Equal(BrainControl.Ai, brain.Control);
+        for (int round = 3; round <= 5; round++) // its first turn goes on the wait at its first stop
+        {
+            s.Sim.EndTurn();
+            Assert.True(s.RunUntil(() => s.Sim.ActiveAgent == hero && s.Sim.Round == round, 10));
+        }
+        Assert.NotEqual(new Int3(5, 1, 5), guard.Cell); // it walked its route on its own turn
+    }
+
+    [Fact]
+    public void InRealTimeAnExternallyControlledNpcIsLeftToTheGame()
+    {
+        var (s, _, guard, brain) = TurnScene();
+        s.Run(1);
+        Assert.True(guard.Moving);
+        brain.Control = BrainControl.External;
+        Assert.True(s.Sim.OrderMove(guard, new(20, 1, 20)));
+        s.Run(12);
+        Assert.Equal(new Int3(20, 1, 20), guard.Cell); // the brain did not call it back to its route
+        brain.Control = BrainControl.Ai;
+        Assert.True(s.RunUntil(() => guard.Moving, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => brain.Control = (BrainControl)3);
+    }
+
+    [Theory]
+    [InlineData(BrainControl.Ai)]
+    [InlineData(BrainControl.Passes)]
+    [InlineData(BrainControl.External)]
+    public void WhoControlsAnNpcIsSaved(BrainControl control)
+    {
+        var a = Flat();
+        a.Npcs.Register(GuardKind);
+        a.Npcs.BrainOf(a.Guard("guard", new(5, 1, 5), GuardKind))!.Control = control;
+        var b = Flat();
+        b.Npcs.Register(GuardKind);
+        WorldSerializer.LoadInto(b.World, new MemoryStream(Saved(a.World)));
+        RestoreAgents(a.Sim, b.Sim);
+        Assert.Equal(control, b.Npcs.BrainOf(b.Sim.Agents[0])!.Control);
+        Assert.Equal(Saved(a.World), Saved(b.World));
+
+        // A save from before there were three kinds knew only on and off.
+        var (version, bytes) = a.Npcs.BlockInLayout(3);
+        var c = Flat();
+        c.Npcs.Register(GuardKind);
+        var blocks = a.World.CollectState().Where(x => x.Key != NpcDirector.StateKey).Append((NpcDirector.StateKey, version, bytes))
+            .OrderBy(x => x.Item1, StringComparer.Ordinal).ToArray();
+        WorldSerializer.LoadInto(c.World, new MemoryStream(OldFormats.Write(a.World, 5, blocks)));
+        RestoreAgents(a.Sim, c.Sim);
+        Assert.Equal(control == BrainControl.Ai ? BrainControl.Ai : BrainControl.Passes, c.Npcs.BrainOf(c.Sim.Agents[0])!.Control);
+    }
 }

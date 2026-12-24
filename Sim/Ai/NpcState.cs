@@ -36,7 +36,8 @@ namespace Sim.Ai;
 //   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
 //                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
 //                    own parameters (none in earlier layouts) and whether it holds its agent in
-//                    a gait; at the end, the gaits and gait profiles of agents.
+//                    a gait; who controls it, in place of the yes or no of "enabled"; at the
+//                    end, the gaits and gait profiles of agents.
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -160,7 +161,7 @@ public sealed partial class NpcDirector
         public bool GaitSet;
         public int Agent;
         public string Archetype = "";
-        public bool Enabled;
+        public byte Control;
         public byte Alert;
         public int InterestSerial;
         public InterestData? Interest;
@@ -317,7 +318,8 @@ public sealed partial class NpcDirector
         {
             w.Write(b.Agent);
             w.Write(b.Archetype);
-            w.Write(b.Enabled);
+            if (layout >= 4) w.Write(b.Control);
+            else w.Write(b.Control == (byte)BrainControl.Ai);
             w.Write(b.Alert);
             w.Write(b.InterestSerial);
             w.Write(b.Interest.HasValue);
@@ -487,7 +489,12 @@ public sealed partial class NpcDirector
             last = b.Agent;
             b.Archetype = r.ReadString();
             if (!names.Contains(b.Archetype)) throw Bad($"archetype '{b.Archetype}' is not among those it lists");
-            b.Enabled = ReadFlag(r, "enabled");
+            if (layout >= 4)
+            {
+                b.Control = r.ReadByte();
+                if (b.Control > (byte)BrainControl.External) throw Bad($"kind of control {b.Control}");
+            }
+            else b.Control = (byte)(ReadFlag(r, "enabled") ? BrainControl.Ai : BrainControl.Passes);
             b.Alert = r.ReadByte();
             if (b.Alert > (byte)AlertLevel.Alert) throw Bad($"alert level {b.Alert}");
             b.InterestSerial = r.ReadInt32();
@@ -679,7 +686,7 @@ public sealed partial class NpcBrain
         {
             Agent = Agent.Id,
             Archetype = Archetype.Name,
-            Enabled = Enabled,
+            Control = (byte)_control,
             Alert = (byte)Alert,
             InterestSerial = _interestSerial,
             Interest = Interest is { } i ? new NpcDirector.InterestData(i.Cell, (byte)i.Kind, i.Source?.Id ?? -1, i.Serial) : null,
@@ -723,7 +730,7 @@ public sealed partial class NpcBrain
         var agents = Sim.Agents;
         Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
 
-        _enabled = d.Enabled;
+        _control = (BrainControl)d.Control;
         _gaitSet = d.GaitSet;
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
