@@ -8,7 +8,26 @@ public enum MaterialKind : byte
     Granular,
     /// <summary>Water: lives in the fill layer, levels out.</summary>
     Liquid,
+    /// <summary>Steam, smoke: lives in the gas layer, spreads through open space.</summary>
+    Gas,
 }
+
+/// <summary>
+/// A change of state driven by temperature. Material is converted in whole quanta:
+/// <see cref="Units"/> of the source become <see cref="Yield"/> of <see cref="Into"/>, so
+/// <c>source × Yield + result × Units</c> stays constant. A rest smaller than one quantum
+/// that can never convert is removed (and counted in <see cref="ThermalSim.RemainderLost"/>
+/// for fill; a rest of gas simply stays gas).
+/// </summary>
+/// <param name="Point">Temperature in °C beyond which the change happens.</param>
+/// <param name="Into">Name of the material produced.</param>
+/// <param name="Units">Amount of the source in one quantum.</param>
+/// <param name="Yield">Amount of the result one quantum produces.</param>
+/// <param name="Rate">
+/// Speed: <c>Rate / 32</c> quanta per material step for every °C beyond the point.
+/// Fractions are spread over steps, so slow changes still progress.
+/// </param>
+public sealed record PhaseChange(int Point, string Into, int Units = 1, int Yield = 1, int Rate = 2);
 
 public sealed record MaterialDef(
     string Name,
@@ -31,6 +50,28 @@ public sealed record MaterialDef(
     /// gets deeper. Null means a slightly darker version of the main colour.
     /// </summary>
     public (float R, float G, float B)? Shallow { get; init; }
+
+    /// <summary>
+    /// How well heat passes through a block or thin wall of this material, 0–127; the share
+    /// (in 1/256) of a temperature difference that crosses per material step. Open air is
+    /// <see cref="ThermalSim.AirConductivity"/>.
+    /// </summary>
+    public byte Conductivity { get; init; } = 2;
+
+    /// <summary>Fill: what it turns into above a temperature (snow to water).</summary>
+    public PhaseChange? Melt { get; init; }
+    /// <summary>Fill: which gas it turns into above a temperature (water to steam).</summary>
+    public PhaseChange? Boil { get; init; }
+    /// <summary>Gas: which fill it turns into below a temperature (steam to water).</summary>
+    public PhaseChange? Condense { get; init; }
+
+    /// <summary>
+    /// Gas: tendency to rise (positive) or sink (negative), -120…120. At rest each level holds
+    /// (128 + b) / (128 − b) times the concentration of the level below.
+    /// </summary>
+    public sbyte Buoyancy { get; init; }
+    /// <summary>Gas: share (in 1/256) lost per material step in a cell open to the sky.</summary>
+    public byte Dissipation { get; init; } = 16;
 }
 
 /// <summary>Material registry. Id 0 is always "air" (nothing).</summary>
@@ -65,14 +106,27 @@ public sealed class MaterialTable
     public static MaterialTable CreateDefault()
     {
         var t = new MaterialTable();
-        t.Add(new("stone", MaterialKind.Solid, 0.52f, 0.53f, 0.56f));
-        t.Add(new("grass", MaterialKind.Solid, 0.36f, 0.58f, 0.30f));
-        t.Add(new("wood", MaterialKind.Solid, 0.62f, 0.44f, 0.27f));
-        t.Add(new("brick", MaterialKind.Solid, 0.66f, 0.33f, 0.27f));
-        t.Add(new("roof", MaterialKind.Solid, 0.30f, 0.32f, 0.40f));
-        t.Add(new("snow", MaterialKind.Granular, 0.96f, 0.97f, 1.00f, Repose: 170) { WadeLimit = 100, Shallow = (0.58f, 0.70f, 0.90f) });
+        t.Add(new("stone", MaterialKind.Solid, 0.52f, 0.53f, 0.56f) { Conductivity = 3 });
+        t.Add(new("grass", MaterialKind.Solid, 0.36f, 0.58f, 0.30f) { Conductivity = 2 });
+        t.Add(new("wood", MaterialKind.Solid, 0.62f, 0.44f, 0.27f) { Conductivity = 1 });
+        t.Add(new("brick", MaterialKind.Solid, 0.66f, 0.33f, 0.27f) { Conductivity = 2 });
+        t.Add(new("roof", MaterialKind.Solid, 0.30f, 0.32f, 0.40f) { Conductivity = 1 });
+        // 4 units of snow melt into 1 unit of water.
+        t.Add(new("snow", MaterialKind.Granular, 0.96f, 0.97f, 1.00f, Repose: 170)
+        {
+            WadeLimit = 100, Shallow = (0.58f, 0.70f, 0.90f), Melt = new(0, "water", Units: 4, Yield: 1, Rate: 2),
+        });
         t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f) });
-        t.Add(new("water", MaterialKind.Liquid, 0.16f, 0.38f, 0.74f) { Shallow = (0.42f, 0.66f, 0.86f) });
+        // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.
+        t.Add(new("water", MaterialKind.Liquid, 0.16f, 0.38f, 0.74f)
+        {
+            Shallow = (0.42f, 0.66f, 0.86f), Boil = new(100, "steam", Units: 1, Yield: 8, Rate: 8),
+        });
+        t.Add(new("steam", MaterialKind.Gas, 0.92f, 0.94f, 0.96f)
+        {
+            Buoyancy = 60, Dissipation = 24, Condense = new(60, "water", Units: 8, Yield: 1, Rate: 1),
+        });
+        t.Add(new("smoke", MaterialKind.Gas, 0.22f, 0.22f, 0.24f) { Buoyancy = 80, Dissipation = 12 });
         return t;
     }
 }
