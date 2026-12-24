@@ -51,6 +51,23 @@ public sealed record MachineConnection(string Kind, Int3 Cell, NetworkSides Side
 public sealed record BulkPort(string Good, Int3 Cell, int UnitsPerStep = 32);
 
 /// <summary>
+/// Takes goods from one cell and puts them into another: out of a machine (what it has made), a box or a stack that lies there,
+/// into a machine (what its recipe needs) or a box. It takes only what there is room for on the other side. The cells are given for
+/// rotation 0 and usually lie outside its footprint. The entity's state "filter" names the one kind it is to move.
+/// </summary>
+/// <param name="From">Where it takes.</param>
+/// <param name="To">Where it puts.</param>
+public sealed record ArmDef(Int3 From, Int3 To)
+{
+    /// <summary>The most it moves at once.</summary>
+    public int Count { get; init; } = 1;
+    /// <summary>For the way there and back, together.</summary>
+    public double Seconds { get; init; } = 1;
+    /// <summary>What it needs in every step of the world in which it moves.</summary>
+    public IReadOnlyList<MediumAmount> Drive { get; init; } = Array.Empty<MediumAmount>();
+}
+
+/// <summary>
 /// What an entity type can do as a machine or as a box of counted goods, as data. It belongs to the
 /// entity type of the same name, which says how large it is, what it blocks and what can be done to it.
 /// </summary>
@@ -80,6 +97,8 @@ public sealed record MachineDef(string Name)
     public BulkPort? Intake { get; init; }
     /// <summary>Pours loose material out: a chute.</summary>
     public BulkPort? Outlet { get; init; }
+    /// <summary>It is an arm, a loader, a crane: it moves goods and makes none.</summary>
+    public ArmDef? Arm { get; init; }
 
     /// <summary>Damage it stands before it is broken; 0 for one that cannot be damaged.</summary>
     public int HitPoints { get; init; }

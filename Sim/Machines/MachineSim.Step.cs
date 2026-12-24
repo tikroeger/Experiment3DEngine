@@ -6,6 +6,7 @@ namespace Sim;
 //      Then the ingredients are taken and the run begins, in the same step,
 //   3. in a run: the drive is taken and what the run gives off is given, or the run stands still,
 //   4. after its last step what it makes is there.
+// An arm swings between two cells and takes only what will be wanted at the other one.
 // A machine with a node of its own (a boiler) is run by the networks; here is only read how it does.
 // What has changed is told when all of them are done.
 public sealed partial class MachineSim
@@ -66,6 +67,7 @@ public sealed partial class MachineSim
         if (m.Broken) { SetStatus(m, MachineStatus.Broken); return; }
         if (!m.SwitchedOn) { SetStatus(m, MachineStatus.Off); return; }
 
+        if (type.ArmThere > 0) { StepArm(m, type); return; }
         bool moved = false;
         if (type.IntakeGood >= 0) moved |= TakeIn(m, type);
         if (type.OutletGood >= 0) moved |= PourOut(m, type);
@@ -171,6 +173,79 @@ public sealed partial class MachineSim
         for (int p = 0; p < ports.Count; p++)
             if (ports[p].Role == NetworkPortRole.Input && node.Level(p) < ports[p].Amount) { SetStatus(m, MachineStatus.Waits, ports[p].Medium); return; }
         SetStatus(m, MachineStatus.Idle);
+    }
+
+    private void StepArm(Machine m, MachineType type)
+    {
+        var arm = type.Def.Arm!;
+        if (m.ArmHas == 0 && m.ArmSteps == 0)
+        {
+            var from = m.Cell + Turning.Cell(arm.From, type.Entity.Size, m.Rotation);
+            var to = m.Cell + Turning.Cell(arm.To, type.Entity.Size, m.Rotation);
+            if (Lacks(m, type.ArmDrive) is { } still) { SetStatus(m, MachineStatus.Waits, still); return; } // it takes nothing it cannot move
+            if (!Grab(m, from, to, arm.Count))
+            {
+                SetStatus(m, MachineStatus.Waits, m.Filter >= 0 ? _world.EntityDefs.All[m.Filter].Name : "");
+                return;
+            }
+            m.ArmSteps = type.ArmThere;
+        }
+        if (m.ArmSteps > 0)
+        {
+            if (Lacks(m, type.ArmDrive) is { } lacking) { SetStatus(m, MachineStatus.Waits, lacking); return; }
+            foreach (var (port, units) in type.ArmDrive) m.NodeFound!.Remove(port, units);
+            m.ArmSteps--;
+            SetStatus(m, MachineStatus.Runs);
+            if (m.ArmSteps > 0 || m.ArmHas == 0) return;
+        }
+        m.ArmHas -= PutAt(m.Cell + Turning.Cell(arm.To, type.Entity.Size, m.Rotation), m.ArmGood, m.ArmHas);
+        if (m.ArmHas > 0) { SetStatus(m, MachineStatus.Blocked, _world.EntityDefs.All[m.ArmGood].Name); return; }
+        m.ArmGood = -1;
+        m.ArmSteps = type.ArmBack;
+        SetStatus(m, MachineStatus.Runs);
+    }
+
+    /// <summary>Takes the first goods at a cell that are wanted at the other.</summary>
+    private bool Grab(Machine arm, Int3 from, Int3 to, int most)
+    {
+        if (MachineAt(from) is { } source)
+        {
+            for (int i = 0; i < source.Out.Kinds; i++)
+            {
+                var (good, count) = source.Out[i];
+                int n = Math.Min(Math.Min(count, most), Wanted(arm, to, good));
+                if (n <= 0) continue;
+                source.Out.Add(good, -n);
+                (arm.ArmGood, arm.ArmHas) = (good, n);
+                return true;
+            }
+            return false;
+        }
+        var lying = _world.Entities.At(from);
+        for (int i = 0; i < lying.Count; i++)
+        {
+            var e = lying[i];
+            if (!e.Def.Carriable || !_world.Entities.IsPlainGoods(e)) continue;
+            int good = _world.EntityDefs.IndexOf(e.Def.Name), n = Math.Min(Math.Min(_world.Entities.CountOf(e), most), Wanted(arm, to, good));
+            if (n <= 0) continue;
+            _world.Entities.RemoveGoods(e, n);
+            (arm.ArmGood, arm.ArmHas) = (good, n);
+            return true;
+        }
+        return false;
+    }
+
+    private int Wanted(Machine arm, Int3 to, int good) =>
+        arm.Filter != -1 && arm.Filter != good ? 0 : MachineAt(to) is { } m ? RoomFor(m, good) : 0;
+
+    private int PutAt(Int3 to, int good, int count) => MachineAt(to) is { } m ? Put(m, good, count) : 0;
+
+    private Machine? MachineAt(Int3 cell)
+    {
+        var there = _world.Entities.At(cell);
+        for (int i = 0; i < there.Count; i++)
+            if (_byId.TryGetValue(there[i].Id, out var m) && m is { Joined: true, Type: { ArmThere: 0 } }) return m;
+        return null;
     }
 
     private bool TakeIn(Machine m, MachineType type)

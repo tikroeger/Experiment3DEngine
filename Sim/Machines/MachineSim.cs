@@ -21,6 +21,8 @@ public sealed class Machine
     internal bool SwitchedOn = true;
     internal int LooseIn, LooseOut;
     internal bool Wrecked;
+    /// <summary>What an arm holds; steps left of the way it is on; and is it on the way back?</summary>
+    internal int ArmGood = -1, ArmHas, ArmSteps, Filter = -1;
 
     private readonly MachineSim _owner;
 
@@ -47,6 +49,18 @@ public sealed class Machine
     public int Length => Run?.Steps ?? 0;
     /// <summary>Runs completed since it was made.</summary>
     public long RunsDone { get; internal set; }
+
+    /// <summary>An arm has something in its grip: how many (see <see cref="MachineSim.GoodsAtWork"/> for what).</summary>
+    public int Holds => ArmHas;
+    /// <summary>Where an arm is: 0 where it takes, 1 where it puts.</summary>
+    public double Swing
+    {
+        get
+        {
+            if (Type is not { ArmThere: > 0 } type) return 0;
+            return ArmHas > 0 ? (type.ArmThere - ArmSteps) / (double)type.ArmThere : ArmSteps / (double)type.ArmBack;
+        }
+    }
 
     public int Damage { get; internal set; }
     public bool Broken { get; internal set; }
@@ -81,6 +95,9 @@ internal sealed class MachineType
     public NetworkNodeDef[]? Nodes;
     public HashSet<int>? Accepts;
     public int IntakeGood = -1, OutletGood = -1;
+    /// <summary>World steps an arm takes there and back, and its drive; 0 if it is none.</summary>
+    public int ArmThere, ArmBack;
+    public (int Port, int Units)[] ArmDrive = Array.Empty<(int, int)>();
     /// <summary>The node works by its own recipe, not by those here.</summary>
     public bool OwnCycle;
 }
@@ -128,7 +145,7 @@ public sealed partial class MachineSim
         var store = world.Entities;
         store.Now += (what, e, key) =>
         {
-            if (what == World.Event.State && key != StateKeys.On && key != StateKeys.Recipe) return;
+            if (what == World.Event.State && key != StateKeys.On && key != StateKeys.Recipe && key != StateKeys.Filter) return;
             if (_types.ContainsKey(e.Def.Name) || _byId.ContainsKey(e.Id)) _stale.Add(e.Id);
         };
         store.Added += _ => Refresh();
@@ -184,6 +201,14 @@ public sealed partial class MachineSim
         for (int i = 0; i < type.Recipes.Length; i++)
             for (int k = 0; k < i; k++)
                 if (type.Recipes[k].Def.Name == type.Recipes[i].Def.Name) throw new ArgumentException($"Machine '{def.Name}' has two recipes called '{type.Recipes[i].Def.Name}'");
+        if (def.Arm is { } arm)
+        {
+            if (def.Slots > 0 || def.Recipes.Count > 0 || def.Node != null || def.Intake != null || def.Outlet != null) throw new ArgumentException($"Machine '{def.Name}' is an arm; it can be nothing else besides");
+            if (arm.Count < 1 || !(arm.Seconds >= 0) || arm.From == arm.To) throw new ArgumentException($"Machine '{def.Name}' is an arm that moves nothing");
+            int steps = Math.Max(2, (int)Math.Min(1_000_000, Math.Round(arm.Seconds * 60 / Simulation.MaterialInterval)));
+            (type.ArmBack, type.ArmThere) = (steps / 2, steps - steps / 2);
+            type.ArmDrive = Media(def.Name, arm.Drive, NetworkPortRole.Input, ports);
+        }
         if (def.Accepts.Count > 0) type.Accepts = def.Accepts.Select(g => Good(def.Name, g)).ToHashSet();
         if (def.Intake != null) type.IntakeGood = BulkGood(def, def.Intake);
         if (def.Outlet != null) type.OutletGood = BulkGood(def, def.Outlet);
@@ -246,6 +271,7 @@ public sealed partial class MachineSim
             if (ports.Exists(p => p.Medium == medium && (p.Role == c.Role || p.Role == NetworkPortRole.Storage || c.Role == NetworkPortRole.Storage)))
                 throw new ArgumentException($"Machine '{def.Name}' has two connections that take or give '{medium}'; one connection can have several sides");
             int most = 1;
+            if (def.Arm is { } arm && c.Role != NetworkPortRole.Output) most = Math.Max(most, 2 * Sum(arm.Drive, medium));
             foreach (var r in def.Recipes)
             {
                 var (once, always) = c.Role == NetworkPortRole.Output ? (r.MediaOut, r.Gives) : (r.MediaIn, r.Drive);
@@ -273,20 +299,20 @@ public sealed partial class MachineSim
         {
             In = r.In.Select(g => (Good(who, g.Good), g.Count)).ToArray(),
             Out = r.Out.Select(g => (Good(who, g.Good), g.Count, g.Every)).ToArray(),
-            MediaIn = Ports(r.MediaIn, NetworkPortRole.Input), Drive = Ports(r.Drive, NetworkPortRole.Input),
-            MediaOut = Ports(r.MediaOut, NetworkPortRole.Output), Gives = Ports(r.Gives, NetworkPortRole.Output),
+            MediaIn = Media(who, r.MediaIn, NetworkPortRole.Input, ports), Drive = Media(who, r.Drive, NetworkPortRole.Input, ports),
+            MediaOut = Media(who, r.MediaOut, NetworkPortRole.Output, ports), Gives = Media(who, r.Gives, NetworkPortRole.Output, ports),
         };
+    }
 
-        (int, int)[] Ports(IReadOnlyList<MediumAmount> list, NetworkPortRole role) => list.Select(m =>
+    private static (int, int)[] Media(string who, IReadOnlyList<MediumAmount> list, NetworkPortRole role, List<NetworkPortDef> ports) => list.Select(m =>
         {
             int port = ports.FindIndex(p => p.Medium == m.Medium && (p.Role == role || p.Role == NetworkPortRole.Storage));
-            if (port < 0 || m.Units < 1) throw new ArgumentException($"Recipe '{who}' needs a connection that {(role == NetworkPortRole.Input ? "takes" : "gives")} '{m.Medium}', and at least one unit of it");
+            if (port < 0 || m.Units < 1) throw new ArgumentException($"'{who}' needs a connection that {(role == NetworkPortRole.Input ? "takes" : "gives")} '{m.Medium}', and at least one unit of it");
             long together = list.Where(o => o.Medium == m.Medium).Sum(o => (long)o.Units);
             if (together > (ports[port].Role == NetworkPortRole.Storage ? ports[port].Amount : ports[port].Capacity))
-                throw new ArgumentException($"Recipe '{who}' moves more '{m.Medium}' at once than its connection has room for");
+                throw new ArgumentException($"'{who}' moves more '{m.Medium}' at once than its connection has room for");
             return (port, m.Units);
         }).ToArray();
-    }
 
     // ---- machines ----
 
@@ -379,8 +405,12 @@ public sealed partial class MachineSim
     public void GoodsOut(Machine m, List<GoodsAmount> into) => List(m.Out, into);
     /// <summary>The ingredients waiting in a machine.</summary>
     public void GoodsIn(Machine m, List<GoodsAmount> into) => List(m.In, into);
-    /// <summary>What went into the run under way.</summary>
-    public void GoodsAtWork(Machine m, List<GoodsAmount> into) => List(m.Taken, into);
+    /// <summary>What went into the run under way, or is in the grip of an arm.</summary>
+    public void GoodsAtWork(Machine m, List<GoodsAmount> into)
+    {
+        List(m.Taken, into);
+        if (m.ArmHas > 0) into.Add(new(_world.EntityDefs.All[m.ArmGood].Name, m.ArmHas));
+    }
 
     private void List(Stock stock, List<GoodsAmount> into)
     {
@@ -403,7 +433,7 @@ public sealed partial class MachineSim
         Refresh();
         int g = _world.EntityDefs.IndexOf(good.Name);
         long sum = 0;
-        foreach (var m in _all) sum += m.In.Of(g) + m.Out.Of(g) + m.Taken.Of(g);
+        foreach (var m in _all) sum += m.In.Of(g) + m.Out.Of(g) + m.Taken.Of(g) + (m.ArmGood == g ? m.ArmHas : 0);
         return sum;
     }
 
@@ -512,6 +542,8 @@ public sealed partial class MachineSim
             m.Entity = null;
             m.Status = MachineStatus.Away;
             Abort(m);
+            if (m.ArmHas > 0) m.Out.Add(m.ArmGood, m.ArmHas);
+            (m.ArmGood, m.ArmHas, m.ArmSteps) = (-1, 0, 0);
             if (!Spill(m)) { if (!_homeless.Contains(m)) _homeless.Add(m); }
             else Forget(m);
             return;
@@ -557,11 +589,13 @@ public sealed partial class MachineSim
         _homeless.Remove(m);
     }
 
-    private static void ReadState(Machine m)
+    private void ReadState(Machine m)
     {
         var e = m.Entity!;
         m.SwitchedOn = e.Get(StateKeys.On).Kind == EntityValueKind.None || e.IsOn;
-        var recipes = m.Type!.Recipes;
+        string filter = m.Type!.ArmThere > 0 ? e.Get(StateKeys.Filter).AsText : "";
+        m.Filter = filter.Length > 0 ? _world.EntityDefs.IndexOf(filter) is >= 0 and var good ? good : -2 : -1; // of what there is not, nothing
+        var recipes = m.Type.Recipes;
         string chosen = e.Get(StateKeys.Recipe).AsText;
         m.Wanted = chosen.Length > 0 ? Array.Find(recipes, r => r.Def.Name == chosen) : recipes.Length == 1 ? recipes[0] : null;
     }

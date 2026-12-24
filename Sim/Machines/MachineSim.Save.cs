@@ -10,6 +10,7 @@ namespace Sim;
 //     string run under way or "", int progress, long runs done
 //     ingredients, products, goods in the run: int count, then int name, int number each
 //     int loose units taken in, int loose units to pour out
+//     int goods in the grip of an arm or -1, int how many, int steps left of its way
 //     byte status, string what for
 //   int count, ledgers in order of the names: int name, 4 long
 //
@@ -40,8 +41,11 @@ public sealed partial class MachineSim
         if (_all.Count == 0 && _ledger.Count == 0) return;
         var goods = new GoodsNames(_world.EntityDefs);
         foreach (var m in _all)
+        {
             foreach (var stock in new[] { m.In, m.Out, m.Taken })
                 for (int i = 0; i < stock.Kinds; i++) goods.Note(stock[i].Good);
+            if (m.ArmHas > 0) goods.Note(m.ArmGood);
+        }
         foreach (int good in _ledger.Keys) goods.Note(good);
         goods.Write(w);
 
@@ -67,6 +71,9 @@ public sealed partial class MachineSim
             goods.Write(w, m.Taken);
             w.Write(m.LooseIn);
             w.Write(m.LooseOut);
+            w.Write(m.ArmHas > 0 ? goods.Place(m.ArmGood) : -1);
+            w.Write(m.ArmHas);
+            w.Write(m.ArmSteps);
             w.Write((byte)m.Status);
             w.Write(m.For);
         }
@@ -135,6 +142,12 @@ public sealed partial class MachineSim
             m.LooseIn = r.ReadInt32();
             m.LooseOut = r.ReadInt32();
             Require(m.LooseIn >= 0 && m.LooseOut >= 0, "loose material");
+            int held = r.ReadInt32();
+            Require(held >= -1 && held < goods.Count, "the grip of an arm");
+            m.ArmGood = held < 0 ? -1 : goods.Id(held);
+            m.ArmHas = r.ReadInt32();
+            m.ArmSteps = r.ReadInt32();
+            Require(m.ArmHas is >= 0 and <= EntityStore.MaxCount && (m.ArmHas > 0) == (held >= 0) && m.ArmSteps >= 0, "the grip of an arm");
             byte status = r.ReadByte();
             Require(status <= (byte)MachineStatus.Away, "a status");
             m.Status = (MachineStatus)status;

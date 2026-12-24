@@ -84,6 +84,8 @@ public static class StateKeys
     public const string Count = "count";
     /// <summary>Which of its recipes a machine works by; see <see cref="Machine"/>.</summary>
     public const string Recipe = "recipe";
+    /// <summary>The one kind of goods an arm moves (section 30 of DESIGN.md); without it, whatever is wanted where it puts things.</summary>
+    public const string Filter = "filter";
 }
 
 /// <summary>Something that can be done to an entity of a type, and what it costs the one doing it.</summary>

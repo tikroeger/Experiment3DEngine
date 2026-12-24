@@ -26,6 +26,7 @@ internal static class PlantWorld
         defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("hopper") { BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("chute") { BlocksMovement = true, Verbs = verbs });
+        defs.Add(new EntityDef("arm") { BlocksMovement = true });
         defs.Add(new EntityDef("sofa") { Size = new(2, 1, 1), BlocksMovement = true });
         defs.Add(new EntityDef("picture") { FaceMounted = true });
         return defs;
@@ -90,6 +91,7 @@ internal static class PlantWorld
         m.Add(new MachineDef("box") { Slots = 4 });
         m.Add(new MachineDef("hopper") { Slots = 2, Intake = new BulkPort("coal", new(0, 0, 0), 40), Accepts = new[] { "coal" } });
         m.Add(new MachineDef("chute") { Slots = 2, Outlet = new BulkPort("coal", new(0, 0, -1), 30), Accepts = new[] { "coal" } });
+        m.Add(new MachineDef("arm") { Arm = new ArmDef(new(0, 0, 1), new(0, 0, -1)) { Count = 2, Seconds = 0.6 } });
         DefineBuildings(sim.Building);
     }
 
@@ -101,6 +103,7 @@ internal static class PlantWorld
         b.Add(press with { Name = "wired press", NeedsConnection = true });
         b.Add(new BuildDef("sofa", BuildForm.Stands, "sofa"));
         b.Add(new BuildDef("box", BuildForm.Stands, "box"));
+        b.Add(new BuildDef("arm", BuildForm.Stands, "arm") { Keeps = new[] { StateKeys.Filter } });
         b.Add(new BuildDef("shaft", BuildForm.Pipe, "shaft"));
         b.Add(new BuildDef("steam pipe", BuildForm.Pipe, "steam pipe"));
         b.Add(new BuildDef("block", BuildForm.Block, "brick") { Cost = new GoodsAmount[] { new("ore", 4) } });

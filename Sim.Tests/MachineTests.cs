@@ -253,6 +253,51 @@ public class MachineTests
     }
 
     [Fact]
+    public void Arms_feed_a_machine_from_a_box_and_take_away_what_it_makes()
+    {
+        var sim = New();
+        Entity Put(string what, int x) => sim.Entities.Spawn(what, new(x, 1, 10), what == "arm" ? 1 : 0)!; // arms turned to the east
+        var store = Put("box", 3);
+        Put("arm", 4);
+        var smelter = Put("smelter", 5); // two cells long
+        var last = Put("arm", 7);
+        var end = Put("box", 8);
+        sim.Machines.Put(store, sim.Good("gear"), 3); // nobody wants these
+        sim.Machines.Put(store, sim.Good("ore"), 9);
+        sim.Machines.Put(store, sim.Good("coal"), 30);
+        var swings = new HashSet<double>();
+        for (int i = 0; i < 60; i++)
+        {
+            sim.Steps(1);
+            swings.Add(sim.Machines.All[1].Swing);
+            Assert.Equal((9L, 30L), (All(sim, "ore") + sim.Machines.Ledger(sim.Good("ore")).Used, All(sim, "coal") + sim.Machines.Ledger(sim.Good("coal")).Used));
+        }
+        Assert.Equal(new[] { 0, 1 / 3.0, 2 / 3.0, 1 }, swings.Order());
+        var twin = Load(Bytes(sim));
+        sim.Steps(100);
+        twin.Steps(100);
+        Same(sim, twin);
+        Assert.Equal(9, sim.Machines.CountOf(end, sim.Good("plate")));
+        Assert.Equal(3, sim.Machines.CountOf(store, sim.Good("gear")));
+        Assert.Equal(MachineStatus.Waits, sim.Machines.All[1].Status);
+
+        // With a filter for something else it stands still; and one that is gone drops what it holds.
+        last.Set(StateKeys.Filter, "slag");
+        sim.Machines.Put(store, sim.Good("ore"), 2);
+        sim.Steps(40);
+        Assert.Equal((MachineStatus.Waits, "slag"), (sim.Machines.Of(last)!.Status, sim.Machines.Of(last)!.For));
+        Assert.Equal(2, sim.Machines.CountOf(smelter, sim.Good("plate")));
+        last.Set(StateKeys.Filter, default);
+        sim.Steps(1);
+        Assert.Equal(2, sim.Machines.Of(last)!.Holds);
+        sim.Entities.Remove(end);
+        sim.Steps(5);
+        Assert.Equal((MachineStatus.Blocked, "plate"), (sim.Machines.Of(last)!.Status, sim.Machines.Of(last)!.For));
+        sim.Entities.Remove(last);
+        Assert.Equal(11, All(sim, "plate"));
+    }
+
+    [Fact]
     public void Stacks_split_and_join()
     {
         var sim = New();

@@ -17,7 +17,7 @@ public class MachineRandomTests
         var sim = New();
         Simulation? twin = null;
         var added = new SortedDictionary<string, long> { ["ore"] = 0, ["coal"] = 0, ["plate"] = 0, ["gear"] = 0, ["slag"] = 0 };
-        string[] types = { "press", "smelter", "engine", "box" };
+        string[] types = { "press", "smelter", "engine", "box", "arm" };
         for (int turn = 0; turn < 500; turn++)
         {
             int what = random.Next(14), a = random.Next(1000), b = random.Next(1000), x = random.Next(2, 26), z = random.Next(2, 26);
