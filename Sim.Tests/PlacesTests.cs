@@ -270,4 +270,12 @@ public class PlacesTests
         Assert.Equal(0.0, w.Routes["r"].Points[0].FacingRadians!.Value, 12);
         Assert.Throws<KeyNotFoundException>(() => w.Routes["nowhere"]);
     }
+
+    [Fact]
+    public void TheCellsOfABoxWiderThanTheNumberRangeAreCountedRight()
+    {
+        Assert.Equal(3_000_000_001, new Box3(new(-1_500_000_000, 0, 0), new(1_500_000_000, 0, 0)).CellCount);
+        Assert.Equal(24, new Box3(new(-1, 0, 5), new(0, 2, 8)).CellCount);
+        Assert.Equal(0, new Box3(new(1, 0, 0), new(0, 0, 0)).CellCount);
+    }
 }
