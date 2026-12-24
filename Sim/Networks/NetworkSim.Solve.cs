@@ -42,8 +42,13 @@ public sealed partial class NetworkSim
         Tick++;
         if (_segCount == 0 && _nodes.Count == 0) return;
         _world?.BeginChange();
+        _stepping = true;
         try { StepAll(); }
-        finally { _world?.EndChange(); }
+        finally
+        {
+            EndStep();
+            _world?.EndChange();
+        }
     }
 
     private void StepAll()

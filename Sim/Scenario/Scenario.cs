@@ -474,7 +474,7 @@ public sealed partial class Scenario : INames
         finally { _holding--; }
     }
 
-    // The next event posted is for listeners only (see Waiting.Quiet); taken at once by Post.
+    // The next event posted is for listeners only (see Waiting.Quiet); taken at once by Enqueue.
     private bool _quietNext;
     // What the stages follow when they are next looked at: the allowance of the last event handled
     // since then that was not for listeners only. NothingHandled if no event was handled at all
@@ -483,7 +483,31 @@ public sealed partial class Scenario : INames
     private int _settleRoot = NothingHandled;
     internal const int NothingHandled = -1, OnlyQuiet = -2;
 
+    /// <summary>Puts an event of the simulation in the queue without handling anything: a change of the world is under way.</summary>
+    private void Note(in ScenarioEvent e)
+    {
+        if (!_loading) Enqueue(e);
+        _quietNext = false;
+    }
+
+    /// <summary>What was noted is being told now.</summary>
+    private void HandleNoted()
+    {
+        if (_busy || _loadPending || _loading || _queue.Count == 0) return;
+        _holding++; // see PostFromSim
+        try { End(Begin()); }
+        finally { _holding--; }
+    }
+
     internal void Post(in ScenarioEvent e, object? subject = null)
+    {
+        Enqueue(e, subject);
+        // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)
+        if (_busy || _loadPending || _loading || _queue.Count == 0) return;
+        End(Begin());
+    }
+
+    private void Enqueue(in ScenarioEvent e, object? subject = null)
     {
         int root;
         bool quiet = _quietNext;
@@ -578,9 +602,6 @@ public sealed partial class Scenario : INames
             _rootMoments.Add(MaxMomentsPerStep);
         }
         _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root, Quiet = quiet });
-        // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)
-        if (_busy || _loadPending || _loading) return;
-        End(Begin());
     }
 
     private void Drain()

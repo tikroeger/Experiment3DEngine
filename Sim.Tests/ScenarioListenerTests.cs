@@ -191,4 +191,82 @@ public class ScenarioListenerTests
         }
         Assert.Equal(Play(false), Play(true));
     }
+
+    /// <summary>
+    /// The same with an entity that a handler of the game changes while events are being told: that
+    /// change is noted at once and told later. With rules that follow entities and without.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALogDoesNotChangeWhatAHandlersEntityChangeSetsOff(bool rulesFollowEntities)
+    {
+        string Play(bool log)
+        {
+            var s = ScenarioKit.Flat();
+            var lamp = s.World.Entities.SpawnOnFace("lamp", new(4, 1, 9), Axis.Z)!;
+            var other = s.World.Entities.SpawnOnFace("lamp", new(7, 1, 9), Axis.Z)!;
+            lamp.Set(Scenario.EntityNameKey, "lamp");
+            other.Set(Scenario.EntityNameKey, "other");
+            // The game's own handler, there in both plays: one lamp follows the other, the opposite way.
+            s.World.Entities.StateChanged += (e, key) => { if (e == lamp && key == StateKeys.On) other.Set(StateKeys.On, !lamp.IsOn); };
+            lamp.Set(StateKeys.On, false);
+            other.Set(StateKeys.On, false);
+            s.Scenario.RegisterAction("lamp", (_, _, _) => lamp.Set(StateKeys.On, !lamp.IsOn));
+            s.Scenario.RegisterAction("wait", (sc, _, a) => sc.Clock.Advance(long.Parse(a!)));
+            string follow = rulesFollowEntities ? """,{"name":"seen","on":{"entity":"other","state":"on"},"do":[{"add":"m"}]}""" : "";
+            s.Scenario.LoadJson("""{ "counters":{"n":0,"m":0},"timers":[{"name":"beat","after":"1s","every":"1s","start":true}],"stages":[{"name":"s0","advanceWhen":"n >= 3"},{"name":"s1","advanceWhen":"m >= 2 or n >= 400"},{"name":"s2"}],"triggers":[{"name":"loop","on":{"event":"x"},"do":[{"call":"lamp"},{"add":"n"}]},{"name":"again","on":{"counter":"n"},"if":"n < 2000","do":[{"raise":"x"}]},{"name":"stage","on":{"stage":"*"},"do":[{"call":"lamp"},{"call":"wait","arg":"300"}]}FOLLOW] }""".Replace("FOLLOW", follow));
+            var seen = new List<string>();
+            if (log)
+            {
+                s.Scenario.EventRaised += e => { if (e.Kind == ScenarioEventKind.Entity) seen.Add(e.Name); };
+                s.Scenario.Timers.Fired += _ => { };
+            }
+            for (int i = 0; i < 5; i++) s.Step();
+            // From outside, with nothing else going on: told to the log (if there is one) and nothing more.
+            lamp.Set(StateKeys.On, true);
+            string before = $"{s.Scenario.Objectives.CurrentStage?.Name} n {s.Scenario.State.Counter("n")}";
+            s.Scenario.Raise("x");
+            for (int i = 0; i < 5; i++) s.Step();
+            if (log) Assert.Contains("other.on", seen);
+            var sc = s.Scenario;
+            return $"{before} | {sc.Objectives.CurrentStage?.Name} n {sc.State.Counter("n")} m {sc.State.Counter("m")} ticks {sc.Clock.Ticks} overflows {sc.Overflows} lamps {lamp.IsOn}{other.IsOn} {Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Raw(s.World)))}";
+        }
+        string without = Play(false);
+        Assert.Equal(without, Play(true));
+        Assert.DoesNotContain("| s0 n 0 ", without); // (the loop ran: something happened to compare)
+    }
+
+    /// <summary>Told when a change of the world is told, with only events for listeners waiting: they are told, and nothing else happens.</summary>
+    [Fact]
+    public void AnEntityEventForListenersOnlyIsToldAndNothingElse()
+    {
+        var s = ScenarioKit.Flat();
+        var lamp = s.World.Entities.SpawnOnFace("lamp", new(4, 1, 9), Axis.Z)!;
+        lamp.Set(Scenario.EntityNameKey, "lamp");
+        lamp.Set(StateKeys.On, false);
+        var sc = s.Scenario;
+        s.Zone("hall", new(0, 1, 0), new(8, 3, 8));
+        var a = s.Spawn("a", new(20, 1, 20));
+        sc.LoadJson("""{ "flags":{"f":false},"stages":[{"name":"s0","advanceWhen":"count(hall) > 0"},{"name":"s1"}],"triggers":[{"name":"late","on":{"event":"x"},"do":[{"set":"f","to":true}]}] }""");
+        s.Step();
+        // The stage's condition comes true without an event (the zones are looked at with the step):
+        // it is looked at when something happens, and an event for listeners only is not that.
+        s.Teleport(a, new(2, 1, 2));
+        var seen = new List<string>();
+        sc.EventRaised += e => seen.Add($"{e.Kind} {e.Name}");
+        long fired = 0;
+        sc.Triggers.Fired += (_, _) => fired++;
+        long version = sc.Version;
+        lamp.Set(StateKeys.On, true);
+        Assert.Equal(["Entity lamp.on"], seen);
+        Assert.Equal((0L, 0, "s0"), (fired, sc.QueueCount, sc.Objectives.CurrentStage?.Name));
+        Assert.Equal(version + 1, sc.Version);
+        // A rule about entities added afterwards makes the next such event one like any other.
+        sc.LoadJson("""{ "triggers":[{"name":"on","on":{"entity":"lamp","state":"on"},"do":[{"raise":"x"}]}] }""");
+        lamp.Set(StateKeys.On, false);
+        lamp.Set(StateKeys.On, true);
+        Assert.True(fired >= 2);
+        Assert.Equal("s1", sc.Objectives.CurrentStage?.Name);
+    }
 }

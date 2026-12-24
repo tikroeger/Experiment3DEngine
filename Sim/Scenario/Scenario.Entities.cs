@@ -32,9 +32,18 @@ public sealed partial class Scenario
     private void AttachEntities()
     {
         var entities = Sim.World.Entities;
-        entities.StateChanged += OnEntityState;
-        entities.Moved += OnEntityMoved;
-        entities.Removed += e => PostEntity(e, "removed", -1, 1, null);
+        // Noted when it is done: who set it off, and whose allowance it draws on, is known only
+        // then. Entity events are told once the whole change is made, when the rule that made it
+        // may have ended. Rules run when it is told.
+        entities.Noted += (what, e, key) =>
+        {
+            if (what == World.Event.State) OnEntityState(e, key!);
+            else if (what == World.Event.Moved) OnEntityMoved(e);
+            else if (what == World.Event.Removed) PostEntity(e, "removed", -1, 1, null);
+        };
+        entities.StateChanged += (_, _) => HandleNoted();
+        entities.Moved += _ => HandleNoted();
+        entities.Removed += _ => HandleNoted();
         Sim.Interacted += (agent, e, verb) =>
         {
             if (!EntityEventsWanted) return;
@@ -52,8 +61,9 @@ public sealed partial class Scenario
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
         if (!EntityEventsWanted) return;
+        // Decided now, when the change is noted: it is told later, and must not reach another event in between.
         _quietNext = EntityEventsForListenersOnly;
-        PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
+        Note(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
     }
 
     private void OnEntityState(Entity e, string key)

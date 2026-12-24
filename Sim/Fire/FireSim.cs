@@ -105,14 +105,16 @@ public sealed partial class FireSim
         world.ChangedNow += OnChanged;
         world.TemperatureChangedNow += OnTemperatureChanged;
         world.AmbientChanged += QueueHotCells;
-        world.Entities.BlockingChanged += DouseAround; // a door between sand and a fire
+        world.Entities.BlockingChangedNow += DouseAround; // a door between sand and a fire
         thermal.TableChanged += FindFuels;
-        world.Entities.Added += OnEntityMoved;
-        world.Entities.Moved += OnEntityMoved;
-        world.Entities.Removed += e =>
+        world.Entities.Now += (what, e, _) =>
         {
-            _scorched.Remove(FireTarget.Of(e));
-            _damp.Remove(FireTarget.Of(e));
+            if (what is World.Event.Added or World.Event.Moved) OnEntityMoved(e);
+            else if (what == World.Event.Removed)
+            {
+                _scorched.Remove(FireTarget.Of(e));
+                _damp.Remove(FireTarget.Of(e));
+            }
         };
         world.Reloaded += OnReloaded;
         world.Loaded += () => _nearStale = true; // only now is every burning entity sure to be there

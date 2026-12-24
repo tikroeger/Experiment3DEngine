@@ -39,7 +39,7 @@ public sealed class ThermalSim
         _cursor = new ChunkCursor(world);
         world.ChangedNow += OnWorldChanged;
         // A door or window opened, shut, put in or taken out: the same as a wall changing there.
-        world.Entities.BlockingChanged += OnWorldChanged;
+        world.Entities.BlockingChangedNow += OnWorldChanged;
         world.TemperatureChangedNow += Wake;
         world.Reloaded += OnReloaded;
         _wakeDue = true; // a world built or loaded before this existed; saved state, if any, then replaces the guess

@@ -234,7 +234,19 @@ public sealed partial class Simulation
     /// An order for an entity ends when the entity (its target, or the item to use on it)
     /// is removed from the world: the agent drops the job and stops after the step it is on.
     /// </summary>
-    private void CancelOrdersFor(Entity removed) => TellFailed(TakeOrdersFor(removed));
+    private void CancelOrdersFor(Entity removed)
+    {
+        var taken = TakeOrdersFor(removed);
+        if (taken.Count > 0) _cancelled[removed] = taken;
+    }
+
+    private void TellCancelled(Entity removed)
+    {
+        if (_cancelled.Remove(removed, out var taken)) TellFailed(taken);
+    }
+
+    // Taken already, and told when the removal is.
+    private readonly Dictionary<Entity, List<(Agent Agent, WorkOrder Job, Reason Why)>> _cancelled = new();
 
     /// <summary>Takes the jobs that name an entity from all agents that have one, without telling anybody yet.</summary>
     private List<(Agent Agent, WorkOrder Job, Reason Why)> TakeOrdersFor(Entity removed)
