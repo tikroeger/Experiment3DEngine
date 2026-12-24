@@ -50,6 +50,11 @@ public sealed class Agent
 
     /// <summary>How many cells away a scoop can be thrown, 1 to <see cref="Simulation.MaxThrowReach"/>.</summary>
     public int ThrowReach { get; set; } = 2;
+
+    /// <summary>The faction the agent belongs to (see <see cref="Ai.Factions"/>); 0 is the player's.</summary>
+    public int Team { get; set; }
+    /// <summary>How far the agent's footsteps carry, in metres of sound reach; 0 walks silently. Only heard where NPCs are enabled.</summary>
+    public double FootstepLoudness { get; set; } = 5;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
@@ -337,6 +342,7 @@ public sealed partial class Simulation
             StepAgent(agent);
             if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
         }
+        _npcs?.Step(!turnBased || acting);
 
         if (turnBased)
         {
