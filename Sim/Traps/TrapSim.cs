@@ -47,6 +47,8 @@ public sealed class Trap
     /// <summary>Fresh: its signs have not been looked at yet. Owes: it went off by its signs and has yet to do what it does when they cease.</summary>
     internal bool Holds, Fresh = true, BySigns, Owes;
     internal readonly SortedSet<int> KnownBy = new(), KnownTo = new();
+    /// <summary>Where it is, as long as nothing has moved (see TrapSim.Dangers).</summary>
+    internal Int3[] Cells = Array.Empty<Int3>();
 
     internal bool IsSpent => Def.Uses > 0 && Fired >= Def.Uses;
     internal IReadOnlyList<TrapEffect> Doing => Run == RunKind.Back ? Def.Back : Def.Do;
@@ -81,6 +83,8 @@ public sealed partial class TrapSim
     private readonly Simulation _sim;
     private readonly World _world;
     private readonly SortedDictionary<string, Trap> _traps = new(StringComparer.Ordinal);
+    /// <summary>The same, for every tick.</summary>
+    private readonly List<Trap> _list = new();
     private readonly Queue<Due> _due = new();
     private int _batch;
     private bool _telling, _stepping;
@@ -145,11 +149,18 @@ public sealed partial class TrapSim
             Still(trap);
             trap.Fresh = true;
         }
-        else _traps[def.Name] = trap = new Trap(this, whole);
+        else Enlist(trap = new Trap(this, whole));
         foreach (int team in whole.Known) trap.KnownTo.Add(team);
         _watchStale = _dangerStale = true;
         _dirty.TryAdd(def.Name, -1);
         return trap;
+    }
+
+    private void Enlist(Trap trap)
+    {
+        _traps[trap.Name] = trap;
+        int at = _list.FindIndex(t => string.CompareOrdinal(t.Name, trap.Name) > 0);
+        _list.Insert(at < 0 ? _list.Count : at, trap);
     }
 
     // ---- by hand ----
@@ -236,6 +247,7 @@ public sealed partial class TrapSim
     private void Reset()
     {
         _traps.Clear();
+        _list.Clear();
         _due.Clear();
         _batch = 0;
         _dirty.Clear();
@@ -258,9 +270,9 @@ public sealed partial class TrapSim
             try
             {
                 Sense(beat: (_sim.Time + t) % Simulation.MaterialInterval == 0);
-                foreach (var trap in _traps.Values) Pass(trap);
+                foreach (var trap in _list) Pass(trap);
                 LookAtSigns();
-                foreach (var trap in _traps.Values) Begin(trap);
+                foreach (var trap in _list) Begin(trap);
                 Last();
             }
             finally

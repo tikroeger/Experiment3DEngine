@@ -112,8 +112,9 @@ public sealed partial class TrapSim
         {
             try { what(c); }
             catch (Exception e) { World.Note(e, ref errors); }
-            if (_world.LoadCount != loads) break;
+            if (_world.LoadCount != loads) goto Out;
         }
+        Out:
         World.Throw(errors);
     }
 

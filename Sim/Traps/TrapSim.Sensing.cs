@@ -21,7 +21,8 @@ public sealed partial class TrapSim
         public int Who;
     }
 
-    private readonly SortedDictionary<int, Sensor> _sensors = new();
+    /// <summary>By id.</summary>
+    private readonly List<Sensor> _sensors = new();
     private readonly Dictionary<Int3, List<Sensor>> _bySpot = new();
     private bool _sensorsStale = true, _thingsStale = true;
     /// <summary>What flew through a wire since the last step, and whose doing that was.</summary>
@@ -47,11 +48,14 @@ public sealed partial class TrapSim
             _thingsStale = true;
         }
         if (_traps.Count == 0) return;
+        bool stale = _watchStale;
         Watch();
         int by = _world.Acting?.Id ?? (what == World.Event.Moved && e.Placement == EntityPlacement.Held ? e.HolderId : -1);
         string? before = _handles.GetValueOrDefault(e.Id) ?? (what == World.Event.Removed ? Scenario.HandleOf(e) : null), now = what == World.Event.Removed ? null : Scenario.HandleOf(e);
         if (now != null && !_watched.ContainsKey(now)) now = null;
         if (before != null && !_watched.ContainsKey(before)) before = null;
+        if (stale && what == World.Event.State && key == Scenario.EntityNameKey)
+            foreach (var trap in _list) _dirty.TryAdd(trap.Name, by); // whose it was is not known any more
         if (before != now)
         {
             if (before != null)
@@ -131,7 +135,7 @@ public sealed partial class TrapSim
         {
             if (e.Def.Senses == null || e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face)) continue;
             var sensor = new Sensor(e);
-            _sensors[e.Id] = sensor;
+            _sensors.Add(sensor);
             Spots(e, sensor.Spots);
             foreach (var c in sensor.Spots)
             {
@@ -175,7 +179,7 @@ public sealed partial class TrapSim
         _thingsStale = false;
         var store = _world.Entities;
         var seen = new HashSet<int>();
-        foreach (var sensor in _sensors.Values)
+        foreach (var sensor in _sensors)
         {
             sensor.ThingWeight = 0;
             sensor.Things = false;
@@ -199,14 +203,16 @@ public sealed partial class TrapSim
         if (_sensors.Count > 0)
         {
             Weigh();
-            foreach (var sensor in _sensors.Values) (sensor.Bodies, sensor.People, sensor.Who) = (0, false, -1);
-            foreach (var agent in _sim.Agents)
+            foreach (var sensor in _sensors) (sensor.Bodies, sensor.People, sensor.Who) = (0, false, -1);
+            var agents = _sim.Agents;
+            for (int i = 0; i < agents.Count; i++)
             {
+                var agent = agents[i];
                 if (!agent.Present) continue;
                 Feel(agent, agent.Cell, head: false);
                 Feel(agent, agent.Cell + Int3.Up, head: true);
             }
-            foreach (var (id, sensor) in _sensors)
+            foreach (var sensor in _sensors)
             {
                 var (e, rules) = (sensor.Entity, sensor.Rules);
                 bool was = e.IsOn;
@@ -218,15 +224,22 @@ public sealed partial class TrapSim
                 if (rules.Crossed && !on)
                 {
                     on = sensor.People || sensor.Things;
-                    if (!on && _crossed.TryGetValue(id, out int by)) (on, who) = (true, by);
+                    if (!on && _crossed.TryGetValue(e.Id, out int by)) (on, who) = (true, by);
                 }
-                if (rules.Light is { } level && !on) on = beat ? sensor.Spots.Exists(c => _sim.Lights.LightAt(c) >= (own > 0 ? own : level)) : was && rules is { Weight: null, Crossed: false };
+                if (rules.Light is { } level && !on) on = beat ? IsLit(sensor, own > 0 ? own : level) : was && rules is { Weight: null, Crossed: false };
                 if (on != was)
                     using (_world.As(who >= 0 ? _sim.AgentById(who) : null)) e.Set(StateKeys.On, on);
             }
         }
         _crossed.Clear();
         if (beat) Look();
+    }
+
+    private bool IsLit(Sensor sensor, double level)
+    {
+        foreach (var c in sensor.Spots)
+            if (_sim.Lights.LightAt(c) >= level) return true;
+        return false;
     }
 
     private void Feel(Agent agent, Int3 cell, bool head)

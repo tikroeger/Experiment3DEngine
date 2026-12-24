@@ -85,7 +85,7 @@ public sealed partial class TrapSim
             {
                 var trap = new Trap(this, def);
                 fill(trap);
-                _traps[def.Name] = trap;
+                Enlist(trap);
             }
             foreach (var (trap, by) in s.Dirty) _dirty[trap] = by;
             foreach (var (id, by) in s.Crossed) _crossed[id] = by;

@@ -73,7 +73,8 @@ public sealed partial class TrapSim
     private bool Sees(Agent agent, Trap trap, double within)
     {
         var eye = Perception.EyePosition(agent);
-        foreach (var c in CellsOf(trap))
+        Dangers();
+        foreach (var c in trap.Cells)
             if (eye.DistanceTo(Vec3d.CentreOf(c)) <= within && Perception.CanSeeCell(_world, eye, c)) return true;
         return false;
     }
@@ -81,11 +82,12 @@ public sealed partial class TrapSim
     /// <summary>Traps that are found by seeing them from near by.</summary>
     private void Look()
     {
-        foreach (var trap in _traps.Values)
+        var agents = _sim.Agents; // (by index: an enumerator for every trap and tick would be a good deal of memory)
+        foreach (var trap in _list)
         {
             if (trap.Def is not { Hidden: true, Notice: > 0 } || trap.Marked) continue;
-            foreach (var agent in _sim.Agents)
-                if (agent.Present && !Knows(agent, trap) && Sees(agent, trap, trap.Def.Notice)) Reveal(trap, agent);
+            for (int i = 0; i < agents.Count; i++)
+                if (agents[i] is { Present: true } agent && !Knows(agent, trap) && Sees(agent, trap, trap.Def.Notice)) Reveal(trap, agent);
         }
     }
 
@@ -94,7 +96,12 @@ public sealed partial class TrapSim
     /// <summary>The cells of a trap: what sets it off by weight or by crossing, and its <see cref="TrapDef.Area"/>. For marking them.</summary>
     public IReadOnlyList<Int3> CellsOf(Trap trap)
     {
-        Watch();
+        Dangers();
+        return trap.Cells;
+    }
+
+    private List<Int3> FindCells(Trap trap)
+    {
         var cells = new List<Int3>();
         foreach (var sign in trap.Def.When)
         {
@@ -112,10 +119,12 @@ public sealed partial class TrapSim
         if (!_dangerStale) return;
         _dangerStale = false;
         _danger.Clear();
-        foreach (var trap in _traps.Values)
+        Watch();
+        foreach (var trap in _list)
         {
+            trap.Cells = FindCells(trap).ToArray();
             if (trap.Def.Avoid == 0) continue;
-            foreach (var c in CellsOf(trap))
+            foreach (var c in trap.Cells)
             {
                 if (!_danger.TryGetValue(c, out var list)) _danger[c] = list = new List<Trap>();
                 if (!list.Contains(trap)) list.Add(trap);

@@ -459,6 +459,31 @@ public class TrapTests
         Assert.Equal((new Int3(14, 1, 3), 0), (a.Cell, trap.Fired));
     }
 
+    [Fact]
+    public void After_a_load_a_plate_that_is_renamed_still_releases_what_it_held()
+    {
+        var sim = New();
+        var plate = Put(sim, "plate", new(3, 1, 3), "p");
+        Put(sim, "anvil", new(3, 1, 3));
+        Put(sim, "anvil", new(3, 1, 3));
+        sim.Traps.Add(Def("trap t when=p\nwait 1t\nback\nnoise 1,1,1 loudness=3\nend"));
+        plate.Set(TrapSim.SensesKey, 99);
+        sim.Step();
+        plate.Set(TrapSim.SensesKey, 40);
+        Run(sim, 5);
+        Assert.True(sim.Traps.Find("t")!.SignsHold);
+        var world = Room();
+        var again = new Simulation(world);
+        WorldSerializer.LoadInto(world, new MemoryStream(FlightTests.Bytes(sim.World)));
+        foreach (var s in new[] { sim, again })
+        {
+            s.Entities.Get(plate.Id)!.Set("name", "q");
+            Run(s, 2);
+            Assert.False(s.Traps.Find("t")!.SignsHold);
+        }
+        Assert.Equal(FlightTests.Bytes(sim.World), FlightTests.Bytes(world));
+    }
+
     // ---- turn-based mode ----
 
     [Fact]

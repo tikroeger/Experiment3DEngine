@@ -40,7 +40,7 @@ public class TrapLevelTests
           drop stone @shaft
         end
 
-        trap gate when=p2
+        trap gate when=p2 avoid=0
           set gate open=true
         back
           set gate open=false

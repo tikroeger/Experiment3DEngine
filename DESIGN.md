@@ -1067,7 +1067,7 @@ trap darts when=p1 delay=0.2s reset=2s hidden=true notice=2 data.find=12
   noise 8,1,6 loudness=10
 end
 
-trap gate when=p2,p3 need=all
+trap gate when=p2,p3 need=all avoid=0
   set gate open=true
 back
   set gate open=false
@@ -1083,7 +1083,7 @@ end
 | `every=`, `phase=` | a rhythm, while the signs hold, or always without signs; and when it begins |
 | `armed=false` | has to be armed first |
 | `hidden=true`, `notice=`, `known=` | nobody knows it; found by whoever sees it from so many metres; teams that know it |
-| `area=`, `avoid=` | dangerous cells besides those of the signs; what a way round is worth in cells per dangerous cell (50), or `never` |
+| `area=`, `avoid=` | dangerous cells besides those of the signs; what a way round is worth in cells per dangerous cell (50), or `never`, or 0 for what is no danger: without it people also walk round a plate that opens a door |
 | `at=` | further entities it can be disarmed at |
 | `data.<key>=` | for the game: how hard to find, how hard to disarm |
 
