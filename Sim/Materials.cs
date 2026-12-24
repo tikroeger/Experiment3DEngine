@@ -185,6 +185,30 @@ public sealed class MaterialTable
         return id;
     }
 
+    /// <summary>
+    /// Puts a changed definition in the place of the one with the same name, keeping its id.
+    /// For setting a table up (a level adjusting how steep its sand lies), not for a running
+    /// simulation. The kind cannot change: cells already hold the material in its layer.
+    /// </summary>
+    public void Override(MaterialDef def)
+    {
+        if (!_byName.TryGetValue(def.Name, out ushort id) || id == Air)
+            throw new ArgumentException($"There is no material '{def.Name}' to override");
+        if (_defs[id].Kind != def.Kind)
+            throw new ArgumentException($"Material '{def.Name}' is {_defs[id].Kind} and cannot become {def.Kind}");
+        _defs[id] = def;
+    }
+
+    /// <summary>Takes back the materials added last, down to a count: for undoing a setup that failed half-way, before anything uses them.</summary>
+    internal void RemoveFrom(int count)
+    {
+        for (int i = _defs.Count - 1; i >= count && i > Air; i--)
+        {
+            _byName.Remove(_defs[i].Name);
+            _defs.RemoveAt(i);
+        }
+    }
+
     public ushort Id(string name) => _byName[name];
     public bool TryId(string name, out ushort id) => _byName.TryGetValue(name, out id);
 
