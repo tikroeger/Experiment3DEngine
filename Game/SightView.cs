@@ -196,12 +196,11 @@ public partial class SightView : Node3D
     /// <summary>Snow under a cone that keeps its cells: one cone per frame at most is painted anew.</summary>
     private void UpdateGround()
     {
+        // The one that has waited longest, so that with many of them all get their turn.
+        Cone? due = null;
         foreach (var cone in _cones.Values)
-            if (cone.Shown && cone.Ground != _ground && _time - cone.GroundTime >= GroundInterval)
-            {
-                Repaint(cone);
-                return;
-            }
+            if (cone.Shown && cone.Ground != _ground && _time - cone.GroundTime >= GroundInterval && (due == null || cone.GroundTime < due.GroundTime)) due = cone;
+        if (due != null) Repaint(due);
     }
 
     private void Repaint(Cone cone)
