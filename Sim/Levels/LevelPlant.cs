@@ -12,14 +12,15 @@ namespace Sim.Levels;
 /// <item><c>object site 3,1,4 facing=e what=press</c> is a plan people have to carry out, for the thing the <see cref="Builder"/> knows by that name,
 /// with <c>player=2</c>, <c>priority=5</c>, what has been <c>brought=plate:3</c>, and <c>recipe=</c>, <c>on=</c> for the machine it will be.</item>
 /// </list>
-/// All of it turns with a prefab.
+/// All of it turns with a prefab. An object of another reader goes to the factories given to <see cref="Spawn"/>, also one that is
+/// called like a kind of the networks but says its kind itself: <c>object pipe 3,1,4 kind=steam_pipe</c> is not a run of the kind "pipe".
 /// </summary>
 public static class LevelPlant
 {
     private const string Stock = "stock", Damage = "damage";
 
-    /// <summary>Builds what it knows of the objects of a level, in the order they are listed, and returns the others. Throws <see cref="InvalidOperationException"/>, naming the object, if one is impossible.</summary>
-    public static List<LevelObject> Spawn(Simulation sim, Level level, Action<LevelObject, Entity>? made = null)
+    /// <summary>Builds what it knows of the objects of a level, in the order they are listed, hands the others to <paramref name="others"/> in their turn, and returns those nobody knows. Throws <see cref="InvalidOperationException"/>, naming the object, if one is impossible.</summary>
+    public static List<LevelObject> Spawn(Simulation sim, Level level, Action<LevelObject, Entity>? made = null, LevelObjectFactories? others = null)
     {
         if (sim.World != level.World) throw new ArgumentException("The simulation is not one of the level's world", nameof(sim));
         var rest = new List<LevelObject>();
@@ -32,9 +33,9 @@ public static class LevelPlant
                 var entity = SpawnOne(sim, obj);
                 if (entity.Alive) made?.Invoke(obj, entity);
             }
-            else if (sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
+            else if (!obj.Data.ContainsKey("kind") && sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
             else if (obj.Type == "site" && sim.BuildingIfAny is { } building) Plan(building, obj, level.World);
-            else rest.Add(obj);
+            else if (others?.TryBuild(level, obj) != true) rest.Add(obj);
         }
         return rest;
     }
