@@ -31,9 +31,9 @@ public sealed partial class Simulation
     /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
     /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
     /// what the others do meanwhile, what of a turn or round is still to come, how long one has waited for an ally; jobs by name in place of the two kinds there were.
-    /// 3: what a job costs, where that is settled with the order.
+    /// 3: what a job costs, where that is settled with the order. 4: how easily an agent is seen and heard.
     /// </summary>
-    internal const int AgentStateVersion = 3;
+    internal const int AgentStateVersion = 4;
 
     /// <summary>
     /// Raised after agents and turn state were replaced by loading a save, also when the save
@@ -143,6 +143,9 @@ public sealed partial class Simulation
                 w.Write(interact.With?.Id ?? 0);
             }
             else w.Write((byte)0);
+            if (version < 4) continue;
+            w.Write(a.Visibility);
+            w.Write(a.Loudness);
         }
     }
 
@@ -306,6 +309,7 @@ public sealed partial class Simulation
         public int ShovelSize, ThrowReach, MaxActionPoints, ActionPoints, Initiative, WadeBonus, CarrySlots;
         public double ShovelSeconds, CarryCapacity, WorkTimer;
         public SavedJob? Job;
+        public double Visibility = 1, Loudness = 1;
     }
 
     private static int ReadCount(BinaryReader r, int min = 0)
@@ -337,6 +341,7 @@ public sealed partial class Simulation
         foreach (var agent in gone) agent.Gone = true;
         Factions.Restore(new Ai.Factions().Capture());
         foreach (var agent in gone) _npcs?.Remove(agent);
+        RefreshCarried();
 
         if (Mode != before) ModeChanged?.Invoke(Mode);
         AgentsRestored?.Invoke();
@@ -454,6 +459,11 @@ public sealed partial class Simulation
 
             a.WorkTimer = r.ReadDouble();
             a.Job = ReadJob(r, version);
+            if (version >= 4)
+            {
+                (a.Visibility, a.Loudness) = (r.ReadDouble(), r.ReadDouble());
+                if (!Agent.IsFactor(a.Visibility) || !Agent.IsFactor(a.Loudness)) throw Damaged("how easily an agent is seen or heard");
+            }
             saved.Add(a);
         }
         // See EndTurn: one for each agent in the order, or that will be in that of the first round.
@@ -515,10 +525,13 @@ public sealed partial class Simulation
                 a.CarryCapacity = from.CarryCapacity;
                 a.WorkTimer = from.WorkTimer;
                 a.Work = from.Job?.Restore(World.Entities);
+                a.Visibility = from.Visibility;
+                a.Loudness = from.Loudness;
             }
 
             foreach (var gone in held.Values) gone.Gone = true;
             foreach (var gone in held.Values) _npcs?.AgentDropped(gone);
+            RefreshCarried();
 
             _order.Clear();
             foreach (int id in orderIds) _order.Add(AgentById(id)!);

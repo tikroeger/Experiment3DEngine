@@ -164,7 +164,7 @@ public class NpcReview3Tests(ITestOutputHelper o)
     [Fact] public void ATurnWithAPassingNpcAndAFileFromAnEarlierDraftOfTheBranch()
     {
         var (sim, npcs, g) = Flat(); npcs.Add(Put(sim, g, new(3, 1, 5)), new NpcArchetype { Name = "k", Behaviours = new Behaviour[] { new Idle() } }); Run(sim, 5);
-        var blocks = sim.World.CollectState(); int at = blocks.FindIndex(b => b.Key == "npcs"); var bytes = (byte[])blocks[at].Bytes.Clone(); int f; using (var ms = new MemoryStream()) { using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, true)) sim.Factions.Capture().Write(w); f = (int)ms.Length; }
+        var blocks = sim.World.CollectState(); int at = blocks.FindIndex(b => b.Key == "npcs"); var (_, bytes) = npcs.BlockInLayout(4); int f; using (var ms = new MemoryStream()) { using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, true)) sim.Factions.Capture().Write(w); f = (int)ms.Length; }
         int turn = f + 4 + 4 + 4 + 2 + 8 + 8 + 8 + 8 + 1; BitConverter.GetBytes(-1).CopyTo(bytes, turn); BitConverter.GetBytes(0).CopyTo(bytes, turn + 4); blocks[at] = ("npcs", 3, bytes);
         var e = Record.Exception(() => sim.World.PrepareState(blocks)); Say($"block 3 as the first draft wrote its turn numbers: {e?.Message}"); Assert.IsType<InvalidDataException>(e);
     }

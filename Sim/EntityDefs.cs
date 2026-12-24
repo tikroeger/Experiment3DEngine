@@ -119,7 +119,7 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? HeatConductivity { get; init; }
 
-    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world (and switched on, if it has an "on" state); 0 for none. See <see cref="Simulation.Lights"/>.</summary>
+    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world or carried in hand (and switched on, if it has an "on" state); 0 for none. In a bag it is dark. See <see cref="Simulation.Lights"/>.</summary>
     public int LightRadius { get; init; }
     /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>
     public byte LightIntensity { get; init; } = 255;
@@ -133,6 +133,17 @@ public sealed record EntityDef(string Name)
 
     public bool Carriable { get; init; }
     public double Weight { get; init; }
+    /// <summary>
+    /// How much easier (above 1) or harder (below 1) to see it makes whoever carries it in hand: a
+    /// bright banner, a cloak. Inside a bag it makes no difference. See <see cref="Simulation.VisibilityOf"/>.
+    /// </summary>
+    public double CarriedVisibility { get => _carriedVisibility; init => _carriedVisibility = Agent.Factor(value, nameof(CarriedVisibility)); }
+    /// <summary>
+    /// How much louder (above 1) or quieter (below 1) it makes whoever carries it, in hand or in a
+    /// bag: a sack that clatters. See <see cref="Simulation.LoudnessOf"/>.
+    /// </summary>
+    public double CarriedLoudness { get => _carriedLoudness; init => _carriedLoudness = Agent.Factor(value, nameof(CarriedLoudness)); }
+    private readonly double _carriedVisibility = 1, _carriedLoudness = 1;
 
     /// <summary>How many items it holds; 0 means it is not a container.</summary>
     public int Slots { get; init; }

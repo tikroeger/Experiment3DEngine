@@ -1,0 +1,267 @@
+namespace Sim.Ai;
+
+/// <summary>
+/// How an NPC passes on what it knows to be out of order (<see cref="NpcBrain.Expect"/>) to its
+/// team. The means can be combined. One that has none of them, <c>new Telling()</c>, is told
+/// things but tells nobody itself, unless the game does it for it (<see cref="NpcDirector.Tell"/>).
+/// </summary>
+public sealed record Telling
+{
+    /// <summary>The simplest: everybody on the team who is in charge of itself knows at once, wherever it is.</summary>
+    public static readonly Telling ByRadio = new() { AtOnce = true };
+
+    /// <summary>Calls out what it finds; team-mates who hear it know.</summary>
+    public static Telling ByShout(double loudness = 15) => new() { ShoutLoudness = loudness };
+
+    /// <summary>Tells team-mates it comes near, and hears from them what they know.</summary>
+    public static Telling OnMeeting(double metres = 3) => new() { MeetingRange = metres };
+
+    /// <summary>All of the team know the moment this one does.</summary>
+    public bool AtOnce { get; init; }
+
+    /// <summary>
+    /// On finding something out of order the NPC calls out this loud, in metres of reach (a
+    /// <see cref="NoiseKind.Report"/>); whoever of its team hears that knows all this one knows. 0: does not.
+    /// </summary>
+    public double ShoutLoudness
+    {
+        get => _shoutLoudness;
+        init => _shoutLoudness = Numbers.Loudness(value, nameof(ShoutLoudness));
+    }
+    private readonly double _shoutLoudness;
+
+    /// <summary>
+    /// At every look the NPC exchanges with each team-mate within this many metres, with a
+    /// clear line between them, what both of them know. 0: does not.
+    /// </summary>
+    public double MeetingRange
+    {
+        get => _meetingRange;
+        init => _meetingRange = Numbers.Finite(value, nameof(MeetingRange));
+    }
+    private readonly double _meetingRange;
+}
+
+/// <summary>
+/// What an NPC knows about one thing it expects or was told of: is it out of order, and as of when.
+/// </summary>
+internal sealed class Known(string name)
+{
+    public string Name { get; } = name;
+    public bool Broken;
+    /// <summary>
+    /// The director's clock when somebody last saw it so, this NPC or whoever the news came from. Of two
+    /// who say different things the one who looked later is right. -1: not noted (<see cref="NpcArchetype.Tells"/> is null).
+    /// </summary>
+    public long Seen = -1;
+}
+
+// Shared knowledge. Each NPC keeps what it knows for itself, with the time it was seen; telling
+// means that the listener takes over whatever is newer than its own. There is no store of the
+// team's: what nobody was told nobody knows, and a guard knocked out before it could tell
+// takes it along. News that a thing is in order again travels like the news that it is not.
+//
+// Everything that is told is in place before the first event about it is raised, so a game
+// saved in one of the events loses nothing of it.
+public sealed partial class NpcDirector
+{
+    /// <summary>
+    /// An NPC was told by a team-mate what it did not know: who was told, who told it, the
+    /// <see cref="Expectation.Name"/>, and whether it is out of order (true) or in order again
+    /// (false). <see cref="ExpectationBroken"/> is not raised for it.
+    /// </summary>
+    public event Action<Agent, Agent, string, bool>? NewsTold;
+
+    /// <summary>
+    /// One NPC tells another all it knows about what is and is not in order: for means of the
+    /// game's own (a telephone, a note, a report to the chief). Works wherever both are and whatever state they are in.
+    /// Returns how much of it was news. Nothing is told by or to an NPC whose archetype
+    /// <see cref="NpcArchetype.Tells"/> is null.
+    /// </summary>
+    public int Tell(Agent from, Agent to)
+    {
+        if (from == to || BrainOf(from) is not { Archetype.Tells: not null } teller || BrainOf(to) is not { Archetype.Tells: not null } listener) return 0;
+        List<News>? news = null;
+        Merge(teller, listener, ref news);
+        RaiseTold(news);
+        return news?.Count ?? 0;
+    }
+
+    internal readonly record struct News(NpcBrain To, Agent From, string Name, bool Broken);
+
+    private static bool CanBeTold(NpcBrain from, NpcBrain mate) =>
+        mate != from && mate.Agent.Team == from.Agent.Team && mate.Archetype.Tells != null;
+
+    /// <summary>The listener takes over what the other has seen, or heard of, later than it has itself.</summary>
+    private static void Merge(NpcBrain from, NpcBrain to, ref List<News>? news)
+    {
+        // Both lists are in order of name.
+        var theirs = from.Knowledge;
+        for (int i = 0, at = 0; i < theirs.Count; i++)
+        {
+            var k = theirs[i];
+            if (k.Seen < 0) continue;
+            if (to.Learn(k.Name, k.Broken, k.Seen, evenIfAsOld: false, ref at)) (news ??= new()).Add(new News(to, from.Agent, k.Name, k.Broken));
+        }
+    }
+
+    /// <summary>
+    /// What an NPC has just seen for itself goes out by the means it has. Changes what others
+    /// know, and queues the shout, but raises nothing yet: <see cref="RaiseTold"/> and the noise returned are the caller's to raise.
+    /// </summary>
+    internal (List<News>? News, Noise? Shout) PassOn(NpcBrain from, Known seen, Int3 cell)
+    {
+        if (from.Archetype.Tells is not { } by) return default;
+        List<News>? news = null;
+        if (by.AtOnce)
+            foreach (var mate in _brains)
+            {
+                if (!CanBeTold(from, mate)) continue;
+                int at = 0;
+                if (!mate.Driven) mate.UpToDateWith = -1; // catches up when it is itself again
+                else if (mate.Learn(seen.Name, seen.Broken, seen.Seen, evenIfAsOld: true, ref at)) (news ??= new()).Add(new News(mate, from.Agent, seen.Name, seen.Broken));
+            }
+        if (!seen.Broken || !(by.ShoutLoudness > 0)) return (news, null);
+        var me = from.Agent;
+        var shout = new Noise(new Vec3d(me.X, me.Y + Perception.EyeHeight, me.Z), by.ShoutLoudness, NoiseKind.Report, me, About: cell);
+        Enqueue(shout);
+        return (news, shout);
+    }
+
+    /// <summary>Part of a look: what an NPC hears from its team without anybody having to call out.</summary>
+    internal void HearNews(NpcBrain brain)
+    {
+        if (brain.Archetype.Tells is not { } by) return;
+        List<News>? news = null;
+        int team = brain.Agent.Team;
+        if (brain.UpToDateWith != team)
+        {
+            // New on the team, or was not itself for a while: over the radio it gets, and says, what was missed.
+            brain.UpToDateWith = team;
+            foreach (var mate in _brains)
+            {
+                if (!CanBeTold(brain, mate) || !mate.Driven) continue;
+                if (mate.Archetype.Tells!.AtOnce) Merge(mate, brain, ref news);
+                if (by.AtOnce) Merge(brain, mate, ref news);
+            }
+        }
+        if (by.MeetingRange > 0)
+            foreach (var mate in _brains)
+            {
+                if (!CanBeTold(brain, mate) || !mate.Driven || brain.DistanceTo(mate.Agent) > by.MeetingRange) continue;
+                if (!Perception.HasLineOfSight(Sim.World, Perception.EyePosition(brain.Agent), Perception.EyePosition(mate.Agent))) continue;
+                Merge(mate, brain, ref news);
+                Merge(brain, mate, ref news);
+            }
+        RaiseTold(news);
+    }
+
+    /// <summary>A team-mate's call: whoever hears it knows what the caller knows.</summary>
+    internal void HearReport(NpcBrain brain, in Noise noise, double loudness)
+    {
+        List<News>? news = null;
+        if (noise.Source is { } source && BrainOf(source) is { } teller) Merge(teller, brain, ref news);
+        int world = _world;
+        RaiseHeard(brain.Agent, noise, loudness);
+        if (world == _world) RaiseTold(news);
+    }
+
+    internal void RaiseTold(List<News>? news)
+    {
+        if (news == null) return;
+        int world = _world;
+        foreach (var (to, from, name, broken) in news)
+        {
+            if (world != _world) return; // a handler loaded a file
+            if (!to.Removed) NewsTold?.Invoke(to.Agent, from, name, broken);
+        }
+    }
+
+    internal int WorldSerial => _world;
+}
+
+public sealed partial class NpcBrain
+{
+    /// <summary>What the NPC knows about things it expects, or was told of, in order of name.</summary>
+    private readonly List<Known> _known = new();
+    internal IReadOnlyList<Known> Knowledge => _known;
+
+    /// <summary>The team whose news it has kept up with; -1 when it may have missed something (<see cref="Telling.AtOnce"/>).</summary>
+    internal int UpToDateWith = -1;
+
+    /// <summary>
+    /// Does the NPC know that something is out of order: has it noticed it itself, or was it told?
+    /// By the <see cref="Expectation.Name"/>, which need not be one it was given itself.
+    /// </summary>
+    public bool KnowsBroken(string name)
+    {
+        int i = IndexOfKnown(name);
+        return i >= 0 && _known[i].Broken;
+    }
+
+    /// <summary>Place of a name in the list, or ~ of where it belongs.</summary>
+    private int IndexOfKnown(string name, int from = 0)
+    {
+        int low = from, high = _known.Count - 1;
+        while (low <= high)
+        {
+            int mid = (low + high) >> 1, order = string.CompareOrdinal(_known[mid].Name, name);
+            if (order == 0) return mid;
+            if (order < 0) low = mid + 1; else high = mid - 1;
+        }
+        return ~low;
+    }
+
+    private Known KnownOf(string name, int from = 0) => KnownOf(name, from, out _);
+
+    private Known KnownOf(string name, int from, out int at)
+    {
+        at = IndexOfKnown(name, from);
+        if (at >= 0) return _known[at];
+        at = ~at;
+        var known = new Known(name);
+        _known.Insert(at, known);
+        return known;
+    }
+
+    /// <summary>Takes over what somebody else has seen, if it is newer. True if that makes a difference. <paramref name="at"/>: where in the list to look from, for names in order.</summary>
+    internal bool Learn(string name, bool broken, long seen, bool evenIfAsOld, ref int at)
+    {
+        var mine = KnownOf(name, at, out at);
+        if (evenIfAsOld ? seen < mine.Seen : seen <= mine.Seen) return false;
+        bool news = mine.Broken != broken;
+        (mine.Broken, mine.Seen) = (broken, seen);
+        return news;
+    }
+
+    /// <summary>Forgets all of it; the expectations themselves stay.</summary>
+    private void ForgetKnowledge()
+    {
+        _known.Clear();
+        UpToDateWith = -1;
+        foreach (var e in _expectations)
+        {
+            e.Known = KnownOf(e.Name);
+        }
+    }
+
+    /// <summary>What a save has to hold of it: whatever is known to be out of order, or as of when it was seen in order.</summary>
+    internal List<(string Name, bool Broken, long Seen)> KnowledgeToSave()
+    {
+        var list = new List<(string, bool, long)>();
+        foreach (var k in _known)
+            if (k.Broken || k.Seen >= 0) list.Add((k.Name, k.Broken, k.Seen));
+        return list;
+    }
+
+    internal void RestoreKnowledge(List<(string Name, bool Broken, long Seen)> saved, int upToDateWith)
+    {
+        ForgetKnowledge();
+        foreach (var (name, broken, seen) in saved)
+        {
+            var k = KnownOf(name);
+            (k.Broken, k.Seen) = (broken, seen);
+        }
+        UpToDateWith = upToDateWith;
+    }
+}
