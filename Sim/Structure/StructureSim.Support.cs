@@ -520,13 +520,17 @@ public sealed partial class StructureSim
         if (_passDue.Count == 0) return;
         _passDue.Sort(static (a, b) => a.Due != b.Due ? a.Due.CompareTo(b.Due) : a.Piece.CompareTo(b.Piece));
         var falling = _passDue.Count > _maxCollapses ? _passDue.GetRange(0, _maxCollapses) : _passDue.ToList();
+        List<Exception>? errors = null; // a handler that fails does not hold up the others
         foreach (var (_, piece) in falling)
         {
             if (!_unstable.ContainsKey(piece)) continue; // a handler dealt with it
             var (mat, shape) = Read(piece);
             if (mat == MaterialTable.Air) _unstable.Remove(piece);
-            else BreakPiece(piece, mat, shape, BreakCause.Collapse, DamageKind.Blunt);
-            if (resets != _resets) return;
+            else
+                try { BreakPiece(piece, mat, shape, BreakCause.Collapse, DamageKind.Blunt); }
+                catch (Exception e) { World.Note(e, ref errors); }
+            if (resets != _resets) break;
         }
+        World.Throw(errors);
     }
 }

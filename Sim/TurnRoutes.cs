@@ -68,10 +68,13 @@ public sealed class TurnRoutes
     /// </summary>
     public bool Search(Int3 goal, int cells = int.MaxValue)
     {
-        if (_settled.Contains(goal) || Exhausted) return true;
+        if (_settled.Contains(goal) || Exhausted || CannotStand(goal)) return true;
         Run(int.MaxValue, new[] { goal }, MaxCells, cells);
         return _settled.Contains(goal) || Exhausted;
     }
+
+    /// <summary>No route ends there, so there is no need to search the whole level for one. (The start may be snowed in deeper.)</summary>
+    private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus);
 
     private bool Exhausted => _open.Count == 0 || _settled.Count >= MaxCells;
 
