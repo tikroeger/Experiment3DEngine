@@ -68,8 +68,8 @@ public abstract class SnowLevel
 
     protected static MaterialTable CreateMaterials()
     {
-        // Melting snow seeps away here. As real water it would stand on the snow below it and
-        // turn the garden into a lake.
+        // Melting snow seeps away here. Real water has nowhere to drain in these levels: after one
+        // day of thaw it stands in house and garden and nobody gets out.
         var t = new MaterialTable();
         var standard = MaterialTable.CreateDefault();
         for (ushort id = 1; id < standard.Count; id++)

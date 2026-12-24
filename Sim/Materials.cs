@@ -101,6 +101,14 @@ public sealed record MaterialDef(
     /// </summary>
     public byte Decay { get; init; }
 
+    /// <summary>
+    /// Solid: ground that takes up liquid. As a block, half block or thin floor of this
+    /// material it takes <c>Drain / 32</c> units a material step (10 steps a second) out of
+    /// each cell of liquid lying on it, also through snow or sand in between. The liquid is
+    /// gone, and counted in <see cref="MaterialSim.Drained"/>. 0, the default, is watertight.
+    /// </summary>
+    public byte Drain { get; init; }
+
     // ---- structure: damage, debris and support (see StructureSim) ----
 
     /// <summary>
@@ -225,6 +233,11 @@ public sealed class MaterialTable
         t.Add(new("glass", MaterialKind.Solid, 0.70f, 0.85f, 0.90f)
         {
             Conductivity = 4, HitPoints = 8, Vulnerability = new(Blunt: 400, Blast: 400), Span = 2,
+        });
+        // Ground that rain and meltwater sink into, about a millimetre deep in a quarter of a second.
+        t.Add(new("soil", MaterialKind.Solid, 0.40f, 0.31f, 0.22f)
+        {
+            Conductivity = 2, HitPoints = 60, Vulnerability = new(Dig: 200), Drain = 3,
         });
         return t;
     }
