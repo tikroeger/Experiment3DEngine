@@ -72,6 +72,13 @@ public sealed class Percept
     public Int3 LastKnownCell { get; internal set; }
     /// <summary><see cref="NpcDirector.Clock"/> at that moment.</summary>
     public long LastSeen { get; internal set; }
+    /// <summary>
+    /// Seconds still to pass before the NPC acts on having recognised this enemy: it starts at
+    /// <see cref="NpcArchetype.ReactionSeconds"/> when the target becomes <see cref="Detected"/>
+    /// and runs down at every look after that. While it is above 0 the built-in <see cref="Pursue"/>
+    /// neither sets off nor raises <see cref="NpcDirector.Caught"/>.
+    /// </summary>
+    public double ReactionLeft { get; internal set; }
 }
 
 /// <summary>
@@ -89,6 +96,13 @@ public sealed record NpcArchetype
     public int ThinkInterval { get; init; } = 6;
     /// <summary>Turn-based: how many seconds of waiting, looking and searching one of its turns stands for.</summary>
     public double TurnSeconds { get; init; } = 2;
+    /// <summary>
+    /// Seconds between recognising an enemy (or being told of one) and doing anything about it:
+    /// the moment a player has to get away after being spotted. The enemy is known at once
+    /// (<see cref="NpcDirector.TargetSpotted"/>, the alert level, the shout); only the hostile
+    /// act waits. Counted at the NPC's looks, so it never ends in the tick it began. 0: none.
+    /// </summary>
+    public double ReactionSeconds { get; init; } = 0.5;
 }
 
 /// <summary>
@@ -155,6 +169,8 @@ public sealed partial class NpcBrain
     public IReadOnlyList<Percept> Percepts => _percepts;
     /// <summary>The recognised enemy the NPC is concerned with, if any.</summary>
     public Percept? Threat { get; private set; }
+    /// <summary>True while the NPC has only just recognised its <see cref="Threat"/> and has not reacted yet. See <see cref="NpcArchetype.ReactionSeconds"/>.</summary>
+    public bool Reacting => Threat is { ReactionLeft: > 0 };
     /// <summary>The place the NPC wants to look at, if any.</summary>
     public Interest? Interest { get; private set; }
 
@@ -208,6 +224,7 @@ public sealed partial class NpcBrain
             p.LastKnownCell = lastKnownCell;
             p.LastSeen = Director.Clock;
         }
+        if (!p.Detected) p.ReactionLeft = Math.Max(0, Archetype.ReactionSeconds);
         p.Detected = true;
         Interest = null;
         PickThreat();
@@ -409,6 +426,9 @@ public sealed partial class NpcBrain
         var me = Agent;
         var factions = Sim.Factions;
         var agents = Sim.Agents;
+        // Before anybody can be recognised at this look: a reaction never ends in the tick it began.
+        foreach (var known in _percepts)
+            if (known.ReactionLeft > 0) known.ReactionLeft = Math.Max(0, known.ReactionLeft - dt);
         for (int i = 0; i < agents.Count; i++)
         {
             var other = agents[i];
@@ -428,6 +448,7 @@ public sealed partial class NpcBrain
                     if (p.Awareness >= 1)
                     {
                         p.Detected = true;
+                        p.ReactionLeft = Math.Max(0, Archetype.ReactionSeconds);
                         Interest = null;
                         PickThreat();
                         Director.RaiseSpotted(me, other);

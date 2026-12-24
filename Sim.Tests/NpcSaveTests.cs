@@ -302,6 +302,7 @@ public class NpcSaveTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public void ASaveInAnEarlierLayoutStillLoads(int layout)
     {
         var first = Build(populate: true);

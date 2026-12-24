@@ -425,6 +425,7 @@ public class NpcTests
         var guard = s.Guard("guard", post, new NpcArchetype
         {
             Senses = new SenseConfig { ViewRange = 10 },
+            ReactionSeconds = 0, // the thief gets no head start here
             Behaviours = new Behaviour[] { new Idle { Post = post, Facing = East }, new Pursue { SearchSeconds = 6 } },
         });
         var brain = s.Npcs.BrainOf(guard)!;

@@ -256,7 +256,8 @@ public enum PursuitPhase
 
 /// <summary>
 /// Goes after the brain's <see cref="NpcBrain.Threat"/>. While the target is in view the route
-/// is renewed as it moves; next to it, <see cref="NpcDirector.Caught"/> is raised. Out of view,
+/// is renewed as it moves; next to it, <see cref="NpcDirector.Caught"/> is raised. Nothing of
+/// that happens before the NPC's reaction time is over (<see cref="NpcArchetype.ReactionSeconds"/>). Out of view,
 /// the NPC goes to where it last saw the target, searches around that spot and then gives up
 /// (forgets the target), which lets a lower behaviour such as a patrol resume.
 /// </summary>
@@ -292,6 +293,12 @@ public sealed class Pursue : Behaviour
             _target = target;
             Phase = threat.Visible ? PursuitPhase.Chase : PursuitPhase.Track;
             _repath = _catch = 0;
+        }
+        if (threat.ReactionLeft > 0)
+        {
+            // Only just recognised: it looks, and does nothing yet.
+            if (threat.Visible) brain.FaceTowards(target.X, target.Z);
+            return;
         }
         _catch -= dt;
 
