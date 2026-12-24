@@ -355,11 +355,14 @@ public sealed partial class StructureSim
     /// of the centre cell is dealt <c>power × (radius − d) / radius</c>, with <c>d</c> counted
     /// in sixteenths of a cell and everything rounded down.
     ///
-    /// The blast spreads from cell to cell through open space inside that sphere. Full
-    /// blocks, thin walls, thin floors and the underside of half blocks stop it: they take the
-    /// damage and shield what lies behind them, even if they break, unless the blast finds a
-    /// way round within its radius (a doorway). A half block is hit but lets the blast pass
-    /// over it. Pieces are damaged in a fixed order after the spreading is done.
+    /// The blast spreads from cell to cell through open space inside that sphere, always
+    /// outwards: no step may bring it nearer the centre along any axis. Full blocks, thin
+    /// walls, thin floors and the underside of half blocks stop it: they take the damage and
+    /// shield what lies behind them, even if they break. So a wall shields a room unless it
+    /// has an opening, behind which the blast fans out again; a lone pillar shields only the
+    /// cells straight behind it. A half block is hit but lets the blast pass over it. Snow,
+    /// sand and water neither stop it nor are moved by it. Pieces are damaged in a fixed
+    /// order after the spreading is done.
     ///
     /// If <paramref name="reached"/> is given it receives every open cell the blast reached and
     /// its strength there by the same formula, so that a game can hurt who stands in it.
@@ -396,6 +399,9 @@ public sealed partial class StructureSim
                 for (int a = 0; a < 3; a++)
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
+                    // Outwards only: a step back towards the centre would let the blast curl round a pillar.
+                    int off = a == 0 ? c.X - centre.X : a == 1 ? c.Y - centre.Y : c.Z - centre.Z;
+                    if (sign > 0 ? off < 0 : off > 0) continue;
                     var n = sign > 0 ? c + Unit[a] : c - Unit[a];
                     if (CellDistance16(n, centre) >= reach16) continue;
                     var low = sign > 0 ? n : c; // the cell that owns the face between the two
