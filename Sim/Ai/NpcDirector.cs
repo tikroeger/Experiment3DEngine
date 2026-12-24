@@ -31,6 +31,12 @@ public sealed partial class NpcDirector
     private readonly ulong _seedState;
 
     private TimeMode _mode;
+    // After a file without NPC state was loaded: the mode is whatever the simulation has once
+    // its own state is in place, which is after the director hears of the load.
+    private bool _modeStale;
+    // Counts the files loaded. Whatever was under way when one was loaded — a step, a round
+    // of noises, a stimulus being passed round — belongs to the game that is gone and ends there.
+    private int _world;
     // Counts turn starts, so a turn is known as new even when the same agent acts again in a
     // round with the same number (turn-based mode left and entered again in one go).
     private long _turnSerial, _turnSeen = -1, _turnHeard;
@@ -52,11 +58,6 @@ public sealed partial class NpcDirector
             foreach (var brain in _brains)
                 if (brain.Agent == agent) brain.NoteInteracted(target, verb);
         };
-        // A job on a thing ends with the thing, as the agent's own order does.
-        sim.World.Entities.Removed += entity =>
-        {
-            foreach (var brain in _brains) brain.EntityGone(entity);
-        };
         sim.Scooped += (agent, _) =>
         {
             foreach (var brain in _brains)
@@ -76,6 +77,8 @@ public sealed partial class NpcDirector
     /// </summary>
     private void OnWorldReloaded()
     {
+        _world++;
+        _stimuli.Clear();
         foreach (var brain in _brains) brain.Removed = true;
         _brains.Clear();
         _moves.Clear();
@@ -86,11 +89,15 @@ public sealed partial class NpcDirector
         Clock = 0;
         _random = _seedState;
         PathSearches = SoundSearches = NoisesDropped = 0;
-        _mode = Sim.Mode;
+        _modeStale = true;
         _turnSeen = -1;
+        _turnHeard = _turnSerial;
         _turnThinks = 0;
         _turnEnded = false;
     }
+
+    /// <summary>The time mode the director has taken note of.</summary>
+    private TimeMode SeenMode => _modeStale ? Sim.Mode : _mode;
 
     private LightMap? _light;
 
@@ -184,6 +191,8 @@ public sealed partial class NpcDirector
     /// </summary>
     public NpcBrain Add(Agent agent, NpcArchetype archetype, NpcParameters? parameters = null)
     {
+        ArgumentNullException.ThrowIfNull(archetype);
+        Own(agent);
         Remove(agent);
         _archetypes.TryAdd(archetype.Name, archetype);
         var brain = new NpcBrain(this, agent, archetype, parameters);
@@ -193,16 +202,37 @@ public sealed partial class NpcDirector
         return brain;
     }
 
+    /// <summary>Throws unless the agent is one of this simulation's: NPC state is kept, and saved, by agent id.</summary>
+    private Agent Own(Agent agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        var agents = Sim.Agents;
+        if (agent.Id < 0 || agent.Id >= agents.Count || agents[agent.Id] != agent)
+            throw new ArgumentException($"Agent '{agent.Name}' is not one of this simulation's agents", nameof(agent));
+        return agent;
+    }
+
     public bool Remove(Agent agent)
     {
         Resolve(must: false);
         for (int i = 0; i < _brains.Count; i++)
         {
-            if (_brains[i].Agent != agent) continue;
-            _brains[i].CancelRequests();
-            _brains[i].RestoreGait();
-            _brains[i].Removed = true;
+            var brain = _brains[i];
+            if (brain.Agent != agent) continue;
+            brain.CancelRequests();
+            brain.RestoreGait();
+            brain.Removed = true;
             _brains.RemoveAt(i);
+            if (brain.MoveQueued)
+            {
+                // Out of the queue as well: nothing waits there for a brain that is gone.
+                brain.MoveQueued = false;
+                for (int n = _moves.Count; n > 0; n--)
+                {
+                    var queued = _moves.Dequeue();
+                    if (queued != brain) _moves.Enqueue(queued);
+                }
+            }
             return true;
         }
         return false;
@@ -310,8 +340,12 @@ public sealed partial class NpcDirector
     {
         var sim = Sim;
         Resolve(must: true);
+        if (_modeStale) (_mode, _modeStale) = (sim.Mode, false);
         if (sim.Mode != _mode) OnModeChanged();
+        // A handler of anything raised below may load a file: then this step is over.
+        int world = _world;
         TrackFootsteps();
+        if (world != _world) return;
         if (_brains.Count == 0)
         {
             _noises.Clear();
@@ -329,6 +363,7 @@ public sealed partial class NpcDirector
             _turnHeard = _turnSerial;
             DeliverNoises(int.MaxValue);
         }
+        if (world != _world) return;
 
         var mode = _mode;
         if (timePasses && sim.Mode == mode)
@@ -336,7 +371,7 @@ public sealed partial class NpcDirector
             // Handlers may add and remove brains while we go round: visit those there were.
             _visit.Clear();
             _visit.AddRange(_brains);
-            for (int i = 0; i < _visit.Count && sim.Mode == mode; i++)
+            for (int i = 0; i < _visit.Count && sim.Mode == mode && world == _world; i++)
             {
                 var brain = _visit[i];
                 if (brain.Removed || !brain.Driven) continue;
@@ -344,12 +379,13 @@ public sealed partial class NpcDirector
                 if ((Clock + brain.Agent.Id) % interval != 0) continue;
                 double dt = interval * Simulation.TickSeconds;
                 brain.Sense(dt);
-                if (!turns && sim.Mode == mode && !brain.Removed) brain.Think(dt);
+                // A handler of what it saw may have taken the NPC over, or away: then it does not act on it.
+                if (!turns && sim.Mode == mode && !brain.Removed && brain.Driven) brain.Think(dt);
                 if (!brain.Removed) RefreshAlert(brain);
             }
             _visit.Clear();
         }
-        if (sim.Mode != mode) return; // a handler switched modes: start afresh next tick
+        if (sim.Mode != mode || world != _world) return; // a handler switched modes or loaded a file: start afresh next tick
 
         if (mode == TimeMode.TurnBased) StepTurn();
         else ServeMoves();
@@ -382,6 +418,7 @@ public sealed partial class NpcDirector
         var sim = Sim;
         if (sim.ActiveAgent is not { } active) return;
         long turn = _turnSerial;
+        int world = _world;
         if (turn != _turnSeen)
         {
             _turnSeen = turn;
@@ -399,17 +436,24 @@ public sealed partial class NpcDirector
             // The first look of a turn counts for the whole turn: an enemy standing in view is
             // noticed over the rounds even if nobody ever moves.
             brain.Sense(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0);
-            if (Gone()) return;
-            brain.Think(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0);
-            _turnThinks++;
-            if (!brain.Removed) RefreshAlert(brain);
-            if (Gone() || brain.Removed) return;
+            if (Taken()) return;
+            if (brain.Enabled)
+            {
+                brain.Think(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0);
+                if (world != _world) return;
+                _turnThinks++;
+                if (!brain.Removed) RefreshAlert(brain);
+                if (Taken()) return;
+            }
             if (active.Moving || active.Work != null) return;
         }
         _turnEnded = true;
         sim.EndTurn();
 
-        bool Gone() => sim.Mode != TimeMode.TurnBased || sim.ActiveAgent != active || _turnSerial != turn;
+        // The turn is no longer this brain's to end: it is over, the file was replaced, or a
+        // handler took the NPC away from its brain (removed it, gave it to the player or to the game).
+        bool Taken() => world != _world || sim.Mode != TimeMode.TurnBased || sim.ActiveAgent != active || _turnSerial != turn
+            || brain.Removed || active.Team == Factions.Player || brain.Control == BrainControl.External;
     }
 
     internal void QueueMove(NpcBrain brain)
@@ -422,7 +466,8 @@ public sealed partial class NpcDirector
     private void ServeMoves()
     {
         int budget = MaxPathsPerTick;
-        while (budget > 0 && _moves.Count > 0)
+        int world = _world;
+        while (budget > 0 && _moves.Count > 0 && world == _world)
         {
             var brain = _moves.Dequeue();
             brain.MoveQueued = false;
@@ -477,22 +522,25 @@ public sealed partial class NpcDirector
         // A handler of NoiseEmitted may spawn agents: only those there were at the start are looked at.
         int count = _lastCell.Count;
         bool anyone = _brains.Count > 0;
-        for (int i = 0; i < count; i++)
+        int world = _world;
+        for (int i = 0; i < count && world == _world && i < agents.Count; i++)
         {
             var a = agents[i];
             var c = a.Cell;
             var prev = _lastCell[i];
             if (c == prev) continue;
             _lastCell[i] = c;
-            if (Math.Abs(c.X - prev.X) > 1 || Math.Abs(c.Y - prev.Y) > 1 || Math.Abs(c.Z - prev.Z) > 1)
+            // In long: a cell may be anywhere an int reaches (Simulation.Teleport takes any).
+            if (Math.Abs((long)c.X - prev.X) > 1 || Math.Abs((long)c.Y - prev.Y) > 1 || Math.Abs((long)c.Z - prev.Z) > 1)
             {
                 // Teleported: no footstep, and its brain lets go of what belonged to the old place.
-                foreach (var brain in _brains)
-                    if (brain.Agent == a) brain.Teleported();
+                if (anyone) BrainOf(a)?.Teleported();
                 continue;
             }
-            if (a.FootstepLoudness <= 0 || !anyone) continue;
-            Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), a.FootstepLoudness, NoiseKind.Footstep, a));
+            // A loudness that is no number makes no noise; an endless one is as loud as a number gets.
+            double loudness = Math.Min(a.FootstepLoudness, double.MaxValue);
+            if (!(loudness > 0) || !anyone) continue;
+            Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), loudness, NoiseKind.Footstep, a));
         }
     }
 
@@ -511,7 +559,10 @@ public sealed partial class NpcDirector
 
     private void DeliverNoises(int budget)
     {
-        while (budget > 0 && _noises.Count > 0)
+        // Those waiting now: what a handler emits on hearing one waits for the next round.
+        int waiting = _noises.Count;
+        int world = _world;
+        while (budget > 0 && waiting-- > 0 && _noises.Count > 0)
         {
             // Taken off the queue first: handlers below may emit more.
             var (noise, stamp) = _noises[0];
@@ -551,6 +602,7 @@ public sealed partial class NpcDirector
                 var ear = brain.Agent.Cell + Int3.Up;
                 double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
                 if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud);
+                if (world != _world) return; // a handler loaded a file
             }
         }
     }
@@ -558,7 +610,7 @@ public sealed partial class NpcDirector
     private void Deliver(NpcBrain brain, in Noise noise, double loudness)
     {
         brain.Hear(noise, loudness);
-        RefreshAlert(brain);
+        if (!brain.Removed) RefreshAlert(brain);
     }
 
     internal void RaiseSpotted(Agent npc, Agent target) => TargetSpotted?.Invoke(npc, target);

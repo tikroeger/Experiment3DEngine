@@ -13,8 +13,12 @@ namespace Sim.Ai;
 /// </summary>
 public sealed class WorkCells : Behaviour
 {
-    private Int3? _target, _blocked;
-    private long _blockedUntil;
+    /// <summary>How many cells that could not be got at are remembered at a time; with more, the oldest is tried again early.</summary>
+    public const int MaxBlocked = 16;
+
+    private Int3? _target;
+    // Cells that proved out of reach, oldest first, each with the clock at which it may be tried again.
+    private List<(Int3 Cell, long Until)> _blocked = new();
 
     public WorkCells() { Priority = 10; }
 
@@ -37,7 +41,11 @@ public sealed class WorkCells : Behaviour
 
     public override void Enter(NpcBrain brain) => _target = null;
 
-    public override void Relocated(NpcBrain brain) => _target = _blocked = null;
+    public override void Relocated(NpcBrain brain)
+    {
+        _target = null;
+        _blocked = new();
+    }
 
     public override void Update(NpcBrain brain, double dt)
     {
@@ -50,8 +58,13 @@ public sealed class WorkCells : Behaviour
             if (status is WorkStatus.Moving or WorkStatus.Working or WorkStatus.Pending) return;
             if (status == WorkStatus.Failed)
             {
-                _blocked = target;
-                _blockedUntil = brain.Director.Clock + NpcDirector.RetryTicks;
+                // A list of its own: the template's is shared by every NPC of the archetype.
+                var blocked = new List<(Int3, long)>(_blocked.Count + 1);
+                foreach (var entry in _blocked)
+                    if (entry.Cell != target) blocked.Add(entry);
+                if (blocked.Count >= MaxBlocked) blocked.RemoveAt(0);
+                blocked.Add((target, Numbers.Later(brain.Director.Clock, NpcDirector.RetryTicks)));
+                _blocked = blocked;
             }
             _target = null;
         }
@@ -60,7 +73,14 @@ public sealed class WorkCells : Behaviour
     /// <summary>The nearest listed cell that cannot be walked on yet and holds something to shovel, as the level to shovel at.</summary>
     private Int3? Pick(NpcBrain brain)
     {
-        if (_blocked != null && brain.Director.Clock >= _blockedUntil) _blocked = null;
+        long now = brain.Director.Clock;
+        if (_blocked.Count > 0 && _blocked.Exists(b => now >= b.Until))
+        {
+            var still = new List<(Int3, long)>();
+            foreach (var entry in _blocked)
+                if (now < entry.Until) still.Add(entry);
+            _blocked = still;
+        }
         Int3? best = null;
         double nearest = double.MaxValue;
         foreach (var cell in CellsOf(brain))
@@ -71,12 +91,49 @@ public sealed class WorkCells : Behaviour
             for (int up = 0; up < Math.Max(1, Depth); up++)
             {
                 var level = new Int3(cell.X, cell.Y + up, cell.Z);
-                if (level == _blocked || !brain.HoldsLooseFill(level)) continue;
+                if (IsBlocked(level) || !brain.HoldsLooseFill(level)) continue;
                 (best, nearest) = (level, distance);
                 break;
             }
         }
         return best;
+    }
+
+    private bool IsBlocked(Int3 cell)
+    {
+        foreach (var entry in _blocked)
+            if (entry.Cell == cell) return true;
+        return false;
+    }
+
+    // The list is not a simple value, so this behaviour writes its state itself.
+    protected internal override void SaveState(BinaryWriter writer)
+    {
+        writer.Write(_target.HasValue);
+        if (_target is { } t) NpcDirector.Write(writer, t);
+        writer.Write(_blocked.Count);
+        foreach (var (cell, until) in _blocked)
+        {
+            NpcDirector.Write(writer, cell);
+            writer.Write(until);
+        }
+    }
+
+    protected internal override void LoadState(BinaryReader reader, NpcBrain brain)
+    {
+        byte has = reader.ReadByte();
+        if (has > 1) throw new InvalidDataException("WorkCells: target is neither there nor not");
+        Int3? target = has == 1 ? new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()) : null;
+        int count = reader.ReadInt32();
+        if (count < 0 || count > MaxBlocked) throw new InvalidDataException($"WorkCells: {count} blocked cells");
+        var blocked = new List<(Int3, long)>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var cell = new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+            blocked.Add((cell, reader.ReadInt64()));
+        }
+        if (reader.BaseStream.Position != reader.BaseStream.Length) throw new InvalidDataException("WorkCells: more state than it wrote");
+        (_target, _blocked) = (target, blocked);
     }
 }
 
@@ -157,9 +214,8 @@ public sealed class Acknowledge : Behaviour
     {
         if (WhoOf(brain) is not { } who) return;
         long now = brain.Director.Clock;
-        _until = now + Ticks(Seconds);
-        long pause = Ticks(CooldownSeconds);
-        _notBefore = pause == long.MaxValue ? long.MaxValue : _until + pause;
+        _until = Numbers.Later(now, Ticks(Seconds)); // without end, if so configured: never wraps round
+        _notBefore = Numbers.Later(_until, Ticks(CooldownSeconds));
         brain.Director.RaiseAcknowledged(brain.Agent, who);
         OnAcknowledge?.Invoke(brain, who);
     }

@@ -37,7 +37,10 @@ public sealed partial class NpcBrain
     private bool _workStarted, _workProgress, _workFailed;
     internal bool WorkPending;
     private long _workFailedAt;
-    private Entity? _workEntity, _workWith;
+    // The target of an Interact job and the item to use, by id (-1: none). By id and not by
+    // object, so that a job whose thing has been used up or taken away is the same before
+    // and after a save: the brain never has to ask whether the thing still exists to say what it was doing.
+    private int _workEntity = -1, _workWith = -1;
     private string _workVerb = "";
 
     /// <summary>The cell this brain has its agent working on (or heading for, or waiting to), if any.</summary>
@@ -120,8 +123,8 @@ public sealed partial class NpcBrain
         return WorkStatus.Pending;
     }
 
-    /// <summary>The entity this brain has its agent doing something to (or heading for, or waiting to), if any.</summary>
-    public Entity? InteractTarget => _work == WorkKind.Interact ? _workEntity : null;
+    /// <summary>The entity this brain has its agent doing something to (or heading for, or waiting to), if any and if it still exists.</summary>
+    public Entity? InteractTarget => _work == WorkKind.Interact ? World.Entities.Get(_workEntity) : null;
 
     /// <summary>
     /// Asks to do something to an entity — open a door, pull a lever, take a thing — and says
@@ -130,23 +133,28 @@ public sealed partial class NpcBrain
     /// the path search is rationed like any other in real time, and in turn-based mode the
     /// order is given at once on the NPC's own turn.
     ///
-    /// <see cref="WorkStatus.Done"/> is reported once, when the verb has been carried out; the
-    /// job is over then, and asking again asks for it again — so a behaviour looks at the
-    /// entity (is the door open?) before it asks. <see cref="WorkStatus.Failed"/> means the
-    /// entity is gone or has no such verb, cannot be reached, or refused (locked, already so).
+    /// <see cref="WorkStatus.Done"/> is reported once, when the verb has been carried out —
+    /// also when carrying it out used up the entity or the item — and the job is over then;
+    /// asking again asks for it again, so a behaviour looks at the entity (is the door open?)
+    /// before it asks. <see cref="WorkStatus.Failed"/> means the entity or the item is gone or
+    /// there is no such verb (then nothing is kept of the request), or it cannot be reached
+    /// or refused (locked, already so; tried again after a pause).
     /// </summary>
     public WorkStatus Interact(Entity target, string verb, Entity? with = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(verb);
         var agent = Agent;
-        if (_work != WorkKind.Interact || _workEntity != target || _workVerb != verb || _workWith != with)
+        int withId = with?.Id ?? -1;
+        if (_work != WorkKind.Interact || _workEntity != target.Id || _workVerb != verb || _workWith != withId)
         {
             Stop();
+            // A request that cannot be: nothing of it is kept, so nothing saved names a thing that is not there.
+            if (!Usable(target, verb, with)) return WorkStatus.Failed;
             _work = WorkKind.Interact;
-            _workEntity = target;
+            _workEntity = target.Id;
             _workVerb = verb;
-            _workWith = with;
+            _workWith = withId;
         }
         else if (_moveGoal != null || _besideTarget != null)
         {
@@ -168,7 +176,11 @@ public sealed partial class NpcBrain
             _workFailed = true;
             _workFailedAt = Director.Clock;
         }
-        if (!target.Alive || target.Def.Verb(verb) == null) return WorkStatus.Failed;
+        if (!Usable(target, verb, with))
+        {
+            CancelWork(); // gone since it was asked for
+            return WorkStatus.Failed;
+        }
 
         bool turns = Sim.Mode == TimeMode.TurnBased;
         if (_workFailed)
@@ -196,15 +208,18 @@ public sealed partial class NpcBrain
         return WorkStatus.Pending;
     }
 
-    /// <summary>This brain's agent carried out a verb: if that was the job, it is done.</summary>
+    /// <summary>Is there such a thing, such a verb and, if one is named, such an item in this world now?</summary>
+    private bool Usable(Entity target, string verb, Entity? with) =>
+        target.Alive && World.Entities.Get(target.Id) == target && target.Def.Verb(verb) != null
+        && (with == null || (with.Alive && World.Entities.Get(with.Id) == with));
+
+    /// <summary>
+    /// This brain's agent carried out a verb: if that was the job, it is done. Told before the
+    /// brain is next asked, so it holds also when the verb used up its target or its item.
+    /// </summary>
     internal void NoteInteracted(Entity target, string verb)
     {
-        if (_work == WorkKind.Interact && _workStarted && _workEntity == target && _workVerb == verb) _workProgress = true;
-    }
-
-    internal void EntityGone(Entity entity)
-    {
-        if (_work == WorkKind.Interact && (_workEntity == entity || _workWith == entity)) CancelWork();
+        if (_work == WorkKind.Interact && _workStarted && _workEntity == target.Id && _workVerb == verb) _workProgress = true;
     }
 
     /// <summary>Does a cell hold snow, sand or the like — something <see cref="Shovel"/> could move?</summary>
@@ -233,7 +248,9 @@ public sealed partial class NpcBrain
                 }
                 break;
             case WorkKind.Interact:
-                if (_workEntity is { Alive: true } entity && Sim.OrderInteract(Agent, entity, _workVerb, _workWith is { Alive: true } ? _workWith : null))
+                // Never carried out without the item it was asked with.
+                var item = _workWith >= 0 ? World.Entities.Get(_workWith) : null;
+                if (World.Entities.Get(_workEntity) is { } entity && (_workWith < 0 || item != null) && Sim.OrderInteract(Agent, entity, _workVerb, item))
                 {
                     _workStarted = true;
                     _workProgress = false;
@@ -258,7 +275,7 @@ public sealed partial class NpcBrain
     {
         _work = WorkKind.None;
         _workCell = default;
-        _workEntity = _workWith = null;
+        _workEntity = _workWith = -1;
         _workVerb = "";
         WorkPending = false;
         _workStarted = _workProgress = _workFailed = false;
@@ -296,6 +313,7 @@ public sealed partial class NpcBrain
     /// </summary>
     public void Reset()
     {
+        _epoch++; // whoever is in the middle of thinking with this brain stops there
         var old = Current;
         old?.Exit(this);
         Stop();

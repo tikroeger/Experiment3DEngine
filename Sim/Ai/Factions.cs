@@ -37,6 +37,7 @@ public sealed class Factions
     /// <summary>The id of the team with this name, created if it does not exist yet.</summary>
     public int Define(string name)
     {
+        Numbers.Name(name, nameof(name));
         int i = _names.IndexOf(name);
         if (i >= 0) return i;
         _names.Add(name);

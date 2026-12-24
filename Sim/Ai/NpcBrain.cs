@@ -54,6 +54,30 @@ internal static class Numbers
 
     public static double Finite(double value, string what) =>
         double.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(what, value, "Must be a finite number");
+
+    /// <summary>A loudness: any number, but a number. (0 or less is simply silent.)</summary>
+    public static double Loudness(double value, string what) =>
+        double.IsNaN(value) || double.IsPositiveInfinity(value)
+            ? throw new ArgumentOutOfRangeException(what, value, "A loudness must be a finite number") : value;
+
+    /// <summary>
+    /// A name that goes into a save: text that comes back from a file as it went in. Half a
+    /// surrogate pair does not — two such names would come back as one and the same.
+    /// </summary>
+    public static string Name(string value, string what)
+    {
+        ArgumentNullException.ThrowIfNull(value, what);
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1])) i++;
+            else if (char.IsSurrogate(c)) throw new ArgumentException("A name must be well-formed text (it holds half a surrogate pair)", what);
+        }
+        return value;
+    }
+
+    /// <summary>a + b for counts of ticks, stopping at the largest number instead of wrapping round.</summary>
+    public static long Later(long a, long b) => b > 0 && a > long.MaxValue - b ? long.MaxValue : a + b;
 }
 
 /// <summary>A place an NPC wants to have a look at.</summary>
@@ -131,6 +155,8 @@ public sealed class Percept
     /// neither sets off nor raises <see cref="NpcDirector.Caught"/>.
     /// </summary>
     public double ReactionLeft { get; internal set; }
+    /// <summary>The simulation's tick in which that reaction began, or -1. A look in that same tick does not count it down.</summary>
+    internal long ReactionSince = -1;
 }
 
 /// <summary>
@@ -139,11 +165,43 @@ public sealed class Percept
 /// </summary>
 public sealed record NpcArchetype
 {
-    public string Name { get; init; } = "npc";
-    public SenseConfig Senses { get; init; } = SenseConfig.Default;
-    public IReadOnlyList<Behaviour> Behaviours { get; init; } = Array.Empty<Behaviour>();
-    /// <summary>On recognising an enemy by sight the NPC shouts this loud (metres of reach) to alert allies. 0: stays quiet.</summary>
-    public double ShoutLoudness { get; init; }
+    private readonly string _name = "npc";
+    private readonly SenseConfig _senses = SenseConfig.Default;
+    private readonly IReadOnlyList<Behaviour> _behaviours = Array.Empty<Behaviour>();
+    private readonly double _shoutLoudness;
+
+    /// <summary>What saved NPCs find their archetype by. Must be well-formed text.</summary>
+    public string Name
+    {
+        get => _name;
+        init => _name = Numbers.Name(value, nameof(Name));
+    }
+    public SenseConfig Senses
+    {
+        get => _senses;
+        init => _senses = value ?? throw new ArgumentNullException(nameof(Senses));
+    }
+    /// <summary>The behaviours, as templates. The list is copied: changing the one given afterwards changes nothing.</summary>
+    public IReadOnlyList<Behaviour> Behaviours
+    {
+        get => _behaviours;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value, nameof(Behaviours));
+            var copy = value.ToArray();
+            if (Array.IndexOf(copy, null) >= 0) throw new ArgumentNullException(nameof(Behaviours), "A behaviour in the list is null");
+            _behaviours = copy;
+        }
+    }
+    /// <summary>
+    /// On recognising an enemy by sight the NPC shouts this loud (metres of reach) to alert
+    /// allies. 0 or less: stays quiet. Must be a finite number.
+    /// </summary>
+    public double ShoutLoudness
+    {
+        get => _shoutLoudness;
+        init => _shoutLoudness = Numbers.Loudness(value, nameof(ShoutLoudness));
+    }
     /// <summary>Real time: the NPC looks and thinks once every this many ticks.</summary>
     public int ThinkInterval { get; init; } = 6;
     /// <summary>Turn-based: how many seconds of waiting, looking and searching one of its turns stands for.</summary>
@@ -185,7 +243,11 @@ public sealed record NpcParameters
     /// <summary>The agent a behaviour is about (whom to watch for, whom to greet), where it takes one.</summary>
     public Agent? Subject { get; init; }
 
-    /// <summary>Throws for values that make no sense (and could not be saved): waits and headings that are not finite numbers, a negative radius.</summary>
+    /// <summary>
+    /// Throws for values that make no sense (and could not be saved): waits and headings that
+    /// are not finite numbers, a negative radius. Returns a copy with lists of its own, so
+    /// that what was checked is what stays: a list changed by its owner afterwards changes nothing here.
+    /// </summary>
     internal NpcParameters Checked()
     {
         if (Waypoints != null)
@@ -196,7 +258,8 @@ public sealed record NpcParameters
             }
         if (PostFacing is { } facing) Numbers.Finite(facing, nameof(PostFacing));
         if (Radius < 0) throw new ArgumentOutOfRangeException(nameof(Radius), Radius, "Must not be negative");
-        return this;
+        if (Waypoints == null && Cells == null) return this;
+        return this with { Waypoints = Waypoints?.ToArray(), Cells = Cells?.ToArray() };
     }
 }
 
@@ -250,6 +313,20 @@ public sealed partial class NpcBrain
 
     /// <summary>The brain was taken off its agent; nothing may act through it any more.</summary>
     internal bool Removed;
+    // Counts resets. With Removed and Driven it tells code that has just called out to the
+    // game — an event, a behaviour's own function — whether the brain it was working on is
+    // still the same and still in charge.
+    private int _epoch;
+
+    private bool Interrupted(int epoch) => Removed || !Driven || _epoch != epoch;
+
+    /// <summary>
+    /// Is this behaviour object the one this brain is running, with the brain in charge of its
+    /// agent? A behaviour that raises an event or calls a function of the game in the middle
+    /// of its <see cref="Sim.Ai.Behaviour.Update"/> asks this afterwards before it acts on:
+    /// the handler may have reset the brain, removed it, loaded a file or taken the NPC over.
+    /// </summary>
+    public bool IsRunning(Behaviour behaviour) => !Removed && Driven && ReferenceEquals(Current, behaviour);
 
     /// <summary>
     /// Who drives the NPC. Taken out of the brain's hands (<see cref="BrainControl.Passes"/>,
@@ -347,7 +424,11 @@ public sealed partial class NpcBrain
             p.LastKnownCell = lastKnownCell;
             p.LastSeen = Director.Clock;
         }
-        if (!p.Detected) p.ReactionLeft = Numbers.Seconds(Archetype.ReactionSeconds);
+        if (!p.Detected)
+        {
+            p.ReactionLeft = Numbers.Seconds(Archetype.ReactionSeconds);
+            p.ReactionSince = Sim.Tick;
+        }
         p.Detected = true;
         Interest = null;
         PickThreat();
@@ -476,10 +557,13 @@ public sealed partial class NpcBrain
         if (Agent.Moving) Sim.Stop(Agent);
     }
 
-    /// <summary>Turns to a heading (radians, 0 faces +Z). Ignored while walking, which sets the facing itself.</summary>
+    /// <summary>
+    /// Turns to a heading (radians, 0 faces +Z). Ignored while walking, which sets the facing
+    /// itself, and for a heading that is not a finite number: that is no direction to face.
+    /// </summary>
     public void Face(double facing)
     {
-        if (!Agent.Moving) Agent.Facing = Math.IEEERemainder(facing, 2 * Math.PI);
+        if (!Agent.Moving && double.IsFinite(facing)) Agent.Facing = Math.IEEERemainder(facing, 2 * Math.PI);
     }
 
     public void FaceTowards(double x, double z)
@@ -557,11 +641,16 @@ public sealed partial class NpcBrain
         var me = Agent;
         var factions = Sim.Factions;
         var agents = Sim.Agents;
-        // Before anybody can be recognised at this look: a reaction never ends in the tick it began.
+        int epoch = _epoch;
+        long tick = Sim.Tick;
+        // Before anybody can be recognised at this look, and not for an enemy it was told of
+        // in this very tick: a reaction never ends in the tick it began.
         foreach (var known in _percepts)
-            if (known.ReactionLeft > 0) known.ReactionLeft = Math.Max(0, known.ReactionLeft - dt);
+            if (known.ReactionLeft > 0 && known.ReactionSince != tick) known.ReactionLeft = Math.Max(0, known.ReactionLeft - dt);
         for (int i = 0; i < agents.Count; i++)
         {
+            // A handler of what was seen so far may have reset or removed the brain, or loaded a file.
+            if (Removed || _epoch != epoch) return;
             var other = agents[i];
             if (other == me || other.Team == me.Team || factions.Get(me.Team, other.Team) != Relation.Hostile) continue;
             var p = PerceptOf(other);
@@ -589,11 +678,14 @@ public sealed partial class NpcBrain
                     {
                         p.Detected = true;
                         p.ReactionLeft = Numbers.Seconds(Archetype.ReactionSeconds);
+                        p.ReactionSince = tick;
                         Interest = null;
                         PickThreat();
                         p.Sighted = true;
                         Director.RaiseSpotted(me, other);
+                        if (Removed || _epoch != epoch) return;
                         Director.RaiseSighted(me, other, told: false);
+                        if (Removed || _epoch != epoch) return;
                         if (Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
                     }
                     else if (p.Awareness >= cfg.SuspiciousAt) SetInterest(other.Cell, InterestKind.Glimpse, other);
@@ -610,8 +702,10 @@ public sealed partial class NpcBrain
             }
         }
 
+        if (Removed || _epoch != epoch) return;
         for (int i = _percepts.Count - 1; i >= 0; i--)
         {
+            if (Removed || _epoch != epoch) return;
             if (i >= _percepts.Count) continue; // a handler dropped some meanwhile
             var p = _percepts[i];
             if (!IsEnemy(p.Target))
@@ -665,11 +759,17 @@ public sealed partial class NpcBrain
     /// <summary>Picks the behaviour with the highest score (the earlier one on a tie) and runs it.</summary>
     internal void Think(double dt)
     {
+        // Scores, Enter, Exit and Update are the game's code as much as any event handler is,
+        // and may reset the brain, remove it, load a file or take the NPC over: after each of
+        // them the think goes on only if the brain is still the same and still in charge.
+        int epoch = _epoch;
         Behaviour? best = null;
         double bestScore = 0;
-        foreach (var b in _behaviours)
+        for (int i = 0; i < _behaviours.Count; i++)
         {
+            var b = _behaviours[i];
             double s = b.Score(this);
+            if (Interrupted(epoch)) return;
             if (s > bestScore) (best, bestScore) = (b, s);
         }
 
@@ -677,13 +777,15 @@ public sealed partial class NpcBrain
         {
             var old = Current;
             old?.Exit(this);
+            if (Interrupted(epoch)) return;
             Stop(); // the walk and the work the old behaviour had ordered
             RestoreGait();
             Current = best;
             if (best?.UseGait is { } gait) SetGait(gait);
             best?.Enter(this);
+            if (Removed || _epoch != epoch) return;
             Director.RaiseBehaviourChanged(Agent, old, best);
-            if (Removed) return;
+            if (Interrupted(epoch)) return;
         }
         Current?.Update(this, dt);
     }

@@ -51,9 +51,15 @@ public sealed partial class NpcDirector
     ///
     /// For sight, <paramref name="strength"/> is how conspicuous the thing is, 0 to 1 (more
     /// counts as 1). An NPC that knows of an enemy has other worries and ignores it, as do the
-    /// <paramref name="source"/> itself and its allies. Returns how many NPCs took an interest.
-    /// Nothing is queued or saved: who does not notice it now never will (see
+    /// <paramref name="source"/> itself and its allies, and one whose interest this very place
+    /// and kind already is has nothing new to notice. Returns how many NPCs took an interest.
+    /// Nothing is saved: who does not notice it now never will (see
     /// <see cref="NpcBrain.Expect"/> for things that stay to be found).
+    ///
+    /// Raised from a handler of <see cref="StimulusNoticed"/> (whoever sees the body points it
+    /// out to the others), a stimulus waits until the one being passed round has been: it is
+    /// raised straight after, and this call returns 0. At most <see cref="MaxChainedStimuli"/>
+    /// follow one stimulus in that way; any more are dropped.
     /// </summary>
     public int RaiseStimulus(Int3 cell, InterestKind kind, double strength, bool sightRequired, Agent? source = null)
     {
@@ -61,13 +67,55 @@ public sealed partial class NpcDirector
         if (double.IsNaN(strength) || double.IsPositiveInfinity(strength))
             throw new ArgumentOutOfRangeException(nameof(strength), strength, "A stimulus's strength must be a finite number");
         if (!(strength > 0)) return 0;
-        Resolve(must: false);
+        if (_raising)
+        {
+            if (_chained < MaxChainedStimuli)
+            {
+                _chained++;
+                _stimuli.Enqueue((cell, kind, strength, sightRequired, source));
+            }
+            return 0;
+        }
 
+        _raising = true;
+        _chained = 0;
+        int world = _world;
+        try
+        {
+            int noticed = PassRound(cell, kind, strength, sightRequired, source);
+            // What handlers raised meanwhile, in the order they did. A file loaded by one of them empties the queue.
+            while (_stimuli.Count > 0 && world == _world)
+            {
+                var next = _stimuli.Dequeue();
+                PassRound(next.Cell, next.Kind, next.Strength, next.SightRequired, next.Source);
+            }
+            return noticed;
+        }
+        finally
+        {
+            _stimuli.Clear();
+            _raising = false;
+        }
+    }
+
+    /// <summary>How many stimuli raised by handlers of <see cref="StimulusNoticed"/> may follow the one that set them off.</summary>
+    public const int MaxChainedStimuli = 32;
+
+    private readonly Queue<(Int3 Cell, InterestKind Kind, double Strength, bool SightRequired, Agent? Source)> _stimuli = new();
+    private bool _raising;
+    private int _chained;
+
+    private int PassRound(Int3 cell, InterestKind kind, double strength, bool sightRequired, Agent? source)
+    {
+        Resolve(must: false);
+        int world = _world;
         int noticed = 0;
         var visit = _brains.ToArray(); // handlers may add and remove brains
         foreach (var brain in visit)
         {
+            if (world != _world) break; // a handler loaded a file
             if (brain.Removed || !brain.Driven || brain.Threat != null) continue;
+            if (brain.Interest is { } has && has.Cell == cell && has.Kind == kind) continue; // nothing new to it
             if (source != null && (source == brain.Agent || Sim.Factions.Get(brain.Agent.Team, source.Team) == Relation.Ally)) continue;
 
             bool notices = brain.Sees(cell, strength);
@@ -143,11 +191,13 @@ public sealed partial class NpcBrain
     /// Stating an expectation again under the same <paramref name="name"/> replaces it and
     /// keeps what the NPC had noticed. Functions cannot be saved: after loading, state the
     /// expectations again before the first step — what each NPC had already noticed is in the
-    /// save and is found again by name.
+    /// save and is found again by name, which must therefore be well-formed text. An
+    /// expectation stated during a look (by a handler of <see cref="NpcDirector.ExpectationBroken"/>,
+    /// say) is first checked at the next look.
     /// </summary>
     public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1)
     {
-        ArgumentNullException.ThrowIfNull(name);
+        Numbers.Name(name, nameof(name));
         ArgumentNullException.ThrowIfNull(asExpected);
         if (double.IsNaN(strength)) throw new ArgumentOutOfRangeException(nameof(strength), strength, "Must be a number");
         var expectation = new Expectation(name, cell, asExpected, strength) { Noticed = _noticedBefore.Remove(name) };
@@ -172,11 +222,15 @@ public sealed partial class NpcBrain
     /// <summary>Part of every look: compares what the NPC sees with what it expects.</summary>
     private void CheckExpectations()
     {
-        for (int i = 0; i < _expectations.Count; i++)
+        // Those there are now: what a handler states meanwhile waits for the next look.
+        int count = _expectations.Count, epoch = _epoch;
+        for (int i = 0; i < count && i < _expectations.Count; i++)
         {
             var e = _expectations[i];
             if (!Sees(e.Cell, e.Strength)) continue;
-            if (e.AsExpected())
+            bool asExpected = e.AsExpected();
+            if (Removed || _epoch != epoch) return; // the game's function reset or removed the brain
+            if (asExpected)
             {
                 e.Noticed = false;
                 continue;
@@ -185,7 +239,7 @@ public sealed partial class NpcBrain
             e.Noticed = true;
             SetInterest(e.Cell, InterestKind.Oddity);
             Director.RaiseExpectationBroken(Agent, e);
-            if (Removed) return;
+            if (Removed || _epoch != epoch) return;
         }
     }
 

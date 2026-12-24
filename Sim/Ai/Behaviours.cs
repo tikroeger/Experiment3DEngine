@@ -157,6 +157,7 @@ public sealed class Patrol : Behaviour
                 _there = true;
                 _wait = wp.Wait;
                 brain.Director.RaiseWaypoint(brain.Agent, _index);
+                if (!brain.IsRunning(this)) return; // a handler reset the brain or took the NPC over
             }
             else _wait -= dt;
             if (wp.Facing is { } f) brain.Face(f);

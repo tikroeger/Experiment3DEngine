@@ -86,6 +86,7 @@ public sealed partial class NpcDirector
         int Target, double Awareness, bool Visible, bool Detected, Int3 LastKnownCell, long LastSeen)
     {
         public double ReactionLeft { get; init; }
+        public long ReactionSince { get; init; } = -1;
         public bool Sighted { get; init; } = Detected;
     }
 
@@ -195,11 +196,13 @@ public sealed partial class NpcDirector
         public byte Mode;
         public int TurnThinks;
         public bool TurnEnded;
+        /// <summary>Has the director begun the turn that is on (counted its thinks from 0), and delivered the noises waiting at its start?</summary>
+        public bool TurnSeen, TurnHeard = true;
         public List<Int3> LastCell = new();
         public List<NoiseData> Noises = new();
         public List<BrainData> Brains = new();
         public List<int> Moves = new();
-        public List<(int Agent, Gait Gait, GaitProfile Profile)> Gaits = new();
+        public List<(int Agent, Gait Gait, GaitProfile Profile, bool Own)> Gaits = new();
     }
 
     private static NoiseData Pack(in Noise n, long stamp) => new(
@@ -215,14 +218,16 @@ public sealed partial class NpcDirector
             Random = _random,
             PathSearches = PathSearches,
             SoundSearches = SoundSearches,
-            Mode = (byte)_mode,
+            Mode = (byte)SeenMode,
             TurnThinks = _turnThinks,
             TurnEnded = _turnEnded,
+            TurnSeen = _turnSeen == _turnSerial,
+            TurnHeard = _turnHeard == _turnSerial,
         };
         s.LastCell.AddRange(_lastCell);
         foreach (var (id, entry) in _gaits)
         {
-            s.Gaits.Add((id, entry.Gait, entry.Profile));
+            s.Gaits.Add((id, entry.Gait, entry.Profile, entry.Own));
             s.AgentsNeeded = Math.Max(s.AgentsNeeded, id + 1);
         }
         if (_loaded != null) s.Noises.AddRange(_loaded.Noises); // older than anything made since
@@ -246,7 +251,8 @@ public sealed partial class NpcDirector
             s.AgentsNeeded = Math.Max(s.AgentsNeeded, brain.Agent.Id + 1);
         }
         s.AgentsNeeded = Math.Max(s.AgentsNeeded, _lastCell.Count);
-        foreach (var brain in _moves) s.Moves.Add(brain.Agent.Id);
+        foreach (var brain in _moves)
+            if (!brain.Removed) s.Moves.Add(brain.Agent.Id);
         return s;
     }
 
@@ -300,9 +306,10 @@ public sealed partial class NpcDirector
         w.Write(s.PathSearches);
         w.Write(s.SoundSearches);
         w.Write(s.Mode);
-        // Turn-based mode itself is not saved by the simulation; the first two keep their place in the layout.
-        w.Write(-1);
-        w.Write(0);
+        // Two numbers no layout before 4 used (always -1 and 0). Layout 4: whether the turn
+        // that is on has been begun, and whether what waited at its start has been heard.
+        w.Write(layout >= 4 ? (s.TurnSeen ? 1 : 0) : -1);
+        w.Write(layout >= 4 ? (s.TurnHeard ? 1 : 0) : 0);
         w.Write(s.TurnThinks);
         w.Write(s.TurnEnded);
 
@@ -351,6 +358,7 @@ public sealed partial class NpcDirector
                 if (layout >= 4)
                 {
                     w.Write(p.ReactionLeft);
+                    w.Write(p.ReactionSince);
                     w.Write(p.Sighted);
                 }
             }
@@ -402,10 +410,11 @@ public sealed partial class NpcDirector
         if (layout < 4) return;
 
         w.Write(s.Gaits.Count);
-        foreach (var (id, gait, p) in s.Gaits)
+        foreach (var (id, gait, p, own) in s.Gaits)
         {
             w.Write(id);
             w.Write((byte)gait);
+            w.Write(own);
             w.Write(p.WalkSpeed); w.Write(p.WalkLoudness);
             w.Write(p.RunSpeed); w.Write(p.RunLoudness);
             w.Write(p.SneakSpeed); w.Write(p.SneakLoudness);
@@ -479,8 +488,12 @@ public sealed partial class NpcDirector
         s.SoundSearches = r.ReadInt64();
         s.Mode = r.ReadByte();
         if (s.Mode > (byte)TimeMode.TurnBased) throw Bad($"time mode {s.Mode}");
-        r.ReadInt32();
-        r.ReadInt32();
+        int turnSeen = r.ReadInt32(), turnHeard = r.ReadInt32();
+        if (layout >= 4)
+        {
+            if (turnSeen is < 0 or > 1 || turnHeard is < 0 or > 1) throw Bad("the state of the turn is neither yes nor no");
+            (s.TurnSeen, s.TurnHeard) = (turnSeen == 1, turnHeard == 1);
+        }
         s.TurnThinks = r.ReadInt32();
         if (s.TurnThinks < 0) throw Bad("a negative number of thinks");
         s.TurnEnded = ReadFlag(r, "turn ended");
@@ -543,9 +556,11 @@ public sealed partial class NpcDirector
                 {
                     double reaction = ReadNumber(r, "reaction time");
                     if (reaction < 0) throw Bad("a negative reaction time");
+                    long since = r.ReadInt64();
+                    if (since < -1) throw Bad("a reaction begun before time");
                     bool sighted = ReadFlag(r, "sighted");
                     if (sighted && !detected) throw Bad("an enemy seen for what it is but not known");
-                    p = p with { ReactionLeft = reaction, Sighted = sighted };
+                    p = p with { ReactionLeft = reaction, ReactionSince = since, Sighted = sighted };
                 }
                 b.Percepts.Add(p);
             }
@@ -618,19 +633,21 @@ public sealed partial class NpcDirector
         if (layout < 4) return s;
 
         int lastGait = -1;
-        for (int n = ReadCount(r, 41, "gaits"); n > 0; n--)
+        for (int n = ReadCount(r, 42, "gaits"); n > 0; n--)
         {
             int id = ReadAgent(r, false, "a gait");
             if (id <= lastGait || id >= s.AgentsNeeded) throw Bad("gaits are not in order of agent, or for an agent beyond those it needs");
             lastGait = id;
             byte gait = r.ReadByte();
             if (gait > (byte)Gait.Sneak) throw Bad($"gait {gait}");
+            bool own = ReadFlag(r, "a gait profile of its own");
+            if (!own && gait == (byte)Gait.Walk) throw Bad("a walking agent kept without a profile of its own");
             float walk = r.ReadSingle(); double walkLoud = r.ReadDouble();
             float run = r.ReadSingle(); double runLoud = r.ReadDouble();
             float sneak = r.ReadSingle(); double sneakLoud = r.ReadDouble();
             var profile = new GaitProfile(walk, walkLoud, run, runLoud, sneak, sneakLoud);
             if (!profile.Valid) throw Bad("a gait with a speed or loudness that cannot be");
-            s.Gaits.Add((id, (Gait)gait, profile));
+            s.Gaits.Add((id, (Gait)gait, profile, own));
         }
         return s;
     }
@@ -653,11 +670,14 @@ public sealed partial class NpcDirector
         _mode = (TimeMode)s.Mode;
         _turnThinks = s.TurnThinks;
         _turnEnded = s.TurnEnded;
-        _turnSeen = -1;
+        // The turn that is on is, to this director, the one the saved director was in.
+        _turnSeen = s.TurnSeen ? _turnSerial : -1;
+        _turnHeard = s.TurnHeard ? _turnSerial : _turnSerial - 1;
+        _modeStale = false;
         _lastCell.Clear();
         _lastCell.AddRange(s.LastCell);
         _gaits.Clear();
-        foreach (var (id, gait, profile) in s.Gaits) _gaits[id] = (gait, profile);
+        foreach (var (id, gait, profile, own) in s.Gaits) _gaits[id] = (gait, profile, own);
 
         // Whatever was going on belongs to the game that was replaced.
         foreach (var brain in _brains) brain.Removed = true;
@@ -751,9 +771,9 @@ public sealed partial class NpcBrain
             WorkProgress = _workProgress,
             WorkFailed = _workFailed,
             WorkFailedAt = _workFailedAt,
-            WorkEntity = _workEntity?.Id ?? -1,
+            WorkEntity = _workEntity,
             WorkVerb = _workVerb,
-            WorkWith = _workWith?.Id ?? -1,
+            WorkWith = _workWith,
             Noticed = NoticedNames(),
         };
         var own = _parameters;
@@ -769,7 +789,7 @@ public sealed partial class NpcBrain
             Subject = own.Subject?.Id,
         };
         foreach (var p in _percepts)
-            d.Percepts.Add(new NpcDirector.PerceptData(p.Target.Id, p.Awareness, p.Visible, p.Detected, p.LastKnownCell, p.LastSeen) { ReactionLeft = p.ReactionLeft, Sighted = p.Sighted });
+            d.Percepts.Add(new NpcDirector.PerceptData(p.Target.Id, p.Awareness, p.Visible, p.Detected, p.LastKnownCell, p.LastSeen) { ReactionLeft = p.ReactionLeft, ReactionSince = p.ReactionSince, Sighted = p.Sighted });
         foreach (var b in _behaviours)
         {
             using var ms = new MemoryStream();
@@ -795,9 +815,8 @@ public sealed partial class NpcBrain
         _workFailed = d.WorkFailed;
         _workFailedAt = d.WorkFailedAt;
         _workVerb = d.WorkVerb;
-        _workEntity = d.WorkEntity >= 0 ? World.Entities.Get(d.WorkEntity) : null;
-        _workWith = d.WorkWith >= 0 ? World.Entities.Get(d.WorkWith) : null;
-        if (_work == WorkKind.Interact && _workEntity == null) CancelWork(); // the thing is not in this world
+        _workEntity = d.WorkEntity;
+        _workWith = d.WorkWith;
         RestoreNoticed(d.Noticed);
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
@@ -830,6 +849,7 @@ public sealed partial class NpcBrain
                 LastKnownCell = saved.LastKnownCell,
                 LastSeen = saved.LastSeen,
                 ReactionLeft = saved.ReactionLeft,
+                ReactionSince = saved.ReactionSince,
                 Sighted = saved.Sighted,
             };
             _percepts.Add(p);
