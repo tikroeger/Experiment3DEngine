@@ -44,6 +44,13 @@ public sealed class Agent
     public int Initiative { get; set; }
 
     /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
+    /// <summary>
+    /// Added to a fill material's wade limit for this agent, in 1/255 of a cell (boots).
+    /// Lets it walk through snow or water too deep for others; it is no faster there, and
+    /// a cell that is full to the top stays closed. See <see cref="Nav.IsStandable"/>.
+    /// </summary>
+    public int WadeBonus { get; set; }
+
     internal List<int>? StepCosts;
     /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
     internal bool FreeMove;
@@ -114,7 +121,7 @@ public sealed partial class Simulation
     public bool OrderMove(Agent agent, Int3 goal)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus);
         if (path == null) return false;
         agent.ShovelTarget = null;
         Follow(agent, path);
@@ -160,9 +167,9 @@ public sealed partial class Simulation
         {
             var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
             // The cell the agent is already in will do even if snow has slid into it since.
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start)) continue;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
             if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
-            var path = Nav.FindPath(World, start, spot);
+            var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus);
             if (path != null && (best == null || path.Count < best.Count)) best = path;
         }
         if (best == null) return false;
@@ -271,11 +278,35 @@ public sealed partial class Simulation
         // In turn-based mode each member acts individually: only the one whose turn it is goes.
         if (Mode == TimeMode.TurnBased)
             return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
-        var spots = Nav.NearbyStandable(World, goal, group.Count);
         var ordered = group.OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
+        if (ordered.Count == 0) return 0;
+
+        // Each member picks from the spots it can stand on itself, nearest to the goal first.
+        // Where only some can stand on the clicked cell (boots), the others gather around
+        // the nearest cell they can stand on.
+        int most = ordered.Max(a => a.WadeBonus);
+        bool anyoneCan = Nav.IsStandable(World, goal, wadeBonus: most);
+        var spotsFor = new Dictionary<int, List<Int3>>();
+        var taken = new HashSet<Int3>();
         int moved = 0;
-        for (int i = 0; i < ordered.Count && i < spots.Count; i++)
-            if (OrderMove(ordered[i], spots[i])) moved++;
+        foreach (var agent in ordered)
+        {
+            if (!spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            {
+                Int3? around = goal;
+                if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
+                    around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
+                // Enough for everybody, in case the others took the nearer ones.
+                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus) : new List<Int3>();
+                spotsFor[agent.WadeBonus] = spots;
+            }
+            foreach (var spot in spots)
+            {
+                if (!taken.Add(spot)) continue;
+                if (OrderMove(agent, spot)) moved++;
+                break;
+            }
+        }
         return moved;
     }
 
@@ -387,7 +418,7 @@ public sealed partial class Simulation
             return;
         }
 
-        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1]))
+        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus))
         {
             agent.Next++;
             if (Mode == TimeMode.TurnBased) ChargeStep(agent);
@@ -401,7 +432,7 @@ public sealed partial class Simulation
         }
 
         // The way ahead is no longer passable: try another route, or give up here.
-        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal) : null;
+        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus) : null;
         if (replanned is { Count: > 1 })
         {
             agent.Path = replanned;

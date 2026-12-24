@@ -103,8 +103,8 @@ public sealed partial class Simulation
         foreach (var agent in displaced)
         {
             var at = RouteStart(agent);
-            var spot = FreeSpotNear(at, c => !claimed.Contains(c));
-            var path = spot is { } s ? Nav.FindPath(World, at, s) : null;
+            var spot = FreeSpotNear(at, c => !claimed.Contains(c), agent.WadeBonus);
+            var path = spot is { } s ? Nav.FindPath(World, at, s, wadeBonus: agent.WadeBonus) : null;
             if (path == null)
             {
                 FinishStep(agent); // nowhere to go: the overlap stays
@@ -255,7 +255,7 @@ public sealed partial class Simulation
     /// <summary>As <see cref="ReachableCells(Agent)"/>, for a given number of action points.</summary>
     public Dictionary<Int3, int> ReachableCells(Agent agent, int actionPoints)
     {
-        var (cost, _, _) = TurnSearch(RouteStart(agent), actionPoints, null);
+        var (cost, _, _) = TurnSearch(RouteStart(agent), actionPoints, null, agent.WadeBonus);
         foreach (var other in _agents)
             if (other != agent) cost.Remove(OccupiedCell(other));
         return cost;
@@ -268,7 +268,7 @@ public sealed partial class Simulation
     public int? PathCost(Agent agent, Int3 goal)
     {
         if (IsOccupied(goal, agent)) return null;
-        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, goal);
+        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, goal, agent.WadeBonus);
         return reached ? cost[goal] : null;
     }
 
@@ -277,7 +277,7 @@ public sealed partial class Simulation
     /// until the goal is reached if one is given. Other agents do not block the way.
     /// </summary>
     private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, bool Reached) TurnSearch(
-        Int3 start, int budget, Int3? goal, int maxExpanded = 20000)
+        Int3 start, int budget, Int3? goal, int wadeBonus, int maxExpanded = 20000)
     {
         var cost = new Dictionary<Int3, int>();
         var from = new Dictionary<Int3, Int3>();
@@ -294,7 +294,7 @@ public sealed partial class Simulation
             if (current == goal) return (cost, from, true);
             if (++expanded > maxExpanded) break;
 
-            Nav.Neighbours(World, current, neighbours);
+            Nav.Neighbours(World, current, neighbours, wadeBonus: wadeBonus);
             foreach (var (next, _) in neighbours)
             {
                 long total = (long)priority + Nav.StepPoints(World, current, next);
@@ -316,7 +316,7 @@ public sealed partial class Simulation
     private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget)
     {
         if (IsOccupied(goal, agent)) return null;
-        var (_, from, reached) = TurnSearch(start, int.MaxValue, goal);
+        var (_, from, reached) = TurnSearch(start, int.MaxValue, goal, agent.WadeBonus);
         if (!reached) return null;
 
         var path = new List<Int3> { goal };
@@ -361,7 +361,7 @@ public sealed partial class Simulation
 
         // One search from the agent, no further than its points reach, covers every spot.
         var start = RouteStart(agent);
-        var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null);
+        var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus);
         Int3? best = null;
         int bestCost = int.MaxValue;
         foreach (var (dx, dz) in Around)
@@ -369,7 +369,7 @@ public sealed partial class Simulation
         {
             var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
             if (!reach.TryGetValue(spot, out int cost) || cost >= bestCost) continue;
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start)) continue;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
             if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
             if (IsOccupied(spot, agent)) continue;
             (best, bestCost) = (spot, cost);
@@ -445,7 +445,7 @@ public sealed partial class Simulation
         List<int>? costs = null;
         if (agent.Goal is { } goal)
         {
-            if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal);
+            if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus);
             else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints) is { } plan) (path, costs) = plan;
         }
 
@@ -464,8 +464,8 @@ public sealed partial class Simulation
         if (!IsOccupied(agent.Cell, agent)) return;
 
         // Stranded on somebody else's cell: step aside for free.
-        var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent));
-        if (spot is { } s && Nav.FindPath(World, agent.Cell, s) is { Count: > 1 } aside)
+        var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent), agent.WadeBonus);
+        if (spot is { } s && Nav.FindPath(World, agent.Cell, s, wadeBonus: agent.WadeBonus) is { Count: > 1 } aside)
         {
             agent.Path = aside;
             agent.Next = 1;
@@ -475,11 +475,11 @@ public sealed partial class Simulation
     }
 
     /// <summary>The nearest standable cell to a cell, by walking, that passes the test.</summary>
-    private Int3? FreeSpotNear(Int3 around, Func<Int3, bool> free)
+    private Int3? FreeSpotNear(Int3 around, Func<Int3, bool> free, int wadeBonus)
     {
-        var origin = Nav.IsStandable(World, around) ? around : Nav.SnapToStandable(World, around);
+        var origin = Nav.IsStandable(World, around, wadeBonus: wadeBonus) ? around : Nav.SnapToStandable(World, around, wadeBonus: wadeBonus);
         if (origin is not { } o) return null;
-        foreach (var c in Nav.NearbyStandable(World, o, 2 * _agents.Count + 1))
+        foreach (var c in Nav.NearbyStandable(World, o, 2 * _agents.Count + 1, wadeBonus))
             if (free(c)) return c;
         return null;
     }
