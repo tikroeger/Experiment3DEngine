@@ -69,6 +69,8 @@ public sealed class SnowDayGame
     public const int BlowerCost = 350, FuelCost = 12, FuelTank = 40;
     /// <summary>The snow blower's scoops: big, quick and easy, but each one burns a unit of fuel.</summary>
     public const int BlowerSize = 200;
+    /// <summary>How many cells away snow lands: the blower clears its own banks.</summary>
+    public const int ShovelReach = 2, BlowerReach = 4;
     public const double BlowerSeconds = 0.8, BlowerEnergy = 1;
     /// <summary>Using the blower before this time wakes the street and costs a fine, once a day.</summary>
     public const int QuietUntil = 7 * 60, NoiseFine = 15;
@@ -182,6 +184,7 @@ public sealed class SnowDayGame
         UsingBlower = blower;
         Dad.ShovelSize = blower ? BlowerSize : ShovelSizes[ShovelLevel];
         Dad.ShovelSeconds = blower ? BlowerSeconds : ScoopSeconds;
+        Dad.ThrowReach = blower ? BlowerReach : ShovelReach;
     }
 
     /// <summary>

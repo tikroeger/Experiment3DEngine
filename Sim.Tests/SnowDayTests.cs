@@ -237,6 +237,7 @@ public class SnowDayTests
         Assert.False(game.UsingBlower);
         while (game.Clock < SnowDayGame.QuietUntil) game.Step();
         Assert.True(game.UseBlower(true));
+        Assert.Equal(SnowDayGame.BlowerReach, game.Dad.ThrowReach);
 
         int scoops = 0;
         game.Sim.Scooped += (_, _) => scoops++;
@@ -265,6 +266,7 @@ public class SnowDayTests
         Assert.Equal(0, game.Fine);
         Assert.False(game.UsingBlower);
         Assert.Equal(SnowDayGame.ShovelSizes[0], game.Dad.ShovelSize);
+        Assert.Equal(SnowDayGame.ShovelReach, game.Dad.ThrowReach);
     }
 
     [Fact]
