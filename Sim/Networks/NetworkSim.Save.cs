@@ -121,19 +121,21 @@ public sealed partial class NetworkSim
         world.Reloaded += () =>
         {
             _pending = null;
+            _pendingMore = null;
             Reset();
         };
         world.AttachState(StateKey, SaveVersion,
             w => WriteBody(w, _pending ?? Snapshot()), // a block not put in place yet is handed on as it is
             (r, version) =>
             {
-                var state = Parse(r, version);
+                var state = _fileState = Parse(r, version);
                 return () =>
                 {
                     Reset();
                     _pending = state;
                 };
             });
+        AttachMore(world);
     }
 
     /// <summary>
@@ -145,8 +147,10 @@ public sealed partial class NetworkSim
     public void LoadPendingState()
     {
         if (_pending is not { } state) return;
+        var more = _pendingMore;
         _pending = null;
-        Place(state);
+        _pendingMore = null;
+        Place(state, more);
     }
 
     /// <summary>
@@ -156,8 +160,10 @@ public sealed partial class NetworkSim
     /// </summary>
     public void Write(BinaryWriter w)
     {
-        w.Write(SaveVersion);
+        var more = _pending != null ? _pendingMore : SnapshotMore();
+        w.Write(more is { IsEmpty: false } ? StreamWithMore : SaveVersion);
         WriteBody(w, _pending ?? Snapshot());
+        if (more is { IsEmpty: false }) WriteMore(w, more);
     }
 
     /// <summary>
@@ -168,19 +174,22 @@ public sealed partial class NetworkSim
     public void Read(BinaryReader r)
     {
         int version = r.ReadInt32();
-        if (version is not (LegacyInnerVersion or SaveVersion))
+        if (version is not (LegacyInnerVersion or SaveVersion or StreamWithMore))
             throw new InvalidDataException($"Unsupported network save version {version}");
         SavedState state;
+        SavedMore? more = null;
         try
         {
             state = ParseBody(r, version);
+            if (version == StreamWithMore) CheckAgainst(state, more = ParseMore(r));
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
             throw new InvalidDataException("Network save is damaged", ex); // cut short, or text that is not text
         }
         _pending = null;
-        Place(state);
+        _pendingMore = null;
+        Place(state, more);
     }
 
     // ---- stage 1: structure ----
@@ -479,11 +488,11 @@ public sealed partial class NetworkSim
     // ---- stage 2: definitions ----
 
     /// <summary>Replaces the state with a checked one, as far as the catalog knows what it names. Does not throw.</summary>
-    private void Place(SavedState s)
+    private void Place(SavedState s, SavedMore? more)
     {
         try
         {
-            Resolve(s);
+            Resolve(s, more);
         }
         catch (Exception ex)
         {
@@ -494,9 +503,10 @@ public sealed partial class NetworkSim
         }
     }
 
-    private void Resolve(SavedState s)
+    private void Resolve(SavedState s, SavedMore? more)
     {
         Reset();
+        if (more != null) (_fired, _brought, _worked, _room, _vented) = (more.Fired, more.Brought, more.Worked, more.Room, more.Vented);
         Tick = s.Tick;
         _nextNodeId = s.NextNodeId;
         foreach (var t in s.Totals)
@@ -517,14 +527,20 @@ public sealed partial class NetworkSim
         for (int n = 0; n < s.Nets.Length; n++)
         {
             Net? net = null;
-            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0) net = new Net { Id = n, Kind = (ushort)kindMap[netKind[n]], Content = s.Nets[n] };
+            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0)
+            {
+                ushort kind = (ushort)kindMap[netKind[n]];
+                net = new Net { Id = n, Kind = kind, Fluid = Catalog.SubstanceOf(kind), Spins = Catalog.Kinds[kind].RatedSpeed > 0 };
+                ResolveContent(net, s.Nets[n], more);
+            }
             else if (s.Nets[n] >= 0)
             {
                 // A kind the catalog no longer has: the network goes, and what was in it is spilled
                 // (where the save says what it carried; the first layout did not).
                 dropped.Add(n);
                 string medium = s.KindMedia[netKind[n]];
-                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n]);
+                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n] / Math.Max((byte)1, more?.Of(n).Mass ?? 1));
+                _vented += more?.Of(n).Heat ?? 0;
             }
             _nets.Add(net);
             if (net != null) _netCount++;
@@ -570,7 +586,7 @@ public sealed partial class NetworkSim
 
         foreach (var net in _nets)
         {
-            if (net == null) continue;
+            if (net == null || net.Fluid != null || net.Spins) continue; // (these hold more under pressure, or turn faster)
             // The kind may hold less per cell than when this was saved.
             long content = Math.Min(net.Content, Volume(net));
             if (content < net.Content) Spill(TotalsFor(Catalog.MediumOfKind(net.Kind)), net.Content - content);
@@ -591,6 +607,7 @@ public sealed partial class NetworkSim
                     TotalCycles = saved.TotalCycles,
                     Heating = saved.Heating,
                     HeatCell = saved.HeatCell,
+                    Owner = this,
                 };
                 _nodes.Add(node);
             }
@@ -612,6 +629,7 @@ public sealed partial class NetworkSim
                 if (level > 0) Spill(TotalsFor(Catalog.MediumId(medium)), level);
             }
         }
+        if (more != null) ResolveMore(more);
         Touch();
     }
 
@@ -619,6 +637,7 @@ public sealed partial class NetworkSim
     private void Reset()
     {
         foreach (var node in _nodes) StopHeating(node);
+        ResetMore();
         Tick = 0;
         _segs.Clear();
         _freeSegs.Clear();

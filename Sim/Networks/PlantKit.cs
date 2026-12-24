@@ -1,0 +1,185 @@
+namespace Sim;
+
+/// <summary>
+/// Ready-made pieces of a steam plant: pipes, boilers, shafts and the machines between them, as
+/// plain definitions. A game takes what it likes, changes a value with <c>with</c>, or writes its
+/// own: nothing in the engine knows any of them. DESIGN.md, section 29, has a plant put together from them.
+///
+/// The scale: a unit of water is 1/255 of a cell of it and turns into 8 of steam; a unit of heat
+/// warms a unit of water by 1 °C, and boiling it takes 200; coal gives 3000 a unit. A step is a tenth of a second.
+///
+/// Every machine has its own cell and its ports in the cells around it, for one that faces north;
+/// <see cref="NetworkCatalog.Turned"/> turns it. "Left" and "right" are as seen from above, looking north.
+/// </summary>
+public static class PlantKit
+{
+    public const string Water = "water", Steam = "steam", Heat = "heat", Rotation = "rotation", Power = "power";
+
+    // ---- kinds of segments ----
+
+    /// <summary>A water pipe: stands 8 bar, freezes and bursts in the cold unless it is wrapped or kept warm.</summary>
+    public static readonly NetworkKindDef WaterPipe = new("water_pipe", Water)
+        { Substance = Water, VolumePerCell = 40, Capacity = 60, LeakRate = 12, HeatLoss = 4, Shell = 8, Stands = 800 };
+    /// <summary>A thin one: a bottleneck.</summary>
+    public static readonly NetworkKindDef ThinWaterPipe = WaterPipe with { Name = "thin_water_pipe", VolumePerCell = 10, Capacity = 10, LeakRate = 4, Shell = 3 };
+    /// <summary>A water tank, open at the top.</summary>
+    public static readonly NetworkKindDef Tank = new("tank", Water)
+        { Substance = Water, VolumePerCell = 250, OpenTop = true, LeakRate = 30, HeatLoss = 2, Shell = 20, StandsFrost = true };
+    /// <summary>A bare steam pipe, that warms the rooms it runs through.</summary>
+    public static readonly NetworkKindDef SteamPipe = new("steam_pipe", Steam)
+        { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200 };
+    /// <summary>One that is wrapped up and loses a quarter of that.</summary>
+    public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1 };
+    /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
+    public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 32, Stands = 600, LeakRate = 20 };
+    /// <summary>A boiler, as many cells as one likes: stands 10 bar and 400 °C, and goes up with a blast.</summary>
+    public static readonly NetworkKindDef Boiler = new("boiler", Steam)
+        { Substance = Water, VolumePerCell = 250, LeakRate = 80, HeatLoss = 1, Shell = 60, Stands = 1000, StandsHeat = 400, Blast = 600, BlastRadius = 5 };
+    /// <summary>A shaft: 300 turns a minute, breaks beyond 450.</summary>
+    public static readonly NetworkKindDef Shaft = new("shaft", Rotation)
+        { VolumePerCell = 50, RatedSpeed = 300, Friction = 5, Stands = 450 };
+    public static readonly NetworkKindDef Wire = new("wire", Power) { Embedded = true, LossPerCell = 2 };
+
+    // ---- making heat and steam ----
+
+    /// <summary>
+    /// A firebox: burns granular fuel that lies in its own cell and heats the boiler (or pipe)
+    /// above it. The ash comes out in front, the smoke behind; where either is not carried off, the fire goes out.
+    /// Its opening is the damper. A minute at full fire burns 60 units; it burns up in 10 s and down in 20.
+    /// </summary>
+    public static NetworkNodeDef Firebox(string name = "firebox", string fuel = "coal", string? ash = "ash", string? smoke = "smoke", int heatPerFuel = 3000)
+    {
+        var ports = new List<NetworkPortDef>
+        {
+            NetworkPortDef.Intake(fuel, 4) with { Capacity = 16 },
+            NetworkPortDef.Out(Heat, 4 * heatPerFuel) with { Capacity = 8 * heatPerFuel, MaxRate = heatPerFuel / 8, Offset = new(0, 1, 0), UpTo = 900 },
+        };
+        if (ash != null) ports.Add(NetworkPortDef.Outlet(ash, 1) with { Capacity = 8, Offset = new(0, 0, -1) });
+        if (smoke != null) ports.Add(NetworkPortDef.Outlet(smoke, 40) with { Capacity = 120, MaxRate = 4, Offset = new(0, 0, 1) });
+        return new(name, 1, ports.ToArray()) { Period = 40, Rises = 100, Falls = 200 };
+    }
+
+    /// <summary>Warms the network in its cell with electricity.</summary>
+    public static NetworkNodeDef ElectricHeater(string name = "electric_heater") =>
+        new(name, 10, NetworkPortDef.In(Power, 1), NetworkPortDef.Out(Heat, 5) with { UpTo = 95 });
+
+    // ---- turning steam into work ----
+
+    /// <summary>
+    /// A steam engine: steam from the left, the shaft on the right, what is left of the steam goes up (into a pipe, or into the open if
+    /// <paramref name="exhaustToWorld"/>). Begins to turn at <paramref name="from"/> and gives its best from
+    /// <paramref name="full"/> on. Up to speed in 5 s, and 10 to run down. By itself it stops pushing at <paramref name="upTo"/> turns; set
+    /// above what the shaft stands, it needs a governor: a control on its opening.
+    /// </summary>
+    public static NetworkNodeDef Engine(string name = "engine", int maxCycles = 4, int from = 100, int full = 500, int upTo = 330, bool exhaustToWorld = false) =>
+        new(name, maxCycles,
+            NetworkPortDef.In(Steam, 8) with { Offset = new(-1, 0, 0), From = from, Full = full },
+            NetworkPortDef.Out(Rotation, 20) with { Offset = new(1, 0, 0), UpTo = upTo, Flywheel = 4000 },
+            (exhaustToWorld ? NetworkPortDef.Outlet(Steam, 8) : NetworkPortDef.Out(Steam, 8) with { UpTo = from }) with { Offset = new(0, 1, 0) })
+        { UsesHeat = 40, Rises = 50, Falls = 100 };
+
+    /// <summary>The same as a turbine: more for the steam, but only at high pressure, and slow to get going (20 s) and to stop (40 s).</summary>
+    public static NetworkNodeDef Turbine(string name = "turbine", int maxCycles = 8, bool exhaustToWorld = false) =>
+        new(name, maxCycles,
+            NetworkPortDef.In(Steam, 8) with { Offset = new(-1, 0, 0), From = 400, Full = 900 },
+            NetworkPortDef.Out(Rotation, 32) with { Offset = new(1, 0, 0), UpTo = 330, Flywheel = 12_000 },
+            (exhaustToWorld ? NetworkPortDef.Outlet(Steam, 8) : NetworkPortDef.Out(Steam, 8) with { UpTo = 100 }) with { Offset = new(0, 1, 0) })
+        { UsesHeat = 64, Rises = 200, Falls = 400 };
+
+    /// <summary>Makes power from the shaft in its cell, from 200 turns on and in full from 280; the wire is in its cell too.</summary>
+    public static NetworkNodeDef Generator(string name = "generator", int maxCycles = 40) =>
+        new(name, maxCycles, NetworkPortDef.In(Rotation, 1) with { From = 200, Full = 280 }, NetworkPortDef.Out(Power, 1));
+
+    // ---- moving water ----
+
+    /// <summary>
+    /// A pump: from the left to the right, against at most <paramref name="upTo"/>. Driven by <paramref name="drive"/> in its own cell;
+    /// null for one worked by hand, with its opening. Takes water out of anything that holds it, so also the
+    /// condensate out of a steam pipe, and gives it into a boiler as well.
+    /// </summary>
+    public static NetworkNodeDef Pump(string name = "pump", string? drive = Rotation, int maxCycles = 8, int upTo = 1100)
+    {
+        var from = NetworkPortDef.In(Water, 1) with { Offset = new(-1, 0, 0) };
+        var to = NetworkPortDef.Out(Water, 1) with { Offset = new(1, 0, 0), UpTo = upTo };
+        return drive == null ? new(name, maxCycles, from, to) : new(name, maxCycles, from, to, NetworkPortDef.In(drive, 1));
+    }
+
+    /// <summary>Takes water out of the world in the cell below it and lifts it into the pipe in its own.</summary>
+    public static NetworkNodeDef Well(string name = "well", int maxCycles = 8, int upTo = 200) =>
+        new(name, maxCycles, NetworkPortDef.Intake(Water, 1) with { Offset = new(0, -1, 0) }, NetworkPortDef.Out(Water, 1) with { UpTo = upTo });
+
+    /// <summary>A tap: water out of the pipe in its cell into the world in front of it.</summary>
+    public static NetworkNodeDef Tap(string name = "tap", int maxCycles = 8) =>
+        new(name, maxCycles, NetworkPortDef.In(Water, 1), NetworkPortDef.Outlet(Water, 1) with { Offset = new(0, 0, -1) });
+
+    // ---- getting rid of heat ----
+
+    /// <summary>
+    /// A condenser: passes heat from the steam on the left to the water on the right, up to 95 °C there. The two
+    /// never mix; the steam becomes water in its own pipe, from where a <see cref="Pump"/> takes it.
+    /// </summary>
+    public static NetworkNodeDef Condenser(string name = "condenser", int rate = 600) =>
+        new(name, 0, NetworkPortDef.Through(Heat, new(-1, 0, 0)), NetworkPortDef.Through(Heat, new(1, 0, 0))) { Link = new(rate) { OneWay = true, Holds = 95 } };
+
+    /// <summary>A cooling tower: warm water from the left comes out cooler on the right. Needs the open sky above it.</summary>
+    public static NetworkNodeDef CoolingTower(string name = "cooling_tower", int maxCycles = 40) =>
+        new(name, maxCycles, NetworkPortDef.In(Water, 1) with { Offset = new(-1, 0, 0) }, NetworkPortDef.Out(Water, 1) with { Offset = new(1, 0, 0), UpTo = 300 }) { Cools = 60 };
+
+    // ---- valves ----
+
+    /// <summary>A valve between what is on its left and what is on its right. How far it is open is its opening.</summary>
+    public static NetworkNodeDef Valve(string name, string medium, int rate, bool oneWay = false) =>
+        new(name, 0, NetworkPortDef.Through(medium, new(-1, 0, 0)), NetworkPortDef.Through(medium, new(1, 0, 0))) { Link = new(rate) { OneWay = oneWay } };
+
+    /// <summary>Lets through from left to right only as long as there is less than <paramref name="holds"/> on the right.</summary>
+    public static NetworkNodeDef ReducingValve(string name, string medium, int rate, int holds) =>
+        new(name, 0, NetworkPortDef.Through(medium, new(-1, 0, 0)), NetworkPortDef.Through(medium, new(1, 0, 0))) { Link = new(rate) { OneWay = true, Holds = holds } };
+
+    /// <summary>Joins two kinds of segment that share its cell: a thin pipe to a thick one, a radiator to its pipe.</summary>
+    public static NetworkNodeDef Fitting(string name, string medium, string kindA, string kindB, int rate) =>
+        new(name, 0, NetworkPortDef.Through(medium) with { Kind = kindA }, NetworkPortDef.Through(medium) with { Kind = kindB }) { Link = new(rate) };
+
+    /// <summary>A safety valve on the steam in its cell: blows into the cell above from <paramref name="opensAt"/> until it is down to <paramref name="shutsAt"/>.</summary>
+    public static NetworkNodeDef SafetyValve(string name = "safety_valve", int opensAt = 850, int shutsAt = 750, int rate = 120) =>
+        new(name, 0, NetworkPortDef.Through(Steam), NetworkPortDef.Vent(Steam, new(0, 1, 0))) { Link = new(rate) { OpensAt = opensAt, ShutsAt = shutsAt } };
+
+    /// <summary>A whistle (or a blow-off): lets steam into the cell above while it is open. Set its opening to 0 to begin with; it sounds while <see cref="NetworkNode.Flow"/> of port 0 is not 0.</summary>
+    public static NetworkNodeDef Whistle(string name = "whistle", int rate = 6) =>
+        new(name, 0, NetworkPortDef.Through(Steam), NetworkPortDef.Vent(Steam, new(0, 1, 0))) { Link = new(rate) };
+
+    // ---- shafts ----
+
+    /// <summary>A clutch between the shafts left and right: its opening is how firmly it grips.</summary>
+    public static NetworkNodeDef Clutch(string name = "clutch", int rate = 400) => Gearbox(name, 1, 1, rate);
+
+    /// <summary>A gearbox: the shaft on the right turns <paramref name="to"/> times for <paramref name="from"/> turns of the one on the left.</summary>
+    public static NetworkNodeDef Gearbox(string name, int to, int from, int rate = 400) =>
+        new(name, 0, NetworkPortDef.Through(Rotation, new(-1, 0, 0)), NetworkPortDef.Through(Rotation, new(1, 0, 0))) { Link = new(rate) { GearTo = to, GearFrom = from } };
+
+    /// <summary>
+    /// Adds the substance, the kinds and one of each machine to a catalog, leaving out names it has
+    /// already: put your own "boiler" in first to have that one. Fuel, ash, smoke, water and steam are the materials of those names.
+    /// </summary>
+    public static void AddTo(NetworkCatalog catalog)
+    {
+        foreach (string medium in new[] { Water, Steam, "coal", "ash", "smoke" })
+            if (!catalog.HasMedium(medium)) catalog.AddMedium(new(medium) { Material = medium });
+        if (!catalog.HasSubstance(Water)) catalog.AddSubstance(SubstanceDef.Water);
+        foreach (var kind in new[] { WaterPipe, ThinWaterPipe, Tank, SteamPipe, WrappedSteamPipe, Radiator, Boiler, Shaft, Wire })
+            if (!catalog.TryKindId(kind.Name, out _)) catalog.AddKind(kind);
+        foreach (var machine in Machines)
+            if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
+    }
+
+    /// <summary>The machines <see cref="AddTo"/> adds.</summary>
+    public static readonly IReadOnlyList<NetworkNodeDef> Machines = new[]
+    {
+        Firebox(), ElectricHeater(), Engine(), Engine("open_engine", exhaustToWorld: true), Turbine(), Generator(),
+        Pump(), Pump("electric_pump", Power), Pump("hand_pump", null, 3, 400), Well(), Tap(), Condenser(), CoolingTower(),
+        Valve("steam_valve", Steam, 200), Valve("water_valve", Water, 40), Valve("one_way_valve", Water, 40, oneWay: true),
+        ReducingValve("reducing_valve", Steam, 200, 200), Fitting("radiator_valve", Steam, "steam_pipe", "radiator", 20),
+        Fitting("thin_fitting", Water, "water_pipe", "thin_water_pipe", 40),
+        new NetworkNodeDef("steam_trap", 0, NetworkPortDef.Through(Water, new(-1, 0, 0)), NetworkPortDef.Vent(Water, new(1, 0, 0))) { Link = new(8) },
+        SafetyValve(), Whistle(), Clutch(), Gearbox("gearbox_up", 2, 1), Gearbox("gearbox_down", 1, 2),
+    };
+}
