@@ -407,6 +407,7 @@ public sealed partial class Simulation
                 Air.Thermal.WeatherColumn(x, z, area.TopY, standsFor);
             }
         }
+        _networks?.Step();
         Materials.Step();
         Air.Step();
     }

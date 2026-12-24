@@ -162,6 +162,25 @@ Pipes, shafts and wires are **not** simulated as cell fluids; that would be slow
 - each segment carries pressure, temperature and flow,
 - the graph touches the cell world only at defined points: a leak emits steam into the gas layer, a furnace heats its surroundings, a drain takes in water.
 
+#### What is built
+
+`NetworkSim` (`Sim/Networks/`), reached as `Simulation.Networks`. It is created on first use and stepped with the materials, 10 times a second; a game that never touches it pays nothing. Everything a game adds is data in a `NetworkCatalog`: media, segment kinds, node definitions.
+
+- **Media** are what flows: water, steam, heat, rotation, electricity. Amounts are whole units. A medium may name a fill material, and then one unit is 1/255 of a cell of it.
+- **Segments** are pieces of one **kind** (steam pipe, water pipe, wire, shaft) sitting in cells. A kind says which medium it carries, how much one segment holds (pipes have volume, wires and shafts have none), the most a network hands over per step, a loss per segment per step in thousandths, and how fast an open end leaks. Several kinds can share a cell. A segment joins a same-kind neighbour only if both allow that side, so pipes can run side by side without joining.
+- **Networks** are the connected groups of segments. They are kept up to date edit by edit: adding a segment merges the smaller network into the larger, removing one searches only the network it was in (and not even that at the end of a run). What was in the pipes is shared out by size on a split and added up on a merge. A step never looks at segments.
+- **Valves and switches:** any segment can be closed. It stays where it is, with the same sides, but connects to nothing until it is opened again.
+- **Nodes** are machines as recipes. A node has ports, each an input, an output or a store of one medium, and runs up to so many cycles a step; one cycle takes every input's amount and makes every output's amount. No inputs makes a producer, no outputs a consumer, a lone store a tank or battery. A boiler is "10 water + 15 heat → 21 steam", an engine "4 steam → 3 rotation", a generator "3 rotation → 2 electricity", a lamp "3 electricity". Ports plug into whatever segment carries their medium in their cell and follow along as segments come and go. Nodes can be switched off, throttled and given a priority.
+- **The step:** open ends leak; intakes take from the world; each network balances; nodes run their cycles; outlets emit. In a network, producers fill what consumers ask for, then the pipes, then storage; storage covers a shortfall. When supply is short, higher priority is served in full first and equals share in proportion. Port buffers decouple the networks, so a change travels down a chain at one machine per step, and a blocked outlet or a dark lamp backs up all the way to the source.
+- **Readings:** per network the content, supply, demand, delivery, loss, leak, share of demand met and a pressure from 0 to 1000 (fill level where the network can hold something, otherwise how well supply covers demand); per node the cycles run, buffer levels and flow through each port; per segment its sides, connections, open ends and network; a ledger per medium of everything lost, leaked, spilled, taken from and emitted into the world.
+- **The cell world** is touched only through `INetworkEnvironment`, with two calls: take a medium from a cell, emit a medium into a cell. The default one moves fill for media that have a fill material (an intake pumps a flooded room dry, an outlet or a broken pipe floods one; what does not fit stays in the pipe) and passes every other medium to two callbacks. That is where the gas and temperature layers plug in: a steam leak and a radiator are both "emit". Until then such media are vented.
+- **Damage:** a full solid placed on a segment destroys it, unless its kind may be embedded (wires in a wall); digging the solid out does not bring it back. A destroyed segment leaves its neighbours with open ends that leak pipe content into the gap until a segment is put back or the end is sealed. Removing a segment on purpose caps the ends. Only kinds with volume leak.
+- **Exact and repeatable:** whole numbers only; made = used + held + ledger, checked every step in the tests. Loss in thousandths is spread so the units add up over time. Everything runs in order of id.
+- **Saving:** `Write` and `Read` store the whole state with their own version number, kinds and node definitions by name. Not yet part of the world file.
+- **Cost:** 5 000 segments in 50 networks with 200 nodes take about 0.03 ms per step without allocating; removing and re-adding a segment in a 100-segment run about 0.03 ms.
+
+Not yet: temperature and pressure of the medium itself (steam is just an amount), flow limits per segment rather than per network, direction (one-way valves, belts that carry items), nodes as entities with a footprint, and the hook into the world file.
+
 ## 7. Entities
 
 Everything that is not terrain: characters, creatures, machines, items, doors, traps.
@@ -250,12 +269,13 @@ Not yet: gas reducing sight, crouching, and saving lights with the world.
 
 ## 11. Rendering and camera
 
-- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
+- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. `MeshTracker` tells a viewer which of them a change affects. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
 - Fill surfaces (snow, sand, water) are drawn as one smooth spline surface through the column heights, with the same height and normal on both sides of every cell and chunk border. Drops steeper than settled snow can hold (such as roof edges), and walls, split it into an upper and a lower edge with a cut face between them. Hollows are shaded and crests brightened, so a dug path stands out.
-- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, and per-game modular meshes and materials in place of flat colours.
+- A run of half-metre steps is drawn as a staircase with four treads per cell, and characters follow the treads. Free edges of blocks are rounded.
+- Still to come: walls in front of the party that fade or drop, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
 
 ## 12. Assets
@@ -297,9 +317,9 @@ Each milestone ends in something that runs.
 1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
 2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
 3. **Materials** — partly done. Snow and sand fall, pile up and slide; water falls and levels; snowfall; indoor walls drop to knee height around the party. Gas and temperature are still to come.
-4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Still to come: gadgets, neighbours and other jobs, more levels, the festive look, sound.
+4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Gadgets (salt, snow blower, boots) and paid jobs for a neighbour and the post office add choices; the job board (`SnowDay/Jobs.cs`) knows nothing about snow, so that it can move to a shared library. Days follow a week (`SnowDay/Calendar.cs`): no bus on weekends, blizzards that snow all morning, thaw days with sinking but heavy snow, and a forecast the evening before. Still to come: jobs after work, more levels, the festive look, sound.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
-6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E.
+6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E. The pipe graph is built (section 6); placing things as a player and drawing them are not.
 
 ## 16. Decisions
 
