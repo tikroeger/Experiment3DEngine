@@ -54,7 +54,7 @@ public class RulesTimingTests(ITestOutputHelper output)
         output.WriteLine($"10 000 pools, 500 effects: {best:F4} ms per tick (best of 100 runs of {Ticks}); {changed} changes in all");
         Assert.True(changed > 1_000_000, "the pools are not actually moving");
         // Stated budget: 2 ms per tick (an eighth of a 60 Hz tick) for 10 000 pools that every one change every
-        // tick and report it, in a debug build with other tests running. Measured: about 0.8 ms debug, 0.13 ms release.
+        // tick and report it, in a debug build with other tests running. Measured: about 1 ms debug.
         Assert.True(best < 2.0, $"{best:F3} ms per tick");
     }
 
