@@ -44,6 +44,17 @@ public sealed partial class Scenario
         entities.StateChanged += (_, _) => HandleNoted();
         entities.Moved += _ => HandleNoted();
         entities.Removed += _ => HandleNoted();
+        // Taken out or brought back: the built-in tag "present" changes, told like any tag (lost: value 0).
+        Sim.AgentTakenOut += (agent, taken) =>
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, taken ? 0 : 1, taken ? 1 : 0));
+        // Leaving for good while present is losing the tag as well; who was taken out had lost it already.
+        Sim.AgentLeft += agent =>
+        {
+            if (!agent.TakenOut) PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 0, 1));
+        };
+        // And who comes into being gains it. That is noted and told with the next thing that happens,
+        // not from inside Spawn: the game has not set the newcomer's team or tags yet.
+        Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
         Sim.Interacted += (agent, e, verb) =>
         {
             if (!EntityEventsWanted) return;
