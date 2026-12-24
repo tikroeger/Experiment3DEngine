@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Ai;
 
 namespace SnowDay;
 
@@ -44,6 +45,12 @@ public sealed class CornerHouse : SnowLevel
         new("Mr Okafor", "clear the front of the kiosk", 60, Cells(KioskX0, KioskZ0 - 1, KioskX1, KioskZ0 - 1)),
     ];
 
+    public override IReadOnlyList<Neighbour> Neighbours { get; } =
+    [
+        new("Mr Okafor", new Int3(KioskX0, 1, KioskZ0),
+            [new Waypoint(new Int3(KioskX1 - 1, 1, KioskZ0 - 1), Wait: 15, Facing: Math.PI), new Waypoint(new Int3(KioskX0 + 1, 1, KioskZ0 - 1), Wait: 15, Facing: Math.PI)]),
+    ];
+
     public override World Create()
     {
         var w = new World(CreateMaterials());
@@ -77,9 +84,10 @@ public sealed class CornerHouse : SnowLevel
         w.SetFace(new(HouseX0, 2, 23), Axis.X, 0);
         w.SetSolidBox(Fireplace, Fireplace with { Y = RoofY + 1 }, stone);
 
-        // The kiosk, its counter open to the pavement.
+        // The kiosk, its counter open to the pavement, with a door at the end.
         BuildHouse(w, KioskX0, KioskX1, KioskZ0, KioskZ1, wood, roof, wood);
-        for (int x = KioskX0 + 1; x < KioskX1; x++) w.SetFace(new(x, 2, KioskZ0), Axis.Z, 0);
+        for (int x = KioskX0; x < KioskX1; x++) w.SetFace(new(x, 2, KioskZ0), Axis.Z, 0);
+        w.SetFace(new(KioskX0, 1, KioskZ0), Axis.Z, 0);
 
         BuildShed(w, 16, 28, wood, roof);
         return w;

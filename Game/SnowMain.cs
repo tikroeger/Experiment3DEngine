@@ -32,6 +32,7 @@ public partial class SnowMain : Node3D
     private Label _busInfo = null!;
     private Phase _lastPhase;
     private Node3D _blower = null!;
+    private readonly List<(AgentView View, Label3D Speech)> _neighbours = new();
     private readonly List<MeshInstance3D> _saltPatches = new();
     private static readonly Color JobColour = new(0.45f, 0.95f, 0.50f);
     private readonly List<MeshInstance3D> _jobTiles = new();
@@ -115,8 +116,9 @@ public partial class SnowMain : Node3D
 
         _busInfo = SceneKit.HudLabel(26);
         _busInfo.SetAnchorsPreset(Control.LayoutPreset.TopWide);
-        _busInfo.HorizontalAlignment = HorizontalAlignment.Center;
+        _busInfo.HorizontalAlignment = HorizontalAlignment.Right; // clear of the panel on the left, however wide that gets
         _busInfo.OffsetTop = 12;
+        _busInfo.OffsetRight = -20;
         layer.AddChild(_busInfo);
 
         _dayEndBackdrop = new ColorRect { Color = new Color(0.05f, 0.07f, 0.12f, 0.72f), Visible = false };
@@ -179,6 +181,19 @@ public partial class SnowMain : Node3D
 
         _dad = AgentView.Create(game.Dad, new Color(0.86f, 0.33f, 0.28f), _world, SnowOutfits.Dad);
         _stage.AddChild(_dad);
+        _neighbours.Clear();
+        foreach (var neighbour in game.Neighbours)
+        {
+            var view = AgentView.Create(neighbour, Colors.Gray, _world, SnowOutfits.Of(neighbour.Name));
+            var speech = new Label3D
+            {
+                Position = new Vector3(0, 2.6f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true,
+                FontSize = 64, OutlineSize = 20, PixelSize = 0.008f,
+            };
+            view.AddChild(speech);
+            _stage.AddChild(view);
+            _neighbours.Add((view, speech));
+        }
         _blower = BuildBlower();
         _dad.AddChild(_blower);
 
@@ -362,6 +377,11 @@ public partial class SnowMain : Node3D
         UpdateBusStop();
         UpdateGadgets();
         UpdateJobs();
+        foreach (var (view, speech) in _neighbours)
+        {
+            view.Visible = view.Agent.Cell.Y < _view.CutY;
+            speech.Text = _game.SaidBy(view.Agent) ?? "";
+        }
         UpdateWeather();
         _dad.Visible = _game.Dad.Cell.Y < _view.CutY && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
 
