@@ -42,7 +42,7 @@ public sealed class SaltSpot(Int3 cell)
 /// <param name="Arrived">Whether the bus stop was reached in time.</param>
 /// <param name="ArrivalClock">Minutes since midnight at the bus stop (or when the day was given up).</param>
 /// <param name="Bus">Departure time of the bus taken, or null if none was.</param>
-public readonly record struct DaySummary(int Day, bool Arrived, double ArrivalClock, int? Bus, double HoursWorked, int Wage, int Upkeep, int MoneyAfter);
+public readonly record struct DaySummary(int Day, bool Arrived, double ArrivalClock, int? Bus, double HoursWorked, int Wage, int JobPay, int Upkeep, int MoneyAfter);
 
 /// <summary>
 /// Rules of the snow game, independent of any engine. Each morning there is
@@ -83,6 +83,9 @@ public sealed class SnowDayGame
     /// <summary>Using the blower before this time wakes the street and costs a fine, once a day.</summary>
     public const int QuietUntil = 7 * 60, NoiseFine = 15;
 
+    /// <summary>Energy from the cup of cocoa a grateful client hands out.</summary>
+    public const double CocoaEnergy = 25;
+
     private readonly List<SaltSpot> _salted = new();
     private readonly ushort _snow;
     private int? _bus;
@@ -98,6 +101,11 @@ public sealed class SnowDayGame
         };
         Sim.Materials.Bounds = (0, 0, SnowLevel.SizeX - 1, SnowLevel.SizeZ - 1);
         Dad = Sim.Spawn("Dad", SnowLevel.Bed);
+        Board.Completed += job =>
+        {
+            Money += job.Pay;
+            Energy = Math.Min(MaxEnergy, Energy + CocoaEnergy);
+        };
         Sim.Scooped += (_, _) => OnScoop();
         Day = 1;
         BeginMorning();
@@ -106,6 +114,7 @@ public sealed class SnowDayGame
     public World World { get; }
     public Simulation Sim { get; }
     public Agent Dad { get; }
+    public JobBoard Board { get; } = new();
 
     public Phase Phase { get; private set; }
     public int Day { get; private set; }
@@ -166,7 +175,9 @@ public sealed class SnowDayGame
         if (Dad.Cell != before && World.GetFill(Dad.Cell).Amt > World.Materials[_snow].WadeLimit)
             Energy = Math.Max(0, Energy - WadeEnergy);
 
-        if (SnowLevel.IsBusStop(Dad.Cell) && !Dad.Moving)
+        if (Sim.Tick % 15 == 0) Board.Update();
+
+        if (SnowLevel.IsBusStop(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null)
         {
             _arrival = Clock;
             _bus = BusService.Next(Clock);
@@ -262,7 +273,8 @@ public sealed class SnowDayGame
         double hours = _bus is { } bus ? (WorkEnd - bus) / 60.0 : 0;
         int wage = _bus is { } taken ? Wage(taken) : 0;
         Money += wage - Upkeep - Fine;
-        Summary = new DaySummary(Day, _bus != null, _bus != null ? _arrival : Clock, _bus, hours, wage, Upkeep, Money);
+        Summary = new DaySummary(Day, _bus != null, _bus != null ? _arrival : Clock, _bus, hours, wage, Board.Earned, Upkeep, Money);
+        Board.Close(Day);
         Sim.Stop(Dad);
         Phase = Phase.DayEnd;
     }
@@ -318,7 +330,21 @@ public sealed class SnowDayGame
         Summary = null;
 
         Overnight();
+        OfferJobs();
         Phase = Phase.Morning;
+    }
+
+    /// <summary>Clear enough to walk on in ordinary shoes.</summary>
+    public bool IsClear(Int3 cell) => Nav.IsStandable(World, cell);
+
+    /// <summary>From the second day on somebody always needs help, the two clients taking turns.</summary>
+    private void OfferJobs()
+    {
+        Board.Clear();
+        if (Day < 2) return;
+        Board.Offer(Day % 2 == 0
+            ? new Job { Client = "Post office", Task = "dig out the letterbox", Pay = 20, Place = SnowLevel.LetterboxPavement, IsCellDone = IsClear }
+            : new Job { Client = "Mrs Lindqvist", Task = "clear the path next door", Pay = 45, Place = SnowLevel.NeighbourPath, IsCellDone = IsClear }, Day);
     }
 
     /// <summary>
