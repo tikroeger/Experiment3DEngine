@@ -32,7 +32,7 @@ public static class ChunkMesher
     /// <summary>A changed block, wall or floor affects the structure mesh up to this many cells away in any direction.</summary>
     public const int StructureReach = 3;
     /// <summary>A changed cell affects the fill mesh this many cells to each side, below and above it.</summary>
-    public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp + 1, ReachDown = FillMesher.ReachDown;
+    public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp + 1, ReachDown = FillMesher.ReachDown + FillMesher.GapReach;
     /// <summary>Hiding a cell or wall affects the structure mesh this many cells to each side, and one level up and down.</summary>
     public const int CutReachSide = StructureReach, CutReachY = 1;
 
@@ -74,10 +74,14 @@ public static class ChunkMesher
     }
 
     /// <summary>Only snow, sand and water. Depends on the structure around it, but not on lowered walls.</summary>
-    public static MeshData BuildFill(World world, Int3 chunkCoord, Cutaway cut)
+    /// <param name="skirts">
+    /// Lets the surface hang down a little along the border of the chunk. Neighbouring chunks redrawn at different
+    /// moments do not quite meet while the fill moves; this hides the crack.
+    /// </param>
+    public static MeshData BuildFill(World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
     {
         var mesh = new MeshData();
-        AddFill(mesh, world, chunkCoord, cut);
+        AddFill(mesh, world, chunkCoord, cut, skirts);
         return mesh;
     }
 
@@ -116,13 +120,13 @@ public static class ChunkMesher
         }
     }
 
-    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut)
+    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
     {
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
         const int margin = FillMesher.Margin;
         cut = cut.Within(baseX - margin, baseZ - margin, baseX + Chunk.Mask + margin, baseZ + Chunk.Mask + margin);
-        var fill = new FillMesher(world, mesh, cut, chunkCoord);
+        var fill = new FillMesher(world, mesh, cut, chunkCoord, skirts);
         int end = cut.Area == null ? cut.Y : int.MaxValue;
 
         for (int ly = 0; ly < Chunk.Size && baseY + ly < end; ly++)
