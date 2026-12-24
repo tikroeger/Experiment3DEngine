@@ -27,12 +27,17 @@ internal sealed class FillMesher
     private const float CornerRounding = 0.25f;
     /// <summary>Tapered edges dip this far below the ground, so the outline is where the two surfaces cross.</summary>
     private const float Sink = 0.03f;
-    /// <summary>How far up and down from a cell its neighbouring columns are searched for a surface.</summary>
+    /// <summary>
+    /// How far up and down from a cell its neighbouring columns are searched for a surface.
+    /// What lies on the highest cell of that search counts too, so the mesh depends on one cell more upwards.
+    /// </summary>
     public const int ReachUp = 2, ReachDown = 6;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
-    private const int Margin = 4, Span = Chunk.Size + 2 * Margin, Corners = Chunk.Size + 1;
+    /// <summary>Columns looked at beyond each side of the chunk.</summary>
+    public const int Margin = 4;
+    private const int Span = Chunk.Size + 2 * Margin, Corners = Chunk.Size + 1;
 
     /// <summary>The surface one column offers near the current level.</summary>
     private struct Column
@@ -42,6 +47,8 @@ internal sealed class FillMesher
         /// <summary>False if there is no ground within reach.</summary>
         public bool Valid;
         public bool HasFill, Liquid;
+        /// <summary>A block sliced by the cut. Nothing is drawn on top of it, so no surface may lean onto it.</summary>
+        public bool Sliced;
         public bool Known, CavityKnown;
         public readonly float Depth => HasFill ? Height - Base : 0f;
 
@@ -74,16 +81,17 @@ internal sealed class FillMesher
 
     private readonly World world;
     private readonly MeshData mesh;
-    private readonly int cutY, baseX, baseZ;
+    private readonly Cutaway cut;
+    private readonly int baseX, baseZ;
     /// <summary>The chunk being drawn and all its neighbours: every cell the surface depends on is in one of them.</summary>
     private readonly Chunk?[] _near = new Chunk?[27];
     private readonly Int3 _nearMin;
 
-    public FillMesher(World world, MeshData mesh, int cutY, Int3 chunk)
+    public FillMesher(World world, MeshData mesh, Cutaway cut, Int3 chunk)
     {
         this.world = world;
         this.mesh = mesh;
-        this.cutY = cutY;
+        this.cut = cut;
         _tints = new Tint?[world.Materials.Count];
         baseX = chunk.X << Chunk.Bits;
         baseZ = chunk.Z << Chunk.Bits;
@@ -250,7 +258,11 @@ internal sealed class FillMesher
 
         // Over the rounded edge of a block the face hangs down a little, so no gap shows under it.
         float hang = 0f;
-        if (IsFullSolid(new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z)) && own.Base == MathF.Round(own.Base)) hang = ChunkMesher.Bevel;
+        var ground = new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z);
+        if (IsFullSolid(ground) && own.Base == MathF.Round(own.Base) && !ChunkMesher.SlicedBeside(world, cut, ground)) hang = ChunkMesher.Bevel;
+
+        // Above a sliced block there is no surface to meet: the face goes down as far as the layer.
+        bool openSlice = LeansOnSlice(other, own);
 
         int previous = -1;
         for (int i = 0; i <= Steps; i++)
@@ -259,7 +271,7 @@ internal sealed class FillMesher
             float wa = s * s, wm = 2 * s * t, wb = t * t;
             float x = wa * a.X + wm * m.X + wb * b.X, z = wa * a.Z + wm * m.Z + wb * b.Z;
             float top = wa * a.Y + wm * m.Y + wb * b.Y;
-            float low = other.Valid ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
+            float low = other.Valid && !openSlice ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
             // Not where the layer has thinned out to nothing: there the ground itself is in view.
             float bottom = own.Base - hang * Math.Clamp((top - own.Base) / 0.05f, 0f, 1f);
             low = Math.Min(top, Math.Max(low, bottom));
@@ -316,6 +328,7 @@ internal sealed class FillMesher
     private static float Blend(in Column a, in Column b)
     {
         if (!a.Valid || !b.Valid) return 0f;
+        if (LeansOnSlice(a, b) || LeansOnSlice(b, a)) return 0f;
         float d = MathF.Abs(a.Height - b.Height);
         // Water stays level against snow or sand on its banks.
         if (a.HasFill && b.HasFill && a.Mat != b.Mat && (a.Liquid || b.Liquid)) return 0f;
@@ -326,6 +339,10 @@ internal sealed class FillMesher
         float t = Math.Clamp((d - SlopeLimit) / (CutLimit - SlopeLimit), 0f, 1f);
         return 1f - t * t * (3f - 2f * t);
     }
+
+    /// <summary>Is the first column sliced by the cut, and the other one, outside the cut, not lower?</summary>
+    private static bool LeansOnSlice(in Column a, in Column b) =>
+        a.Sliced && !b.Sliced && (b.HasFill ? b.Height > a.Height + 1e-3f : b.Height >= a.Height);
 
     /// <summary>
     /// Does a thin wall part the surfaces of two adjacent columns? A wall counts if it
@@ -451,10 +468,10 @@ internal sealed class FillMesher
     /// </summary>
     private static (float X, float Z) Rounding(Span<Column> c, Span<float> w)
     {
-        // Not against a bank of bare ground: that has square edges, and a gap would open.
+        // Not against a bank of bare ground or a sliced block: those have square edges, and a gap would open.
         for (int a = 0; a < 4; a++)
         for (int b = 0; b < 4; b++)
-            if (c[a].Valid && !c[a].HasFill && c[b].HasFill && c[a].Height > c[b].Height + 1e-3f) return (0f, 0f);
+            if (c[a].Valid && !c[a].HasFill && c[b].HasFill && (c[a].Height > c[b].Height + 1e-3f || LeansOnSlice(c[a], c[b]))) return (0f, 0f);
 
         float x = 0f, z = 0f;
         for (int q = 0; q < 4; q++)
@@ -473,11 +490,9 @@ internal sealed class FillMesher
 
     // ---- columns ----
 
-    private bool Visible(int y) => y < cutY;
-
     /// <summary>Is there fill in this cell that rests on fill in the cell below, with no floor or slab between them?</summary>
     private bool ContinuesInto(Int3 above) =>
-        Visible(above.Y) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above);
+        !cut.IsHidden(above) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above);
 
     private ref Column At(int x, int z)
     {
@@ -492,19 +507,21 @@ internal sealed class FillMesher
     private Column FindColumn(int x, int z)
     {
         var p = new Int3(x, _y, z);
-        if (Visible(p.Y) && IsFullSolid(p))
+        // A hidden cell counts as empty. Every column is cut at one level or not at all.
+        int cutY = cut.LevelAt(x, z);
+        if (p.Y < cutY && IsFullSolid(p))
         {
             // Inside a block: its top, if that is near.
             int limit = p.Y + ReachUp;
-            while (p.Y <= limit && Visible(p.Y) && IsFullSolid(p)) p += Int3.Up;
-            if (!Visible(p.Y) || FillOf(p) == 0)
-                return Column.Bare(p.Y + (Visible(p.Y) && IsSlab(p) ? 0.5f : 0f));
+            while (p.Y <= limit && p.Y < cutY && IsFullSolid(p)) p += Int3.Up;
+            if (p.Y >= cutY) return Column.Bare(p.Y) with { Sliced = true };
+            if (FillOf(p) == 0) return Column.Bare(p.Y + (IsSlab(p) ? 0.5f : 0f));
         }
 
         for (int lowest = _y - ReachDown; p.Y >= lowest; p += Int3.Down)
         {
-            if (!Visible(p.Y)) continue;
-            if (IsFullSolid(p)) return Column.Bare(p.Y + 1);
+            if (p.Y >= cutY) continue;
+            if (IsFullSolid(p)) return Column.Bare(p.Y + 1) with { Sliced = p.Y + 1 == cutY };
             if (FillOf(p) > 0) return FillColumn(p);
             if (IsSlab(p)) return Column.Bare(p.Y + 0.5f);
             if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
