@@ -61,10 +61,8 @@ internal static class MoverTestWorld
     public static int TotalFill(World w)
     {
         int sum = 0;
-        for (int y = -20; y < 32; y++)
-        for (int z = -8; z < 40; z++)
-        for (int x = -8; x < 48; x++)
-            sum += w.GetFill(new(x, y, z)).Amt;
+        foreach (var (_, chunk) in w.Chunks)
+            foreach (byte amount in chunk.FillAmt) sum += amount;
         return sum;
     }
 

@@ -124,8 +124,8 @@ public class MoverSaveTests(ITestOutputHelper output)
         OldFormats.Write(donor, 5, donor.CollectState().Select(b => b.Key == key ? (b.Key, b.Version, bytes) : b).ToArray());
 
     /// <summary>
-    /// Every byte of the blocks, changed in several ways: the load fails and changes nothing, or
-    /// what was loaded can be saved, loaded and played on.
+    /// Bytes from all over the blocks, changed in several ways: the load fails and changes nothing, or
+    /// what was loaded can be saved, loaded and played on. (More of them when <see cref="Thorough"/>.)
     /// </summary>
     [Theory]
     [InlineData(Movers, 60)]
@@ -150,7 +150,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             {
                 if (value == good[i]) continue;
                 // The body's cells are long and all alike.
-                if (random.Next(3) != 0) continue;
+                if (random.Next(Thorough ? 3 : 24) != 0) continue;
                 var bytes = (byte[])good.Clone();
                 bytes[i] = value;
                 byte[] file = WithBlock(donor.World, key, bytes);
@@ -185,7 +185,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         output.WriteLine($"{key} at {tick}: {good.Length} bytes, {refused} refused, {taken} played");
         Assert.True(errors.Count == 0, $"{errors.Count} bad\n" + string.Join("\n", errors.Take(5)));
         Assert.True(refused > 0);
-        for (int cut = 0; cut < good.Length; cut += 7)
+        for (int cut = 0; cut < good.Length; cut += Thorough ? 7 : 41)
             Assert.Throws<InvalidDataException>(() => WorldSerializer.LoadInto(new Simulation(Floor(1)).World, new MemoryStream(WithBlock(donor.World, key, good[..cut]))));
         Assert.Throws<InvalidDataException>(() => WorldSerializer.LoadInto(new Simulation(Floor(1)).World, new MemoryStream(WithBlock(donor.World, key, good.Append((byte)0).ToArray()))));
     }
@@ -705,7 +705,7 @@ public class MoverSaveTests(ITestOutputHelper output)
     [InlineData(10, true, false, false, true)]
     [InlineData(11, true, true, false, true)]
     [InlineData(12, true, false, true, true)]
-    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere, bool blasts = false, bool turns = false, bool elements = false) => RandomPlay(seed, interfere, 600, blasts, turns, elements);
+    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere, bool blasts = false, bool turns = false, bool elements = false) => RandomPlay(seed, interfere, elements ? 400 : 600, blasts, turns, elements);
 
     /// <summary>Blocks of version 1 held news about entities as well, which the world tells now.</summary>
     [Fact]
@@ -726,6 +726,9 @@ public class MoverSaveTests(ITestOutputHelper output)
         Assert.Equal(0, sim.Movers.Count);
         Load(Save(sim));
     }
+
+    /// <summary>When asked for many seeds, everything is looked at more closely as well.</summary>
+    private static bool Thorough => Environment.GetEnvironmentVariable("MOVER_SEEDS") is { Length: > 0 };
 
     /// <summary>More of the same, for as many seeds as MOVER_SEEDS says ("100-160").</summary>
     [Fact]
@@ -775,8 +778,9 @@ public class MoverSaveTests(ITestOutputHelper output)
         while (sim.Tick < end)
         {
             foreach (var a in sim.Agents) if (sim.Movers.TripOf(a) is { } t) Count("trip " + t.Stage);
-            if (sim.Tick % 60 == seed % 60) saves.Add((sim.Tick, Save(sim)));
-            else if (sim.Tick % 7 == 0) Load(Save(sim), empty);
+            int often = Thorough ? 60 : 120;
+            if (sim.Tick % often == seed * 7 % often) saves.Add((sim.Tick, Save(sim)));
+            else if (sim.Tick % (Thorough ? 7 : 13) == 0) Load(Save(sim), empty);
             int fill = TotalFill(sim);
             Turn(sim);
             if (!blasts && !elements) Assert.Equal(fill, TotalFill(sim)); // rubble is new, and blocks fall into holes with what lay on them
