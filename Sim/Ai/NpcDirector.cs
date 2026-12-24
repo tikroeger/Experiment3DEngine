@@ -511,9 +511,10 @@ public sealed partial class NpcDirector
     {
         if (WithoutGone(made) is not { } noise) return;
         // One footstep per walker is enough: a newer one takes the place of one still waiting.
-        if (noise.Kind == NoiseKind.Footstep && noise.Source != null)
+        // (And one report per caller: whoever hears it learns all the caller knows.)
+        if (noise.Kind is NoiseKind.Footstep or NoiseKind.Report && noise.Source != null)
             for (int i = 0; i < _noises.Count; i++)
-                if (_noises[i].Noise.Kind == NoiseKind.Footstep && _noises[i].Noise.Source == noise.Source)
+                if (_noises[i].Noise.Kind == noise.Kind && _noises[i].Noise.Source == noise.Source)
                 {
                     _noises[i] = (noise, Clock);
                     return;
@@ -575,6 +576,7 @@ public sealed partial class NpcDirector
         return noise.Kind switch
         {
             NoiseKind.Alarm => src != null && Sim.Factions.Get(team, src.Team) == Relation.Ally,
+            NoiseKind.Report => src != null && src.Team == team && brain.Archetype.Tells != null,
             NoiseKind.Footstep => src != null && src.Team != team && Sim.Factions.Get(team, src.Team) == Relation.Hostile,
             _ => src == null || Sim.Factions.Get(team, src.Team) != Relation.Ally,
         };

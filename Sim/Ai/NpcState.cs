@@ -43,7 +43,10 @@ namespace Sim.Ai;
 //                    broken; who controls it, in place of the yes or no of "enabled"; at the
 //                    end, the gaits and gait profiles of agents and whose each profile is.
 //   block version 4: layout 5 — adds, per gait profile, how easily the agent is seen in each
-//                    gait (as anybody in earlier layouts).
+//                    gait (as anybody in earlier layouts); per brain, as of when it knows what
+//                    it has noticed or was told, also of things that are in order (as of the
+//                    start in earlier layouts), and whether it is up to date with its team;
+//                    noises of the kind Report.
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -172,7 +175,8 @@ public sealed partial class NpcDirector
         public long WorkFailedAt;
         public int WorkEntity = -1, WorkWith = -1;
         public string WorkVerb = "";
-        public List<string> Noticed = new();
+        public List<(string Name, bool Broken, long Seen)> Known = new();
+        public int UpToDateWith = -1;
         public int Agent;
         public string Archetype = "";
         public byte Control;
@@ -402,8 +406,23 @@ public sealed partial class NpcDirector
                 w.Write(b.WorkEntity);
                 w.Write(b.WorkVerb);
                 w.Write(b.WorkWith);
-                w.Write(b.Noticed.Count);
-                foreach (string name in b.Noticed) w.Write(name);
+                if (layout >= 5)
+                {
+                    w.Write(b.UpToDateWith);
+                    w.Write(b.Known.Count);
+                    foreach (var (name, broken, seen) in b.Known)
+                    {
+                        w.Write(name);
+                        w.Write(broken);
+                        w.Write(seen);
+                    }
+                }
+                else
+                {
+                    var noticed = b.Known.Where(k => k.Broken).ToList();
+                    w.Write(noticed.Count);
+                    foreach (var k in noticed) w.Write(k.Name);
+                }
             }
 
             w.Write(b.Current);
@@ -523,7 +542,7 @@ public sealed partial class NpcDirector
             double x = ReadNumber(r, "a noise's place"), y = ReadNumber(r, "a noise's place"), z = ReadNumber(r, "a noise's place");
             double loudness = ReadNumber(r, "a noise's loudness");
             byte kind = r.ReadByte();
-            if (kind > (byte)NoiseKind.Alarm) throw Bad($"noise kind {kind}");
+            if (kind > (byte)(layout >= 5 ? NoiseKind.Report : NoiseKind.Alarm)) throw Bad($"noise kind {kind}");
             int source = ReadAgent(r, true, "a noise"), subject = ReadAgent(r, true, "a noise");
             s.Noises.Add(new NoiseData(stamp, x, y, z, loudness, kind, source, subject, ReadCellOrNone(r, "a noise's subject place")));
         }
@@ -621,11 +640,16 @@ public sealed partial class NpcDirector
                 if (b.Work == 0 && (b.WorkPending || b.WorkStarted || b.WorkProgress || b.WorkFailed || b.WorkFailedAt != 0 || b.WorkCell != default))
                     throw Bad("the state of a job without a job");
                 if (b.WorkPending && b.MovePending) throw Bad("a walk and a job asked for at once");
-                for (int k = ReadCount(r, 1, "noticed expectations"); k > 0; k--)
+                if (layout >= 5) b.UpToDateWith = r.ReadInt32();
+                for (int k = ReadCount(r, layout >= 5 ? 10 : 1, "noticed expectations"); k > 0; k--)
                 {
                     string name = r.ReadString();
-                    if (b.Noticed.Count > 0 && string.CompareOrdinal(b.Noticed[^1], name) >= 0) throw Bad("noticed expectations are not in order, one each");
-                    b.Noticed.Add(name);
+                    if (b.Known.Count > 0 && string.CompareOrdinal(b.Known[^1].Name, name) >= 0) throw Bad("noticed expectations are not in order, one each");
+                    bool broken = layout < 5 || ReadFlag(r, "a noticed expectation");
+                    long asOf = layout >= 5 ? r.ReadInt64() : 0;
+                    if (asOf < -1 || asOf > s.Clock) throw Bad("something noticed in the future");
+                    if (!broken && asOf < 0) throw Bad("something known neither to be nor not to be in order");
+                    b.Known.Add((name, broken, asOf));
                 }
             }
 
@@ -834,7 +858,8 @@ public sealed partial class NpcBrain
             WorkEntity = _workEntity,
             WorkVerb = _workVerb,
             WorkWith = _workWith,
-            Noticed = NoticedNames(),
+            Known = KnowledgeToSave(),
+            UpToDateWith = UpToDateWith,
         };
         var own = _parameters;
         d.Parameters = new NpcDirector.ParameterData
@@ -876,7 +901,7 @@ public sealed partial class NpcBrain
         _workVerb = d.WorkVerb;
         _workEntity = d.WorkEntity;
         _workWith = d.WorkWith;
-        RestoreNoticed(d.Noticed);
+        RestoreKnowledge(d.Known, d.UpToDateWith);
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
         Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial, i.Since) : null;

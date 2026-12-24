@@ -22,8 +22,12 @@ public sealed class Expectation
     public Func<bool> AsExpected { get; }
     /// <summary>How conspicuous a difference is, 0 to 1, as for <see cref="NpcDirector.RaiseStimulus"/>.</summary>
     public double Strength { get; }
-    /// <summary>The NPC has seen that it is not as expected, and has not seen it put right since.</summary>
-    public bool Noticed { get; internal set; }
+    /// <summary>
+    /// The NPC has seen that it is not as expected, and has not seen it put right since. With
+    /// <see cref="NpcArchetype.Tells"/>: it knows so, by its own eyes or because it was told.
+    /// </summary>
+    public bool Noticed => Known.Broken;
+    internal Known Known = null!;
 }
 
 // Stimuli: things that draw an NPC's attention without being an enemy or a queued noise — a
@@ -152,8 +156,8 @@ public sealed partial class NpcDirector
 public sealed partial class NpcBrain
 {
     private readonly List<Expectation> _expectations = new();
-    // Names of expectations a loaded save knew as noticed, until the game states them again.
-    private readonly SortedSet<string> _noticedBefore = new(StringComparer.Ordinal);
+    // What it knows about them is kept by name in _known (Telling.cs), also for names that a
+    // loaded save or a team-mate brought and the game has not stated (yet).
 
     public IReadOnlyList<Expectation> Expectations => _expectations;
 
@@ -194,6 +198,10 @@ public sealed partial class NpcBrain
     /// has seen the place as expected in between. The function is the game's: a door's state,
     /// a flag, whether an object is where it belongs.
     ///
+    /// NPCs of a team that share what they know (<see cref="NpcArchetype.Tells"/>) go by the
+    /// <paramref name="name"/>: the same name has to mean the same thing to all of them.
+    /// Whoever was told takes no interest and raises nothing on seeing it.
+    ///
     /// Stating an expectation again under the same <paramref name="name"/> replaces it and
     /// keeps what the NPC had noticed. Functions cannot be saved: after loading, state the
     /// expectations again before the first step — what each NPC had already noticed is in the
@@ -206,11 +214,10 @@ public sealed partial class NpcBrain
         Numbers.Name(name, nameof(name));
         ArgumentNullException.ThrowIfNull(asExpected);
         if (double.IsNaN(strength)) throw new ArgumentOutOfRangeException(nameof(strength), strength, "Must be a number");
-        var expectation = new Expectation(name, cell, asExpected, strength) { Noticed = _noticedBefore.Remove(name) };
+        var expectation = new Expectation(name, cell, asExpected, strength) { Known = KnownOf(name) };
         for (int i = 0; i < _expectations.Count; i++)
         {
             if (_expectations[i].Name != name) continue;
-            expectation.Noticed = _expectations[i].Noticed;
             _expectations[i] = expectation;
             return expectation;
         }
@@ -221,7 +228,8 @@ public sealed partial class NpcBrain
     /// <summary>Drops an expectation. Returns false if there was none of that name.</summary>
     public bool StopExpecting(string name)
     {
-        _noticedBefore.Remove(name);
+        int known = IndexOfKnown(name);
+        if (known >= 0) _known.RemoveAt(known);
         return _expectations.RemoveAll(e => e.Name == name) > 0;
     }
 
@@ -236,32 +244,20 @@ public sealed partial class NpcBrain
             if (!Sees(e.Cell, e.Strength)) continue;
             bool asExpected = e.AsExpected();
             if (Removed || _epoch != epoch) return; // the game's function reset or removed the brain
-            if (asExpected)
-            {
-                e.Noticed = false;
-                continue;
-            }
-            if (e.Noticed) continue;
-            e.Noticed = true;
-            SetInterest(e.Cell, InterestKind.Oddity);
-            Director.RaiseExpectationBroken(Agent, e);
+            var known = e.Known;
+            if (Archetype.Tells != null) known.Seen = Director.Clock;
+            if (known.Broken != asExpected) continue; // as it knew
+            // All that follows from it is in place before anybody hears of it.
+            known.Broken = !asExpected;
+            if (!asExpected) SetInterest(e.Cell, InterestKind.Oddity);
+            var (told, shout) = Director.PassOn(this, known, e.Cell);
+            int world = Director.WorldSerial;
+            if (!asExpected) Director.RaiseExpectationBroken(Agent, e);
+            if (world != Director.WorldSerial) return;
+            if (shout is { } noise && !Agent.Gone) Sim.RaiseNoise(noise);
+            if (world != Director.WorldSerial) return;
+            Director.RaiseTold(told);
             if (Removed || _epoch != epoch) return;
         }
-    }
-
-    /// <summary>Names of the expectations noticed as broken, in order, for a save.</summary>
-    internal List<string> NoticedNames()
-    {
-        var names = new SortedSet<string>(_noticedBefore, StringComparer.Ordinal);
-        foreach (var e in _expectations)
-            if (e.Noticed) names.Add(e.Name);
-        return names.ToList();
-    }
-
-    internal void RestoreNoticed(List<string> names)
-    {
-        _noticedBefore.Clear();
-        foreach (string name in names) _noticedBefore.Add(name);
-        foreach (var e in _expectations) e.Noticed = _noticedBefore.Remove(e.Name);
     }
 }

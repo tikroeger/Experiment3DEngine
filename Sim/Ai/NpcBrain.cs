@@ -213,6 +213,12 @@ public sealed record NpcArchetype
     /// act waits. Counted at the NPC's looks, so it never ends in the tick it began. 0: none.
     /// </summary>
     public double ReactionSeconds { get; init; } = 0.5;
+    /// <summary>
+    /// How the NPC shares with its team what it finds out of order (<see cref="NpcBrain.Expect"/>), so that each
+    /// thing is noticed and reported once: <see cref="Telling.ByRadio"/> is the simplest. Null, the
+    /// default, keeps to itself: it tells nobody and is told nothing.
+    /// </summary>
+    public Telling? Tells { get; init; }
 }
 
 /// <summary>
@@ -353,7 +359,9 @@ public sealed partial class NpcBrain
         {
             if (value > BrainControl.External) throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown kind of control");
             _control = value;
-            if (value != BrainControl.Ai) CancelRequests();
+            if (value == BrainControl.Ai) return;
+            CancelRequests();
+            UpToDateWith = -1; // what its team hears meanwhile it does not
         }
     }
 
@@ -895,6 +903,7 @@ public sealed partial class NpcBrain
             else if (p.Detected && (Director.Clock - p.LastSeen) * Simulation.TickSeconds > cfg.MemorySeconds) Forget(p.Target);
         }
         PickThreat();
+        if (Archetype.Tells != null && !Removed) Director.HearNews(this); // before it looks for itself: what it is told is no discovery
         if (_expectations.Count > 0 && !Removed) CheckExpectations();
     }
 
@@ -924,6 +933,11 @@ public sealed partial class NpcBrain
 
     internal void Hear(in Noise heard, double loudness)
     {
+        if (heard.Kind == NoiseKind.Report)
+        {
+            Director.HearReport(this, heard, loudness);
+            return;
+        }
         int epoch = _epoch;
         Director.RaiseHeard(Agent, heard, loudness);
         if (Interrupted(epoch)) return; // a handler took the NPC over, reset or removed it: what it heard is no longer its business
