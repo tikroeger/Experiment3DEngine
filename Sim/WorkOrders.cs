@@ -99,7 +99,7 @@ public sealed partial class Simulation
     }
 
     private Reason NotWorking(Agent agent) =>
-        !agent.Present ? Reason.AgentAway : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
+        !agent.Present ? Reason.AgentAway : _falling?.IsFalling(agent) == true ? Reason.Falling : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
 
     private OrderResult StartWork(Agent agent, WorkOrder job)
     {
@@ -146,6 +146,7 @@ public sealed partial class Simulation
             else Follow(agent, path!);
         }
 
+        _movers?.Forget(agent);
         var before = TakeWork(agent, Reason.Replaced);
         agent.Work = job;
         agent.WorkTimer = 0;

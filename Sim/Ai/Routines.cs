@@ -282,7 +282,7 @@ public sealed class Acknowledge : Behaviour
         long now = brain.Director.Clock;
         if (now < _until) return Priority;
         if (now < _notBefore || !(brain.DistanceTo(who) <= Range)) return 0;
-        if (!Perception.HasLineOfSight(brain.World, Perception.EyePosition(brain.Agent), Perception.EyePosition(who))) return 0;
+        if (!Perception.HasLineOfSight(brain.World, brain.Sim.EyesOf(brain.Agent), brain.Sim.EyesOf(who))) return 0;
         return When == null || When(brain, who) ? Priority : 0;
     }
 
