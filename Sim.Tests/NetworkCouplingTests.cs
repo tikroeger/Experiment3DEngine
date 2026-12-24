@@ -504,10 +504,21 @@ public class NetworkCouplingTests(ITestOutputHelper output)
         Assert.Equal(5, b.Nodes[1].LastCycles);
         Assert.Equal(3, b.AddNode(tap, new(2, 0, 0)).Id); // new ids go on from where the save was
 
-        // A segment kind that is gone is another matter: the pipe run would have a hole.
+        // A segment kind that is gone takes its pipes with it, and what was in them is spilled.
         var noPipes = new NetworkCatalog();
         noPipes.AddKind(new NetworkKindDef("hose", "water"));
-        Assert.Throws<InvalidDataException>(() => Loaded(a, noPipes));
+        noPipes.AddNode(well);
+        noPipes.AddNode(tank);
+        noPipes.AddNode(tap);
+        var c = Loaded(a, noPipes);
+        Assert.Equal(0, c.SegmentCount);
+        Assert.Equal(4, c.SegmentsDroppedOnRead);
+        Assert.Equal(3, c.Nodes.Count);
+        Assert.Equal(held, c.Held("water") + c.Ledger("water").Spilled);
+        for (int i = 0; i < 20; i++) c.Step();
+        AssertWithinBounds(c);
+        Assert.True(c.AddSegment(new(0, 0, 0), 0)); // the freed ids are in order
+        AssertWithinBounds(Loaded(c, noPipes));
     }
 
     [Fact]

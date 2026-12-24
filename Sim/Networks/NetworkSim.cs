@@ -483,7 +483,7 @@ public sealed partial class NetworkSim
     /// <summary>Edits made while a loaded block is still waiting would be wiped out when it is read.</summary>
     private void RequireLoaded()
     {
-        if (_pendingState != null)
+        if (_pending != null)
             throw new InvalidOperationException("Saved networks are waiting to be read: fill the catalog, then call LoadPendingState() before editing.");
     }
 
