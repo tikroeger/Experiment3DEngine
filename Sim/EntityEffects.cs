@@ -57,12 +57,9 @@ public sealed partial class Simulation
     private void WatchEntityEffects()
     {
         var store = World.Entities;
-        store.Added += RefreshEffects;
-        store.Moved += RefreshEffects;
-        store.Removed += RefreshEffects;
-        store.StateChanged += (e, key) =>
+        store.Now += (what, e, key) =>
         {
-            if (key == StateKeys.On) RefreshEffects(e);
+            if (what != World.Event.State || key == StateKeys.On) RefreshEffects(e);
         };
         store.Reset += () =>
         {

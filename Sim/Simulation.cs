@@ -197,8 +197,11 @@ public sealed partial class Simulation
         WatchEntityEffects();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         WatchOnDemandSystems();
-        // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
-        world.Entities.Removed += CancelOrdersFor;
+        // An order that names an entity dies with the entity, as part of the same change; its agent's
+        // failure is told with the entity's end (see CancelOrdersFor).
+        world.Entities.Now += (what, e, _) => { if (what == World.Event.Removed) CancelOrdersFor(e); };
+        world.Entities.Removed += TellCancelled;
+        world.Reloaded += _cancelled.Clear;
         // The clock and the random source, so weather after loading falls as it would have.
         world.AttachState("simulation", 3,
             w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time); },
