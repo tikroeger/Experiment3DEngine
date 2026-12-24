@@ -269,8 +269,9 @@ public sealed partial class Simulation
             agent.Walk(agent.Path, agent.Next);
             agent.FreeMove = true;
             EndWait(agent);
-            if (claimed.Add(RouteStart(agent))) agent.FinishStep();
-            else displaced.Add(agent);
+            bool alone = claimed.Add(RouteStart(agent));
+            agent.FinishStep(); // whatever becomes of making room: the old route is over
+            if (!alone) displaced.Add(agent);
         }
         foreach (var agent in displaced)
         {
@@ -279,13 +280,13 @@ public sealed partial class Simulation
             var at = standing.Start;
             var spot = FreeSpotNear(at, c => !claimed.Contains(c), agent);
             var path = spot is { } s ? Nav.FindPath(World, at, s, wadeBonus: agent.WadeBonus, mover: agent) : null;
-            if (session != _session) return; // the game's terms for a door have ended it again
-            if (StandingOf(agent) != standing) continue; // or have done something about this agent
-            if (path == null)
+            if (session != _session)
             {
-                agent.FinishStep(); // nowhere to go: the overlap stays
-                continue;
+                TellFailed(dropped, Reason.Cancelled); // the game's terms for a door have ended it again
+                return;
             }
+            if (StandingOf(agent) != standing) continue; // or have done something about this agent
+            if (path == null) continue; // nowhere to go: the overlap stays
             claimed.Add(path[^1]);
             Follow(agent, path);
         }
@@ -680,16 +681,18 @@ public sealed partial class Simulation
     {
         agent.Goal = path[^1];
         agent.FreeMove = false;
-        if (agent.Path != null)
+        if (agent.Path != null && !agent.AtDoor)
         {
             // Between two cells: the step in progress is paid for and becomes the start of the route.
             agent.Walk(path, 0, costs);
         }
         else if (path.Count > 1)
         {
+            // (Sent elsewhere from before a shut door, it does not get back what the step through it cost, as when it is turned back there.)
             agent.Walk(path, 1, costs);
             ChargeStep(agent);
         }
+        else agent.Walk(null);
     }
 
     /// <summary>Takes the price of the step the agent is setting out on off its action points.</summary>

@@ -202,9 +202,17 @@ public sealed partial class Simulation
     /// <summary>One of the game's functions failed while an agent was looking for its way, or about to open a door on it.</summary>
     private bool _doorTermsFailed;
 
+    /// <summary>Terms that order somebody about are asked again from the search for that order, and so on. More than this never ends.</summary>
+    private const int MostNested = 16;
+
     /// <summary>See <see cref="EntityStore.PassageTerms"/>.</summary>
     private int? PassagePoints(Agent mover, Entity door, string verb)
     {
+        if (World.LookingForWay >= MostNested)
+        {
+            _doorTermsFailed = true;
+            throw new InvalidOperationException("The terms for a door give orders that ask for the terms for a door again, without end.");
+        }
         var use = new VerbUse(mover, door, verb, null);
         World.LookingForWay++; // the search cannot go on in another world
         try

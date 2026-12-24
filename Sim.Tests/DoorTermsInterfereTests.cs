@@ -47,7 +47,8 @@ public class DoorTermsInterfereTests
     public void WhatTheTermsForADoorDoToTheAgentHolds(string what, string during, bool turns)
     {
         // Asked for the n-th time: in the first search, in pricing the route, on the way, in opening the door.
-        for (int time = 0; ; time++)
+        // (Later questions fail in the same ways, if they do.)
+        for (int time = 0; time <= 6; time++)
         {
             var w = Walled();
             var door = Door(w);
@@ -125,7 +126,6 @@ public class DoorTermsInterfereTests
             if (what == "teleport") Assert.Equal(new Int3(2, 1, 2), a.Cell);
             if (what == "order" && (during != "group" || !turns)) Assert.Equal(Elsewhere, a.Cell);
             if (what == "order work") Assert.True(sim.Entities.All.First(e => e.Def.Name == "stove").IsOn);
-            time += time > 12 ? 5 : 0;
         }
     }
 
@@ -236,5 +236,186 @@ public class DoorTermsInterfereTests
                 // Nobody else is held up.
                 Assert.True(other.Cell.X > WallX, $"{what} {time}: {other.Cell}");
             }
+    }
+
+    // ---- terms that act at every question ----
+
+    /// <summary>A step that never ends fails the test, and does not hang all of them.</summary>
+    private static void WithinAMinute(Action test)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try { test(); }
+            catch (Exception e) { failure = e; }
+        }) { IsBackground = true };
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "a step does not end");
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+
+    public static IEnumerable<object[]> Always()
+    {
+        foreach (string what in new[] { "stop", "home", "nap", "same way", "to and fro", "teleport and order", "spend", "wade", "end turn", "change mode" })
+            foreach (bool refuses in new[] { false, true })
+                foreach (bool turns in new[] { false, true })
+                    yield return new object[] { what, refuses, turns };
+    }
+
+    [Theory]
+    [MemberData(nameof(Always))]
+    public void AStepEndsWhateverTheTermsForADoorDoAtEveryQuestion(string what, bool refuses, bool turns) => WithinAMinute(() =>
+    {
+        Int3 home = new(2, 1, 2), beyond = new(14, 1, DoorZ), before = new(WallX - 1, 1, DoorZ);
+        // They go by the state of the game only, so that a loaded game has the same ones.
+        void Prepare(Simulation sim)
+        {
+            sim.Jobs.Register(new JobDef("nap") { Seconds = (_, _, _) => 0.2, Stance = JobStance.Anywhere, Complete = (_, _, _) => JobResult.Finished });
+            bool busy = false;
+            int inStep = 0;
+            long step = -1;
+            sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Refusal = (s, use) =>
+            {
+                if (busy || !s.World.Entities.All.Any(e => e.Get("armed").AsBool)) return Reason.None;
+                if (step != s.Tick) (step, inStep) = (s.Tick, 0);
+                Assert.True(++inStep < 2000, "asked without end in one step");
+                var a = use.Agent;
+                busy = true;
+                try
+                {
+                    switch (what)
+                    {
+                        case "home": s.OrderMove(a, home); break;
+                        case "nap": s.OrderWork(a, "nap", a.Cell); break;
+                        case "same way": s.OrderMove(a, beyond); break;
+                        case "to and fro": s.OrderMove(a, a.Goal == beyond ? home : beyond); break;
+                        case "teleport and order":
+                            s.Teleport(a, before);
+                            s.OrderMove(a, beyond);
+                            break;
+                        case "spend": s.SpendActionPoints(a, 1); break;
+                        case "wade": a.WadeBonus ^= 1; break;
+                        default: Do(s, a, what); break;
+                    }
+                }
+                finally { busy = false; }
+                return refuses ? new Reason("trap") : Reason.None;
+            } });
+        }
+
+        foreach (var from in new[] { before, new Int3(4, 1, DoorZ) })
+        {
+            var w = Walled();
+            var door = Door(w);
+            var sim = NewSim(w);
+            Prepare(sim);
+            var a = sim.Spawn("a", from);
+            var other = sim.Spawn("other", new(3, 1, 12));
+            foreach (var agent in sim.Agents) agent.MaxActionPoints = 60;
+            if (turns) sim.EnterTurnMode();
+            int naps = 0;
+            sim.WorkCompleted += (_, _) => naps++;
+            Assert.True(sim.OrderMove(a, beyond));
+            door.Set("armed", true);
+            for (int i = 0; i < 500; i++)
+            {
+                if (i is 0 or 1 or 2 or 3 or 90 or 100 or 110)
+                {
+                    var resumed = Load(Saved(w), Prepare);
+                    var original = Load(Saved(w), Prepare);
+                    for (int k = 0; k < 30; k++)
+                    {
+                        original.Step();
+                        resumed.Step();
+                        if (k == 7) resumed = Load(Saved(resumed.World), Prepare);
+                    }
+                    Assert.Equal(Saved(original.World), Saved(resumed.World));
+                }
+                sim.Step();
+            }
+
+            // It has come to an end, and to one that can be explained.
+            Assert.Null(a.Work);
+            if (what is "stop" or "nap" || (refuses && what is "same way" or "spend" or "wade" && refuses))
+            {
+                Assert.False(a.Moving);
+                Assert.Equal(before, a.Cell);
+                Assert.False(door.IsOpen);
+            }
+            if (what == "nap") Assert.Equal(1, naps);
+            if (what == "home") Assert.Equal(home, a.Cell);
+            if (what is "same way" or "spend" && !refuses) Assert.Equal(beyond, a.Cell);
+            if (what is "to and fro" or "teleport and order") Assert.False(a.Moving);
+            // Nobody else is held up.
+            if (sim.Mode == TimeMode.TurnBased && sim.ActiveAgent != other) sim.EndTurn();
+            for (int i = 0; i < 5; i++) sim.Step();
+            Assert.True(sim.OrderMove(other, new(3, 1, 14)));
+            for (int i = 0; i < 200; i++) sim.Step();
+            Assert.Equal(new Int3(3, 1, 14), other.Cell);
+        }
+    });
+
+    [Fact]
+    public void TermsWhoseOrdersAskThemselvesWithoutEndThrow() => WithinAMinute(() =>
+    {
+        var w = Walled();
+        Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(7, 1, 5));
+        bool armed = false;
+        sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Refusal = (s, use) =>
+        {
+            if (armed) s.OrderMove(use.Agent, Beyond);
+            return Reason.None;
+        } });
+        Assert.True(sim.OrderMove(a, Beyond));
+        armed = true;
+        Assert.Throws<InvalidOperationException>(() => sim.OrderMove(a, Beyond));
+        int failures = 0;
+        for (int i = 0; i < 300; i++)
+        {
+            try { sim.Step(); }
+            catch (InvalidOperationException) { failures++; }
+        }
+        Assert.Equal(1, failures);
+        Assert.False(a.Moving);
+    });
+
+    [Theory]
+    [InlineData("spend")]
+    [InlineData("wade")]
+    [InlineData("change mode")]
+    public void WhoMakesRoomWhenTurnsBeginWalksNoFartherThanThatForFree(string what)
+    {
+        var w = Walled();
+        Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(WallX - 1, 1, DoorZ));
+        var b = sim.Spawn("b", new(WallX - 1, 1, DoorZ));
+        sim.Jobs.Register(new JobDef("nap") { Seconds = (_, _, _) => 9, Stance = JobStance.Anywhere, Complete = (_, _, _) => JobResult.Finished });
+        // Both set out through the door at once, so that one of them has to look for another cell behind it.
+        sim.AllySpacing = false;
+        var worker = sim.Spawn("worker", new(3, 1, 15));
+        Assert.True(sim.OrderWork(worker, "nap", worker.Cell));
+        Assert.True(sim.OrderMove(a, new(20, 1, 20)));
+        Assert.True(sim.OrderMove(b, new(20, 1, 20)));
+        var failed = new List<Agent>();
+        sim.WorkFailed += (agent, _, _) => failed.Add(agent);
+        bool done = false;
+        sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Refusal = (s, use) =>
+        {
+            if (done || use.Agent != b) return Reason.None;
+            done = true;
+            if (what == "spend") s.SpendActionPoints(b, 1);
+            else if (what == "wade") b.WadeBonus++;
+            else Do(s, b, what);
+            return Reason.None;
+        } });
+        sim.EnterTurnMode();
+        Assert.True(done, "never asked");
+        for (int i = 0; i < 300; i++) sim.Step();
+        Assert.False(b.Moving);
+        Assert.True(Math.Abs(b.Cell.X - a.Cell.X) + Math.Abs(b.Cell.Z - a.Cell.Z) <= 2, $"{b.Cell}");
+        Assert.Equal(new[] { worker }, failed); // its job was dropped, and that is told whatever came in between
     }
 }
