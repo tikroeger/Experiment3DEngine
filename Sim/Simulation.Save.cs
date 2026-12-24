@@ -30,7 +30,7 @@ public sealed partial class Simulation
     /// <summary>
     /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
     /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
-    /// what the others do meanwhile, how long one has waited for an ally; jobs by name in place of the two kinds there were.
+    /// what the others do meanwhile, what of a turn or round is still to come, how long one has waited for an ally; jobs by name in place of the two kinds there were.
     /// </summary>
     internal const int AgentStateVersion = 2;
 
@@ -62,10 +62,17 @@ public sealed partial class Simulation
         if (!AgentStateUsed) return;
         w.Write((byte)Mode);
         w.Write(Round);
-        w.Write(_turnIndex);
+        // Inside a handler of a turn ending: what is still to come of that is told by the same
+        // fields as at any other time, for Step to go on with (PassOn).
+        bool ending = _ending != null && ActiveAgent == _ending;
+        bool over = ending && !_endingUntold;
+        w.Write(over ? _turnIndex + 1 : _turnIndex);
         if (version >= 2)
         {
-            w.Write(_vacant);
+            w.Write(_vacant || over);
+            w.Write(_turnOpen && !over);
+            w.Write(_queuedEndTurns + (ending && !over ? 1 : 0));
+            w.Write(_settleLeft);
             w.Write((byte)_bystanders);
             w.Write(_nextAgentId);
         }
@@ -121,7 +128,7 @@ public sealed partial class Simulation
             w.Write(a.CarryCapacity);
 
             w.Write(a.WorkTimer);
-            if (version >= 2) WriteJob(w, a.Work);
+            if (version >= 2) WriteJob(w, a.Work is { Completing: true } ? null : a.Work); // see JobDef.Complete
             else if (a.Work is { Name: JobNames.Shovel } shovel)
             {
                 w.Write((byte)1);
@@ -227,14 +234,30 @@ public sealed partial class Simulation
     /// An order for an entity ends when the entity (its target, or the item to use on it)
     /// is removed from the world: the agent drops the job and stops after the step it is on.
     /// </summary>
-    private void CancelOrdersFor(Entity removed)
+    private void CancelOrdersFor(Entity removed) => TellFailed(TakeOrdersFor(removed));
+
+    /// <summary>Takes the jobs that name an entity from all agents that have one, without telling anybody yet.</summary>
+    private List<(Agent Agent, WorkOrder Job, Reason Why)> TakeOrdersFor(Entity removed)
     {
-        for (int i = 0; i < _agents.Count; i++)
+        var taken = new List<(Agent, WorkOrder, Reason)>();
+        foreach (var agent in _agents)
         {
-            var agent = _agents[i];
             if (agent.Work is not { } job || !job.Concerns(removed)) continue;
-            Stop(agent, job.Target.Entity == removed ? Reason.TargetGone : Reason.MissingItem);
-            if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
+            var why = job.Target.Entity == removed ? Reason.TargetGone : Reason.MissingItem;
+            var told = TakeWork(agent, why);
+            StopWalking(agent);
+            if (told != null) taken.Add((agent, told, why));
+        }
+        return taken;
+    }
+
+    private void TellFailed(List<(Agent Agent, WorkOrder Job, Reason Why)> taken)
+    {
+        int loads = World.LoadCount;
+        foreach (var (agent, job, why) in taken)
+        {
+            if (World.LoadCount != loads) return;
+            TellFailed(agent, job, why);
         }
     }
 
@@ -277,6 +300,8 @@ public sealed partial class Simulation
         Round = 0;
         _turnIndex = 0;
         _turnOpen = _vacant = false;
+        _settleLeft = 0;
+        _ending = null;
         _order.Clear();
         _session++;
         _queuedEndTurns = 0;
@@ -303,6 +328,10 @@ public sealed partial class Simulation
         int round = r.ReadInt32();
         int turnIndex = r.ReadInt32();
         bool vacant = version >= 2 && ReadFlag(r, "whose turn it is");
+        // In a file from before this was kept, a turn that is somebody's has begun, and after the last one a round is due.
+        bool open = version >= 2 ? ReadFlag(r, "whether the turn has begun") : true;
+        int queued = version >= 2 ? r.ReadInt32() : 0, settle = version >= 2 ? r.ReadInt32() : 0;
+        if (queued < 0 || settle < 0) throw Damaged("what is left of a round");
         byte bystanders = version >= 2 ? r.ReadByte() : (byte)0;
         if (bystanders > (byte)BystanderRule.CarryOn) throw Damaged("what bystanders do");
         int nextId = version >= 2 ? r.ReadInt32() : 0;
@@ -385,7 +414,8 @@ public sealed partial class Simulation
             _turnIndex = turnIndex;
             _vacant = vacant;
             _bystanders = (BystanderRule)bystanders;
-            _turnOpen = !vacant && turnIndex < orderIds.Length;
+            _turnOpen = version >= 2 ? open : turnIndex < orderIds.Length;
+            _settleLeft = version >= 2 ? settle : turnIndex > 0 && turnIndex == orderIds.Length ? 1 : 0;
             _nextAgentId = nextId;
             Factions.Restore(factions);
 
@@ -436,7 +466,8 @@ public sealed partial class Simulation
             if (version < 2)
                 for (int i = 0; i < _order.Count && i <= turnIndex; i++) _order[i].LastTurnRound = round;
             _session++; // whatever was going on in turn-based mode before the load is over
-            _queuedEndTurns = 0;
+            _queuedEndTurns = queued;
+            _ending = null; // a load inside its TurnEnded handler
 
             if (Mode != before) ModeChanged?.Invoke(Mode);
             AgentsRestored?.Invoke();

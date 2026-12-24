@@ -46,11 +46,16 @@ public sealed partial class Simulation
     // under it. EndTurn() from inside a handler is queued and carried out once the method that
     // raised the event is done, so handlers that pass at once cannot recurse.
     private int _session;
-    /// <summary>The world is settling between two rounds.</summary>
-    private bool _settling;
+    /// <summary>
+    /// The world is settling between two rounds: the steps of that still to do, plus one for
+    /// the start of the next round; 0 at any other time.
+    /// </summary>
+    private int _settleLeft;
     private bool _dispatching;
     private int _queuedEndTurns;
     private Agent? _ending;
+    /// <summary>EndTurnNow has yet to tell that _ending's turn is over.</summary>
+    private bool _endingUntold;
     // TurnStarted has been raised for the turn _turnIndex points at.
     private bool _turnOpen;
     // Whoever's turn it was has left it: the turn is nobody's until it is passed on, and
@@ -110,7 +115,18 @@ public sealed partial class Simulation
             var free = _agents.FindAll(IsFreeBystander);
             _bystanders = value;
             var dropped = free.ConvertAll(agent => (agent, Halt(agent)));
-            foreach (var (agent, job) in dropped) TellFailed(agent, job, Reason.Cancelled);
+            TellFailed(dropped, Reason.Cancelled);
+        }
+    }
+
+    /// <summary>For several agents that lost their jobs together.</summary>
+    private void TellFailed(List<(Agent Agent, WorkOrder? Job)> dropped, Reason why)
+    {
+        int loads = World.LoadCount;
+        foreach (var (agent, job) in dropped)
+        {
+            if (World.LoadCount != loads) return;
+            TellFailed(agent, job, why);
         }
     }
 
@@ -167,15 +183,16 @@ public sealed partial class Simulation
         if (Mode != TimeMode.TurnBased || agent.TakenOut) return false;
         var job = wasFree ? Halt(agent) : null;
         bool joined = InsertIntoRound(agent);
+        int loads = World.LoadCount;
         TellFailed(agent, job, Reason.Cancelled);
-        PassOn(); // if nobody was left it is its turn at once
+        if (World.LoadCount == loads) PassOn(); // if nobody was left it is its turn at once
         return joined;
     }
 
     private bool InsertIntoRound(Agent agent)
     {
         if (_order.Contains(agent)) return true;
-        if (Round == 0 || _settling || agent.LastTurnRound == Round) return false; // the next round takes everybody
+        if (Round == 0 || _settleLeft > 0 || agent.LastTurnRound == Round) return false; // the next round takes everybody
 
         int at = Math.Min(_turnOpen ? _turnIndex + 1 : _turnIndex, _order.Count);
         while (at < _order.Count && (_order[at].Initiative, -_order[at].Id).CompareTo((agent.Initiative, -agent.Id)) > 0) at++;
@@ -199,9 +216,10 @@ public sealed partial class Simulation
         var job = Halt(agent);
         agent.TakesTurns = false;
         bool itsTurn = TakeFromRound(agent);
+        int loads = World.LoadCount;
         TellFailed(agent, job, Reason.TurnOver);
-        if (itsTurn) TurnEnded?.Invoke(agent);
-        PassOn();
+        if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
+        if (World.LoadCount == loads) PassOn();
         return true;
     }
 
@@ -218,6 +236,8 @@ public sealed partial class Simulation
         int session = ++_session;
         _queuedEndTurns = 0;
         _turnOpen = _vacant = false;
+        _settleLeft = 0;
+        _ending = null; // back in from inside a handler of a turn ending
         ActionTicks = 0;
 
         var claimed = new HashSet<Int3>();
@@ -257,13 +277,10 @@ public sealed partial class Simulation
         Round = 0;
         Dispatch(() =>
         {
-            foreach (var (agent, job) in dropped) TellFailed(agent, job, Reason.Cancelled);
+            TellFailed(dropped, Reason.Cancelled);
             if (session != _session) return;
             ModeChanged?.Invoke(Mode);
-            if (session != _session) return;
-            StartRound();
-            if (session != _session) return;
-            BeginTurn();
+            if (session == _session) NextRound();
         });
     }
 
@@ -276,20 +293,38 @@ public sealed partial class Simulation
             return;
         }
         _dispatching = true;
+        int loads = World.LoadCount;
         try
         {
             body();
-            while ((_queuedEndTurns > 0 || _vacant) && Mode == TimeMode.TurnBased)
+            // What a file loaded by a handler has open waits for the next step.
+            while ((_queuedEndTurns > 0 || _vacant) && Mode == TimeMode.TurnBased && World.LoadCount == loads)
             {
-                if (_queuedEndTurns > 0) _queuedEndTurns--;
+                if (!_vacant) _queuedEndTurns--;
                 EndTurnNow();
             }
+        }
+        catch when (World.LoadCount == loads)
+        {
+            // A handler failed: whoever called learns of it. A turn that was ending is over all the same, from the next step on.
+            _queuedEndTurns = 0;
+            if (_ending != null && ActiveAgent == _ending)
+            {
+                if (_endingUntold) _queuedEndTurns = 1;
+                else
+                {
+                    _turnIndex++;
+                    _vacant = true;
+                    _turnOpen = false;
+                }
+            }
+            throw;
         }
         finally
         {
             _dispatching = false;
-            _queuedEndTurns = 0;
             _ending = null;
+            _endingUntold = false;
         }
     }
 
@@ -306,6 +341,7 @@ public sealed partial class Simulation
         _order.Clear();
         _turnIndex = 0;
         _turnOpen = _vacant = false;
+        _settleLeft = 0;
         Round = 0;
         foreach (var agent in _agents)
         {
@@ -330,7 +366,8 @@ public sealed partial class Simulation
     /// </summary>
     public void EndTurn()
     {
-        if (Mode != TimeMode.TurnBased || _settling) return; // between two rounds it is nobody's turn
+        // Between two rounds it is nobody's turn, and one whose agent has left it passes on anyway.
+        if (Mode != TimeMode.TurnBased || _settleLeft > 0 || _vacant) return;
         if (_dispatching || _runningSystems)
         {
             _queuedEndTurns++;
@@ -344,29 +381,42 @@ public sealed partial class Simulation
         int session = _session;
         if (ActiveAgent is { } agent)
         {
+            agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
+            (_ending, _endingUntold) = (agent, true);
             Stop(agent, Reason.TurnOver);
             if (session != _session) return;
+            _endingUntold = false;
             if (ActiveAgent == agent) // still, whatever a handler of its job ending did
             {
-                agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
-                _ending = agent;
                 TurnEnded?.Invoke(agent);
-                _ending = null;
                 if (session != _session) return; // a handler left turn-based mode
             }
+            _ending = null;
         }
 
         // If the agent left in its own turn the index already points at the next one.
         if (_vacant) _vacant = false;
         else _turnIndex++;
         _turnOpen = false;
-        if (_turnIndex >= _order.Count)
+        if (_turnIndex < _order.Count)
         {
-            if (!Settle(session)) return;
-            StartRound();
-            if (session != _session) return;
+            BeginTurn();
+            return;
         }
-        BeginTurn();
+        _settleLeft = Math.Max(0, RoundSettleSteps) + 1;
+        FinishRound();
+    }
+
+    private void FinishRound()
+    {
+        if (Settle()) NextRound();
+    }
+
+    private void NextRound()
+    {
+        int session = _session;
+        StartRound();
+        if (session == _session) BeginTurn();
     }
 
     private void BeginTurn()
@@ -392,49 +442,52 @@ public sealed partial class Simulation
         {
             _vacant = true;
             _turnOpen = false;
-            return _ending != agent; // in its own TurnEnded handler it has been told already
+            return _ending != agent || _endingUntold; // in its own TurnEnded handler it has been told already
         }
         return false;
     }
 
     /// <summary>
-    /// Starts the next turn if the present one is nobody's any more, or that of the first to
-    /// join an empty round. Inside an event or a system that waits until it has been dealt with.
+    /// Goes on with whatever of the course of turns is still open: turns that have been ended,
+    /// or are nobody's any more; the turn of the first to join an empty round; and, after
+    /// loading a save made inside a handler or after a handler failed, a round about to start
+    /// or a world still settling. Inside an event or a system that waits until it has been dealt with.
     /// </summary>
     private void PassOn()
     {
         if (Mode != TimeMode.TurnBased || _dispatching || _runningSystems) return;
-        if (_vacant) Dispatch(() => { });
+        if (_settleLeft > 0) Dispatch(FinishRound);
+        else if (Round == 0) Dispatch(NextRound);
         else if (!_turnOpen && ActiveAgent != null) Dispatch(BeginTurn);
+        else if (_vacant || _queuedEndTurns > 0) Dispatch(() => { });
     }
 
     /// <summary>
     /// The world and the systems run on between two rounds, without agents. False if a system
     /// left turn-based mode meanwhile.
     /// </summary>
-    private bool Settle(int session)
+    private bool Settle()
     {
-        _settling = true;
-        try
+        int session = _session;
+        while (_settleLeft > 1)
         {
-            for (int i = 0; i < RoundSettleSteps; i++)
-            {
-                Time += MaterialInterval;
-                RunSystems(StepPhase.BeforeAgents, MaterialInterval);
-                if (session != _session) return false;
-                RunSystems(StepPhase.AfterAgents, MaterialInterval);
-                if (session != _session) return false;
-                StepMaterials();
-                RunSystems(StepPhase.AfterWorld, MaterialInterval);
-                if (session != _session) return false;
-            }
+            _settleLeft--; // this one is under way: it is not done again
+            Time += MaterialInterval;
+            RunSystems(StepPhase.BeforeAgents, MaterialInterval);
+            if (session != _session) return false;
+            RunSystems(StepPhase.AfterAgents, MaterialInterval);
+            if (session != _session) return false;
+            StepMaterials();
+            if (session != _session) return false;
+            RunSystems(StepPhase.AfterWorld, MaterialInterval);
+            if (session != _session) return false;
         }
-        finally { _settling = false; }
         return true;
     }
 
     private void StartRound()
     {
+        _settleLeft = 0;
         Round++;
         _order.Clear();
         _order.AddRange(_agents.Where(a => a.TakesTurns && !a.TakenOut).OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
@@ -610,12 +663,13 @@ public sealed partial class Simulation
         return (path, costs);
     }
 
-    private OrderResult OrderMoveTurn(Agent agent, Int3 goal)
+    private OrderResult OrderMoveTurn(Agent agent, Int3 goal, out WorkOrder? before)
     {
+        before = null;
         if (agent != ActiveAgent) return Reason.NotYourTurn;
         if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints, out var why) is not { } plan) return why;
         FollowTurn(agent, plan.Path, plan.Costs);
-        FailWork(agent, Reason.Replaced);
+        before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
 

@@ -14,7 +14,11 @@ public enum CarriedThings
 // Ids are given out once and in ascending order, and the list of agents is in order of id, so
 // "the agents in the order they were added" is the same whoever has left in between.
 //
-// Every one of these may be called from a handler of any event and from a system. Loops over
+// Every one of these may be called from a handler of any event and from a system. Each first
+// changes all it has to change and then raises its events one after the other, so that a
+// handler may do anything: have others leave, give orders, save, fail, or load a file, after
+// which no more is raised or changed (World.LoadCount). A game loaded from a save made in such
+// a handler is not told again of what had happened by then. Loops over
 // the agents that raise events therefore look, after each agent, whether the list still has
 // that agent where it was, and otherwise go on with the next higher id (IndexFrom).
 public sealed partial class Simulation
@@ -91,14 +95,25 @@ public sealed partial class Simulation
         var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);
         _npcs?.AgentLeft(agent, index);
-        TellFailed(agent, job, Reason.AgentAway);
-
-        if (carried == CarriedThings.PutDown) PutDownEverything(agent);
+        var moved = new List<Entity>();
+        var removed = new List<Entity>();
+        if (carried == CarriedThings.PutDown) PutDownQuietly(agent, moved);
         else
-            foreach (var item in World.Entities.HeldBy(agent).ToArray()) World.Entities.Remove(item);
-        if (itsTurn) TurnEnded?.Invoke(agent);
-        AgentLeft?.Invoke(agent);
-        PassOn();
+            foreach (var item in World.Entities.HeldBy(agent).ToArray()) World.Entities.RemoveQuietly(item, removed);
+        foreach (var item in removed) RefreshEffects(item);
+        var others = removed.ConvertAll(TakeOrdersFor);
+
+        int loads = World.LoadCount;
+        TellFailed(agent, job, Reason.AgentAway);
+        RaiseMoved(moved, loads);
+        for (int i = 0; i < removed.Count && World.LoadCount == loads; i++)
+        {
+            World.Entities.RaiseRemoved(removed[i]);
+            if (World.LoadCount == loads) TellFailed(others[i]);
+        }
+        if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
+        if (World.LoadCount == loads) AgentLeft?.Invoke(agent);
+        if (World.LoadCount == loads) PassOn();
         return true;
     }
 
@@ -117,10 +132,11 @@ public sealed partial class Simulation
         var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);
         _npcs?.AgentTakenOut(agent);
+        int loads = World.LoadCount;
         TellFailed(agent, job, Reason.AgentAway);
-        if (itsTurn) TurnEnded?.Invoke(agent);
-        AgentTakenOut?.Invoke(agent, true);
-        PassOn();
+        if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
+        if (World.LoadCount == loads) AgentTakenOut?.Invoke(agent, true);
+        if (World.LoadCount == loads) PassOn();
         return true;
     }
 
@@ -162,20 +178,32 @@ public sealed partial class Simulation
     /// </summary>
     public void PutDownEverything(Agent agent)
     {
-        var store = World.Entities;
-        foreach (var item in store.HeldBy(agent).ToArray())
+        var moved = new List<Entity>();
+        PutDownQuietly(agent, moved);
+        RaiseMoved(moved, World.LoadCount);
+    }
+
+    private void PutDownQuietly(Agent agent, List<Entity> moved)
+    {
+        foreach (var item in World.Entities.HeldBy(agent).ToArray())
         {
-            // A handler of what went before may have seen to it.
-            if (!item.Alive || item.Placement != EntityPlacement.Held || item.HolderId != agent.Id) continue;
             PutDownNear(agent, item);
+            RefreshEffects(item);
+            moved.Add(item);
         }
+    }
+
+    private void RaiseMoved(List<Entity> moved, int loads)
+    {
+        foreach (var item in moved)
+            if (World.LoadCount == loads && item.Alive) World.Entities.RaiseMoved(item);
     }
 
     private void PutDownNear(Agent agent, Entity item)
     {
         var store = World.Entities;
         bool bulky = item.Def.BlocksMovement && !item.Def.FaceMounted;
-        if (!bulky && store.PlaceInCells(item, agent.Cell)) return;
+        if (!bulky && store.PlaceInCells(item, agent.Cell, 0, quiet: true)) return;
 
         var cells = new List<Int3>();
         var start = Nav.IsStandable(World, agent.Cell, wadeBonus: agent.WadeBonus) ? agent.Cell : Nav.SnapToStandable(World, agent.Cell, wadeBonus: agent.WadeBonus);
@@ -186,10 +214,10 @@ public sealed partial class Simulation
                 {
                     cells.Clear();
                     EntityStore.Footprint(item.Def, spot, 0, cells);
-                    if (_agents.Exists(a => StandsIn(a, cells))) continue;
+                    if (cells.Exists(BodyIn)) continue; // the rule for building something there
                 }
-                if (store.PlaceInCells(item, spot)) return;
+                if (store.PlaceInCells(item, spot, 0, quiet: true)) return;
             }
-        store.Unplace(item);
+        store.Unplace(item, quiet: true);
     }
 }

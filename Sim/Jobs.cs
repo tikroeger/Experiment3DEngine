@@ -169,7 +169,11 @@ public sealed class JobDef(string name)
     /// </summary>
     public Func<Simulation, Agent, WorkOrder, JobPhase, Reason>? Check { get; init; }
 
-    /// <summary>Does one unit: the effect.</summary>
+    /// <summary>
+    /// Does one unit: the effect. A save made while this runs (by a handler of something it
+    /// changes) takes the unit for done and the job for finished; events of one's own that
+    /// somebody might save in belong into <see cref="Done"/>.
+    /// </summary>
     public required Func<Simulation, Agent, WorkOrder, JobResult> Complete { get; init; }
     /// <summary>
     /// Called when a unit was done and paid for, and after the last one when the agent is free

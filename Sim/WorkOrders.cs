@@ -277,7 +277,9 @@ public sealed partial class Simulation
         if (!job.Started)
         {
             job.Started = true;
+            int before = World.LoadCount;
             WorkStarted?.Invoke(agent, job);
+            if (World.LoadCount != before) return;
             if (agent.Work != job || agent.Path != null) return; // a handler had other plans
         }
 
@@ -292,10 +294,18 @@ public sealed partial class Simulation
 
         // Paid first: what the unit does may end the turn, and the bill must not land in the next round.
         var bill = Charge(agent, points);
+        int loads = World.LoadCount;
         job.Completing = true;
         JobResult result;
         try { result = def.Complete(this, agent, job); }
+        catch
+        {
+            // Something listening to the effect failed. The unit is not done a second time.
+            if (agent.Work == job) agent.Work = null;
+            throw;
+        }
         finally { job.Completing = false; }
+        if (World.LoadCount != loads) return;
         bool failed = !result.Failure.IsNone;
         if ((failed || !result.More) && agent.Work == job) agent.Work = null;
         if (failed)
@@ -307,6 +317,7 @@ public sealed partial class Simulation
         job.UnitsDone++;
         job.EffectCell = null; // the next unit chooses anew
         def.Done?.Invoke(this, agent, job);
+        if (World.LoadCount != loads) return;
         if (!result.More) WorkCompleted?.Invoke(agent, job);
         else if (!job.EndedBy.IsNone) WorkFailed?.Invoke(agent, job, job.EndedBy);
     }
@@ -343,9 +354,11 @@ public sealed partial class Simulation
             var target = job.Target.Cell;
             var (mat, amt) = sim.World.GetFill(target);
             int moved = Math.Min(amt, agent.ShovelSize);
+            int loads = sim.World.LoadCount;
             if (sim.AimScoop(agent, job) is not { } landing
                 || !sim.Materials.Deposit(landing.X, landing.Z, sim.ThrowTop(target, agent.Cell, landing), mat, moved))
                 return JobResult.Failed(Reason.NoRoom);
+            if (sim.World.LoadCount != loads) return JobResult.Finished;
             sim.World.SetFill(target, mat, (byte)(amt - moved));
             job.Scoop = new Scoop(agent, target, landing, mat, moved);
             return amt == moved ? JobResult.Finished : JobResult.Continue;
@@ -353,8 +366,9 @@ public sealed partial class Simulation
         Effect = (sim, agent, job) => sim.AimScoop(agent, job),
         Done = (sim, agent, job) =>
         {
+            int loads = sim.World.LoadCount;
             sim.ScoopLanded?.Invoke(job.Scoop);
-            sim.Scooped?.Invoke(agent, job.Scoop.Amount);
+            if (sim.World.LoadCount == loads) sim.Scooped?.Invoke(agent, job.Scoop.Amount);
         },
     };
 

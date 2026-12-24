@@ -153,7 +153,9 @@ public sealed partial class Simulation
     /// <summary>As the short form, and says why nothing was done; <see cref="Reason.None"/> if it was.</summary>
     public InteractResult Interact(Agent agent, Entity target, string verb, Entity? with, out Reason why)
     {
+        int loads = World.LoadCount;
         var result = InteractNow(agent, target, verb, with, out why);
+        if (World.LoadCount != loads) return result;
         if (result == InteractResult.Done) Interacted?.Invoke(agent, target, verb);
         else if (why.IsNone)
             why = result switch
@@ -236,9 +238,10 @@ public sealed partial class Simulation
             if (BulkySpot(agent, item) is not { } beside) return false;
             where = beside;
         }
-        if (!World.Entities.PlaceInCells(item, where)) return false;
-        ChargeHandling(agent);
-        return true;
+        var bill = ChargeHandling(agent);
+        if (World.Entities.PlaceInCells(item, where)) return true;
+        Refund(agent, bill);
+        return false;
     }
 
     private Int3? BulkySpot(Agent agent, Entity item)
@@ -253,16 +256,10 @@ public sealed partial class Simulation
             if (!store.CanPlaceInCells(item.Def, spot, 0, item)) continue;
             cells.Clear();
             EntityStore.Footprint(item.Def, spot, 0, cells);
-            bool free = true;
-            foreach (var a in _agents) free &= !StandsIn(a, cells);
-            if (free) return spot;
+            if (!cells.Exists(BodyIn)) return spot;
         }
         return null;
     }
-
-    /// <summary>Is an agent in one of the cells, or stepping into one? Not counting those taken out, who are in nobody's way.</summary>
-    private static bool StandsIn(Agent a, List<Int3> cells) =>
-        !a.TakenOut && (cells.Contains(a.Cell) || (a.Path != null && cells.Contains(a.Path[a.Next])));
 
     /// <summary>
     /// Hands something one agent carries to another standing on the same cell or right beside
@@ -279,18 +276,16 @@ public sealed partial class Simulation
             if (World.WallBetween(from.Cell, beside) || World.Entities.FaceBlocksMovement(FaceRef.Between(from.Cell, beside))) return false;
         }
         if (!PayForHandling(from)) return false;
-        if (!World.Entities.GiveTo(to, item)) return false;
-        ChargeHandling(from);
-        return true;
+        var bill = ChargeHandling(from);
+        if (World.Entities.GiveTo(to, item)) return true;
+        Refund(from, bill);
+        return false;
     }
 
     private bool PayForHandling(Agent agent) =>
         !InTurns(agent) || (agent == ActiveAgent && agent.ActionPoints >= HandlingActionPoints);
 
-    private void ChargeHandling(Agent agent)
-    {
-        if (InTurns(agent)) agent.ActionPoints -= HandlingActionPoints;
-    }
+    private (int, int, int) ChargeHandling(Agent agent) => Charge(agent, InTurns(agent) ? HandlingActionPoints : 0);
 
     /// <summary>An interaction as a job: one unit, done from any spot in reach of the entity. Its data is the verb.</summary>
     private static readonly JobDef InteractJob = new(JobNames.Interact)

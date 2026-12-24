@@ -136,11 +136,19 @@ public sealed partial class World
     /// </summary>
     internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
+        LoadCount++;
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
             if (!prepared.ContainsKey(key)) _unclaimedState[key] = (version, bytes);
         _loadingState = prepared;
     }
+
+    /// <summary>
+    /// Goes up with every file put in place. Any handler of any event may load one: code that
+    /// raised the event compares this and, if it has changed, stops, because what it was
+    /// working on is no longer there.
+    /// </summary>
+    internal int LoadCount { get; private set; }
 
     /// <summary>
     /// For a <see cref="Reloaded"/> handler: does the file being put in place hold a block for

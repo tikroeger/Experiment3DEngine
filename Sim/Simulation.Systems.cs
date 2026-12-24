@@ -97,19 +97,18 @@ public sealed partial class Simulation
         // A copy, so that a system may add or remove systems; it then holds from the next phase.
         _running.AddRange(list);
         _runningSystems = true;
-        int endTurns = 0;
+        int loads = World.LoadCount;
         try
         {
-            for (int i = 0; i < _running.Count; i++) _running[i].Run(info);
+            for (int i = 0; i < _running.Count && World.LoadCount == loads; i++) _running[i].Run(info);
         }
         finally
         {
             _runningSystems = false;
             _running.Clear();
-            if (!_dispatching) (endTurns, _queuedEndTurns) = (_queuedEndTurns, 0);
         }
-        // Turns that systems ended. (Inside an event of turn-based mode its own queue is worked off there.)
-        for (; endTurns > 0; endTurns--) EndTurn();
-        PassOn(); // and that of an agent a system had leave
+        // Turns that systems ended, or whose agents they had leave. (Inside an event of
+        // turn-based mode its own queue is worked off there.)
+        if (World.LoadCount == loads) PassOn();
     }
 }

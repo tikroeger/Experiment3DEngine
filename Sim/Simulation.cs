@@ -324,12 +324,21 @@ public sealed partial class Simulation
     /// </summary>
     public OrderResult OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
+        var result = MoveQuietly(agent, goal, maxExpanded, out var before);
+        TellFailed(agent, before, Reason.Replaced);
+        return result;
+    }
+
+    /// <summary>As <see cref="OrderMove"/>, but leaves it to the caller to tell about the job this ends.</summary>
+    private OrderResult MoveQuietly(Agent agent, Int3 goal, int maxExpanded, out WorkOrder? before)
+    {
+        before = null;
         if (!agent.Present) return Reason.AgentAway;
-        if (InTurns(agent)) return OrderMoveTurn(agent, goal);
+        if (InTurns(agent)) return OrderMoveTurn(agent, goal, out before);
         var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return Reason.Unreachable;
         Follow(agent, path);
-        FailWork(agent, Reason.Replaced);
+        before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
 
@@ -481,7 +490,7 @@ public sealed partial class Simulation
     {
         // In turn-based mode each member acts individually: only the one whose turn it is goes.
         if (Mode == TimeMode.TurnBased && !group.All(IsFreeBystander))
-            return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
+            return ActiveAgent is { } active && group.Contains(active) && OrderMove(active, goal) ? 1 : 0;
         var ordered = group.Where(a => a.Present).OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
         if (ordered.Count == 0) return 0;
 
@@ -493,6 +502,7 @@ public sealed partial class Simulation
         var spotsFor = new Dictionary<int, List<Int3>>();
         var taken = new HashSet<Int3>();
         int moved = 0;
+        var replaced = new List<(Agent, WorkOrder?)>();
         foreach (var agent in ordered)
         {
             // With doors about, what is near depends on who has which key: no sharing of lists then.
@@ -508,10 +518,12 @@ public sealed partial class Simulation
             foreach (var spot in spots)
             {
                 if (!taken.Add(spot)) continue;
-                if (OrderMove(agent, spot)) moved++;
+                if (MoveQuietly(agent, spot, 20000, out var before)) moved++;
+                replaced.Add((agent, before));
                 break;
             }
         }
+        TellFailed(replaced, Reason.Replaced); // once all are on their way
         return moved;
     }
 
@@ -549,8 +561,11 @@ public sealed partial class Simulation
     public void Step()
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
-        // Only after an exception, or loading a save made at such a moment, is a turn still nobody's here.
+        int loads = World.LoadCount;
+        // Something of the course of turns is still open here only after an exception, or after
+        // loading a save made inside a handler.
         PassOn();
+        if (World.LoadCount != loads) return; // see World.LoadCount; so at every turn below
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
@@ -558,6 +573,7 @@ public sealed partial class Simulation
         int elapsed = timeAdvances ? 1 : 0;
         Time += elapsed;
         RunSystems(StepPhase.BeforeAgents, elapsed);
+        if (World.LoadCount != loads) return;
         // A handler of anything raised on the way (a door opening, a scoop, a verb) may spawn
         // agents, which join at the end of the list and take this step too, or have some leave.
         for (int i = 0; i < _agents.Count; i++)
@@ -565,11 +581,15 @@ public sealed partial class Simulation
             var agent = _agents[i];
             if (agent.TakenOut || (!timeAdvances && IsFreeBystander(agent))) continue;
             StepAgent(agent);
+            if (World.LoadCount != loads) return;
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
+            if (World.LoadCount != loads) return;
             if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
         _npcs?.Step(timeAdvances);
+        if (World.LoadCount != loads) return;
         RunSystems(StepPhase.AfterAgents, elapsed);
+        if (World.LoadCount != loads) return;
 
         if (turnBased)
         {
@@ -582,6 +602,7 @@ public sealed partial class Simulation
         else if (Tick % MaterialInterval != 0) return;
 
         StepMaterials();
+        if (World.LoadCount != loads) return;
         RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 
@@ -638,8 +659,9 @@ public sealed partial class Simulation
             if (World.Blockers != null && agent.Cell != target)
             {
                 var path = agent.Path;
-                int next = agent.Next;
+                int next = agent.Next, loads = World.LoadCount;
                 bool open = World.Entities.OpenForPassage(agent, agent.Cell, target);
+                if (World.LoadCount != loads) return;
                 // A handler of the door's events may have sent the agent elsewhere: start over from what holds now.
                 if (!ReferenceEquals(agent.Path, path) || agent.Next != next) continue;
                 if (!open)
