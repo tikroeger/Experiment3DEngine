@@ -29,7 +29,9 @@ public static class ChunkMesher
     /// <summary>Height of a wall that has been lowered so it does not hide what is behind it.</summary>
     public const float LowWallHeight = 0.3f;
 
-    /// <summary>A changed cell affects the mesh this many cells to each side, below and above it.</summary>
+    /// <summary>A changed block, wall or floor affects the structure mesh up to this many cells away in any direction.</summary>
+    public const int StructureReach = 3;
+    /// <summary>A changed cell affects the fill mesh this many cells to each side, below and above it.</summary>
     public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp, ReachDown = FillMesher.ReachDown;
 
     /// <summary>Size of the rounding along the free edges of blocks.</summary>
@@ -136,7 +138,7 @@ public static class ChunkMesher
     /// If this cell is part of a flight of half-metre steps, the direction in which it rises,
     /// as an index into the face directions; otherwise -1. A step has a surface half a metre
     /// lower on one side, and on the other one half a metre higher or, for the last step, level.
-    /// Looks only at directly adjacent columns, so a change never affects more than the next cell.
+    /// Looks only at directly adjacent columns.
     /// </summary>
     internal static int StairDirection(World w, Int3 p)
     {
