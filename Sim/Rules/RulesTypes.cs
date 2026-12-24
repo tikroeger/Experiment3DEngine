@@ -7,7 +7,7 @@ public enum OwnerKind : byte
     Game,
     /// <summary>An <see cref="Sim.Agent"/>, by its id.</summary>
     Agent,
-    /// <summary>An entity (machine, door, item), by its id, once entities exist.</summary>
+    /// <summary>An entity (machine, door, item), by its id.</summary>
     Entity,
     /// <summary>Anything else a game numbers itself: a room, a faction, a card.</summary>
     Custom,
@@ -19,6 +19,7 @@ public readonly record struct RuleOwner(OwnerKind Kind, int Id)
     /// <summary>The game itself.</summary>
     public static readonly RuleOwner Game = new(OwnerKind.Game, 0);
     public static RuleOwner Of(Sim.Agent agent) => new(OwnerKind.Agent, agent.Id);
+    public static RuleOwner Of(Sim.Entity entity) => new(OwnerKind.Entity, entity.Id);
     public static RuleOwner Agent(int id) => new(OwnerKind.Agent, id);
     public static RuleOwner Entity(int id) => new(OwnerKind.Entity, id);
     public static RuleOwner Custom(int id) => new(OwnerKind.Custom, id);

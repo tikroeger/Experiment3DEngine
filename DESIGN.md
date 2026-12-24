@@ -415,7 +415,7 @@ Each system is told the tick and whether **simulated time advances** in it. In r
 
 **Numbers.** Everything is a whole number of thousandths (`Fixed.One` = 1000 = one point = the factor 1). No floating point, so results and saves are identical everywhere. Products round down. A game that wants plain whole numbers can simply use them; only factors (`Multiply`, `Increase`) and rates per second assume thousandths.
 
-**Owners.** A `RuleOwner` is a kind and an id: the game itself, an agent, an entity (once entities exist), or a custom number.
+**Owners.** A `RuleOwner` is a kind and an id: the game itself, an agent, an entity, or a custom number (`RuleOwner.Of(agent)`, `RuleOwner.Of(entity)`).
 
 **Stats** (`kit.Stats`) are named numbers on an owner.
 
@@ -448,4 +448,4 @@ Each system is told the tick and whether **simulated time advances** in it. In r
 
 **Cost:** 10 000 pools that all change every tick, a fifth of them modified, plus 500 pulsing effects: about 0.5 ms per tick in a debug build, 0.3 ms in release, without allocating. Pools at rest and attributes cost a comparison each.
 
-Not yet: stats on entities beyond the id (there are no entities), removing an owner's stats and effects when an agent is removed (a game calls `RemoveOwner`), a duration in turns for an agent id that takes no turns (it waits for ever in turn-based mode), effects that react during somebody else's turn, and turn-based mode itself surviving a save (the simulation does not save its mode).
+Not yet: removing an owner's stats and effects by itself when an agent or entity is removed (a game calls `RemoveOwner`, for instance from `EntityStore.Removed`), a duration in turns for an agent id that takes no turns (it waits for ever in turn-based mode), and effects that react during somebody else's turn.

@@ -278,6 +278,65 @@ public class RulesSaveTests
         Assert.Empty(resumed.Effects.Active);
     }
 
+    [Fact]
+    public void ASaveInTheMiddleOfATurnBasedRoundContinuesExactly()
+    {
+        // Part 0: into turn-based mode, a two-turn penalty, half a walk. Part 1: the rest of the walk and three turns.
+        static void Part(Simulation sim, RulesKit kit, int part)
+        {
+            var ann = RuleOwner.Agent(0);
+            if (part == 0)
+            {
+                for (int i = 0; i < 90; i++) sim.Step();
+                sim.EnterTurnMode();
+                kit.Effects.Apply(ann, "fever");
+                kit.Effects.Apply(ann, "poison");
+                kit.Effects.Apply(RuleOwner.Game, "fever");
+                Assert.True(sim.OrderMove(sim.Agents[0], new(5, 1, 2)));
+                for (int i = 0; i < 25; i++) sim.Step();
+                Assert.True(sim.ActionInProgress);
+                return;
+            }
+            for (int i = 0; i < 400; i++) sim.Step(); // the walk ends; the rest is thinking
+            for (int turn = 0; turn < 5; turn++)
+            {
+                sim.EndTurn();
+                for (int i = 0; i < 30; i++) sim.Step();
+            }
+            sim.LeaveTurnMode();
+            for (int i = 0; i < 200; i++) sim.Step();
+        }
+        (Simulation, RulesKit) Start(bool newGame)
+        {
+            var sim = Flat();
+            var kit = new RulesKit(sim, seed: newGame ? 99UL : 1UL);
+            if (!newGame) return (sim, kit);
+            sim.Spawn("ann", new(2, 1, 2));
+            sim.Spawn("bob", new(6, 1, 6));
+            NewGame(kit);
+            kit.Stats.DefinePool(RuleOwner.Game, "heat", 50 * One, start: 0);
+            return (sim, kit);
+        }
+
+        var (straight, straightKit) = Start(newGame: true);
+        Part(straight, straightKit, 0);
+        Part(straight, straightKit, 1);
+
+        var (first, firstKit) = Start(newGame: true);
+        Part(first, firstKit, 0);
+        var (resumed, resumedKit) = Start(newGame: false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(Saved(first.World)));
+        Assert.Equal(TimeMode.TurnBased, resumed.Mode);
+        Assert.True(resumedKit.TurnBased);
+        Assert.Equal(3, resumedKit.Effects.Active.Count);
+        Part(resumed, resumedKit, 1);
+
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+        Assert.Equal(straightKit.Ticks, resumedKit.Ticks);
+        Assert.False(resumedKit.Effects.Has(RuleOwner.Agent(0), "fever")); // two of Ann's turns ended
+        Assert.False(resumedKit.Effects.Has(RuleOwner.Game, "fever")); // two rounds, and one stand-in turn back in real time
+    }
+
     // ---- damaged blocks ----
 
     private static (Simulation Sim, RulesKit Kit) Busy(int ticks)
