@@ -197,7 +197,7 @@ public partial class HeistMain : Node3D
             using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(_savePath));
             _game.Load(memory);
         }
-        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or IOException)
+        catch (Exception e) when (e is InvalidDataException or IOException) // all that Load throws for a bad file
         {
             _hud.Say("That save is damaged or from another version.");
             return;

@@ -243,6 +243,45 @@ public class HeistTests
         Assert.Equal(before, Saved(game));
     }
 
+    /// <summary>Whatever is wrong with a file, the scene only has to expect one kind of trouble.</summary>
+    [Fact]
+    public void EveryKindOfBrokenSaveIsRefusedInTheSameWay()
+    {
+        var game = new HeistGame();
+        Run(game, 5);
+        byte[] before = Saved(game);
+        using var raw = new MemoryStream();
+        using (var gz = new System.IO.Compression.GZipStream(new MemoryStream(before), System.IO.Compression.CompressionMode.Decompress)) gz.CopyTo(raw);
+        MemoryStream Damaged(int at, params byte[] with)
+        {
+            byte[] bytes = raw.ToArray();
+            with.CopyTo(bytes, at);
+            var packed = new MemoryStream();
+            using (var gz = new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionMode.Compress, leaveOpen: true)) gz.Write(bytes);
+            packed.Position = 0;
+            return packed;
+        }
+        // The length of the first name, and the count of names before it.
+        Assert.IsType<FormatException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(12, 255, 255, 255, 255, 255))).InnerException);
+        Assert.IsType<OverflowException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(8, 255, 255, 255, 255))).InnerException);
+        Assert.Equal(before, Saved(game));
+
+        // Read without complaint, but somebody who listens fails: then the old game is put back.
+        using var other = new MemoryStream();
+        new HeistGame(new HeistOptions { Seed = 3 }).Save(other);
+        other.Position = 0;
+        bool fail = true;
+        game.World.Loaded += () =>
+        {
+            if (!fail) return;
+            fail = false;
+            throw new InvalidOperationException("cannot follow");
+        };
+        Assert.IsType<AggregateException>(Assert.Throws<InvalidDataException>(() => game.Load(other)).InnerException);
+        Assert.Equal(before, Saved(game));
+        Run(game, 1);
+    }
+
     // ---- the level ----
 
     [Fact]

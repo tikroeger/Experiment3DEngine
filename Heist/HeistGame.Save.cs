@@ -52,6 +52,28 @@ public sealed partial class HeistGame
 
     public void Save(Stream stream) => WorldSerializer.Save(World, stream);
 
-    /// <summary>Goes on from a save. The save is read and checked first: if it is no good this throws and the game goes on as it was.</summary>
-    public void Load(Stream stream) => WorldSerializer.LoadInto(World, stream);
+    /// <summary>
+    /// Goes on from a save. If it is no good this throws an <see cref="InvalidDataException"/> or another
+    /// <see cref="IOException"/>, whatever is wrong with it, and the game goes on as it was.
+    /// </summary>
+    public void Load(Stream stream)
+    {
+        using var before = new MemoryStream();
+        Save(before);
+        try
+        {
+            WorldSerializer.LoadInto(World, stream);
+        }
+        catch (AggregateException e)
+        {
+            // It was read and put in place, and then something could not follow: back to where we were.
+            before.Position = 0;
+            WorldSerializer.LoadInto(World, before);
+            throw new InvalidDataException("The save could not be gone on from", e);
+        }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentException or OutOfMemoryException)
+        {
+            throw new InvalidDataException("The save is damaged", e); // refused while reading: nothing has changed
+        }
+    }
 }
