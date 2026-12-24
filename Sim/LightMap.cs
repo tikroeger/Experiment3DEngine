@@ -30,6 +30,9 @@ public sealed class LightMap : IDisposable
     /// <summary>Lights whose reach (plus one cell) overlaps each chunk.</summary>
     private readonly Dictionary<Int3, List<Light>> _byChunk = new();
     private int _nextId = 1;
+    /// <summary>Lamps count downwards, so that the ids a game gets do not depend on them.</summary>
+    private int _nextLampId = -1;
+    private byte _ambient;
 
     /// <param name="world">The world to light.</param>
     /// <param name="ambient">
@@ -39,7 +42,7 @@ public sealed class LightMap : IDisposable
     public LightMap(World world, byte ambient = 0)
     {
         _world = world;
-        Ambient = ambient;
+        _ambient = ambient;
         _world.ChangedNow += OnWorldChanged;
         // A door opening or closing changes what a light reaches just as a wall does.
         _world.Entities.BlockingChanged += OnWorldChanged;
@@ -47,7 +50,24 @@ public sealed class LightMap : IDisposable
     }
 
     /// <summary>Light present everywhere, including inside closed rooms (0–255).</summary>
-    public byte Ambient { get; set; }
+    public byte Ambient
+    {
+        get => _ambient;
+        set
+        {
+            if (_ambient == value) return;
+            _ambient = value;
+            Version++;
+        }
+    }
+
+    /// <summary>
+    /// Goes up whenever a level read from this map before may no longer hold: a light added,
+    /// moved or removed, the ambient level changed, or the world changed near a light. Whoever
+    /// keeps levels (a view, say) compares it instead of asking for every cell again. It may
+    /// go up although nothing looks different. Not saved.
+    /// </summary>
+    public long Version { get; private set; }
 
     public int Count => _lights.Count;
 
@@ -63,10 +83,18 @@ public sealed class LightMap : IDisposable
     {
         if (radius < 1 || radius > MaxRadius)
             throw new ArgumentOutOfRangeException(nameof(radius), $"Light radius must be 1..{MaxRadius}");
+        return Add(_nextId++, cell, radius, intensity);
+    }
+
+    /// <summary>A light that follows from an entity: not saved here, and with an id below 0.</summary>
+    internal int AddLamp(Int3 cell, int radius, byte intensity) => Add(_nextLampId--, cell, radius, intensity);
+
+    private int Add(int id, Int3 cell, int radius, byte intensity)
+    {
         var light = new Light { Cell = cell, Radius = radius, Intensity = intensity };
-        int id = _nextId++;
         _lights[id] = light;
         Index(light, add: true);
+        Version++;
         return id;
     }
 
@@ -74,6 +102,7 @@ public sealed class LightMap : IDisposable
     {
         if (!_lights.Remove(id, out var light)) return false;
         Index(light, add: false);
+        Version++;
         return true;
     }
 
@@ -86,6 +115,7 @@ public sealed class LightMap : IDisposable
         light.Cell = cell;
         light.Stale = true;
         Index(light, add: true);
+        Version++;
         return true;
     }
 
@@ -93,6 +123,56 @@ public sealed class LightMap : IDisposable
     public void InvalidateAll()
     {
         foreach (var light in _lights.Values) light.Stale = true;
+        Version++;
+    }
+
+    // ---- saving, for the simulation's own map ----
+
+    /// <summary>What of a map is saved: the ambient level and the lights a game added, with their ids.</summary>
+    internal sealed record Saved(byte Ambient, int NextId, List<(int Id, Int3 Cell, int Radius, byte Intensity)> Lights);
+
+    internal void Save(BinaryWriter w)
+    {
+        w.Write(_ambient);
+        w.Write(_nextId);
+        var own = _lights.Where(l => l.Key > 0).OrderBy(l => l.Key).ToList();
+        w.Write(own.Count);
+        foreach (var (id, light) in own)
+        {
+            w.Write(id);
+            w.Write(light.Cell.X); w.Write(light.Cell.Y); w.Write(light.Cell.Z);
+            w.Write((byte)light.Radius);
+            w.Write(light.Intensity);
+        }
+    }
+
+    /// <summary>Reads and checks what <see cref="Save"/> wrote; changes nothing.</summary>
+    internal static Saved Read(BinaryReader r)
+    {
+        byte ambient = r.ReadByte();
+        int nextId = r.ReadInt32(), count = r.ReadInt32();
+        if (nextId < 1 || count < 0 || count >= nextId) throw new InvalidDataException("The lights are damaged");
+        var lights = new List<(int, Int3, int, byte)>();
+        for (int i = 0, last = 0; i < count; i++)
+        {
+            int id = r.ReadInt32();
+            var cell = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            int radius = r.ReadByte();
+            byte intensity = r.ReadByte();
+            if (id <= last || id >= nextId || radius < 1 || radius > MaxRadius) throw new InvalidDataException("A light is damaged");
+            lights.Add((id, cell, radius, intensity));
+            last = id;
+        }
+        return new Saved(ambient, nextId, lights);
+    }
+
+    /// <summary>Puts saved lights in place of those a game added. Lamps are left alone.</summary>
+    internal void Restore(Saved saved)
+    {
+        foreach (int id in _lights.Keys.Where(id => id > 0).ToList()) RemoveLight(id);
+        Ambient = saved.Ambient;
+        _nextId = saved.NextId;
+        foreach (var (id, cell, radius, intensity) in saved.Lights) Add(id, cell, radius, intensity);
     }
 
     /// <summary>
@@ -132,7 +212,10 @@ public sealed class LightMap : IDisposable
             if (light.Stale) continue;
             int r = light.Radius + 1; // a face on the far side of the outermost lit cell still matters
             if (Math.Abs(p.X - light.Cell.X) <= r && Math.Abs(p.Y - light.Cell.Y) <= r && Math.Abs(p.Z - light.Cell.Z) <= r)
+            {
                 light.Stale = true;
+                Version++;
+            }
         }
     }
 
