@@ -97,10 +97,9 @@ public sealed partial class Simulation
         // A copy, so that a system may add or remove systems; it then holds from the next phase.
         _running.AddRange(list);
         _runningSystems = true;
-        int endTurns = 0;
+        int endTurns = 0, loads = _loads;
         try
         {
-            int loads = _loads;
             for (int i = 0; i < _running.Count && loads == _loads; i++) _running[i].Run(info); // a system's handler may load a file
         }
         finally
@@ -110,6 +109,6 @@ public sealed partial class Simulation
             if (!_dispatching) (endTurns, _queuedEndTurns) = (_queuedEndTurns, 0);
         }
         // Turns that systems ended. (Inside an event of turn-based mode its own queue is worked off there.)
-        for (; endTurns > 0; endTurns--) EndTurn();
+        for (; endTurns > 0 && loads == _loads; endTurns--) EndTurn();
     }
 }

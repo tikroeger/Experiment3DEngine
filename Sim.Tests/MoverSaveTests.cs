@@ -446,16 +446,13 @@ public class MoverSaveTests(ITestOutputHelper output)
     private static readonly string[] Names = { "lift", "bus", "stage", "trap", "block" };
     private static readonly string[] Stops = { "down", "up", "depot", "end", "a", "b", "shut", "open", "out", "in" };
 
-    internal static Action<string>? Trace; // TRACE
     private static void Act(Simulation sim, Random r)
     {
         var agent = sim.Agents[r.Next(sim.Agents.Count)];
         var m = sim.Movers.Find(Names[r.Next(Names.Length)]);
         var cell = new Int3(r.Next(1, 36), r.Next(3) == 0 ? 6 : 1, r.Next(1, 34));
         var w = sim.World;
-        int what = r.Next(16); // TRACE
-        if (Trace != null) Trace($"act {what} {agent.Name} {m} {cell}"); // TRACE
-        switch (what)
+        switch (r.Next(16))
         {
             case 0: case 1: case 2: case 3: sim.OrderMove(agent, cell, 4000); break;
             case 4: case 5: case 6: if (m != null) sim.Movers.GoTo(m, Stops[r.Next(Stops.Length)]); break;
@@ -520,9 +517,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         void Maybe(int what)
         {
             var r = new Random(HashCode(seed, sim.Tick, what));
-            int k = r.Next(20); // TRACE
-            Trace?.Invoke($"handler {what} does {k}"); // TRACE
-            switch (k)
+            switch (r.Next(20))
             {
                 case < 4: Act(sim, r); break;
                 case 4: Assert.Equal(Save(sim), Save(Load(Save(sim)))); break;
@@ -544,8 +539,10 @@ public class MoverSaveTests(ITestOutputHelper output)
     [InlineData(3, true)]
     [InlineData(4, true)]
     [InlineData(5, true)]
-    [InlineData(6, true)]
-    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere) => RandomPlay(seed, interfere, 600);
+    [InlineData(6, true, true)]
+    [InlineData(7, true, false, true)]
+    [InlineData(8, false, true, true)]
+    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere, bool blasts = false, bool turns = false) => RandomPlay(seed, interfere, 600, blasts, turns);
 
     /// <summary>More of the same, for as many seeds as MOVER_SEEDS says ("100-160").</summary>
     [Fact]
@@ -556,13 +553,13 @@ public class MoverSaveTests(ITestOutputHelper output)
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.For(ends[0], ends[1] + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
         {
-            try { RandomPlay(seed, seed % 3 != 0, 900); }
+            try { RandomPlay(seed, seed % 3 != 0, 900, blasts: seed % 4 == 1, turns: seed % 5 == 2); }
             catch (Exception ex) { failures.Add($"seed {seed}: {ex}"); }
         });
         Assert.True(failures.IsEmpty, $"{failures.Count} failed\n" + string.Join("\n\n", failures.OrderBy(f => f).Take(6)));
     }
 
-    private void RandomPlay(int seed, bool interfere, int end)
+    private void RandomPlay(int seed, bool interfere, int end, bool blasts = false, bool turns = false)
     {
         void Turn(Simulation s)
         {
@@ -570,12 +567,15 @@ public class MoverSaveTests(ITestOutputHelper output)
             try
             {
                 if (r.Next(5) == 0) Act(s, r);
+                if (blasts && r.Next(40) == 0) s.Structure.QueueExplosion(new(r.Next(1, 30), r.Next(1, 7), r.Next(1, 34)), 3, 150);
+                if (turns && r.Next(60) == 0) { if (s.Mode == TimeMode.RealTime) s.EnterTurnMode(); else s.LeaveTurnMode(); }
+                if (turns && s.Mode == TimeMode.TurnBased && r.Next(9) == 0) s.EndTurn();
                 s.Step();
             }
             catch (NotSupportedException) { }
         }
         var sim = Busy(interfere ? s => Interfere(s, seed) : null);
-        if (Environment.GetEnvironmentVariable("MOVER_TRACE") is { Length: > 0 }) { Trace = output.WriteLine; sim.Movers.Happened += e => output.WriteLine($"     {e.Name} {e.Stop} {e.Agent?.Name} {e.Block}"); } // TRACE
+        if (blasts) sim.Structure.Enabled = true;
         var saves = new List<(long, byte[])>();
         var seen = new SortedDictionary<string, int>();
         void Count(string what) => seen[what] = seen.GetValueOrDefault(what) + 1;
@@ -588,14 +588,8 @@ public class MoverSaveTests(ITestOutputHelper output)
             if (sim.Tick % 60 == seed % 60) saves.Add((sim.Tick, Save(sim)));
             else if (sim.Tick % 7 == 0) Load(Save(sim));
             int fill = TotalFill(sim);
-            if (Environment.GetEnvironmentVariable("MOVER_TRACE") is { Length: > 0 }) // TRACE
-            { // TRACE
-                output.WriteLine($"-- {sim.Tick}: " + string.Join(" | ", sim.Movers.All.Select(m => $"{m.Name} {m.X:0.00} {m.Y:0.00} {m.Z:0.00} grid={m.InGrid} run={m.Running} v={m.CurrentSpeed} riders={string.Join(",", m.Riders)} wait={m.Wait} fill={m.Fill.Sum(f => f.Amount)} {m.BlockedBy}"))); // TRACE
-                output.WriteLine("   " + string.Join(" | ", sim.Agents.Select(a => $"{a.Name} {a.X:0.00} {a.Y:0.00} {a.Z:0.00} {a.Cell} next={(a.Path != null ? a.Path[a.Next].ToString() : "")} falling={sim.Falls.IsFalling(a)} trip={sim.Movers.TripOf(a)?.Stage}")) + $" fill={fill}"); // TRACE
-            } // TRACE
             Turn(sim);
-            if (Trace != null && fill != TotalFill(sim)) { foreach (var m in sim.Movers.All) Trace($"{m} {m.Fill.Count} {m.Origin} {m.BaseCell} {m.InGrid}"); for (int x = 0; x < 30; x++) for (int z = 15; z < 28; z++) if (sim.World.GetFill(new(x, 1, z)) is var f && f.Amt > 0) Trace($"{x} {z} {f}"); } // TRACE
-            Assert.Equal(fill, TotalFill(sim));
+            if (!blasts) Assert.Equal(fill, TotalFill(sim)); // rubble is new, and blocks fall into holes with what lay on them
             AssertNobodyInside(sim);
         }
         output.WriteLine($"seed {seed}: " + string.Join(", ", seen.Select(k => $"{k.Key} {k.Value}")) + $"; {sim.Movers.Count} movers left");

@@ -117,7 +117,7 @@ public sealed partial class MoverSim
             if (World.Entities.BlocksCellMovement(at)) return null;
             foreach (var a in _sim.Agents) if (c.Shape == CellShape.Full && Touches(a, at)) return null;
         }
-        _sim.Falls.Enabled = true;
+        if (_nextId == 1) _sim.Falls.Enabled = true; // with the first one; a game may switch it off again
         var m = new Mover(checked(_nextId++), spec) { Running = spec.Running };
         _movers.Add(m.Id, m);
         _ids.Add(m.Id);
