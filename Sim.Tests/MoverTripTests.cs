@@ -180,13 +180,15 @@ public class MoverTripTests
         Assert.InRange(npcs.PathSearches, 1, 2 * (up + down) + 4);
     }
 
-    [Fact]
-    public void AGuardWhoIsToldToStopWhileWaitingStays()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGuardWhoIsToldToStopWhileWaitingStays(bool everything)
     {
         var (sim, lift) = Lift(12);
         var g = sim.Spawn("g", new(3, 1, 5));
         g.Team = 1;
-        var told = new Told();
+        var told = new Told { Everything = everything };
         sim.EnableNpcs(3).Add(g, new NpcArchetype { Name = "guard", Behaviours = [new Sent { Told = told }] });
         sim.Movers.GoTo(lift, "up");
         Until(sim, () => lift.CurrentStop == "up");
@@ -201,7 +203,7 @@ public class MoverTripTests
         Assert.Equal(at, g.Cell);
     }
 
-    private sealed class Told { public Int3? To; public bool Stop; }
+    private sealed class Told { public Int3? To; public bool Stop, Everything; }
 
     /// <summary>Every NPC gets a copy of its own of a behaviour, but what it refers to is the same.</summary>
     private sealed class Sent : Behaviour
@@ -211,7 +213,8 @@ public class MoverTripTests
         public override void Update(NpcBrain b, double dt)
         {
             if (Told.To is { } c) b.MoveTo(c);
-            if (Told.Stop) b.StopMoving();
+            if (!Told.Stop) return;
+            if (Told.Everything) b.Stop(); else b.StopMoving();
         }
     }
 

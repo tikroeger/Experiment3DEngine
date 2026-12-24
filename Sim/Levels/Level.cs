@@ -122,6 +122,8 @@ public sealed class Level
     /// Throws <see cref="ArgumentException"/> if it does not fit, a name is taken, a
     /// material is missing here or an object would come to lie outside the level; in that case nothing has been changed. Fill that would land
     /// inside a full block cannot be placed; the result says how often that happened.
+    /// Events about the cells are raised once all cells are there, then zones, markers and
+    /// routes follow; if a handler loads a file, the rest is left out.
     /// </summary>
     public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null)
     {
@@ -166,64 +168,81 @@ public sealed class Level
         bool replace = mode == StampMode.Replace;
         int fillLost = 0;
         Int3? firstLost = null;
-        for (int y = 0; y < size.Y; y++)
-        for (int z = 0; z <= size.Z; z++)
-        for (int x = 0; x <= size.X; x++)
+        int loads = dst.LoadCount;
+        dst.BeginChange(); // nobody hears of it while half of it is there
+        try
         {
-            var local = new Int3(x, y, z);
-            var from = origin + local;
-            if (x < size.X && z < size.Z)
+            for (int y = 0; y < size.Y; y++)
+            for (int z = 0; z <= size.Z; z++)
+            for (int x = 0; x <= size.X; x++)
             {
-                var kind = CellKind.At(src, from);
-                kind = kind with { Solid = Mat(kind.Solid), FillMat = Mat(kind.FillMat), Floor = Mat(kind.Floor) };
-                var to = transform.MapCell(local, size) + at;
-                if (replace) LevelOps.SetCell(dst, to, kind);
-                else if (!kind.IsEmpty)
+                var local = new Int3(x, y, z);
+                var from = origin + local;
+                if (x < size.X && z < size.Z)
                 {
-                    if (kind.Solid != MaterialTable.Air) LevelOps.SetSolid(dst, to, kind.Solid, kind.Shape);
-                    if (kind.FillAmt != 0)
+                    var kind = CellKind.At(src, from);
+                    kind = kind with { Solid = Mat(kind.Solid), FillMat = Mat(kind.FillMat), Floor = Mat(kind.Floor) };
+                    var to = transform.MapCell(local, size) + at;
+                    if (replace) LevelOps.SetCell(dst, to, kind);
+                    else if (!kind.IsEmpty)
                     {
-                        if (dst.IsFullSolid(to))
+                        if (kind.Solid != MaterialTable.Air) LevelOps.SetSolid(dst, to, kind.Solid, kind.Shape);
+                        if (kind.FillAmt != 0)
                         {
-                            fillLost++;
-                            firstLost ??= to;
+                            if (dst.IsFullSolid(to))
+                            {
+                                fillLost++;
+                                firstLost ??= to;
+                            }
+                            else LevelOps.SetFill(dst, to, kind.FillMat, kind.FillAmt);
                         }
-                        else LevelOps.SetFill(dst, to, kind.FillMat, kind.FillAmt);
+                        if (kind.Floor != MaterialTable.Air) LevelOps.SetFace(dst, to, Axis.Y, kind.Floor);
                     }
-                    if (kind.Floor != MaterialTable.Air) LevelOps.SetFace(dst, to, Axis.Y, kind.Floor);
+                }
+                // Walls on the far sides of the box belong to cells just outside it.
+                if (z < size.Z) CopyWall(Axis.X);
+                if (x < size.X) CopyWall(Axis.Z);
+
+                void CopyWall(Axis axis)
+                {
+                    ushort mat = Mat(src.GetFace(from, axis));
+                    if (mat == MaterialTable.Air && !replace) return;
+                    var (cell, turnedAxis) = transform.MapFace(local, axis, size);
+                    LevelOps.SetFace(dst, cell + at, turnedAxis, mat);
                 }
             }
-            // Walls on the far sides of the box belong to cells just outside it.
-            if (z < size.Z) CopyWall(Axis.X);
-            if (x < size.X) CopyWall(Axis.Z);
-
-            void CopyWall(Axis axis)
+            // A roof on the highest layer is the floor of the cells above the box. What the
+            // fragment has there comes with it; where it has none, what lies above stays.
+            for (int z = 0; z < size.Z; z++)
+            for (int x = 0; x < size.X; x++)
             {
-                ushort mat = Mat(src.GetFace(from, axis));
-                if (mat == MaterialTable.Air && !replace) return;
-                var (cell, turnedAxis) = transform.MapFace(local, axis, size);
-                LevelOps.SetFace(dst, cell + at, turnedAxis, mat);
+                var local = new Int3(x, size.Y, z);
+                ushort mat = Mat(src.GetFace(origin + local, Axis.Y));
+                if (mat != MaterialTable.Air) LevelOps.SetFace(dst, transform.MapCell(local, size) + at, Axis.Y, mat);
             }
         }
-        // A roof on the highest layer is the floor of the cells above the box. What the
-        // fragment has there comes with it; where it has none, what lies above stays.
-        for (int z = 0; z < size.Z; z++)
-        for (int x = 0; x < size.X; x++)
-        {
-            var local = new Int3(x, size.Y, z);
-            ushort mat = Mat(src.GetFace(origin + local, Axis.Y));
-            if (mat != MaterialTable.Air) LevelOps.SetFace(dst, transform.MapCell(local, size) + at, Axis.Y, mat);
-        }
+        finally { dst.EndChange(); }
 
+        // The names after the cells they are about; a handler of any of these may load a file, and then the rest is void.
         foreach (var z in prefab.Zones.All)
+        {
+            if (dst.LoadCount != loads) return new StampResult(fillLost, firstLost);
             Zones.Set(new Zone(Rename(z.Name), z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, Rename)));
+        }
         foreach (var m in prefab.Markers.All)
+        {
+            if (dst.LoadCount != loads) return new StampResult(fillLost, firstLost);
             Markers.Set(new Marker(Rename(m.Name), Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, Rename)));
+        }
         foreach (var r in prefab.Routes.All)
+        {
+            if (dst.LoadCount != loads) return new StampResult(fillLost, firstLost);
             Routes.Set(new Route(Rename(r.Name),
                 r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
                 NamedData.Renamed(r.Data, Rename)));
-        foreach (var o in objects) Add(o);
+        }
+        if (dst.LoadCount == loads)
+            foreach (var o in objects) Add(o);
         return new StampResult(fillLost, firstLost);
     }
 

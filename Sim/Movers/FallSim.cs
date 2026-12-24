@@ -75,13 +75,14 @@ public sealed partial class FallSim
         _news = new WorldNews(sim.World);
         sim.World.Reloaded += Reset; // the file's own block follows, if it has one
         sim.World.ChangedNow += Look;
+        sim.Ice.LidGone = Look;
         sim.World.Entities.BlockingChanged += Look;
         sim.World.Entities.Added += Placed;
         sim.World.Entities.Moved += Placed;
     }
 
     /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
-    internal void Attach() => World.AttachStateIfUsed(StateKey, StateVersion, () => Used, Save, (r, _) => Prepare(r));
+    internal void Attach() => World.AttachOptionalState(StateKey, StateVersion, w => { if (Used) Save(w); }, (r, _) => Prepare(r));
 
     private World World => _sim.World;
 
@@ -141,7 +142,8 @@ public sealed partial class FallSim
         Enabled = false;
     }
 
-    private void Look(Int3 c)
+    /// <summary>Something has changed in a cell, or the ice on it is gone: who is in it or on it is looked at in the next step.</summary>
+    internal void Look(Int3 c)
     {
         if (!_enabled || World.PuttingStateInPlace || World.Entities.Count == 0) return;
         if (World.Entities.At(c).Count > 0 || World.Entities.At(c + Int3.Up).Count > 0) _look.Add(c);
@@ -194,7 +196,7 @@ public sealed partial class FallSim
     /// <summary>As <see cref="MoverSim.Tell"/>: one item at a time, and what handlers cause waits for the next round.</summary>
     private void Tell()
     {
-        if (_telling || World.InChange) return;
+        if (_telling || !World.IsWhole) return;
         _telling = true;
         try
         {
@@ -223,14 +225,15 @@ public sealed partial class FallSim
 
     // ---- what holds ----
 
-    /// <summary>Is there something in or under the cell to stand on: structure, or granular fill packed to the top?</summary>
+    /// <summary>Is there something in or under the cell to stand on: structure, granular fill packed to the top, or ice? Ice too thin gives way through <see cref="IceSim"/>, and only then does it hold nobody.</summary>
     private bool Floor(Int3 c)
     {
         if (World.CoverAt(c) != ColumnCover.None) return true; // a half block or a thin floor; or built over: stuck, not falling
         var below = c + Int3.Down;
         if (World.IsFullSolid(below)) return true;
         var (mat, amt) = World.GetFill(below);
-        return amt == 255 && World.Materials[mat].Kind == MaterialKind.Granular;
+        if (amt == 255 && World.Materials[mat].Kind == MaterialKind.Granular) return true;
+        return World.Materials.CanFreeze && World.IceUnder(c, out _, out int thickness, out _) && thickness >= IceSim.CarriesGrains;
     }
 
     private bool Holds(Agent a)

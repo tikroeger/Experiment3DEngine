@@ -83,8 +83,7 @@ public sealed partial class Simulation
     internal void CutToStep(Agent agent)
     {
         EndWait(agent);
-        agent.StepCosts = null;
-        FinishStep(agent);
+        agent.FinishStep();
     }
 
     /// <summary>The agent walks to a cell beside it, or to the middle of its own, whatever it was doing; it costs nothing.</summary>
@@ -92,10 +91,8 @@ public sealed partial class Simulation
     {
         EndJobQuietly(agent);
         agent.Held = 0;
-        agent.StepCosts = null;
         agent.FreeMove = true;
-        agent.Path = new List<Int3> { to };
-        agent.Next = 0;
+        agent.Walk(new List<Int3> { to });
         agent.Goal = to;
     }
 
@@ -103,8 +100,7 @@ public sealed partial class Simulation
     {
         EndJobQuietly(agent);
         agent.Held = 0;
-        agent.Path = null;
-        agent.StepCosts = null;
+        agent.Walk(null);
         agent.Goal = null;
     }
 
@@ -119,18 +115,4 @@ public sealed partial class Simulation
     internal OrderResult MoveAgain(Agent agent, Int3 goal) => MoveQuietly(agent, goal, 20000, out _);
 
     internal Int3 RouteStartOf(Agent agent) => RouteStart(agent);
-}
-
-public sealed partial class World
-{
-    private readonly Dictionary<string, Func<bool>> _stateUsed = new();
-
-    /// <summary>As <see cref="AttachState(string, int, Action{BinaryWriter}, Func{BinaryReader, int, Action})"/>, for a block that is left out of the file while its owner has nothing to say.</summary>
-    internal void AttachStateIfUsed(string key, int version, Func<bool> used, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare)
-    {
-        AttachState(key, version, save, prepare);
-        _stateUsed[key] = used;
-    }
-
-    private bool StateUsed(string key) => !_stateUsed.TryGetValue(key, out var used) || used();
 }

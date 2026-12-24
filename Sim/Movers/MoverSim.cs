@@ -67,7 +67,7 @@ public sealed partial class MoverSim
     }
 
     /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
-    internal void Attach() => World.AttachStateIfUsed(StateKey, StateVersion, () => Used, Save, (r, _) => Prepare(r));
+    internal void Attach() => World.AttachOptionalState(StateKey, StateVersion, w => { if (Used) Save(w); }, (r, _) => Prepare(r));
 
     private World World => _sim.World;
 
@@ -543,7 +543,7 @@ public sealed partial class MoverSim
     /// </summary>
     internal void Tell()
     {
-        if (_telling || World.InChange) return; // in the middle of somebody else's change: in the next tick
+        if (_telling || !World.IsWhole) return; // in the middle of somebody else's change: in the next tick
         _telling = true;
         try
         {

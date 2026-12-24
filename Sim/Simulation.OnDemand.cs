@@ -26,6 +26,8 @@ public sealed partial class Simulation
         OnDemand(FallSim.StateKey, FallSim.StateVersion, () => _falling != null, () => _ = Falls, (reader, _) => FallSim.Check(reader));
         OnDemand(MoverSim.StateKey, MoverSim.StateVersion, () => _movers != null, () => _ = Movers, (reader, _) => MoverSim.Check(World.Materials, reader));
         OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
+        // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
+        World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
     }
