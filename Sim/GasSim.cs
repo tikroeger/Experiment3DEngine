@@ -20,6 +20,11 @@ namespace Sim;
 /// </summary>
 public sealed class GasSim
 {
+    /// <summary>A registered emitter: see <see cref="SetEmitter"/>.</summary>
+    /// <param name="Mat">The gas it emits.</param>
+    /// <param name="PerStep">Units added to the cell per step, as far as there is room.</param>
+    public readonly record struct GasEmitter(Int3 Cell, ushort Mat, int PerStep);
+
     /// <summary>
     /// A pair of cells is at rest when its (buoyancy-weighted) difference is below 8/256 of a
     /// unit; gas at rest can therefore be uneven by up to 1/32 of a unit per cell of distance.
@@ -122,6 +127,20 @@ public sealed class GasSim
     }
 
     public int EmitterCount => _emitters.Count;
+
+    /// <summary>
+    /// The emitters as they are now, in a fixed order (by height, then Z, then X, then gas),
+    /// so that a view can draw them without keeping a record of its own. A new list on every call.
+    /// </summary>
+    public IReadOnlyList<GasEmitter> Emitters
+    {
+        get
+        {
+            var list = new List<GasEmitter>(_emitters.Count);
+            foreach (var ((cell, mat), perStep) in _emitters) list.Add(new GasEmitter(CellKey.Unpack(cell), mat, perStep));
+            return list;
+        }
+    }
 
     /// <summary>
     /// Registers (or replaces) a steady source that adds <paramref name="perStep"/> of a gas to
