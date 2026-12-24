@@ -67,16 +67,8 @@ public partial class Main : Node3D
         (_cursor, _cursorMaterial) = SceneKit.Cursor();
         AddChild(_cursor);
 
-        string[] names = { "Ada", "Bram", "Cleo" };
-        Outfit[] outfits = { Outfits.Explorer, Outfits.Watchman, Outfits.Reporter };
-        for (int i = 0; i < DemoWorld.PartyStart.Length; i++)
-        {
-            var agent = _sim.Spawn(names[i % names.Length], DemoWorld.PartyStart[i]);
-            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length], _world, outfits[i % outfits.Length]);
-            AddChild(view);
-            view.Selected = true;
-            _agentViews.Add(view);
-        }
+        SpawnParty();
+        _sim.AgentsRestored += ShowParty;
 
         var layer = new CanvasLayer();
         AddChild(layer);
@@ -85,6 +77,34 @@ public partial class Main : Node3D
         InitAir();
 
         ApplyCommandLine();
+    }
+
+    private void SpawnParty()
+    {
+        string[] names = { "Ada", "Bram", "Cleo" };
+        for (int i = 0; i < DemoWorld.PartyStart.Length; i++)
+        {
+            var start = DemoWorld.PartyStart[i];
+            _sim.Spawn(names[i % names.Length], Nav.SnapToStandable(_world, start) ?? start);
+        }
+        ShowParty();
+    }
+
+    /// <summary>One figure for every agent there is now. Who was selected stays selected; if that is nobody, all are.</summary>
+    private void ShowParty()
+    {
+        var selected = SelectedViews.Select(v => v.Agent.Id).ToHashSet();
+        foreach (var view in _agentViews) view.QueueFree();
+        _agentViews.Clear();
+        Outfit[] outfits = { Outfits.Explorer, Outfits.Watchman, Outfits.Reporter };
+        foreach (var agent in _sim.Agents)
+        {
+            var view = AgentView.Create(agent, PartyColors[agent.Id % PartyColors.Length], _world, outfits[agent.Id % outfits.Length]);
+            AddChild(view);
+            view.Selected = selected.Contains(agent.Id);
+            _agentViews.Add(view);
+        }
+        if (!SelectedViews.Any()) foreach (var view in _agentViews) view.Selected = true;
     }
 
     private void ApplyCommandLine()
@@ -362,6 +382,7 @@ public partial class Main : Node3D
         {
             using var file = File.OpenRead(ProjectSettings.GlobalizePath(SavePath));
             WorldSerializer.LoadInto(_world, file);
+            if (_sim.Agents.Count == 0) SpawnParty(); // a save without characters
             _status = "Loaded";
         }
         catch (FileNotFoundException)
