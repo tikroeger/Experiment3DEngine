@@ -244,6 +244,7 @@ public sealed partial class World
     internal bool Tell(Event what, Entity e, string? key = null)
     {
         Entities.Now?.Invoke(what, e, key);
+        Entities.Noted?.Invoke(what, e, key);
         var news = new News(what, default, e, key);
         if (_holding == 0) return Raise(news);
         if (Entities.Handlers(what) != null) _held.Enqueue(news);
