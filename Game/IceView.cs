@@ -85,6 +85,8 @@ public sealed partial class IceView : Node3D
     private readonly List<(Int3 Cell, Vector3 At, int Units)> _news = new();
     private bool _freezes, _reloaded = true;
     private long _seen = -1;
+    /// <summary>Time in which the simulation counts one step of a crack.</summary>
+    private const double StepSeconds = 1.0 / 10;
     private float _since = Interval;
     private double _time;
 
@@ -152,7 +154,16 @@ public sealed partial class IceView : Node3D
 
     private void OnCracking(Int3 cell, Agent agent)
     {
-        if (_cracks.Count < MaxCracks) _cracks.Add(new Crack { Cell = cell, At = new Vector3((float)agent.X, cell.Y + _world.GetFill(cell).Amt / 255f, (float)agent.Z) });
+        // After a load this can be told a second time, and it can also start again while the old crack is healing.
+        int known = _cracks.FindIndex(c => c.Cell == cell);
+        if (known >= 0 && _cracks[known].Age <= _style.CrackSeconds) return;
+        if (known >= 0) _cracks.RemoveAt(known);
+        AddCrack(cell, agent, 0);
+    }
+
+    private void AddCrack(Int3 cell, Agent agent, float age)
+    {
+        if (_cracks.Count < MaxCracks) _cracks.Add(new Crack { Cell = cell, Age = age, At = new Vector3((float)agent.X, cell.Y + _world.GetFill(cell).Amt / 255f, (float)agent.Z) });
     }
 
     private void OnBroke(Int3 cell, int units)
@@ -172,7 +183,8 @@ public sealed partial class IceView : Node3D
     private void UpdateView(float dt)
     {
         _since += dt;
-        if (_reloaded || _since >= Interval)
+        if (!_reloaded && _next < _batch.Count) Repaint(Budget);
+        else if (_reloaded || _since >= Interval)
         {
             _since = 0;
             bool all = _reloaded | FindIce();
@@ -180,8 +192,12 @@ public sealed partial class IceView : Node3D
             if (all) StartAnew();
             if (_seen != _sim.Ice.Version) ReadCells();
             if (_touched.Count > 0) LookAtTouched();
-            if (_stale.Count > 0) Repaint();
-            else if (all) _paint.Flush();
+            _batch.Clear();
+            _batch.AddRange(_stale);
+            _stale.Clear();
+            _next = 0;
+            if (all) Repaint(double.MaxValue); // a load does not show half of the ice
+            else if (_batch.Count > 0) Repaint(Budget);
         }
         if (_news.Count > 0) Tell();
         if (_cracks.Count > 0) RunCracks(dt);
@@ -219,6 +235,8 @@ public sealed partial class IceView : Node3D
         _solid.Clear();
         _touched.Clear();
         _stale.Clear();
+        _batch.Clear();
+        _next = 0;
         _cracks.Clear();
         ShowCracks();
         _news.Clear();
@@ -227,6 +245,7 @@ public sealed partial class IceView : Node3D
         _breaks.Clear();
         _seen = -1;
         FindIce();
+        foreach (var crack in _sim.Ice.Cracks) AddCrack(crack.Cell, crack.On, crack.Steps * (float)StepSeconds);
         if (!Array.Exists(_isIce, static i => i)) return;
         foreach (var (cc, chunk) in _world.Chunks)
             for (int i = 0; i < Chunk.Volume; i++)
@@ -241,10 +260,29 @@ public sealed partial class IceView : Node3D
     /// <summary>Takes over lids and sheets, and notes the cells where something is different.</summary>
     private void ReadCells()
     {
+        _now.Clear();
+        bool known = _sim.Ice.ChangedSince(_seen, _now);
         _seen = _sim.Ice.Version;
+        if (known)
+        {
+            foreach (var c in _now)
+            {
+                Take(_lids, IceForm.Lid, c, _sim.Ice.LidIn(c));
+                Take(_sheets, IceForm.Sheet, c, _sim.Ice.SheetIn(c));
+            }
+            return;
+        }
         var cells = _sim.Ice.Cells;
         Read(IceForm.Lid, _lids);
         Read(IceForm.Sheet, _sheets);
+
+        void Take(Dictionary<Int3, (IceForm, int Units)> shown, IceForm form, Int3 c, int units)
+        {
+            if (units == shown.GetValueOrDefault(c).Units) return;
+            if (units == 0) shown.Remove(c);
+            else shown[c] = (form, units);
+            _stale.Add(c);
+        }
 
         void Read(IceForm form, Dictionary<Int3, (IceForm, int Units)> shown)
         {
@@ -295,18 +333,40 @@ public sealed partial class IceView : Node3D
 
     // ---- the picture ----
 
-    /// <summary>Works out the texels of all cells near a change. Each follows from the state of the world alone.</summary>
-    private void Repaint()
+    /// <summary>Milliseconds per frame for working out the picture. A large lake that freezes or is snowed on takes several frames for it.</summary>
+    private const double Budget = 1;
+
+    /// <summary>The changes being worked on, up to where that is done.</summary>
+    private readonly List<Int3> _batch = new();
+    private int _next;
+
+    /// <summary>
+    /// Works out the texels of all cells that follow from a change, and shows them once all are done. Each follows from the state
+    /// of the world alone, so it does not matter if that goes on in the meantime: what changes then comes with the next batch.
+    /// </summary>
+    private void Repaint(double budget)
     {
-        _now.Clear();
-        foreach (var c in _stale)
-            for (int y = -1; y <= 0; y++)
+        long start = Stopwatch.GetTimestamp();
+        for (; _next < _batch.Count; _next++)
+        {
+            if ((_next & 31) == 31 && Stopwatch.GetElapsedTime(start).TotalMilliseconds > budget) return;
+            var c = _batch[_next];
+            Paint(c);
+            Paint(c + Int3.Down);
+            // Only the bank of a lid depends on what is beside it, not the lid itself: within a lake that is nothing.
+            Banks(c);
+            if (_lids.ContainsKey(c + Int3.Down)) Banks(c + Int3.Down);
+        }
+        _paint.Flush();
+
+        void Banks(Int3 c)
+        {
             for (int z = -1; z <= 1; z++)
             for (int x = -1; x <= 1; x++)
-                _now.Add(new Int3(c.X + x, c.Y + y, c.Z + z));
-        _stale.Clear();
-        foreach (var c in _now) _paint.Set(c, 0, Texel(c));
-        _paint.Flush();
+                if ((x != 0 || z != 0) && new Int3(c.X + x, c.Y, c.Z + z) is var n && !_lids.ContainsKey(n)) Paint(n);
+        }
+
+        void Paint(Int3 c) => _paint.Set(c, 0, Texel(c));
     }
 
     /// <summary>
