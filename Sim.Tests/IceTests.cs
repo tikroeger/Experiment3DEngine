@@ -425,4 +425,24 @@ public class IceTests(ITestOutputHelper output)
         FireScenes.Steps(sim, 1);
         Assert.Equal(0, sim.Ice.AwakeCount);
     }
+
+    [Fact]
+    public void AMaterialAddedLaterFreezesAndOneThatBurnsBringsTheFireIn()
+    {
+        var w = new World(MaterialTable.CreateDefault(), EntityTestWorld.Defs()) { AmbientTemperature = -5 };
+        w.SetSolidBox(new(0, 0, 0), new(7, 0, 7), w.Materials.Id("stone"));
+        Rim(w, 8);
+        var sim = new Simulation(w);
+        Assert.Empty(sim.SystemsIn(StepPhase.AfterWorld)); // nothing here burns or freezes: no part in the step
+        w.Materials.Add(new("rime", MaterialKind.Granular, 1, 1, 1, Repose: 255) { Rigid = true, Slippery = 50, Bears = 60 });
+        ushort brine = w.Materials.Add(new("brine", MaterialKind.Liquid, 0, 0, 1) { Freeze = new Freezing("rime", PointC: -3) });
+        ushort peat = w.Materials.Add(new("peat", MaterialKind.Solid, 0, 0, 0) { Burn = Flammability.Wood });
+        w.SetFill(new(3, 1, 3), brine, 7);
+        w.SetSolid(new(5, 1, 5), peat);
+        Assert.Equal(new[] { "fire", "ice" }, sim.SystemsIn(StepPhase.AfterWorld));
+        FireScenes.Steps(sim, 200);
+        Assert.Equal(7, sim.Ice.SheetIn(new(3, 1, 3)));
+        Assert.Equal(50, w.SlipperyAt(new(3, 1, 3)));
+        Assert.True(sim.Fire.Ignite(FireTarget.Block(new(5, 1, 5))));
+    }
 }

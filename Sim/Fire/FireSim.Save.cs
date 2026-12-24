@@ -38,6 +38,7 @@ public sealed partial class FireSim
         UnitsBurnt = GasMade = GasLost = AshMade = AshLost = 0;
         _cursor.Forget();
         FlamesChanged();
+        FindFuels();
     }
 
     private void SaveState(BinaryWriter w)
@@ -191,10 +192,11 @@ public sealed partial class FireSim
             _fireproof.AddRange(boxes);
             foreach (var (t, f) in flames) _flames[t] = f;
             foreach (var (t, mat, gone) in scorched) _scorched[t] = (mat, gone);
+            FlamesChanged();
+            if (!_anyFuel) return; // nothing here burns: nothing to wait for either
             foreach (var (t, left) in damp) _damp[t] = left;
             foreach (var t in doused) _doused.Add(t);
             foreach (long key in hot) _hot.Add(key);
-            FlamesChanged();
         };
 
         static void Require(bool ok)

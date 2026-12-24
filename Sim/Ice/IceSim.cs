@@ -142,6 +142,10 @@ public sealed partial class IceSim
     private ushort[] _liquidOf = Array.Empty<ushort>();
     private bool _any;
 
+    /// <summary>Called once there is a liquid that freezes: from then on the ice needs its steps.</summary>
+    internal Action? Needed;
+    internal bool IsNeeded => _any;
+
     private ushort IceOf(ushort liquid) => liquid < _iceOf.Length ? _iceOf[liquid] : (ushort)0;
     private ushort LiquidOf(ushort ice) => ice < _liquidOf.Length ? _liquidOf[ice] : (ushort)0;
 
@@ -150,6 +154,7 @@ public sealed partial class IceSim
         var materials = _world.Materials;
         if (_knownMaterials == materials.Count) return;
         _knownMaterials = materials.Count;
+        bool any = false;
         _iceOf = new ushort[materials.Count];
         _liquidOf = new ushort[materials.Count];
         for (ushort id = 1; id < materials.Count; id++)
@@ -160,9 +165,12 @@ public sealed partial class IceSim
             if (_liquidOf[ice] != 0) continue; // two liquids with one ice: it could not thaw back into both
             _iceOf[id] = ice;
             _liquidOf[ice] = id;
-            _any = true;
+            any = true;
         }
-        _thermal.Looked = _any ? Wake : null;
+        _thermal.Looked = any ? Wake : null;
+        bool first = any && !_any;
+        _any = any;
+        if (first) Needed?.Invoke();
     }
 
     private Freezing Rule(ushort liquid) => _world.Materials[liquid].Freeze!;
@@ -189,6 +197,7 @@ public sealed partial class IceSim
 
     private void OnChanged(Int3 p)
     {
+        if (_knownMaterials != _world.Materials.Count) FindLiquids(); // may be the first of a new material
         if (!_any) return;
         long key = CellKey.Pack(p);
         // What is kept here must fit the world at every moment, whoever changed it.
@@ -417,9 +426,10 @@ public sealed partial class IceSim
         int moved = Math.Min(amt, 255 - belowAmt);
         long belowKey = CellKey.Pack(below);
         int lid = _lids.TryGetValue(belowKey, out var l) ? l.Units : 0;
+        int generation = _generation;
         SetLid(belowKey, liquid, lid + moved);
         _world.SetFill(below, liquid, (byte)(belowAmt + moved));
-        if (_world.GetFill(c) == (ice, amt)) _world.SetFill(c, ice, (byte)(amt - moved)); // unless a handler was there first
+        if (generation == _generation && _world.GetFill(c) == (ice, amt)) _world.SetFill(c, ice, (byte)(amt - moved)); // unless a handler was there first
         return true;
     }
 

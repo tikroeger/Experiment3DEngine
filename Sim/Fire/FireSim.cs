@@ -95,6 +95,7 @@ public sealed partial class FireSim
         world.Changed += OnChanged;
         world.TemperatureChanged += OnTemperatureChanged;
         world.AmbientChanged += QueueHotCells;
+        world.Entities.Added += OnEntityMoved;
         world.Entities.Moved += OnEntityMoved;
         world.Entities.Removed += e =>
         {
@@ -104,6 +105,13 @@ public sealed partial class FireSim
         world.Reloaded += OnReloaded;
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
+
+    /// <summary>Told of every cell in which a block or thin wall has burnt away.</summary>
+    internal Action<Int3>? StructureGone;
+
+    /// <summary>Called once there is something in the tables that burns: from then on the fire needs its steps.</summary>
+    internal Action? Needed;
+    internal bool IsNeeded => _anyFuel;
 
     /// <summary>Raised when something has caught fire, by itself or by <see cref="Ignite(FireTarget)"/>.</summary>
     public event Action<FireInfo>? Ignited;
@@ -185,8 +193,10 @@ public sealed partial class FireSim
         }
         _fuels = fuels;
         _knownEntityDefs = defs;
-        _anyFuel = any;
         _thermal.HotUnits = lowest;
+        bool first = any && !_anyFuel;
+        _anyFuel = any;
+        if (first) Needed?.Invoke();
     }
 
     /// <summary>°C as 1/32 °C, kept clear of overflow and of the value that stands for "never".</summary>
@@ -482,24 +492,28 @@ public sealed partial class FireSim
         _doused.Remove(t);
         _scorched.Remove(t);
         FlamesChanged();
+        int generation = _generation;
         TakeAway(t, burn, entity);
-        LeaveAsh(burn, f.Burnt, place);
+        if (generation == _generation) LeaveAsh(burn, f.Burnt, place);
+        if (generation != _generation) return; // a handler loaded another world
         BurntOut?.Invoke(info);
     }
 
     /// <summary>
-    /// The one place where fire removes something from the world. When destruction with
-    /// structural support is there, blocks and thin walls go through its "break" from here, so
-    /// that what they carried comes down and what hung on them falls; debris stays off, the ash is ours.
+    /// The one place where fire removes something from the world. Blocks and thin walls are
+    /// reported to <see cref="StructureGone"/>, so that what they carried comes down and what
+    /// hung on them falls. They do not leave debris as when broken; the ash is ours.
     /// </summary>
     private void TakeAway(FireTarget t, Flammability burn, Entity? entity)
     {
+        int generation = _generation;
         ushort becomes = MaterialTable.Air;
         if (burn.Becomes is { } name && _world.Materials.TryId(name, out ushort id) && _world.Materials[id].Kind == MaterialKind.Solid)
             becomes = id;
         if (entity != null) _world.Entities.Remove(entity);
         else if (t.Part == FirePart.Block) _world.SetSolid(t.Cell, becomes, _world.GetShape(t.Cell));
         else if (t.IsFace) _world.SetFace(t.Cell, t.Axis, becomes);
+        if (entity == null && t.Part != FirePart.Fill && becomes == MaterialTable.Air && generation == _generation) StructureGone?.Invoke(t.Cell);
         // Fill is taken away as it burns.
     }
 
@@ -772,6 +786,7 @@ public sealed partial class FireSim
 
     private void OnChanged(Int3 p)
     {
+        if (_fuels.Length != _world.Materials.Count) FindFuels(); // may be the first thing of a new material
         if (!_anyFuel && _flames.Count == 0) return;
         if (_scorched.Count > 0) ForgetScorched(p);
         // Something may have been put where it is hot. The cell itself and its neighbours: a block shows its surface to those.
@@ -807,6 +822,7 @@ public sealed partial class FireSim
     private void OnEntityMoved(Entity e)
     {
         if (e.Def.Burn == null) return;
+        FindFuels();
         if (_flames.ContainsKey(FireTarget.Of(e))) FlamesChanged();
         if (_world.AnyTemperature)
             foreach (var c in _world.Entities.CellsOf(e)) OnTemperatureChanged(c);

@@ -6,16 +6,23 @@ public sealed partial class Simulation
     public const int IceOrder = -10;
 
     /// <summary>
-    /// Freezing and thawing. Always there, and idle unless the material table has a liquid that
-    /// freezes, which that of <see cref="MaterialTable.CreateDefault"/> does not (see
-    /// <see cref="MaterialTables.Freezing"/>). Steps as the system "ice" and is saved with the world.
+    /// Freezing and thawing. Always there, but it only takes part in the step (as the system
+    /// "ice") and in saves once the material table has a liquid that freezes, which that of
+    /// <see cref="MaterialTable.CreateDefault"/> does not (see <see cref="MaterialTables.Freezing"/>).
     /// </summary>
     public IceSim Ice { get; }
 
     private IceSim CreateIce()
     {
         var ice = new IceSim(World, Materials, Air.Thermal, () => _ambientRate, () => _agents);
-        AddSystem("ice", StepPhase.AfterWorld, IceOrder, _ => ice.Step());
+        if (ice.IsNeeded) Join();
+        else ice.Needed = Join;
         return ice;
+
+        void Join()
+        {
+            ice.Needed = null;
+            AddEngineSystem("ice", StepPhase.AfterWorld, IceOrder, rank: 0, _ => ice.Step());
+        }
     }
 }

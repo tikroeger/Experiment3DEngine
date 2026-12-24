@@ -554,4 +554,25 @@ public class FireTests(ITestOutputHelper output)
         sim.EndTurn(); // the world settles between rounds
         Assert.Equal(before.Age + sim.RoundSettleSteps, sim.Fire.Fires.Single().Age);
     }
+
+    [Fact]
+    public void WhatAWoodenPostCarriedComesDownWhenItHasBurntAway()
+    {
+        // A stone beam's worth of brick on one wooden post, a lamp on the post.
+        var table = MaterialTables.With(MaterialTables.CreateFlammable(), d => d.Name is "wood" or "brick" ? d with { Span = 2 } : d);
+        var sim = FireScenes.Field(16, table);
+        var w = sim.World;
+        sim.Structure.Enabled = true;
+        w.SetSolid(new(6, 1, 6), w.Materials.Id("wood"));
+        w.SetSolid(new(6, 2, 6), w.Materials.Id("brick"));
+        var fallen = new List<Piece>();
+        sim.Structure.Broken += e => { Assert.Equal(BreakCause.Collapse, e.Cause); fallen.Add(e.Piece); };
+        var chest = w.Entities.Spawn("chair", new(6, 3, 6))!;
+        sim.Fire.SetFireproof(Box3.Of(chest.Cell, chest.Cell));
+        sim.Fire.Ignite(FireTarget.Block(new(6, 1, 6)));
+        FireScenes.Settle(sim);
+        FireScenes.Steps(sim, 10);
+        Assert.Equal(new[] { Piece.Block(new(6, 2, 6)) }, fallen);
+        Assert.Equal(1, chest.Cell.Y);
+    }
 }

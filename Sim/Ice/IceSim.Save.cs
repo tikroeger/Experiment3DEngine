@@ -29,6 +29,7 @@ public sealed partial class IceSim
         _seen = null;
         UnitsFrozen = UnitsThawed = UnitsDestroyed = 0;
         BooksChanged();
+        FindLiquids();
     }
 
     private void SaveState(BinaryWriter w)
@@ -111,9 +112,10 @@ public sealed partial class IceSim
             }
             foreach (var (key, liquid, units) in sheets)
                 if (!_world.IsFullSolid(CellKey.Unpack(key))) _sheets[key] = (liquid, units);
+            BooksChanged();
+            if (!_any) return; // nothing here freezes
             foreach (long key in active) _active.Add(key);
             foreach (var (key, held) in cracks) _cracks[key] = held;
-            BooksChanged();
         };
 
         List<(long Key, ushort Liquid, byte Units)> Read(int most)
