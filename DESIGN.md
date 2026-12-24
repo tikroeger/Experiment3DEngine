@@ -877,7 +877,8 @@ Two systems of the step, `Simulation.Fire` (`Sim/Fire/`) and `Simulation.Ice` (`
 - shines from its bearer through the one path of all lamps (section 10, `LightOf`), so a guard with a torch costs what a guard with a lamp costs. For as long as it burns such a thing is a lamp wherever it is, also when put down; `Fire.Lights` leaves it out and `Simulation.Shines` answers for it;
 - heats nothing, is not put out by cold, and lights nothing by itself, so nobody sets a house on fire by walking past a curtain. `Fire.IgniteWith(torch, target or cell)` holds it to something when the game says so; whether that is in reach is the game's rule. `Fire.Ignite(torch)` lights the torch. The one exception is gas that burns;
 - does not count as a flame its bearer or anybody else stands in;
-- goes out in water, snow or sand up to the bearer's head, in a fireproof area, in a container, and by `Extinguish`, after which it may be lit again at once.
+- goes out in water, snow or sand up to the bearer's head, in a fireproof area, in a container, and by `Extinguish`, after which it may be lit again at once;
+- waits while its bearer is taken out: no light, no fuel used, no gas lit, and neither `IsBurning` nor `Fires` knows of it. It goes on when the bearer is back, or when it is given to somebody else or put down. (In a bag it is out in any case, whoever carries the bag.)
 
 Put down, it burns like anything else and lights what it touches, unless its flame is `Guarded` (behind glass). `Flammability.Torch` and `Flammability.Lantern` are ready-made. `LightsGas = false` makes a lamp that is safe in a mine.
 
@@ -982,7 +983,7 @@ The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second),
 
 **Who.** Agents that are present. One that is taken out is told `Ended` and nothing more until it is back.
 
-**When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told at the end of the tick, never in the middle of the explosion: a handler finds the world whole. What handlers cause is told in the next tick, so a chain goes one link at a time.
+**When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told in the world step or, in a tick without one, as the very last of it, never in the middle of the explosion: a handler finds the world whole, and a save made there, or a handler that throws, loses nothing of the tick. What handlers cause is told in the next tick, so a chain goes one link at a time.
 
 **Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself; a game that wants them to fly calls `Flights.Launch` (section 28) there.
 

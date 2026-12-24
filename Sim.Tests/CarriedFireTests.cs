@@ -146,6 +146,62 @@ public class CarriedFireTests
     }
 
     [Fact]
+    public void WhileItsBearerIsTakenOutItWaits()
+    {
+        var sim = Field();
+        var w = sim.World;
+        var agent = sim.Spawn("a", new(5, 1, 5));
+        var other = sim.Spawn("b", new(9, 1, 9));
+        var torch = Hand(sim, agent, "torch");
+        var target = FireTarget.Of(torch);
+        sim.Lights.Ambient = 0;
+        FireScenes.Steps(sim, 40);
+        int burnt = sim.Fire.BurntOf(target);
+        Assert.True(burnt > 0);
+
+        sim.TakeOut(agent);
+        for (int z = 4; z <= 6; z++)
+        for (int x = 4; x <= 6; x++) w.SetGas(new(x, 1, z), w.Materials.Id("vapour"), 60);
+        w.SetFill(new(5, 2, 5), w.Materials.Id("water"), 250);
+        FireScenes.Steps(sim, 40);
+        Assert.False(sim.Fire.IsBurning(torch) || sim.Shines(torch) || sim.Fire.Fires.Any());
+        Assert.False(sim.Fire.Ignite(torch));
+        Assert.Equal(0, sim.Fire.IgniteWith(torch, new Int3(5, 1, 5)));
+        Assert.Equal((burnt, 0L), (sim.Fire.BurntOf(target), sim.GasFire.UnitsBurnt));
+
+        // It is still so after a load, and goes on in both.
+        var again = Field();
+        var file = FireScenes.Save(w);
+        WorldSerializer.LoadInto(again.World, new MemoryStream(file));
+        Assert.Equal(file, FireScenes.Save(again.World));
+        foreach (var s in new[] { sim, again })
+        {
+            Assert.True(s.BringBack(s.AgentById(agent.Id)!, new(15, 1, 12)));
+            var mine = s.World.Entities.Get(torch.Id)!;
+            Assert.True(s.Fire.IsBurning(mine) && s.Shines(mine));
+            FireScenes.Steps(s, 40);
+            Assert.True(s.Fire.BurntOf(target) > burnt);
+        }
+        Assert.Equal(FireScenes.Save(w), FireScenes.Save(again.World));
+
+        // Taken from somebody away it burns on; put out while away it stays out; in the bag of somebody away it goes out.
+        sim.TakeOut(agent);
+        Assert.True(w.Entities.GiveTo(other, torch) && sim.Fire.IsBurning(torch) && sim.Shines(torch));
+        Assert.True(w.Entities.GiveTo(agent, torch) && !sim.Shines(torch) && sim.Fire.Extinguish(torch));
+        sim.BringBack(agent);
+        Assert.False(sim.Fire.IsBurning(torch));
+        Assert.True(sim.Fire.Ignite(torch));
+        var bag = w.Entities.Spawn("bag", new Int3(9, 1, 5))!;
+        Assert.True(w.Entities.GiveTo(agent, bag));
+        sim.TakeOut(agent);
+        Assert.True(w.Entities.PutInto(bag, torch));
+        FireScenes.Steps(sim, 1);
+        Assert.Equal(0, sim.Fire.BurningCount);
+        sim.BringBack(agent);
+        Assert.False(sim.Fire.IsBurning(torch) || sim.Shines(torch));
+    }
+
+    [Fact]
     public void CarriedIntoGasItSetsThatOnFire()
     {
         var sim = Field();
