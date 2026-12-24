@@ -415,4 +415,70 @@ public class WholeEntityChangeTests
             return s.Networks.Catalog.AddKind(new NetworkKindDef("pipe", "water") { VolumePerCell = 40, Capacity = 120, LeakRate = 9 });
         }
     }
+
+    private static ushort EtherPipe(NetworkSim net)
+    {
+        net.Catalog.AddMedium(new NetworkMediumDef("ether"));
+        return net.Catalog.AddKind(new NetworkKindDef("pipe", "ether") { VolumePerCell = 40, Capacity = 120, LeakRate = 9 });
+    }
+
+    [Fact]
+    public void ARockPutOnALeakingPipeFromTheMiddleOfItsStepBreaksItAtTheEnd()
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        var net = sim.Networks;
+        ushort pipe = EtherPipe(net), rock = w.Materials.Id("stone");
+        for (int x = 3; x < 10; x++) Assert.True(net.AddSegment(new(x, 1, 4), pipe));
+        var source = new NetworkNodeDef("source", 30, NetworkPortDef.Out("ether", 1));
+        foreach (int x in new[] { 3, 9 }) net.AddNode(source, new(x, 1, 4));
+        for (int i = 0; i < 5; i++) sim.Step();
+        var broken = new List<int>();
+        net.SegmentDestroyed += s => broken.Add(s.Cell.X);
+        w.SetSolid(new(6, 1, 4), rock);
+        ((WorldNetworkEnvironment)net.Environment).EmitOther = (_, _, amount) =>
+        {
+            w.SetSolid(new(5, 1, 4), rock);
+            w.SetSolid(new(7, 1, 4), rock);
+            return amount;
+        };
+        for (int i = 0; i < 60; i++) sim.Step();
+        Assert.Equal(new[] { 5, 6, 7 }, broken.Order());
+        Assert.Equal(4, net.SegmentCount);
+    }
+
+    [Fact]
+    public void ChangesOfCellsAllocateNothingWhereThereArePipes()
+    {
+        var w = Floor();
+        var net = NewSim(w).Networks;
+        Assert.True(net.AddSegment(new(8, 1, 8), EtherPipe(net)));
+        ushort snow = w.Materials.Id("snow");
+        long least = long.MaxValue;
+        for (int k = 0; k < 5; k++) // (the counter can be too high while other tests run)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) w.SetFill(new(3, 1, 3), snow, (byte)(1 + i % 7));
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, least);
+    }
+
+    [Fact]
+    public void ManyPipesCrushedAtOnceAreEachToldOnceAndSoon()
+    {
+        const int side = 140;
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        var net = NewSim(w).Networks;
+        ushort pipe = EtherPipe(net);
+        for (int x = 0; x < side; x++)
+            for (int z = 0; z < side; z++) net.AddSegment(new(x, 5, z), pipe, NetworkSides.None);
+        var told = new HashSet<Int3>();
+        net.SegmentDestroyed += s => Assert.True(told.Add(s.Cell));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        w.SetSolidBox(new(0, 5, 0), new(side - 1, 5, side - 1), w.Materials.Id("stone"));
+        Assert.Equal(side * side, told.Count);
+        Assert.Equal(0, net.SegmentCount);
+        Assert.True(clock.ElapsedMilliseconds < 2500, $"took {clock.ElapsedMilliseconds} ms"); // about 50; 6,400 if every cell looks at every pipe
+    }
 }
