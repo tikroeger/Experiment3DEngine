@@ -222,6 +222,9 @@ public sealed class HeistBot
         [Home],
         [Pick("service_door"), Go(8, 1, 12), Home]);
 
+    /// <summary>For an evening taken over in the middle, with the crown in somebody's hands: everybody to the van, and off.</summary>
+    public static HeistBot HomeAndAway() => new([Home], [Home], [Home]);
+
     /// <summary>How not to do it: all three through the lit hall, whatever the guards say.</summary>
     public static HeistBot Reckless() => new(
         [Wait(g => !g.Find("service_door").IsLocked), Go(24, 1, 20), Go(24, 1, 12), Go(24, 1, 20), Go(24, 1, 12), Go(24, 1, 18)],

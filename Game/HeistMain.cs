@@ -203,6 +203,7 @@ public partial class HeistMain : Node3D
             return;
         }
         _hud.CloseSheet();
+        _passRound = -1; // it was said about a round that is not played any more
         _endShown = _aiming = false;
         _lastActive = null;
         _selected.RemoveWhere(i => _game.Crew[i].Caught);

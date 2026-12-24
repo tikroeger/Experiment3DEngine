@@ -165,6 +165,30 @@ public class HeistTests
     public void ASaveWithSomebodyCaughtAndTheChiefInGoesOnTheSame() =>
         SaveAndGoOn(HeistBot.Reckless(), g => g.Crew.Any(c => c.Caught) && g.Guards.Count() == 3);
 
+    /// <summary>
+    /// Saves that players may still have: one taken in the second round of a chase, by the version named in the file name.
+    /// If a change makes one unreadable on purpose, say so to whoever is playing and put a new file in its place.
+    /// </summary>
+    [Theory]
+    [InlineData("heist-a6bbcf8.save")]
+    public void ASaveOfAnEarlierVersionStillLoadsAndCanBeWon(string file)
+    {
+        var game = new HeistGame();
+        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream(file)!) game.Load(save);
+        Assert.Equal((TimeMode.TurnBased, 2, 1), (game.Sim.Mode, game.Sim.Round, game.Stage));
+        Assert.Equal("Comet Crown", HeistGame.Label(Assert.Single(game.LootOf(Wren(game)))));
+        Assert.Equal(3, game.Free.Count());
+
+        // Wren runs for the van, the others wait there; then off.
+        var bot = HeistBot.HomeAndAway();
+        for (int i = 0; i < 60 * 600 && !game.Over; i++)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Over && game.Result!.Won, game.Result?.ToString() ?? "never ended");
+    }
+
     [Fact]
     public void ABrokenSaveChangesNothing()
     {

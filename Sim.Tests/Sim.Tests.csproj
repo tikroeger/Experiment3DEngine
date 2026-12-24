@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Saves\*.save" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Sim\Sim.csproj" />
     <ProjectReference Include="..\SnowDay\SnowDay.csproj" />
     <ProjectReference Include="..\Heist\Heist.csproj" />

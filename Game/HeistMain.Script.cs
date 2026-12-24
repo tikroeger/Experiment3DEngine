@@ -19,7 +19,7 @@ public partial class HeistMain
     private HeistBot? _bot;
 
     /// <summary>
-    /// `-- --play=win|caught [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
+    /// `-- --play=win|caught|tour [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.
     /// `--bot` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits. `--ahead=seconds` plays on before
     /// anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view; `--upstairs` shows the upper floor.
@@ -77,6 +77,7 @@ public partial class HeistMain
             _hud.ShowIntro();
             if (play == "win") await PlayToWin();
             else if (play == "caught") await PlayToBeCaught();
+            else if (play == "tour") await PlayTour();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"heist script '{play}': {_game.Result}");
             code = 0;
@@ -254,6 +255,54 @@ public partial class HeistMain
         GD.Print($"played: {_game.Result}; {Engine.GetFramesPerSecond()} frames a second");
         await Press(Key.R);
         if (_game.Over || !_hud.SheetShown) throw new InvalidOperationException("R did not start again");
+    }
+
+    /// <summary>The other ways of doing things: all goals open, breaking in, a coin, the lights out, saving and loading in turn mode.</summary>
+    private async Task PlayTour()
+    {
+        await Frames(30);
+        await Press(Key.Enter);
+        await Press(Key.O);
+        await Press(Key.G);
+        await Shot("tour-goals");
+        await Press(Key.O);
+        await Press(Key.G);
+
+        // Odile opens up, cuts the power; the museum is dark until a guard comes to the fuse box.
+        await Press(Key.Key3);
+        await ClickThing("service_door", HeistVerbs.Pick);
+        await Until("the service door", () => !_game.Find("service_door").IsLocked && Idle(2));
+        await ClickThing("fuse_box", HeistVerbs.Wire);
+        await Until("the dark", () => !_game.Find("fuse_box").IsOn);
+        await Shot("tour-dark");
+
+        // Bram breaks the front door: loud.
+        await Press(Key.Key2);
+        await ClickThing("front_door", HeistVerbs.Force);
+        await Until("the bang", () => _game.Find("front_door").Get(HeistKeys.Broken).AsBool);
+        await Frames(6);
+        await Shot("tour-bang");
+
+        await Press(Key.Tab);
+        await Press(Key.V);
+        await LookAt(new Vector3(26, 4, 18));
+        await Shot("tour-upstairs");
+        await Press(Key.Tab);
+        await Press(Key.V);
+        await Press(Key.V);
+
+        await Until("being seen", () => Turns, 120);
+        await Until("a turn of the crew", () => _turns.Waiting != null, 60);
+        await Shot("tour-turns");
+        await Press(Key.F5);
+        int round = _game.Sim.Round, points = _game.Sim.ActiveAgent!.ActionPoints;
+        await Press(Key.Enter, shift: true);
+        await Until("the next round", () => !Turns || _game.Sim.Round > round, 60);
+        await Press(Key.F9);
+        if (!Turns || _game.Sim.Round != round || _game.Sim.ActiveAgent!.ActionPoints != points) throw new InvalidOperationException("the quick save of turn mode did not come back");
+        await Shot("tour-loaded");
+        await Press(Key.B);
+        await Shot("tour-walls");
     }
 
     /// <summary>Straight through the hall into the arms of the guard, turn by turn, until all are caught.</summary>
