@@ -66,7 +66,12 @@ public abstract class SnowLevel
 
     protected static MaterialTable CreateMaterials()
     {
-        var t = MaterialTable.CreateDefault();
+        // Melting snow seeps away here. As real water it would stand on the snow below it and
+        // turn the garden into a lake.
+        var t = new MaterialTable();
+        var standard = MaterialTable.CreateDefault();
+        for (ushort id = 1; id < standard.Count; id++)
+            t.Add(standard[id].Name == "snow" ? standard[id] with { Melt = null, Evaporate = new(0, Into: "", Units: 1, Rate: 8) } : standard[id]);
         t.Add(new("road", MaterialKind.Solid, 0.25f, 0.26f, 0.29f));
         t.Add(new("paving", MaterialKind.Solid, 0.60f, 0.58f, 0.55f));
         t.Add(new("fence", MaterialKind.Solid, 0.80f, 0.70f, 0.52f));
