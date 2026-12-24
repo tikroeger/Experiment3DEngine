@@ -155,6 +155,72 @@ public class FillOnStepsTests
             Assert.True(points.Max(v => v.Y) - points.Min(v => v.Y) < 0.05f, $"{points.Min(v => v.Y)} to {points.Max(v => v.Y)} at x = {points.Key}");
     }
 
+    /// <summary>The slope the treads of these stairs stand on: whatever fill is drawn below it is out of sight.</summary>
+    private static float Slope(float x) => 1f + 0.5f * Math.Clamp(x - 5, 0f, 4f);
+
+    [Theory]
+    [InlineData(0.15f)]
+    [InlineData(0.3f)]
+    [InlineData(0.45f)]
+    public void APathShovelledOverStairsShowsWholeTreads(float depth)
+    {
+        var w = Stairs(depth, out ushort snow);
+        for (int x = 0; x < 16; x++) w.SetFill(new(x, 1 + Math.Clamp(x - 4, 0, 4) / 2, 7), snow, 0);
+        var path = Vertices(ChunkMesher.BuildFill(w, Int3.Zero)).Where(v => v.X is >= 5 and <= 9 && v.Z is >= 7 and <= 8).ToList();
+        var middle = path.Where(v => v.Z is >= 7.25f and <= 7.75f).ToList();
+        Assert.True(middle.Count >= 3 * 17);
+        Assert.All(middle, v => Assert.True(v.Y <= Slope(v.X), $"snow on the treads at {v}"));
+        // The banks still start at the border of the cell as one surface with the snow beside it.
+        Assert.All(path.Where(v => v.Z is 7f or 8f), v => Assert.InRange(v.Y, Slope(v.X) + 0.3f * depth, Slope(v.X) + depth + 0.05f));
+    }
+
+    [Fact]
+    public void ASingleShovelledStepShowsItsTreads()
+    {
+        var w = Stairs(0.3f, out ushort snow);
+        w.SetFill(new(6, 2, 7), snow, 0);
+        var middle = Vertices(ChunkMesher.BuildFill(w, Int3.Zero)).Where(v => v.X is >= 6.25f and <= 6.75f && v.Z is >= 7.25f and <= 7.75f).ToList();
+        Assert.True(middle.Count >= 9);
+        // The treads stand up to 0.125 above the slope.
+        Assert.All(middle, v => Assert.True(v.Y <= Slope(v.X) + 0.02f, $"snow on the treads at {v}"));
+    }
+
+    [Theory]
+    [InlineData(0.03f)]
+    [InlineData(0.06f)]
+    [InlineData(0.12f)]
+    public void AThinLayerLeftOnShovelledStepsCoversThem(float left)
+    {
+        var w = Stairs(0.4f, out ushort snow);
+        for (int x = 5; x <= 8; x++) w.SetFill(new(x, 1 + (x - 4) / 2, 7), snow, x % 2 == 1 ? OnSlab(left) : OnBlock(left));
+        foreach (var (x, y, z) in Vertices(ChunkMesher.BuildFill(w, Int3.Zero)).Where(v => v.X is >= 5 and < 9 && v.Z is >= 7.25f and <= 7.75f))
+            Assert.True(y >= Tread(x) - 0.01f, $"stone shows at {x}, {z}: snow {y}, tread {Tread(x)}");
+    }
+
+    [Theory]
+    [InlineData(0.15f)]
+    [InlineData(0.3f)]
+    [InlineData(0.45f)]
+    public void SnowOnStairsReachesUpToLevelGroundBesideThem(float depth)
+    {
+        var w = Stairs(depth, out ushort snow);
+        ushort stone = w.Materials.Id("stone");
+        // Beside the flight, from where its second step starts, the ground is as high as the upper end of that step.
+        for (int z = 11; z < 16; z++)
+        for (int x = 6; x < 16; x++)
+        {
+            w.SetSolid(new(x, 1, z), stone);
+            w.SetFill(new(x, 2, z), snow, OnBlock(depth));
+        }
+        for (int z = 11; z < 16; z++)
+        for (int x = 0; x < 6; x++) w.SetFill(new(x, 1, z), snow, OnBlock(depth));
+        var corner = Vertices(ChunkMesher.BuildFill(w, Int3.Zero)).Where(v => v.X == 6f && v.Z == 11f).ToList();
+        Assert.True(corner.Count >= 4);
+        // The corner of that ground, at 2, stands neither above the snow nor apart from it.
+        Assert.All(corner, v => Assert.InRange(v.Y, 2f - Tolerance, 2f + depth));
+        Assert.True(corner.Max(v => v.Y) - corner.Min(v => v.Y) < Tolerance);
+    }
+
     [Theory]
     [InlineData(0.15f)]
     [InlineData(0.3f)]

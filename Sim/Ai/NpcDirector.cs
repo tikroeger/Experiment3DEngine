@@ -253,9 +253,17 @@ public sealed partial class NpcDirector
         return null;
     }
 
+    /// <summary>The list of cells this agent's brain is working through at the moment, if it is.</summary>
+    internal WorkCells? WorkListOf(Agent agent)
+    {
+        foreach (var b in _brains)
+            if (b.Agent == agent) return b.Current as WorkCells;
+        return null;
+    }
+
     /// <summary>An NPC calls out about an enemy: allies who hear it learn of the enemy and where it was.</summary>
     public void Shout(Agent from, double loudness, Agent? subject, Int3 about) =>
-        Sim.EmitNoise(new Noise(new Vec3d(from.X, from.Y + Perception.EyeHeight, from.Z), loudness, NoiseKind.Alarm, from, subject, about));
+        Sim.EmitNoise(new Noise(Sim.EyesOf(from), loudness, NoiseKind.Alarm, from, subject, about));
 
     /// <summary>Are two agents close enough to touch: on the same cell, or on neighbouring cells with nothing between?</summary>
     public bool IsAdjacent(Agent a, Agent b)

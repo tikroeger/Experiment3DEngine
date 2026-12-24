@@ -147,6 +147,14 @@ public sealed partial class NpcBrain
     /// before it asks. <see cref="WorkStatus.Failed"/> means the entity or the item is gone or
     /// there is no such verb (then nothing is kept of the request), or it cannot be reached
     /// or refused (locked, already so; tried again after a pause).
+    ///
+    /// What a behaviour must do: ask at every think (every <c>Update</c>) from the first
+    /// request until it is told <see cref="WorkStatus.Done"/> or gives the job up. A think in
+    /// which nobody asks is taken as giving it up: a job under way is left to finish, but
+    /// its "done" is then nobody's and is dropped, so that it is not handed to a later
+    /// request for the same thing. A behaviour that asks only now and then will therefore
+    /// miss the answer and have the verb carried out again; one that must pause looks at the
+    /// entity itself before it asks again.
     /// </summary>
     public WorkStatus Interact(Entity target, string verb, Entity? with = null)
     {

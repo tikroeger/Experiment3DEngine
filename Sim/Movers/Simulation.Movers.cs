@@ -51,6 +51,18 @@ public sealed partial class Simulation
     /// </summary>
     public Int3? UnderWayTo(Agent agent) => _movers?.TripOf(agent)?.Goal ?? (agent.Path != null ? agent.Goal : null);
 
+    /// <summary>
+    /// Where the feet of an agent are for seeing and hearing. For one who rides on a mover on its
+    /// way this is the middle of the cell it counts as being in, up to half a cell from where it is
+    /// drawn: the walls of the body, too, block sight at the nearest cells, and only so does
+    /// a cabin hide who is in it, and from them what is outside, over the whole ride.
+    /// </summary>
+    public Vec3d FeetOf(Agent agent) =>
+        _movers?.Riding(agent) is { } y ? new Vec3d(agent.Cell.X + 0.5, y, agent.Cell.Z + 0.5) : new Vec3d(agent.X, agent.Y, agent.Z);
+
+    /// <summary>The eyes that go with <see cref="FeetOf"/>.</summary>
+    public Vec3d EyesOf(Agent agent) => FeetOf(agent) is var f ? new Vec3d(f.X, f.Y + Perception.EyeHeight, f.Z) : default;
+
     /// <summary>An agent that is there: not gone, and not taken out for the time being.</summary>
     internal Agent? MoverAgent(int id) => AgentById(id) is { TakenOut: false } a ? a : null;
 

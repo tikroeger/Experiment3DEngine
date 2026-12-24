@@ -348,8 +348,10 @@ public sealed partial class FallSim
                 if (!floor && Beside(a, c) is { } side)
                 {
                     // On top of a chest or the like there is no place to stand: off it, and on down.
-                    f.Cell = side;
+                    // Only from its middle: nobody is ever more than a cell from the one they are in.
                     f.Y = top;
+                    if (a.X == c.X + 0.5 && a.Z == c.Z + 0.5) f.Cell = side;
+                    else f.Speed = 0;
                     Keep(a, f);
                     return;
                 }

@@ -256,4 +256,27 @@ public class FallTests
         Assert.Same(a, sim.ActiveAgent);
         Assert.Equal(2, sim.Round);
     }
+
+    /// <summary>Between two cells when the floor goes, and down onto a chest: first over its middle, then off it. Every tick can be saved and loaded.</summary>
+    [Fact]
+    public void OffTheMiddleOfACellOntoAChestIsNeverFarFromIt()
+    {
+        for (int late = 1; late < 20; late++)
+        {
+            var sim = TwoFloors();
+            sim.World.Entities.Spawn("chest", new Int3(6, 1, 5));
+            var a = sim.Spawn("a", new(5, 6, 5));
+            Assert.True(sim.OrderMove(a, new(9, 6, 5)));
+            Run(sim, late);
+            sim.World.SetSolidBox(new(4, 5, 4), new(8, 5, 6), MaterialTable.Air);
+            for (int i = 0; i < 400 && (i == 0 || sim.Falls.IsFalling(a) || a.Path != null); i++)
+            {
+                sim.Step();
+                Assert.True(Math.Abs(a.X - a.Cell.X - 0.5) <= 1 && Math.Abs(a.Z - a.Cell.Z - 0.5) <= 1, $"{a.X} {a.Z} in {a.Cell}");
+                Load(Save(sim));
+            }
+            Assert.Equal(1, a.Cell.Y);
+            Assert.True(Nav.IsStandable(sim.World, a.Cell));
+        }
+    }
 }

@@ -382,6 +382,22 @@ public sealed partial class MoverSim
     public Mover? MoverUnder(Agent agent) => 
         _agentOn.TryGetValue(agent.Id, out int id) && Get(id) is { } m && !m.Agents.Exists(t => t.Pushed && t.Id == agent.Id) ? m : null;
 
+    /// <summary>How high the feet of an agent are that a mover on the way carries or pushes along, by the cell it counts as being in. Null for everybody else.</summary>
+    internal double? Riding(Agent agent)
+    {
+        if (!_agentOn.TryGetValue(agent.Id, out int id) || Get(id) is not { InGrid: false } m) return null;
+        return DeckFeet(m, agent.Cell) ?? agent.Cell.Y;
+    }
+
+    /// <summary>The same for the cell of a deck on the way, where nobody can walk but somebody may ride. Null if it is none.</summary>
+    internal double? DeckFeet(Int3 cell) => World.Claims?.OwnerOf(cell) is int id and > 0 && Get(id) is { InGrid: false, Spec.Carries: true } m ? DeckFeet(m, cell) : null;
+
+    private static double? DeckFeet(Mover m, Int3 cell)
+    {
+        var k = cell - m.Origin;
+        return m.DeckSet.Contains(k) ? cell.Y + (m.SlabDeck.Contains(k) ? 0.5 : 0) : null;
+    }
+
     /// <summary>
     /// Where to draw an entity that a mover is carrying or pushing: how far it is, in metres,
     /// from the cells it counts as being in. Zero for everything else.

@@ -9,9 +9,19 @@ namespace Sim.Ai;
 /// <summary>
 /// Shovels a set of cells clear, the nearest first, until every one of them can be walked on.
 /// The cells come from the NPC's own <see cref="NpcParameters.Cells"/> or, failing that, from
-/// <see cref="Cells"/>. A cell that cannot be got at is passed over and the next nearest
-/// tried, however many there are; only when every cell left has been tried in vain does the
-/// NPC give it a rest (<see cref="NpcDirector.RetryTicks"/>) and start over with the nearest.
+/// <see cref="Cells"/>.
+///
+/// A cell is done when it can be walked on (<see cref="Nav.IsStandable"/>), not when it is
+/// empty: the last of a deep drift slides in from next door for as long as there is any, and
+/// a worker that waited for an empty cell would stand at the first all day. So it leaves a
+/// cell the moment it is walkable, and the behaviour has nothing to do (scores 0) when every
+/// listed cell is; what is still lying in walkable cells is left lying. A cell that is not
+/// snow or sand, or holds nothing, is never work.
+///
+/// A cell that cannot be got at is passed over and the next nearest tried, however many
+/// there are, and so is one that gets no emptier while it is shovelled (snow sliding in as
+/// fast as it is thrown out); only when every cell left has been tried in vain does the NPC
+/// give it a rest (<see cref="NpcDirector.RetryTicks"/>) and start over with the nearest.
 /// </summary>
 public sealed class WorkCells : Behaviour
 {
@@ -20,6 +30,9 @@ public sealed class WorkCells : Behaviour
     // a far cell that can be reached is got to behind any number of near ones that cannot.
     private List<Int3> _tried = new();
     private long _restUntil;
+    // The least the cell at work has held, and when it got there: how the worker tells that it is getting nowhere.
+    private int _low = int.MaxValue;
+    private long _lowAt;
 
     public WorkCells() { Priority = 10; }
 
@@ -37,32 +50,91 @@ public sealed class WorkCells : Behaviour
 
     public IReadOnlyList<Int3> CellsOf(NpcBrain brain) => brain.Parameters.Cells ?? Cells;
 
+    // The columns of a list, looked up at every scoop: worked out once for each list there is.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<Int3>, HashSet<(int, int)>> Columns = new();
+
+    /// <summary>Is this column one of those the NPC is to clear?</summary>
+    internal bool Lists(NpcBrain brain, Int3 column)
+    {
+        var cells = CellsOf(brain);
+        var columns = Columns.GetValue(cells, static list =>
+        {
+            var set = new HashSet<(int, int)>();
+            foreach (var c in list) set.Add((c.X, c.Z));
+            return set;
+        });
+        return columns.Contains((column.X, column.Z));
+    }
+
     public override double Score(NpcBrain brain) =>
         (Allowed == null || Allowed(brain)) && (_target != null || Pick(brain) != null) ? Priority : 0;
 
-    public override void Enter(NpcBrain brain) => _target = null;
+    public override void Enter(NpcBrain brain) => Leave();
 
     public override void Relocated(NpcBrain brain)
     {
-        _target = null;
+        Leave();
         _tried = new();
         _restUntil = 0;
     }
 
     public override void Update(NpcBrain brain, double dt)
     {
+        if (_target is { } at)
+        {
+            if (Walkable(brain, at))
+            {
+                // Clear enough to walk on is done, whatever still lies in it.
+                if (_tried.Count > 0) _tried = new(); // got somewhere: what was closed may be open now
+                Leave();
+            }
+            else if (brain.Agent.Shovelling && brain.Agent.ShovelTarget == at)
+            {
+                int holds = brain.World.GetFill(at).Amt;
+                long now = brain.Director.Clock;
+                if (holds < _low) (_low, _lowAt) = (holds, now);
+                // Three scoops and a pause without the cell getting any emptier: tried in vain, for this round.
+                else if (now - _lowAt > NpcDirector.RetryTicks + (long)Math.Min(3 * Numbers.Seconds(brain.Agent.ShovelSeconds) / Simulation.TickSeconds, 1e6))
+                {
+                    if (!_tried.Contains(at)) _tried = new List<Int3>(_tried) { at };
+                    Leave();
+                }
+            }
+            else _lowAt = brain.Director.Clock; // on the way there: the count starts with the shovelling
+        }
         // Twice round at most: a cell that proves done or out of reach gives way to the next at once.
         for (int pass = 0; pass < 2; pass++)
         {
             _target ??= Pick(brain);
-            if (_target is not { } target) return;
+            if (_target is not { } target)
+            {
+                if (brain.Agent.ShovelTarget != null) brain.StopWorking(); // what it was at is done, and nothing else is to do
+                return;
+            }
             var status = brain.Shovel(target);
             if (status is WorkStatus.Moving or WorkStatus.Working or WorkStatus.Pending) return;
             // A list of its own each time: the template's is shared by every NPC of the archetype.
             if (status == WorkStatus.Failed && !_tried.Contains(target)) _tried = new List<Int3>(_tried) { target };
             else if (status == WorkStatus.Done && _tried.Count > 0) _tried = new(); // got somewhere: what was closed may be open now
-            _target = null;
+            Leave();
         }
+    }
+
+    private void Leave()
+    {
+        _target = null;
+        _low = int.MaxValue;
+        _lowAt = 0;
+    }
+
+    /// <summary>Can the listed cell this level belongs to be walked on?</summary>
+    private bool Walkable(NpcBrain brain, Int3 level)
+    {
+        int depth = Math.Max(1, Depth);
+        foreach (var cell in CellsOf(brain))
+            if (cell.X == level.X && cell.Z == level.Z && level.Y >= cell.Y && level.Y - (long)cell.Y < depth)
+                return Nav.IsStandable(brain.World, cell);
+        return true; // not on the list (any more): nothing to wait for
     }
 
     /// <summary>
@@ -105,6 +177,8 @@ public sealed class WorkCells : Behaviour
         writer.Write(_restUntil);
         writer.Write(_tried.Count);
         foreach (var cell in _tried) NpcDirector.Write(writer, cell);
+        writer.Write(_low);
+        writer.Write(_lowAt);
     }
 
     protected internal override void LoadState(BinaryReader reader, NpcBrain brain)
@@ -114,10 +188,15 @@ public sealed class WorkCells : Behaviour
         Int3? target = has == 1 ? new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()) : null;
         long rest = reader.ReadInt64();
         int count = reader.ReadInt32();
-        if (count < 0 || count != (reader.BaseStream.Length - reader.BaseStream.Position) / 12.0) throw new InvalidDataException($"WorkCells: {count} cells tried");
+        // (Before the worker noticed that a cell gets no emptier, the list was the end of it.)
+        long after = reader.BaseStream.Length - reader.BaseStream.Position - 12L * count;
+        if (count < 0 || (after != 0 && after != 12)) throw new InvalidDataException($"WorkCells: {count} cells tried");
         var tried = new List<Int3>(count);
         for (int i = 0; i < count; i++) tried.Add(new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()));
-        (_target, _restUntil, _tried) = (target, rest, tried);
+        int low = after == 12 ? reader.ReadInt32() : int.MaxValue;
+        long lowAt = after == 12 ? reader.ReadInt64() : 0;
+        if (low < 0 || lowAt < 0) throw new InvalidDataException("WorkCells: how much the cell at work has held");
+        (_target, _restUntil, _tried, _low, _lowAt) = (target, rest, tried, low, lowAt);
     }
 }
 
@@ -190,7 +269,7 @@ public sealed class Acknowledge : Behaviour
         long now = brain.Director.Clock;
         if (now < _until) return Priority;
         if (now < _notBefore || !(brain.DistanceTo(who) <= Range)) return 0;
-        if (!Perception.HasLineOfSight(brain.World, Perception.EyePosition(brain.Agent), Perception.EyePosition(who))) return 0;
+        if (!Perception.HasLineOfSight(brain.World, brain.Sim.EyesOf(brain.Agent), brain.Sim.EyesOf(who))) return 0;
         return When == null || When(brain, who) ? Priority : 0;
     }
 
