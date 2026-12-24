@@ -1,0 +1,464 @@
+namespace Sim;
+
+/// <summary>Where goods are hauled from or to: a machine or box, or a cell, which is the belt in it or the ground.</summary>
+public readonly record struct HaulPlace
+{
+    private HaulPlace(int entity, Int3? cell) => (EntityId, Cell) = (entity, cell);
+
+    /// <summary>The machine or box, 0 for none.</summary>
+    public int EntityId { get; }
+    public Int3? Cell { get; }
+    /// <summary>As a source: wherever some are, the nearest first.</summary>
+    public static HaulPlace Anywhere => default;
+    public bool IsAnywhere => EntityId == 0 && Cell == null;
+
+    public static implicit operator HaulPlace(Entity machine)
+    {
+        ArgumentNullException.ThrowIfNull(machine);
+        return new(machine.Id, null);
+    }
+    public static implicit operator HaulPlace(Int3 cell) => new(0, cell);
+    internal static HaulPlace Of(int entity, Int3? cell) => new(entity, cell);
+    public override string ToString() => EntityId != 0 ? $"#{EntityId}" : Cell is { } c ? $"{c}" : "anywhere";
+}
+
+/// <summary>Something to be carried: so many of a kind of goods from one place to another, once or as a level to be kept up.</summary>
+public sealed class Haul
+{
+    internal Haul(int id, int player, int good, string name, int count, bool keep, HaulPlace from, HaulPlace to) =>
+        (Id, Player, GoodId, Good, Count, Keeps, From, To) = (id, player, good, name, count, keep, from, to);
+
+    internal readonly int GoodId;
+    public int Id { get; }
+    public int Player { get; }
+    public string Good { get; }
+    /// <summary>How many are to be brought, or if it <see cref="Keeps"/> how many should be there; 0 then for as many as fit.</summary>
+    public int Count { get; }
+    /// <summary>It is never done: whenever there are fewer than <see cref="Count"/> more are brought.</summary>
+    public bool Keeps { get; }
+    public HaulPlace From { get; }
+    public HaulPlace To { get; }
+    /// <summary>The highest is done first, before and after plans of <see cref="Builder.Sites"/> alike; among equals the oldest.</summary>
+    public int Priority { get; set; }
+    /// <summary>How many have arrived.</summary>
+    public long Brought { get; internal set; }
+
+    public override string ToString() => $"{(Keeps ? "keep" : "bring")} {Count} {Good} {From} -> {To} ({Brought})";
+}
+
+/// <summary>What a worker is about.</summary>
+public enum CrewTask : byte { None, Haul, Supply, Build }
+
+/// <summary>An agent who takes on whatever there is to do for a player.</summary>
+public sealed class CrewWorker
+{
+    internal CrewWorker(int agent, int player) => (AgentId, Player) = (agent, player);
+
+    public int AgentId { get; }
+    public int Player { get; }
+    public CrewTask Task { get; internal set; }
+    /// <summary>The <see cref="Haul"/> or <see cref="BuildSite"/> it is about, by its number.</summary>
+    public int TaskId { get; internal set; }
+    /// <summary>On the way with the goods, not to them.</summary>
+    public bool Delivers { get; internal set; }
+    /// <summary>So many are on their way through this worker.</summary>
+    public int Count { get; internal set; }
+    /// <summary>Where the worker fetches them.</summary>
+    public HaulPlace Source { get; internal set; }
+
+    internal int Good = -1;
+    /// <summary>What it has in hand for a task, also when that has gone; −1 for nothing.</summary>
+    internal int InHand = -1;
+    /// <summary>An order was given and nothing has come of it yet.</summary>
+    internal bool Ordered;
+    /// <summary>World steps until it looks for something to do again.</summary>
+    internal int Pause;
+    /// <summary>What did not work, for a while: tasks by kind and number, sources by <see cref="CrewTask.None"/>.</summary>
+    internal readonly List<(CrewTask Kind, int Id, HaulPlace Source, int Steps)> Avoid = new();
+
+    internal void Release()
+    {
+        (Task, TaskId, Delivers, Count, Source, Good, Ordered) = (CrewTask.None, 0, false, 0, default, -1, false);
+    }
+}
+
+/// <summary>
+/// Work for whoever is free: goods to be carried and plans to be supplied and built. A player's people are enlisted, and
+/// from then on take the most important thing they can do whenever they have nothing to do: fetch as much as
+/// they can carry and as is wanted, bring it, look for the next. Several share a task without fetching the same goods twice.
+/// An order given to a worker in the meantime goes first; afterwards it goes on. What a worker holds when its
+/// task is gone it uses for another or puts down.
+///
+/// In real time it goes by itself. On their turn agents do nothing unasked: <see cref="Work"/> gives them the next thing. An NPC that has a
+/// brain works while its brain runs the behaviour <see cref="Ai.Labour"/>, so that it may have better things to do.
+/// </summary>
+public sealed partial class Crew
+{
+    /// <summary>World steps between two looks for something to do, and until something that did not work is tried again.</summary>
+    private const int LookEvery = 5, AvoidFor = 50;
+    /// <summary>The most orders given in a world step; the others get theirs with the next.</summary>
+    private const int OrdersPerStep = 4;
+
+    private readonly Simulation _sim;
+    private readonly World _world;
+    private readonly List<Haul> _hauls = new(); // ascending id
+    private readonly List<CrewWorker> _workers = new(); // ascending agent
+    private int _nextHaul = 1;
+
+    internal Crew(Simulation sim)
+    {
+        (_sim, _world) = (sim, sim.World);
+        _world.Reloaded += Clear;
+        _world.AttachOptionalState(StateKey, StateVersion, Save, Prepare);
+    }
+
+    public IReadOnlyList<Haul> Hauls => _hauls;
+    public Haul? HaulById(int id) => _hauls.Find(h => h.Id == id);
+    public IReadOnlyList<CrewWorker> Workers => _workers;
+    public CrewWorker? WorkerOf(Agent agent) => _workers.Find(w => w.AgentId == agent.Id);
+
+    /// <summary>A haul is over: everything has been brought, or it was cancelled or its machine is gone (false).</summary>
+    public event Action<Haul, bool>? HaulEnded;
+
+    /// <summary>
+    /// Has goods brought from one place to another. <paramref name="keep"/>: again and again, so that there are always
+    /// <paramref name="count"/> there, or as many as fit for 0.
+    /// </summary>
+    public Haul Add(EntityDef good, int count, HaulPlace from, HaulPlace to, int priority = 0, int player = 0, bool keep = false)
+    {
+        if (!good.Carriable) throw new ArgumentException($"'{good.Name}' cannot be carried", nameof(good));
+        if (count < (keep ? 0 : 1)) throw new ArgumentOutOfRangeException(nameof(count), count, "There has to be something to bring");
+        if (to.IsAnywhere) throw new ArgumentException("It has to be brought somewhere", nameof(to));
+        if (from == to) throw new ArgumentException("It is there already", nameof(to));
+        foreach (var place in new[] { from, to })
+            if (place.EntityId != 0 && (_world.Entities.Get(place.EntityId) is not { } e || _sim.Machines.Of(e) == null)) throw new ArgumentException($"Entity {place.EntityId} is no machine or box");
+        var haul = new Haul(_nextHaul++, player, _world.EntityDefs.IndexOf(good.Name), good.Name, count, keep, from, to) { Priority = priority };
+        _hauls.Add(haul);
+        foreach (var w in _workers) w.Pause = 0;
+        return haul;
+    }
+
+    /// <summary>Calls a haul off. What is under way is put down or used elsewhere.</summary>
+    public bool Cancel(Haul haul) => End(haul, done: false);
+
+    private bool End(Haul haul, bool done)
+    {
+        if (!_hauls.Remove(haul)) return false;
+        foreach (var w in _workers) if (w.Task == CrewTask.Haul && w.TaskId == haul.Id) w.Release();
+        HaulEnded?.Invoke(haul, done);
+        return true;
+    }
+
+    /// <summary>From now on the agent works for a player.</summary>
+    public CrewWorker Enlist(Agent agent, int player = 0)
+    {
+        if (WorkerOf(agent) is { } there && there.Player == player) return there;
+        Dismiss(agent);
+        var w = new CrewWorker(agent.Id, player);
+        int i = _workers.FindIndex(o => o.AgentId > agent.Id);
+        _workers.Insert(i < 0 ? _workers.Count : i, w);
+        return w;
+    }
+
+    /// <summary>The agent takes on nothing more. What it is doing just now it does to the end.</summary>
+    public bool Dismiss(Agent agent) => _workers.RemoveAll(w => w.AgentId == agent.Id) > 0;
+
+    // ---- the step ----
+
+    internal void Step()
+    {
+        if (_workers.Count == 0 && _hauls.Count == 0) return;
+        int loads = _world.LoadCount;
+        List<Exception>? errors = null;
+        foreach (var haul in _hauls.ToArray())
+            if (Gone(haul.From) || Gone(haul.To))
+            {
+                try { End(haul, done: false); }
+                catch (Exception e) { World.Note(e, ref errors); }
+                if (_world.LoadCount != loads) { World.Throw(errors); return; }
+            }
+        int orders = 0;
+        foreach (var w in _workers.ToArray())
+        {
+            for (int i = w.Avoid.Count - 1; i >= 0; i--)
+                if (w.Avoid[i].Steps <= 1) w.Avoid.RemoveAt(i);
+                else w.Avoid[i] = w.Avoid[i] with { Steps = w.Avoid[i].Steps - 1 };
+            if (!_workers.Contains(w)) continue;
+            if (_sim.AgentById(w.AgentId) is not { } agent) { _workers.Remove(w); continue; }
+            if (!agent.Present || !agent.CanWork) { w.Release(); continue; }
+            if (Busy(agent) || _sim.GoesByTurns(agent)) continue;
+            if (w.Pause > 0) { w.Pause--; continue; }
+            try
+            {
+                if (!Choose(agent, w)) w.Pause = LookEvery;
+                else if (!_sim.HasBrain(agent) && orders < OrdersPerStep)
+                {
+                    orders++;
+                    Go(agent, w);
+                }
+            }
+            catch (Exception e) { World.Note(e, ref errors); }
+            if (_world.LoadCount != loads) break;
+        }
+        World.Throw(errors);
+
+        bool Gone(HaulPlace place) => place.EntityId != 0 && _world.Entities.Get(place.EntityId) == null;
+    }
+
+    private static bool Busy(Agent agent) => agent.Work != null || agent.Moving;
+
+    /// <summary>
+    /// Has a worker go on with the next thing now, on its turn for instance. It walks and works as with any order. The answer
+    /// is <see cref="Reason.NothingToDo"/> if there is nothing (or nothing left) for it, or says why it cannot.
+    /// </summary>
+    public OrderResult Work(Agent agent)
+    {
+        if (WorkerOf(agent) is not { } w) return Reason.Refused;
+        if (Busy(agent)) return OrderResult.Ok;
+        return Choose(agent, w) ? Go(agent, w) : Reason.NothingToDo;
+    }
+
+    /// <summary>Is there something for a worker to do, or is it at it?</summary>
+    public bool HasWork(Agent agent)
+    {
+        if (WorkerOf(agent) is not { } w) return false;
+        if (w.Task != CrewTask.None) return true;
+        return _sim.GoesByTurns(agent) && !Busy(agent) && Choose(agent, w);
+    }
+
+    // ---- choosing ----
+
+    private bool Avoids(CrewWorker w, CrewTask kind, int id) => w.Avoid.Exists(a => a.Kind == kind && a.Id == id && a.Kind != CrewTask.None);
+
+    private void Shun(CrewWorker w, int steps = AvoidFor)
+    {
+        w.Avoid.Add(w.Task is CrewTask.Haul or CrewTask.Supply && !w.Delivers ? (CrewTask.None, 0, w.Source, steps) : (w.Task, w.TaskId, default, steps));
+        w.Release();
+    }
+
+    /// <summary>Settles what a free worker does next. True if there is something.</summary>
+    private bool Choose(Agent agent, CrewWorker w)
+    {
+        if (w.Ordered) Shun(w); // it came to nothing
+        var held = w.InHand < 0 ? null : HeldStack(agent, w.InHand);
+        if (held == null) w.InHand = -1;
+        int carrying = held == null ? 0 : _world.Entities.CountOf(held);
+        w.Release();
+
+        var tasks = new List<(int Priority, CrewTask Kind, int Id, Haul? Haul, BuildSite? Site)>();
+        foreach (var h in _hauls)
+            if (h.Player == w.Player && !Avoids(w, CrewTask.Haul, h.Id)) tasks.Add((h.Priority, CrewTask.Haul, h.Id, h, null));
+        if (_sim.BuildingIfAny is { } building)
+            foreach (var s in building.Sites)
+                if (s.Player == w.Player && !Avoids(w, CrewTask.Supply, s.Id) && !Avoids(w, CrewTask.Build, s.Id)) tasks.Add((s.Priority, CrewTask.Supply, s.Id, null, s));
+        tasks.Sort(static (a, b) => a.Priority != b.Priority ? b.Priority.CompareTo(a.Priority) : a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind) : a.Id.CompareTo(b.Id));
+
+        // First what it has in hand gets where it is wanted.
+        if (carrying > 0)
+        {
+            foreach (var t in tasks)
+                if (Wanted(w, t.Haul, t.Site, w.InHand) is > 0 and var wanted)
+                {
+                    (w.Task, w.TaskId, w.Delivers, w.Good, w.Count) = (t.Kind, t.Id, true, w.InHand, Math.Min(carrying, wanted));
+                    return true;
+                }
+            if (!_sim.Drop(agent, held!)) return false; // on its turn that may cost too much
+            w.InHand = -1;
+        }
+        foreach (var t in tasks)
+        {
+            if (t.Haul is { } haul)
+            {
+                if (Fetch(agent, w, haul, null, haul.GoodId, haul.From)) return true;
+                continue;
+            }
+            var site = t.Site!;
+            for (int i = 0; i < site.Needs.Kinds; i++)
+                if (Fetch(agent, w, null, site, site.Needs[i].Good, default)) return true;
+            if (!_sim.Building.WhyNotWork(site).IsNone || _workers.Count(o => o.Task == CrewTask.Build && o.TaskId == site.Id) >= site.Units - site.Done) continue;
+            (w.Task, w.TaskId) = (CrewTask.Build, site.Id);
+            return true;
+        }
+        return false;
+    }
+
+    private Entity? HeldStack(Agent agent, int good)
+    {
+        foreach (var e in _world.Entities.HeldBy(agent))
+            if (e.Def == _world.EntityDefs.All[good] && _world.Entities.IsPlainGoods(e)) return e;
+        return null;
+    }
+
+    /// <summary>How many of a kind a task can still do with, without those on the way through others.</summary>
+    private int Wanted(CrewWorker w, Haul? haul, BuildSite? site, int good)
+    {
+        long wanted;
+        if (site != null) wanted = site.MissingOf(good);
+        else if (haul!.GoodId != good) return 0;
+        else
+        {
+            wanted = RoomAt(haul.To, good);
+            if (!haul.Keeps) wanted = Math.Min(wanted, haul.Count - haul.Brought);
+            else if (haul.Count > 0) wanted = Math.Min(wanted, haul.Count - (long)StockAt(haul.To, good));
+        }
+        var (kind, id) = site != null ? (CrewTask.Supply, site.Id) : (CrewTask.Haul, haul!.Id);
+        foreach (var other in _workers) if (other != w && other.Task == kind && other.TaskId == id && other.Good == good) wanted -= other.Count;
+        return (int)Math.Clamp(wanted, 0, int.MaxValue);
+    }
+
+    private Machine? MachineAt(HaulPlace place) => place.EntityId != 0 && _world.Entities.Get(place.EntityId) is { } e ? _sim.Machines.Of(e) : null;
+
+    private int RoomAt(HaulPlace place, int good) =>
+        place.EntityId == 0 ? int.MaxValue : MachineAt(place) is { } m ? _sim.Machines.RoomFor(m.Entity!, _world.EntityDefs.All[good]) : 0;
+
+    /// <summary>What a haul that keeps a level counts: what a box holds, a machine has as ingredients, lies in a cell or on its belt.</summary>
+    private int StockAt(HaulPlace place, int good)
+    {
+        if (place.EntityId != 0) return MachineAt(place) is not { } m ? 0 : m.Def?.Slots > 0 ? m.Out.Of(good) : m.In.Of(good);
+        var cell = place.Cell!.Value;
+        var def = _world.EntityDefs.All[good];
+        if (_sim.BeltsIfAny is { } belts && belts.Has(cell)) return belts.On(cell).Count(g => g == def);
+        int sum = 0;
+        foreach (var e in _world.Entities.At(cell)) if (e.Def == def && _world.Entities.IsPlainGoods(e)) sum += _world.Entities.CountOf(e);
+        return sum;
+    }
+
+    /// <summary>What can be fetched from a place: what a machine has made, a box holds, or what is there.</summary>
+    private int ReadyAt(HaulPlace place, int good) => place.EntityId != 0 ? MachineAt(place)?.Out.Of(good) ?? 0 : StockAt(place, good);
+
+    private bool Fetch(Agent agent, CrewWorker w, Haul? haul, BuildSite? site, int good, HaulPlace from)
+    {
+        int wanted = Wanted(w, haul, site, good);
+        if (wanted == 0) return false;
+        var def = _world.EntityDefs.All[good];
+        int count = Math.Min(wanted, _sim.MostToCarry(agent, def, out _));
+        if (count == 0) return false;
+        int there = 0;
+        if (!from.IsAnywhere) there = Left(from);
+        else
+        {
+            long nearest = long.MaxValue;
+            if (_sim.MachinesIfAny is { } machines)
+                foreach (var m in machines.All)
+                    if (m.Entity is { Placement: EntityPlacement.Cells } e && m.Out.Of(good) > 0) Consider(e, e.Cell);
+            foreach (var e in Lying(good)) Consider(e.Cell, e.Cell);
+
+            void Consider(HaulPlace place, Int3 cell)
+            {
+                // Farther up or down is a longer way.
+                long far = Math.Abs(cell.X - agent.Cell.X) + Math.Abs(cell.Z - agent.Cell.Z) + 4L * Math.Abs(cell.Y - agent.Cell.Y);
+                if (far >= nearest || _hauls.Exists(h => h.GoodId == good && h.To == place) || Left(place) is not (> 0 and var left)) return;
+                (nearest, from, there) = (far, place, left);
+            }
+        }
+        count = Math.Min(count, there);
+        if (count <= 0) return false;
+        (w.Task, w.TaskId, w.Good, w.Count, w.Source) = (haul != null ? CrewTask.Haul : CrewTask.Supply, haul?.Id ?? site!.Id, good, count, from);
+        return true;
+
+        int Left(HaulPlace place)
+        {
+            if (w.Avoid.Exists(a => a.Kind == CrewTask.None && a.Source == place)) return 0;
+            int left = ReadyAt(place, good);
+            if (left > 0)
+                foreach (var o in _workers) if (o != w && o.Task != CrewTask.None && !o.Delivers && o.Good == good && o.Source == place) left -= o.Count;
+            return left;
+        }
+    }
+
+    private long _lyingAt = -1;
+    private readonly Dictionary<int, List<Entity>> _lying = new();
+
+    /// <summary>Stacks on the ground, gone through once in a tick at most.</summary>
+    private IEnumerable<Entity> Lying(int good)
+    {
+        if (_lyingAt != _sim.Tick)
+        {
+            _lyingAt = _sim.Tick;
+            _lying.Clear();
+            foreach (var e in _world.Entities.All)
+                if (e.Def.Carriable && e.Placement == EntityPlacement.Cells)
+                {
+                    int g = _world.EntityDefs.IndexOf(e.Def.Name);
+                    if (!_lying.TryGetValue(g, out var list)) _lying[g] = list = new();
+                    list.Add(e);
+                }
+        }
+        if (!_lying.TryGetValue(good, out var all)) yield break;
+        foreach (var e in all) if (e.Alive && e.Placement == EntityPlacement.Cells && _world.Entities.IsPlainGoods(e)) yield return e;
+    }
+
+    // ---- going ----
+
+    /// <summary>Gives the order for what was chosen.</summary>
+    internal OrderResult Go(Agent agent, CrewWorker w)
+    {
+        if (w.Task == CrewTask.None) return Reason.NothingToDo;
+        int loads = _world.LoadCount;
+        w.Ordered = true;
+        var answer = Order(agent, w);
+        if (answer || _world.LoadCount != loads) return answer;
+        w.Ordered = false;
+        // Not enough points left is no reason to do something else next turn.
+        if (answer.Why != Reason.NotEnoughPoints && answer.Why != Reason.NotYourTurn) Shun(w);
+        return answer;
+    }
+
+    private OrderResult Order(Agent agent, CrewWorker w)
+    {
+        var haul = w.Task == CrewTask.Haul ? HaulById(w.TaskId) : null;
+        var site = w.Task != CrewTask.Haul ? _sim.BuildingIfAny?.SiteById(w.TaskId) : null;
+        if (haul == null && site == null) return Reason.TargetGone;
+        if (w.Task == CrewTask.Build) return _sim.OrderBuild(agent, site!);
+        if (w.Delivers)
+        {
+            if (HeldStack(agent, w.Good) is not { } stack) return Reason.MissingItem;
+            if (site != null) return _sim.OrderSupply(agent, site, stack);
+            if (haul!.To.EntityId != 0) return _world.Entities.Get(haul.To.EntityId) is { } to ? _sim.OrderWork(agent, JobNames.Load, to, stack) : Reason.TargetGone;
+            var cell = haul.To.Cell!.Value;
+            return _sim.OrderWork(agent, _sim.BeltsIfAny?.Has(cell) == true ? JobNames.PutOn : JobNames.PutDown, cell, stack);
+        }
+        string what = new GoodsAmount(_world.EntityDefs.All[w.Good].Name, w.Count).ToString();
+        if (w.Source.EntityId != 0) return _world.Entities.Get(w.Source.EntityId) is { } source ? _sim.OrderWork(agent, JobNames.Unload, source, data: what) : Reason.TargetGone;
+        var place = w.Source.Cell!.Value;
+        return _sim.OrderWork(agent, _sim.BeltsIfAny?.Has(place) == true ? JobNames.TakeOff : JobNames.PickUp, place, data: what);
+    }
+
+    /// <summary>An agent has taken goods in hand by one of the jobs.</summary>
+    internal void Fetched(Agent agent, EntityDef good)
+    {
+        if (WorkerOf(agent) is not { } w) return;
+        int g = _world.EntityDefs.IndexOf(good.Name);
+        if (!w.Ordered || w.Delivers || w.Good != g) return; // for itself, or for somebody else's order
+        (w.InHand, w.Delivers, w.Ordered) = (g, true, false);
+    }
+
+    /// <summary>An order has ended before its time. If somebody or something came between, the task is as good as before.</summary>
+    internal void Interrupted(Agent agent, Reason why)
+    {
+        if (WorkerOf(agent) is { Ordered: true } w && (why == Reason.Replaced || why == Reason.Cancelled || why == Reason.TurnOver || why == Reason.NotEnoughPoints
+            || why == Reason.AgentAway || why == Reason.CannotWork || why == Reason.Falling)) w.Ordered = false;
+    }
+
+    /// <summary>An agent has brought goods somewhere by one of the jobs: counted for the task it is at.</summary>
+    internal void Delivered(Agent agent, HaulPlace to, EntityDef good, int count)
+    {
+        if (WorkerOf(agent) is not { Delivers: true } w || w.Good != _world.EntityDefs.IndexOf(good.Name)) return;
+        w.Count = Math.Max(0, w.Count - count);
+        if (w.Task == CrewTask.Haul && HaulById(w.TaskId) is { } haul && haul.To == to)
+        {
+            haul.Brought += count;
+            if (!haul.Keeps && haul.Brought >= haul.Count)
+            {
+                End(haul, done: true);
+                return;
+            }
+        }
+        if (count > 0) w.Ordered = false;
+    }
+
+    internal void Built(Agent agent)
+    {
+        if (WorkerOf(agent) is { Task: CrewTask.Build } w) w.Ordered = false;
+    }
+}

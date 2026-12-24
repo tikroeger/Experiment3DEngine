@@ -105,6 +105,8 @@ public static class BuildReason
     public static readonly Reason Protected = new("protected");
     public static readonly Reason AgentInTheWay = new("agent in the way");
     public static readonly Reason EntityInTheWay = new("entity in the way");
+    /// <summary>A platform, lift or vehicle is on its way through, or what rides on it.</summary>
+    public static readonly Reason MoverInTheWay = new("mover in the way");
     /// <summary>Snow, sand or water lies there.</summary>
     public static readonly Reason FillInTheWay = new("fill in the way");
     /// <summary>Nothing would hold it up, or no wall is there to hang it on.</summary>
@@ -129,6 +131,7 @@ public static class BuildReason
         BuildResult.AgentInTheWay => AgentInTheWay,
         BuildResult.EntityInTheWay => EntityInTheWay,
         BuildResult.FillInTheWay => FillInTheWay,
+        BuildResult.MoverInTheWay => MoverInTheWay,
         BuildResult.Unsupported => Unsupported,
         BuildResult.OutOfBounds => OutOfBounds,
         BuildResult.AlreadyPlanned => AlreadyPlanned,

@@ -99,7 +99,7 @@ public sealed partial class Simulation
     }
 
     private Reason NotWorking(Agent agent) =>
-        !agent.Present ? Reason.AgentAway : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
+        !agent.Present ? Reason.AgentAway : _falling?.IsFalling(agent) == true ? Reason.Falling : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
 
     private OrderResult StartWork(Agent agent, WorkOrder job)
     {
@@ -146,6 +146,7 @@ public sealed partial class Simulation
             else Follow(agent, path!);
         }
 
+        _movers?.Forget(agent);
         var before = TakeWork(agent, Reason.Replaced);
         agent.Work = job;
         agent.WorkTimer = 0;
@@ -298,6 +299,7 @@ public sealed partial class Simulation
     private void TellFailed(Agent agent, WorkOrder? job, Reason why)
     {
         if (job == null) return;
+        _crew?.Interrupted(agent, why);
         using (World.As(null)) WorkFailed?.Invoke(agent, job, why);
     }
 
@@ -435,6 +437,8 @@ public sealed partial class Simulation
         jobs.Register(UnloadJob);
         jobs.Register(RepairJob);
         jobs.Register(TakeOffJob);
+        jobs.Register(PickUpJob);
+        jobs.Register(PutDownJob);
         jobs.Register(PutOnJob);
         jobs.Register(SupplyJob);
         jobs.Register(BuildJob);

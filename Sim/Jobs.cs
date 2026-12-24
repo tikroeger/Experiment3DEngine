@@ -18,6 +18,12 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason CannotWork = new("cannot work");
     /// <summary>Turn-based mode, and it is somebody else's turn (or the agent takes none).</summary>
     public static readonly Reason NotYourTurn = new("not your turn");
+    /// <summary>It has lost its footing and is on its way down.</summary>
+    public static readonly Reason Falling = new("falling");
+    /// <summary>What it was waiting for did not come: a lift that is held up.</summary>
+    public static readonly Reason WaitedTooLong = new("waited too long");
+    /// <summary>What it works does not run: the lift this button calls is stopped, or there is none.</summary>
+    public static readonly Reason OutOfService = new("out of service");
     public static readonly Reason NotEnoughPoints = new("not enough points");
     /// <summary>There is no way there.</summary>
     public static readonly Reason Unreachable = new("unreachable");
@@ -290,10 +296,14 @@ public static class JobNames
     public const string Unload = "unload";
     /// <summary>Mending a damaged machine until it is whole.</summary>
     public const string Repair = "repair";
-    /// <summary>Taking one item off a piece of belt, the order's target cell. The data is the kind, or nothing for any.</summary>
+    /// <summary>Taking one item off a piece of belt, the order's target cell. The data is the kind, or nothing for any; with a number (<c>"plate:5"</c>) as many as pass by.</summary>
     public const string TakeOff = "take off";
     /// <summary>Putting a stack one carries (the order's "with") on a piece of belt, one after the other.</summary>
     public const string PutOn = "put on";
+    /// <summary>Taking plain goods up from the order's target cell, as many as one can carry or the data says (<c>"plate:5"</c>), also off a larger stack.</summary>
+    public const string PickUp = "pick up";
+    /// <summary>Putting a stack one carries (the order's "with") down in the target cell, on top of what lies there.</summary>
+    public const string PutDown = "put down";
     /// <summary>Bringing a stack one carries (the order's "with") to a planned building, whose number is the order's data. See <see cref="Simulation.OrderSupply"/>.</summary>
     public const string Supply = "supply";
     /// <summary>Working at a planned building until it stands, or at one that is to be taken down until it is gone. See <see cref="Simulation.OrderBuild"/>.</summary>

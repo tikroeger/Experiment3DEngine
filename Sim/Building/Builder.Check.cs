@@ -203,6 +203,7 @@ public sealed partial class Builder
             if (_sim.Networks.TryGetSegment(item.Cell, k.Id, out _)) return BuildReason.NoSpace;
             return !_sim.Networks.Catalog.Kinds[k.Id].Embedded && FullAt(item.Cell, along) ? BuildReason.NoSpace : Reason.None;
         }
+        if (def.Form is BuildForm.Stands or BuildForm.Belt && !order.AsPlan && _sim.MoversIfAny is { } movers && cells.Exists(movers.Sweeps)) return BuildReason.MoverInTheWay;
         if (def.Form == BuildForm.Belt)
         {
             if (along.Belts.Contains(item.Cell)) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;

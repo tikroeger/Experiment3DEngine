@@ -13,7 +13,10 @@ namespace Sim.Levels;
 /// <c>down</c> makes slopes, <c>lift</c> or <c>drop</c> goes straight up or down; <c>splits=true</c> a splitter, with <c>filter=ore</c>, <c>filter.right=</c> and
 /// <c>filter.left=</c>; <c>stock=plate:3</c> lies on the first pieces;</item>
 /// <item><c>object site 3,1,4 facing=e what=press</c> is a plan people have to carry out, for the thing the <see cref="Builder"/> knows by that name,
-/// with <c>player=2</c>, <c>priority=5</c>, what has been <c>brought=plate:3</c>, and <c>recipe=</c>, <c>on=</c> for the machine it will be.</item>
+/// with <c>player=2</c>, <c>priority=5</c>, what has been <c>brought=plate:3</c>, and <c>recipe=</c>, <c>on=</c> for the machine it will be;</item>
+/// <item><c>object haul 5,1,4 good=coal keep=10 from=bunker to=boiler</c> is something for the <see cref="Crew"/> to carry, with <c>player=</c> and <c>priority=</c>:
+/// <c>count=20</c> once, or <c>keep=10</c> so that there are always ten (0: as many as fit). <c>from</c> and <c>to</c> name a machine or box as rules do; without
+/// <c>from</c> it is fetched wherever there is some, without <c>to</c> it is brought to the object's cell.</item>
 /// </list>
 /// All of it turns with a prefab.
 /// </summary>
@@ -26,6 +29,7 @@ public static class LevelPlant
     {
         if (sim.World != level.World) throw new ArgumentException("The simulation is not one of the level's world", nameof(sim));
         var rest = new List<LevelObject>();
+        var hauls = new List<LevelObject>(); // last, for they name things that may be listed after them
         int loads = level.World.LoadCount;
         foreach (var obj in level.ObjectsToBuild())
         {
@@ -38,10 +42,35 @@ public static class LevelPlant
             else if (sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
             else if (sim.BeltsIfAny is { } belts && belts.KindOf(obj.Type) != null) LayBelt(belts, obj, level.World);
             else if (obj.Type == "site" && sim.BuildingIfAny is { } building) Plan(building, obj, level.World);
+            else if (obj.Type == "haul" && sim.MachinesIfAny != null) hauls.Add(obj);
             else rest.Add(obj);
         }
+        if (level.World.LoadCount == loads) foreach (var obj in hauls) Haul(sim, obj);
         return rest;
     }
+
+    private static void Haul(Simulation sim, LevelObject obj)
+    {
+        if (!sim.World.EntityDefs.TryGet(obj.Data.Text("good") ?? "", out var good) || !good.Carriable) throw new InvalidOperationException($"{obj}: good={obj.Data.Text("good")} should name goods");
+        bool keep = obj.Data.Text("keep") != null;
+        if (keep == (obj.Data.Text("count") != null)) throw new InvalidOperationException($"{obj}: it needs either count= or keep=");
+        int count = Number(obj, keep ? "keep" : "count");
+        if (count < (keep ? 0 : 1)) throw new InvalidOperationException($"{obj}: there has to be something to bring");
+        var from = Place("from", HaulPlace.Anywhere);
+        var to = Place("to", obj.Cell);
+        if (from == to) throw new InvalidOperationException($"{obj}: from= and to= are the same");
+        sim.Crew.Add(good, count, from, to, Number(obj, "priority"), Number(obj, "player"), keep);
+
+        HaulPlace Place(string key, HaulPlace otherwise)
+        {
+            if (obj.Data.Text(key) is not { } name) return otherwise;
+            var found = sim.Entities.All.Where(e => Scenarios.Scenario.HandleOf(e) == name && sim.Machines.Of(e) != null).Take(2).ToList();
+            return found.Count == 1 ? found[0] : throw new InvalidOperationException($"{obj}: {key}={name} should be the name of one machine or box, and there {(found.Count == 0 ? "is none" : "are several")}");
+        }
+    }
+
+    private static int Number(LevelObject obj, string key) => obj.Data.Text(key) is not { } text ? 0
+        : int.TryParse(text, out int n) ? n : throw new InvalidOperationException($"{obj}: {key}={text} should be a whole number");
 
     private static Entity SpawnOne(Simulation sim, LevelObject obj)
     {
@@ -92,7 +121,7 @@ public static class LevelPlant
         if (obj.Data.Text(StateKeys.On) != null) state.Add((StateKeys.On, obj.Data.Flag(StateKeys.On)));
         var check = building.Build(new BuildOrder(new BuildItem(what, obj.Cell, (obj.Facing ?? 0) / 90) { State = state })
         {
-            AsPlan = true, Player = Number("player"), Priority = Number("priority"), Quiet = true,
+            AsPlan = true, Player = Number(obj, "player"), Priority = Number(obj, "priority"), Quiet = true,
         });
         if (!check.Ok) throw new InvalidOperationException($"{obj}: {check.First}");
         foreach (string text in obj.Data.List("brought"))
@@ -101,9 +130,6 @@ public static class LevelPlant
                 building.Cancel(check.Sites[0]);
                 throw new InvalidOperationException($"{obj}: '{text}' in brought= should be goods it needs, and no more than that, like plate:3");
             }
-
-        int Number(string key) => obj.Data.Text(key) is not { } text ? 0
-            : int.TryParse(text, out int n) ? n : throw new InvalidOperationException($"{obj}: {key}={text} should be a whole number");
     }
 
     private static void LayBelt(BeltSim belts, LevelObject obj, World world)

@@ -227,6 +227,9 @@ public sealed class MaterialSim
         return 0;
     }
 
+    /// <summary>A full block, or a body that is passing (<see cref="World.ClaimedByMover"/>): fill neither enters it nor falls through it.</summary>
+    private bool Solid(Int3 c) => _world.IsFullSolid(c) || _world.ClaimedByMover(c);
+
     /// <summary>Does fill in the cell rest on a thin floor or a half block in it? Then it neither falls out nor is fallen through.</summary>
     private bool HasFloor(Int3 c) => _world.HasFloorIn(c);
 
@@ -234,7 +237,7 @@ public sealed class MaterialSim
     {
         if (HasFloor(c)) return false;
         var below = c + Int3.Down;
-        if (_world.IsFullSolid(below)) return false;
+        if (Solid(below)) return false;
 
         var (belowMat, belowAmt) = _world.GetFill(below);
         if (belowAmt == 0 || belowMat == mat)
@@ -430,7 +433,7 @@ public sealed class MaterialSim
     {
         if (HasFloor(c)) return true;
         var below = c + Int3.Down;
-        if (_world.IsFullSolid(below)) return true;
+        if (Solid(below)) return true;
         // Liquid lies on snow or sand however deep it is, as it lies on the ground; and on
         // another liquid (oil on a pond) likewise, for it cannot fall into that either.
         var (belowMat, belowAmt) = _world.GetFill(below);
@@ -440,13 +443,13 @@ public sealed class MaterialSim
     /// <summary>Can material pass sideways from one cell to a neighbour (orthogonal or diagonal)?</summary>
     private bool Open(Int3 c, Int3 n)
     {
-        if (_world.IsFullSolid(n)) return false;
+        if (Solid(n)) return false;
         if (n.X == c.X || n.Z == c.Z) return !Walled(c, n);
 
         // Diagonal: both ways around the corner must be clear.
         var viaX = new Int3(n.X, c.Y, c.Z);
         var viaZ = new Int3(c.X, c.Y, n.Z);
-        return !_world.IsFullSolid(viaX) && !_world.IsFullSolid(viaZ)
+        return !Solid(viaX) && !Solid(viaZ)
             && !Walled(c, viaX) && !Walled(viaX, n)
             && !Walled(c, viaZ) && !Walled(viaZ, n);
     }
@@ -590,7 +593,7 @@ public sealed class MaterialSim
         {
             var c = new Int3(x, y, z);
             Int3 target;
-            if (_world.IsFullSolid(c)) target = c + Int3.Up;
+            if (Solid(c)) target = c + Int3.Up;
             else
             {
                 var (cellMat, cellAmt) = _world.GetFill(c);
@@ -604,7 +607,7 @@ public sealed class MaterialSim
             int room = 0, cells = 0;
             for (var t = target; room < amount; t += Int3.Up, cells++)
             {
-                if (t.Y > maxY || _world.IsFullSolid(t) || (cells > 0 && HasFloor(t))) return null;
+                if (t.Y > maxY || Solid(t) || (cells > 0 && HasFloor(t))) return null;
                 var (tMat, tAmt) = _world.GetFill(t);
                 if (tAmt > 0 && tMat != mat) return null;
                 room += Full - tAmt;
