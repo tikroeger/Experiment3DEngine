@@ -81,6 +81,9 @@ public sealed class Chunk
     internal FaceMap? FaceMap;
     internal int FaceMapSeen;
 
+    /// <summary>A bit for every gas there is a layer for: bit <c>mat % 64</c>, so another gas may share it. Says quickly what is not there.</summary>
+    internal ulong GasBits;
+
     /// <summary>The layer of one gas, or null if the chunk never held it.</summary>
     public GasLayer? GasFor(ushort mat)
     {
@@ -104,6 +107,7 @@ public sealed class Chunk
         grown[at] = layer;
         Array.Copy(old, at, grown, at + 1, old.Length - at);
         Gas = grown;
+        GasBits |= 1UL << (mat & 63);
         return layer;
     }
 

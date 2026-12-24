@@ -357,6 +357,48 @@ internal static class CellRows
         return Vector128.Equals(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(cells)), Vector128.Create(value)).ExtractMostSignificantBits();
     }
 
+    /// <summary>Which of some cells of a row are under the open sky; <see cref="World.IsExposedToSky"/> for all of them.</summary>
+    public static uint Exposed(World world, Chunk chunk, int row, uint cells)
+    {
+        int ly = row >> Chunk.Bits, lz = row & Chunk.Mask, y = (chunk.Place.Y << Chunk.Bits) + ly;
+        ref int cover = ref MemoryMarshal.GetReference(world.CoverOf(chunk).AsSpan(lz << Chunk.Bits, Chunk.Size));
+        uint exposed = 0, unknown = 0;
+        for (int four = 0; four < 4; four++)
+        {
+            var heights = Vector128.LoadUnsafe(ref cover, (nuint)(4 * four));
+            exposed |= Vector128.LessThanOrEqual(heights, Vector128.Create(y)).ExtractMostSignificantBits() << 4 * four;
+            unknown |= Vector128.Equals(heights, Vector128.Create(World.CoverUnknown)).ExtractMostSignificantBits() << 4 * four;
+        }
+        for (unknown &= cells; unknown != 0; unknown &= unknown - 1)
+        {
+            int lx = BitOperations.TrailingZeroCount(unknown);
+            var c = new Int3((chunk.Place.X << Chunk.Bits) + lx, y, (chunk.Place.Z << Chunk.Bits) + lz);
+            if (world.IsExposedToSky(c)) exposed |= 1u << lx;
+        }
+        return exposed & cells;
+    }
+
+    /// <summary>
+    /// Which of some cells of a row have an entity (a door, a window) on the face to their upper
+    /// neighbour along each axis. Asked only while there is something in the way at all (<see cref="World.Blockers"/>).
+    /// </summary>
+    /// <param name="above">The chunk of the row above, if it exists; <paramref name="south"/> likewise.</param>
+    public static (uint X, uint Y, uint Z) Doors(World world, Chunk chunk, int row, uint cells, Chunk? above, Chunk? south)
+    {
+        var store = world.Entities;
+        int rowAbove = (row + Chunk.Size) % FrontCells.Rows, rowSouth = (row & ~Chunk.Mask) | (row + 1 & Chunk.Mask);
+        // An entity may hang on a face of a chunk that is not there.
+        uint x = (store.FacesIn(chunk)?.Row(Axis.X, row) ?? 0) >> 1;
+        if ((cells & 1u << Chunk.Mask) != 0)
+        {
+            var east = chunk.East != null ? store.FacesIn(chunk.East) : store.FacesIn(chunk.Place + new Int3(1, 0, 0));
+            if (east != null) x |= east.Row(Axis.X, row) << Chunk.Mask;
+        }
+        uint y = (above != null ? store.FacesIn(above) : store.FacesIn(chunk.Place + Int3.Up))?.Row(Axis.Y, rowAbove) ?? 0;
+        uint z = (south != null ? store.FacesIn(south) : store.FacesIn(chunk.Place + new Int3(0, 0, 1)))?.Row(Axis.Z, rowSouth) ?? 0;
+        return (x & cells, y & cells, z & cells);
+    }
+
     /// <summary>Which cells of the row are full solids.</summary>
     public static uint FullSolid(Chunk chunk, int first)
     {

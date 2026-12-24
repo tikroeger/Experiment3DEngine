@@ -345,9 +345,12 @@ public sealed class GasSim
         int toAbove = ly < Chunk.Mask ? 1 << 2 * Chunk.Bits : -(Chunk.Mask << 2 * Chunk.Bits);
         int toSouth = lz < Chunk.Mask ? 1 << Chunk.Bits : -(Chunk.Mask << Chunk.Bits);
 
+        ulong bits = chunk.GasBits | (above?.GasBits ?? 0) | (south?.GasBits ?? 0) | (east?.GasBits ?? 0);
+        if (bits == 0) return;
         _present = 0;
         foreach (var (gas, def) in _gases)
         {
+            if ((bits >> (gas & 63) & 1) == 0) continue;
             ref var flow = ref _flows[_present];
             flow.Gas = gas;
             flow.Find(chunk, east, above, south);
@@ -385,28 +388,23 @@ public sealed class GasSim
         // Doors and windows on those faces: shut ones let through a share of the flow, or none.
         uint doorsX = 0, doorsY = 0, doorsZ = 0;
         var blockers = _world.Blockers;
-        if (blockers != null)
-        {
-            var store = _world.Entities;
-            doorsX = (store.FacesIn(chunk)?.Row(Axis.X, row) ?? 0) >> 1;
-            if ((cells & LastCell) != 0 && store.FacesIn(place + new Int3(1, 0, 0)) is { } mapX) doorsX |= mapX.Row(Axis.X, row) << Chunk.Mask;
-            doorsY = (above != null ? store.FacesIn(above) : store.FacesIn(place + Int3.Up))?.Row(Axis.Y, first + toAbove >> Chunk.Bits) ?? 0;
-            doorsZ = (south != null ? store.FacesIn(south) : store.FacesIn(place + new Int3(0, 0, 1)))?.Row(Axis.Z, first + toSouth >> Chunk.Bits) ?? 0;
-        }
+        if (blockers != null) (doorsX, doorsY, doorsZ) = CellRows.Doors(_world, chunk, row, cells, above, south);
 
         // Which cells changed, here and in the rows above and to the south; the front is told of a
         // whole row at once, unless that could create chunks, which has to happen in order.
         bool oneByOne = _front.CouldGrow(chunk, row, cells);
         uint changed = 0, changedAbove = 0, changedSouth = 0;
         int rate = SpreadRate;
-        int[]? cover = null;
+        bool losing = false;
+        for (int n = 0; n < _present; n++) losing |= _flows[n].Def.Dissipation > 0;
+        uint exposed = losing ? CellRows.Exposed(_world, chunk, row, cells) : 0;
 
         for (uint left = cells; left != 0; left &= left - 1)
         {
             int lx = BitOperations.TrailingZeroCount(left), i = first + lx;
             uint bit = left & (uint)-(int)left;
             int passX = (openX & bit) != 0 ? 256 : 0, passY = (openY & bit) != 0 ? 256 : 0, passZ = (openZ & bit) != 0 ? 256 : 0;
-            if (((doorsX | doorsY | doorsZ) & bit) != 0)
+            if (((doorsX | doorsY | doorsZ) & bit) != 0) // rarely so
             {
                 if ((doorsX & bit) != 0 && passX != 0) passX = blockers!.FaceGasPassage(new Int3(x0 + lx + 1, y, z), Axis.X);
                 if ((doorsY & bit) != 0 && passY != 0) passY = blockers!.FaceGasPassage(new Int3(x0 + lx, y + 1, z), Axis.Y);
@@ -483,22 +481,13 @@ public sealed class GasSim
                     }
                 }
 
-                bool pending = false;
+                bool pending;
                 if (isOutside)
                 {
                     pending = own > 0;
                     own = 0;
                 }
-                else if (own > 0)
-                {
-                    var def = flow.Def;
-                    // Under the open sky a share blows away each step, and less than one unit is gone at once.
-                    if (def.Dissipation > 0 && IsExposed(cover ??= _world.CoverOf(chunk), lx, lz, x0, y, z))
-                        own = own < World.GasScale ? 0 : own - own * def.Dissipation / 256;
-                    // Gas with a decay rate thins everywhere, so it stays in the work list until it is gone.
-                    if (own > 0 && def.Decay > 0) own -= Math.Max(1, own * def.Decay / 256);
-                    if (own > 0 && def.Condense is { } condense) pending = Condensing(chunk, i, condense, ref own);
-                }
+                else pending = Lose(flow.Def, chunk, i, (exposed & bit) != 0, ref own);
 
                 if (own != start) World.WriteGas(flow.Own ?? NewLayer(ref flow, chunk, chunk, east, above, south), i, own);
                 else if (!pending) continue;
@@ -511,10 +500,15 @@ public sealed class GasSim
         if (changedAbove != 0) _front.MarkRow(above!, first + toAbove >> Chunk.Bits, changedAbove);
     }
 
-    private bool IsExposed(int[] cover, int lx, int lz, int x0, int y, int z)
+    /// <summary>What a cell loses for good after evening out with its neighbours. True while it has to be looked at again even if that is nothing.</summary>
+    private bool Lose(MaterialDef def, Chunk chunk, int i, bool exposed, ref int own)
     {
-        int height = cover[lx | lz << Chunk.Bits];
-        return height == World.CoverUnknown ? _world.IsExposedToSky(new Int3(x0 + lx, y, z)) : y >= height;
+        // Under the open sky a share blows away each step, and less than one unit is gone at once.
+        if (own > 0 && def.Dissipation > 0 && exposed)
+            own = own < World.GasScale ? 0 : own - own * def.Dissipation / 256;
+        // Gas with a decay rate thins everywhere, so it stays in the work list until it is gone.
+        if (own > 0 && def.Decay > 0) own -= Math.Max(1, own * def.Decay / 256);
+        return own > 0 && def.Condense is { } condense && Condensing(chunk, i, condense, ref own);
     }
 
     /// <summary>The first gas of its kind in a chunk; the flow then knows of the new layer, in whichever of its places the chunk is.</summary>

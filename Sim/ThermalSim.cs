@@ -338,6 +338,7 @@ public sealed class ThermalSim
         if (_sources.Count > 0) ApplySources();
         if (_front.Empty) return;
 
+        ReadConductivities();
         foreach (ref readonly var row in _front.Begin()) StepRow(row.Chunk, row.Row, row.Cells);
         // Again, so that a source cell reads its target and not what was left after it gave heat away.
         if (_sources.Count > 0) ApplySources();
@@ -361,29 +362,47 @@ public sealed class ThermalSim
         }
     }
 
+    /// <summary>
+    /// How well what is in a cell conducts. A full solid conducts at most 127 of 256, so that a
+    /// cell cannot give away more than it has; a thin wall is never the better of the two.
+    /// </summary>
     private int Conductivity(Chunk? chunk, int i)
     {
         if (chunk == null) return AirConductivity;
         ushort solid = chunk.Solid[i];
         if (solid == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) return AirConductivity;
-        return Math.Min(_world.Materials[solid].Conductivity, (byte)127);
+        return Math.Min(_conducts[solid], (byte)127);
     }
 
     /// <summary>Share (in 1/256) of the difference that crosses from a cell to its neighbour <paramref name="n"/> one step up an axis, whatever is between them.</summary>
-    private int ConductivityBetween(Chunk chunk, int i, Chunk? there, int j, Int3 n, Axis axis)
+    /// <param name="door">There is an entity on the face between them.</param>
+    private int ConductivityBetween(Chunk chunk, int i, Chunk? there, int j, Int3 n, Axis axis, bool door)
     {
         int k = Math.Min(Conductivity(chunk, i), Conductivity(there, j));
         if (there != null)
         {
             ushort face = there.Faces(axis)[j];
-            if (face != MaterialTable.Air) k = Math.Min(k, _world.Materials[face].Conductivity);
+            if (face != MaterialTable.Air) k = Math.Min(k, _conducts[face]);
             // A half block closes the bottom of its cell like a floor of its material.
             if (axis == Axis.Y && there.Solid[j] != MaterialTable.Air && there.Shape[j] == (byte)CellShape.Slab)
-                k = Math.Min(k, _world.Materials[there.Solid[j]].Conductivity);
+                k = Math.Min(k, _conducts[there.Solid[j]]);
         }
         // A shut door or window in an opening holds heat back like a thin wall of its own.
-        if (_world.Blockers is { } blockers) k = Math.Min(k, blockers.FaceHeatConductivity(n, axis));
+        if (door && _world.Blockers is { } blockers) k = Math.Min(k, blockers.FaceHeatConductivity(n, axis));
         return k;
+    }
+
+    // MaterialDef.Conductivity by material, close together: it is asked for with every cell of rock.
+    private byte[] _conducts = Array.Empty<byte>();
+    private int _conductsVersion;
+
+    private void ReadConductivities()
+    {
+        var table = _world.Materials;
+        if (_conductsVersion == table.Version) return;
+        _conductsVersion = table.Version;
+        _conducts = new byte[table.Count];
+        for (int id = 0; id < _conducts.Length; id++) _conducts[id] = table[(ushort)id].Conductivity;
     }
 
     /// <summary>
@@ -410,23 +429,23 @@ public sealed class ThermalSim
         if (east != null && (IsFullSolid(east, first) || east.FaceX[first] != MaterialTable.Air)) wallX |= LastCell;
         uint wallY = solid | (above == null ? 0 : CellRows.NonZero(above.Solid, first + toAbove) | CellRows.NonZero(above.FaceY, first + toAbove));
         uint wallZ = solid | (south == null ? 0 : CellRows.FullSolid(south, first + toSouth) | CellRows.NonZero(south.FaceZ, first + toSouth));
+        uint doorsX = 0, doorsY = 0, doorsZ = 0;
         if (_world.Blockers != null)
         {
-            var store = _world.Entities;
-            wallX |= (store.FacesIn(chunk)?.Row(Axis.X, row) ?? 0) >> 1;
-            if ((cells & LastCell) != 0 && store.FacesIn(place + new Int3(1, 0, 0)) is { } mapX) wallX |= mapX.Row(Axis.X, row) << Chunk.Mask;
-            wallY |= (above != null ? store.FacesIn(above) : store.FacesIn(place + Int3.Up))?.Row(Axis.Y, first + toAbove >> Chunk.Bits) ?? 0;
-            wallZ |= (south != null ? store.FacesIn(south) : store.FacesIn(place + new Int3(0, 0, 1)))?.Row(Axis.Z, first + toSouth >> Chunk.Bits) ?? 0;
+            (doorsX, doorsY, doorsZ) = CellRows.Doors(_world, chunk, row, cells, above, south);
+            wallX |= doorsX;
+            wallY |= doorsY;
+            wallZ |= doorsZ;
         }
 
         // The front is told of a whole row at once, unless that could create chunks, which has to
         // happen in order. What melts or boils may flow into a chunk that was not there, too.
         bool fill = chunk.FillAmt.AsSpan(first, Chunk.Size).ContainsAnyExcept((byte)0);
         bool oneByOne = fill || _front.CouldGrow(chunk, row, cells);
-        uint changed = 0, changedAbove = 0, changedSouth = 0;
         int air = AirConductivity;
+        uint changed = 0, changedAbove = 0, changedSouth = 0;
         int hot = HotUnits == int.MaxValue ? int.MaxValue : HotUnits - _world.AmbientTemperatureUnits;
-        int[]? cover = null;
+        uint exposed = CellRows.Exposed(_world, chunk, row, cells & ~solid);
 
         for (uint left = cells; left != 0; left &= left - 1)
         {
@@ -447,7 +466,7 @@ public sealed class ThermalSim
             int other = there?.Temp is { } tempX ? tempX[j] : 0;
             if (own != other)
             {
-                int k = (wallX & bit) == 0 ? air : ConductivityBetween(chunk, i, there, j, new Int3(x0 + lx + 1, y, z), Axis.X);
+                int k = (wallX & bit) == 0 ? air : ConductivityBetween(chunk, i, there, j, new Int3(x0 + lx + 1, y, z), Axis.X, (doorsX & bit) != 0);
                 int flow = Flow(own - other, k);
                 if (flow != 0)
                 {
@@ -467,7 +486,7 @@ public sealed class ThermalSim
             other = above?.Temp is { } tempY ? tempY[j] : 0;
             if (own != other)
             {
-                int k = (wallY & bit) == 0 ? air : ConductivityBetween(chunk, i, above, j, new Int3(x0 + lx, y + 1, z), Axis.Y);
+                int k = (wallY & bit) == 0 ? air : ConductivityBetween(chunk, i, above, j, new Int3(x0 + lx, y + 1, z), Axis.Y, (doorsY & bit) != 0);
                 int flow = Flow(own - other, k);
                 if (flow != 0)
                 {
@@ -487,7 +506,7 @@ public sealed class ThermalSim
             other = south?.Temp is { } tempZ ? tempZ[j] : 0;
             if (own != other)
             {
-                int k = (wallZ & bit) == 0 ? air : ConductivityBetween(chunk, i, south, j, new Int3(x0 + lx, y, z + 1), Axis.Z);
+                int k = (wallZ & bit) == 0 ? air : ConductivityBetween(chunk, i, south, j, new Int3(x0 + lx, y, z + 1), Axis.Z, (doorsZ & bit) != 0);
                 int flow = Flow(own - other, k);
                 if (flow != 0)
                 {
@@ -505,7 +524,7 @@ public sealed class ThermalSim
 
             if (own != 0)
             {
-                if ((solid & bit) == 0 && IsExposed(cover ??= _world.CoverOf(chunk), lx, lz, x0, y, z))
+                if ((exposed & bit) != 0)
                 {
                     int loss = own * OutdoorLoss / 256;
                     if (loss == 0) loss = Math.Sign(own);
@@ -544,12 +563,6 @@ public sealed class ThermalSim
         int flow = diff * conductivity / 256;
         if (flow != 0) return flow;
         return conductivity == 0 || Math.Abs(diff) < MinFlowDiff ? 0 : Math.Sign(diff);
-    }
-
-    private bool IsExposed(int[] cover, int lx, int lz, int x0, int y, int z)
-    {
-        int height = cover[lx | lz << Chunk.Bits];
-        return height == World.CoverUnknown ? _world.IsExposedToSky(new Int3(x0 + lx, y, z)) : y >= height;
     }
 
     private static bool IsFullSolid(Chunk chunk, int i) =>

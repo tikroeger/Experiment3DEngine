@@ -33,7 +33,7 @@ public static class AirBench
     public static void Run(string? only = null)
     {
         Console.WriteLine();
-        Console.WriteLine($"{"heat and gas, ms per world step",-40}{"mean",8}{"worst",8}   {"heat",7}{"gas",8}{"fill",8}   {"cells looked at",16}{"ns each",9}{"bytes",8}  checksum");
+        Console.WriteLine($"{"heat and gas, ms per world step",-40}{"mean",8}{"worst",8}   {"heat",7}{"gas",8}   {"cells looked at",16}{"ns each",9}{"bytes",8}   {"and fill",8}  checksum");
         foreach (var c in Cases)
             if (only == null || c.Name.Contains(only, StringComparison.OrdinalIgnoreCase)) Measure(c);
     }
@@ -49,6 +49,7 @@ public static class AirBench
         for (int run = 0; run < Runs; run++)
         {
             var (sim, before) = c.Build();
+            while (sim.Materials.AwakeCount > 0) sim.Materials.Step(); // what was built settles first
             cells = 0;
             bytes = 0;
             sum = 14695981039346656037;
@@ -78,9 +79,9 @@ public static class AirBench
             }
         }
         var whole = new double[c.Steps];
-        for (int i = 0; i < c.Steps; i++) whole[i] = heat[i] + gas[i] + fill[i];
+        for (int i = 0; i < c.Steps; i++) whole[i] = heat[i] + gas[i];
         double each = cells == 0 ? 0 : (heat.Sum() + gas.Sum()) * 1e6 / cells;
-        Console.WriteLine($"{c.Name,-40}{whole.Average(),8:0.000}{whole.Max(),8:0.000}   {heat.Average(),7:0.000}{gas.Average(),8:0.000}{fill.Average(),8:0.000}   {cells / c.Steps,16}{each,9:0.0}{bytes / c.Steps,8}  {sum:x16}");
+        Console.WriteLine($"{c.Name,-40}{whole.Average(),8:0.000}{whole.Max(),8:0.000}   {heat.Average(),7:0.000}{gas.Average(),8:0.000}   {cells / c.Steps,16}{each,9:0.0}{bytes / c.Steps,8}   {fill.Average(),8:0.000}  {sum:x16}");
 
         static void Least(ref double best, long ticks) => best = Math.Min(best, ticks * 1000.0 / Stopwatch.Frequency);
     }
