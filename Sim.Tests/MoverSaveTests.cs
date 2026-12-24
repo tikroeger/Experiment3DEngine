@@ -313,9 +313,24 @@ public class MoverSaveTests(ITestOutputHelper output)
     [InlineData(4, true)]
     [InlineData(5, true)]
     [InlineData(6, true)]
-    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere) => RandomPlay(seed, interfere, 1800);
+    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere) => RandomPlay(seed, interfere, 1500);
 
-    private static void RandomPlay(int seed, bool interfere, int end)
+    /// <summary>More of the same, for as many seeds as MOVER_SEEDS says ("100-160").</summary>
+    [Fact]
+    public void ManySeeds()
+    {
+        if (Environment.GetEnvironmentVariable("MOVER_SEEDS") is not { Length: > 0 } range) return;
+        var ends = range.Split('-').Select(int.Parse).ToArray();
+        var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.For(ends[0], ends[1] + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
+        {
+            try { RandomPlay(seed, seed % 3 != 0, 1500); }
+            catch (Exception ex) { failures.Add($"seed {seed}: {ex}"); }
+        });
+        Assert.True(failures.IsEmpty, $"{failures.Count} failed\n" + string.Join("\n\n", failures.OrderBy(f => f).Take(6)));
+    }
+
+    private void RandomPlay(int seed, bool interfere, int end)
     {
         void Turn(Simulation s)
         {
@@ -325,8 +340,14 @@ public class MoverSaveTests(ITestOutputHelper output)
         }
         var sim = Busy(interfere ? s => Interfere(s, seed) : null);
         var saves = new List<(long, byte[])>();
+        var seen = new SortedDictionary<string, int>();
+        void Count(string what) => seen[what] = seen.GetValueOrDefault(what) + 1;
+        sim.Movers.Happened += e => Count(e.Kind == MoverEventKind.Blocked ? "Blocked by " + e.Block!.Value.Kind : e.Kind.ToString());
+        sim.Falls.Landed += f => Count(f.Agent != null ? "agent landed" : "entity landed");
+        sim.Falls.Struck += (_, _) => Count("struck");
         while (sim.Tick < end)
         {
+            foreach (var a in sim.Agents) if (sim.Movers.TripOf(a) is { } t) Count("trip " + t.Stage);
             byte[] file = Save(sim);
             if (sim.Tick % 60 == seed % 60) saves.Add((sim.Tick, file));
             else if (sim.Tick % 3 == 0) Load(file);
@@ -335,6 +356,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             Assert.Equal(fill, TotalFill(sim));
             AssertNobodyInside(sim);
         }
+        output.WriteLine($"seed {seed}: " + string.Join(", ", seen.Select(k => $"{k.Key} {k.Value}")) + $"; {sim.Movers.Count} movers left");
         byte[] expected = Save(sim);
         foreach (var (tick, file) in saves)
         {

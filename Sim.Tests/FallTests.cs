@@ -74,9 +74,12 @@ public class FallTests
     {
         var sim = TwoFloors();
         var w = sim.World;
+        sim.Falls.Enabled = false;
+        var hung = w.Entities.Spawn("crate", new(10, 9, 10))!; // the level hangs it there
+        sim.Falls.Enabled = true;
+        var coin = w.Entities.Spawn("coin", new(12, 9, 10))!; // dropped in mid-air
         var low = w.Entities.Spawn("crate", new(5, 6, 5))!;
         var high = w.Entities.Spawn("crate", new(5, 7, 5))!;
-        var hung = w.Entities.Spawn("crate", new(10, 9, 10))!; // the level hangs it there
         var landed = new List<Entity>();
         sim.Falls.Landed += f => landed.Add(f.Entity!);
         w.SetSolid(new(5, 5, 5), MaterialTable.Air);
@@ -86,12 +89,13 @@ public class FallTests
             double y = low.Cell.Y + sim.Falls.HeightAbove(low);
             Assert.True(y <= before + 1e-9);
             before = y;
-            return landed.Count == 2;
+            return landed.Count == 3;
         });
         Run(sim, 60);
         Assert.Equal(new Int3(5, 1, 5), low.Cell);
         Assert.Equal(new Int3(5, 2, 5), high.Cell);
         Assert.Equal(new Int3(10, 9, 10), hung.Cell);
+        Assert.Equal(new Int3(12, 6, 10), coin.Cell);
     }
 
     [Fact]

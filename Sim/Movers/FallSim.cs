@@ -19,8 +19,9 @@ public readonly record struct Fall(Agent? Agent, Entity? Entity, Int3 From, Int3
 ///
 /// Agents are looked at every tick: one that does not stand on a full block, a thin floor, a
 /// half block, granular fill packed to the top, a solid entity or a mover, falls. Entities are
-/// looked at when something around them changes, so one that a level hangs in the air stays
-/// there. Entities mounted on faces do not fall.
+/// looked at when they are put down or something next to them changes: one put into the air
+/// falls, but one that hung there before falling was switched on stays until its surroundings
+/// change. Entities mounted on faces do not fall.
 ///
 /// Runs as the system "falling" in <see cref="StepPhase.AfterAgents"/> at order 20, after the
 /// movers. In turn-based mode a fall is an action: time runs until it is over.
@@ -65,6 +66,8 @@ public sealed partial class FallSim
         _sim = sim;
         sim.World.Changed += Look;
         sim.World.Entities.BlockingChanged += Look;
+        sim.World.Entities.Added += Placed;
+        sim.World.Entities.Moved += Placed;
         sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, Step);
     }
 
@@ -126,6 +129,11 @@ public sealed partial class FallSim
     {
         if (!_enabled || World.Entities.Count == 0) return;
         if (World.Entities.At(c).Count > 0 || World.Entities.At(c + Int3.Up).Count > 0) _look.Add(c);
+    }
+
+    private void Placed(Entity e)
+    {
+        if (_enabled && e.Placement == EntityPlacement.Cells) _look.Add(e.Cell);
     }
 
     private void Step(StepInfo info)
