@@ -101,6 +101,8 @@ public partial class TurnView : Node3D
         sim.TurnStarted += turns.OnTurn;
         sim.TurnEnded += turns.OnTurn;
         sim.AgentsRestored += turns.OnAny;
+        sim.AgentLeft += turns.OnTurn;
+        sim.AgentTakenOut += turns.OnTakenOut;
         sim.World.Changed += turns.OnCell;
         sim.World.Reloaded += turns.OnAny;
         // Doors, and keys that change hands.
@@ -116,6 +118,8 @@ public partial class TurnView : Node3D
         Sim.TurnStarted -= OnTurn;
         Sim.TurnEnded -= OnTurn;
         Sim.AgentsRestored -= OnAny;
+        Sim.AgentLeft -= OnTurn;
+        Sim.AgentTakenOut -= OnTakenOut;
         Sim.World.Changed -= OnCell;
         Sim.World.Reloaded -= OnAny;
         Sim.World.Entities.BlockingChanged -= OnCell;
@@ -126,6 +130,7 @@ public partial class TurnView : Node3D
     // The events only take note; the work is done once per frame, when nobody is acting.
     private void OnMode(TimeMode mode) => _stale = _tell = true;
     private void OnTurn(Agent agent) => _stale = _tell = true;
+    private void OnTakenOut(Agent agent, bool taken) => _stale = _tell = true;
     private void OnAny() => _stale = _tell = true;
     private void OnCell(Int3 cell) => _stale = true;
     private void OnState(Entity e, string key) => _stale = true;

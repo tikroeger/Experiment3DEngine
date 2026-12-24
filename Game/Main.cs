@@ -69,6 +69,7 @@ public partial class Main : Node3D
 
         SpawnParty();
         _sim.AgentsRestored += ShowParty;
+        _sim.AgentLeft += _ => ShowParty();
 
         var layer = new CanvasLayer();
         AddChild(layer);
