@@ -15,6 +15,11 @@ namespace Sim;
 /// </summary>
 public sealed class ThermalSim
 {
+    /// <summary>A registered heat source: see <see cref="SetSource"/>.</summary>
+    /// <param name="TargetC">The temperature in °C the cell is moved towards.</param>
+    /// <param name="MaxStepC">The most it is moved per step, in °C.</param>
+    public readonly record struct HeatSource(Int3 Cell, int TargetC, int MaxStepC);
+
     /// <summary>Smallest difference (1/32 °C) that still moves heat when the proportional flow rounds to nothing.</summary>
     private const int MinFlowDiff = 8;
     /// <summary>Differences from ambient below this (1/32 °C) drain away by one unit a step, so everything ends at ambient exactly.</summary>
@@ -102,6 +107,20 @@ public sealed class ThermalSim
     public int ActiveCount => _front.Count;
 
     public int SourceCount => _sources.Count;
+
+    /// <summary>
+    /// The heat sources as they are now, in a fixed order (by height, then Z, then X), so that
+    /// a view can draw them without keeping a record of its own. A new list on every call.
+    /// </summary>
+    public IReadOnlyList<HeatSource> Sources
+    {
+        get
+        {
+            var list = new List<HeatSource>(_sources.Count);
+            foreach (var (key, source) in _sources) list.Add(new HeatSource(CellKey.Unpack(key), source.TargetC, source.MaxStepC));
+            return list;
+        }
+    }
 
     /// <summary>
     /// Fill, in units of the material that melted, that was removed because less than one
