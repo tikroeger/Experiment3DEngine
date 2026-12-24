@@ -176,3 +176,6 @@ crowd.Sort();
 Report("20 agents walking for 20 s", crowd.Sum(), $"per tick: mean {crowd.Average():0.000}, worst {crowd[^1]:0.00} ms");
 
 Console.WriteLine($"\nmemory: {GC.GetTotalMemory(true) / (1024 * 1024)} MB managed");
+
+// --- computer-controlled agents ---
+NpcBench.Run();

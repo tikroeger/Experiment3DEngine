@@ -151,6 +151,14 @@ public static class Nav
             Portal(w, a, b, mover, out float c, out int p) && c == 0 && p == 0;
     }
 
+    /// <summary>
+    /// True if no entity at all stands between two neighbouring cells: nothing that would
+    /// have to be opened first. For reaching and touching, where a closed door is in the way
+    /// even though one could walk through it.
+    /// </summary>
+    internal static bool Unobstructed(World w, Int3 a, Int3 b) =>
+        w.Blockers == null || (Portal(w, a, b, null, out float cost, out int points) && cost == 0 && points == 0);
+
     /// <summary>Action points for an orthogonal step onto clear ground in turn-based mode.</summary>
     public const int OrthogonalStepPoints = 2;
     /// <summary>Action points for a diagonal step onto clear ground: one and a half orthogonal steps.</summary>
@@ -284,7 +292,7 @@ public static class Nav
     /// The standable cells closest to <paramref name="around"/> by walking distance,
     /// nearest first, starting with the cell itself. Used to spread a group around a destination.
     /// </summary>
-    public static List<Int3> NearbyStandable(World w, Int3 around, int count, int wadeBonus = 0)
+    public static List<Int3> NearbyStandable(World w, Int3 around, int count, int wadeBonus = 0, Agent? mover = null)
     {
         var result = new List<Int3>(count);
         if (count <= 0 || !IsStandable(w, around, wadeBonus: wadeBonus)) return result;
@@ -297,7 +305,7 @@ public static class Nav
         {
             var c = queue.Dequeue();
             result.Add(c);
-            Neighbours(w, c, neighbours, wadeBonus: wadeBonus);
+            Neighbours(w, c, neighbours, wadeBonus: wadeBonus, mover: mover);
             foreach (var (n, _) in neighbours)
                 if (seen.Add(n)) queue.Enqueue(n);
         }

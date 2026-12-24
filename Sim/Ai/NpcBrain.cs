@@ -1,0 +1,452 @@
+namespace Sim.Ai;
+
+/// <summary>How worked up an NPC is. Games hang music, icons and rules on changes of it.</summary>
+public enum AlertLevel
+{
+    /// <summary>Nothing noticed.</summary>
+    Calm,
+    /// <summary>Heard or glimpsed something and wants to know what.</summary>
+    Suspicious,
+    /// <summary>Knows of an enemy.</summary>
+    Alert,
+}
+
+/// <summary>What became of a request to walk somewhere.</summary>
+public enum MoveStatus
+{
+    /// <summary>Standing on the cell.</summary>
+    Arrived,
+    /// <summary>On the way.</summary>
+    Moving,
+    /// <summary>Not walking yet: waiting for a path search, or (turn-based) out of action points.</summary>
+    Pending,
+    /// <summary>There is no route, or (turn-based) somebody else holds the cell.</summary>
+    Failed,
+}
+
+public enum InterestKind : byte
+{
+    Noise,
+    Glimpse,
+}
+
+/// <summary>A place an NPC wants to have a look at.</summary>
+public sealed record Interest(Int3 Cell, InterestKind Kind, Agent? Source, int Serial);
+
+/// <summary>Tuning of one NPC's eyes and ears.</summary>
+public sealed record SenseConfig
+{
+    public static readonly SenseConfig Default = new();
+
+    /// <summary>Width of the view wedge, radians.</summary>
+    public double FovRadians { get; init; } = 110 * Math.PI / 180;
+    /// <summary>How far the NPC sees, metres.</summary>
+    public double ViewRange { get; init; } = 14;
+    /// <summary>Within this distance an enemy in plain view is noticed whichever way the NPC faces. 0 turns it off.</summary>
+    public double ProximityRange { get; init; } = 1.5;
+    /// <summary>Awareness gained per second at noticeability 1 (awareness runs from 0 to 1).</summary>
+    public double AwarenessGain { get; init; } = 2;
+    /// <summary>Awareness lost per second while the target is out of sight.</summary>
+    public double AwarenessDecay { get; init; } = 0.25;
+    /// <summary>Awareness at which the NPC becomes suspicious and goes to look.</summary>
+    public double SuspiciousAt { get; init; } = 0.4;
+    /// <summary>A noise must arrive louder than this to be heard.</summary>
+    public double HearingThreshold { get; init; }
+    /// <summary>Seconds after which a known enemy that was not seen again is forgotten, if no behaviour gave up earlier.</summary>
+    public double MemorySeconds { get; init; } = 30;
+}
+
+/// <summary>What an NPC knows about one other agent.</summary>
+public sealed class Percept
+{
+    internal Percept(Agent target) => Target = target;
+
+    public Agent Target { get; }
+    /// <summary>0 (unnoticed) to 1 (recognised). Fills with noticeability while in view, drains out of view.</summary>
+    public double Awareness { get; internal set; }
+    /// <summary>In view at the last look.</summary>
+    public bool Visible { get; internal set; }
+    /// <summary>Recognised as an enemy: awareness reached 1, or an ally raised the alarm. Stays until forgotten.</summary>
+    public bool Detected { get; internal set; }
+    /// <summary>Where the target was when last seen (or reported).</summary>
+    public Int3 LastKnownCell { get; internal set; }
+    /// <summary><see cref="NpcDirector.Clock"/> at that moment.</summary>
+    public long LastSeen { get; internal set; }
+}
+
+/// <summary>
+/// A kind of NPC as data: its senses and the behaviours its brain chooses between.
+/// The behaviours listed are templates; every NPC gets its own copies.
+/// </summary>
+public sealed record NpcArchetype
+{
+    public string Name { get; init; } = "npc";
+    public SenseConfig Senses { get; init; } = SenseConfig.Default;
+    public IReadOnlyList<Behaviour> Behaviours { get; init; } = Array.Empty<Behaviour>();
+    /// <summary>On recognising an enemy by sight the NPC shouts this loud (metres of reach) to alert allies. 0: stays quiet.</summary>
+    public double ShoutLoudness { get; init; }
+    /// <summary>Real time: the NPC looks and thinks once every this many ticks.</summary>
+    public int ThinkInterval { get; init; } = 6;
+    /// <summary>Turn-based: how many seconds of waiting, looking and searching one of its turns stands for.</summary>
+    public double TurnSeconds { get; init; } = 2;
+}
+
+/// <summary>
+/// One NPC's mind: what it perceives, how alert it is and which behaviour is running.
+/// Behaviours act through it (<see cref="MoveTo"/>, <see cref="Face"/>, …) and never order the agent directly.
+/// </summary>
+public sealed partial class NpcBrain
+{
+    private readonly List<Behaviour> _behaviours = new();
+    private readonly List<Percept> _percepts = new();
+    private int _interestSerial;
+
+    private Int3? _moveGoal;
+    internal bool MovePending, MoveQueued;
+    private bool _moveFailed;
+    private long _moveFailedAt;
+
+    internal NpcBrain(NpcDirector director, Agent agent, NpcArchetype archetype)
+    {
+        Director = director;
+        Agent = agent;
+        Archetype = archetype;
+        foreach (var b in archetype.Behaviours) _behaviours.Add(b.Instantiate());
+    }
+
+    public NpcDirector Director { get; }
+    public Agent Agent { get; }
+    public NpcArchetype Archetype { get; }
+    public Simulation Sim => Director.Sim;
+    public World World => Director.Sim.World;
+    public SenseConfig Senses => Archetype.Senses;
+
+    /// <summary>Set to false to take the NPC out of the brain's hands (a cutscene, a stun).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Is this brain in charge? Never for an agent on the player's team.</summary>
+    public bool Driven => Enabled && Agent.Team != Factions.Player;
+
+    public IReadOnlyList<Behaviour> Behaviours => _behaviours;
+    /// <summary>The behaviour that ran at the last think.</summary>
+    public Behaviour? Current { get; private set; }
+    public AlertLevel Alert { get; internal set; }
+
+    public IReadOnlyList<Percept> Percepts => _percepts;
+    /// <summary>The recognised enemy the NPC is concerned with, if any.</summary>
+    public Percept? Threat { get; private set; }
+    /// <summary>The place the NPC wants to look at, if any.</summary>
+    public Interest? Interest { get; private set; }
+
+    public T? Behaviour<T>() where T : Behaviour
+    {
+        foreach (var b in _behaviours)
+            if (b is T t) return t;
+        return null;
+    }
+
+    public Percept? PerceptOf(Agent target)
+    {
+        foreach (var p in _percepts)
+            if (p.Target == target) return p;
+        return null;
+    }
+
+    public double AwarenessOf(Agent target) => PerceptOf(target)?.Awareness ?? 0;
+
+    /// <summary>Gives the NPC somewhere to look. Has no effect while it knows of an enemy.</summary>
+    public void SetInterest(Int3 cell, InterestKind kind, Agent? source = null)
+    {
+        if (Threat != null) return;
+        if (Interest is { } i && i.Cell == cell && i.Kind == kind) return;
+        Interest = new Interest(cell, kind, source, ++_interestSerial);
+    }
+
+    public void ClearInterest() => Interest = null;
+
+    /// <summary>Makes a recognised enemy known to the NPC without it having seen them (an alarm, a script).</summary>
+    public void Reveal(Agent target, Int3 lastKnownCell)
+    {
+        if (target == Agent) return;
+        var p = PerceptOf(target);
+        if (p == null) _percepts.Add(p = new Percept(target));
+        if (p.Visible) return;
+        p.Detected = true;
+        p.LastKnownCell = lastKnownCell;
+        p.LastSeen = Director.Clock;
+        Interest = null;
+        PickThreat();
+    }
+
+    /// <summary>Drops everything known about a target; the NPC calms down if that was its only worry.</summary>
+    public void Forget(Agent target)
+    {
+        var p = PerceptOf(target);
+        if (p == null) return;
+        _percepts.Remove(p);
+        bool known = p.Detected;
+        if (Threat == p) Threat = null;
+        PickThreat();
+        if (known) Director.RaiseGaveUp(Agent, target);
+    }
+
+    // ---- acting ----
+
+    /// <summary>
+    /// Asks to walk to a cell and says how that is going. Meant to be called at every think for
+    /// as long as the NPC should be heading there: repeating a request costs nothing. Path
+    /// searches are rationed by the director in real time; in turn-based mode the order is given
+    /// at once and reaches as far as the action points allow.
+    /// </summary>
+    public MoveStatus MoveTo(Int3 goal)
+    {
+        var agent = Agent;
+        if (agent.Cell == goal && !agent.Moving)
+        {
+            CancelMove();
+            return MoveStatus.Arrived;
+        }
+
+        bool turns = Sim.Mode == TimeMode.TurnBased;
+        if (_moveGoal == goal && !turns)
+        {
+            if (_moveFailed)
+            {
+                if (Director.Clock - _moveFailedAt < NpcDirector.RetryTicks) return MoveStatus.Failed;
+            }
+            else if (MovePending) return MoveStatus.Pending;
+            else if (agent.Moving && agent.Goal == goal) return MoveStatus.Moving;
+        }
+
+        _moveGoal = goal;
+        _moveFailed = false;
+        if (turns)
+        {
+            if (Sim.ActiveAgent != agent) return MoveStatus.Pending;
+            if (agent.Moving && agent.Goal == goal) return MoveStatus.Moving;
+            Director.PathSearches++;
+            if (Sim.OrderMove(agent, goal)) return agent.Moving ? MoveStatus.Moving : MoveStatus.Pending;
+            return Sim.PathCost(agent, goal) == null ? MoveStatus.Failed : MoveStatus.Pending;
+        }
+
+        MovePending = true;
+        Director.QueueMove(this);
+        return MoveStatus.Pending;
+    }
+
+    /// <summary>Carries out a queued request; called by the director within its path budget.</summary>
+    internal void ExecuteMove()
+    {
+        MovePending = false;
+        if (_moveGoal is not { } goal) return;
+        if (!Sim.OrderMove(Agent, goal, Director.PathBudget(Agent, goal)))
+        {
+            _moveFailed = true;
+            _moveFailedAt = Director.Clock;
+        }
+    }
+
+    internal void CancelMove()
+    {
+        MovePending = false;
+        _moveGoal = null;
+        _moveFailed = false;
+    }
+
+    /// <summary>Stops walking (after the step in progress) and drops any request.</summary>
+    public void StopMoving()
+    {
+        CancelMove();
+        if (Agent.Moving) Sim.Stop(Agent);
+    }
+
+    /// <summary>Turns to a heading (radians, 0 faces +Z). Ignored while walking, which sets the facing itself.</summary>
+    public void Face(double facing)
+    {
+        if (!Agent.Moving) Agent.Facing = Math.IEEERemainder(facing, 2 * Math.PI);
+    }
+
+    public void FaceTowards(double x, double z)
+    {
+        double dx = x - Agent.X, dz = z - Agent.Z;
+        if (dx * dx + dz * dz > 1e-8) Face(Math.Atan2(dx, dz));
+    }
+
+    public void FaceCell(Int3 cell) => FaceTowards(cell.X + 0.5, cell.Z + 0.5);
+
+    /// <summary>Deterministic random number in [0, bound), from the director's seeded generator.</summary>
+    public int Random(int bound) => Director.NextRandom(bound);
+    /// <summary>Deterministic random number in [0, 1).</summary>
+    public double RandomDouble() => Director.NextDouble();
+
+    /// <summary>A random standable cell within <paramref name="radius"/> cells (a square) of a cell, or null if a few tries found none.</summary>
+    public Int3? RandomCellNear(Int3 centre, int radius)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            int x = centre.X + Random(2 * radius + 1) - radius;
+            int z = centre.Z + Random(2 * radius + 1) - radius;
+            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus) is { } c
+                && Math.Abs(c.X - centre.X) <= radius && Math.Abs(c.Z - centre.Z) <= radius) return c;
+        }
+        return null;
+    }
+
+    public double DistanceTo(Agent other)
+    {
+        double dx = other.X - Agent.X, dy = other.Y - Agent.Y, dz = other.Z - Agent.Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    public double DistanceTo(Int3 cell)
+    {
+        double dx = cell.X + 0.5 - Agent.X, dy = cell.Y - Agent.Y, dz = cell.Z + 0.5 - Agent.Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // ---- sensing ----
+
+    /// <summary>
+    /// How noticeable another agent is to this NPC right now, 0 to 1: inside the view wedge (or
+    /// very close), with a clear line to its head or body, scaled by distance and by the light it stands in.
+    /// </summary>
+    public double NoticeabilityOf(Agent other)
+    {
+        var cfg = Senses;
+        var me = Agent;
+        var eye = Perception.EyePosition(me);
+        double dx = other.X - me.X, dy = other.Y - me.Y, dz = other.Z - me.Z;
+        double d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
+        double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;
+
+        var head = new Vec3d(other.X, other.Y + Perception.EyeHeight, other.Z);
+        if (!Perception.InViewCone(eye, me.Facing, fov, cfg.ViewRange, head)) return 0;
+        var seen = head;
+        if (!Perception.HasLineOfSight(World, eye, head))
+        {
+            seen = new Vec3d(other.X, other.Y + 0.8, other.Z);
+            if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
+        }
+        byte light = Director.Light?.LightAt(seen.Cell) ?? 255;
+        return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light);
+    }
+
+    /// <summary>Looks around: updates what is known about every enemy. <paramref name="dt"/> is the time since the last look.</summary>
+    internal void Sense(double dt)
+    {
+        var cfg = Senses;
+        var me = Agent;
+        var factions = Sim.Factions;
+        var agents = Sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var other = agents[i];
+            if (other == me || other.Team == me.Team || factions.Get(me.Team, other.Team) != Relation.Hostile) continue;
+            var p = PerceptOf(other);
+            double n = NoticeabilityOf(other);
+            if (n > 0)
+            {
+                if (p == null) _percepts.Add(p = new Percept(other));
+                p.Visible = true;
+                p.LastKnownCell = other.Cell;
+                p.LastSeen = Director.Clock;
+                if (p.Detected) p.Awareness = 1;
+                else
+                {
+                    p.Awareness = Math.Min(1, p.Awareness + n * cfg.AwarenessGain * dt);
+                    if (p.Awareness >= 1)
+                    {
+                        p.Detected = true;
+                        Interest = null;
+                        PickThreat();
+                        Director.RaiseSpotted(me, other);
+                        if (Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
+                    }
+                    else if (p.Awareness >= cfg.SuspiciousAt) SetInterest(other.Cell, InterestKind.Glimpse, other);
+                }
+            }
+            else if (p != null)
+            {
+                if (p.Visible)
+                {
+                    p.Visible = false;
+                    if (p.Detected) Director.RaiseLost(me, other);
+                }
+                p.Awareness = Math.Max(0, p.Awareness - cfg.AwarenessDecay * dt);
+            }
+        }
+
+        for (int i = _percepts.Count - 1; i >= 0; i--)
+        {
+            var p = _percepts[i];
+            if (p.Visible) continue;
+            if (!p.Detected && p.Awareness <= 0) _percepts.RemoveAt(i);
+            else if (p.Detected && (Director.Clock - p.LastSeen) * Simulation.TickSeconds > cfg.MemorySeconds) Forget(p.Target);
+        }
+        PickThreat();
+    }
+
+    /// <summary>Keeps the current threat unless it is gone or out of sight while another enemy is in view; then the nearest.</summary>
+    private void PickThreat()
+    {
+        if (Threat is { } current && (!current.Detected || !_percepts.Contains(current))) Threat = null;
+        Percept? best = Threat;
+        foreach (var p in _percepts)
+        {
+            if (!p.Detected || p == best) continue;
+            if (best == null) { best = p; continue; }
+            if (p.Visible != best.Visible)
+            {
+                if (p.Visible) best = p;
+                continue;
+            }
+            if (best == Threat) continue; // no better than what it is already after
+            double dp = DistanceTo(p.LastKnownCell), db = DistanceTo(best.LastKnownCell);
+            if (dp < db || (dp == db && p.Target.Id < best.Target.Id)) best = p;
+        }
+        Threat = best;
+    }
+
+    internal void Hear(in Noise noise, double loudness)
+    {
+        Director.RaiseHeard(Agent, noise, loudness);
+        var cell = noise.About ?? noise.Position.Cell;
+        if (noise.Kind == NoiseKind.Alarm && noise.Subject is { } subject) Reveal(subject, cell);
+        else SetInterest(cell, InterestKind.Noise, noise.Source);
+    }
+
+    // ---- deciding ----
+
+    /// <summary>Picks the behaviour with the highest score (the earlier one on a tie) and runs it.</summary>
+    internal void Think(double dt)
+    {
+        Behaviour? best = null;
+        double bestScore = 0;
+        foreach (var b in _behaviours)
+        {
+            double s = b.Score(this);
+            if (s > bestScore) (best, bestScore) = (b, s);
+        }
+
+        if (best != Current)
+        {
+            var old = Current;
+            old?.Exit(this);
+            StopMoving();
+            Current = best;
+            best?.Enter(this);
+            Director.RaiseBehaviourChanged(Agent, old, best);
+        }
+        Current?.Update(this, dt);
+    }
+
+    internal AlertLevel ComputeAlert()
+    {
+        if (Threat != null) return AlertLevel.Alert;
+        if (Interest != null) return AlertLevel.Suspicious;
+        foreach (var p in _percepts)
+            if (p.Awareness >= Senses.SuspiciousAt) return AlertLevel.Suspicious;
+        return AlertLevel.Calm;
+    }
+}

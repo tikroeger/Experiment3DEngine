@@ -70,6 +70,11 @@ public sealed class Agent
 
     /// <summary>How many cells away a scoop can be thrown, 1 to <see cref="Simulation.MaxThrowReach"/>.</summary>
     public int ThrowReach { get; set; } = 2;
+
+    /// <summary>The faction the agent belongs to (see <see cref="Ai.Factions"/>); 0 is the player's.</summary>
+    public int Team { get; set; }
+    /// <summary>How far the agent's footsteps carry, in metres of sound reach; 0 walks silently. Only heard where NPCs are enabled.</summary>
+    public double FootstepLoudness { get; set; } = 5;
 }
 
 /// <summary>One fill material falling from the sky.</summary>
@@ -185,11 +190,15 @@ public sealed partial class Simulation
         agent.Z = cell.Z + 0.5;
     }
 
-    /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
-    public bool OrderMove(Agent agent, Int3 goal)
+    /// <summary>
+    /// Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.
+    /// <paramref name="maxExpanded"/> limits how many cells the real-time search may look at
+    /// before giving up; turn-based orders are not affected by it.
+    /// </summary>
+    public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus, mover: agent);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return false;
         agent.Work = null;
         Follow(agent, path);
@@ -316,13 +325,14 @@ public sealed partial class Simulation
         int moved = 0;
         foreach (var agent in ordered)
         {
-            if (!spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            // With doors about, what is near depends on who has which key: no sharing of lists then.
+            if (World.Blockers != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
             {
                 Int3? around = goal;
                 if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
                     around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
                 // Enough for everybody, in case the others took the nearer ones.
-                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus) : new List<Int3>();
+                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus, agent) : new List<Int3>();
                 spotsFor[agent.WadeBonus] = spots;
             }
             foreach (var spot in spots)
@@ -366,6 +376,7 @@ public sealed partial class Simulation
             StepAgent(agent);
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
         }
+        _npcs?.Step(!turnBased || acting);
 
         if (turnBased)
         {

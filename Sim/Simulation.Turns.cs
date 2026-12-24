@@ -103,7 +103,7 @@ public sealed partial class Simulation
         foreach (var agent in displaced)
         {
             var at = RouteStart(agent);
-            var spot = FreeSpotNear(at, c => !claimed.Contains(c), agent.WadeBonus);
+            var spot = FreeSpotNear(at, c => !claimed.Contains(c), agent);
             var path = spot is { } s ? Nav.FindPath(World, at, s, wadeBonus: agent.WadeBonus, mover: agent) : null;
             if (path == null)
             {
@@ -422,7 +422,7 @@ public sealed partial class Simulation
         if (!IsOccupied(agent.Cell, agent)) return;
 
         // Stranded on somebody else's cell: step aside for free.
-        var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent), agent.WadeBonus);
+        var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent), agent);
         if (spot is { } s && Nav.FindPath(World, agent.Cell, s, wadeBonus: agent.WadeBonus, mover: agent) is { Count: > 1 } aside)
         {
             agent.Path = aside;
@@ -433,11 +433,12 @@ public sealed partial class Simulation
     }
 
     /// <summary>The nearest standable cell to a cell, by walking, that passes the test.</summary>
-    private Int3? FreeSpotNear(Int3 around, Func<Int3, bool> free, int wadeBonus)
+    private Int3? FreeSpotNear(Int3 around, Func<Int3, bool> free, Agent mover)
     {
+        int wadeBonus = mover.WadeBonus;
         var origin = Nav.IsStandable(World, around, wadeBonus: wadeBonus) ? around : Nav.SnapToStandable(World, around, wadeBonus: wadeBonus);
         if (origin is not { } o) return null;
-        foreach (var c in Nav.NearbyStandable(World, o, 2 * _agents.Count + 1, wadeBonus))
+        foreach (var c in Nav.NearbyStandable(World, o, 2 * _agents.Count + 1, wadeBonus, mover))
             if (free(c)) return c;
         return null;
     }

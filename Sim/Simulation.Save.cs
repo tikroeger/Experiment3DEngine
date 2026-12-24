@@ -1,6 +1,6 @@
 namespace Sim;
 
-// Agents and the turn-based state are saved with the world as the state block
+// Agents, the factions and the turn-based state are saved with the world as the state block
 // "simulation.agents" (see World.AttachState), so that a loaded save carries on exactly:
 // an agent in mid-step finishes the step, one half-way through opening a chest finishes
 // opening it, and the turn order stands where it stood.
@@ -14,7 +14,7 @@ namespace Sim;
 public sealed partial class Simulation
 {
     internal const string AgentStateKey = "simulation.agents";
-    private const int AgentStateVersion = 1;
+    private const int AgentStateVersion = 2; // 2 adds the factions, and team and footstep loudness per agent
 
     /// <summary>Raised after agents and turn state were replaced by loading a save.</summary>
     public event Action? AgentsRestored;
@@ -29,10 +29,14 @@ public sealed partial class Simulation
         w.Write(_order.Count);
         foreach (var a in _order) w.Write(a.Id);
 
+        Factions.Save(w);
+
         w.Write(_agents.Count);
         foreach (var a in _agents)
         {
             w.Write(a.Name);
+            w.Write(a.Team);
+            w.Write(a.FootstepLoudness);
             w.Write(a.Speed);
             Write(w, a.Cell);
             w.Write(a.X); w.Write(a.Y); w.Write(a.Z);
@@ -84,7 +88,8 @@ public sealed partial class Simulation
 
     private void LoadAgents(BinaryReader r)
     {
-        if (r.ReadInt32() != AgentStateVersion) throw new InvalidDataException("World file has an agent block of an unknown version");
+        int version = r.ReadInt32();
+        if (version is < 1 or > AgentStateVersion) throw new InvalidDataException("World file has an agent block of an unknown version");
         var before = Mode;
 
         Mode = (TimeMode)r.ReadByte();
@@ -92,6 +97,8 @@ public sealed partial class Simulation
         _turnIndex = r.ReadInt32();
         var orderIds = new int[r.ReadInt32()];
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
+
+        if (version >= 2) Factions.Load(r);
 
         int count = r.ReadInt32();
         if (count < 0) throw new InvalidDataException("World file has a corrupt agent block");
@@ -102,6 +109,11 @@ public sealed partial class Simulation
             // An agent the game already holds stays the same object.
             if (id == _agents.Count) _agents.Add(new Agent { Id = id, Name = name });
             var a = _agents[id];
+            if (version >= 2)
+            {
+                a.Team = r.ReadInt32();
+                a.FootstepLoudness = r.ReadDouble();
+            }
 
             a.Speed = r.ReadSingle();
             a.Cell = ReadInt3(r);
