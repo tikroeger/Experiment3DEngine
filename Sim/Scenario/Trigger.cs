@@ -188,7 +188,7 @@ public sealed class TriggerAction
             case ActionKind.SetEntity: case ActionKind.ToggleEntity:
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
             case ActionKind.Tag: case ActionKind.Untag:
-                return Target.Length == 0 ? "a tag needs a name" : Target.StartsWith("team:", StringComparison.Ordinal) ? "\"team:N\" tags follow the agent's team and cannot be set" : null;
+                return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;
         }
     }

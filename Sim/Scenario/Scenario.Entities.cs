@@ -35,6 +35,9 @@ public sealed partial class Scenario
         entities.StateChanged += OnEntityState;
         entities.Moved += OnEntityMoved;
         entities.Removed += e => PostEntity(e, "removed", -1, 1, null);
+        // Taken out or brought back: the built-in tag "present" changes, told like any tag (lost: value 0).
+        Sim.AgentTakenOut += (agent, taken) =>
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, taken ? 0 : 1, taken ? 1 : 0));
         Sim.Interacted += (agent, e, verb) =>
         {
             if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));

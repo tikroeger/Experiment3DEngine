@@ -342,9 +342,22 @@ public sealed partial class Scenario : INames
 
     internal bool CallCondition(string name, string? arg) => _conditions.TryGetValue(name, out var test) && test(this, Current, arg);
 
-    /// <summary>Does an agent carry a tag? "team:N" is a tag every agent of team N has.</summary>
+    /// <summary>The tag every agent has that is in play and not taken out (<see cref="Simulation.TakeOut"/>).</summary>
+    public const string PresentTag = "present";
+
+    /// <summary>Why a game cannot set or remove this tag, if it is one the scenario keeps itself; otherwise null.</summary>
+    internal static string? BuiltInTagProblem(string tag) =>
+        tag.StartsWith("team:", StringComparison.Ordinal) ? "\"team:N\" tags follow the agent's team and cannot be set"
+        : tag == PresentTag ? "the tag \"present\" follows Simulation.TakeOut and BringBack and cannot be set"
+        : null;
+
+    /// <summary>
+    /// Does an agent carry a tag? "team:N" is a tag every agent of team N has, "present" one
+    /// that every agent has who is in play and not taken out.
+    /// </summary>
     public bool HasTag(Agent agent, string tag)
     {
+        if (tag == PresentTag) return agent.Present;
         if (tag.StartsWith("team:", StringComparison.Ordinal))
             return int.TryParse(tag.AsSpan(5), out int team) && agent.Team == team;
         return State.IsTagged(agent.Id, tag);
