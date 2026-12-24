@@ -32,6 +32,7 @@ public partial class HeatView : Node3D
     {
         _world = world;
         _cutFrom = cutFrom;
+        IsoCamera.IgnoreHeight(this);
         _cubes = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,

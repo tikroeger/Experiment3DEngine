@@ -96,6 +96,7 @@ public partial class GasView : Node3D
         _world = world;
         _cutFrom = cutFrom;
         _sun = sun;
+        IsoCamera.IgnoreHeight(this);
         _shader = GD.Load<Shader>("res://gas.gdshader");
         _box = new BoxMesh { Size = Vector3.One };
         for (int z = 0; z < Side; z++)

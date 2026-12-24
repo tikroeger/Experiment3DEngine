@@ -35,6 +35,7 @@ public partial class AgentView : Node3D
         var view = new AgentView { Agent = agent, Name = agent.Name, _world = world };
         view._figure = CharacterModel.Create(outfit ?? Outfits.Plain(color), agent.Id);
         view.AddChild(view._figure);
+        IsoCamera.IgnoreHeight(view);
 
         var ringMaterial = new StandardMaterial3D
         {

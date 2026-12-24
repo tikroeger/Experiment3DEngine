@@ -30,7 +30,7 @@ public partial class IsoCamera : Camera3D
     private double _measureIn;
     private const double MeasureInterval = 0.25;
     /// <summary>Room for things that rise or appear between two measurements.</summary>
-    private const float HeightMargin = 2f;
+    private const float HeightMargin = 3f;
 
     public override void _Ready()
     {
@@ -144,19 +144,36 @@ public partial class IsoCamera : Camera3D
         Far = Distance + Mathf.Max(step, Mathf.Ceil(far / step) * step);
     }
 
-    /// <summary>Finds the height range of all meshes in the scene, hidden ones included.</summary>
+    /// <summary>
+    /// Finds the height range of all meshes in the scene, hidden ones included. Effects and
+    /// characters are left out: see <see cref="IgnoreHeight"/>.
+    /// </summary>
     private void MeasureScene()
     {
         _measureIn = MeasureInterval;
         float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
-        foreach (var node in GetTree().Root.FindChildren("*", nameof(GeometryInstance3D), true, false))
-        {
-            if (node is WeatherView or GpuParticles3D) continue; // fills the view, not part of the scene
-            var visual = (GeometryInstance3D)node;
-            var box = visual.GlobalTransform * visual.GetAabb();
-            bottom = Mathf.Min(bottom, box.Position.Y);
-            top = Mathf.Max(top, box.End.Y);
-        }
+        Measure(GetTree().Root);
         if (bottom <= top) (_bottom, _top) = (bottom, top);
+
+        void Measure(Node node)
+        {
+            if (node is GpuParticles3D || node.IsInGroup(IgnoredGroup)) return;
+            if (node is GeometryInstance3D visual)
+            {
+                var box = visual.GlobalTransform * visual.GetAabb();
+                bottom = Mathf.Min(bottom, box.Position.Y);
+                top = Mathf.Max(top, box.End.Y);
+            }
+            for (int i = 0, n = node.GetChildCount(); i < n; i++) Measure(node.GetChild(i));
+        }
     }
+
+    private static readonly StringName IgnoredGroup = "camera_ignores_height";
+
+    /// <summary>
+    /// Leaves a node and everything below it out of the measured height of the scene. For effects
+    /// whose box is much larger than what they show, which would make shadows coarser, and for
+    /// characters, which have many meshes and never stand more than the margin above the ground.
+    /// </summary>
+    public static void IgnoreHeight(Node node) => node.AddToGroup(IgnoredGroup);
 }
