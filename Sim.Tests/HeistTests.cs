@@ -28,6 +28,25 @@ public class HeistTests
 
     private static void Put(HeistGame game, CrewMember who, int x, int y, int z) => game.Sim.Teleport(who.Agent, new Int3(x, y, z));
 
+    /// <summary>Ends the turn of whoever of the crew has it.</summary>
+    private static void PassCrewTurn(HeistGame game)
+    {
+        if (game.Sim.Mode == TimeMode.TurnBased && game.MemberOf(game.Sim.ActiveAgent) != null && !game.Sim.ActionInProgress) game.Sim.EndTurn();
+    }
+
+    /// <summary>Has somebody caught for good: always back into the arms of the guard on the ground floor.</summary>
+    private static void Catch(HeistGame game, CrewMember who)
+    {
+        for (int i = 0; i < 60 * 400 && !who.Caught; i++)
+        {
+            PassCrewTurn(game);
+            var guard = game.Guards.First();
+            if (i % 120 == 0) Put(game, who, guard.Cell.X + 1, 1, guard.Cell.Z);
+            game.Step();
+        }
+        Assert.True(who.Caught);
+    }
+
     /// <summary>Does something the way a click does it, and waits until it is done.</summary>
     private static void Do(HeistGame game, CrewMember who, string thing, string verb)
     {
@@ -326,6 +345,33 @@ public class HeistTests
         Assert.Equal(power, loudest >= HeistGame.BellLoudness);
         Assert.Equal(power, game.Alarm > 10);
         Assert.Equal(ObjectiveState.Done, game.Story.Objectives["get_crown"].State);
+    }
+
+    /// <summary>Taken in the dark, dropped by whoever is caught with it, and picked up again when the light is back: the wire is on the case.</summary>
+    [Fact]
+    public void TheBellRingsForTheCaseAndNotForACrownOnTheFloor()
+    {
+        var game = new HeistGame();
+        double loudest = 0;
+        var odile = Odile(game);
+        game.Find("fuse_box").Set(StateKeys.On, false);
+        Put(game, odile, 14, 4, 21);
+        Do(game, odile, "crown_case", HeistVerbs.Pick);
+        Do(game, odile, "crown", VerbNames.Take);
+        Catch(game, odile);
+        Assert.Equal(EntityPlacement.Cells, game.Find("crown").Placement);
+        Assert.True(RunUntil(game, () =>
+        {
+            PassCrewTurn(game);
+            return game.Find("fuse_box").IsOn && game.Sim.Mode == TimeMode.RealTime;
+        }, 300), "no guard put the fuses back in");
+
+        game.Sim.NoiseEmitted += n => loudest = Math.Max(loudest, n.Loudness);
+        var at = game.Find("crown").Cell;
+        Put(game, Bram(game), at.X, at.Y, at.Z);
+        Do(game, Bram(game), "crown", VerbNames.Take);
+        Assert.Contains(game.Find("crown"), game.LootOf(Bram(game)));
+        Assert.True(loudest < HeistGame.BellLoudness, "the bell in the strongroom rings");
     }
 
     [Fact]

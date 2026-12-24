@@ -26,7 +26,8 @@
     { "name": "crown_taken", "on": { "entity": "crown", "state": "placement", "becomes": "held" }, "once": true,
       "do": [ { "objective": "get_crown", "state": "done" }, { "objective": "get_key", "state": "done" },
               { "call": "say", "arg": "The Comet Crown! Now back to the van with it." } ] },
-    { "name": "crown_alarm", "on": { "entity": "crown", "state": "placement", "becomes": "held" }, "if": "power", "once": true, "priority": 5,
+    // The wire is on the case: it rings when what the case shows changes, not for a crown picked up from the floor.
+    { "name": "crown_alarm", "on": { "entity": "crown_case", "state": "shows" }, "if": "power", "once": true, "priority": 5,
       "do": [ { "call": "ring", "arg": "crown_case" }, { "call": "alarm", "arg": "20" },
               { "call": "say", "arg": "A bell! The case was wired. Cutting the power first would have kept it quiet." } ] },
     { "name": "opal_taken", "on": { "entity": "opal", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Tide Opal is yours." } ] },
