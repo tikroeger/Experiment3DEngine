@@ -25,14 +25,14 @@ public sealed class SnowDayGame
 {
     public const int MorningStart = 6 * 60 + 30, WorkStart = 8 * 60, WorkEnd = 17 * 60, TooLate = 12 * 60;
     /// <summary>Game minutes that pass per real second.</summary>
-    public const double MinutesPerSecond = 1.0;
+    public const double MinutesPerSecond = 0.8;
     public const int WagePerHour = 10, Upkeep = 30;
-    public const double ScoopEnergy = 2, RestPerMinute = 0.5, ScoopSeconds = 0.8;
+    public const double ScoopEnergy = 4, RestPerMinute = 1.2, ScoopSeconds = 1.6;
 
-    public static readonly int[] ShovelSizes = { 70, 110, 160, 230 };
-    public static readonly int[] ShovelCosts = { 0, 60, 140, 280 };
+    public static readonly int[] ShovelSizes = { 60, 75, 95, 120 };
+    public static readonly int[] ShovelCosts = { 0, 60, 180, 320 };
     public static readonly int[] ThermosEnergy = { 100, 140, 180 };
-    public static readonly int[] ThermosCosts = { 0, 70, 150 };
+    public static readonly int[] ThermosCosts = { 0, 90, 180 };
 
     private readonly ushort _snow;
 
@@ -135,8 +135,17 @@ public sealed class SnowDayGame
         Phase = Phase.Morning;
     }
 
-    /// <summary>Average depth of one night's snowfall, in 1/255 of a cell: more every day.</summary>
-    public static int NightlySnow(int day) => Math.Min(240, 100 + 15 * day);
+    /// <summary>
+    /// Average depth of one night's snowfall, in 1/255 of a cell: more every day, up to a limit.
+    /// Kept below a full cell: in much deeper snow the banks beside the path are as steep as
+    /// they can get, and every scoop thrown onto them slides straight back.
+    /// </summary>
+    public static int NightlySnow(int day) => Math.Min(195, 130 + 12 * day);
+
+    /// <summary>Percentage of the old snow's depth that is left the next morning.</summary>
+    private const int OldSnowKept = 10;
+    /// <summary>Depth of the ridge the plough throws onto the pavement, in 1/255 of a cell.</summary>
+    private const int PloughRidge = 90;
 
     /// <summary>
     /// What happens while Dad sleeps: old snow sags, new snow falls unevenly, and the
@@ -144,7 +153,7 @@ public sealed class SnowDayGame
     /// </summary>
     private void Overnight()
     {
-        // Old snow thaws and sags during the day: about a third of its depth is left.
+        // Old snow thaws and sags during the day: only a little of its depth is left.
         var old = new List<(Int3, byte)>();
         foreach (var (cc, chunk) in World.Chunks)
         {
@@ -155,7 +164,7 @@ public sealed class SnowDayGame
                 old.Add((new Int3((cc.X << Chunk.Bits) + lx, (cc.Y << Chunk.Bits) + ly, (cc.Z << Chunk.Bits) + lz), chunk.FillAmt[i]));
             }
         }
-        foreach (var (cell, amt) in old) World.SetFill(cell, _snow, (byte)(amt * 35 / 100));
+        foreach (var (cell, amt) in old) World.SetFill(cell, _snow, (byte)(amt * OldSnowKept / 100));
         Settle();
 
         // New snow, in gentle drifts that differ from day to day.
@@ -174,7 +183,7 @@ public sealed class SnowDayGame
             for (int z = SnowLevel.RoadZ0; z <= SnowLevel.RoadZ1; z++)
             for (int y = 1; y <= 3; y++)
                 World.SetFill(new Int3(x, y, z), 0, 0);
-            Sim.Materials.Deposit(x, SnowLevel.PavementZ, top, _snow, 110);
+            Sim.Materials.Deposit(x, SnowLevel.PavementZ, top, _snow, PloughRidge);
         }
         Settle();
     }
