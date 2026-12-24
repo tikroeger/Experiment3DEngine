@@ -35,6 +35,36 @@ public sealed class ThermalSim
         world.Changed += OnWorldChanged;
         world.TemperatureChanged += Wake;
         world.Reloaded += WakeAll;
+        WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
+        world.AttachState("thermal", SaveState, LoadState);
+    }
+
+    // Clock, counters, work list and sources: with these a loaded world carries on exactly
+    // as the saved one would have.
+    private void SaveState(BinaryWriter w)
+    {
+        w.Write(_tick);
+        w.Write(RemainderLost);
+        w.Write(Evaporated);
+        ActiveFront.Write(w, _front.Snapshot());
+        w.Write(_sources.Count);
+        foreach (var (key, source) in _sources)
+        {
+            w.Write(key);
+            w.Write(source.TargetC);
+            w.Write(source.MaxStepC);
+        }
+    }
+
+    private void LoadState(BinaryReader r)
+    {
+        _tick = r.ReadInt64();
+        RemainderLost = r.ReadInt64();
+        Evaporated = r.ReadInt64();
+        _cursor.Forget();
+        _front.Restore(ActiveFront.Read(r));
+        _sources.Clear();
+        for (int n = r.ReadInt32(); n > 0; n--) _sources[r.ReadInt64()] = (r.ReadInt32(), r.ReadInt32());
     }
 
     /// <summary>Share (in 1/256) of a temperature difference that crosses between two cells of open air per step. At most 127.</summary>
@@ -54,11 +84,73 @@ public sealed class ThermalSim
     /// </summary>
     public long RemainderLost { get; private set; }
 
+    /// <summary>Fill removed by <see cref="MaterialDef.Evaporate"/> rules that name no result, in units of the fill.</summary>
+    public long Evaporated { get; private set; }
+
+    /// <summary>Called for a cell holding gas whose temperature dropped; lets resting steam condense.</summary>
+    internal Action<Int3>? Cooled;
+
+    private int _weatherAmbient = int.MinValue, _weatherMaterials = -1;
+    private bool _weatherActive;
+
+    /// <summary>
+    /// True if the ambient temperature alone melts or evaporates some fill material, so that
+    /// the weather has work to do (see <see cref="WeatherColumn"/>).
+    /// </summary>
+    public bool AmbientChangesFill
+    {
+        get
+        {
+            if (_weatherAmbient != _world.AmbientTemperature || _weatherMaterials != _world.Materials.Count)
+            {
+                _weatherAmbient = _world.AmbientTemperature;
+                _weatherMaterials = _world.Materials.Count;
+                _weatherActive = false;
+                for (ushort id = 1; id < _weatherMaterials; id++)
+                {
+                    var def = _world.Materials[id];
+                    if (def.Kind is not (MaterialKind.Granular or MaterialKind.Liquid)) continue;
+                    _weatherActive |= def.Melt is { } melt && _weatherAmbient > melt.Point;
+                    _weatherActive |= def.Evaporate is { } dry && _weatherAmbient > dry.Point;
+                }
+            }
+            return _weatherActive;
+        }
+    }
+
+    /// <summary>
+    /// Lets the weather act on one column: the highest fill under the open sky, looking down
+    /// from <paramref name="topY"/>, melts or evaporates according to its temperature. Snow
+    /// under a sheet of its own meltwater counts as the surface too. The
+    /// simulation calls this for a few random columns each step and passes in
+    /// <paramref name="steps"/> how many steps that stands for, so the speed of a thaw does
+    /// not depend on how many columns are sampled. Returns true if a cell was found to act on.
+    /// </summary>
+    public bool WeatherColumn(int x, int z, int topY, int steps = 1)
+    {
+        for (int y = topY; y >= MaterialSim.KillY; y--)
+        {
+            var c = new Int3(x, y, z);
+            if (_world.IsFullSolid(c)) return false;
+            var (mat, amt) = _world.GetFill(c);
+            if (amt != 0)
+            {
+                var def = _world.Materials[mat];
+                // Liquid that the weather does nothing to does not shelter what lies under it.
+                if (def.Kind == MaterialKind.Liquid && def.Evaporate == null && def.Melt == null) continue;
+                Convert(c, steps, openSky: true);
+                return true;
+            }
+            if (_world.GetFace(c, Axis.Y) != MaterialTable.Air) return false;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Registers (or replaces) a heat source: every step the cell is moved towards
     /// <paramref name="targetC"/> °C by at most <paramref name="maxStepC"/> °C. A target below
     /// ambient cools. Put a source in an open cell; inside a solid block its heat gets out slowly.
-    /// Sources are not saved with the world; whoever owns the fireplace registers it again.
+    /// Sources are saved with the world; registering one again after loading just replaces it.
     /// </summary>
     public void SetSource(Int3 cell, int targetC, int maxStepC = int.MaxValue)
     {
@@ -167,6 +259,7 @@ public sealed class ThermalSim
         {
             _world.TempOf(chunk)[i] = (short)own;
             _front.MarkChanged(c);
+            if (own < start && chunk.Gas != null) Cooled?.Invoke(c);
         }
 
         if (chunk.FillAmt[i] != 0)
@@ -204,6 +297,7 @@ public sealed class ThermalSim
         if (chunk == null) return; // beyond the world's extent: the heat is gone
         _world.TempOf(chunk)[i] = (short)(other + flow);
         _front.MarkChanged(n);
+        if (flow < 0 && chunk.Gas != null) Cooled?.Invoke(n);
     }
 
     /// <summary>
@@ -213,7 +307,9 @@ public sealed class ThermalSim
     /// snow everywhere when the ambient temperature is above freezing.
     /// Returns true while the fill is beyond a phase point, i.e. while there is more to do.
     /// </summary>
-    public bool ApplyPhaseChange(Int3 c)
+    public bool ApplyPhaseChange(Int3 c) => Convert(c, 1, openSky: false);
+
+    private bool Convert(Int3 c, int steps, bool openSky)
     {
         var (mat, amt) = _world.GetFill(c);
         if (amt == 0) return false;
@@ -223,10 +319,13 @@ public sealed class ThermalSim
         PhaseChange change;
         if (def.Boil is { } boil && temp > boil.Point * World.TemperatureScale) change = boil;
         else if (def.Melt is { } melt && temp > melt.Point * World.TemperatureScale) change = melt;
+        else if (openSky && def.Evaporate is { } dry && temp > dry.Point * World.TemperatureScale) change = dry;
         else return false;
 
-        if (!_world.Materials.TryId(change.Into, out ushort into)) return false;
-        int quanta = PhaseMath.Quanta(temp - change.Point * World.TemperatureScale, change.Rate, c, _tick);
+        bool vanishes = change.Into.Length == 0;
+        ushort into = MaterialTable.Air;
+        if (!vanishes && !_world.Materials.TryId(change.Into, out into)) return false;
+        int quanta = PhaseMath.Quanta((temp - change.Point * World.TemperatureScale) * steps, change.Rate, c, _tick);
         if (quanta == 0) return true;
 
         int available = amt / change.Units;
@@ -238,6 +337,13 @@ public sealed class ThermalSim
             return false;
         }
         quanta = Math.Min(quanta, available);
+
+        if (vanishes)
+        {
+            Evaporated += quanta * change.Units;
+            _world.SetFill(c, mat, (byte)(amt - quanta * change.Units));
+            return true;
+        }
 
         if (_world.Materials[into].Kind == MaterialKind.Gas)
         {

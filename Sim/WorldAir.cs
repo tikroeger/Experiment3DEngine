@@ -23,7 +23,21 @@ public sealed partial class World
     /// Temperature in °C of every cell that nothing has heated or cooled. Cells store their
     /// difference from it, so changing it shifts the whole world at once.
     /// </summary>
-    public int AmbientTemperature { get; set; } = -5;
+    public int AmbientTemperature
+    {
+        get => _ambient;
+        set
+        {
+            if (_ambient == value) return;
+            _ambient = value;
+            TemperatureVersion++;
+            AmbientChanged?.Invoke();
+        }
+    }
+    private int _ambient = -5;
+
+    /// <summary>Raised when <see cref="AmbientTemperature"/> changes.</summary>
+    public event Action? AmbientChanged;
 
     /// <summary>Goes up whenever any temperature changes; lets a view know when to look again.</summary>
     public long TemperatureVersion { get; internal set; }
