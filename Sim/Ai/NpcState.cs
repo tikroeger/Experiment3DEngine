@@ -632,7 +632,7 @@ public sealed partial class NpcDirector
                 int size = ReadCount(r, 1, "bytes of behaviour state");
                 byte[] state = r.ReadBytes(size);
                 // State in the engine's own form is checked here, where a bad block can still be refused.
-                if (UsesDefaultState(type, b.Archetype, k) && !BehaviourState.WellFormed(state)) throw Bad($"the state of behaviour '{type}'");
+                if (UsesDefaultState(type) && !BehaviourState.WellFormed(state)) throw Bad($"the state of behaviour '{type}'");
                 b.Behaviours.Add((type, state));
             }
             s.Brains.Add(b);
@@ -684,16 +684,14 @@ public sealed partial class NpcDirector
 
     /// <summary>
     /// Is the state of this behaviour written by the default hook (<see cref="BehaviourState"/>)?
-    /// Known for the engine's own behaviours by their type name, and for a game's when its
-    /// archetype is registered; where it cannot be known the state is taken as it comes, and
-    /// a behaviour that cannot read its own starts afresh.
+    /// Only ever said of the engine's own behaviours, whose form this version knows. What a
+    /// game's behaviour wrote is taken as it comes: it may write its own form, have written
+    /// one in an earlier version of the game, or go back to the default hook in a later one,
+    /// and a behaviour that cannot read what the file has for it starts afresh.
     /// </summary>
-    private bool UsesDefaultState(string typeName, string archetype, int index)
+    private static bool UsesDefaultState(string typeName)
     {
         var type = typeof(Behaviour).Assembly.GetType(typeName);
-        if (type == null && _archetypes.TryGetValue(archetype, out var known) && index < known.Behaviours.Count
-            && (known.Behaviours[index].GetType().FullName ?? known.Behaviours[index].GetType().Name) == typeName)
-            type = known.Behaviours[index].GetType();
         if (type == null || !typeof(Behaviour).IsAssignableFrom(type)) return false;
         var load = type.GetMethod(nameof(Behaviour.LoadState), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             null, new[] { typeof(BinaryReader), typeof(NpcBrain) }, null);

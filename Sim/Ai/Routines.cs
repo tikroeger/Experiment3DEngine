@@ -37,6 +37,22 @@ public sealed class WorkCells : Behaviour
 
     public IReadOnlyList<Int3> CellsOf(NpcBrain brain) => brain.Parameters.Cells ?? Cells;
 
+    // The columns of a list, looked up at every scoop: worked out once for each list there is.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<Int3>, HashSet<(int, int)>> Columns = new();
+
+    /// <summary>Is this column one of those the NPC is to clear?</summary>
+    internal bool Lists(NpcBrain brain, Int3 column)
+    {
+        var cells = CellsOf(brain);
+        var columns = Columns.GetValue(cells, static list =>
+        {
+            var set = new HashSet<(int, int)>();
+            foreach (var c in list) set.Add((c.X, c.Z));
+            return set;
+        });
+        return columns.Contains((column.X, column.Z));
+    }
+
     public override double Score(NpcBrain brain) =>
         (Allowed == null || Allowed(brain)) && (_target != null || Pick(brain) != null) ? Priority : 0;
 

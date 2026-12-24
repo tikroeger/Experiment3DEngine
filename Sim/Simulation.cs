@@ -382,8 +382,13 @@ public sealed partial class Simulation
     /// A column <paramref name="chosen"/> before is kept for as long as it can take the scoop,
     /// even if another has become better: the digger has turned that way. Its height follows
     /// the pile. Null if there is nowhere to put it.
+    ///
+    /// A column that <paramref name="unwelcome"/> names — one somebody else is clearing, or one
+    /// the digger itself still has to clear — is only thrown onto when there is no other
+    /// landing; and before it comes to that the scoop goes over the digger's shoulder, behind
+    /// it, which is the way out of a wide field where sideways and ahead is all work to do.
     /// </summary>
-    private Int3? AimScoop(Int3 from, Int3 thrower, ushort mat, int amount, int reach, Int3? chosen)
+    private Int3? AimScoop(Int3 from, Int3 thrower, ushort mat, int amount, int reach, Int3? chosen, Func<Int3, bool>? unwelcome = null)
     {
         int dx = from.X - thrower.X, dz = from.Z - thrower.Z;
         reach = Math.Clamp(reach, 1, MaxThrowReach);
@@ -400,30 +405,43 @@ public sealed partial class Simulation
                     return still;
         }
 
-        // Sideways first, then ahead; within each, lowest pile first.
-        for (int pass = 0; pass < 2; pass++)
+        // Sideways first, then ahead; within each, lowest pile first. Where some columns are
+        // unwelcome: first all that without them, then behind the digger, then as if none were.
+        bool refused = false;
+        for (int round = 0; round < 2; round++)
         {
-            int count = 0;
-            for (int r = 1; r <= reach; r++)
+            for (int pass = 0; pass < (round == 0 ? 3 : 2); pass++)
             {
-                if (pass == 0)
+                if (pass == 2 && !refused) break; // over the shoulder only when the usual ways are all unwelcome
+                int count = 0;
+                for (int r = 1; r <= reach; r++)
                 {
-                    Consider(spots, ref count, from, dz, dx, r);
-                    Consider(spots, ref count, from, -dz, -dx, r);
+                    if (pass == 0)
+                    {
+                        Consider(spots, ref count, from, dz, dx, r);
+                        Consider(spots, ref count, from, -dz, -dx, r);
+                    }
+                    else if (pass == 1) Consider(spots, ref count, from, dx, dz, r);
+                    else if (r >= 2) Consider(spots, ref count, from, -dx, -dz, r); // (one back is where the digger stands)
                 }
-                else Consider(spots, ref count, from, dx, dz, r);
-            }
-            // Insertion sort: tiny, and stable so equal spots keep a fixed order.
-            for (int i = 1; i < count; i++)
-                for (int j = i; j > 0 && spots[j].Score < spots[j - 1].Score; j--)
-                    (spots[j], spots[j - 1]) = (spots[j - 1], spots[j]);
+                // Insertion sort: tiny, and stable so equal spots keep a fixed order.
+                for (int i = 1; i < count; i++)
+                    for (int j = i; j > 0 && spots[j].Score < spots[j - 1].Score; j--)
+                        (spots[j], spots[j - 1]) = (spots[j - 1], spots[j]);
 
-            for (int i = 0; i < count; i++)
-            {
-                // A scoop can be heaved onto a bank up to two cells above where it was dug,
-                // but never through a ceiling onto the floor above.
-                if (In(spots[i].Cell) is { } landing) return landing;
+                for (int i = 0; i < count; i++)
+                {
+                    if (round == 0 && unwelcome != null && unwelcome(spots[i].Cell))
+                    {
+                        refused = true;
+                        continue;
+                    }
+                    // A scoop can be heaved onto a bank up to two cells above where it was dug,
+                    // but never through a ceiling onto the floor above.
+                    if (In(spots[i].Cell) is { } landing) return landing;
+                }
             }
+            if (!refused) break;
         }
         return null;
     }
@@ -434,7 +452,36 @@ public sealed partial class Simulation
         var from = job.Target.Cell;
         if (!HoldsGranular(from)) return null;
         var (mat, amt) = World.GetFill(from);
-        return AimScoop(from, agent.Cell, mat, Math.Min(amt, agent.ShovelSize), agent.ThrowReach, job.EffectCell);
+        return AimScoop(from, agent.Cell, mat, Math.Min(amt, agent.ShovelSize), agent.ThrowReach, job.EffectCell, UnwelcomeFor(agent));
+    }
+
+    private Func<Int3, bool>? _unwelcome;
+    private Agent? _digger;
+    private Ai.WorkCells? _diggersList;
+
+    /// <summary>
+    /// The columns this digger should not throw onto if it can help it: those another agent is
+    /// shovelling out, and those on the list of cells its own brain is working through
+    /// (<see cref="Ai.WorkCells"/>). Null when there are none, as for a lone digger.
+    /// </summary>
+    private Func<Int3, bool>? UnwelcomeFor(Agent agent)
+    {
+        _diggersList = _npcs?.WorkListOf(agent);
+        if (_diggersList == null)
+        {
+            bool others = false;
+            foreach (var a in _agents)
+                if (a != agent && a.Work is { Name: JobNames.Shovel }) { others = true; break; }
+            if (!others) return null;
+        }
+        _digger = agent;
+        return _unwelcome ??= column =>
+        {
+            if (_diggersList is { } list && list.Lists(_npcs!.BrainOf(_digger!)!, column)) return true;
+            foreach (var a in _agents)
+                if (a != _digger && a.Work is { Name: JobNames.Shovel } work && work.Target.Cell.X == column.X && work.Target.Cell.Z == column.Z) return true;
+            return false;
+        };
     }
 
     /// <summary>

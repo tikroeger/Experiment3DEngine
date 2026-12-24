@@ -406,6 +406,19 @@ public sealed partial class NpcBrain
         Interest = new Interest(cell, kind, source, ++_interestSerial, Director.Clock);
     }
 
+    /// <summary>
+    /// Keeps the interest in mind for another <see cref="SenseConfig.MemorySeconds"/> from now.
+    /// For a behaviour that is busy with it without walking nearer (<see cref="Investigate"/>
+    /// looking around at the place); the walk there does it by itself.
+    /// </summary>
+    public void KeepInterest()
+    {
+        if (Interest is { } i && i.Since != Director.Clock) Interest = i with { Since = Director.Clock };
+    }
+
+    private static long Far(Int3 a, Int3 b) =>
+        Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y) + Math.Abs((long)a.Z - b.Z);
+
     /// <summary>As <see cref="SetInterest"/>, but something new at the place of its present interest counts as new.</summary>
     internal bool TakeInterest(Int3 cell, InterestKind kind, Agent? source)
     {
@@ -659,7 +672,6 @@ public sealed partial class NpcBrain
         var agents = Sim.Agents;
         int epoch = _epoch;
         long tick = Sim.Tick;
-        if (Interest is { } stale && (Director.Clock - stale.Since) * Simulation.TickSeconds > cfg.MemorySeconds) Interest = null;
         // Before anybody can be recognised at this look, and not for an enemy it was told of
         // in this very tick: a reaction never ends in the tick it began.
         foreach (var known in _percepts)
@@ -786,6 +798,15 @@ public sealed partial class NpcBrain
         // A job that is finished and that nobody asked about in this think is over: its
         // "done" is not kept for whoever asks for the same thing some other time.
         if (!_workAsked && !Removed && _epoch == epoch) DropFinishedWork();
+        if (Removed || _epoch != epoch) return;
+        // After the behaviours have had their say, so that one busy with it can keep it.
+        if (Interest is { } mind)
+        {
+            // Forgotten like an enemy not seen again, counted from the last time it got nearer:
+            // an NPC on its way there keeps it in mind however long the way is.
+            if (Agent.Moving && Agent.Goal is { } towards && Far(towards, mind.Cell) < Far(Agent.Cell, mind.Cell)) KeepInterest();
+            else if ((Director.Clock - mind.Since) * Simulation.TickSeconds > Senses.MemorySeconds) Interest = null;
+        }
     }
 
     private void ThinkOn(double dt)
@@ -793,7 +814,7 @@ public sealed partial class NpcBrain
         // Scores, Enter, Exit and Update are the game's code as much as any event handler is,
         // and may reset the brain, remove it, load a file or take the NPC over: after each of
         // them the think goes on only if the brain is still the same and still in charge.
-        int epoch = _epoch;
+        int epoch = _epoch, loads = Sim.World.LoadCount;
         Behaviour? best = null;
         double bestScore = 0;
         for (int i = 0; i < _behaviours.Count; i++)
@@ -813,7 +834,13 @@ public sealed partial class NpcBrain
             old?.Exit(this);
             if (Interrupted(epoch))
             {
-                if (old != null && !Removed && _epoch == epoch) Director.RaiseBehaviourChanged(Agent, old, null);
+                // Its Exit took the NPC over or reset the brain. Left it is all the same, and
+                // that is told; a file loaded there has put another game in this one's place.
+                if (old == null || Removed || Sim.World.LoadCount != loads || Current != null) return;
+                // The gait was the behaviour's and goes with it. The walk is left alone: whoever
+                // took the NPC over gives its orders now, and may have given one already.
+                if (_epoch == epoch) RestoreGait();
+                Director.RaiseBehaviourChanged(Agent, old, null);
                 return;
             }
             Stop(); // the walk and the work the old behaviour had ordered
