@@ -395,7 +395,7 @@ public class ScenarioReview2Tests
         var bytes = f!; bytes[^1] = 0; bytes[^2] = 0x7f; // about 8 million instead of 1000
         var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { });
         var c = ScenarioKit.Flat(); c.Scenario.LoadJson(J); try { Load(c.World, Saved(w)); } catch (InvalidDataException) { return; }
-        var t = System.Diagnostics.Stopwatch.StartNew(); c.Step(); Assert.True(t.Elapsed.TotalSeconds < 0.2, $"{t.Elapsed.TotalSeconds:0.0} s for one step");
+        var t = WorkTime.StartNew(); c.Step(); Assert.True(t.Seconds < 0.2, $"{t.Seconds:0.0} s for one step");
     }
 
     // a damaged block and a game that has not touched the scenario yet (rules set up after the load)
