@@ -99,6 +99,89 @@ public class StepOrderTests
         Assert.Equal(new[] { "a", "c" }, log);
     }
 
+    /// <summary>Adds a system to every phase that sums up what it is told has elapsed.</summary>
+    private static long[] Clocks(Simulation sim)
+    {
+        var sums = new long[3];
+        foreach (var phase in Enum.GetValues<StepPhase>())
+            sim.AddSystem("clock" + phase, phase, 0, info => sums[(int)phase] += info.Elapsed);
+        return sums;
+    }
+
+    [Fact]
+    public void AllPhasesAndTheSimulationAgreeOnTheTimeInBothModes()
+    {
+        var sim = Flat();
+        var a = sim.Spawn("a", new(1, 1, 1));
+        var clocks = Clocks(sim);
+        for (int i = 0; i < 60; i++) sim.Step();
+        Assert.Equal(60, sim.Time);
+        Assert.Equal(new long[] { 60, 60, 60 }, clocks);
+
+        sim.EnterTurnMode();
+        for (int i = 0; i < 100; i++) sim.Step(); // a player thinks
+        Assert.Equal(60, sim.Time);
+
+        Assert.True(sim.OrderMove(a, new(3, 1, 1)));
+        while (sim.ActionInProgress) sim.Step();
+        long acted = sim.ActionTicks;
+        Assert.True(acted > 0);
+        Assert.Equal(60 + acted, sim.Time);
+
+        sim.EndTurn(); // the only one of the round: the world settles for a second
+        Assert.Equal(2, sim.Round);
+        Assert.Equal(60 + acted + 60, sim.Time);
+        Assert.Equal(sim.Time, clocks[0]);
+        Assert.Equal(sim.Time, clocks[1]);
+        Assert.Equal(60 + acted / Simulation.MaterialInterval * Simulation.MaterialInterval + 60, clocks[2]);
+
+        var other = Flat();
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Save(sim.World)));
+        Assert.Equal(sim.Time, other.Time);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(OldFormats.Write(other.World, 5)));
+        Assert.Equal(0, other.Time);
+    }
+
+    [Fact]
+    public void ATurnEndedByASystemEndsAfterItsPhase()
+    {
+        var sim = Flat();
+        sim.Spawn("a", new(1, 1, 1));
+        sim.EnterTurnMode();
+        var log = new List<string>();
+        bool inside = false;
+        sim.AddSystem("ender", StepPhase.AfterAgents, 0, info =>
+        {
+            Assert.False(inside); // never run inside itself, although ending the round runs all systems
+            inside = true;
+            log.Add($"ender {info.Elapsed}");
+            if (log.Count == 1 || info.Elapsed == 6) sim.EndTurn(); // while settling it does nothing
+            Assert.Equal(1, sim.Round);
+            inside = false;
+        });
+        sim.AddSystem("next", StepPhase.AfterAgents, 1, info => log.Add($"next {info.Elapsed}"));
+        sim.Step();
+        Assert.Equal(2, sim.Round);
+        Assert.Equal(new[] { "ender 0", "next 0", "ender 6", "next 6" }, log.Take(4));
+        Assert.Equal(2 + 2 * sim.RoundSettleSteps, log.Count);
+    }
+
+    [Fact]
+    public void ASystemMayLeaveTurnModeWhileTheWorldSettles()
+    {
+        var sim = Flat();
+        sim.Spawn("a", new(1, 1, 1));
+        sim.EnterTurnMode();
+        int rounds = 0, worldSteps = 0;
+        sim.RoundStarted += _ => rounds++;
+        sim.AddSystem("out", StepPhase.AfterWorld, 0, _ => { if (++worldSteps == 3) sim.LeaveTurnMode(); });
+        sim.EndTurn();
+        Assert.Equal(TimeMode.RealTime, sim.Mode);
+        Assert.Equal((0, 3), (rounds, worldSteps));
+        for (int i = 0; i < 12; i++) sim.Step();
+        Assert.Equal(5, worldSteps);
+    }
+
     [Fact]
     public void ASystemMayNotStepTheSimulationAndOneThatThrowsLeavesItUsable()
     {
