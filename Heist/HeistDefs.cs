@@ -5,10 +5,13 @@ namespace Heist;
 /// <summary>What the crew can do to things beyond the foundation's own verbs.</summary>
 public static class HeistVerbs
 {
-    /// <summary>Opens a lock without a key: takes a while, but hardly makes a sound. For those who have learnt it.</summary>
-    public const string Pick = "pick";
-    /// <summary>Breaks a lock or a pane: quick and loud. For those who are strong enough.</summary>
-    public const string Force = "force";
+    /// <summary>
+    /// Gets past a lock without a key, each in their own way: those who have learnt it pick it, which takes a while but
+    /// hardly makes a sound; those who are strong enough break the lock or the pane, quick and loud.
+    /// </summary>
+    public const string BreakIn = "break_in";
+    /// <summary>What it was called when these were two verbs, picking and breaking.</summary>
+    internal static readonly string[] OldBreakIn = ["pick", "force"];
     /// <summary>Throws the lever of the fuse box. For those who know about electrics.</summary>
     public const string Wire = "wire";
     /// <summary>Done to a carried coin: throws it at the spot the game was told, see <see cref="HeistGame.OrderThrow"/>.</summary>
@@ -44,8 +47,8 @@ public static class HeistDefs
             values.ToDictionary(v => v.Key, v => v.Value);
 
         var openAndShut = new VerbDef[] { new(VerbNames.Open, 0.4, 1), new(VerbNames.Close, 0.4, 1), new(VerbNames.Unlock, 0.6, 1) };
-        var breakIn = new VerbDef[] { new(HeistVerbs.Pick, 4, 6), new(HeistVerbs.Force, 1.2, 4) };
-        t.Add(t["door"] with { Name = Door, Verbs = [.. openAndShut, .. breakIn] });
+        var breakIn = new VerbDef(HeistVerbs.BreakIn, 4, 6); // for whoever picks it; see HeistGame.SetTerms
+        t.Add(t["door"] with { Name = Door, Verbs = [.. openAndShut, breakIn] });
         t.Add(t["door"] with { Name = SteelDoor, SoundLoss = 10, Verbs = openAndShut });
 
         // Lamps hang out of reach; the switches work them.
@@ -54,7 +57,7 @@ public static class HeistDefs
         t.Add(new EntityDef("street_lamp") { BlocksMovement = true, LightRadius = 8, LightIntensity = 210 });
         t.Add(new EntityDef(FuseBox) { FaceMounted = true, Verbs = [new(HeistVerbs.Wire, 2, 3)] });
 
-        t.Add(new EntityDef(Case) { BlocksMovement = true, Openable = true, Slots = 1, Verbs = [.. openAndShut, .. breakIn] });
+        t.Add(new EntityDef(Case) { BlocksMovement = true, Openable = true, Slots = 1, Verbs = [.. openAndShut, breakIn] });
         t.Add(new EntityDef(Plinth) { BlocksMovement = true, Slots = 1 });
         t.Add(new EntityDef(Desk) { Size = new(2, 1, 1), BlocksMovement = true, Slots = 4 });
         t.Add(new EntityDef(Van) { Size = new(2, 2, 4), BlocksMovement = true, BlocksSight = true, Slots = 8, Verbs = [new(HeistVerbs.DriveOff, 1, 2)] });
