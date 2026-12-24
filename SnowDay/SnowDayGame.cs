@@ -24,6 +24,8 @@ public enum Upgrade
     Blower,
     /// <summary>Fills the snow blower's tank.</summary>
     Fuel,
+    /// <summary>Higher boots, to wade through deeper snow.</summary>
+    Boots,
 }
 
 /// <summary>A spot where salt is melting the snow.</summary>
@@ -61,6 +63,12 @@ public sealed class SnowDayGame
     public static readonly int[] ShovelCosts = { 0, 60, 180, 320 };
     public static readonly int[] ThermosEnergy = { 100, 140, 180 };
     public static readonly int[] ThermosCosts = { 0, 90, 180 };
+
+    /// <summary>How much deeper than usual the snow can be, in 1/255 of a cell, for each level of boots.</summary>
+    public static readonly int[] BootsBonus = { 0, 40, 75 };
+    public static readonly int[] BootsCosts = { 0, 80, 160 };
+    /// <summary>Energy for every cell of snow Dad wades through that he could not cross without boots.</summary>
+    public const double WadeEnergy = 1;
 
     public const int SaltCost = 15, MaxSalt = 5;
     /// <summary>Salt: how far it can be thrown, how long it works in game minutes, and how much it melts per minute.</summary>
@@ -107,6 +115,7 @@ public sealed class SnowDayGame
     public int Money { get; private set; }
     public int ShovelLevel { get; private set; }
     public int ThermosLevel { get; private set; }
+    public int BootsLevel { get; private set; }
     public DaySummary? Summary { get; private set; }
 
     /// <summary>Bags of salt in the shed.</summary>
@@ -151,8 +160,11 @@ public sealed class SnowDayGame
         Dad.CanWork = Energy >= ScoopCost;
         MeltSalted(minutes);
 
+        var before = Dad.Cell;
         Sim.Step();
         Clock += minutes;
+        if (Dad.Cell != before && World.GetFill(Dad.Cell).Amt > World.Materials[_snow].WadeLimit)
+            Energy = Math.Max(0, Energy - WadeEnergy);
 
         if (SnowLevel.IsBusStop(Dad.Cell) && !Dad.Moving)
         {
@@ -197,6 +209,10 @@ public sealed class SnowDayGame
         if (Phase != Phase.Morning || Salt == 0 || SnowLevel.IsIndoors(cell)) return false;
         if (Math.Max(Math.Abs(x - Dad.Cell.X), Math.Abs(z - Dad.Cell.Z)) > SaltReach) return false;
         if (World.GetFill(cell).Amt == 0) return false;
+        // Over a fence or out of the door is fine, through a wall is not.
+        double top = 1;
+        for (int y = 1; World.GetFill(new Int3(x, y, z)).Amt is > 0 and var amt; y++) top = y + amt / 255.0;
+        if (!Perception.HasLineOfSight(World, Perception.EyePosition(Dad), new Vec3d(x + 0.5, top + 0.2, z + 0.5))) return false;
         Salt--;
         _salted.Add(new SaltSpot(cell));
         return true;
@@ -256,6 +272,7 @@ public sealed class SnowDayGame
     {
         Upgrade.Shovel => ShovelLevel + 1 < ShovelCosts.Length ? ShovelCosts[ShovelLevel + 1] : null,
         Upgrade.Thermos => ThermosLevel + 1 < ThermosCosts.Length ? ThermosCosts[ThermosLevel + 1] : null,
+        Upgrade.Boots => BootsLevel + 1 < BootsCosts.Length ? BootsCosts[BootsLevel + 1] : null,
         Upgrade.Salt => Salt < MaxSalt ? SaltCost : null,
         Upgrade.Blower => HasBlower ? null : BlowerCost,
         Upgrade.Fuel => HasBlower && Fuel < FuelTank ? FuelCost : null,
@@ -271,6 +288,7 @@ public sealed class SnowDayGame
         {
             case Upgrade.Shovel: ShovelLevel++; break;
             case Upgrade.Thermos: ThermosLevel++; break;
+            case Upgrade.Boots: BootsLevel++; break;
             case Upgrade.Salt: Salt++; break;
             case Upgrade.Blower: HasBlower = true; Fuel = FuelTank; break;
             case Upgrade.Fuel: Fuel = FuelTank; break;
@@ -290,6 +308,7 @@ public sealed class SnowDayGame
     {
         Sim.Teleport(Dad, SnowLevel.Bed);
         TakeTool(blower: false);
+        Dad.WadeBonus = BootsBonus[BootsLevel];
         _salted.Clear();
         Fine = 0;
         Dad.CanWork = true;
