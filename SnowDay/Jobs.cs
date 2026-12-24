@@ -42,6 +42,12 @@ public sealed class JobBoard
     private readonly List<Job> _jobs = new();
     private readonly Dictionary<string, int> _grudgeUntil = new();
 
+    /// <param name="before">A board whose clients' memory this one takes over, e.g. from the level before.</param>
+    public JobBoard(JobBoard? before = null)
+    {
+        if (before != null) _grudgeUntil = new(before._grudgeUntil);
+    }
+
     /// <summary>Today's jobs.</summary>
     public IReadOnlyList<Job> Jobs => _jobs;
     /// <summary>What the jobs finished today have paid.</summary>
