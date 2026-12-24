@@ -38,7 +38,7 @@ public sealed class SmallHouse : SnowLevel
 
     public override IReadOnlyList<Neighbour> Neighbours { get; } =
     [
-        new("Mrs Lindqvist", new Int3(NeighbourDoorX, 1, NeighbourZ0),
+        new("Mrs Lindqvist", new Int3(NeighbourDoorX, 1, NeighbourZ0), Shelter: new Int3(NeighbourDoorX, 1, NeighbourZ0 + 3), Stroll:
             [new Waypoint(new Int3(34, 1, RoadZ1), Wait: 6, Facing: 0), new Waypoint(new Int3(NeighbourDoorX, 1, NeighbourZ0 - 2), Wait: 20, Facing: Math.PI)]),
     ];
 
