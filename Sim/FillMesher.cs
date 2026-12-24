@@ -11,6 +11,9 @@ namespace Sim;
 /// lower edge joined by a cut face, and the corners of the cut are rounded off.
 /// All values at a corner or edge depend only on the columns meeting there, never
 /// on which cell is being drawn: that is what keeps the surface free of cracks.
+///
+/// Liquids and grains are two surfaces of their own. To snow and sand the surface of a liquid is ground: they taper out over
+/// it as they do over grass, so a shore is a slope and not a cliff. Liquids stay level and end under the grains beside them.
 /// </summary>
 internal sealed class FillMesher
 {
@@ -53,8 +56,15 @@ internal sealed class FillMesher
         /// <summary>False if there is no ground within reach.</summary>
         public bool Valid;
         public bool HasFill, Liquid;
+        /// <summary>For wet snow, see <see cref="IsFilm"/>: the liquid, and its share in the colour. Such a column counts as snow.</summary>
+        public ushort Film;
+        public float Wet;
         /// <summary>A block sliced by the cut. Nothing is drawn on top of it, so no surface may lean onto it.</summary>
         public bool Sliced;
+        /// <summary>In the surface of liquids: there are grains here, which have a surface of their own.</summary>
+        public bool Grains;
+        /// <summary>In the surface of grains: this ground is the surface of a liquid, which is never quite level.</summary>
+        public bool Afloat;
         public bool Known, CavityKnown;
         /// <summary>On a staircase: how much the ground rises from the middle of the cell to its edge in either direction.</summary>
         public float RiseX, RiseZ;
@@ -142,8 +152,12 @@ internal sealed class FillMesher
     /// <summary>Is there any half block around? Without one there are no stairs to look for.</summary>
     private readonly bool _slabs;
     private readonly Tint?[] _tints;
-    private readonly Column[] _columns = new Column[Span * Span];
-    private readonly Corner[] _corners = new Corner[Corners * Corners];
+    /// <summary>What there is in each column.</summary>
+    private readonly Column[] _found = new Column[Span * Span];
+    /// <summary>The columns and corners of the surface being drawn, and those of the other one.</summary>
+    private Column[] _columns = new Column[Span * Span], _otherColumns = new Column[Span * Span];
+    private Corner[] _corners = new Corner[Corners * Corners], _otherCorners = new Corner[Corners * Corners];
+    private bool _liquids, _bothUsed;
     private readonly Node[] _net = new Node[9];
     private readonly int[] _grid = new int[(Steps + 1) * (Steps + 1)];
     private readonly float[] _gridY = new float[(Steps + 1) * (Steps + 1)];
@@ -155,9 +169,25 @@ internal sealed class FillMesher
     {
         _y = y;
         if (!_used) return;
+        Array.Clear(_found);
         Array.Clear(_columns);
         Array.Clear(_corners);
-        _used = false;
+        if (_bothUsed)
+        {
+            Array.Clear(_otherColumns);
+            Array.Clear(_otherCorners);
+        }
+        _used = _bothUsed = false;
+    }
+
+    /// <summary>Turns to the surface of the liquids or to that of the grains.</summary>
+    private void Turn(bool liquids)
+    {
+        if (liquids == _liquids) return;
+        _liquids = liquids;
+        _bothUsed = true;
+        (_columns, _otherColumns) = (_otherColumns, _columns);
+        (_corners, _otherCorners) = (_otherCorners, _corners);
     }
 
     // ---- cells ----
@@ -166,7 +196,21 @@ internal sealed class FillMesher
     public void EmitFill(Int3 p)
     {
         if (ContinuesInto(p + Int3.Up) || IsFalling(p)) return;
+        bool liquid = Found(p.X, p.Z).Liquid;
+        Turn(liquid);
         EmitPatch(p, apron: false);
+        if (!liquid || !Near(p, liquids: false)) return;
+        Turn(false);
+        EmitPatch(p, apron: true);
+    }
+
+    /// <summary>Is there fill of one of the two surfaces in a neighbouring column?</summary>
+    private bool Near(Int3 p, bool liquids)
+    {
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+            if ((dx != 0 || dz != 0) && Found(p.X + dx, p.Z + dz) is { HasFill: true } c && c.Liquid == liquids) return true;
+        return false;
     }
 
     /// <summary>
@@ -178,14 +222,15 @@ internal sealed class FillMesher
         // Only where the ground is in this very cell; otherwise a lower cell takes care of it.
         if (!IsSlab(p) && FloorOf(p) == MaterialTable.Air && !IsFullSolid(p + Int3.Down)) return;
 
-        bool near = false;
-        for (int dz = -1; dz <= 1 && !near; dz++)
-        for (int dx = -1; dx <= 1 && !near; dx++)
-            near = (dx != 0 || dz != 0) && At(p.X + dx, p.Z + dz).HasFill;
-        if (!near) return;
-
-        EmitPatch(p, apron: true);
+        foreach (bool liquids in Surfaces)
+        {
+            if (!Near(p, liquids)) continue;
+            Turn(liquids);
+            EmitPatch(p, apron: true);
+        }
     }
+
+    private static readonly bool[] Surfaces = { false, true };
 
     private void EmitPatch(Int3 p, bool apron)
     {
@@ -207,7 +252,7 @@ internal sealed class FillMesher
         {
             X = p.X + 0.5f, Z = p.Z + 0.5f, Cavity = cavity, Depth = own.Depth,
             Y = (apron ? own.Height - Sink : own.Height) - (banksX + banksZ + Math.Min(banksX, banksZ)) * own.Clear,
-            Fill = apron ? 0f : 1f, Tint = apron ? default : TintOf(matId),
+            Fill = apron ? 0f : 1f, Tint = apron ? default : TintOf(own),
         };
 
         if (apron)
@@ -288,8 +333,8 @@ internal sealed class FillMesher
 
         void Face(int a, int b, int c)
         {
-            // The part of a tapered edge that is below the ground.
-            if (apron && _gridY[a] < Ground(a) && _gridY[b] < Ground(b) && _gridY[c] < Ground(c)) return;
+            // The part of a tapered edge that is below the ground. The surface of a liquid is not flat, so there it all stays.
+            if (apron && !own.Afloat && _gridY[a] < Ground(a) && _gridY[b] < Ground(b) && _gridY[c] < Ground(c)) return;
             // Corners are counter-clockwise from above; front faces are clockwise.
             mesh.Indices.Add(_grid[a]); mesh.Indices.Add(_grid[c]); mesh.Indices.Add(_grid[b]);
         }
@@ -405,12 +450,14 @@ internal sealed class FillMesher
         if (!a.Valid || !b.Valid) return 0f;
         if (LeansOnSlice(a, b) || LeansOnSlice(b, a)) return 0f;
         float d = MathF.Abs(a.Height - b.Height);
-        // Water stays level against snow or sand on its banks.
+        // Two liquids stay level against each other.
         if (a.HasFill && b.HasFill && a.Mat != b.Mat && (a.Liquid || b.Liquid)) return 0f;
-        if (!a.HasFill && !b.HasFill) return d < 0.01f ? 1f : 0f;
+        // The surface of a liquid slopes as it is drawn itself: evenly towards more of it and towards lower ground, but not up a bank.
+        bool slopes = a.Afloat && (b.Afloat || b.Height < a.Height) || b.Afloat && a.Height < b.Height;
+        if (!a.HasFill && !b.HasFill && !slopes) return d < 0.01f ? 1f : 0f;
         // Fill lies flat against a bank of bare ground rather than climbing it.
-        if (!a.HasFill && a.Height > b.Height + 1e-3f) return b.Liquid ? 0f : Drape(d);
-        if (!b.HasFill && b.Height > a.Height + 1e-3f) return a.Liquid ? 0f : Drape(d);
+        if (!a.HasFill && b.HasFill && a.Height > b.Height + 1e-3f) return b.Liquid ? 0f : Drape(d);
+        if (!b.HasFill && a.HasFill && b.Height > a.Height + 1e-3f) return a.Liquid ? 0f : Drape(d);
         float t = Math.Clamp((d - SlopeLimit) / (CutLimit - SlopeLimit), 0f, 1f);
         return 1f - t * t * (3f - 2f * t);
     }
@@ -467,13 +514,13 @@ internal sealed class FillMesher
             Cavity = (CavityAt(x, z) + w * (w > 0 ? CavityAt(x + dx, z + dz) : 0f)) / total,
             Fill = (own.HasFill ? 1f : 0f) + (other.HasFill ? w : 0f),
         };
-        if (own.HasFill) node.Tint = other.HasFill && w > 0f && other.Mat != own.Mat ? MixTints(TintOf(own.Mat), TintOf(other.Mat), w / total) : TintOf(own.Mat);
-        else if (node.Fill > 0f) node.Tint = TintOf(other.Mat);
+        if (own.HasFill) node.Tint = other.HasFill && w > 0f && !SameTint(own, other) ? MixTints(TintOf(own), TintOf(other), w / total) : TintOf(own);
+        else if (node.Fill > 0f) node.Tint = TintOf(other);
         if (w > 0f && !own.Liquid && !other.Liquid)
         {
             bool higher = own.Base >= other.Base;
             float ground = higher ? own.Base : other.Base;
-            if (node.Y < ground) node.Y += (ground - node.Y) * (higher ? OverEdge(own, other) : OverEdge(other, own));
+            if (node.Y < ground && (higher ? !own.Afloat || other.HasFill : !other.Afloat || own.HasFill)) node.Y += (ground - node.Y) * (higher ? OverEdge(own, other) : OverEdge(other, own));
         }
         node = Finish(node, own, other.HasFill ? 0f : w);
         if (w > 0f && (own.OnStairs || other.OnStairs) && Math.Min(own.Clear, other.Clear) is var clear and > 0f)
@@ -578,7 +625,7 @@ internal sealed class FillMesher
                 }
                 node.Fill += weight;
                 // Each further column takes its share of what is there so far; equal materials stay exactly equal.
-                var tint = TintOf(c[k].Mat);
+                var tint = TintOf(c[k]);
                 if (node.Fill == weight) node.Tint = tint;
                 else if (node.Tint != tint) node.Tint = MixTints(node.Tint, tint, weight / node.Fill);
             }
@@ -591,6 +638,10 @@ internal sealed class FillMesher
                 for (int k = 0; k < 4; k++)
                 {
                     if (w[q * 4 + k] <= 0f || c[k].Base <= node.Y) continue;
+                    // The surface of a liquid has no edge that could poke through, except above lower snow or sand.
+                    bool edge = !c[k].Afloat;
+                    for (int j = 0; j < 4 && !edge; j++) edge = w[q * 4 + j] > 0f && c[j].Height < c[k].Base && c[j].HasFill;
+                    if (!edge) continue;
                     float share = 1f;
                     for (int j = 0; j < 4; j++)
                         if (w[q * 4 + j] > 0f && c[j].Height < c[k].Base) share = Math.Min(share, OverEdge(c[k], c[j]));
@@ -653,7 +704,11 @@ internal sealed class FillMesher
     /// </summary>
     private static (float X, float Z) Rounding(Span<Column> c, Span<float> w)
     {
-        // Not against a bank of bare ground or a sliced block: those have square edges, and a gap would open.
+        // Nor under the edge of grains beside a liquid.
+        for (int q = 0; q < 4; q++)
+            if (c[q].Grains) return (0f, 0f);
+
+        // Not against a bank of bare ground or a sliced block either: those have square edges, and a gap would open.
         for (int a = 0; a < 4; a++)
         for (int b = 0; b < 4; b++)
             if (c[a].Valid && !c[a].HasFill && c[b].HasFill && (c[a].Height > c[b].Height + 1e-3f || LeansOnSlice(c[a], c[b]))) return (0f, 0f);
@@ -708,6 +763,18 @@ internal sealed class FillMesher
     {
         ref var c = ref _columns[x - baseX + Margin + (z - baseZ + Margin) * Span];
         if (c.Known) return ref c;
+        ref var found = ref Found(x, z);
+        if (!found.HasFill || found.Liquid == _liquids) c = found;
+        else if (_liquids) c = new Column { Grains = true };
+        else c = Column.Bare(found.Height) with { Afloat = true };
+        c.Known = true;
+        return ref c;
+    }
+
+    private ref Column Found(int x, int z)
+    {
+        ref var c = ref _found[x - baseX + Margin + (z - baseZ + Margin) * Span];
+        if (c.Known) return ref c;
         _used = true;
         c = FindColumn(x, z);
         c.Known = true;
@@ -749,12 +816,20 @@ internal sealed class FillMesher
         float height = top.Y + ChunkMesher.FillTop(amt, IsSlab(top)), gaps = 0f;
         for (var q = top; q.Y > foot.Y && q.Y > height - GapReach; q += Int3.Down)
             if (MaterialOf(q) != MaterialOf(q + Int3.Down))
-                gaps += Gap(world.Materials[MaterialOf(q)], ChunkMesher.FillTop(FillOf(q + Int3.Down), IsSlab(q + Int3.Down)), height - q.Y);
+                gaps += Gap(world.Materials[MaterialOf(q)], world.Materials[MaterialOf(q + Int3.Down)], ChunkMesher.FillTop(FillOf(q + Int3.Down), IsSlab(q + Int3.Down)), height - q.Y);
+        ushort film = 0;
+        float wet = 0f, thick = height - top.Y;
+        if (top.Y > foot.Y && MaterialOf(top + Int3.Down) is var under && IsFilm(world.Materials[mat], world.Materials[under], thick))
+        {
+            // The less snow there is under it, the more it looks like water.
+            wet = thick / (thick + 0.5f * FillOf(top + Int3.Down) / 255f);
+            (film, mat) = (mat, under);
+        }
         height -= gaps;
         float ground = foot.Y + (IsSlab(foot) ? 0.5f : 0f);
         return AlongStairs(new Column
         {
-            Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
+            Valid = true, HasFill = true, Mat = mat, Film = film, Wet = wet, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
             Height = height, Base = ground, Depth = height - ground,
         }, foot);
     }
@@ -767,7 +842,7 @@ internal sealed class FillMesher
     private Column AlongStairs(Column c, Int3 foot)
     {
         // No further than a change is reported: this looks at the cells around the foot as well.
-        if (!_slabs || c.Liquid || foot.Y < _y - ReachDown + 2 || foot.Y > _y + ReachUp) return c;
+        if (!_slabs || c.Liquid || c.Wet > 0f || foot.Y < _y - ReachDown + 2 || foot.Y > _y + ReachUp) return c;
         // Every step made of a whole block has a half block next to it. Quick to rule out, which matters: this is asked for all ground.
         var block = foot + Int3.Down;
         if (!IsSlab(foot) && !IsSlab(block + new Int3(1, 0, 0)) && !IsSlab(block + new Int3(-1, 0, 0))
@@ -813,12 +888,24 @@ internal sealed class FillMesher
     /// <summary>
     /// How much lower a pile is drawn because of the empty space where one material lies on another. Every material
     /// starts at the bottom of a cell, so snow on a pond that does not quite fill its cell would stand above the water.
-    /// Not under a liquid, whose surface has to stay level. The effect ends smoothly deep inside a pile.
+    /// Not under a liquid, whose surface has to stay level, but for a film on snow. The effect ends smoothly deep inside a pile.
     /// </summary>
     /// <param name="below">Top of the lower material above the bottom of its cell.</param>
     /// <param name="depth">From the top of the pile down to where the upper material starts.</param>
-    public static float Gap(MaterialDef upper, float below, float depth) =>
-        upper.Kind == MaterialKind.Liquid ? 0f : (1f - below) * Math.Clamp((GapReach - depth) / 2f, 0f, 1f);
+    public static float Gap(MaterialDef upper, MaterialDef lower, float below, float depth) =>
+        upper.Kind != MaterialKind.Liquid ? (1f - below) * Math.Clamp((GapReach - depth) / 2f, 0f, 1f)
+        : IsFilm(upper, lower, depth) ? (1f - below) * Math.Clamp((FilmDepth - depth) / (0.5f * FilmDepth), 0f, 1f) : 0f;
+
+    /// <summary>Up to this depth liquid on snow is drawn as wet snow. From half of it on it rises to where the liquid itself stands.</summary>
+    private const float FilmDepth = 0.4f;
+
+    /// <summary>
+    /// Is this a film of liquid on something that floats, like meltwater on what is left of the snow? The liquid lies in the cell
+    /// above, however little snow there is, and would stand up to a metre too high. It is drawn as wet snow of the height
+    /// that both have together.
+    /// </summary>
+    private static bool IsFilm(MaterialDef upper, MaterialDef lower, float depth) =>
+        depth < FilmDepth && upper.Kind == MaterialKind.Liquid && lower is { Kind: MaterialKind.Granular, Floats: true, Rigid: false };
 
     // ---- cells: the same answers as the world gives, without looking the chunk up each time ----
 
@@ -872,6 +959,10 @@ internal sealed class FillMesher
         _tints[matId] = tint;
         return tint;
     }
+
+    private Tint TintOf(in Column c) => c.Wet > 0f ? MixTints(TintOf(c.Mat), TintOf(c.Film), c.Wet) : TintOf(c.Mat);
+
+    private static bool SameTint(in Column a, in Column b) => a.Mat == b.Mat && a.Wet == b.Wet;
 
     private static Tint MixTints(in Tint a, in Tint b, float t) =>
         new(Vector3.Lerp(a.Full, b.Full, t), Vector3.Lerp(a.Shallow, b.Shallow, t));

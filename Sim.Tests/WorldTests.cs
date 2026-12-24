@@ -385,7 +385,7 @@ public class WorldTests
         {
             // Upward faces over the pond, away from its rim.
             if (mesh.Normals[i + 1] < 0.9f || mesh.Positions[i] is <= 2f or >= 6f || mesh.Positions[i + 2] is <= 2f or >= 6f) continue;
-            if (mesh.Positions[i + 1] > 2f) continue; // snow leaning over the pond's corners
+            if (mesh.Colors[i] > w.Materials[water].Shallow!.Value.R + 0.01f) continue; // snow, whose edge lies over the water
             seen++;
             Assert.Equal(1 + 200 / 255f, mesh.Positions[i + 1], 3);
         }
