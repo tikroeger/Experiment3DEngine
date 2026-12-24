@@ -371,7 +371,8 @@ public class LoadFixTests
         // An older program, which knows only version 1 of its block: refused.
         Assert.Throws<InvalidDataException>(() =>
             b.AttachState("game", 1, w => w.Write(coins), (r, v) => { int c = r.ReadInt32(); return () => coins = c; }));
-        Assert.Equal(new[] { ("game", 2) }, b.CollectState().Select(s => (s.Key, s.Version)));
+        // A world always carries the block of its entities as well, so only the game's own are counted.
+        Assert.Equal(new[] { ("game", 2) }, b.CollectState().Where(s => s.Key == "game").Select(s => (s.Key, s.Version)));
         Assert.Equal(5, coins);
         Load(b, Saved(b));
         // The right owner still gets it afterwards.
@@ -389,7 +390,8 @@ public class LoadFixTests
         Load(b, Saved(a));
         // The simple form reads after the fact, so a failure comes while putting the state in place.
         Assert.Throws<EndOfStreamException>(() => b.AttachState("game", w => w.Write(0L), r => r.ReadInt64()));
-        Assert.Equal(new[] { ("game", 1) }, b.CollectState().Select(s => (s.Key, s.Version)));
+        // A world always carries the block of its entities as well, so only the game's own are counted.
+        Assert.Equal(new[] { ("game", 1) }, b.CollectState().Where(s => s.Key == "game").Select(s => (s.Key, s.Version)));
         int got = 0;
         b.AttachState("game", w => w.Write(got), r => got = r.ReadInt32());
         Assert.Equal(7, got);
