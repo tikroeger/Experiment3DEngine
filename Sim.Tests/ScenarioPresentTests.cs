@@ -154,4 +154,49 @@ public class ScenarioPresentTests
         Load(other.World, Saved(other.World));
         Assert.Empty(other.Scenario.LoadMismatches);
     }
+
+    const string Crowd = """
+    { "counters": { "came": 0, "guards": 0, "went": 0 },
+      "triggers": [
+        { "name": "came", "on": { "tag": "present" }, "if": "event.value == 1", "do": [ { "add": "came" } ] },
+        { "name": "guard", "on": { "tag": "present" }, "if": "event.value == 1 and tagged('team:1')", "do": [ { "add": "guards" } ] },
+        { "name": "went", "on": { "tag": "present" }, "if": "event.value == 0", "do": [ { "add": "went" } ] } ],
+      "stages": [ { "name": "wait", "advanceWhen": "agents('present') >= 2" }, { "name": "full", "advanceWhen": "agents('present') == 0" }, { "name": "empty" } ] }
+    """;
+
+    [Fact]
+    public void ComingAndGoingForGoodAreToldLikeTakingOutAndBringingBack()
+    {
+        var sim = ScenarioKit.Flat();
+        var sc = sim.Scenario;
+        sc.LoadJson(Crowd);
+        sim.Step();
+        Assert.Equal("wait", sc.Objectives.CurrentStage?.Name);
+
+        // Told with the next thing that happens, not from inside Spawn: the rule sees the team the game then set.
+        var a = sim.Spawn("a", new(20, 1, 20));
+        var guard = sim.Spawn("guard", new(22, 1, 20));
+        guard.Team = 1;
+        Assert.Equal(0, sc.State.Counter("came"));
+        // A save in between holds the two events that wait.
+        var file = Saved(sim.World);
+        sim.Step();
+        Assert.Equal((2L, 1L, "full"), (sc.State.Counter("came"), sc.State.Counter("guards"), sc.Objectives.CurrentStage?.Name));
+
+        var other = ScenarioKit.Flat();
+        other.Scenario.LoadJson(Crowd);
+        Load(other.World, file);
+        other.Step();
+        Assert.Equal(Raw(sim.World), Raw(other.World));
+
+        // Outside every zone, nobody moving: the stage hears of the last one leaving.
+        sim.TakeOut(a);
+        sim.Step();
+        sim.Despawn(guard);
+        Assert.Equal((2L, "empty"), (sc.State.Counter("went"), sc.Objectives.CurrentStage?.Name));
+        // Who was taken out had lost the tag already: leaving for good tells nothing more.
+        sim.Despawn(a);
+        sim.Step();
+        Assert.Equal(2, sc.State.Counter("went"));
+    }
 }

@@ -24,6 +24,9 @@ internal static class ScenarioKit
         for (int i = 0; i < ticks; i++) sim.Step();
     }
 
+    /// <summary>Takes out of a log that somebody who was spawned is present now (told with the next thing that happens): for tests about something else.</summary>
+    public static void WithoutArrivals(this List<string> log) => log.RemoveAll(l => l.Contains(" Tag present ") && l.Contains(" 0>1 "));
+
     /// <summary>Every event the scenario handles, one per line.</summary>
     public static List<string> Log(this Scenario sc)
     {
@@ -309,6 +312,7 @@ public class ScenarioTests
         var one = sim.Spawn("one", new(4, 1, 4));
         var two = sim.Spawn("two", new(12, 1, 2));
         sim.Step();
+        log.WithoutArrivals();
         Assert.Equal(["1 RegionEnter a_plate a0 0>0 ", "1 RegionEnter b_hall a0 0>0 ", "1 RegionEnter c_yard a1 0>0 "], log);
         log.Clear();
 
@@ -336,6 +340,7 @@ public class ScenarioTests
         var a = sim.Spawn("a", new(2, 1, 2));
         Assert.True(sim.OrderMove(a, new(9, 1, 2)));
         sim.Run(5);
+        log.WithoutArrivals();
         Assert.Equal(2, log.Count);
         Assert.Contains("RegionEnter strip", log[0]);
         Assert.Contains("RegionLeave strip", log[1]);
@@ -357,6 +362,7 @@ public class ScenarioTests
         sim.Step();
         sim.World.Zones.Remove("room");
         sim.Step();
+        log.WithoutArrivals();
         Assert.Equal(["2 RegionEnter room a0 0>0 ", "3 RegionLeave room a0 0>0 ", "4 RegionEnter room a0 0>0 ", "5 RegionLeave room a0 0>0 "], log);
     }
 
@@ -687,6 +693,7 @@ public class ScenarioTests
         sim.EndTurn();
         sim.EndTurn();
         sim.LeaveTurnMode();
+        log.WithoutArrivals();
         Assert.Equal(
         [
             "0 Mode turns a-1 0>1 ", "0 RoundStart  a-1 0>1 ", "0 TurnStart  a0 0>0 ",
