@@ -1,0 +1,135 @@
+namespace Sim.Scenarios;
+
+// Entities (doors, levers, lamps, items) as part of scenario logic.
+//
+// Rules refer to an entity by a handle: the text in its "name" value (state or property)
+// if it has one, otherwise the name of its type. So "vault_door" is one door a level
+// named, and "lamp" is every lamp nobody named.
+//
+// What entities do becomes events of kind Entity, named "<handle>.<what>":
+//   "<handle>.<key>"       a state value changed; Value is the new value as a number
+//                          (true is 1), Text the new value if it is a text
+//   "<handle>.placement"   it was put somewhere else; Value is the EntityPlacement, Text its
+//                          name in lower case ("held" for an item taken), Agent who holds it
+//   "<handle>.removed"     it is gone for good
+//   "<handle>:<verb>"      an agent did something to it (Simulation.Interacted: a lever used,
+//                          a chest opened by hand); Agent is who did it
+// They are only raised while a trigger or an EventRaised handler could be listening.
+public sealed partial class Scenario
+{
+    /// <summary>The state or property value that gives an entity the name rules know it by.</summary>
+    public const string EntityNameKey = "name";
+
+    /// <summary>The name rules know an entity by: its "name" value, or else the name of its type.</summary>
+    public static string HandleOf(Entity entity)
+    {
+        string name = entity.Get(EntityNameKey).AsText;
+        return name.Length > 0 ? name : entity.Def.Name;
+    }
+
+    private readonly List<Entity> _entityScratch = new();
+
+    private void AttachEntities()
+    {
+        var entities = Sim.World.Entities;
+        entities.StateChanged += OnEntityState;
+        entities.Moved += OnEntityMoved;
+        entities.Removed += e => PostEntity(e, "removed", -1, 1, null);
+        Sim.Interacted += (agent, e, verb) =>
+        {
+            if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
+        };
+    }
+
+    // Also when a condition reads entities: stages and objectives are looked at again when something has happened.
+    private bool EntityEventsWanted => !_loading && (EventRaised != null || _entityConditions || Triggers.ListensFor(ScenarioEventKind.Entity));
+
+    private void PostEntity(Entity e, string what, int agent, long value, string? text)
+    {
+        if (!EntityEventsWanted) return;
+        PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
+    }
+
+    private void OnEntityState(Entity e, string key)
+    {
+        if (!EntityEventsWanted) return;
+        var v = e.Get(key);
+        bool text = v.Kind == EntityValueKind.Text;
+        PostEntity(e, key, Current.Agent, text ? 0 : (long)Math.Round(v.AsNumber), text ? v.AsText : null);
+    }
+
+    private void OnEntityMoved(Entity e) =>
+        PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
+
+    /// <summary>The first entity (by id) with the handle, or null.</summary>
+    public Entity? FindEntity(string handle)
+    {
+        foreach (var e in Sim.World.Entities.All)
+            if (HandleOf(e) == handle) return e;
+        return null;
+    }
+
+    /// <summary>Sets a state value on every entity with the handle. Returns how many there were.</summary>
+    public int SetEntityState(string handle, string key, EntityValue value) => ChangeEntities(handle, key, value, toggle: false, ofRule: false);
+
+    /// <summary>Flips a yes-or-no state value on every entity with the handle.</summary>
+    public int ToggleEntityState(string handle, string key) => ChangeEntities(handle, key, default, toggle: true, ofRule: false);
+
+    /// <summary>The same as an action of a rule: a save made half way goes on with the entities still to do.</summary>
+    internal void ChangeEntitiesByRule(string handle, string key, EntityValue value, bool toggle) => ChangeEntities(handle, key, value, toggle, ofRule: true);
+
+    // The entities a rule's action is still to change: a stretch of the scratch list. (Kept
+    // apart from what a listener switches through the scenario meanwhile.)
+    private int _ruleNext, _ruleEnd;
+    private int[]? _resumeIds;
+    internal void ResumeWith(int[]? ids) => _resumeIds = ids;
+
+    /// <summary>The ids of the entities the action at work is still to change, or null if no such action is at work.</summary>
+    private int[]? EntitiesStillToDo()
+    {
+        if (_ruleEnd == 0) return null;
+        var ids = new int[Math.Max(0, Math.Min(_ruleEnd, _entityScratch.Count) - _ruleNext)];
+        for (int i = 0; i < ids.Length; i++) ids[i] = _entityScratch[_ruleNext + i].Id;
+        return ids;
+    }
+
+    private int ChangeEntities(string handle, string key, EntityValue value, bool toggle, bool ofRule)
+    {
+        // Collected first: a handler of the change may add or remove entities.
+        int start = _entityScratch.Count;
+        if (ofRule && _resumeIds is { } ids)
+        {
+            // From a save made while this action was at work: exactly the ones it had still to do.
+            _resumeIds = null;
+            foreach (int id in ids)
+                if (Sim.World.Entities.Get(id) is { } e) _entityScratch.Add(e);
+        }
+        else
+        {
+            foreach (var e in Sim.World.Entities.All)
+                if (HandleOf(e) == handle) _entityScratch.Add(e);
+        }
+        int count = _entityScratch.Count - start;
+        int epoch = Epoch;
+        try
+        {
+            // (Others listen to entities too. One of them loading a file ends this; one that
+            // saves finds what is still to do; one that throws does not cost the others their turn.)
+            if (ofRule) _ruleEnd = start + count;
+            for (int i = start; i < start + count && epoch == Epoch; i++)
+            {
+                var e = _entityScratch[i];
+                if (ofRule) _ruleNext = i + 1;
+                if (!e.Alive) continue;
+                try { e.Set(key, toggle ? !e.Get(key).AsBool : value); }
+                catch (Exception x) { Caught(x); }
+            }
+        }
+        finally
+        {
+            if (ofRule) _ruleEnd = 0;
+            _entityScratch.RemoveRange(start, Math.Min(count, _entityScratch.Count - start));
+        }
+        return count;
+    }
+}

@@ -4,7 +4,7 @@ namespace Sim;
 // list, a game's own records) and has to be saved with it for a save to continue exactly.
 public sealed partial class World
 {
-    private sealed record StateOwner(int Version, Action<BinaryWriter> Save, Func<BinaryReader, int, Action> Prepare);
+    private sealed record StateOwner(int Version, Action<BinaryWriter> Save, Func<BinaryReader, int, Action> Prepare, bool Optional = false);
 
     private readonly SortedDictionary<string, StateOwner> _state = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Version, byte[] Bytes)> _unclaimedState = new();
@@ -38,10 +38,21 @@ public sealed partial class World
     /// whose state must then go back to its defaults does that on <see cref="Reloaded"/>,
     /// which is raised for every load before any block is put in place.
     /// </summary>
-    public void AttachState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare)
+    public void AttachState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare) =>
+        Attach(key, new StateOwner(version, save, prepare));
+
+    /// <summary>
+    /// As <see cref="AttachState(string, int, Action{BinaryWriter}, Func{BinaryReader, int, Action})"/>,
+    /// for an owner that is always there but seldom has anything to say: when
+    /// <paramref name="save"/> writes nothing, the file gets no block for it. Such a file puts
+    /// the owner back to its defaults through <see cref="Reloaded"/>, like any without the block.
+    /// </summary>
+    public void AttachOptionalState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare) =>
+        Attach(key, new StateOwner(version, save, prepare, Optional: true));
+
+    private void Attach(string key, StateOwner owner)
     {
-        if (version < 1) throw new ArgumentOutOfRangeException(nameof(version));
-        var owner = new StateOwner(version, save, prepare);
+        if (owner.Version < 1) throw new ArgumentOutOfRangeException(nameof(owner), "A state block's version starts at 1");
         // First the block, then the registration: an owner that refuses its block is not registered.
         if (_loadingState != null && _loadingState.TryGetValue(key, out var loading))
         {
@@ -107,6 +118,7 @@ public sealed partial class World
         {
             using var ms = new MemoryStream();
             using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) owner.Save(w);
+            if (owner.Optional && ms.Length == 0) continue;
             list.Add((key, owner.Version, ms.ToArray()));
         }
         // Blocks nobody has claimed are carried along, so loading and saving again loses nothing.
