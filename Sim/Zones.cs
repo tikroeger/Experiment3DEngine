@@ -13,9 +13,9 @@ public readonly record struct Box3(Int3 Min, Int3 Max)
     public bool Contains(Int3 c) =>
         c.X >= Min.X && c.X <= Max.X && c.Y >= Min.Y && c.Y <= Max.Y && c.Z >= Min.Z && c.Z <= Max.Z;
 
-    public long CellCount => IsValid ? (long)(Max.X - Min.X + 1) * (Max.Y - Min.Y + 1) * (Max.Z - Min.Z + 1) : 0;
+    public long CellCount => IsValid ? ((long)Max.X - Min.X + 1) * ((long)Max.Y - Min.Y + 1) * ((long)Max.Z - Min.Z + 1) : 0;
 
-    /// <summary>Cells along each axis.</summary>
+    /// <summary>Cells along each axis. Only for a box no wider than the number range (2,147,483,647 cells); see <see cref="CellCount"/> for any box.</summary>
     public Int3 Size => new(Max.X - Min.X + 1, Max.Y - Min.Y + 1, Max.Z - Min.Z + 1);
 
     public bool Contains(Box3 b) => Contains(b.Min) && Contains(b.Max);
@@ -520,24 +520,43 @@ public sealed partial class World
                 var (zones, markers, routes) = PlacesBlock.Read(r, version);
                 return () => PutPlaces(zones, markers, routes);
             });
+        Loaded += TellOfPlaces;
     }
 
+    // The names a load has changed and not yet told of, per kind.
+    private (SortedSet<string> Zones, SortedSet<string> Markers, SortedSet<string> Routes)? _placesToTell;
+
     /// <summary>
-    /// Replaces all places at once: first everything is in place, then the listeners are
-    /// told, so that whoever hears of one zone finds the markers and routes that came with
-    /// it. Every listener hears every name, even if one of them fails; what failed is thrown
-    /// at the end.
+    /// Replaces all places at once and without a word. The listeners are told on
+    /// <see cref="Loaded"/>, when everything else of the file is in place too.
     /// </summary>
     private void PutPlaces(List<Zone> zones, List<Marker> markers, List<Route> routes)
     {
-        var zoneNames = Zones.Swap(zones);
-        var markerNames = Markers.Swap(markers);
-        var routeNames = Routes.Swap(routes);
+        var names = (Zones.Swap(zones), Markers.Swap(markers), Routes.Swap(routes));
+        if (_placesToTell is { } owed)
+        {
+            names.Item1.UnionWith(owed.Zones);
+            names.Item2.UnionWith(owed.Markers);
+            names.Item3.UnionWith(owed.Routes);
+        }
+        _placesToTell = names;
+    }
+
+    /// <summary>
+    /// Tells of every name a load took away or brought: zones, then markers, then routes.
+    /// Whoever hears of one finds everything of the file in place, and may load another.
+    /// Every listener hears every name, even if one of them fails; what failed is thrown at
+    /// the end.
+    /// </summary>
+    private void TellOfPlaces()
+    {
+        if (_placesToTell is not { } names) return;
+        _placesToTell = null;
         PlaceEvents.Finish(errors =>
         {
-            Zones.Tell(zoneNames, errors);
-            Markers.Tell(markerNames, errors);
-            Routes.Tell(routeNames, errors);
+            Zones.Tell(names.Zones, errors);
+            Markers.Tell(names.Markers, errors);
+            Routes.Tell(names.Routes, errors);
         });
     }
 }
