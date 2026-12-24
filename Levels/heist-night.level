@@ -22,7 +22,7 @@ material gravel kind=solid color=0.50,0.46,0.38
 material lawn kind=solid color=0.20,0.34,0.22
 material marble kind=solid color=0.72,0.70,0.66
 material parquet kind=solid color=0.50,0.34,0.22
-material carpet kind=solid color=0.42,0.16,0.18
+material carpet kind=solid color=0.66,0.27,0.27
 material tiles kind=solid color=0.46,0.50,0.54
 material facade kind=solid color=0.60,0.50,0.42
 material plaster kind=solid color=0.52,0.56,0.55
