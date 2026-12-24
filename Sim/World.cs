@@ -145,13 +145,18 @@ public sealed partial class World
         MarkDirty(p);
     }
 
-    /// <summary>Fills an inclusive box with a full solid (or clears it with material 0).</summary>
+    /// <summary>Fills an inclusive box with a full solid (or clears it with material 0). <see cref="Changed"/> is raised once all of it is done.</summary>
     public void SetSolidBox(Int3 min, Int3 max, ushort mat)
     {
-        for (int y = min.Y; y <= max.Y; y++)
-        for (int z = min.Z; z <= max.Z; z++)
-        for (int x = min.X; x <= max.X; x++)
-            SetSolid(new Int3(x, y, z), mat);
+        BeginChange();
+        try
+        {
+            for (int y = min.Y; y <= max.Y; y++)
+            for (int z = min.Z; z <= max.Z; z++)
+            for (int x = min.X; x <= max.X; x++)
+                SetSolid(new Int3(x, y, z), mat);
+        }
+        finally { EndChange(); }
     }
 
     // ---- dirty tracking ----
