@@ -138,6 +138,8 @@ public partial class FogView : Node3D
     private const byte Earlier = 128, InSight = 255;
     /// <summary>Snow piling up or being cleared is looked at again no more often than this.</summary>
     private const double FillInterval = 0.5;
+    /// <summary>Light levels are looked at again no more often than this.</summary>
+    private const double LightInterval = 0.2;
 
     private sealed class Viewer
     {
@@ -172,9 +174,13 @@ public partial class FogView : Node3D
     private Texture2DArray? _cellTexture, _wallTexture;
     private byte[] _layer = Array.Empty<byte>(), _wallLayer = Array.Empty<byte>();
     private float _blend = 1;
-    private bool _changed;
+    private bool _changed, _learned;
 
-    private int _lightSeen = -1, _lightAt = -1;
+    /// <summary>The levels shown are those of this map at this version.</summary>
+    private (LightMap? Map, long Version) _lightSeen;
+    private bool _lightStale = true;
+    private int _lightAt = -1;
+    private double _lightTime = double.NegativeInfinity;
     private bool _lightChanged;
 
     /// <summary>Whose eyes count; by default those of the player's team.</summary>
@@ -186,6 +192,11 @@ public partial class FogView : Node3D
     public double LastFrameMs { get; private set; }
     /// <summary>Portions of sight worked out so far, an eighth of a circle each.</summary>
     public int Portions { get; private set; }
+    /// <summary>
+    /// The most cells kept, at about 16 bytes each with the textures. The view keeps the whole box around all chunks; in a
+    /// world too wide for that, only a part around the party, and what lies outside counts as never seen.
+    /// </summary>
+    public int MaxCells { get; set; } = 1 << 22;
     /// <summary>Is everything on screen up to date?</summary>
     public bool Settled { get; private set; }
 
@@ -239,7 +250,7 @@ public partial class FogView : Node3D
         {
             if (value == _fogOfWar) return;
             _fogOfWar = value;
-            _instant = true;
+            _instant = _learned = true;
             if (value) return;
             foreach (var v in _viewers) Count(v.Seen, -1);
             _viewers.Clear();
@@ -255,7 +266,7 @@ public partial class FogView : Node3D
             if (value == _darkness) return;
             _darkness = value;
             _instant = true;
-            _lightSeen = -1;
+            _lightStale = true;
         }
     }
 
@@ -264,6 +275,15 @@ public partial class FogView : Node3D
 
     /// <summary>Has the party ever seen this cell?</summary>
     public bool WasSeen(Int3 cell) => !_fogOfWar || Index(cell) is >= 0 and var i && _known[i];
+
+    /// <summary>
+    /// Does the party know the ground of this cell? As <see cref="WasSeen"/>, but deep snow hides the cell it fills, so there
+    /// the one above counts too.
+    /// </summary>
+    public bool Knows(Int3 cell) => WasSeen(cell) || _world.GetFill(cell).Amt >= 128 && WasSeen(cell + Int3.Up);
+
+    /// <summary>Raised when <see cref="WasSeen"/> may answer differently for some cell, at most once per frame.</summary>
+    public event Action? KnownChanged;
 
     /// <summary>Is a character to be drawn: one of the party's own, or in view?</summary>
     public bool Shows(Agent agent) => !_fogOfWar || Eyes(agent) || InView(agent.Cell) || InView(agent.Cell + Int3.Up);
@@ -284,7 +304,7 @@ public partial class FogView : Node3D
     {
         Array.Clear(_known);
         foreach (var v in _viewers) Count(v.Seen, 0);
-        _changed = true;
+        _changed = _learned = true;
     }
 
     // ---- saving ----
@@ -311,7 +331,7 @@ public partial class FogView : Node3D
             foreach (var (cc, bits) in chunks)
                 for (int i = 0; i < bits.Length * 8; i++)
                     if ((bits[i >> 3] & 1 << (i & 7)) != 0 && Index(CellOf(cc, i)) is >= 0 and var at) _known[at] = true;
-            _changed = true;
+            _changed = _learned = true;
         };
     });
 
@@ -347,8 +367,8 @@ public partial class FogView : Node3D
         Array.Clear(_known);
         Array.Clear(_count);
         _viewers.Clear();
-        _instant = true;
-        _lightSeen = -1;
+        _instant = _learned = true;
+        _lightStale = true;
     }
 
     private void OnChanged(Int3 cell, bool structure)
@@ -375,6 +395,11 @@ public partial class FogView : Node3D
         _time += delta;
         _screen.Visible = _fogOfWar || _darkness;
         if (_screen.Visible) Update((float)delta);
+        if (_learned)
+        {
+            _learned = false;
+            KnownChanged?.Invoke();
+        }
         LastFrameMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
@@ -470,7 +495,8 @@ public partial class FogView : Node3D
             int i = Index(c);
             if (i < 0) continue;
             _count[i] = (byte)Math.Clamp(_count[i] + by, 0, 255);
-            if (by >= 0) _known[i] = true;
+            if (by < 0 || _known[i]) continue;
+            _known[i] = _learned = true;
         }
     }
 
@@ -478,16 +504,19 @@ public partial class FogView : Node3D
 
     private bool Illuminate()
     {
-        _changes.Poll();
-        if (_lightSeen != _changes.LightVersion)
+        var map = _sim.LightsIfAny;
+        // A pass once begun is finished, and the next waits a moment: snow falling around a lamp changes the levels all the time.
+        bool news = _lightSeen != (map, map?.Version ?? 0);
+        if (_lightStale || news && _lightAt < 0 && (_instant || _time - _lightTime >= LightInterval))
         {
-            _lightSeen = _changes.LightVersion;
+            _lightStale = false;
+            _lightTime = _time;
+            _lightSeen = (map, map?.Version ?? 0);
             _lightAt = 0;
         }
-        if (_lightAt < 0) return false;
+        if (_lightAt < 0) return news;
 
         long start = Stopwatch.GetTimestamp();
-        var map = _sim.LightsIfAny;
         int row = _size.X;
         while (_lightAt < _light.Length)
         {
@@ -504,7 +533,6 @@ public partial class FogView : Node3D
             _lightAt += row;
             if (!_instant && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= BudgetMs) break;
         }
-        _changes.LightsRead();
         if (_lightAt < _light.Length) return true;
         _lightAt = -1;
         _changed |= _lightChanged;
@@ -523,14 +551,16 @@ public partial class FogView : Node3D
     /// <summary>Makes room for all chunks there are. What was seen is kept.</summary>
     private void Fit()
     {
-        if (_world.Chunks.Count == _chunksSeen || _world.Chunks.Count == 0) return;
+        if (_world.Chunks.Count == 0 || _world.Chunks.Count == _chunksSeen && !(_limited && Outside())) return;
         _chunksSeen = _world.Chunks.Count;
+        _fittedFor = PartyCell() is { } party ? World.ChunkOf(party) : null;
         Int3 low = new(int.MaxValue, int.MaxValue, int.MaxValue), high = new(int.MinValue, int.MinValue, int.MinValue);
         foreach (var cc in _world.Chunks.Keys)
         {
             low = new(Math.Min(low.X, cc.X), Math.Min(low.Y, cc.Y), Math.Min(low.Z, cc.Z));
             high = new(Math.Max(high.X, cc.X), Math.Max(high.Y, cc.Y), Math.Max(high.Z, cc.Z));
         }
+        Limit(ref low, ref high);
         var origin = new Int3(low.X << Chunk.Bits, low.Y << Chunk.Bits, low.Z << Chunk.Bits);
         var size = new Int3(high.X - low.X + 1 << Chunk.Bits, high.Y - low.Y + 1 << Chunk.Bits, high.Z - low.Z + 1 << Chunk.Bits);
         Array.Fill(_wallsStale, true);
@@ -562,7 +592,62 @@ public partial class FogView : Node3D
         _paint.SetShaderParameter("size", new Vector3I(size.X, size.Y, size.Z));
         _instant = true;
         _changed = true;
-        _lightSeen = -1;
+        _lightStale = true;
+    }
+
+    /// <summary>Cuts a box of chunks down to what <see cref="MaxCells"/> and textures can hold, always at the side farthest from the party.</summary>
+    private void Limit(ref Int3 low, ref Int3 high)
+    {
+        const int widest = 1024, tallest = 128; // in chunks: 16384 texels, 2048 layers
+        var (l, h) = (low, high);
+        var here = new Int3((l.X + h.X) / 2, (l.Y + h.Y) / 2, (l.Z + h.Z) / 2);
+        foreach (var agent in _sim.Agents)
+            if (Eyes(agent) && World.ChunkOf(agent.Cell) is var cc && cc.X >= l.X && cc.X <= h.X && cc.Y >= l.Y && cc.Y <= h.Y && cc.Z >= l.Z && cc.Z <= h.Z)
+            {
+                here = cc;
+                break;
+            }
+        _limited = false;
+        while (true)
+        {
+            int x = h.X - l.X + 1, y = h.Y - l.Y + 1, z = h.Z - l.Z + 1;
+            bool full = (double)x * y * z * (Chunk.Size * Chunk.Size * Chunk.Size) > MaxCells;
+            if (!full && x <= widest && z <= widest && y <= tallest || x == 1 && y == 1 && z == 1) break;
+            _limited = true;
+            if (y > tallest || x <= widest && z <= widest && y >= x && y >= z) Shrink(Axis.Y);
+            else Shrink(x >= z ? Axis.X : Axis.Z);
+        }
+        if (_limited && !_limitTold)
+        {
+            _limitTold = true;
+            GD.PushWarning($"FogView: the world is too wide, only chunks {l} to {h} around the party are kept (see FogView.MaxCells)");
+        }
+        (low, high) = (l, h);
+
+        void Shrink(Axis axis)
+        {
+            int from = Along(l), to = Along(h), at = Along(here);
+            if (at - from > to - at) l = With(l, at - (at - from - 1) / 2);
+            else h = With(h, at + (to - at - 1) / 2);
+
+            int Along(Int3 c) => axis == Axis.X ? c.X : axis == Axis.Y ? c.Y : c.Z;
+            Int3 With(Int3 c, int value) => axis == Axis.X ? c with { X = value } : axis == Axis.Y ? c with { Y = value } : c with { Z = value };
+        }
+    }
+
+    private bool _limited, _limitTold;
+
+    /// <summary>Where the party was when the part to keep was chosen, so that it is chosen once only if the party is off the map.</summary>
+    private Int3? _fittedFor;
+
+    /// <summary>In a world of which only a part is kept: has the party walked out of that part?</summary>
+    private bool Outside() => PartyCell() is { } cell && Index(cell) < 0 && World.ChunkOf(cell) != _fittedFor;
+
+    private Int3? PartyCell()
+    {
+        foreach (var agent in _sim.Agents)
+            if (Eyes(agent)) return agent.Cell;
+        return null;
     }
 
     private Texture2DArray NewTexture(Image.Format format)
