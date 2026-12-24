@@ -261,24 +261,31 @@ public class TellingTests
         }
     }
 
-    [Fact]
-    public void ABadBlockIsRefused()
+    [Theory]
+    [InlineData(null, null)] [InlineData(2, null)] [InlineData(null, long.MaxValue)] [InlineData(null, -2L)] [InlineData(0, -1L)]
+    public void ABadBlockIsRefusedAndAGoodOneIsNot(int? broken, long? seen)
     {
         var kind = Kind("g", Telling.ByRadio);
         var p = new Post(kind);
         p.Add("a", new(8, 1, 10), kind);
         p.Broken.Add("door");
         p.Steps(30);
-        byte[] file = LoadFixTests.Saved(p.Sim.World);
-        var q = new Post(kind);
-        LoadFixTests.Load(q.Sim.World, file);
-        Assert.Equal(file, LoadFixTests.Saved(q.Sim.World));
+        var blocks = p.Sim.World.CollectState();
+        int at = blocks.FindIndex(b => b.Key == NpcDirector.StateKey);
+        byte[] bytes = (byte[])blocks[at].Bytes.Clone();
+        int name = bytes.AsSpan().IndexOf(new byte[] { 4, (byte)'d', (byte)'o', (byte)'o', (byte)'r' }) + 5; // then the flag and the time
+        Assert.True(name > 5 && bytes[name] == 1);
+        if (broken is { } flag) bytes[name] = (byte)flag;
+        if (seen is { } time) BitConverter.GetBytes(time).CopyTo(bytes, name + 1);
+        blocks[at] = (blocks[at].Key, blocks[at].Version, bytes);
+        var refused = Record.Exception(() => p.Sim.World.PrepareState(blocks));
+        if (broken == null && seen == null) Assert.Null(refused);
+        else Assert.IsType<InvalidDataException>(refused);
     }
 
     /// <summary>
     /// Random play: guards of every kind walk about, things go out of order and are put right,
-    /// guards are taken over, out, removed and added. A game loaded in between, also from a file written inside
-    /// an event at the end of a step, plays on as the first one does.
+    /// guards are taken over, out, removed and added. A game loaded in between plays on as the first one does.
     /// </summary>
     [Theory]
     [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)]

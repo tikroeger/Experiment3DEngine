@@ -409,7 +409,7 @@ public sealed partial class NpcDirector
                 if (layout >= 5)
                 {
                     w.Write(b.UpToDateWith);
-                    w.Write(b.Known.Count);
+                    w.Write(b.Known.Count); // in order of name
                     foreach (var (name, broken, seen) in b.Known)
                     {
                         w.Write(name);
