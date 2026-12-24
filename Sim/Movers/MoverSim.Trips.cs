@@ -73,16 +73,20 @@ public sealed partial class MoverSim
 
     /// <summary>
     /// An order to walk, in real time. Null if movers have nothing to do with it and the order is
-    /// to be carried out as usual.
+    /// to be carried out as usual. If it is refused, a trip the agent is on goes on.
+    /// <see cref="Preview"/> tells the same without doing it: what changes here changes there.
     /// </summary>
     internal OrderResult? Order(Agent agent, Int3 goal, int maxExpanded)
     {
-        Forget(agent);
         if (_movers.Count == 0) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
             // Nobody walks on a moving mover: it does so at the next stop.
-            if (agent.Cell == goal) return OrderResult.Ok;
+            if (agent.Cell == goal)
+            {
+                Forget(agent);
+                return OrderResult.Ok;
+            }
             _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = under.Id, From = -1, To = -1, Goal = goal, Stage = TripStage.Riding };
             return OrderResult.Ok;
         }
@@ -95,6 +99,7 @@ public sealed partial class MoverSim
 
     private void SetOut(Agent agent, Int3 goal, MoverRoutes.Way way)
     {
+        Forget(agent);
         _sim.SendAlong(agent, way.Walk);
         if (way.Mover is not { } m) return;
         var trip = new Trip { Agent = agent.Id, Mover = m.Id, From = way.From, To = way.To, Goal = goal, Landing = way.Walk[^1], Stage = TripStage.Walking };

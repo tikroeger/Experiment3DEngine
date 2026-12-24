@@ -41,7 +41,8 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         public float Inside, Beside;
     }
 
-    internal readonly record struct Way(List<Int3> Walk, Mover? Mover, int From, int To, bool OnDeck);
+    /// <summary>A walk, and the ride at the end of it, if any, with the way from where one gets off.</summary>
+    internal sealed record Way(List<Int3> Walk, Mover? Mover = null, int From = 0, int To = 0, bool OnDeck = false, Way? Then = null);
 
     private readonly List<Hub> _hubs = new();
     private readonly Dictionary<Int3, List<(Hub Hub, Int3 Deck)>> _doors = new();
@@ -100,7 +101,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     }
 
     /// <summary>A wall of the mover's own body between a deck cell and one beside it, at the height of a body in either.</summary>
-    private static bool Walled(Mover m, Int3 a, Int3 b)
+    internal static bool Walled(Mover m, Int3 a, Int3 b)
     {
         int low = Math.Min(a.Y, b.Y), high = Math.Max(a.Y, b.Y) + 1;
         for (int y = low; y <= high; y++)
@@ -114,7 +115,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         _without = without;
         int wade = agent.WadeBonus;
         if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
-        if (start == goal) return new Way(new List<Int3> { start }, null, 0, 0, false);
+        if (start == goal) return new Way(new List<Int3> { start });
         if (!Nav.IsStandable(World, goal, wadeBonus: wade)) return null;
         Expanded = 0;
         _enclosed = null;
@@ -206,21 +207,27 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     /// <summary>How many cells and stops the last search looked at.</summary>
     internal int Expanded { get; private set; }
 
-    /// <summary>The walk up to the first ride, or all of it.</summary>
+    /// <summary>All of the way found, a walk and a ride at a time.</summary>
     private Way Trace(Node end, Dictionary<Node, Node> from, Dictionary<int, int> boardedAt)
     {
         var nodes = new List<Node> { end };
         for (var n = end; from.TryGetValue(n, out var via); n = via) nodes.Add(via);
         nodes.Reverse();
-        var walk = new List<Int3>();
-        foreach (var n in nodes)
+        return From(0);
+
+        Way From(int i)
         {
-            if (n.Hub < 0) { walk.Add(n.Cell); continue; }
-            var on = _hubs[boardedAt[n.Hub]];
-            bool onDeck = movers.MoverAtStop(walk[^1]) == on.Mover;
-            return new Way(walk, on.Mover, on.Point, _hubs[n.Hub].Point, onDeck);
+            var walk = new List<Int3>();
+            for (; i < nodes.Count; i++)
+            {
+                var n = nodes[i];
+                if (n.Hub < 0) { walk.Add(n.Cell); continue; }
+                var on = _hubs[boardedAt[n.Hub]];
+                bool onDeck = movers.MoverAtStop(walk[^1]) == on.Mover;
+                return new Way(walk, on.Mover, on.Point, _hubs[n.Hub].Point, onDeck, From(i + 1));
+            }
+            return new Way(walk);
         }
-        return new Way(walk, null, 0, 0, false);
     }
 
     /// <summary>
