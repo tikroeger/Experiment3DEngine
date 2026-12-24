@@ -993,7 +993,7 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 
 What houses need in which something is wrong. All of it is general: the engine knows no ghosts, only bodies that pass through walls, lamps that flicker, and who sees what.
 
-**What was there already** (`HauntingPossibleTests`): doors that shut by themselves (a rule sets `open` to false), cold spots (a thing with a negative `HeatSource`), a lamp that goes out (`on`), sounds from nowhere (`EmitNoise` without a source), an apparition that comes and goes (`TakeOut`, `BringBack`), fear as a pool of the rules toolkit. Missing were: who sees something now, light between on and off, and everything about bodies that are not solid.
+**What was there already** (`HauntingPossibleTests`): doors that shut by themselves (a rule sets `open` to false), cold spots (a thing with a negative `HeatSource`), a lamp that goes out (`on`), sounds from nowhere (`EmitNoise` without a source), an apparition that comes and goes (`TakeOut`, `BringBack`). Fear can be a pool of the rules toolkit; nothing raises it by itself. Missing were: who sees something now, light between on and off, and everything about bodies that are not solid.
 
 ### The unseen (`Simulation.Sight`)
 
