@@ -414,7 +414,7 @@ public sealed partial class Simulation
 
         // If the agent left in its own turn the index already points at the next one.
         if (_vacant) _vacant = false;
-        else _turnIndex++;
+        else if (_turnIndex < _order.Count) _turnIndex++; // else there is nobody in the round
         _turnOpen = false;
         if (_turnIndex < _order.Count)
         {

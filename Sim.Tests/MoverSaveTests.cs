@@ -547,6 +547,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         sim.Falls.Started += f => Maybe(1);
         sim.Falls.Landed += f => Maybe(2);
         sim.Falls.Struck += (f, a) => Maybe(3);
+        sim.Movers.TripFailed += (_, _, _) => Maybe(4);
     }
 
     private static int HashCode(int a, long b, int c) => unchecked((int)((a * 73856093L) ^ (b * 19349663L) ^ (c * 83492791L)));

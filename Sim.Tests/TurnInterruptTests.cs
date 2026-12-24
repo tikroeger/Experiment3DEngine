@@ -36,6 +36,27 @@ public class TurnInterruptTests
     }
 
     [Fact]
+    public void ASaveWhileARoundOfNobodySettlesLoads()
+    {
+        var s = new Simulation(Floor());
+        var a = s.Spawn("a", new(3, 1, 3));
+        s.EnterTurnMode();
+        s.TakeOut(a);
+        Assert.Null(s.ActiveAgent);
+        byte[]? file = null;
+        s.AddSystem("save", StepPhase.AfterAgents, 50, _ => file = Save(s));
+        s.EndTurn();
+        Assert.NotNull(file);
+        Load(file);
+        var again = Load(Save(s));
+        Assert.True(s.BringBack(a) && again.BringBack(again.Agents[0]));
+        s.EndTurn();
+        again.EndTurn();
+        Assert.Same(a, s.ActiveAgent);
+        Assert.Equal(Save(s), Save(again));
+    }
+
+    [Fact]
     public void TurnsEndedBeforeALoadInThePhaseAreDropped()
     {
         foreach (var phase in Phases)

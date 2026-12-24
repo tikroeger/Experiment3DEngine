@@ -220,6 +220,24 @@ public class MoverPlaceTests
         Assert.Equal(Save(sim), Save(again));
     }
 
+    [Fact]
+    public void AFinishedBlueprintWaitsUntilTheMoverHasPassed()
+    {
+        var sim = new Simulation(Floor());
+        var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Block(new(1, 1, 1), Wood(sim)), new[] { P(2, 1, 4, "a"), P(12, 1, 4, "b") }))!;
+        var at = new Int3(5, 1, 4);
+        Assert.Equal(BuildResult.Ok, sim.Structure.Plan(Piece.Block(at), Stone(sim), out var plan));
+        sim.Movers.GoTo(m, "b");
+        Until(sim, () => m.X > 4.1);
+        sim.Structure.Contribute(plan!.Id, plan.Missing);
+        Assert.Equal(BuildResult.MoverInTheWay, plan.Blocked);
+        var again = Load(Save(sim));
+        Assert.Equal(Save(sim), Save(again));
+        foreach (var s in new[] { sim, again }) Until(s, () => s.Movers.Find("m")!.CurrentStop == "b");
+        Assert.True(sim.World.IsFullSolid(at));
+        Assert.Equal(Save(sim), Save(again));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
