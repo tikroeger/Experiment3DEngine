@@ -307,11 +307,12 @@ public class StructureChainTests
         int broken = 0, exploded = 0;
         s.Broken += _ => { if (++broken == 1) WorldSerializer.LoadInto(w, new MemoryStream(file)); };
         s.Exploded += _ => exploded++;
-        s.Explode(new(9, 2, 9), 4, 100_000); // reaches all three
+        s.Explode(new(9, 2, 9), 4, 100_000); // reaches all three, and the ground
         Assert.Equal((1, 0), (broken, exploded));
         Assert.Equal(file, Saved(w));
         s.Explode(new(9, 2, 9), 4, 100_000); // and the next one works again
-        Assert.Equal((4, 1), (broken, exploded));
+        Assert.Equal(1, exploded);
+        for (int x = 8; x <= 10; x++) Assert.Equal(MaterialTable.Air, w.GetSolid(new(x, 1, 9)));
     }
 
     [Fact]
@@ -324,9 +325,9 @@ public class StructureChainTests
         w.SetSolidBox(new(5, 1, 5), new(5, 3, 5), w.Materials.Id("wood"));
         w.SetSolidBox(new(6, 3, 5), new(7, 3, 5), w.Materials.Id("wood"));
         for (int i = 0; i < 3; i++) s.Step();
-        w.SetSolid(new(5, 1, 5), MaterialTable.Air);
+        Assert.Equal(BuildResult.Ok, s.Remove(Piece.Block(new(5, 1, 5))));
         s.Step();
-        Assert.False(s.Idle);
+        Assert.Equal(4, s.UnstableCount);
         byte[] file = Saved(w); // everything is about to fall, nothing has
         int broken = 0;
         s.Broken += _ => { if (++broken == 1) WorldSerializer.LoadInto(w, new MemoryStream(file)); };
