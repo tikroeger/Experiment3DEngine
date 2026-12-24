@@ -53,6 +53,8 @@ public partial class Main
         AddChild(_sightView);
         _sightView.Conceals = a => !IsShown(a) || _view.IsHidden(a.Cell);
         _entityView.Shows = _fogView.Shows;
+        // How dark it is comes with the save, since guards see by it; the picture has to agree.
+        _world.Loaded += () => _fogView.Darkness = _sim.LightsIfAny is { Ambient: < 255 };
 
         var sightHud = SightHud.Create(_sim, _sightView);
         sightHud.HeadOf = a => _agentViews.FirstOrDefault(v => v.Agent == a) is { } v ? v.Position + new Vector3(0, AgentView.Height + 0.1f, 0) : null;
