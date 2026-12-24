@@ -55,4 +55,46 @@ public class WorldLoadedTests
         Assert.Throws<AggregateException>(() => WorldSerializer.LoadInto(w, new MemoryStream(save)));
         Assert.Equal(1, told);
     }
+
+    /// <summary>A second load in the middle of one would get its blocks overwritten by the rest of the first.</summary>
+    [Fact]
+    public void ALoadInTheMiddleOfALoadIsRefusedAndTheFirstOneIsCompleted()
+    {
+        var log = new List<string>();
+        var w = With(log);
+        byte[] first = Saved(w);
+        w.SetSolid(new(2, 0, 2), w.Materials.Id("wood"));
+        byte[] second = Saved(w);
+
+        void Refused() => Assert.Throws<InvalidOperationException>(() => WorldSerializer.LoadInto(w, new MemoryStream(second)));
+        w.Reloaded += Refused;
+        w.AttachState("mm", 1, b => b.Write(7), (r, _) => { r.ReadInt32(); return Refused; });
+        WorldSerializer.LoadInto(w, new MemoryStream(first));
+        Assert.Equal(new[] { "reloaded", "aa", "zz", "loaded" }, log);
+        Assert.Equal(MaterialTable.Air, w.GetSolid(new(2, 0, 2)));
+    }
+
+    [Fact]
+    public void ALoadedHandlerMayLoadAndAnUnhandledRefusalLeavesTheWorldUsable()
+    {
+        var log = new List<string>();
+        var w = With(log);
+        byte[] first = Saved(w);
+        w.SetSolid(new(2, 0, 2), w.Materials.Id("wood"));
+        byte[] second = Saved(w);
+
+        bool done = false;
+        void Again() { if (!done) { done = true; WorldSerializer.LoadInto(w, new MemoryStream(second)); } }
+        w.Loaded += Again;
+        WorldSerializer.LoadInto(w, new MemoryStream(first));
+        Assert.Equal(second, Saved(w));
+        w.Loaded -= Again;
+
+        done = false;
+        w.Reloaded += Again;
+        Assert.Throws<AggregateException>(() => WorldSerializer.LoadInto(w, new MemoryStream(first)));
+        Assert.Equal(first, Saved(w)); // the file asked for first is all there
+        WorldSerializer.LoadInto(w, new MemoryStream(second)); // and the next load works
+        Assert.Equal(second, Saved(w));
+    }
 }
