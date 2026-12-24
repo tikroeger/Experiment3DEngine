@@ -44,9 +44,9 @@ public sealed class GasSim
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
         world.GasChanged += Wake;
-        world.Reloaded += WakeAll;
+        world.Reloaded += OnReloaded;
         world.AmbientChanged += OnAmbientChanged;
-        WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
+        _wakeDue = true; // a world built or loaded before this existed; saved state, if any, then replaces the guess
         world.AttachState("gas", 1, SaveState, PrepareState);
     }
 
@@ -54,6 +54,7 @@ public sealed class GasSim
     // saved one would have.
     private void SaveState(BinaryWriter w)
     {
+        WakeIfDue();
         w.Write(_tick);
         ActiveFront.Write(w, _front.Snapshot());
         w.Write(_emitters.Count);
@@ -85,6 +86,7 @@ public sealed class GasSim
         }
         return () =>
         {
+            _wakeDue = false;
             _tick = tick;
             _cursor.Forget();
             _front.Restore(keys);
@@ -107,7 +109,14 @@ public sealed class GasSim
     }
 
     /// <summary>Number of cells that will be examined on the next step; 0 means all gas is at rest.</summary>
-    public int ActiveCount => _front.Count;
+    public int ActiveCount
+    {
+        get
+        {
+            WakeIfDue();
+            return _front.Count;
+        }
+    }
 
     public int EmitterCount => _emitters.Count;
 
@@ -133,6 +142,32 @@ public sealed class GasSim
     {
         _front.Reset();
         _cursor.Forget();
+        _wakeDue = false;
+        QueueAll();
+    }
+
+    // See ThermalSim: waking after a load waits until the work list is first needed.
+    private bool _wakeDue;
+
+    private void WakeIfDue()
+    {
+        if (!_wakeDue) return;
+        _wakeDue = false;
+        QueueAll();
+    }
+
+    /// <summary>The world was replaced by a load: back to a simulation that has just been made for it.</summary>
+    private void OnReloaded()
+    {
+        _front.Reset();
+        _cursor.Forget();
+        _wakeDue = true;
+        _tick = 0;
+        _emitters.Clear();
+    }
+
+    private void QueueAll()
+    {
         if (!_world.AnyGas) return;
         var cells = new List<Int3>();
         foreach (var (cc, chunk) in _world.Chunks)
@@ -207,6 +242,7 @@ public sealed class GasSim
 
     public void Step()
     {
+        WakeIfDue();
         _tick++;
         if (_emitters.Count > 0)
         {

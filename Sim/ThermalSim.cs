@@ -34,8 +34,8 @@ public sealed class ThermalSim
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
         world.TemperatureChanged += Wake;
-        world.Reloaded += WakeAll;
-        WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
+        world.Reloaded += OnReloaded;
+        _wakeDue = true; // a world built or loaded before this existed; saved state, if any, then replaces the guess
         world.AttachState("thermal", 2, SaveState, PrepareState);
     }
 
@@ -43,6 +43,7 @@ public sealed class ThermalSim
     // as the saved one would have.
     private void SaveState(BinaryWriter w)
     {
+        WakeIfDue();
         w.Write(_tick);
         w.Write(RemainderLost);
         w.Write(Evaporated);
@@ -80,6 +81,7 @@ public sealed class ThermalSim
         }
         return () =>
         {
+            _wakeDue = false;
             _tick = tick;
             RemainderLost = lost;
             Evaporated = evaporated;
@@ -99,7 +101,41 @@ public sealed class ThermalSim
     public int OutdoorLoss { get; set; } = 10;
 
     /// <summary>Number of cells that will be examined on the next step; 0 means nothing is changing.</summary>
-    public int ActiveCount => _front.Count;
+    public int ActiveCount
+    {
+        get
+        {
+            WakeIfDue();
+            return _front.Count;
+        }
+    }
+
+    // After a load nothing is known about what is at rest, so everything warm or cold is to
+    // be looked at. That is put off until the work list is first needed: a file that carries
+    // the work list replaces the guess, and must find the world exactly as it was saved, with
+    // no chunk created by queueing a cell at its edge.
+    private bool _wakeDue;
+
+    private void WakeIfDue()
+    {
+        if (!_wakeDue) return;
+        _wakeDue = false;
+        QueueAll();
+    }
+
+    /// <summary>The world was replaced by a load: back to a simulation that has just been made for it.</summary>
+    private void OnReloaded()
+    {
+        _front.Reset();
+        _cursor.Forget();
+        _wakeDue = true;
+        _tick = 0;
+        RemainderLost = 0;
+        Evaporated = 0;
+        _skyCarry = 0;
+        _skyCarryDen = 1;
+        _sources.Clear();
+    }
 
     public int SourceCount => _sources.Count;
 
@@ -114,6 +150,9 @@ public sealed class ThermalSim
 
     /// <summary>Called for a cell holding gas whose temperature dropped; lets resting steam condense.</summary>
     internal Action<Int3>? Cooled;
+
+    /// <summary>Largest denominator <see cref="WeatherColumn(int, int, int, long, long)"/> takes, so that the carry it keeps fits its 64 bits.</summary>
+    public const long MaxStepsDen = long.MaxValue / 1024;
 
     private long _skyCarry, _skyCarryDen = 1;
     private int _weatherAmbient = int.MinValue, _weatherMaterials = -1;
@@ -159,10 +198,12 @@ public sealed class ThermalSim
     /// stands for given as a fraction, so that any rate can be applied exactly. What a hit
     /// leaves over below one quantum is carried to the next hit (and saved), so the amount
     /// melted over time is the exact sum of what the hits were due, however small each is.
+    /// <paramref name="stepsDen"/> may be at most <see cref="MaxStepsDen"/>.
     /// </summary>
     public bool WeatherColumn(int x, int z, int topY, long stepsNum, long stepsDen)
     {
-        if (stepsNum < 0 || stepsDen <= 0) throw new ArgumentOutOfRangeException(nameof(stepsNum));
+        if (stepsNum < 0) throw new ArgumentOutOfRangeException(nameof(stepsNum));
+        if (stepsDen <= 0 || stepsDen > MaxStepsDen) throw new ArgumentOutOfRangeException(nameof(stepsDen));
         for (int y = topY; y >= MaterialSim.KillY; y--)
         {
             var c = new Int3(x, y, z);
@@ -208,6 +249,12 @@ public sealed class ThermalSim
     {
         _front.Reset();
         _cursor.Forget();
+        _wakeDue = false;
+        QueueAll();
+    }
+
+    private void QueueAll()
+    {
         if (!_world.AnyTemperature) return;
         var cells = new List<Int3>();
         foreach (var (cell, _) in _world.TemperatureCells()) cells.Add(cell);
@@ -232,6 +279,7 @@ public sealed class ThermalSim
 
     public void Step()
     {
+        WakeIfDue();
         _tick++;
         if (_sources.Count > 0) ApplySources();
         if (_front.Count == 0) return;
@@ -379,9 +427,10 @@ public sealed class ThermalSim
                 _skyCarry = (long)((Int128)_skyCarry * den / _skyCarryDen);
                 _skyCarryDen = den;
             }
-            long due = (long)excess * change.Rate * stepsNum + _skyCarry;
-            quanta = (int)Math.Min(due / den, int.MaxValue);
-            _skyCarry = due % den;
+            // 128 bits: a hot day over a large area at a high rate is far beyond 64.
+            Int128 due = (Int128)excess * change.Rate * stepsNum + _skyCarry;
+            quanta = (int)Int128.Min(due / den, int.MaxValue);
+            _skyCarry = (long)(due % den);
         }
         else quanta = PhaseMath.Quanta(excess, change.Rate, c, _tick);
         if (quanta == 0) return true;

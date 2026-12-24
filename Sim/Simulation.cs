@@ -88,7 +88,8 @@ public sealed partial class Simulation
 
     private readonly List<Agent> _agents = new();
 
-    private ulong _random = 0x9E3779B97F4A7C15;
+    private const ulong RandomSeed = 0x9E3779B97F4A7C15;
+    private ulong _random = RandomSeed;
 
     public Simulation(World world)
     {
@@ -96,6 +97,15 @@ public sealed partial class Simulation
         Materials = new MaterialSim(world);
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
+        // A file fully says what state the world is in: what it does not hold starts afresh,
+        // rather than carrying on from whatever was running before the load.
+        world.Reloaded += () =>
+        {
+            Tick = 0;
+            ActionTicks = 0;
+            _random = RandomSeed;
+            _ambientRate = (1, 1);
+        };
         // The clock and the random source, so weather after loading falls as it would have.
         world.AttachState("simulation", 2,
             w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); },
@@ -105,6 +115,9 @@ public sealed partial class Simulation
                 ulong random = r.ReadUInt64();
                 var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
                 if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
+                // A rate written before there were limits is kept as it is where it fits them,
+                // so that such a save carries on exactly; one beyond them is brought within.
+                if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
                 return () => { Tick = tick; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
             });
     }
@@ -156,6 +169,12 @@ public sealed partial class Simulation
     /// however small, whole units melt at the right average with nothing lost to rounding.
     /// Only what the open sky does is scaled. Snow by a fire melts by the heat it gets, as ever.
     /// Saved with the world.
+    ///
+    /// The rate is kept in lowest terms, so (2, 6) reads back as (1, 3) and no rate as (0, 1),
+    /// with neither part above <see cref="MaxAmbientRatePart"/>: a fraction finer than that is
+    /// rounded to the nearest that fits, which makes anything above a million times a million
+    /// times and anything below about a millionth nothing. A negative numerator or a
+    /// denominator below 1 is refused.
     /// </summary>
     public (int Num, int Den) AmbientRate
     {
@@ -163,10 +182,39 @@ public sealed partial class Simulation
         set
         {
             if (value.Num < 0 || value.Den <= 0) throw new ArgumentOutOfRangeException(nameof(value));
-            _ambientRate = value;
+            _ambientRate = NormaliseRate(value.Num, value.Den);
         }
     }
     private (int Num, int Den) _ambientRate = (1, 1);
+
+    /// <summary>Largest numerator and denominator of <see cref="AmbientRate"/>.</summary>
+    public const int MaxAmbientRatePart = 1_000_000;
+
+    private static (int Num, int Den) NormaliseRate(long num, long den)
+    {
+        if (num == 0) return (0, 1);
+        long g = Gcd(num, den);
+        num /= g;
+        den /= g;
+        long largest = Math.Max(num, den);
+        if (largest > MaxAmbientRatePart)
+        {
+            // Scale both so the larger part is the limit, rounding to nearest.
+            num = (num * MaxAmbientRatePart + largest / 2) / largest;
+            den = Math.Max(1, (den * MaxAmbientRatePart + largest / 2) / largest);
+            if (num == 0) return (0, 1);
+            g = Gcd(num, den);
+            num /= g;
+            den /= g;
+        }
+        return ((int)num, (int)den);
+    }
+
+    private static long Gcd(long a, long b)
+    {
+        while (b != 0) (a, b) = (b, a % b);
+        return a;
+    }
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
