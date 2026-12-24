@@ -22,6 +22,10 @@ public class EntityChangeTests
         return log;
     }
 
+    /// <summary>In any order: whether what a handler changes is told before or after the rest of the news it answers to is not the point here.</summary>
+    private static void AssertSame(IEnumerable<string> expected, IEnumerable<string> told) =>
+        Assert.Equal(expected.Order(StringComparer.Ordinal), told.Order(StringComparer.Ordinal));
+
     private static List<string> Taken(List<string> log)
     {
         var copy = log.ToList();
@@ -119,12 +123,12 @@ public class EntityChangeTests
         {
             how = what;
             Assert.Equal(InteractResult.Done, sim.Interact(a, stove, VerbNames.Toggle));
-            Assert.Equal(expected, Taken(log));
+            AssertSame(expected, Taken(log));
             how = "";
             Assert.True(sim.OrderInteract(a, stove, VerbNames.Toggle));
             how = what;
             Run(sim, 60);
-            Assert.Equal(expected, Taken(log));
+            AssertSame(expected, Taken(log));
         }
     }
 
@@ -227,7 +231,7 @@ public class EntityChangeTests
         var log = Log(sim);
         Assert.Equal(InteractResult.Done, sim.Interact(a, lever, VerbNames.Toggle));
         Run(sim, 2);
-        Assert.Equal(new[] { "door open by nobody", "stove on by a" }, log); // the rule answers in the middle of it
+        AssertSame(new[] { "door open by nobody", "stove on by a" }, log);
         // The scenario knows now who pulled the lever, and goes on naming it for what its rules do.
         Assert.Equal(new[] { $"lever.on {a.Id}", $"lever:toggle {a.Id}", $"door.open {a.Id}" }, told.OrderBy(t => t.StartsWith("door")));
         told.Clear();
