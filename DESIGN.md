@@ -388,9 +388,11 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
 ```
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
+Heist/        rules of a museum heist, the second game: verbs, guards, alarm, bots
+Levels/       levels as text and scenarios as JSON, among them the heist's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox
+Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist
 DESIGN.md     this document
 ```
 
@@ -499,7 +501,7 @@ Measured at 128 × 128 × 32 (`Sim.Bench`, release build): a step with nothing e
 
 **Cost of a very large collapse.** Collapses are capped per step, the search is not: every pass looks at all pieces that are due or could lean on an edited place. In the reviewer's measurement a building of 5,400 pieces cut all round its base falls in 227 steps at 3.1 ms mean and 36 ms worst per step (Release), which is more than one 60 Hz frame for the worst step. The worst step is the pass that first finds the whole building without support; the mean comes from every later pass walking all pieces still due while only `MaxCollapsesPerStep` of them fall. Spreading a pass over steps would change at which step a piece is found unstable and needs a saved cursor, so it is left as the next thing to do here rather than done in passing; until then a game with buildings of that size raises `MaxCollapsesPerStep` (fewer, heavier passes) or keeps spans short.
 
-Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damage` with `Heat`); damaged variants of a material (cracked brick); blasts moving fill or being stopped by shut doors; agents and entities being carried down by a collapse (agents are left where they stood and re-plan; what a blast or falling debris does to people is told, see section 26); fill resting on a collapsing piece is not counted as load; a cap on the size of one support pass (collapses are capped, the search is not); work orders that carry material to blueprints.
+Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damage` with `Heat`); damaged variants of a material (cracked brick); blasts moving fill or being stopped by shut doors; agents and entities being carried down by a collapse (agents are left where they stood and re-plan; what a blast or falling debris does to people is told, see section 27); fill resting on a collapsing piece is not counted as load; a cap on the size of one support pass (collapses are capped, the search is not); work orders that carry material to blueprints.
 
 ## 20. Rules toolkit
 
@@ -929,7 +931,33 @@ The alternatives were an ice material alone (a pond would have to freeze a whole
 
 Not yet: fire harming things that do not burn; a climate hot enough to light things by itself.
 
-## 26. Dangers to people
+## 26. The heist: a second game on the foundation
+
+A crew of three takes a crown out of a museum at night. It is here to prove that the foundation carries a game without snow, and to find what is missing for that. Start: `godot-mono --path Game heist.tscn`.
+
+**What is where.** The museum is `Levels/heist-night.level`. What follows from what is `Levels/heist-night.json`: goals, timers, what raises the alarm by how much, the stages, when turns begin and end, winning and losing. `Heist/` holds what is neither: what the game's verbs do, how guards behave, and the words the scenario calls (`HeistGame.Story.cs`). Both files are embedded in the library. `Game/Heist*.cs` shows the state and passes on input.
+
+**Light is the main rule.** The night is `Lights.Ambient = 16`. Below 40 a guard sees somebody only from two steps away (`SenseConfig.MinLight`, `ProximityRange`). Lamps hang on circuits; switches turn off a room, the fuse box all of them. Guards put lights, fuses and doors right again (`PutRight`), and an empty case or an open door breaks an expectation and raises the alarm.
+
+**The crew.** Skills are stats of the rules toolkit. Picking a lock and breaking it are two verbs of the same door, since time and action points belong to a verb and not to a person. `ActionsFor` gives, for one person and one thing, what can be done, what to know about it, and if it cannot be done, why not; the hint at the mouse, the menu and the marks over things all read it. Whoever is caught may slip free once (the shadow twice), which leaves the guard out of breath for one turn. Nobody can be laid hands on before they have had a turn of their own since a guard recognised them (`CrewMember.Warned`).
+
+**Alarm.** A pool from 0 to 100 that fades, down to the start of its stage and not below. At 30 guards walk faster, at 60 their chief comes in, at 100 they run and the police are there in two minutes. Cutting the power costs 30 points at once: a dark museum helps, but the guards are wary from then on.
+
+**Being careful pays.** A guard has 10 action points for a turn on the rounds and 17 after somebody, one more than the fastest of the crew, so a straight run does not shake them off and getting out of sight does. An evening nobody was seen in brings 600 points; every sighting costs 100, every stage of the alarm 100; being quick brings a quarter of a point for each second saved. Bots measured over 300 evenings: whoever watches the guards wins about two of three, whoever just runs in and out about half, and whoever hurries about one of three. All doors are expected to be as they were, also by the guards who see them from the other side.
+
+**Every evening is another.** The seed decides at which stop each guard begins the round; it is saved, shown in the help and asked for with `--seed=n`.
+
+**Loot counts when it is in the van.** Whoever stands at the van stows what they carry. At dawn or when the police arrive the van leaves with who is there; with nobody there the evening is lost.
+
+**Time** runs until a guard has recognised somebody in view, then goes by turns until nobody is watched or hunted any more, or for four quiet rounds.
+
+**Workaround, one place:** somebody caught is put out of reach and their turns are passed (`HeistGame.TakeAway`). It is older than agents that can leave the world and is to be replaced by that.
+
+**Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught; over several evenings the quiet one makes far more than the careless one. Saves of earlier versions (`Sim.Tests/Saves`) load and go on. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
+
+**Scripted runs.** `-- --play=win` and `-- --play=caught` play an evening by mouse and key events sent through the same path as a player's, check what the hints offer, print the result and quit with 0 or 1; `--shots=folder` takes pictures. They quick save to a file of their own.
+
+## 27. Dangers to people
 
 `Simulation.Hazards` (`Sim/Hazards/`) tells a game what agents are exposed to. What that does to them (hit points, fear, coughing, fainting) is the game's rule. It exists only once a game asks for it.
 

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Sim;
 
-/// <summary>What the dangers of DESIGN.md sections 25 and 26 cost: with nothing going on, and with a hall full of gas, on 128 × 128 × 32.</summary>
+/// <summary>What the dangers of DESIGN.md sections 25 and 27 cost: with nothing going on, and with a hall full of gas, on 128 × 128 × 32.</summary>
 public static class DangerBench
 {
     private const int Size = 128;
