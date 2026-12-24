@@ -18,8 +18,8 @@ public class SnowDayTests
     private static long SnowOnRoute(SnowDayGame game)
     {
         long sum = 0;
-        for (int z = SnowLevel.PavementZ + 1; z < SnowLevel.HouseZ0; z++)
-            sum += game.World.GetFill(new Int3(SnowLevel.DoorX, 1, z)).Amt;
+        for (int z = SmallHouse.PavementZ + 1; z < SmallHouse.HouseZ0; z++)
+            sum += game.World.GetFill(new Int3(SmallHouse.DoorX, 1, z)).Amt;
         return sum;
     }
 
@@ -29,18 +29,18 @@ public class SnowDayTests
         var game = new SnowDayGame();
         Assert.Equal(Phase.Morning, game.Phase);
         Assert.Equal(1, game.Day);
-        Assert.Equal(SnowLevel.Bed, game.Dad.Cell);
+        Assert.Equal(Home.Level.Bed, game.Dad.Cell);
         Assert.Equal(game.MaxEnergy, game.Energy);
         Assert.Equal("06:30", SnowDayGame.FormatClock(game.Clock));
 
         // No walking out without digging, but the route exists once the snow is gone.
-        Assert.Null(Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop));
-        Assert.NotNull(Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop, ignoreFill: true));
+        Assert.Null(Nav.FindPath(game.World, Home.Level.Bed, Home.Level.BusStop));
+        Assert.NotNull(Nav.FindPath(game.World, Home.Level.Bed, Home.Level.BusStop, ignoreFill: true));
 
         // Road ploughed, pavement ridged, nothing indoors.
         Assert.Equal((byte)0, game.World.GetFill(new Int3(10, 1, 3)).Amt);
-        Assert.True(game.World.GetFill(new Int3(10, 1, SnowLevel.PavementZ)).Amt > 150);
-        Assert.Equal((byte)0, game.World.GetFill(SnowLevel.Bed).Amt);
+        Assert.True(game.World.GetFill(new Int3(10, 1, SmallHouse.PavementZ)).Amt > 150);
+        Assert.Equal((byte)0, game.World.GetFill(Home.Level.Bed).Amt);
         Assert.Equal(0, game.Sim.Materials.AwakeCount);
     }
 
@@ -58,14 +58,14 @@ public class SnowDayTests
         Assert.Equal(90, summary.Wage);
         Assert.Equal(90 - SnowDayGame.Upkeep, game.Money);
         Assert.True(game.Energy < game.MaxEnergy); // it cost something
-        Assert.True(SnowLevel.IsBusStop(game.Dad.Cell));
+        Assert.True(Home.Level.IsBusStop(game.Dad.Cell));
     }
 
     [Fact]
     public void ScoopsCostEnergyAndAnExhaustedDadStopsUntilHeRests()
     {
         var game = new SnowDayGame();
-        var snowAtDoor = new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0 - 1);
+        var snowAtDoor = new Int3(SmallHouse.DoorX, 1, SmallHouse.HouseZ0 - 1);
         Assert.True(game.World.GetFill(snowAtDoor).Amt > 0);
         Assert.True(game.Sim.OrderShovel(game.Dad, snowAtDoor));
         for (int i = 0; i < 60 * 20 && (game.Dad.Moving || game.Dad.ShovelTarget != null); i++) game.Step();
@@ -83,7 +83,7 @@ public class SnowDayTests
         Assert.False(game.Sim.OrderShovel(game.Dad, snowAtDoor + new Int3(0, 0, -3)));
 
         // Rest indoors.
-        game.Sim.Teleport(game.Dad, SnowLevel.Bed);
+        game.Sim.Teleport(game.Dad, Home.Level.Bed);
         double before = game.Energy;
         for (int i = 0; i < 60 * 30; i++) game.Step();
         Assert.True(game.Energy > before + 10);
@@ -184,7 +184,7 @@ public class SnowDayTests
         Assert.Equal(2, game.Day);
         Assert.Equal(Phase.Morning, game.Phase);
         Assert.Equal(SnowDayGame.ShovelSizes[1], game.Dad.ShovelSize);
-        Assert.Equal(SnowLevel.Bed, game.Dad.Cell);
+        Assert.Equal(Home.Level.Bed, game.Dad.Cell);
         Assert.Equal(game.MaxEnergy, game.Energy);
     }
 
@@ -196,7 +196,7 @@ public class SnowDayTests
         long cleared = SnowOnRoute(game);
         game.Sleep();
         Assert.True(SnowOnRoute(game) > cleared + 300);
-        Assert.Null(Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop));
+        Assert.Null(Nav.FindPath(game.World, Home.Level.Bed, Home.Level.BusStop));
     }
 
     [Fact]
@@ -330,13 +330,13 @@ public class SnowGadgetAndJobTests
     {
         var game = GameWith(Upgrade.Salt);
         Assert.Equal(1, game.Salt);
-        var spot = new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0 - 2);
+        var spot = new Int3(SmallHouse.DoorX, 1, SmallHouse.HouseZ0 - 2);
         Assert.False(game.ThrowSalt(spot.X, spot.Z)); // too far from the bed
-        game.Sim.Teleport(game.Dad, new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0));
-        Assert.False(game.ThrowSalt(SnowLevel.DoorX - 1, SnowLevel.HouseZ0 + 1)); // indoors
-        game.Sim.Teleport(game.Dad, new Int3(18, 1, SnowLevel.HouseZ0));
-        Assert.False(game.ThrowSalt(18, SnowLevel.HouseZ0 - 2)); // through the wall
-        game.Sim.Teleport(game.Dad, new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0));
+        game.Sim.Teleport(game.Dad, new Int3(SmallHouse.DoorX, 1, SmallHouse.HouseZ0));
+        Assert.False(game.ThrowSalt(SmallHouse.DoorX - 1, SmallHouse.HouseZ0 + 1)); // indoors
+        game.Sim.Teleport(game.Dad, new Int3(18, 1, SmallHouse.HouseZ0));
+        Assert.False(game.ThrowSalt(18, SmallHouse.HouseZ0 - 2)); // through the wall
+        game.Sim.Teleport(game.Dad, new Int3(SmallHouse.DoorX, 1, SmallHouse.HouseZ0));
         Assert.Equal(1, game.Salt);
 
         long Snow() => Enumerable.Range(1, 4).Sum(y => (long)game.World.GetFill(new Int3(spot.X, y, spot.Z)).Amt);
@@ -362,7 +362,7 @@ public class SnowGadgetAndJobTests
         var plain = new SnowDayGame();
         var booted = GameWith(Upgrade.Boots);
         Assert.Equal(SnowDayGame.BootsBonus[1], booted.Dad.WadeBonus);
-        var next = SnowLevel.Bed + new Int3(0, 0, -1);
+        var next = Home.Level.Bed + new Int3(0, 0, -1);
         foreach (var game in new[] { plain, booted })
             game.World.SetFill(next, game.World.Materials.Id("snow"), 130);
 
@@ -433,12 +433,14 @@ public class SnowGadgetAndJobTests
         Assert.Equal(0, job.CellsDone);
         Assert.True(game.Board.Accept(job));
         Assert.False(game.Board.Accept(job));
+        Assert.Equal([job], game.Board.Unfinished);
         foreach (var cell in job.Place)
         {
             game.World.SetFill(cell, 0, 0);
             game.World.SetFill(cell + Int3.Up, 0, 0);
         }
         int money = game.Money;
+        Assert.Empty(game.Board.Unfinished);
         for (int i = 0; i < 60; i++) game.Step();
         Assert.Equal(JobState.Done, job.State);
         Assert.Equal(money + job.Pay, game.Money);
@@ -528,7 +530,7 @@ public class SnowWeatherTests
         before = OpenSnow(blizzard);
         Wait(blizzard, 60);
         Assert.InRange((OpenSnow(blizzard) - before) / columns, 30, 80);
-        Assert.Equal((byte)0, blizzard.World.GetFill(SnowLevel.Bed).Amt); // not indoors
+        Assert.Equal((byte)0, blizzard.World.GetFill(Home.Level.Bed).Amt); // not indoors
 
         var thaw = OnDay(9);
         Assert.Equal(Weather.Thaw, thaw.Weather);
@@ -545,7 +547,7 @@ public class SnowWeatherTests
         for (int i = 0; i < 9; i++)
         {
             Wait(game, 10);
-            for (int x = 0; x < SnowLevel.SizeX; x++)
+            for (int x = 0; x < Home.Level.SizeX; x++)
                 Assert.True(Nav.IsStandable(game.World, new Int3(x, 1, 2)), $"road blocked at {x}, {SnowDayGame.FormatClock(game.Clock)}");
         }
     }
@@ -578,7 +580,7 @@ public class SnowWeatherTests
         Assert.Equal(2, game.Board.Jobs.Count);
         Assert.False(game.Late);
 
-        game.Sim.Teleport(game.Dad, SnowLevel.BusStop);
+        game.Sim.Teleport(game.Dad, Home.Level.BusStop);
         Wait(game, 120);
         Assert.Equal(Phase.Morning, game.Phase); // no bus comes
         Assert.False(game.Late);
@@ -586,5 +588,117 @@ public class SnowWeatherTests
         Assert.True(game.CallItADay());
         Assert.Equal(money - SnowDayGame.Upkeep, game.Money);
         Assert.Equal(0, game.Summary!.Value.Wage);
+    }
+}
+
+/// <summary>The corner house: a long front drive, or a side gate onto a street that is ploughed late.</summary>
+public class CornerHouseTests
+{
+    [Fact]
+    public void BothWaysToTheBusExistButAreSnowedShut()
+    {
+        var game = SnowDayGame.StartAtCornerHouse();
+        var level = game.Level;
+        foreach (var goal in new[] { level.BusStop, CornerHouse.SideStreet })
+        {
+            Assert.Null(Nav.FindPath(game.World, level.Bed, goal));
+            Assert.NotNull(Nav.FindPath(game.World, level.Bed, goal, ignoreFill: true));
+        }
+        foreach (var site in level.Jobs)
+        foreach (var cell in site.Place)
+            Assert.NotNull(Nav.FindPath(game.World, level.Bed, cell, ignoreFill: true));
+    }
+
+    [Fact]
+    public void TheSideStreetIsPloughedLater()
+    {
+        var game = SnowDayGame.StartAtCornerHouse();
+        while (game.Clock < CornerHouse.SidePloughAt - 1) game.Step();
+        Assert.False(game.IsClear(CornerHouse.SideStreet));
+        Assert.True(game.IsClear(new Int3(10, 1, 2)));
+        while (game.Clock < CornerHouse.SidePloughAt + 1) game.Step();
+        Assert.NotNull(Nav.FindPath(game.World, CornerHouse.SideStreet, game.Level.BusStop));
+    }
+}
+
+// The long playthroughs are classes of their own so that they run at the same time.
+public class MovingHouseTests
+{
+    [Fact]
+    public void TheFamilyMovesAfterTwoWeeksAndTakesEverythingAlong()
+    {
+        var game = new SnowDayGame();
+        while (!game.MovesTonight)
+        {
+            Home.PlayMorning(game);
+            while (game.Phase == Phase.DayEnd && !game.MovesTonight)
+            {
+                while (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Salt)) { }
+                Assert.Same(game, game.GoOn());
+            }
+        }
+        Assert.Equal(14, game.Day);
+        Assert.Same(game, game.GoOn()); // not before the day is over
+        Home.PlayMorning(game);
+        var next = game.GoOn();
+        Assert.IsType<CornerHouse>(next.Level);
+        Assert.Equal((15, game.Money, game.ShovelLevel, game.ThermosLevel, game.Salt), (next.Day, next.Money, next.ShovelLevel, next.ThermosLevel, next.Salt));
+        Assert.Equal(next.Level.Bed, next.Dad.Cell);
+        Assert.False(next.MovesTonight);
+    }
+}
+
+public abstract class CornerHousePlaythrough
+{
+    private readonly ITestOutputHelper _output;
+    protected CornerHousePlaythrough(ITestOutputHelper output) => _output = output;
+
+    protected void PlayTwoWeeks(bool jobs)
+    {
+        var game = SnowDayGame.StartAtCornerHouse();
+        for (int i = 0; i < 14; i++)
+        {
+            int scoops = 0;
+            void Count(Agent a, int units) => scoops++;
+            game.Sim.Scooped += Count;
+            Home.PlayMorning(game, jobs);
+            game.Sim.Scooped -= Count;
+            var s = game.Summary!.Value;
+            _output.WriteLine($" day {game.Day,2} {Calendar.Weekday(game.Day).ToString()[..3]} {game.Weather,-8}  {(s.Arrived ? SnowDayGame.FormatClock(s.ArrivalClock) : game.Weekend ? "free " : "never")}  scoops {scoops,3}  money {game.Money,4}  shovel {game.ShovelLevel + 1}  thermos {game.ThermosLevel + 1}");
+            if (!game.Weekend) Assert.True(s.Arrived, $"day {game.Day}");
+            while (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Thermos)) { }
+            game.GoOn();
+        }
+    }
+}
+
+public class CornerHouseWithoutJobs : CornerHousePlaythrough
+{
+    public CornerHouseWithoutJobs(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void EveryWorkingDayCanBeReached() => PlayTwoWeeks(jobs: false);
+}
+
+public class CornerHouseWithJobs : CornerHousePlaythrough
+{
+    public CornerHouseWithJobs(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void EveryWorkingDayCanBeReached() => PlayTwoWeeks(jobs: true);
+}
+
+internal static class Home
+{
+    /// <summary>The level a new game starts in.</summary>
+    public static readonly SnowLevel Level = new SmallHouse();
+
+    public static void PlayMorning(SnowDayGame game, bool jobs = false)
+    {
+        while (game.Phase != Phase.DayEnd)
+        {
+            SnowBot.Act(game, jobs);
+            game.Step();
+        }
     }
 }

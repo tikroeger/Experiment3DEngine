@@ -47,6 +47,9 @@ public sealed class JobBoard
     /// <summary>What the jobs finished today have paid.</summary>
     public int Earned => _jobs.Where(j => j.State == JobState.Done).Sum(j => j.Pay);
 
+    /// <summary>Promised jobs that still need work.</summary>
+    public IEnumerable<Job> Unfinished => _jobs.Where(j => j.State == JobState.Accepted && j.CellsDone < j.Place.Count);
+
     public event Action<Job>? Completed;
 
     /// <summary>Clears the board for a new day.</summary>

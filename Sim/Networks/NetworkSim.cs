@@ -107,6 +107,11 @@ public sealed class NetworkNode
     /// <summary>Cycles run on the last step; compare with <see cref="NetworkNodeDef.MaxCycles"/> for "is it running".</summary>
     public int LastCycles { get; internal set; }
     public long TotalCycles { get; internal set; }
+    /// <summary>True while the node is registered as a heat source (see <see cref="NetworkNodeDef.HeatsTo"/>).</summary>
+    public bool Heating { get; internal set; }
+    internal Int3 HeatCell;
+    /// <summary>True if the node stood still on the last step for want of heat (see <see cref="NetworkNodeDef.NeedsHeat"/>).</summary>
+    public bool TooCold { get; internal set; }
     /// <summary>Share of full speed on the last step, 0–1000.</summary>
     public int Satisfied => Def.MaxCycles > 0 ? LastCycles * 1000 / Def.MaxCycles : 0;
 
@@ -194,6 +199,8 @@ public sealed partial class NetworkSim
     private readonly List<int> _freeNets = new();
     private readonly List<NetworkNode> _nodes = new(); // ascending id
     private readonly SortedSet<int> _leaks = new(); // segment id * 8 + side
+    private readonly List<int> _leakOrder = new();  // the same, as a list the step can walk without allocating
+    private bool _leaksChanged;
     private readonly List<Totals> _totals = new();
     private readonly Stack<int> _stack = new();
     private readonly List<List<int>> _parts = new();
@@ -218,6 +225,12 @@ public sealed partial class NetworkSim
     /// </summary>
     public INetworkEnvironment Environment { get; set; }
 
+    /// <summary>
+    /// The heat simulation that nodes with <see cref="NetworkNodeDef.HeatsTo"/> register their
+    /// sources with. Optional; <see cref="Simulation.Networks"/> sets it.
+    /// </summary>
+    public ThermalSim? Thermal { get; set; }
+
     /// <summary>Steps taken so far.</summary>
     public long Tick { get; private set; }
     public int SegmentCount => _segCount;
@@ -238,6 +251,7 @@ public sealed partial class NetworkSim
     /// </summary>
     public bool AddSegment(Int3 cell, ushort kind, NetworkSides sides = NetworkSides.All)
     {
+        RequireLoaded();
         var def = Catalog.Kinds[kind];
         if (_byCell.ContainsKey((cell, kind))) return false;
         if (!def.Embedded && _world != null && _world.IsFullSolid(cell)) return false;
@@ -267,14 +281,23 @@ public sealed partial class NetworkSim
     }
 
     /// <summary>Takes a segment out cleanly: its neighbours are capped, nothing leaks. What was in it is lost (counted as spilled).</summary>
-    public bool RemoveSegment(Int3 cell, ushort kind) => Remove(cell, kind, destroyed: false);
+    public bool RemoveSegment(Int3 cell, ushort kind)
+    {
+        RequireLoaded();
+        return Remove(cell, kind, destroyed: false);
+    }
 
     /// <summary>Breaks a segment: its neighbours are left with open ends that leak until a segment is put back or <see cref="SealLeaks"/> is called.</summary>
-    public bool DestroySegment(Int3 cell, ushort kind) => Remove(cell, kind, destroyed: true);
+    public bool DestroySegment(Int3 cell, ushort kind)
+    {
+        RequireLoaded();
+        return Remove(cell, kind, destroyed: true);
+    }
 
     /// <summary>Changes which sides a segment may connect through, joining or splitting networks as needed.</summary>
     public bool SetSides(Int3 cell, ushort kind, NetworkSides sides)
     {
+        RequireLoaded();
         if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         byte mask = (byte)(sides & NetworkSides.All);
@@ -295,6 +318,7 @@ public sealed partial class NetworkSim
     /// </summary>
     public bool SetClosed(Int3 cell, ushort kind, bool closed)
     {
+        RequireLoaded();
         if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         if (seg.Closed == closed) return true;
@@ -308,6 +332,7 @@ public sealed partial class NetworkSim
     /// <summary>Caps the open ends of a segment without replacing what was destroyed next to it.</summary>
     public bool SealLeaks(Int3 cell, ushort kind)
     {
+        RequireLoaded();
         if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         if (seg.OpenEnds == 0) return true;
@@ -407,6 +432,7 @@ public sealed partial class NetworkSim
     /// </summary>
     public NetworkNode AddNode(NetworkNodeDef def, Int3 cell)
     {
+        RequireLoaded();
         Catalog.AddNode(def);
         var node = new NetworkNode(_nextNodeId++, def, cell, Catalog);
         _nodes.Add(node);
@@ -417,7 +443,9 @@ public sealed partial class NetworkSim
     /// <summary>Removes a node. What its buffers held is lost (counted as spilled).</summary>
     public bool RemoveNode(NetworkNode node)
     {
+        RequireLoaded();
         if (!_nodes.Remove(node)) return false;
+        StopHeating(node);
         for (int p = 0; p < node.Levels.Length; p++)
         {
             TotalsFor(node.Mediums[p]).Spilled += node.Levels[p];
@@ -425,6 +453,22 @@ public sealed partial class NetworkSim
         }
         _orderDirty = true;
         return true;
+    }
+
+    private void StopHeating(NetworkNode node)
+    {
+        if (!node.Heating) return;
+        node.Heating = false;
+        if (Thermal == null) return;
+        // Another node may still be heating the same cell: the source stays, at the hottest of what is left.
+        int? hottest = null;
+        foreach (var other in _nodes)
+        {
+            if (!other.Heating || other.HeatCell != node.HeatCell || other.Def.HeatsTo is not { } target) continue;
+            if (hottest == null || target > hottest) hottest = target;
+        }
+        if (hottest is { } keep) Thermal.SetSource(node.HeatCell, keep);
+        else Thermal.RemoveSource(node.HeatCell);
     }
 
     public void SetPriority(NetworkNode node, int priority)
@@ -435,6 +479,13 @@ public sealed partial class NetworkSim
     }
 
     // ---- connectivity ----
+
+    /// <summary>Edits made while a loaded block is still waiting would be wiped out when it is read.</summary>
+    private void RequireLoaded()
+    {
+        if (_pendingState != null)
+            throw new InvalidOperationException("Saved networks are waiting to be read: fill the catalog, then call LoadPendingState() before editing.");
+    }
 
     private void Touch()
     {
@@ -650,6 +701,7 @@ public sealed partial class NetworkSim
     {
         s.OpenEnds |= (byte)(1 << side);
         _leaks.Add(s.Id * 8 + side);
+        _leaksChanged = true;
     }
 
     private void ClearLeak(Seg s, int side)
@@ -657,6 +709,7 @@ public sealed partial class NetworkSim
         if ((s.OpenEnds & (1 << side)) == 0) return;
         s.OpenEnds &= (byte)~(1 << side);
         _leaks.Remove(s.Id * 8 + side);
+        _leaksChanged = true;
     }
 
     /// <summary>A full solid placed on a segment breaks it, unless its kind may be embedded.</summary>

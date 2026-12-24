@@ -175,6 +175,58 @@ for (int i = 0; i < 60 * 20; i++) crowd.Add(Ms(sim.Step));
 crowd.Sort();
 Report("20 agents walking for 20 s", crowd.Sum(), $"per tick: mean {crowd.Average():0.000}, worst {crowd[^1]:0.00} ms");
 
+// --- networks: 50 pipe runs of 101 segments each, a producer, a tank and two consumers on every one ---
+{
+    var net = new NetworkSim();
+    ushort pipe = net.Catalog.AddKind(new NetworkKindDef("pipe", "water") { VolumePerCell = 20, LossPerCell = 5 });
+    var source = new NetworkNodeDef("source", 12, NetworkPortDef.Out("water", 1));
+    var tank = new NetworkNodeDef("tank", 0, NetworkPortDef.Store("water", 500, 20));
+    var sinkA = new NetworkNodeDef("sink a", 6, NetworkPortDef.In("water", 1)) { Priority = 1 };
+    var sinkB = new NetworkNodeDef("sink b", 8, NetworkPortDef.In("water", 1));
+    Report("build 5 050 segments, 200 nodes", Ms(() =>
+    {
+        for (int n = 0; n < 50; n++)
+        {
+            // A U-shaped run: out along one row, across, and back along the next but one.
+            int y = Ground + 4 + n / 25 * 2, z0 = n % 25 * 5;
+            for (int i = 0; i < 50; i++) net.AddSegment(new Int3(i, y, z0), pipe);
+            net.AddSegment(new Int3(49, y, z0 + 1), pipe);
+            for (int i = 49; i >= 0; i--) net.AddSegment(new Int3(i, y, z0 + 2), pipe);
+            net.AddNode(source, new Int3(0, y, z0));
+            net.AddNode(tank, new Int3(20, y, z0));
+            net.AddNode(sinkA, new Int3(40, y, z0));
+            net.AddNode(sinkB, new Int3(0, y, z0 + 2));
+        }
+    }), $"{net.NetworkCount} networks");
+
+    for (int i = 0; i < 500; i++) net.Step(); // fill the pipes
+    var steps = new List<double>();
+    long allocated = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < 10_000; i++) steps.Add(Ms(net.Step));
+    allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+    steps.Sort();
+    Report("10 000 network steps", steps.Sum(), $"per step: mean {steps.Average() * 1000:0.0} µs, p99 {steps[(int)(steps.Count * 0.99)] * 1000:0.0} µs, worst {steps[^1] * 1000:0.0} µs, {allocated / 10_000.0:0.0} bytes allocated per step");
+
+    // Edits: cut a run in the middle (the network is searched and split) and mend it (merged again).
+    const int edits = 2000;
+    double cut = 0, mend = 0, firstStep = 0;
+    for (int i = 0; i < edits; i++)
+    {
+        var cell = new Int3(25, Ground + 4 + i % 2 * 2, i % 25 * 5);
+        cut += Ms(() => net.RemoveSegment(cell, pipe));
+        mend += Ms(() => net.AddSegment(cell, pipe));
+        if (i % 10 == 0) firstStep += Ms(net.Step); // the step after an edit also re-sorts the ports
+    }
+    Report($"{edits} cuts and mends of a 101-segment run", cut + mend, $"cut {cut / edits * 1000:0.0} µs, mend {mend / edits * 1000:0.0} µs, first step after an edit {firstStep / (edits / 10) * 1000:0.0} µs");
+
+    using var saved = new MemoryStream();
+    using var writer = new BinaryWriter(saved);
+    double save = Ms(() => net.Write(writer));
+    saved.Position = 0;
+    using var reader = new BinaryReader(saved);
+    Report("save and load the networks", save + Ms(() => net.Read(reader)), $"{saved.Length / 1024} KB");
+}
+
 Console.WriteLine($"\nmemory: {GC.GetTotalMemory(true) / (1024 * 1024)} MB managed");
 
 // --- computer-controlled agents ---

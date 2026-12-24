@@ -25,10 +25,12 @@ public enum NetworkSides : byte
 public sealed record NetworkMediumDef(string Name)
 {
     /// <summary>
-    /// Name of the fill material this medium is in the cell world (e.g. "water"), if any.
-    /// One unit is then 1/255 of a cell, and intakes, outlets and leaks move real fill.
+    /// Name of the material this medium is in the cell world, if any; intakes, outlets and
+    /// leaks then move the real thing. A granular or liquid material ("water") lives in the
+    /// fill layer, one unit being 1/255 of a cell; a gas ("steam", "smoke") lives in the gas
+    /// layer, one unit being one unit of concentration.
     /// </summary>
-    public string? FillMaterial { get; init; }
+    public string? Material { get; init; }
 }
 
 /// <summary>A kind of network piece: steam pipe, water pipe, wire, shaft, belt.</summary>
@@ -109,6 +111,21 @@ public sealed record NetworkNodeDef
     public IReadOnlyList<NetworkPortDef> Ports { get; }
     /// <summary>Default priority of new nodes: higher is served first in a shortage, and drawn from first as a producer.</summary>
     public int Priority { get; init; }
+
+    /// <summary>
+    /// If set, the node only runs while its heat cell is at least this warm, in °C: a boiler
+    /// that needs a fire. Without a world it never runs.
+    /// </summary>
+    public int? NeedsHeat { get; init; }
+    /// <summary>
+    /// If set, the node is a heat source of this temperature in °C at its heat cell for as long
+    /// as it runs, and stops being one when it idles or is removed: a radiator, a furnace.
+    /// Several nodes may heat the same cell; it then gets the highest of their temperatures.
+    /// Needs <see cref="NetworkSim.Thermal"/>.
+    /// </summary>
+    public int? HeatsTo { get; init; }
+    /// <summary>The heat cell of <see cref="NeedsHeat"/> and <see cref="HeatsTo"/>, relative to the node's cell.</summary>
+    public Int3 HeatOffset { get; init; }
 }
 
 /// <summary>The media, segment kinds and node definitions a game uses. Saved by name.</summary>
@@ -190,10 +207,11 @@ public interface INetworkEnvironment
 }
 
 /// <summary>
-/// Default environment: media with a <see cref="NetworkMediumDef.FillMaterial"/> are taken from
-/// and deposited into the fill layer; everything else goes to the two callbacks, which
-/// is where a gas or temperature layer plugs in. Without callbacks, other media
-/// cannot be taken and vanish when emitted (vented to the open air).
+/// Default environment: a medium whose <see cref="NetworkMediumDef.Material"/> is a fill is taken
+/// from and deposited into the fill layer, one that is a gas is taken from and added to the
+/// gas layer; what does not fit is not accepted. Everything else (anything a game
+/// invents) goes to the two callbacks. Without callbacks, such media cannot be taken and
+/// vanish when emitted (vented to the open air).
 /// </summary>
 public sealed class WorldNetworkEnvironment : INetworkEnvironment
 {
@@ -206,16 +224,17 @@ public sealed class WorldNetworkEnvironment : INetworkEnvironment
         _materials = materials;
     }
 
-    /// <summary>Take for media that are not fill: (cell, medium, max) → amount taken.</summary>
+    /// <summary>Take for media without a world material: (cell, medium, max) → amount taken.</summary>
     public Func<Int3, NetworkMediumDef, int, int>? TakeOther { get; set; }
-    /// <summary>Emit for media that are not fill: (cell, medium, amount) → amount accepted.</summary>
+    /// <summary>Emit for media without a world material: (cell, medium, amount) → amount accepted.</summary>
     public Func<Int3, NetworkMediumDef, int, int>? EmitOther { get; set; }
 
     public int Take(Int3 cell, NetworkMediumDef medium, int max)
     {
         if (max <= 0) return 0;
-        if (medium.FillMaterial == null || !_world.Materials.TryId(medium.FillMaterial, out ushort mat))
+        if (medium.Material == null || !_world.Materials.TryId(medium.Material, out ushort mat))
             return TakeOther?.Invoke(cell, medium, max) ?? 0;
+        if (_world.Materials[mat].Kind == MaterialKind.Gas) return _world.RemoveGas(cell, mat, max);
         var (cellMat, amt) = _world.GetFill(cell);
         if (amt == 0 || cellMat != mat) return 0;
         int taken = Math.Min(amt, max);
@@ -226,8 +245,9 @@ public sealed class WorldNetworkEnvironment : INetworkEnvironment
     public int Emit(Int3 cell, NetworkMediumDef medium, int amount)
     {
         if (amount <= 0) return 0;
-        if (medium.FillMaterial == null || !_world.Materials.TryId(medium.FillMaterial, out ushort mat))
+        if (medium.Material == null || !_world.Materials.TryId(medium.Material, out ushort mat))
             return EmitOther?.Invoke(cell, medium, amount) ?? amount;
+        if (_world.Materials[mat].Kind == MaterialKind.Gas) return _world.AddGas(cell, mat, amount);
         // Deposit is all or nothing, so a nearly full spot gets what still fits by halving.
         for (int n = amount; n > 0; n /= 2)
             if (_materials.Deposit(cell.X, cell.Z, cell.Y, mat, n)) return n;
