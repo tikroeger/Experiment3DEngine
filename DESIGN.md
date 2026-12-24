@@ -1078,7 +1078,7 @@ One body with **two numbers: how much is in it, and how much heat**. Temperature
 - **Height:** for liquid a tenth of a bar per metre. A pump of 1 bar lifts water ten metres.
 - **The walls** (`Shell`) hold heat too. A cold steam pipe first condenses what comes into it, and an empty boiler over a fire gets hot rather than infinitely hot.
 - **The rooms:** each segment shares heat with its cell, both ways, by `HeatLoss`: a bare pipe 4, a wrapped one 1, a radiator 32. This goes from segment to segment, an eighth of them a step.
-- **Ice:** below 0 °C the water freezes bit by bit. From half on nothing liquid gets through. Frozen through and at least half full, the pipe wears and bursts, unless it `StandsFrost`.
+- **Ice:** below 0 °C the water freezes bit by bit. From half on nothing liquid gets through (`NetworkState.Blocked`), unless there is hardly any water in the pipe: a film of ice thaws in what comes. Frozen through and at least half full, the pipe wears and bursts, unless it `StandsFrost`.
 - **Ports** of water, steam and heat plug into any kind that holds the substance: a boiler takes water, gives steam and is heated. `Kind` on a port says which, if several share the cell. `From`, `Full` and `UpTo` are the readings at which an input begins to get something and gets all it wants, and against which an output can push.
 
 **Decided:** one temperature and one pressure per network, not per segment. A step then costs by networks and ports, not by pipes, and a player can understand a gauge. The price: a long pipe is as warm at its far end as at the boiler, and a stretch out in the cold does not freeze by itself. Where that matters, put a valve in between: every valve makes two networks of one. For the same reason the capacity of a kind limits a network as a whole, which makes a thin pipe between two valves or fittings a bottleneck.
@@ -1095,13 +1095,15 @@ Recipes as ever, with a few additions: `Period` (one cycle in so many steps), `R
 
 ### Limits and what comes of them
 
-`Stands` is the pressure (or speed) a kind stands, `StandsHeat` the temperature: a boiler run dry. From 80 % on the network **creaks**: `NetworkAlarmKind.Creaking` once, and `NetworkState.Creaking`, `Strain` and `WeakSpot` for as long as it lasts. Beyond 100 % its weakest segment wears, the faster the further beyond, and bursts at 1000. Wear stays, and lowers what the segment stands to half at the end, until somebody mends it (`Repair`); `Damage` adds to it from outside. Which of several equally good segments is the weakest is settled by a mix of their numbers, so it is not always the first.
+`Stands` is the pressure (or speed) a kind stands, `StandsHeat` the temperature: a boiler run dry. From 75 % on the network **creaks**: `NetworkAlarmKind.Creaking` once, and `NetworkState.Creaking`, `Strain` and `WeakSpot` for as long as it lasts. Beyond 100 % its weakest segment wears, the faster the further beyond, and bursts at 1000. Wear stays, and lowers what the segment stands to half at the end, until somebody mends it (`Repair`); `Damage` adds to it from outside. Which of several equally good segments is the weakest is settled by a mix of their numbers, so it is not always the first.
 
 A burst segment is gone, as if destroyed: its neighbours leak, the more the higher the pressure. With `Blast` it explodes: everything in it comes out, into up to 64 open cells around it, and `StructureSim.QueueExplosion` does the rest in the same step, with more power for more pressure. Steam and temperature go into the ordinary layers, so what hurts people there does so here.
 
+**Explosions and pipes:** a kind with `StandsBlast` feels every explosion of `StructureSim`, whatever set it off. Each of its segments the blast reaches wears by 1000 · strength / `StandsBlast`, on top of the wear it has; at 1000 it bursts, and a boiler goes up in its turn. What a wall shields from the blast is spared, by the same rays that decide about blocks. 0, the default, means that explosions do nothing to it. Any kind can have it, also one without a substance; those of `PlantKit` do. The news comes with the next step of the world.
+
 ### Gauges, controls, hands
 
-- `AddGauge(name, quantity, cell, kind, marks…)`: pressure, temperature, speed, level, strain, satisfied, flow. A **mark** tells when the reading comes up to it and when it falls below, by `Alarm` and, if it names one, as a scenario event with the reading as value and the gauge's name as text. In conditions: `reading('boiler') >= 600`. An unknown gauge reads 0; it is not checked when the rules are read, since gauges come and go.
+- `AddGauge(name, quantity, cell, kind, marks…)`: pressure, temperature, speed, level, strain, satisfied, flow. A **mark** tells when the reading comes up to it and when it has fallen a twentieth below it again (so a trembling needle rings once), by `Alarm` and, if it names one, as a scenario event with the reading as value and the gauge's name as text. In conditions: `reading('boiler') >= 400`. An unknown gauge reads 0; it is not checked when the rules are read, since gauges come and go.
 - `AddControl(gauge, node, target, band, opensAbove)`: sets the opening of a node by a gauge on every step, in proportion within the band. A governor, a float valve, a damper. `Enabled = false` hands it back to whoever is at the wheel.
 - `PlantHands.AddTo(sim)`: the entity types `handwheel` (verbs `open_more`, `open_less`; state `sets=<name of the machine>`, `turn=<step>`) and `lever` (`toggle`), and the job `mend_pipe` on a cell, which also puts back a segment that is gone if the order names its kind.
 - `Alarm` tells everything in the order it happened, as the engine system `networks` when the step of the world is whole. What is waiting is saved.
@@ -1121,7 +1123,7 @@ c = fill coal 160
 end
 box # -2,0,-5..17,0,6
 box c 0,1,0..0,1,0
-object pipe 0,2,0 kind=boiler to=1;2;0,1;2;1,0;2;1 put=water units=650 celsius=90
+object pipe 0,2,0 kind=boiler to=1;2;0,1;2;1,0;2;1 put=water units=1000 celsius=90
 object pipe 3,2,0 kind=steam_pipe to=5;2;0
 object pipe 6,3,0 kind=wrapped_steam_pipe to=8;3;0
 object pipe 6,3,0 kind=wrapped_steam_pipe to=6;3;1,3;3;1,3;2;1
@@ -1141,18 +1143,38 @@ object machine 12,3,0 type=electric_pump name=cooling priority=2
 object machine 14,3,0 type=cooling_tower name=tower
 object machine 2,2,1 type=electric_pump name=feed priority=2 facing=s
 object machine 9,2,-2 type=lamps name=lamps
-object gauge 0,2,0 name=boiler kind=boiler shows=pressure marks=600:steam_up,900:danger:safe_again
-object gauge 0,2,0 name=glass kind=boiler shows=level
+object gauge 0,2,0 name=boiler kind=boiler shows=pressure marks=400:steam_up,800:danger:safe_again
+object gauge 0,2,0 name=glass kind=boiler shows=level marks=300::low_water,750:high_water
+object gauge 6,3,0 name=condensate kind=wrapped_steam_pipe shows=level marks=250:condensate_high
 object gauge 7,2,0 name=turns kind=shaft shows=speed
-object control 0,1,0 gauge=boiler sets=fire target=750 band=150
+object control 0,1,0 gauge=boiler sets=fire target=700 band=150
 object control 0,1,0 gauge=glass sets=feed target=700 band=50
 ```
 
-(`lamps` is a definition of the test.) The boiler is up to pressure after half a minute; then somebody opens the valve `main`. In a prefab write runs of pipe relative to `facing=`, `run=f4,r2,u1`, since coordinates in data are not turned.
+(`lamps` is a definition of the test.) The boiler is up to pressure after 45 seconds; then somebody opens the valve `main`, and ten seconds later there is light. In a prefab write runs of pipe relative to `facing=`, `run=f4,r2,u1`, since coordinates in data are not turned.
+
+### How it runs, and how much warning there is
+
+The numbers of `PlantKit` were set by a bot that runs this plant well and badly (`Sim.Tests/PlantBotTests.cs` keeps all but the last). Seconds after the mistake, made in full work:
+
+| What is done | What is noticed first | What comes of it |
+|---|---|---|
+| run well | – | steady at 5.5 to 5.8 bar; coal every 140 s is all it wants |
+| fire not fed | pressure below the mark at 18 | dark at 36 |
+| feed pump off | condensate high at 6 | dark at 30, no danger |
+| far too much water | pressure falls at 14, glass high at 18 | dark at 40, no danger |
+| main valve shut | dark at 8 | the damper holds it at 7.7 bar |
+| the same, damper stuck open | danger at 6, safety valve blows at 8, low water at 29 | dry at 53, creaks at 95, bursts at 109 |
+| the same without a safety valve | danger at 6, creaks at 9 | bursts at 20; whole if the damper is shut 3 s after the first creak |
+| lamps or generator off | dark at 1 | the engine stays below 330 turns, the safety valve shut |
+| steam pipe bursts, nobody acts | dark at 7, low water at 18 | dry at 40, creaks at 80, boiler bursts at 95 |
+| the same, shut at 5, mended at 40, opened at 45 | dark at 7 | light again at 50 |
+| cold start at −15 °C, fire lit at once | – | light after 60 s, nothing freezes |
+| the same, never lit | a water pipe frozen at 330 | it creaks at 713 and bursts at 723 |
 
 ### What a view reads
 
-`Segments` with kind, links and open ends as before; `StateAt(cell, kind)` or `TryGetState(network)` for pressure, temperature, level, speed, ice, strain, wear, weak spot and creaking; `WearOf(cell, kind)`; of a node `Speed`, `Opening`, `Blowing`, `Flow(port)` (a whistle sounds while it is not 0) and `LastCycles`; `Gauges` with `Value`. All of it is there after a load, once the catalog is filled and `LoadPendingState` or a step has run.
+`Segments` with kind, links and open ends as before; `StateAt(cell, kind)` or `TryGetState(network)` for pressure, temperature, level, speed, ice, whether it blocks, strain, wear, weak spot and creaking; `WearOf(cell, kind)`; of a node `Speed`, `Opening`, `Blowing`, `Flow(port)` (a whistle sounds while it is not 0) and `LastCycles`; `Gauges` with `Value`. All of it is there after a load, once the catalog is filled and `LoadPendingState` or a step has run.
 
 ### Books and saves
 
@@ -1162,4 +1184,4 @@ The block `networks` is unchanged; for a kind with a substance its content is th
 
 **Cost.** 4 000 segments of steam pipe in 20 networks take about 0.01 to 0.06 ms a step (`Sim.Bench` and the timing test, on a busy machine) and allocate nothing; plain networks take what they took before. The exchange with the rooms does look at an eighth of all segments each step, also when nothing changes.
 
-**Not covered:** one temperature per network, as said; which way it flows inside a network; water hammer; a blast that damages pipes other than by the blocks that fall on them (`Damage` is there for a game to call); storage ports on kinds with a substance or a speed (a tank is a kind); a cooling tower loses no water; machines in a prefab that is mirrored keep their hand; a fire that wants air; an unwatched steam pipe fills with condensate until a `steam_trap` or pump takes it out, which is meant.
+**Not covered:** one temperature per network, as said; which way it flows inside a network; water hammer; storage ports on kinds with a substance or a speed (a tank is a kind); a cooling tower loses no water; machines in a prefab that is mirrored keep their hand; a fire that wants air; an unwatched steam pipe fills with condensate until a `steam_trap` or pump takes it out, which is meant.

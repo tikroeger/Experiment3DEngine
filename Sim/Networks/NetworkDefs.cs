@@ -87,6 +87,11 @@ public sealed record NetworkKindDef(string Name, string Medium)
     /// </summary>
     public int Blast { get; init; }
     public int BlastRadius { get; init; } = 3;
+    /// <summary>
+    /// The strength of an explosion nearby (<see cref="StructureSim.Explode"/>, whoever caused it) that breaks
+    /// a segment that is whole; less wears it in proportion. For any kind, also without a substance. 0, the default: blasts do it no harm.
+    /// </summary>
+    public int StandsBlast { get; init; }
 
     /// <summary>
     /// A shaft with momentum: its content is energy, and it turns at this speed (in whatever unit
@@ -285,6 +290,8 @@ public sealed class NetworkCatalog
 
     /// <summary>Is there a kind whose content has a temperature, a pressure or a speed?</summary>
     public bool AnyPhysical { get; private set; }
+    /// <summary>Is there a kind that explosions harm?</summary>
+    internal bool FeelsBlasts { get; private set; }
     /// <summary>Called when the first such kind is added.</summary>
     internal Action? PhysicalAdded;
 
@@ -325,7 +332,7 @@ public sealed class NetworkCatalog
         if (_kindByName.ContainsKey(def.Name)) throw new ArgumentException($"Network kind '{def.Name}' already exists");
         if (def.Capacity < 0 || def.VolumePerCell < 0 || def.LossPerCell < 0 || def.LeakRate < 0)
             throw new ArgumentException($"Network kind '{def.Name}' has a negative parameter");
-        if (def.HeatLoss is < 0 or > 64 || def.Shell is < 0 or > 1_000_000 || def.Stands < 0 || def.StandsHeat < 0 || def.Blast < 0
+        if (def.HeatLoss is < 0 or > 64 || def.Shell is < 0 or > 1_000_000 || def.Stands < 0 || def.StandsHeat < 0 || def.StandsBlast < 0 || def.Blast < 0
             || def.BlastRadius is < 1 or > StructureSim.MaxBlastRadius || def.RatedSpeed is < 0 or > 100_000 || def.Friction is < 0 or > 10_000)
             throw new ArgumentException($"Network kind '{def.Name}' has a parameter out of range");
         bool physical = def.Substance != null || def.RatedSpeed > 0;
@@ -345,6 +352,7 @@ public sealed class NetworkCatalog
         _kindSubstance.Add(substance);
         _kindsOfMedium[medium].Add(id);
         _kindByName[def.Name] = id;
+        FeelsBlasts |= def.StandsBlast > 0;
         if (physical && !AnyPhysical)
         {
             AnyPhysical = true;

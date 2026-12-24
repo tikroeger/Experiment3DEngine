@@ -157,6 +157,38 @@ public class NetworkPhysicsTests
         Books(net);
     }
 
+    [Fact]
+    public void WhatAMachineMakesOutOfNothingHasItsHeatWithIt()
+    {
+        var net = Net();
+        ushort pipe = Lay(net, "steam_pipe", new(0, 0, 0), 2), water = Lay(net, "water_pipe", new(0, 0, 3), 2);
+        net.AddNode(Source("steam", 5), new(0, 0, 0));
+        net.AddNode(Source("water", 5), new(0, 0, 3));
+        Steps(net, 60);
+        var state = net.StateAt(new(0, 0, 0), pipe);
+        Assert.True(state.Celsius > 90 && state.Gas > state.Liquid, $"{state}");
+        Assert.InRange(net.StateAt(new(0, 0, 3), water).Celsius, 18, 21);
+        Books(net);
+    }
+
+    [Fact]
+    public void AFilmOfIceInAnEmptyPipeBlocksNothing()
+    {
+        var sim = Room(-15);
+        var net = sim.Networks;
+        ushort pipe = Lay(net, "water_pipe", new(3, 2, 4));
+        net.Put(new(3, 2, 4), pipe, "water", 1, 0);
+        Steps(sim, 30);
+        var film = net.StateAt(new(3, 2, 4), pipe);
+        Assert.True(film.Ice >= NetworkSim.BlockedByIce && !film.Blocked, $"{film}");
+        net.AddNode(PlantKit.Machines.First(m => m.Name == "one_way_valve"), new(4, 2, 4));
+        Lay(net, "water_pipe", new(5, 2, 4));
+        net.AddNode(Source("water", 3), new(3, 2, 4));
+        Steps(sim, 30);
+        Assert.Equal(0, net.StateAt(new(3, 2, 4), pipe).Ice);
+        Assert.True(net.StateAt(new(5, 2, 4), pipe).Liquid > 10);
+    }
+
     // ---- limits ----
 
     [Fact]
@@ -175,7 +207,7 @@ public class NetworkPhysicsTests
         net.AddNode(Fire, new(4, 1, 4));
         for (int i = 0; i < 1500 && gone == 0; i++) Steps(sim, 1);
         Assert.Equal(new[] { NetworkAlarmKind.Creaking, NetworkAlarmKind.Burst }, told.Select(a => a.What));
-        Assert.True(told[0].Value is >= 800 and < 1000 && told[1].Value > 1000);
+        Assert.True(told[0].Value is >= 750 and < 1000 && told[1].Value > 1000);
         Assert.Equal((1, 1), (gone, blasts));
         Assert.NotEqual(w.Materials.Id("wood"), w.GetSolid(new(6, 1, 4)));
         Assert.True(w.TotalGasFine(w.Materials.Id("steam")) + net.Ledger("steam").Spilled > 0);
@@ -200,7 +232,7 @@ public class NetworkPhysicsTests
             Steps(sim, 1);
             if (told.Contains((NetworkAlarmKind.ValveOpened, "safety"))) fire.Enabled = false;
         }
-        Assert.Equal(new[] { NetworkAlarmKind.Creaking, NetworkAlarmKind.ValveOpened, NetworkAlarmKind.ValveShut }, told.Select(t => t.Item1));
+        Assert.Equal(new[] { NetworkAlarmKind.ValveOpened, NetworkAlarmKind.ValveShut }, told.Select(t => t.Item1));
         Assert.InRange(net.StateAt(new(4, 1, 4), boiler).Pressure, 500, 760);
         Assert.True(net.Ledger("steam").Leaked > 0);
         Assert.Equal(1, net.SegmentCount);

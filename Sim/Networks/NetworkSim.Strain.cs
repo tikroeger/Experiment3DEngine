@@ -7,7 +7,7 @@ public sealed partial class NetworkSim
     /// <summary>Wear at which a segment is gone.</summary>
     public const int Broken = 1000;
     /// <summary>Share of what it stands from which a network creaks, and below which it is quiet again, in thousandths.</summary>
-    private const int CreaksFrom = 800, QuietBelow = 700;
+    private const int CreaksFrom = 750, QuietBelow = 650;
 
     /// <summary>Sets off the explosion of a boiler: cell, radius, power. <see cref="Simulation.Networks"/> hands it to the structure, where it goes off in the same step.</summary>
     public Action<Int3, int, int>? Explosion { get; set; }
@@ -48,7 +48,7 @@ public sealed partial class NetworkSim
                     Release(net, FluidPart.Gas, phase.Gas, _segs[net.Weakest]!.Cell);
                     phase = PhaseOf(net);
                 }
-                bool blocked = phase.Liquid > 0 && phase.Ice >= BlockedByIce;
+                bool blocked = Blocked(net, phase);
                 if (blocked != net.Frozen)
                 {
                     net.Frozen = blocked;
@@ -80,7 +80,7 @@ public sealed partial class NetworkSim
             else continue;
 
             int stands = Stands(net), strain = Strain(reading, stands);
-            if (stands > 0 && reading > stands) wear += (int)Math.Min(2 + 100L * (reading - stands) / stands, Broken);
+            if (stands > 0 && reading > stands) wear += (int)Math.Min(2 + 50L * (reading - stands) / stands, Broken);
             if (wear > 0 || strain >= CreaksFrom)
             {
                 LookAtShape(net);
@@ -188,11 +188,42 @@ public sealed partial class NetworkSim
         var seg = _segs[id]!;
         var net = _nets[seg.Net]!;
         _world?.BeginChange();
-        try { WearDown(net, seg, wear, net.Fluid != null ? Strain(Gauge(net), Stands(net)) : net.Spins ? Strain(SpeedOf(net), Stands(net)) : 0, frost: false); }
+        try { WearDown(net, seg, wear, StrainOf(net), frost: false); }
         finally { _world?.EndChange(); }
         bool broke = !_byCell.ContainsKey((cell, kind));
         if (broke) TellDue();
         return broke;
+    }
+
+    /// <summary>
+    /// An explosion has reached these cells: wears and breaks the segments in them whose kind says what they stand.
+    /// What there is to tell waits until the networks have their turn.
+    /// </summary>
+    internal void TakeBlast(List<(Int3 Cell, int Strength)> cells)
+    {
+        if (!Catalog.FeelsBlasts) return;
+        if (_pending != null) LoadPendingState(); // a blast on the very first tick after a load
+        _world?.BeginChange();
+        try
+        {
+            foreach (var (cell, strength) in cells)
+                for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
+                {
+                    int stands = Catalog.Kinds[kind].StandsBlast;
+                    if (stands == 0 || !_byCell.TryGetValue((cell, kind), out int id)) continue;
+                    int wear = (int)Math.Min((long)strength * Broken / stands, Broken);
+                    if (wear == 0) continue;
+                    var net = _nets[_segs[id]!.Net]!;
+                    WearDown(net, _segs[id]!, wear, StrainOf(net), frost: false);
+                }
+        }
+        finally { _world?.EndChange(); }
+    }
+
+    private int StrainOf(Net net)
+    {
+        if (net.Spins && _orderDirty) CountFlywheels();
+        return net.Fluid != null ? Strain(Gauge(net), Stands(net)) : net.Spins ? Strain(SpeedOf(net), Stands(net)) : 0;
     }
 
     /// <summary>Takes wear off a segment again; returns how much that was. One that is gone is put back with <see cref="AddSegment"/>.</summary>
@@ -328,7 +359,8 @@ public sealed partial class NetworkSim
             gauge.Value = Read(gauge);
             for (int i = 0; i < gauge.Above.Length; i++)
             {
-                bool above = gauge.Value >= gauge.Marks[i].At;
+                int at = gauge.Marks[i].At;
+                bool above = gauge.Value >= (gauge.Above[i] ? at - Math.Max(at, 0) / 20 : at); // a needle that trembles rings once
                 if (above == gauge.Above[i]) continue;
                 gauge.Above[i] = above;
                 ushort kind = Catalog.TryKindId(gauge.Kind, out ushort id) ? id : (ushort)0;

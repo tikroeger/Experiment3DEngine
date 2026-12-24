@@ -33,6 +33,7 @@ public sealed partial class Simulation
             if (name != null) _scenario?.Raise(name, null, alarm.Value, alarm.Gauge!.Name);
         };
         networks.AttachTo(World);
+        LinkBlasts(_structure, networks);
         return networks;
 
         void Join()
@@ -45,6 +46,12 @@ public sealed partial class Simulation
 
     /// <summary>What a gauge showed at the end of the last step of the networks; 0 if there is none of that name. In conditions of a scenario: <c>reading('name')</c>.</summary>
     public int GaugeReading(string gauge) => _networks?.FindGauge(gauge)?.Value ?? 0;
+
+    /// <summary>Whichever of the two comes second.</summary>
+    private static void LinkBlasts(StructureSim? structure, NetworkSim? networks)
+    {
+        if (structure != null && networks != null) structure.BlastReached = networks.TakeBlast;
+    }
 
     private void TellOfNetworks(NetworkSim networks)
     {

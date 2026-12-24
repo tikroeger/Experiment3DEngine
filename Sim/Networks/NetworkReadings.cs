@@ -7,15 +7,16 @@ namespace Sim;
 /// <param name="Level">How much of its room is taken by liquid, 0–1000: the water glass of a boiler.</param>
 /// <param name="Liquid">Units of liquid, frozen or not.</param>
 /// <param name="Gas">Units of gas.</param>
-/// <param name="Ice">Share of the liquid that is frozen, 0–1000; from <see cref="NetworkSim.BlockedByIce"/> on nothing flows.</param>
+/// <param name="Ice">Share of the liquid that is frozen, 0–1000.</param>
 /// <param name="Stands">Pressure or speed it stands, worn as it is; 0 if it stands everything.</param>
 /// <param name="Strain">Pressure or speed as a share of that, 1000 being the limit.</param>
 /// <param name="Wear">Wear of its weakest segment, 0–999.</param>
 /// <param name="WeakSpot">Where that is: where it creaks, and will burst.</param>
 /// <param name="Creaking">It gives warning: near the limit, or wearing.</param>
+/// <param name="Blocked">There is so much ice in it that nothing liquid flows (<see cref="NetworkSim.BlockedByIce"/>).</param>
 public readonly record struct NetworkState(
     int Network, int Pressure, float Celsius, int Speed, int Level, long Liquid, long Gas, int Ice,
-    int Stands, int Strain, int Wear, Int3 WeakSpot, bool Creaking);
+    int Stands, int Strain, int Wear, Int3 WeakSpot, bool Creaking, bool Blocked = false);
 
 /// <summary>Where heat came from and went; see <see cref="NetworkSim.HeatBooks"/>.</summary>
 /// <param name="Held">In pipes and in the buffers of machines.</param>
@@ -68,7 +69,7 @@ public enum NetworkQuantity : byte
     Flow,
 }
 
-/// <summary>A reading at which something is told: when the gauge comes up to it (<see cref="NetworkAlarmKind.MarkReached"/>) and when it falls below again.</summary>
+/// <summary>A reading at which something is told: when the gauge comes up to it (<see cref="NetworkAlarmKind.MarkReached"/>) and when it has fallen a twentieth below it again.</summary>
 /// <param name="Event">Name of the scenario event raised when it is reached; null for none.</param>
 /// <param name="LeftEvent">The same for when it falls below.</param>
 public sealed record NetworkMark(int At, string? Event = null, string? LeftEvent = null);

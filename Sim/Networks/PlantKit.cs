@@ -6,7 +6,7 @@ namespace Sim;
 /// own: nothing in the engine knows any of them. DESIGN.md, section 29, has a plant put together from them.
 ///
 /// The scale: a unit of water is 1/255 of a cell of it and turns into 8 of steam; a unit of heat
-/// warms a unit of water by 1 °C, and boiling it takes 200; coal gives 3000 a unit. A step is a tenth of a second.
+/// warms a unit of water by 1 °C, and boiling it takes 200; coal gives 4000 a unit. A step is a tenth of a second.
 ///
 /// Every machine has its own cell and its ports in the cells around it, for one that faces north;
 /// <see cref="NetworkCatalog.Turned"/> turns it. "Left" and "right" are as seen from above, looking north.
@@ -19,44 +19,44 @@ public static class PlantKit
 
     /// <summary>A water pipe: stands 8 bar, freezes and bursts in the cold unless it is wrapped or kept warm.</summary>
     public static readonly NetworkKindDef WaterPipe = new("water_pipe", Water)
-        { Substance = Water, VolumePerCell = 40, Capacity = 60, LeakRate = 12, HeatLoss = 4, Shell = 8, Stands = 800 };
+        { Substance = Water, VolumePerCell = 40, Capacity = 60, LeakRate = 12, HeatLoss = 4, Shell = 8, Stands = 800, StandsBlast = 250 };
     /// <summary>A thin one: a bottleneck.</summary>
-    public static readonly NetworkKindDef ThinWaterPipe = WaterPipe with { Name = "thin_water_pipe", VolumePerCell = 10, Capacity = 10, LeakRate = 4, Shell = 3 };
+    public static readonly NetworkKindDef ThinWaterPipe = WaterPipe with { Name = "thin_water_pipe", VolumePerCell = 10, Capacity = 10, LeakRate = 4, Shell = 3, StandsBlast = 150 };
     /// <summary>A water tank, open at the top.</summary>
     public static readonly NetworkKindDef Tank = new("tank", Water)
-        { Substance = Water, VolumePerCell = 250, OpenTop = true, LeakRate = 30, HeatLoss = 2, Shell = 20, StandsFrost = true };
+        { Substance = Water, VolumePerCell = 250, OpenTop = true, LeakRate = 30, HeatLoss = 2, Shell = 20, StandsFrost = true, StandsBlast = 300 };
     /// <summary>A bare steam pipe, that warms the rooms it runs through.</summary>
     public static readonly NetworkKindDef SteamPipe = new("steam_pipe", Steam)
-        { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200 };
+        { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200, StandsBlast = 250 };
     /// <summary>One that is wrapped up and loses a quarter of that.</summary>
     public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1 };
     /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
     public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 32, Stands = 600, LeakRate = 20 };
-    /// <summary>A boiler, as many cells as one likes: stands 10 bar and 400 °C, and goes up with a blast.</summary>
+    /// <summary>A boiler, as many cells as one likes: stands 12 bar and 400 °C, and goes up with a blast.</summary>
     public static readonly NetworkKindDef Boiler = new("boiler", Steam)
-        { Substance = Water, VolumePerCell = 250, LeakRate = 80, HeatLoss = 1, Shell = 60, Stands = 1000, StandsHeat = 400, Blast = 600, BlastRadius = 5 };
+        { Substance = Water, VolumePerCell = 400, LeakRate = 80, HeatLoss = 1, Shell = 150, Stands = 1200, StandsHeat = 400, Blast = 600, BlastRadius = 5, StandsBlast = 450 };
     /// <summary>A shaft: 300 turns a minute, breaks beyond 450.</summary>
     public static readonly NetworkKindDef Shaft = new("shaft", Rotation)
-        { VolumePerCell = 50, RatedSpeed = 300, Friction = 5, Stands = 450 };
-    public static readonly NetworkKindDef Wire = new("wire", Power) { Embedded = true, LossPerCell = 2 };
+        { VolumePerCell = 50, RatedSpeed = 300, Friction = 5, Stands = 450, StandsBlast = 400 };
+    public static readonly NetworkKindDef Wire = new("wire", Power) { Embedded = true, LossPerCell = 2, StandsBlast = 200 };
 
     // ---- making heat and steam ----
 
     /// <summary>
     /// A firebox: burns granular fuel that lies in its own cell and heats the boiler (or pipe)
     /// above it. The ash comes out in front, the smoke behind; where either is not carried off, the fire goes out.
-    /// Its opening is the damper. A minute at full fire burns 60 units; it burns up in 10 s and down in 20.
+    /// Its opening is the damper. A minute at full fire burns 60 units; it burns up in 10 s and down in 5.
     /// </summary>
-    public static NetworkNodeDef Firebox(string name = "firebox", string fuel = "coal", string? ash = "ash", string? smoke = "smoke", int heatPerFuel = 3000)
+    public static NetworkNodeDef Firebox(string name = "firebox", string fuel = "coal", string? ash = "ash", string? smoke = "smoke", int heatPerFuel = 4000)
     {
         var ports = new List<NetworkPortDef>
         {
-            NetworkPortDef.Intake(fuel, 4) with { Capacity = 16 },
-            NetworkPortDef.Out(Heat, 4 * heatPerFuel) with { Capacity = 8 * heatPerFuel, MaxRate = heatPerFuel / 8, Offset = new(0, 1, 0), UpTo = 900 },
+            NetworkPortDef.Intake(fuel, 2) with { Capacity = 8 },
+            NetworkPortDef.Out(Heat, 2 * heatPerFuel) with { Capacity = 4 * heatPerFuel, MaxRate = Math.Max(1, heatPerFuel / 8), Offset = new(0, 1, 0), UpTo = 900 },
         };
         if (ash != null) ports.Add(NetworkPortDef.Outlet(ash, 1) with { Capacity = 8, Offset = new(0, 0, -1) });
-        if (smoke != null) ports.Add(NetworkPortDef.Outlet(smoke, 40) with { Capacity = 120, MaxRate = 4, Offset = new(0, 0, 1) });
-        return new(name, 1, ports.ToArray()) { Period = 40, Rises = 100, Falls = 200 };
+        if (smoke != null) ports.Add(NetworkPortDef.Outlet(smoke, 20) with { Capacity = 60, MaxRate = 4, Offset = new(0, 0, 1) });
+        return new(name, 1, ports.ToArray()) { Period = 20, Rises = 100, Falls = 50 };
     }
 
     /// <summary>Warms the network in its cell with electricity.</summary>
@@ -139,8 +139,9 @@ public static class PlantKit
     public static NetworkNodeDef Fitting(string name, string medium, string kindA, string kindB, int rate) =>
         new(name, 0, NetworkPortDef.Through(medium) with { Kind = kindA }, NetworkPortDef.Through(medium) with { Kind = kindB }) { Link = new(rate) };
 
-    /// <summary>A safety valve on the steam in its cell: blows into the cell above from <paramref name="opensAt"/> until it is down to <paramref name="shutsAt"/>.</summary>
-    public static NetworkNodeDef SafetyValve(string name = "safety_valve", int opensAt = 850, int shutsAt = 750, int rate = 120) =>
+    /// <summary>A safety valve on the steam in its cell: blows into the cell above from <paramref name="opensAt"/> until it is down to <paramref name="shutsAt"/>.
+    /// One is enough for one firebox (which makes about 15 of steam a step); a bigger boiler needs several.</summary>
+    public static NetworkNodeDef SafetyValve(string name = "safety_valve", int opensAt = 850, int shutsAt = 750, int rate = 30) =>
         new(name, 0, NetworkPortDef.Through(Steam), NetworkPortDef.Vent(Steam, new(0, 1, 0))) { Link = new(rate) { OpensAt = opensAt, ShutsAt = shutsAt } };
 
     /// <summary>A whistle (or a blow-off): lets steam into the cell above while it is open. Set its opening to 0 to begin with; it sounds while <see cref="NetworkNode.Flow"/> of port 0 is not 0.</summary>
