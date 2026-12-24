@@ -188,11 +188,42 @@ public sealed partial class NetworkSim
         var seg = _segs[id]!;
         var net = _nets[seg.Net]!;
         _world?.BeginChange();
-        try { WearDown(net, seg, wear, net.Fluid != null ? Strain(Gauge(net), Stands(net)) : net.Spins ? Strain(SpeedOf(net), Stands(net)) : 0, frost: false); }
+        try { WearDown(net, seg, wear, StrainOf(net), frost: false); }
         finally { _world?.EndChange(); }
         bool broke = !_byCell.ContainsKey((cell, kind));
         if (broke) TellDue();
         return broke;
+    }
+
+    /// <summary>
+    /// An explosion has reached these cells: wears and breaks the segments in them whose kind says what they stand.
+    /// What there is to tell waits until the networks have their turn.
+    /// </summary>
+    internal void TakeBlast(List<(Int3 Cell, int Strength)> cells)
+    {
+        if (!Catalog.FeelsBlasts) return;
+        if (_pending != null) LoadPendingState(); // a blast on the very first tick after a load
+        _world?.BeginChange();
+        try
+        {
+            foreach (var (cell, strength) in cells)
+                for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
+                {
+                    int stands = Catalog.Kinds[kind].StandsBlast;
+                    if (stands == 0 || !_byCell.TryGetValue((cell, kind), out int id)) continue;
+                    int wear = (int)Math.Min((long)strength * Broken / stands, Broken);
+                    if (wear == 0) continue;
+                    var net = _nets[_segs[id]!.Net]!;
+                    WearDown(net, _segs[id]!, wear, StrainOf(net), frost: false);
+                }
+        }
+        finally { _world?.EndChange(); }
+    }
+
+    private int StrainOf(Net net)
+    {
+        if (net.Spins && _orderDirty) CountFlywheels();
+        return net.Fluid != null ? Strain(Gauge(net), Stands(net)) : net.Spins ? Strain(SpeedOf(net), Stands(net)) : 0;
     }
 
     /// <summary>Takes wear off a segment again; returns how much that was. One that is gone is put back with <see cref="AddSegment"/>.</summary>

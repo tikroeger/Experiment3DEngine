@@ -19,26 +19,26 @@ public static class PlantKit
 
     /// <summary>A water pipe: stands 8 bar, freezes and bursts in the cold unless it is wrapped or kept warm.</summary>
     public static readonly NetworkKindDef WaterPipe = new("water_pipe", Water)
-        { Substance = Water, VolumePerCell = 40, Capacity = 60, LeakRate = 12, HeatLoss = 4, Shell = 8, Stands = 800 };
+        { Substance = Water, VolumePerCell = 40, Capacity = 60, LeakRate = 12, HeatLoss = 4, Shell = 8, Stands = 800, StandsBlast = 250 };
     /// <summary>A thin one: a bottleneck.</summary>
-    public static readonly NetworkKindDef ThinWaterPipe = WaterPipe with { Name = "thin_water_pipe", VolumePerCell = 10, Capacity = 10, LeakRate = 4, Shell = 3 };
+    public static readonly NetworkKindDef ThinWaterPipe = WaterPipe with { Name = "thin_water_pipe", VolumePerCell = 10, Capacity = 10, LeakRate = 4, Shell = 3, StandsBlast = 150 };
     /// <summary>A water tank, open at the top.</summary>
     public static readonly NetworkKindDef Tank = new("tank", Water)
-        { Substance = Water, VolumePerCell = 250, OpenTop = true, LeakRate = 30, HeatLoss = 2, Shell = 20, StandsFrost = true };
+        { Substance = Water, VolumePerCell = 250, OpenTop = true, LeakRate = 30, HeatLoss = 2, Shell = 20, StandsFrost = true, StandsBlast = 300 };
     /// <summary>A bare steam pipe, that warms the rooms it runs through.</summary>
     public static readonly NetworkKindDef SteamPipe = new("steam_pipe", Steam)
-        { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200 };
+        { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200, StandsBlast = 250 };
     /// <summary>One that is wrapped up and loses a quarter of that.</summary>
     public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1 };
     /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
     public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 32, Stands = 600, LeakRate = 20 };
     /// <summary>A boiler, as many cells as one likes: stands 10 bar and 400 °C, and goes up with a blast.</summary>
     public static readonly NetworkKindDef Boiler = new("boiler", Steam)
-        { Substance = Water, VolumePerCell = 250, LeakRate = 80, HeatLoss = 1, Shell = 60, Stands = 1000, StandsHeat = 400, Blast = 600, BlastRadius = 5 };
+        { Substance = Water, VolumePerCell = 250, LeakRate = 80, HeatLoss = 1, Shell = 60, Stands = 1000, StandsHeat = 400, Blast = 600, BlastRadius = 5, StandsBlast = 450 };
     /// <summary>A shaft: 300 turns a minute, breaks beyond 450.</summary>
     public static readonly NetworkKindDef Shaft = new("shaft", Rotation)
-        { VolumePerCell = 50, RatedSpeed = 300, Friction = 5, Stands = 450 };
-    public static readonly NetworkKindDef Wire = new("wire", Power) { Embedded = true, LossPerCell = 2 };
+        { VolumePerCell = 50, RatedSpeed = 300, Friction = 5, Stands = 450, StandsBlast = 400 };
+    public static readonly NetworkKindDef Wire = new("wire", Power) { Embedded = true, LossPerCell = 2, StandsBlast = 200 };
 
     // ---- making heat and steam ----
 
