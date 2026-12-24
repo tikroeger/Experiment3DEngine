@@ -331,7 +331,7 @@ public sealed partial class Simulation
         // In a file from before this was kept, a turn that is somebody's has begun, and after the last one a round is due.
         bool open = version >= 2 ? ReadFlag(r, "whether the turn has begun") : true;
         int queued = version >= 2 ? r.ReadInt32() : 0, settle = version >= 2 ? r.ReadInt32() : 0;
-        if (queued < 0 || settle < 0) throw Damaged("what is left of a round");
+        if (queued < 0 || settle < 0 || settle > MaxRoundSettleSteps + 1) throw Damaged("what is left of a round");
         byte bystanders = version >= 2 ? r.ReadByte() : (byte)0;
         if (bystanders > (byte)BystanderRule.CarryOn) throw Damaged("what bystanders do");
         int nextId = version >= 2 ? r.ReadInt32() : 0;
@@ -399,6 +399,10 @@ public sealed partial class Simulation
             a.Job = ReadJob(r, version);
             saved.Add(a);
         }
+        // See EndTurn: one for each agent in the order, or that will be in that of the first round.
+        int most = mode != (byte)TimeMode.TurnBased ? 0 : round == 0 ? saved.Count(a => a.TakesTurns && !a.TakenOut) : orderIds.Length;
+        if (queued > most) throw Damaged("more ended turns than agents");
+        if (settle > 0 && mode != (byte)TimeMode.TurnBased) throw Damaged("a round in real time");
         if (version < 2) nextId = saved.Count;
         if (nextId < 0 || (saved.Count > 0 && nextId <= saved[^1].Id)) throw Damaged("the next free id is taken");
         var ids = new HashSet<int>();

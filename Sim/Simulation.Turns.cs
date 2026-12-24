@@ -77,7 +77,19 @@ public sealed partial class Simulation
     public int ShovelActionPoints { get; set; } = 4;
 
     /// <summary>Material steps (a tenth of a second each, weather included) the world runs between two rounds.</summary>
-    public int RoundSettleSteps { get; set; } = 10;
+    public int RoundSettleSteps
+    {
+        get => _roundSettleSteps;
+        set
+        {
+            if (value > MaxRoundSettleSteps) throw new ArgumentOutOfRangeException(nameof(value), $"At most {MaxRoundSettleSteps}: they are all done at once");
+            _roundSettleSteps = value;
+        }
+    }
+    private int _roundSettleSteps = 10;
+
+    /// <summary>The most <see cref="RoundSettleSteps"/> can be: a minute of the world's time.</summary>
+    public const int MaxRoundSettleSteps = 600;
 
     /// <summary>Ticks of turn-based mode during which somebody was acting; the clock the material simulation runs on there.</summary>
     public long ActionTicks { get; private set; }
@@ -361,7 +373,8 @@ public sealed partial class Simulation
     /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
     /// Called from a handler of one of the turn events it is carried out after the event has
     /// been dealt with, not inside it; from a system, when its phase is over; while the world
-    /// settles between two rounds it does nothing. (A handler that ends every turn the moment it starts
+    /// settles between two rounds it does nothing. At most as many endings wait as there are
+    /// agents in the order: more in one go than a turn of everybody makes no sense, and calls beyond that do nothing. (A handler that ends every turn the moment it starts
     /// keeps the rounds going for as long as it does so.)
     /// </summary>
     public void EndTurn()
@@ -370,11 +383,15 @@ public sealed partial class Simulation
         if (Mode != TimeMode.TurnBased || _settleLeft > 0 || _vacant) return;
         if (_dispatching || _runningSystems)
         {
-            _queuedEndTurns++;
+            if (_queuedEndTurns < MostEndings) _queuedEndTurns++;
             return;
         }
         Dispatch(EndTurnNow);
     }
+
+    /// <summary>How many ended turns may wait: one for each agent in the order (before the first round, that will be in it), counting the one just ending.</summary>
+    private int MostEndings =>
+        (Round == 0 ? _agents.Count(a => a.TakesTurns && !a.TakenOut) : _order.Count) - (_endingUntold && ActiveAgent == _ending ? 1 : 0);
 
     private void EndTurnNow()
     {
@@ -435,8 +452,9 @@ public sealed partial class Simulation
     private bool TakeFromRound(Agent agent)
     {
         int at = _order.IndexOf(agent);
+        if (at >= 0) _order.RemoveAt(at);
+        _queuedEndTurns = Math.Min(_queuedEndTurns, Math.Max(0, MostEndings));
         if (at < 0) return false;
-        _order.RemoveAt(at);
         if (at < _turnIndex) _turnIndex--;
         else if (at == _turnIndex && _turnOpen && !_vacant)
         {
