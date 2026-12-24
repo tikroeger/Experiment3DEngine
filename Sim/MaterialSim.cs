@@ -33,6 +33,8 @@ public sealed class MaterialSim
     {
         _world = world;
         _world.Changed += Wake;
+        // A door or window opened, shut, put in or taken out: what was held back may move now.
+        _world.Entities.BlockingChanged += Wake;
         _world.Reloaded += OnReloaded;
         _world.AttachState("materials", 1, SaveState, PrepareState);
     }
@@ -221,17 +223,21 @@ public sealed class MaterialSim
     private bool Open(Int3 c, Int3 n)
     {
         if (_world.IsFullSolid(n)) return false;
-        if (n.X == c.X || n.Z == c.Z) return !_world.WallBetween(c, n);
+        if (n.X == c.X || n.Z == c.Z) return !Walled(c, n);
 
         // Diagonal: both ways around the corner must be clear.
         var viaX = new Int3(n.X, c.Y, c.Z);
         var viaZ = new Int3(c.X, c.Y, n.Z);
         return !_world.IsFullSolid(viaX) && !_world.IsFullSolid(viaZ)
-            && !_world.WallBetween(c, viaX) && !_world.WallBetween(viaX, n)
-            && !_world.WallBetween(c, viaZ) && !_world.WallBetween(viaZ, n);
+            && !Walled(c, viaX) && !Walled(viaX, n)
+            && !Walled(c, viaZ) && !Walled(viaZ, n);
     }
 
     /// <summary>A direction to start with that varies by cell and tick, so piles do not lean one way.</summary>
+    /// <summary>A thin wall between two neighbouring cells, or a shut door or a window in the opening: fill does not pass.</summary>
+    private bool Walled(Int3 a, Int3 b) =>
+        _world.WallBetween(a, b) || (_world.Blockers != null && _world.Entities.FaceBlocksMovement(FaceRef.Between(a, b)));
+
     private int Rotation(Int3 c) => (int)((_tick + c.X * 3L + c.Z * 5L) & 3);
 
     /// <summary>Granular: slide to the steepest neighbour if the slope exceeds what the material holds.</summary>

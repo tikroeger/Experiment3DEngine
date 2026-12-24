@@ -9,6 +9,8 @@ internal struct CellReader
 {
     private readonly IReadOnlyDictionary<Int3, Chunk> _chunks;
     private readonly MaterialTable _materials;
+    /// <summary>Entities in the way; null in a world that has none, which then reads exactly as before.</summary>
+    private readonly IWorldBlockers? _blockers;
     private int _cx, _cy, _cz;
     private Chunk? _chunk;
     private bool _valid;
@@ -17,6 +19,7 @@ internal struct CellReader
     {
         _chunks = world.Chunks;
         _materials = world.Materials;
+        _blockers = world.Blockers;
         _cx = _cy = _cz = 0;
         _chunk = null;
         _valid = false;
@@ -43,6 +46,24 @@ internal struct CellReader
         return c != null && c.Faces(axis)[Index(x, y, z)] != MaterialTable.Air;
     }
 
+    /// <summary>A thin wall or floor on the face, or an entity there that cannot be seen through (a closed door).</summary>
+    public bool SightFace(int x, int y, int z, Axis axis) =>
+        Face(x, y, z, axis) || (_blockers != null && _blockers.BlocksFaceSight(new Int3(x, y, z), axis));
+
+    /// <summary>A thin wall or floor on the face, or an entity there that muffles sound (a door, a window).</summary>
+    public bool SoundFace(int x, int y, int z, Axis axis) =>
+        Face(x, y, z, axis) || (_blockers != null && _blockers.FaceSoundLoss(new Int3(x, y, z), axis) > 0);
+
+    /// <summary>What entities on the face take off a sound crossing it, in metres; 0 without entities.</summary>
+    public double EntityFaceLoss(int x, int y, int z, Axis axis) =>
+        _blockers == null ? 0 : _blockers.FaceSoundLoss(new Int3(x, y, z), axis);
+
+    /// <summary>What entities in the cell take off a sound entering it, in metres; 0 without entities.</summary>
+    public double EntityCellLoss(int x, int y, int z) =>
+        _blockers == null ? 0 : _blockers.CellSoundLoss(new Int3(x, y, z));
+
+    public bool HasEntities => _blockers != null;
+
     public bool IsFullSolid(int x, int y, int z)
     {
         var c = ChunkAt(x, y, z);
@@ -58,6 +79,7 @@ internal struct CellReader
     /// </summary>
     public double OpaqueHeight(int x, int y, int z)
     {
+        if (_blockers != null && _blockers.BlocksCellSight(new Int3(x, y, z))) return 1;
         var c = ChunkAt(x, y, z);
         if (c == null) return 0;
         int i = Index(x, y, z);
@@ -163,15 +185,15 @@ internal static class Occlusion
                 // Through one face; it belongs to whichever of the two cells has the higher coordinate.
                 if (stepX)
                 {
-                    if (r.Face(sx > 0 ? x + 1 : x, y, z, Axis.X)) return false;
+                    if (r.SightFace(sx > 0 ? x + 1 : x, y, z, Axis.X)) return false;
                 }
                 else if (stepY)
                 {
-                    if (r.Face(x, sy > 0 ? y + 1 : y, z, Axis.Y)) return false;
+                    if (r.SightFace(x, sy > 0 ? y + 1 : y, z, Axis.Y)) return false;
                 }
                 else
                 {
-                    if (r.Face(x, y, sz > 0 ? z + 1 : z, Axis.Z)) return false;
+                    if (r.SightFace(x, y, sz > 0 ? z + 1 : z, Axis.Z)) return false;
                 }
             }
             else
@@ -212,17 +234,17 @@ internal static class Occlusion
             if (bit == 1)
             {
                 nx += c.Sx;
-                face = r.Face(c.Sx > 0 ? nx : x, y, z, Axis.X);
+                face = Crossed(ref r, c.Sx > 0 ? nx : x, y, z, Axis.X, c.SolidOnly);
             }
             else if (bit == 2)
             {
                 ny += c.Sy;
-                face = r.Face(x, c.Sy > 0 ? ny : y, z, Axis.Y);
+                face = Crossed(ref r, x, c.Sy > 0 ? ny : y, z, Axis.Y, c.SolidOnly);
             }
             else
             {
                 nz += c.Sz;
-                face = r.Face(x, y, c.Sz > 0 ? nz : z, Axis.Z);
+                face = Crossed(ref r, x, y, c.Sz > 0 ? nz : z, Axis.Z, c.SolidOnly);
             }
             if (face) return false;
 
@@ -233,6 +255,10 @@ internal static class Occlusion
         }
         return true;
     }
+
+    /// <summary>Is there something on the face: for sound if <paramref name="sound"/>, else for sight.</summary>
+    private static bool Crossed(ref CellReader r, int x, int y, int z, Axis axis, bool sound) =>
+        sound ? r.SoundFace(x, y, z, axis) : r.SightFace(x, y, z, axis);
 
     private static bool TouchesOpaque(ref CellReader r, int x, int y, int z, in Corner c)
     {
