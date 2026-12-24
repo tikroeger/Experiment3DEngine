@@ -117,6 +117,7 @@ public sealed partial class Simulation
         world.Reloaded += () =>
         {
             Tick = 0;
+            Time = 0;
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
@@ -128,18 +129,20 @@ public sealed partial class Simulation
         // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
         world.Entities.Removed += CancelOrdersFor;
         // The clock and the random source, so weather after loading falls as it would have.
-        world.AttachState("simulation", 2,
-            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); },
+        world.AttachState("simulation", 3,
+            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time); },
             (r, version) =>
             {
                 long tick = r.ReadInt64(), actionTicks = r.ReadInt64();
                 ulong random = r.ReadUInt64();
                 var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
+                long time = version >= 3 ? r.ReadInt64() : Math.Max(0, tick); // before it was kept, the nearest there is
+                if (time < 0) throw new InvalidDataException("Simulation state is damaged");
                 if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
                 // A rate written before there were limits is kept as it is where it fits them,
                 // so that such a save carries on exactly; one beyond them is brought within.
                 if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
-                return () => { Tick = tick; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
+                return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
             });
     }
 
@@ -239,7 +242,15 @@ public sealed partial class Simulation
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
+    /// <summary>Calls of <see cref="Step"/> so far, also while nothing moves in turn-based mode.</summary>
     public long Tick { get; private set; }
+    /// <summary>
+    /// Simulated time so far, in ticks: every tick in real time, in turn-based mode the ticks
+    /// during which somebody acted and the time the world settled between rounds. This is the
+    /// one clock for anything that takes time in the world; it never runs while a player thinks.
+    /// Systems are given their share of it as <see cref="StepInfo.Elapsed"/>.
+    /// </summary>
+    public long Time { get; private set; }
 
     /// <summary>Raised after each scoop of a shovel, with the amount moved.</summary>
     public event Action<Agent, int>? Scooped;
@@ -474,7 +485,9 @@ public sealed partial class Simulation
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
         bool timeAdvances = !turnBased || acting;
-        RunSystems(StepPhase.BeforeAgents, timeAdvances, turnBased);
+        int elapsed = timeAdvances ? 1 : 0;
+        Time += elapsed;
+        RunSystems(StepPhase.BeforeAgents, elapsed);
         // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
         // may spawn agents. Those join at the end of the list and take this step too.
         for (int i = 0; i < _agents.Count; i++)
@@ -484,7 +497,7 @@ public sealed partial class Simulation
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
         }
         _npcs?.Step(timeAdvances);
-        RunSystems(StepPhase.AfterAgents, timeAdvances, turnBased);
+        RunSystems(StepPhase.AfterAgents, elapsed);
 
         if (turnBased)
         {
@@ -497,7 +510,7 @@ public sealed partial class Simulation
         else if (Tick % MaterialInterval != 0) return;
 
         StepMaterials();
-        RunSystems(StepPhase.AfterWorld, true, turnBased);
+        RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 
     /// <summary>One step of weather and of snow, sand and water settling.</summary>
