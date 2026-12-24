@@ -372,9 +372,11 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), removing agents,
 ```
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
+Heist/        rules of a museum heist, the second game: verbs, guards, alarm, bots
+Levels/       levels as text and scenarios as JSON, among them the heist's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox
+Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist
 DESIGN.md     this document
 ```
 
@@ -829,3 +831,23 @@ The alternatives were an ice material alone (a pond would have to freeze a whole
 **Cost.** Nothing where nothing burns, freezes or thaws. Measured at 128 × 128 × 32 (`Sim.Bench`, release build, on a busy machine): a two-storey wooden house of 612 pieces burns down in 556 world steps, median 3.1 ms per step with all the heat and smoke it causes, of which the fire itself 0.14 ms (means 5 to 12 ms and 0.4 to 0.8 ms, depending on what else the machine did); a pond of 20 × 20 × 2 freezes through at a median of 0.02 ms per step and thaws at 0.06 ms, 0.14 ms with the water moving.
 
 Not yet: gas that burns or explodes; fire harming things that do not burn; fire carried in somebody's hands (a burning thing that is picked up goes out); a climate hot enough to light things by itself.
+
+## 26. The heist: a second game on the foundation
+
+A crew of three takes a crown out of a museum at night. It is here to prove that the foundation carries a game without snow, and to find what is missing for that. Start: `godot-mono --path Game heist.tscn`.
+
+**What is where.** The museum is `Levels/heist-night.level`. What follows from what is `Levels/heist-night.json`: goals, timers, what raises the alarm by how much, the stages, when turns begin and end, winning and losing. `Heist/` holds what is neither: what the game's verbs do, how guards behave, and the words the scenario calls (`HeistGame.Story.cs`). Both files are embedded in the library. `Game/Heist*.cs` shows the state and passes on input.
+
+**Light is the main rule.** The night is `Lights.Ambient = 16`. Below 40 a guard sees somebody only from two steps away (`SenseConfig.MinLight`, `ProximityRange`). Lamps hang on circuits; switches turn off a room, the fuse box all of them. Guards put lights, fuses and doors right again (`PutRight`), and an empty case or an open door breaks an expectation and raises the alarm.
+
+**The crew.** Skills are stats of the rules toolkit. Picking a lock and breaking it are two verbs of the same door, since time and action points belong to a verb and not to a person. `ActionsFor` gives, for one person and one thing, what can be done, what to know about it, and if it cannot be done, why not; the hint at the mouse, the menu and the marks over things all read it. Whoever is caught may slip free once (the shadow twice), which leaves the guard out of breath for two turns.
+
+**Alarm.** A pool from 0 to 100 that fades, down to the start of its stage and not below. At 30 guards walk faster, at 60 their chief comes in, at 100 they run and the police are there in two minutes.
+
+**Time** runs until a guard has recognised somebody in view, then goes by turns until nobody is watched or hunted any more, or for four quiet rounds.
+
+**Workaround, one place:** somebody caught is put out of reach and their turns are passed (`HeistGame.TakeAway`), until agents can leave the world.
+
+**Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
+
+**Scripted runs.** `-- --play=win` and `-- --play=caught` play an evening by mouse and key events sent through the same path as a player's, check what the hints offer, print the result and quit with 0 or 1; `--shots=folder` takes pictures. They quick save to a file of their own.
