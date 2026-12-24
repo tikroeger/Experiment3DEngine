@@ -1010,4 +1010,197 @@ public class NpcRound3Tests
         Assert.Null(second.Interest);
         Assert.Equal(sees.Cell, b.Sim.Agents[sees.Id].Cell);
     }
+
+    // ---- work ----
+
+    /// <summary>Shovels one cell while its switch is on; the game's own behaviour, acting through the brain.</summary>
+    private sealed class Dig : Behaviour
+    {
+        public Dig() { Priority = 10; }
+        public Func<bool> On { get; init; } = () => true;
+        public Int3 Cell { get; init; }
+        /// <summary>True: orders the simulation directly, as a behaviour written before brains could work did.</summary>
+        public bool Direct { get; init; }
+        private WorkStatus _last;
+        private int _changes;
+        public WorkStatus Last => _last;
+        public List<WorkStatus> Seen { get; } = new();
+
+        public override double Score(NpcBrain brain) => On() ? Priority : 0;
+
+        public override void Update(NpcBrain brain, double dt)
+        {
+            if (Direct)
+            {
+                if (!brain.Agent.Moving && brain.Agent.ShovelTarget == null) brain.Sim.OrderShovel(brain.Agent, Cell);
+                return;
+            }
+            var status = brain.Shovel(Cell);
+            if (_changes == 0 || status != _last) { _changes++; Seen.Add(status); }
+            _last = status;
+        }
+    }
+
+    private static readonly Int3 Drift = new(12, 1, 10);
+
+    private static (Scene, Agent Digger, NpcBrain Brain, Dig Dig) Yard(Func<bool>? on = null, bool direct = false, int snowAt = 240, bool populate = true)
+    {
+        var s = Flat();
+        if (populate) s.World.SetFill(Drift, s.World.Materials.Id("snow"), (byte)snowAt);
+        var kind = s.Npcs.Register(new NpcArchetype
+        {
+            Name = "digger",
+            Behaviours = new Behaviour[] { new Idle(), new Dig { Cell = Drift, On = on ?? (() => true), Direct = direct } },
+        });
+        if (!populate) return (s, null!, null!, null!);
+        var digger = s.Guard("digger", new(6, 1, 10), kind);
+        digger.ShovelSize = 40;
+        var brain = s.Npcs.BrainOf(digger)!;
+        return (s, digger, brain, brain.Behaviour<Dig>()!);
+    }
+
+    [Fact]
+    public void ABrainShovelsACellAndReportsHowItIsGoing()
+    {
+        var (s, digger, brain, dig) = Yard();
+        Assert.True(s.RunUntil(() => dig.Last == WorkStatus.Moving, 1));
+        Assert.Equal(Drift, brain.WorkTarget);
+        Assert.Equal(Drift, digger.ShovelTarget);
+        Assert.True(s.RunUntil(() => dig.Last == WorkStatus.Working, 10));
+        Assert.True(digger.Shovelling);
+        Assert.True(s.RunUntil(() => dig.Last == WorkStatus.Done, 30));
+        Assert.Equal((byte)0, s.World.GetFill(Drift).Amt);
+        Assert.Null(brain.WorkTarget);
+        Assert.Null(digger.ShovelTarget);
+        Assert.Equal(WorkStatus.Moving, dig.Seen[0]);
+        Assert.Equal(WorkStatus.Done, dig.Seen[^1]);
+        Assert.DoesNotContain(WorkStatus.Failed, dig.Seen);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // also work a behaviour ordered behind the brain's back
+    public void WhenTheBehaviourChangesTheWorkItOrderedStops(bool direct)
+    {
+        bool on = true;
+        var (s, digger, brain, _) = Yard(() => on, direct);
+        Assert.True(s.RunUntil(() => digger.Shovelling, 10));
+        s.Run(0.7); // a scoop or so
+        on = false;
+        s.Run(0.2);
+        Assert.IsType<Idle>(brain.Current);
+        Assert.Null(digger.ShovelTarget);
+        Assert.Null(brain.WorkTarget);
+        Assert.False(digger.Moving);
+        int left = s.World.GetFill(Drift).Amt;
+        Assert.InRange(left, 1, 239);
+        int scoops = 0;
+        s.Sim.Scooped += (_, _) => scoops++;
+        s.Run(5);
+        Assert.Equal(0, scoops); // and it stays stopped
+
+        on = true; // back to it
+        Assert.True(s.RunUntil(() => s.World.GetFill(Drift).Amt == 0, 30));
+    }
+
+    [Fact]
+    public void WalkingSomewhereElseEndsAJobAndStopWorkingLeavesAWalkAlone()
+    {
+        var (s, digger, brain, _) = Yard(() => false);
+        s.Run(0.2);
+        Assert.Equal(WorkStatus.Moving, brain.Shovel(Drift));
+        s.Run(0.5);
+        Assert.Equal(MoveStatus.Pending, brain.MoveTo(new(6, 1, 20)));
+        Assert.Null(brain.WorkTarget);
+        Assert.Null(digger.ShovelTarget);
+        s.Run(0.5);
+        Assert.Equal(new Int3(6, 1, 20), digger.Goal);
+        brain.StopWorking(); // there is no job: nothing happens
+        Assert.True(digger.Moving);
+
+        Assert.Equal(WorkStatus.Moving, brain.Shovel(Drift));
+        Assert.True(s.RunUntil(() => digger.Shovelling, 10));
+        brain.StopWorking();
+        Assert.Null(digger.ShovelTarget);
+        Assert.Equal(WorkStatus.Done, brain.Shovel(new(30, 1, 30))); // nothing there to shovel
+    }
+
+    [Fact]
+    public void WorkThatCannotBeDoneFailsAndIsNotTriedAgainAtEveryThink()
+    {
+        var (s, digger, brain, dig) = Yard();
+        // The drift is walled in on every side.
+        ushort brick = s.World.Materials.Id("brick");
+        for (int y = 1; y <= 3; y++)
+        {
+            s.World.SetFace(Drift, Axis.X, brick); s.World.SetFace(Drift + new Int3(1, 0, 0), Axis.X, brick);
+            s.World.SetFace(new(Drift.X, y, Drift.Z), Axis.Z, brick); s.World.SetFace(new(Drift.X, y, Drift.Z + 1), Axis.Z, brick);
+            s.World.SetFace(new(Drift.X, y, Drift.Z), Axis.X, brick); s.World.SetFace(new(Drift.X + 1, y, Drift.Z), Axis.X, brick);
+        }
+        s.Run(0.5);
+        Assert.Equal(WorkStatus.Failed, dig.Last);
+        long searches = s.Npcs.PathSearches;
+        s.Run(1.5);
+        Assert.Equal(searches, s.Npcs.PathSearches);
+        Assert.Equal(new Int3(6, 1, 10), digger.Cell);
+        s.Run(1);
+        Assert.True(s.Npcs.PathSearches > searches); // after the pause it tries once more
+
+        // An agent that may not work: the order is refused, and the brain says so.
+        var (t, tired, _, tiredDig) = Yard();
+        tired.CanWork = false;
+        t.Run(0.5);
+        Assert.Equal(WorkStatus.Failed, tiredDig.Last);
+        tired.CanWork = true;
+        Assert.True(t.RunUntil(() => tiredDig.Last == WorkStatus.Working, 15));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(60)]   // on the way
+    [InlineData(200)]  // shovelling
+    [InlineData(420)]
+    public void AJobInProgressIsSavedExactly(int before)
+    {
+        var (straight, _, _, _) = Yard(snowAt: 250);
+        straight.World.SetFill(Drift + Int3.Up, straight.World.Materials.Id("snow"), 120);
+        for (int i = 0; i < before; i++) straight.Sim.Step();
+        byte[] save = Saved(straight.World);
+
+        var (resumed, _, _, _) = Yard(populate: false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+        RestoreAgents(straight.Sim, resumed.Sim);
+        Assert.Equal(straight.Npcs.BrainOf(straight.Sim.Agents[0])!.WorkTarget, resumed.Npcs.BrainOf(resumed.Sim.Agents[0])!.WorkTarget);
+        Assert.Equal(save, Saved(resumed.World));
+        for (int i = 0; i < 1200; i++)
+        {
+            straight.Sim.Step();
+            resumed.Sim.Step();
+            Assert.Equal(Where(straight.Sim), Where(resumed.Sim));
+            Assert.Equal(straight.Sim.Agents[0].ShovelTarget, resumed.Sim.Agents[0].ShovelTarget);
+        }
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+        Assert.Equal((byte)0, resumed.World.GetFill(Drift).Amt);
+    }
+
+    [Fact]
+    public void InTurnBasedModeAnNpcShovelsOnItsOwnTurns()
+    {
+        var (s, digger, brain, dig) = Yard();
+        var hero = s.Sim.Spawn("hero", new(30, 1, 30));
+        hero.Initiative = 1;
+        s.Sim.EnterTurnMode();
+        int scoops = 0, onOwnTurn = 0;
+        s.Sim.Scooped += (a, _) => { scoops++; if (s.Sim.ActiveAgent == a) onOwnTurn++; };
+        for (int round = 2; round <= 12 && s.World.GetFill(Drift).Amt > 0; round++)
+        {
+            Assert.Same(hero, s.Sim.ActiveAgent);
+            s.Sim.EndTurn();
+            Assert.True(s.RunUntil(() => s.Sim.ActiveAgent == hero && s.Sim.Round == round, 20), $"round {round} never came");
+        }
+        Assert.Equal((byte)0, s.World.GetFill(Drift).Amt);
+        Assert.True(scoops >= 3, $"{scoops} scoops");
+        Assert.Equal(scoops, onOwnTurn);
+        Assert.Contains(WorkStatus.Working, dig.Seen);
+    }
 }

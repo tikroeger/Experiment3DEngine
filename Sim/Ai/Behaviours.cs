@@ -29,7 +29,10 @@ public abstract class Behaviour
     /// <summary>How much the NPC wants to do this now; 0 or less means not at all.</summary>
     public abstract double Score(NpcBrain brain);
 
-    /// <summary>Called when the brain switches to this behaviour. The agent has just been told to stop.</summary>
+    /// <summary>
+    /// Called when the brain switches to this behaviour. The agent has just been told to stop:
+    /// whatever walk or work the previous behaviour had ordered through the brain is over.
+    /// </summary>
     public virtual void Enter(NpcBrain brain) { }
 
     /// <summary>

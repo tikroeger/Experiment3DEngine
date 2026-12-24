@@ -1,0 +1,182 @@
+namespace Sim.Ai;
+
+/// <summary>What became of a request to work on a cell.</summary>
+public enum WorkStatus
+{
+    /// <summary>There is nothing (left) to do there.</summary>
+    Done,
+    /// <summary>At it.</summary>
+    Working,
+    /// <summary>On the way to where the work can be done from.</summary>
+    Moving,
+    /// <summary>Not begun yet: waiting for a path search, or (turn-based) for the NPC's turn or its action points.</summary>
+    Pending,
+    /// <summary>Cannot be done: no way to a spot beside the cell, nowhere to put what is dug, or the agent may not work. Tried again after a pause.</summary>
+    Failed,
+}
+
+/// <summary>The kinds of work a brain can have its agent do. Saved by number: add at the end.</summary>
+internal enum WorkKind : byte
+{
+    None,
+    Shovel,
+    // EXTENSION POINT (entities): Interact — "use this entity with this verb" (open a door,
+    // pull a lever, pick something up). It belongs here, next to Shovel: one more kind, the
+    // entity's id and the verb as its target, NpcBrain.Interact(entity, verb) returning a
+    // WorkStatus exactly as Shovel does, carried out in ExecuteWork and stopped in Stop.
+}
+
+// Work as something a brain does. A behaviour asks through the brain — brain.Shovel(cell) —
+// at every think, as it does for walking with MoveTo, and reads a status back. Because the
+// brain knows what it ordered, it can undo it: whenever the running behaviour changes, the
+// brain stops both the walk and the work the previous one had asked for.
+public sealed partial class NpcBrain
+{
+    private WorkKind _work;
+    private Int3 _workCell;
+    private bool _workStarted, _workProgress, _workFailed;
+    internal bool WorkPending;
+    private long _workFailedAt;
+
+    /// <summary>The cell this brain has its agent working on (or heading for, or waiting to), if any.</summary>
+    public Int3? WorkTarget => _work == WorkKind.None ? null : _workCell;
+
+    /// <summary>
+    /// Asks to clear the snow or sand out of a cell and says how that is going. Meant to be
+    /// called at every think for as long as the NPC should be at it, like <see cref="MoveTo"/>:
+    /// repeating the request costs nothing. The agent walks to the nearest spot beside the
+    /// cell and throws scoop by scoop (<see cref="Simulation.OrderShovel"/>); the path search
+    /// that takes is rationed by the director like any other in real time, and in turn-based
+    /// mode the order is given at once on the NPC's own turn.
+    ///
+    /// <see cref="WorkStatus.Done"/> means the cell holds nothing to shovel (any more). Asking
+    /// for another cell, walking somewhere (<see cref="MoveTo"/>) or a change of behaviour ends the work.
+    /// </summary>
+    public WorkStatus Shovel(Int3 cell)
+    {
+        var agent = Agent;
+        if (_work != WorkKind.Shovel || _workCell != cell)
+        {
+            Stop();
+            _work = WorkKind.Shovel;
+            _workCell = cell;
+        }
+        else if (_moveGoal != null || _besideTarget != null)
+        {
+            CancelMove();
+            _besideTarget = null;
+        }
+
+        if (agent.ShovelTarget == cell) return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+
+        var (material, amount) = World.GetFill(cell);
+        if (amount == 0 || World.Materials[material].Kind != MaterialKind.Granular)
+        {
+            CancelWork();
+            return WorkStatus.Done;
+        }
+
+        if (_workStarted)
+        {
+            // The order ended with something still in the cell. If scoops were thrown, more has
+            // slid in since: carry on. If none was, it could not be done from there at all.
+            _workStarted = false;
+            if (!_workProgress)
+            {
+                _workFailed = true;
+                _workFailedAt = Director.Clock;
+            }
+        }
+
+        bool turns = Sim.Mode == TimeMode.TurnBased;
+        if (_workFailed)
+        {
+            if (!turns && Director.Clock - _workFailedAt < NpcDirector.RetryTicks) return WorkStatus.Failed;
+            _workFailed = false;
+        }
+
+        if (turns)
+        {
+            if (Sim.ActiveAgent != agent) return WorkStatus.Pending;
+            Director.PathSearches++;
+            if (Sim.OrderShovel(agent, cell))
+            {
+                _workStarted = true;
+                _workProgress = false;
+                return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+            }
+            // Refused: out of reach for the points left. With a full allowance that means not at all.
+            return agent.ActionPoints < agent.MaxActionPoints ? WorkStatus.Pending : WorkStatus.Failed;
+        }
+
+        Director.PathSearches++;
+        ExecuteWork();
+        if (_workFailed) return WorkStatus.Failed;
+        return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+    }
+
+    /// <summary>Carries out the work asked for.</summary>
+    internal void ExecuteWork()
+    {
+        WorkPending = false;
+        switch (_work)
+        {
+            case WorkKind.Shovel:
+                if (Sim.OrderShovel(Agent, _workCell))
+                {
+                    _workStarted = true;
+                    _workProgress = false;
+                }
+                else
+                {
+                    _workFailed = true;
+                    _workFailedAt = Director.Clock;
+                }
+                break;
+            // EXTENSION POINT (entities): case WorkKind.Interact — order the interaction here.
+        }
+    }
+
+    /// <summary>A scoop was thrown by this brain's agent: the work it ordered is getting somewhere.</summary>
+    internal void NoteScoop()
+    {
+        if (_work == WorkKind.Shovel && _workStarted) _workProgress = true;
+    }
+
+    /// <summary>Forgets the work asked for, without touching what the agent is doing.</summary>
+    internal void CancelWork()
+    {
+        _work = WorkKind.None;
+        _workCell = default;
+        WorkPending = false;
+        _workStarted = _workProgress = _workFailed = false;
+        _workFailedAt = 0;
+    }
+
+    /// <summary>Drops whatever this brain has asked for and not yet begun: a walk, a job.</summary>
+    internal void CancelRequests()
+    {
+        CancelMove();
+        WorkPending = false;
+    }
+
+    /// <summary>
+    /// Stops whatever the agent is doing — walking (after the step in progress) and working —
+    /// and drops every request. The brain does this itself whenever it switches behaviour.
+    /// </summary>
+    public void Stop()
+    {
+        CancelMove();
+        _besideTarget = null;
+        CancelWork();
+        if (Agent.Moving || Agent.ShovelTarget != null) Sim.Stop(Agent);
+    }
+
+    /// <summary>Stops working and forgets the job, if this brain had ordered one. A walk that is not part of a job goes on.</summary>
+    public void StopWorking()
+    {
+        bool mine = _work != WorkKind.None;
+        CancelWork();
+        if (mine && Agent.ShovelTarget != null) Sim.Stop(Agent);
+    }
+}

@@ -44,6 +44,11 @@ public sealed partial class NpcDirector
         _mode = sim.Mode;
         sim.World.AttachState(StateKey, BlockVersion, SaveState, PrepareState);
         sim.TurnStarted += _ => _turnSerial++;
+        sim.Scooped += (agent, _) =>
+        {
+            foreach (var brain in _brains)
+                if (brain.Agent == agent) brain.NoteScoop();
+        };
     }
 
     public Simulation Sim { get; }
@@ -144,7 +149,7 @@ public sealed partial class NpcDirector
         for (int i = 0; i < _brains.Count; i++)
         {
             if (_brains[i].Agent != agent) continue;
-            _brains[i].CancelMove();
+            _brains[i].CancelRequests();
             _brains[i].RestoreGait();
             _brains[i].Removed = true;
             _brains.RemoveAt(i);
@@ -305,7 +310,7 @@ public sealed partial class NpcDirector
         foreach (var b in _brains)
         {
             b.MoveQueued = false;
-            b.CancelMove();
+            b.CancelRequests();
         }
         _turnSeen = -1;
     }

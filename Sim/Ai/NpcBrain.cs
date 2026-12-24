@@ -264,7 +264,7 @@ public sealed partial class NpcBrain
         {
             if (value > BrainControl.External) throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown kind of control");
             _control = value;
-            if (value != BrainControl.Ai) CancelMove();
+            if (value != BrainControl.Ai) CancelRequests();
         }
     }
 
@@ -382,6 +382,7 @@ public sealed partial class NpcBrain
     public MoveStatus MoveTo(Int3 goal)
     {
         var agent = Agent;
+        if (_work != WorkKind.None) StopWorking(); // walking somewhere else ends a job
         if (agent.Cell == goal && !agent.Moving)
         {
             CancelMove();
@@ -467,7 +468,7 @@ public sealed partial class NpcBrain
         return MoveStatus.Pending; // another side at the next think
     }
 
-    /// <summary>Stops walking (after the step in progress) and drops any request.</summary>
+    /// <summary>Stops walking (after the step in progress) and drops any request to walk. See <see cref="Stop"/> to end work as well.</summary>
     public void StopMoving()
     {
         CancelMove();
@@ -676,7 +677,7 @@ public sealed partial class NpcBrain
         {
             var old = Current;
             old?.Exit(this);
-            StopMoving();
+            Stop(); // the walk and the work the old behaviour had ordered
             RestoreGait();
             Current = best;
             if (best?.UseGait is { } gait) SetGait(gait);

@@ -36,7 +36,8 @@ namespace Sim.Ai;
 //   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
 //                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
 //                    own parameters (none in earlier layouts) and whether it holds its agent in
-//                    a gait, and the expectations it has seen broken; who controls it, in place of the yes or no of "enabled"; at the
+//                    a gait, the job it has its agent doing, and the expectations it has seen
+//                    broken; who controls it, in place of the yes or no of "enabled"; at the
 //                    end, the gaits and gait profiles of agents.
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
@@ -159,6 +160,10 @@ public sealed partial class NpcDirector
     {
         public ParameterData Parameters = new();
         public bool GaitSet;
+        public byte Work;
+        public Int3 WorkCell;
+        public bool WorkPending, WorkStarted, WorkProgress, WorkFailed;
+        public long WorkFailedAt;
         public List<string> Noticed = new();
         public int Agent;
         public string Archetype = "";
@@ -364,6 +369,13 @@ public sealed partial class NpcDirector
             {
                 b.Parameters.Write(w);
                 w.Write(b.GaitSet);
+                w.Write(b.Work);
+                Write(w, b.WorkCell);
+                w.Write(b.WorkPending);
+                w.Write(b.WorkStarted);
+                w.Write(b.WorkProgress);
+                w.Write(b.WorkFailed);
+                w.Write(b.WorkFailedAt);
                 w.Write(b.Noticed.Count);
                 foreach (string name in b.Noticed) w.Write(name);
             }
@@ -553,6 +565,17 @@ public sealed partial class NpcDirector
             {
                 b.Parameters = ParameterData.Read(r);
                 b.GaitSet = ReadFlag(r, "gait set");
+                b.Work = r.ReadByte();
+                if (b.Work > (byte)WorkKind.Shovel) throw Bad($"kind of work {b.Work}");
+                b.WorkCell = ReadCell(r);
+                b.WorkPending = ReadFlag(r, "work pending");
+                b.WorkStarted = ReadFlag(r, "work started");
+                b.WorkProgress = ReadFlag(r, "work progress");
+                b.WorkFailed = ReadFlag(r, "work failed");
+                b.WorkFailedAt = r.ReadInt64();
+                if (b.Work == 0 && (b.WorkPending || b.WorkStarted || b.WorkProgress || b.WorkFailed || b.WorkFailedAt != 0 || b.WorkCell != default))
+                    throw Bad("the state of a job without a job");
+                if (b.WorkPending && b.MovePending) throw Bad("a walk and a job asked for at once");
                 for (int k = ReadCount(r, 1, "noticed expectations"); k > 0; k--)
                 {
                     string name = r.ReadString();
@@ -709,6 +732,13 @@ public sealed partial class NpcBrain
             BesideRetryAt = _besideRetryAt,
             Current = Current == null ? -1 : _behaviours.IndexOf(Current),
             GaitSet = _gaitSet,
+            Work = (byte)_work,
+            WorkCell = _workCell,
+            WorkPending = WorkPending,
+            WorkStarted = _workStarted,
+            WorkProgress = _workProgress,
+            WorkFailed = _workFailed,
+            WorkFailedAt = _workFailedAt,
             Noticed = NoticedNames(),
         };
         var own = _parameters;
@@ -742,6 +772,13 @@ public sealed partial class NpcBrain
 
         _control = (BrainControl)d.Control;
         _gaitSet = d.GaitSet;
+        _work = (WorkKind)d.Work;
+        _workCell = d.WorkCell;
+        WorkPending = d.WorkPending;
+        _workStarted = d.WorkStarted;
+        _workProgress = d.WorkProgress;
+        _workFailed = d.WorkFailed;
+        _workFailedAt = d.WorkFailedAt;
         RestoreNoticed(d.Noticed);
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
