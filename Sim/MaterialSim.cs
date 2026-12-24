@@ -5,6 +5,26 @@ namespace Sim;
 /// and only ever moved between cells, so material is conserved exactly and
 /// the result is deterministic. Only cells near a recent change are looked at;
 /// a settled world costs nothing.
+///
+/// A cell holds one fill material, lying on the bottom of the cell. Where a liquid and a
+/// granular material meet one above the other, they therefore cannot interleave within a
+/// cell, and one rule decides what becomes of them: each ends up lying on something.
+///
+/// - Liquid on grains runs through them and comes out at the nearest place lower down,
+///   under the grains or beside them (meltwater at the edge of a snowfield, rain at the
+///   foot of a sand heap). That is for liquid too shallow to flow; a deeper body of it
+///   flows over the grains as over ground, and the film it leaves behind then runs through.
+///   If cold snow takes it up first (<see cref="MaterialDef.Soak"/>), it freezes into the
+///   snow instead. Only where there is no way out does shallow liquid stay on top.
+/// - Grains that float (<see cref="MaterialDef.Floats"/>: snow) lie on liquid, and melt
+///   into it at their melt ratio if it is what they melt into and warm enough.
+/// - Grains that sink (sand) go down through a cell of liquid once there is as much of
+///   them as of the liquid, and push the liquid out; less waits on the surface. Under
+///   liquid, sand so exists only where it fills the liquid's place, never as a thin layer
+///   with liquid hanging above it.
+///
+/// The only conversions are those the materials state (melting and soaking), in whole
+/// quanta; everything else is moved.
 /// </summary>
 public sealed class MaterialSim
 {
@@ -171,21 +191,153 @@ public sealed class MaterialSim
             return true;
         }
 
-        // Snow and sand sink through water.
-        if (def.Kind == MaterialKind.Granular && _world.Materials[belowMat].Kind == MaterialKind.Liquid)
-        {
-            _world.SetFill(below, mat, (byte)amount);
-            _world.SetFill(c, belowMat, belowAmt);
-            _received.Add(below);
-            _received.Add(c);
-            return true;
-        }
+        // Two materials, one above the other. A cell holds only one, so they cannot mix; what
+        // happens is what leaves each of them lying on something (see the class remarks).
+        var belowDef = _world.Materials[belowMat];
+        if (def.Kind == MaterialKind.Granular && belowDef.Kind == MaterialKind.Liquid)
+            return def.Floats ? MeltInto(c, below, mat, amount, def, belowMat, belowAmt, belowDef) : Sink(c, below, mat, amount, belowMat, belowAmt);
 
-        // Water on cold snow freezes into it.
-        if (def.Kind == MaterialKind.Liquid && _world.Materials[belowMat].Soak is { } soak && soak.Liquid == def.Name
-            && _world.GetTemperatureUnits(below) < soak.BelowC * World.TemperatureScale)
-            return SoakInto(c, below, mat, amount, belowMat, belowAmt, soak);
+        if (def.Kind == MaterialKind.Liquid && belowDef.Kind == MaterialKind.Granular)
+        {
+            // Water on cold snow freezes into it.
+            if (belowDef.Soak is { } soak && soak.Liquid == def.Name
+                && _world.GetTemperatureUnits(below) < soak.BelowC * World.TemperatureScale
+                && SoakInto(c, below, mat, amount, belowMat, belowAmt, soak))
+                return true;
+            // Otherwise, what is too shallow to flow runs down through the grains to wherever
+            // it comes out. Deeper liquid flows over them as over ground; what that leaves
+            // behind is shallow in its turn.
+            return amount < LiquidMinSpread && Seep(c, below, mat, amount);
+        }
         return false;
+    }
+
+    /// <summary>
+    /// Floating material lying on liquid stays there. If the liquid is what it melts into, and
+    /// warmer than its melting point, whole quanta of it melt into the liquid as far as there
+    /// is room: snow falling into a pond that is not freezing is gone at once, at the melt ratio.
+    /// </summary>
+    private bool MeltInto(Int3 c, Int3 below, ushort mat, int amount, MaterialDef def, ushort liquid, int belowAmt, MaterialDef liquidDef)
+    {
+        if (def.Melt is not { } melt || melt.Into != liquidDef.Name) return false;
+        if (_world.GetTemperatureUnits(below) <= melt.Point * World.TemperatureScale) return false;
+        int quanta = Math.Min(amount / melt.Units, (Full - belowAmt) / melt.Yield);
+        if (quanta == 0) return false;
+        _world.SetFill(below, liquid, (byte)(belowAmt + quanta * melt.Yield));
+        _world.SetFill(c, mat, (byte)(amount - quanta * melt.Units));
+        _received.Add(below);
+        return true;
+    }
+
+    /// <summary>
+    /// Material that sinks, lying on liquid. It goes down once there is at least as much of
+    /// it as there is liquid in the cell below: then it stands on the bottom of that cell at
+    /// least as high as the liquid stood, and the liquid is pushed out, to the sides through
+    /// the grains if there is room there, or else on top. Less than that waits on the surface
+    /// (and does not slide about meanwhile): under liquid it would need the liquid above it in
+    /// the same cell, which a cell cannot hold. Always true: the cell is dealt with.
+    /// </summary>
+    private bool Sink(Int3 c, Int3 below, ushort mat, int amount, ushort liquid, int belowAmt)
+    {
+        if (amount < belowAmt) return true;
+        _world.SetFill(below, mat, (byte)amount);
+        _world.SetFill(c, liquid, (byte)belowAmt);
+        _received.Add(below);
+        _received.Add(c);
+        // A full cell of it carries the liquid as the ground would. On less, the liquid would
+        // hang in the air above the grains: out with it now, if it can get out.
+        if (amount < Full) Seep(c, below, liquid, belowAmt);
+        return true;
+    }
+
+    /// <summary>How many cells of grains a search for a way out looks at around where the liquid lies.</summary>
+    private const int SeepSearch = 64;
+    /// <summary>How far along the level under the liquid a way out is looked for beyond that, in each of the four directions.</summary>
+    private const int SeepRun = 64;
+
+    private readonly List<Int3> _seepQueue = new();
+    private readonly HashSet<Int3> _seepSeen = new();
+
+    /// <summary>
+    /// Liquid lying on snow or sand runs through it: it moves, at once, to the nearest place
+    /// below its own level where it comes out of the grains, either underneath them or
+    /// beside them. It always ends lower than it started, so this comes to rest. False, with
+    /// nothing changed, if there is no such place within reach: then the liquid stays on top,
+    /// as in a hollow that is full.
+    /// </summary>
+    private bool Seep(Int3 c, Int3 grains, ushort liquid, int amount)
+    {
+        if (FindOutlet(c, grains, liquid) is not { } outlet) return false;
+        int outletAmt = _world.GetFill(outlet).Amt;
+        int moved = Math.Min(amount, Full - outletAmt);
+        _world.SetFill(outlet, liquid, (byte)(outletAmt + moved));
+        _world.SetFill(c, liquid, (byte)(amount - moved));
+        _received.Add(outlet);
+        return true;
+    }
+
+    private bool TakesLiquid(Int3 p, ushort liquid)
+    {
+        var (mat, amt) = _world.GetFill(p);
+        return amt == 0 || (mat == liquid && amt < Full);
+    }
+
+    private bool IsGrains(Int3 p)
+    {
+        var (mat, amt) = _world.GetFill(p);
+        return amt > 0 && _world.Materials[mat].Kind == MaterialKind.Granular;
+    }
+
+    private Int3? FindOutlet(Int3 c, Int3 start, ushort liquid)
+    {
+        int rotation = Rotation(c);
+        _seepQueue.Clear();
+        _seepSeen.Clear();
+        _seepQueue.Add(start);
+        _seepSeen.Add(start);
+        // Nearest first, through the grains: straight down where that is possible, else sideways.
+        for (int head = 0; head < _seepQueue.Count && head < SeepSearch; head++)
+        {
+            var g = _seepQueue[head];
+            var down = g + Int3.Down;
+            if (!HasFloor(g) && !_world.IsFullSolid(down))
+            {
+                if (TakesLiquid(down, liquid)) return down;
+                if (IsGrains(down) && _seepSeen.Add(down)) _seepQueue.Add(down);
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                var (dx, dz) = Sides[(k + rotation) & 3];
+                var n = new Int3(g.X + dx, g.Y, g.Z + dz);
+                if (!Open(g, n)) continue;
+                if (TakesLiquid(n, liquid)) return n;
+                if (IsGrains(n) && _seepSeen.Add(n)) _seepQueue.Add(n);
+            }
+        }
+        if (_seepQueue.Count <= SeepSearch) return null; // every cell of the grains was looked at
+
+        // A wide field: along the ground under the liquid, the nearest edge in a straight line.
+        Int3? best = null;
+        int bestDistance = int.MaxValue;
+        for (int k = 0; k < 4; k++)
+        {
+            var (dx, dz) = Sides[(k + rotation) & 3];
+            var g = start;
+            for (int distance = 1; distance <= SeepRun && distance < bestDistance; distance++)
+            {
+                var n = new Int3(g.X + dx, g.Y, g.Z + dz);
+                if (!Open(g, n)) break;
+                if (TakesLiquid(n, liquid))
+                {
+                    best = n;
+                    bestDistance = distance;
+                    break;
+                }
+                if (!IsGrains(n)) break;
+                g = n;
+            }
+        }
+        return best;
     }
 
     /// <summary>
@@ -317,7 +469,8 @@ public sealed class MaterialSim
     /// Drops material onto whatever is highest in a column, as falling snow does.
     /// What does not fit in the landing cell stacks up in the cells above it.
     /// A surface of another material is landed on like ground: rain comes to lie on snow
-    /// (and soaks in or runs off from there), snow on a pond (and sinks).
+    /// (and freezes into it or runs through it from there), snow on a pond (where it floats,
+    /// or melts if the pond is warm), sand on a pond (where it sinks once enough has gathered).
     /// All or nothing: returns false, and places nothing, if the column has no surface
     /// to land on or there is not room for all of it.
     /// </summary>

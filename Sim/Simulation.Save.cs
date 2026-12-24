@@ -376,7 +376,7 @@ public sealed partial class Simulation
             _turnIndex = turnIndex;
             _vacant = vacant;
             _bystanders = (BystanderRule)bystanders;
-            _turnOpen = !vacant;
+            _turnOpen = !vacant && turnIndex < orderIds.Length;
             _nextAgentId = nextId;
             Factions.Restore(factions);
 

@@ -199,4 +199,49 @@ public class TurnParticipantTests
         Assert.Equal((2, "a"), (straight.Round, straight.ActiveAgent!.Name));
         Assert.Equal(Saved(straight.World), Saved(resumed.World));
     }
+
+    [Theory]
+    [InlineData(StepPhase.BeforeAgents)]
+    [InlineData(StepPhase.AfterAgents)]
+    public void ASystemMayHaveAgentsLeaveAndJoin(StepPhase phase)
+    {
+        var sim = Party(3, out var all);
+        var log = Log(sim);
+        bool inside = false;
+        sim.TurnStarted += _ => Assert.False(inside); // only when the phase is over
+        Action? next = null;
+        sim.AddSystem("test", phase, 0, _ =>
+        {
+            inside = true;
+            next?.Invoke();
+            next = null;
+            inside = false;
+        });
+        sim.EnterTurnMode(new[] { all[0], all[1] });
+        next = () => sim.Despawn(all[0]);
+        sim.Step();
+        Assert.Same(all[1], sim.ActiveAgent);
+        next = () => { sim.LeaveTurns(all[1]); sim.EndTurn(); };
+        sim.Step();
+        Assert.Null(sim.ActiveAgent);
+        next = () => sim.JoinTurns(all[2]);
+        sim.Step();
+        Assert.Same(all[2], sim.ActiveAgent);
+        Assert.Equal(new[] { "round 1", "start a", "end a", "start b", "end b", "round 2", "start c" }, log);
+        // Between two rounds.
+        next = () => { sim.Despawn(all[2]); Assert.False(sim.JoinTurns(all[1])); };
+        sim.EndTurn();
+        Assert.Equal((3, all[1]), (sim.Round, sim.ActiveAgent));
+    }
+
+    [Fact]
+    public void AnEmptyRoundIsStillEmptyAfterLoading()
+    {
+        var sim = Party(2, out _);
+        sim.EnterTurnMode(_ => false);
+        var resumed = Load(Saved(sim.World));
+        var log = Log(resumed);
+        Assert.True(resumed.JoinTurns(resumed.Agents[1]));
+        Assert.Equal(new[] { "start b" }, log);
+    }
 }

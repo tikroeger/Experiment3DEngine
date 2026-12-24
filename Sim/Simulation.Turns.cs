@@ -45,6 +45,8 @@ public sealed partial class Simulation
     // under it. EndTurn() from inside a handler is queued and carried out once the method that
     // raised the event is done, so handlers that pass at once cannot recurse.
     private int _session;
+    /// <summary>The world is settling between two rounds.</summary>
+    private bool _settling;
     private bool _dispatching;
     private int _queuedEndTurns;
     private Agent? _ending;
@@ -164,15 +166,14 @@ public sealed partial class Simulation
         var job = wasFree ? Halt(agent) : null;
         bool joined = InsertIntoRound(agent);
         TellFailed(agent, job, Reason.Cancelled);
-        // Nobody was left: it is its turn at once.
-        if (joined && !_turnOpen && !_vacant && !_dispatching) Dispatch(BeginTurn);
+        PassOn(); // if nobody was left it is its turn at once
         return joined;
     }
 
     private bool InsertIntoRound(Agent agent)
     {
         if (_order.Contains(agent)) return true;
-        if (Round == 0 || agent.LastTurnRound == Round) return false; // the next round takes everybody
+        if (Round == 0 || _settling || agent.LastTurnRound == Round) return false; // the next round takes everybody
 
         int at = Math.Min(_turnOpen ? _turnIndex + 1 : _turnIndex, _order.Count);
         while (at < _order.Count && (_order[at].Initiative, -_order[at].Id).CompareTo((agent.Initiative, -agent.Id)) > 0) at++;
@@ -320,13 +321,14 @@ public sealed partial class Simulation
     /// stops at the next free cell on its way. After the last agent of a round the world
     /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
     /// Called from a handler of one of the turn events it is carried out after the event has
-    /// been dealt with, not inside it. (A handler that ends every turn the moment it starts
+    /// been dealt with, not inside it; from a system, when its phase is over; while the world
+    /// settles between two rounds it does nothing. (A handler that ends every turn the moment it starts
     /// keeps the rounds going for as long as it does so.)
     /// </summary>
     public void EndTurn()
     {
-        if (Mode != TimeMode.TurnBased) return;
-        if (_dispatching)
+        if (Mode != TimeMode.TurnBased || _settling) return; // between two rounds it is nobody's turn
+        if (_dispatching || _runningSystems)
         {
             _queuedEndTurns++;
             return;
@@ -357,7 +359,7 @@ public sealed partial class Simulation
         _turnOpen = false;
         if (_turnIndex >= _order.Count)
         {
-            for (int i = 0; i < RoundSettleSteps; i++) StepMaterials();
+            if (!Settle(session)) return;
             StartRound();
             if (session != _session) return;
         }
@@ -392,10 +394,40 @@ public sealed partial class Simulation
         return false;
     }
 
-    /// <summary>Starts the next turn if the present one is nobody's any more. Inside an event that waits until the event has been dealt with.</summary>
+    /// <summary>
+    /// Starts the next turn if the present one is nobody's any more, or that of the first to
+    /// join an empty round. Inside an event or a system that waits until it has been dealt with.
+    /// </summary>
     private void PassOn()
     {
-        if (_vacant && !_dispatching && Mode == TimeMode.TurnBased) Dispatch(() => { });
+        if (Mode != TimeMode.TurnBased || _dispatching || _runningSystems) return;
+        if (_vacant) Dispatch(() => { });
+        else if (!_turnOpen && ActiveAgent != null) Dispatch(BeginTurn);
+    }
+
+    /// <summary>
+    /// The world and the systems run on between two rounds, without agents. False if a system
+    /// left turn-based mode meanwhile.
+    /// </summary>
+    private bool Settle(int session)
+    {
+        _settling = true;
+        try
+        {
+            for (int i = 0; i < RoundSettleSteps; i++)
+            {
+                Time += MaterialInterval;
+                RunSystems(StepPhase.BeforeAgents, MaterialInterval);
+                if (session != _session) return false;
+                RunSystems(StepPhase.AfterAgents, MaterialInterval);
+                if (session != _session) return false;
+                StepMaterials();
+                RunSystems(StepPhase.AfterWorld, MaterialInterval);
+                if (session != _session) return false;
+            }
+        }
+        finally { _settling = false; }
+        return true;
     }
 
     private void StartRound()
