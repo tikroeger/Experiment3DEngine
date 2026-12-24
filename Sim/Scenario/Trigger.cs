@@ -37,6 +37,13 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     public static TriggerSource Stage(string? stage = null) => new(ScenarioEventKind.Stage, stage);
     public static TriggerSource Probe(string? probe = null) => new(ScenarioEventKind.Probe, probe);
     public static TriggerSource Outcome(string? outcome = null) => new(ScenarioEventKind.Outcome, outcome);
+    /// <summary>A state value of an entity changed ("open", "on"), or what = "placement" or "removed". See <see cref="Scenario.HandleOf"/> for the name.</summary>
+    public static TriggerSource Entity(string handle, string what) => new(ScenarioEventKind.Entity, handle + "." + what);
+    /// <summary>An agent did something to an entity: used a lever ("toggle"), opened a chest ("open").</summary>
+    public static TriggerSource EntityUsed(string handle, string verb) => new(ScenarioEventKind.Entity, handle + ":" + verb);
+    public static TriggerSource EntityBecomes(string handle, string key, bool value) => new(ScenarioEventKind.Entity, handle + "." + key, ValueTest.Becomes, value ? 1 : 0);
+    /// <summary>An entity was put somewhere: taken by an agent is <see cref="EntityPlacement.Held"/>.</summary>
+    public static TriggerSource EntityPlaced(string handle, EntityPlacement placement) => new(ScenarioEventKind.Entity, handle + ".placement", ValueTest.Becomes, (long)placement);
 
     internal bool Passes(in ScenarioEvent e) => Test switch
     {
@@ -65,6 +72,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
+    SetEntity, ToggleEntity,
 }
 
 /// <summary>
@@ -86,6 +94,8 @@ public sealed class TriggerAction
     public string? Text { get; private init; }
     /// <summary>For <see cref="ActionKind.Set"/>: which kind of state the target is.</summary>
     public StateKind SetKind { get; private init; }
+    /// <summary>For the entity actions: the state value acted on.</summary>
+    public string? Key { get; private init; }
 
     public static TriggerAction SetFlag(string flag, bool value = true) => new(ActionKind.Set, flag) { SetKind = StateKind.Flag, Value = value ? 1 : 0 };
     public static TriggerAction SetCounter(string counter, long value) => new(ActionKind.Set, counter) { SetKind = StateKind.Counter, Value = value };
@@ -109,6 +119,12 @@ public sealed class TriggerAction
     public static TriggerAction Untag(string tag) => new(ActionKind.Untag, tag);
     /// <summary>Calls an action a game registered with <see cref="Scenario.RegisterAction"/>.</summary>
     public static TriggerAction Call(string action, string? argument = null) => new(ActionKind.Call, action) { Text = argument };
+    /// <summary>Sets a state value on every entity with the handle (see <see cref="Scenario.HandleOf"/>): opens a door, switches a lamp.</summary>
+    public static TriggerAction SetEntity(string handle, string key, bool value) => new(ActionKind.SetEntity, handle) { Key = key, SetKind = StateKind.Flag, Value = value ? 1 : 0 };
+    public static TriggerAction SetEntity(string handle, string key, long value) => new(ActionKind.SetEntity, handle) { Key = key, SetKind = StateKind.Counter, Value = value };
+    public static TriggerAction SetEntity(string handle, string key, string value) => new(ActionKind.SetEntity, handle) { Key = key, SetKind = StateKind.Text, Text = value };
+    /// <summary>Flips a yes-or-no state value on every entity with the handle.</summary>
+    public static TriggerAction ToggleEntity(string handle, string key) => new(ActionKind.ToggleEntity, handle) { Key = key };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -136,6 +152,10 @@ public sealed class TriggerAction
             case ActionKind.Tag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, true); break;
             case ActionKind.Untag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, false); break;
             case ActionKind.Call: s.CallAction(Target, Text); break;
+            case ActionKind.SetEntity:
+                s.SetEntityState(Target, Key!, SetKind == StateKind.Flag ? EntityValue.Of(Value != 0) : SetKind == StateKind.Counter ? EntityValue.Of((double)Value) : EntityValue.Of(Text ?? ""));
+                break;
+            case ActionKind.ToggleEntity: s.ToggleEntityState(Target, Key!); break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -162,6 +182,8 @@ public sealed class TriggerAction
             case ActionKind.GoToStage: return Need(NameKind.Stage, "stage");
             case ActionKind.Call: return Need(NameKind.Action, "registered action");
             case ActionKind.Raise: return Target.Length == 0 ? "an event needs a name" : null;
+            case ActionKind.SetEntity: case ActionKind.ToggleEntity:
+                return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Target.StartsWith("team:", StringComparison.Ordinal) ? "\"team:N\" tags follow the agent's team and cannot be set" : null;
             default: return null;
@@ -228,6 +250,9 @@ public sealed class TriggerSet
     private Dictionary<(ScenarioEventKind, string), List<Trigger>> _named = new();
     private List<Trigger>?[] _any = new List<Trigger>?[Enum.GetValues<ScenarioEventKind>().Length];
     private bool _indexStale;
+    private readonly int[] _perKind = new int[Enum.GetValues<ScenarioEventKind>().Length];
+
+    internal bool ListensFor(ScenarioEventKind kind) => _perKind[(int)kind] > 0;
 
     internal TriggerSet(Scenario s) => _s = s;
 
@@ -265,6 +290,7 @@ public sealed class TriggerSet
         _all.Add(t);
         _byName[t.Name] = t;
         _indexStale = true;
+        _perKind[(int)t.On.Kind]++;
         _s.ClaimPending(t);
     }
 

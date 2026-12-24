@@ -17,7 +17,8 @@ namespace Sim.Scenarios;
 /// agents ("team:0" is a tag); <c>running(timer) left(timer) fired(trigger)
 /// enabled(trigger)</c>; <c>state(objective) progress(objective)</c> and
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
-/// cells_left(probe) cells(probe)</c>; and any test a game registered, as <c>name()</c>
+/// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
+/// <c>entity_value(entity, key)</c> read a state value of an entity; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
 /// </summary>
@@ -62,7 +63,7 @@ internal sealed class ConditionParser
         "and", "or", "not", "true", "false", "time", "day", "seconds", "ticks", "round", "turn_based", "stage", "outcome",
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
-        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells",
+        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value",
     };
 
     public static bool IsReserved(string name) => Reserved.Contains(name);
@@ -354,6 +355,13 @@ internal sealed class ConditionParser
                 string o = One(NameKind.Objective, "objective");
                 var wanted = Enum.Parse<ObjectiveState>(name, ignoreCase: true);
                 return new Val(s => s.Objectives.Find(o)?.State == wanted);
+            }
+            case "entity_is": case "entity_value":
+            {
+                if (args.Count != 2) throw Fail($"{name}() takes an entity's name and one of its state values", at);
+                string handle = args[0].Text, key = args[1].Text;
+                if (name == "entity_is") return new Val(s => s.FindEntity(handle)?.Get(key).AsBool ?? false);
+                return new Val(s => (long)Math.Round(s.FindEntity(handle)?.Get(key).AsNumber ?? 0));
             }
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }

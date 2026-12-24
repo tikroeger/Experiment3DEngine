@@ -1,0 +1,92 @@
+namespace Sim.Scenarios;
+
+// Entities (doors, levers, lamps, items) as part of scenario logic.
+//
+// Rules refer to an entity by a handle: the text in its "name" value (state or property)
+// if it has one, otherwise the name of its type. So "vault_door" is one door a level
+// named, and "lamp" is every lamp nobody named.
+//
+// What entities do becomes events of kind Entity, named "<handle>.<what>":
+//   "<handle>.<key>"       a state value changed; Value is the new value as a number
+//                          (true is 1), Text the new value if it is a text
+//   "<handle>.placement"   it was put somewhere else; Value is the EntityPlacement, Text its
+//                          name in lower case ("held" for an item taken), Agent who holds it
+//   "<handle>.removed"     it is gone for good
+//   "<handle>:<verb>"      an agent did something to it (Simulation.Interacted: a lever used,
+//                          a chest opened by hand); Agent is who did it
+// They are only raised while a trigger or an EventRaised handler could be listening.
+public sealed partial class Scenario
+{
+    /// <summary>The state or property value that gives an entity the name rules know it by.</summary>
+    public const string EntityNameKey = "name";
+
+    /// <summary>The name rules know an entity by: its "name" value, or else the name of its type.</summary>
+    public static string HandleOf(Entity entity)
+    {
+        string name = entity.Get(EntityNameKey).AsText;
+        return name.Length > 0 ? name : entity.Def.Name;
+    }
+
+    private readonly List<Entity> _entityScratch = new();
+
+    private void AttachEntities()
+    {
+        var entities = Sim.World.Entities;
+        entities.StateChanged += OnEntityState;
+        entities.Moved += OnEntityMoved;
+        entities.Removed += e => PostEntity(e, "removed", -1, 1, null);
+        Sim.Interacted += (agent, e, verb) =>
+        {
+            if (EntityEventsWanted) Post(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
+        };
+    }
+
+    private bool EntityEventsWanted => EventRaised != null || Triggers.ListensFor(ScenarioEventKind.Entity);
+
+    private void PostEntity(Entity e, string what, int agent, long value, string? text)
+    {
+        if (!EntityEventsWanted) return;
+        Post(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
+    }
+
+    private void OnEntityState(Entity e, string key)
+    {
+        if (!EntityEventsWanted) return;
+        var v = e.Get(key);
+        bool text = v.Kind == EntityValueKind.Text;
+        PostEntity(e, key, Current.Agent, text ? 0 : (long)Math.Round(v.AsNumber), text ? v.AsText : null);
+    }
+
+    private void OnEntityMoved(Entity e) =>
+        PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
+
+    /// <summary>The first entity (by id) with the handle, or null.</summary>
+    public Entity? FindEntity(string handle)
+    {
+        foreach (var e in Sim.World.Entities.All)
+            if (HandleOf(e) == handle) return e;
+        return null;
+    }
+
+    /// <summary>Sets a state value on every entity with the handle. Returns how many there were.</summary>
+    public int SetEntityState(string handle, string key, EntityValue value) => ChangeEntities(handle, key, value, toggle: false);
+
+    /// <summary>Flips a yes-or-no state value on every entity with the handle.</summary>
+    public int ToggleEntityState(string handle, string key) => ChangeEntities(handle, key, default, toggle: true);
+
+    private int ChangeEntities(string handle, string key, EntityValue value, bool toggle)
+    {
+        // Collected first: a handler of the change may add or remove entities.
+        int start = _entityScratch.Count;
+        foreach (var e in Sim.World.Entities.All)
+            if (HandleOf(e) == handle) _entityScratch.Add(e);
+        int count = _entityScratch.Count - start;
+        for (int i = start; i < start + count; i++)
+        {
+            var e = _entityScratch[i];
+            if (e.Alive) e.Set(key, toggle ? !e.Get(key).AsBool : value);
+        }
+        _entityScratch.RemoveRange(start, count);
+        return count;
+    }
+}

@@ -35,6 +35,8 @@ public enum ScenarioEventKind : byte
     Probe,
     /// <summary>The scenario was won or lost. Name is "won" or "lost", Text the reason.</summary>
     Outcome,
+    /// <summary>An entity changed: Name is "handle.what" (see Scenario.Entities.cs).</summary>
+    Entity,
 }
 
 /// <summary>Something that happened, with a small payload. Agent is an agent id, or -1.</summary>
@@ -95,6 +97,7 @@ public sealed partial class Scenario : INames
         sim.RoundStarted += OnRoundStarted;
         sim.ModeChanged += m => Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
         AttachSave();
+        AttachEntities();
         sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.TimeAdvances));
         sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
     }

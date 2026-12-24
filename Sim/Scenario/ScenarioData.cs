@@ -425,7 +425,7 @@ internal sealed class ScenarioReader(Scenario s)
         ("text", ScenarioEventKind.Text), ("tag", ScenarioEventKind.Tag), ("mode", ScenarioEventKind.Mode),
         ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe),
         ("outcome", ScenarioEventKind.Outcome), ("turn", ScenarioEventKind.TurnStart), ("round", ScenarioEventKind.RoundStart),
-        ("day", ScenarioEventKind.Day),
+        ("day", ScenarioEventKind.Day), ("entity", ScenarioEventKind.Entity),
     };
 
     internal static string SourceKey(ScenarioEventKind kind) => kind switch
@@ -435,9 +435,16 @@ internal sealed class ScenarioReader(Scenario s)
         _ => Sources.First(x => x.Kind == kind).Key,
     };
 
+    private static EntityPlacement? ParsePlacement(string text)
+    {
+        foreach (var p in Enum.GetValues<EntityPlacement>())
+            if (p.ToString().ToLowerInvariant() == text) return p;
+        return null;
+    }
+
     private TriggerSource? ReadSource(JsonElement e, string where)
     {
-        var keys = Sources.Select(x => x.Key).Concat(["becomes", "risesTo", "fallsTo"]).ToArray();
+        var keys = Sources.Select(x => x.Key).Concat(["becomes", "risesTo", "fallsTo", "state", "used"]).ToArray();
         if (!IsObject(e, where, keys)) return null;
         (string Key, ScenarioEventKind Kind)? found = null;
         foreach (var source in Sources)
@@ -465,6 +472,19 @@ internal sealed class ScenarioReader(Scenario s)
                 if (value != "start") { Err(where, "'day' must be \"start\""); return null; }
                 name = null;
                 break;
+            case "entity":
+                // "state" is a state value of the entity, or "placement" or "removed".
+                if (name == null) { Err(where, "'entity' needs the name of an entity, not \"*\""); return null; }
+                {
+                    string? what = Str(e, "state", where), verb = Str(e, "used", where);
+                    if (string.IsNullOrEmpty(what) == string.IsNullOrEmpty(verb))
+                    {
+                        Err(where, "'entity' goes with either 'state' (a state value, \"placement\" or \"removed\") or 'used' (a verb somebody did to it)");
+                        return null;
+                    }
+                    name = string.IsNullOrEmpty(verb) ? name + "." + what : name + ":" + verb;
+                }
+                break;
             case "mode":
                 if (value is not ("turns" or "realtime" or "*")) { Err(where, "'mode' must be \"turns\", \"realtime\" or \"*\""); return null; }
                 break;
@@ -488,6 +508,10 @@ internal sealed class ScenarioReader(Scenario s)
             if (kind == ScenarioEventKind.Flag && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
             else if (kind is ScenarioEventKind.Counter or ScenarioEventKind.Probe && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long n)) number = n;
             else if (kind == ScenarioEventKind.Objective && becomes.ValueKind == JsonValueKind.String && ParseState(becomes.GetString()!) is { } state) number = (long)state;
+            else if (kind == ScenarioEventKind.Entity && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
+            else if (kind == ScenarioEventKind.Entity && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long amount)) number = amount;
+            else if (kind == ScenarioEventKind.Entity && name!.EndsWith(".placement", StringComparison.Ordinal) && becomes.ValueKind == JsonValueKind.String
+                && ParsePlacement(becomes.GetString()!) is { } placement) number = (long)placement;
             else
             {
                 Err(where, kind switch
@@ -495,6 +519,7 @@ internal sealed class ScenarioReader(Scenario s)
                     ScenarioEventKind.Flag => "'becomes' of a flag is true or false",
                     ScenarioEventKind.Counter or ScenarioEventKind.Probe => "'becomes' of a counter or probe is a whole number",
                     ScenarioEventKind.Objective => "'becomes' of an objective is one of hidden, offered, active, done, failed, withdrawn",
+                    ScenarioEventKind.Entity => "'becomes' of an entity's state is true, false or a whole number; of its placement one of none, cells, face, held, contained",
                     _ => $"'becomes' goes with flag, counter, probe or objective, not with '{f.Key}'",
                 });
                 return null;
@@ -514,7 +539,7 @@ internal sealed class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity" };
 
     private TriggerAction? ReadAction(JsonElement e, string where)
     {
@@ -530,7 +555,7 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], _ => [],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -570,6 +595,23 @@ internal sealed class ScenarioReader(Scenario s)
             case "tag": return TriggerAction.Tag(target);
             case "untag": return TriggerAction.Untag(target);
             case "call": return TriggerAction.Call(target, Str(e, "arg", where));
+            case "entity":
+            {
+                // {"entity": "vault_door", "state": "open", "to": true} or {"entity": "hall_lamp", "toggle": "on"}
+                string? key = Str(e, "state", where), toggle = Str(e, "toggle", where);
+                bool hasTo = e.TryGetProperty("to", out var to);
+                if (toggle != null && key == null && !hasTo) return TriggerAction.ToggleEntity(target, toggle);
+                if (key == null || !hasTo || toggle != null)
+                {
+                    Err(where, "an entity action is either 'state' with 'to' (set a state value) or 'toggle' (flip one)");
+                    return null;
+                }
+                if (to.ValueKind is JsonValueKind.True or JsonValueKind.False) return TriggerAction.SetEntity(target, key, to.GetBoolean());
+                if (to.ValueKind == JsonValueKind.Number && to.TryGetInt64(out long n)) return TriggerAction.SetEntity(target, key, n);
+                if (to.ValueKind == JsonValueKind.String) return TriggerAction.SetEntity(target, key, to.GetString()!);
+                Err(where, $"'to' must be true, false, a whole number or a text, not {Kind(to)}");
+                return null;
+            }
             case "win": return TriggerAction.Win(target);
             default: return TriggerAction.Lose(target);
         }
@@ -701,6 +743,23 @@ internal static class ScenarioWriter
     private static void WriteSource(Utf8JsonWriter w, TriggerSource on)
     {
         string key = ScenarioReader.SourceKey(on.Kind);
+        if (on.Kind == ScenarioEventKind.Entity && on.Name != null)
+        {
+            int colon = on.Name.LastIndexOf(':');
+            if (colon >= 0)
+            {
+                w.WriteString(key, on.Name[..colon]);
+                w.WriteString("used", on.Name[(colon + 1)..]);
+                return;
+            }
+            int dot = on.Name.LastIndexOf('.');
+            w.WriteString(key, on.Name[..dot]);
+            w.WriteString("state", on.Name[(dot + 1)..]);
+            if (on.Test == ValueTest.Becomes && on.Name.EndsWith(".placement", StringComparison.Ordinal))
+                w.WriteString("becomes", ((EntityPlacement)on.Value).ToString().ToLowerInvariant());
+            else if (on.Test == ValueTest.Becomes) w.WriteNumber("becomes", on.Value);
+            return;
+        }
         string value = on.Kind switch
         {
             ScenarioEventKind.TurnStart or ScenarioEventKind.RoundStart or ScenarioEventKind.Day => "start",
@@ -761,6 +820,17 @@ internal static class ScenarioWriter
             case ActionKind.Call:
                 w.WriteString("call", a.Target);
                 if (a.Text != null) w.WriteString("arg", a.Text);
+                break;
+            case ActionKind.SetEntity:
+                w.WriteString("entity", a.Target);
+                w.WriteString("state", a.Key);
+                if (a.SetKind == StateKind.Flag) w.WriteBoolean("to", a.Value != 0);
+                else if (a.SetKind == StateKind.Counter) w.WriteNumber("to", a.Value);
+                else w.WriteString("to", a.Text ?? "");
+                break;
+            case ActionKind.ToggleEntity:
+                w.WriteString("entity", a.Target);
+                w.WriteString("toggle", a.Key);
                 break;
             case ActionKind.Win: w.WriteString("win", a.Text ?? ""); break;
             case ActionKind.Lose: w.WriteString("lose", a.Text ?? ""); break;

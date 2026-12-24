@@ -107,10 +107,61 @@ public sealed class ZoneWatch
             var old = _last[i];
             if (cell == old) continue;
             _last[i] = cell;
-            for (int z = 0; z < zones.Count; z++)
-                if (zones[z].Contains(old) && !zones[z].Contains(cell)) Leave(zones[z], agent);
-            for (int z = 0; z < zones.Count; z++)
-                if (!zones[z].Contains(old) && zones[z].Contains(cell)) Enter(zones[z], agent);
+            // Only zones near where it was or is can be concerned; in order of name, as everywhere.
+            if (!ReferenceEquals(_indexed, zones)) BuildIndex(zones);
+            _near.Clear();
+            _near.AddRange(_wide);
+            long from = Bucket(old), to = Bucket(cell);
+            if (_buckets.TryGetValue(from, out var a)) _near.AddRange(a);
+            if (to != from && _buckets.TryGetValue(to, out var b)) _near.AddRange(b);
+            _near.Sort();
+            _entered.Clear();
+            int before = -1;
+            for (int n = 0; n < _near.Count; n++)
+            {
+                int z = _near[n];
+                if (z == before) continue;
+                before = z;
+                bool was = zones[z].Contains(old), isIn = zones[z].Contains(cell);
+                if (was && !isIn) Leave(zones[z], agent);
+                else if (!was && isIn) _entered.Add(z);
+            }
+            for (int n = 0; n < _entered.Count; n++) Enter(zones[_entered[n]], agent);
+        }
+    }
+
+    // Zones by the 8 x 8 columns their bounds touch, so that a moving agent is tested against
+    // the few zones around it and not against all of them. Indices are positions in the list
+    // of all zones, which is by name.
+    private const int BucketBits = 3, MaxBucketsPerZone = 1024;
+    private readonly Dictionary<long, List<int>> _buckets = new();
+    private readonly List<int> _wide = new(), _near = new(), _entered = new();
+    private IReadOnlyList<Zone>? _indexed;
+
+    private static long Bucket(Int3 cell) => Bucket(cell.X >> BucketBits, cell.Z >> BucketBits);
+    private static long Bucket(int bx, int bz) => ((long)bx << 32) | (uint)bz;
+
+    private void BuildIndex(IReadOnlyList<Zone> zones)
+    {
+        _indexed = zones;
+        _buckets.Clear();
+        _wide.Clear();
+        for (int z = 0; z < zones.Count; z++)
+        {
+            var b = zones[z].Bounds;
+            long x0 = b.Min.X >> BucketBits, x1 = b.Max.X >> BucketBits, z0 = b.Min.Z >> BucketBits, z1 = b.Max.Z >> BucketBits;
+            if ((x1 - x0 + 1) * (z1 - z0 + 1) > MaxBucketsPerZone)
+            {
+                _wide.Add(z); // very large: simply tested every time
+                continue;
+            }
+            for (long bx = x0; bx <= x1; bx++)
+            for (long bz = z0; bz <= z1; bz++)
+            {
+                long key = Bucket((int)bx, (int)bz);
+                if (!_buckets.TryGetValue(key, out var list)) _buckets[key] = list = new List<int>();
+                list.Add(z);
+            }
         }
     }
 
