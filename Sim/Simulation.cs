@@ -57,6 +57,11 @@ public sealed class Agent
 
     /// <summary>How many cells away a scoop can be thrown, 1 to <see cref="Simulation.MaxThrowReach"/>.</summary>
     public int ThrowReach { get; set; } = 2;
+
+    /// <summary>The faction the agent belongs to (see <see cref="Ai.Factions"/>); 0 is the player's.</summary>
+    public int Team { get; set; }
+    /// <summary>How far the agent's footsteps carry, in metres of sound reach; 0 walks silently. Only heard where NPCs are enabled.</summary>
+    public double FootstepLoudness { get; set; } = 5;
 }
 
 /// <summary>One fill material falling from the sky.</summary>
@@ -170,11 +175,15 @@ public sealed partial class Simulation
         agent.Z = cell.Z + 0.5;
     }
 
-    /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
-    public bool OrderMove(Agent agent, Int3 goal)
+    /// <summary>
+    /// Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.
+    /// <paramref name="maxExpanded"/> limits how many cells the real-time search may look at
+    /// before giving up; turn-based orders are not affected by it.
+    /// </summary>
+    public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus);
         if (path == null) return false;
         agent.ShovelTarget = null;
         Follow(agent, path);
@@ -414,6 +423,7 @@ public sealed partial class Simulation
             StepAgent(agent);
             if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
         }
+        _npcs?.Step(!turnBased || acting);
 
         if (turnBased)
         {
