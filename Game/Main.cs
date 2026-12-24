@@ -68,10 +68,11 @@ public partial class Main : Node3D
         AddChild(_cursor);
 
         string[] names = { "Ada", "Bram", "Cleo" };
+        Outfit[] outfits = { Outfits.Explorer, Outfits.Watchman, Outfits.Reporter };
         for (int i = 0; i < DemoWorld.PartyStart.Length; i++)
         {
             var agent = _sim.Spawn(names[i % names.Length], DemoWorld.PartyStart[i]);
-            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length], _world);
+            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length], _world, outfits[i % outfits.Length]);
             AddChild(view);
             view.Selected = true;
             _agentViews.Add(view);
