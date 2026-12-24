@@ -123,17 +123,26 @@ public class ScenarioWaitsTests
             var sc = s.Scenario;
             sc.MaxEventsPerStep = rng.Next(3) == 0 ? 20 : 1000;
             sc.MaxMomentsPerStep = rng.Next(2) == 0 ? 500 : 5000;
-            sc.RegisterAction("wait", (x, _, a) => x.Clock.Advance(long.Parse(a!)));
+            // In the whole waits each timer fires once per period at most (and once more per wait); in all
+            // the waits inside them together no more moments pass than allowed, each firing every timer once at most.
+            long bound = timers * (outerTicks / shortest + outerWaits + sc.MaxMomentsPerStep);
+            // (Should the bound not hold, the run ends here instead of taking minutes and gigabytes:
+            // no further wait once it is passed or the memory has grown by half a gigabyte.)
+            long before = GC.GetTotalMemory(false);
+            bool cut = false;
+            sc.RegisterAction("wait", (x, _, a) =>
+            {
+                cut |= x.Timers.All.Sum(t => t.Fired) > bound || GC.GetTotalMemory(false) - before > 512L << 20;
+                if (!cut) x.Clock.Advance(long.Parse(a!));
+            });
             sc.LoadJson(json.ToString());
             long told = 0;
             if (rng.Next(3) == 0) sc.Timers.Fired += _ => told++;
 
             sc.Raise("go");
 
-            // In the whole waits each timer fires once per period at most (and once more per wait); in all
-            // the waits inside them together no more moments pass than allowed, each firing every timer once at most.
             long fired = sc.Timers.All.Sum(t => t.Fired);
-            long bound = timers * (outerTicks / shortest + outerWaits + sc.MaxMomentsPerStep);
+            Assert.False(cut, $"seed {seed}: cut off after {fired} firings, bound {bound}; {json}");
             Assert.True(fired <= bound, $"seed {seed}: {fired} firings, bound {bound}; {json}");
             if (told > 0) Assert.Equal(fired, told);
             Assert.Equal(0, sc.QueueCount);
