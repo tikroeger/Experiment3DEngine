@@ -59,6 +59,11 @@ public class FireIceHandlerTests(ITestOutputHelper output)
             FireScenes.Steps(sim, 135);
             LightPosts(sim);
             for (int x = 2; x <= 12; x += 2) sim.Fire.Ignite(FireTarget.Fill(new(x, 1, 5)));
+            for (int x = 2; x <= 12; x += 2) // burns out first
+            {
+                sim.World.SetFace(new(x, 1, 7), Axis.Z, sim.World.Materials.Id("cloth"));
+                sim.Fire.Ignite(FireTarget.Face(new(x, 1, 7), Axis.Z));
+            }
             sim.Spawn("a", new(6, 1, 10));
             bool inside = false, loaded = false;
             int seen = 0;
