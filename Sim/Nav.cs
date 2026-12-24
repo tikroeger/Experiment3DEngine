@@ -146,8 +146,10 @@ public static class Nav
     /// </summary>
     public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false, int wadeBonus = 0)
     {
-        if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal, ignoreFill, wadeBonus)) return null;
+        if (!IsStandable(w, start, ignoreFill: true)) return null;
+        // Staying put is always possible, even snowed in deeper than one could wade into.
         if (start == goal) return new List<Int3> { start };
+        if (!IsStandable(w, goal, ignoreFill, wadeBonus)) return null;
         if (GoalIsPenned(w, start, goal, ignoreFill, wadeBonus)) return null;
 
         var open = new PriorityQueue<Int3, float>();
