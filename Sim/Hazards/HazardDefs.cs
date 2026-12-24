@@ -15,6 +15,11 @@ public enum HazardKind : byte
     Blast,
     /// <summary>Something of the building came down from above. Strength: its size, 255 for a full block, 128 for a half one, 63 for a thin wall or floor; what falls together is added up.</summary>
     Debris,
+    /// <summary>
+    /// Hit by a thing that flew or rolled. Strength: ten times its weight in kg times its speed in m/s
+    /// (<see cref="FlightSim.StrengthOf"/>). What it was and who threw it is said by <see cref="HazardEvent.Thing"/> and those after it.
+    /// </summary>
+    Impact,
 }
 
 public enum HazardPhase : byte
@@ -25,7 +30,7 @@ public enum HazardPhase : byte
     GoesOn,
     /// <summary>It is over: below the limit for <see cref="HazardLimits.Linger"/> steps, or the agent was taken out.</summary>
     Ended,
-    /// <summary>It happened once: a blast, debris.</summary>
+    /// <summary>It happened once: a blast, debris, being hit by something.</summary>
     Struck,
 }
 
@@ -51,6 +56,7 @@ public sealed record HazardLimits
     public IReadOnlyList<GasLimit> Gases { get; init; } = new[] { new GasLimit("smoke", 100) };
     public int? Blast { get; init; } = 1;
     public int? Debris { get; init; } = 1;
+    public int? Impact { get; init; } = 1;
 
     /// <summary>What lasts is told again every so many steps: once a second by default. 0 tells only of its beginning and end.</summary>
     public int Every { get => _every; init => _every = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
@@ -58,7 +64,7 @@ public sealed record HazardLimits
     public int Linger { get => _linger; init => _linger = value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
 
     /// <summary>Notices nothing.</summary>
-    public static readonly HazardLimits None = new() { Flames = null, HotC = null, Gases = Array.Empty<GasLimit>(), Blast = null, Debris = null };
+    public static readonly HazardLimits None = new() { Flames = null, HotC = null, Gases = Array.Empty<GasLimit>(), Blast = null, Debris = null, Impact = null };
 }
 
 /// <summary>Something an agent is exposed to at the moment.</summary>
@@ -69,11 +75,20 @@ public readonly record struct Exposure(HazardKind Kind, int Strength, Int3 Sourc
 
 /// <summary>One thing that happens to an agent. What it does to it is the game's rule.</summary>
 /// <param name="Strength">See <see cref="HazardKind"/>. When it has ended, the last before that.</param>
-/// <param name="Source">As in <see cref="Exposure"/>; for a blast its centre, for debris the cell it came from.</param>
+/// <param name="Source">As in <see cref="Exposure"/>; for a blast its centre, for debris the cell it came from, for something that hit the agent the cell it was in.</param>
 public readonly record struct HazardEvent(Agent Agent, HazardKind Kind, HazardPhase Phase, int Strength, Int3 Source, ushort Gas, int Steps)
 {
     /// <summary>It acts on the agent now: anything but the news that it is over.</summary>
     public bool Acts => Phase != HazardPhase.Ended;
+
+    /// <summary>For <see cref="HazardKind.Impact"/>: what hit the agent; null if it broke or is gone since.</summary>
+    public Entity? Thing { get; init; }
+    /// <summary>For <see cref="HazardKind.Impact"/>: the type of what hit the agent.</summary>
+    public string? ThingType { get; init; }
+    /// <summary>For <see cref="HazardKind.Impact"/>: who threw it or set it going, or null.</summary>
+    public Agent? By { get; init; }
+    /// <summary>For <see cref="HazardKind.Impact"/>: what else set it off, such as the name of a trap.</summary>
+    public string? Cause { get; init; }
 }
 
 /// <summary>An explosion reached an entity whose type has <see cref="EntityDef.FeelsBlast"/>.</summary>

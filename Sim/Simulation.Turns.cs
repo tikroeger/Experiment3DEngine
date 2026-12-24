@@ -94,14 +94,14 @@ public sealed partial class Simulation
     /// <summary>Ticks of turn-based mode during which somebody was acting; the clock the material simulation runs on there.</summary>
     public long ActionTicks { get; private set; }
 
-    /// <summary>Is anybody moving or shovelling right now? In turn-based mode the world only advances while this is true.</summary>
+    /// <summary>Is anybody moving or shovelling right now, or something still in the air? In turn-based mode the world only advances while this is true.</summary>
     public bool ActionInProgress
     {
         get
         {
             foreach (var a in _agents)
                 if (!a.TakenOut && !IsFreeBystander(a) && (a.Path != null || a.Work != null)) return true;
-            return false;
+            return _flights is { Active: true };
         }
     }
 

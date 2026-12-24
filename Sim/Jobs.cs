@@ -274,6 +274,8 @@ public static class JobNames
     public const string Shovel = "shovel";
     /// <summary>Doing a verb to an entity; the job's data is the verb. See <see cref="Simulation.OrderInteract"/>.</summary>
     public const string Interact = "interact";
+    /// <summary>Throwing something one carries at a cell, a thing or somebody (whose id is the job's data); see <see cref="Simulation.OrderThrow(Agent, Entity, Int3)"/>.</summary>
+    public const string ThrowAt = "throw at";
 }
 
 /// <summary>The kinds of work a simulation knows, by name.</summary>

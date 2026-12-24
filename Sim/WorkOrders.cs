@@ -422,6 +422,7 @@ public sealed partial class Simulation
         var jobs = new JobRegistry();
         jobs.Register(ShovelJob);
         jobs.Register(InteractJob);
+        jobs.Register(ThrowJob);
         return jobs;
     }
 

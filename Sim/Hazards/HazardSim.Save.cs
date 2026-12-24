@@ -8,11 +8,13 @@ namespace Sim;
 //   int count, agents:  int agent, int count, what each is exposed to: byte kind, int gas (index, -1 for none),
 //                       int strength, cell, int steps, int steps below; by agent, then by kind and gas
 //   int batch           how many of the following belong to what is being told
-//   int count, due:     bool entity, int id, byte kind, byte phase, int gas, int strength, cell, int steps
+//   int count, due:     bool entity, int id, byte kind, byte phase, int gas, int strength, cell, int steps;
+//                       of an impact also: int thing, string its type, int by (-1), string cause
+// (Version 1 knew no impacts.)
 public sealed partial class HazardSim
 {
     internal const string StateKey = "hazards";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
 
     private void SaveState(BinaryWriter w)
     {
@@ -60,6 +62,11 @@ public sealed partial class HazardSim
             w.Write(d.Strength);
             Write(d.Source);
             w.Write(d.Steps);
+            if (d.Kind != HazardKind.Impact) continue;
+            w.Write(d.Thing);
+            w.Write(d.Type);
+            w.Write(d.By);
+            w.Write(d.Cause);
         }
 
         void Name(ushort gas)
@@ -76,11 +83,11 @@ public sealed partial class HazardSim
     }
 
     /// <summary>Reads and checks a block for a simulation that has nobody to take it yet.</summary>
-    internal static void Check(World world, BinaryReader r) => Read(world.Materials, r);
+    internal static void Check(World world, BinaryReader r, int version) => Read(world.Materials, r, version);
 
-    private Action PrepareState(BinaryReader r)
+    private Action PrepareState(BinaryReader r, int version)
     {
-        var (kinds, running, due, batch) = Read(_world.Materials, r);
+        var (kinds, running, due, batch) = Read(_world.Materials, r, version);
         return () =>
         {
             foreach (var (id, kind) in kinds) _kinds[id] = kind;
@@ -91,7 +98,7 @@ public sealed partial class HazardSim
     }
 
     /// <summary>What is about a gas that is gone from the table is dropped.</summary>
-    private static (List<(int, string)> Kinds, List<(int, List<Running>)> Running, List<Due> Due, int Batch) Read(MaterialTable materials, BinaryReader r)
+    private static (List<(int, string)> Kinds, List<(int, List<Running>)> Running, List<Due> Due, int Batch) Read(MaterialTable materials, BinaryReader r, int version)
     {
         var names = new string[Count(1)];
         for (int i = 0; i < names.Length; i++) names[i] = r.ReadString();
@@ -141,11 +148,19 @@ public sealed partial class HazardSim
             bool entity = Flag();
             int id = r.ReadInt32();
             byte kind = r.ReadByte(), phase = r.ReadByte();
-            Require(id >= 0 && kind <= (byte)HazardKind.Debris && phase <= (byte)HazardPhase.Struck);
+            Require(id >= 0 && kind <= (byte)(version < 2 ? HazardKind.Debris : HazardKind.Impact) && phase <= (byte)HazardPhase.Struck);
             Require((phase == (byte)HazardPhase.Struck) == (kind >= (byte)HazardKind.Blast) && (!entity || kind == (byte)HazardKind.Blast));
             bool known = Gas(kind, out ushort gas, out _);
             var one = new Due { IsEntity = entity, Id = id, Kind = (HazardKind)kind, Phase = (HazardPhase)phase, Gas = gas, Strength = r.ReadInt32(), Source = Cell(), Steps = r.ReadInt32() };
             Require(one.Steps >= 0);
+            if (one.Kind == HazardKind.Impact)
+            {
+                one.Thing = r.ReadInt32();
+                one.Type = r.ReadString();
+                one.By = r.ReadInt32();
+                one.Cause = r.ReadString();
+                Require(one.Thing > 0 && one.Type.Length > 0 && one.By >= -1);
+            }
             if (known) due.Add(one);
             else if (i < left) batch--;
         }

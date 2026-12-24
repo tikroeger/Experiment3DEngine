@@ -181,6 +181,16 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? FeelsBlast { get; init; }
 
+    /// <summary>How it flies when it is thrown or shot, and what then becomes of it (see <see cref="FlightSim"/>). Null, the default: like a stone. Anything can be thrown.</summary>
+    public FlightRules? Flies { get; init; }
+    /// <summary>
+    /// From which strength of a blow on (<see cref="FlightSim.StrengthOf"/>) it breaks and is gone: when it is hit by something that flies or
+    /// rolls, and when it hits something itself. What was in it is left lying. Null, the default: never.
+    /// </summary>
+    public int? BreaksFrom { get; init; }
+    /// <summary>Does it stop what flies? Null, the default: if it blocks movement. True for a vase one can step over, false for bars. While it stands open (<see cref="PassableWhenOpen"/>) it stops nothing.</summary>
+    public bool? StopsThrown { get; init; }
+
     public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
 
     /// <summary>Free-form values shared by every entity of the type. Read through <see cref="Entity.Get"/>.</summary>

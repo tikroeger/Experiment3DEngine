@@ -988,3 +988,34 @@ The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second),
 **Cost** (`Sim.Bench`, release build, 128 × 128 × 32). Twenty people with nothing near them: 0.6 to 0.7 µs per tick, no memory. 32,000 cells of gas that could burn and do not: 0.7 µs per tick on top of what the gas costs to spread. A cloud of 4,000 cells burning off, 256 cells at a time: fire and burning gas 0.09 ms per world step in the mean, 0.7 ms at worst; the air that spreads its heat and smoke takes far more, 28 ms. The same cloud exploding in four pockets: 9.4 ms at worst.
 
 Not yet: falling entities as debris (a chandelier: `EntityUnseated` tells the game); explosions stopped by shut doors; fluid as a danger (drowning); a carried torch warming its bearer.
+
+## 28. Things that fly and roll, and traps
+
+### 28.1 Flying (`Sim/Flights`, `Simulation.Flights`)
+
+Anything that is not part of the building can fly: thrown stones, darts out of a wall, an arrow, a vase that somebody or nobody hurls. `Flights.Launch(thing or type, from, velocity in mm/s, by, cause)` is all there is to it; `by` is the person whose doing it is (it does not hit them), `cause` any text, such as the name of a trap. While it flies the entity is nowhere (`EntityPlacement.None`) and `Flights.All` says where it is, how fast, for how many ticks, by whom and why, also right after a load. When it has come to rest it is an ordinary entity again.
+
+Data on the type (`EntityDef`):
+
+| | |
+|---|---|
+| `Flies: FlightRules` | `Gravity` (mm/s²; 0 flies straight on for 20 s), `Bounce` %, `Pierces` (goes through people), `SticksFrom` (strength from which it stays in a wall; only for types that are mounted on faces and can be carried), `Damage` (blunt damage to the wall it hits, % of the strength), `Noise` (metres). Null flies like a stone. |
+| `BreaksFrom` | strength from which it breaks, when it hits something and when something hits it. What was in it is left lying. |
+| `StopsThrown` | whether it stops what flies; by default if it blocks movement. |
+
+**Strength** is one measure for all that flies and rolls: ten times the weight in kg times the speed in m/s (`FlightSim.StrengthOf`).
+
+`Flights.Happened` tells of the launch, of people, things and walls that were hit (who, how hard, by whom, where), and how it ended: landed (and into which fill), stuck, broken, lost. People hear of it through the hazards as well: `HazardKind.Impact`, with `Thing`, `ThingType`, `By` and `Cause`. What it does to them is the game's rule.
+
+**Throwing.** `Flights.PlanThrow(agent, item, cell | agent | thing)` finds the arc (flat, else high over a wall) and gives its path for the preview: points per tick, whom it hits, where it lies in the end, whether it `Reaches` the target. `Simulation.OrderThrow` does it as work (the built-in job "throw at", cost `Flights.ThrowCost`). `Flights.ThrowSpeed` is the game's rule for how strong somebody is. `Flights.Preview` is the same for a launch without a thrower.
+
+Decisions:
+- *Whole numbers.* Positions are kept in 1/3,600,000 of a cell, so that mm/s and mm/s² come out whole per tick, and borders between cells are compared as fractions. The preview takes the same steps as the flight; a test flies hundreds of them and compares every point.
+- *A point against cells, a column against people.* The thing itself has no size in the air; a person is 0.6 m wide and 1.75 m high at the exact place they are at. A chair flies through a gap a chair would not fit through, but lands only where there is room and nobody stands.
+- *After its first hit it hurts nobody any more* (unless it pierces, or breaks what it hit and goes on at half speed).
+- *A wall feels the blow after the step.* Damage raises events, so it is dealt when the step is whole; the thing waits a tick at the wall and then goes through or bounces.
+- *In turn mode a flight is an action*: time runs until all has come down. Nothing hangs in the air while a player thinks.
+- *What nothing can hold is left nowhere*, as with things put down where there is no room. What falls out of the world is removed.
+- Things that burn in the hand burn on in the air, and lamps shine on their way.
+
+Not covered: two things do not meet in the air; a thrown thing does not lead a moving target; what a wall leaves as rubble is not in the preview.

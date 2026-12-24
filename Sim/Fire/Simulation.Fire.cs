@@ -17,6 +17,7 @@ public sealed partial class Simulation
         var fire = new FireSim(World, Air.Thermal, () => _lights)
         {
             BearerCell = id => AgentById(id)?.Cell,
+            FlyingCell = id => _flights?.CellOf(id),
             // What stood on a wall that burnt away comes down like that on a wall that broke.
             StructureGone = cell =>
             {
