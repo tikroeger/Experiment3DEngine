@@ -1,0 +1,234 @@
+level 1
+name "The Lantern Street Museum"
+size 48 9 36
+ambient 8
+set light=16
+
+// A museum of two storeys in its grounds, at night. North (low z) is Lantern
+// Street with the van; the main door faces it under two street lamps. The
+// service door on the west side and the garden door on the south side are dark,
+// and an iron stair on the east side climbs to the office upstairs.
+//
+//   ground floor          upper floor
+//   workshop | hall | guard room      archive    | landing | office
+//   antiquities | hall | sculptures   strongroom | landing | portraits
+//
+// The rules that go with it are in heist-night.json; the names here (name=) are
+// what they refer to, label= is what the player reads.
+
+material asphalt kind=solid color=0.17,0.18,0.21
+material pavement kind=solid color=0.42,0.42,0.45
+material gravel kind=solid color=0.50,0.46,0.38
+material lawn kind=solid color=0.20,0.34,0.22
+material marble kind=solid color=0.72,0.70,0.66
+material parquet kind=solid color=0.50,0.34,0.22
+material carpet kind=solid color=0.66,0.27,0.27
+material tiles kind=solid color=0.46,0.50,0.54
+material facade kind=solid color=0.60,0.50,0.42
+material plaster kind=solid color=0.52,0.56,0.55
+material iron kind=solid color=0.22,0.23,0.26
+material slate kind=solid color=0.23,0.26,0.32
+material hedge kind=solid color=0.13,0.25,0.15
+
+legend
+g = solid lawn
+a = solid asphalt
+p = solid pavement
+k = solid gravel
+m = solid marble
+t = solid tiles
+w = solid parquet
+h = solid hedge
+f = floor parquet
+c = floor carpet
+r = floor slate
+end
+
+// ---- the grounds ----
+box g 0,0,0..47,0,35
+box a 0,0,0..47,0,3
+box p 0,0,4..47,0,5
+box m 23,0,6..26,0,8
+box k 5,0,6..6,0,31
+box k 7,0,12..9,0,13
+box k 7,0,30..42,0,31
+box k 42,0,6..43,0,29
+box k 14,0,27..15,0,29
+box h 1,1,34..46,1,34
+box h 46,1,7..46,1,33
+box h 1,1,10..1,1,33
+box h 12,1,7..20,1,7
+box h 29,1,7..38,1,7
+
+// ---- the building ----
+box m 10,0,9..39,0,26
+box t 10,0,9..20,0,15
+box t 29,0,9..39,0,15
+box w 10,0,16..20,0,26
+box w 29,0,16..39,0,26
+
+wall facade 10,1,9..39,6,26 around
+wall plaster 21,1,9..21,6,26 w
+wall plaster 28,1,9..28,6,26 e
+wall plaster 10,1,16..20,6,16 n
+wall plaster 29,1,16..39,6,16 n
+
+stairs marble 28,1,18 s 6
+
+box f 10,4,9..39,4,26
+box c 21,4,9..28,4,26
+box . 28,4,18..28,4,23
+wall iron 28,4,18..28,4,22 w
+wall iron 28,4,18..28,4,18 n
+box r 10,7,9..39,7,26
+
+// The iron stair up to the office.
+stairs iron 40,1,18 n 6
+
+// The thick hedge in the far corner of the garden.
+box h 40,1,32..46,1,34
+
+// ---- ways in ----
+object museum_door 24,1,9 face=n cut=true name=front_door label="front door" locked=true key=front
+object museum_door 10,1,12 face=w cut=true name=service_door label="service door" locked=true key=service
+object museum_door 14,1,26 face=s cut=true name=garden_door label="garden door" locked=true key=garden
+object museum_door 39,4,13 face=e cut=true name=stair_door label="fire door" locked=true key=fire
+
+// ---- inside doors and openings ----
+object museum_door 21,1,13 face=w cut=true name=workshop_door label="workshop door"
+object museum_door 29,1,12 face=w cut=true name=guard_door label="guard room door"
+wall none 21,1,20..21,2,21 w
+wall none 29,1,16..29,2,17 w
+object museum_door 21,4,12 face=w cut=true name=archive_door label="archive door"
+object museum_door 29,4,12 face=w cut=true name=office_door label="office door"
+object steel_door 21,4,24 face=w cut=true name=strongroom_door label="strongroom door" style=boiler locked=true key=strongroom
+wall none 29,4,24..29,5,25 w
+
+// ---- windows ----
+object window 13,2,9 face=n cut=true
+object window 18,2,9 face=n cut=true
+object window 32,2,9 face=n cut=true
+object window 36,2,9 face=n cut=true
+object window 18,2,26 face=s cut=true
+object window 32,2,26 face=s cut=true
+object window 36,2,26 face=s cut=true
+object window 10,2,19 face=w cut=true
+object window 10,2,23 face=w cut=true
+object window 39,2,20 face=e cut=true
+object window 24,5,9 face=n cut=true
+object window 25,5,9 face=n cut=true
+object window 14,5,9 face=n cut=true
+object window 34,5,9 face=n cut=true
+object window 24,5,26 face=s cut=true
+object window 34,5,26 face=s cut=true
+object window 39,5,22 face=e cut=true
+
+// ---- light: every circuit is a room, and its zone says so ----
+object ceiling_lamp 24,3,12 face=up circuit=hall on=true
+object ceiling_lamp 24,3,21 face=up circuit=hall on=true
+object night_lamp 15,3,21 face=up circuit=antiquities on=true
+object night_lamp 34,3,21 face=up circuit=sculptures on=true
+object ceiling_lamp 34,3,12 face=up circuit=guardroom on=true
+object ceiling_lamp 15,3,12 face=up circuit=workshop on=false
+object ceiling_lamp 24,6,12 face=up circuit=landing on=true
+object ceiling_lamp 24,6,22 face=up circuit=landing on=true
+object night_lamp 15,6,21 face=up circuit=strongroom on=true
+object night_lamp 34,6,21 face=up circuit=portraits on=true
+object ceiling_lamp 34,6,12 face=up circuit=office on=false
+object ceiling_lamp 15,6,12 face=up circuit=archive on=false
+
+object switch 28,1,14 face=e name=hall_switch label="hall light switch" circuit=hall on=true
+object switch 20,1,18 face=e name=antiquities_switch label="light switch" circuit=antiquities on=true
+object switch 30,1,26 face=s name=sculptures_switch label="light switch" circuit=sculptures on=true
+object switch 31,1,15 face=s name=guardroom_switch label="light switch" circuit=guardroom on=true
+object switch 20,1,11 face=e name=workshop_switch label="light switch" circuit=workshop on=false
+object switch 28,4,14 face=e name=landing_switch label="landing light switch" circuit=landing on=true
+object switch 20,4,22 face=e name=strongroom_switch label="light switch" circuit=strongroom on=true
+object switch 30,4,26 face=s name=portraits_switch label="light switch" circuit=portraits on=true
+object switch 31,4,15 face=s name=office_switch label="light switch" circuit=office on=false
+object switch 20,4,14 face=e name=archive_switch label="light switch" circuit=archive on=false
+object fuse_box 16,1,15 face=s name=fuse_box label="fuse box" on=true
+
+object street_lamp 20,1,5 on=true
+object street_lamp 29,1,5 on=true
+
+// ---- what the crew came for ----
+object display_case 13,4,21 name=crown_case label="crown's case" locked=true key=strongroom holds=crown holds.1.name=crown holds.1.label="Comet Crown"
+object display_case 13,1,21 name=opal_case label="opal's case" locked=true key=display holds=opal holds.1.name=opal holds.1.label="Tide Opal"
+object display_case 36,4,21 name=idol_case label="idol's case" locked=true key=display holds=idol holds.1.name=idol holds.1.label="Heron Idol"
+object plinth 36,1,22 name=bust_plinth label="plinth" holds=bust holds.1.name=bust holds.1.label="bronze Harbourmaster"
+object guard_desk 35,1,10 name=desk label="guards' desk" holds=key holds.1.key=strongroom holds.1.name=strongroom_key holds.1.label="strongroom key"
+
+// ---- furniture ----
+object van 3,1,4 name=van label="your van"
+object statue 24,1,17
+object bench 23,1,24 facing=e
+object vase 21,1,9
+object vase 28,1,9
+object armour 21,1,18
+object vase 17,1,17
+object bench 16,1,24 facing=e
+object armour 11,1,17
+object vase 11,1,25
+object statue 32,1,19
+object bench 34,1,25 facing=e
+object vase 38,1,17
+object armour 38,1,25
+object workbench 11,1,15 facing=n
+object crate 19,1,9
+object crate 11,1,9
+object crate 12,1,10
+object bookcase 11,4,9 facing=s
+object bookcase 14,4,9 facing=s
+object bookcase 17,4,9 facing=s
+object crate 19,4,15
+object crate 11,4,15
+object study_desk 33,4,10 facing=s
+object bookcase 37,4,9 facing=s
+object armour 38,4,15
+object vase 11,4,17
+object vase 11,4,25
+object armour 20,4,17
+object bench 33,4,20 facing=n
+object vase 38,4,25
+object vase 30,4,17
+
+// On the walls that face the viewer (south and east ones), where they are seen.
+object painting 23,2,26 face=s motif=1
+object painting 26,2,26 face=s motif=2
+object painting 12,2,26 face=s motif=3
+object painting 16,2,26 face=s motif=0
+object painting 20,2,24 face=e motif=1
+object painting 34,2,26 face=s motif=2
+object painting 39,2,23 face=e motif=0
+object painting 39,2,18 face=e motif=3
+object painting 32,5,26 face=s motif=2
+object painting 36,5,26 face=s motif=1
+object painting 39,5,19 face=e motif=2
+object painting 39,5,24 face=e motif=3
+object painting 22,5,26 face=s motif=0
+object painting 26,5,26 face=s motif=2
+object painting 34,5,15 face=s motif=1
+object painting 34,2,15 face=s motif=0
+
+// ---- places the rules know ----
+zone van 1,1,1..9,2,8 tags=outside
+zone museum 10,1,9..39,6,26 tags=inside
+zone hall 21,1,9..28,3,26 tags=room circuit=hall label="Great Hall"
+zone antiquities 10,1,16..20,3,26 tags=room circuit=antiquities label="Antiquities"
+zone sculptures 29,1,16..39,3,26 tags=room circuit=sculptures label="Sculptures"
+zone guardroom 29,1,9..39,3,15 tags=room circuit=guardroom label="Guard Room"
+zone workshop 10,1,9..20,3,15 tags=room circuit=workshop label="Workshop"
+zone landing 21,4,9..28,6,26 tags=room circuit=landing label="Landing"
+zone strongroom 10,4,16..20,6,26 tags=room circuit=strongroom label="Strongroom"
+zone portraits 29,4,16..39,6,26 tags=room circuit=portraits label="Portraits"
+zone office 29,4,9..39,6,15 tags=room circuit=office label="Office"
+zone archive 10,4,9..20,6,15 tags=room circuit=archive label="Archive"
+
+route crew 7,1,5 7,1,7 6,1,6
+marker reinforcement 25,1,2 facing=s
+
+// Where the guards walk. wait= is in seconds, one for each point.
+route ground_rounds 24,1,14 17,1,20:w 12,1,23:e 24,1,23:n 33,1,18:s 37,1,23:w 25,1,15:n 32,1,12:e 36,1,12:n loop=true wait=2,3,4,2,3,3,1,0,14
+route upper_rounds 24,4,11:s 24,4,25:w 32,4,24:e 37,4,18:w 24,4,24:n 23,4,15:n 32,4,13:e loop=true wait=4,5,3,5,2,2,6
+route chief_rounds 24,1,11:s 24,1,25:n 17,1,20:w 24,1,16:s 33,1,18:s loop=true wait=4,3,3,2,3

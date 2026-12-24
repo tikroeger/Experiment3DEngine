@@ -338,4 +338,30 @@ public class EntityChangeTests
         Assert.Equal(new[] { "named", "changed" }, both.InnerExceptions.Select(e => e.Message));
         Assert.Equal(new[] { "chest open by a" }, log);
     }
+
+    [Fact]
+    public void WhatAnswersALoadIsNobodysAlsoIfAVerbLoadsTheFile()
+    {
+        var sim = NewSim(Floor());
+        var a = sim.Spawn("a", new(5, 1, 5));
+        var lever = sim.Entities.Spawn("stove", new(5, 1, 6))!;
+        sim.EnterTurnMode();
+        byte[] file = Saved(sim.World);
+        sim.LeaveTurnMode();
+        sim.Verbs.Register("stove", VerbNames.Toggle, (s, _, _, _) =>
+        {
+            WorldSerializer.LoadInto(s.World, new MemoryStream(file));
+            s.Entities.All.First().Set("after", 1); // the verb goes on
+            return true;
+        });
+        sim.World.Loaded += () => sim.Entities.All.First().Set("loaded", 1);
+        sim.AgentsRestored += () => sim.Entities.All.First().Set("restored", 1);
+        sim.ModeChanged += _ => sim.Entities.All.First().Set("mode", 1);
+        var log = Log(sim);
+        sim.Interact(a, lever, VerbNames.Toggle);
+        Assert.Contains("stove loaded by nobody", log);
+        Assert.Contains("stove restored by nobody", log);
+        Assert.Equal("stove after by a", log[^1]);
+        Assert.All(log.SkipLast(1), l => Assert.EndsWith("by nobody", l));
+    }
 }

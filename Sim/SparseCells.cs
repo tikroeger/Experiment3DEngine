@@ -81,16 +81,17 @@ internal sealed class ActiveFront
     /// <summary>The chunk of a cell, created if missing; null beyond the world's extent, where nothing is simulated.</summary>
     public Chunk? ChunkFor(Int3 p) => _cursor.Find(p) ?? (_world.InExtent(p) ? _cursor.Require(p) : null);
 
-    /// <summary>Queues one cell for the next step.</summary>
-    public void Activate(Int3 p)
+    /// <summary>Queues one cell for the next step. False if it is beyond the world's extent.</summary>
+    public bool Activate(Int3 p)
     {
         var chunk = ChunkFor(p);
-        if (chunk == null) return;
+        if (chunk == null) return false;
         var stamps = Stamps(chunk);
         int i = World.LocalIndex(p);
-        if (stamps[i] >> 1 == _gen) return;
+        if (stamps[i] >> 1 == _gen) return true;
         stamps[i] = _gen << 1;
         _pending.Add(CellKey.Pack(p));
+        return true;
     }
 
     /// <summary>Queues a cell whose content changed, together with the cells that own its lower pairs.</summary>
@@ -103,10 +104,11 @@ internal sealed class ActiveFront
         int done = (_gen << 1) | 1;
         if (stamps[i] == done) return;
         if (stamps[i] >> 1 != _gen) _pending.Add(CellKey.Pack(p));
-        stamps[i] = done;
-        Activate(new Int3(p.X - 1, p.Y, p.Z));
-        Activate(new Int3(p.X, p.Y - 1, p.Z));
-        Activate(new Int3(p.X, p.Y, p.Z - 1));
+        // Done with only if all three are queued: the world may grow before the next step, and then
+        // one that was beyond its end has to be queued by the next change here. A list
+        // that comes from a file has no marks and would do so.
+        bool all = Activate(new Int3(p.X - 1, p.Y, p.Z)) & Activate(new Int3(p.X, p.Y - 1, p.Z)) & Activate(new Int3(p.X, p.Y, p.Z - 1));
+        stamps[i] = all ? done : _gen << 1;
     }
 
     /// <summary>Returns the queued cells in a fixed order (by Y, Z, X) and starts a new queue.</summary>
