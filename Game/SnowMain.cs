@@ -34,7 +34,7 @@ public partial class SnowMain : Node3D
     private readonly List<(AgentView View, Label3D Speech)> _neighbours = new();
     private readonly List<GroundMarker> _saltPatches = new();
     private static readonly Color JobColour = new(0.45f, 0.95f, 0.50f);
-    private readonly List<MeshInstance3D> _jobTiles = new();
+    private readonly List<GroundMarker> _jobTiles = new();
     private readonly List<Label3D> _jobLabels = new();
     /// <summary>The keys that accept the first, second, ... job of the day.</summary>
     private static readonly Key[] JobKeys = { Key.J, Key.K, Key.L };
@@ -200,7 +200,11 @@ public partial class SnowMain : Node3D
         var box = game.Level.Letterbox;
         _stage.AddChild(FacingRoad(SnowProps.Letterbox(), box.X + 1f, box.Z + 0.5f));
         if (game.Level.KioskFront is { } kiosk)
-            _stage.AddChild(FacingRoad(SnowProps.KioskFront(opening: kiosk.X1 - kiosk.X0 - 1), (kiosk.X0 + kiosk.X1 + 1) / 2f, kiosk.Z0 - ChunkMesher.WallHalf));
+        {
+            var front = FacingRoad(SnowProps.KioskFront(opening: kiosk.X1 - kiosk.X0 - 1), (kiosk.X0 + kiosk.X1 + 1) / 2f, kiosk.Z0 - ChunkMesher.WallHalf);
+            GroundMarker.KeepOff(front); // the job tiles lie right below its counter
+            _stage.AddChild(front);
+        }
         _bus = SnowProps.Bus();
         _bus.RotationDegrees = new Vector3(0, 90, 0); // drives towards +X
         _bus.Visible = false;
@@ -453,28 +457,16 @@ public partial class SnowMain : Node3D
         var left = jobs.SelectMany(j => j.Place.Where(c => !j.IsCellDone(c))).ToList();
         while (_jobTiles.Count < left.Count)
         {
-            // Flat tiles, not ground markers: those would also paint the counter of the kiosk.
-            var tile = new MeshInstance3D
-            {
-                Mesh = new BoxMesh
-                {
-                    Size = new Vector3(0.8f, 0.04f, 0.8f),
-                    Material = new StandardMaterial3D
-                    {
-                        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                        AlbedoColor = JobColour with { A = 0.75f },
-                    },
-                },
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            };
+            var tile = GroundMarker.Create(JobColour, new Vector2(0.8f, 0.8f), corner: 0.15f);
             _jobTiles.Add(tile);
             AddChild(tile);
         }
         for (int i = 0; i < _jobTiles.Count; i++)
         {
             _jobTiles[i].Visible = i < left.Count;
-            if (i < left.Count) _jobTiles[i].Position = new Vector3(left[i].X + 0.5f, SnowTop(left[i]) + 0.12f, left[i].Z + 0.5f);
+            if (i >= left.Count) continue;
+            _jobTiles[i].Position = new Vector3(left[i].X + 0.5f, left[i].Y, left[i].Z + 0.5f);
+            _jobTiles[i].Reach = SnowDepth(left[i], 0, 0, 0, 0) + 0.25f;
         }
         while (_jobLabels.Count < jobs.Count)
         {
