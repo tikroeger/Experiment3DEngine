@@ -231,7 +231,9 @@ public sealed partial class NpcDirector
         bool over = _turnSeen == _turnSerial && _turnEnded;
         s.TurnSeen = _turnSeen == _turnSerial && !over;
         s.TurnHeard = _turnHeard == _turnSerial; // what was heard in it stays heard: that is the same either way
-        if (over) (s.TurnThinks, s.TurnEnded) = (0, false);
+        // Thinks and "ended" belong to a turn that has begun. Of one that has not — ended, or left
+        // behind when a handler left turn mode — nothing is kept: the next turn starts them at nought.
+        if (!s.TurnSeen) (s.TurnThinks, s.TurnEnded) = (0, false);
         s.LastCell.AddRange(_lastCell);
         foreach (var (id, entry) in _gaits)
         {
@@ -471,7 +473,7 @@ public sealed partial class NpcDirector
         return d;
     }
 
-    private Snapshot Read(BinaryReader r, int blockVersion)
+    private static Snapshot Read(BinaryReader r, int blockVersion)
     {
         int layout = blockVersion + 1;
         if (blockVersion == 1)
@@ -632,7 +634,7 @@ public sealed partial class NpcDirector
                 int size = ReadCount(r, 1, "bytes of behaviour state");
                 byte[] state = r.ReadBytes(size);
                 // State in the engine's own form is checked here, where a bad block can still be refused.
-                if (UsesDefaultState(type, b.Archetype, k) && !BehaviourState.WellFormed(state)) throw Bad($"the state of behaviour '{type}'");
+                if (UsesDefaultState(type) && !BehaviourState.WellFormed(state)) throw Bad($"the state of behaviour '{type}'");
                 b.Behaviours.Add((type, state));
             }
             s.Brains.Add(b);
@@ -670,30 +672,40 @@ public sealed partial class NpcDirector
     /// <summary>First phase of a load: read and check the whole block; nothing is changed until the returned action runs.</summary>
     private Action PrepareState(BinaryReader r, int blockVersion)
     {
-        Snapshot loaded;
+        var loaded = ReadChecked(r, blockVersion);
+        Sim.NoteNpcAgentsInFile(loaded.AgentsNeeded); // checked against the file's agents when all blocks were read
+        return () => Commit(loaded);
+    }
+
+    /// <summary>
+    /// Reads a block and throws if it is bad, without a director: for a file that brings NPC
+    /// state to a simulation that has not enabled NPCs yet (Simulation.OnDemand.cs), so that
+    /// a damaged block fails the load before anything is touched or the director made.
+    /// </summary>
+    internal static int CheckState(BinaryReader r, int blockVersion) => ReadChecked(r, blockVersion).AgentsNeeded;
+
+    private static Snapshot ReadChecked(BinaryReader r, int blockVersion)
+    {
         try
         {
-            loaded = Read(r, blockVersion);
+            return Read(r, blockVersion);
         }
         catch (Exception e) when (e is FormatException or ArgumentException or OverflowException)
         {
             throw Bad($"text or a number in it cannot be read ({e.Message})"); // e.g. the length of a string
         }
-        return () => Commit(loaded);
     }
 
     /// <summary>
     /// Is the state of this behaviour written by the default hook (<see cref="BehaviourState"/>)?
-    /// Known for the engine's own behaviours by their type name, and for a game's when its
-    /// archetype is registered; where it cannot be known the state is taken as it comes, and
-    /// a behaviour that cannot read its own starts afresh.
+    /// Only ever said of the engine's own behaviours, whose form this version knows. What a
+    /// game's behaviour wrote is taken as it comes: it may write its own form, have written
+    /// one in an earlier version of the game, or go back to the default hook in a later one,
+    /// and a behaviour that cannot read what the file has for it starts afresh.
     /// </summary>
-    private bool UsesDefaultState(string typeName, string archetype, int index)
+    private static bool UsesDefaultState(string typeName)
     {
         var type = typeof(Behaviour).Assembly.GetType(typeName);
-        if (type == null && _archetypes.TryGetValue(archetype, out var known) && index < known.Behaviours.Count
-            && (known.Behaviours[index].GetType().FullName ?? known.Behaviours[index].GetType().Name) == typeName)
-            type = known.Behaviours[index].GetType();
         if (type == null || !typeof(Behaviour).IsAssignableFrom(type)) return false;
         var load = type.GetMethod(nameof(Behaviour.LoadState), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             null, new[] { typeof(BinaryReader), typeof(NpcBrain) }, null);

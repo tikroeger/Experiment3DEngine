@@ -234,7 +234,19 @@ public sealed partial class Simulation
     /// An order for an entity ends when the entity (its target, or the item to use on it)
     /// is removed from the world: the agent drops the job and stops after the step it is on.
     /// </summary>
-    private void CancelOrdersFor(Entity removed) => TellFailed(TakeOrdersFor(removed));
+    private void CancelOrdersFor(Entity removed)
+    {
+        var taken = TakeOrdersFor(removed);
+        if (taken.Count > 0) _cancelled[removed] = taken;
+    }
+
+    private void TellCancelled(Entity removed)
+    {
+        if (_cancelled.Remove(removed, out var taken)) TellFailed(taken);
+    }
+
+    // Taken already, and told when the removal is.
+    private readonly Dictionary<Entity, List<(Agent Agent, WorkOrder Job, Reason Why)>> _cancelled = new();
 
     /// <summary>Takes the jobs that name an entity from all agents that have one, without telling anybody yet.</summary>
     private List<(Agent Agent, WorkOrder Job, Reason Why)> TakeOrdersFor(Entity removed)
@@ -318,6 +330,27 @@ public sealed partial class Simulation
 
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged agent block: {what}");
 
+    // What the file being checked says, for the one check that needs two blocks: the NPC
+    // state names agents by id, and they are in the agent block. Null where a block is absent.
+    private int? _fileNextAgentId, _fileNpcAgents;
+
+    internal void NoteNpcAgentsInFile(int needed) => _fileNpcAgents = needed;
+
+    private void WatchBlocksThatReferToEachOther()
+    {
+        World.StatePreparing += () => (_fileNextAgentId, _fileNpcAgents) = (null, null);
+        World.StatePrepared += () =>
+        {
+            // Only where the file brings its own agents. One from before agents were saved leaves
+            // them to the game, which may add them after the load; the NPC state waits for that.
+            if (_fileNextAgentId is { } next && _fileNpcAgents is { } needed && needed > next)
+                throw new InvalidDataException($"NPC state is damaged: it refers to {needed} agents but the file has ids below {next} only");
+        };
+    }
+
+    private static bool Beside(Int3 a, Int3 b) =>
+        Math.Abs((long)a.X - b.X) <= 1 && Math.Abs((long)a.Y - b.Y) <= 1 && Math.Abs((long)a.Z - b.Z) <= 1;
+
     private Action ReadAgents(BinaryReader r, int version)
     {
         byte used = r.ReadByte();
@@ -382,6 +415,16 @@ public sealed partial class Simulation
             if (a.Path != null && a.StepCosts != null && a.StepCosts.Count != a.Path.Count) throw Damaged("path and its costs differ in length");
             if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing) && float.IsFinite(a.Speed)))
                 throw Damaged("position");
+            // An agent is in its cell or on the step into or out of it, and a route goes from cell to
+            // neighbouring cell: nothing the simulation does leaves it otherwise (StepAgent, Teleport).
+            if (Math.Abs(a.X - (a.Cell.X + 0.5)) > 1.01 || Math.Abs(a.Z - (a.Cell.Z + 0.5)) > 1.01 || a.Y < a.Cell.Y - 1.01 || a.Y > a.Cell.Y + 1.51)
+                throw Damaged("an agent away from its cell");
+            if (a.Path != null)
+            {
+                if (!Beside(a.Cell, a.Path[a.Next])) throw Damaged("a route that does not start where the agent is");
+                for (int i = 1; i < a.Path.Count; i++)
+                    if (!Beside(a.Path[i - 1], a.Path[i])) throw Damaged("a route that jumps");
+            }
             a.FreeMove = r.ReadBoolean();
 
             a.ShovelSize = r.ReadInt32();
@@ -405,6 +448,7 @@ public sealed partial class Simulation
         if (settle > 0 && mode != (byte)TimeMode.TurnBased) throw Damaged("a round in real time");
         if (version < 2) nextId = saved.Count;
         if (nextId < 0 || (saved.Count > 0 && nextId <= saved[^1].Id)) throw Damaged("the next free id is taken");
+        _fileNextAgentId = nextId;
         var ids = new HashSet<int>();
         foreach (var a in saved) ids.Add(a.Id);
         foreach (int id in orderIds) // each once, and only those there are

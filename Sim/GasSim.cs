@@ -50,7 +50,7 @@ public sealed class GasSim
         _cursor = new ChunkCursor(world);
         world.ChangedNow += OnWorldChanged;
         // A door or window opened, shut, put in or taken out: the same as a wall changing there.
-        world.Entities.BlockingChanged += OnWorldChanged;
+        world.Entities.BlockingChangedNow += OnWorldChanged;
         world.GasChangedNow += Wake;
         world.Reloaded += OnReloaded;
         world.AmbientChanged += OnAmbientChanged;

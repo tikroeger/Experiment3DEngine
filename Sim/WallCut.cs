@@ -40,14 +40,55 @@ public readonly record struct WallCut(int Y, int MinX, int MinZ, int MaxX, int M
 }
 
 /// <summary>
+/// The quarter from which a viewer looks at the world, seen from above. This is all that decides which walls are in
+/// front and which are behind, so for a camera that orbits it changes only four times per turn.
+/// </summary>
+public enum ViewSide : byte
+{
+    /// <summary>From anywhere: every wall may be in front.</summary>
+    Any, LowXLowZ, HighXLowZ, LowXHighZ, HighXHighZ,
+}
+
+public static class ViewSides
+{
+    /// <summary>
+    /// How far past an axis a viewer has to turn before the side changes, as the sine of the angle (about six degrees).
+    /// Up to there a wall that should be lowered already is seen almost edge-on and hides next to nothing.
+    /// </summary>
+    public const double Margin = 0.1;
+
+    public static ViewSide Of(bool highX, bool highZ) =>
+        highX ? highZ ? ViewSide.HighXHighZ : ViewSide.HighXLowZ : highZ ? ViewSide.LowXHighZ : ViewSide.LowXLowZ;
+
+    public static bool HighX(this ViewSide side) => side is ViewSide.HighXLowZ or ViewSide.HighXHighZ;
+    public static bool HighZ(this ViewSide side) => side is ViewSide.LowXHighZ or ViewSide.HighXHighZ;
+
+    /// <summary>
+    /// The side for a viewer who stands in this direction, given the one it was before. It stays as it is until the
+    /// viewer has turned clearly past an axis, so looking along one, or swaying around it, changes nothing.
+    /// </summary>
+    /// <param name="x">Horizontal direction from what is looked at towards the viewer; any length.</param>
+    public static ViewSide Follow(this ViewSide side, double x, double z)
+    {
+        double length = Math.Sqrt(x * x + z * z);
+        if (!(length > 1e-6)) return side; // straight from above
+        double margin = Margin * length;
+        return side == ViewSide.Any ? Of(x >= 0, z >= 0)
+            : Of(side.HighX() ? x >= -margin : x > margin, side.HighZ() ? z >= -margin : z > margin);
+    }
+}
+
+/// <summary>
 /// What a viewer leaves out so that one can look into a building: everything at or above level
 /// <see cref="Y"/>, and thin walls from level <see cref="WallY"/> up, where they stand knee-high.
 /// With an <see cref="Area"/> this applies only to the columns of one building, otherwise to the
-/// whole world. Meshes and mouse picking take the same description, so that what is drawn is
+/// whole world. If it is also known from which <see cref="Side"/> the building is seen, the outer walls at the back,
+/// with nothing of the building behind them, stay at full height up to <see cref="Y"/>; see <see cref="Footprint.IsBackWall"/>.
+/// Meshes and mouse picking take the same description, so that what is drawn is
 /// what is clicked. It is about the camera only: what characters see does not depend on it.
 /// Start from <see cref="None"/>, not from the default value, which hides everything.
 /// </summary>
-public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint? Area = null)
+public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint? Area = null, ViewSide Side = ViewSide.Any)
 {
     /// <summary>Everything is shown.</summary>
     public static readonly Cutaway None = new(int.MaxValue);
@@ -89,13 +130,13 @@ public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint
     public bool IsHidden(Int3 p) => p.Y >= Y && Covers(p.X, p.Z);
 
     /// <summary>Is the thin wall on this cell's low face along X or Z not drawn at all?</summary>
-    public bool IsWallHidden(Int3 p, Axis axis) => (p.Y >= Y || p.Y > WallY) && BelongsToWall(p, axis);
+    public bool IsWallHidden(Int3 p, Axis axis) => (p.Y >= Y || p.Y > WallY && !Stands(p, axis)) && BelongsToWall(p, axis);
 
     /// <summary>Is the thin wall on this cell's low face along X or Z drawn knee-high?</summary>
-    public bool IsWallLow(Int3 p, Axis axis) => p.Y == WallY && p.Y < Y && BelongsToWall(p, axis);
+    public bool IsWallLow(Int3 p, Axis axis) => p.Y == WallY && p.Y < Y && BelongsToWall(p, axis) && !Stands(p, axis);
 
     /// <summary>Is that wall lowered or hidden, so that it should not stop a mouse click?</summary>
-    public bool IsWallOpen(Int3 p, Axis axis) => (p.Y >= Y || p.Y >= WallY) && BelongsToWall(p, axis);
+    public bool IsWallOpen(Int3 p, Axis axis) => (p.Y >= Y || p.Y >= WallY && !Stands(p, axis)) && BelongsToWall(p, axis);
 
     /// <summary>Is a column part of the area that is cut?</summary>
     public bool Covers(int x, int z) => Area == null || Area.Contains(x, z);
@@ -103,6 +144,22 @@ public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint
     /// <summary>A wall is cut with the columns on either side of it: outer walls belong to their building.</summary>
     internal bool BelongsToWall(Int3 p, Axis axis) =>
         Covers(p.X, p.Z) || (axis == Axis.X ? Covers(p.X - 1, p.Z) : Covers(p.X, p.Z - 1));
+
+    /// <summary>Is this wall left at full height below <see cref="Y"/>, because it is at the back of the building?</summary>
+    private bool Stands(Int3 p, Axis axis) => Side != ViewSide.Any && Area is { } a && a.IsBackWall(p.X, p.Z, axis, Side, Reach);
+
+    /// <summary>
+    /// How far behind itself a wall of this storey hides the ground, in cells: one and a half times its height, which is
+    /// right for a camera tilted by 34 degrees. A flatter one sees a little less behind a courtyard.
+    /// </summary>
+    private int Reach => (int)Math.Clamp(((long)Y - WallY) * 3 / 2 + 1, 1, 12);
+
+    /// <summary>From which level on the thin wall on the low face of a column is lowered or hidden.</summary>
+    internal int WallLevelAt(int x, int z, Axis axis)
+    {
+        var p = new Int3(x, WallY, z);
+        return !BelongsToWall(p, axis) ? int.MaxValue : WallY >= Y || Stands(p, axis) ? Y : WallY;
+    }
 
     /// <summary>The lowest hidden level of a column.</summary>
     internal int LevelAt(int x, int z) => Y != int.MaxValue && Covers(x, z) ? Y : int.MaxValue;
@@ -159,6 +216,64 @@ public sealed class Footprint : IEquatable<Footprint>
         x -= MinX;
         z -= MinZ;
         return (uint)x < (uint)_sizeX && (uint)z < (uint)_sizeZ && _in[x + z * _sizeX];
+    }
+
+    /// <summary>Two entries per column, along X and Z, with one more column each way for the far walls.</summary>
+    private sealed record BackWalls(int Reach, bool[] Walls);
+
+    /// <summary>For the last height asked for, one per view side.</summary>
+    private readonly BackWalls?[] _back = new BackWalls?[4];
+
+    /// <summary>
+    /// Is the wall on the low face of a column, along X or Z, an outer one at the back for a viewer on this side? It has
+    /// the building in front of it and nothing of the building behind it, as far as it could hide anything: in the whole
+    /// quarter that points away from the viewer, up to <paramref name="reach"/> cells away. So walls around a courtyard,
+    /// or in the corner of an L, do not count if they are in front of another wing. A straight piece of outer
+    /// wall is judged as a whole, so its height never changes half-way.
+    /// </summary>
+    public bool IsBackWall(int x, int z, Axis axis, ViewSide side, int reach)
+    {
+        x -= MinX;
+        z -= MinZ;
+        if (side == ViewSide.Any || axis == Axis.Y || (uint)x > (uint)_sizeX || (uint)z > (uint)_sizeZ) return false;
+        int slot = (int)side - 1;
+        if (_back[slot] is not { } back || back.Reach != reach) _back[slot] = back = new BackWalls(reach, FindBackWalls(side, reach));
+        return back.Walls[(x + z * (_sizeX + 1)) * 2 + (axis == Axis.X ? 0 : 1)];
+    }
+
+    private bool[] FindBackWalls(ViewSide side, int reach)
+    {
+        var result = new bool[(_sizeX + 1) * (_sizeZ + 1) * 2];
+        int awayX = side.HighX() ? -1 : 1, awayZ = side.HighZ() ? -1 : 1;
+        // The two columns at the wall on the low face of (x, z): in front of it and behind it.
+        for (int x = MinX; x <= MaxX + 1; x++) Line(true, x, MinZ, MaxZ);
+        for (int z = MinZ; z <= MaxZ + 1; z++) Line(false, z, MinX, MaxX);
+        return result;
+
+        void Line(bool alongZ, int at, int from, int to)
+        {
+            int away = alongZ ? awayX : awayZ;
+            int behind = away < 0 ? at - 1 : at, front = away < 0 ? at : at - 1;
+            for (int i = from; i <= to; i++)
+            {
+                if (!IsBack(i)) continue;
+                int start = i;
+                bool free = true;
+                for (; i <= to && IsBack(i); i++) free &= alongZ ? NothingBehind(behind, i) : NothingBehind(i, behind);
+                for (int k = start; free && k < i; k++)
+                    result[alongZ ? (at - MinX + (k - MinZ) * (_sizeX + 1)) * 2 : (k - MinX + (at - MinZ) * (_sizeX + 1)) * 2 + 1] = true;
+            }
+
+            bool IsBack(int i) => alongZ ? Contains(front, i) && !Contains(behind, i) : Contains(i, front) && !Contains(i, behind);
+        }
+
+        bool NothingBehind(int x, int z)
+        {
+            for (int j = 0; j < reach; j++)
+            for (int i = 0; i < reach; i++)
+                if (i * i + j * j < reach * reach && Contains(x + i * awayX, z + j * awayZ)) return false;
+            return true;
+        }
     }
 
     public bool Equals(Footprint? other) =>
