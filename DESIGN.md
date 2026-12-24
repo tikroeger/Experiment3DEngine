@@ -1037,12 +1037,22 @@ A play begins again when the lamp is switched on. That a play has ended with the
 
 **Behaviours.** `Haunt` drifts about what it is bound to; `Stalk` follows somebody at a distance and moves away from where anybody would see it; `Apparition` shows itself in front of somebody and is gone; `Drawn` goes to, or away from, light, people and noises. They work for solid agents too, apart from `Apparition`.
 
+### Nerves (`Sim.Rules.Nerves`)
+
+A kit on top of the rules toolkit: `new Nerves(sim, rulesKit)`, a `NerveProfile` as data, `nerves.Add(agent, "crew")`. Fear is the pool `fear` of the toolkit, so modifiers, effects and displays work with it as with any other; the attribute `fearfulness` is a factor on what frightens (not on what calms).
+
+**Sources** (`NerveSource`) do something per second for as long as they last (above 0 frightens, below 0 calms), and may shock when they begin, again only after `Again` seconds without. Causes: `Dark`, `Light`, `Cold`, `Alone`, `Company`, `Near` a thing (a fire, a charm), `Sees` a thing or somebody, `Hears`, `Panic` of others, `Always`. Seeing goes by the rule for everybody, so a ghost seen in the mirror frightens whoever looks into it and nobody else.
+
+**Reactions** begin at one height of fear and end at a lower one: `Reacts(agent, reaction, begins)`, and a tag for as long as they last, by which rules, watches and behaviours can go. That somebody stutters, refuses, runs, freezes or faints is up to the game.
+
+**Time.** Everybody is looked at twice a second. In turns, whoever takes turns is looked at when their own turn ends, for as long as a turn stands for (`RulesKit.TurnTicks`): neither thinking nor somebody else's long walk frightens anybody. Noises shock at once, in both.
+
 ### What a view reads
 
-After a load as well: `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
+After a load as well: `Nerves.FearOf` and `ReactionsOf`; `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
 
 ### Decided, and left out
 
 A dark cell is not seen by people although NPCs, by default, still make out a tenth: a doll that moves when the light fails is what this is for. Zones are looked at cell by cell from the nearest box on, up to the range of sight, which is dear for big ones that nobody sees; watch the doorway instead. Reflections are not counted by `NpcBrain.WatchedCells` and `NoticeabilityAt(cell, who)`. Ambient light and lights a game adds itself do not play. Views do not draw any of it yet.
 
-Next: forces that move things by themselves, exchanging parts of a level while playing, and a kit for the nerves of people.
+Next: forces that move things by themselves, and exchanging parts of a level while playing.
