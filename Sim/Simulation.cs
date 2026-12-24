@@ -35,10 +35,22 @@ public sealed class Agent
 
     /// <summary>Set to false by game rules (e.g. no energy left) to make the agent refuse and stop work.</summary>
     public bool CanWork { get; set; } = true;
+
+    /// <summary>Action points the agent gets at the start of each turn-based round. See <see cref="Nav.StepPoints"/> for what a step costs.</summary>
+    public int MaxActionPoints { get; set; } = 12;
+    /// <summary>Action points left this round. Only spent in turn-based mode.</summary>
+    public int ActionPoints { get; internal set; } = 12;
+    /// <summary>Turn order: higher acts earlier in a round; ties go to the agent created first.</summary>
+    public int Initiative { get; set; }
+
+    /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
+    internal List<int>? StepCosts;
+    /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
+    internal bool FreeMove;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
-public sealed class Simulation
+public sealed partial class Simulation
 {
     public const double TickSeconds = 1.0 / 60.0;
     /// <summary>Snow, sand and water move once every this many ticks (10 times a second).</summary>
@@ -101,6 +113,7 @@ public sealed class Simulation
     /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
     public bool OrderMove(Agent agent, Int3 goal)
     {
+        if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
         var path = Nav.FindPath(World, RouteStart(agent), goal);
         if (path == null) return false;
         agent.ShovelTarget = null;
@@ -135,6 +148,7 @@ public sealed class Simulation
     /// </summary>
     public bool OrderShovel(Agent agent, Int3 target)
     {
+        if (Mode == TimeMode.TurnBased) return OrderShovelTurn(agent, target);
         if (!agent.CanWork) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
@@ -162,15 +176,22 @@ public sealed class Simulation
     private void StepShovel(Agent agent, Int3 target)
     {
         int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
-        if (Math.Abs(dx) + Math.Abs(dz) != 1)
+        if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(target.Y - agent.Cell.Y) > 1
+            || World.WallBetween(new Int3(agent.Cell.X, target.Y, agent.Cell.Z), target))
         {
-            agent.ShovelTarget = null; // ended up somewhere else, e.g. the route was cut
+            agent.ShovelTarget = null; // ended up somewhere it cannot dig from, e.g. the route was cut
             return;
         }
         agent.Facing = Math.Atan2(dx, dz);
         if (!agent.CanWork)
         {
             agent.ShovelTarget = null;
+            return;
+        }
+
+        if (Mode == TimeMode.TurnBased && agent.ActionPoints < ShovelActionPoints)
+        {
+            agent.ShovelTarget = null; // cannot afford another scoop this turn
             return;
         }
 
@@ -193,6 +214,7 @@ public sealed class Simulation
         }
         World.SetFill(target, mat, (byte)(amt - scoop));
         if (amt == scoop) agent.ShovelTarget = null;
+        if (Mode == TimeMode.TurnBased) agent.ActionPoints -= ShovelActionPoints;
         Scooped?.Invoke(agent, scoop);
     }
 
@@ -246,6 +268,9 @@ public sealed class Simulation
     /// </summary>
     public int OrderGroupMove(IReadOnlyList<Agent> group, Int3 goal)
     {
+        // In turn-based mode each member acts individually: only the one whose turn it is goes.
+        if (Mode == TimeMode.TurnBased)
+            return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
         var spots = Nav.NearbyStandable(World, goal, group.Count);
         var ordered = group.OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
         int moved = 0;
@@ -264,6 +289,11 @@ public sealed class Simulation
     {
         agent.ShovelTarget = null;
         if (agent.Path == null) return;
+        if (Mode == TimeMode.TurnBased)
+        {
+            StopTurn(agent);
+            return;
+        }
         // Finish the step in progress so the agent ends on a cell centre.
         agent.Path = new List<Int3> { agent.Path[agent.Next] };
         agent.Next = 0;
@@ -273,13 +303,30 @@ public sealed class Simulation
     public void Step()
     {
         Tick++;
+        bool turnBased = Mode == TimeMode.TurnBased;
+        bool acting = turnBased && ActionInProgress;
         foreach (var agent in _agents)
         {
             StepAgent(agent);
             if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
         }
-        if (Tick % MaterialInterval != 0) return;
 
+        if (turnBased)
+        {
+            // The world only moves while somebody acts, counted on its own clock so that
+            // the time a player spends thinking makes no difference to the outcome.
+            if (!acting) return;
+            ActionTicks++;
+            if (ActionTicks % MaterialInterval != 0) return;
+        }
+        else if (Tick % MaterialInterval != 0) return;
+
+        StepMaterials();
+    }
+
+    /// <summary>One step of weather and of snow, sand and water settling.</summary>
+    private void StepMaterials()
+    {
         if (Snowfall > 0 && World.Materials.TryId("snow", out ushort snow))
         {
             var area = WeatherArea;
@@ -343,6 +390,13 @@ public sealed class Simulation
         if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1]))
         {
             agent.Next++;
+            if (Mode == TimeMode.TurnBased) ChargeStep(agent);
+            return;
+        }
+
+        if (Mode == TimeMode.TurnBased)
+        {
+            ReplanTurn(agent);
             return;
         }
 

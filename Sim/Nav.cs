@@ -95,6 +95,23 @@ public static class Nav
     /// <summary>Cost multiplier for walking into a cell: wading through fill is slow.</summary>
     public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
 
+    /// <summary>Action points for an orthogonal step onto clear ground in turn-based mode.</summary>
+    public const int OrthogonalStepPoints = 2;
+    /// <summary>Action points for a diagonal step onto clear ground: one and a half orthogonal steps.</summary>
+    public const int DiagonalStepPoints = 3;
+
+    /// <summary>
+    /// Whole action points for one step between neighbouring cells in turn-based mode:
+    /// 2 for an orthogonal step (level or up/down a step), 3 for a diagonal one, times
+    /// <see cref="MoveCost"/> of the cell entered, rounded to nearest (halves up).
+    /// So snow filling 100/255 of a cell doubles the price, and a shallow dusting costs nothing extra.
+    /// </summary>
+    public static int StepPoints(World w, Int3 from, Int3 to)
+    {
+        int basePoints = from.X != to.X && from.Z != to.Z ? DiagonalStepPoints : OrthogonalStepPoints;
+        return Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
+    }
+
     public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false)
     {
         result.Clear();
