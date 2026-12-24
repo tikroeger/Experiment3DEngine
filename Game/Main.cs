@@ -71,7 +71,7 @@ public partial class Main : Node3D
         for (int i = 0; i < DemoWorld.PartyStart.Length; i++)
         {
             var agent = _sim.Spawn(names[i % names.Length], DemoWorld.PartyStart[i]);
-            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length]);
+            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length], _world);
             AddChild(view);
             view.Selected = true;
             _agentViews.Add(view);

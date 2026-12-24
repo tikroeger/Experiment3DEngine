@@ -254,12 +254,13 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 
 ## 11. Rendering and camera
 
-- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
+- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. `MeshTracker` tells a viewer which of them a change affects. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
 - Fill surfaces (snow, sand, water) are drawn as one smooth spline surface through the column heights, with the same height and normal on both sides of every cell and chunk border. Drops steeper than settled snow can hold (such as roof edges), and walls, split it into an upper and a lower edge with a cut face between them. Hollows are shaded and crests brightened, so a dug path stands out.
-- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, and per-game modular meshes and materials in place of flat colours.
+- A run of half-metre steps is drawn as a staircase with four treads per cell, and characters follow the treads. Free edges of blocks are rounded.
+- Still to come: walls in front of the party that fade or drop, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
 
 ## 12. Assets
@@ -301,7 +302,7 @@ Each milestone ends in something that runs.
 1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
 2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
 3. **Materials** — partly done. Snow and sand fall, pile up and slide; water falls and levels; snowfall; indoor walls drop to knee height around the party. Gas and temperature are still to come.
-4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Gadgets (salt, snow blower, boots) and paid jobs for a neighbour and the post office add choices; the job board (`SnowDay/Jobs.cs`) knows nothing about snow, so that it can move to a shared library. Still to come: jobs after work, events, more levels, the festive look, sound.
+4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Gadgets (salt, snow blower, boots) and paid jobs for a neighbour and the post office add choices; the job board (`SnowDay/Jobs.cs`) knows nothing about snow, so that it can move to a shared library. Days follow a week (`SnowDay/Calendar.cs`): no bus on weekends, blizzards that snow all morning, thaw days with sinking but heavy snow, and a forecast the evening before. Still to come: jobs after work, more levels, the festive look, sound.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
 6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E. The pipe graph is built (section 6); placing things as a player and drawing them are not.
 
