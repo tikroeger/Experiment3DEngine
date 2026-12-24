@@ -100,6 +100,20 @@ public class StepOrderTests
     }
 
     [Fact]
+    public void ASystemMayNotStepTheSimulationAndOneThatThrowsLeavesItUsable()
+    {
+        var sim = NewSim();
+        int after = 0;
+        sim.AddSystem("nested", StepPhase.AfterAgents, 0, _ => sim.Step());
+        sim.AddSystem("after", StepPhase.AfterAgents, 1, _ => after++);
+        Assert.Throws<InvalidOperationException>(sim.Step);
+        Assert.Equal(1, sim.Tick); // the inner step was refused before it changed anything
+        Assert.True(sim.RemoveSystem("nested"));
+        sim.Step();
+        Assert.Equal(1, after);
+    }
+
+    [Fact]
     public void NamesAreUniqueAcrossPhases()
     {
         var sim = NewSim();
