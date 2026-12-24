@@ -152,6 +152,7 @@ public sealed partial class Simulation
         else w.Write(job.Data.AsNumber);
         w.Write(job.Started);
         w.Write(job.UnitsDone);
+        w.Write(job.Short);
         w.Write(job.EffectCell.HasValue);
         if (job.EffectCell is { } effect) Write(w, effect);
     }
@@ -165,7 +166,7 @@ public sealed partial class Simulation
         public Axis Axis;
         public int EntityId, WithId, UnitsDone;
         public EntityValue Data;
-        public bool Started;
+        public bool Started, Short;
         public Int3? EffectCell;
 
         /// <summary>The job itself, or null if an entity it is about is not there: it is dropped whole then, as when the thing is removed in play.</summary>
@@ -180,7 +181,7 @@ public sealed partial class Simulation
             }
             var with = WithId == 0 ? null : entities.Get(WithId);
             if (WithId != 0 && with == null) return null;
-            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone, EffectCell = EffectCell };
+            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone, Short = Short, EffectCell = EffectCell };
         }
     }
 
@@ -216,6 +217,7 @@ public sealed partial class Simulation
         };
         job.Started = ReadFlag(r, "whether a job has begun");
         job.UnitsDone = r.ReadInt32();
+        job.Short = ReadFlag(r, "how far a job's way goes");
         if (ReadFlag(r, "where a job takes effect")) job.EffectCell = ReadInt3(r);
         return job;
     }

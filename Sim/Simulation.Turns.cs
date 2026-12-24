@@ -20,7 +20,8 @@ public enum BystanderRule : byte
 
 // Turn-based mode. The rules, in short:
 //
-// - A round gives every agent that takes turns (Agent.TakesTurns) one turn, in order of Initiative (highest first), then of creation.
+// - A round gives every agent that takes turns (Agent.TakesTurns) one turn, in order of
+//   Initiative (highest first), then of creation.
 //   Agents spawned during a round join from the next one. One that leaves, or is taken out,
 //   drops out of the round there and then; if it was its turn, the turn passes on.
 //   JoinTurns and LeaveTurns do the same for agents that stay.
@@ -28,8 +29,8 @@ public enum BystanderRule : byte
 // - At the start of a round every agent's ActionPoints are refilled to MaxActionPoints.
 // - Only the agent whose turn it is accepts orders. A step costs Nav.StepPoints (2 orthogonal,
 //   3 diagonal, times the wading cost of the cell entered); a scoop costs ShovelActionPoints.
-// - An order is priced when it is given. A move that costs too much is cut down to the part
-//   that can be paid for, and never ends on a cell another agent holds (walking through one is fine).
+// - An order is priced when it is given. A move, or the way to a job, that costs too much is
+//   cut down to the part that can be paid for, and never ends on a cell another agent holds (walking through one is fine).
 //   Points are taken off step by step as the agent sets out for each cell.
 // - Step() still runs every frame, so motion plays out as in real time. Snow, sand, water and
 //   weather advance only on ticks during which somebody is moving or shovelling, plus
@@ -481,20 +482,70 @@ public sealed partial class Simulation
     public int? PathCost(Agent agent, Int3 goal)
     {
         if (IsOccupied(goal, agent)) return null;
-        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, goal, agent.WadeBonus, agent);
-        return reached ? cost[goal] : null;
+        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        return reached is { } end ? cost[end] : null;
+    }
+
+    /// <summary>
+    /// Takes action points for something a game does itself. False, with nothing taken, if the
+    /// agent has not got that many, is away or takes no turns. In real time nothing costs
+    /// anything: true, and nothing is taken. Whose turn it is does not matter.
+    ///
+    /// An agent on its way walks only as far as the points left will take it; where that is
+    /// nowhere it could stop, because others hold those cells, the points are refused.
+    /// </summary>
+    public bool SpendActionPoints(Agent agent, int points)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(points);
+        if (!agent.Present) return false;
+        if (Mode != TimeMode.TurnBased || IsFreeBystander(agent)) return true;
+        if (!agent.TakesTurns || agent.ActionPoints < points) return false;
+        if (agent.Path is { } path && agent.StepCosts is { } costs && !agent.FreeMove)
+        {
+            // The step in progress is paid for.
+            int end = -1, ahead = 0;
+            for (int i = agent.Next; i < path.Count; i++)
+            {
+                if (i > agent.Next) ahead += costs[i];
+                if (ahead > agent.ActionPoints - points) break;
+                if (!IsOccupied(path[i], agent)) end = i;
+            }
+            if (end < 0) return false;
+            if (end < path.Count - 1)
+            {
+                path.RemoveRange(end + 1, path.Count - end - 1);
+                costs.RemoveRange(end + 1, costs.Count - end - 1);
+                agent.Goal = path[^1];
+                if (agent.Work != null) agent.Work.Short = true;
+            }
+        }
+        agent.ActionPoints -= points;
+        return true;
+    }
+
+    /// <summary>
+    /// Gives an agent that takes turns more action points for this round, also beyond
+    /// <see cref="Agent.MaxActionPoints"/>. In the next round it has the usual number again.
+    /// False, with nothing given, in real time or if it is away or takes no turns.
+    /// </summary>
+    public bool GrantActionPoints(Agent agent, int points)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(points);
+        if (!agent.Present || !agent.TakesTurns || Mode != TimeMode.TurnBased) return false;
+        agent.ActionPoints = (int)Math.Min(int.MaxValue, (long)agent.ActionPoints + points);
+        return true;
     }
 
     /// <summary>
     /// Cheapest routes by action points from a cell: to everything within the budget, or
-    /// until the goal is reached if one is given. Other agents do not block the way.
+    /// until the first of the goals is reached if any are given. Other agents do not block the way.
     /// </summary>
-    private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, bool Reached) TurnSearch(
-        Int3 start, int budget, Int3? goal, int wadeBonus, Agent? mover, int maxExpanded = 20000)
+    private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, Int3? Reached) TurnSearch(
+        Int3 start, int budget, IReadOnlyList<Int3>? goals, int wadeBonus, Agent? mover, int maxExpanded = 20000)
     {
         var cost = new Dictionary<Int3, int>();
         var from = new Dictionary<Int3, Int3>();
-        if (budget < 0 || !Nav.IsStandable(World, start, ignoreFill: true)) return (cost, from, false);
+        if (budget < 0 || !Nav.IsStandable(World, start, ignoreFill: true)) return (cost, from, null);
         cost[start] = 0;
 
         var open = new PriorityQueue<Int3, int>();
@@ -504,7 +555,7 @@ public sealed partial class Simulation
         while (open.TryDequeue(out var current, out int priority))
         {
             if (priority > cost[current]) continue; // stale queue entry
-            if (current == goal) return (cost, from, true);
+            if (goals != null && goals.Contains(current)) return (cost, from, current);
             if (++expanded > maxExpanded) break;
 
             Nav.Neighbours(World, current, neighbours, wadeBonus: wadeBonus, mover: mover);
@@ -518,7 +569,7 @@ public sealed partial class Simulation
                 open.Enqueue(next, (int)total);
             }
         }
-        return (cost, from, false);
+        return (cost, from, null);
     }
 
     /// <summary>
@@ -531,8 +582,8 @@ public sealed partial class Simulation
         why = Reason.Occupied;
         if (IsOccupied(goal, agent)) return null;
         why = Reason.Unreachable;
-        var (_, from, reached) = TurnSearch(start, int.MaxValue, goal, agent.WadeBonus, agent);
-        if (!reached) return null;
+        var (_, from, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        if (reached == null) return null;
         why = Reason.NotEnoughPoints;
 
         var path = new List<Int3> { goal };

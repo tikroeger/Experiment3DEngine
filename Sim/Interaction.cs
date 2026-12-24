@@ -188,8 +188,8 @@ public sealed partial class Simulation
     /// <summary>
     /// Tells an agent to go and do something to an entity: walk to the nearest spot within
     /// reach of it, then spend the verb's duration and do it. Refused if the entity's
-    /// type does not offer the verb or no such spot can be reached (in turn-based mode: with
-    /// the action points left). Whether the verb can be done is only seen when it is tried:
+    /// type does not offer the verb or there is no way to such a spot. In turn-based mode the
+    /// agent goes as far as its action points allow, see <see cref="OrderWork"/>. Whether the verb can be done is only seen when it is tried:
     /// then <see cref="Interacted"/> is raised, or <see cref="WorkFailed"/> with the reason.
     /// </summary>
     public OrderResult OrderInteract(Agent agent, Entity target, string verb, Entity? with = null) =>

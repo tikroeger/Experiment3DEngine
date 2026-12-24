@@ -210,6 +210,8 @@ public sealed class WorkOrder
     /// <summary>Units done so far.</summary>
     public int UnitsDone { get; internal set; }
 
+    /// <summary>The way ends before the place of work, because the action points do.</summary>
+    internal bool Short;
     /// <summary>Its effect is happening right now: whatever ends the job meanwhile is not a failure of it.</summary>
     internal bool Completing;
     /// <summary>Why it was ended while <see cref="Completing"/>.</summary>

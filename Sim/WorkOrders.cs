@@ -34,8 +34,9 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Gives an agent a job to do: it walks to the nearest spot it can be done from and does
-    /// it there. In turn-based mode the spot must be within reach of the action points left,
-    /// and an agent already in place must be able to pay for one unit. If refused, the answer says why and nothing has changed.
+    /// it there. In turn-based mode it walks as far as the action points left allow: if that is
+    /// not all the way the job ends there with <see cref="Reason.NotEnoughPoints"/>, to be
+    /// ordered again next turn. An agent already in place must be able to pay for one unit, and one that is not for a step. If refused, the answer says why and nothing has changed.
     /// </summary>
     /// <param name="job">Name of a job registered in <see cref="Jobs"/>.</param>
     /// <param name="target">A cell, a face or an entity.</param>
@@ -104,14 +105,20 @@ public sealed partial class Simulation
         var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
         Int3? cheapest = null;
         int bestCost = int.MaxValue;
-        foreach (var spot in spots)
+        bool taken = false;
+        spots.RemoveAll(spot =>
         {
-            if (!reach.TryGetValue(spot, out int cost) || cost >= bestCost) continue;
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
-            if (IsOccupied(spot, agent)) continue;
-            (cheapest, bestCost) = (spot, cost);
-        }
-        if (cheapest is not { } chosen) return Reason.NotEnoughPoints;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) return true;
+            bool held = IsOccupied(spot, agent);
+            taken |= held;
+            return held;
+        });
+        if (spots.Count == 0) return taken ? Reason.Occupied : Reason.Unreachable;
+        foreach (var spot in spots)
+            if (reach.TryGetValue(spot, out int cost) && cost < bestCost) (cheapest, bestCost) = (spot, cost);
+        // Too far for this turn: towards the nearest.
+        cheapest ??= TurnSearch(start, int.MaxValue, spots, agent.WadeBonus, agent).Reached;
+        if (cheapest is not { } chosen) return Reason.Unreachable;
 
         if (chosen == start)
         {
@@ -120,7 +127,7 @@ public sealed partial class Simulation
             return Reason.None;
         }
         if (PlanTurn(agent, start, chosen, agent.ActionPoints, out var why) is not { } plan) return why;
-        if (plan.Path[^1] != chosen) return Reason.NotEnoughPoints;
+        job.Short = plan.Path[^1] != chosen;
         FollowTurn(agent, plan.Path, plan.Costs);
         return Reason.None;
     }
@@ -233,6 +240,16 @@ public sealed partial class Simulation
         {
             FailWork(agent, Reason.UnknownJob);
             return;
+        }
+        if (job.Short)
+        {
+            // This is as far as the points went. Real time has come since: on it goes.
+            job.Short = false;
+            var spots = new List<Int3>(12);
+            SpotsFor(agent, job, def, spots);
+            var why = InTurns(agent) ? Reason.NotEnoughPoints : WalkToWork(agent, agent.Cell, spots);
+            if (!why.IsNone) FailWork(agent, why);
+            if (!why.IsNone || agent.Path != null) return;
         }
         if (!InPosition(agent, job, def))
         {
