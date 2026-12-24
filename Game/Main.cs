@@ -104,6 +104,11 @@ public partial class Main : Node3D
             else if (arg.StartsWith("--pitch=")) _camera.Pitch = float.Parse(value);
             else if (arg.StartsWith("--zoom=")) { _camera.SizeGoal = float.Parse(value); _camera.Size = _camera.SizeGoal; }
             else if (arg.StartsWith("--look=") && ParseCell(value) is { } look) _camera.Target = new Vector3(look.X, look.Y, look.Z);
+            else if (arg.StartsWith("--shovel=") && ParseCell(value) is { } snowCell)
+            {
+                bool ok = _sim.Agents.Any(a => _sim.OrderShovel(a, snowCell));
+                GD.Print($"shovel {snowCell}: {(ok ? "ordered" : "refused")}");
+            }
             else if (arg.StartsWith("--goto=") && ParseCell(value) is { } cell)
             {
                 int moved = _sim.OrderGroupMove(_sim.Agents, cell);
@@ -187,9 +192,20 @@ public partial class Main : Node3D
             return;
         }
 
-        if (MoveTarget() is not { } goal) return;
         var group = SelectedViews.Select(v => v.Agent).ToList();
         if (group.Count == 0) return;
+
+        // Right-click on snow or sand: the nearest selected character shovels it away.
+        if (!left && _hover is { IsFace: false } hit && IsShovellable(hit.Cell))
+        {
+            var centre = new Vector3(hit.Cell.X + 0.5f, hit.Cell.Y, hit.Cell.Z + 0.5f);
+            bool ordered = SelectedViews.OrderBy(v => v.Position.DistanceSquaredTo(centre))
+                .Any(v => _sim.OrderShovel(v.Agent, hit.Cell));
+            _status = ordered ? "" : "Cannot reach that to shovel it";
+            return;
+        }
+
+        if (MoveTarget() is not { } goal) return;
         int moved = _sim.OrderGroupMove(group, goal);
         _status = moved == group.Count ? "" : moved == 0 ? "No way there" : $"Only {moved} of {group.Count} can get there";
     }
@@ -197,6 +213,12 @@ public partial class Main : Node3D
     private void SelectOnly(AgentView view)
     {
         foreach (var v in _agentViews) v.Selected = v == view;
+    }
+
+    private bool IsShovellable(Int3 cell)
+    {
+        var (mat, amt) = _world.GetFill(cell);
+        return amt > 0 && _world.Materials[mat].Kind == MaterialKind.Granular;
     }
 
     /// <summary>The standable cell an order at the mouse position would go to.</summary>
@@ -418,8 +440,8 @@ public partial class Main : Node3D
             }
             _hud.Text =
                 $"PLAY   {party}  {(_sim.Snowfall > 0 ? "Snowing  " : "")}{_status}\n" +
-                "Click ground: move selected · Click character: select · Shift-click: add/remove · 1–3 select one · G select all · Space centre\n" +
-                "N: snowfall on/off · V: indoor walls low/full\n" +
+                "Click ground: move selected · Right-click snow or sand: shovel it · Click character: select · Shift-click: add/remove\n" +
+                "1–3 select one · G select all · Space centre · N: snowfall on/off · V: indoor walls low/full\n" +
                 $"{camera}\n" +
                 "Tab: edit mode";
             return;

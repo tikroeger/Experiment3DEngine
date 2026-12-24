@@ -236,4 +236,77 @@ public class NavTests
         Assert.False(sim.OrderMove(a, new(5, 5, 5)));
         Assert.False(a.Moving);
     }
+
+    private static long Total(World w, ushort mat)
+    {
+        long sum = 0;
+        foreach (var chunk in w.Chunks.Values)
+            for (int i = 0; i < Chunk.Volume; i++)
+                if (chunk.FillMat[i] == mat) sum += chunk.FillAmt[i];
+        return sum;
+    }
+
+    [Fact]
+    public void ShovellingClearsACellAndThrowsTheSnowBeyondIt()
+    {
+        var w = Floor(16);
+        ushort snow = w.Materials.Id("snow");
+        var target = new Int3(8, 1, 5);
+        w.SetFill(target, snow, 240);
+        var sim = new Simulation(w);
+        var a = sim.Spawn("A", new(3, 1, 5));
+        long before = Total(w, snow);
+
+        Assert.False(Nav.IsStandable(w, target)); // too deep to walk into
+        Assert.True(sim.OrderShovel(a, target));
+        for (int i = 0; i < 60 * 30 && (a.Moving || a.ShovelTarget != null); i++) sim.Step();
+        for (int i = 0; i < 600; i++) sim.Step(); // let the thrown snow settle
+
+        Assert.Null(a.ShovelTarget);
+        Assert.Equal(new Int3(7, 1, 5), a.Cell);            // walked to the near side
+        Assert.Equal((byte)0, w.GetFill(target).Amt);        // cleared
+        Assert.Equal(before, Total(w, snow));                // nothing lost
+        Assert.True(w.GetFill(new Int3(10, 1, 5)).Amt > 0);  // landed two cells beyond
+        Assert.True(Nav.IsStandable(w, target));
+    }
+
+    [Fact]
+    public void ShovelRefusesEmptyCellsAndDoesNotThrowThroughWalls()
+    {
+        var w = Floor(16);
+        ushort snow = w.Materials.Id("snow"), brick = w.Materials.Id("brick");
+        var sim = new Simulation(w);
+        var a = sim.Spawn("A", new(3, 1, 5));
+        Assert.False(sim.OrderShovel(a, new Int3(8, 1, 5)));
+
+        // A wall directly behind the snow: it must land on this side of it.
+        var target = new Int3(8, 1, 5);
+        w.SetFill(target, snow, 90);
+        for (int z = 0; z < 16; z++)
+        for (int y = 1; y <= 3; y++)
+            w.SetFace(new(9, y, z), Axis.X, brick);
+        Assert.True(sim.OrderShovel(a, target));
+        for (int i = 0; i < 60 * 30 && (a.Moving || a.ShovelTarget != null); i++) sim.Step();
+        for (int i = 0; i < 600; i++) sim.Step();
+
+        Assert.Equal((byte)0, w.GetFill(target).Amt);
+        long beyondWall = 0;
+        for (int z = 0; z < 16; z++)
+        for (int x = 9; x < 16; x++)
+            beyondWall += w.GetFill(new Int3(x, 1, z)).Amt;
+        Assert.Equal(0, beyondWall);
+        Assert.Equal(90, Total(w, snow));
+    }
+
+    [Fact]
+    public void MoveOrderCancelsShovelling()
+    {
+        var w = Floor(16);
+        w.SetFill(new(8, 1, 5), w.Materials.Id("snow"), 240);
+        var sim = new Simulation(w);
+        var a = sim.Spawn("A", new(3, 1, 5));
+        sim.OrderShovel(a, new Int3(8, 1, 5));
+        Assert.True(sim.OrderMove(a, new Int3(2, 1, 2)));
+        Assert.Null(a.ShovelTarget);
+    }
 }

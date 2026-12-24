@@ -255,7 +255,12 @@ public sealed class MaterialSim
             if (target.Y > fromY || _world.IsFullSolid(target)) return false;
             var (tMat, tAmt) = _world.GetFill(target);
             if (tAmt > 0 && tMat != mat) return false;
-            _world.SetFill(target, mat, (byte)Math.Min(Full, tAmt + amount));
+            // What does not fit in the cell goes into the one above.
+            int fits = Math.Min(amount, Full - tAmt);
+            _world.SetFill(target, mat, (byte)(tAmt + fits));
+            var over = target + Int3.Up;
+            if (fits < amount && !_world.IsFullSolid(over) && !HasFloor(over) && _world.GetFill(over).Amt == 0)
+                _world.SetFill(over, mat, (byte)(amount - fits));
             return true;
         }
         return false;

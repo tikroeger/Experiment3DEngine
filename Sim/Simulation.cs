@@ -22,6 +22,16 @@ public sealed class Agent
 
     public Int3? Goal { get; internal set; }
     public bool Moving => Path != null;
+
+    /// <summary>How much one scoop of the shovel moves, in 1/255 of a cell.</summary>
+    public int ShovelSize { get; set; } = 90;
+    /// <summary>Seconds per scoop.</summary>
+    public double ShovelSeconds { get; set; } = 0.5;
+
+    /// <summary>The cell being shovelled, if any. The agent walks next to it first.</summary>
+    public Int3? ShovelTarget { get; internal set; }
+    internal double WorkTimer;
+    public bool Shovelling => ShovelTarget != null && !Moving;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
@@ -76,12 +86,19 @@ public sealed class Simulation
     /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
     public bool OrderMove(Agent agent, Int3 goal)
     {
-        // An agent between two cells finishes its current step first.
-        var start = agent.Path != null ? agent.Path[agent.Next] : agent.Cell;
-        var path = Nav.FindPath(World, start, goal);
+        var path = Nav.FindPath(World, RouteStart(agent), goal);
         if (path == null) return false;
+        agent.ShovelTarget = null;
+        Follow(agent, path);
+        return true;
+    }
 
-        agent.Goal = goal;
+    /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
+    private static Int3 RouteStart(Agent agent) => agent.Path != null ? agent.Path[agent.Next] : agent.Cell;
+
+    private static void Follow(Agent agent, List<Int3> path)
+    {
+        agent.Goal = path[^1];
         if (agent.Path != null)
         {
             agent.Path = path;
@@ -92,7 +109,87 @@ public sealed class Simulation
             agent.Path = path;
             agent.Next = 1;
         }
+    }
+
+    private static readonly (int Dx, int Dz)[] Around = { (1, 0), (-1, 0), (0, 1), (0, -1) };
+
+    /// <summary>
+    /// Tells an agent to clear the snow or sand out of a cell: walk to the nearest spot
+    /// beside it, then throw it scoop by scoop two cells further on. Returns false if the
+    /// cell holds nothing to shovel or no spot beside it can be reached.
+    /// </summary>
+    public bool OrderShovel(Agent agent, Int3 target)
+    {
+        var (mat, amt) = World.GetFill(target);
+        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
+
+        var start = RouteStart(agent);
+        List<Int3>? best = null;
+        foreach (var (dx, dz) in Around)
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
+            if (!Nav.IsStandable(World, spot)) continue;
+            if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
+            var path = Nav.FindPath(World, start, spot);
+            if (path != null && (best == null || path.Count < best.Count)) best = path;
+        }
+        if (best == null) return false;
+
+        Follow(agent, best);
+        agent.ShovelTarget = target;
+        agent.WorkTimer = 0;
         return true;
+    }
+
+    private void StepShovel(Agent agent, Int3 target)
+    {
+        int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
+        if (Math.Abs(dx) + Math.Abs(dz) != 1)
+        {
+            agent.ShovelTarget = null; // ended up somewhere else, e.g. the route was cut
+            return;
+        }
+        agent.Facing = Math.Atan2(dx, dz);
+
+        agent.WorkTimer += TickSeconds;
+        if (agent.WorkTimer < agent.ShovelSeconds) return;
+        agent.WorkTimer = 0;
+
+        var (mat, amt) = World.GetFill(target);
+        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular)
+        {
+            agent.ShovelTarget = null;
+            return;
+        }
+
+        int scoop = Math.Min(amt, agent.ShovelSize);
+        if (!Throw(target, dx, dz, mat, scoop))
+        {
+            agent.ShovelTarget = null; // nowhere to put it
+            return;
+        }
+        World.SetFill(target, mat, (byte)(amt - scoop));
+        if (amt == scoop) agent.ShovelTarget = null;
+    }
+
+    /// <summary>Lands a scoop beyond the target: two cells on if the way is clear, else one, else to a side.</summary>
+    private bool Throw(Int3 from, int dx, int dz, ushort mat, int amount)
+    {
+        (int, int, int)[] tries = { (dx, dz, 2), (dx, dz, 1), (dz, dx, 1), (-dz, -dx, 1) };
+        foreach (var (tx, tz, reach) in tries)
+        {
+            var c = from;
+            bool clear = true;
+            for (int i = 0; i < reach && clear; i++)
+            {
+                var n = new Int3(c.X + tx, c.Y, c.Z + tz);
+                clear = !World.WallBetween(c, n) && !World.IsFullSolid(n);
+                c = n;
+            }
+            if (clear && Materials.Deposit(c.X, c.Z, from.Y + 1, mat, amount)) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -117,6 +214,7 @@ public sealed class Simulation
 
     public void Stop(Agent agent)
     {
+        agent.ShovelTarget = null;
         if (agent.Path == null) return;
         // Finish the step in progress so the agent ends on a cell centre.
         agent.Path = new List<Int3> { agent.Path[agent.Next] };
@@ -127,7 +225,11 @@ public sealed class Simulation
     public void Step()
     {
         Tick++;
-        foreach (var agent in _agents) StepAgent(agent);
+        foreach (var agent in _agents)
+        {
+            StepAgent(agent);
+            if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
+        }
         if (Tick % MaterialInterval != 0) return;
 
         if (Snowfall > 0 && World.Materials.TryId("snow", out ushort snow))
