@@ -238,7 +238,9 @@ public sealed class ThermalSim
                 bool passes = def.Kind == MaterialKind.Liquid && def.Evaporate == null && def.Melt == null;
                 if (!passes)
                 {
-                    ConvertInOneGo(c, stepsNum, stepsDen);
+                    _world.BeginChange();
+                    try { Convert(c, stepsNum, stepsDen, openSky: true); }
+                    finally { _world.EndChange(); }
                     return true;
                 }
             }
@@ -298,7 +300,12 @@ public sealed class ThermalSim
 
     private int Delta(Int3 p) => _cursor.Find(p)?.Temp is { } temp ? temp[World.LocalIndex(p)] : 0;
 
-    public void Step() => _world.InOneGo(StepAll);
+    public void Step()
+    {
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+    }
 
     private void StepAll()
     {
@@ -424,13 +431,10 @@ public sealed class ThermalSim
     /// </summary>
     public bool ApplyPhaseChange(Int3 c)
     {
-        bool more = false;
-        _world.InOneGo(() => more = Convert(c, 1, 1, openSky: false));
-        return more;
+        _world.BeginChange();
+        try { return Convert(c, 1, 1, openSky: false); }
+        finally { _world.EndChange(); }
     }
-
-    private void ConvertInOneGo(Int3 c, long stepsNum, long stepsDen) =>
-        _world.InOneGo(() => Convert(c, stepsNum, stepsDen, openSky: true));
 
     private bool Convert(Int3 c, long stepsNum, long stepsDen, bool openSky)
     {

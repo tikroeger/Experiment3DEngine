@@ -262,7 +262,12 @@ public sealed class GasSim
         return false;
     }
 
-    public void Step() => _world.InOneGo(StepAll);
+    public void Step()
+    {
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+    }
 
     private void StepAll()
     {

@@ -41,8 +41,9 @@ public sealed partial class NetworkSim
         if (_pending != null) LoadPendingState();
         Tick++;
         if (_segCount == 0 && _nodes.Count == 0) return;
-        if (_world == null) StepAll();
-        else _world.InOneGo(StepAll);
+        _world?.BeginChange();
+        try { StepAll(); }
+        finally { _world?.EndChange(); }
     }
 
     private void StepAll()

@@ -607,7 +607,12 @@ public sealed partial class Simulation
     }
 
     /// <summary>One step of weather and of snow, sand and water settling. Its cell events are raised when it is complete.</summary>
-    private void StepMaterials() => World.InOneGo(StepMaterialsNow);
+    private void StepMaterials()
+    {
+        World.BeginChange();
+        try { StepMaterialsNow(); }
+        finally { World.EndChange(); }
+    }
 
     private void StepMaterialsNow()
     {

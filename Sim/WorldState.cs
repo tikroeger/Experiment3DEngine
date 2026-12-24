@@ -173,13 +173,17 @@ public sealed partial class World
     /// </summary>
     internal void InOneGo(Action changes)
     {
-        _holding++;
+        BeginChange();
         try { changes(); }
-        finally
-        {
-            _holding--;
-            if (_holding == 0) RaiseHeld();
-        }
+        finally { EndChange(); }
+    }
+
+    /// <summary><see cref="InOneGo"/> without a delegate, for what runs every step. <see cref="EndChange"/> has to follow, also after an exception.</summary>
+    internal void BeginChange() => _holding++;
+
+    internal void EndChange()
+    {
+        if (--_holding == 0 && _held.Count > 0) RaiseHeld();
     }
 
     /// <summary>All of them, also if a handler throws: that comes out at the end. If one loads a file, the rest are void.</summary>
