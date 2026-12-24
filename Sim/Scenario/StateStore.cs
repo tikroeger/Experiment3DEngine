@@ -171,8 +171,8 @@ public sealed class StateStore
 
     // ---- tags ----
 
-    /// <summary>Gives an agent a tag ("party", "caught"). Returns whether it was new.</summary>
-    public bool Tag(Agent agent, string tag) => SetTag(agent.Id, tag, true);
+    /// <summary>Gives an agent a tag ("party", "caught"). Returns whether it was new; false also for an agent that has left the simulation.</summary>
+    public bool Tag(Agent agent, string tag) => !agent.Gone && SetTag(agent.Id, tag, true);
     public bool Untag(Agent agent, string tag) => SetTag(agent.Id, tag, false);
 
     internal bool SetTag(int agent, string tag, bool on)
@@ -187,6 +187,11 @@ public sealed class StateStore
         else if (!_tags.TryGetValue(tag, out var set) || !set.Remove(agent)) return false;
         _s.Post(new ScenarioEvent(ScenarioEventKind.Tag, tag, agent, on ? 1 : 0, on ? 0 : 1));
         return true;
+    }
+
+    internal void Forget(int agent)
+    {
+        foreach (var set in _tags.Values) set.Remove(agent);
     }
 
     internal bool IsTagged(int agent, string tag) => _tags.TryGetValue(tag, out var set) && set.Contains(agent);

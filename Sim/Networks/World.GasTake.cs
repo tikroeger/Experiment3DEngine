@@ -16,7 +16,7 @@ public sealed partial class World
         if (removed == 0) return 0;
         WriteGas(layer, i, layer.Amt[i] - removed * GasScale);
         GasVersion++;
-        GasChanged?.Invoke(p);
+        Tell(CellEvent.Gas, p);
         return removed;
     }
 }

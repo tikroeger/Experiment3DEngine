@@ -296,7 +296,7 @@ public class ScenarioHandlerTests
         byte[] file = ScenarioKit.Saved(donor.World);
         var twin = Wired(populate: false, (_, _) => { });
         WorldSerializer.LoadInto(twin.World, new MemoryStream(file));
-        byte[] block = Block(twin);
+        byte[] block = Block(twin), whole = ScenarioKit.Saved(twin.World);
 
         var done = new List<string>();
         foreach (string kind in EveryHandler)
@@ -350,6 +350,9 @@ public class ScenarioHandlerTests
                 if (turns && i % 3 == 0 && sim.Mode == TimeMode.TurnBased && sim.ActiveAgent != null && !sim.ActionInProgress) Do(() => sim.EndTurn());
                 if (sim.Agents.Count >= 2 && !turns) ScenarioSaveTests.Play(sim, turns: false);
                 else sim.Step();
+                // A file loaded in a handler ends the step, so no later system saw it; and then all of the world is the file.
+                if (loaded) Assert.True(whole.AsSpan().SequenceEqual(ScenarioKit.Saved(sim.World)), $"after a load inside '{kind}' the world is not what the file says");
+                Check();
             }
         }
         var never = EveryHandler.Except(done).Except(["Loaded"]).ToList();
@@ -501,9 +504,7 @@ public class ScenarioHandlerTests
         var donor = ScenarioSaveTests.Build(populate: true);
         for (int i = 0; i < 300; i++) ScenarioSaveTests.Play(donor, turns: false);
         byte[] now = Block(donor);
-        // With nothing waiting, version 2 differs by one empty list just before the (empty) lists of events and allowances.
-        Assert.Equal(new byte[12], now[^12..]);
-        byte[] old = [.. now[..^12], .. new byte[8]];
+        byte[] old = ScenarioLeavingTests.Older(donor, now, 1);
         var world = new World(MaterialTable.CreateDefault());
         world.AttachState(Scenario.StateKey, 1, w => w.Write(old), (_, _) => () => { });
         var target = ScenarioSaveTests.Build(populate: false);

@@ -60,9 +60,8 @@ public sealed partial class IceSim
     private long _tick;
     /// <summary>Goes up when a load replaces everything, so that work under way when a handler loaded a file stops.</summary>
     private int _generation;
-    /// <summary>Whether the cell just looked at has changed the world, and so may have run a handler.</summary>
+    /// <summary>Whether the step has changed the world at the cell just looked at.</summary>
     private bool _edited;
-    private int _nesting;
     /// <summary>The weather as it was when all cells were last looked at for it; null if that is still to be done.</summary>
     private (int Ambient, bool Acts)? _seen;
 
@@ -75,8 +74,9 @@ public sealed partial class IceSim
         _agents = agents;
         FindLiquids();
         _lookedWith = _knownTable;
-        world.Changed += OnChanged;
-        world.TemperatureChanged += Wake;
+        // These all only take note, for the next step: they may run in the middle of a change of the world.
+        world.ChangedNow += OnChanged;
+        world.TemperatureChangedNow += Wake;
         world.Entities.BlockingChanged += OnBlockingChanged;
         thermal.TableChanged += FindLiquids;
         world.Reloaded += OnReloaded;
@@ -95,7 +95,7 @@ public sealed partial class IceSim
     public event Action<Int3, int>? Broke;
 
     /// <summary>Cells the next step will look at; 0 means that nothing is freezing or thawing.</summary>
-    public int AwakeCount => _active.Count + _cracks.Count + _broken.Count;
+    public int AwakeCount => _active.Count + _cracks.Count + _due.Count;
     /// <summary>Goes up whenever ice changes; lets a view know when to look again.</summary>
     public long Version { get; private set; }
     /// <summary>Units of liquid that have frozen so far.</summary>
@@ -189,7 +189,11 @@ public sealed partial class IceSim
     private void ForgetOldLiquids()
     {
         foreach (var (key, lid) in _lids.ToArray())
-            if (IceOf(lid.Liquid) == 0) SetLid(key, lid.Liquid, 0);
+        {
+            if (IceOf(lid.Liquid) != 0) continue;
+            SetLid(key, lid.Liquid, 0);
+            _materials.Wake(CellKey.Unpack(key)); // it may flow now
+        }
         foreach (var (key, sheet) in _sheets.ToArray())
         {
             if (IceOf(sheet.Liquid) != 0) continue;
@@ -336,13 +340,19 @@ public sealed partial class IceSim
 
     internal void Step()
     {
-        FindLiquids();
         int generation = _generation;
-        foreach (var (key, units) in _broken.ToArray())
-        {
-            Tell(key, units);
-            if (generation != _generation) return;
-        }
+        TellDue(); // what a handler that threw, or a save in the middle, has left
+        if (generation != _generation) return;
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+        // If a handler of a cell event has loaded a file, what is due is the file's, and for the next step.
+        if (generation == _generation) TellDue();
+    }
+
+    private void StepAll()
+    {
+        FindLiquids();
         if (_lookedWith != _knownTable)
         {
             // New to the table since the last step, and may be lying about in the cold already.
@@ -359,16 +369,13 @@ public sealed partial class IceSim
             Array.Sort(cells);
             foreach (long key in cells)
             {
-                // Crossed off one at a time, and one that changed the world only after another
-                // look: a save taken by a handler holds all that is still to come.
+                // One that changed the world gets another look, since that may have woken it anew.
                 _edited = false;
-                bool more = StepCell(key, CellKey.Unpack(key));
-                if (generation != _generation) return;
-                if (!more && !_edited) _active.Remove(key);
+                if (!StepCell(key, CellKey.Unpack(key)) && !_edited) _active.Remove(key);
             }
         }
-        if (_cracks.Count > 0 || _agents().Count > 0) Load(generation);
-        if (generation == _generation && AwakeCount == 0) _tick = 0;
+        if (_cracks.Count > 0 || _agents().Count > 0) Load();
+        if (_active.Count + _cracks.Count == 0) _tick = 0;
     }
 
     /// <summary>
@@ -505,10 +512,9 @@ public sealed partial class IceSim
         int moved = Math.Min(amt, 255 - belowAmt);
         long belowKey = CellKey.Pack(below);
         int lid = _lids.TryGetValue(belowKey, out var l) ? l.Units : 0;
-        int generation = _generation;
         SetLid(belowKey, liquid, lid + moved);
         SetFill(below, liquid, (byte)(belowAmt + moved));
-        if (generation == _generation && _world.GetFill(c) == (ice, amt)) SetFill(c, ice, (byte)(amt - moved)); // unless a handler was there first
+        SetFill(c, ice, (byte)(amt - moved));
         return true;
     }
 
@@ -568,12 +574,13 @@ public sealed partial class IceSim
     private readonly SortedDictionary<long, (int Count, Agent First)> _load = new();
 
     /// <summary>Ice under more people than it carries holds for a moment and then gives way.</summary>
-    private void Load(int generation)
+    private void Load()
     {
         var agents = _agents();
         _load.Clear();
         for (int i = 0; i < agents.Count; i++)
         {
+            if (agents[i].TakenOut) continue; // holds no cell, as for navigation and construction
             if (!_world.IceUnder(agents[i].Cell, out var cell, out int thickness, out _) || thickness is < CarriesGrains or int.MaxValue) continue;
             long key = CellKey.Pack(cell);
             _load[key] = _load.TryGetValue(key, out var l) ? (l.Count + 1, l.First) : (1, agents[i]);
@@ -582,11 +589,10 @@ public sealed partial class IceSim
 
         foreach (long key in _cracks.Keys.ToArray())
             if (!_load.ContainsKey(key)) _cracks.Remove(key);
-        foreach (var (key, load) in _load.ToArray())
+        foreach (var (key, load) in _load)
         {
-            var cell = CellKey.Unpack(key);
-            // Looked at afresh: a handler may have changed the ice, or moved who stood on it.
-            if (!_world.IceUnder(load.First.Cell, out var now, out int thickness, out int bears) || now != cell || thickness >= (long)bears * load.Count)
+            // Looked at afresh: ice that gave way just now may have been part of this.
+            if (!_world.IceUnder(load.First.Cell, out var now, out int thickness, out int bears) || CellKey.Pack(now) != key || thickness >= (long)bears * load.Count)
             {
                 _cracks.Remove(key);
                 continue;
@@ -595,19 +601,13 @@ public sealed partial class IceSim
             if (held + 1 < CrackSteps)
             {
                 _cracks[key] = held + 1;
-                if (held == 0 && Cracking is { } cracking)
-                {
-                    _nesting++;
-                    try { cracking(cell, load.First); }
-                    finally { _nesting--; }
-                }
+                if (held == 0) _due.Enqueue((key, 0, load.First.Id, 1));
             }
             else
             {
                 _cracks.Remove(key);
-                Break(cell);
+                BreakIce(now);
             }
-            if (generation != _generation) return;
         }
     }
 
@@ -617,8 +617,19 @@ public sealed partial class IceSim
     /// </summary>
     public int Break(Int3 cell)
     {
-        if (_nesting >= MaxNesting || !InRange(cell)) return 0;
+        if (_depth >= MaxNesting || !InRange(cell)) return 0;
         FindLiquids();
+        int units, generation = _generation;
+        _world.BeginChange();
+        try { units = BreakIce(cell); }
+        finally { _world.EndChange(); }
+        if (generation == _generation) TellDue();
+        return units;
+    }
+
+    /// <summary>Only within a change of the world.</summary>
+    private int BreakIce(Int3 cell)
+    {
         var (mat, amt) = _world.GetFill(cell);
         long key = CellKey.Pack(cell);
         ushort liquid = LiquidOf(mat);
@@ -626,22 +637,55 @@ public sealed partial class IceSim
         if (amt > 0 && liquid != 0 && !_world.OnFirmGround(cell)) units = amt;
         else if (_lids.TryGetValue(key, out var lid)) (liquid, units) = (lid.Liquid, lid.Units);
         else return 0;
-        int generation = _generation;
-        // Written down before the world tells of it: a save or a throw in between must not lose it.
-        _broken.Add((key, units));
         Thaw(key, cell, liquid, mat, amt, 0, units);
-        if (generation == _generation) Tell(key, units);
+        _due.Enqueue((key, units, -1, _depth + 1));
         return units;
     }
 
-    /// <summary>Ice that has given way and of which <see cref="Broke"/> has not told yet.</summary>
-    private readonly List<(long Key, int Units)> _broken = new();
+    // ---- telling ----
 
-    private void Tell(long key, int units)
+    /// <summary>
+    /// What is still to be told, in order: <see cref="Broke"/> with its units, or, with 0 units,
+    /// <see cref="Cracking"/> under an agent. A step is one change of the world, so its events
+    /// wait here until all of it is done. The list is in the save; what a handler that throws has
+    /// cut short is told at the start of the next step. Depth is how many of these events it came
+    /// about inside of, and is not saved.
+    /// </summary>
+    private readonly Queue<(long Key, int Units, int Agent, int Depth)> _due = new();
+    private bool _telling;
+    private int _depth;
+
+    /// <summary>Not in the middle of a change of the world, nor inside itself: what a handler breaks is told after what was due before it.</summary>
+    private void TellDue()
     {
-        if (!_broken.Remove((key, units)) || Broke is not { } broke) return;
-        _nesting++;
-        try { broke(CellKey.Unpack(key), units); }
-        finally { _nesting--; }
+        if (_telling || !_world.IsWhole) return;
+        int generation = _generation;
+        _telling = true;
+        try
+        {
+            while (_due.TryDequeue(out var due))
+            {
+                _depth = due.Depth;
+                var cell = CellKey.Unpack(due.Key);
+                if (due.Units > 0) Broke?.Invoke(cell, due.Units);
+                else if (OnCrack(due.Key, due.Agent) is { } agent) Cracking?.Invoke(cell, agent);
+                if (generation != _generation) return;
+                _depth = 0;
+            }
+        }
+        finally
+        {
+            _telling = false;
+            _depth = 0;
+        }
+    }
+
+    /// <summary>The agent, if they still stand on that cracking ice: a handler before may have moved them.</summary>
+    private Agent? OnCrack(long key, int id)
+    {
+        if (!_cracks.ContainsKey(key)) return null;
+        foreach (var agent in _agents())
+            if (agent.Id == id) return !agent.TakenOut && _world.IceUnder(agent.Cell, out var cell, out _, out _) && CellKey.Pack(cell) == key ? agent : null;
+        return null;
     }
 }

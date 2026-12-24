@@ -6,14 +6,16 @@ namespace Sim.Scenarios;
 /// zones it left come first, then those it entered, each by zone name. An agent seen for
 /// the first time enters the zones it stands in. A zone that is added, replaced or
 /// removed is compared with what was there before, so an agent standing where a zone
-/// appears enters it and one standing where a zone goes leaves it.
+/// appears enters it and one standing where a zone goes leaves it. An agent that has left
+/// the simulation leaves its zones too, first of all: rules hear of it (<c>count(zone)</c>
+/// is lower now), with nobody as the event's agent; <see cref="Left"/>, which would have to
+/// name one, is not raised. One that is only taken out (<see cref="Simulation.TakeOut"/>) stays where it is.
 /// </summary>
 public sealed class ZoneWatch
 {
     private readonly Scenario _s;
     private readonly World _world;
-    private Int3[] _last = [];
-    private bool[] _known = [];
+    private List<(int Id, Int3 Cell)> _last = new(); // where each agent was at the last look, by id
     /// <summary>A zone as it was when the agents were last looked at.</summary>
     internal sealed record Seen(string Name, IReadOnlyList<Box3> Boxes, Zone? Zone)
     {
@@ -78,14 +80,14 @@ public sealed class ZoneWatch
         return false;
     }
 
-    private void Enter(Zone zone, Agent agent)
+    private void Enter(Zone zone, int agent)
     {
-        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionEnter, zone.Name, agent.Id), zone);
+        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionEnter, zone.Name, agent), zone);
     }
 
-    private void Leave(Zone zone, Agent agent)
+    private void Leave(Zone zone, int agent)
     {
-        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionLeave, zone.Name, agent.Id), zone);
+        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionLeave, zone.Name, agent), zone);
     }
 
     internal void Tell(in ScenarioEvent e, Zone? zone)
@@ -118,7 +120,7 @@ public sealed class ZoneWatch
     /// <summary>Forgets every agent and zone it has seen, as before the first step.</summary>
     internal void Reset()
     {
-        Array.Clear(_known);
+        _last = new();
         _gone.Clear();
         _seen = new();
         _seenList = null;
@@ -128,32 +130,28 @@ public sealed class ZoneWatch
     {
         var zones = _world.Zones.All;
         var agents = _s.Sim.Agents;
+        ForgetLeft(agents);
         if (!ReferenceEquals(zones, _seenList))
         {
-            ZonesChanged(zones, agents);
+            ZonesChanged(zones);
             _seenList = zones;
         }
 
-        if (agents.Count > _last.Length)
-        {
-            Array.Resize(ref _last, Math.Max(agents.Count, _last.Length * 2));
-            Array.Resize(ref _known, _last.Length);
-        }
+        // Both lists are by id, and everybody in _last is there: the two run side by side.
         for (int i = 0; i < agents.Count; i++)
         {
-            var agent = agents[i];
-            var cell = agent.Cell;
-            if (!_known[i])
+            int agent = agents[i].Id;
+            var cell = agents[i].Cell;
+            if (i >= _last.Count || _last[i].Id != agent)
             {
-                _known[i] = true;
-                _last[i] = cell;
+                _last.Insert(i, (agent, cell));
                 for (int z = 0; z < zones.Count; z++)
                     if (zones[z].Contains(cell)) Enter(zones[z], agent);
                 continue;
             }
-            var old = _last[i];
+            var old = _last[i].Cell;
             if (cell == old) continue;
-            _last[i] = cell;
+            _last[i] = (agent, cell);
             // Only zones near where it was or is can be concerned; in order of name, as everywhere.
             if (!ReferenceEquals(_indexed, zones)) BuildIndex(zones);
             _near.Clear();
@@ -175,6 +173,25 @@ public sealed class ZoneWatch
             }
             for (int n = 0; n < _entered.Count; n++) Enter(zones[_entered[n]], agent);
         }
+    }
+
+    /// <summary>Whoever has left the simulation leaves the zones it was last seen in.</summary>
+    private void ForgetLeft(IReadOnlyList<Agent> agents)
+    {
+        int kept = 0;
+        for (int i = 0, a = 0; i < _last.Count; i++)
+        {
+            var (id, cell) = _last[i];
+            while (a < agents.Count && agents[a].Id < id) a++;
+            if (a < agents.Count && agents[a].Id == id)
+            {
+                _last[kept++] = _last[i];
+                continue;
+            }
+            for (int z = 0; z < _seen.Count; z++)
+                if (_seen[z].Contains(cell)) Leave(_seen[z].AsZone, id);
+        }
+        if (kept < _last.Count) _last.RemoveRange(kept, _last.Count - kept);
     }
 
     // Zones by the 8 x 8 columns their bounds touch, so that a moving agent is tested against
@@ -213,11 +230,10 @@ public sealed class ZoneWatch
     }
 
     /// <summary>Both lists are by name. Agents already known, where they were last seen, leave and enter what changed under them.</summary>
-    private void ZonesChanged(IReadOnlyList<Zone> now, IReadOnlyList<Agent> agents)
+    private void ZonesChanged(IReadOnlyList<Zone> now)
     {
         var before = _seen;
         var next = new List<Seen>(now.Count);
-        int known = Math.Min(agents.Count, _known.Length);
         int i = 0, j = 0;
         while (i < before.Count || j < now.Count)
         {
@@ -226,12 +242,11 @@ public sealed class ZoneWatch
             Zone? cur = order >= 0 ? now[j++] : null;
             if (cur != null) next.Add(new Seen(cur.Name, cur.Boxes, cur));
             if (old != null && cur != null && old.Is(cur)) continue;
-            for (int a = 0; a < known; a++)
+            foreach (var (agent, cell) in _last)
             {
-                if (!_known[a]) continue;
-                bool was = old != null && old.Contains(_last[a]), isIn = cur != null && cur.Contains(_last[a]);
-                if (was && !isIn) Leave(old!.AsZone, agents[a]);
-                else if (!was && isIn) Enter(cur!, agents[a]);
+                bool was = old != null && old.Contains(cell), isIn = cur != null && cur.Contains(cell);
+                if (was && !isIn) Leave(old!.AsZone, agent);
+                else if (!was && isIn) Enter(cur!, agent);
             }
         }
         _seen = next;
@@ -239,13 +254,11 @@ public sealed class ZoneWatch
 
     internal void Write(BinaryWriter w)
     {
-        int count = _known.Length;
-        while (count > 0 && !_known[count - 1]) count--;
-        w.Write(count);
-        for (int i = 0; i < count; i++)
+        w.Write(_last.Count);
+        foreach (var (id, cell) in _last)
         {
-            w.Write(_known[i]);
-            w.Write(_last[i].X); w.Write(_last[i].Y); w.Write(_last[i].Z);
+            w.Write(id);
+            w.Write(cell.X); w.Write(cell.Y); w.Write(cell.Z);
         }
         w.Write(_seen.Count);
         foreach (var zone in _seen)
@@ -285,11 +298,10 @@ public sealed class ZoneWatch
         }
     }
 
-    internal void Restore(bool[] known, Int3[] last, List<Seen> seen, List<Seen> gone)
+    internal void Restore(List<(int Id, Int3 Cell)> last, List<Seen> seen, List<Seen> gone)
     {
         _gone.Clear();
         foreach (var zone in gone) _gone[zone.Name] = zone;
-        _known = known;
         _last = last;
         _seen = seen;
         _seenList = null;
@@ -400,7 +412,7 @@ public sealed class ProbeSet
         if (!_listening)
         {
             _listening = true;
-            _world.Changed += OnCellChanged;
+            _world.ChangedNow += OnCellChanged; // only takes note
             _world.Reloaded += RebuildAll;
             _world.Zones.Changed += OnZoneChanged;
         }
