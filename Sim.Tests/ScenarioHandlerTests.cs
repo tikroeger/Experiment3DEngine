@@ -296,7 +296,7 @@ public class ScenarioHandlerTests
         byte[] file = ScenarioKit.Saved(donor.World);
         var twin = Wired(populate: false, (_, _) => { });
         WorldSerializer.LoadInto(twin.World, new MemoryStream(file));
-        byte[] block = Block(twin);
+        byte[] block = Block(twin), whole = ScenarioKit.Saved(twin.World);
 
         var done = new List<string>();
         foreach (string kind in EveryHandler)
@@ -350,6 +350,9 @@ public class ScenarioHandlerTests
                 if (turns && i % 3 == 0 && sim.Mode == TimeMode.TurnBased && sim.ActiveAgent != null && !sim.ActionInProgress) Do(() => sim.EndTurn());
                 if (sim.Agents.Count >= 2 && !turns) ScenarioSaveTests.Play(sim, turns: false);
                 else sim.Step();
+                // A file loaded in a handler ends the step, so no later system saw it; and then all of the world is the file.
+                if (loaded) Assert.True(whole.AsSpan().SequenceEqual(ScenarioKit.Saved(sim.World)), $"after a load inside '{kind}' the world is not what the file says");
+                Check();
             }
         }
         var never = EveryHandler.Except(done).Except(["Loaded"]).ToList();
@@ -465,6 +468,48 @@ public class ScenarioHandlerTests
         Assert.True(turns > 0);
         Assert.Throws<InvalidOperationException>(() => sim.Step());
         sim.Step();
+    }
+
+    /// <summary>
+    /// A rule on a repeating timer that lets time pass: the first wait fires everything on its way, and what
+    /// those set off by waiting again draws on one allowance. However long the wait, the step ends quickly.
+    /// </summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(600)]
+    [InlineData(3600)]
+    [InlineData(18000)]
+    [InlineData(216000)]
+    public void ALongWaitInsideARuleOnATimerEndsQuickly(int ticks)
+    {
+        var sim = ScenarioKit.Flat();
+        var sc = sim.Scenario;
+        long calls = 0;
+        sc.RegisterAction("wait", (_, _, _) => { calls++; sc.Clock.Advance(ticks); });
+        sc.LoadJson("""{ "timers":[{"name":"t","after":"1s","every":"1s","start":true}], "triggers":[{"name":"doze","on":{"timer":"t"},"do":[{"call":"wait"}]}] }""");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 61; i++) sim.Step();
+        // The outside event, the timers of its one wait, and at most the limit of what those set off.
+        Assert.InRange(calls, 2, 1 + ticks / 60 + sc.MaxEventsPerStep);
+        Assert.True(ticks < 3600 || sc.Overflows > 0);
+        Assert.True(sc.Overflows <= calls, $"{sc.Overflows} overflows for {calls} calls: counted per wait, not per timer");
+        Assert.True(watch.Elapsed.TotalSeconds < 5, $"{watch.Elapsed.TotalSeconds:0.0} s");
+        Assert.Equal(0, sc.QueueCount);
+    }
+
+    /// <summary>A block as version 1 wrote it (no zones kept for waiting events, nothing shared between allowances) still loads.</summary>
+    [Fact]
+    public void ABlockOfVersionOneStillLoads()
+    {
+        var donor = ScenarioSaveTests.Build(populate: true);
+        for (int i = 0; i < 300; i++) ScenarioSaveTests.Play(donor, turns: false);
+        byte[] now = Block(donor);
+        byte[] old = ScenarioLeavingTests.Older(donor, now, 1);
+        var world = new World(MaterialTable.CreateDefault());
+        world.AttachState(Scenario.StateKey, 1, w => w.Write(old), (_, _) => () => { });
+        var target = ScenarioSaveTests.Build(populate: false);
+        WorldSerializer.LoadInto(target.World, new MemoryStream(ScenarioKit.Saved(world)));
+        Assert.Equal(now, Block(target));
     }
 
     /// <summary>What goes over the limit is not only counted: the rule that did it is named.</summary>

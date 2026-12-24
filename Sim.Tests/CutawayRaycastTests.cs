@@ -78,10 +78,8 @@ public class CutawayRaycastTests
         var cut = Cutaway.Around(w, new(4, 1, 4));
         int hits = 0;
         Shoot(10);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Shoot(1000);
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
-        Assert.Equal(2 * 1010, hits);
+        Assert.Equal(2 * 10, hits);
+        Assert.Equal(0, Allocations.Of(() => Shoot(1000)));
 
         void Shoot(int count)
         {

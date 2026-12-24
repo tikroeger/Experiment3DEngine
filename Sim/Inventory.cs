@@ -66,14 +66,19 @@ public sealed partial class EntityStore
     public double ContentWeight(Entity container) => WeightOf(container) - container.Def.Weight;
 
     /// <summary>Could the agent take the entity in hand: is it carriable, is a slot free, is it not too heavy?</summary>
-    public bool CanCarry(Agent agent, Entity e)
+    public bool CanCarry(Agent agent, Entity e) => WhyNotCarry(agent, e).IsNone;
+
+    /// <summary>What keeps an agent from taking an entity in hand; <see cref="Reason.None"/> if nothing does.</summary>
+    public Reason WhyNotCarry(Agent agent, Entity e)
     {
-        if (e.Store != this || !e.Def.Carriable) return false;
-        if (e.Placement == EntityPlacement.Held && e.HolderId == agent.Id) return true;
-        if (HeldBy(agent).Count >= agent.CarrySlots) return false;
+        if (e.Store != this) return Reason.TargetGone;
+        if (agent.Gone) return Reason.AgentAway;
+        if (!e.Def.Carriable) return Reason.NotCarriable;
+        if (e.Placement == EntityPlacement.Held && e.HolderId == agent.Id) return Reason.None;
+        if (HeldBy(agent).Count >= agent.CarrySlots) return Reason.HandsFull;
         // Taking something out of a bag one already carries adds no weight.
         double extra = CarrierOf(e) == agent.Id ? 0 : WeightOf(e);
-        return CarriedWeight(agent) + extra <= agent.CarryCapacity + 1e-9;
+        return CarriedWeight(agent) + extra <= agent.CarryCapacity + 1e-9 ? Reason.None : Reason.TooHeavy;
     }
 
     /// <summary>Could the entity go into the container: slot free, not too heavy, and not into itself?</summary>
@@ -107,6 +112,15 @@ public sealed partial class EntityStore
         for (var box = ContainerOf(e); box != null && depth++ < MaxNesting; box = ContainerOf(box))
             if (box.Def.Openable && !box.IsOpen) return false;
         return true;
+    }
+
+    /// <summary>What keeps one from getting at an entity in containers: the innermost that is shut is locked, or merely shut.</summary>
+    internal Reason ShutAround(Entity e)
+    {
+        int depth = 0;
+        for (var box = ContainerOf(e); box != null && depth++ < MaxNesting; box = ContainerOf(box))
+            if (box.Def.Openable && !box.IsOpen) return box.IsLocked ? Reason.Locked : Reason.Shut;
+        return Reason.None;
     }
 
     /// <summary>Is an entity somewhere inside a container, however deep?</summary>

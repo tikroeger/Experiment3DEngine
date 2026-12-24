@@ -277,7 +277,7 @@ public class EntitySaveTests
             case 530: sim.OrderMove(b, new(6, 1, 13)); break;
             case 600: sim.OrderInteract(b, E(6), VerbNames.Take); break;
             case 680: sim.EndTurn(); break;
-            case 690: sim.OrderInteract(a, E(7), VerbNames.Toggle); break; // too far for one turn: refused
+            case 690: sim.OrderInteract(a, E(7), VerbNames.Toggle); break; // too far for one turn: part of the way
             case 700: sim.OrderMove(a, new(17, 1, 12)); break;
             case 790: sim.EndTurn(); break;
             case 800: sim.OrderShovel(b, new(5, 1, 16)); break;

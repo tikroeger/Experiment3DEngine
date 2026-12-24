@@ -152,7 +152,7 @@ public sealed class TriggerAction
             case ActionKind.Progress: if (s.Objectives.Find(Target) is { } p) s.Objectives.SetProgress(p, p.Progress + Value); break;
             case ActionKind.NextStage: s.Objectives.NextStage(); break;
             case ActionKind.GoToStage: s.Objectives.GoToStage(Target); break;
-            case ActionKind.Tag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, true); break;
+            case ActionKind.Tag: if (s.EventAgent is { } a) s.State.Tag(a, Target); break;
             case ActionKind.Untag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, false); break;
             case ActionKind.Call: s.CallAction(Target, Text); break;
             case ActionKind.SetEntity:
@@ -228,6 +228,9 @@ public sealed class Trigger
     public long ReadyAt { get; internal set; }
     internal long Sequence;
 
+    // How many events that rules listen for it has posted for one cause (see Scenario.LastOverflow). Not saved.
+    internal long FedStamp = -1, Fed;
+
     internal void Problems(INames names, List<string> into, string where)
     {
         if (Scenario.NameProblem(Name, "trigger") is { } name) into.Add($"{where}: {name}");
@@ -257,6 +260,24 @@ public sealed class TriggerSet
     private readonly int[] _perKind = new int[Enum.GetValues<ScenarioEventKind>().Length];
 
     internal bool ListensFor(ScenarioEventKind kind) => _perKind[(int)kind] > 0;
+
+    /// <summary>Is there a trigger that an event of this kind and name could set off?</summary>
+    internal bool AnyoneListensFor(in ScenarioEvent e)
+    {
+        if (_perKind[(int)e.Kind] == 0) return false;
+        if (_indexStale) Reindex();
+        return _any[(int)e.Kind] is { Count: > 0 } || (e.Name != null && _named.ContainsKey((e.Kind, e.Name)));
+    }
+
+    /// <summary>The trigger that has posted most of what rules listen for, for one cause; the given one if none has.</summary>
+    internal Trigger BusiestFor(long stamp, Trigger otherwise)
+    {
+        var best = otherwise;
+        long most = otherwise.FedStamp == stamp ? otherwise.Fed : 0;
+        foreach (var t in _all)
+            if (t.FedStamp == stamp && t.Fed > most) { best = t; most = t.Fed; }
+        return best;
+    }
 
     internal TriggerSet(Scenario s) => _s = s;
 
