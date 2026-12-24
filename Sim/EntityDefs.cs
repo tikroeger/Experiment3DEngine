@@ -153,6 +153,12 @@ public sealed record EntityDef(string Name)
     /// <summary>How much of it there is to burn, in the units of a material (a full block has 255).</summary>
     public int FuelUnits { get; init; } = 255;
 
+    /// <summary>
+    /// From which strength of an explosion on things of this type are told of by
+    /// <see cref="HazardSim.EntityBlasted"/>, so that the game can break or throw them. Null, the default: never.
+    /// </summary>
+    public int? FeelsBlast { get; init; }
+
     public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
 
     /// <summary>Free-form values shared by every entity of the type. Read through <see cref="Entity.Get"/>.</summary>
@@ -181,6 +187,8 @@ public sealed class EntityDefTable
     public int Count => _defs.Count;
     /// <summary>All types in the order they were added.</summary>
     public IReadOnlyList<EntityDef> All => _defs;
+    /// <summary>Is there a type with <see cref="EntityDef.FeelsBlast"/>?</summary>
+    internal bool AnyFeelsBlast { get; private set; }
     public EntityDef this[string name] => _byName[name];
 
     public EntityDef Add(EntityDef def)
@@ -190,6 +198,7 @@ public sealed class EntityDefTable
         if (def.Size.X < 1 || def.Size.Y < 1 || def.Size.Z < 1)
             throw new ArgumentException($"Entity type '{def.Name}' has an empty size");
         _defs.Add(def);
+        AnyFeelsBlast |= def.FeelsBlast != null;
         _byName[def.Name] = def;
         return def;
     }

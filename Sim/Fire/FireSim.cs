@@ -323,16 +323,21 @@ public sealed partial class FireSim
     /// </summary>
     public HeatExposure ExposureAt(Int3 cell)
     {
+        var source = cell;
+        return new HeatExposure(_world.GetTemperature(cell), FlamesAt(cell, ref source));
+    }
+
+    /// <summary>The number of things that burn with a flame in a cell or bordering on it. If there are any, <paramref name="source"/> is where the first of them is.</summary>
+    internal int FlamesAt(Int3 cell, ref Int3 source)
+    {
+        if (_flames.Count == 0 || !InRange(cell) || !IsNearFire(cell)) return 0;
         int flames = 0;
-        if (_flames.Count > 0)
-        {
-            var found = RentTargets();
-            Exposed(cell, found, neighbours: true);
-            foreach (var t in found)
-                if (FireAt(t) is { Choked: false }) flames++;
-            ReturnTargets(found);
-        }
-        return new HeatExposure(_world.GetTemperature(cell), flames);
+        var found = RentTargets();
+        Exposed(cell, found, neighbours: true);
+        foreach (var t in found)
+            if (FireAt(t) is { Choked: false } info && flames++ == 0) source = info.Cell;
+        ReturnTargets(found);
+        return flames;
     }
 
     /// <summary>What an agent is exposed to: the hotter of the two cells its body is in, and the flames at either.</summary>

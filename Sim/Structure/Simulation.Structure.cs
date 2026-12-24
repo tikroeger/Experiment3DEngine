@@ -21,6 +21,8 @@ public sealed partial class Simulation
     private StructureSim CreateStructure()
     {
         var structure = new StructureSim(World) { CellOccupied = BodyIn };
+        structure.BlastSpread = centre => _hazards?.Blast(structure, centre);
+        structure.CameDown = (from, size) => _hazards?.CameDown(from, size);
         AddEngineSystem(StructureSim.StateKey, StepPhase.AfterWorld, 0, rank: 0, _ => structure.Step());
         return structure;
     }
