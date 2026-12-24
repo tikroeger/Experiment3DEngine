@@ -166,7 +166,8 @@ public class ScenarioReviewTests
         var s = ScenarioKit.Flat(); var sc = s.Scenario;
         sc.LoadJson("""{ "clock":{"rate":3600,"time":"06:00"}, "timers":[{"name":"b","at":"07:00","every":"05:00","daily":true}] }""");
         var at = new List<string>(); sc.Timers.Fired += _ => at.Add($"{sc.Clock.Day} {sc.Clock.TimeText}");
-        sc.Clock.Advance(60 * 40);
+        // (One tick short of 22:00 on the second day, which is due the moment the clock shows it.)
+        sc.Clock.Advance(60 * 40 - 1);
         Assert.Equal("1 07:00,1 12:00,1 17:00,1 22:00,2 07:00,2 12:00,2 17:00", string.Join(",", at));
     }
     // 8

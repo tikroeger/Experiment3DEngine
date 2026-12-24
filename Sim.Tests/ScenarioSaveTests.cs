@@ -201,7 +201,7 @@ public class ScenarioSaveTests
         b.State.CounterChanged += (_, _, _) => changes++;
         b.Objectives.Changed += (_, _, _) => changes++;
         WorldSerializer.LoadInto(resumed.World, new MemoryStream(ScenarioKit.Saved(first.World)));
-        Assert.Equal((0, 0), (loaded, changes)); // Loaded comes with the first thing the scenario does after the load
+        Assert.Equal((1, 0), (loaded, changes)); // Loaded comes when the whole file is in place
         Assert.Empty(log);
 
         // Everything a UI reads is right at once, before any step.

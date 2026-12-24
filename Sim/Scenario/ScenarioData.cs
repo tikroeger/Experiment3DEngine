@@ -53,9 +53,20 @@ internal sealed class ScenarioReader(Scenario s)
             Err(where, $"must be an object, not {Kind(e)}");
             return false;
         }
+        int index = 0;
         foreach (var p in e.EnumerateObject())
+        {
             if (Array.IndexOf(allowed, p.Name) < 0)
                 Err(where, $"unknown entry '{p.Name}' (known: {string.Join(", ", allowed)})");
+            // The same entry again would quietly replace the first.
+            int before = 0;
+            foreach (var q in e.EnumerateObject())
+            {
+                if (before++ >= index) break;
+                if (q.NameEquals(p.Name)) { Err(where, $"'{p.Name}' is written twice"); break; }
+            }
+            index++;
+        }
         return true;
     }
 
@@ -92,7 +103,12 @@ internal sealed class ScenarioReader(Scenario s)
     {
         if (!obj.TryGetProperty(key, out var v)) return null;
         string? text = v.ValueKind == JsonValueKind.String ? v.GetString() : v.ValueKind == JsonValueKind.Number ? v.GetRawText() : null;
-        if (text != null && ScenarioClock.TryParseDuration(text, out long ticks)) return ticks;
+        if (text != null && ScenarioClock.TryParseDuration(text, out long ticks))
+        {
+            if (ticks <= ScenarioClock.MaxDuration) return ticks;
+            Err(where, $"'{key}' is longer than any game (the most is {ScenarioClock.MaxDuration / (3600L * ScenarioClock.TicksPerSecond)}h)");
+            return null;
+        }
         Err(where, $"'{key}' must be a length of time such as 30, \"30s\", \"5m\" or \"00:20\" (a whole number of 1/60 s)");
         return null;
     }
@@ -147,6 +163,16 @@ internal sealed class ScenarioReader(Scenario s)
 
     public void Load(string json)
     {
+        try { Read(json); }
+        catch (InvalidOperationException)
+        {
+            // (The JSON reader's way of saying that a text holds half a character.)
+            throw new ScenarioDataException(["a name or text in the description is not proper text (half of a two-part character)"]);
+        }
+    }
+
+    private void Read(string json)
+    {
         JsonDocument doc;
         try
         {
@@ -192,9 +218,9 @@ internal sealed class ScenarioReader(Scenario s)
             // Everything checked out: add it. Nothing below can fail.
             if (s.LoadPending)
             {
-                // Rules set up after a load: where the clock stands and how fast it runs is the save's business.
-                if (clock.Day != null || clock.Time != null)
-                    s.Clock.StartClockTicks = (((clock.Day ?? 1) - 1) * s.Clock.DaySeconds + (clock.Time ?? 0)) * ScenarioClock.TicksPerSecond;
+                // Rules set up after a load: where the clock stands and how fast it runs is the save's
+                // business. What is written here is what a new game starts with.
+                s.Clock.Declare(clock.Rate, clock.HasDayLength ? clock.DaySeconds : null, clock.Day, clock.Time);
             }
             else
             {
@@ -229,6 +255,7 @@ internal sealed class ScenarioReader(Scenario s)
         {
             string where = $"{section}.{p.Name}";
             if (p.Name.Length == 0) { Err(where, "a name is missing"); continue; }
+            if (Scenario.NameProblem(p.Name, "state value") is { } problem) { Err(section, problem); continue; }
             if (ConditionParser.IsReserved(p.Name)) { Err(where, $"'{p.Name}' is a built-in name of conditions; choose another"); continue; }
             var existing = s.State.KindOf(p.Name) ?? (_kinds.TryGetValue(p.Name, out var k) ? k : null);
             if (existing != null && (existing != kind || _kinds.ContainsKey(p.Name)))
@@ -266,7 +293,8 @@ internal sealed class ScenarioReader(Scenario s)
 
     private ClockData ReadClock(JsonElement root)
     {
-        var data = new ClockData { DaySeconds = s.Clock.DaySeconds };
+        // (After a load the clock is the save's; what is written here is then what a new game starts with.)
+        var data = new ClockData { DaySeconds = s.LoadPending ? s.Clock.DeclaredDaySeconds : s.Clock.DaySeconds };
         if (!root.TryGetProperty("clock", out var c)) return data;
         const string where = "clock";
         if (!IsObject(c, where, "rate", "dayLength", "day", "time")) return data;
@@ -282,10 +310,12 @@ internal sealed class ScenarioReader(Scenario s)
         if (Duration(c, "dayLength", where) is { } length)
         {
             if (length <= 0 || length % ScenarioClock.TicksPerSecond != 0) Err(where, "'dayLength' must be a positive number of whole seconds");
+            else if (length / ScenarioClock.TicksPerSecond > ScenarioClock.MaxDaySeconds) Err(where, $"'dayLength' can be {ScenarioClock.MaxDaySeconds / 3600}h at most");
             else { data.DaySeconds = length / ScenarioClock.TicksPerSecond; data.HasDayLength = true; }
         }
         data.Day = Int(c, "day", where);
         if (data.Day < 1) { Err(where, "'day' starts at 1"); data.Day = null; }
+        if (data.Day > ScenarioClock.MaxDay) { Err(where, $"'day' can be {ScenarioClock.MaxDay} at most"); data.Day = null; }
         data.Time = Time(c, "time", where);
         if (data.Time >= data.DaySeconds) { Err(where, "'time' is beyond the length of a day"); data.Time = null; }
         return data;
@@ -297,7 +327,7 @@ internal sealed class ScenarioReader(Scenario s)
         string? name = Str(e, "name", where, required: true), zone = Str(e, "zone", where, required: true), test = Str(e, "test", where, required: true);
         string? material = Str(e, "material", where);
         long limit = Int(e, "limit", where) ?? 0;
-        if (name == "") Err(where, "a probe needs a name");
+        if (name != null && Scenario.NameProblem(name, "probe") is { } problem) Err(where, problem);
         if (zone != null && !Names.Has(NameKind.Zone, zone)) Err($"{where}.zone", $"unknown zone '{zone}'");
         if (test != null && !Names.Has(NameKind.Evaluator, test))
             Err($"{where}.test", $"unknown cell test '{test}' (registered: {string.Join(", ", s.Probes.Evaluators)})");
@@ -336,7 +366,8 @@ internal sealed class ScenarioReader(Scenario s)
     {
         if (!IsObject(e, where, "name", "title", "advanceWhen", "failWhen")) return null;
         string? name = Str(e, "name", where, required: true);
-        if (name is "" or "next") Err(where, name == "" ? "a stage needs a name" : "a stage cannot be called 'next'");
+        if (name == "next") Err(where, "a stage cannot be called 'next'");
+        else if (name != null && Scenario.NameProblem(name, "stage") is { } problem) Err(where, problem);
         var stage = new Stage(name ?? "") { Title = Str(e, "title", where) ?? "", AdvanceWhen = Cond(e, "advanceWhen", where), FailWhen = Cond(e, "failWhen", where) };
         return name == null ? null : stage;
     }
@@ -411,7 +442,8 @@ internal sealed class ScenarioReader(Scenario s)
             Priority = (int)(priority ?? 0),
             StartEnabled = Bool(e, "enabled", where) ?? true,
         };
-        if (name == "") Err(where, "a trigger needs a name");
+        if (name != null && Scenario.NameProblem(name, "trigger") is { } badName) Err(where, badName);
+        else if (trigger.Cooldown < 0) Err(where, "'cooldown' cannot be negative");
         return name == null || on == null ? null : trigger;
     }
 
@@ -477,6 +509,12 @@ internal sealed class ScenarioReader(Scenario s)
                     if (string.IsNullOrEmpty(what) == string.IsNullOrEmpty(verb))
                     {
                         Err(where, "'entity' goes with either 'state' (a state value, \"placement\" or \"removed\") or 'used' (a verb somebody did to it)");
+                        return null;
+                    }
+                    // (Name and key are written as one, "door.open" or "door:use"; the last mark divides them.)
+                    if ((what ?? verb)!.AsSpan().IndexOfAny('.', ':') >= 0)
+                    {
+                        Err(where, "a state value or verb of an entity cannot contain '.' or ':'");
                         return null;
                     }
                     name = string.IsNullOrEmpty(verb) ? name + "." + what : name + ":" + verb;
@@ -589,6 +627,7 @@ internal sealed class ScenarioReader(Scenario s)
                 return StateOf(e, "state", where) is { } state ? TriggerAction.Objective(target, state) : null;
             case "progress": return TriggerAction.Progress(target, Int(e, "by", where) ?? 1);
             case "stage": return target == "next" ? TriggerAction.NextStage() : TriggerAction.GoToStage(target);
+            case "tag" or "untag" when Scenario.NameProblem(target, "tag") is { } problem: Err(where, problem); return null;
             case "tag": return TriggerAction.Tag(target);
             case "untag": return TriggerAction.Untag(target);
             case "call": return TriggerAction.Call(target, Str(e, "arg", where));
@@ -741,14 +780,14 @@ internal static class ScenarioWriter
         string key = ScenarioReader.SourceKey(on.Kind);
         if (on.Kind == ScenarioEventKind.Entity && on.Name != null)
         {
-            int colon = on.Name.LastIndexOf(':');
-            if (colon >= 0)
+            int colon = on.Name.LastIndexOf(':'), dot = on.Name.LastIndexOf('.');
+            if (colon > dot)
             {
                 w.WriteString(key, on.Name[..colon]);
                 w.WriteString("used", on.Name[(colon + 1)..]);
+                if (on.Test == ValueTest.Becomes) w.WriteNumber("becomes", on.Value);
                 return;
             }
-            int dot = on.Name.LastIndexOf('.');
             w.WriteString(key, on.Name[..dot]);
             w.WriteString("state", on.Name[(dot + 1)..]);
             if (on.Test == ValueTest.Becomes && on.Name.EndsWith(".placement", StringComparison.Ordinal))

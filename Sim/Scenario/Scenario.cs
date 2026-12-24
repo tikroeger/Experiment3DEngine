@@ -52,6 +52,8 @@ internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objec
 internal interface INames
 {
     bool Has(NameKind kind, string name);
+    /// <summary>A condition reads the state of entities: their changes have to be noticed even if no rule listens for them.</summary>
+    void UsesEntities();
 }
 
 internal sealed class NameScope(INames parent) : INames
@@ -59,6 +61,7 @@ internal sealed class NameScope(INames parent) : INames
     private readonly HashSet<(NameKind, string)> _own = new();
     public bool Add(NameKind kind, string name) => _own.Add((kind, name));
     public bool Has(NameKind kind, string name) => _own.Contains((kind, name)) || parent.Has(kind, name);
+    public void UsesEntities() => parent.UsesEntities();
 }
 
 /// <summary>
@@ -72,26 +75,60 @@ internal sealed class NameScope(INames parent) : INames
 /// Events are never handled inside the call that caused them: they queue, and the queue
 /// is emptied in order — at the end of the scenario's part of a simulation step, or at
 /// once when something happens between steps. A trigger whose action sets off another
-/// trigger therefore queues it. At most <see cref="MaxEventsPerStep"/> events are handled
-/// per step; the rest are dropped and counted in <see cref="Overflows"/>.
+/// trigger therefore queues it.
 ///
-/// The same holds for everything the scenario tells a game: every event of its parts
+/// What happens outside the rules (an agent enters a zone, a timer comes due, the game
+/// raises an event) is always handled, however much of it there is. What rules and
+/// listeners cause in turn is limited: one such outside event may set off at most
+/// <see cref="MaxEventsPerStep"/> further events, all its consequences counted together.
+/// Beyond that they are dropped, counted in <see cref="Overflows"/>, and
+/// <see cref="LastOverflow"/> names the rule that ran over. Rules are data, and a level
+/// author's mistake (two rules that set each other off) should cost one bounded step and
+/// leave a note, not end the game; so this drops where code that loops would throw.
+///
+/// The same queue carries everything the scenario tells a game: every event of its parts
 /// (<see cref="StateStore.FlagChanged"/>, <see cref="TimerSet.Fired"/>,
 /// <see cref="ZoneWatch.Entered"/>, <see cref="ObjectiveSet.Changed"/> and the rest) is
-/// raised from the queue, in the order things happened, when all state is in place. A
-/// handler may therefore do anything — change what it is told about, start the timer
-/// that just fired, reopen the objective, add rules, remove zones, save, load — and what
-/// that causes waits its turn in the queue and counts against the same limit. If a
-/// handler throws, the exception reaches the caller (of the step, or of whatever was
-/// called between steps); the events still waiting are handled the next time.
+/// raised from it, in the order things happened, when all state is in place. A listener
+/// may therefore do anything — change what it is told about, start the timer that just
+/// fired, reopen the objective, add rules, remove zones, save, load — and what that
+/// causes waits its turn. Rules run whatever listeners do: if a listener, a registered
+/// action, condition or cell test throws, everything else is still handled, and the first
+/// such exception then reaches the caller (of the step, or of what was called between
+/// steps). Events that are waiting are part of a save, and so is how far the handling of
+/// the current one has got: a save made inside a listener continues where it was.
 /// </summary>
 public sealed partial class Scenario : INames
 {
-    private readonly Queue<(ScenarioEvent Event, object? Subject)> _queue = new();
+    /// <summary>An event that waits, or is being handled.</summary>
+    internal struct Waiting
+    {
+        public ScenarioEvent Event;
+        /// <summary>The timer, zone or objective it is about, if known (after a load it is looked up by name).</summary>
+        public object? Subject;
+        /// <summary>The outside event it follows from: an index into the allowances.</summary>
+        public int Root;
+        /// <summary>0 for an event not begun. From a save made while it was being handled: 1 listeners to EventRaised have heard it, 2 its part's listeners too, 3 the triggers were under way.</summary>
+        public byte Resume;
+        public string? ResumeTrigger;
+        public int ResumePriority, ResumeAction;
+        public long ResumeSequence;
+    }
+
+    internal const int ActionEvaluate = -1, ActionAfter = int.MaxValue;
+
+    private readonly Queue<Waiting> _queue = new();
+    // What each outside event may still set off (see MaxEventsPerStep); -1 once it has run over and that was noted.
+    private readonly List<int> _roots = new();
+    private Waiting _now;
+    private bool _handling, _settling, _loading, _constructing = true;
+    private byte _phase;
+    private Trigger? _cursor;
+    private int _cursorAction, _burstEpoch;
+    private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _thrown;
     private readonly Dictionary<string, Action<Scenario, ScenarioEvent, string?>> _actions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<Scenario, ScenarioEvent, string?, bool>> _conditions = new(StringComparer.Ordinal);
     private bool _busy;
-    private int _budget;
 
     public Scenario(Simulation sim)
     {
@@ -104,16 +141,17 @@ public sealed partial class Scenario : INames
         Triggers = new TriggerSet(this);
         Objectives = new ObjectiveSet(this);
 
-        // What the simulation and the world do while a file is put in place is the load's doing, not play.
-        sim.TurnStarted += a => { if (!_reloaded) Post(new ScenarioEvent(ScenarioEventKind.TurnStart, "", a.Id)); };
-        sim.TurnEnded += a => { if (!_reloaded) Post(new ScenarioEvent(ScenarioEventKind.TurnEnd, "", a.Id)); };
+        sim.TurnStarted += a => Post(new ScenarioEvent(ScenarioEventKind.TurnStart, "", a.Id));
+        sim.TurnEnded += a => Post(new ScenarioEvent(ScenarioEventKind.TurnEnd, "", a.Id));
         sim.RoundStarted += OnRoundStarted;
-        sim.ModeChanged += m => { if (!_reloaded) Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0)); };
+        sim.ModeChanged += m => Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
         AttachSave();
         AttachEntities();
         sim.World.Reloaded += ResetRun;
+        sim.World.Loaded += OnWorldLoaded;
         sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.Elapsed));
         sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
+        _constructing = false;
     }
 
     /// <summary>
@@ -135,10 +173,16 @@ public sealed partial class Scenario : INames
     public TriggerSet Triggers { get; }
     public ObjectiveSet Objectives { get; }
 
-    /// <summary>The most events handled in one step (or in one burst between steps). What is left then is dropped.</summary>
+    /// <summary>
+    /// The most events one outside event may set off through rules and listeners, all its
+    /// consequences together. What goes beyond is dropped. Events from outside the rules
+    /// are not limited.
+    /// </summary>
     public int MaxEventsPerStep { get; set; } = 1000;
-    /// <summary>Events dropped because a step ran into <see cref="MaxEventsPerStep"/>: a sign of rules that set each other off without end.</summary>
+    /// <summary>Events dropped because rules ran over <see cref="MaxEventsPerStep"/>: a sign of rules that set each other off without end.</summary>
     public long Overflows { get; internal set; }
+    /// <summary>Who ran over the limit the last time, and with what; null if it never happened. Not saved.</summary>
+    public string? LastOverflow { get; private set; }
 
     public ScenarioOutcome Outcome { get; internal set; }
     /// <summary>Why the scenario was won or lost, as given to <see cref="Resolve"/>.</summary>
@@ -168,7 +212,7 @@ public sealed partial class Scenario : INames
     /// "lever-pulled") into its rules.
     /// </summary>
     public void Raise(string name, Agent? agent = null, long value = 0, string? text = null) =>
-        Post(new ScenarioEvent(ScenarioEventKind.Game, name, agent?.Id ?? -1, value, 0, text));
+        Post(new ScenarioEvent(ScenarioEventKind.Game, name ?? "", agent?.Id ?? -1, value, 0, text));
 
     /// <summary>Ends the scenario. Only the first call counts.</summary>
     public void Resolve(ScenarioOutcome outcome, string reason = "")
@@ -197,6 +241,46 @@ public sealed partial class Scenario : INames
         if (_actions.TryGetValue(name, out var action)) action(this, Current, arg);
     }
 
+    private bool _entityConditions;
+    void INames.UsesEntities() => _entityConditions = true;
+
+    /// <summary>The longest name of anything in a scenario.</summary>
+    public const int MaxNameLength = 200;
+
+    /// <summary>What is wrong with a name, or null: it must not be empty, too long, or text that cannot be written to a file.</summary>
+    internal static string? NameProblem(string? name, string what)
+    {
+        if (string.IsNullOrEmpty(name)) return $"a {what} needs a name";
+        if (name.Length > MaxNameLength) return $"the name of a {what} can have {MaxNameLength} characters at most";
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (char.IsHighSurrogate(name[i]) && i + 1 < name.Length && char.IsLowSurrogate(name[i + 1])) i++;
+            else if (char.IsSurrogate(name[i])) return $"the name of a {what} is not proper text";
+        }
+        return null;
+    }
+
+    /// <summary>Remembers the first exception of code that is not the scenario's, to hand it on when everything is handled.</summary>
+    internal void Caught(Exception x) => _thrown ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(x);
+
+    /// <summary>A condition's answer; one that throws counts as not holding.</summary>
+    internal bool Holds(Condition condition)
+    {
+        try { return condition.Holds(this); }
+        catch (Exception x)
+        {
+            Caught(x);
+            return false;
+        }
+    }
+
+    /// <summary>Where the handling of the current event's triggers has got to; part of a save made at this point.</summary>
+    internal void Cursor(Trigger? trigger, int action)
+    {
+        _cursor = trigger;
+        _cursorAction = action;
+    }
+
     internal bool CallCondition(string name, string? arg) => _conditions.TryGetValue(name, out var test) && test(this, Current, arg);
 
     /// <summary>Does an agent carry a tag? "team:N" is a tag every agent of team N has.</summary>
@@ -209,10 +293,11 @@ public sealed partial class Scenario : INames
 
     bool INames.Has(NameKind kind, string name) => kind switch
     {
-        NameKind.Flag => State.HasFlag(name),
-        NameKind.Counter => State.HasCounter(name),
-        NameKind.Text => State.HasText(name),
-        NameKind.Zone => Sim.World.Zones.TryGet(name, out _),
+        NameKind.Flag => State.IsDeclared(name, StateKind.Flag),
+        NameKind.Counter => State.IsDeclared(name, StateKind.Counter),
+        NameKind.Text => State.IsDeclared(name, StateKind.Text),
+        // After a load the world is the save's: a zone may have gone in play, and the rules about it are set up all the same.
+        NameKind.Zone => _loadPending || Sim.World.Zones.Has(name),
         NameKind.Probe => Probes.Find(name) != null,
         NameKind.Timer => Timers.Find(name) is { FromSave: false },
         NameKind.Trigger => Triggers.Find(name) != null,
@@ -230,57 +315,126 @@ public sealed partial class Scenario : INames
     internal bool Begin()
     {
         if (_busy) return false;
-        if (_reloaded) TellReloaded();
         _busy = true;
-        _budget = MaxEventsPerStep;
+        _burstEpoch = Epoch;
         return true;
     }
 
     internal void End(bool own)
     {
         if (!own) return;
-        try { Drain(); }
-        finally { _busy = false; }
+        try
+        {
+            // After a load nothing is handled before the first step: rules may still be on their way.
+            // And what was begun before a load has no business with what was loaded.
+            if (Epoch == _burstEpoch && !_loadPending) Drain();
+        }
+        finally
+        {
+            _busy = false;
+            if (_queue.Count == 0) _roots.Clear();
+        }
+        if (_thrown is { } thrown)
+        {
+            _thrown = null;
+            thrown.Throw();
+        }
     }
 
     internal void Post(in ScenarioEvent e, object? subject = null)
     {
-        _queue.Enqueue((e, subject));
-        if (_busy) return;
+        // While a file is put in place whatever happens is the load's doing, not play.
+        if (_loading) return;
+        int root;
+        if ((_handling || _settling) && _now.Root >= 0 && _now.Root < _roots.Count)
+        {
+            // Set off by a rule or a listener: it counts against what its cause may set off.
+            root = _now.Root;
+            if (_roots[root] <= 0)
+            {
+                Overflows++;
+                if (_roots[root] == 0)
+                {
+                    _roots[root] = -1;
+                    string who = _settling ? "the stages" : _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+                    LastOverflow = $"{who} went over the limit of {MaxEventsPerStep} events that one cause may set off; dropped from {e.Kind} '{e.Name}' on";
+                }
+                return;
+            }
+            _roots[root]--;
+        }
+        else
+        {
+            root = _roots.Count;
+            _roots.Add(MaxEventsPerStep);
+        }
+        _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
+        if (_busy || _loadPending) return;
         End(Begin());
     }
 
     private void Drain()
     {
+        int epoch = Epoch;
         try
         {
+            bool more;
             do
             {
                 while (_queue.Count > 0)
                 {
-                    if (_budget <= 0)
-                    {
-                        Overflows += _queue.Count;
-                        _queue.Clear();
-                        return;
-                    }
-                    _budget--;
-                    var (e, subject) = _queue.Dequeue();
-                    Current = e;
-                    Version++;
-                    // A handler that loads a save replaces what this event was about: the rest of it is dropped.
-                    int epoch = Epoch;
-                    EventRaised?.Invoke(e);
-                    if (epoch == Epoch) Tell(e, subject);
-                    if (epoch != Epoch) continue;
-                    Objectives.OnEvent(e);
-                    Triggers.Dispatch(e);
+                    _now = _queue.Dequeue();
+                    Handle(epoch);
+                    // A load inside a listener: what was loaded waits for the next step, as after any load.
+                    if (epoch != Epoch) return;
                 }
+                _handling = false;
                 Current = NoEvent;
+                _settling = true;
+                more = Objectives.Settle(epoch);
+                _settling = false;
+                if (epoch != Epoch) return;
             }
-            while (Objectives.Settle());
+            while (more);
         }
-        finally { Current = NoEvent; }
+        finally
+        {
+            _handling = _settling = false;
+            _cursor = null;
+            Current = NoEvent;
+        }
+    }
+
+    private void Handle(int epoch)
+    {
+        var e = _now.Event;
+        Current = e;
+        _handling = true;
+        _cursor = null;
+        Version++;
+        int from = _now.Resume;
+        if (from < 1)
+        {
+            _phase = 0;
+            try { EventRaised?.Invoke(e); }
+            catch (Exception x) { Caught(x); }
+            if (epoch != Epoch) return;
+        }
+        if (from < 2)
+        {
+            _phase = 1;
+            try { Tell(e, _now.Subject); }
+            catch (Exception x) { Caught(x); }
+            if (epoch != Epoch) return;
+        }
+        if (from < 3)
+        {
+            _phase = 2;
+            Objectives.OnEvent(e);
+        }
+        _phase = 3;
+        Triggers.Dispatch(_now, epoch);
+        if (epoch == Epoch) _handling = false;
     }
 
     /// <summary>Raises the event of the part an event belongs to.</summary>
@@ -289,9 +443,10 @@ public sealed partial class Scenario : INames
         switch (e.Kind)
         {
             case ScenarioEventKind.Flag: case ScenarioEventKind.Counter: case ScenarioEventKind.Text: State.Tell(e); break;
-            case ScenarioEventKind.Timer: Timers.Tell((ScenarioTimer)subject!); break;
-            case ScenarioEventKind.RegionEnter: case ScenarioEventKind.RegionLeave: Zones.Tell(e, (Zone)subject!); break;
-            case ScenarioEventKind.Objective: case ScenarioEventKind.Progress: case ScenarioEventKind.Stage: Objectives.Tell(e, subject); break;
+            case ScenarioEventKind.Timer: if ((subject as ScenarioTimer ?? Timers.Find(e.Name)) is { } timer) Timers.Tell(timer); break;
+            case ScenarioEventKind.RegionEnter: case ScenarioEventKind.RegionLeave: Zones.Tell(e, subject as Zone); break;
+            case ScenarioEventKind.Objective: case ScenarioEventKind.Progress: if ((subject as Objective ?? Objectives.Find(e.Name)) is { } o) Objectives.Tell(e, o); break;
+            case ScenarioEventKind.Stage: Objectives.Tell(e, null); break;
             case ScenarioEventKind.Outcome: Resolved?.Invoke(Outcome, OutcomeReason); break;
         }
     }
@@ -307,12 +462,15 @@ public sealed partial class Scenario : INames
     internal void Step(int elapsed)
     {
         if (_loadPending) FinishLoad();
-        if (_reloaded) TellReloaded();
+        // What waited for the rules after a load (events from the save, and what has happened since) comes first.
+        if (_queue.Count > 0) End(Begin());
+        // While the world settles between rounds several ticks pass at once: each moment at
+        // which a timer is due is handled by itself, as it would be tick by tick.
+        if (elapsed > 1 && !Clock.Paused) Clock.Advance(elapsed);
         bool own = Begin();
         try
         {
             if (elapsed == 1 && !Clock.Paused) Clock.TickOnce();
-            else if (elapsed > 1 && !Clock.Paused) Clock.Advance(elapsed);
             Zones.Track();
             Probes.Update();
         }
@@ -329,7 +487,7 @@ public sealed partial class Scenario : INames
 
     private void OnRoundStarted(int round)
     {
-        if (_reloaded) return;
+        if (_loading) return;
         bool own = Begin();
         try
         {

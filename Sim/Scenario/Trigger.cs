@@ -49,7 +49,8 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
 
     internal bool Passes(in ScenarioEvent e) => Test switch
     {
-        ValueTest.Becomes => e.Value == Value,
+        // (A probe also reports when only the number of its cells changed.)
+        ValueTest.Becomes => e.Value == Value && (e.Kind != ScenarioEventKind.Probe || e.Old != e.Value),
         ValueTest.RisesTo => e.Old < Value && e.Value >= Value,
         ValueTest.FallsTo => e.Old > Value && e.Value <= Value,
         _ => true,
@@ -229,8 +230,9 @@ public sealed class Trigger
 
     internal void Problems(INames names, List<string> into, string where)
     {
-        if (string.IsNullOrEmpty(Name)) into.Add($"{where}: a trigger needs a name");
+        if (Scenario.NameProblem(Name, "trigger") is { } name) into.Add($"{where}: {name}");
         if (MaxFires < 0 || Cooldown < 0) into.Add($"{where}: 'max' and 'cooldown' cannot be negative");
+        if (Cooldown > ScenarioClock.MaxDuration) into.Add($"{where}: 'cooldown' is longer than any game");
         if (On.Name != null && TriggerSource.NameKindOf(On.Kind) is { } kind && !names.Has(kind, On.Name))
             into.Add($"{where}.on: unknown {kind.ToString().ToLowerInvariant()} '{On.Name}'");
         for (int i = 0; i < Do.Count; i++)
@@ -327,13 +329,15 @@ public sealed class TriggerSet
         foreach (var t in _all) (t.Enabled, t.Fired, t.ReadyAt) = (t.StartEnabled, 0, 0);
     }
 
-    internal void Dispatch(in ScenarioEvent e)
+    internal void Dispatch(in Scenario.Waiting waiting, int epoch)
     {
-        int epoch = _s.Epoch;
+        var e = waiting.Event;
         if (_indexStale) Reindex();
         var any = _any[(int)e.Kind];
         List<Trigger>? named = null;
         if (e.Name != null) _named.TryGetValue((e.Kind, e.Name), out named);
+        // From a save made while this event's triggers were under way: go on where that was.
+        bool resuming = waiting.Resume == 3 && waiting.ResumeTrigger != null;
         int i = 0, j = 0, anyCount = any?.Count ?? 0, namedCount = named?.Count ?? 0;
         while (i < anyCount || j < namedCount)
         {
@@ -346,22 +350,56 @@ public sealed class TriggerSet
                 if (a.Priority > b.Priority || (a.Priority == b.Priority && a.Sequence < b.Sequence)) { t = a; i++; }
                 else { t = b; j++; }
             }
-            Try(t, e);
-            if (epoch != _s.Epoch) return; // an action loaded a save: this event belongs to what was replaced
+            if (resuming)
+            {
+                if (t.Name == waiting.ResumeTrigger)
+                {
+                    resuming = false;
+                    if (waiting.ResumeAction == Scenario.ActionEvaluate) Try(t, e, epoch);
+                    else if (waiting.ResumeAction != Scenario.ActionAfter) Run(t, waiting.ResumeAction, e, epoch);
+                }
+                else if (t.Priority > waiting.ResumePriority || (t.Priority == waiting.ResumePriority && t.Sequence < waiting.ResumeSequence)) continue; // had its turn
+                else
+                {
+                    resuming = false; // the one it stopped at is not defined any more
+                    Try(t, e, epoch);
+                }
+            }
+            else Try(t, e, epoch);
+            if (epoch != _s.Epoch) return; // a save was loaded: this event belongs to what was replaced
         }
+        _s.Cursor(null, 0);
     }
 
-    private void Try(Trigger t, in ScenarioEvent e)
+    private void Try(Trigger t, in ScenarioEvent e, int epoch)
     {
         if (!t.Enabled || (t.MaxFires > 0 && t.Fired >= t.MaxFires)) return;
         long now = _s.Clock.Ticks;
         if (now < t.ReadyAt || !t.On.Passes(e)) return;
-        if (t.If != null && !t.If.Holds(_s)) return;
+        _s.Cursor(t, Scenario.ActionEvaluate);
+        if (t.If != null)
+        {
+            bool holds = _s.Holds(t.If);
+            if (epoch != _s.Epoch || !holds) return;
+        }
         t.Fired++;
         t.ReadyAt = now + t.Cooldown;
+        Run(t, 0, e, epoch);
+    }
+
+    /// <summary>The actions of a trigger that has fired, from one of them on. One that throws does not cost the others their turn.</summary>
+    private void Run(Trigger t, int from, in ScenarioEvent e, int epoch)
+    {
         var actions = t.Do;
-        int epoch = _s.Epoch;
-        for (int a = 0; a < actions.Count && epoch == _s.Epoch; a++) actions[a].Run(_s);
-        if (epoch == _s.Epoch) Fired?.Invoke(t, e);
+        for (int a = from; a < actions.Count; a++)
+        {
+            _s.Cursor(t, a);
+            try { actions[a].Run(_s); }
+            catch (Exception x) { _s.Caught(x); }
+            if (epoch != _s.Epoch) return;
+        }
+        _s.Cursor(t, Scenario.ActionAfter);
+        try { Fired?.Invoke(t, e); }
+        catch (Exception x) { _s.Caught(x); }
     }
 }

@@ -123,7 +123,7 @@ public sealed class ObjectiveSet
 
     internal static void Problems(Objective o, INames names, List<string> into, string where)
     {
-        if (string.IsNullOrEmpty(o.Name)) into.Add($"{where}: an objective needs a name");
+        if (Scenario.NameProblem(o.Name, "objective") is { } name) into.Add($"{where}: {name}");
         if (o.Target < 0) into.Add($"{where}: the target cannot be negative");
         if (o.Counter != null && o.Probe != null) into.Add($"{where}: progress can follow a counter or a probe, not both");
         if (o.Counter != null && !names.Has(NameKind.Counter, o.Counter)) into.Add($"{where}.counter: unknown counter '{o.Counter}'");
@@ -142,7 +142,7 @@ public sealed class ObjectiveSet
 
     public Stage AddStage(Stage stage)
     {
-        if (string.IsNullOrEmpty(stage.Name)) throw new ArgumentException("A stage needs a name");
+        if (Scenario.NameProblem(stage.Name, "stage") is { } problem) throw new ArgumentException(problem);
         if (FindStage(stage.Name) != null) throw new ArgumentException($"There is already a stage '{stage.Name}'");
         _stages.Add(stage);
         _s.ClaimPendingStage();
@@ -210,10 +210,10 @@ public sealed class ObjectiveSet
         _s.Post(new ScenarioEvent(ScenarioEventKind.Progress, o.Name, _s.Current.Agent, progress, old), o);
     }
 
-    internal void Tell(in ScenarioEvent e, object? subject)
+    internal void Tell(in ScenarioEvent e, Objective? subject)
     {
-        if (e.Kind == ScenarioEventKind.Objective) Changed?.Invoke((Objective)subject!, (ObjectiveState)e.Old, (ObjectiveState)e.Value);
-        else if (e.Kind == ScenarioEventKind.Progress) ProgressChanged?.Invoke((Objective)subject!);
+        if (e.Kind == ScenarioEventKind.Objective) Changed?.Invoke(subject!, (ObjectiveState)e.Old, (ObjectiveState)e.Value);
+        else if (e.Kind == ScenarioEventKind.Progress) ProgressChanged?.Invoke(subject!);
         else if (StageChanged != null)
             StageChanged(e.Old >= 0 && e.Old < _stages.Count ? _stages[(int)e.Old] : null, e.Value >= 0 && e.Value < _stages.Count ? _stages[(int)e.Value] : null);
     }
@@ -237,7 +237,9 @@ public sealed class ObjectiveSet
         if (o.Probe != null)
         {
             if (_s.Probes.Find(o.Probe) is not { } probe) return;
-            o.Target = probe.Total;
+            int total = probe.Total;
+            if (!probe.Exists) return; // its zone is not there: nothing is known, nothing is done
+            o.Target = total;
             if (o.Progress != probe.Done) TellProgress(o, probe.Done);
             if (probe.Met) Set(o, ObjectiveState.Done);
         }
@@ -257,7 +259,10 @@ public sealed class ObjectiveSet
                 {
                     var o = _all[i];
                     if (o.Probe != e.Name || _s.Probes.Find(e.Name) is not { } probe) continue;
+                    if (!probe.Exists) continue;
+                    bool grew = o.Target != probe.Total;
                     o.Target = probe.Total;
+                    if (grew && o.Progress == probe.Done) TellProgress(o, probe.Done); // the same number of cells, out of more
                     SetProgress(o, probe.Done);
                     CheckDone(o);
                 }
@@ -279,7 +284,8 @@ public sealed class ObjectiveSet
     /// <summary>Leaves the current stage for the next one, whatever its objectives say.</summary>
     public void NextStage()
     {
-        if (StageIndex < _stages.Count) EnterStage(StageIndex + 1);
+        // (Without stages there is nothing to leave, and nothing to complete.)
+        if (_stages.Count > 0 && StageIndex < _stages.Count) EnterStage(StageIndex + 1);
     }
 
     public void GoToStage(string name)
@@ -301,6 +307,7 @@ public sealed class ObjectiveSet
         var old = CurrentStage;
         int oldIndex = StageIndex;
         StageIndex = index;
+        _s.StageChosen();
         var now = CurrentStage;
         _s.Post(new ScenarioEvent(ScenarioEventKind.Stage, now?.Name ?? "", Value: index, Old: oldIndex, Text: old?.Name));
         if (now != null)
@@ -329,7 +336,7 @@ public sealed class ObjectiveSet
     }
 
     /// <summary>Looks at stages and the outcome if anything has happened since the last look. Returns whether that queued new events.</summary>
-    internal bool Settle()
+    internal bool Settle(int epoch)
     {
         if (_settled == _s.Version) return false;
         _settled = _s.Version;
@@ -339,7 +346,8 @@ public sealed class ObjectiveSet
             if (StageIndex < 0) EnterStage(0);
             else if (CurrentStage is { } stage)
             {
-                bool anyRequired = false, allDone = true, failed = stage.FailWhen?.Holds(_s) ?? false;
+                bool anyRequired = false, allDone = true, failed = stage.FailWhen != null && _s.Holds(stage.FailWhen);
+                if (epoch != _s.Epoch) return false;
                 for (int i = 0; i < _all.Count; i++)
                 {
                     var o = _all[i];
@@ -352,7 +360,12 @@ public sealed class ObjectiveSet
                 {
                     if (AutoResolve) _s.Resolve(ScenarioOutcome.Lost, $"stage '{stage.Name}' failed");
                 }
-                else if (stage.AdvanceWhen != null ? stage.AdvanceWhen.Holds(_s) : anyRequired && allDone) EnterStage(StageIndex + 1);
+                else
+                {
+                    bool advance = stage.AdvanceWhen != null ? _s.Holds(stage.AdvanceWhen) : anyRequired && allDone;
+                    if (epoch != _s.Epoch) return false;
+                    if (advance) EnterStage(StageIndex + 1);
+                }
             }
         }
         else if (AutoResolve && _s.Outcome == ScenarioOutcome.None)

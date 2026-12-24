@@ -41,7 +41,8 @@ public sealed partial class Scenario
         };
     }
 
-    private bool EntityEventsWanted => !_reloaded && (EventRaised != null || Triggers.ListensFor(ScenarioEventKind.Entity));
+    // Also when a condition reads entities: stages and objectives are looked at again when something has happened.
+    private bool EntityEventsWanted => !_loading && (EventRaised != null || _entityConditions || Triggers.ListensFor(ScenarioEventKind.Entity));
 
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
@@ -81,9 +82,11 @@ public sealed partial class Scenario
         foreach (var e in Sim.World.Entities.All)
             if (HandleOf(e) == handle) _entityScratch.Add(e);
         int count = _entityScratch.Count - start;
+        int epoch = Epoch;
         try
         {
-            for (int i = start; i < start + count; i++)
+            // (Others listen to entities too; one of them loading a file ends this.)
+            for (int i = start; i < start + count && epoch == Epoch; i++)
             {
                 var e = _entityScratch[i];
                 if (e.Alive) e.Set(key, toggle ? !e.Get(key).AsBool : value);

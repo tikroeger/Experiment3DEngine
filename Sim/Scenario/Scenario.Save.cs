@@ -28,10 +28,12 @@ public sealed partial class Scenario
         public readonly List<ScenarioTimer> Timers = new();
         public readonly Dictionary<string, (bool Enabled, long Fired, long ReadyAt)> Triggers = new(StringComparer.Ordinal);
         public readonly Dictionary<string, (ObjectiveState State, long Progress, long Target)> Objectives = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, long> Probes = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, (long Reported, long Total)> Probes = new(StringComparer.Ordinal);
         public bool[] Known = [];
         public Int3[] Last = [];
-        public readonly HashSet<string> Zones = new(StringComparer.Ordinal);
+        public readonly List<ZoneWatch.Seen> Zones = new();
+        public readonly List<Waiting> Queue = new();
+        public readonly List<int> Roots = new();
     }
 
     private Saved? _pending;
@@ -55,12 +57,12 @@ public sealed partial class Scenario
 
     /// <summary>
     /// Raised after a load has replaced the scenario's state (or put it back to its start),
-    /// for a UI to read everything anew and a game to tag its agents again. It is not raised
-    /// while the file is being put in place, when other parts are still on their way, but
-    /// with the first thing the scenario does afterwards: the next step, or the next call
-    /// that changes or raises something. Until then nothing the world does (entities
-    /// appearing, the time mode being restored) counts as an event: it is the load's doing.
-    /// No change events are raised for a load.
+    /// for a UI to read everything anew and a game to tag its agents again: when the whole
+    /// file is in place (<see cref="World.Loaded"/>), not while other parts are still on
+    /// their way. Until then nothing that happens (entities appearing, the time mode being
+    /// restored) counts as an event: it is the load's doing. From then on everything does,
+    /// the first step included. No change events are raised for a load. A file loaded from
+    /// inside a listener of another load can make this come twice for the same world.
     /// </summary>
     public event Action? Loaded;
 
@@ -94,13 +96,45 @@ public sealed partial class Scenario
         w.Write(objectives.Count);
         foreach (var (name, (state, progress, target)) in objectives) { w.Write(name); w.Write((byte)state); w.Write(progress); w.Write(target); }
 
-        var probes = new SortedDictionary<string, long>(StringComparer.Ordinal);
-        foreach (var p in Probes.All) probes[p.Name] = p.Reported;
+        var probes = new SortedDictionary<string, (long, long)>(StringComparer.Ordinal);
+        foreach (var p in Probes.All) probes[p.Name] = (p.Reported, p.ReportedTotal);
         if (_pending != null) foreach (var (name, v) in _pending.Probes) probes[name] = v;
         w.Write(probes.Count);
-        foreach (var (name, reported) in probes) { w.Write(name); w.Write(reported); }
+        foreach (var (name, (reported, total)) in probes) { w.Write(name); w.Write(reported); w.Write(total); }
 
         Zones.Write(w);
+
+        // Events that wait, the one being handled first, with how far its handling has got:
+        // a save made inside a listener or an action goes on from there.
+        w.Write(_queue.Count + (_handling ? 1 : 0));
+        if (_handling)
+        {
+            var now = _now;
+            now.Resume = _phase switch { 0 => 1, 1 => 2, _ => 3 };
+            if (_phase == 3 && _cursor != null)
+            {
+                now.ResumeTrigger = _cursor.Name;
+                now.ResumePriority = _cursor.Priority;
+                now.ResumeSequence = _cursor.Sequence;
+                now.ResumeAction = _cursorAction is ActionEvaluate or ActionAfter ? _cursorAction : _cursorAction + 1;
+            }
+            else if (_phase != 3) now.ResumeTrigger = null;
+            Write(w, now);
+        }
+        foreach (var waiting in _queue) Write(w, waiting);
+        w.Write(_roots.Count);
+        foreach (int left in _roots) w.Write(left);
+    }
+
+    private static void Write(BinaryWriter w, in Waiting q)
+    {
+        var e = q.Event;
+        w.Write((byte)e.Kind); w.Write(e.Name ?? ""); w.Write(e.Agent); w.Write(e.Value); w.Write(e.Old);
+        w.Write(e.Text != null);
+        if (e.Text != null) w.Write(e.Text);
+        w.Write(q.Root); w.Write(q.Resume);
+        w.Write(q.ResumeTrigger != null);
+        if (q.ResumeTrigger != null) { w.Write(q.ResumeTrigger); w.Write(q.ResumePriority); w.Write(q.ResumeSequence); w.Write(q.ResumeAction); }
     }
 
     // ---- reading: check everything, touch nothing ----
@@ -138,7 +172,8 @@ public sealed partial class Scenario
             Ticks = r.ReadInt64(), ClockTicks = r.ReadInt64(), Frac = r.ReadInt64(),
             RateNum = r.ReadInt32(), RateDen = r.ReadInt32(), DaySeconds = r.ReadInt64(), Paused = ReadBool(r),
         };
-        if (!Sane(s.Ticks) || !Sane(s.ClockTicks) || s.RateNum < 0 || s.RateDen <= 0 || s.Frac < 0 || s.Frac >= s.RateDen || s.DaySeconds <= 0 || s.DaySeconds > int.MaxValue)
+        if (s.Ticks < 0 || s.Ticks > ScenarioClock.Never || s.ClockTicks < 0 || s.ClockTicks > ScenarioClock.Never || s.RateNum < 0 || s.RateDen <= 0 || s.Frac < 0 || s.Frac >= s.RateDen
+            || s.DaySeconds <= 0 || s.DaySeconds > ScenarioClock.MaxDaySeconds)
             throw Bad("the clock");
         byte outcome = r.ReadByte();
         if (outcome > (byte)ScenarioOutcome.Lost) throw Bad("the outcome");
@@ -195,8 +230,8 @@ public sealed partial class Scenario
                 Delay = r.ReadInt64(), At = r.ReadInt64(), Every = r.ReadInt64(), Until = r.ReadInt64(),
                 Due = r.ReadInt64(), LeftWhenPaused = r.ReadInt64(), Fired = r.ReadInt64(), CycleStart = r.ReadInt64(),
             };
-            long dayTicks = s.DaySeconds * ScenarioClock.TicksPerSecond;
-            if (t.Problem(dayTicks) != null || t.At < -1 || t.Until < -1 || !Sane(t.Delay) || !Sane(t.Every) || !Sane(t.Due) || !Sane(t.LeftWhenPaused)
+            // (Its time of day may lie beyond the day as it is now; then it does not come due.)
+            if (t.Problem() != null || t.At < -1 || t.Until < -1 || !Sane(t.At + 1) || !Sane(t.Until + 1) || !Sane(t.Delay) || !Sane(t.Every) || !Sane(t.Due) || !Sane(t.LeftWhenPaused)
                 || t.Fired < 0 || !Sane(t.CycleStart) || (t.Paused && !t.Running))
                 throw Bad($"timer '{name}'");
             s.Timers.Add(t);
@@ -222,12 +257,12 @@ public sealed partial class Scenario
                 throw Bad($"objective '{name}'");
         }
 
-        n = ReadCount(r, 10, "probes");
+        n = ReadCount(r, 18, "probes");
         for (int i = 0; i < n; i++)
         {
             string name = ReadName(r, "a probe");
-            long reported = r.ReadInt64();
-            if (reported < -1 || reported > int.MaxValue || !s.Probes.TryAdd(name, reported)) throw Bad($"probe '{name}'");
+            long reported = r.ReadInt64(), total = r.ReadInt64();
+            if (reported < -1 || reported > int.MaxValue || total < -1 || total > int.MaxValue || !s.Probes.TryAdd(name, (reported, total))) throw Bad($"probe '{name}'");
         }
 
         n = ReadCount(r, 13, "agents");
@@ -238,9 +273,52 @@ public sealed partial class Scenario
             s.Known[i] = ReadBool(r);
             s.Last[i] = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
         }
-        n = ReadCount(r, 2, "zones");
+        // The zones as they were when agents were last looked at, with their cells: one that has
+        // changed since (just before the save, or between the load and the first step) is noticed.
+        n = ReadCount(r, 6, "zones");
+        string before = "";
         for (int i = 0; i < n; i++)
-            if (!s.Zones.Add(ReadName(r, "a zone"))) throw Bad("a zone twice");
+        {
+            string name = ReadName(r, "a zone");
+            if (i > 0 && StringComparer.Ordinal.Compare(before, name) >= 0) throw Bad("the order of the zones");
+            before = name;
+            var boxes = new Box3[ReadCount(r, 24, "boxes of a zone")];
+            for (int b = 0; b < boxes.Length; b++)
+            {
+                boxes[b] = new Box3(new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()));
+                if (!boxes[b].IsValid) throw Bad($"zone '{name}'");
+            }
+            s.Zones.Add(new ZoneWatch.Seen(name, boxes, null));
+        }
+
+        n = ReadCount(r, 28, "waiting events");
+        for (int i = 0; i < n; i++)
+        {
+            byte kind = r.ReadByte();
+            if (kind > (byte)ScenarioEventKind.Progress) throw Bad("an event of an unknown kind");
+            string name = r.ReadString();
+            int agent = r.ReadInt32();
+            long value = r.ReadInt64(), old = r.ReadInt64();
+            string? text = ReadBool(r) ? r.ReadString() : null;
+            var q = new Waiting { Event = new ScenarioEvent((ScenarioEventKind)kind, name, agent, value, old, text), Root = r.ReadInt32(), Resume = r.ReadByte() };
+            if (agent < -1 || q.Resume > 3 || (q.Resume > 0 && i > 0)) throw Bad("a waiting event");
+            if (ReadBool(r))
+            {
+                q.ResumeTrigger = r.ReadString();
+                q.ResumePriority = r.ReadInt32(); q.ResumeSequence = r.ReadInt64(); q.ResumeAction = r.ReadInt32();
+                if (q.Resume != 3 || q.ResumeAction < ActionEvaluate) throw Bad("a waiting event");
+            }
+            s.Queue.Add(q);
+        }
+        n = ReadCount(r, 4, "allowances");
+        for (int i = 0; i < n; i++)
+        {
+            int left = r.ReadInt32();
+            if (left < -1) throw Bad("an allowance");
+            s.Roots.Add(left);
+        }
+        foreach (var q in s.Queue)
+            if (q.Root < 0 || q.Root >= s.Roots.Count) throw Bad("a waiting event");
 
         return () => Commit(s);
     }
@@ -272,14 +350,15 @@ public sealed partial class Scenario
         Objectives.Reset();
         Zones.Reset();
         Probes.Reset();
-        _reloaded = true;
+        _roots.Clear();
+        // Quiet until the file is in place (World.Loaded).
+        _loading = true;
     }
 
-    private bool _reloaded;
-
-    private void TellReloaded()
+    private void OnWorldLoaded()
     {
-        _reloaded = false;
+        // (A file loaded by a listener inside another load makes this come twice; that does no harm.)
+        _loading = false;
         Loaded?.Invoke();
     }
 
@@ -288,6 +367,9 @@ public sealed partial class Scenario
         Epoch++;
         _mismatches.Clear();
         _queue.Clear();
+        foreach (var q in s.Queue) _queue.Enqueue(q);
+        _roots.Clear();
+        _roots.AddRange(s.Roots);
         // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;
@@ -308,7 +390,9 @@ public sealed partial class Scenario
         foreach (var p in Probes.All) ClaimPending(p);
         ClaimPendingStage();
         Objectives.MarkSettled(s.Settled);
-        _reloaded = true;
+        // Part of a load: quiet until all of it is in place. (Not when the scenario is only made
+        // after the load and takes up its block then: nothing else is on its way.)
+        if (!_constructing) _loading = true;
     }
 
     internal void ClaimPending(Trigger t)
@@ -341,13 +425,16 @@ public sealed partial class Scenario
     {
         if (_pending == null) return;
         p.Rebuild = true;
-        if (_pending.Probes.Remove(p.Name, out long reported)) p.Reported = reported;
+        if (_pending.Probes.Remove(p.Name, out var reported)) (p.Reported, p.ReportedTotal) = reported;
         else
         {
-            p.Reported = -1;
+            p.Reported = p.ReportedTotal = -1;
             _mismatches.Add($"probe '{p.Name}' is not in the save; it starts fresh");
         }
     }
+
+    /// <summary>The game has chosen a stage itself: the one in the save is not looked for any more.</summary>
+    internal void StageChosen() => _stagePending = false;
 
     /// <summary>Finds the saved stage among the stages defined so far, by name.</summary>
     internal void ClaimPendingStage()
@@ -394,6 +481,13 @@ public sealed partial class Scenario
         foreach (var name in s.Triggers.Keys.Order(StringComparer.Ordinal)) _mismatches.Add($"trigger '{name}' of the save is not defined; its state is dropped");
         foreach (var name in s.Objectives.Keys.Order(StringComparer.Ordinal)) _mismatches.Add($"objective '{name}' of the save is not defined; its state is dropped");
         foreach (var name in s.Probes.Keys.Order(StringComparer.Ordinal)) _mismatches.Add($"probe '{name}' of the save is not defined; its state is dropped");
+        // Rules about zones the loaded world does not have: they stand, and wait for the zone.
+        var zones = Sim.World.Zones;
+        foreach (var t in Triggers.All)
+            if (t.On.Kind is ScenarioEventKind.RegionEnter or ScenarioEventKind.RegionLeave && t.On.Name != null && !zones.Has(t.On.Name))
+                _mismatches.Add($"trigger '{t.Name}' waits for zone '{t.On.Name}', which the loaded world does not have");
+        foreach (var p in Probes.All)
+            if (!zones.Has(p.Zone)) _mismatches.Add($"probe '{p.Name}' looks at zone '{p.Zone}', which the loaded world does not have");
         _pending = null;
         _stagePending = false;
     }

@@ -64,15 +64,27 @@ public sealed class StateStore
     public bool HasFlag(string name) => _flags.ContainsKey(name);
     public bool HasCounter(string name) => _counters.ContainsKey(name);
     public bool HasText(string name) => _texts.ContainsKey(name);
-    public StateKind? KindOf(string name) => _initial.TryGetValue(name, out var d) ? d.Kind : null;
+    /// <summary>The kind of a declared value; null for a name nobody declared (also one only a loaded save knows).</summary>
+    public StateKind? KindOf(string name) => !_fromSave.Contains(name) && _initial.TryGetValue(name, out var d) ? d.Kind : null;
+    /// <summary>Is the name a declared value of that kind? Rules may only refer to those.</summary>
+    internal bool IsDeclared(string name, StateKind kind) => KindOf(name) == kind;
 
     private void Declare(string name, StateKind kind, long number, string text)
     {
-        if (string.IsNullOrEmpty(name)) throw new ArgumentException("A state value needs a name", nameof(name));
+        if (Scenario.NameProblem(name, "state value") is { } problem) throw new ArgumentException(problem, nameof(name));
         if (ConditionParser.IsReserved(name)) throw new ArgumentException($"'{name}' is a built-in name of conditions and cannot name a state value", nameof(name));
         if (_initial.TryGetValue(name, out var old))
         {
-            if (old.Kind != kind) throw new ArgumentException($"'{name}' is already a {old.Kind.ToString().ToLowerInvariant()}", nameof(name));
+            if (old.Kind != kind)
+            {
+                if (!_fromSave.Remove(name)) throw new ArgumentException($"'{name}' is already a {old.Kind.ToString().ToLowerInvariant()}", nameof(name));
+                // Only a loaded save knew the name, and as something else: the declaration counts.
+                _flags.Remove(name); _counters.Remove(name); _texts.Remove(name);
+                _initial.Remove(name);
+                _s.NoteMismatch($"state '{name}' is a {kind.ToString().ToLowerInvariant()} here but a {old.Kind.ToString().ToLowerInvariant()} in the save; set to its starting value");
+                Declare(name, kind, number, text);
+                return;
+            }
             if (!_fromSave.Remove(name)) return;
             // A loaded save brought the value; now it gets its declaration and keeps the value.
             _initial[name] = (kind, number, text);
@@ -145,6 +157,7 @@ public sealed class StateStore
     internal bool SetTag(int agent, string tag, bool on)
     {
         if (tag.StartsWith("team:", StringComparison.Ordinal)) throw new ArgumentException("\"team:N\" tags follow Agent.Team and cannot be set", nameof(tag));
+        if (Scenario.NameProblem(tag, "tag") is { } problem) throw new ArgumentException(problem, nameof(tag));
         if (on)
         {
             if (!_tags.TryGetValue(tag, out var set)) _tags[tag] = set = new HashSet<int>();

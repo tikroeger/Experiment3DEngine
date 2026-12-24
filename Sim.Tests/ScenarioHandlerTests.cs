@@ -91,8 +91,9 @@ public class ScenarioHandlerTests
         sc.Objectives.Changed += (o, _, now) => { heard++; if (now == ObjectiveState.Done) sc.Objectives.Set(o, ObjectiveState.Active); };
         sc.Objectives.Accept("goal");
         Assert.True(sc.Overflows > 0);
-        Assert.InRange(heard, 100, sc.MaxEventsPerStep);
-        Assert.Equal(sc.MaxEventsPerStep, heard);
+        // Accepting it and its being done at once are the two things that happened; what the handler set off after that is limited.
+        Assert.Equal(sc.MaxEventsPerStep + 2, heard);
+        Assert.Contains("a listener to Objective 'goal'", sc.LastOverflow);
         Assert.Equal(ObjectiveState.Done, goal.State);
         Idle(sc);
         // And the same once more inside a step: one capped step, then play goes on.
@@ -334,8 +335,8 @@ public class ScenarioHandlerTests
         played.Zone("yard", new(14, 1, 2), new(22, 1, 12));
         var fresh = ScenarioSaveTests.Build(populate: true);
 
-        // Loaded is told with the first thing that happens, and from there the two play alike.
-        Assert.Equal(0, loaded);
+        // Loaded was told when the file was in place, and from there the two play alike.
+        Assert.Equal(1, loaded);
         played.Scenario.State.Tag(played.Agents[0], "walker");
         Assert.Equal(1, loaded);
         for (int i = 0; i < 300; i++) { played.Scenario.Sim.Step(); fresh.Step(); }

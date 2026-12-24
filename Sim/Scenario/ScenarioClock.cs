@@ -21,6 +21,12 @@ namespace Sim.Scenarios;
 public sealed class ScenarioClock
 {
     public const int TicksPerSecond = 60;
+    /// <summary>Where both times stop: far beyond any game, and far enough from overflowing.</summary>
+    internal const long Never = 1L << 59;
+    /// <summary>The longest delay, repeat or cooldown, in ticks (about 18 000 years).</summary>
+    public const long MaxDuration = 1L << 45;
+    /// <summary>The longest day, in clock seconds, and the highest day number the calendar can be set to.</summary>
+    public const long MaxDaySeconds = 1_000_000_000, MaxDay = 1_000_000;
 
     private readonly Scenario _s;
     private long _nextDay;
@@ -53,7 +59,7 @@ public sealed class ScenarioClock
 
     public long ClockSeconds => ClockTicks / TicksPerSecond;
     /// <summary>Day number, starting at 1.</summary>
-    public int Day => (int)(ClockSeconds / DaySeconds) + 1;
+    public int Day => (int)Math.Min(int.MaxValue, ClockSeconds / DaySeconds + 1);
     /// <summary>Clock seconds since the day began.</summary>
     public long TimeOfDay => ClockSeconds % DaySeconds;
     public int Hour => (int)(TimeOfDay / 3600);
@@ -68,6 +74,16 @@ public sealed class ScenarioClock
         RateNum = _setRateNum = clockSeconds;
         RateDen = _setRateDen = simulatedSeconds;
         Frac = 0;
+    }
+
+    internal long DeclaredDaySeconds => _setDaySeconds;
+
+    /// <summary>What a new game starts with, noted without touching the clock as it runs (it is a loaded save's).</summary>
+    internal void Declare((int Num, int Den)? rate, long? daySeconds, long? day, long? time)
+    {
+        if (rate is { } r) (_setRateNum, _setRateDen) = (r.Num, r.Den);
+        if (daySeconds is { } d) _setDaySeconds = d;
+        if (day != null || time != null) StartClockTicks = (((day ?? 1) - 1) * _setDaySeconds + (time ?? 0)) * TicksPerSecond;
     }
 
     // What the game set, to go back to when a file without scenario state is loaded.
@@ -89,9 +105,10 @@ public sealed class ScenarioClock
 
     public void SetDayLength(long clockSeconds)
     {
-        if (clockSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(clockSeconds));
+        if (clockSeconds <= 0 || clockSeconds > MaxDaySeconds) throw new ArgumentOutOfRangeException(nameof(clockSeconds));
         DaySeconds = _setDaySeconds = clockSeconds;
         Recalculate();
+        _s.Timers.DayChanged();
     }
 
     /// <summary>
@@ -100,7 +117,7 @@ public sealed class ScenarioClock
     /// </summary>
     public void SetTime(int day, long timeOfDaySeconds)
     {
-        if (day < 1 || timeOfDaySeconds < 0 || timeOfDaySeconds >= DaySeconds) throw new ArgumentOutOfRangeException(nameof(day));
+        if (day < 1 || day > MaxDay || timeOfDaySeconds < 0 || timeOfDaySeconds >= DaySeconds) throw new ArgumentOutOfRangeException(nameof(day));
         ClockTicks = ((day - 1) * DaySeconds + timeOfDaySeconds) * TicksPerSecond;
         StartClockTicks = ClockTicks;
         Frac = 0;
@@ -119,7 +136,7 @@ public sealed class ScenarioClock
     /// </summary>
     public void JumpTo(int day, long timeOfDaySeconds)
     {
-        if (day < 1 || timeOfDaySeconds < 0 || timeOfDaySeconds >= DaySeconds) throw new ArgumentOutOfRangeException(nameof(day));
+        if (day < 1 || day > MaxDay || timeOfDaySeconds < 0 || timeOfDaySeconds >= DaySeconds) throw new ArgumentOutOfRangeException(nameof(day));
         long target = ((day - 1) * DaySeconds + timeOfDaySeconds) * TicksPerSecond;
         if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
         int oldDay = Day;
@@ -145,6 +162,8 @@ public sealed class ScenarioClock
     public void Advance(long ticks)
     {
         if (ticks < 0) throw new ArgumentOutOfRangeException(nameof(ticks));
+        ticks = Math.Min(ticks, Never);
+        int epoch = _s.Epoch;
         while (ticks > 0)
         {
             long k = Math.Min(ticks, TicksToNextMoment());
@@ -152,27 +171,31 @@ public sealed class ScenarioClock
             bool own = _s.Begin();
             try
             {
-                Ticks += k;
-                Frac += k * RateNum;
-                ClockTicks += Frac / RateDen;
-                Frac %= RateDen;
-                if (ClockTicks >= _nextDay) DayRolled();
+                Pass(k);
                 _s.Timers.FireDue();
             }
             finally { _s.End(own); }
+            // A listener loaded a file: the time left to pass belonged to the game that is gone.
+            if (epoch != _s.Epoch) return;
         }
+    }
+
+    /// <summary>Moves both times on by so many ticks of simulated time. They stop at <see cref="Never"/>.</summary>
+    private void Pass(long k)
+    {
+        Ticks = Math.Min(Never, Ticks + k);
+        if (RateNum == 0 || ClockTicks >= Never) return;
+        Int128 parts = Frac + (Int128)k * RateNum;
+        Int128 whole = parts / RateDen;
+        Frac = (long)(parts % RateDen);
+        if (whole == 0) return;
+        ClockTicks = whole >= Never - ClockTicks ? Never : ClockTicks + (long)whole;
+        if (ClockTicks >= _nextDay) DayRolled();
     }
 
     internal void TickOnce()
     {
-        Ticks++;
-        Frac += RateNum;
-        if (Frac >= RateDen)
-        {
-            ClockTicks += Frac / RateDen;
-            Frac %= RateDen;
-            if (ClockTicks >= _nextDay) DayRolled();
-        }
+        Pass(1);
         _s.Timers.FireDue();
     }
 
@@ -180,7 +203,7 @@ public sealed class ScenarioClock
 
     private void DayRolled()
     {
-        int old = (int)((_nextDay - 1) / DayTicks) + 1;
+        long old = (_nextDay - 1) / DayTicks + 1;
         Recalculate();
         _s.Post(new ScenarioEvent(ScenarioEventKind.Day, "", Value: Day, Old: old));
     }
@@ -194,8 +217,9 @@ public sealed class ScenarioClock
         if (RateNum > 0 && clockTarget != long.MaxValue)
         {
             // Smallest k with ClockTicks + (Frac + k * RateNum) / RateDen >= clockTarget.
-            long need = (clockTarget - ClockTicks) * RateDen - Frac;
-            k = Math.Min(k, need <= 0 ? 1 : (need + RateNum - 1) / RateNum);
+            Int128 need = (Int128)(clockTarget - ClockTicks) * RateDen - Frac;
+            Int128 steps = need <= 0 ? 1 : (need + RateNum - 1) / RateNum;
+            if (steps < k) k = (long)steps;
         }
         return Math.Max(1, k);
     }
@@ -250,7 +274,7 @@ public sealed class ScenarioClock
             unit = last switch { 't' => 1, 's' => TicksPerSecond, 'm' => 60 * TicksPerSecond, _ => 3600 * TicksPerSecond };
             text = text[..^1];
         }
-        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal number)) return false;
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal number) || number > 1e18m) return false;
         decimal exact = number * unit;
         if (exact != decimal.Truncate(exact) || exact > long.MaxValue / 2) return false;
         ticks = (long)exact;
@@ -323,16 +347,34 @@ public sealed class ScenarioTimer
         AutoStart = start,
     };
 
-    internal string? Problem(long dayTicks)
+    /// <summary>What is wrong with the timer as such, or null.</summary>
+    internal string? Problem()
     {
-        if (string.IsNullOrEmpty(Name)) return "a timer needs a name";
+        if (Scenario.NameProblem(Name, "timer") is { } name) return name;
         if (Delay < 0 || Every < 0) return "times cannot be negative";
+        if (Delay > ScenarioClock.MaxDuration || Every > ScenarioClock.MaxDuration) return "a delay or repeat is longer than any game";
         if (At >= 0 && !OnClock) return "a timer with a time of day runs on the clock";
-        if (At >= dayTicks) return "its time of day is beyond the length of a day";
         if (Until >= 0 && (At < 0 || Every <= 0)) return "'until' needs both a time of day and a repeat";
-        if (Until >= 0 && (Until < At || Until >= dayTicks)) return "'until' must be a time of day at or after the start";
+        if (Until >= 0 && Until < At) return "'until' must be a time of day at or after the start";
         if (Daily && At < 0) return "'daily' needs a time of day";
         return null;
+    }
+
+    /// <summary>As <see cref="Problem()"/>, and its times of day must lie within a day of that length.</summary>
+    internal string? Problem(long dayTicks)
+    {
+        if (Problem() is { } problem) return problem;
+        if (At >= dayTicks) return "its time of day is beyond the length of a day";
+        if (Until >= dayTicks) return "'until' must be a time of day at or after the start";
+        return null;
+    }
+
+    internal bool SameDefinition(ScenarioTimer other) =>
+        OnClock == other.OnClock && Delay == other.Delay && At == other.At && Every == other.Every && Until == other.Until && Daily == other.Daily;
+
+    internal void TakeDefinition(ScenarioTimer from)
+    {
+        OnClock = from.OnClock; Delay = from.Delay; At = from.At; Every = from.Every; Until = from.Until; Daily = from.Daily;
     }
 }
 
@@ -360,18 +402,21 @@ public sealed class TimerSet
 
     /// <summary>
     /// Adds a timer and returns it. Right after a load, a timer the save already holds is
-    /// not replaced: the saved one is returned and runs on as it was.
+    /// not replaced: the saved one is returned and runs on as it was, with the definition
+    /// given here. A time of day beyond the length of the day is allowed (the day may be
+    /// shorter in a save than where the rules were written): such a timer does not come due.
     /// </summary>
     public ScenarioTimer Add(ScenarioTimer timer)
     {
         if (timer.At >= 0) timer.OnClock = true;
-        if (timer.Problem(_s.Clock.DayTicks) is { } problem) throw new ArgumentException($"Timer '{timer.Name}': {problem}");
+        if (timer.Problem() is { } problem) throw new ArgumentException($"Timer '{timer.Name}': {problem}");
         if (_byName.TryGetValue(timer.Name, out var known))
         {
             if (!known.FromSave) throw new ArgumentException($"There is already a timer '{timer.Name}'");
             // A loaded save brought this timer whole: it runs on as saved and is now defined.
             known.FromSave = false;
             known.AutoStart = timer.AutoStart;
+            known.TakeDefinition(timer);
             return known;
         }
         Insert(timer);
@@ -395,6 +440,7 @@ public sealed class TimerSet
 
     public void Start(ScenarioTimer t, long delay = -1)
     {
+        if (delay > ScenarioClock.MaxDuration) throw new ArgumentOutOfRangeException(nameof(delay));
         t.Running = true;
         t.Paused = false;
         long now = Now(t);
@@ -403,25 +449,63 @@ public sealed class TimerSet
         Recalculate();
     }
 
-    /// <summary>The next time a timer with a time of day is due, at or after <paramref name="now"/>.</summary>
+    /// <summary>Puts a timer with a time of day on its next time, at or after <paramref name="now"/>.</summary>
     private void Schedule(ScenarioTimer t, long now)
     {
         long day = _s.Clock.DayTicks;
-        long start = now - now % day + t.At;
-        if (t.Every > 0 && start < now)
+        if (t.At >= day)
         {
-            // Inside today's run: the next beat, if there is one before the end.
-            long last = t.Until >= 0 ? start + (t.Until - t.At) : (t.Daily ? start + day - 1 : long.MaxValue);
-            long next = start + (now - start + t.Every - 1) / t.Every * t.Every;
-            if (next <= last)
-            {
-                t.CycleStart = start;
-                t.Due = next;
-                return;
-            }
+            t.Due = t.CycleStart = ScenarioClock.Never; // a time this day does not have
+            return;
         }
-        if (start < now) start += day;
-        t.Due = t.CycleStart = start;
+        if (!t.Daily && t.Every > 0)
+        {
+            // A run that is not daily counts its beats from where it began: today's time if that
+            // run is still going, otherwise the next time the clock shows it.
+            long today = now - now % day + t.At;
+            bool going = today <= now && (t.Until < 0 || today + (now - today + t.Every - 1) / t.Every * t.Every <= today + (t.Until - t.At));
+            t.CycleStart = going || today >= now ? today : today + day;
+        }
+        t.Due = NextAt(t, now - 1);
+        if (t.Daily || t.Every == 0) t.CycleStart = t.Due;
+    }
+
+    /// <summary>
+    /// The first time after <paramref name="after"/> that a timer with a time of day is due, or
+    /// <see cref="ScenarioClock.Never"/>. Always from the calendar and the definition, so that a
+    /// timer that was paused or started by hand for once is back on its times afterwards.
+    /// </summary>
+    private long NextAt(ScenarioTimer t, long after)
+    {
+        long day = _s.Clock.DayTicks;
+        if (t.At >= day) return ScenarioClock.Never;
+        if (t.Daily || t.Every == 0)
+        {
+            // Day by day: at its time, and with a repeat on until the end time or the end of the day.
+            long dayStart = after < 0 ? 0 : after - after % day;
+            long first = dayStart + t.At;
+            if (after < first) return first;
+            if (t.Every > 0)
+            {
+                long end = dayStart + (t.Until >= 0 ? Math.Min(t.Until, day - 1) : day - 1);
+                long beat = first + ((after - first) / t.Every + 1) * t.Every;
+                if (beat <= end) return beat;
+            }
+            return first + day;
+        }
+        long anchor = t.CycleStart;
+        if (after < anchor) return anchor;
+        long next = anchor + ((after - anchor) / t.Every + 1) * t.Every;
+        return t.Until >= 0 && next > anchor + (t.Until - t.At) ? ScenarioClock.Never : next;
+    }
+
+    /// <summary>The length of the day changed: timers with a time of day go to where that time is now.</summary>
+    internal void DayChanged()
+    {
+        long now = _s.Clock.ClockTicks;
+        foreach (var t in _timers)
+            if (t.At >= 0 && t.Running && !t.Paused) Schedule(t, now);
+        Recalculate();
     }
 
     public void Stop(string name)
@@ -447,7 +531,8 @@ public sealed class TimerSet
         if (!t.Running || !t.Paused) return;
         t.Paused = false;
         long due = Now(t) + t.LeftWhenPaused;
-        t.CycleStart += due - t.Due;
+        // (One with a time of day fires late this once and is back on the calendar afterwards.)
+        if (t.At < 0) t.CycleStart += due - t.Due;
         t.Due = due;
         Recalculate();
     }
@@ -517,34 +602,34 @@ public sealed class TimerSet
     /// <summary>Sets the next due time of a timer that has just fired, or stops it.</summary>
     private void Reschedule(ScenarioTimer t, long now)
     {
-        long day = _s.Clock.DayTicks;
-        if (t.Every > 0)
+        if (t.At >= 0)
         {
-            long next = t.Due + t.Every;
-            if (next <= now)
-            {
-                // A step moved the clock past more than one beat: they are not made up for.
-                long missed = (now - next) / t.Every + 1;
-                Skipped += missed;
-                next += missed * t.Every;
-            }
-            if (t.Until < 0 || next <= t.CycleStart + (t.Until - t.At))
-            {
-                t.Due = next;
-                return;
-            }
-            if (!t.Daily)
+            if (!t.Daily && t.Every == 0)
             {
                 t.Running = false;
                 return;
             }
-            do t.CycleStart += day; while (t.CycleStart <= now);
-            t.Due = t.CycleStart;
+            // Beats a long step went past are not made up for.
+            long span = t.Every > 0 ? t.Every : _s.Clock.DayTicks;
+            Skipped += (now - t.Due) / span;
+            long next = NextAt(t, now);
+            if (next >= ScenarioClock.Never) t.Running = false;
+            else
+            {
+                t.Due = next;
+                if (t.Daily) t.CycleStart = next;
+            }
         }
-        else if (t.At >= 0 && t.Daily)
+        else if (t.Every > 0)
         {
-            do t.Due += day; while (t.Due <= now);
-            t.CycleStart = t.Due;
+            long next = t.Due + t.Every;
+            if (next <= now)
+            {
+                long missed = (now - next) / t.Every + 1;
+                Skipped += missed;
+                next += missed * t.Every;
+            }
+            t.Due = next;
         }
         else t.Running = false;
     }
@@ -559,12 +644,16 @@ public sealed class TimerSet
             Skipped++;
             if (t.At >= 0 && (t.Every > 0 || t.Daily))
             {
-                // Where a new start would put it; a run that is not daily ends with its day.
-                long oldCycle = t.CycleStart;
-                Schedule(t, now);
-                if (!t.Daily && t.CycleStart != oldCycle) t.Running = false;
+                // Its next time on the calendar; a run with an end that is not daily is over.
+                long next = NextAt(t, now - 1);
+                if (next >= ScenarioClock.Never) t.Running = false;
+                else
+                {
+                    t.Due = next;
+                    if (t.Daily) t.CycleStart = next;
+                }
             }
-            else if (t.Every > 0) t.Due += (now - t.Due + t.Every - 1) / t.Every * t.Every;
+            else if (t.At < 0 && t.Every > 0) t.Due += (now - t.Due + t.Every - 1) / t.Every * t.Every;
             else t.Running = false;
         }
         Recalculate();
@@ -599,11 +688,14 @@ public sealed class TimerSet
             seen.Add(from.Name);
             if (!_byName.TryGetValue(from.Name, out var t))
             {
+                // Nobody has defined it (yet): it is as the save describes it.
                 t = new ScenarioTimer(from.Name) { FromSave = true };
+                t.TakeDefinition(from);
                 Insert(t);
             }
-            t.OnClock = from.OnClock; t.Daily = from.Daily;
-            t.Delay = from.Delay; t.At = from.At; t.Every = from.Every; t.Until = from.Until;
+            else if (!t.SameDefinition(from))
+                mismatches.Add($"timer '{t.Name}' is defined differently here than in the save; it runs on by the definition here");
+            // What a timer is stays as the game defined it; the save says how far it has run.
             t.Running = from.Running; t.Paused = from.Paused;
             t.Due = from.Due; t.LeftWhenPaused = from.LeftWhenPaused; t.Fired = from.Fired; t.CycleStart = from.CycleStart;
         }

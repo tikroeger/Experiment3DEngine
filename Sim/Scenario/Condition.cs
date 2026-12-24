@@ -78,10 +78,15 @@ internal sealed class ConditionParser
         _names = names;
     }
 
-    private FormatException Fail(string message, int at) => new($"{message} (column {at + 1} of \"{_text}\")");
+    /// <summary>The longest condition, in characters. (A chain of "and" is as deep as it is long when it is asked.)</summary>
+    internal const int MaxLength = 4000;
+
+    private FormatException Fail(string message, int at) =>
+        new($"{message} (column {at + 1} of \"{(_text.Length <= 200 ? _text : _text[..200] + "…")}\")");
 
     public Func<Scenario, bool> ParseAll()
     {
+        if (_text.Length > MaxLength) throw Fail($"a condition can have {MaxLength} characters at most; this one has {_text.Length}", 0);
         int start = Skip();
         var v = Or();
         if (Skip() < _text.Length) throw Fail($"unexpected '{_text[_pos]}'", _pos);
@@ -142,7 +147,19 @@ internal sealed class ConditionParser
         return left;
     }
 
+    /// <summary>How deep brackets and "not" may nest.</summary>
+    internal const int MaxDepth = 64;
+    private int _depth;
+
     private Val Not()
+    {
+        Skip();
+        if (++_depth > MaxDepth) throw Fail($"nested more than {MaxDepth} deep", _pos);
+        try { return NotInner(); }
+        finally { _depth--; }
+    }
+
+    private Val NotInner()
     {
         Skip();
         bool bang = _pos < _text.Length && _text[_pos] == '!' && (_pos + 1 >= _text.Length || _text[_pos + 1] != '=');
@@ -360,6 +377,7 @@ internal sealed class ConditionParser
             {
                 if (args.Count != 2) throw Fail($"{name}() takes an entity's name and one of its state values", at);
                 string handle = args[0].Text, key = args[1].Text;
+                _names.UsesEntities();
                 if (name == "entity_is") return new Val(s => s.FindEntity(handle)?.Get(key).AsBool ?? false);
                 return new Val(s => (long)Math.Round(s.FindEntity(handle)?.Get(key).AsNumber ?? 0));
             }

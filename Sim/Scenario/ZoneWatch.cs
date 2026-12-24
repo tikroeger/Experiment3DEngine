@@ -14,8 +14,32 @@ public sealed class ZoneWatch
     private readonly World _world;
     private Int3[] _last = [];
     private bool[] _known = [];
-    private IReadOnlyList<Zone> _seen = [];
-    private HashSet<string>? _seenInSave;
+    /// <summary>A zone as it was when the agents were last looked at.</summary>
+    internal sealed record Seen(string Name, IReadOnlyList<Box3> Boxes, Zone? Zone)
+    {
+        private Zone? _zone = Zone;
+        public bool Contains(Int3 cell)
+        {
+            if (_zone != null) return _zone.Contains(cell);
+            for (int i = 0; i < Boxes.Count; i++)
+                if (Boxes[i].Contains(cell)) return true;
+            return false;
+        }
+        /// <summary>The zone itself, made anew from its cells if only a save remembers it.</summary>
+        public Zone AsZone => _zone ??= new Zone(Name, Boxes);
+        public bool Is(Zone zone)
+        {
+            if (ReferenceEquals(_zone, zone)) return true;
+            if (Boxes.Count != zone.Boxes.Count) return false;
+            for (int i = 0; i < Boxes.Count; i++)
+                if (Boxes[i] != zone.Boxes[i]) return false;
+            return true;
+        }
+    }
+
+    // What was there at the last look: the list the world handed out then, and each zone with its cells.
+    private IReadOnlyList<Zone>? _seenList;
+    private List<Seen> _seen = new();
 
     internal ZoneWatch(Scenario s)
     {
@@ -64,10 +88,11 @@ public sealed class ZoneWatch
         _s.Post(new ScenarioEvent(ScenarioEventKind.RegionLeave, zone.Name, agent.Id), zone);
     }
 
-    internal void Tell(in ScenarioEvent e, Zone zone)
+    internal void Tell(in ScenarioEvent e, Zone? zone)
     {
-        // The agent may be gone by the time its event is handled.
+        // The agent may be gone by the time its event is handled; so may the zone (after a load it is looked up).
         if (_s.AgentById(e.Agent) is not { } agent) return;
+        if (zone == null && !_world.Zones.TryGet(e.Name, out zone)) return;
         if (e.Kind == ScenarioEventKind.RegionEnter) Entered?.Invoke(zone, agent);
         else Left?.Invoke(zone, agent);
     }
@@ -76,29 +101,18 @@ public sealed class ZoneWatch
     internal void Reset()
     {
         Array.Clear(_known);
-        _seen = [];
-        _seenInSave = null;
+        _seen = new();
+        _seenList = null;
     }
 
     internal void Track()
     {
         var zones = _world.Zones.All;
         var agents = _s.Sim.Agents;
-        if (_seenInSave != null)
+        if (!ReferenceEquals(zones, _seenList))
         {
-            // After a load: the zones the save knew count as seen, whatever objects they are now.
-            var seen = new List<Zone>();
-            foreach (var z in zones)
-                if (_seenInSave.Remove(z.Name)) seen.Add(z);
-            foreach (var gone in _seenInSave.Order(StringComparer.Ordinal))
-                _s.NoteMismatch($"zone '{gone}' was watched in the save and does not exist now");
-            _seenInSave = null;
-            _seen = seen.Count == zones.Count ? zones : seen;
-        }
-        if (!ReferenceEquals(zones, _seen))
-        {
-            ZonesChanged(_seen, zones, agents);
-            _seen = zones;
+            ZonesChanged(zones, agents);
+            _seenList = zones;
         }
 
         if (agents.Count > _last.Length)
@@ -180,24 +194,28 @@ public sealed class ZoneWatch
     }
 
     /// <summary>Both lists are by name. Agents already known, where they were last seen, leave and enter what changed under them.</summary>
-    private void ZonesChanged(IReadOnlyList<Zone> before, IReadOnlyList<Zone> now, IReadOnlyList<Agent> agents)
+    private void ZonesChanged(IReadOnlyList<Zone> now, IReadOnlyList<Agent> agents)
     {
+        var before = _seen;
+        var next = new List<Seen>(now.Count);
         int known = Math.Min(agents.Count, _known.Length);
         int i = 0, j = 0;
         while (i < before.Count || j < now.Count)
         {
             int order = i >= before.Count ? 1 : j >= now.Count ? -1 : StringComparer.Ordinal.Compare(before[i].Name, now[j].Name);
-            Zone? old = order <= 0 ? before[i++] : null;
+            Seen? old = order <= 0 ? before[i++] : null;
             Zone? cur = order >= 0 ? now[j++] : null;
-            if (ReferenceEquals(old, cur)) continue;
+            if (cur != null) next.Add(new Seen(cur.Name, cur.Boxes, cur));
+            if (old != null && cur != null && old.Is(cur)) continue;
             for (int a = 0; a < known; a++)
             {
                 if (!_known[a]) continue;
                 bool was = old != null && old.Contains(_last[a]), isIn = cur != null && cur.Contains(_last[a]);
-                if (was && !isIn) Leave(old!, agents[a]);
+                if (was && !isIn) Leave(old!.AsZone, agents[a]);
                 else if (!was && isIn) Enter(cur!, agents[a]);
             }
         }
+        _seen = next;
     }
 
     internal void Write(BinaryWriter w)
@@ -210,18 +228,25 @@ public sealed class ZoneWatch
             w.Write(_known[i]);
             w.Write(_last[i].X); w.Write(_last[i].Y); w.Write(_last[i].Z);
         }
-        // Until the next look the zones of the save itself count as the ones seen.
-        var names = _seenInSave != null ? _seenInSave.Order(StringComparer.Ordinal).ToList() : _seen.Select(z => z.Name).ToList();
-        w.Write(names.Count);
-        foreach (var name in names) w.Write(name);
+        w.Write(_seen.Count);
+        foreach (var zone in _seen)
+        {
+            w.Write(zone.Name);
+            w.Write(zone.Boxes.Count);
+            foreach (var box in zone.Boxes)
+            {
+                w.Write(box.Min.X); w.Write(box.Min.Y); w.Write(box.Min.Z);
+                w.Write(box.Max.X); w.Write(box.Max.Y); w.Write(box.Max.Z);
+            }
+        }
     }
 
-    internal void Restore(bool[] known, Int3[] last, HashSet<string> seen)
+    internal void Restore(bool[] known, Int3[] last, List<Seen> seen)
     {
         _known = known;
         _last = last;
-        _seenInSave = seen;
-        _seen = [];
+        _seen = seen;
+        _seenList = null;
     }
 }
 
@@ -241,7 +266,9 @@ public sealed class Probe
     internal bool Rebuild = true;
     internal Box3 Bounds;
     internal int LeftNow;
-    internal long Reported = -1;
+    internal long Reported = -1, ReportedTotal = -1;
+    /// <summary>Its zone and its test were there at the last count.</summary>
+    internal bool Exists;
     internal ProbeSet? Owner;
 
     public Probe(string name, string zone, string test)
@@ -269,8 +296,8 @@ public sealed class Probe
     public int Left { get { Owner?.Flush(this); return LeftNow; } }
     /// <summary>Cells that pass.</summary>
     public int Done => Total - Left;
-    /// <summary>Every cell passes (and there is at least one).</summary>
-    public bool Met => Total > 0 && Left == 0;
+    /// <summary>Every cell passes (and there is at least one). Never while its zone does not exist.</summary>
+    public bool Met => Total > 0 && Left == 0 && Exists;
 }
 
 /// <summary>The probes of a scenario and the cell tests they can use.</summary>
@@ -316,7 +343,7 @@ public sealed class ProbeSet
 
     public Probe Add(Probe probe)
     {
-        if (string.IsNullOrEmpty(probe.Name)) throw new ArgumentException("A probe needs a name");
+        if (Scenario.NameProblem(probe.Name, "probe") is { } problem) throw new ArgumentException(problem);
         if (_byName.ContainsKey(probe.Name)) throw new ArgumentException($"There is already a probe '{probe.Name}'");
         if (!_tests.ContainsKey(probe.Test)) throw new ArgumentException($"Probe '{probe.Name}': no cell test '{probe.Test}' is registered");
         probe.Owner = this;
@@ -353,7 +380,7 @@ public sealed class ProbeSet
     /// <summary>Every probe as before its first report.</summary>
     internal void Reset()
     {
-        foreach (var p in _probes) { p.Rebuild = true; p.Reported = -1; }
+        foreach (var p in _probes) { p.Rebuild = true; p.Reported = p.ReportedTotal = -1; }
     }
 
     internal void RebuildAll()
@@ -371,6 +398,7 @@ public sealed class ProbeSet
             p.Dirty.Clear();
             p.LeftNow = 0;
             p.Bounds = default;
+            p.Exists = false;
             p.MaterialId = p.Material != null && _world.Materials.TryId(p.Material, out ushort id) ? id : null;
             if (!_world.Zones.TryGet(p.Zone, out var zone) || !_tests.TryGetValue(p.Test, out var test))
             {
@@ -389,6 +417,7 @@ public sealed class ProbeSet
                 p.Ok[cell] = ok;
                 if (!ok) p.LeftNow++;
             }
+            p.Exists = true;
             p.Rebuild = false;
             return;
         }
@@ -405,17 +434,36 @@ public sealed class ProbeSet
         p.Dirty.Clear();
     }
 
-    /// <summary>Reports every probe whose count differs from the one last reported. The first count is reported with -1 as the old one.</summary>
+    /// <summary>
+    /// Reports every probe whose count, or whose number of cells, differs from what was last
+    /// reported. The first count is reported with -1 as the old one. A probe whose zone does
+    /// not exist reports nothing, and starts over when the zone is there (again).
+    /// </summary>
     internal void Update()
     {
+        int epoch = _s.Epoch;
         for (int i = 0; i < _probes.Count; i++)
         {
             var p = _probes[i];
-            if (!p.Rebuild && p.Dirty.Count == 0 && p.Reported == p.LeftNow) continue;
-            Flush(p);
-            if (p.Reported == p.LeftNow) continue;
+            if (!p.Rebuild && p.Dirty.Count == 0 && (p.Exists ? p.Reported == p.LeftNow && p.ReportedTotal == p.Ok.Count : p.Reported == -1)) continue;
+            try { Flush(p); }
+            catch (Exception x)
+            {
+                // A cell test of the game's that throws: the others still get their turn.
+                _s.Caught(x);
+                if (epoch != _s.Epoch) return;
+                continue;
+            }
+            if (epoch != _s.Epoch) return;
+            if (!p.Exists)
+            {
+                p.Reported = p.ReportedTotal = -1;
+                continue;
+            }
+            if (p.Reported == p.LeftNow && p.ReportedTotal == p.Ok.Count) continue;
             long old = p.Reported;
             p.Reported = p.LeftNow;
+            p.ReportedTotal = p.Ok.Count;
             _s.Post(new ScenarioEvent(ScenarioEventKind.Probe, p.Name, Value: p.LeftNow, Old: old));
         }
     }
