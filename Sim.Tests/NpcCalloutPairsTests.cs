@@ -179,7 +179,7 @@ public class NpcCalloutPairsTests(ITestOutputHelper output)
         Assert.True(g.Waypoints >= 1, $"after {action} in {place} the NPC reached {g.Waypoints} waypoints in six seconds");
 
         // And the game still saves and loads: now, and from the save made inside the call.
-        foreach (byte[] file in new[] { LoadFixTests.Saved(sim.World), saved })
+        foreach (byte[]? file in new[] { LoadFixTests.Saved(sim.World), saved })
         {
             if (file == null) continue;
             var again = Make(false, prays);

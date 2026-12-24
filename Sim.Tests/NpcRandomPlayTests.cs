@@ -61,7 +61,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
         void Expect(NpcBrain b) { for (int i = 0; i < 2; i++) { var c = new Int3(2 + (b.Agent.Id * 5 + i * 9) % (N - 4), 1, 2 + (b.Agent.Id * 3 + i * 4) % (N - 4)); var w = W; b.Expect("e" + i, c, () => w.GetFill(c).Amt < 40, .9); } }
         public void AddBrain(Agent a, int arg)
         {
-            var r = new Random(arg); Int3 Any() => new(r.Next(N), 1, r.Next(N)); Agent Who() => Sim.Agents[r.Next(Sim.Agents.Count)];
+            var r = new Random(arg);
             Expect(Npcs.Add(a, Kinds[Workers ? 2 + r.Next(3) : r.Next(Kinds.Length)], r.Next(3) == 0 ? null : Par(r)));
         }
         NpcParameters Par(Random r)
