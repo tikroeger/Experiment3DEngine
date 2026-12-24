@@ -27,10 +27,11 @@ public readonly record struct Box3(Int3 Min, Int3 Max)
     /// <summary>Every cell, by y, then z, then x.</summary>
     public IEnumerable<Int3> Cells()
     {
-        for (int y = Min.Y; y <= Max.Y; y++)
-        for (int z = Min.Z; z <= Max.Z; z++)
-        for (int x = Min.X; x <= Max.X; x++)
-            yield return new Int3(x, y, z);
+        // Counted in long, so that a box reaching the end of the number range still ends.
+        for (long y = Min.Y; y <= Max.Y; y++)
+        for (long z = Min.Z; z <= Max.Z; z++)
+        for (long x = Min.X; x <= Max.X; x++)
+            yield return new Int3((int)x, (int)y, (int)z);
     }
 }
 
@@ -64,10 +65,10 @@ public sealed class Zone
             max = new Int3(Math.Max(max.X, b.Max.X), Math.Max(max.Y, b.Max.Y), Math.Max(max.Z, b.Max.Z));
         }
         Bounds = new Box3(min, max);
-        _tags = new SortedSet<string>(tags ?? [], StringComparer.Ordinal);
-        _data = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        if (data != null)
-            foreach (var pair in data) _data[pair.Key] = pair.Value;
+        _tags = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var tag in tags ?? [])
+            _tags.Add(tag ?? throw new ArgumentException($"Zone '{name}' has a tag that is null", nameof(tags)));
+        _data = NamedData.Copy(data);
     }
 
     public string Name { get; }
@@ -113,6 +114,11 @@ public sealed class ZoneSet
     private Zone[]? _ordered;
     // Per chunk, the zones whose boxes touch it, by name. Built when a cell is first asked for.
     private Dictionary<Int3, Zone[]>? _byChunk;
+    // Zones too large to list chunk by chunk ("the whole map"), by name; asked on every lookup.
+    private Zone[] _wide = [];
+
+    /// <summary>A zone touching more chunks than this is not indexed by chunk but looked at on every lookup.</summary>
+    public const int MaxIndexedChunks = 512;
 
     public int Count => _byName.Count;
 
@@ -139,14 +145,8 @@ public sealed class ZoneSet
         return true;
     }
 
-    public void Clear()
-    {
-        if (_byName.Count == 0) return;
-        var names = _byName.Keys.ToArray();
-        _byName.Clear();
-        Forget();
-        foreach (var name in names) Changed?.Invoke(name);
-    }
+    /// <summary>Removes every zone, then tells of each; every listener hears every name even if one of them fails.</summary>
+    public void Clear() => PlaceEvents.Finish(errors => Tell(Swap([]), errors));
 
     public bool TryGet(string name, out Zone zone) => _byName.TryGetValue(name, out zone!);
 
@@ -162,8 +162,9 @@ public sealed class ZoneSet
     public void At(Int3 cell, List<Zone> into)
     {
         if (_byName.Count == 0) return;
-        if (!(_byChunk ??= BuildIndex()).TryGetValue(World.ChunkOf(cell), out var near)) return;
-        foreach (var zone in near)
+        (_byChunk ??= BuildIndex()).TryGetValue(World.ChunkOf(cell), out var near);
+        int i = 0, j = 0;
+        while (Next(near, ref i, ref j) is { } zone)
             if (zone.Contains(cell)) into.Add(zone);
     }
 
@@ -171,10 +172,20 @@ public sealed class ZoneSet
     public Zone? FirstAt(Int3 cell, string tag)
     {
         if (_byName.Count == 0) return null;
-        if (!(_byChunk ??= BuildIndex()).TryGetValue(World.ChunkOf(cell), out var near)) return null;
-        foreach (var zone in near)
+        (_byChunk ??= BuildIndex()).TryGetValue(World.ChunkOf(cell), out var near);
+        int i = 0, j = 0;
+        while (Next(near, ref i, ref j) is { } zone)
             if (zone.HasTag(tag) && zone.Contains(cell)) return zone;
         return null;
+    }
+
+    /// <summary>The zones of a chunk and the wide ones together, by name.</summary>
+    private Zone? Next(Zone[]? near, ref int i, ref int j)
+    {
+        bool hasNear = near != null && i < near.Length, hasWide = j < _wide.Length;
+        if (!hasNear && !hasWide) return null;
+        if (hasNear && (!hasWide || string.CompareOrdinal(near![i].Name, _wide[j].Name) < 0)) return near![i++];
+        return _wide[j++];
     }
 
     public bool Has(string name) => _byName.ContainsKey(name);
@@ -183,31 +194,51 @@ public sealed class ZoneSet
     {
         _ordered = null;
         _byChunk = null;
+        _wide = [];
     }
 
     private Dictionary<Int3, Zone[]> BuildIndex()
     {
         var lists = new Dictionary<Int3, List<Zone>>();
+        var wide = new List<Zone>();
         foreach (var zone in All)
-        foreach (var box in zone.Boxes)
         {
-            Int3 lo = World.ChunkOf(box.Min), hi = World.ChunkOf(box.Max);
-            for (int y = lo.Y; y <= hi.Y; y++)
-            for (int z = lo.Z; z <= hi.Z; z++)
-            for (int x = lo.X; x <= hi.X; x++)
+            long chunks = 0;
+            foreach (var box in zone.Boxes)
             {
-                var key = new Int3(x, y, z);
-                if (!lists.TryGetValue(key, out var list)) lists[key] = list = new List<Zone>();
-                if (list.Count == 0 || !ReferenceEquals(list[^1], zone)) list.Add(zone);
+                Int3 lo = World.ChunkOf(box.Min), hi = World.ChunkOf(box.Max);
+                chunks += ((long)hi.X - lo.X + 1) * ((long)hi.Y - lo.Y + 1) * ((long)hi.Z - lo.Z + 1);
+                if (chunks > MaxIndexedChunks) break;
+            }
+            if (chunks > MaxIndexedChunks)
+            {
+                wide.Add(zone);
+                continue;
+            }
+            foreach (var box in zone.Boxes)
+            {
+                Int3 lo = World.ChunkOf(box.Min), hi = World.ChunkOf(box.Max);
+                for (int y = lo.Y; y <= hi.Y; y++)
+                for (int z = lo.Z; z <= hi.Z; z++)
+                for (int x = lo.X; x <= hi.X; x++)
+                {
+                    var key = new Int3(x, y, z);
+                    if (!lists.TryGetValue(key, out var list)) lists[key] = list = new List<Zone>();
+                    if (list.Count == 0 || !ReferenceEquals(list[^1], zone)) list.Add(zone);
+                }
             }
         }
         var index = new Dictionary<Int3, Zone[]>(lists.Count);
         foreach (var (key, list) in lists) index[key] = list.ToArray();
+        _wide = wide.ToArray();
         return index;
     }
 
-    /// <summary>Puts a loaded set in the place of this one.</summary>
-    internal void ReplaceAll(IReadOnlyList<Zone> zones)
+    /// <summary>
+    /// Puts another set in the place of this one without telling anybody, and returns the
+    /// names that <see cref="Tell"/> is then owed: every one that was there or is there now.
+    /// </summary>
+    internal SortedSet<string> Swap(IReadOnlyList<Zone> zones)
     {
         var names = new SortedSet<string>(_byName.Keys, StringComparer.Ordinal);
         _byName.Clear();
@@ -217,8 +248,10 @@ public sealed class ZoneSet
             names.Add(zone.Name);
         }
         Forget();
-        foreach (var name in names) Changed?.Invoke(name);
+        return names;
     }
+
+    internal void Tell(IEnumerable<string> names, List<Exception> errors) => PlaceEvents.Raise(Changed, names, errors);
 
     /// <summary>Whether the named zone exists and holds the cell.</summary>
     public bool Contains(string name, Int3 cell) => _byName.TryGetValue(name, out var zone) && zone.Contains(cell);
@@ -256,6 +289,13 @@ public sealed class Marker
 /// <param name="Marker">The name of the marker the stop was taken from, if it was given as one.</param>
 public readonly record struct RoutePoint(Int3 Cell, int? Facing = null, string? Marker = null)
 {
+    // However a point is made, it holds a direction of 0 to 359 or none, and a marker name or none:
+    // the forms a save can hold, so that every point comes back from a save equal to itself.
+    public int? Facing { get; init => field = Normal(value); } = Normal(Facing);
+    public string? Marker { get; init => field = string.IsNullOrEmpty(value) ? null : value; } = string.IsNullOrEmpty(Marker) ? null : Marker;
+
+    private static int? Normal(int? degrees) => degrees is { } f ? Levels.Facing.Normalize(f) : null;
+
     public double? FacingRadians => Facing is { } f ? Levels.Facing.ToRadians(f) : null;
 }
 
@@ -313,7 +353,8 @@ public abstract class NamedSet<T> where T : class
         return true;
     }
 
-    public void Clear() => ReplaceAll(Array.Empty<T>());
+    /// <summary>Removes every one, then tells of each; every listener hears every name even if one of them fails.</summary>
+    public void Clear() => PlaceEvents.Finish(errors => Tell(Swap(Array.Empty<T>()), errors));
 
     public bool Has(string name) => _byName.ContainsKey(name);
     public bool TryGet(string name, out T item) => _byName.TryGetValue(name, out item!);
@@ -322,7 +363,11 @@ public abstract class NamedSet<T> where T : class
     public T this[string name] =>
         _byName.TryGetValue(name, out var item) ? item : throw new KeyNotFoundException($"There is no {Kind} named '{name}'");
 
-    internal void ReplaceAll(IReadOnlyList<T> items)
+    /// <summary>
+    /// Puts another set in the place of this one without telling anybody, and returns the
+    /// names that <see cref="Tell"/> is then owed: every one that was there or is there now.
+    /// </summary>
+    internal SortedSet<string> Swap(IReadOnlyList<T> items)
     {
         var names = new SortedSet<string>(_byName.Keys, StringComparer.Ordinal);
         _byName.Clear();
@@ -332,7 +377,34 @@ public abstract class NamedSet<T> where T : class
             names.Add(NameOf(item));
         }
         _ordered = null;
-        foreach (var name in names) Changed?.Invoke(name);
+        return names;
+    }
+
+    internal void Tell(IEnumerable<string> names, List<Exception> errors) => PlaceEvents.Raise(Changed, names, errors);
+}
+
+/// <summary>Telling listeners of many changes at once, such that one failing does not keep the others from hearing.</summary>
+internal static class PlaceEvents
+{
+    public static void Raise(Action<string>? changed, IEnumerable<string> names, List<Exception> errors)
+    {
+        if (changed == null) return;
+        var handlers = changed.GetInvocationList();
+        foreach (string name in names)
+        foreach (Action<string> handler in handlers)
+        {
+            try { handler(name); }
+            catch (Exception ex) { errors.Add(ex); }
+        }
+    }
+
+    /// <summary>Runs something that collects failures and throws them once it is through: the one, or all of them together.</summary>
+    public static void Finish(Action<List<Exception>> work)
+    {
+        var errors = new List<Exception>();
+        work(errors);
+        if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors.Count > 1) throw new AggregateException("Several listeners failed", errors);
     }
 }
 
@@ -408,7 +480,8 @@ public static class NamedData
     {
         var copy = new SortedDictionary<string, string>(StringComparer.Ordinal);
         if (data != null)
-            foreach (var pair in data) copy[pair.Key] = pair.Value;
+            foreach (var pair in data)
+                copy[pair.Key] = pair.Value ?? throw new ArgumentException($"The data value of '{pair.Key}' is null; use an empty text instead", nameof(data));
         return copy;
     }
 }
@@ -435,15 +508,37 @@ public sealed partial class World
 
     private void AttachPlaces()
     {
+        // A file with a block leaves the change to the block; a file without one leaves no places.
         Reloaded += () =>
         {
-            Zones.Clear();
-            Markers.Clear();
-            Routes.Clear();
+            if (!IsLoadingState(PlacesStateKey)) PutPlaces([], [], []);
         };
         AttachState(PlacesStateKey, PlacesLayoutVersion,
             w => PlacesBlock.Save(w, Zones, Markers, Routes),
-            (r, version) => PlacesBlock.Prepare(r, version, Zones, Markers, Routes));
+            (r, version) =>
+            {
+                var (zones, markers, routes) = PlacesBlock.Read(r, version);
+                return () => PutPlaces(zones, markers, routes);
+            });
+    }
+
+    /// <summary>
+    /// Replaces all places at once: first everything is in place, then the listeners are
+    /// told, so that whoever hears of one zone finds the markers and routes that came with
+    /// it. Every listener hears every name, even if one of them fails; what failed is thrown
+    /// at the end.
+    /// </summary>
+    private void PutPlaces(List<Zone> zones, List<Marker> markers, List<Route> routes)
+    {
+        var zoneNames = Zones.Swap(zones);
+        var markerNames = Markers.Swap(markers);
+        var routeNames = Routes.Swap(routes);
+        PlaceEvents.Finish(errors =>
+        {
+            Zones.Tell(zoneNames, errors);
+            Markers.Tell(markerNames, errors);
+            Routes.Tell(routeNames, errors);
+        });
     }
 }
 
@@ -455,9 +550,9 @@ internal static class PlacesBlock
         w.Write(zones.Count);
         foreach (var zone in zones.All)
         {
-            w.Write(zone.Name);
+            Write(w, zone.Name);
             w.Write(zone.Tags.Count);
-            foreach (var tag in zone.Tags) w.Write(tag);
+            foreach (var tag in zone.Tags) Write(w, tag);
             WriteData(w, zone.Data);
             w.Write(zone.Boxes.Count);
             foreach (var b in zone.Boxes)
@@ -469,7 +564,7 @@ internal static class PlacesBlock
         w.Write(markers.Count);
         foreach (var m in markers.All)
         {
-            w.Write(m.Name);
+            Write(w, m.Name);
             WriteCell(w, m.Cell);
             w.Write(m.Facing ?? -1);
             WriteData(w, m.Data);
@@ -477,30 +572,36 @@ internal static class PlacesBlock
         w.Write(routes.Count);
         foreach (var route in routes.All)
         {
-            w.Write(route.Name);
+            Write(w, route.Name);
             WriteData(w, route.Data);
             w.Write(route.Points.Count);
             foreach (var p in route.Points)
             {
                 WriteCell(w, p.Cell);
                 w.Write(p.Facing ?? -1);
-                w.Write(p.Marker ?? "");
+                Write(w, p.Marker ?? "");
             }
         }
     }
 
-    /// <summary>Reads and checks the whole block without changing anything; the result puts it in place and cannot fail.</summary>
-    public static Action Prepare(BinaryReader r, int version, ZoneSet zones, MarkerSet markers, RouteSet routes)
+    /// <summary>Reads and checks the whole block without changing anything.</summary>
+    public static (List<Zone> Zones, List<Marker> Markers, List<Route> Routes) Read(BinaryReader r, int version)
     {
         _ = version; // one layout so far
         var newZones = new List<Zone>();
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        int count = Count(r, 13, "zones");
+        // Everything is in the order a save writes it, so a block that is accepted is saved again as it was.
+        string? last = null;
+        int count = Count(r, 18, "zones");
         for (int i = 0; i < count; i++)
         {
-            string name = Name(r, names, "zone");
-            var tags = new string[Count(r, 1, "tags")];
-            for (int k = 0; k < tags.Length; k++) tags[k] = r.ReadString();
+            string name = Name(r, ref last, "zone");
+            var tags = new string[Count(r, 4, "tags")];
+            for (int k = 0; k < tags.Length; k++)
+            {
+                tags[k] = Text(r);
+                if (k > 0 && string.CompareOrdinal(tags[k - 1], tags[k]) >= 0)
+                    throw new InvalidDataException($"Places block: the tags of zone '{name}' are out of order");
+            }
             var data = ReadData(r);
             var boxes = new Box3[Count(r, 24, "boxes")];
             if (boxes.Length == 0) throw new InvalidDataException($"Places block: zone '{name}' has no box");
@@ -513,22 +614,22 @@ internal static class PlacesBlock
         }
 
         var newMarkers = new List<Marker>();
-        names.Clear();
+        last = null;
         count = Count(r, 21, "markers");
         for (int i = 0; i < count; i++)
         {
-            string name = Name(r, names, "marker");
+            string name = Name(r, ref last, "marker");
             var cell = ReadCell(r);
             int? facing = ReadFacing(r);
             newMarkers.Add(new Marker(name, cell, facing, ReadData(r)));
         }
 
         var newRoutes = new List<Route>();
-        names.Clear();
+        last = null;
         count = Count(r, 9, "routes");
         for (int i = 0; i < count; i++)
         {
-            string name = Name(r, names, "route");
+            string name = Name(r, ref last, "route");
             var data = ReadData(r);
             var points = new RoutePoint[Count(r, 17, "route points")];
             if (points.Length == 0) throw new InvalidDataException($"Places block: route '{name}' has no point");
@@ -536,18 +637,32 @@ internal static class PlacesBlock
             {
                 var cell = ReadCell(r);
                 int? facing = ReadFacing(r);
-                string marker = r.ReadString();
+                string marker = Text(r);
                 points[k] = new RoutePoint(cell, facing, marker.Length == 0 ? null : marker);
             }
             newRoutes.Add(new Route(name, points, data));
         }
 
-        return () =>
+        return (newZones, newMarkers, newRoutes);
+    }
+
+    // Text is stored as its UTF-16 units, so that any string a name or value can be comes
+    // back as it was: an encoding would turn a broken surrogate pair into something else.
+    private static void Write(BinaryWriter w, string text)
+    {
+        w.Write(text.Length);
+        foreach (char c in text) w.Write((ushort)c);
+    }
+
+    private static string Text(BinaryReader r)
+    {
+        int n = r.ReadInt32();
+        if (n < 0 || (long)n * 2 > r.BaseStream.Length - r.BaseStream.Position)
+            throw new InvalidDataException($"Places block: impossible length of a text ({n})");
+        return string.Create(n, r, static (span, reader) =>
         {
-            zones.ReplaceAll(newZones);
-            markers.ReplaceAll(newMarkers);
-            routes.ReplaceAll(newRoutes);
-        };
+            for (int i = 0; i < span.Length; i++) span[i] = (char)reader.ReadUInt16();
+        });
     }
 
     private static int Count(BinaryReader r, int bytesEach, string what)
@@ -558,12 +673,13 @@ internal static class PlacesBlock
         return n;
     }
 
-    private static string Name(BinaryReader r, HashSet<string> names, string what)
+    private static string Name(BinaryReader r, ref string? last, string what)
     {
-        string name = r.ReadString();
+        string name = Text(r);
         if (name.Length == 0) throw new InvalidDataException($"Places block: a {what} without a name");
-        if (!names.Add(name)) throw new InvalidDataException($"Places block: {what} '{name}' appears twice");
-        return name;
+        if (last != null && string.CompareOrdinal(last, name) >= 0)
+            throw new InvalidDataException($"Places block: {what} '{name}' appears twice or out of order");
+        return last = name;
     }
 
     private static int? ReadFacing(BinaryReader r)
@@ -587,19 +703,22 @@ internal static class PlacesBlock
         w.Write(data.Count);
         foreach (var (key, value) in data)
         {
-            w.Write(key);
-            w.Write(value);
+            Write(w, key);
+            Write(w, value);
         }
     }
 
     private static SortedDictionary<string, string> ReadData(BinaryReader r)
     {
         var data = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        int n = Count(r, 2, "data entries");
+        int n = Count(r, 8, "data entries");
+        string? last = null;
         for (int i = 0; i < n; i++)
         {
-            string key = r.ReadString();
-            if (!data.TryAdd(key, r.ReadString())) throw new InvalidDataException($"Places block: data key '{key}' appears twice");
+            string key = Text(r);
+            if (last != null && string.CompareOrdinal(last, key) >= 0)
+                throw new InvalidDataException($"Places block: data key '{key}' appears twice or out of order");
+            data[last = key] = Text(r);
         }
         return data;
     }

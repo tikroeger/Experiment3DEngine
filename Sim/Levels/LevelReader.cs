@@ -41,12 +41,26 @@ public static class LevelReader
     public const int FormatVersion = 1;
     /// <summary>Limits that catch typing mistakes; the design target is 128 × 32 × 128.</summary>
     public const int MaxWidth = 1024, MaxHeight = 256;
+    /// <summary>The ambient temperatures a level file can say, in °C, and the highest conductivity of a material.</summary>
+    public const int MinAmbient = -1000, MaxAmbient = 10000, MaxConductivity = 127;
 
     public static Level Read(string text, LevelReadOptions? options = null)
     {
+        ArgumentNullException.ThrowIfNull(text);
         options ??= new LevelReadOptions();
         var shared = new Shared(options.Materials ?? MaterialTable.CreateDefault(), options);
-        return new Parser(shared, options.SourceName, text, prefabFile: false).ParseFile();
+        try
+        {
+            // The level's world comes first: its prefabs know the same entity types as it does.
+            shared.Root = options.NewWorld != null ? options.NewWorld(shared.Materials) : new World(shared.Materials);
+            return new Parser(shared, options.SourceName, text, prefabFile: false).ParseFile();
+        }
+        catch
+        {
+            // A level that could not be read leaves the table it was given as it found it.
+            shared.TakeMaterialsBack();
+            throw;
+        }
     }
 
     /// <summary>
@@ -75,7 +89,8 @@ public static class LevelReader
     /// <summary>
     /// True for text that can stand as the name of a zone, marker, route, prefab or object
     /// type, or as a tag: not empty, no comma, no line break, not starting with <c>@</c>.
-    /// Names with spaces are written in double quotes.
+    /// Names with spaces are written in double quotes. The name of the level itself is free
+    /// text and need not be one of these.
     /// </summary>
     public static bool IsName(string text)
     {
@@ -100,10 +115,32 @@ public static class LevelReader
         {
             Materials = materials;
             Options = options;
+            _materialsBefore = materials.Count;
         }
 
         public MaterialTable Materials { get; }
         public LevelReadOptions Options { get; }
+        /// <summary>The world of the level being read.</summary>
+        public World Root = null!;
+        private readonly int _materialsBefore;
+        private readonly List<MaterialDef> _changed = new();
+
+        public void Add(MaterialDef def) => Materials.Add(def);
+
+        public void Override(MaterialDef def)
+        {
+            ushort id = Materials.Id(def.Name);
+            if (id < _materialsBefore) _changed.Add(Materials[id]);
+            Materials.Override(def);
+        }
+
+        public void TakeMaterialsBack()
+        {
+            Materials.RemoveFrom(_materialsBefore);
+            for (int i = _changed.Count - 1; i >= 0; i--) Materials.Override(_changed[i]);
+            _changed.Clear();
+        }
+
         public Dictionary<string, Level> ExternalPrefabs { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Loading { get; } = new(StringComparer.Ordinal);
     }
@@ -175,7 +212,7 @@ public static class LevelReader
                 throw Error(toks[1], $"this is format version '{toks[1].Text}'; this program reads version {FormatVersion}");
             _li++;
 
-            var body = new Body { StartLine = 1 };
+            var body = new Body { StartLine = 1, World = _prefabFile ? null : _shared.Root };
             ParseBody(body);
             if (body.Level == null)
             {
@@ -200,10 +237,8 @@ public static class LevelReader
             return body.Level;
         }
 
-        private World NewWorld(Body body) =>
-            body.PrefabName == null && !_prefabFile && _shared.Options.NewWorld != null
-                ? _shared.Options.NewWorld(_mats)
-                : new World(_mats);
+        /// <summary>A world for a prefab: the level's materials and entity types, nothing else of it.</summary>
+        private World NewWorld(Body body) => new(_mats, _shared.Root.EntityDefs);
 
         private void ParseBody(Body body)
         {
@@ -239,12 +274,13 @@ public static class LevelReader
                         if (body.OriginGiven) throw Error(head, "'origin' is given twice");
                         body.Origin = Cell(toks[1]);
                         body.OriginGiven = true;
+                        CheckExtent(body, toks[1]);
                         break;
                     case "ambient":
                         Count(toks, 2, 2, "ambient <degrees Celsius>");
                         NotInPrefab(body, head);
                         float celsius = Float(toks[1], "a temperature in °C");
-                        if (celsius is < -1000 or > 10000) throw Error(toks[1], $"a temperature of {toks[1].Text} °C is out of range");
+                        if (celsius is < MinAmbient or > MaxAmbient) throw Error(toks[1], $"a temperature of {toks[1].Text} °C is out of range");
                         (body.World ??= NewWorld(body)).AmbientCelsius = celsius;
                         break;
                     case "set":
@@ -346,13 +382,26 @@ public static class LevelReader
             int y = Int(toks[2], "the height (cells along y)", 1, MaxHeight);
             int z = Int(toks[3], "the depth (cells along z)", 1, MaxWidth);
             body.Size = new Int3(x, y, z);
+            CheckExtent(body, toks[0]);
+        }
+
+        /// <summary>A level stays far enough from the ends of the number range that counting past its edges cannot go wrong.</summary>
+        private void CheckExtent(Body body, Token at)
+        {
+            var o = body.Origin;
+            var s = body.Size ?? new Int3(1, 1, 1);
+            const int max = Level.MaxCoordinate;
+            if (o.X < -max || o.Y < -max || o.Z < -max || (long)o.X + s.X - 1 > max || (long)o.Y + s.Y - 1 > max || (long)o.Z + s.Z - 1 > max)
+                throw Error(at, $"with origin {CellText.Of(o)}" + (body.Size == null ? "" : $" and size {s.X} {s.Y} {s.Z}") +
+                                $" the level would reach beyond {-max} to {max}, the furthest a level may lie on any axis");
         }
 
         private void ParseMaterial(List<Token> toks)
         {
             const string usage = "material <name> [kind=solid|granular|liquid|gas] [color=<r>,<g>,<b>] [destructible=true|false] [repose=0..255] [wade=0..255] [conductivity=0..127]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
-            string name = IsKey(toks[1].Text) ? toks[1].Text : throw Error(toks[1], $"'{toks[1].Text}' cannot be used as a material name: use letters, digits and _ - . : /");
+            string name = toks[1].Text;
+            if (name.Length == 0) throw Error(toks[1], "a material needs a name");
             bool exists = _mats.TryId(name, out ushort id);
             if (exists && id == MaterialTable.Air) throw Error(toks[1], "'air' cannot be changed");
             MaterialKind? kind = null;
@@ -384,7 +433,7 @@ public static class LevelReader
                         break;
                     case "repose": repose = ByteOf(t, value, 255); break;
                     case "wade": wade = ByteOf(t, value, 255); break;
-                    case "conductivity": conductivity = ByteOf(t, value, 127); break;
+                    case "conductivity": conductivity = ByteOf(t, value, MaxConductivity); break;
                     default:
                         throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade or conductivity");
                 }
@@ -408,8 +457,8 @@ public static class LevelReader
             if (repose is { } r) def = def with { Repose = r };
             if (wade is { } wl) def = def with { WadeLimit = wl };
             if (conductivity is { } cd) def = def with { Conductivity = cd };
-            if (exists) _mats.Override(def);
-            else _mats.Add(def);
+            if (exists) _shared.Override(def);
+            else _shared.Add(def);
         }
 
         private byte ByteOf(Token t, string value, int max)
@@ -753,14 +802,19 @@ public static class LevelReader
                         throw Error(t, $"unknown stamp setting '{key}'; expected rot, mirror, as or mode");
                 }
             }
+            StampResult result;
             try
             {
-                level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix);
+                result = level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix);
             }
             catch (ArgumentException ex)
             {
                 throw Error(nameTok, $"cannot stamp '{nameTok.Text}' at {toks[2].Text}: {ex.Message}");
             }
+            if (result.FirstFillLost is { } lost)
+                throw Error(nameTok, $"cannot stamp '{nameTok.Text}' at {toks[2].Text}: its fill would land inside the full block at {CellText.Of(lost)}" +
+                                     (result.FillLost > 1 ? $" (and in {result.FillLost - 1} more)" : "") +
+                                     "; clear those cells first, or stamp with mode=replace");
         }
 
         private Level FindPrefab(Token nameTok)
@@ -996,7 +1050,9 @@ public static class LevelReader
 
         /// <summary>
         /// Splits the current line into words. A double quote starts text that may hold spaces
-        /// (with \" and \\ inside); a word starting with // ends the line as a comment.
+        /// (with \" and \\ inside, and \n, \r, \t for a line break, a carriage return and a
+        /// tab); a word starting with // ends the line as a comment. Apart from a tab, a
+        /// control character is not part of a level file.
         /// </summary>
         private List<Token> Tokenize(bool comments = true)
         {
@@ -1021,11 +1077,18 @@ public static class LevelReader
                         {
                             if (i >= line.Length) throw Error(LineNo, open + 1, "this quote is never closed");
                             if (line[i] == '"') { i++; break; }
-                            if (line[i] == '\\' && i + 1 < line.Length && (line[i + 1] == '"' || line[i + 1] == '\\')) i++;
+                            if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] is '"' or '\\' or 'n' or 'r' or 't')
+                            {
+                                sb.Append(line[i + 1] switch { 'n' => '\n', 'r' => '\r', 't' => '\t', var same => same });
+                                i += 2;
+                                continue;
+                            }
+                            if (char.IsControl(line[i]) && line[i] != '\t') throw ControlCharacter(i);
                             sb.Append(line[i++]);
                         }
                         continue;
                     }
+                    if (char.IsControl(ch)) throw ControlCharacter(i);
                     if (ch == '=' && eq < 0) eq = sb.Length;
                     sb.Append(ch);
                     i++;
@@ -1034,5 +1097,8 @@ public static class LevelReader
             }
             return toks;
         }
+
+        private LevelFormatException ControlCharacter(int index) =>
+            Error(LineNo, index + 1, $"a control character (U+{(int)_lines[_li][index]:X4}) cannot be part of a level file; inside quotes write \\n, \\r or \\t");
     }
 }

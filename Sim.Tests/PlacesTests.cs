@@ -42,8 +42,8 @@ public class PlacesTests
         other.Markers.Changed += changed.Add;
         WorldSerializer.LoadInto(other, new MemoryStream(save));
         Assert.Equal(Describe(first), Describe(other));
-        // First everything that was there goes, then what the file holds arrives.
-        Assert.Equal(new[] { "old", "gate", "bed", "yard", "gate", "well" }, changed);
+        // Everything is replaced at once; then every name that was there or is there now is told, kind by kind.
+        Assert.Equal(new[] { "bed", "old", "yard", "gate", "well" }, changed);
         Assert.False(other.Zones.Contains("old", Int3.Zero));
         Assert.True(other.Zones.Contains("yard", new Int3(-2, 1, 2)));
         Assert.Equal(save, Saved(other));

@@ -142,6 +142,16 @@ public sealed class MaterialTable
         _defs[id] = def;
     }
 
+    /// <summary>Takes back the materials added last, down to a count: for undoing a setup that failed half-way, before anything uses them.</summary>
+    internal void RemoveFrom(int count)
+    {
+        for (int i = _defs.Count - 1; i >= count && i > Air; i--)
+        {
+            _byName.Remove(_defs[i].Name);
+            _defs.RemoveAt(i);
+        }
+    }
+
     public ushort Id(string name) => _byName[name];
     public bool TryId(string name, out ushort id) => _byName.TryGetValue(name, out id);
 
