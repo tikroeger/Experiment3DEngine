@@ -497,7 +497,7 @@ public sealed class Stats
         if (!s.IsPool)
         {
             s.Current = now;
-            if (!quiet && ValueChanged != null) _kit.Post(new(RulesKit.Ev.ValueChanged, s, null, old, now, 0));
+            if (!quiet && ValueChanged != null) _kit.Post(new(RulesKit.Ev.ValueChanged, s, null, null, null, old, now, 0));
             return;
         }
         long content = s.Current;
@@ -517,7 +517,7 @@ public sealed class Stats
             return;
         }
         // Capacity and content change together; only then is anybody told.
-        if (ValueChanged != null) _kit.Post(new(RulesKit.Ev.ValueChanged, s, null, old, now, 0));
+        if (ValueChanged != null) _kit.Post(new(RulesKit.Ev.ValueChanged, s, null, null, null, old, now, 0));
         SetCurrent(s, content);
     }
 
@@ -527,24 +527,24 @@ public sealed class Stats
         long old = s.Current;
         if (old == now) return 0;
         s.Current = now;
-        if (Changed != null) _kit.Post(new(RulesKit.Ev.Changed, s, null, old, now, 0));
+        if (Changed != null) _kit.Post(new(RulesKit.Ev.Changed, s, null, null, null, old, now, 0));
         var levels = s.Levels;
         if (levels.Count > 0 && ThresholdCrossed != null)
         {
             if (now > old)
             {
                 for (int i = 0; i < levels.Count; i++)
-                    if (old < levels[i] && levels[i] <= now) _kit.Post(new(RulesKit.Ev.Threshold, s, null, levels[i], 0, 1));
+                    if (old < levels[i] && levels[i] <= now) _kit.Post(new(RulesKit.Ev.Threshold, s, null, null, null, levels[i], 0, 1));
             }
             else
             {
                 for (int i = levels.Count - 1; i >= 0; i--)
-                    if (now < levels[i] && levels[i] <= old) _kit.Post(new(RulesKit.Ev.Threshold, s, null, levels[i], 0, 0));
+                    if (now < levels[i] && levels[i] <= old) _kit.Post(new(RulesKit.Ev.Threshold, s, null, null, null, levels[i], 0, 0));
             }
         }
-        if (now == s.Floor) { if (Depleted != null) _kit.Post(new(RulesKit.Ev.Depleted, s, null, 0, 0, 0)); }
-        else if (old == s.Floor && Restored != null) _kit.Post(new(RulesKit.Ev.Restored, s, null, 0, 0, 0));
-        if (now == s.Value && now > old && Filled != null) _kit.Post(new(RulesKit.Ev.Filled, s, null, 0, 0, 0));
+        if (now == s.Floor) { if (Depleted != null) _kit.Post(new(RulesKit.Ev.Depleted, s, null, null, null, 0, 0, 0)); }
+        else if (old == s.Floor && Restored != null) _kit.Post(new(RulesKit.Ev.Restored, s, null, null, null, 0, 0, 0));
+        if (now == s.Value && now > old && Filled != null) _kit.Post(new(RulesKit.Ev.Filled, s, null, null, null, 0, 0, 0));
         return now - old;
     }
 
@@ -663,6 +663,9 @@ public sealed class Stats
         }
         return list;
     }
+
+    /// <summary>A stat that is gone, for an event about it that is still to be delivered.</summary>
+    internal static Stat Detached(RuleOwner owner, string name) => new() { Owner = owner, Name = name, Gone = true };
 
     /// <summary>A load begins: no stats. Those there were are remembered until the file's block, if it has one, is put in place.</summary>
     internal void Reset()

@@ -335,7 +335,7 @@ public sealed class Effects
         Post(RulesKit.Ev.Expired, inst, (byte)reason);
     }
 
-    private void Post(RulesKit.Ev kind, EffectInstance inst, byte flag) => _kit.Post(new(kind, null, inst, 0, 0, flag));
+    private void Post(RulesKit.Ev kind, EffectInstance inst, byte flag) => _kit.Post(new(kind, null, inst, null, null, 0, 0, flag));
 
     internal void Raise(in RulesKit.Pending e)
     {
@@ -493,6 +493,10 @@ public sealed class Effects
         _byKey = new Dictionary<(RuleOwner, string), EffectInstance>();
         _holes = _inPass = false;
     }
+
+    /// <summary>An effect that is over, for an event about it that is still to be delivered.</summary>
+    internal static EffectInstance Detached(long id, RuleOwner owner, EffectDef def, int stacks) =>
+        new() { Id = id, Owner = owner, Def = def, Stacks = stacks, Active = false };
 
     internal void Commit(Loaded loaded)
     {

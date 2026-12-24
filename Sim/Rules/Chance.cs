@@ -271,6 +271,8 @@ public sealed class Chance
 
     internal Chance(RulesKit kit) => _kit = kit;
 
+    internal RulesKit Kit => _kit;
+
     public IReadOnlyList<RandomStream> Streams => _streams;
     public IReadOnlyList<Deck> Decks => _decks;
 

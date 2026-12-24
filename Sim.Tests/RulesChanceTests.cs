@@ -122,7 +122,7 @@ public class RulesChanceTests
         var first = deck.Draw()!;
         Assert.Equal(5, first.Value);
         Assert.Equal(Pile.Held, first.Where);
-        var hand = new List<Piece>();
+        var hand = new List<DeckPiece>();
         Assert.Equal(4, deck.Draw(10, hand));
         Assert.Null(deck.Draw());
         Assert.Equal(new long[] { 4, 3, 2, 1 }, hand.Select(p => p.Value));
@@ -178,7 +178,7 @@ public class RulesChanceTests
         Assert.Equal(7, drawn);
         Assert.Equal(3, deck.Count);
 
-        var hand = new List<Piece>();
+        var hand = new List<DeckPiece>();
         deck.ShuffleDiscardsIn();
         deck.Draw(3, hand);
         Assert.Null(deck.Draw()); // everything is held: nothing to shuffle in

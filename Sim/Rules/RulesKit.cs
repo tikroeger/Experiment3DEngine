@@ -39,6 +39,8 @@ public sealed class RulesKit
     /// the events not yet delivered are dropped.
     /// </summary>
     public const int MaxCascade = 64;
+    /// <summary>How many events handlers may cause in all from one change before the kit gives up in the same way.</summary>
+    public const int MaxCascadeEvents = 100_000;
 
     private readonly Simulation? _sim;
     private readonly ulong _firstSeed;
@@ -53,47 +55,71 @@ public sealed class RulesKit
     private readonly Queue<Pending> _pending = new();
     private int _depth;
     private bool _delivering;
+    private int _caused;
 
-    internal enum Ev : byte { Changed, ValueChanged, Depleted, Restored, Filled, Threshold, Applied, Expired, Ticked }
-    internal readonly record struct Pending(Ev Kind, Stat? Stat, EffectInstance? Effect, long A, long B, byte Flag);
+    internal enum Ev : byte { Changed, ValueChanged, Depleted, Restored, Filled, Threshold, Applied, Expired, Ticked, Drawn, Reshuffled }
+    internal readonly record struct Pending(Ev Kind, Stat? Stat, EffectInstance? Effect, Deck? Deck, DeckPiece? Piece, long A, long B, byte Flag);
 
     internal readonly struct Operation(RulesKit kit) : IDisposable
     {
         public void Dispose() => kit.End();
     }
 
-    /// <summary>Every public change is wrapped in one: <c>using var _ = kit.Begin();</c></summary>
+    /// <summary>
+    /// Every public change is wrapped in one: <c>using var _ = kit.Begin();</c>. Events left
+    /// over (from a save that was loaded, or after a handler threw) are delivered first, so
+    /// that their handlers see the kit as it was when they happened.
+    /// </summary>
     internal Operation Begin()
     {
+        if (_depth == 0 && !_delivering && _pending.Count > 0) Deliver();
         _depth++;
         return new Operation(this);
     }
 
-    internal void Post(in Pending e) => _pending.Enqueue(e);
+    internal void Post(in Pending e)
+    {
+        if (_delivering) _caused++;
+        _pending.Enqueue(e);
+    }
 
     private void End()
     {
         if (--_depth > 0 || _delivering) return;
+        Deliver();
+    }
+
+    private void Deliver()
+    {
         _delivering = true;
+        _caused = 0;
+        int loads = Loads;
         try
         {
-            // If a handler throws, what was not yet delivered stays noted for the next operation.
             // Events caused by handlers form the next wave. Handlers that keep setting each other
-            // off (remove on depletion, apply again on removal) would go on for ever: stop them.
+            // off (remove on depletion, apply again on removal) would go on for ever, and handlers
+            // that each cause several events would fill the memory long before: stop both. The
+            // events of the operation itself are not counted, however many (a tick over 10 000 pools).
+            // If a handler throws, what was not yet delivered stays noted for the next operation.
             int wave = 0, left = _pending.Count;
             while (_pending.TryDequeue(out var e))
             {
                 if (left-- == 0)
                 {
                     left = _pending.Count; // this event and all behind it were caused by the last wave
-                    if (++wave > MaxCascade)
-                    {
-                        _pending.Clear();
-                        throw new InvalidOperationException($"Event handlers of the rules kit keep setting each other off (more than {MaxCascade} waves from one change)");
-                    }
+                    wave++;
                 }
-                if (e.Kind >= Ev.Applied) Effects.Raise(e);
+                if (wave > MaxCascade || _caused > MaxCascadeEvents)
+                {
+                    _pending.Clear();
+                    throw new InvalidOperationException(
+                        $"Event handlers of the rules kit keep setting each other off (more than {MaxCascade} waves or {MaxCascadeEvents} events caused by handlers from one change)");
+                }
+                if (e.Kind >= Ev.Drawn) e.Deck!.Raise(e);
+                else if (e.Kind >= Ev.Applied) Effects.Raise(e);
                 else Stats.Raise(e);
+                // A handler loaded a file: what is noted now belongs to that file and waits for the next operation.
+                if (Loads != loads) break;
             }
         }
         finally
@@ -179,13 +205,26 @@ public sealed class RulesKit
     /// <summary>Moves the rules clock on: effects count down and pulse, pools gain and lose. A kit on a simulation does this by itself.</summary>
     public void Advance(int ticks = 1)
     {
-        for (int i = 0; i < ticks; i++)
+        // A handler may load a file. The clock then is the file's, and this call is over.
+        int loads = Loads;
+        if (_depth == 0 && !_delivering && _pending.Count > 0) Deliver(); // what was left over, before time moves
+        for (int i = 0; i < ticks && Loads == loads; i++)
         {
             using var _ = Begin(); // events of a tick are delivered when the whole tick is done
             Ticks++;
             Effects.Tick(TurnBased, _turnTicks);
             Stats.Tick();
         }
+    }
+
+    /// <summary>
+    /// Makes several changes as one: their events are delivered together, in order, when all of
+    /// them are done, so no handler sees the kit between two of them.
+    /// </summary>
+    public void Batch(Action changes)
+    {
+        using var _ = Begin();
+        changes();
     }
 
     /// <summary>Starts a check of one of an owner's stats, with the stat's own breakdown.</summary>
@@ -209,7 +248,39 @@ public sealed class RulesKit
         Stats.Save(w);
         Effects.Save(w);
         Chance.Save(w);
+        // Events noted and not yet delivered (a save from inside a handler): they are part of what happened.
+        w.Write(_pending.Count);
+        foreach (var e in _pending)
+        {
+            w.Write((byte)e.Kind); w.Write(e.Flag); w.Write(e.A); w.Write(e.B);
+            if (e.Stat is { } s)
+            {
+                w.Write(!s.Gone && Stats.Find(s.Owner, s.Name) == s);
+                w.Write((byte)s.Owner.Kind); w.Write(s.Owner.Id); w.Write(s.Name);
+            }
+            else if (e.Effect is { } fx)
+            {
+                w.Write(fx.Active);
+                w.Write(fx.Id); w.Write((byte)fx.Owner.Kind); w.Write(fx.Owner.Id); w.Write(fx.Name); w.Write(fx.Stacks);
+            }
+            else
+            {
+                var deck = e.Deck!;
+                bool live = deck.Exists && Chance.FindDeck(deck.Name) == deck;
+                w.Write(live);
+                w.Write(deck.Name);
+                if (e.Piece is not { } piece) continue;
+                bool inDeck = live && piece.InDeck && deck.Find(piece.Id) == piece;
+                w.Write(inDeck);
+                if (inDeck) w.Write(piece.Id);
+                else Rules.Deck.WritePiece(w, piece);
+            }
+        }
     }
+
+    /// <summary>An event read from a block: checked, with what it refers to either named (still there) or rebuilt (gone).</summary>
+    private readonly record struct SavedEvent(Ev Kind, byte Flag, long A, long B, bool Live, RuleOwner Owner, string Name, long Id,
+        Stat? Stat, EffectInstance? Effect, Deck? Deck, DeckPiece? Piece, int PieceId);
 
     private Action Prepare(BinaryReader r, int version)
     {
@@ -237,12 +308,87 @@ public sealed class RulesKit
                     throw new InvalidDataException($"A modifier on '{s.Name}' belongs to an effect that is not there");
             }
 
+        // Events still to be delivered.
+        var statKeys = new HashSet<(RuleOwner, string)>();
+        foreach (var s in stats) statKeys.Add((s.Owner, s.Name));
+        int eventCount = ReadCount(r, 20);
+        var events = new List<SavedEvent>(eventCount);
+        for (int i = 0; i < eventCount; i++)
+        {
+            byte kind = r.ReadByte(), flag = r.ReadByte();
+            long a = r.ReadInt64(), b = r.ReadInt64();
+            if (kind > (byte)Ev.Reshuffled) throw new InvalidDataException("An event of an unknown kind is waiting");
+            var ev = (Ev)kind;
+            bool amounts = ev is Ev.Changed or Ev.ValueChanged ? Fixed.InRange(a) && Fixed.InRange(b) : ev == Ev.Threshold ? Fixed.InRange(a) && b == 0 : a == 0 && b == 0;
+            int flags = ev switch { Ev.Threshold => 1, Ev.Applied => (int)ApplyOutcome.Stacked, Ev.Expired => (int)ExpireReason.Removed, _ => 0 };
+            if (!amounts || flag > flags) throw new InvalidDataException("A waiting event is damaged");
+            byte live = r.ReadByte();
+            if (live > 1) throw new InvalidDataException("A waiting event is damaged");
+            if (ev < Ev.Applied)
+            {
+                var owner = ReadOwner(r);
+                string name = ReadName(r);
+                if (live == 1 && !statKeys.Contains((owner, name))) throw new InvalidDataException($"An event waits for a stat '{name}' that is not there");
+                // Not live although a stat of that name is there: the old one was removed and a new one defined; the event is about the old.
+                events.Add(new SavedEvent(ev, flag, a, b, live == 1, owner, name, 0, live == 1 ? null : Rules.Stats.Detached(owner, name), null, null, null, 0));
+            }
+            else if (ev < Ev.Drawn)
+            {
+                long id = r.ReadInt64();
+                var owner = ReadOwner(r);
+                string name = ReadName(r);
+                int stacks = r.ReadInt32();
+                if (!effects.ByName.TryGetValue(name, out var def) || stacks < 1 || stacks > def.MaxStacks || id < 1 || id >= nextId)
+                    throw new InvalidDataException($"An event waits for an effect '{name}' that cannot be");
+                if (live == 1 ? !(byId.TryGetValue(id, out var inst) && inst.Owner == owner && inst.Name == name && inst.Stacks == stacks) : byId.ContainsKey(id))
+                    throw new InvalidDataException($"An event waits for an effect '{name}' that is not as it says");
+                events.Add(new SavedEvent(ev, flag, a, b, live == 1, owner, name, id, null, live == 1 ? null : Rules.Effects.Detached(id, owner, def, stacks), null, null, 0));
+            }
+            else
+            {
+                string name = ReadName(r);
+                var deck = chance.Decks.Find(d => d.Name == name);
+                if ((live == 1) != (deck != null)) throw new InvalidDataException($"An event waits for a deck '{name}' that is not as it says");
+                var detached = live == 1 ? null : Rules.Deck.Detached(Chance, name);
+                DeckPiece? piece = null;
+                int pieceId = 0;
+                if (ev == Ev.Drawn)
+                {
+                    byte inDeck = r.ReadByte();
+                    if (inDeck > 1 || (inDeck == 1 && live == 0)) throw new InvalidDataException("A waiting event is damaged");
+                    if (inDeck == 1)
+                    {
+                        pieceId = r.ReadInt32();
+                        if (deck!.Find(pieceId) == null) throw new InvalidDataException($"An event waits for a piece of deck '{name}' that is not there");
+                    }
+                    else
+                    {
+                        piece = Rules.Deck.ReadPiece(r);
+                        if (piece.Id < 1 || (deck != null && deck.Find(piece.Id) != null)) throw new InvalidDataException("A waiting event names a piece wrongly");
+                    }
+                }
+                events.Add(new SavedEvent(ev, flag, a, b, live == 1, default, name, 0, null, null, detached, piece, pieceId));
+            }
+        }
+
         return () =>
         {
             Ticks = ticks; Seed = seed; _turnTicks = turnTicks; _manualTurns = manual == 1; _nextId = nextId;
             Stats.Commit(stats);
             Effects.Commit(effects);
             Chance.Commit(chance);
+            // Delivered with the next operation, not inside the load.
+            _pending.Clear();
+            foreach (var e in events)
+            {
+                if (e.Kind < Ev.Applied) _pending.Enqueue(new(e.Kind, e.Stat ?? Stats.Find(e.Owner, e.Name), null, null, null, e.A, e.B, e.Flag));
+                else if (e.Kind < Ev.Drawn) _pending.Enqueue(new(e.Kind, null, e.Effect ?? byId[e.Id], null, null, e.A, e.B, e.Flag));
+                else
+                {
+                    var deck = e.Deck ?? Chance.FindDeck(e.Name)!;
+                    _pending.Enqueue(new(e.Kind, null, null, deck, e.Kind == Ev.Drawn ? e.Piece ?? deck.Find(e.PieceId) : null, e.A, e.B, e.Flag));
+                }
+            }
         };
     }
 

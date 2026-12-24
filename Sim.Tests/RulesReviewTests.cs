@@ -236,4 +236,194 @@ public class RulesReviewTests(ITestOutputHelper o)
         Assert.Equal(Saved(w), Saved(Fresh()));
         World Fresh() { var f = W(); var k = new RulesKit(f, seed: 4); k.Stats.DefinePool(RuleOwner.Game, "money", 100 * One, start: 30 * One); k.Chance.Stream("s").Next(1000); return f; }
     }
+
+    // ---- second review ----
+
+    sealed class Enough : Exception { }
+
+    [Fact] public void HandlersThatDoubleTheEventsAreStoppedSoon()
+    {
+        var w = W(); var kit = new RulesKit(w); var a = kit.Stats.DefinePool(RuleOwner.Game, "a", 10 * One); var b = kit.Stats.DefinePool(RuleOwner.Game, "b", 10 * One); int calls = 0;
+        void Flip(Stat s) => kit.Stats.Set(s, s.Current == 5 * One ? 6 * One : 5 * One);
+        kit.Stats.Changed += (_, _, _) => { if (++calls > 2_000_000) throw new Enough(); Flip(a); Flip(b); };
+        var e = Record.Exception(() => kit.Stats.Set(a, 5 * One));
+        o.WriteLine($"doubling: {calls} handler calls, then {e?.GetType().Name ?? "nothing"}");
+        Assert.IsType<InvalidOperationException>(e);
+        Assert.InRange(calls, 1000, RulesKit.MaxCascadeEvents);
+        MustLoad(Saved(w)); // sound afterwards
+        calls = 2_000_001; // the handler now only throws; the kit itself goes on
+        Assert.Throws<Enough>(() => kit.Stats.Set(a, 7 * One));
+        Assert.Equal(7 * One, a.Current);
+    }
+
+    [Fact] public void ABigChangeWithHandlersThatAnswerOnceIsNotMistakenForARunaway()
+    {
+        var kit = new RulesKit(W()); int answered = 0;
+        var pools = Enumerable.Range(0, 30_000).Select(i => kit.Stats.DefinePool(RuleOwner.Custom(i), "p", 10 * One, start: 0, ratePerSecond: 60 * One)).ToArray();
+        // Every pool changes in the one tick, and every change is answered by one more change: 30 000 caused events, 2 waves.
+        kit.Stats.Changed += (s, old, now) => { if (now == One) { answered++; kit.Stats.Change(s, One); } };
+        kit.Advance();
+        Assert.Equal(30_000, answered);
+        Assert.All(pools, p => Assert.Equal(2 * One, p.Current));
+    }
+
+    [Fact] public void ALoadInAHandlerDuringAdvanceEndsTheAdvance()
+    {
+        var w = W(); var kit = new RulesKit(w); kit.Stats.DefinePool(RuleOwner.Game, "hp", 10 * One); var file = Saved(w); bool done = false;
+        kit.Effects.Define(new EffectDef { Name = "burn", Duration = Duration.Seconds(9), Period = Duration.Ticks(1) }); kit.Effects.Ticked += _ => { if (!done) { done = true; Load(w, file); } };
+        kit.Effects.Apply(RuleOwner.Game, "burn"); kit.Advance(6);
+        Assert.Equal(0, kit.Ticks);
+        Assert.True(Saved(w).SequenceEqual(file));
+    }
+
+    [Fact] public void ASaveInOneDeathRemembersTheOther()
+    {
+        var w = W(); var kit = new RulesKit(w); byte[]? file = null; int deaths = 0;
+        for (int i = 1; i <= 2; i++) { var s = kit.Stats.DefinePool(RuleOwner.Custom(i), "hp", One); kit.Stats.SetBaseRate(s, -One); }
+        kit.Stats.Depleted += _ => { deaths++; file ??= Saved(w); }; kit.Advance(120);
+        var v = W(); var kit2 = new RulesKit(v); var later = new List<int>(); kit2.Stats.Depleted += s => later.Add(s.Owner.Id); Load(v, file!);
+        Assert.Empty(later); // not inside the load
+        kit2.Advance(60); // they died after one second; the first run went on for one more
+        Assert.Equal(2, deaths);
+        Assert.Equal(new[] { 2 }, later);
+        Assert.Equal(Saved(w), Saved(v)); // N + M
+    }
+
+    /// <summary>A kit in which one tick raises every kind of event, several of most; all handlers write to one log.</summary>
+    private static (World, RulesKit, List<string>, Action Tick) Eventful(Action<int>? atEvent = null)
+    {
+        var w = W(); var kit = new RulesKit(w, 7); var log = new List<string>(); int n = 0; var g = RuleOwner.Game;
+        void Note(string what) { log.Add(what); atEvent?.Invoke(n++); }
+        kit.Stats.Changed += (s, old, now) => Note($"changed {s.Owner} {s.Name} {old}>{now}");
+        kit.Stats.ValueChanged += (s, old, now) => Note($"value {s.Owner} {s.Name} {old}>{now}");
+        kit.Stats.Depleted += s => Note($"depleted {s.Owner} {s.Name} {s.Exists}");
+        kit.Stats.Restored += s => Note($"restored {s.Owner} {s.Name}");
+        kit.Stats.Filled += s => Note($"filled {s.Owner} {s.Name}");
+        kit.Stats.ThresholdCrossed += (s, level, up) => Note($"threshold {s.Owner} {s.Name} {level} {up}");
+        kit.Effects.Applied += (e, how) => Note($"applied {e.Owner} {e.Name} {how} x{e.Stacks}");
+        kit.Effects.Expired += (e, why) => Note($"expired {e.Owner} {e.Name} {why} x{e.Stacks} {e.Active}");
+        kit.Effects.Ticked += e => Note($"ticked {e.Owner} {e.Name} {e.Active}");
+        void Decks()
+        {
+            foreach (var d in kit.Chance.Decks)
+            {
+                d.Drawn -= OnDrawn; d.Drawn += OnDrawn; d.Reshuffled -= OnShuffled; d.Reshuffled += OnShuffled;
+            }
+        }
+        void OnDrawn(Deck d, DeckPiece p) => Note($"drawn {d.Name} {p.Kind} {p.Id} {p.InDeck} {p.Get("weight")}");
+        void OnShuffled(Deck d) => Note($"reshuffled {d.Name} {d.Exists}");
+        // Set-up, in an order that makes every operation below possible. Not noted: the log is about the one busy operation.
+        for (int i = 1; i <= 3; i++) kit.Stats.DefinePool(RuleOwner.Custom(i), "hp", 3 * One, start: One, ratePerSecond: -60 * One);
+        var tank = kit.Stats.DefinePool(g, "tank", 10 * One, start: 9 * One, ratePerSecond: 60 * One); kit.Stats.AddThreshold(tank, 10 * One);
+        var empty = kit.Stats.DefinePool(g, "empty", 10 * One, start: 0, ratePerSecond: 60 * One);
+        kit.Effects.Define(new EffectDef { Name = "pulse", Duration = Duration.Ticks(1), Period = Duration.Ticks(1), TickStat = "empty", TickAmount = One, Modifiers = new[] { new EffectModifier("tank", Modifier.Add(5 * One)) } });
+        kit.Effects.Define(new EffectDef { Name = "mark", Stacking = Stacking.Stack, MaxStacks = 3 });
+        var deck = kit.Chance.CreateDeck("deck", whenEmpty: WhenEmpty.ShuffleDiscards); deck.Add("card").Set("weight", 4); deck.Discard(deck.DrawPile[0]);
+        var doomed = kit.Chance.CreateDeck("doomed"); doomed.Add("last").Set("weight", 9);
+        Decks(); log.Clear(); n = 0;
+        // One tick of a game, as one operation of the kit: a system that does several things and then lets time pass.
+        void Tick()
+        {
+            Decks();
+            kit.Effects.Apply(g, "mark"); kit.Effects.Apply(g, "mark");
+            kit.Effects.Apply(g, "pulse");
+            var d = kit.Chance.Deck("deck"); var card = d.Draw()!; d.Remove(card);          // drawn, then taken out of the deck
+            var last = kit.Chance.Deck("doomed").Draw()!; kit.Chance.RemoveDeck("doomed");  // drawn from a deck that is then removed
+            kit.Stats.Remove(kit.Stats.Get(RuleOwner.Custom(3), "hp"));                     // will not die: gone before the clock runs
+            kit.Stats.Change(kit.Stats.Get(RuleOwner.Custom(2), "hp"), -One);               // dies at once ...
+            kit.Stats.Remove(kit.Stats.Get(RuleOwner.Custom(2), "hp"));                     // ... and is removed before anybody hears of it
+            kit.Advance();                                                                  // the first dies, the tank fills, the pulse ticks and ends
+        }
+        return (w, kit, log, () => kit.Batch(Tick));
+    }
+
+    [Fact] public void ASaveAtAnyEventOfABusyTickDeliversTheRestAfterLoadingAndGoesOnEqually()
+    {
+        var (straightWorld, straightKit, straightLog, straightTick) = Eventful();
+        straightTick();
+        int events = straightLog.Count; // a save at each event of the busy tick
+        straightKit.Advance(3);
+        string[] kinds = straightLog.Select(l => l.Split(' ')[0]).Distinct().Order().ToArray();
+        Assert.Equal("applied changed depleted drawn expired filled reshuffled restored threshold ticked value", string.Join(" ", kinds));
+        Assert.True(events >= 15, string.Join("\n", straightLog));
+        Assert.Contains(straightLog, l => l.StartsWith("depleted custom 2 hp False")); // the death of somebody removed since is still told
+        Assert.Contains(straightLog, l => l.StartsWith("drawn doomed last") && l.EndsWith("9"));
+
+        for (int at = 0; at < events; at++)
+        {
+            byte[]? file = null; int cut = at;
+            World? saving = null;
+            var (world, kit, log, tick) = Eventful(n => { if (n == cut) file = Saved(saving!); });
+            saving = world;
+            tick(); kit.Advance(3);
+            Assert.Equal(straightLog, log); // saving changes nothing
+            Assert.NotNull(file);
+
+            var (loadedWorld, loadedKit, loadedLog, _) = Eventful();
+            Load(loadedWorld, file!);
+            Assert.Empty(loadedLog); // nothing is delivered inside the load
+            Assert.Equal(file, Saved(loadedWorld)); // and the waiting events are saved again as they were
+            loadedKit.Advance(3);
+            // Events about a deck that is gone have no handler to go to after a load; all others arrive, in order.
+            var expected = straightLog.Skip(at + 1).Where(l => !l.Contains(" doomed ")).ToList();
+            Assert.Equal(expected, loadedLog.Where(l => !l.Contains(" doomed ")).ToList());
+            Assert.Equal(Saved(straightWorld), Saved(loadedWorld));
+        }
+    }
+
+    [Fact] public void ALoadInsideAHandlerOfAnyEventLeavesExactlyTheFile()
+    {
+        var (_, _, countLog, countTick) = Eventful();
+        countTick();
+        int events = countLog.Count;
+        var (fileWorld, fileKit, _, _) = Eventful();
+        fileKit.Advance(2);
+        fileKit.Stats.DefinePool(RuleOwner.Custom(9), "other", 5 * One, ratePerSecond: -One);
+        byte[] file = Saved(fileWorld);
+
+        for (int at = 0; at < events; at++)
+        {
+            int cut = at; World? world = null;
+            var made = Eventful(n => { if (n == cut) Load(world!, file); });
+            world = made.Item1;
+            made.Tick();
+            Assert.True(Saved(world).SequenceEqual(file), $"loading at event {at} ({countLog[at]})");
+            Assert.Equal(cut + 1, made.Item3.Count); // no handler ran after the load
+        }
+    }
+
+    [Fact] public void ABlockWithWaitingEventsIsCheckedLikeEverythingElse()
+    {
+        // Saved at the first event of the busy tick: every other event is waiting in the block.
+        byte[]? block = null; World? saving = null;
+        var made = Eventful(n => { if (n == 0) block = saving!.CollectState().Single(b => b.Key == RulesKit.DefaultKey).Bytes; });
+        saving = made.Item1;
+        made.Tick();
+        byte[] File(byte[] rules) => OldFormats.Write(saving, 5, saving.CollectState().Where(b => b.Key != RulesKit.DefaultKey).Append((RulesKit.DefaultKey, 1, rules)).ToArray());
+
+        var target = W(); var kit = new RulesKit(target, 3); kit.Stats.DefinePool(RuleOwner.Game, "mine", 5 * One); byte[] before = Saved(target);
+        Load(target, File(block!));
+        Assert.Equal(block, target.CollectState().Single(b => b.Key == RulesKit.DefaultKey).Bytes);
+        Load(target, before);
+
+        int refused = 0, accepted = 0;
+        for (int length = block!.Length - 600; length < block.Length; length++)
+        {
+            Assert.Throws<InvalidDataException>(() => Load(target, File(block[..length])));
+            Assert.Equal(before, Saved(target));
+        }
+        for (int at = block.Length - 600; at < block.Length; at++)
+        foreach (byte flip in new byte[] { 0xFF, 0x01 })
+        {
+            byte[] damaged = (byte[])block.Clone(); damaged[at] ^= flip;
+            try { Load(target, File(damaged)); }
+            catch (InvalidDataException) { refused++; Assert.Equal(before, Saved(target)); continue; }
+            accepted++;
+            byte[] loaded = Saved(target); MustLoad(loaded); // what it accepted it can save, load and run
+            kit.Advance(3);
+            Load(target, before);
+        }
+        o.WriteLine($"waiting events: {refused} damaged blocks refused, {accepted} taken as valid");
+        Assert.True(refused > 300, $"{refused} refused, {accepted} accepted");
+    }
 }

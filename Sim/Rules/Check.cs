@@ -21,7 +21,7 @@ public sealed class CheckResult
     /// <summary>What was added for this check alone, in the order given.</summary>
     public required IReadOnlyList<CheckLine> Modifiers { get; init; }
     /// <summary>The piece drawn, if the check drew from a deck or bag. It is held; discarding or returning it is the game's call.</summary>
-    public Piece? Drawn { get; init; }
+    public DeckPiece? Drawn { get; init; }
     /// <summary>The dice rolled, if the check rolled.</summary>
     public DiceResult? Rolled { get; init; }
     /// <summary>What the draw or roll added.</summary>
@@ -101,7 +101,7 @@ public sealed class Check
     {
         if (_done) throw new InvalidOperationException("This check has been resolved already");
         _done = true;
-        Piece? piece = _deck?.Draw();
+        DeckPiece? piece = _deck?.Draw();
         DiceResult? rolled = _dice != null ? _stream!.Roll(_dice) : null;
         long draw = Fixed.Clamp((Int128)(piece?.Value ?? rolled?.Total ?? 0) * _scale);
         Int128 total = (Int128)_value + draw;

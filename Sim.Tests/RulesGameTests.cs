@@ -269,7 +269,7 @@ public class RulesGameTests
         Assert.Same(ada, sim.ActiveAgent);
 
         // The outcome can be shown piece by piece. (Rigged for the test: this token comes next.)
-        Piece Rig(string kind)
+        DeckPiece Rig(string kind)
         {
             var piece = bag.DrawPile.First(p => p.Kind == kind);
             Assert.True(bag.Return(piece, Place.Top));

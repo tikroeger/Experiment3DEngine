@@ -35,7 +35,7 @@ public enum Place : byte { Top, Bottom, Random }
 /// One card or token: an id unique in its deck, a kind the game gives meaning to, a value,
 /// and any number of named whole-number properties. The toolkit attaches no meaning to any of it.
 /// </summary>
-public sealed class Piece
+public sealed class DeckPiece
 {
     private readonly List<KeyValuePair<string, long>> _props = new();
 
@@ -62,7 +62,7 @@ public sealed class Piece
         return false;
     }
 
-    public Piece Set(string key, long value)
+    public DeckPiece Set(string key, long value)
     {
         if (string.IsNullOrEmpty(key)) throw new ArgumentException("A property needs a name", nameof(key));
         for (int i = 0; i < _props.Count; i++)
@@ -85,7 +85,7 @@ public sealed class Piece
 public sealed class Deck
 {
     private readonly Chance _chance;
-    private readonly List<Piece> _draw = new(), _held = new(), _discard = new();
+    private readonly List<DeckPiece> _draw = new(), _held = new(), _discard = new();
     private int _nextId = 1;
     /// <summary>In a bag, how many pieces at the top of the draw pile have been looked at and so are fixed.</summary>
     private int _known;
@@ -116,14 +116,14 @@ public sealed class Deck
     public bool Exists { get; internal set; } = true;
 
     /// <summary>The draw pile, bottom first; the last one is on top. In a bag the order means nothing except for pieces that were peeked at.</summary>
-    public IReadOnlyList<Piece> DrawPile => _draw;
-    public IReadOnlyList<Piece> Held => _held;
+    public IReadOnlyList<DeckPiece> DrawPile => _draw;
+    public IReadOnlyList<DeckPiece> Held => _held;
     /// <summary>The discard pile, oldest first.</summary>
-    public IReadOnlyList<Piece> Discards => _discard;
+    public IReadOnlyList<DeckPiece> Discards => _discard;
     public int Count => _draw.Count + _held.Count + _discard.Count;
 
-    /// <summary>A piece left the draw pile.</summary>
-    public event Action<Deck, Piece>? Drawn;
+    /// <summary>A piece left the draw pile. Like every event of the kit it is delivered when the operation is complete.</summary>
+    public event Action<Deck, DeckPiece>? Drawn;
     /// <summary>The discards were shuffled back into the draw pile.</summary>
     public event Action<Deck>? Reshuffled;
 
@@ -134,12 +134,12 @@ public sealed class Deck
     /// <paramref name="place"/> says otherwise. A bag has no order: the piece simply goes in,
     /// and only an explicit <see cref="Place.Top"/> makes it the one known to come next.
     /// </summary>
-    public Piece Add(string kind, long value = 0, Pile pile = Pile.Draw, Place? place = null)
+    public DeckPiece Add(string kind, long value = 0, Pile pile = Pile.Draw, Place? place = null)
     {
         if (place > Place.Random) throw new ArgumentOutOfRangeException(nameof(place));
         if (string.IsNullOrEmpty(kind)) throw new ArgumentException("A piece needs a kind", nameof(kind));
         if (pile > Pile.Discard) throw new ArgumentOutOfRangeException(nameof(pile));
-        var piece = new Piece { Id = _nextId++, Kind = kind, Value = value, InDeck = true };
+        var piece = new DeckPiece { Id = _nextId++, Kind = kind, Value = value, InDeck = true };
         Put(piece, pile, place ?? (Order == DrawOrder.Random ? Place.Random : Place.Top));
         return piece;
     }
@@ -151,7 +151,7 @@ public sealed class Deck
         return this;
     }
 
-    private void Put(Piece piece, Pile pile, Place place)
+    private void Put(DeckPiece piece, Pile pile, Place place)
     {
         piece.Where = pile;
         if (pile == Pile.Held) _held.Add(piece);
@@ -167,7 +167,7 @@ public sealed class Deck
         else _draw.Insert(Stream.Next(_draw.Count + 1), piece);
     }
 
-    private bool Take(Piece piece)
+    private bool Take(DeckPiece piece)
     {
         if (!piece.InDeck) return false;
         if (piece.Where == Pile.Held) return _held.Remove(piece);
@@ -180,7 +180,7 @@ public sealed class Deck
     }
 
     /// <summary>Takes a piece out of the deck for good, wherever it is.</summary>
-    public bool Remove(Piece piece)
+    public bool Remove(DeckPiece piece)
     {
         if (!Take(piece)) return false;
         piece.InDeck = false;
@@ -188,7 +188,7 @@ public sealed class Deck
     }
 
     /// <summary>The piece with that id, or null.</summary>
-    public Piece? Find(int id)
+    public DeckPiece? Find(int id)
     {
         foreach (var p in _draw) if (p.Id == id) return p;
         foreach (var p in _held) if (p.Id == id) return p;
@@ -200,8 +200,9 @@ public sealed class Deck
     /// Draws one piece: it leaves the draw pile and is <see cref="Pile.Held"/> until the game
     /// discards or returns it. Null if there is nothing to draw.
     /// </summary>
-    public Piece? Draw()
+    public DeckPiece? Draw()
     {
+        using var _ = _chance.Kit.Begin();
         if (_draw.Count == 0 && WhenEmpty == WhenEmpty.ShuffleDiscards && _discard.Count > 0) ShuffleDiscardsIn();
         if (_draw.Count == 0) return null;
         int at = _draw.Count - 1;
@@ -214,13 +215,14 @@ public sealed class Deck
         _draw.RemoveAt(at);
         piece.Where = Pile.Held;
         _held.Add(piece);
-        Drawn?.Invoke(this, piece);
+        if (Drawn != null) _chance.Kit.Post(new(RulesKit.Ev.Drawn, null, null, this, piece, 0, 0, 0));
         return piece;
     }
 
     /// <summary>Draws up to <paramref name="count"/> pieces into a list. Returns how many came.</summary>
-    public int Draw(int count, List<Piece> into)
+    public int Draw(int count, List<DeckPiece> into)
     {
+        using var _ = _chance.Kit.Begin();
         int n = 0;
         for (; n < count && Draw() is { } piece; n++) into.Add(piece);
         return n;
@@ -230,7 +232,7 @@ public sealed class Deck
     /// The next <paramref name="count"/> pieces that will be drawn, first to come first, without
     /// drawing them. In a bag this decides them: what was seen is what will come.
     /// </summary>
-    public List<Piece> Peek(int count)
+    public List<DeckPiece> Peek(int count)
     {
         count = Math.Min(count, _draw.Count);
         if (Order == DrawOrder.Random)
@@ -242,13 +244,13 @@ public sealed class Deck
                 _draw.Insert(_draw.Count - _known, piece);
                 _known++;
             }
-        var list = new List<Piece>(Math.Max(count, 0));
+        var list = new List<DeckPiece>(Math.Max(count, 0));
         for (int i = 0; i < count; i++) list.Add(_draw[_draw.Count - 1 - i]);
         return list;
     }
 
     /// <summary>Moves a piece from the draw pile or from being held onto the discard pile.</summary>
-    public bool Discard(Piece piece)
+    public bool Discard(DeckPiece piece)
     {
         if (piece.Where == Pile.Discard || !Take(piece)) return false;
         Put(piece, Pile.Discard, Place.Top);
@@ -270,7 +272,7 @@ public sealed class Deck
     /// Puts a held or discarded piece back into the draw pile, or moves one that is in the
     /// draw pile already (search the deck for a card and put it on top).
     /// </summary>
-    public bool Return(Piece piece, Place place = Place.Random)
+    public bool Return(DeckPiece piece, Place place = Place.Random)
     {
         if (place > Place.Random || !Take(piece)) return false;
         Put(piece, Pile.Draw, place);
@@ -291,7 +293,36 @@ public sealed class Deck
         _draw.InsertRange(0, _discard);
         _discard.Clear();
         Shuffle();
-        Reshuffled?.Invoke(this);
+        if (Reshuffled != null) _chance.Kit.Post(new(RulesKit.Ev.Reshuffled, null, null, this, null, 0, 0, 0));
+    }
+
+    internal void Raise(in RulesKit.Pending e)
+    {
+        if (e.Kind == RulesKit.Ev.Drawn) Drawn?.Invoke(this, e.Piece!);
+        else Reshuffled?.Invoke(this);
+    }
+
+    /// <summary>A deck that is no longer the kit's, for an event about it that is still to be delivered.</summary>
+    internal static Deck Detached(Chance chance, string name) => new(chance, name, "deck:" + name) { Exists = false };
+
+    internal static void WritePiece(BinaryWriter w, DeckPiece p)
+    {
+        w.Write(p.Id); w.Write(p.Kind); w.Write(p.Value);
+        w.Write(p.Properties.Count);
+        foreach (var (key, value) in p.Properties) { w.Write(key); w.Write(value); }
+    }
+
+    internal static DeckPiece ReadPiece(BinaryReader r)
+    {
+        var p = new DeckPiece { Id = r.ReadInt32(), Kind = RulesKit.ReadName(r), Value = r.ReadInt64() };
+        int props = RulesKit.ReadCount(r, 9);
+        for (int n = 0; n < props; n++)
+        {
+            string key = RulesKit.ReadName(r);
+            if (p.Has(key)) throw new InvalidDataException("A piece has a property twice");
+            p.Set(key, r.ReadInt64());
+        }
+        return p;
     }
 
     // ---- saving ----
@@ -304,12 +335,7 @@ public sealed class Deck
         foreach (var pile in new[] { _draw, _held, _discard })
         {
             w.Write(pile.Count);
-            foreach (var p in pile)
-            {
-                w.Write(p.Id); w.Write(p.Kind); w.Write(p.Value);
-                w.Write(p.Properties.Count);
-                foreach (var (key, value) in p.Properties) { w.Write(key); w.Write(value); }
-            }
+            foreach (var p in pile) WritePiece(w, p);
         }
     }
 
@@ -329,15 +355,10 @@ public sealed class Deck
             int count = RulesKit.ReadCount(r, 17);
             for (int i = 0; i < count; i++)
             {
-                var p = new Piece { Id = r.ReadInt32(), Kind = RulesKit.ReadName(r), Value = r.ReadInt64(), Where = (Pile)k, InDeck = true };
+                var p = ReadPiece(r);
+                p.Where = (Pile)k;
+                p.InDeck = true;
                 if (p.Id < 1 || p.Id >= deck._nextId || !ids.Add(p.Id)) throw new InvalidDataException($"A piece of deck '{deck.Name}' has a bad id");
-                int props = RulesKit.ReadCount(r, 9);
-                for (int n = 0; n < props; n++)
-                {
-                    string key = RulesKit.ReadName(r);
-                    if (p.Has(key)) throw new InvalidDataException("A piece has a property twice");
-                    p.Set(key, r.ReadInt64());
-                }
                 piles[k].Add(p);
             }
         }
