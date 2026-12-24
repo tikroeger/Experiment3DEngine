@@ -309,8 +309,9 @@ internal sealed class ScenarioReader(Scenario s)
         bool daily = Bool(e, "daily", where) ?? false, clock = Bool(e, "clock", where) ?? false;
         bool? start = Bool(e, "start", where);
         if (name == null) return null;
-        if (at != null && after != null) Err(where, "give either 'at' (a time of day) or 'after' (a delay), not both");
-        if (at == null && after == null) Err(where, "needs 'at' (a time of day) or 'after' (a delay)");
+        bool hasAt = e.TryGetProperty("at", out _), hasAfter = e.TryGetProperty("after", out _);
+        if (hasAt && hasAfter) Err(where, "give either 'at' (a time of day) or 'after' (a delay), not both");
+        if (!hasAt && !hasAfter) Err(where, "needs 'at' (a time of day) or 'after' (a delay)");
         var t = new ScenarioTimer(name)
         {
             OnClock = clock || at != null,

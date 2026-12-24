@@ -288,7 +288,10 @@ public sealed partial class Scenario : INames
         {
             if (round > 1)
             {
+                // The round's end is handled before the time between rounds passes.
                 Post(new ScenarioEvent(ScenarioEventKind.RoundEnd, "", Value: round - 1));
+                End(own);
+                own = Begin();
                 Clock.RoundPassed();
             }
             Post(new ScenarioEvent(ScenarioEventKind.RoundStart, "", Value: round));
