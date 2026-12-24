@@ -920,7 +920,7 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 
 **Time** runs until a guard has recognised somebody in view, then goes by turns until nobody is watched or hunted any more, or for four quiet rounds.
 
-**Workaround, one place:** somebody caught is put out of reach and their turns are passed (`HeistGame.TakeAway`). It is older than agents that can leave the world and is to be replaced by that.
+**Whoever is caught** is taken out (`Simulation.TakeOut`) and stays in the list, so that the end can say who it was; what they carried stays on the floor. Saves up to 17cb0d1 kept them in a gap of the hedge instead; loading one takes them out.
 
 **Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught; over several evenings the quiet one makes far more than the careless one. Saves of earlier versions (`Sim.Tests/Saves`) load and go on. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
 

@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Ai;
 using Sim.Rules;
 
 namespace Heist;
@@ -9,21 +10,21 @@ public sealed partial class HeistGame
 
     /// <summary>
     /// Nearly everything is saved by whoever it belongs to: the world with its things, agents, guards'
-    /// minds, stats, the scenario. The game adds who was caught and where a coin in the air is going.
+    /// minds, stats, the scenario. The game adds where a coin in the air is going and who has been warned.
     /// </summary>
     private void SetUpSaving()
     {
         World.Reloaded += () =>
         {
-            foreach (var who in _crew) (who.Caught, who.CoinTarget, who.Warned) = (false, null, false);
+            foreach (var who in _crew) (who.CoinTarget, who.Warned) = (null, false);
         };
-        // Version 2 adds who had a turn since being recognised.
-        World.AttachState(SaveKey, 2, w =>
+        // Version 2 adds who had a turn since being recognised. Up to it the block said who was caught; now their agents do.
+        var caughtOldWay = new List<CrewMember>();
+        World.AttachState(SaveKey, 3, w =>
         {
             w.Write(_crew.Count);
             foreach (var who in _crew)
             {
-                w.Write(who.Caught);
                 w.Write(who.CoinTarget != null);
                 var c = who.CoinTarget ?? default;
                 w.Write(c.X);
@@ -36,17 +37,25 @@ public sealed partial class HeistGame
             if (r.ReadInt32() != _crew.Count) throw new InvalidDataException("The save is of another crew");
             var read = _crew.Select(_ =>
             {
-                bool caught = r.ReadBoolean(), throwing = r.ReadBoolean();
+                bool caught = version < 3 && r.ReadBoolean(), throwing = r.ReadBoolean();
                 var c = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
                 return (caught, target: throwing ? c : (Int3?)null, warned: version < 2 || r.ReadBoolean());
             }).ToArray();
             return () =>
             {
-                foreach (var who in _crew) (who.Caught, who.CoinTarget, who.Warned) = read[who.Index];
+                foreach (var who in _crew) (_, who.CoinTarget, who.Warned) = read[who.Index];
+                caughtOldWay.AddRange(_crew.Where(c => read[c.Index].caught));
             };
         });
         World.Loaded += () =>
         {
+            foreach (var who in caughtOldWay)
+            {
+                // They were kept in a gap of the hedge, on a team of their own.
+                (who.Agent.Team, who.Agent.CanWork) = (Factions.Player, true);
+                Sim.TakeOut(who.Agent);
+            }
+            caughtOldWay.Clear();
             _alarm = Rules.Stats.Get(RuleOwner.Game, "alarm");
             StateExpectations();
         };

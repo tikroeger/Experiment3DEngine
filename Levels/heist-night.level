@@ -85,12 +85,8 @@ box r 10,7,9..39,7,26
 // The iron stair up to the office.
 stairs iron 40,1,18 n 6
 
-// Where the caught are kept until agents can leave the world: three gaps in the thick hedge in the
-// far corner of the garden, which nobody can walk into or out of.
+// The thick hedge in the far corner of the garden.
 box h 40,1,32..46,1,34
-box . 41,1,33
-box . 43,1,33
-box . 45,1,33
 
 // ---- ways in ----
 object museum_door 24,1,9 face=n cut=true name=front_door label="front door" locked=true key=front
@@ -230,7 +226,6 @@ zone office 29,4,9..39,6,15 tags=room circuit=office label="Office"
 zone archive 10,4,9..20,6,15 tags=room circuit=archive label="Archive"
 
 route crew 7,1,5 7,1,7 6,1,6
-route kept 41,1,33 43,1,33 45,1,33
 marker reinforcement 25,1,2 facing=s
 
 // Where the guards walk. wait= is in seconds, one for each point.

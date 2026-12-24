@@ -236,14 +236,22 @@ public class HeistTests
         Assert.True(game.Over && game.Result!.Won, game.Result?.ToString() ?? "never ended");
     }
 
-    /// <summary>As above, but later in the evening: Wren is caught, the chief is there and everybody else is being chased.</summary>
-    [Fact]
-    public void ASaveOfAnEarlierVersionWithSomebodyCaughtStillLoadsAndGoesOn()
+    /// <summary>
+    /// As above, but later in the evening: somebody is caught, the chief is there and everybody else is being chased. In these
+    /// versions the caught were put into a gap in the hedge; whoever loads one finds them taken out like anybody else.
+    /// </summary>
+    [Theory]
+    [InlineData("heist-a6bbcf8-caught.save", 0, 7)]
+    [InlineData("heist-af21576-caught.save", 0, 6)]
+    [InlineData("heist-17cb0d1-caught.save", 1, 4)]
+    public void ASaveOfAnEarlierVersionWithSomebodyCaughtStillLoadsAndGoesOn(string file, int caught, int round)
     {
         var game = new HeistGame();
-        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream("heist-af21576-caught.save")!) game.Load(save);
-        Assert.Equal((TimeMode.TurnBased, 6, 2), (game.Sim.Mode, game.Sim.Round, game.Stage));
-        Assert.True(Wren(game).Caught);
+        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream(file)!) game.Load(save);
+        Assert.Equal((TimeMode.TurnBased, round, 2), (game.Sim.Mode, game.Sim.Round, game.Stage));
+        Assert.Equal([game.Crew[caught]], game.Crew.Where(c => c.Caught));
+        Assert.True(game.Crew[caught].Agent is { TakenOut: true, CanWork: true, Team: Factions.Player });
+        Assert.DoesNotContain(game.Crew[caught].Agent, game.Sim.TurnOrder);
         Assert.Equal(3, game.Guards.Count());
         byte[] before = Saved(game);
         var again = new HeistGame();
@@ -668,6 +676,8 @@ public class HeistTests
             game.Step();
         }
         Assert.True(wren.Caught);
+        Assert.True(wren.Agent.TakenOut);
+        Assert.Empty(game.World.Entities.HeldBy(wren.Agent));
         Assert.Equal([2, 1, 0], slips);
         Assert.Equal(EntityPlacement.Cells, game.Find("opal").Placement); // for the others to pick up
         Assert.False(game.Over);

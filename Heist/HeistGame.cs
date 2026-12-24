@@ -51,10 +51,7 @@ public sealed partial class HeistGame
         Npcs = Sim.EnableNpcs(_options.Seed);
         Rules = new RulesKit(Sim, _options.Seed);
         GuardTeam = Sim.Factions.Define("guards");
-        KeptTeam = Sim.Factions.Define("kept");
         Sim.Factions.Set(GuardTeam, Factions.Player, Relation.Hostile);
-        Sim.Factions.Set(KeptTeam, Factions.Player, Relation.Neutral);
-        Sim.Factions.Set(KeptTeam, GuardTeam, Relation.Neutral);
         World.Entities.UnlockRule = (agent, e) => agent.Team == GuardTeam || World.Entities.HasKeyFor(agent, e);
 
         SetUpCrew();
@@ -79,8 +76,6 @@ public sealed partial class HeistGame
     public ulong Seed => Rules.Seed;
     public Scenario Story => Sim.Scenario;
     public int GuardTeam { get; }
-    /// <summary>The team of those who were caught: nobody's enemy.</summary>
-    public int KeptTeam { get; }
 
     /// <summary>The three of the crew, caught or not.</summary>
     public IReadOnlyList<CrewMember> Crew => _crew;
@@ -161,38 +156,16 @@ public sealed partial class HeistGame
         return label.Length > 0 ? label : e.Def.Name.Replace('_', ' ');
     }
 
-    /// <summary>
-    /// Takes somebody who was caught out of the game. THE ONE WORKAROUND FOR AGENTS THAT CANNOT
-    /// LEAVE THE WORLD: until the engine can remove an agent (PR #58) they are put into a gap in
-    /// the garden hedge that nobody can walk into, on a team nobody minds, and
-    /// <see cref="PassKeptTurn"/> passes their turns; the scene does not draw them. To be replaced
-    /// by the agent leaving, here and there.
-    /// </summary>
+    /// <summary>Takes somebody who was caught out of the game for good. The agent stays in the list, so that the evening can be told to the end.</summary>
     private void TakeAway(CrewMember who)
     {
         var agent = who.Agent;
-        who.Caught = true;
         who.CoinTarget = null;
         // What was carried stays on the floor, where the others can pick it up.
-        foreach (var item in World.Entities.HeldBy(agent).ToArray())
-        {
-            if (item.Def.Name == HeistDefs.Coin) World.Entities.Remove(item);
-            else World.Entities.PlaceInCells(item, agent.Cell);
-        }
-        bool itsTurn = Sim.ActiveAgent == agent;
+        foreach (var coin in CoinsOf(who).ToArray()) World.Entities.Remove(coin);
+        Sim.PutDownEverything(agent);
         Npcs.SetGait(agent, Gait.Walk);
-        Sim.Stop(agent);
-        agent.Team = KeptTeam;
-        agent.CanWork = false;
-        foreach (var brain in Npcs.Brains) brain.Forget(agent);
-        Sim.Teleport(agent, World.Routes["kept"].Points[who.Index].Cell);
-        if (itsTurn) Sim.EndTurn();
-    }
-
-    /// <summary>The other half of <see cref="TakeAway"/>.</summary>
-    private void PassKeptTurn(Agent agent)
-    {
-        if (MemberOf(agent) is { Caught: true }) Sim.EndTurn();
+        Sim.TakeOut(agent);
     }
 
     // ---- lamps on circuits ----

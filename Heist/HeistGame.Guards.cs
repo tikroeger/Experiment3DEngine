@@ -115,7 +115,6 @@ public sealed partial class HeistGame
         {
             if (MemberOf(target) is { } who && !Known(who)) who.Warned = false;
         };
-        Sim.TurnStarted += PassKeptTurn;
         Sim.AddSystem("heist.locks", StepPhase.BeforeAgents, 10, ScratchAtLocks);
         Sim.AddSystem("heist.watch", StepPhase.AfterAgents, 60, _ =>
         {
