@@ -34,13 +34,14 @@ public static class SnowBot
         double digging = scoops * game.Dad.ShovelSeconds * SnowDayGame.MinutesPerSecond;
         double resting = Math.Max(0, scoops * game.ScoopCost - game.Energy) / SnowDayGame.RestPerMinute;
         const double walking = 15;
+        if (game.Weekend) return game.Clock + digging + resting + walking < SnowDayGame.TooLate - 30;
         return game.Clock + digging + resting + walking < LeaveJobAt;
     }
 
     private static double ScoopsToFinish(SnowDayGame game, Job? job)
     {
         var cells = new HashSet<Int3>(job?.Place ?? []);
-        if (Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop, ignoreFill: true) is { } route) cells.UnionWith(route);
+        if (Nav.FindPath(game.World, game.Level.Bed, game.Level.BusStop, ignoreFill: true) is { } route) cells.UnionWith(route);
         double scoops = 0;
         foreach (var cell in cells)
         {
@@ -64,14 +65,21 @@ public static class SnowBot
         var dad = game.Dad;
         if (game.Phase != Phase.Morning || dad.Moving || dad.ShovelTarget != null) return;
 
-        // While resting nothing changes quickly; planning the route is costly, so look only twice a second.
-        if (game.Resting && game.Sim.Tick % 30 != 0) return;
+        // Planning is costly. If the last look gave nothing to do (resting, or no way to
+        // carry on), nothing much will have changed a tick later: look twice a second.
+        if (game.Sim.Tick < game.BotLooksAgainAt) return;
+        Decide(game, jobs);
+        if (!dad.Moving && dad.ShovelTarget == null) game.BotLooksAgainAt = game.Sim.Tick + 30;
+    }
 
+    private static void Decide(SnowDayGame game, bool jobs)
+    {
+        var dad = game.Dad;
         Job? job = null;
-        if (jobs && game.Clock < LeaveJobAt)
+        if (jobs && (game.Weekend || game.Clock < LeaveJobAt))
         {
             foreach (var offer in game.Board.Jobs)
-                if (offer.State == JobState.Offered && game.Sim.Tick % 30 == 0 && CanFinish(game, offer)) game.Board.Accept(offer);
+                if (offer.State == JobState.Offered && CanFinish(game, offer)) game.Board.Accept(offer);
             job = game.Board.Jobs.FirstOrDefault(j => j.State == JobState.Accepted);
         }
 
@@ -79,7 +87,7 @@ public static class SnowBot
         if (tired || (game.Resting && game.Energy < EnergyToFinish(game, job)))
         {
             // Out of breath: go back in and wait by the fire.
-            if (!SnowLevel.IsIndoors(dad.Cell)) game.Sim.OrderMove(dad, SnowLevel.Bed);
+            if (!game.Level.IsIndoors(dad.Cell)) game.Sim.OrderMove(dad, game.Level.Bed);
             return;
         }
 
@@ -94,7 +102,8 @@ public static class SnowBot
             return; // finished: the board will notice in a moment
         }
 
-        if (!game.Sim.OrderMove(dad, SnowLevel.BusStop)) DigTowards(game, SnowLevel.BusStop);
+        if (game.Weekend) game.CallItADay();
+        else if (!game.Sim.OrderMove(dad, game.Level.BusStop)) DigTowards(game, game.Level.BusStop);
     }
 
     /// <summary>
@@ -137,7 +146,7 @@ public static class SnowBot
         if (!game.UsingBlower && game.Fuel > 0 && game.Clock >= SnowDayGame.QuietUntil) game.UseBlower(true);
         if (game.Salt == 0 || game.Salted.Count > 0) return;
         var dad = game.Dad.Cell;
-        if (dad.X != SnowLevel.DoorX || dad.Z > SnowLevel.HouseZ0) return;
+        if (dad.X != game.Level.FrontDoor.X || dad.Z > game.Level.FrontDoor.Z) return;
         game.ThrowSalt(dad.X, dad.Z - SnowDayGame.SaltReach);
     }
 }

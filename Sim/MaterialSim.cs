@@ -33,6 +33,51 @@ public sealed class MaterialSim
     {
         _world = world;
         _world.Changed += Wake;
+        _world.Reloaded += OnReloaded;
+        _world.AttachState("materials", 1, SaveState, PrepareState);
+    }
+
+    /// <summary>
+    /// True if the awake set came from the most recent load (or, for a simulation attached
+    /// after loading, from the save the world was loaded from). Waking everything on top of
+    /// that is harmless but makes the continuation differ in detail from the run that was saved.
+    /// </summary>
+    public bool RestoredFromSave { get; private set; }
+
+    // The clock and the awake set: which resting cells get looked at decides the order things
+    // move in, so a loaded world only carries on exactly as the saved one if both come back.
+    private void SaveState(BinaryWriter w)
+    {
+        w.Write(_tick);
+        var keys = new long[_awake.Count];
+        int i = 0;
+        foreach (var c in _awake) keys[i++] = CellKey.Pack(c);
+        ActiveFront.Write(w, keys.Order().ToArray());
+    }
+
+    /// <summary>
+    /// The world was replaced by a load. Nothing is known about what rests, so everything
+    /// holding fill is woken; a save that carries the awake set then replaces this guess.
+    /// </summary>
+    private void OnReloaded()
+    {
+        RestoredFromSave = false;
+        _awake.Clear();
+        _received.Clear();
+        WakeAll();
+    }
+
+    private Action PrepareState(BinaryReader r, int version)
+    {
+        long tick = r.ReadInt64();
+        long[] keys = ActiveFront.Read(r);
+        return () =>
+        {
+            RestoredFromSave = true;
+            _tick = tick;
+            _awake.Clear();
+            foreach (long key in keys) _awake.Add(CellKey.Unpack(key));
+        };
     }
 
     /// <summary>
@@ -105,7 +150,8 @@ public sealed class MaterialSim
         else Slide(c, mat, amount, def);
     }
 
-    private bool HasFloor(Int3 c) => _world.GetFace(c, Axis.Y) != MaterialTable.Air;
+    /// <summary>Does fill in the cell rest on a thin floor or a half block in it? Then it neither falls out nor is fallen through.</summary>
+    private bool HasFloor(Int3 c) => _world.HasFloorIn(c);
 
     private bool TryFall(Int3 c, ushort mat, int amount, MaterialDef def)
     {
@@ -131,7 +177,32 @@ public sealed class MaterialSim
             _received.Add(c);
             return true;
         }
+
+        // Water on cold snow freezes into it.
+        if (def.Kind == MaterialKind.Liquid && _world.Materials[belowMat].Soak is { } soak && soak.Liquid == def.Name
+            && _world.GetTemperatureUnits(below) < soak.BelowC * World.TemperatureScale)
+            return SoakInto(c, below, mat, amount, belowMat, belowAmt, soak);
         return false;
+    }
+
+    /// <summary>
+    /// Converts liquid into the granular material under it, in whole quanta: first into the
+    /// room left in the cell below, and if that is full, in place when all of it converts.
+    /// </summary>
+    private bool SoakInto(Int3 c, Int3 below, ushort liquid, int amount, ushort granular, int belowAmt, Soak soak)
+    {
+        int quanta = Math.Min(amount / soak.Units, (Full - belowAmt) / soak.Yield);
+        if (quanta > 0)
+        {
+            _world.SetFill(below, granular, (byte)(belowAmt + quanta * soak.Yield));
+            _world.SetFill(c, liquid, (byte)(amount - quanta * soak.Units));
+            _received.Add(below);
+            return true;
+        }
+        if (amount % soak.Units != 0 || amount / soak.Units * soak.Yield > Full) return false;
+        _world.SetFill(c, granular, (byte)(amount / soak.Units * soak.Yield));
+        _received.Add(c);
+        return true;
     }
 
     /// <summary>Is there something under the cell that fill could rest on?</summary>
@@ -139,7 +210,10 @@ public sealed class MaterialSim
     {
         if (HasFloor(c)) return true;
         var below = c + Int3.Down;
-        return _world.IsFullSolid(below) || _world.GetFill(below).Amt == Full;
+        if (_world.IsFullSolid(below)) return true;
+        // Liquid lies on snow or sand however deep it is, as it lies on the ground.
+        var (belowMat, belowAmt) = _world.GetFill(below);
+        return belowAmt == Full || (belowAmt > 0 && _world.Materials[belowMat].Kind == MaterialKind.Granular);
     }
 
     /// <summary>Can material pass sideways from one cell to a neighbour (orthogonal or diagonal)?</summary>
@@ -235,8 +309,10 @@ public sealed class MaterialSim
     /// <summary>
     /// Drops material onto whatever is highest in a column, as falling snow does.
     /// What does not fit in the landing cell stacks up in the cells above it.
+    /// A surface of another material is landed on like ground: rain comes to lie on snow
+    /// (and soaks in or runs off from there), snow on a pond (and sinks).
     /// All or nothing: returns false, and places nothing, if the column has no surface
-    /// to land on, the surface is another material, or there is not room for all of it.
+    /// to land on or there is not room for all of it.
     /// </summary>
     public bool Deposit(int x, int z, int fromY, ushort mat, int amount)
     {
@@ -249,10 +325,9 @@ public sealed class MaterialSim
             else
             {
                 var (cellMat, cellAmt) = _world.GetFill(c);
-                if (cellAmt == Full) target = c + Int3.Up;
+                if (cellAmt == Full || (cellAmt > 0 && cellMat != mat)) target = c + Int3.Up;
                 else if (cellAmt > 0 || HasFloor(c)) target = c;
                 else continue;
-                if (cellAmt > 0 && cellMat != mat) return false;
             }
             if (target.Y > fromY) return false;
 

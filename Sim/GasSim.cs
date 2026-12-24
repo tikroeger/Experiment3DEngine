@@ -11,6 +11,7 @@ namespace Sim;
 /// - a cell open to the sky loses a share each step (<see cref="MaterialDef.Dissipation"/>),
 /// - gas outside <see cref="Bounds"/>, below <see cref="MaterialSim.KillY"/> or beyond the box
 ///   around all existing chunks is removed,
+/// - a gas with a <see cref="MaterialDef.Decay"/> rate thins out everywhere, indoors too,
 /// - a gas with a <see cref="MaterialDef.Condense"/> rule turns into fill where it is cold,
 /// - building a full solid in a cell removes the gas in it.
 ///
@@ -44,6 +45,52 @@ public sealed class GasSim
         world.Changed += OnWorldChanged;
         world.GasChanged += Wake;
         world.Reloaded += WakeAll;
+        world.AmbientChanged += OnAmbientChanged;
+        WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
+        world.AttachState("gas", 1, SaveState, PrepareState);
+    }
+
+    // Clock, work list and emitters: with these a loaded world carries on exactly as the
+    // saved one would have.
+    private void SaveState(BinaryWriter w)
+    {
+        w.Write(_tick);
+        ActiveFront.Write(w, _front.Snapshot());
+        w.Write(_emitters.Count);
+        foreach (var ((cell, mat), perStep) in _emitters)
+        {
+            w.Write(cell);
+            w.Write(_world.Materials[mat].Name);
+            w.Write(perStep);
+        }
+    }
+
+    private Action PrepareState(BinaryReader r, int version)
+    {
+        long tick = r.ReadInt64();
+        long[] keys = ActiveFront.Read(r);
+        int count = r.ReadInt32();
+        if (count < 0 || count > (r.BaseStream.Length - r.BaseStream.Position) / 13)
+            throw new InvalidDataException("Gas state lists more emitters than it holds");
+        var emitters = new List<((long, ushort), int)>(count);
+        for (int n = 0; n < count; n++)
+        {
+            long cell = r.ReadInt64();
+            string name = r.ReadString();
+            int perStep = r.ReadInt32();
+            if (perStep <= 0) throw new InvalidDataException("Gas state holds an emitter that emits nothing");
+            // An emitter of a gas this table lacks is dropped, like any unused unknown material.
+            if (_world.Materials.TryId(name, out ushort mat) && _world.Materials[mat].Kind == MaterialKind.Gas)
+                emitters.Add(((cell, mat), perStep));
+        }
+        return () =>
+        {
+            _tick = tick;
+            _cursor.Forget();
+            _front.Restore(keys);
+            _emitters.Clear();
+            foreach (var (key, perStep) in emitters) _emitters[key] = perStep;
+        };
     }
 
     /// <summary>Share of the difference between two cells that moves per step, in 1/512 (at most 256, which evens a pair out at once).</summary>
@@ -66,7 +113,7 @@ public sealed class GasSim
 
     /// <summary>
     /// Registers (or replaces) a steady source that adds <paramref name="perStep"/> of a gas to
-    /// a cell every step, as far as there is room. Emitters are not saved with the world.
+    /// a cell every step, as far as there is room. Emitters are saved with the world.
     /// </summary>
     public void SetEmitter(Int3 cell, ushort mat, int perStep)
     {
@@ -113,6 +160,39 @@ public sealed class GasSim
             || AnyGasAt(new Int3(p.X, p.Y + 1, p.Z)) || AnyGasAt(new Int3(p.X, p.Y - 1, p.Z))
             || AnyGasAt(new Int3(p.X, p.Y, p.Z + 1)) || AnyGasAt(new Int3(p.X, p.Y, p.Z - 1)))
             _front.MarkChanged(p);
+    }
+
+    /// <summary>A cell got colder: if it holds gas that condenses at its new temperature, look at it again.</summary>
+    internal void OnCooled(Int3 c)
+    {
+        var layers = _cursor.Find(c)?.Gas;
+        if (layers == null) return;
+        int i = World.LocalIndex(c);
+        foreach (var layer in layers)
+        {
+            if (layer.Amt[i] == 0 || _world.Materials[layer.Mat].Condense is not { } condense) continue;
+            if (_world.GetTemperatureUnits(c) >= condense.Point * World.TemperatureScale) continue;
+            _front.MarkChanged(c);
+            return;
+        }
+    }
+
+    /// <summary>The weather turned: every cell of a gas that can condense is worth another look.</summary>
+    private void OnAmbientChanged()
+    {
+        if (!_world.AnyGas) return;
+        var cells = new List<Int3>();
+        foreach (var (cc, chunk) in _world.Chunks)
+        {
+            if (chunk.Gas == null) continue;
+            foreach (var layer in chunk.Gas)
+            {
+                if (layer.Count == 0 || _world.Materials[layer.Mat].Condense == null) continue;
+                for (int i = 0; i < Chunk.Volume; i++)
+                    if (layer.Amt[i] != 0) cells.Add(World.CellAt(cc, i));
+            }
+        }
+        foreach (var cell in cells) _front.MarkChanged(cell);
     }
 
     private bool AnyGasAt(Int3 p)
@@ -172,7 +252,8 @@ public sealed class GasSim
         var chunkZ = _cursor.Find(nz);
         int ix = World.LocalIndex(nx), iy = World.LocalIndex(ny), iz = World.LocalIndex(nz);
         bool openX = !IsFullSolid(chunkX, ix) && (chunkX == null || chunkX.FaceX[ix] == MaterialTable.Air);
-        bool openY = !IsFullSolid(chunkY, iy) && (chunkY == null || chunkY.FaceY[iy] == MaterialTable.Air);
+        // Upwards, a half block closes the bottom of its cell just as a thin floor does.
+        bool openY = chunkY == null || (chunkY.Solid[iy] == MaterialTable.Air && chunkY.FaceY[iy] == MaterialTable.Air);
         bool openZ = !IsFullSolid(chunkZ, iz) && (chunkZ == null || chunkZ.FaceZ[iz] == MaterialTable.Air);
         // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
         bool room = chunk.FillAmt[i] != 255;
@@ -200,6 +281,8 @@ public sealed class GasSim
                 // Under the open sky a share blows away each step, and less than one unit is gone at once.
                 if (def.Dissipation > 0 && _world.IsExposedToSky(c))
                     own = own < World.GasScale ? 0 : own - own * def.Dissipation / 256;
+                // Gas with a decay rate thins everywhere, so it stays in the work list until it is gone.
+                if (own > 0 && def.Decay > 0) own -= Math.Max(1, own * def.Decay / 256);
                 if (own > 0 && def.Condense is { } condense) pending = Condensing(c, condense, ref own);
             }
 

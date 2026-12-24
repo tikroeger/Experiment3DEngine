@@ -15,7 +15,9 @@ public static class WorldSerializer
     // touches only this block.
     private const int VersionFaces = 2; // thin face layers
     private const int VersionAir = 3; // ambient, temperature and gas
-    private const int Version = VersionAir;
+    private const int VersionState = 4; // named state blocks: clocks and work lists of the simulations
+    private const int VersionBlockVersions = 5; // a layout version per state block; ambient in 1/32 °C
+    private const int Version = VersionBlockVersions;
 
     public static void Save(World world, Stream output)
     {
@@ -42,7 +44,7 @@ public static class WorldSerializer
         }
 
         // Temperature and gas are sparse: only cells away from ambient, only cells holding gas.
-        w.Write(world.AmbientTemperature);
+        w.Write(world.AmbientTemperatureUnits);
         var sparse = new List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)>();
         foreach (var (cc, chunk) in world.Chunks)
         {
@@ -68,6 +70,16 @@ public static class WorldSerializer
             }
         }
         WriteSparse(w, sparse, gas: true);
+
+        var state = world.CollectState();
+        w.Write(state.Count);
+        foreach (var (key, blockVersion, bytes) in state)
+        {
+            w.Write(key);
+            w.Write(blockVersion);
+            w.Write(bytes.Length);
+            w.Write(bytes);
+        }
     }
 
     private static void WriteSparse(BinaryWriter w, List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)> blocks, bool gas)
@@ -156,15 +168,38 @@ public static class WorldSerializer
             loaded.Add((cc, chunk));
         }
 
-        int ambient = world.AmbientTemperature;
+        int ambient = world.AmbientTemperatureUnits;
         var temps = new List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)>();
         var gases = temps;
         if (version >= VersionAir)
         {
             ambient = r.ReadInt32();
+            if (version < VersionBlockVersions) ambient *= World.TemperatureScale; // was whole °C
             temps = ReadSparse(r, remap, names, gas: false);
             gases = ReadSparse(r, remap, names, gas: true);
         }
+
+        var state = new List<(string, int, byte[])>();
+        if (version >= VersionState)
+        {
+            int blocks = r.ReadInt32();
+            for (int n = 0; n < blocks; n++)
+            {
+                string key = r.ReadString();
+                int blockVersion = version >= VersionBlockVersions ? r.ReadInt32() : 1;
+                int length = r.ReadInt32();
+                if (length < 0) throw new InvalidDataException("World file is corrupt");
+                var bytes = new byte[length];
+                ReadExactly(r, bytes);
+                state.Add((key, blockVersion, bytes));
+            }
+        }
+
+        // Reading to the very end makes the decompressor check the file's checksum, and
+        // anything after the last block means the file is not what it claims to be.
+        if (r.Read(new byte[1], 0, 1) != 0) throw new InvalidDataException("World file has data after its end");
+        // Every owner of a state block checks its block. Up to here nothing has been changed.
+        var commits = world.PrepareState(state);
 
         world.Clear();
         foreach (var (cc, chunk) in loaded)
@@ -180,7 +215,7 @@ public static class WorldSerializer
             world.MarkChunkDirty(cc);
         }
 
-        world.AmbientTemperature = ambient;
+        world.AmbientTemperatureUnits = ambient;
         foreach (var (cc, _, cells) in temps)
         {
             var temp = world.TempOf(world.GetOrCreateChunk(cc));
@@ -193,8 +228,10 @@ public static class WorldSerializer
         }
         world.TemperatureVersion++;
         world.GasVersion++;
-        // Lets the temperature and gas simulations pick up where the save left off.
+        // The simulations first queue everything that could move, which is all an older file
+        // allows; then a file that carries their exact state puts them back where they were.
         world.RaiseReloaded();
+        world.CommitState(state, commits);
     }
 
     private const ushort Unknown = ushort.MaxValue;

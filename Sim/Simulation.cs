@@ -57,6 +57,11 @@ public sealed class Agent
 
     /// <summary>How many cells away a scoop can be thrown, 1 to <see cref="Simulation.MaxThrowReach"/>.</summary>
     public int ThrowReach { get; set; } = 2;
+
+    /// <summary>The faction the agent belongs to (see <see cref="Ai.Factions"/>); 0 is the player's.</summary>
+    public int Team { get; set; }
+    /// <summary>How far the agent's footsteps carry, in metres of sound reach; 0 walks silently. Only heard where NPCs are enabled.</summary>
+    public double FootstepLoudness { get; set; } = 5;
 }
 
 /// <summary>One fill material falling from the sky.</summary>
@@ -89,8 +94,19 @@ public sealed partial class Simulation
     {
         World = world;
         Materials = new MaterialSim(world);
-        Materials.WakeAll();
+        if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
+        // The clock and the random source, so weather after loading falls as it would have.
+        world.AttachState("simulation", 2,
+            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); },
+            (r, version) =>
+            {
+                long tick = r.ReadInt64(), actionTicks = r.ReadInt64();
+                ulong random = r.ReadUInt64();
+                var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
+                if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
+                return () => { Tick = tick; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
+            });
     }
 
     public World World { get; }
@@ -126,6 +142,31 @@ public sealed partial class Simulation
         get => Falling("snow").PerHit;
         set => Falling("snow").PerHit = value;
     }
+    /// <summary>
+    /// How many columns of <see cref="WeatherArea"/> the ambient temperature acts on per material
+    /// step when it is warm enough to melt (or evaporate) a fill material: snow under the open
+    /// sky thaws by itself. Each hit melts as much as the whole area's share of time, so the
+    /// number sets how fine-grained the thaw is, not how fast. 0 turns it off.
+    /// </summary>
+    public int ThawColumns { get; set; } = 32;
+
+    /// <summary>
+    /// How fast the weather melts and evaporates, as a fraction of the materials' own rates:
+    /// (1, 3) is a third as fast, (4, 1) four times, (0, 1) not at all. It is applied exactly;
+    /// however small, whole units melt at the right average with nothing lost to rounding.
+    /// Only what the open sky does is scaled. Snow by a fire melts by the heat it gets, as ever.
+    /// Saved with the world.
+    /// </summary>
+    public (int Num, int Den) AmbientRate
+    {
+        get => _ambientRate;
+        set
+        {
+            if (value.Num < 0 || value.Den <= 0) throw new ArgumentOutOfRangeException(nameof(value));
+            _ambientRate = value;
+        }
+    }
+    private (int Num, int Den) _ambientRate = (1, 1);
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
@@ -159,11 +200,15 @@ public sealed partial class Simulation
         agent.Z = cell.Z + 0.5;
     }
 
-    /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
-    public bool OrderMove(Agent agent, Int3 goal)
+    /// <summary>
+    /// Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.
+    /// <paramref name="maxExpanded"/> limits how many cells the real-time search may look at
+    /// before giving up; turn-based orders are not affected by it.
+    /// </summary>
+    public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus);
         if (path == null) return false;
         agent.ShovelTarget = null;
         Follow(agent, path);
@@ -403,6 +448,7 @@ public sealed partial class Simulation
             StepAgent(agent);
             if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
         }
+        _npcs?.Step(!turnBased || acting);
 
         if (turnBased)
         {
@@ -431,6 +477,21 @@ public sealed partial class Simulation
                 Materials.Deposit(x, z, area.TopY, mat, falling.PerHit);
             }
         }
+        // A thaw: the same few random columns a step that precipitation uses, so the cost does
+        // not grow with the world. Nothing is drawn from the random source unless it is warm enough.
+        if (ThawColumns > 0 && _ambientRate.Num > 0 && Air.Thermal.AmbientChangesFill)
+        {
+            // Each hit stands for columns / ThawColumns steps of its column, times the rate.
+            long columns = (long)(area.MaxX - area.MinX + 1) * (area.MaxZ - area.MinZ + 1);
+            long stepsNum = columns * _ambientRate.Num, stepsDen = (long)ThawColumns * _ambientRate.Den;
+            for (int i = 0; i < ThawColumns; i++)
+            {
+                int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
+                int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
+                Air.Thermal.WeatherColumn(x, z, area.TopY, stepsNum, stepsDen);
+            }
+        }
+        _networks?.Step();
         Materials.Step();
         Air.Step();
     }

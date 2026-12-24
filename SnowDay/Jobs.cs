@@ -42,20 +42,32 @@ public sealed class JobBoard
     private readonly List<Job> _jobs = new();
     private readonly Dictionary<string, int> _grudgeUntil = new();
 
+    /// <param name="before">A board whose clients' memory this one takes over, e.g. from the level before.</param>
+    public JobBoard(JobBoard? before = null)
+    {
+        if (before != null) _grudgeUntil = new(before._grudgeUntil);
+    }
+
     /// <summary>Today's jobs.</summary>
     public IReadOnlyList<Job> Jobs => _jobs;
     /// <summary>What the jobs finished today have paid.</summary>
     public int Earned => _jobs.Where(j => j.State == JobState.Done).Sum(j => j.Pay);
+
+    /// <summary>Promised jobs that still need work.</summary>
+    public IEnumerable<Job> Unfinished => _jobs.Where(j => j.State == JobState.Accepted && j.CellsDone < j.Place.Count);
 
     public event Action<Job>? Completed;
 
     /// <summary>Clears the board for a new day.</summary>
     public void Clear() => _jobs.Clear();
 
+    /// <summary>Whether a client was let down lately and asks for nothing.</summary>
+    public bool BearsGrudge(string client, int day) => _grudgeUntil.TryGetValue(client, out int until) && day <= until;
+
     /// <summary>Puts up a job. Returns false if the client bears a grudge or there is nothing to do.</summary>
     public bool Offer(Job job, int day)
     {
-        if (_grudgeUntil.TryGetValue(job.Client, out int until) && day <= until) return false;
+        if (BearsGrudge(job.Client, day)) return false;
         if (job.CellsDone == job.Place.Count) return false;
         _jobs.Add(job);
         return true;
@@ -67,6 +79,9 @@ public sealed class JobBoard
         job.State = JobState.Accepted;
         return true;
     }
+
+    /// <summary>The client has stopped waiting for somebody to promise.</summary>
+    public bool Withdraw(Job job) => job.State == JobState.Offered && _jobs.Remove(job);
 
     /// <summary>Completes the accepted jobs that are finished.</summary>
     public void Update()

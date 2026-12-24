@@ -14,6 +14,7 @@ public static class SceneKit
             AmbientLightEnergy = ambientEnergy,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
             SsaoEnabled = true,
+            SsaoRadius = new OcclusionLook().Radius,
         };
         return new WorldEnvironment { Environment = env };
     }
@@ -22,14 +23,8 @@ public static class SceneKit
     /// <param name="heading">Degrees around the vertical axis.</param>
     public static DirectionalLight3D Sun(float elevation, float heading, Color color, float energy)
     {
-        var sun = new DirectionalLight3D
-        {
-            LightEnergy = energy,
-            LightColor = color,
-            ShadowEnabled = true,
-            DirectionalShadowMaxDistance = 400f,
-        };
-        sun.RotationDegrees = new Vector3(-elevation, heading, 0);
+        var sun = new DirectionalLight3D();
+        LookRig.SetUpSun(sun, new SunLook(elevation, heading, color, energy));
         return sun;
     }
 

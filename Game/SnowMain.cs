@@ -12,6 +12,8 @@ using SnowDay;
 public partial class SnowMain : Node3D
 {
     private SnowDayGame _game = null!;
+    /// <summary>Everything that belongs to the level on show.</summary>
+    private Node3D? _stage;
     private World _world = null!;
     private WorldView _view = null!;
     private IsoCamera _camera = null!;
@@ -24,81 +26,99 @@ public partial class SnowMain : Node3D
 
     private static readonly Color OnTimeColour = new(1f, 0.80f, 0.16f), LateColour = new(1f, 0.42f, 0.28f);
     private Node3D _bus = null!;
-    private MeshInstance3D _stopArrow = null!;
+    private MeshInstance3D _stopArrow = null!, _stopGlowBox = null!;
     private StandardMaterial3D _stopGlow = null!, _stopArrowMaterial = null!;
     private Label3D _stopTime = null!;
     private Label _busInfo = null!;
     private Phase _lastPhase;
     private Node3D _blower = null!;
+    private readonly List<(AgentView View, Label3D Speech)> _neighbours = new();
     private readonly List<MeshInstance3D> _saltPatches = new();
     private static readonly Color JobColour = new(0.45f, 0.95f, 0.50f);
     private readonly List<MeshInstance3D> _jobTiles = new();
-    private Label3D _jobLabel = null!;
+    private readonly List<Label3D> _jobLabels = new();
+    /// <summary>The keys that accept the first, second, ... job of the day.</summary>
+    private static readonly Key[] JobKeys = { Key.J, Key.K, Key.L };
+    /// <summary>The promises a second Enter would break, and for how many seconds more it does.</summary>
+    private readonly HashSet<Job> _warnedAbout = new();
+    private double _warningTime;
+    /// <summary>Seconds the evening screen has been up. Keys meant for the morning must not skip it.</summary>
+    private double _eveningTime;
+    private const double EveningPause = 1;
+    /// <summary>Pointers at the edge of the screen to jobs that are out of view.</summary>
+    private readonly List<Label> _jobPointers = new();
+    private CanvasLayer _layer = null!;
+    /// <summary>Help on or off as the player chose; until then it shows on the first day in a level.</summary>
+    private bool? _help;
+    private int _firstDay;
     private bool _botJobs;
+    private LookRig _look = null!;
+
+    private static readonly Look CalmLook = Look.Winter;
+    /// <summary>Grey light, haze, and thick snow driven sideways.</summary>
+    private static readonly Look BlizzardLook = Look.Winter with
+    {
+        Name = "blizzard",
+        BackgroundTop = new Color(0.56f, 0.62f, 0.72f),
+        BackgroundBottom = new Color(0.74f, 0.77f, 0.83f),
+        AmbientAbove = new Color(0.76f, 0.81f, 0.92f),
+        Sun = Look.Winter.Sun with { Color = new Color(0.86f, 0.90f, 1f), Energy = 0.8f, ShadowOpacity = 0.6f },
+        Fog = new FogLook(new Color(0.78f, 0.82f, 0.88f), Strength: 0.75f, Near: -10, Far: 60),
+        Saturation = 0.95f,
+        Weather = new WeatherLook(Count: 14000, Size: 0.17f, new Color(1f, 1f, 1f, 0.95f), Velocity: new Vector3(4.5f, -5f, 1.5f), Sway: 0.5f)
+        {
+            StaysOutdoors = true,
+        },
+    };
+    /// <summary>Clear air and a milder sun.</summary>
+    private static readonly Look ThawLook = Look.Winter with
+    {
+        Name = "thaw",
+        Sun = Look.Winter.Sun with { Color = new Color(1f, 0.90f, 0.72f), Elevation = 32 },
+        Weather = null,
+    };
 
     private RayHit? _hover;
     private string _status = "";
     private double _statusTime;
     private bool _lowWalls = true;
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--days=N] [--until=HH:MM] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--level=2] [--days=N] [--until=HH:MM] [--press=KEY,KEY] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
+    private readonly Queue<Key> _press = new();
     private bool _bot, _botGadgets;
     private int _botDays = 1;
 
     public override void _Ready()
     {
-        _game = new SnowDayGame();
-        _world = _game.World;
+        var args = OS.GetCmdlineUserArgs();
+        _look = LookRig.AddTo(this, CalmLook);
 
-        // A low winter sun: long shadows make the shape of the snow readable.
-        AddChild(SceneKit.Environment(new Color(0.63f, 0.72f, 0.84f), new Color(0.60f, 0.70f, 0.90f), 0.62f));
-        AddChild(SceneKit.Sun(24, 205, new Color(1.0f, 0.90f, 0.76f), 1.15f));
-
-        _view = new WorldView { Name = "WorldView" };
-        AddChild(_view);
-        _view.Init(_world);
-
-        _camera = new IsoCamera { Name = "Camera", Target = new Vector3(18, 1, 12), Yaw = 215, SizeGoal = 27 };
+        _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 27 };
         AddChild(_camera);
 
         (_cursor, _cursorMaterial) = SceneKit.Cursor();
         AddChild(_cursor);
 
-        _dad = AgentView.Create(_game.Dad, new Color(0.86f, 0.33f, 0.28f));
-        AddChild(_dad);
-        _blower = BuildBlower();
-        _dad.AddChild(_blower);
+        ShowLevel(args.Contains("--level=2") ? SnowDayGame.StartAtCornerHouse() : new SnowDayGame());
 
-        AddChild(BuildBusStop());
-        AddChild(BuildLetterbox());
-        _jobLabel = new Label3D
-        {
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true,
-            FontSize = 80, OutlineSize = 24, PixelSize = 0.008f, Modulate = JobColour, Visible = false,
-        };
-        AddChild(_jobLabel);
-        _bus = BuildBus();
-        AddChild(_bus);
-        AddChild(new OmniLight3D
-        {
-            Position = new Vector3(SnowLevel.HouseX1 - 0.2f, 1.6f, 18.5f),
-            LightColor = new Color(1f, 0.62f, 0.28f),
-            LightEnergy = 2.2f,
-            OmniRange = 6f,
-        });
-
-        var layer = new CanvasLayer();
+        var layer = _layer = new CanvasLayer();
         AddChild(layer);
         _hud = SceneKit.HudLabel(17);
+        // White text on snow needs something dark behind it.
+        var panel = new StyleBoxFlat { BgColor = new Color(0.05f, 0.07f, 0.12f, 0.55f) };
+        panel.SetCornerRadiusAll(6);
+        panel.SetContentMarginAll(10);
+        _hud.AddThemeStyleboxOverride("normal", panel);
         layer.AddChild(_hud);
 
         _busInfo = SceneKit.HudLabel(26);
         _busInfo.SetAnchorsPreset(Control.LayoutPreset.TopWide);
-        _busInfo.HorizontalAlignment = HorizontalAlignment.Center;
+        _busInfo.HorizontalAlignment = HorizontalAlignment.Right; // clear of the panel on the left, however wide that gets
         _busInfo.OffsetTop = 12;
+        _busInfo.OffsetRight = -20;
         layer.AddChild(_busInfo);
 
         _dayEndBackdrop = new ColorRect { Color = new Color(0.05f, 0.07f, 0.12f, 0.72f), Visible = false };
@@ -112,7 +132,8 @@ public partial class SnowMain : Node3D
         layer.AddChild(_dayEnd);
 
         double until = 0;
-        foreach (var arg in OS.GetCmdlineUserArgs())
+        Vector3? look = null;
+        foreach (var arg in args)
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
             if (arg.StartsWith("--shot=")) _shotPath = value;
@@ -121,6 +142,8 @@ public partial class SnowMain : Node3D
             else if (arg == "--gadgets") _botGadgets = true;
             else if (arg == "--jobs") _botJobs = true;
             else if (arg.StartsWith("--days=")) _botDays = int.Parse(value);
+            else if (arg.StartsWith("--press="))
+                foreach (var name in value.Split(',')) _press.Enqueue(Enum.Parse<Key>(name));
             else if (arg.StartsWith("--until="))
             {
                 var p = value.Split(':');
@@ -132,19 +155,81 @@ public partial class SnowMain : Node3D
             else if (arg.StartsWith("--look="))
             {
                 var p = value.Split(',');
-                _camera.Target = new Vector3(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2]));
+                look = new Vector3(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2]));
             }
         }
 
         // Play ahead without drawing, to look at a later moment. Only the bot goes to bed by itself.
         if (!_bot) _botDays = 1;
         while (until > 0 && (_game.Day < _botDays || (_game.Phase != Phase.DayEnd && _game.Clock < until))) Advance();
+        if (look is { } target) _camera.Target = target;
+        if (_press.Count > 0) _bot = false; // from here on the keys play
+    }
+
+    /// <summary>Shows a game: builds everything that belongs to its level, in place of the level before.</summary>
+    private void ShowLevel(SnowDayGame game)
+    {
+        _game = game;
+        _world = game.World;
+        _stage?.QueueFree();
+        _stage = new Node3D { Name = "Level" };
+        AddChild(_stage);
+
+        _view = new WorldView { Name = "WorldView" };
+        _stage.AddChild(_view);
+        _view.Init(_world);
+
+        _dad = AgentView.Create(game.Dad, new Color(0.86f, 0.33f, 0.28f), _world, SnowOutfits.Dad);
+        _stage.AddChild(_dad);
+        _neighbours.Clear();
+        foreach (var neighbour in game.Neighbours)
+        {
+            var view = AgentView.Create(neighbour, Colors.Gray, _world, SnowOutfits.Of(neighbour.Name));
+            var speech = new Label3D
+            {
+                Position = new Vector3(0, 2.6f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true,
+                FontSize = 64, OutlineSize = 20, PixelSize = 0.008f,
+            };
+            view.AddChild(speech);
+            _stage.AddChild(view);
+            _neighbours.Add((view, speech));
+        }
+        _blower = BuildBlower();
+        _dad.AddChild(_blower);
+
+        _stage.AddChild(BuildBusStop());
+        _stage.AddChild(BuildLetterbox());
+        _bus = BuildBus();
+        _stage.AddChild(_bus);
+        var fire = game.Level.Fireplace;
+        _stage.AddChild(new OmniLight3D
+        {
+            Position = new Vector3(fire.X - 0.2f, fire.Y + 0.6f, fire.Z + 0.5f),
+            LightColor = new Color(1f, 0.62f, 0.28f),
+            LightEnergy = 2.2f,
+            OmniRange = 6f,
+        });
+
+        var centre = game.Level.Centre;
+        _camera.Target = new Vector3(centre.X, centre.Y, centre.Z);
+        _hover = null;
+        _lastPhase = game.Phase;
+        _firstDay = game.Day;
+    }
+
+    /// <summary>Leaves the day-end screen: the next morning, perhaps in a new home.</summary>
+    private void GoOn()
+    {
+        var next = _game.GoOn();
+        if (next == _game) return;
+        ShowLevel(next);
+        Say($"A new home: {next.Level.Name.ToLowerInvariant()}");
     }
 
     private Node3D BuildBusStop()
     {
         var root = new Node3D { Name = "BusStop" };
-        var sign = SnowLevel.BusStopSign;
+        var sign = _game.Level.BusStopSign;
         var postMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.35f, 0.37f, 0.42f), Roughness = 0.5f };
         var signMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.98f, 0.80f, 0.16f), Roughness = 0.6f };
         root.AddChild(new MeshInstance3D
@@ -162,15 +247,17 @@ public partial class SnowMain : Node3D
         // snow bank, with an arrow and the time of the next bus floating above it.
         _stopGlow = new StandardMaterial3D
         {
+            DisableFog = true,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
         };
-        root.AddChild(new MeshInstance3D
+        _stopGlowBox = new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new Vector3(3f, 2f, 2f), Material = _stopGlow },
-            Position = new Vector3(sign.X + 0.5f, 2.03f, SnowLevel.PavementZ),
+            Position = new Vector3(sign.X + 0.5f, 2.03f, sign.Z),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        });
+        };
+        root.AddChild(_stopGlowBox);
         _stopArrowMaterial = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
         _stopArrow = new MeshInstance3D
         {
@@ -192,7 +279,7 @@ public partial class SnowMain : Node3D
         return root;
     }
 
-    private static Vector3 StopArrowPosition => new(SnowLevel.BusStopSign.X + 0.5f, 4.2f, SnowLevel.PavementZ);
+    private Vector3 StopArrowPosition => new(_game.Level.BusStopSign.X + 0.5f, 4.2f, _game.Level.BusStopSign.Z);
 
     /// <summary>Placeholder bus, facing +X, its origin on the road at the middle of the bus.</summary>
     private static Node3D BuildBus()
@@ -233,20 +320,25 @@ public partial class SnowMain : Node3D
     private void UpdateBusStop()
     {
         // The bus comes from the left end of the road and leaves at the right one.
-        double? position = BusService.Position(_game.Clock);
+        double? position = _game.Weekend ? null : BusService.Position(_game.Clock);
         _bus.Visible = position != null && _game.Phase != Phase.DayEnd;
         if (position is { } p)
         {
-            float stop = SnowLevel.BusStop.X + 0.5f;
-            float distance = p < 0 ? stop + BusLength / 2 : SnowLevel.SizeX - stop + BusLength / 2;
-            _bus.Position = new Vector3(stop + (float)p * distance, 1f, SnowLevel.RoadZ0 + 1.1f);
+            float stop = _game.Level.BusStop.X + 0.5f;
+            float distance = p < 0 ? stop + BusLength / 2 : _game.Level.SizeX - stop + BusLength / 2;
+            _bus.Position = new Vector3(stop + (float)p * distance, 1f, _game.Level.BusStop.Z - 1.9f);
         }
 
         if (_game.Phase != _lastPhase && _game.Phase == Phase.Waiting) _camera.CenterOn(StopArrowPosition with { Y = 1 });
+        if (_game.Phase != _lastPhase && _game.Phase == Phase.DayEnd) _statusTime = 0; // news of the morning is old by now
         _lastPhase = _game.Phase;
 
+        // No bus, no marker.
+        _stopArrow.Visible = _stopTime.Visible = !_game.Weekend;
+        _stopGlowBox.Visible = !_game.Weekend && _game.Phase == Phase.Morning; // it would tint Dad while he waits
         var colour = _game.Late ? LateColour : OnTimeColour;
-        _stopGlow.AlbedoColor = colour with { A = 0.28f };
+        // Deeper than the marker's own colour: over white snow a light yellow disappears.
+        _stopGlow.AlbedoColor = new Color(colour.R, colour.G, 0f, 0.62f);
         _stopArrowMaterial.AlbedoColor = colour;
         _stopTime.Modulate = colour;
         _stopTime.Text = $"Bus {SnowDayGame.FormatClock(_game.NextBus)}";
@@ -266,7 +358,7 @@ public partial class SnowMain : Node3D
                 if (_botGadgets && !_game.HasBlower) _game.Buy(Upgrade.Blower); // saves up for it first
                 else if (_botGadgets) while (_game.Buy(Upgrade.Fuel) || _game.Buy(Upgrade.Salt)) { }
                 else while (_game.Buy(Upgrade.Shovel) || _game.Buy(Upgrade.Thermos)) { }
-                _game.Sleep();
+                GoOn();
             }
         }
         _game.Step();
@@ -275,12 +367,22 @@ public partial class SnowMain : Node3D
     public override void _Process(double delta)
     {
         _statusTime -= delta;
+        _warningTime -= delta;
+        _eveningTime = _game.Phase == Phase.DayEnd ? _eveningTime + delta : 0;
+        if (_shotPath != null && _frames % 5 == 4 && _press.TryDequeue(out var pressed))
+            Input.ParseInputEvent(new InputEventKey { Keycode = pressed, Pressed = true });
         UpdateCut();
         UpdateHover();
         UpdateHud();
         UpdateBusStop();
         UpdateGadgets();
-        UpdateJob();
+        UpdateJobs();
+        foreach (var (view, speech) in _neighbours)
+        {
+            view.Visible = view.Agent.Cell.Y < _view.CutY;
+            speech.Text = _game.SaidBy(view.Agent) ?? "";
+        }
+        UpdateWeather();
         _dad.Visible = _game.Dad.Cell.Y < _view.CutY && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
 
         if (_shotPath != null && ++_frames == _shotFrame)
@@ -296,11 +398,13 @@ public partial class SnowMain : Node3D
         if (e is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.Keycode == Key.V) _lowWalls = !_lowWalls;
+            else if (key.Keycode == Key.H) _help = !ShowHelp;
             else if (key.Keycode == Key.Space && _game.Phase == Phase.Morning) _camera.CenterOn(_dad.Position);
+            else if (key.Keycode is Key.Enter or Key.KpEnter && _game.Weekend && _game.Phase == Phase.Morning) EndWeekendMorning();
             else if (key.Keycode == Key.B && _game.Phase == Phase.Morning) ToggleBlower();
-            else if (key.Keycode == Key.J && _game.Phase == Phase.Morning)
+            else if (Array.IndexOf(JobKeys, key.Keycode) is >= 0 and var n && _game.Phase == Phase.Morning)
             {
-                if (OpenJob is { } job && _game.Board.Accept(job)) Say($"Promised: {job.Client} is counting on you");
+                if (n < _game.Board.Jobs.Count && _game.Board.Jobs[n] is var job && _game.Board.Accept(job)) Say($"Promised: {job.Client} is counting on you");
             }
             else if (key.Keycode == Key.T && _game.Phase == Phase.Morning) ThrowSalt();
             else if (_game.Phase == Phase.DayEnd)
@@ -308,7 +412,7 @@ public partial class SnowMain : Node3D
                 int offer = (int)key.Keycode - (int)Key.Key1;
                 if (offer >= 0 && offer < Offers.Length)
                     Say(_game.Buy(Offers[offer].Upgrade) ? $"Bought: {Offers[offer].Name}" : "Cannot buy that");
-                else if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space) _game.Sleep();
+                else if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space && _eveningTime > EveningPause) GoOn();
             }
             return;
         }
@@ -356,13 +460,30 @@ public partial class SnowMain : Node3D
         else Say("Point at snow close to Dad to throw salt");
     }
 
-    /// <summary>The job on offer or under way, if any.</summary>
-    private Job? OpenJob => _game.Board.Jobs.FirstOrDefault(j => j.State is JobState.Offered or JobState.Accepted);
+    private static bool IsOpen(Job job) => job.State is JobState.Offered or JobState.Accepted;
 
-    private static Node3D BuildLetterbox()
+    /// <summary>Ends the morning, but asks for a second press if a promise would be broken.</summary>
+    private void EndWeekendMorning()
+    {
+        if (_warningTime <= 0) _warnedAbout.Clear();
+        if (_game.Board.Unfinished.FirstOrDefault(j => !_warnedAbout.Contains(j)) is { } promised)
+        {
+            Say($"You promised {promised.Client} to {promised.Task}! Press Enter again to let them down");
+            _warnedAbout.Add(promised);
+            _warningTime = 3;
+            return;
+        }
+        _game.CallItADay();
+    }
+
+    private string JobLine(Job job, int index) => job.State == JobState.Offered
+        ? $"{job.Client} asks: {job.Task} for {job.Pay}?  {(index < JobKeys.Length ? $"[{JobKeys[index]}] promise to do it" : "")}\n"
+        : $"Promised {job.Client}: {job.Task}, {job.CellsDone} of {job.Place.Count} done, pays {job.Pay}\n";
+
+    private Node3D BuildLetterbox()
     {
         var red = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.15f, 0.13f), Roughness = 0.5f };
-        var root = new Node3D { Name = "Letterbox", Position = new Vector3(SnowLevel.Letterbox.X + 1f, SnowLevel.Letterbox.Y, SnowLevel.Letterbox.Z + 0.5f) };
+        var root = new Node3D { Name = "Letterbox", Position = new Vector3(_game.Level.Letterbox.X + 1f, _game.Level.Letterbox.Y, _game.Level.Letterbox.Z + 0.5f) };
         root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.6f, 1.7f, 0.5f), Material = red }, Position = new Vector3(0, 0.85f, 0) });
         root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.3f, BottomRadius = 0.3f, Height = 0.5f, Material = red }, Position = new Vector3(0, 1.7f, 0), RotationDegrees = new Vector3(90, 0, 0) });
         return root;
@@ -380,11 +501,11 @@ public partial class SnowMain : Node3D
         return top;
     }
 
-    /// <summary>Marks the cells a job still needs cleared, with the client's name above them.</summary>
-    private void UpdateJob()
+    /// <summary>Marks the cells the jobs still need cleared, with the client's name above them.</summary>
+    private void UpdateJobs()
     {
-        var job = _game.Phase == Phase.Morning ? OpenJob : null;
-        var left = job == null ? [] : job.Place.Where(c => !job.IsCellDone(c)).ToList();
+        var jobs = _game.Phase == Phase.Morning ? _game.Board.Jobs.Where(IsOpen).ToList() : [];
+        var left = jobs.SelectMany(j => j.Place.Where(c => !j.IsCellDone(c))).ToList();
         while (_jobTiles.Count < left.Count)
         {
             var tile = new MeshInstance3D
@@ -409,16 +530,79 @@ public partial class SnowMain : Node3D
             _jobTiles[i].Visible = i < left.Count;
             if (i < left.Count) _jobTiles[i].Position = new Vector3(left[i].X + 0.5f, SnowTop(left[i]) + 0.12f, left[i].Z + 0.5f);
         }
-        _jobLabel.Visible = job != null;
-        if (job == null) return;
-        var middle = job.Place[job.Place.Count / 2];
-        _jobLabel.Position = new Vector3(middle.X + 0.5f, 4.6f, middle.Z + 0.5f);
-        _jobLabel.Text = job.State == JobState.Offered ? $"{job.Client}: {job.Pay}" : $"{job.CellsDone}/{job.Place.Count}";
+        while (_jobLabels.Count < jobs.Count)
+        {
+            var label = new Label3D
+            {
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true,
+                FontSize = 80, OutlineSize = 24, PixelSize = 0.008f, Modulate = JobColour,
+            };
+            _jobLabels.Add(label);
+            AddChild(label);
+        }
+        for (int i = 0; i < _jobLabels.Count; i++)
+        {
+            _jobLabels[i].Visible = i < jobs.Count;
+            if (i >= jobs.Count) continue;
+            var job = jobs[i];
+            var middle = job.Place[job.Place.Count / 2];
+            _jobLabels[i].Position = new Vector3(middle.X + 0.5f, 4.6f, middle.Z + 0.5f);
+            _jobLabels[i].Text = job.State == JobState.Offered ? $"{job.Client}: {job.Pay}" : $"{job.CellsDone}/{job.Place.Count}";
+        }
+        UpdateJobPointers(jobs);
     }
+
+    /// <summary>Points from the edge of the screen to jobs that are out of view.</summary>
+    private void UpdateJobPointers(List<Job> jobs)
+    {
+        while (_jobPointers.Count < jobs.Count)
+        {
+            var label = SceneKit.HudLabel(20);
+            label.AddThemeColorOverride("font_color", JobColour);
+            label.AddThemeConstantOverride("outline_size", 8);
+            label.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.8f));
+            _jobPointers.Add(label);
+            _layer.AddChild(label);
+        }
+        var screen = GetViewport().GetVisibleRect().Size;
+        for (int i = 0; i < _jobPointers.Count; i++)
+        {
+            var pointer = _jobPointers[i];
+            pointer.Visible = false;
+            if (i >= jobs.Count) continue;
+            var at = _camera.UnprojectPosition(_jobLabels[i].Position);
+            bool inView = new Rect2(Vector2.Zero, screen).Grow(-40).HasPoint(at);
+            _jobLabels[i].Visible = inView;
+            if (inView) continue;
+            string arrow = at.X < 40 ? "←" : at.X > screen.X - 40 ? "→" : at.Y < 40 ? "↑" : "↓";
+            pointer.Text = arrow == "→" ? $"{jobs[i].Client} {arrow}" : $"{arrow} {jobs[i].Client}";
+            pointer.ResetSize();
+            var place = at.Clamp(new Vector2(16, 16), screen - pointer.Size - new Vector2(16, 16));
+            var panel = _hud.GetRect().Grow(8);
+            if (panel.Intersects(new Rect2(place, pointer.Size))) place.Y = panel.End.Y;
+            pointer.Position = place;
+            pointer.Visible = true;
+        }
+    }
+
+    private void UpdateWeather() => _look.Look = _game.Weather switch
+    {
+        Weather.Blizzard => BlizzardLook,
+        Weather.Thaw => ThawLook,
+        _ => CalmLook,
+    };
+
+    private static string Describe(Weather weather) => weather switch
+    {
+        Weather.Blizzard => "blizzard, snow all morning",
+        Weather.Thaw => "thaw, the snow sinks but is heavy",
+        _ => "calm",
+    };
 
     /// <summary>Shows where salt is working and which tool Dad holds.</summary>
     private void UpdateGadgets()
     {
+        _dad.Tool = _game.UsingBlower ? HeldTools.PushBar : HeldTools.Shovel;
         _blower.Visible = _game.UsingBlower;
         while (_saltPatches.Count < _game.Salted.Count)
         {
@@ -459,6 +643,8 @@ public partial class SnowMain : Node3D
         return root;
     }
 
+    private bool ShowHelp => _help ?? _game.Day == _firstDay;
+
     private void Say(string text)
     {
         _status = text;
@@ -483,7 +669,9 @@ public partial class SnowMain : Node3D
     {
         var cell = _game.Dad.Cell;
         int cut = WallCut.CeilingAbove(_world, cell) ?? int.MaxValue;
-        _view.SetCut(cut, _lowWalls ? WallCut.Around(_world, cell) : WallCut.None);
+        var walls = _lowWalls ? WallCut.Around(_world, cell) : WallCut.None;
+        _view.SetCut(cut, walls);
+        _look.Indoors = walls;
     }
 
     private void UpdateHover()
@@ -525,7 +713,8 @@ public partial class SnowMain : Node3D
         _dayEnd.Visible = dayEnd;
         _dayEndBackdrop.Visible = dayEnd;
 
-        string activity = _game.Dad.Shovelling ? (_game.UsingBlower ? "Blowing snow" : "Shovelling") : _game.Resting ? "Resting by the fire" : "";
+        string activity = _game.Dad.Shovelling ? (_game.UsingBlower ? "Blowing snow" : "Shovelling") : _game.Resting ? "Resting by the fire"
+            : _game.CatchingBreath ? "Catching his breath" : "";
         string message = _statusTime > 0 ? _status : activity;
         string bus = SnowDayGame.FormatClock(_game.NextBus);
         int minutes = Math.Max(0, (int)Math.Ceiling(_game.NextBus - _game.Clock));
@@ -535,26 +724,31 @@ public partial class SnowMain : Node3D
         {
             Phase.Waiting => $"Waiting for the {bus} bus",
             Phase.Riding => _game.Late ? $"Off to work, late: {_game.WagesLost} wages lost" : "Off to work, right on time!",
+            _ when _game.Weekend => $"{Calendar.Weekday(_game.Day)}: no work today    [Enter] call it a day",
             _ when _game.Late => $"LATE! Next bus {bus}, in {minutes} min    Wages lost: {_game.WagesLost}",
             _ => $"Bus in {minutes} min",
         };
         string tool = _game.UsingBlower ? "Snow blower" : $"Shovel level {_game.ShovelLevel + 1}";
         if (_game.HasBlower) tool += $"    Fuel {_game.Fuel}/{SnowDayGame.FuelTank}";
-        string jobLine = OpenJob is not { } job ? ""
-            : job.State == JobState.Offered ? $"{job.Client} asks: {job.Task} for {job.Pay}?  [J] promise to do it"
-            : $"Promised {job.Client}: {job.Task}, {job.CellsDone} of {job.Place.Count} done, pays {job.Pay}";
-        string gadgets = (_game.Salt > 0 ? "T: throw salt at the mouse · " : "") + (_game.HasBlower ? "B: snow blower on/off · " : "");
+        string gadgets = (_game.Salt > 0 ? " · T: throw salt at the mouse" : "") + (_game.HasBlower ? " · B: snow blower on/off" : "");
+        string help = !ShowHelp ? "H: help" :
+            "Click deep snow: shovel it · Click ground: walk · Right-click: shovel even shallow snow\n" +
+            (_game.Weekend ? "No bus today · Help out for extra pay, or enjoy the morning\n" : "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay\n") +
+            (_game.Level.Hint == "" ? "" : _game.Level.Hint + "\n") +
+            $"Rest indoors to regain energy{gadgets}\n" +
+            "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls · H: hide this help";
+        string weather = _game.Weather == Weather.Calm ? "" : $"{Describe(_game.Weather)}";
+        string jobLines = string.Concat(_game.Board.Jobs.Select((job, i) => IsOpen(job) ? JobLine(job, i) : ""));
         _hud.Text =
-            $"Day {_game.Day}    {SnowDayGame.FormatClock(_game.Clock)}\n" +
+            $"Day {_game.Day}, {Calendar.Weekday(_game.Day)}    {SnowDayGame.FormatClock(_game.Clock)}    {weather}\n" +
             $"Energy {Bar(_game.Energy, _game.MaxEnergy)} {_game.Energy:0}/{_game.MaxEnergy:0}\n" +
             $"Money {_game.Money}    {tool}    Salt {_game.Salt}\n" +
-            $"{jobLine}\n{message}\n\n" +
-            "Click deep snow: shovel it · Click ground: walk · Right-click: shovel even shallow snow\n" +
-            "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay · Rest indoors to regain energy\n" +
-            $"{gadgets}" + "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls";
+            $"{jobLines}{message}\n{help}";
+        _hud.ResetSize(); // the panel shrinks with the text
 
         if (!dayEnd || _game.Summary is not { } s) return;
-        string headline = s.Bus is not { } taken ? "Snowed in. No work today."
+        string headline = _game.Weekend ? $"{Calendar.Weekday(s.Day)}, a day off"
+            : s.Bus is not { } taken ? "Snowed in. No work today."
             : taken > SnowDayGame.WorkStart
                 ? $"Late: took the {SnowDayGame.FormatClock(taken)} bus and lost {SnowDayGame.Wage(SnowDayGame.WorkStart) - s.Wage} in wages"
                 : $"On time: at the stop by {SnowDayGame.FormatClock(s.ArrivalClock)}, caught the {SnowDayGame.FormatClock(taken)} bus";
@@ -577,6 +771,8 @@ public partial class SnowMain : Node3D
             $"House upkeep    −{s.Upkeep}\n{jobs}{fine}" +
             $"Money    {_game.Money}\n\n" +
             $"{string.Join("\n", offers)}\n\n" +
+            $"Tomorrow, {Calendar.Weekday(s.Day + 1)}: {Describe(Calendar.WeatherOn(s.Day + 1))}{(Calendar.IsWeekend(s.Day + 1) ? ", no work" : "")}\n" +
+            (_game.MovesTonight ? $"The family is moving! Tomorrow starts at {_game.Level.Next!.Name.ToLowerInvariant()}\n" : "") +
             $"[Enter]  Sleep\n{(_statusTime > 0 ? _status : "")}";
     }
 }

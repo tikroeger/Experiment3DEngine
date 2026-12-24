@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Ai;
 
 namespace SnowDay;
 
@@ -86,35 +87,77 @@ public sealed class SnowDayGame
     /// <summary>Energy from the cup of cocoa a grateful client hands out.</summary>
     public const double CocoaEnergy = 25;
 
+    /// <summary>
+    /// Standing still outdoors, Dad catches his breath: slowly and only up to a little, but
+    /// enough to dig himself out when the way home has snowed shut.
+    /// </summary>
+    public const double BreathPerMinute = 0.4, BreathLimit = 20;
+
+    /// <summary>Blizzard: columns hit by falling snow in each material step.</summary>
+    public const int BlizzardSnowfall = 20;
+    /// <summary>Blizzard: minutes between two rounds of the plough.</summary>
+    public const int PloughEvery = 10;
+    /// <summary>Thaw: how much every column melts per game minute, and how much heavier wet snow is.</summary>
+    public const double ThawMelt = 1, WetSnowFactor = 1.5;
+    /// <summary>On weekends the jobs pay this many percent.</summary>
+    public const int WeekendPay = 150;
+
+    /// <summary>For <see cref="SnowBot"/>: the tick at which it plans again after finding nothing to do.</summary>
+    internal long BotLooksAgainAt;
+
+    private double _thawed;
+    private int _thawRow;
     private readonly List<SaltSpot> _salted = new();
     private readonly ushort _snow;
     private int? _bus;
     private double _arrival;
 
-    public SnowDayGame()
+    /// <summary>Starts in the given level, by default the first one.</summary>
+    public SnowDayGame(SnowLevel? level = null) : this(level ?? new SmallHouse(), 1, null) { }
+
+    /// <summary>The first morning in the corner house, with the tools a careful Dad has by then.</summary>
+    public static SnowDayGame StartAtCornerHouse()
     {
-        World = SnowLevel.Create();
+        var before = new SmallHouse();
+        return new SnowDayGame(before.Next, before.LastDay + 1, null, money: 150, shovel: 2, thermos: 2);
+    }
+
+    private SnowDayGame(SnowLevel level, int day, SnowDayGame? before, int money = 0, int shovel = 0, int thermos = 0)
+    {
+        Level = level;
+        Money = before?.Money ?? money;
+        ShovelLevel = before?.ShovelLevel ?? shovel;
+        ThermosLevel = before?.ThermosLevel ?? thermos;
+        BootsLevel = before?.BootsLevel ?? 0;
+        Salt = before?.Salt ?? 0;
+        HasBlower = before?.HasBlower ?? false;
+        Fuel = before?.Fuel ?? 0;
+        Board = new JobBoard(before?.Board);
+        World = Level.Create();
         _snow = World.Materials.Id("snow");
         Sim = new Simulation(World)
         {
-            WeatherArea = (0, 0, SnowLevel.SizeX - 1, SnowLevel.SizeZ - 1, SnowLevel.TopY + 2),
+            WeatherArea = (0, 0, Level.SizeX - 1, Level.SizeZ - 1, SnowLevel.TopY + 2),
         };
-        Sim.Materials.Bounds = (0, 0, SnowLevel.SizeX - 1, SnowLevel.SizeZ - 1);
-        Dad = Sim.Spawn("Dad", SnowLevel.Bed);
+        Sim.Materials.Bounds = (0, 0, Level.SizeX - 1, Level.SizeZ - 1);
+        Dad = Sim.Spawn("Dad", Level.Bed);
         Board.Completed += job =>
         {
+            Speak(job.Client, "Thank you! Have some cocoa.");
             Money += job.Pay;
             Energy = Math.Min(MaxEnergy, Energy + CocoaEnergy);
         };
-        Sim.Scooped += (_, _) => OnScoop();
-        Day = 1;
+        Sim.Scooped += (agent, _) => { if (agent == Dad) OnScoop(); };
+        MoveIn();
+        Day = day;
         BeginMorning();
     }
 
+    public SnowLevel Level { get; }
     public World World { get; }
     public Simulation Sim { get; }
     public Agent Dad { get; }
-    public JobBoard Board { get; } = new();
+    public JobBoard Board { get; }
 
     public Phase Phase { get; private set; }
     public int Day { get; private set; }
@@ -137,17 +180,23 @@ public sealed class SnowDayGame
     /// <summary>Fine for noise this morning, taken off the day's money.</summary>
     public int Fine { get; private set; }
     /// <summary>Energy one scoop takes with the tool in hand.</summary>
-    public double ScoopCost => UsingBlower ? BlowerEnergy : ScoopEnergy;
+    public double ScoopCost => UsingBlower ? BlowerEnergy : ScoopEnergy * (Weather == Weather.Thaw ? WetSnowFactor : 1);
+
+    public Weather Weather => Calendar.WeatherOn(Day);
+    /// <summary>No work and no bus: a morning for odd jobs.</summary>
+    public bool Weekend => Calendar.IsWeekend(Day);
 
     public double MaxEnergy => ThermosEnergy[ThermosLevel];
-    public bool Resting => Phase == Phase.Morning && SnowLevel.IsIndoors(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null && Energy < MaxEnergy;
+    public bool Resting => Phase == Phase.Morning && Level.IsIndoors(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null && Energy < MaxEnergy;
+
+    public bool CatchingBreath => Phase == Phase.Morning && !Level.IsIndoors(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null && Energy < BreathLimit;
 
     /// <summary>The bus Dad is waiting for or riding, or the next one he could still catch.</summary>
     public int NextBus => _bus ?? BusService.Next(Clock);
     /// <summary>The eight o'clock bus is gone and wages are being lost.</summary>
-    public bool Late => NextBus > WorkStart;
+    public bool Late => !Weekend && NextBus > WorkStart;
     /// <summary>Wages already lost, even if the next bus is caught.</summary>
-    public int WagesLost => Wage(WorkStart) - Wage(NextBus);
+    public int WagesLost => Late ? Wage(WorkStart) - Wage(NextBus) : 0;
 
     /// <summary>A day's wage when taking the bus at the given time.</summary>
     public static int Wage(int bus) => (int)Math.Round((WorkEnd - bus) / 60.0 * WagePerHour);
@@ -166,8 +215,17 @@ public sealed class SnowDayGame
         if (Phase != Phase.Morning) return;
 
         if (Resting) Energy = Math.Min(MaxEnergy, Energy + RestPerMinute * minutes);
+        else if (CatchingBreath) Energy = Math.Min(BreathLimit, Energy + BreathPerMinute * minutes);
         Dad.CanWork = Energy >= ScoopCost;
         MeltSalted(minutes);
+        if (Weather == Weather.Thaw) Thaw(minutes);
+        // In a blizzard the plough keeps the road open for the buses.
+        bool round = Weather == Weather.Blizzard && (int)(Clock / PloughEvery) != (int)((Clock + minutes) / PloughEvery);
+        foreach (var street in Level.Streets)
+        {
+            if (street.PloughAt > Clock && street.PloughAt <= Clock + minutes) Plough(street, ridge: true);
+            else if (round && street.PloughAt <= Clock) Plough(street, ridge: false);
+        }
 
         var before = Dad.Cell;
         Sim.Step();
@@ -176,14 +234,97 @@ public sealed class SnowDayGame
             Energy = Math.Max(0, Energy - WadeEnergy);
 
         if (Sim.Tick % 15 == 0) Board.Update();
+        if (!Weekend && Clock >= GiveUpWaitingAt) StopWaiting();
 
-        if (SnowLevel.IsBusStop(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null)
+        if (!Weekend && Level.IsBusStop(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null)
         {
             _arrival = Clock;
             _bus = BusService.Next(Clock);
             Phase = Phase.Waiting;
         }
         else if (Clock >= TooLate) EndDay();
+    }
+
+    /// <summary>On a weekend, ends the morning early.</summary>
+    public bool CallItADay()
+    {
+        if (Phase != Phase.Morning || !Weekend) return false;
+        Board.Update();
+        EndDay();
+        return true;
+    }
+
+    // ---- the neighbours ----
+
+    /// <summary>On working days, neighbours who got no promise by then dig themselves out.</summary>
+    public const int GiveUpWaitingAt = 7 * 60 + 20;
+    /// <summary>Neighbours take their time: a small shovel, and a long breath between scoops.</summary>
+    private const int NeighbourShovel = 45;
+    private const double NeighbourScoopSeconds = 3, SpeechSeconds = 5;
+
+    private readonly List<Agent> _neighbours = new();
+    private readonly Dictionary<string, (string Text, long Until)> _speech = new();
+
+    /// <summary>In the order of the level's <see cref="SnowLevel.Neighbours"/>.</summary>
+    public IReadOnlyList<Agent> Neighbours => _neighbours;
+
+    /// <summary>What a neighbour is saying at the moment, if anything.</summary>
+    public string? SaidBy(Agent neighbour) =>
+        _speech.TryGetValue(neighbour.Name, out var s) && Sim.Tick < s.Until ? s.Text : null;
+
+    private void Speak(string who, string text) =>
+        _speech[who] = (text, Sim.Tick + (long)(SpeechSeconds / Simulation.TickSeconds));
+
+    private Job? JobOf(string client) => Board.Jobs.FirstOrDefault(j => j.Client == client);
+
+    private void MoveIn()
+    {
+        if (Level.Neighbours.Count == 0) return;
+        var npcs = Sim.EnableNpcs(seed: 1);
+        int team = Sim.Factions.Define("neighbours");
+        foreach (var n in Level.Neighbours)
+        {
+            var agent = Sim.Spawn(n.Name, n.Home);
+            agent.Team = team;
+            agent.ShovelSize = NeighbourShovel;
+            agent.ShovelSeconds = NeighbourScoopSeconds;
+            _neighbours.Add(agent);
+            npcs.Add(agent, new NpcArchetype
+            {
+                Name = n.Name,
+                Behaviours =
+                [
+                    new Greet { Who = Dad, Today = () => Day, Say = () => Speak(n.Name, Greeting(n.Name)) },
+                    // Nobody digs where Dad has been asked to, or has promised to.
+                    new ClearCells
+                    {
+                        Cells = Level.Jobs.Where(j => j.Client == n.Name).SelectMany(j => j.Place).ToArray(),
+                        Allowed = () => JobOf(n.Name) is not { State: JobState.Offered or JobState.Accepted },
+                    },
+                    new Patrol { Waypoints = n.Stroll },
+                    new Idle { Post = n.Home, Facing = Math.PI },
+                ],
+            });
+        }
+    }
+
+    private string Greeting(string name) => JobOf(name) switch
+    {
+        { State: JobState.Offered } => "Good morning! Could you dig me out?",
+        { State: JobState.Accepted } => "How kind of you to help!",
+        _ => Board.BearsGrudge(name, Day) ? "Hmph. You promised." : "Good morning!",
+    };
+
+    private void StopWaiting()
+    {
+        foreach (var n in _neighbours)
+            if (JobOf(n.Name) is { } job && Board.Withdraw(job)) Speak(n.Name, "Never mind, I will do it myself.");
+    }
+
+    private void WakeNeighbours()
+    {
+        for (int i = 0; i < _neighbours.Count; i++) Sim.Teleport(_neighbours[i], Level.Neighbours[i].Home);
+        _speech.Clear();
     }
 
     private void OnScoop()
@@ -217,7 +358,7 @@ public sealed class SnowDayGame
     public bool ThrowSalt(int x, int z)
     {
         var cell = new Int3(x, 1, z);
-        if (Phase != Phase.Morning || Salt == 0 || SnowLevel.IsIndoors(cell)) return false;
+        if (Phase != Phase.Morning || Salt == 0 || Level.IsIndoors(cell)) return false;
         if (Math.Max(Math.Abs(x - Dad.Cell.X), Math.Abs(z - Dad.Cell.Z)) > SaltReach) return false;
         if (World.GetFill(cell).Amt == 0) return false;
         // Over a fence or out of the door is fine, through a wall is not.
@@ -245,6 +386,21 @@ public sealed class SnowDayGame
             }
         }
         _salted.RemoveAll(s => s.MinutesLeft <= 0);
+    }
+
+    /// <summary>
+    /// Melts the open snow a little, one row of the level after the other, so that only a
+    /// small part of the world changes at a time.
+    /// </summary>
+    private void Thaw(double minutes)
+    {
+        const int portion = 4;
+        _thawed += ThawMelt * minutes * Level.SizeZ / portion; // rows due
+        for (; _thawed >= 1; _thawed--)
+        {
+            for (int x = 0; x < Level.SizeX; x++) Melt(new Int3(x, 1, _thawRow), portion);
+            _thawRow = (_thawRow + 1) % Level.SizeZ;
+        }
     }
 
     /// <summary>Takes snow off the top of a column.</summary>
@@ -308,7 +464,22 @@ public sealed class SnowDayGame
         return true;
     }
 
-    /// <summary>Ends the day screen and starts the next morning.</summary>
+    /// <summary>The family moves to the next level tonight.</summary>
+    public bool MovesTonight => Level.Next != null && Day >= Level.LastDay;
+
+    /// <summary>
+    /// Ends the day screen and returns the game to go on with: this one, or a new one in the
+    /// next level if the family moves tonight. Money, tools and broken promises come along.
+    /// </summary>
+    public SnowDayGame GoOn()
+    {
+        if (Phase != Phase.DayEnd) return this;
+        if (MovesTonight) return new SnowDayGame(Level.Next!, Day + 1, this);
+        Sleep();
+        return this;
+    }
+
+    /// <summary>Ends the day screen and starts the next morning in the same place.</summary>
     public void Sleep()
     {
         if (Phase != Phase.DayEnd) return;
@@ -318,7 +489,7 @@ public sealed class SnowDayGame
 
     private void BeginMorning()
     {
-        Sim.Teleport(Dad, SnowLevel.Bed);
+        Sim.Teleport(Dad, Level.Bed);
         TakeTool(blower: false);
         Dad.WadeBonus = BootsBonus[BootsLevel];
         _salted.Clear();
@@ -327,8 +498,12 @@ public sealed class SnowDayGame
         Energy = MaxEnergy;
         Clock = MorningStart;
         _bus = null;
+        _thawed = 0;
+        _thawRow = 0;
         Summary = null;
+        Sim.Snowfall = Weather == Weather.Blizzard ? BlizzardSnowfall : 0;
 
+        WakeNeighbours();
         Overnight();
         OfferJobs();
         Phase = Phase.Morning;
@@ -337,14 +512,18 @@ public sealed class SnowDayGame
     /// <summary>Clear enough to walk on in ordinary shoes.</summary>
     public bool IsClear(Int3 cell) => Nav.IsStandable(World, cell);
 
-    /// <summary>From the second day on somebody always needs help, the two clients taking turns.</summary>
+    /// <summary>From the second day on somebody always needs help, the clients taking turns; on weekends all of them do.</summary>
     private void OfferJobs()
     {
         Board.Clear();
         if (Day < 2) return;
-        Board.Offer(Day % 2 == 0
-            ? new Job { Client = "Post office", Task = "dig out the letterbox", Pay = 20, Place = SnowLevel.LetterboxPavement, IsCellDone = IsClear }
-            : new Job { Client = "Mrs Lindqvist", Task = "clear the path next door", Pay = 45, Place = SnowLevel.NeighbourPath, IsCellDone = IsClear }, Day);
+        int percent = Weekend ? WeekendPay : 100;
+        for (int i = 0; i < Level.Jobs.Count; i++)
+        {
+            if (!Weekend && Day % Level.Jobs.Count != i) continue;
+            var site = Level.Jobs[i];
+            Board.Offer(new Job { Client = site.Client, Task = site.Task, Pay = site.Pay * percent / 100, Place = site.Place, IsCellDone = IsClear }, Day);
+        }
     }
 
     /// <summary>
@@ -380,24 +559,40 @@ public sealed class SnowDayGame
         Settle();
 
         // New snow, in gentle drifts that differ from day to day.
-        int average = NightlySnow(Day);
+        int average = NightlySnow(Day) * Weather switch
+        {
+            Weather.Blizzard => 70, // the rest is still to come
+            Weather.Thaw => 70,
+            _ => 100,
+        } / 100;
         int top = SnowLevel.TopY + 2;
-        for (int z = 0; z < SnowLevel.SizeZ; z++)
-        for (int x = 0; x < SnowLevel.SizeX; x++)
+        for (int z = 0; z < Level.SizeZ; z++)
+        for (int x = 0; x < Level.SizeX; x++)
         {
             double drift = Math.Sin(x * 0.55 + Day * 1.7) * Math.Cos(z * 0.45 - Day * 0.9);
             Sim.Materials.Deposit(x, z, top, _snow, (int)(average * (1.0 + 0.3 * drift)));
         }
 
-        // The plough: road cleared, a ridge thrown onto the pavement.
-        for (int x = 0; x < SnowLevel.SizeX; x++)
-        {
-            for (int z = SnowLevel.RoadZ0; z <= SnowLevel.RoadZ1; z++)
-            for (int y = 1; y <= 3; y++)
-                World.SetFill(new Int3(x, y, z), 0, 0);
-            Sim.Materials.Deposit(x, SnowLevel.PavementZ, top, _snow, PloughRidge);
-        }
+        foreach (var street in Level.Streets)
+            if (street.PloughAt == 0) Plough(street, ridge: true);
         Settle();
+    }
+
+    /// <summary>Clears a street, leaving a ridge along its pavement unless it was just a quick round.</summary>
+    private void Plough(Street street, bool ridge)
+    {
+        var road = street.Road;
+        for (int x = road.X0; x <= road.X1; x++)
+        for (int z = road.Z0; z <= road.Z1; z++)
+        for (int y = 1; y <= 3; y++)
+        {
+            var cell = new Int3(x, y, z);
+            if (World.GetFill(cell).Amt > 0) World.SetFill(cell, 0, 0);
+        }
+        if (!ridge) return;
+        for (int x = street.Ridge.X0; x <= street.Ridge.X1; x++)
+        for (int z = street.Ridge.Z0; z <= street.Ridge.Z1; z++)
+            Sim.Materials.Deposit(x, z, SnowLevel.TopY + 2, _snow, PloughRidge);
     }
 
     private void Settle()
