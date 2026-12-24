@@ -430,4 +430,26 @@ public class MoverRuleTests
         Basin(w, 1, c => w.SetFill(c, MaterialTable.Air, 0));
         Until(sim, () => m.CurrentStop == "b");
     }
+
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("an agent", false)]
+    [InlineData("a crate", false)]
+    public void OnlyAnEmptyPlatformSlidesUnderABlockInItsWay(string load, bool slides)
+    {
+        var w = Floor();
+        w.SetSolid(new(8, 1, 4), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Platform(1, 1, w.Materials.Id("wood")),
+            new MoverPoint[] { new(new(2, 1, 4), "a"), new(new(12, 1, 4), "b") }))!;
+        var a = load == "an agent" ? sim.Spawn("a", new(2, 1, 4)) : null;
+        var crate = load == "a crate" ? w.Entities.Spawn("crate", new(2, 1, 4)) : null;
+        sim.Step();
+        sim.Movers.GoTo(m, "b");
+        Until(sim, () => m.CurrentStop == "b" || m.BlockedBy != null);
+        Assert.Equal(slides ? 12 : 7, m.X);
+        if (a != null) Assert.Equal(new Int3(7, 1, 4), a.Cell);
+        if (crate != null) Assert.Equal(new Int3(7, 1, 4), crate.Cell);
+        Assert.True(w.IsFullSolid(new(8, 1, 4)));
+    }
 }
