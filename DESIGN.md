@@ -244,4 +244,4 @@ Taken on 2026-12-24:
 1. **Occluding walls.** Indoors, the thin walls of the building the leader is in drop to knee height (key V switches back to full walls); other buildings and fences keep their walls. Open point: whether only the walls facing the camera should drop.
 2. **Characters blocking each other.** At present party members walk through one another and only their destinations are distinct. Real-time games usually allow this for allies; turn-based play will need one character per cell.
 3. **Level content.** Decided: fixed levels, written as scripts (`SnowDay/SnowLevel.cs`).
-4. **Game B balance.** With the current numbers the bot always reaches the bus about 25 minutes after getting up, so there is no pressure yet. To be tuned by playtesting: snowfall per night, energy per scoop, how fast the clock runs.
+4. **Game B balance.** Tuned with the bot: day 1 reaches the bus around 07:30; without upgrades most of days 4–7 are late, with them there is always at least 20 minutes to spare. The `SnowBalance` tests print and check the curve. Open point: how much slower a human is than the bot, to be found by playtesting.

@@ -1,5 +1,6 @@
 using Sim;
 using SnowDay;
+using Xunit.Abstractions;
 
 namespace Sim.Tests;
 
@@ -105,7 +106,7 @@ public class SnowDayTests
     public void ArrivingLateEarnsLess()
     {
         var game = new SnowDayGame();
-        for (int i = 0; i < 60 * 120; i++) game.Step(); // dawdle until 08:30
+        while (game.Clock < 8 * 60 + 30) game.Step(); // dawdle
         PlayWithBot(game);
         var summary = game.Summary!.Value;
         Assert.True(summary.Arrived);
@@ -121,7 +122,7 @@ public class SnowDayTests
         Assert.Equal(60, game.Money);
 
         Assert.Equal(60, game.NextCost(Upgrade.Shovel));
-        Assert.False(game.Buy(Upgrade.Thermos)); // 70: too dear
+        Assert.False(game.Buy(Upgrade.Thermos)); // 90: too dear
         Assert.True(game.Buy(Upgrade.Shovel));
         Assert.Equal(0, game.Money);
         Assert.False(game.Buy(Upgrade.Shovel));
@@ -176,5 +177,60 @@ public class SnowDayTests
             return (game.Money, game.Summary!.Value.ArrivalClock, game.Dad.Cell.X);
         }
         Assert.Equal(Run(), Run());
+    }
+}
+
+/// <summary>
+/// Measures the difficulty curve with the bot. The arrival time and scoops of each day are
+/// written to the test output (`dotnet test --logger "console;verbosity=detailed"`).
+/// </summary>
+public abstract class SnowBalance(ITestOutputHelper output)
+{
+    protected DaySummary[] Play(int days, bool upgrades)
+    {
+        var game = new SnowDayGame();
+        int scoops = 0;
+        game.Sim.Scooped += (_, _) => scoops++;
+        var result = new DaySummary[days];
+        for (int day = 0; day < days; day++)
+        {
+            scoops = 0;
+            double lowest = game.Energy;
+            while (game.Phase == Phase.Morning)
+            {
+                SnowBot.Act(game);
+                game.Step();
+                lowest = Math.Min(lowest, game.Energy);
+            }
+            var s = result[day] = game.Summary!.Value;
+            output.WriteLine($"day {s.Day,2}  {(s.Arrived ? SnowDayGame.FormatClock(s.ArrivalClock) : "never")}  scoops {scoops,3}  " +
+                $"lowest energy {lowest,3:0}/{game.MaxEnergy:0}  money {game.Money,4}  shovel {game.ShovelLevel + 1}  thermos {game.ThermosLevel + 1}");
+            while (upgrades && (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Thermos))) { }
+            game.Sleep();
+        }
+        return result;
+    }
+}
+
+public class SnowBalanceWithoutUpgrades(ITestOutputHelper output) : SnowBalance(output)
+{
+    [Fact]
+    public void StartsComfortableAndGetsTight()
+    {
+        var days = Play(14, upgrades: false);
+        Assert.InRange(days[0].ArrivalClock, 7 * 60 + 15, 7 * 60 + 40);
+        // Days 4 to 7: at least two late, but never hopeless.
+        Assert.True(days[3..7].Count(d => d.ArrivalClock > SnowDayGame.WorkStart) >= 2);
+        Assert.All(days, d => Assert.True(d.Arrived, $"day {d.Day} never reached the bus"));
+    }
+}
+
+public class SnowBalanceWithUpgrades(ITestOutputHelper output) : SnowBalance(output)
+{
+    [Fact]
+    public void AlwaysLeaveAFairChanceToBeOnTime()
+    {
+        var days = Play(14, upgrades: true);
+        Assert.All(days, d => Assert.True(d.Arrived && d.ArrivalClock <= 7 * 60 + 40, $"day {d.Day}: {SnowDayGame.FormatClock(d.ArrivalClock)}"));
     }
 }
