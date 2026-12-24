@@ -501,9 +501,7 @@ public sealed partial class Simulation
             if (session != _session) return false;
             RunSystems(StepPhase.AfterAgents, MaterialInterval);
             if (session != _session) return false;
-            StepMaterials();
-            if (session != _session) return false;
-            RunSystems(StepPhase.AfterWorld, MaterialInterval);
+            StepWorld();
             if (session != _session) return false;
         }
         return true;
@@ -531,7 +529,7 @@ public sealed partial class Simulation
         return null;
     }
 
-    private bool IsOccupied(Int3 cell, Agent except)
+    internal bool IsOccupied(Int3 cell, Agent except)
     {
         foreach (var a in _agents)
             if (a != except && !a.TakenOut && OccupiedCell(a) == cell) return true;
@@ -556,7 +554,8 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Action points the cheapest route from an agent to a cell costs, however many the agent
-    /// has. Null if there is no route or another agent holds the cell.
+    /// has. Null if there is no route or another agent holds the cell. For the route itself see
+    /// <see cref="PreviewMove"/>; for many cells, <see cref="SearchTurnRoutes"/>.
     /// </summary>
     public int? PathCost(Agent agent, Int3 goal)
     {
@@ -617,36 +616,13 @@ public sealed partial class Simulation
     /// Cheapest routes by action points from a cell: to everything within the budget, or
     /// until the first of the goals is reached if any are given. Other agents do not block the way.
     /// </summary>
-    private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, Int3? Reached) TurnSearch(
+    private (Dictionary<Int3, int> Cost, TurnRoutes Routes, Int3? Reached) TurnSearch(
         Int3 start, int budget, IReadOnlyList<Int3>? goals, int wadeBonus, Agent? mover, int maxExpanded = 20000)
     {
-        var cost = new Dictionary<Int3, int>();
-        var from = new Dictionary<Int3, Int3>();
-        if (budget < 0 || !Nav.IsStandable(World, start, ignoreFill: true)) return (cost, from, null);
-        cost[start] = 0;
-
-        var open = new PriorityQueue<Int3, int>();
-        var neighbours = new List<(Int3, float)>(12);
-        open.Enqueue(start, 0);
-        int expanded = 0;
-        while (open.TryDequeue(out var current, out int priority))
-        {
-            if (priority > cost[current]) continue; // stale queue entry
-            if (goals != null && goals.Contains(current)) return (cost, from, current);
-            if (++expanded > maxExpanded) break;
-
-            Nav.Neighbours(World, current, neighbours, wadeBonus: wadeBonus, mover: mover);
-            foreach (var (next, _) in neighbours)
-            {
-                long total = (long)priority + Nav.StepPoints(World, current, next, mover);
-                if (total > budget) continue;
-                if (cost.TryGetValue(next, out int old) && old <= total) continue;
-                cost[next] = (int)total;
-                from[next] = current;
-                open.Enqueue(next, (int)total);
-            }
-        }
-        return (cost, from, null);
+        var search = new TurnRoutes(this, start, wadeBonus, mover);
+        if (budget < 0) return (new(), search, null);
+        var reached = search.Run(budget, goals, maxExpanded);
+        return (search.Costs, search, reached);
     }
 
     /// <summary>
@@ -659,14 +635,12 @@ public sealed partial class Simulation
         why = Reason.Occupied;
         if (IsOccupied(goal, agent)) return null;
         why = Reason.Unreachable;
-        var (_, from, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        if (goal != start && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus)) return null; // or the whole level is searched
+        var (_, routes, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
         if (reached == null) return null;
         why = Reason.NotEnoughPoints;
 
-        var path = new List<Int3> { goal };
-        for (var c = goal; from.TryGetValue(c, out var prev); c = prev) path.Add(prev);
-        path.Reverse();
-
+        var path = routes.WayTo(goal);
         var costs = new List<int>(path.Count) { 0 };
         int spent = 0, last = 0;
         for (int i = 1; i < path.Count; i++)

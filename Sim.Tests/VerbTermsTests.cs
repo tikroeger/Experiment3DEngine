@@ -412,6 +412,55 @@ public class VerbTermsTests
         Assert.Equal(a.ActionPoints, resumed.Agents[0].ActionPoints);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePreviewOfAMoveAsksTheTermsForDoorsAsTheOrderDoes(bool turns)
+    {
+        var w = Walled();
+        var door = Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(8, 1, 5));
+        bool refuses = true;
+        sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms
+        {
+            Refusal = (_, _) => refuses ? Unskilled : Reason.None,
+            Cost = (_, use, usual) => usual with { ActionPoints = 5 - use.Agent.Initiative },
+        });
+        a.Initiative = 3;
+        if (turns) sim.EnterTurnMode();
+        var beyond = new Int3(11, 1, 5);
+        Assert.Equal(Reason.Unreachable, sim.PreviewMove(a, beyond, out _).Why);
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, beyond).Why);
+        refuses = false;
+        Assert.True(sim.PreviewMove(a, beyond, out var route));
+        Assert.False(door.IsOpen);
+        Assert.Equal(turns ? 6 + 2 : 0, route!.Cost);
+        Assert.True(sim.OrderMove(a, beyond));
+        Run(sim, 200);
+        Assert.Equal(beyond, a.Cell);
+        Assert.Equal(a.MaxActionPoints - route.Cost, a.ActionPoints);
+    }
+
+    [Fact]
+    public void ASearchThatIsKeptGoesOnRightlyAfterTermsForADoorHaveFailed()
+    {
+        var w = Walled();
+        Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(8, 1, 5));
+        int fail = 0;
+        sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Cost = (_, _, usual) => fail-- > 0 ? throw new NotSupportedException() : usual with { ActionPoints = 3 } });
+        var routes = sim.SearchTurnRoutes(a);
+        var beyond = new Int3(12, 1, 7);
+        fail = 2;
+        Assert.Throws<NotSupportedException>(() => routes.To(beyond));
+        Assert.Throws<NotSupportedException>(() => routes.Search(beyond, 30));
+        var fresh = sim.SearchTurnRoutes(a).To(beyond)!;
+        Assert.Equal(fresh.Cells, routes.To(beyond)!.Cells);
+        Assert.Equal(fresh.Points, routes.To(beyond)!.Points);
+    }
+
     [Fact]
     public void FailingTermsForADoorStopWhoWalksThereAndNobodyElse()
     {

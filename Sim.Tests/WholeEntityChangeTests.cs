@@ -282,4 +282,203 @@ public class WholeEntityChangeTests
         Assert.Equal(0, sim.Structure.EntitiesUnseated);
         Assert.Equal(file, Saved(w));
     }
+
+    [Theory]
+    [InlineData("blocking")]
+    [InlineData("removed")]
+    [InlineData("before the simulation")]
+    [InlineData("left")]
+    public void AnOrderForAThingIsGoneInEveryEventOfItsRemoval(string saveIn)
+    {
+        var w = Floor();
+        byte[]? file = null;
+        bool armed = false;
+        void Save() { if (armed) file ??= Saved(w); }
+        if (saveIn == "before the simulation") w.Entities.Removed += _ => Save();
+        var a = NewSim(w);
+        var p = a.Spawn("p", new(2, 1, 2));
+        var bearer = a.Spawn("bearer", new(12, 1, 13));
+        bearer.CarryCapacity = 100;
+        var thing = a.Entities.Spawn(saveIn == "left" ? "coin" : "chest", new(12, 1, 12))!;
+        Assert.Equal(OrderResult.Ok, a.OrderInteract(p, thing, saveIn == "left" ? VerbNames.Take : VerbNames.Open));
+        for (int i = 0; i < 7; i++) a.Step();
+        Assert.NotNull(p.Work);
+        var failed = new List<Reason>();
+        a.WorkFailed += (_, _, why) => failed.Add(why);
+        if (saveIn == "blocking") w.Entities.BlockingChanged += _ => Save();
+        if (saveIn is "removed" or "left") w.Entities.Removed += _ => Save();
+        if (saveIn == "left") Assert.True(a.Entities.GiveTo(bearer, thing)); // and goes with whoever has it
+        Assert.NotNull(p.Work);
+        armed = true;
+        if (saveIn == "left") Assert.True(a.Despawn(bearer, CarriedThings.Remove));
+        else Assert.True(a.Entities.Remove(thing));
+        Assert.Equal(new[] { Reason.TargetGone }, failed);
+
+        var loaded = new World(MaterialTable.CreateDefault(), Defs());
+        var b = NewSim(loaded);
+        WorldSerializer.LoadInto(loaded, new MemoryStream(file!));
+        for (int i = 0; i < 100; i++) { a.Step(); b.Step(); }
+        Assert.Equal(Saved(w), Saved(loaded));
+    }
+
+    [Fact]
+    public void AnObjectThatDoesNotFitLeavesAGameLoadedMeanwhileAlone()
+    {
+        var level = Levels.LevelReader.Read(
+            "level 1\nsize 9 4 9\nobject chest 2,0,2 holds=anvil,anvil,anvil,anvil,anvil,anvil,anvil,anvil,anvil,anvil,anvil,anvil\n",
+            new Levels.LevelReadOptions { NewWorld = m => new World(m, Defs()) });
+        var w = level.World;
+        var other = new World(MaterialTable.CreateDefault(), Defs());
+        for (int i = 0; i < 4; i++) other.Entities.Create("coin");
+        byte[] file = Saved(other);
+        bool loaded = false;
+        w.Entities.Added += _ =>
+        {
+            if (loaded) return;
+            loaded = true;
+            WorldSerializer.LoadInto(w, new MemoryStream(file));
+        };
+        Assert.Throws<InvalidOperationException>(() => Levels.LevelEntities.Spawn(level));
+        Assert.True(loaded);
+        Assert.Equal(file, Saved(w));
+    }
+
+    [Fact]
+    public void HandlersThatSetEachOtherOffForEverAreStopped()
+    {
+        var sim = NewSim(Walled());
+        var stove = sim.Entities.Spawn("stove", new(8, 1, 8))!;
+        int told = 0;
+        void Toggle(Entity e, string key)
+        {
+            if (++told < 3 * World.MaxAnswers) e.Set(StateKeys.On, !e.IsOn); // ends some time, also without a limit
+        }
+        sim.Entities.StateChanged += Toggle;
+        var x = Assert.Throws<InvalidOperationException>(() => stove.Set(StateKeys.On, true));
+        Assert.Contains("stove", x.Message);
+        Assert.InRange(told, 1, World.MaxAnswers + 10);
+        // And everything goes on as usual.
+        sim.Entities.StateChanged -= Toggle;
+        int after = 0;
+        sim.Entities.StateChanged += (_, _) => after++;
+        stove.Set(StateKeys.On, !stove.IsOn);
+        Assert.Equal(1, after);
+    }
+
+    [Fact]
+    public void WhatAHandlerDoesIsToldInTheOrderItWasDone()
+    {
+        var sim = NewSim(Walled());
+        var chest = sim.Entities.Spawn("chest", new(3, 1, 3))!;
+        var porter = sim.Spawn("porter", new(7, 1, 8));
+        porter.CarryCapacity = 100;
+        var log = new List<string>();
+        sim.Entities.Added += e => log.Add("added " + e.Def.Name);
+        sim.Entities.Moved += e => log.Add("moved " + e.Def.Name);
+        sim.Entities.Removed += e =>
+        {
+            log.Add("removed " + e.Def.Name);
+            if (e != chest) return;
+            Assert.True(sim.Entities.GiveTo(porter, sim.Entities.Create("coin")));
+            Assert.True(sim.Despawn(porter, CarriedThings.Remove));
+        };
+        sim.Entities.Remove(chest);
+        Assert.Equal(new[] { "removed chest", "added coin", "moved coin", "removed coin" }, log);
+    }
+
+    [Fact]
+    public void APipeUnderARockIsGoneBeforeAnybodyHearsOfTheRock()
+    {
+        var w = Floor();
+        byte[]? file = null;
+        w.Changed += _ => file ??= Saved(w); // before there are networks
+        var sim = NewSim(w);
+        ushort pipe = Pipes(sim);
+        var cells = new[] { new Int3(4, 1, 4), new Int3(5, 1, 4), new Int3(6, 1, 4) };
+        foreach (var c in cells) Assert.True(sim.Networks.AddSegment(c, pipe));
+        var broken = new List<Int3>();
+        sim.Networks.SegmentDestroyed += s => broken.Add(s.Cell);
+        w.SetSolid(cells[1], w.Materials.Id("stone"));
+        Assert.Equal(new[] { cells[1] }, broken);
+
+        var loaded = new World(MaterialTable.CreateDefault(), Defs());
+        var again = NewSim(loaded);
+        Pipes(again);
+        WorldSerializer.LoadInto(loaded, new MemoryStream(file!));
+        again.Networks.LoadPendingState();
+        Assert.Equal(2, again.Networks.SegmentCount);
+        Assert.Equal(Saved(w), Saved(loaded));
+
+        static ushort Pipes(Simulation s)
+        {
+            s.Networks.Catalog.AddMedium(new NetworkMediumDef("water") { Material = "water" });
+            return s.Networks.Catalog.AddKind(new NetworkKindDef("pipe", "water") { VolumePerCell = 40, Capacity = 120, LeakRate = 9 });
+        }
+    }
+
+    private static ushort EtherPipe(NetworkSim net)
+    {
+        net.Catalog.AddMedium(new NetworkMediumDef("ether"));
+        return net.Catalog.AddKind(new NetworkKindDef("pipe", "ether") { VolumePerCell = 40, Capacity = 120, LeakRate = 9 });
+    }
+
+    [Fact]
+    public void ARockPutOnALeakingPipeFromTheMiddleOfItsStepBreaksItAtTheEnd()
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        var net = sim.Networks;
+        ushort pipe = EtherPipe(net), rock = w.Materials.Id("stone");
+        for (int x = 3; x < 10; x++) Assert.True(net.AddSegment(new(x, 1, 4), pipe));
+        var source = new NetworkNodeDef("source", 30, NetworkPortDef.Out("ether", 1));
+        foreach (int x in new[] { 3, 9 }) net.AddNode(source, new(x, 1, 4));
+        for (int i = 0; i < 5; i++) sim.Step();
+        var broken = new List<int>();
+        net.SegmentDestroyed += s => broken.Add(s.Cell.X);
+        w.SetSolid(new(6, 1, 4), rock);
+        ((WorldNetworkEnvironment)net.Environment).EmitOther = (_, _, amount) =>
+        {
+            w.SetSolid(new(5, 1, 4), rock);
+            w.SetSolid(new(7, 1, 4), rock);
+            return amount;
+        };
+        for (int i = 0; i < 60; i++) sim.Step();
+        Assert.Equal(new[] { 5, 6, 7 }, broken.Order());
+        Assert.Equal(4, net.SegmentCount);
+    }
+
+    [Fact]
+    public void ChangesOfCellsAllocateNothingWhereThereArePipes()
+    {
+        var w = Floor();
+        var net = NewSim(w).Networks;
+        Assert.True(net.AddSegment(new(8, 1, 8), EtherPipe(net)));
+        ushort snow = w.Materials.Id("snow");
+        long least = long.MaxValue;
+        for (int k = 0; k < 5; k++) // (the counter can be too high while other tests run)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) w.SetFill(new(3, 1, 3), snow, (byte)(1 + i % 7));
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, least);
+    }
+
+    [Fact]
+    public void ManyPipesCrushedAtOnceAreEachToldOnceAndSoon()
+    {
+        const int side = 140;
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        var net = NewSim(w).Networks;
+        ushort pipe = EtherPipe(net);
+        for (int x = 0; x < side; x++)
+            for (int z = 0; z < side; z++) net.AddSegment(new(x, 5, z), pipe, NetworkSides.None);
+        var told = new HashSet<Int3>();
+        net.SegmentDestroyed += s => Assert.True(told.Add(s.Cell));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        w.SetSolidBox(new(0, 5, 0), new(side - 1, 5, side - 1), w.Materials.Id("stone"));
+        Assert.Equal(side * side, told.Count);
+        Assert.Equal(0, net.SegmentCount);
+        Assert.True(clock.ElapsedMilliseconds < 2500, $"took {clock.ElapsedMilliseconds} ms"); // about 50; 6,400 if every cell looks at every pipe
+    }
 }

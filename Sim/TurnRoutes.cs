@@ -1,0 +1,196 @@
+namespace Sim;
+
+/// <summary>
+/// The way an order to move takes, as <see cref="Simulation.PreviewMove"/> and
+/// <see cref="TurnRoutes.To"/> tell it before the order is given.
+/// </summary>
+/// <param name="Cells">Every cell walked through, first the one the agent starts from, last the one asked for.</param>
+/// <param name="Points">Action points used up on reaching each of these cells. Zeros in real time, where walking costs none.</param>
+/// <param name="Within">
+/// Index of the cell an order given now would end on: in turn-based mode the last one the agent
+/// can pay for that nobody else holds, 0 if it cannot even make a step; in real time the last.
+/// </param>
+/// <param name="Seconds">How long walking all of it takes, if nothing gets in the way or changes meanwhile.</param>
+public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Points, int Within, double Seconds)
+{
+    /// <summary>Action points for all of it.</summary>
+    public int Cost => Points[^1];
+    /// <summary>Action points for the part up to <see cref="Within"/>.</summary>
+    public int WithinCost => Points[Within];
+    /// <summary>True if an order given now would get there.</summary>
+    public bool Complete => Within == Cells.Count - 1;
+}
+
+/// <summary>
+/// The cheapest routes by action points from where an agent stands, found once for any number of
+/// goals: for a view that shows the way to whatever is pointed at. The search spreads out from the
+/// agent, is kept, and goes on from there when somewhere farther away is asked for; how it
+/// is cut into parts makes no difference to the routes, and they are the ones orders take.
+///
+/// It says what held when it searched. Make a new one (<see cref="Simulation.SearchTurnRoutes"/>)
+/// after the agent has moved or the world, a door or what the agent carries has changed. Who
+/// stands where and how many points the agent has left are looked up anew each time.
+/// </summary>
+public sealed class TurnRoutes
+{
+    /// <summary>A search gives up after this many cells, as orders do.</summary>
+    public const int MaxCells = 20000;
+
+    private readonly Simulation _sim;
+    private readonly int _wadeBonus;
+    private readonly Dictionary<Int3, int> _cost = new();
+    private readonly Dictionary<Int3, Int3> _from = new();
+    private readonly HashSet<Int3> _settled = new();
+    private readonly PriorityQueue<Int3, int> _open = new();
+    private readonly List<(Int3 Cell, float Cost)> _neighbours = new(12);
+
+    internal TurnRoutes(Simulation sim, Int3 start, int wadeBonus, Agent? mover)
+    {
+        (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
+        if (!Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
+        _cost[start] = 0;
+        _open.Enqueue(start, 0);
+    }
+
+    public Agent? Agent { get; }
+    /// <summary>Where the routes begin: the cell the agent is in or, while it is between two, the one it is about to reach.</summary>
+    public Int3 Start { get; }
+    /// <summary>Number of cells whose cheapest route is known.</summary>
+    public int Searched => _settled.Count;
+
+    /// <summary>Everything seen so far, with a cost that is final for cells within the budget once <see cref="Run"/> has found no goal.</summary>
+    internal Dictionary<Int3, int> Costs => _cost;
+
+    /// <summary>
+    /// Searches on until the route to a cell is known, or until there turns out to be none. Looks at no
+    /// more than <paramref name="cells"/> cells in this call. True once the answer is final,
+    /// so that <see cref="CostTo"/> and <see cref="To"/> give it at once.
+    /// </summary>
+    public bool Search(Int3 goal, int cells = int.MaxValue)
+    {
+        if (_settled.Contains(goal) || Exhausted || CannotStand(goal)) return true;
+        Run(int.MaxValue, new[] { goal }, MaxCells, cells);
+        return _settled.Contains(goal) || Exhausted;
+    }
+
+    /// <summary>No route ends there, so there is no need to search the whole level for one. (The start may be snowed in deeper.)</summary>
+    private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus);
+
+    private bool Exhausted => _open.Count == 0 || _settled.Count >= MaxCells;
+
+    /// <summary>Action points for the cheapest route to a cell, whoever holds it and however many the agent has. Null if there is none.</summary>
+    public int? CostTo(Int3 goal) => Search(goal) && _settled.Contains(goal) ? _cost[goal] : null;
+
+    /// <summary>The cheapest route to a cell, whoever holds it and however many points the agent has. Null if there is none.</summary>
+    public MoveRoute? To(Int3 goal)
+    {
+        if (CostTo(goal) == null) return null;
+        var cells = WayTo(goal);
+        var points = new int[cells.Count];
+        int within = 0;
+        for (int i = 1; i < cells.Count; i++)
+        {
+            points[i] = _cost[cells[i]];
+            if (Agent != null && points[i] <= Agent.ActionPoints && !_sim.IsOccupied(cells[i], Agent)) within = i;
+        }
+        return new MoveRoute(cells, points, within, _sim.WalkingTime(Agent, cells));
+    }
+
+    internal List<Int3> WayTo(Int3 goal)
+    {
+        var cells = new List<Int3> { goal };
+        for (var c = goal; _from.TryGetValue(c, out var previous); c = previous) cells.Add(previous);
+        cells.Reverse();
+        return cells;
+    }
+
+    /// <summary>
+    /// Settles cells in order of cost, none beyond the budget, until the first of the goals is
+    /// reached, which it returns, or <paramref name="maxCells"/> are known in all.
+    /// Other agents do not block the way. Later calls must not have a larger budget than the first.
+    /// </summary>
+    internal Int3? Run(int budget, IReadOnlyList<Int3>? goals, int maxCells = MaxCells, int cells = int.MaxValue)
+    {
+        while (cells > 0 && _settled.Count < maxCells && _open.TryDequeue(out var current, out int priority))
+        {
+            if (priority > _cost[current] || !_settled.Add(current)) continue; // stale queue entry
+            cells--;
+            try
+            {
+                Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
+                foreach (var (next, _) in _neighbours)
+                {
+                    long total = (long)priority + Nav.StepPoints(_sim.World, current, next, Agent);
+                    if (total > budget) continue;
+                    if (_cost.TryGetValue(next, out int old) && old <= total) continue;
+                    _cost[next] = (int)total;
+                    _from[next] = current;
+                    _open.Enqueue(next, (int)total);
+                }
+            }
+            catch
+            {
+                // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
+                _settled.Remove(current);
+                _open.Enqueue(current, priority);
+                throw;
+            }
+            if (goals != null && goals.Contains(current)) return current;
+        }
+        return null;
+    }
+}
+
+public sealed partial class Simulation
+{
+    /// <summary>
+    /// The cheapest turn-based routes from where an agent stands, to be asked for many goals.
+    /// Works in either mode and for anybody, whoever's turn it is.
+    /// </summary>
+    public TurnRoutes SearchTurnRoutes(Agent agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        return new TurnRoutes(this, RouteStart(agent), agent.WadeBonus, agent);
+    }
+
+    /// <summary>
+    /// What <see cref="OrderMove"/> would answer, and the way the agent would take, without
+    /// ordering anything. In turn-based mode there is a route also if it is not the agent's turn,
+    /// or if its points do not get it anywhere; see <see cref="MoveRoute.Within"/>.
+    /// </summary>
+    public OrderResult PreviewMove(Agent agent, Int3 goal, out MoveRoute? route, int maxExpanded = 20000)
+    {
+        route = null;
+        if (!agent.Present) return Reason.AgentAway;
+        var start = RouteStart(agent);
+        if (InTurns(agent))
+        {
+            Reason why = agent != ActiveAgent ? Reason.NotYourTurn : Reason.None;
+            if (IsOccupied(goal, agent)) return why.IsNone ? Reason.Occupied : why;
+            route = new TurnRoutes(this, start, agent.WadeBonus, agent).To(goal);
+            if (!why.IsNone) return why;
+            if (route == null) return Reason.Unreachable;
+            return route.Within == 0 && route.Cells.Count > 1 ? Reason.NotEnoughPoints : OrderResult.Ok;
+        }
+        var path = Nav.FindPath(World, start, goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
+        if (path == null) return Reason.Unreachable;
+        route = new MoveRoute(path, new int[path.Count], path.Count - 1, WalkingTime(agent, path));
+        return OrderResult.Ok;
+    }
+
+    /// <summary>Seconds to walk a route from its first cell, by the speeds of <see cref="StepAgent"/>. An agent between two cells has the rest of that step to go first.</summary>
+    internal double WalkingTime(Agent? agent, IReadOnlyList<Int3> cells)
+    {
+        if (agent == null) return 0;
+        double seconds = 0;
+        var (x, y, z) = (agent.X, agent.Y, agent.Z);
+        for (int i = 0; i < cells.Count; i++)
+        {
+            double tx = cells[i].X + 0.5, ty = Nav.FeetHeight(World, cells[i]), tz = cells[i].Z + 0.5;
+            double dx = tx - x, dy = ty - y, dz = tz - z;
+            seconds += Math.Sqrt(dx * dx + dy * dy + dz * dz) * Nav.MoveCost(World, cells[i]) / agent.Speed;
+            (x, y, z) = (tx, ty, tz);
+        }
+        return seconds;
+    }
+}

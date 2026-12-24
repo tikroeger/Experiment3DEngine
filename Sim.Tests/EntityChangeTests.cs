@@ -157,7 +157,7 @@ public class EntityChangeTests
         Assert.Throws<NotSupportedException>(() => door.Set("z", 1));
         fail = false;
         w.DoAs(a, () => { w.DoAs(null, () => door.Set("y", 2)); door.Set("y", 3); });
-        Assert.Equal(new[] { "door y by nobody", "door y by a" }, Taken(log));
+        Assert.Equal(new[] { "door z by nobody", "door y by nobody", "door y by a" }, Taken(log)); // z: told although another listener failed
     }
 
     [Fact]
@@ -268,5 +268,74 @@ public class EntityChangeTests
         }));
         AssertSame(new[] { "stove x by a", "stove h by nobody", "coin moved by a", "key removed by b", "stove z by nobody" }, log);
         AssertSame(new[] { $"stove.x {a.Id}", "stove.h -1", $"coin.placement {a.Id}", $"key.removed {b.Id}", "stove.z -1" }, events);
+    }
+
+    [Fact]
+    public void WhoMakesAnAgentLeaveIsBehindWhatBecomesOfItsThings()
+    {
+        foreach (var carried in new[] { CarriedThings.PutDown, CarriedThings.Remove })
+            foreach (string how in new[] { "game", "verb", "handler" })
+            {
+                var sim = NewSim(Floor());
+                Agent a = sim.Spawn("a", new(5, 1, 5)), b = sim.Spawn("b", new(9, 1, 9)), c = sim.Spawn("c", new(8, 1, 12));
+                var stove = sim.Entities.Spawn("stove", new(5, 1, 6))!;
+                var coin = sim.Entities.Create("coin");
+                sim.Entities.GiveTo(b, coin);
+                sim.Jobs.Register(new JobDef("want") { Stance = JobStance.Anywhere, OwnItemRules = true, Seconds = (_, _, _) => 9, Complete = (_, _, _) => JobResult.Finished });
+                Assert.True(sim.OrderWork(c, "want", c.Cell, coin));
+                sim.Verbs.Register("stove", VerbNames.Toggle, (s, _, e, _) => how == "handler" ? Set(e) : s.Despawn(b, carried));
+                sim.Entities.StateChanged += (_, key) => { if (key == "x") sim.Despawn(b, carried); };
+                // What is told besides is nobody's as well: the order for the coin that ends, and that b has left.
+                sim.WorkFailed += (_, _, _) => stove.Set("failed", 1);
+                sim.AgentLeft += _ => stove.Set("left", 1);
+                var log = Log(sim);
+                if (how == "game") Assert.True(sim.Despawn(b, carried));
+                else Assert.Equal(InteractResult.Done, sim.Interact(a, stove, VerbNames.Toggle));
+                var expected = new List<string> { $"coin {(carried == CarriedThings.Remove ? "removed" : "moved")} by {(how == "verb" ? "a" : "nobody")}", "stove left by nobody" };
+                if (carried == CarriedThings.Remove) expected.Add("stove failed by nobody");
+                if (how == "handler") expected.Add("stove x by a");
+                AssertSame(expected, log);
+            }
+
+        static bool Set(Entity e)
+        {
+            e.Set("x", 1);
+            return true;
+        }
+    }
+
+    [Fact]
+    public void WhatHandlersOfHandlersDoIsNobodysAndPassedOnOnlyWhereTheySaySo()
+    {
+        var sim = NewSim(Floor());
+        Agent a = sim.Spawn("a", new(5, 1, 5)), b = sim.Spawn("b", new(8, 1, 5));
+        var stove = sim.Entities.Spawn("stove", new(5, 1, 6))!;
+        var chest = sim.Entities.Spawn("chest", new(8, 1, 6))!;
+        // Each answers the one before, and all are told one after another when the first handler is long done.
+        sim.Entities.Changed += c =>
+        {
+            if (c.Key == StateKeys.On) stove.Set("one", 1);
+            if (c.Key == "one") sim.World.DoAs(a, () => stove.Set("two", 1));
+            if (c.Key == "two") sim.World.DoAs(c.By, () => stove.Set("three", 1));
+            if (c.Key == "three") Assert.Equal(InteractResult.Done, sim.Interact(b, chest, VerbNames.Open));
+            if (c.Key == StateKeys.Open) stove.Set("four", 1);
+        };
+        var log = Log(sim);
+        Assert.Equal(InteractResult.Done, sim.Interact(a, stove, VerbNames.Toggle));
+        Assert.Equal(new[] { "stove on by a", "stove one by nobody", "stove two by a", "stove three by a", "chest open by b", "stove four by nobody" }, log);
+    }
+
+    [Fact]
+    public void WhoFailsKeepsNobodyFromHearingWhoDidIt()
+    {
+        var sim = NewSim(Floor());
+        var a = sim.Spawn("a", new(5, 1, 5));
+        var chest = sim.Entities.Spawn("chest", new(5, 1, 6))!;
+        sim.Entities.StateChanged += (_, _) => throw new NotSupportedException("named");
+        sim.Entities.Changed += _ => throw new NotSupportedException("changed");
+        var log = Log(sim);
+        var both = Assert.Throws<AggregateException>(() => sim.Interact(a, chest, VerbNames.Open));
+        Assert.Equal(new[] { "named", "changed" }, both.InnerExceptions.Select(e => e.Message));
+        Assert.Equal(new[] { "chest open by a" }, log);
     }
 }
