@@ -149,8 +149,9 @@ public sealed record MaterialDef(
     /// <summary>
     /// Solid: ground that takes up liquid. As a block, half block or thin floor of this
     /// material it takes <c>Drain / 32</c> units a material step (10 steps a second) out of
-    /// each cell of liquid lying on it, also through snow or sand in between. The liquid is
-    /// gone, and counted in <see cref="MaterialSim.Drained"/>. 0, the default, is watertight.
+    /// each cell of liquid lying on it, also through snow or sand in between. What trickles
+    /// through snow or sand (meltwater, light rain) it takes at once. The liquid is gone, and
+    /// counted in <see cref="MaterialSim.Drained"/>. 0, the default, is watertight.
     /// </summary>
     public byte Drain { get; init; }
 

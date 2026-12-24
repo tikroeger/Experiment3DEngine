@@ -256,7 +256,16 @@ public sealed class MaterialSim
             // Otherwise, what is too shallow to flow runs down through the grains to wherever
             // it comes out. Deeper liquid flows over them as over ground; what that leaves
             // behind is shallow in its turn.
-            return amount < LiquidMinSpread && Seep(c, below, mat, amount);
+            if (amount >= LiquidMinSpread) return false;
+            // On ground that takes up liquid it goes no further than there. Running on to the
+            // nearest gap instead, the water of a whole thaw would stand in the first few gaps.
+            if (DrainUnder(c) > 0)
+            {
+                _world.SetFill(c, MaterialTable.Air, 0);
+                Drained += amount;
+                return true;
+            }
+            return Seep(c, below, mat, amount);
         }
         return false;
     }
