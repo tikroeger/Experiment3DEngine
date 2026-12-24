@@ -41,15 +41,17 @@ public class RulesTimingTests(ITestOutputHelper output)
         kit.Stats.Depleted += s => kit.Stats.SetBaseRate(s, -s.BaseRate);
         kit.Advance(600); // warm up
 
-        const int Ticks = 1200;
+        // Many short runs and the best of them: other tests run at the same time, and a short
+        // window is far more likely to get through undisturbed than a long one.
+        const int Ticks = 60;
         double best = double.MaxValue;
-        for (int round = 0; round < 5; round++)
+        for (int round = 0; round < 100; round++)
         {
             long from = Stopwatch.GetTimestamp();
             kit.Advance(Ticks);
             best = Math.Min(best, (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency / Ticks);
         }
-        output.WriteLine($"10 000 pools, 500 effects: {best:F4} ms per tick (best of 5 runs of {Ticks}); {changed} changes in all");
+        output.WriteLine($"10 000 pools, 500 effects: {best:F4} ms per tick (best of 100 runs of {Ticks}); {changed} changes in all");
         Assert.True(changed > 1_000_000, "the pools are not actually moving");
         // Stated budget: 2 ms per tick (an eighth of a 60 Hz tick) for 10 000 pools that every one change every
         // tick and report it, in a debug build with other tests running. Measured: about 0.5 ms debug.
