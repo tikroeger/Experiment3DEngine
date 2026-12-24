@@ -64,14 +64,15 @@ public sealed partial class EntityStore
     internal void RefreshBlockers() => _world.Blockers = _blocking > 0 || _world.Claims != null ? this : null;
 
     /// <summary>
-    /// Moves placed entities one cell over, all at once and without raising anything; the cells
-    /// where something that blocks was or is are added to <paramref name="touched"/>.
+    /// Moves placed entities one cell over, all at once. Only within a change of the world, of
+    /// which it is one part: the engine's books hear of it when all of them are in place, the game when the change is done.
     /// </summary>
-    internal void HopQuietly(List<Entity> things, Int3 by, Queue<Int3> touched)
+    internal void Hop(List<Entity> things, Int3 by)
     {
+        var touched = new List<Int3>();
         foreach (var e in things)
         {
-            if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Enqueue(c);
+            if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Add(c);
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Drop(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Drop(_byFace, f, e);
         }
@@ -80,12 +81,12 @@ public sealed partial class EntityStore
             e.Cell += by;
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Add(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Add(_byFace, f, e);
-            if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Enqueue(c);
+            if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Add(c);
         }
+        foreach (var c in touched) _world.Tell(World.Event.Blocking, c);
+        foreach (var e in things) _world.Tell(World.Event.Moved, e);
     }
 
     /// <summary>As <see cref="World.BuiltVersion"/>, for entities that block: put somewhere, or a door shut. Not when a mover carries one along: movers mind each other.</summary>
     internal int BlockingVersion { get; private set; }
-
-    internal void AnnounceBlocking(Int3 c) => BlockingChanged?.Invoke(c);
 }

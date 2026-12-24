@@ -892,8 +892,7 @@ public sealed partial class MoverSim
         _hopping.Clear();
         foreach (var t in m.Entities)
             if (World.Entities.Get(t.Id) is { } e) _hopping.Add(e);
-        World.Entities.HopQuietly(_hopping, by, _news.Blocking);
-        foreach (var e in _hopping) _news.Moved.Enqueue(e.Id);
+        World.Entities.Hop(_hopping, by);
         _hopping.Clear();
     }
 
@@ -986,8 +985,8 @@ public sealed partial class MoverSim
     /// <summary>Light, sight and resting fill around the cells have to be looked at again.</summary>
     private void Report(Mover m)
     {
-        _news.Block(m.ClaimedCells);
-        foreach (var f in m.ClaimedFaces) { _news.Blocking.Enqueue(f.Cell); _news.Blocking.Enqueue(f.Opposite); }
+        foreach (var c in m.ClaimedCells) World.Tell(World.Event.Blocking, c);
+        foreach (var f in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
     }
 
     /// <summary>The cells a body on the way is in: those around where it is now and, during a step, those it is moving into.</summary>

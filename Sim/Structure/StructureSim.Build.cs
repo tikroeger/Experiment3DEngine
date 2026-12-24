@@ -116,6 +116,7 @@ public sealed partial class StructureSim
         var result = CanRemove(piece, flags);
         if (result != BuildResult.Ok) return result;
         var (mat, shape) = Read(piece);
+        var unseated = new List<EntityUnseatedEvent>();
         int resets = _resets;
         _world.InOneGo(() =>
         {
@@ -123,9 +124,9 @@ public sealed partial class StructureSim
             _unstable.Remove(piece);
             Clear(piece);
             Touched(piece);
+            SettleEntitiesAfter(piece, unseated);
         });
-        if (_resets != resets) return BuildResult.Ok; // a handler loaded a file
-        SettleEntitiesAfter(piece);
+        if (!Announce(unseated, resets)) return BuildResult.Ok; // a handler loaded a file
         Removed?.Invoke(new BuiltEvent(piece, mat, shape));
         return BuildResult.Ok;
     }

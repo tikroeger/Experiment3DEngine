@@ -241,6 +241,35 @@ public class MoverPlaceTests
         Assert.Equal(Save(sim), Save(again));
     }
 
+    /// <summary>All that is on a mover goes with it in one change: whoever hears of a part finds everything in its place, and a save made there loads.</summary>
+    [Fact]
+    public void WhoHearsOfARiderFindsItWhereTheMoverIs()
+    {
+        var w = Floor();
+        var sim = new Simulation(w);
+        var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Platform(2, 2, Wood(sim)), new[] { P(4, 1, 4, "a"), P(4, 9, 4, "b") }) { Speed = 9000 })!;
+        var a = sim.Spawn("a", new(4, 1, 4));
+        var crates = new[] { w.Entities.Spawn("crate", new Int3(5, 1, 4))!, w.Entities.Spawn("crate", new Int3(5, 1, 5))! };
+        int heard = 0;
+        void Look()
+        {
+            heard++;
+            Assert.Equal(new Int3(4, 0, 4) + new Int3(0, m.Origin.Y, 0), a.Cell);
+            foreach (var c in crates)
+            {
+                Assert.Equal(m.Origin.Y, c.Cell.Y);
+                Assert.Contains(c, w.Entities.At(c.Cell));
+            }
+            if (heard % 7 == 0) Load(Save(sim));
+        }
+        w.Entities.Moved += _ => Look();
+        w.Entities.BlockingChanged += _ => Look();
+        w.Changed += _ => Look();
+        sim.Movers.GoTo(m, "b");
+        Until(sim, () => m.CurrentStop == "b");
+        Assert.True(heard > 16);
+    }
+
     /// <summary>
     /// Whoever falls onto a cabin on its way lands on the roof, and without one on the floor
     /// between the walls. They fell through the roof, and the save of it was refused (random play, seed 551).

@@ -8,7 +8,7 @@ namespace Sim;
 //   int mover count, then per mover, in order of id: the spec, then where it is and what it is
 //     doing, what is on it, and what it has been called to
 //   int trip count, then the trips in order of agent
-//   what has happened and not been told yet: news of the world (WorldNews), then the events
+//   what has happened and not been told yet: the events
 //
 // A mover that has been taken out is written too, marked as such, while there is still
 // something to tell about it.
@@ -21,7 +21,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
@@ -35,7 +35,6 @@ public sealed partial class MoverSim
         _deckAt.Clear();
         _agentOn.Clear();
         _trips.Clear();
-        _news.Clear();
         _events.Clear();
         _failed.Clear();
         _nextId = 1;
@@ -114,7 +113,6 @@ public sealed partial class MoverSim
             w.Write((byte)t.Stage); w.Write(t.Waited); w.Write(t.Replans);
         }
 
-        _news.Save(w);
         w.Write(_events.Count);
         foreach (var e in _events)
         {
@@ -138,17 +136,17 @@ public sealed partial class MoverSim
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged mover block: {what}");
 
     /// <summary>For a file that comes before anybody has used movers.</summary>
-    internal static void Check(MaterialTable table, BinaryReader r) => Read(table, r);
+    internal static void Check(MaterialTable table, BinaryReader r, int version) => Read(table, r, version);
 
-    private Action Prepare(BinaryReader r)
+    private Action Prepare(BinaryReader r, int version)
     {
-        var state = Read(World.Materials, r);
+        var state = Read(World.Materials, r, version);
         return () => Restore(state);
     }
 
-    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, Action<WorldNews> News, List<Told> Events, List<(int, Int3, Reason)> Failed);
+    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, List<Told> Events, List<(int, Int3, Reason)> Failed);
 
-    private static Saved Read(MaterialTable table, BinaryReader r)
+    private static Saved Read(MaterialTable table, BinaryReader r, int version)
     {
         int nextId = r.ReadInt32();
         if (nextId < 1) throw Damaged("next id");
@@ -196,7 +194,7 @@ public sealed partial class MoverSim
             trips.Add(t);
         }
 
-        var news = WorldNews.Read(r);
+        if (version < 2) SkipOldNews(r);
         var events = new List<Told>();
         for (int n = ReadCount(r); n > 0; n--)
         {
@@ -231,7 +229,7 @@ public sealed partial class MoverSim
             if (agent < 0) throw Damaged("news of nobody");
             failed.Add((agent, goal, why.Length > 0 ? new Reason(why) : Reason.None));
         }
-        return new Saved(nextId, movers, looked, trips, news, events, failed);
+        return new Saved(nextId, movers, looked, trips, events, failed);
     }
 
     private static void Write(BinaryWriter w, MoverBlock b)
@@ -396,11 +394,17 @@ public sealed partial class MoverSim
             }
         }
         foreach (var t in state.Trips) _trips.Add(t.Agent, t);
-        state.News(_news);
         foreach (var e in state.Events) _events.Enqueue(e);
         foreach (var f in state.Failed) _failed.Enqueue(f);
         // The lamps were put up before the bodies were there.
         if (World.Claims != null) _sim.LightsIfAny?.InvalidateAll();
+    }
+
+    /// <summary>Version 1 kept what was to be told about entities here; now the world does that, and it is over before anybody can save.</summary>
+    internal static void SkipOldNews(BinaryReader r)
+    {
+        for (int n = ReadCount(r); n > 0; n--) ReadInt3(r);
+        for (int n = ReadCount(r); n > 0; n--) r.ReadInt32();
     }
 
     /// <summary>No list in the block has an element of less than a byte: more than is left is nonsense.</summary>

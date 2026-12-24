@@ -48,7 +48,6 @@ public sealed partial class MoverSim
     private readonly Dictionary<int, int> _agentOn = new();
 
     // What has happened and not been told yet; saved with everything else.
-    private readonly WorldNews _news;
     private readonly Queue<Told> _events = new();
     private readonly Queue<(int Agent, Int3 Goal, Reason Why)> _failed = new();
     private bool _telling;
@@ -59,7 +58,6 @@ public sealed partial class MoverSim
     internal MoverSim(Simulation sim)
     {
         _sim = sim;
-        _news = new WorldNews(sim.World);
         sim.World.Reloaded += Reset; // the file's own block follows, if it has one
         sim.World.ChangedNow += NoteBuilt;
         // An entity that calls a lift says so in its data: "mover" and "stop" name where to.
@@ -67,7 +65,7 @@ public sealed partial class MoverSim
     }
 
     /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
-    internal void Attach() => World.AttachOptionalState(StateKey, StateVersion, w => { if (Used) Save(w); }, (r, _) => Prepare(r));
+    internal void Attach() => World.AttachOptionalState(StateKey, StateVersion, w => { if (Used) Save(w); }, Prepare);
 
     private World World => _sim.World;
 
@@ -539,7 +537,9 @@ public sealed partial class MoverSim
     /// <summary>
     /// Tells the world and the listeners what has happened. Everything is in place by now, and
     /// a handler may do as it likes: command, add and remove movers, save, load, throw. What it
-    /// causes is told in the next round, at the latest in the next tick; see <see cref="WorldNews"/>.
+    /// causes is told in the next round, at the latest in the next tick, so handlers that set each
+    /// other off never keep one round going for ever. Every item leaves its queue just before it
+    /// is told, and what is left is saved.
     /// </summary>
     internal void Tell()
     {
@@ -548,7 +548,7 @@ public sealed partial class MoverSim
         try
         {
             int loads = World.LoadCount, events = _events.Count, failed = _failed.Count;
-            if (!_news.Tell() || !_sim.TellEndedJobs()) return;
+            if (!_sim.TellEndedJobs()) return;
             for (; events > 0 && loads == World.LoadCount; events--) Raise(_events.Dequeue());
             for (; failed > 0 && loads == World.LoadCount; failed--)
             {

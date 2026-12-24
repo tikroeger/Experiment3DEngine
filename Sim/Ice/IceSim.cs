@@ -77,7 +77,7 @@ public sealed partial class IceSim
         // These all only take note, for the next step: they may run in the middle of a change of the world.
         world.ChangedNow += OnChanged;
         world.TemperatureChangedNow += Wake;
-        world.Entities.BlockingChanged += OnBlockingChanged;
+        world.Entities.BlockingChangedNow += OnBlockingChanged;
         thermal.TableChanged += FindLiquids;
         world.Reloaded += OnReloaded;
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);

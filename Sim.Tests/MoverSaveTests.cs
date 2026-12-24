@@ -563,6 +563,26 @@ public class MoverSaveTests(ITestOutputHelper output)
     [InlineData(8, false, true, true)]
     public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere, bool blasts = false, bool turns = false) => RandomPlay(seed, interfere, 600, blasts, turns);
 
+    /// <summary>Blocks of version 1 held news about entities as well, which the world tells now.</summary>
+    [Fact]
+    public void BlocksOfTheFirstVersionStillLoad()
+    {
+        byte[] Block(params int[] ints) => ints.SelectMany(BitConverter.GetBytes).ToArray();
+        // Nobody falls and nothing to look at; one cell and one entity to be told of; no events.
+        var falling = new byte[] { 1 }.Concat(Block(0, 0, 0, 1, 5, 6, 7, 1, 9, 0)).ToArray();
+        // No materials, movers or trips; the same news; no events and nobody who has given up.
+        var movers = Block(3, 0, 0, 0, 1, 5, 6, 7, 1, 9, 0, 0);
+        var w = Floor(1);
+        w.AttachState("simulation.falling", 1, o => o.Write(falling), (_, _) => () => { });
+        w.AttachState("simulation.movers", 1, o => o.Write(movers), (_, _) => () => { });
+        using var ms = new MemoryStream();
+        WorldSerializer.Save(w, ms);
+        var sim = Load(ms.ToArray());
+        Assert.True(sim.Falls.Enabled);
+        Assert.Equal(0, sim.Movers.Count);
+        Load(Save(sim));
+    }
+
     /// <summary>More of the same, for as many seeds as MOVER_SEEDS says ("100-160").</summary>
     [Fact]
     public void ManySeeds()

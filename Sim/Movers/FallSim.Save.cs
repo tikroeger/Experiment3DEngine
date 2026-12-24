@@ -6,7 +6,7 @@ namespace Sim;
 public sealed partial class FallSim
 {
     internal const string StateKey = "simulation.falling";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
 
     private void Save(BinaryWriter w)
     {
@@ -15,7 +15,6 @@ public sealed partial class FallSim
         Write(_entities);
         w.Write(_look.Count);
         foreach (var c in _look) MoverSim.Write(w, c);
-        _news.Save(w);
         w.Write(_events.Count);
         foreach (var e in _events)
         {
@@ -41,22 +40,22 @@ public sealed partial class FallSim
         }
     }
 
-    private sealed record Saved(bool Enabled, List<Faller> Agents, List<Faller> Entities, List<Int3> Look, Action<WorldNews> News, List<Told> Events);
+    private sealed record Saved(bool Enabled, List<Faller> Agents, List<Faller> Entities, List<Int3> Look, List<Told> Events);
 
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged block of falling things: {what}");
 
     /// <summary>For a file that comes before anybody has used falling.</summary>
-    internal static void Check(BinaryReader r) => Read(r);
+    internal static void Check(BinaryReader r, int version) => Read(r, version);
 
-    private Action Prepare(BinaryReader r)
+    private Action Prepare(BinaryReader r, int version)
     {
-        var state = Read(r);
+        var state = Read(r, version);
         return () => Restore(state);
     }
 
     private static bool Flag(BinaryReader r) => r.ReadByte() switch { 0 => false, 1 => true, _ => throw Damaged("a flag") };
 
-    private static Saved Read(BinaryReader r)
+    private static Saved Read(BinaryReader r, int version)
     {
         bool enabled = Flag(r);
         var agents = Fallers();
@@ -69,7 +68,7 @@ public sealed partial class FallSim
             look.Add(c);
         }
         if (!enabled && agents.Count + entities.Count + look.Count > 0) throw Damaged("falling while it is switched off");
-        var news = WorldNews.Read(r);
+        if (version < 2) MoverSim.SkipOldNews(r);
         var events = new List<Told>();
         for (int n = MoverSim.ReadCount(r); n > 0; n--)
         {
@@ -85,7 +84,7 @@ public sealed partial class FallSim
             if (e.Depth < 0 || e.MoverId < -1 || e.StruckId < -1 || (e.Kind == Kind.Struck) != (e.StruckId >= 0)) throw Damaged("news");
             events.Add(e);
         }
-        return new Saved(enabled, agents, entities, look, news, events);
+        return new Saved(enabled, agents, entities, look, events);
 
         List<Faller> Fallers()
         {
@@ -115,7 +114,6 @@ public sealed partial class FallSim
         foreach (var f in state.Agents) _agents.Add(f.Id, f);
         foreach (var f in state.Entities) _entities.Add(f.Id, f);
         foreach (var c in state.Look) _look.Add(c);
-        state.News(_news);
         foreach (var e in state.Events) _events.Enqueue(e);
     }
 }

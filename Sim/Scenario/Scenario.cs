@@ -421,7 +421,30 @@ public sealed partial class Scenario : INames
         finally { _holding--; }
     }
 
+    /// <summary>Puts an event of the simulation in the queue without handling anything: a change of the world is under way.</summary>
+    private void Note(in ScenarioEvent e)
+    {
+        if (!_loading) Enqueue(e);
+    }
+
+    /// <summary>What was noted is being told now.</summary>
+    private void HandleNoted()
+    {
+        if (_busy || _loadPending || _loading || _queue.Count == 0) return;
+        _holding++; // see PostFromSim
+        try { End(Begin()); }
+        finally { _holding--; }
+    }
+
     internal void Post(in ScenarioEvent e, object? subject = null)
+    {
+        Enqueue(e, subject);
+        // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)
+        if (_busy || _loadPending || _loading || _queue.Count == 0) return;
+        End(Begin());
+    }
+
+    private void Enqueue(in ScenarioEvent e, object? subject = null)
     {
         int root;
         bool caused = (_handling || _settling) && _now.Root >= 0 && _now.Root < _roots.Count;
@@ -480,9 +503,6 @@ public sealed partial class Scenario : INames
             _rootTime.Add(MaxEventsPerStep);
         }
         _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
-        // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)
-        if (_busy || _loadPending || _loading) return;
-        End(Begin());
     }
 
     private void Drain()

@@ -443,4 +443,37 @@ public class QuietStepTests
             Assert.Equal(done, Cells(failing.World));
         }
     }
+
+    /// <summary>The last turn of a round ends because of a cell the world step changed: the world then settles in steps of its own.</summary>
+    [Theory]
+    [InlineData("end turn")]
+    [InlineData("take out")]
+    [InlineData("despawn")]
+    [InlineData("leave turns")]
+    public void ARoundThatEndsInACellEventDoesNotStepTheWorldInsideAStep(string how)
+    {
+        var w = EntityTestWorld.Floor();
+        var sim = EntityTestWorld.NewSim(w);
+        sim.Spawn("a", new(3, 1, 3));
+        var b = sim.Spawn("b", new(20, 1, 20));
+        for (int x = 8; x < 16; x++)
+            for (int z = 8; z < 16; z++) w.SetFill(new(x, 9, z), w.Materials.Id("snow"), 200);
+        sim.EnterTurnMode();
+        sim.EndTurn();
+        Assert.Same(b, sim.ActiveAgent);
+        Assert.True(sim.OrderMove(b, new(20, 1, 14)));
+        bool done = false;
+        w.Changed += p =>
+        {
+            if (done || p.Y > 3) return;
+            done = true;
+            if (how == "end turn") sim.EndTurn();
+            else if (how == "take out") sim.TakeOut(b);
+            else if (how == "despawn") sim.Despawn(b);
+            else sim.LeaveTurns(b);
+        };
+        for (int i = 0; i < 400; i++) sim.Step();
+        Assert.True(done);
+        Assert.True(sim.Round > 1, $"round {sim.Round}");
+    }
 }

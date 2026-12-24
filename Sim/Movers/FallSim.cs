@@ -60,7 +60,6 @@ public sealed partial class FallSim
     private bool _enabled;
 
     // What has happened and not been told yet; saved with everything else.
-    private readonly WorldNews _news;
     private readonly Queue<Told> _events = new();
     private bool _telling;
 
@@ -72,17 +71,15 @@ public sealed partial class FallSim
     internal FallSim(Simulation sim)
     {
         _sim = sim;
-        _news = new WorldNews(sim.World);
         sim.World.Reloaded += Reset; // the file's own block follows, if it has one
         sim.World.ChangedNow += Look;
         sim.Ice.LidGone = Look;
-        sim.World.Entities.BlockingChanged += Look;
-        sim.World.Entities.Added += Placed;
-        sim.World.Entities.Moved += Placed;
+        sim.World.Entities.BlockingChangedNow += Look;
+        sim.World.Entities.Now += (what, e, _) => { if (what is World.Event.Added or World.Event.Moved) Placed(e); };
     }
 
     /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
-    internal void Attach() => World.AttachOptionalState(StateKey, StateVersion, w => { if (Used) Save(w); }, (r, _) => Prepare(r));
+    internal void Attach() => World.AttachOptionalState(StateKey, StateVersion, w => { if (Used) Save(w); }, Prepare);
 
     private World World => _sim.World;
 
@@ -120,7 +117,7 @@ public sealed partial class FallSim
     public double HeightAbove(Entity entity) =>
         _entities.TryGetValue(entity.Id, out var f) && f.Cell == entity.Cell ? (f.Y - f.Cell.Y * Unit) / (double)Unit : 0;
 
-    internal bool Used => _enabled || _news.Any || _events.Count > 0;
+    internal bool Used => _enabled || _events.Count > 0;
 
     /// <summary>Is anything on its way down? Then time passes in turn-based mode.</summary>
     internal bool Active
@@ -137,7 +134,6 @@ public sealed partial class FallSim
 
     private void Reset()
     {
-        _news.Clear();
         _events.Clear();
         Enabled = false;
     }
@@ -201,7 +197,7 @@ public sealed partial class FallSim
         try
         {
             int loads = World.LoadCount, events = _events.Count;
-            if (!_news.Tell() || !_sim.TellEndedJobs()) return;
+            if (!_sim.TellEndedJobs()) return;
             for (; events > 0 && loads == World.LoadCount; events--) Raise(_events.Dequeue());
         }
         finally { _telling = false; }
@@ -486,11 +482,10 @@ public sealed partial class FallSim
                 f.Speed = 0;
                 break;
             }
-            // What stands on it loses its hold, whatever becomes of the news.
+            // What stands on it loses its hold, whether it blocks or not.
             foreach (var c in store.CellsOf(e)) _look.Add(c);
             f.Cell += Int3.Down;
-            store.HopQuietly(new List<Entity> { e }, Int3.Down, _news.Blocking);
-            _news.Moved.Enqueue(e.Id);
+            store.Hop(new List<Entity> { e }, Int3.Down);
         }
         _entities[e.Id] = f;
     }
