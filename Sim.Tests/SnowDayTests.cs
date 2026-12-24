@@ -433,12 +433,14 @@ public class SnowGadgetAndJobTests
         Assert.Equal(0, job.CellsDone);
         Assert.True(game.Board.Accept(job));
         Assert.False(game.Board.Accept(job));
+        Assert.Equal([job], game.Board.Unfinished);
         foreach (var cell in job.Place)
         {
             game.World.SetFill(cell, 0, 0);
             game.World.SetFill(cell + Int3.Up, 0, 0);
         }
         int money = game.Money;
+        Assert.Empty(game.Board.Unfinished);
         for (int i = 0; i < 60; i++) game.Step();
         Assert.Equal(JobState.Done, job.State);
         Assert.Equal(money + job.Pay, game.Money);

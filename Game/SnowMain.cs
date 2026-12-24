@@ -33,7 +33,11 @@ public partial class SnowMain : Node3D
     private readonly List<MeshInstance3D> _saltPatches = new();
     private static readonly Color JobColour = new(0.45f, 0.95f, 0.50f);
     private readonly List<MeshInstance3D> _jobTiles = new();
-    private Label3D _jobLabel = null!;
+    private readonly List<Label3D> _jobLabels = new();
+    /// <summary>The keys that accept the first, second, ... job of the day.</summary>
+    private static readonly Key[] JobKeys = { Key.J, Key.K, Key.L };
+    /// <summary>Until when a second Enter ends a weekend although a promise would be broken.</summary>
+    private double _breakPromiseTime;
     private bool _botJobs;
     private DirectionalLight3D _sun = null!;
     private CpuParticles3D _snowfall = null!;
@@ -43,10 +47,11 @@ public partial class SnowMain : Node3D
     private double _statusTime;
     private bool _lowWalls = true;
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--days=N] [--until=HH:MM] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--days=N] [--until=HH:MM] [--press=KEY,KEY] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
+    private readonly Queue<Key> _press = new();
     private bool _bot, _botGadgets;
     private int _botDays = 1;
 
@@ -79,12 +84,6 @@ public partial class SnowMain : Node3D
 
         AddChild(BuildBusStop());
         AddChild(BuildLetterbox());
-        _jobLabel = new Label3D
-        {
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true,
-            FontSize = 80, OutlineSize = 24, PixelSize = 0.008f, Modulate = JobColour, Visible = false,
-        };
-        AddChild(_jobLabel);
         _bus = BuildBus();
         AddChild(_bus);
         AddChild(new OmniLight3D
@@ -126,6 +125,8 @@ public partial class SnowMain : Node3D
             else if (arg == "--gadgets") _botGadgets = true;
             else if (arg == "--jobs") _botJobs = true;
             else if (arg.StartsWith("--days=")) _botDays = int.Parse(value);
+            else if (arg.StartsWith("--press="))
+                foreach (var name in value.Split(',')) _press.Enqueue(Enum.Parse<Key>(name));
             else if (arg.StartsWith("--until="))
             {
                 var p = value.Split(':');
@@ -144,6 +145,7 @@ public partial class SnowMain : Node3D
         // Play ahead without drawing, to look at a later moment. Only the bot goes to bed by itself.
         if (!_bot) _botDays = 1;
         while (until > 0 && (_game.Day < _botDays || (_game.Phase != Phase.DayEnd && _game.Clock < until))) Advance();
+        if (_press.Count > 0) _bot = false; // from here on the keys play
     }
 
     private Node3D BuildBusStop()
@@ -283,12 +285,15 @@ public partial class SnowMain : Node3D
     public override void _Process(double delta)
     {
         _statusTime -= delta;
+        _breakPromiseTime -= delta;
+        if (_shotPath != null && _frames % 5 == 4 && _press.TryDequeue(out var pressed))
+            Input.ParseInputEvent(new InputEventKey { Keycode = pressed, Pressed = true });
         UpdateCut();
         UpdateHover();
         UpdateHud();
         UpdateBusStop();
         UpdateGadgets();
-        UpdateJob();
+        UpdateJobs();
         UpdateWeather();
         _dad.Visible = _game.Dad.Cell.Y < _view.CutY && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
 
@@ -306,11 +311,11 @@ public partial class SnowMain : Node3D
         {
             if (key.Keycode == Key.V) _lowWalls = !_lowWalls;
             else if (key.Keycode == Key.Space && _game.Phase == Phase.Morning) _camera.CenterOn(_dad.Position);
-            else if (key.Keycode is Key.Enter or Key.KpEnter && _game.CallItADay()) { }
+            else if (key.Keycode is Key.Enter or Key.KpEnter && _game.Weekend && _game.Phase == Phase.Morning) EndWeekendMorning();
             else if (key.Keycode == Key.B && _game.Phase == Phase.Morning) ToggleBlower();
-            else if (key.Keycode == Key.J && _game.Phase == Phase.Morning)
+            else if (Array.IndexOf(JobKeys, key.Keycode) is >= 0 and var n && _game.Phase == Phase.Morning)
             {
-                if (OpenJob is { } job && _game.Board.Accept(job)) Say($"Promised: {job.Client} is counting on you");
+                if (n < _game.Board.Jobs.Count && _game.Board.Jobs[n] is var job && _game.Board.Accept(job)) Say($"Promised: {job.Client} is counting on you");
             }
             else if (key.Keycode == Key.T && _game.Phase == Phase.Morning) ThrowSalt();
             else if (_game.Phase == Phase.DayEnd)
@@ -366,8 +371,23 @@ public partial class SnowMain : Node3D
         else Say("Point at snow close to Dad to throw salt");
     }
 
-    /// <summary>The job on offer or under way, if any.</summary>
-    private Job? OpenJob => _game.Board.Jobs.FirstOrDefault(j => j.State is JobState.Offered or JobState.Accepted);
+    private static bool IsOpen(Job job) => job.State is JobState.Offered or JobState.Accepted;
+
+    /// <summary>Ends the morning, but asks for a second press if a promise would be broken.</summary>
+    private void EndWeekendMorning()
+    {
+        if (_breakPromiseTime <= 0 && _game.Board.Unfinished.FirstOrDefault() is { } promised)
+        {
+            Say($"You promised {promised.Client} to {promised.Task}! Press Enter again to let them down");
+            _breakPromiseTime = 3;
+            return;
+        }
+        _game.CallItADay();
+    }
+
+    private string JobLine(Job job, int index) => job.State == JobState.Offered
+        ? $"{job.Client} asks: {job.Task} for {job.Pay}?  [{JobKeys[index]}] promise to do it\n"
+        : $"Promised {job.Client}: {job.Task}, {job.CellsDone} of {job.Place.Count} done, pays {job.Pay}\n";
 
     private static Node3D BuildLetterbox()
     {
@@ -390,11 +410,11 @@ public partial class SnowMain : Node3D
         return top;
     }
 
-    /// <summary>Marks the cells a job still needs cleared, with the client's name above them.</summary>
-    private void UpdateJob()
+    /// <summary>Marks the cells the jobs still need cleared, with the client's name above them.</summary>
+    private void UpdateJobs()
     {
-        var job = _game.Phase == Phase.Morning ? OpenJob : null;
-        var left = job == null ? [] : job.Place.Where(c => !job.IsCellDone(c)).ToList();
+        var jobs = _game.Phase == Phase.Morning ? _game.Board.Jobs.Where(IsOpen).ToList() : [];
+        var left = jobs.SelectMany(j => j.Place.Where(c => !j.IsCellDone(c))).ToList();
         while (_jobTiles.Count < left.Count)
         {
             var tile = new MeshInstance3D
@@ -419,11 +439,25 @@ public partial class SnowMain : Node3D
             _jobTiles[i].Visible = i < left.Count;
             if (i < left.Count) _jobTiles[i].Position = new Vector3(left[i].X + 0.5f, SnowTop(left[i]) + 0.12f, left[i].Z + 0.5f);
         }
-        _jobLabel.Visible = job != null;
-        if (job == null) return;
-        var middle = job.Place[job.Place.Count / 2];
-        _jobLabel.Position = new Vector3(middle.X + 0.5f, 4.6f, middle.Z + 0.5f);
-        _jobLabel.Text = job.State == JobState.Offered ? $"{job.Client}: {job.Pay}" : $"{job.CellsDone}/{job.Place.Count}";
+        while (_jobLabels.Count < jobs.Count)
+        {
+            var label = new Label3D
+            {
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true,
+                FontSize = 80, OutlineSize = 24, PixelSize = 0.008f, Modulate = JobColour,
+            };
+            _jobLabels.Add(label);
+            AddChild(label);
+        }
+        for (int i = 0; i < _jobLabels.Count; i++)
+        {
+            _jobLabels[i].Visible = i < jobs.Count;
+            if (i >= jobs.Count) continue;
+            var job = jobs[i];
+            var middle = job.Place[job.Place.Count / 2];
+            _jobLabels[i].Position = new Vector3(middle.X + 0.5f, 4.6f, middle.Z + 0.5f);
+            _jobLabels[i].Text = job.State == JobState.Offered ? $"{job.Client}: {job.Pay}" : $"{job.CellsDone}/{job.Place.Count}";
+        }
     }
 
     /// <summary>Flakes over the whole level, drifting with the wind.</summary>
@@ -591,17 +625,16 @@ public partial class SnowMain : Node3D
         string tool = _game.UsingBlower ? "Snow blower" : $"Shovel level {_game.ShovelLevel + 1}";
         if (_game.HasBlower) tool += $"    Fuel {_game.Fuel}/{SnowDayGame.FuelTank}";
         string weather = _game.Weather == Weather.Calm ? "" : $"{Describe(_game.Weather)}";
-        string jobLine = OpenJob is not { } job ? ""
-            : job.State == JobState.Offered ? $"{job.Client} asks: {job.Task} for {job.Pay}?  [J] promise to do it"
-            : $"Promised {job.Client}: {job.Task}, {job.CellsDone} of {job.Place.Count} done, pays {job.Pay}";
+        string jobLines = string.Concat(_game.Board.Jobs.Select((job, i) => IsOpen(job) ? JobLine(job, i) : ""));
         string gadgets = (_game.Salt > 0 ? "T: throw salt at the mouse · " : "") + (_game.HasBlower ? "B: snow blower on/off · " : "");
         _hud.Text =
             $"Day {_game.Day}, {Calendar.Weekday(_game.Day)}    {SnowDayGame.FormatClock(_game.Clock)}    {weather}\n" +
             $"Energy {Bar(_game.Energy, _game.MaxEnergy)} {_game.Energy:0}/{_game.MaxEnergy:0}\n" +
             $"Money {_game.Money}    {tool}    Salt {_game.Salt}\n" +
-            $"{jobLine}\n{message}\n\n" +
+            $"{jobLines}{message}\n\n" +
             "Click deep snow: shovel it · Click ground: walk · Right-click: shovel even shallow snow\n" +
-            "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay · Rest indoors to regain energy\n" +
+            (_game.Weekend ? "No bus today · Help out for extra pay, or enjoy the morning" : "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay") +
+            " · Rest indoors to regain energy\n" +
             $"{gadgets}" + "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls";
 
         if (!dayEnd || _game.Summary is not { } s) return;
