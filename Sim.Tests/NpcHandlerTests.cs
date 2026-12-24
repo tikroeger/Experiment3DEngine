@@ -469,4 +469,30 @@ public class NpcHandlerTests(ITestOutputHelper output)
         Assert.Throws<InvalidDataException>(() => Load(sim.World, file));
         Assert.Equal(before, LoadFixTests.Unzip(Saved(sim.World)));
     }
+
+    /// <summary>An interest nothing lets go of — an NPC without Investigate — is forgotten after the time the NPC remembers things for, and that is saved exactly.</summary>
+    [Fact]
+    public void AnInterestNobodyTakesUpExpiresAndTheSaveKnowsWhen()
+    {
+        var kind = new NpcArchetype { Name = "k", Senses = new SenseConfig { MemorySeconds = 5 }, Behaviours = new Behaviour[] { new Idle() } };
+        var (sim, npcs, g) = Flat();
+        var brain = npcs.Add(Put(sim, g, new(3, 1, 5)), kind);
+        var alerts = new List<AlertLevel>();
+        npcs.AlertChanged += (_, _, now) => alerts.Add(now);
+        Run(sim, 10);
+        Assert.Equal(1, npcs.RaiseStimulus(new(8, 1, 6), InterestKind.Oddity, 1, true));
+        Run(sim, 200);
+        Assert.NotNull(brain.Interest);
+        byte[] file = Saved(sim.World);
+        var (again, n2, _) = Flat();
+        n2.Register(kind);
+        Load(again.World, file);
+        int left = 0, leftAgain = 0;
+        while (brain.Interest != null && left < 1000) { sim.Step(); left++; }
+        while (n2.Brains[0].Interest != null && leftAgain < 1000) { again.Step(); leftAgain++; }
+        output.WriteLine($"forgotten {200 + left} ticks after it was noticed; loaded game the same: {leftAgain == left}");
+        Assert.InRange(200 + left, 300, 312);
+        Assert.Equal(left, leftAgain);
+        Assert.Equal(new[] { AlertLevel.Suspicious, AlertLevel.Calm }, alerts);
+    }
 }

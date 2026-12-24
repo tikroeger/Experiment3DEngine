@@ -19,6 +19,19 @@ public sealed partial class Simulation
     /// </summary>
     public NpcDirector EnableNpcs(ulong seed = 1) => _npcs ??= new NpcDirector(this, seed);
 
+    /// <summary>
+    /// Puts the director's handlers in front of any the game subscribed earlier. What they
+    /// note (a new turn, a verb carried out, a scoop thrown) is part of the saved state, so it
+    /// must be noted before a handler of the game can save: otherwise a game saved from such a
+    /// handler would load as if the verb had not been done.
+    /// </summary>
+    internal void ListenFirst(Action<Agent> turnStarted, Action<Agent, Entity, string> interacted, Action<Agent, int> scooped)
+    {
+        TurnStarted = turnStarted + TurnStarted;
+        Interacted = interacted + Interacted;
+        Scooped = scooped + Scooped;
+    }
+
     /// <summary>Raised for every noise, footsteps included (those only where NPCs are enabled).</summary>
     public event Action<Noise>? NoiseEmitted;
 

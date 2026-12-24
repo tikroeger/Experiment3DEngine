@@ -42,6 +42,13 @@ public sealed partial class NpcBrain
     // and after a save: the brain never has to ask whether the thing still exists to say what it was doing.
     private int _workEntity = -1, _workWith = -1;
     private string _workVerb = "";
+    // Was a job asked for in the think under way? Only lives for the length of a think.
+    private bool _workAsked;
+
+    private void DropFinishedWork()
+    {
+        if (_work == WorkKind.Interact && _workStarted && _workProgress && Agent.Work == null) CancelWork();
+    }
 
     /// <summary>The cell this brain has its agent working on (or heading for, or waiting to), if any.</summary>
     public Int3? WorkTarget => _work == WorkKind.None ? null : _workCell;
@@ -59,6 +66,7 @@ public sealed partial class NpcBrain
     /// </summary>
     public WorkStatus Shovel(Int3 cell)
     {
+        _workAsked = true;
         var agent = Agent;
         if (_work != WorkKind.Shovel || _workCell != cell)
         {
@@ -144,6 +152,7 @@ public sealed partial class NpcBrain
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(verb);
+        _workAsked = true;
         var agent = Agent;
         int withId = with?.Id ?? -1;
         if (_work != WorkKind.Interact || _workEntity != target.Id || _workVerb != verb || _workWith != withId)
@@ -313,12 +322,14 @@ public sealed partial class NpcBrain
     /// </summary>
     public void Reset()
     {
-        _epoch++; // whoever is in the middle of thinking with this brain stops there
+        int epoch = ++_epoch; // whoever is in the middle of thinking with this brain stops there
         var old = Current;
+        Current = null; // before its Exit is called, which may reset again
         old?.Exit(this);
+        // An Exit that loaded a file or reset the brain itself has left nothing for this call to do.
+        if (Removed || _epoch != epoch) return;
         Stop();
         RestoreGait();
-        Current = null;
         for (int i = 0; i < _behaviours.Count; i++) _behaviours[i] = Archetype.Behaviours[i].Instantiate();
 
         _percepts.Clear();
@@ -346,7 +357,12 @@ public sealed partial class NpcBrain
         _besideTarget = null;
         _besideRejected = 0;
         _besideRetryAt = 0;
-        foreach (var b in _behaviours) b.Relocated(this);
+        int epoch = _epoch;
+        for (int i = 0; i < _behaviours.Count; i++)
+        {
+            _behaviours[i].Relocated(this);
+            if (Removed || _epoch != epoch) return; // reset or removed by the behaviour's own code: nothing is left to tell
+        }
     }
 
     /// <summary>Stops working and forgets the job, if this brain had ordered one. A walk that is not part of a job goes on.</summary>

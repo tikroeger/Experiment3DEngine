@@ -80,8 +80,8 @@ internal static class Numbers
     public static long Later(long a, long b) => b > 0 && a > long.MaxValue - b ? long.MaxValue : a + b;
 }
 
-/// <summary>A place an NPC wants to have a look at.</summary>
-public sealed record Interest(Int3 Cell, InterestKind Kind, Agent? Source, int Serial);
+/// <summary>A place an NPC wants to have a look at. <paramref name="Since"/> is the <see cref="NpcDirector.Clock"/> at which it took the interest.</summary>
+public sealed record Interest(Int3 Cell, InterestKind Kind, Agent? Source, int Serial, long Since = 0);
 
 /// <summary>Tuning of one NPC's eyes and ears.</summary>
 public sealed record SenseConfig
@@ -258,6 +258,9 @@ public sealed record NpcParameters
             }
         if (PostFacing is { } facing) Numbers.Finite(facing, nameof(PostFacing));
         if (Radius < 0) throw new ArgumentOutOfRangeException(nameof(Radius), Radius, "Must not be negative");
+        // Agents are saved by id; one that was never spawned by a simulation has none to save.
+        if (Leader is { Id: < 0 }) throw new ArgumentException("The leader is not an agent of a simulation", nameof(Leader));
+        if (Subject is { Id: < 0 }) throw new ArgumentException("The subject is not an agent of a simulation", nameof(Subject));
         if (Waypoints == null && Cells == null) return this;
         return this with { Waypoints = Waypoints?.ToArray(), Cells = Cells?.ToArray() };
     }
@@ -389,13 +392,26 @@ public sealed partial class NpcBrain
 
     public double AwarenessOf(Agent target) => PerceptOf(target)?.Awareness ?? 0;
 
-    /// <summary>Gives the NPC somewhere to look. Has no effect while it knows of an enemy.</summary>
+    /// <summary>
+    /// Gives the NPC somewhere to look. Has no effect while it knows of an enemy, nor while
+    /// that place and kind is its interest already. An interest that nothing lets go of
+    /// (<see cref="ClearInterest"/>; <see cref="Investigate"/> does when it has looked) is
+    /// forgotten after <see cref="SenseConfig.MemorySeconds"/>, as an enemy not seen again is.
+    /// </summary>
     public void SetInterest(Int3 cell, InterestKind kind, Agent? source = null)
     {
         if (kind > LastInterestKind) throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of interest");
         if (Threat != null) return;
         if (Interest is { } i && i.Cell == cell && i.Kind == kind) return;
-        Interest = new Interest(cell, kind, source, ++_interestSerial);
+        Interest = new Interest(cell, kind, source, ++_interestSerial, Director.Clock);
+    }
+
+    /// <summary>As <see cref="SetInterest"/>, but something new at the place of its present interest counts as new.</summary>
+    internal bool TakeInterest(Int3 cell, InterestKind kind, Agent? source)
+    {
+        if (Threat != null) return false;
+        Interest = new Interest(cell, kind, source, ++_interestSerial, Director.Clock);
+        return true;
     }
 
     public void ClearInterest() => Interest = null;
@@ -587,7 +603,7 @@ public sealed partial class NpcBrain
             int x = centre.X + Random(2 * radius + 1) - radius;
             int z = centre.Z + Random(2 * radius + 1) - radius;
             if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus) is { } c
-                && Math.Abs(c.X - centre.X) <= radius && Math.Abs(c.Z - centre.Z) <= radius) return c;
+                && Math.Abs((long)c.X - centre.X) <= radius && Math.Abs((long)c.Z - centre.Z) <= radius) return c;
         }
         return null;
     }
@@ -643,6 +659,7 @@ public sealed partial class NpcBrain
         var agents = Sim.Agents;
         int epoch = _epoch;
         long tick = Sim.Tick;
+        if (Interest is { } stale && (Director.Clock - stale.Since) * Simulation.TickSeconds > cfg.MemorySeconds) Interest = null;
         // Before anybody can be recognised at this look, and not for an enemy it was told of
         // in this very tick: a reaction never ends in the tick it began.
         foreach (var known in _percepts)
@@ -685,7 +702,7 @@ public sealed partial class NpcBrain
                         Director.RaiseSpotted(me, other);
                         if (Removed || _epoch != epoch) return;
                         Director.RaiseSighted(me, other, told: false);
-                        if (Removed || _epoch != epoch) return;
+                        if (Interrupted(epoch)) return; // taken over, reset or gone: it does not shout
                         if (Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
                     }
                     else if (p.Awareness >= cfg.SuspiciousAt) SetInterest(other.Cell, InterestKind.Glimpse, other);
@@ -747,7 +764,9 @@ public sealed partial class NpcBrain
 
     internal void Hear(in Noise noise, double loudness)
     {
+        int epoch = _epoch;
         Director.RaiseHeard(Agent, noise, loudness);
+        if (Interrupted(epoch)) return; // a handler took the NPC over, reset or removed it: what it heard is no longer its business
         var cell = noise.About ?? noise.Position.Cell;
         // An alarm about somebody this NPC has no quarrel with is not its business.
         if (noise.Kind == NoiseKind.Alarm && noise.Subject is { } subject) Reveal(subject, cell);
@@ -758,6 +777,16 @@ public sealed partial class NpcBrain
 
     /// <summary>Picks the behaviour with the highest score (the earlier one on a tie) and runs it.</summary>
     internal void Think(double dt)
+    {
+        _workAsked = false;
+        int epoch = _epoch;
+        ThinkOn(dt);
+        // A job that is finished and that nobody asked about in this think is over: its
+        // "done" is not kept for whoever asks for the same thing some other time.
+        if (!_workAsked && !Removed && _epoch == epoch) DropFinishedWork();
+    }
+
+    private void ThinkOn(double dt)
     {
         // Scores, Enter, Exit and Update are the game's code as much as any event handler is,
         // and may reset the brain, remove it, load a file or take the NPC over: after each of
@@ -776,8 +805,15 @@ public sealed partial class NpcBrain
         if (best != Current)
         {
             var old = Current;
+            // Left before it is told: whatever its Exit does — hand the NPC over, reset the
+            // brain — it is not the running behaviour any more and is not exited twice.
+            Current = null;
             old?.Exit(this);
-            if (Interrupted(epoch)) return;
+            if (Interrupted(epoch))
+            {
+                if (old != null && !Removed && _epoch == epoch) Director.RaiseBehaviourChanged(Agent, old, null);
+                return;
+            }
             Stop(); // the walk and the work the old behaviour had ordered
             RestoreGait();
             Current = best;

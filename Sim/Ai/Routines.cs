@@ -9,16 +9,17 @@ namespace Sim.Ai;
 /// <summary>
 /// Shovels a set of cells clear, the nearest first, until every one of them can be walked on.
 /// The cells come from the NPC's own <see cref="NpcParameters.Cells"/> or, failing that, from
-/// <see cref="Cells"/>. A cell that cannot be got at is left for a while and the next one tried.
+/// <see cref="Cells"/>. A cell that cannot be got at is passed over and the next nearest
+/// tried, however many there are; only when every cell left has been tried in vain does the
+/// NPC give it a rest (<see cref="NpcDirector.RetryTicks"/>) and start over with the nearest.
 /// </summary>
 public sealed class WorkCells : Behaviour
 {
-    /// <summary>How many cells that could not be got at are remembered at a time; with more, the oldest is tried again early.</summary>
-    public const int MaxBlocked = 16;
-
     private Int3? _target;
-    // Cells that proved out of reach, oldest first, each with the clock at which it may be tried again.
-    private List<(Int3 Cell, long Until)> _blocked = new();
+    // The cells tried in vain in the round under way. No fixed number and no time on each:
+    // a far cell that can be reached is got to behind any number of near ones that cannot.
+    private List<Int3> _tried = new();
+    private long _restUntil;
 
     public WorkCells() { Priority = 10; }
 
@@ -44,7 +45,8 @@ public sealed class WorkCells : Behaviour
     public override void Relocated(NpcBrain brain)
     {
         _target = null;
-        _blocked = new();
+        _tried = new();
+        _restUntil = 0;
     }
 
     public override void Update(NpcBrain brain, double dt)
@@ -56,54 +58,43 @@ public sealed class WorkCells : Behaviour
             if (_target is not { } target) return;
             var status = brain.Shovel(target);
             if (status is WorkStatus.Moving or WorkStatus.Working or WorkStatus.Pending) return;
-            if (status == WorkStatus.Failed)
-            {
-                // A list of its own: the template's is shared by every NPC of the archetype.
-                var blocked = new List<(Int3, long)>(_blocked.Count + 1);
-                foreach (var entry in _blocked)
-                    if (entry.Cell != target) blocked.Add(entry);
-                if (blocked.Count >= MaxBlocked) blocked.RemoveAt(0);
-                blocked.Add((target, Numbers.Later(brain.Director.Clock, NpcDirector.RetryTicks)));
-                _blocked = blocked;
-            }
+            // A list of its own each time: the template's is shared by every NPC of the archetype.
+            if (status == WorkStatus.Failed && !_tried.Contains(target)) _tried = new List<Int3>(_tried) { target };
+            else if (status == WorkStatus.Done && _tried.Count > 0) _tried = new(); // got somewhere: what was closed may be open now
             _target = null;
         }
     }
 
-    /// <summary>The nearest listed cell that cannot be walked on yet and holds something to shovel, as the level to shovel at.</summary>
+    /// <summary>
+    /// The nearest listed cell that cannot be walked on yet, holds something to shovel and was
+    /// not tried in vain in this round, as the level to shovel at. When only cells tried in
+    /// vain are left, the round is over: a rest, then all of them count as untried again.
+    /// </summary>
     private Int3? Pick(NpcBrain brain)
     {
-        long now = brain.Director.Clock;
-        if (_blocked.Count > 0 && _blocked.Exists(b => now >= b.Until))
-        {
-            var still = new List<(Int3, long)>();
-            foreach (var entry in _blocked)
-                if (now < entry.Until) still.Add(entry);
-            _blocked = still;
-        }
+        if (brain.Director.Clock < _restUntil) return null;
         Int3? best = null;
         double nearest = double.MaxValue;
+        bool skipped = false;
         foreach (var cell in CellsOf(brain))
         {
             if (Nav.IsStandable(brain.World, cell)) continue;
             double distance = brain.DistanceTo(cell);
-            if (distance >= nearest) continue;
             for (int up = 0; up < Math.Max(1, Depth); up++)
             {
                 var level = new Int3(cell.X, cell.Y + up, cell.Z);
-                if (IsBlocked(level) || !brain.HoldsLooseFill(level)) continue;
-                (best, nearest) = (level, distance);
+                if (!brain.HoldsLooseFill(level)) continue;
+                if (_tried.Contains(level)) skipped = true;
+                else if (distance < nearest) (best, nearest) = (level, distance);
                 break;
             }
         }
+        if (best == null && (skipped || _tried.Count > 0))
+        {
+            _tried = new();
+            if (skipped) _restUntil = Numbers.Later(brain.Director.Clock, NpcDirector.RetryTicks);
+        }
         return best;
-    }
-
-    private bool IsBlocked(Int3 cell)
-    {
-        foreach (var entry in _blocked)
-            if (entry.Cell == cell) return true;
-        return false;
     }
 
     // The list is not a simple value, so this behaviour writes its state itself.
@@ -111,12 +102,9 @@ public sealed class WorkCells : Behaviour
     {
         writer.Write(_target.HasValue);
         if (_target is { } t) NpcDirector.Write(writer, t);
-        writer.Write(_blocked.Count);
-        foreach (var (cell, until) in _blocked)
-        {
-            NpcDirector.Write(writer, cell);
-            writer.Write(until);
-        }
+        writer.Write(_restUntil);
+        writer.Write(_tried.Count);
+        foreach (var cell in _tried) NpcDirector.Write(writer, cell);
     }
 
     protected internal override void LoadState(BinaryReader reader, NpcBrain brain)
@@ -124,16 +112,12 @@ public sealed class WorkCells : Behaviour
         byte has = reader.ReadByte();
         if (has > 1) throw new InvalidDataException("WorkCells: target is neither there nor not");
         Int3? target = has == 1 ? new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()) : null;
+        long rest = reader.ReadInt64();
         int count = reader.ReadInt32();
-        if (count < 0 || count > MaxBlocked) throw new InvalidDataException($"WorkCells: {count} blocked cells");
-        var blocked = new List<(Int3, long)>(count);
-        for (int i = 0; i < count; i++)
-        {
-            var cell = new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
-            blocked.Add((cell, reader.ReadInt64()));
-        }
-        if (reader.BaseStream.Position != reader.BaseStream.Length) throw new InvalidDataException("WorkCells: more state than it wrote");
-        (_target, _blocked) = (target, blocked);
+        if (count < 0 || count != (reader.BaseStream.Length - reader.BaseStream.Position) / 12.0) throw new InvalidDataException($"WorkCells: {count} cells tried");
+        var tried = new List<Int3>(count);
+        for (int i = 0; i < count; i++) tried.Add(new Int3(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()));
+        (_target, _restUntil, _tried) = (target, rest, tried);
     }
 }
 

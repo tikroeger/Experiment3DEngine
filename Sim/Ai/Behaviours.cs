@@ -532,7 +532,7 @@ public sealed class Follow : Behaviour
     {
         if ((brain.Parameters.Leader ?? Leader) is not { } leader) return;
         Int3 a = brain.Agent.Cell, b = leader.Cell;
-        int apart = Math.Max(Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Z - b.Z)), Math.Abs(a.Y - b.Y));
+        long apart = Math.Max(Math.Max(Math.Abs((long)a.X - b.X), Math.Abs((long)a.Z - b.Z)), Math.Abs((long)a.Y - b.Y));
         _repath -= dt;
         if (apart <= Distance)
         {

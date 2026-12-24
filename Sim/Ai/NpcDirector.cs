@@ -50,19 +50,20 @@ public sealed partial class NpcDirector
         if (_random == 0) _random = 0x9E3779B97F4A7C15;
         _mode = sim.Mode;
         sim.World.AttachState(StateKey, BlockVersion, SaveState, PrepareState);
-        sim.TurnStarted += _ => _turnSerial++;
         _seedState = _random;
         sim.World.Reloaded += OnWorldReloaded;
-        sim.Interacted += (agent, target, verb) =>
-        {
-            foreach (var brain in _brains)
-                if (brain.Agent == agent) brain.NoteInteracted(target, verb);
-        };
-        sim.Scooped += (agent, _) =>
-        {
-            foreach (var brain in _brains)
-                if (brain.Agent == agent) brain.NoteScoop();
-        };
+        sim.ListenFirst(
+            _ => _turnSerial++,
+            (agent, target, verb) =>
+            {
+                foreach (var brain in _brains)
+                    if (brain.Agent == agent) brain.NoteInteracted(target, verb);
+            },
+            (agent, _) =>
+            {
+                foreach (var brain in _brains)
+                    if (brain.Agent == agent) brain.NoteScoop();
+            });
     }
 
     public Simulation Sim { get; }
@@ -77,8 +78,7 @@ public sealed partial class NpcDirector
     /// </summary>
     private void OnWorldReloaded()
     {
-        _world++;
-        _stimuli.Clear();
+        _world++; // stimuli still queued belong to the game that is gone: they carry its number
         foreach (var brain in _brains) brain.Removed = true;
         _brains.Clear();
         _moves.Clear();
@@ -193,6 +193,8 @@ public sealed partial class NpcDirector
     {
         ArgumentNullException.ThrowIfNull(archetype);
         Own(agent);
+        // Checked before anything is changed: a refused Add leaves the brain there was.
+        parameters = (parameters ?? NpcParameters.None).Checked();
         Remove(agent);
         _archetypes.TryAdd(archetype.Name, archetype);
         var brain = new NpcBrain(this, agent, archetype, parameters);
@@ -255,7 +257,7 @@ public sealed partial class NpcDirector
     {
         Int3 ca = a.Cell, cb = b.Cell;
         if (ca == cb) return true;
-        if (Math.Abs(ca.X - cb.X) > 1 || Math.Abs(ca.Y - cb.Y) > 1 || Math.Abs(ca.Z - cb.Z) > 1) return false;
+        if (Math.Abs((long)ca.X - cb.X) > 1 || Math.Abs((long)ca.Y - cb.Y) > 1 || Math.Abs((long)ca.Z - cb.Z) > 1) return false;
         // A closed door between them counts as something between, though one could walk through it.
         return Nav.CanStep(Sim.World, ca, cb, ignoreFill: true) && Nav.Unobstructed(Sim.World, ca, cb);
     }
