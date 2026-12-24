@@ -110,6 +110,7 @@ public partial class CellOverlay : Node3D
             vec3 wx = vec3(0.5 * (0.5 - u.x) * (0.5 - u.x), 0.75 - u.x * u.x, 0.5 * (0.5 + u.x) * (0.5 + u.x));
             vec3 wz = vec3(0.5 * (0.5 - u.y) * (0.5 - u.y), 0.75 - u.y * u.y, 0.5 * (0.5 + u.y) * (0.5 + u.y));
             float share = 0.0, value = 0.0, here = 0.0, beside = 0.0;
+            vec2 towards = vec2(0.0);
             for (int dz = -1; dz <= 1; dz++)
             for (int x = -1; x <= 1; x++) {
                 vec4 texel = cell(ivec3(i.x + x, level, i.y + dz));
@@ -118,12 +119,15 @@ public partial class CellOverlay : Node3D
                 share += w * part;
                 value += w * dot(there, texel.rg);
                 if (x == 0 && dz == 0) here = part;
-                else if (x * dz == 0) beside += part;
+                else if (x * dz == 0) { beside += part; towards += part * vec2(float(x), float(dz)); }
             }
             if (share < 0.02) discard;
             float depth_in = 1.0 - sqrt(2.0 * (1.0 - min(share, 1.0))); // metres from the edge
-            // A cell on its own is too small for the curve and gets a disc; one at the end of a row a smaller one.
-            float disc = here * mix(0.44, 0.30, clamp(beside, 0.0, 1.0)) - length(u) - 2.0 * clamp(beside - 1.0, 0.0, 1.0);
+            // A cell on its own is too small for the curve and gets a disc; at the end of a row the disc is drawn out
+            // towards the next cell and narrows to what the curve has there, so that nothing is pinched off.
+            float along = clamp(dot(u, towards), 0.0, 0.5);
+            float disc = here * mix(0.44, 0.34 - 0.1 * along, clamp(beside, 0.0, 1.0)) - length(u - towards * along)
+                - 2.0 * clamp(beside - 1.0, 0.0, 1.0);
             float melt = max(0.12 - abs(depth_in - disc), 0.0);
             depth_in = max(depth_in, disc) + melt * melt / 0.48;
             if (depth_in <= 0.0) discard;
