@@ -1,0 +1,464 @@
+using Sim;
+using Xunit.Abstractions;
+using static Sim.Tests.EntityTestWorld;
+
+namespace Sim.Tests;
+
+/// <summary>Cases found in review of the entity layer: damaged saves, orders for things that are gone, containers, reach, handlers.</summary>
+public class EntityReviewTests(ITestOutputHelper output)
+{
+    private static byte[] Saved(World w)
+    {
+        using var ms = new MemoryStream();
+        WorldSerializer.Save(w, ms);
+        return ms.ToArray();
+    }
+
+    private static World Load(byte[] bytes, World? into = null)
+    {
+        into ??= new World(MaterialTable.CreateDefault(), Defs());
+        WorldSerializer.LoadInto(into, new MemoryStream(bytes));
+        return into;
+    }
+
+    /// <summary>A valid file whose state block <paramref name="key"/> holds exactly what the callback writes.</summary>
+    private static byte[] FileWithBlock(string key, Action<BinaryWriter> write)
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        w.AttachState(key, write, _ => { });
+        return Saved(w);
+    }
+
+    // ---- damaged blocks ----
+
+    [Fact]
+    public void CorruptEntityBlockWithAContainmentCycleIsRefused()
+    {
+        byte[] file = FileWithBlock("entities", b =>
+        {
+            b.Write(3); b.Write(1); b.Write("bag"); b.Write(2);
+            for (int id = 1; id <= 2; id++)
+            {
+                b.Write(id); b.Write(0); b.Write((byte)EntityPlacement.Contained);
+                b.Write(0); b.Write(0); b.Write(0); b.Write((byte)0); b.Write((byte)0); b.Write((byte)0);
+                b.Write(3 - id); // each inside the other
+                b.Write(0);
+            }
+        });
+        World? w = null;
+        var error = Record.Exception(() => w = Load(file));
+        if (error == null)
+        {
+            var hang = new Thread(() => w!.Entities.Outermost(w.Entities.Get(1)!)) { IsBackground = true };
+            hang.Start();
+            output.WriteLine($"accepted; Outermost returned within 2 s: {hang.Join(2000)}");
+        }
+        Assert.IsType<InvalidDataException>(error);
+    }
+
+    [Theory]
+    [InlineData("truncated")]
+    [InlineData("version")]
+    public void CorruptAgentBlockIsRefusedWithTheWorldLeftIntact(string how)
+    {
+        byte[] file = FileWithBlock("simulation.agents", b => b.Write(how == "version" ? 99 : 1));
+        var w = Walled();
+        var sim = NewSim(w);
+        sim.Spawn("a", new(3, 1, 3));
+        Door(w);
+        string before = Describe(w);
+        Assert.ThrowsAny<Exception>(() => Load(file, w));
+        Assert.Equal(before, Describe(w));
+        Assert.True(w.IsFullSolid(new(20, 0, 20)), "terrain was replaced");
+    }
+
+    /// <summary>The same for a block that main already had, to see whether this is new.</summary>
+    [Fact]
+    public void ForComparisonCorruptSimulationBlockOfMain()
+    {
+        byte[] file = FileWithBlock("simulation", b => b.Write(1));
+        var w = Walled();
+        NewSim(w);
+        Assert.ThrowsAny<Exception>(() => Load(file, w));
+        Assert.True(w.IsFullSolid(new(20, 0, 20)), "terrain was replaced");
+    }
+
+    [Theory]
+    [InlineData("next")]
+    [InlineData("turn")]
+    public void AgentBlockWithIndexesOutOfRangeIsRefused(string how)
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        if (how == "turn") sim.EnterTurnMode();
+        else Assert.True(sim.OrderMove(a, new(9, 1, 3)));
+        if (how == "turn") typeof(Simulation).GetField("_turnIndex", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(sim, -1);
+        else a.Next = 99;
+        byte[] file = Saved(w);
+        var error = Record.Exception(() =>
+        {
+            var loaded = NewSim(Load(file));
+            var later = Record.Exception(() => { _ = loaded.ActiveAgent; loaded.Step(); });
+            output.WriteLine($"accepted; first use afterwards: {later?.GetType().Name}");
+        });
+        Assert.IsType<InvalidDataException>(error);
+    }
+
+    // ---- save continuation ----
+
+    [Fact]
+    public void ASaveContinuesExactlyWhenTheItemOfAnOrderIsGone()
+    {
+        Simulation Make()
+        {
+            var w = Floor();
+            var sim = NewSim(w);
+            var a = sim.Spawn("a", new(3, 1, 3));
+            var altar = w.Entities.Spawn("altar", new(9, 1, 3))!; // 1
+            var coin = w.Entities.Create("coin"); // 2
+            w.Entities.GiveTo(a, coin);
+            Assert.True(sim.OrderInteract(a, altar, "pray", coin));
+            for (int i = 0; i < 10; i++) sim.Step();
+            w.Entities.Remove(coin); // burnt, stolen, eaten
+            return sim;
+        }
+        int straightDone = 0, resumedDone = 0;
+        var straight = Make();
+        straight.Interacted += (_, _, _) => straightDone++;
+        var resumed = NewSim(Load(Saved(Make().World)));
+        resumed.Interacted += (_, _, _) => resumedDone++;
+        for (int i = 0; i < 400; i++) { straight.Step(); resumed.Step(); }
+        output.WriteLine($"interactions carried out: straight {straightDone}, after save and load {resumedDone}");
+        Assert.Equal(straightDone, resumedDone);
+    }
+
+    [Fact]
+    public void ASaveContinuesExactlyWhenTheTargetOfAnOrderIsGone()
+    {
+        // In turn mode the material clock runs only while somebody acts.
+        Simulation Make()
+        {
+            var w = Floor();
+            var sim = NewSim(w);
+            var a = sim.Spawn("a", new(3, 1, 3));
+            var altar = w.Entities.Spawn("altar", new(4, 1, 3))!;
+            sim.EnterTurnMode();
+            Assert.True(sim.OrderInteract(a, altar, "pray"));
+            for (int i = 0; i < 10; i++) sim.Step();
+            w.Entities.Remove(altar);
+            return sim;
+        }
+        var straight = Make();
+        var resumed = NewSim(Load(Saved(Make().World)));
+        for (int i = 0; i < 60; i++) { straight.Step(); resumed.Step(); }
+        output.WriteLine($"action ticks: straight {straight.ActionTicks}, after save and load {resumed.ActionTicks}");
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+    }
+
+    [Fact]
+    public void LoadingIntoARunningSimulationBringsTheNamesOfTheFile()
+    {
+        var w = Floor();
+        NewSim(w).Spawn("Alice", new(3, 1, 3));
+        byte[] file = Saved(w);
+        var other = Floor();
+        var sim = NewSim(other);
+        sim.Spawn("Bob", new(5, 1, 5));
+        Load(file, other);
+        Assert.Equal("Alice", sim.Agents[0].Name);
+    }
+
+    [Fact]
+    public void TwoWarmThingsInOneCellKeepWarmingWhenOneIsTaken()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("candle") { Carriable = true, HeatSource = 60, Weight = 0.1 });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        var one = w.Entities.Spawn("candle", new(4, 1, 3))!;
+        w.Entities.Spawn("candle", new(4, 1, 3));
+        Assert.True(w.Entities.GiveTo(a, one));
+        int straight = sim.Air.Thermal.SourceCount;
+        var world = new World(MaterialTable.CreateDefault(), defs);
+        WorldSerializer.LoadInto(world, new MemoryStream(Saved(w)));
+        int late = NewSim(world).Air.Thermal.SourceCount;
+        output.WriteLine($"heat sources: straight {straight}, simulation attached after a load {late}");
+        Assert.Equal(1, straight);
+    }
+
+    // ---- containers ----
+
+    [Fact]
+    public void NothingComesOutOfALockedChestThroughABagInIt()
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        var chest = w.Entities.Spawn("chest", new(4, 1, 3))!;
+        var bag = w.Entities.Create("bag");
+        var coin = w.Entities.Create("coin");
+        var mine = w.Entities.Create("coin");
+        w.Entities.PutInto(bag, coin);
+        w.Entities.PutInto(chest, bag);
+        w.Entities.GiveTo(a, mine);
+        chest.Set(StateKeys.Locked, true);
+        Assert.Equal(InteractResult.Refused, sim.Interact(a, bag, VerbNames.Take)); // the bag itself is safe
+        var put = sim.Interact(a, bag, VerbNames.Put, mine);
+        var take = sim.Interact(a, coin, VerbNames.Take);
+        output.WriteLine($"put into the bag in the locked chest: {put}; take the coin out of it: {take}");
+        Assert.Equal(InteractResult.Refused, take);
+        Assert.Equal(InteractResult.Refused, put);
+    }
+
+    [Fact]
+    public void SomethingCanMoveFromABagInAContainerToTheContainerItself()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("sack") { Carriable = true, Weight = 0, Slots = 3 });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        var chest = w.Entities.Create("chest"); // capacity 40
+        var sack = w.Entities.Create("sack");
+        var anvil = w.Entities.Create("anvil"); // 25
+        Assert.True(w.Entities.PutInto(sack, anvil));
+        Assert.True(w.Entities.PutInto(chest, sack));
+        Assert.True(w.Entities.PutInto(chest, anvil), "refused although the total does not change");
+    }
+
+    [Fact]
+    public void ContentsAddedWhileAContainerIsRemovedDoNotDangle()
+    {
+        var w = Floor();
+        var store = w.Entities;
+        var bag = store.Spawn("bag", new(4, 1, 4))!;
+        store.PutInto(bag, store.Create("coin"));
+        store.Removed += e =>
+        {
+            if (e.Def.Name == "coin") store.PutInto(bag, store.Create("key")); // what is left of it
+        };
+        store.Remove(bag);
+        Assert.Null(Record.Exception(() => Load(Saved(w))));
+    }
+
+    // ---- bodies and doors ----
+
+    [Fact]
+    public void DroppingABulkyThingDoesNotTrapItsCarrier()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("crate") { Carriable = true, BlocksMovement = true, Weight = 5, Verbs = new VerbDef[] { new(VerbNames.Take) } });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(23, 0, 23), w.Materials.Id("stone"));
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        var crate = w.Entities.Create("crate");
+        w.Entities.GiveTo(a, crate);
+        if (!sim.Drop(a, crate)) return; // refusing would be fine
+        bool move = sim.OrderMove(a, new(8, 1, 3));
+        var take = sim.Interact(a, crate, VerbNames.Take);
+        output.WriteLine($"dropped; can walk away: {move}; can pick it up again: {take}");
+        Assert.True(move || take == InteractResult.Done);
+    }
+
+    [Theory]
+    [InlineData("door")]
+    [InlineData("window")]
+    public void SnowIsNotShovelledThroughAClosedDoorOrAWindow(string kind)
+    {
+        var w = Walled();
+        var door = w.Entities.SpawnOnFace(kind, new(WallX, 1, DoorZ), Axis.X)!;
+        door.Set(StateKeys.Locked, true);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(WallX - 1, 1, DoorZ));
+        var target = new Int3(WallX, 1, DoorZ);
+        w.SetFill(target, w.Materials.Id("snow"), 60);
+        sim.Materials.WakeAll();
+        bool ordered = sim.OrderShovel(a, target);
+        Settle(sim);
+        output.WriteLine($"ordered {ordered}, snow left {w.GetFill(target).Amt}, agent at {a.Cell}, door open {door.IsOpen}");
+        Assert.True(w.GetFill(target).Amt > 0);
+    }
+
+    [Fact]
+    public void AThrownScoopDoesNotPassAClosedDoor()
+    {
+        var w = Walled();
+        var door = Door(w);
+        door.Set(StateKeys.Locked, true);
+        var sim = NewSim(w);
+        // Digging at (9,1,5), in front of the door, standing south of it: sideways is through the door.
+        var target = new Int3(WallX - 1, 1, DoorZ);
+        var a = sim.Spawn("a", new(WallX - 1, 1, DoorZ - 1));
+        w.SetFill(target, w.Materials.Id("snow"), 200);
+        for (int i = 0; i < 200; i++) sim.Step();
+        int Beyond()
+        {
+            int sum = 0;
+            for (int x = WallX; x < Size; x++) for (int z = 0; z < Size; z++) for (int y = 1; y < 5; y++) sum += w.GetFill(new(x, y, z)).Amt;
+            return sum;
+        }
+        int before = Beyond();
+        sim.OrderShovel(a, target);
+        Settle(sim);
+        output.WriteLine($"snow behind the locked door: {before} before, {Beyond()} after");
+        Assert.Equal(before, Beyond());
+    }
+
+    [Fact]
+    public void ACurtainThatCostsNothingIsStillOpenedWhenWalkedThrough()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("curtain") { FaceMounted = true, Size = new(5, 2, 1), BlocksMovement = true, BlocksSight = true, Openable = true, PassableWhenOpen = true, PassCost = 0 });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(23, 0, 23), w.Materials.Id("stone"));
+        var curtain = w.Entities.SpawnOnFace("curtain", new(10, 1, 3), Axis.X)!; // z 3..7
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(9, 1, 4));
+        Assert.True(sim.OrderMove(a, new(10, 1, 5)));
+        Settle(sim);
+        Assert.Equal(new Int3(10, 1, 5), a.Cell);
+        Assert.True(curtain.IsOpen, "walked through the closed curtain");
+    }
+
+    [Fact]
+    public void ReachDoesNotGoThroughACeiling()
+    {
+        var w = Floor();
+        ushort wood = w.Materials.Id("wood"), brick = w.Materials.Id("brick");
+        // A storey two cells high: the floor above is the low Y face of y = 3.
+        for (int x = 0; x < 6; x++) for (int z = 0; z < 6; z++) w.SetFace(new(x, 3, z), Axis.Y, wood);
+        w.SetFace(new(3, 2, 3), Axis.X, brick);
+        var sw = w.Entities.SpawnOnFace("switch", new(3, 2, 3), Axis.X, FaceSide.Positive)!;
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 3, 3));
+        Assert.True(Nav.IsStandable(w, a.Cell));
+        Assert.Equal(InteractResult.OutOfReach, sim.Interact(a, sw, VerbNames.Toggle));
+    }
+
+    // ---- handlers ----
+
+    [Fact]
+    public void AHandlerMayTeleportTheAgentThatOpensADoor()
+    {
+        var w = Walled();
+        Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(WallX - 1, 1, DoorZ));
+        a.Speed = 100; // arrives within the tick
+        w.Entities.StateChanged += (_, key) => { if (key == StateKeys.Open) sim.Teleport(a, new(2, 1, 2)); };
+        Assert.True(sim.OrderMove(a, new(WallX, 1, DoorZ)));
+        Assert.Null(Record.Exception(() => { for (int i = 0; i < 60; i++) sim.Step(); }));
+        Assert.Equal(new Int3(2, 1, 2), a.Cell);
+    }
+
+    [Fact]
+    public void AHandlerMayTeleportTheAgentThatOpensADoorAtNormalSpeed()
+    {
+        var w = Walled();
+        Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(WallX - 1, 1, DoorZ));
+        w.Entities.StateChanged += (_, key) => { if (key == StateKeys.Open) sim.Teleport(a, new(2, 1, 2)); };
+        Assert.True(sim.OrderMove(a, new(WallX, 1, DoorZ)));
+        Assert.Null(Record.Exception(() => { for (int i = 0; i < 60; i++) sim.Step(); }));
+        output.WriteLine($"cell {a.Cell}, at {a.X:0.###} {a.Y:0.###} {a.Z:0.###}");
+        Assert.Equal((2.5, 2.5), (a.X, a.Z));
+    }
+
+    [Theory]
+    [InlineData("verb")]
+    [InlineData("walk")]
+    public void AHandlerMaySpawnAnAgent(string how)
+    {
+        var w = Walled();
+        var door = Door(w);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, DoorZ));
+        w.Entities.StateChanged += (_, _) => { if (sim.Agents.Count == 1) sim.Spawn("guard", new(13, 1, DoorZ)); };
+        if (how == "verb") Assert.True(sim.OrderInteract(a, door, VerbNames.Open));
+        else Assert.True(sim.OrderMove(a, new(12, 1, DoorZ)));
+        Assert.Null(Record.Exception(() => Settle(sim)));
+    }
+
+    [Fact]
+    public void AVerbThatEndsTheTurnIsNotChargedToTheNextRound()
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        var altar = w.Entities.Spawn("altar", new(4, 1, 3))!;
+        sim.Verbs.Register("pray", (s, _, _, _) => { s.EndTurn(); return true; });
+        sim.EnterTurnMode();
+        Assert.Equal(InteractResult.Done, sim.Interact(a, altar, "pray"));
+        Assert.Equal((2, a.MaxActionPoints), (sim.Round, a.ActionPoints));
+    }
+
+    [Fact]
+    public void AnOrderForSomethingHeldThatCannotBePaidForIsRefused()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("flask") { Carriable = true, Verbs = new VerbDef[] { new("drink", 0.5, 4) } });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        a.MaxActionPoints = 2;
+        var flask = w.Entities.Create("flask");
+        w.Entities.GiveTo(a, flask);
+        sim.EnterTurnMode();
+        Assert.False(sim.OrderInteract(a, flask, "drink"));
+    }
+
+    // ---- more of the same ----
+
+    [Fact]
+    public void AGateLockedDuringADiagonalStepTurnsTheAgentBack()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("gate") { FaceMounted = true, Size = new(5, 2, 1), BlocksMovement = true, BlocksSight = true, Openable = true, PassableWhenOpen = true });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(23, 0, 23), w.Materials.Id("stone"));
+        var gate = w.Entities.SpawnOnFace("gate", new(10, 1, 3), Axis.X)!;
+        gate.Set(StateKeys.Open, true);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(9, 1, 4));
+        Assert.True(sim.OrderMove(a, new(10, 1, 5)));
+        for (int i = 0; i < 3; i++) sim.Step();
+        Assert.Equal(new Int3(9, 1, 4), a.Cell);
+        gate.Set(StateKeys.Open, false);
+        gate.Set(StateKeys.Locked, true);
+        Settle(sim);
+        Assert.Equal(9, a.Cell.X);
+    }
+
+    [Theory]
+    [InlineData("water")]
+    [InlineData("snow")]
+    public void FillDoesNotPassAClosedDoor(string material)
+    {
+        var w = Walled();
+        Door(w);
+        var sim = NewSim(w);
+        for (int y = 1; y <= 2; y++) w.SetFill(new(WallX - 1, y, DoorZ), w.Materials.Id(material), 255);
+        for (int i = 0; i < 300; i++) sim.Step();
+        int beyond = 0;
+        for (int x = WallX; x < Size; x++) for (int z = 0; z < Size; z++) beyond += w.GetFill(new(x, 1, z)).Amt;
+        Assert.Equal(0, beyond);
+    }
+
+    /// <summary>Main raised one event inside the agent loop already.</summary>
+    [Fact]
+    public void ForComparisonSpawningFromScoopedAsOnMain()
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        w.SetFill(new(4, 1, 3), w.Materials.Id("snow"), 100);
+        sim.Scooped += (_, _) => sim.Spawn("b", new(9, 1, 9));
+        Assert.True(sim.OrderShovel(a, new(4, 1, 3)));
+        Assert.Null(Record.Exception(() => Settle(sim)));
+    }
+}

@@ -16,6 +16,7 @@ namespace Sim;
 public sealed partial class EntityStore
 {
     internal const string StateKey = "entities";
+    internal const int StateVersion = 1;
 
     internal void SaveState(BinaryWriter w)
     {
@@ -60,22 +61,23 @@ public sealed partial class EntityStore
         }
     }
 
-    internal void LoadState(BinaryReader r)
+    /// <summary>First phase of loading (see <see cref="World.AttachState(string, int, Action{BinaryWriter}, Func{BinaryReader, int, Action})"/>): reads and checks, changes nothing.</summary>
+    internal Action PrepareState(BinaryReader r, int version)
     {
         var (entities, nextId) = Parse(r);
-        Restore(entities, nextId);
+        return () => Restore(entities, nextId);
     }
 
     /// <summary>
-    /// Reads an entity block without changing anything; throws if it is corrupt or uses an
-    /// entity type this world does not know. The serializer runs it before it touches the
-    /// world, so that a file that cannot be loaded leaves the world as it was.
+    /// Reads an entity block without changing anything or looking at the world's cells; throws
+    /// if it is damaged or uses an entity type this world does not know.
     /// </summary>
     internal (List<Entity> Entities, int NextId) Parse(BinaryReader r)
     {
         var world = _world;
         int nextId = r.ReadInt32();
         int typeCount = r.ReadInt32();
+        if (nextId < 1 || typeCount > r.BaseStream.Length) throw new InvalidDataException("World file has a corrupt entity block");
         if (typeCount < 0) throw new InvalidDataException("World file has a corrupt entity block");
         var types = new EntityDef[typeCount];
         for (int i = 0; i < typeCount; i++)
@@ -86,14 +88,14 @@ public sealed partial class EntityStore
         }
 
         int count = r.ReadInt32();
-        if (count < 0) throw new InvalidDataException("World file has a corrupt entity block");
+        if (count < 0 || count > r.BaseStream.Length) throw new InvalidDataException("World file has a corrupt entity block");
         var entities = new List<Entity>();
         var ids = new HashSet<int>();
         for (int n = 0; n < count; n++)
         {
             int id = r.ReadInt32();
             int type = r.ReadInt32();
-            if (type < 0 || type >= typeCount || id < 1 || !ids.Add(id)) throw new InvalidDataException("World file has a corrupt entity block");
+            if (type < 0 || type >= typeCount || id < 1 || id >= nextId || !ids.Add(id)) throw new InvalidDataException("World file has a corrupt entity block");
             var e = new Entity(id, types[type]);
 
             byte placement = r.ReadByte();
@@ -108,7 +110,7 @@ public sealed partial class EntityStore
             e.HolderId = r.ReadInt32();
 
             int stateCount = r.ReadInt32();
-            if (stateCount < 0) throw new InvalidDataException("World file has a corrupt entity block");
+            if (stateCount < 0 || stateCount > r.BaseStream.Length) throw new InvalidDataException("World file has a corrupt entity block");
             for (int k = 0; k < stateCount; k++)
             {
                 string key = r.ReadString();
@@ -123,10 +125,26 @@ public sealed partial class EntityStore
             entities.Add(e);
         }
 
-        // Something inside a container that is not in the file would be lost for good.
+        // Where things are must make sense among themselves: held by an agent id that can
+        // exist, inside something that is in the file and is a container, and never, by
+        // whatever detour, inside itself.
+        var byId = new Dictionary<int, Entity>();
+        foreach (var e in entities) byId[e.Id] = e;
         foreach (var e in entities)
-            if (e.Placement == EntityPlacement.Contained && !ids.Contains(e.HolderId))
-                throw new InvalidDataException("World file has a corrupt entity block");
+        {
+            if (e.Placement == EntityPlacement.Held && e.HolderId < 0)
+                throw new InvalidDataException("World file has an entity held by nobody");
+            if (e.Placement != EntityPlacement.Contained) continue;
+            int depth = 0;
+            for (var c = e; c.Placement == EntityPlacement.Contained;)
+            {
+                if (!byId.TryGetValue(c.HolderId, out var box) || !box.Def.IsContainer)
+                    throw new InvalidDataException("World file has an entity inside something that is no container");
+                if (box == e || ++depth > MaxNesting)
+                    throw new InvalidDataException("World file has containers inside each other");
+                c = box;
+            }
+        }
         return (entities, nextId);
     }
 }

@@ -9,20 +9,28 @@ namespace Sim;
 // entities an agent's order refers to are there when the agents are read.
 //
 // Loading keeps the Agent objects a game already holds: agents are matched by id (their
-// position in the list), missing ones are created and surplus ones dropped. Per-game
-// settings of the simulation itself (weather area, action point prices) are not saved.
+// position in the list) and take on everything in the file, the name included; missing ones
+// are created and surplus ones dropped. Per-game settings of the simulation itself (weather
+// area, action point prices) are not saved.
+//
+// Loading is in two phases (World.AttachState): ReadAgents reads and checks the whole
+// block and changes nothing; the action it returns puts it in place and cannot fail.
+//
+// Orders and entities: an interaction order names its target and, perhaps, an item to use.
+// When either is removed from the world the order is cancelled at that moment
+// (CancelOrdersFor), so a save never holds an order for something that is gone, and a
+// loaded game cannot differ from the one that went on. Should a file name an entity that
+// is not in it all the same, the order is dropped in the same way.
 public sealed partial class Simulation
 {
     internal const string AgentStateKey = "simulation.agents";
-    private const int AgentStateVersion = 2; // 2 adds the factions, and team and footstep loudness per agent
+    private const int AgentStateVersion = 1;
 
     /// <summary>Raised after agents and turn state were replaced by loading a save.</summary>
     public event Action? AgentsRestored;
 
     private void SaveAgents(BinaryWriter w)
     {
-        w.Write(AgentStateVersion);
-
         w.Write((byte)Mode);
         w.Write(Round);
         w.Write(_turnIndex);
@@ -86,14 +94,22 @@ public sealed partial class Simulation
         }
     }
 
-    // Loading is in two parts, so that a bad block is found before anything was changed:
-    // ReadAgents only reads (and throws on bad data), the action it returns only applies.
-    private void LoadAgents(BinaryReader r) => ReadAgents(r)();
+    /// <summary>
+    /// An order for an entity ends when the entity (its target, or the item to use on it)
+    /// is removed from the world: the agent drops the job and stops after the step it is on.
+    /// </summary>
+    private void CancelOrdersFor(Entity removed)
+    {
+        for (int i = 0; i < _agents.Count; i++)
+        {
+            var agent = _agents[i];
+            if (agent.Work is InteractWork order && (order.Target == removed || order.With == removed)) Stop(agent);
+        }
+    }
 
     private sealed class SavedAgent
     {
         public string Name = "";
-        public bool HasTeam;
         public int Team;
         public double FootstepLoudness;
         public float Speed;
@@ -117,34 +133,30 @@ public sealed partial class Simulation
         int n = r.ReadInt32();
         // No list in this block has an element of less than a byte: more than is left is nonsense.
         if (n < min || n > r.BaseStream.Length - r.BaseStream.Position)
-            throw new InvalidDataException("World file has a corrupt agent block");
+            throw Damaged("a count");
         return n;
     }
 
-    private Action ReadAgents(BinaryReader r)
-    {
-        int version = r.ReadInt32();
-        if (version is < 1 or > AgentStateVersion) throw new InvalidDataException("World file has an agent block of an unknown version");
+    private static InvalidDataException Damaged(string what) => new($"World file has a damaged agent block: {what}");
 
+    private Action ReadAgents(BinaryReader r, int version)
+    {
         byte mode = r.ReadByte();
-        if (mode > (byte)TimeMode.TurnBased) throw new InvalidDataException("World file has a corrupt agent block");
+        if (mode > (byte)TimeMode.TurnBased) throw Damaged("time mode");
         int round = r.ReadInt32();
         int turnIndex = r.ReadInt32();
         var orderIds = new int[ReadCount(r)];
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
+        if (round < 0 || turnIndex < 0 || turnIndex > orderIds.Length) throw Damaged("turn out of range");
 
-        Action? factions = version >= 2 ? Factions.Read(r) : null;
+        Action factions = Factions.Read(r);
 
         var saved = new List<SavedAgent>();
         for (int n = ReadCount(r); n > 0; n--)
         {
             var a = new SavedAgent { Name = r.ReadString() };
-            if (version >= 2)
-            {
-                a.HasTeam = true;
-                a.Team = r.ReadInt32();
-                a.FootstepLoudness = r.ReadDouble();
-            }
+            a.Team = r.ReadInt32();
+            a.FootstepLoudness = r.ReadDouble();
             a.Speed = r.ReadSingle();
             a.Cell = ReadInt3(r);
             a.X = r.ReadDouble(); a.Y = r.ReadDouble(); a.Z = r.ReadDouble();
@@ -164,6 +176,11 @@ public sealed partial class Simulation
                 a.StepCosts = new List<int>(costCount);
                 for (int i = 0; i < costCount; i++) a.StepCosts.Add(r.ReadInt32());
             }
+            // The agent is on its way to Path[Next], and pays StepCosts[Next] on arriving.
+            if (a.Path != null && (a.Next < 0 || a.Next >= a.Path.Count)) throw Damaged("path position out of range");
+            if (a.Path != null && a.StepCosts != null && a.StepCosts.Count != a.Path.Count) throw Damaged("path and its costs differ in length");
+            if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing) && float.IsFinite(a.Speed)))
+                throw Damaged("position");
             a.FreeMove = r.ReadBoolean();
 
             a.ShovelSize = r.ReadInt32();
@@ -192,10 +209,13 @@ public sealed partial class Simulation
                     a.WithId = r.ReadInt32();
                     break;
                 default:
-                    throw new InvalidDataException("World file has an agent order of an unknown kind");
+                    throw Damaged("order of an unknown kind");
             }
             saved.Add(a);
         }
+        var seen = new HashSet<int>();
+        foreach (int id in orderIds)
+            if (id < 0 || id >= saved.Count || !seen.Add(id)) throw Damaged("turn order names an agent that is not there");
 
         return () =>
         {
@@ -203,7 +223,7 @@ public sealed partial class Simulation
             Mode = (TimeMode)mode;
             Round = round;
             _turnIndex = turnIndex;
-            factions?.Invoke();
+            factions();
 
             if (_agents.Count > saved.Count) _agents.RemoveRange(saved.Count, _agents.Count - saved.Count);
             for (int id = 0; id < saved.Count; id++)
@@ -212,11 +232,9 @@ public sealed partial class Simulation
                 // An agent the game already holds stays the same object.
                 if (id == _agents.Count) _agents.Add(new Agent { Id = id, Name = from.Name });
                 var a = _agents[id];
-                if (from.HasTeam)
-                {
-                    a.Team = from.Team;
-                    a.FootstepLoudness = from.FootstepLoudness;
-                }
+                a._name = from.Name;
+                a.Team = from.Team;
+                a.FootstepLoudness = from.FootstepLoudness;
                 a.Speed = from.Speed;
                 a.Cell = from.Cell;
                 a.X = from.X; a.Y = from.Y; a.Z = from.Z;
@@ -239,9 +257,13 @@ public sealed partial class Simulation
                 a.WorkTimer = from.WorkTimer;
                 a.Work = null;
                 if (from.WorkKind == 1) a.Work = new ShovelWork(from.ShovelTarget);
-                // An order for something that is no longer there is simply dropped.
                 else if (from.WorkKind == 2 && World.Entities.Get(from.TargetId) is { } target)
-                    a.Work = new InteractWork(target, from.Verb, from.WithId == 0 ? null : World.Entities.Get(from.WithId));
+                {
+                    // An order for something that is not there is dropped whole, as it is when
+                    // the thing is removed in play: never carried out without its item.
+                    var with = from.WithId == 0 ? null : World.Entities.Get(from.WithId);
+                    if (from.WithId == 0 || with != null) a.Work = new InteractWork(target, from.Verb, with);
+                }
             }
 
             _order.Clear();

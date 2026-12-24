@@ -21,6 +21,17 @@ public enum CellShape : byte
     Slab = 1,
 }
 
+/// <summary>What a cell does to things coming down its column; see <see cref="World.CoverAt"/>.</summary>
+public enum ColumnCover : byte
+{
+    /// <summary>Nothing in the way.</summary>
+    None,
+    /// <summary>A half block or a thin floor: things land in this cell and go no further.</summary>
+    Floor,
+    /// <summary>A full block: things land in the cell above.</summary>
+    Block,
+}
+
 /// <summary>16³ block of cells, stored as one array per layer.</summary>
 public sealed class Chunk
 {

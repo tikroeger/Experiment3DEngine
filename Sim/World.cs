@@ -16,6 +16,9 @@ public sealed partial class World
         Entities = new EntityStore(this);
         // A loaded file replaces the entities too: none, unless it brings an entity block.
         Reloaded += Entities.Clear;
+        // Entities are a state block of the world's own, left out of the file while the world
+        // has never had one, so that such a world saves exactly as it did before they existed.
+        AttachState(EntityStore.StateKey, EntityStore.StateVersion, Entities.SaveState, Entities.PrepareState, () => Entities.EverUsed);
     }
 
     public MaterialTable Materials { get; }
@@ -29,34 +32,6 @@ public sealed partial class World
     /// blocking entity is placed, so that such a world costs nothing extra to query.
     /// </summary>
     public IWorldBlockers? Blockers { get; internal set; }
-
-    private bool _entityStateAttached;
-
-    /// <summary>
-    /// Entities are saved as a state block, attached only once the world has had an entity,
-    /// so that a world without any saves exactly as it did before entities existed.
-    /// </summary>
-    internal void AttachEntityState()
-    {
-        if (_entityStateAttached) return;
-        _entityStateAttached = true;
-        AttachState(EntityStore.StateKey, Entities.SaveState, Entities.LoadState);
-    }
-
-    /// <summary>
-    /// Before a load: throws if the file's entity block, if it has one, cannot be read into
-    /// this world; otherwise makes sure the block will be taken up when the state is restored.
-    /// </summary>
-    internal void CheckEntityState(List<(string Key, byte[] Bytes)> blocks)
-    {
-        foreach (var (key, bytes) in blocks)
-        {
-            if (key != EntityStore.StateKey) continue;
-            using var r = new BinaryReader(new MemoryStream(bytes), System.Text.Encoding.UTF8);
-            Entities.Parse(r);
-            AttachEntityState();
-        }
-    }
 
     /// <summary>Raised for every cell whose content was changed through the Set* methods.</summary>
     public event Action<Int3>? Changed;

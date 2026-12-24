@@ -50,7 +50,7 @@ public sealed class GasSim
         world.Reloaded += WakeAll;
         world.AmbientChanged += OnAmbientChanged;
         WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
-        world.AttachState("gas", SaveState, LoadState);
+        world.AttachState("gas", 1, SaveState, PrepareState);
     }
 
     // Clock, work list and emitters: with these a loaded world carries on exactly as the
@@ -68,19 +68,32 @@ public sealed class GasSim
         }
     }
 
-    private void LoadState(BinaryReader r)
+    private Action PrepareState(BinaryReader r, int version)
     {
-        _tick = r.ReadInt64();
-        _cursor.Forget();
-        _front.Restore(ActiveFront.Read(r));
-        _emitters.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--)
+        long tick = r.ReadInt64();
+        long[] keys = ActiveFront.Read(r);
+        int count = r.ReadInt32();
+        if (count < 0 || count > (r.BaseStream.Length - r.BaseStream.Position) / 13)
+            throw new InvalidDataException("Gas state lists more emitters than it holds");
+        var emitters = new List<((long, ushort), int)>(count);
+        for (int n = 0; n < count; n++)
         {
             long cell = r.ReadInt64();
             string name = r.ReadString();
             int perStep = r.ReadInt32();
-            if (_world.Materials.TryId(name, out ushort mat)) _emitters[(cell, mat)] = perStep;
+            if (perStep <= 0) throw new InvalidDataException("Gas state holds an emitter that emits nothing");
+            // An emitter of a gas this table lacks is dropped, like any unused unknown material.
+            if (_world.Materials.TryId(name, out ushort mat) && _world.Materials[mat].Kind == MaterialKind.Gas)
+                emitters.Add(((cell, mat), perStep));
         }
+        return () =>
+        {
+            _tick = tick;
+            _cursor.Forget();
+            _front.Restore(keys);
+            _emitters.Clear();
+            foreach (var (key, perStep) in emitters) _emitters[key] = perStep;
+        };
     }
 
     /// <summary>Share of the difference between two cells that moves per step, in 1/512 (at most 256, which evens a pair out at once).</summary>
@@ -242,7 +255,8 @@ public sealed class GasSim
         var chunkZ = _cursor.Find(nz);
         int ix = World.LocalIndex(nx), iy = World.LocalIndex(ny), iz = World.LocalIndex(nz);
         bool openX = !IsFullSolid(chunkX, ix) && (chunkX == null || chunkX.FaceX[ix] == MaterialTable.Air);
-        bool openY = !IsFullSolid(chunkY, iy) && (chunkY == null || chunkY.FaceY[iy] == MaterialTable.Air);
+        // Upwards, a half block closes the bottom of its cell just as a thin floor does.
+        bool openY = chunkY == null || (chunkY.Solid[iy] == MaterialTable.Air && chunkY.FaceY[iy] == MaterialTable.Air);
         bool openZ = !IsFullSolid(chunkZ, iz) && (chunkZ == null || chunkZ.FaceZ[iz] == MaterialTable.Air);
         // Doors and windows on those faces: shut ones let through a share of the flow, or none.
         int passX = 256, passY = 256, passZ = 256;

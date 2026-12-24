@@ -142,7 +142,10 @@ internal sealed class ActiveFront
 
     public static long[] Read(BinaryReader r)
     {
-        var keys = new long[r.ReadInt32()];
+        int count = r.ReadInt32();
+        if (count < 0 || count > (r.BaseStream.Length - r.BaseStream.Position) / sizeof(long))
+            throw new InvalidDataException("Cell list is longer than the data that holds it");
+        var keys = new long[count];
         for (int i = 0; i < keys.Length; i++) keys[i] = r.ReadInt64();
         return keys;
     }

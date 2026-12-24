@@ -7,7 +7,9 @@ public sealed class Agent
     internal int Next;
 
     public required int Id { get; init; }
-    public required string Name { get; init; }
+    /// <summary>The agent's name. Loading a save brings the name of the file.</summary>
+    public required string Name { get => _name; init => _name = value; }
+    internal string _name = "";
 
     /// <summary>Walking speed on clear ground, metres per second.</summary>
     public float Speed { get; set; } = 3.2f;
@@ -110,11 +112,24 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         WatchEntityEffects();
-        world.AttachState(AgentStateKey, SaveAgents, LoadAgents);
+        // Left out of the file while there is nothing in it: a simulation without agents, teams
+        // or turns saves exactly as it did before agents were saved. (Such a file, like an
+        // older one, leaves the agents of the game it is loaded into alone.)
+        world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents,
+            () => _agents.Count > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral);
+        // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
+        world.Entities.Removed += CancelOrdersFor;
         // The clock and the random source, so weather after loading falls as it would have.
-        world.AttachState("simulation",
-            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); },
-            r => { Tick = r.ReadInt64(); ActionTicks = r.ReadInt64(); _random = r.ReadUInt64(); });
+        world.AttachState("simulation", 2,
+            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); },
+            (r, version) =>
+            {
+                long tick = r.ReadInt64(), actionTicks = r.ReadInt64();
+                ulong random = r.ReadUInt64();
+                var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
+                if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
+                return () => { Tick = tick; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
+            });
     }
 
     public World World { get; }
@@ -157,6 +172,24 @@ public sealed partial class Simulation
     /// number sets how fine-grained the thaw is, not how fast. 0 turns it off.
     /// </summary>
     public int ThawColumns { get; set; } = 32;
+
+    /// <summary>
+    /// How fast the weather melts and evaporates, as a fraction of the materials' own rates:
+    /// (1, 3) is a third as fast, (4, 1) four times, (0, 1) not at all. It is applied exactly;
+    /// however small, whole units melt at the right average with nothing lost to rounding.
+    /// Only what the open sky does is scaled. Snow by a fire melts by the heat it gets, as ever.
+    /// Saved with the world.
+    /// </summary>
+    public (int Num, int Den) AmbientRate
+    {
+        get => _ambientRate;
+        set
+        {
+            if (value.Num < 0 || value.Den <= 0) throw new ArgumentOutOfRangeException(nameof(value));
+            _ambientRate = value;
+        }
+    }
+    private (int Num, int Den) _ambientRate = (1, 1);
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
@@ -407,15 +440,16 @@ public sealed partial class Simulation
         }
         // A thaw: the same few random columns a step that precipitation uses, so the cost does
         // not grow with the world. Nothing is drawn from the random source unless it is warm enough.
-        if (ThawColumns > 0 && Air.Thermal.AmbientChangesFill)
+        if (ThawColumns > 0 && _ambientRate.Num > 0 && Air.Thermal.AmbientChangesFill)
         {
+            // Each hit stands for columns / ThawColumns steps of its column, times the rate.
             long columns = (long)(area.MaxX - area.MinX + 1) * (area.MaxZ - area.MinZ + 1);
-            int standsFor = (int)Math.Max(1, columns / ThawColumns);
+            long stepsNum = columns * _ambientRate.Num, stepsDen = (long)ThawColumns * _ambientRate.Den;
             for (int i = 0; i < ThawColumns; i++)
             {
                 int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
                 int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
-                Air.Thermal.WeatherColumn(x, z, area.TopY, standsFor);
+                Air.Thermal.WeatherColumn(x, z, area.TopY, stepsNum, stepsDen);
             }
         }
         _networks?.Step();

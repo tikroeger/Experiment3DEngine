@@ -38,7 +38,7 @@ public sealed class ThermalSim
         world.TemperatureChanged += Wake;
         world.Reloaded += WakeAll;
         WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
-        world.AttachState("thermal", SaveState, LoadState);
+        world.AttachState("thermal", 2, SaveState, PrepareState);
     }
 
     // Clock, counters, work list and sources: with these a loaded world carries on exactly
@@ -48,6 +48,8 @@ public sealed class ThermalSim
         w.Write(_tick);
         w.Write(RemainderLost);
         w.Write(Evaporated);
+        w.Write(_skyCarry);
+        w.Write(_skyCarryDen);
         ActiveFront.Write(w, _front.Snapshot());
         w.Write(_sources.Count);
         foreach (var (key, source) in _sources)
@@ -58,15 +60,38 @@ public sealed class ThermalSim
         }
     }
 
-    private void LoadState(BinaryReader r)
+    private Action PrepareState(BinaryReader r, int version)
     {
-        _tick = r.ReadInt64();
-        RemainderLost = r.ReadInt64();
-        Evaporated = r.ReadInt64();
-        _cursor.Forget();
-        _front.Restore(ActiveFront.Read(r));
-        _sources.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--) _sources[r.ReadInt64()] = (r.ReadInt32(), r.ReadInt32());
+        long tick = r.ReadInt64(), lost = r.ReadInt64(), evaporated = r.ReadInt64();
+        long carry = 0, carryDen = 1;
+        if (version >= 2) // the weather's carry came with the ambient rate
+        {
+            carry = r.ReadInt64();
+            carryDen = r.ReadInt64();
+            if (carryDen < 1 || carry < 0 || carry >= carryDen) throw new InvalidDataException("Thermal state holds an impossible carry");
+        }
+        long[] keys = ActiveFront.Read(r);
+        int count = r.ReadInt32();
+        if (count < 0 || count > (r.BaseStream.Length - r.BaseStream.Position) / 16)
+            throw new InvalidDataException("Thermal state lists more sources than it holds");
+        var sources = new (long Key, int TargetC, int MaxStepC)[count];
+        for (int n = 0; n < count; n++)
+        {
+            sources[n] = (r.ReadInt64(), r.ReadInt32(), r.ReadInt32());
+            if (sources[n].MaxStepC <= 0) throw new InvalidDataException("Thermal state holds a source that cannot heat");
+        }
+        return () =>
+        {
+            _tick = tick;
+            RemainderLost = lost;
+            Evaporated = evaporated;
+            _skyCarry = carry;
+            _skyCarryDen = carryDen;
+            _cursor.Forget();
+            _front.Restore(keys);
+            _sources.Clear();
+            foreach (var (key, targetC, maxStepC) in sources) _sources[key] = (targetC, maxStepC);
+        };
     }
 
     /// <summary>Share (in 1/256) of a temperature difference that crosses between two cells of open air per step. At most 127.</summary>
@@ -92,6 +117,7 @@ public sealed class ThermalSim
     /// <summary>Called for a cell holding gas whose temperature dropped; lets resting steam condense.</summary>
     internal Action<Int3>? Cooled;
 
+    private long _skyCarry, _skyCarryDen = 1;
     private int _weatherAmbient = int.MinValue, _weatherMaterials = -1;
     private bool _weatherActive;
 
@@ -103,17 +129,17 @@ public sealed class ThermalSim
     {
         get
         {
-            if (_weatherAmbient != _world.AmbientTemperature || _weatherMaterials != _world.Materials.Count)
+            if (_weatherAmbient != _world.AmbientTemperatureUnits || _weatherMaterials != _world.Materials.Count)
             {
-                _weatherAmbient = _world.AmbientTemperature;
+                _weatherAmbient = _world.AmbientTemperatureUnits;
                 _weatherMaterials = _world.Materials.Count;
                 _weatherActive = false;
                 for (ushort id = 1; id < _weatherMaterials; id++)
                 {
                     var def = _world.Materials[id];
                     if (def.Kind is not (MaterialKind.Granular or MaterialKind.Liquid)) continue;
-                    _weatherActive |= def.Melt is { } melt && _weatherAmbient > melt.Point;
-                    _weatherActive |= def.Evaporate is { } dry && _weatherAmbient > dry.Point;
+                    _weatherActive |= def.Melt is { } melt && _weatherAmbient > melt.Point * World.TemperatureScale;
+                    _weatherActive |= def.Evaporate is { } dry && _weatherAmbient > dry.Point * World.TemperatureScale;
                 }
             }
             return _weatherActive;
@@ -128,22 +154,35 @@ public sealed class ThermalSim
     /// <paramref name="steps"/> how many steps that stands for, so the speed of a thaw does
     /// not depend on how many columns are sampled. Returns true if a cell was found to act on.
     /// </summary>
-    public bool WeatherColumn(int x, int z, int topY, int steps = 1)
+    public bool WeatherColumn(int x, int z, int topY, int steps = 1) => WeatherColumn(x, z, topY, steps, 1);
+
+    /// <summary>
+    /// As <see cref="WeatherColumn(int, int, int, int)"/>, with the number of steps the hit
+    /// stands for given as a fraction, so that any rate can be applied exactly. What a hit
+    /// leaves over below one quantum is carried to the next hit (and saved), so the amount
+    /// melted over time is the exact sum of what the hits were due, however small each is.
+    /// </summary>
+    public bool WeatherColumn(int x, int z, int topY, long stepsNum, long stepsDen)
     {
+        if (stepsNum < 0 || stepsDen <= 0) throw new ArgumentOutOfRangeException(nameof(stepsNum));
         for (int y = topY; y >= MaterialSim.KillY; y--)
         {
             var c = new Int3(x, y, z);
-            if (_world.IsFullSolid(c)) return false;
+            var cover = _world.CoverAt(c);
+            if (cover == ColumnCover.Block) return false;
             var (mat, amt) = _world.GetFill(c);
             if (amt != 0)
             {
                 var def = _world.Materials[mat];
                 // Liquid that the weather does nothing to does not shelter what lies under it.
-                if (def.Kind == MaterialKind.Liquid && def.Evaporate == null && def.Melt == null) continue;
-                Convert(c, steps, openSky: true);
-                return true;
+                bool passes = def.Kind == MaterialKind.Liquid && def.Evaporate == null && def.Melt == null;
+                if (!passes)
+                {
+                    Convert(c, stepsNum, stepsDen, openSky: true);
+                    return true;
+                }
             }
-            if (_world.GetFace(c, Axis.Y) != MaterialTable.Air) return false;
+            if (cover == ColumnCover.Floor) return false;
         }
         return false;
     }
@@ -207,7 +246,7 @@ public sealed class ThermalSim
 
     private void ApplySources()
     {
-        int ambient = _world.AmbientTemperature * World.TemperatureScale;
+        int ambient = _world.AmbientTemperatureUnits;
         foreach (var (key, source) in _sources)
         {
             var cell = CellKey.Unpack(key);
@@ -285,6 +324,9 @@ public sealed class ThermalSim
         {
             ushort face = chunk.Faces(axis)[i];
             if (face != MaterialTable.Air) k = Math.Min(k, _world.Materials[face].Conductivity);
+            // A half block closes the bottom of its cell like a floor of its material.
+            if (axis == Axis.Y && chunk.Solid[i] != MaterialTable.Air && chunk.Shape[i] == (byte)CellShape.Slab)
+                k = Math.Min(k, _world.Materials[chunk.Solid[i]].Conductivity);
         }
         // A shut door or window in an opening holds heat back like a thin wall of its own.
         if (_world.Blockers is { } blockers) k = Math.Min(k, blockers.FaceHeatConductivity(n, axis));
@@ -311,9 +353,9 @@ public sealed class ThermalSim
     /// snow everywhere when the ambient temperature is above freezing.
     /// Returns true while the fill is beyond a phase point, i.e. while there is more to do.
     /// </summary>
-    public bool ApplyPhaseChange(Int3 c) => Convert(c, 1, openSky: false);
+    public bool ApplyPhaseChange(Int3 c) => Convert(c, 1, 1, openSky: false);
 
-    private bool Convert(Int3 c, int steps, bool openSky)
+    private bool Convert(Int3 c, long stepsNum, long stepsDen, bool openSky)
     {
         var (mat, amt) = _world.GetFill(c);
         if (amt == 0) return false;
@@ -329,7 +371,23 @@ public sealed class ThermalSim
         bool vanishes = change.Into.Length == 0;
         ushort into = MaterialTable.Air;
         if (!vanishes && !_world.Materials.TryId(change.Into, out into)) return false;
-        int quanta = PhaseMath.Quanta((temp - change.Point * World.TemperatureScale) * steps, change.Rate, c, _tick);
+        int excess = temp - change.Point * World.TemperatureScale;
+        int quanta;
+        if (openSky)
+        {
+            // The weather keeps exact books: what is due is a fraction of a quantum, and the
+            // part below a whole one is carried over to the next hit instead of being diced for.
+            long den = 1024 * stepsDen;
+            if (_skyCarryDen != den)
+            {
+                _skyCarry = (long)((Int128)_skyCarry * den / _skyCarryDen);
+                _skyCarryDen = den;
+            }
+            long due = (long)excess * change.Rate * stepsNum + _skyCarry;
+            quanta = (int)Math.Min(due / den, int.MaxValue);
+            _skyCarry = due % den;
+        }
+        else quanta = PhaseMath.Quanta(excess, change.Rate, c, _tick);
         if (quanta == 0) return true;
 
         int available = amt / change.Units;
@@ -380,7 +438,7 @@ public sealed class ThermalSim
     private bool TryPlace(Int3 from, Int3 to, ushort mat, int yield, ref int quanta)
     {
         if (_world.IsFullSolid(to)) return false;
-        if (to.Y != from.Y ? _world.GetFace(to, Axis.Y) != MaterialTable.Air : _world.WallBetween(from, to)) return false;
+        if (to.Y != from.Y ? _world.HasFloorIn(to) : _world.WallBetween(from, to)) return false;
         var (toMat, toAmt) = _world.GetFill(to);
         if (toAmt != 0 && toMat != mat) return false;
         int fits = Math.Min(quanta, (255 - toAmt) / yield);

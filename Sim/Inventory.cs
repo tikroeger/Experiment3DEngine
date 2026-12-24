@@ -27,9 +27,14 @@ public sealed partial class EntityStore
     /// <summary>The outermost entity around this one: itself unless it is in a container.</summary>
     public Entity Outermost(Entity e)
     {
-        while (ContainerOf(e) is { } outer) e = outer;
+        // Containment has no cycles (Fits and loading both refuse them); the count is a last
+        // line of defence so that a broken invariant cannot hang the game.
+        for (int depth = 0; depth < MaxNesting && ContainerOf(e) is { } outer; depth++) e = outer;
         return e;
     }
+
+    /// <summary>More containers inside each other than this are taken for a cycle.</summary>
+    internal const int MaxNesting = 64;
 
     /// <summary>Id of the agent carrying the entity, directly or inside containers; -1 if nobody does.</summary>
     public int CarrierOf(Entity e)
@@ -39,10 +44,13 @@ public sealed partial class EntityStore
     }
 
     /// <summary>Weight of an entity with everything inside it.</summary>
-    public double WeightOf(Entity e)
+    public double WeightOf(Entity e) => WeightOf(e, 0);
+
+    private double WeightOf(Entity e, int depth)
     {
         double total = e.Def.Weight;
-        foreach (var inner in ContentsOf(e)) total += WeightOf(inner);
+        if (depth < MaxNesting)
+            foreach (var inner in ContentsOf(e)) total += WeightOf(inner, depth + 1);
         return total;
     }
 
@@ -72,12 +80,30 @@ public sealed partial class EntityStore
     public bool Fits(Entity container, Entity e)
     {
         if (e.Store != this || container.Store != this) return false;
-        if (!container.Def.IsContainer || !e.Def.Carriable) return false;
+        if (!container.Def.IsContainer || !e.Def.Carriable || container.Removing || e.Removing) return false;
         if (e.Placement == EntityPlacement.Contained && e.HolderId == container.Id) return true;
+        int depth = 0;
         for (Entity? c = container; c != null; c = ContainerOf(c))
-            if (c == e) return false;
+            if (c == e || ++depth > MaxNesting) return false;
         if (ContentsOf(container).Count >= container.Def.Slots) return false;
-        return ContentWeight(container) + WeightOf(e) <= container.Def.Capacity + 1e-9;
+        // Every container around it gets heavier inside by what is new to it: something that
+        // only moves from a bag in the chest to the chest itself adds nothing to the chest.
+        double weight = WeightOf(e);
+        for (Entity? c = container; c != null; c = ContainerOf(c))
+        {
+            if (IsInside(e, c)) break; // already counted in this one and in all around it
+            if (ContentWeight(c) + weight > c.Def.Capacity + 1e-9) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Is an entity somewhere inside a container, however deep?</summary>
+    public bool IsInside(Entity e, Entity container)
+    {
+        int depth = 0;
+        for (var c = ContainerOf(e); c != null && depth++ < MaxNesting; c = ContainerOf(c))
+            if (c == container) return true;
+        return false;
     }
 
     /// <summary>Puts an entity into an agent's hands, from wherever it was. False if <see cref="CanCarry"/> says no.</summary>

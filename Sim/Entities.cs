@@ -55,6 +55,8 @@ public sealed class Entity
 {
     internal readonly SortedDictionary<string, EntityValue> StateBag = new(StringComparer.Ordinal);
     internal EntityStore? Store;
+    /// <summary>Set while the entity is being removed: nothing goes into it any more.</summary>
+    internal bool Removing;
 
     internal Entity(int id, EntityDef def)
     {
@@ -225,7 +227,6 @@ public sealed partial class EntityStore : IWorldBlockers
 
     private Entity CreateQuietly(EntityDef def)
     {
-        _world.AttachEntityState();
         var e = new Entity(_nextId++, def) { Store = this };
         foreach (var (key, value) in def.InitialState) e.StateBag[key] = value;
         _all.Add(e.Id, e);
@@ -242,9 +243,10 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>Removes an entity for good, and with it everything it contains.</summary>
     public bool Remove(Entity e)
     {
-        if (e.Store != this) return false;
-        if (_inside.TryGetValue(e.Id, out var contents))
-            foreach (var inner in contents.ToArray()) Remove(inner);
+        if (e.Store != this || e.Removing) return false;
+        // From here on nothing can be put into it, whatever a handler of Removed tries.
+        e.Removing = true;
+        while (_inside.TryGetValue(e.Id, out var contents) && contents.Count > 0) Remove(contents[^1]);
         Detach(e);
         _all.Remove(e.Id);
         e.Store = null;
@@ -642,6 +644,8 @@ public sealed partial class EntityStore : IWorldBlockers
     // ---- save and load ----
 
     internal int NextId => _nextId;
+    /// <summary>Has this world ever had an entity? Until then there is nothing to save.</summary>
+    internal bool EverUsed => _all.Count > 0 || _nextId != 1;
 
     internal void Clear()
     {
