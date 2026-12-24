@@ -911,11 +911,21 @@ public class NetworkTests
         var net = Scenario(50).Net;
         byte[] saved = Bytes(net);
 
-        var stranger = new NetworkSim(); // knows no kinds at all
-        stranger.Catalog.AddKind(new NetworkKindDef("rope", "pull"));
-        stranger.AddSegment(new(0, 0, 0), 0);
-        Assert.Throws<InvalidDataException>(() => stranger.Read(new BinaryReader(new MemoryStream(saved))));
-        Assert.Equal(1, stranger.SegmentCount);
+        // Cut short: nothing is replaced.
+        var other = new NetworkSim();
+        other.Catalog.AddKind(new NetworkKindDef("rope", "pull"));
+        other.AddSegment(new(0, 0, 0), 0);
+        Assert.Throws<InvalidDataException>(() => other.Read(new BinaryReader(new MemoryStream(saved[..(saved.Length / 2)]))));
+        Assert.Throws<InvalidDataException>(() => other.Read(new BinaryReader(new MemoryStream(saved[..^1]))));
+        Assert.Equal(1, other.SegmentCount);
+
+        // A game that knows none of the kinds gets none of the pipes, but it does not get an error.
+        other.Read(new BinaryReader(new MemoryStream(saved)));
+        Assert.Equal(0, other.SegmentCount);
+        Assert.Equal(net.SegmentCount, other.SegmentsDroppedOnRead);
+        Assert.Equal(net.Nodes.Count, other.NodesDroppedOnRead);
+        Assert.Null(other.LoadProblem);
+        for (int i = 0; i < 10; i++) other.Step();
 
         byte[] wrongVersion = (byte[])saved.Clone();
         wrongVersion[0] = 99;
