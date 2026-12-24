@@ -374,7 +374,7 @@ public sealed partial class NpcDirector
         }
 
         int last = -1;
-        for (int n = ReadCount(r, 40, "brains"); n > 0; n--)
+        for (int n = ReadCount(r, 39, "brains"); n > 0; n--)
         {
             var b = new BrainData { Agent = ReadAgent(r, false, "a brain") };
             if (b.Agent <= last) throw Bad("brains are not in order of agent, one each");
@@ -498,11 +498,16 @@ public sealed partial class NpcDirector
         _loaded = null;
         Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
 
-        // The saved noises are older than any made since the load: they go in front.
-        var saved = new List<(Noise, long)>(s.Noises.Count);
+        // The saved noises are older than any made since the load. They go in first, and those
+        // made since are queued again behind them, exactly as if they had been made with the
+        // saved ones already waiting (one footstep per walker, the limit on the queue). The
+        // clock has not moved since the load — nothing steps while a load is pending — so
+        // their time stamps are unchanged.
+        var since = _noises.ToArray();
+        _noises.Clear();
         foreach (var n in s.Noises)
-            saved.Add((new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp));
-        _noises.InsertRange(0, saved);
+            _noises.Add((new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp));
+        foreach (var (noise, _) in since) Enqueue(noise);
 
         foreach (var data in s.Brains)
         {
