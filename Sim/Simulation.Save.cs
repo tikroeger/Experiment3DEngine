@@ -152,6 +152,8 @@ public sealed partial class Simulation
         else w.Write(job.Data.AsNumber);
         w.Write(job.Started);
         w.Write(job.UnitsDone);
+        w.Write(job.EffectCell.HasValue);
+        if (job.EffectCell is { } effect) Write(w, effect);
     }
 
     /// <summary>A job as read: everything but the entities, which are looked up when it is put in place.</summary>
@@ -164,6 +166,7 @@ public sealed partial class Simulation
         public int EntityId, WithId, UnitsDone;
         public EntityValue Data;
         public bool Started;
+        public Int3? EffectCell;
 
         /// <summary>The job itself, or null if an entity it is about is not there: it is dropped whole then, as when the thing is removed in play.</summary>
         public WorkOrder? Restore(EntityStore entities)
@@ -177,7 +180,7 @@ public sealed partial class Simulation
             }
             var with = WithId == 0 ? null : entities.Get(WithId);
             if (WithId != 0 && with == null) return null;
-            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone };
+            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone, EffectCell = EffectCell };
         }
     }
 
@@ -213,6 +216,7 @@ public sealed partial class Simulation
         };
         job.Started = ReadFlag(r, "whether a job has begun");
         job.UnitsDone = r.ReadInt32();
+        if (ReadFlag(r, "where a job takes effect")) job.EffectCell = ReadInt3(r);
         return job;
     }
 

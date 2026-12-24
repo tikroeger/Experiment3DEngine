@@ -177,6 +177,14 @@ public sealed class JobDef(string name)
     /// </summary>
     public Action<Simulation, Agent, WorkOrder>? Done { get; init; }
 
+    /// <summary>
+    /// Where the effect of the unit at work will land, for a view to aim at: asked at every tick
+    /// from the start of a unit on and kept in <see cref="WorkOrder.EffectCell"/>, which holds the
+    /// earlier answer when this is called (null at the start of a unit). Give that one again
+    /// for as long as it is still possible. <see cref="Complete"/> should then use it.
+    /// </summary>
+    public Func<Simulation, Agent, WorkOrder, Int3?>? Effect { get; init; }
+
     /// <summary>For interactions, where the verb looks after its item itself.</summary>
     internal bool OwnItemRules { get; init; }
 }
@@ -197,6 +205,8 @@ public sealed class WorkOrder
 
     /// <summary>The agent has got there and begun.</summary>
     public bool Started { get; internal set; }
+    /// <summary>Where the unit at work will take effect; see <see cref="JobDef.Effect"/>. Null between units and on the way.</summary>
+    public Int3? EffectCell { get; internal set; }
     /// <summary>Units done so far.</summary>
     public int UnitsDone { get; internal set; }
 
@@ -204,13 +214,18 @@ public sealed class WorkOrder
     internal bool Completing;
     /// <summary>Why it was ended while <see cref="Completing"/>.</summary>
     internal Reason EndedBy;
-    /// <summary>Shovelling: how much the last scoop moved.</summary>
-    internal int Moved;
+    /// <summary>Shovelling: the last scoop.</summary>
+    internal Scoop Scoop;
 
     internal bool Concerns(Entity entity) => Target.Entity == entity || With == entity;
 
     public override string ToString() => $"{Name} {Target}";
 }
+
+/// <summary>One scoop of a shovel.</summary>
+/// <param name="From">The cell it was dug out of.</param>
+/// <param name="Landing">The cell it came to lie in; what did not fit there is in the cells above.</param>
+public readonly record struct Scoop(Agent Agent, Int3 From, Int3 Landing, ushort Material, int Amount);
 
 /// <summary>Names of the jobs the foundation brings along.</summary>
 public static class JobNames

@@ -256,6 +256,7 @@ public sealed partial class Simulation
             FailWork(agent, obstacle);
             return;
         }
+        job.EffectCell = def.Effect?.Invoke(this, agent, job);
         if (!job.Started)
         {
             job.Started = true;
@@ -287,6 +288,7 @@ public sealed partial class Simulation
             return;
         }
         job.UnitsDone++;
+        job.EffectCell = null; // the next unit chooses anew
         def.Done?.Invoke(this, agent, job);
         if (!result.More) WorkCompleted?.Invoke(agent, job);
         else if (!job.EndedBy.IsNone) WorkFailed?.Invoke(agent, job, job.EndedBy);
@@ -323,13 +325,20 @@ public sealed partial class Simulation
         {
             var target = job.Target.Cell;
             var (mat, amt) = sim.World.GetFill(target);
-            int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
-            job.Moved = Math.Min(amt, agent.ShovelSize);
-            if (!sim.Throw(target, agent.Cell, dx, dz, mat, job.Moved, agent.ThrowReach)) return JobResult.Failed(Reason.NoRoom);
-            sim.World.SetFill(target, mat, (byte)(amt - job.Moved));
-            return amt == job.Moved ? JobResult.Finished : JobResult.Continue;
+            int moved = Math.Min(amt, agent.ShovelSize);
+            if (sim.AimScoop(agent, job) is not { } landing
+                || !sim.Materials.Deposit(landing.X, landing.Z, sim.ThrowTop(target, agent.Cell, landing), mat, moved))
+                return JobResult.Failed(Reason.NoRoom);
+            sim.World.SetFill(target, mat, (byte)(amt - moved));
+            job.Scoop = new Scoop(agent, target, landing, mat, moved);
+            return amt == moved ? JobResult.Finished : JobResult.Continue;
         },
-        Done = (sim, agent, job) => sim.Scooped?.Invoke(agent, job.Moved),
+        Effect = (sim, agent, job) => sim.AimScoop(agent, job),
+        Done = (sim, agent, job) =>
+        {
+            sim.ScoopLanded?.Invoke(job.Scoop);
+            sim.Scooped?.Invoke(agent, job.Scoop.Amount);
+        },
     };
 
     private bool HoldsGranular(Int3 cell)

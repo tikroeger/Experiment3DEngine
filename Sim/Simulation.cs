@@ -55,6 +55,11 @@ public sealed class Agent
     public Int3? ShovelTarget => Work is { Name: JobNames.Shovel } job ? job.Target.Cell : null;
     /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction, one of the game's own. See <see cref="JobDef"/>.</summary>
     public WorkOrder? Job => Work;
+    /// <summary>
+    /// Where the effect of what the agent is doing will land, known from the moment it begins:
+    /// for shovelling the cell the scoop is going to come down in. Null while it is not at work, or if the job has no such place. See <see cref="JobDef.Effect"/>.
+    /// </summary>
+    public Int3? EffectCell => Work?.EffectCell;
     internal WorkOrder? Work;
     internal double WorkTimer;
     public bool Shovelling => ShovelTarget != null && !Moving;
@@ -285,6 +290,8 @@ public sealed partial class Simulation
 
     /// <summary>Raised after each scoop of a shovel, with the amount moved.</summary>
     public event Action<Agent, int>? Scooped;
+    /// <summary>Raised after each scoop of a shovel, before <see cref="Scooped"/>, with all there is to know about it: what, how much, from where, and where it landed.</summary>
+    public event Action<Scoop>? ScoopLanded;
 
     /// <summary>Puts an agent on a cell at once, dropping whatever it was doing.</summary>
     public void Teleport(Agent agent, Int3 cell)
@@ -348,14 +355,29 @@ public sealed partial class Simulation
     public OrderResult OrderShovel(Agent agent, Int3 target) => OrderWork(agent, JobNames.Shovel, target);
 
     /// <summary>
-    /// Lands a scoop away from the cell being cleared: sideways, as far out as
+    /// Where a scoop out of the cell being cleared is to land. Away from it: sideways, as far out as
     /// <paramref name="reach"/> allows unless the pile there is much higher than one
     /// nearer by, so that it does not slide back into the hole. Failing that, straight ahead.
+    /// A column <paramref name="chosen"/> before is kept for as long as it can take the scoop,
+    /// even if another has become better: the digger has turned that way. Its height follows
+    /// the pile. Null if there is nowhere to put it.
     /// </summary>
-    private bool Throw(Int3 from, Int3 thrower, int dx, int dz, ushort mat, int amount, int reach)
+    private Int3? AimScoop(Int3 from, Int3 thrower, ushort mat, int amount, int reach, Int3? chosen)
     {
+        int dx = from.X - thrower.X, dz = from.Z - thrower.Z;
         reach = Math.Clamp(reach, 1, MaxThrowReach);
         Span<(Int3 Cell, int Score)> spots = stackalloc (Int3, int)[2 * MaxThrowReach];
+
+        Int3? In(Int3 column) => Materials.LandingOf(column.X, column.Z, ThrowTop(from, thrower, column), mat, amount);
+
+        if (chosen is { } kept)
+        {
+            int r = Math.Abs(kept.X - from.X) + Math.Abs(kept.Z - from.Z);
+            foreach (var (sx, sz) in stackalloc[] { (dz, dx), (-dz, -dx), (dx, dz) })
+                if (r >= 1 && r <= reach && kept.X == from.X + sx * r && kept.Z == from.Z + sz * r
+                    && Landing(from, sx, sz, r) is { } column && In(column) is { } still)
+                    return still;
+        }
 
         // Sideways first, then ahead; within each, lowest pile first.
         for (int pass = 0; pass < 2; pass++)
@@ -379,11 +401,19 @@ public sealed partial class Simulation
             {
                 // A scoop can be heaved onto a bank up to two cells above where it was dug,
                 // but never through a ceiling onto the floor above.
-                var c = spots[i].Cell;
-                if (Materials.Deposit(c.X, c.Z, ThrowTop(from, thrower, c), mat, amount)) return true;
+                if (In(spots[i].Cell) is { } landing) return landing;
             }
         }
-        return false;
+        return null;
+    }
+
+    /// <summary>The landing cell of the scoop an agent is taking, or null if it holds nothing or cannot be put anywhere.</summary>
+    private Int3? AimScoop(Agent agent, WorkOrder job)
+    {
+        var from = job.Target.Cell;
+        if (!HoldsGranular(from)) return null;
+        var (mat, amt) = World.GetFill(from);
+        return AimScoop(from, agent.Cell, mat, Math.Min(amt, agent.ShovelSize), agent.ThrowReach, job.EffectCell);
     }
 
     /// <summary>
