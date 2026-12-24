@@ -33,7 +33,7 @@ public sealed class Pointer
     /// <summary>The things that can be pointed at, or null for none.</summary>
     public EntityView? Things { get; set; }
 
-    /// <summary>Which of the things matter. To point at another is to point at the ground there. Null for all.</summary>
+    /// <summary>Which of the things matter. To point at another is to point at who or what is there otherwise. Null for all.</summary>
     public Func<Entity, bool>? Matters { get; set; }
 
     /// <summary>How near to a figure one may point and still mean it, in metres.</summary>
@@ -80,11 +80,10 @@ public sealed class Pointer
 
         float personAt = float.PositiveInfinity;
         if (people) Person = FindPerson(out personAt);
-        if (!things || Things?.Pick(From, Along, out float thingAt, Reach) is not { } thing) return;
+        if (!things || Things?.Pick(From, Along, out float thingAt, Reach) is not { } thing || Matters?.Invoke(thing) == false) return;
         // Somebody behind a chest or a shut door is not meant, and neither is the door behind somebody.
         if (Person != null && personAt - AgentView.Radius < thingAt) return;
-        Person = null;
-        if (Matters?.Invoke(thing) != false) Thing = thing;
+        (Person, Thing) = (null, thing);
     }
 
     /// <summary>Points at nothing.</summary>
