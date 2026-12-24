@@ -629,7 +629,7 @@ internal sealed class ScenarioReader(Scenario s)
                 return StateOf(e, "state", where) is { } state ? TriggerAction.Objective(target, state) : null;
             case "progress": return TriggerAction.Progress(target, Int(e, "by", where) ?? 1);
             case "stage": return target == "next" ? TriggerAction.NextStage() : TriggerAction.GoToStage(target);
-            case "tag" or "untag" when Scenario.NameProblem(target, "tag") is { } problem: Err(where, problem); return null;
+            case "tag" or "untag" when (Scenario.NameProblem(target, "tag") ?? Scenario.BuiltInTagProblem(target)) is { } problem: Err(where, problem); return null;
             case "tag": return TriggerAction.Tag(target);
             case "untag": return TriggerAction.Untag(target);
             case "call": return TriggerAction.Call(target, Str(e, "arg", where));
