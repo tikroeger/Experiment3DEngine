@@ -355,4 +355,92 @@ public class QuietStepTests
         Assert.Equal(2 * 1001, told);
         Assert.Equal(45, w.GetFill(new(1000, 2, 0)).Amt);
     }
+
+    /// <summary>A box that is filled and a fragment that is stamped into a running world.</summary>
+    [Theory]
+    [InlineData("box")]
+    [InlineData("stamp")]
+    public void ABoxOrAStampIsWholeBeforeAnybodyHearsOfIt(string what)
+    {
+        const string hut = """
+            level 1
+            size 3 1 2
+            legend
+            # = solid stone
+            - | = wall brick
+            end
+            plan 0
+            +-+
+             # .
+            end
+            zone room 0,0,0..1,0,0
+            zone yard 0,0,1..1,0,1
+            marker post 2,0,1
+            marker gate 0,0,1
+            route rounds @post 0,0,1
+            route walk @gate 0,0,0
+
+            """;
+        const string field = """
+            level 1
+            size 12 6 12
+
+            """;
+        static Sim.Levels.Level Read(string text) => Sim.Levels.LevelReader.Read(text.Replace("\r\n", "\n"));
+        byte[] file = Saved(new World(MaterialTable.CreateDefault()) { AmbientTemperature = 3 });
+
+        void Change(Sim.Levels.Level level)
+        {
+            if (what == "box") level.World.SetSolidBox(new(2, 1, 2), new(4, 2, 4), level.World.Materials.Id("stone"));
+            else level.Stamp(Read(hut), new(5, 1, 5));
+        }
+        Sim.Levels.Level Start(Action<World, bool> heard)
+        {
+            var level = Read(field);
+            var w = level.World;
+            w.Changed += _ => heard(w, true);
+            w.Zones.Changed += _ => heard(w, false);
+            w.Markers.Changed += _ => heard(w, false);
+            w.Routes.Changed += _ => heard(w, false);
+            return level;
+        }
+        static string Cells(World w)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int y = 0; y < 6; y++)
+            for (int z = 0; z < 12; z++)
+            for (int x = 0; x < 12; x++)
+            {
+                var p = new Int3(x, y, z);
+                text.Append($"{w.GetSolid(p)} {w.GetFace(p, Axis.X)} {w.GetFace(p, Axis.Y)} {w.GetFace(p, Axis.Z)},");
+            }
+            return text.ToString();
+        }
+
+        int events = 0;
+        var plain = Start((_, _) => events++);
+        Change(plain);
+        string done = Cells(plain.World);
+        Assert.True(events > 5, $"{events}");
+
+        // A save in every event has all the cells.
+        var saving = Start((w, _) => Assert.Equal(done, Cells(Loaded(Saved(w)))));
+        Change(saving);
+        Assert.Equal(done, Cells(saving.World));
+
+        for (int k = 0; k < events; k++)
+        {
+            // A file loaded in any of them is left as it is.
+            int heard = 0;
+            var loading = Start((w, _) => { if (heard++ == k) WorldSerializer.LoadInto(w, new MemoryStream(file)); });
+            Change(loading);
+            Assert.True(file.AsSpan().SequenceEqual(Saved(loading.World)), $"loaded in event {k} of {events}");
+
+            // One that fails costs none of the cells.
+            heard = 0;
+            var failing = Start((_, _) => { if (heard++ == k) throw new FormatException("game bug"); });
+            Assert.Throws<FormatException>(() => Change(failing));
+            Assert.Equal(done, Cells(failing.World));
+        }
+    }
 }
