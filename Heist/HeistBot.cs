@@ -113,20 +113,9 @@ public sealed class HeistBot
         var at = who.Agent.Cell;
         // Two may be sent to one place: beside it will do.
         if (at == goal || (at.Y == y && Math.Abs(at.X - x) + Math.Abs(at.Z - z) == 1 && game.Sim.OccupantOf(goal) is { } other && other != who.Agent)) return true;
-        GoTowards(game, who.Agent, goal);
+        game.Sim.OrderMove(who.Agent, goal); // by turns: as far as the points last
         return false;
     };
-
-    private static void GoTowards(HeistGame game, Agent agent, Int3 goal)
-    {
-        var sim = game.Sim;
-        if (sim.OrderMove(agent, goal) || sim.Mode != TimeMode.TurnBased) return;
-        // Farther than one turn: as far along the way as the points last.
-        if (Nav.FindPath(game.World, agent.Cell, goal, mover: agent) is not { } path) return;
-        var reach = sim.ReachableCells(agent);
-        for (int i = path.Count - 1; i > 0; i--)
-            if (reach.ContainsKey(path[i]) && sim.OrderMove(agent, path[i])) return;
-    }
 
     public static Step Wait(Func<HeistGame, bool> until) => (game, _) => until(game);
 
@@ -143,7 +132,7 @@ public sealed class HeistBot
         if (done(game, thing)) return true;
         if (!game.Sim.OrderInteract(who.Agent, thing, verb) && game.Sim.Mode == TimeMode.TurnBased)
             foreach (var spot in game.Sim.InteractionSpots(thing))
-                if (Nav.IsStandable(game.World, spot)) { GoTowards(game, who.Agent, spot); break; }
+                if (Nav.IsStandable(game.World, spot)) { game.Sim.OrderMove(who.Agent, spot); break; }
         return false;
     };
 
@@ -172,7 +161,7 @@ public sealed class HeistBot
     /// <summary>Back to the van, and stays there: the last step of every plan.</summary>
     private static Step Home => (game, who) =>
     {
-        if (!game.AtVan(who)) GoTowards(game, who.Agent, new Int3(8, 1, 4 + who.Index));
+        if (!game.AtVan(who)) game.Sim.OrderMove(who.Agent, new Int3(8, 1, 4 + who.Index));
         return false;
     };
 
