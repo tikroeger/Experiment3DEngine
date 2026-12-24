@@ -48,6 +48,8 @@ public abstract class SnowLevel
     public virtual string Hint => "";
     /// <summary>The clients take turns on weekdays, in this order.</summary>
     public abstract IReadOnlyList<JobSite> Jobs { get; }
+    /// <summary>The clients who can be seen; an office has nobody standing around.</summary>
+    public abstract IReadOnlyList<Neighbour> Neighbours { get; }
 
     /// <summary>The day after which the family moves to the next level, if there is one.</summary>
     public virtual int LastDay => int.MaxValue;
