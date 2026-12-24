@@ -30,7 +30,7 @@ public sealed partial class Simulation
 
     public TimeMode Mode { get; private set; } = TimeMode.RealTime;
 
-    /// <summary>Counts rounds since turn-based mode was entered, starting at 1.</summary>
+    /// <summary>Counts rounds since turn-based mode was entered, starting at 1; 0 in real time.</summary>
     public int Round { get; private set; }
 
     /// <summary>The agents of this round in the order they act.</summary>
@@ -119,6 +119,7 @@ public sealed partial class Simulation
         Mode = TimeMode.RealTime;
         _order.Clear();
         _turnIndex = 0;
+        Round = 0;
         foreach (var agent in _agents)
         {
             agent.StepCosts = null;

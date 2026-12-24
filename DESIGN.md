@@ -152,6 +152,18 @@ One model serves both modes: **every action costs time units.**
 
 This also gives pause and fast-forward for free, which the builder games want.
 
+### As built (first version)
+
+`Simulation.Mode` is `RealTime` (default, unchanged) or `TurnBased`; `EnterTurnMode()` / `LeaveTurnMode()` switch, and `ModeChanged`, `RoundStarted`, `TurnStarted`, `TurnEnded` let a UI follow along. The rules live in `Sim/Simulation.Turns.cs`.
+
+- **Rounds and turns.** A round gives each agent one turn, ordered by `Agent.Initiative` (highest first), then by creation. `EndTurn()` passes on; after the last agent a new round starts. Only `ActiveAgent` accepts orders.
+- **Action points** stand in for time units for now. Each agent gets `MaxActionPoints` (default 12) at the start of a round. A step costs `Nav.StepPoints`: 2 orthogonal, 3 diagonal, multiplied by `Nav.MoveCost` of the cell entered and rounded — so 12 points are six clear steps, and snow at 100/255 doubles the price. A scoop costs `ShovelActionPoints` (default 4).
+- **Orders are priced when given** and cut down to what can be paid for: a move stops on the last affordable cell, a shovelling job stops when the next scoop is too dear. Points come off as each step or scoop happens. Unfinished orders are not carried into the next round.
+- **One agent per cell.** A move may pass through other agents but never ends on a cell one holds (where it stands, or where it is about to stop). Entering turn-based mode lets agents finish the step they are on and walks overlapping ones apart, free of charge. Real time still lets agents overlap in transit.
+- **Motion is still continuous.** `Step()` runs every frame in both modes and the acting agent walks exactly as in real time; nobody is ever left between cells when a turn ends.
+- **The world waits while the player thinks.** Snow, sand, water and weather advance only on ticks during which somebody is acting (`ActionInProgress`), plus `RoundSettleSteps` material steps (default 10, one second) between rounds. This departs from "everyone advances by the time spent" above: it is simpler, and idle ticks change nothing, so the outcome depends only on the orders given.
+- **For the UI:** `ReachableCells(agent)` gives every cell the agent can end on with its remaining points and the cost of each; `PathCost(agent, goal)` gives the price of a route regardless of what is left.
+
 ## 9. Navigation
 
 The grid is the source of truth for movement. Godot's navigation mesh is not used, because the world changes constantly.
