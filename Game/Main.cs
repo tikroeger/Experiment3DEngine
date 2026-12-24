@@ -77,6 +77,7 @@ public partial class Main : Node3D
         InitAir();
         InitEntities();
         InitTurns(layer);
+        InitFireIce();
 
         ApplyCommandLine();
     }
@@ -114,7 +115,7 @@ public partial class Main : Node3D
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
-            if (ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value)) continue;
+            if (ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value) || ApplyFireIceArgument(arg, value)) continue;
             if (arg.StartsWith("--shot=")) _shotPath = value;
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--edit") _mode = Mode.Edit;
@@ -163,6 +164,7 @@ public partial class Main : Node3D
         UpdateAir(delta);
         UpdateEntities();
         UpdateTurns();
+        UpdateFireIce();
         UpdateHud();
 
         foreach (var view in _agentViews) view.Visible = !_view.IsHidden(view.Agent.Cell) && IsShown(view.Agent);
@@ -190,7 +192,7 @@ public partial class Main : Node3D
         {
             int number = key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9 ? (int)(key.Keycode - Key.Key1) + 1 : 0;
             if (key.Keycode == Key.Key0 && _mode == Mode.Edit) number = 10;
-            if (EntityKey(key, number) || TurnKey(key)) return;
+            if (FireIceKey(key, number) || EntityKey(key, number) || TurnKey(key)) return;
             if (key.Keycode == Key.Tab && !key.Echo) _mode = _mode == Mode.Play ? Mode.Edit : Mode.Play;
             else if (key.Keycode == Key.L && !key.Echo) _look.Look = _look.Look.Next();
             else if (key.Keycode == Key.F5 && !key.Echo) Save();
@@ -297,7 +299,7 @@ public partial class Main : Node3D
 
     private void Place()
     {
-        if (PlaceEntity() || PlaceAir()) return;
+        if (PlaceFireIce() || PlaceEntity() || PlaceAir()) return;
         if (_hover is not { } hit) return;
         var def = _world.Materials[_material];
         var target = hit.OpenCell;
@@ -353,7 +355,7 @@ public partial class Main : Node3D
 
     private void Remove()
     {
-        if (RemoveEntity() || RemoveAir()) return;
+        if (RemoveFireIce() || RemoveEntity() || RemoveAir()) return;
         if (_hover is not { } hit) return;
         if (hit.IsFace)
         {
@@ -476,6 +478,7 @@ public partial class Main : Node3D
                 "1–3 select one · G select all · Space centre · N: snowfall on/off · V: indoor walls low/full\n" +
                 $"{PlayEntityHud()}\n" +
                 $"{PlayTurnHud()}\n" +
+                $"{PlayFireIceHud()}\n" +
                 $"{camera}\n" +
                 "Tab: edit mode";
             return;
@@ -495,6 +498,7 @@ public partial class Main : Node3D
             "Left click place (hold for gas) · Right click remove · 1–9, 0 material · T tool (block, slab, wall, floor) · [ ] cut level · F5 save · F9 load\n" +
             "H heat source tool · , . its temperature · O heat overlay on/off\n" +
             $"{EditEntityHud()}\n" +
+            $"{EditFireIceHud()}\n" +
             $"{camera}\n" +
             "Tab: play mode";
     }

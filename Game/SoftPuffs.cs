@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+/// <summary>
+/// Small clouds that rise, spread and fade: steam, smoke, ash, spray. They are soft discs lit by the scene, all drawn in one
+/// go, and cost nothing while there are none. For the lasting smoke and steam of the simulation there is <see cref="GasView"/>.
+/// </summary>
+public sealed partial class SoftPuffs : Node3D
+{
+    private const string PuffShader = """
+        shader_type spatial;
+        render_mode skip_vertex_transform, shadows_disabled, depth_draw_never, specular_disabled, diffuse_lambert_wrap;
+        uniform float now;
+        varying float shown;
+        varying vec2 disc;
+
+        // INSTANCE_CUSTOM: when it came, seconds it lasts, metres it rises, a number of its own.
+        void vertex() {
+            float life = clamp((now - INSTANCE_CUSTOM.x) / INSTANCE_CUSTOM.y, 0.0, 1.0), seed = INSTANCE_CUSTOM.w;
+            float size = length(MODEL_MATRIX[0].xyz) * (0.35 + 0.65 * sqrt(life));
+            vec3 at = MODEL_MATRIX[3].xyz;
+            at.y += INSTANCE_CUSTOM.z * (1.0 - (1.0 - life) * (1.0 - life));
+            at.xz += 0.25 * life * vec2(sin(seed * 40.0 + life * 3.0), cos(seed * 57.0 + life * 2.6));
+            shown = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.35, 1.0, life));
+            disc = VERTEX.xy * 2.0;
+            // A little towards the viewer, so that the ground does not cut it off.
+            VERTEX = (VIEW_MATRIX * vec4(at, 1.0)).xyz + vec3(VERTEX.xy * 2.0 * size, 0.3);
+            NORMAL = vec3(0.0, 0.0, 1.0);
+        }
+        void fragment() {
+            float r = length(disc);
+            if (r >= 1.0) discard;
+            NORMAL = normalize(vec3(disc * 0.8, 1.0 - 0.5 * r));
+            ALBEDO = COLOR.rgb;
+            ALPHA = COLOR.a * shown * (1.0 - r * r) * (1.0 - 0.4 * r);
+        }
+        """;
+
+    private const int Floats = 20;
+    private static Shader? _code;
+    private static readonly StringName PNow = "now";
+
+    private readonly ShaderMaterial _paint = new() { Shader = _code ??= new Shader { Code = PuffShader }, RenderPriority = 1 };
+    private readonly MultiMesh _multi = new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true };
+    private readonly MultiMeshInstance3D _node = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+    private readonly List<(float End, float[] Data, Vector3 At)> _puffs = new();
+    private float[] _buffer = Array.Empty<float>();
+    private float _now;
+    private int _made;
+    private bool _dirty;
+
+    public static SoftPuffs Create(int most)
+    {
+        var puffs = new SoftPuffs { Name = "Puffs", Most = most };
+        puffs._multi.Mesh = new QuadMesh { Size = Vector2.One, Material = puffs._paint };
+        puffs._node.Multimesh = puffs._multi;
+        puffs.AddChild(puffs._node);
+        IsoCamera.IgnoreHeight(puffs);
+        return puffs;
+    }
+
+    /// <summary>When there are as many as this, no more are added until some have gone.</summary>
+    public int Most { get; set; }
+    public int Count => _puffs.Count;
+
+    /// <param name="radius">Metres, when it has spread.</param>
+    /// <param name="rise">Metres it goes up in its time.</param>
+    public void Add(Vector3 at, Color color, float radius, float rise, float seconds, float delay = 0)
+    {
+        if (_puffs.Count >= Most) return;
+        if (_puffs.Count == 0) _now = 0; // starts anew, so that it stays precise
+        color = color.SrgbToLinear();
+        float seed = _made++ * 0.618034f % 1;
+        _puffs.Add((_now + delay + seconds, new[]
+        {
+            radius, 0, 0, at.X, 0, radius, 0, at.Y, 0, 0, radius, at.Z,
+            color.R, color.G, color.B, color.A, _now + delay, seconds, rise, seed,
+        }, at));
+        _dirty = true;
+    }
+
+    public void Clear()
+    {
+        _puffs.Clear();
+        _node.Visible = false;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_puffs.Count == 0) return;
+        _now += (float)delta;
+        _dirty |= _puffs.RemoveAll(p => p.End <= _now) > 0;
+        _node.Visible = _puffs.Count > 0;
+        if (!_node.Visible) return;
+        _paint.SetShaderParameter(PNow, _now);
+        if (!_dirty) return;
+        _dirty = false;
+
+        if (_multi.InstanceCount < _puffs.Count)
+        {
+            _multi.InstanceCount = (_puffs.Count + 31) & ~31;
+            _buffer = new float[_multi.InstanceCount * Floats];
+        }
+        Vector3 low = _puffs[0].At, high = low;
+        for (int i = 0; i < _puffs.Count; i++)
+        {
+            _puffs[i].Data.CopyTo(_buffer, i * Floats);
+            low = low.Min(_puffs[i].At);
+            high = high.Max(_puffs[i].At);
+        }
+        _multi.Buffer = _buffer;
+        _multi.VisibleInstanceCount = _puffs.Count;
+        _node.CustomAabb = new Aabb(low, high - low).Grow(4);
+    }
+}

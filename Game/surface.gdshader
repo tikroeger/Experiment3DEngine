@@ -1,0 +1,80 @@
+shader_type spatial;
+// What blocks, walls, floors and fill are drawn with: the colour of the vertices, and a grain for materials that
+// have one. The meshes hold no material, only its colour, so a grain is found by the colour. See SurfaceLook.cs.
+render_mode diffuse_burley, specular_schlick_ggx;
+
+const int MOST = 4;
+uniform int grains = 0;
+uniform vec3 grain_colour[MOST];   // as in the vertices, scaled to a highest part of 1
+uniform vec3 grain_dark[MOST] : source_color;
+uniform vec3 grain_light[MOST] : source_color;
+uniform vec4 grain_shape[MOST];    // lumps per metre, strength, pebbles, unevenness
+
+varying vec3 at;
+varying vec3 up;
+
+vec3 linear(vec3 c) { return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045))); }
+
+float hash(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+float noise(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 low = vec4(hash(i), hash(i + vec3(1, 0, 0)), hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)));
+	vec4 high = vec4(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)));
+	vec4 m = mix(low, high, f.z);
+	return mix(mix(m.x, m.y, f.x), mix(m.z, m.w, f.x), f.y);
+}
+
+// Rounded lumps: x the distance to the edge of the lump, y a number for it.
+vec2 lumps(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	float first = 8.0, second = 8.0, which = 0.0;
+	for (int z = -1; z <= 1; z++)
+	for (int y = -1; y <= 1; y++)
+	for (int x = -1; x <= 1; x++) {
+		vec3 g = vec3(float(x), float(y), float(z)), h = i + g;
+		vec3 r = g + vec3(hash(h), hash(h + 17.0), hash(h + 43.0)) - f;
+		float d = dot(r, r);
+		if (d < first) { second = first; first = d; which = hash(h + 71.0); }
+		else if (d < second) second = d;
+	}
+	return vec2(sqrt(second) - sqrt(first), which);
+}
+
+void vertex() {
+	at = VERTEX;
+	up = NORMAL;
+}
+
+void fragment() {
+	ALBEDO = linear(COLOR.rgb);
+	ROUGHNESS = 0.9;
+	float most = max(COLOR.r, max(COLOR.g, COLOR.b));
+	vec3 tone = COLOR.rgb / max(most, 0.001);
+	for (int i = 0; i < grains; i++) {
+		if (distance(tone, grain_colour[i]) > 0.012) continue;
+		vec4 shape = grain_shape[i];
+		float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+		float fine = shape.y * (1.0 - smoothstep(0.02, 0.09, pixel)); // no glitter when zoomed out
+		// Broad patches, as damp and dry ground, then crumbs, then a few pale pebbles.
+		float broad = noise(at * vec3(0.55, 0.8, 0.55)) * 0.65 + noise(at * 1.7 + 5.0) * 0.35;
+		vec2 crumb = lumps(at * shape.x + 0.6 * noise(at * 3.0));
+		vec3 c = mix(grain_dark[i], grain_light[i], smoothstep(0.25, 0.75, broad));
+		vec3 own = mix(ALBEDO, c, shape.w);
+		own *= mix(1.0, 0.80 + 0.34 * crumb.y, fine);
+		own *= mix(1.0, smoothstep(-0.10, 0.22, crumb.x), 0.42 * fine);
+		vec2 stone = lumps(at * 2.3 + 40.0);
+		float pebble = step(1.0 - shape.z, stone.y) * smoothstep(0.30, 0.36, stone.x);
+		own = mix(own, grain_light[i] * 1.45, pebble * fine * 0.8);
+		// Side faces are cut earth: darker, in soft layers.
+		float side = 1.0 - smoothstep(0.3, 0.7, abs(up.y));
+		own *= 1.0 - side * fine * 0.16 * noise(vec3(at.x * 0.4, at.y * 5.0, at.z * 0.4));
+		ALBEDO = own;
+		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (vec3(crumb.y - 0.5, 0.0, fract(crumb.y * 7.0) - 0.5) * 0.35 * fine));
+		break;
+	}
+}
