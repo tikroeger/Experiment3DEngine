@@ -646,6 +646,37 @@ public class MovingHouseTests
         Assert.Equal(next.Level.Bed, next.Dad.Cell);
         Assert.False(next.MovesTonight);
     }
+
+}
+
+public class MovingHouseWithGadgetsTests
+{
+    [Fact]
+    public void GadgetsAndBrokenPromisesComeAlongToo()
+    {
+        var game = new SnowDayGame();
+        while (!game.MovesTonight || game.Phase != Phase.DayEnd)
+        {
+            if (game.Day == 14) // a promise on the last Sunday, not kept
+            {
+                Assert.True(game.Board.Accept(game.Board.Jobs.Single(j => j.Client == "Post office")));
+                Assert.True(game.CallItADay());
+                break;
+            }
+            Home.PlayMorning(game, jobs: true);
+            while (game.Buy(Upgrade.Blower) || game.HasBlower && (game.Buy(Upgrade.Fuel) || game.Buy(Upgrade.Boots))) { }
+            game.GoOn();
+        }
+        var next = game.GoOn();
+        Assert.IsType<CornerHouse>(next.Level);
+        Assert.True(next.HasBlower && next.Fuel > 0 && next.BootsLevel > 0, "the test should have bought these");
+        Assert.Equal((game.HasBlower, game.Fuel, game.BootsLevel), (next.HasBlower, next.Fuel, next.BootsLevel));
+
+        // The post office is let down on day 14 and asks nothing for three days, here too.
+        Job Ask() => new() { Client = "Post office", Task = "", Pay = 1, Place = [next.Level.BusStop], IsCellDone = _ => false };
+        Assert.False(next.Board.Offer(Ask(), 16));
+        Assert.True(next.Board.Offer(Ask(), 18));
+    }
 }
 
 public abstract class CornerHousePlaythrough

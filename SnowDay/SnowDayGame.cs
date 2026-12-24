@@ -131,6 +131,7 @@ public sealed class SnowDayGame
         Salt = before?.Salt ?? 0;
         HasBlower = before?.HasBlower ?? false;
         Fuel = before?.Fuel ?? 0;
+        Board = new JobBoard(before?.Board);
         World = Level.Create();
         _snow = World.Materials.Id("snow");
         Sim = new Simulation(World)
@@ -153,7 +154,7 @@ public sealed class SnowDayGame
     public World World { get; }
     public Simulation Sim { get; }
     public Agent Dad { get; }
-    public JobBoard Board { get; } = new();
+    public JobBoard Board { get; }
 
     public Phase Phase { get; private set; }
     public int Day { get; private set; }
@@ -391,7 +392,7 @@ public sealed class SnowDayGame
 
     /// <summary>
     /// Ends the day screen and returns the game to go on with: this one, or a new one in the
-    /// next level if the family moves tonight. Money and tools come along.
+    /// next level if the family moves tonight. Money, tools and broken promises come along.
     /// </summary>
     public SnowDayGame GoOn()
     {
