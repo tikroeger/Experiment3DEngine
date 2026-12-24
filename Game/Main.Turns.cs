@@ -189,8 +189,8 @@ public partial class Main
                 if (_turnView.Waiting != null) _sim.EndTurn();
                 return true;
             case Key.U:
-                if (PickAgent() is { } picked && !IsOurs(picked.Agent)) _sim.Despawn(picked.Agent);
-                else if (MoveTarget() is { } cell && _sim.OccupantOf(cell) == null) PlaceGuard(RoundFrom(cell));
+                if (_pointer.Person is { } picked && !IsOurs(picked.Agent)) _sim.Despawn(picked.Agent);
+                else if (_pointer.Standing() is { } cell && _sim.OccupantOf(cell) == null) PlaceGuard(RoundFrom(cell));
                 else _status = "No room for a guard there";
                 return true;
             case Key.C:
@@ -212,7 +212,7 @@ public partial class Main
         if (!left || _sim.Mode != TimeMode.TurnBased) return false;
         if (UseEntity()) return true;
         if (_turnView.Waiting is not { } agent) _status = "Wait for your turn";
-        else if (_turnView.Route == null) _status = (_pointAt ?? MoveTarget()) is { } cell && !_fogView.Knows(cell) ? "Nobody has seen that place yet" : "No way there";
+        else if (_turnView.Route == null) _status = (_pointAt ?? _pointer.Standing()) is { } cell && !_fogView.Knows(cell) ? "Nobody has seen that place yet" : "No way there";
         else _status = _turnView.GoThere() ? "" : $"{agent.Name} has too few points left (Enter ends the turn)";
         return true;
     }
@@ -278,10 +278,8 @@ public partial class Main
         var fog = _look.Look.Name == Look.Night.Name ? NightFog : DayFog;
         if (_fogView.Style != fog) _fogView.Style = fog;
 
-        bool pointing = _mode == Mode.Play && (_shotPath == null || _mouseAt != null) && _pointed == null && !_verbMenu.Visible;
-        _turnView.PointAt(_pointAt ?? (pointing ? MoveTarget() : null));
-        if (_sim.Mode == TimeMode.TurnBased && _mode == Mode.Play) _cursor.Visible = false; // the route shows it
-        _sightView.Hovered = _sightView.Cones == ConeMode.Hovered && PickAgent() is { } picked ? picked.Agent : null;
+        _turnView.PointAt(_pointAt ?? (_mode == Mode.Play && _pointer.OnGround ? _pointer.Standing() : null));
+        _sightView.Hovered = _sightView.Cones == ConeMode.Hovered && _pointer.Person is { } picked ? picked.Agent : null;
 
         if (!_measure || _frames < 60) return;
         Measure("turn view", _turnView.LastFrameMs);
