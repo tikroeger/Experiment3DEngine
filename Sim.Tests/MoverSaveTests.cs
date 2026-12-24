@@ -305,6 +305,62 @@ public class MoverSaveTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Movers and what falls have had their share of a tick when the world moves, so a save in an
+    /// event of the world's step, with systems still to come, goes on exactly as the game it is of.
+    /// </summary>
+    [Fact]
+    public void ASaveInAnEventOfTheWorldsStepGoesOnExactly()
+    {
+        var saves = new List<(long Tick, string Kind, byte[] File)>();
+        int n = 0;
+        bool worldMoves = false;
+        var sim = BusyWithFireAndIce(null);
+        void Check(string kind)
+        {
+            if (!worldMoves || n++ != sim.Tick / 6 % 5) return; // now the first event of the step, now a later one
+            saves.Add((sim.Tick, kind, Save(sim)));
+        }
+        sim.AddSystem("mark", StepPhase.AfterAgents, int.MaxValue, _ => { worldMoves = true; n = 0; });
+        sim.World.Changed += _ => Check("changed");
+        sim.World.Entities.Moved += _ => Check("moved");
+        sim.World.Entities.Removed += _ => Check("removed");
+        sim.Fire.Ignited += _ => Check("lit");
+        var later = new Dictionary<long, byte[]>();
+        void Go(Simulation s)
+        {
+            if (s == sim) worldMoves = false;
+            // (Not right after such a save: the systems that are still due would run after it, not before.)
+            if (s.Tick % 8 == 0 && s.Tick % 6 != 0) Kindle(s, new Random((int)s.Tick));
+            Script(s);
+            s.Step();
+        }
+        while (sim.Tick < 600)
+        {
+            Go(sim);
+            later[sim.Tick] = Save(sim);
+        }
+        output.WriteLine($"{saves.Count} saves: " + string.Join(", ", saves.GroupBy(x => x.Kind).Select(g => $"{g.Key} {g.Count()}")));
+        Assert.True(saves.Count > 20, $"{saves.Count}");
+        foreach (var (tick, kind, file) in saves)
+        {
+            var again = new Simulation(FloorOfFireAndIce());
+            SetUp(again);
+            WorldSerializer.LoadInto(again.World, new MemoryStream(file));
+            Assert.Equal(tick, again.Tick);
+            for (int i = 0; i < 25 && again.Tick < 600; i++)
+            {
+                Go(again);
+                if (later[again.Tick].AsSpan().SequenceEqual(Save(again))) continue;
+                var there = new Simulation(FloorOfFireAndIce());
+                WorldSerializer.LoadInto(there.World, new MemoryStream(later[again.Tick]));
+                string difference = Difference(there, again);
+                if (i < 6 && difference is "in fire; cells: same" or "in ice; cells: same" or "in fire, ice; cells: same") continue; // these tell what they still have to in their next step
+                Assert.Fail($"saved at {kind} in tick {tick}, another way by {again.Tick}: {difference}");
+            }
+        }
+    }
+
     /// <summary>A handler that throws loses nothing but its own turn: all is told once, in order, and the world stays whole.</summary>
     [Fact]
     public void AHandlerMayThrow()
@@ -624,6 +680,14 @@ public class MoverSaveTests(ITestOutputHelper output)
         sim.World.Entities.Moved += e => { if (e.Id % 4 == 0) Maybe(10); };
     }
 
+    private static string Difference(Simulation one, Simulation two)
+    {
+        var (a, b) = (one.World.CollectState(), two.World.CollectState());
+        var blocks = a.Concat(b).Select(k => k.Key).Distinct().Where(k =>
+            !a.Where(x => x.Key == k).SelectMany(x => x.Bytes).SequenceEqual(b.Where(x => x.Key == k).SelectMany(x => x.Bytes)));
+        return $"in {string.Join(", ", blocks)}; cells: {LevelSupport.FirstDifference(one.World, two.World) ?? "same"}";
+    }
+
     private static Func<World> Empty(Simulation sim) => sim.World.Materials.CanFreeze ? () => FloorOfFireAndIce() : () => Floor(1);
 
     private static int HashCode(int a, long b, int c) => unchecked((int)((a * 73856093L) ^ (b * 19349663L) ^ (c * 83492791L)));
@@ -745,10 +809,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             for (; one.Tick < end; Turn(one), Turn(two))
             {
                 if (one.Tick == two.Tick && Save(one).AsSpan().SequenceEqual(Save(two))) continue;
-                var (a, b) = (one.World.CollectState(), two.World.CollectState());
-                var blocks = a.Concat(b).Select(k => k.Key).Distinct().Where(k =>
-                    !a.Where(x => x.Key == k).SelectMany(x => x.Bytes).SequenceEqual(b.Where(x => x.Key == k).SelectMany(x => x.Bytes)));
-                return $"first seen before tick {one.Tick}/{two.Tick}, in {string.Join(", ", blocks)}; cells: {LevelSupport.FirstDifference(one.World, two.World) ?? "same"}";
+                return $"first seen before tick {one.Tick}/{two.Tick}, {Difference(one, two)}";
             }
             return "but not when nothing else is saved on the way";
         }
