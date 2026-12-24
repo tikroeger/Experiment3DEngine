@@ -65,16 +65,16 @@ void fragment() {
 		vec2 crumb = lumps(at * shape.x + 0.6 * noise(at * 3.0));
 		vec3 c = mix(grain_dark[i], grain_light[i], smoothstep(0.25, 0.75, broad));
 		vec3 own = mix(ALBEDO, c, shape.w);
-		own *= mix(1.0, 0.80 + 0.34 * crumb.y, fine);
-		own *= mix(1.0, smoothstep(-0.10, 0.22, crumb.x), 0.42 * fine);
+		own *= mix(1.0, 0.91 + 0.16 * crumb.y, fine);
+		own *= mix(1.0, smoothstep(-0.15, 0.30, crumb.x), 0.16 * fine);
 		vec2 stone = lumps(at * 2.3 + 40.0);
-		float pebble = step(1.0 - shape.z, stone.y) * smoothstep(0.30, 0.36, stone.x);
-		own = mix(own, grain_light[i] * 1.45, pebble * fine * 0.8);
+		float pebble = step(1.0 - shape.z, stone.y) * smoothstep(0.34, 0.42, stone.x);
+		own = mix(own, grain_light[i] * 1.25, pebble * fine * 0.7);
 		// Side faces are cut earth: darker, in soft layers.
 		float side = 1.0 - smoothstep(0.3, 0.7, abs(up.y));
 		own *= 1.0 - side * fine * 0.16 * noise(vec3(at.x * 0.4, at.y * 5.0, at.z * 0.4));
 		ALBEDO = own;
-		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (vec3(crumb.y - 0.5, 0.0, fract(crumb.y * 7.0) - 0.5) * 0.35 * fine));
+		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (vec3(crumb.y - 0.5, 0.0, fract(crumb.y * 7.0) - 0.5) * 0.16 * fine));
 		break;
 	}
 }
