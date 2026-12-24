@@ -658,15 +658,9 @@ public sealed partial class NpcBrain
     /// very close), with a clear line to its head or body, scaled by distance, by the light it
     /// stands in and by how easily it is seen (<see cref="Simulation.VisibilityOf"/>).
     /// </summary>
-    public double NoticeabilityOf(Agent other)
-    {
-        if (!other.Present) return 0; // nobody sees one who is not there
-        double n = NoticeabilityAt(other.X, other.Y, other.Z);
-        return n > 0 ? Seen(n, Sim.VisibilityOf(other)) : 0;
-    }
+    public double NoticeabilityOf(Agent other) => Sim.NoticeabilityOf(Agent, Senses, other);
 
-    /// <summary>Noticeability of anybody, made that of somebody who is seen more or less easily.</summary>
-    private static double Seen(double noticeability, double visibility) => Math.Min(noticeability * visibility, 1);
+    private static double Seen(double noticeability, double visibility) => Simulation.Seen(noticeability, visibility);
 
     /// <summary>
     /// How noticeable somebody standing in the middle of a cell would be to this NPC right
@@ -789,31 +783,8 @@ public sealed partial class NpcBrain
 
     private List<Int3>? _chunkScratch;
 
-    /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
-    private double NoticeabilityAt(double x, double y, double z, Agent? who = null, Int3 standing = default)
-    {
-        var cfg = Senses;
-        var me = Agent;
-        if (!me.Present) return 0; // taken out or gone: it watches nothing
-        var eye = Perception.EyePosition(me);
-        double dx = x - me.X, dy = y - me.Y, dz = z - me.Z;
-        double d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
-        double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;
-
-        var head = new Vec3d(x, y + Perception.EyeHeight, z);
-        if (!Perception.InViewCone(eye, me.Facing, fov, cfg.ViewRange, head)) return 0;
-        var seen = head;
-        if (!Perception.HasLineOfSight(World, eye, head))
-        {
-            seen = new Vec3d(x, y + 0.8, z);
-            if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
-        }
-        var map = Director.Light;
-        byte light = map == null ? (byte)255 : who == null ? map.LightAt(seen.Cell) : map.LightIfAt(seen.Cell, who, standing);
-        if (light < cfg.MinLight && d2 > cfg.ProximityRange * cfg.ProximityRange) return 0;
-        return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light, cfg.DarkNoticeability);
-    }
+    private double NoticeabilityAt(double x, double y, double z, Agent? who = null, Int3 standing = default) =>
+        Sim.NoticeabilityAt(Agent, Senses, x, y, z, who, standing);
 
     /// <summary>Looks around: updates what is known about every enemy. <paramref name="dt"/> is the time since the last look.</summary>
     internal void Sense(double dt)

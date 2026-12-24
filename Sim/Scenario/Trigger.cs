@@ -38,6 +38,9 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     public static TriggerSource Progress(string? objective = null) => new(ScenarioEventKind.Progress, objective);
     public static TriggerSource Stage(string? stage = null) => new(ScenarioEventKind.Stage, stage);
     public static TriggerSource Probe(string? probe = null) => new(ScenarioEventKind.Probe, probe);
+    /// <summary>What a watch (<see cref="Simulation.Sight"/>) waits for came into sight (Value 1) or went out of it (0).</summary>
+    public static TriggerSource Seen(string? watch = null) => new(ScenarioEventKind.Seen, watch);
+    public static TriggerSource SeenBecomes(string watch, bool seen) => new(ScenarioEventKind.Seen, watch, ValueTest.Becomes, seen ? 1 : 0);
     public static TriggerSource Outcome(string? outcome = null) => new(ScenarioEventKind.Outcome, outcome);
     /// <summary>A state value of an entity changed ("open", "on"), or what = "placement" or "removed". See <see cref="Scenario.HandleOf"/> for the name.</summary>
     public static TriggerSource Entity(string handle, string what) => new(ScenarioEventKind.Entity, handle + "." + what);
@@ -67,6 +70,7 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
         ScenarioEventKind.Objective or ScenarioEventKind.Progress => NameKind.Objective,
         ScenarioEventKind.Stage => NameKind.Stage,
         ScenarioEventKind.Probe => NameKind.Probe,
+        ScenarioEventKind.Seen => NameKind.Watch,
         _ => null,
     };
 }
@@ -75,7 +79,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity,
+    SetEntity, ToggleEntity, MoveEntity,
 }
 
 /// <summary>
@@ -128,6 +132,11 @@ public sealed class TriggerAction
     public static TriggerAction SetEntity(string handle, string key, string value) => new(ActionKind.SetEntity, handle) { Key = key, SetKind = StateKind.Text, Text = value };
     /// <summary>Flips a yes-or-no state value on every entity with the handle.</summary>
     public static TriggerAction ToggleEntity(string handle, string key) => new(ActionKind.ToggleEntity, handle) { Key = key };
+    /// <summary>
+    /// Puts the first entity of that name into the cell of a marker, turned as the marker says if it says so,
+    /// from wherever it is. Nothing happens if there is no room. For things that stand in cells.
+    /// </summary>
+    public static TriggerAction MoveEntity(string handle, string marker) => new(ActionKind.MoveEntity, handle) { Text = marker };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -159,6 +168,7 @@ public sealed class TriggerAction
                 s.ChangeEntitiesByRule(Target, Key!, SetKind == StateKind.Flag ? EntityValue.Of(Value != 0) : SetKind == StateKind.Counter ? EntityValue.Of((double)Value) : EntityValue.Of(Text ?? ""), toggle: false);
                 break;
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
+            case ActionKind.MoveEntity: s.MoveEntity(Target, Text!); break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -187,6 +197,8 @@ public sealed class TriggerAction
             case ActionKind.Raise: return Target.Length == 0 ? "an event needs a name" : null;
             case ActionKind.SetEntity: case ActionKind.ToggleEntity:
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
+            case ActionKind.MoveEntity:
+                return Target.Length == 0 ? "an entity needs a name" : names.Has(NameKind.Marker, Text ?? "") ? null : $"unknown marker '{Text}'";
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;

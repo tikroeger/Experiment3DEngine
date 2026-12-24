@@ -18,7 +18,9 @@ namespace Sim.Scenarios;
 /// enabled(trigger)</c>; <c>state(objective) progress(objective)</c> and
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
-/// <c>entity_value(entity, key)</c> read a state value of an entity; and any test a game registered, as <c>name()</c>
+/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>in_sight(watch)</c> says whether
+/// those who watch for something see it, <c>out_of_sight(watch)</c> for how many seconds nobody has, and
+/// <c>can_see(tag, entity)</c> whether anybody with a tag sees a thing right now; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
 /// </summary>
@@ -64,6 +66,7 @@ internal sealed class ConditionParser
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
         "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value",
+        "in_sight", "out_of_sight", "can_see",
     };
 
     public static bool IsReserved(string name) => Reserved.Contains(name);
@@ -380,6 +383,16 @@ internal sealed class ConditionParser
                 _names.UsesEntities();
                 if (name == "entity_is") return new Val(s => s.FindEntity(handle)?.Get(key).AsBool ?? false);
                 return new Val(s => (long)Math.Round(s.FindEntity(handle)?.Get(key).AsNumber ?? 0));
+            }
+            case "in_sight": { string w = One(NameKind.Watch, "watch"); return new Val(s => s.Sim.SightIfAny?.Find(w)?.Seen ?? false); }
+            case "out_of_sight": { string w = One(NameKind.Watch, "watch"); return new Val(s => (s.Sim.SightIfAny?.UnseenFor(w) ?? 0) / ScenarioClock.TicksPerSecond); }
+            case "can_see":
+            {
+                if (args.Count != 2) throw Fail("can_see() takes a tag of those who look and the name of a thing", at);
+                if (Scenario.NameProblem(args[0].Text, "tag") is { } bad) throw Fail(bad, args[0].At);
+                if (Scenario.NameProblem(args[1].Text, "thing") is { } wrong) throw Fail(wrong, args[1].At);
+                var (who, what) = (Viewers.Tagged(args[0].Text), SightTarget.Things(args[1].Text));
+                return new Val(s => s.Sim.Sight.AnyoneSees(who, what));
             }
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }
