@@ -126,6 +126,8 @@ public sealed partial class Scenario : INames
     private readonly List<byte> _rootDepth = new();
     // For each: the outside event it goes back to, and (for that one) what time passed inside time may still set off.
     private readonly List<int> _rootOrigin = new(), _rootTime = new();
+    // The moments that waits inside waits may still pass, per outside event (see MaxMomentsPerStep).
+    private readonly List<int> _rootMoments = new();
     private int _rootGeneration;
     private long _listenersFedStamp = -1, _listenersFed;
 
@@ -136,17 +138,27 @@ public sealed partial class Scenario : INames
     internal bool NoTimeLeft(long passed, long asked)
     {
         if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return false;
-        int depth = _rootDepth[_now.Root] + 1;
-        if (depth <= 1 || (depth <= MaxTimeDepth && _rootTime[_rootOrigin[_now.Root]] > 0)) return false;
+        int depth = _rootDepth[_now.Root] + 1, origin = _rootOrigin[_now.Root];
+        if (depth <= 1 || (depth <= MaxTimeDepth && _rootTime[origin] > 0 && _rootMoments[origin] > 0)) return false;
         TimeOverflow(passed, asked);
         return true;
     }
 
+    /// <summary>The clock passes one moment: inside what passed time set off, that counts against the cause.</summary>
+    internal void MomentPassed()
+    {
+        if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return;
+        if (_rootDepth[_now.Root] > 0) _rootMoments[_rootOrigin[_now.Root]]--;
+    }
+
+    // A rule waits in one of its actions (or conditions); whoever listens to Triggers.Fired is the game.
+    private bool ARuleActs => _phase == 3 && _cursor != null && _cursorAction != ActionAfter;
+
     private void TimeOverflow(long passed, long asked)
     {
         Overflows++;
-        string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
-        LastOverflow = $"{who} let time pass inside what passed time had set off, beyond {MaxTimeDepth} deep or {MaxEventsPerStep} events for one cause; {passed} of {asked} ticks passed";
+        string who = ARuleActs ? $"trigger '{_cursor!.Name}'" : _phase == 3 && _cursor != null ? $"a listener to trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+        LastOverflow = $"{who} let time pass inside what passed time had set off, beyond {MaxTimeDepth} deep, {MaxEventsPerStep} events or {MaxMomentsPerStep} moments for one cause; {passed} of {asked} ticks passed";
     }
 
     /// <summary>How deep time passed by a rule may set off rules that let time pass.</summary>
@@ -213,6 +225,12 @@ public sealed partial class Scenario : INames
     /// are not limited.
     /// </summary>
     public int MaxEventsPerStep { get; set; } = 1000;
+
+    /// <summary>
+    /// How many moments (points in time at which something may come due) all the waits inside
+    /// waits about one outside event may pass together. Not saved: set it like the rules.
+    /// </summary>
+    public int MaxMomentsPerStep { get; set; } = 100_000;
     /// <summary>Events dropped because rules ran over <see cref="MaxEventsPerStep"/>: a sign of rules that set each other off without end.</summary>
     public long Overflows { get; internal set; }
     /// <summary>Who ran over the limit the last time, and with what; null if it never happened. Not saved.</summary>
@@ -373,7 +391,7 @@ public sealed partial class Scenario : INames
         finally
         {
             _busy = false;
-            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear(); _rootGeneration++; if (!_loadPending) Zones.ForgetGone(); }
+            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear(); _rootMoments.Clear(); _rootGeneration++; if (!_loadPending) Zones.ForgetGone(); }
         }
         if (_holding == 0) Rethrow();
     }
@@ -444,13 +462,21 @@ public sealed partial class Scenario : INames
             // shorten a night's sleep. (By the rules alone, so that a game plays the same whoever else
             // listens. A wait of the game's own listeners is charged for everything: they hear everything.)
             // Never dropped here: the clock stops between two moments, so whatever has fired is also told.
-            bool byRule = _phase == 3 && _cursor != null;
-            if (depth > 1 && (!byRule || Triggers.AnyoneListensFor(e)) && _rootTime[origin] > 0) _rootTime[origin]--;
+            bool byRule = ARuleActs, heard = Triggers.AnyoneListensFor(e);
+            if (depth > 1 && (!byRule || heard) && _rootTime[origin] > 0) _rootTime[origin]--;
+            // A beat that nobody would be told of — no rule for it, no listener of the game, and objectives
+            // do not follow timers — has happened and is counted, but needs no place in the queue.
+            if (!heard && e.Kind == ScenarioEventKind.Timer && EventRaised == null && !Timers.Heard)
+            {
+                Version++;
+                return;
+            }
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
             _rootDepth.Add((byte)depth);
             _rootOrigin.Add(origin);
             _rootTime.Add(0);
+            _rootMoments.Add(0);
         }
         else if (caused)
         {
@@ -495,6 +521,7 @@ public sealed partial class Scenario : INames
             _rootDepth.Add(0);
             _rootOrigin.Add(root);
             _rootTime.Add(MaxEventsPerStep);
+            _rootMoments.Add(MaxMomentsPerStep);
         }
         _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
         // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)

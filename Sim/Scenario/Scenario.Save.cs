@@ -15,7 +15,7 @@ public sealed partial class Scenario
     public const string StateKey = "scenario";
     // 2: zones gone while an event about them waits, and what waits inside waits share.
     // 3: where agents were last seen goes by id. Before, there was one entry for every id from 0 on: agents could not leave.
-    internal const int StateVersion = 3;
+    internal const int StateVersion = 4;
     private const int MaxNameBytes = 4096;
 
     private sealed class Saved
@@ -36,7 +36,7 @@ public sealed partial class Scenario
         public readonly List<Waiting> Queue = new();
         public readonly List<int> Roots = new();
         public readonly List<byte> RootDepth = new();
-        public readonly List<int> RootOrigin = new(), RootTime = new();
+        public readonly List<int> RootOrigin = new(), RootTime = new(), RootMoments = new();
     }
 
     private Saved? _pending;
@@ -135,6 +135,7 @@ public sealed partial class Scenario
         foreach (byte depth in _rootDepth) w.Write(depth);
         foreach (int origin in _rootOrigin) w.Write(origin);
         foreach (int time in _rootTime) w.Write(time);
+        foreach (int moments in _rootMoments) w.Write(moments);
     }
 
     private static void Write(BinaryWriter w, in Waiting q)
@@ -377,6 +378,13 @@ public sealed partial class Scenario
             if (time < 0) throw Bad("an allowance");
             s.RootTime.Add(time);
         }
+        // (Before version 4 moments were not counted.)
+        for (int i = 0; i < n; i++)
+        {
+            int moments = version >= 4 ? r.ReadInt32() : int.MaxValue;
+            if (moments < 0 && s.RootDepth[i] == 0) throw Bad("an allowance");
+            s.RootMoments.Add(moments);
+        }
 
         return s;
     }
@@ -411,7 +419,7 @@ public sealed partial class Scenario
         Objectives.Reset();
         Zones.Reset();
         Probes.Reset();
-        _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear();
+        _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear(); _rootMoments.Clear();
         // Quiet until the file is in place (World.Loaded).
         _loading = true;
     }
@@ -448,6 +456,8 @@ public sealed partial class Scenario
         _rootOrigin.AddRange(s.RootOrigin);
         _rootTime.Clear();
         foreach (int time in s.RootTime) _rootTime.Add(Math.Min(time, MaxEventsPerStep));
+        _rootMoments.Clear();
+        foreach (int moments in s.RootMoments) _rootMoments.Add(Math.Min(moments, MaxMomentsPerStep));
         // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;

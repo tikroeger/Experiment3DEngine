@@ -209,6 +209,7 @@ public sealed class ScenarioClock
             if (_s.NoTimeLeft(asked - ticks, asked)) return asked - ticks;
             long k = Math.Min(ticks, TicksToNextMoment());
             ticks -= k;
+            _s.MomentPassed();
             bool own = _s.Begin();
             // (Also when a rule lets time pass: what comes due is time's doing, not the rule's.)
             _s.Outside(true);
@@ -355,7 +356,9 @@ public sealed class ScenarioTimer
         get => _onClock;
         set
         {
+            bool was = _onClock;
             _onClock = value || _at < 0 ? value : throw new ArgumentException("A timer with a time of day runs on the clock", nameof(OnClock));
+            if (was != value) Owner?.Moved(this, was);
             Owner?.Recalculate();
         }
     }
@@ -375,6 +378,7 @@ public sealed class ScenarioTimer
         {
             _at = TimeOfDay(value, nameof(At));
             if (value >= 0) _onClock = true;
+            Owner?.Replaced(this);
             Owner?.Recalculate();
         }
     }
@@ -511,6 +515,26 @@ public sealed class TimerSet
     }
 
     private long Now(ScenarioTimer t) => t.OnClock ? _s.Clock.ClockTicks : _s.Clock.Ticks;
+
+    internal bool Heard => Fired != null;
+
+    /// <summary>A running timer was given another time of day in code: it is due at that time, not at the old one.</summary>
+    internal void Replaced(ScenarioTimer t)
+    {
+        if (t.At >= 0 && t.Running && !t.Paused) Schedule(t, Now(t));
+    }
+
+    /// <summary>A running timer was moved between simulated time and the clock in code: what it had left, it still has.</summary>
+    internal void Moved(ScenarioTimer t, bool wasOnClock)
+    {
+        if (!t.Running || t.Paused || t.Due >= ScenarioClock.Never) return;
+        long shift = Now(t) - (wasOnClock ? _s.Clock.ClockTicks : _s.Clock.Ticks);
+        t.Due = Math.Clamp(t.Due + shift, 0, ScenarioClock.Never);
+        // (Where its beats are counted from moves with it; if that would lie before all time, a whole number of beats later.)
+        long start = t.CycleStart + shift;
+        if (start < 0) start = t.Every > 0 ? start + (-start + t.Every - 1) / t.Every * t.Every : 0;
+        t.CycleStart = Math.Min(start, ScenarioClock.Never);
+    }
 
     /// <summary>Starts a timer, or starts it over. <paramref name="delay"/> (in its unit) replaces what it was defined with for this run.</summary>
     public void Start(string name, long delay = -1) => Start(this[name], delay);
