@@ -82,6 +82,13 @@ public sealed record MaterialDef(
     public Soak? Soak { get; init; }
 
     /// <summary>
+    /// Granular: lies on liquid instead of sinking through it, as snow lies on a pond. If the
+    /// liquid is what the material melts into (<see cref="Melt"/>) and is warmer than the
+    /// melting point, the material melts into it on contact instead.
+    /// </summary>
+    public bool Floats { get; init; }
+
+    /// <summary>
     /// Gas: tendency to rise (positive) or sink (negative), -120…120. At rest each level holds
     /// (128 + b) / (128 − b) times the concentration of the level below.
     /// </summary>
@@ -199,6 +206,7 @@ public sealed class MaterialTable
         {
             WadeLimit = 100, Shallow = (0.58f, 0.70f, 0.90f), Melt = new(0, "water", Units: 4, Yield: 1, Rate: 2),
             Soak = new("water", Units: 1, Yield: 4, BelowC: 0),
+            Floats = true,
         });
         t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f) });
         // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.
