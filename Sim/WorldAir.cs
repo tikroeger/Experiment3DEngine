@@ -25,16 +25,33 @@ public sealed partial class World
     /// </summary>
     public int AmbientTemperature
     {
-        get => _ambient;
+        get => (int)Math.Floor(_ambientUnits / (double)TemperatureScale);
+        set => AmbientTemperatureUnits = value * TemperatureScale;
+    }
+
+    /// <summary>
+    /// The ambient temperature in 1/<see cref="TemperatureScale"/> °C, for weather that needs
+    /// fractions of a degree. <see cref="AmbientTemperature"/> reads it rounded down.
+    /// </summary>
+    public int AmbientTemperatureUnits
+    {
+        get => _ambientUnits;
         set
         {
-            if (_ambient == value) return;
-            _ambient = value;
+            if (_ambientUnits == value) return;
+            _ambientUnits = value;
             TemperatureVersion++;
             AmbientChanged?.Invoke();
         }
     }
-    private int _ambient = -5;
+    private int _ambientUnits = -5 * TemperatureScale;
+
+    /// <summary>The ambient temperature in °C, fractions included.</summary>
+    public float AmbientCelsius
+    {
+        get => _ambientUnits / (float)TemperatureScale;
+        set => AmbientTemperatureUnits = (int)MathF.Round(value * TemperatureScale);
+    }
 
     /// <summary>Raised when <see cref="AmbientTemperature"/> changes.</summary>
     public event Action? AmbientChanged;
@@ -92,7 +109,7 @@ public sealed partial class World
     /// <summary>Temperature of a cell in 1/<see cref="TemperatureScale"/> °C.</summary>
     public int GetTemperatureUnits(Int3 p)
     {
-        int ambient = AmbientTemperature * TemperatureScale;
+        int ambient = _ambientUnits;
         if (_thermalChunks == 0 || !_chunks.TryGetValue(ChunkOf(p), out var c) || c.Temp == null) return ambient;
         return ambient + c.Temp[LocalIndex(p)];
     }
@@ -104,7 +121,7 @@ public sealed partial class World
     public void SetTemperatureUnits(Int3 p, int units)
     {
         int limit = MaxTemperatureDelta * TemperatureScale;
-        int delta = Math.Clamp(units - AmbientTemperature * TemperatureScale, -limit, limit);
+        int delta = Math.Clamp(units - _ambientUnits, -limit, limit);
         if (delta == 0 && (!_chunks.TryGetValue(ChunkOf(p), out var existing) || existing.Temp == null)) return;
         var c = GetOrCreateChunk(ChunkOf(p));
         var temp = TempOf(c);
@@ -122,7 +139,7 @@ public sealed partial class World
     /// <summary>Every cell whose temperature differs from ambient, in °C.</summary>
     public IEnumerable<(Int3 Cell, float Celsius)> TemperatureCells()
     {
-        float ambient = AmbientTemperature;
+        float ambient = AmbientCelsius;
         foreach (var (cc, chunk) in _chunks)
         {
             var temp = chunk.Temp;
@@ -264,8 +281,29 @@ public sealed partial class World
     // ---- sky ----
 
     /// <summary>
-    /// True if nothing solid and no thin floor lies above the cell, so it is outdoors: heat
-    /// there is lost to the air and gas blows away. Cached per column.
+    /// The one definition of what closes a column against the sky, used by everything that
+    /// comes down from above (precipitation, thaw, evaporation) or asks whether a cell is
+    /// outdoors. A full block closes its own cell: what falls lands in the cell above it. A
+    /// half block and a thin floor close everything below but leave their own cell open: what
+    /// falls lands in that cell, on top of them.
+    /// </summary>
+    public ColumnCover CoverAt(Int3 p)
+    {
+        if (!_chunks.TryGetValue(ChunkOf(p), out var c)) return ColumnCover.None;
+        int i = LocalIndex(p);
+        if (c.Solid[i] != MaterialTable.Air)
+            return c.Shape[i] == (byte)CellShape.Full ? ColumnCover.Block : ColumnCover.Floor;
+        return c.FaceY[i] != MaterialTable.Air ? ColumnCover.Floor : ColumnCover.None;
+    }
+
+    /// <summary>True if fill in the cell rests on something in the cell itself: a half block or a thin floor.</summary>
+    public bool HasFloorIn(Int3 p) => CoverAt(p) == ColumnCover.Floor;
+
+    /// <summary>
+    /// True if no full block, half block or thin floor lies above the cell (see
+    /// <see cref="CoverAt"/>), so it is outdoors: heat there is lost to the air and gas blows
+    /// away. Fill lying on a roof of half blocks is outdoors; the room under it is not.
+    /// Cached per column.
     /// </summary>
     public bool IsExposedToSky(Int3 p) => (_sky ??= new SkyCover(this)).Exposed(p);
 
@@ -298,13 +336,13 @@ public sealed partial class World
             return p.Y >= cover;
         }
 
-        /// <summary>What a single cell contributes: a solid covers itself and below, a thin floor everything below it.</summary>
-        private int CoverOf(Int3 p)
+        /// <summary>What a single cell contributes: the height below which it puts cells under cover.</summary>
+        private int CoverOf(Int3 p) => _world.CoverAt(p) switch
         {
-            if (_world.GetSolid(p) != MaterialTable.Air) return p.Y + 1;
-            if (_world.GetFace(p, Axis.Y) != MaterialTable.Air) return p.Y;
-            return int.MinValue;
-        }
+            ColumnCover.Block => p.Y + 1,
+            ColumnCover.Floor => p.Y,
+            _ => int.MinValue,
+        };
 
         private int Scan(int x, int z)
         {

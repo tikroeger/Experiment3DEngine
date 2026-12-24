@@ -37,6 +37,8 @@ public partial class Main
         _heatView.Init(_world, _view);
 
         // The simulation saves its heat sources but does not list them, so the markers keep their own record.
+        // Loading starts without markers; a save made here then brings its own.
+        _world.Reloaded += ForgetHeat;
         _world.AttachState("sandbox.heat", w =>
         {
             w.Write(_heat.Count);
@@ -49,7 +51,6 @@ public partial class Main
             }
         }, r =>
         {
-            ForgetHeat();
             for (int n = r.ReadInt32(); n > 0; n--)
                 MarkHeat(new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), r.ReadInt32());
         });
