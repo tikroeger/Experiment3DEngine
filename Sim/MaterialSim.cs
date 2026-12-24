@@ -234,10 +234,13 @@ public sealed class MaterialSim
 
     /// <summary>
     /// Drops material onto whatever is highest in a column, as falling snow does.
-    /// Returns false if the column had no surface to land on or the surface is another material.
+    /// What does not fit in the landing cell stacks up in the cells above it.
+    /// All or nothing: returns false, and places nothing, if the column has no surface
+    /// to land on, the surface is another material, or there is not room for all of it.
     /// </summary>
     public bool Deposit(int x, int z, int fromY, ushort mat, int amount)
     {
+        if (amount <= 0) return true;
         for (int y = fromY; y >= KillY; y--)
         {
             var c = new Int3(x, y, z);
@@ -251,16 +254,25 @@ public sealed class MaterialSim
                 else continue;
                 if (cellAmt > 0 && cellMat != mat) return false;
             }
+            if (target.Y > fromY) return false;
 
-            if (target.Y > fromY || _world.IsFullSolid(target)) return false;
-            var (tMat, tAmt) = _world.GetFill(target);
-            if (tAmt > 0 && tMat != mat) return false;
-            // What does not fit in the cell goes into the one above.
-            int fits = Math.Min(amount, Full - tAmt);
-            _world.SetFill(target, mat, (byte)(tAmt + fits));
-            var over = target + Int3.Up;
-            if (fits < amount && !_world.IsFullSolid(over) && !HasFloor(over) && _world.GetFill(over).Amt == 0)
-                _world.SetFill(over, mat, (byte)(amount - fits));
+            // First make sure all of it fits, then place it.
+            int room = 0, cells = 0;
+            for (var t = target; room < amount; t += Int3.Up, cells++)
+            {
+                if (_world.IsFullSolid(t) || (cells > 0 && HasFloor(t))) return false;
+                var (tMat, tAmt) = _world.GetFill(t);
+                if (tAmt > 0 && tMat != mat) return false;
+                room += Full - tAmt;
+            }
+            int left = amount;
+            for (var t = target; left > 0; t += Int3.Up)
+            {
+                int tAmt = _world.GetFill(t).Amt;
+                int fits = Math.Min(left, Full - tAmt);
+                if (fits > 0) _world.SetFill(t, mat, (byte)(tAmt + fits));
+                left -= fits;
+            }
             return true;
         }
         return false;

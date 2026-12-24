@@ -134,7 +134,20 @@ List<Int3>? path = null;
 Report("path corner to corner, ignoring snow", Ms(() => path = Nav.FindPath(world, a, b, 200_000, ignoreFill: true)), path == null ? "NO PATH" : $"{path.Count} steps");
 Report("path corner to corner, through snow", Ms(() => path = Nav.FindPath(world, a, b, 200_000)), path == null ? "no path (snow too deep)" : $"{path.Count} steps");
 Report("  the same again (warm)", Ms(() => path = Nav.FindPath(world, a, b, 200_000)), "");
-Report("failed search, default limit", Ms(() => path = Nav.FindPath(world, a, new Int3(64, Height + 5, 64))), path == null ? "no path, as expected" : "unexpected path");
+
+// A goal that can be stood on but not reached: a walled pen with no door. The search
+// has to give up at its budget, which is the worst case for an order that cannot be met.
+ushort penWall = world.Materials.Id("brick");
+Int3 pen = Stand(4, 60);
+for (int y = pen.Y - 3; y < pen.Y + 6; y++)
+{
+    world.SetFace(new Int3(4, y, 60), Axis.X, penWall);
+    world.SetFace(new Int3(5, y, 60), Axis.X, penWall);
+    world.SetFace(new Int3(4, y, 60), Axis.Z, penWall);
+    world.SetFace(new Int3(4, y, 61), Axis.Z, penWall);
+}
+Report("failed search, default limit", Ms(() => path = Nav.FindPath(world, a, pen, ignoreFill: true)), path == null ? "no path, as expected" : "UNEXPECTED PATH");
+Report("failed search, no limit", Ms(() => path = Nav.FindPath(world, a, pen, int.MaxValue, ignoreFill: true)), path == null ? "no path, as expected" : "UNEXPECTED PATH");
 
 // --- picking ---
 var rng = new Random(1);
