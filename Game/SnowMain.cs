@@ -591,12 +591,7 @@ public partial class SnowMain : Node3D
     }
 
     /// <summary>Indoors, hide the roof and lower the walls so Dad stays visible.</summary>
-    private void UpdateCut()
-    {
-        var cell = _game.Dad.Cell;
-        _view.SetCut(Cutaway.Around(_world, cell, _lowWalls));
-        _look.Indoors = WallCut.Around(_world, cell); // with full walls too: no flakes in the house
-    }
+    private void UpdateCut() => _look.Indoors = _view.OpenBuildingAround(_game.Dad.Cell, _lowWalls);
 
     private void UpdateHover()
     {
