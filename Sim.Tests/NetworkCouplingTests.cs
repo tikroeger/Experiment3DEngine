@@ -255,6 +255,60 @@ public class NetworkCouplingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TwoHeatersOnOneCellKeepItsSourceWhileEitherRunsAndTheHotterOneWins()
+    {
+        var sim = ClosedRoom(9, 3);
+        var w = sim.World;
+        var net = sim.Networks;
+        ushort main = net.Catalog.AddKind(new NetworkKindDef("gas main", "gas"));
+        var cell = new Int3(4, 1, 4);
+        net.AddSegment(cell, main);
+        net.AddNode(Source("gas", 4), cell);
+        NetworkNodeDef Burner(string name, int heatsTo) => new(name, 1, NetworkPortDef.In("gas", 1)) { HeatsTo = heatsTo };
+        var small = net.AddNode(Burner("small burner", 60), cell);
+        var large = net.AddNode(Burner("large burner", 90), cell); // steps second
+        var thermal = sim.Air.Thermal;
+
+        void Steps(int count, int sources, float? temperature = null)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                // Checked after every single step: the source must not blink.
+                MaterialSteps(sim, 1);
+                Assert.Equal(sources, thermal.SourceCount);
+                if (temperature is { } t && i > 0) Assert.Equal(t, w.GetTemperature(cell), 0.01f);
+            }
+        }
+
+        MaterialSteps(sim, 5);
+        Assert.True(small.Heating && large.Heating);
+        Steps(10, sources: 1, temperature: 90); // the hotter of the two
+
+        // The one that steps second goes off: the cell stays a source, now at the other's temperature.
+        large.Enabled = false;
+        Steps(10, sources: 1, temperature: 60);
+        Assert.False(large.Heating);
+        Assert.True(small.Heating);
+
+        large.Enabled = true;
+        Steps(10, sources: 1, temperature: 90);
+        // And the one that steps first.
+        small.Enabled = false;
+        Steps(10, sources: 1, temperature: 90);
+        large.Enabled = false;
+        Steps(3, sources: 0);
+
+        // Removing one of two running heaters leaves the source in place at once, without waiting for a step.
+        small.Enabled = large.Enabled = true;
+        Steps(5, sources: 1);
+        Assert.True(net.RemoveNode(large));
+        Assert.Equal(1, thermal.SourceCount);
+        Steps(5, sources: 1, temperature: 60);
+        Assert.True(net.RemoveNode(small));
+        Assert.Equal(0, thermal.SourceCount);
+    }
+
+    [Fact]
     public void ABoilerWithoutHeatDoesNotRun()
     {
         var sim = ClosedRoom(9, 3);

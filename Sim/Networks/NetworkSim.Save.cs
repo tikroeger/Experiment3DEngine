@@ -283,6 +283,7 @@ public sealed partial class NetworkSim
             if (!Catalog.Kinds[s.Kind].Embedded) _crushable++;
             for (int d = 0; d < 6; d++)
                 if ((s.OpenEnds & (1 << d)) != 0) _leaks.Add(s.Id * 8 + d);
+            _leaksChanged = true;
         }
         foreach (var net in nets)
         {
@@ -324,6 +325,7 @@ public sealed partial class NetworkSim
         _order.Clear();
         _byCell.Clear();
         _leaks.Clear();
+        _leaksChanged = true;
         _totals.Clear();
         _segCount = _netCount = _crushable = 0;
         NodesDroppedOnRead = 0;
