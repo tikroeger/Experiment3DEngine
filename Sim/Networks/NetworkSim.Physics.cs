@@ -503,6 +503,7 @@ public sealed partial class NetworkSim
             if (link.Holds > 0 && other >= link.Holds) return;
             var (from, to) = reading >= other ? (a, b) : (b!, a);
             int drop = Math.Abs(reading - other);
+            if (b == null && part == FluidPart.Liquid) drop = Math.Max(drop, PressurePerMetre); // it runs out by its weight
             if (drop == 0 || to == a && (link.OneWay || b == null)) return;
             flow = Math.Min((most * Math.Min(drop, 100) + 99) / 100, CanLeave(from, part));
             if (to != null)

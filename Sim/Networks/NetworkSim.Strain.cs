@@ -147,6 +147,37 @@ public sealed partial class NetworkSim
     // ---- by hand ----
 
     /// <summary>
+    /// Puts units of a medium into the network a segment belongs to, from outside its books: a boiler that is
+    /// half full when the game begins. For kinds with a substance either form of it, at <paramref name="celsius"/>
+    /// (without: liquid as warm as the cell, gas at 100 °C), as much as there is room for. Returns how many went in.
+    /// </summary>
+    public int Put(Int3 cell, ushort kind, string medium, int units, int? celsius = null)
+    {
+        RequireLoaded();
+        if (units <= 0 || !_byCell.TryGetValue((cell, kind), out int id)) return 0;
+        var net = _nets[_segs[id]!.Net]!;
+        ushort m = Catalog.MediumId(medium);
+        if (net.Fluid == null)
+        {
+            if (m != Catalog.MediumOfKind(kind)) return 0;
+            if (net.Spins && _orderDirty) CountFlywheels();
+            int fits = (int)Math.Clamp((net.Spins ? Inertia(net) * 4 : Volume(net)) - net.Content, 0, units);
+            net.Content += fits;
+            return fits;
+        }
+        var (of, part) = Catalog.PartOf(m);
+        if (of != net.Fluid || part is not (FluidPart.Liquid or FluidPart.Gas)) return 0;
+        int goes = part == FluidPart.Liquid ? (int)Math.Clamp(Volume(net) - PhaseOf(net).Liquid, 0, units) : units;
+        int boiling = 100 * World.TemperatureScale;
+        int warm = celsius is { } c ? Math.Clamp(c, 0, 1000) * World.TemperatureScale : part == FluidPart.Gas ? boiling : Math.Clamp(CellUnits(cell), 0, boiling);
+        long mass = part == FluidPart.Liquid ? goes * (long)of.PerLiquid : goes;
+        long heat = part == FluidPart.Liquid ? Substance.InLiquid(warm, mass) : goes * of.InGas(warm);
+        PutIn(net, mass, heat);
+        _brought += heat;
+        return goes;
+    }
+
+    /// <summary>
     /// Wears a segment down by a blow, a blast or whatever the game likes; <see cref="Broken"/> breaks
     /// any that is whole. Also for kinds without pressure. Returns whether it broke; it is told by <see cref="Alarm"/>.
     /// </summary>

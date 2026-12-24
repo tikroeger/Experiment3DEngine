@@ -27,6 +27,11 @@ public sealed partial class Simulation
         networks.Explosion = (cell, radius, power) => Structure.QueueExplosion(cell, radius, power);
         networks.Catalog.PhysicalAdded = Join;
         networks.Needed = Join;
+        networks.Alarm += alarm =>
+        {
+            var name = alarm.What == NetworkAlarmKind.MarkReached ? alarm.Mark?.Event : alarm.What == NetworkAlarmKind.MarkLeft ? alarm.Mark?.LeftEvent : null;
+            if (name != null) _scenario?.Raise(name, null, alarm.Value, alarm.Gauge!.Name);
+        };
         networks.AttachTo(World);
         return networks;
 
@@ -37,6 +42,9 @@ public sealed partial class Simulation
             AddEngineSystem("networks", StepPhase.AfterWorld, NetworkNewsOrder, rank: 0, _ => TellOfNetworks(networks));
         }
     }
+
+    /// <summary>What a gauge showed at the end of the last step of the networks; 0 if there is none of that name. In conditions of a scenario: <c>reading('name')</c>.</summary>
+    public int GaugeReading(string gauge) => _networks?.FindGauge(gauge)?.Value ?? 0;
 
     private void TellOfNetworks(NetworkSim networks)
     {

@@ -370,6 +370,8 @@ public sealed class NetworkCatalog
     public ushort MediumId(string name) =>
         _mediumByName.TryGetValue(name, out ushort id) ? id : AddMedium(new NetworkMediumDef(name));
 
+    public bool HasMedium(string name) => _mediumByName.ContainsKey(name);
+    public bool HasSubstance(string name) => _substances.ContainsKey(name);
     public ushort KindId(string name) => _kindByName[name];
     public bool TryKindId(string name, out ushort id) => _kindByName.TryGetValue(name, out id);
     /// <summary>Finds a definition by name; a turned one ("pump@1") also if only the original is known.</summary>
