@@ -1,0 +1,6 @@
+bin/
+obj/
+.godot/
+*.import
+.DS_Store
+*.user
