@@ -133,7 +133,6 @@ public partial class HeistMain : Node3D
         _layer.MoveChild(marks, 0);
         var strip = TurnHud.Create(_turns);
         strip.ColorOf = a => _game.MemberOf(a) is { } who ? HeistProps.CrewColors[who.Index] : HeistProps.GuardColor(a);
-        strip.Conceals = a => _game.MemberOf(a) is { Caught: true };
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 1);
         _marks = new HeistMarks { Name = "Marks" };
@@ -332,7 +331,7 @@ public partial class HeistMain : Node3D
     /// <summary>Is somebody on the floor on show, or outside where they can be seen anyway?</summary>
     private bool IsShown(Agent agent)
     {
-        if (_game.MemberOf(agent) is { Caught: true }) return false;
+        if (agent.TakenOut) return false;
         return !_world.Zones.Contains("museum", agent.Cell) || agent.Cell.Y >= 3 == Upstairs;
     }
 

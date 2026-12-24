@@ -40,7 +40,8 @@ public sealed class CrewMember
     /// <summary>Looked up each time: loading a save replaces the agents.</summary>
     public Agent Agent => _game.Sim.Agents[Index];
 
-    public bool Caught { get; internal set; }
+    /// <summary>Caught, and out of the game: a guard has led them away. Nothing else takes anybody out here.</summary>
+    public bool Caught => Agent.TakenOut;
     /// <summary>
     /// A guard knows of this one, and there has been a turn to do something about it since. Before that nobody
     /// is caught: whoever comes into view while others are moving first gets a turn of their own.
