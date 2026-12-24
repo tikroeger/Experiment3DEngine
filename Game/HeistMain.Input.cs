@@ -185,7 +185,7 @@ public partial class HeistMain
         {
             if (Turns && who.Agent != _game.Sim.ActiveAgent) continue;
             foreach (var action in _game.ActionsFor(who, e))
-                if (action.Possible && !list.Any(o => o.Action.Verb == action.Verb && o.Action.Target == action.Target)) list.Add((who, action));
+                if (action.Possible && !list.Any(o => o.Action.Label == action.Label && o.Action.Target == action.Target)) list.Add((who, action));
         }
         return list;
     }

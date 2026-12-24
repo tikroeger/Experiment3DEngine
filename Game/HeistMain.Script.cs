@@ -217,6 +217,8 @@ public partial class HeistMain
         await Press(Key.Key3);
         await ClickThing("service_door", HeistVerbs.BreakIn, MouseButton.Right);
         if (!_menu.Visible) throw new InvalidOperationException("a right click opened no menu");
+        // Everybody's own way of doing it: Odile picks the lock, Bram breaks it.
+        if (_menu.ItemCount != 2) throw new InvalidOperationException($"{_menu.ItemCount} ways past the lock in the menu, not 2");
         await Shot("menu");
         await Click(new Vector2(_menu.Position.X + 40, _menu.Position.Y + 16));
         if (_game.Crew[2].Agent.InteractVerb != HeistVerbs.BreakIn) throw new InvalidOperationException("the menu gave no order");
@@ -333,7 +335,7 @@ public partial class HeistMain
         await ClickGround(23, 1, 13);
         await Until("being seen", () => Turns, 90);
         await Shot("seen");
-        bool moved = false;
+        bool moved = false, taken = false;
         for (int i = 0; i < 400 && !_game.Over; i++)
         {
             await Until("a turn of the crew", () => _turns.Waiting != null || _game.Over || !Turns, 600);
@@ -356,6 +358,12 @@ public partial class HeistMain
                 await Shot("turns");
                 await Click(_mouse);
                 await Until("the walk", () => !_game.Sim.ActionInProgress);
+            }
+            if (_turns.Waiting != null && !taken && _game.Free.Count() == 2)
+            {
+                taken = true;
+                if (_game.Sim.TurnOrder.Any(a => a.TakenOut) || _people.Any(v => v.Agent.TakenOut && v.Visible)) throw new InvalidOperationException("whoever was caught is still there");
+                await Shot("taken");
             }
             if (_turns.Waiting != null) await Press(Key.Enter, shift: i % 2 == 1);
             if (i == 12) await Shot("chase");
