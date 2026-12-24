@@ -6,6 +6,10 @@ public enum Phase
 {
     /// <summary>Playing: clear a way out and get to the bus.</summary>
     Morning,
+    /// <summary>At the stop: the clock hurries on until the bus is there.</summary>
+    Waiting,
+    /// <summary>On the bus as it drives off.</summary>
+    Riding,
     /// <summary>The day's result is shown; upgrades can be bought before sleeping.</summary>
     DayEnd,
 }
@@ -13,19 +17,22 @@ public enum Phase
 public enum Upgrade { Shovel, Thermos }
 
 /// <param name="Arrived">Whether the bus stop was reached in time.</param>
-/// <param name="ArrivalClock">Minutes since midnight at arrival (or when the day was given up).</param>
-public readonly record struct DaySummary(int Day, bool Arrived, double ArrivalClock, double HoursWorked, int Wage, int Upkeep, int MoneyAfter);
+/// <param name="ArrivalClock">Minutes since midnight at the bus stop (or when the day was given up).</param>
+/// <param name="Bus">Departure time of the bus taken, or null if none was.</param>
+public readonly record struct DaySummary(int Day, bool Arrived, double ArrivalClock, int? Bus, double HoursWorked, int Wage, int Upkeep, int MoneyAfter);
 
 /// <summary>
 /// Rules of the snow game, independent of any engine. Each morning there is
-/// fresh snow; shovelling costs energy; reaching the bus stop by eight earns a
-/// full day's wage, later arrival earns less; money buys better gear.
+/// fresh snow; shovelling costs energy; catching the bus at eight earns a
+/// full day's wage, every later bus earns less; money buys better gear.
 /// </summary>
 public sealed class SnowDayGame
 {
-    public const int MorningStart = 6 * 60 + 30, WorkStart = 8 * 60, WorkEnd = 17 * 60, TooLate = 12 * 60;
+    public const int MorningStart = 6 * 60 + 30, WorkStart = BusService.First, WorkEnd = 17 * 60, TooLate = 12 * 60;
     /// <summary>Game minutes that pass per real second.</summary>
     public const double MinutesPerSecond = 0.8;
+    /// <summary>How much faster the clock runs while waiting at the stop with no bus in sight.</summary>
+    private const double WaitingSpeed = 20;
     public const int WagePerHour = 10, Upkeep = 30;
     public const double ScoopEnergy = 4, RestPerMinute = 1.2, ScoopSeconds = 1.6;
 
@@ -35,6 +42,8 @@ public sealed class SnowDayGame
     public static readonly int[] ThermosCosts = { 0, 90, 180 };
 
     private readonly ushort _snow;
+    private int? _bus;
+    private double _arrival;
 
     public SnowDayGame()
     {
@@ -68,30 +77,62 @@ public sealed class SnowDayGame
     public double MaxEnergy => ThermosEnergy[ThermosLevel];
     public bool Resting => Phase == Phase.Morning && SnowLevel.IsIndoors(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null && Energy < MaxEnergy;
 
+    /// <summary>The bus Dad is waiting for or riding, or the next one he could still catch.</summary>
+    public int NextBus => _bus ?? BusService.Next(Clock);
+    /// <summary>The eight o'clock bus is gone and wages are being lost.</summary>
+    public bool Late => NextBus > WorkStart;
+    /// <summary>Wages already lost, even if the next bus is caught.</summary>
+    public int WagesLost => Wage(WorkStart) - Wage(NextBus);
+
+    /// <summary>A day's wage when taking the bus at the given time.</summary>
+    public static int Wage(int bus) => (int)Math.Round((WorkEnd - bus) / 60.0 * WagePerHour);
+
     public static string FormatClock(double minutes) => $"{(int)minutes / 60:00}:{(int)minutes % 60:00}";
 
     /// <summary>Advances the game by one simulation tick.</summary>
     public void Step()
     {
+        double minutes = MinutesPerSecond * Simulation.TickSeconds;
+        if (Phase is Phase.Waiting or Phase.Riding)
+        {
+            StepBus(minutes);
+            return;
+        }
         if (Phase != Phase.Morning) return;
 
-        double minutes = MinutesPerSecond * Simulation.TickSeconds;
         if (Resting) Energy = Math.Min(MaxEnergy, Energy + RestPerMinute * minutes);
         Dad.CanWork = Energy >= ScoopEnergy;
 
         Sim.Step();
         Clock += minutes;
 
-        if (SnowLevel.IsBusStop(Dad.Cell) && !Dad.Moving) EndDay(arrived: true);
-        else if (Clock >= TooLate) EndDay(arrived: false);
+        if (SnowLevel.IsBusStop(Dad.Cell) && !Dad.Moving)
+        {
+            _arrival = Clock;
+            _bus = BusService.Next(Clock);
+            Phase = Phase.Waiting;
+        }
+        else if (Clock >= TooLate) EndDay();
     }
 
-    private void EndDay(bool arrived)
+    private void StepBus(double minutes)
     {
-        double hours = arrived ? (WorkEnd - Math.Max(Clock, WorkStart)) / 60.0 : 0;
-        int wage = (int)Math.Round(hours * WagePerHour);
+        int bus = _bus!.Value;
+        Sim.Step();
+        // Skip most of the wait, but let the bus be seen coming in and driving off.
+        double skip = bus - BusService.Approach - Clock;
+        Clock += Phase == Phase.Waiting && skip > 0 ? Math.Min(minutes * WaitingSpeed, Math.Max(skip, minutes)) : minutes;
+
+        if (Phase == Phase.Waiting && Clock >= bus + BusService.Dwell / 2) Phase = Phase.Riding;
+        else if (Phase == Phase.Riding && Clock >= bus + BusService.Dwell + BusService.Leave) EndDay();
+    }
+
+    private void EndDay()
+    {
+        double hours = _bus is { } bus ? (WorkEnd - bus) / 60.0 : 0;
+        int wage = _bus is { } taken ? Wage(taken) : 0;
         Money += wage - Upkeep;
-        Summary = new DaySummary(Day, arrived, Clock, hours, wage, Upkeep, Money);
+        Summary = new DaySummary(Day, _bus != null, _bus != null ? _arrival : Clock, _bus, hours, wage, Upkeep, Money);
         Sim.Stop(Dad);
         Phase = Phase.DayEnd;
     }
@@ -129,6 +170,7 @@ public sealed class SnowDayGame
         Dad.CanWork = true;
         Energy = MaxEnergy;
         Clock = MorningStart;
+        _bus = null;
         Summary = null;
 
         Overnight();

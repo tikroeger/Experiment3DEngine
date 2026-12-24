@@ -27,7 +27,7 @@ public static class SnowLevel
         c.Y >= 1 && c.Y < RoofY && c.X >= HouseX0 && c.X <= HouseX1 && c.Z >= HouseZ0 && c.Z <= HouseZ1;
 
     /// <summary>Standing here counts as having reached the bus.</summary>
-    public static bool IsBusStop(Int3 c) => c.Y == 1 && c.X >= 24 && c.X <= 26 && c.Z >= 3 && c.Z <= PavementZ;
+    public static bool IsBusStop(Int3 c) => c.Y == 1 && c.X >= 24 && c.X <= 26 && c.Z >= RoadZ1 && c.Z <= PavementZ;
 
     public static bool IsRoad(int z) => z >= RoadZ0 && z <= RoadZ1;
 

@@ -20,12 +20,20 @@ public partial class SnowMain : Node3D
     private MeshInstance3D _cursor = null!;
     private StandardMaterial3D _cursorMaterial = null!;
 
+    private static readonly Color OnTimeColour = new(1f, 0.80f, 0.16f), LateColour = new(1f, 0.42f, 0.28f);
+    private Node3D _bus = null!;
+    private MeshInstance3D _stopArrow = null!;
+    private StandardMaterial3D _stopGlow = null!, _stopArrowMaterial = null!;
+    private Label3D _stopTime = null!;
+    private Label _busInfo = null!;
+    private Phase _lastPhase;
+
     private RayHit? _hover;
     private string _status = "";
     private double _statusTime;
     private bool _lowWalls = true;
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--bot] [--days=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--bot] [--days=N] [--until=HH:MM] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
@@ -55,6 +63,8 @@ public partial class SnowMain : Node3D
         AddChild(_dad);
 
         AddChild(BuildBusStop());
+        _bus = BuildBus();
+        AddChild(_bus);
         AddChild(new OmniLight3D
         {
             Position = new Vector3(SnowLevel.HouseX1 - 0.2f, 1.6f, 18.5f),
@@ -68,6 +78,12 @@ public partial class SnowMain : Node3D
         _hud = SceneKit.HudLabel(17);
         layer.AddChild(_hud);
 
+        _busInfo = SceneKit.HudLabel(26);
+        _busInfo.SetAnchorsPreset(Control.LayoutPreset.TopWide);
+        _busInfo.HorizontalAlignment = HorizontalAlignment.Center;
+        _busInfo.OffsetTop = 12;
+        layer.AddChild(_busInfo);
+
         _dayEndBackdrop = new ColorRect { Color = new Color(0.05f, 0.07f, 0.12f, 0.72f), Visible = false };
         _dayEndBackdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_dayEndBackdrop);
@@ -78,6 +94,7 @@ public partial class SnowMain : Node3D
         _dayEnd.Visible = false;
         layer.AddChild(_dayEnd);
 
+        double until = 0;
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
@@ -85,6 +102,11 @@ public partial class SnowMain : Node3D
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--bot") _bot = true;
             else if (arg.StartsWith("--days=")) _botDays = int.Parse(value);
+            else if (arg.StartsWith("--until="))
+            {
+                var p = value.Split(':');
+                until = int.Parse(p[0]) * 60 + int.Parse(p[1]);
+            }
             else if (arg.StartsWith("--yaw=")) _camera.Yaw = float.Parse(value);
             else if (arg.StartsWith("--pitch=")) _camera.Pitch = float.Parse(value);
             else if (arg.StartsWith("--zoom=")) { _camera.SizeGoal = float.Parse(value); _camera.Size = _camera.SizeGoal; }
@@ -94,6 +116,9 @@ public partial class SnowMain : Node3D
                 _camera.Target = new Vector3(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2]));
             }
         }
+
+        // Play ahead without drawing, to look at a later moment.
+        while (until > 0 && (_game.Day < _botDays || (_game.Phase != Phase.DayEnd && _game.Clock < until))) Advance();
     }
 
     private Node3D BuildBusStop()
@@ -113,23 +138,104 @@ public partial class SnowMain : Node3D
             Position = new Vector3(sign.X + 0.5f, sign.Y + 2.4f, sign.Z + 0.85f),
         });
 
-        // The cells that count as "at the bus stop".
-        var zone = new StandardMaterial3D
+        // A column of light over the cells that count as "at the bus stop", taller than any
+        // snow bank, with an arrow and the time of the next bus floating above it.
+        _stopGlow = new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            AlbedoColor = new Color(1.0f, 0.78f, 0.05f, 0.62f),
         };
         root.AddChild(new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = new Vector3(3f, 0.04f, 2f), Material = zone },
-            Position = new Vector3(25.5f, 1.03f, 4f),
+            Mesh = new BoxMesh { Size = new Vector3(3f, 2f, 2f), Material = _stopGlow },
+            Position = new Vector3(sign.X + 0.5f, 2.03f, SnowLevel.PavementZ),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
+        _stopArrowMaterial = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        _stopArrow = new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.45f, BottomRadius = 0f, Height = 0.8f, Material = _stopArrowMaterial },
+            Position = StopArrowPosition,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        root.AddChild(_stopArrow);
+        _stopTime = new Label3D
+        {
+            Position = StopArrowPosition + new Vector3(0, 1.1f, 0),
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+            NoDepthTest = true,
+            FontSize = 96,
+            OutlineSize = 28,
+            PixelSize = 0.009f,
+        };
+        root.AddChild(_stopTime);
         return root;
     }
 
-    public override void _PhysicsProcess(double delta)
+    private static Vector3 StopArrowPosition => new(SnowLevel.BusStopSign.X + 0.5f, 4.2f, SnowLevel.PavementZ);
+
+    /// <summary>Placeholder bus, facing +X, its origin on the road at the middle of the bus.</summary>
+    private static Node3D BuildBus()
+    {
+        var root = new Node3D { Name = "Bus", Visible = false };
+        StandardMaterial3D Paint(float r, float g, float b, float glow = 0) => new()
+        {
+            AlbedoColor = new Color(r, g, b), Roughness = 0.5f,
+            EmissionEnabled = glow > 0, Emission = new Color(r, g, b), EmissionEnergyMultiplier = glow,
+        };
+        void Box(Vector3 size, Vector3 at, StandardMaterial3D paint) =>
+            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size, Material = paint }, Position = at });
+
+        var red = Paint(0.78f, 0.16f, 0.14f);
+        var cream = Paint(0.96f, 0.91f, 0.78f);
+        var window = Paint(1.0f, 0.82f, 0.48f, 0.7f);
+        var dark = Paint(0.12f, 0.12f, 0.14f);
+        Box(new(BusLength, 1.05f, 1.9f), new(0, 0.95f, 0), red);
+        Box(new(BusLength - 0.1f, 0.75f, 1.84f), new(0, 1.8f, 0), window);
+        Box(new(BusLength, 0.22f, 1.9f), new(0, 2.25f, 0), cream);
+        for (int i = 0; i <= 5; i++)
+            Box(new(0.14f, 0.8f, 1.9f), new(-BusLength / 2 + 0.07f + i * (BusLength - 0.14f) / 5, 1.8f, 0), red);
+        foreach (float z in new[] { -0.65f, 0.65f })
+            Box(new(0.06f, 0.2f, 0.28f), new(BusLength / 2 + 0.02f, 0.75f, z), Paint(1f, 0.95f, 0.75f, 2f));
+        foreach (float x in new[] { -2.2f, 2.2f })
+        foreach (float z in new[] { -0.82f, 0.82f })
+            root.AddChild(new MeshInstance3D
+            {
+                Mesh = new CylinderMesh { TopRadius = 0.42f, BottomRadius = 0.42f, Height = 0.3f, Material = dark },
+                Position = new Vector3(x, 0.42f, z),
+                RotationDegrees = new Vector3(90, 0, 0),
+            });
+        return root;
+    }
+
+    private const float BusLength = 7f;
+
+    private void UpdateBusStop()
+    {
+        // The bus comes from the left end of the road and leaves at the right one.
+        double? position = BusService.Position(_game.Clock);
+        _bus.Visible = position != null && _game.Phase != Phase.DayEnd;
+        if (position is { } p)
+        {
+            float stop = SnowLevel.BusStop.X + 0.5f;
+            float distance = p < 0 ? stop + BusLength / 2 : SnowLevel.SizeX - stop + BusLength / 2;
+            _bus.Position = new Vector3(stop + (float)p * distance, 1f, SnowLevel.RoadZ0 + 1.1f);
+        }
+
+        if (_game.Phase != _lastPhase && _game.Phase == Phase.Waiting) _camera.CenterOn(StopArrowPosition with { Y = 1 });
+        _lastPhase = _game.Phase;
+
+        var colour = _game.Late ? LateColour : OnTimeColour;
+        _stopGlow.AlbedoColor = colour with { A = 0.28f };
+        _stopArrowMaterial.AlbedoColor = colour;
+        _stopTime.Modulate = colour;
+        _stopTime.Text = $"Bus {SnowDayGame.FormatClock(_game.NextBus)}";
+        _stopArrow.Position = StopArrowPosition + new Vector3(0, 0.2f * Mathf.Sin(Time.GetTicksMsec() * 0.004f), 0);
+    }
+
+    public override void _PhysicsProcess(double delta) => Advance();
+
+    private void Advance()
     {
         if (_bot)
         {
@@ -149,7 +255,8 @@ public partial class SnowMain : Node3D
         UpdateCut();
         UpdateHover();
         UpdateHud();
-        _dad.Visible = _game.Dad.Cell.Y < _view.CutY;
+        UpdateBusStop();
+        _dad.Visible = _game.Dad.Cell.Y < _view.CutY && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
 
         if (_shotPath != null && ++_frames == _shotFrame)
         {
@@ -259,20 +366,31 @@ public partial class SnowMain : Node3D
 
         string activity = _game.Dad.Shovelling ? "Shovelling" : _game.Resting ? "Resting by the fire" : "";
         string message = _statusTime > 0 ? _status : activity;
-        string late = _game.Clock > SnowDayGame.WorkStart ? "  (late: every minute costs wages)" : "";
+        string bus = SnowDayGame.FormatClock(_game.NextBus);
+        int minutes = Math.Max(0, (int)Math.Ceiling(_game.NextBus - _game.Clock));
+        _busInfo.Visible = !dayEnd;
+        _busInfo.AddThemeColorOverride("font_color", _game.Late ? LateColour : Colors.White);
+        _busInfo.Text = _game.Phase switch
+        {
+            Phase.Waiting => $"Waiting for the {bus} bus",
+            Phase.Riding => _game.Late ? $"Off to work, late: {_game.WagesLost} wages lost" : "Off to work, right on time!",
+            _ when _game.Late => $"LATE! Next bus {bus}, in {minutes} min    Wages lost: {_game.WagesLost}",
+            _ => $"Bus in {minutes} min",
+        };
         _hud.Text =
-            $"Day {_game.Day}    {SnowDayGame.FormatClock(_game.Clock)}    Work starts 08:00{late}\n" +
+            $"Day {_game.Day}    {SnowDayGame.FormatClock(_game.Clock)}\n" +
             $"Energy {Bar(_game.Energy, _game.MaxEnergy)} {_game.Energy:0}/{_game.MaxEnergy:0}\n" +
             $"Money {_game.Money}    Shovel level {_game.ShovelLevel + 1}\n" +
             $"{message}\n\n" +
             "Click deep snow: shovel it · Click ground: walk · Right-click: shovel even shallow snow\n" +
-            "Get to the yellow bus stop by 08:00 · Rest indoors to regain energy\n" +
+            "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay · Rest indoors to regain energy\n" +
             "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls";
 
         if (!dayEnd || _game.Summary is not { } s) return;
-        string headline = s.Arrived
-            ? $"Caught the bus at {SnowDayGame.FormatClock(s.ArrivalClock)}"
-            : "Snowed in. No work today.";
+        string headline = s.Bus is not { } taken ? "Snowed in. No work today."
+            : taken > SnowDayGame.WorkStart
+                ? $"Late: took the {SnowDayGame.FormatClock(taken)} bus and lost {SnowDayGame.Wage(SnowDayGame.WorkStart) - s.Wage} in wages"
+                : $"On time: at the stop by {SnowDayGame.FormatClock(s.ArrivalClock)}, caught the {SnowDayGame.FormatClock(taken)} bus";
         string Offer(int key, string name, Upgrade upgrade) =>
             _game.NextCost(upgrade) is { } cost
                 ? $"[{key}]  {name}: {cost}{(cost > _game.Money ? "  (not enough money)" : "")}"
