@@ -261,6 +261,8 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 - A run of half-metre steps is drawn as a staircase with four treads per cell, and characters follow the treads. Free edges of blocks are rounded.
 - Still to come: walls in front of the party that fade or drop, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
+- **Looks are data.** A `Look` (`Game/Look.cs`) describes background gradient, ambient light, sun, fog, tone mapping, colour adjustment, ambient occlusion and weather in the air. `LookRig.AddTo(scene, look)` shows it and setting `LookRig.Look` swaps it while running. Presets: `neutral` (sandbox), `winter` (game B), `night` (a dark interior). Lamps and other local lights belong to the level, not to the look. In the sandbox, L or `--look-preset=name` switches.
+- **Shadows** use one map for the whole view. Godot fits it to the range between the near and far plane of an orthographic camera and ignores the light's own shadow distance, so `IsoCamera` keeps those planes tight around the scene: it measures the height range of all meshes four times a second.
 
 ## 12. Assets
 
