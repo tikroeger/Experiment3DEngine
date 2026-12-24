@@ -233,4 +233,53 @@ public class WholeEntityChangeTests
             Assert.True(other.AsSpan().SequenceEqual(Saved(level.World)), $"loaded in event {k} of {events}");
         }
     }
+
+    [Fact]
+    public void ABurntOutContainerGoesAlsoIfAHandlerThrowsForItsContent()
+    {
+        var defs = FireScenes.Defs();
+        defs.Add(new EntityDef("crate") { Slots = 4, Burn = Flammability.Wood with { BurnRate = 160 }, FuelUnits = 60 });
+        var w = new World(MaterialTable.CreateDefault(), defs) { AmbientTemperature = 10 };
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var crate = w.Entities.Spawn("crate", new(5, 1, 5))!;
+        var key = w.Entities.Create("key");
+        Assert.True(w.Entities.PutInto(crate, key));
+        int thrown = 0;
+        w.Entities.Removed += e => { if (e == key) { thrown++; throw new Bug(); } };
+        sim.Fire.Ignite(crate);
+        for (int i = 0; i < 1200 && crate.Alive; i++)
+            try { sim.Step(); }
+            catch (Bug) { }
+        Assert.Equal((1, false, 0), (thrown, crate.Alive, w.Entities.Count));
+    }
+
+    [Fact]
+    public void NothingIsCountedInAGameLoadedWhileAWallLetsGoOfThings()
+    {
+        var w = new World(MaterialTable.CreateDefault(), FireScenes.Defs());
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        for (int y = 1; y < 4; y++)
+            for (int x = 3; x < 7; x++) w.SetFace(new(x, y, 5), Axis.Z, w.Materials.Id("brick"));
+        var sim = new Simulation(w);
+        sim.Structure.Enabled = true;
+        Assert.NotNull(w.Entities.SpawnOnFace("tapestry", new(4, 1, 5), Axis.Z, FaceSide.Positive));
+        byte[] file = Saved(w);
+        bool loaded = false;
+        w.Entities.Removed += _ =>
+        {
+            if (loaded) return;
+            loaded = true;
+            WorldSerializer.LoadInto(w, new MemoryStream(file));
+        };
+        for (int y = 1; y < 3 && !loaded; y++)
+            for (int x = 4; x < 6 && !loaded; x++)
+            {
+                w.SetFace(new(x, y, 5), Axis.Z, MaterialTable.Air);
+                sim.Structure.SettleEntities(new(x, y, 5));
+            }
+        Assert.True(loaded);
+        Assert.Equal(0, sim.Structure.EntitiesUnseated);
+        Assert.Equal(file, Saved(w));
+    }
 }

@@ -249,7 +249,6 @@ public sealed partial class Simulation
         _queuedEndTurns = 0;
         _turnOpen = _vacant = false;
         _settleLeft = 0;
-        _ending = null; // back in from inside a handler of a turn ending
         ActionTicks = 0;
 
         var claimed = new HashSet<Int3>();
@@ -266,10 +265,10 @@ public sealed partial class Simulation
                 continue;
             }
             dropped.Add((agent, TakeWork(agent, Reason.Cancelled)));
-            agent.StepCosts = null;
+            agent.Walk(agent.Path, agent.Next);
             agent.FreeMove = true;
             EndWait(agent);
-            if (claimed.Add(RouteStart(agent))) FinishStep(agent);
+            if (claimed.Add(RouteStart(agent))) agent.FinishStep();
             else displaced.Add(agent);
         }
         foreach (var agent in displaced)
@@ -279,7 +278,7 @@ public sealed partial class Simulation
             var path = spot is { } s ? Nav.FindPath(World, at, s, wadeBonus: agent.WadeBonus, mover: agent) : null;
             if (path == null)
             {
-                FinishStep(agent); // nowhere to go: the overlap stays
+                agent.FinishStep(); // nowhere to go: the overlap stays
                 continue;
             }
             claimed.Add(path[^1]);
@@ -309,8 +308,9 @@ public sealed partial class Simulation
         try
         {
             body();
-            // What a file loaded by a handler has open waits for the next step.
-            while ((_queuedEndTurns > 0 || _vacant) && Mode == TimeMode.TurnBased && World.LoadCount == loads)
+            // What a file loaded by a handler has open waits for the next step; in a system (it
+            // entered turn-based mode) all of it waits until the phase is over: see RunSystems.
+            while (!_runningSystems && (_queuedEndTurns > 0 || _vacant) && Mode == TimeMode.TurnBased && World.LoadCount == loads)
             {
                 if (!_vacant) _queuedEndTurns--;
                 EndTurnNow();
@@ -346,7 +346,9 @@ public sealed partial class Simulation
     public void LeaveTurnMode()
     {
         if (Mode != TimeMode.TurnBased) return;
-        var active = ActiveAgent;
+        // Not twice for an agent whose TurnEnded handler is what called this.
+        var active = ActiveAgent == _ending && !_endingUntold ? null : ActiveAgent;
+        (_ending, _endingUntold) = (null, false);
         Mode = TimeMode.RealTime;
         int session = ++_session;
         _queuedEndTurns = 0;
@@ -357,12 +359,11 @@ public sealed partial class Simulation
         Round = 0;
         foreach (var agent in _agents)
         {
-            agent.StepCosts = null;
+            agent.Walk(agent.Path, agent.Next); // without what the steps cost
             agent.FreeMove = false;
             agent.LastTurnRound = 0;
         }
-        // Not twice for an agent whose TurnEnded handler is what called this.
-        if (active != null && active != _ending) TurnEnded?.Invoke(active);
+        if (active != null) TurnEnded?.Invoke(active);
         if (session != _session) return; // a handler went straight back in
         ModeChanged?.Invoke(Mode);
     }
@@ -467,7 +468,8 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Goes on with whatever of the course of turns is still open: turns that have been ended,
-    /// or are nobody's any more; the turn of the first to join an empty round; and, after
+    /// or are nobody's any more; the turn of the first to join an empty round, or the next
+    /// round when somebody is there again after all had left; and, after
     /// loading a save made inside a handler or after a handler failed, a round about to start
     /// or a world still settling. Inside an event or a system that waits until it has been dealt with.
     /// </summary>
@@ -478,6 +480,7 @@ public sealed partial class Simulation
         else if (Round == 0) Dispatch(NextRound);
         else if (!_turnOpen && ActiveAgent != null) Dispatch(BeginTurn);
         else if (_vacant || _queuedEndTurns > 0) Dispatch(() => { });
+        else if (_order.Count == 0 && _agents.Exists(a => a.TakesTurns && !a.TakenOut)) Dispatch(NextRound);
     }
 
     /// <summary>
@@ -586,9 +589,7 @@ public sealed partial class Simulation
             if (end < 0) return false;
             if (end < path.Count - 1)
             {
-                path.RemoveRange(end + 1, path.Count - end - 1);
-                costs.RemoveRange(end + 1, costs.Count - end - 1);
-                agent.Goal = path[^1];
+                agent.CutAfter(end);
                 if (agent.Work != null) agent.Work.Short = true;
             }
         }
@@ -698,15 +699,11 @@ public sealed partial class Simulation
         if (agent.Path != null)
         {
             // Between two cells: the step in progress is paid for and becomes the start of the route.
-            agent.Path = path;
-            agent.StepCosts = costs;
-            agent.Next = 0;
+            agent.Walk(path, 0, costs);
         }
         else if (path.Count > 1)
         {
-            agent.Path = path;
-            agent.StepCosts = costs;
-            agent.Next = 1;
+            agent.Walk(path, 1, costs);
             ChargeStep(agent);
         }
     }
@@ -724,18 +721,7 @@ public sealed partial class Simulation
         var path = agent.Path!;
         int end = agent.Next;
         while (end < path.Count - 1 && IsOccupied(path[end], agent)) end++;
-        path.RemoveRange(end + 1, path.Count - end - 1);
-        agent.StepCosts?.RemoveRange(end + 1, agent.StepCosts.Count - end - 1);
-        agent.Goal = path[^1];
-    }
-
-    /// <summary>Drops everything after the step in progress, whoever else may be on that cell.</summary>
-    private static void FinishStep(Agent agent)
-    {
-        if (agent.Path == null) return;
-        agent.Path = new List<Int3> { agent.Path[agent.Next] };
-        agent.Next = 0;
-        agent.Goal = agent.Path[0];
+        agent.CutAfter(end);
     }
 
     /// <summary>The way ahead closed while walking in turn-based mode: go round if the points allow, else stop.</summary>
@@ -751,24 +737,20 @@ public sealed partial class Simulation
 
         if (path is { Count: > 1 })
         {
-            agent.Path = path;
-            agent.StepCosts = costs;
-            agent.Next = 1;
+            agent.Walk(path, 1, costs);
             agent.Goal = path[^1];
             ChargeStep(agent);
             return;
         }
 
-        agent.Path = null;
-        agent.StepCosts = null;
+        agent.Walk(null);
         if (!IsOccupied(agent.Cell, agent)) return;
 
         // Stranded on somebody else's cell: step aside for free.
         var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent), agent);
         if (spot is { } s && Nav.FindPath(World, agent.Cell, s, wadeBonus: agent.WadeBonus, mover: agent) is { Count: > 1 } aside)
         {
-            agent.Path = aside;
-            agent.Next = 1;
+            agent.Walk(aside, 1);
             agent.Goal = s;
             agent.FreeMove = true;
         }

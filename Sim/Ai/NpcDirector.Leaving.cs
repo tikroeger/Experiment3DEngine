@@ -20,6 +20,7 @@ public sealed partial class NpcDirector
     internal void AgentLeft(Agent agent, int index)
     {
         if (index < _lastCell.Count) _lastCell.RemoveAt(index);
+        _gaits.Remove(agent.Id);
         AgentDropped(agent);
     }
 
@@ -53,7 +54,7 @@ public sealed partial class NpcDirector
     /// A noise without the agents in it that have left. What was thrown or broken is still
     /// heard, by everybody; a footstep or a call for help, which matter only for who made them, is not.
     /// </summary>
-    private static Noise? WithoutGone(Noise noise)
+    internal static Noise? WithoutGone(Noise noise)
     {
         if (noise.Source is { Gone: true })
         {
@@ -77,6 +78,7 @@ public sealed partial class NpcBrain
         }
         if (!forGood) return;
         if (Interest is { } interest && interest.Source == agent) Interest = interest with { Source = null };
+        _parameters = _parameters.WithoutGone();
         foreach (var behaviour in _behaviours) BehaviourState.Forget(behaviour, agent);
     }
 }

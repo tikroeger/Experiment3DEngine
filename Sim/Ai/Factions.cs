@@ -22,18 +22,44 @@ public sealed class Factions
     private readonly Dictionary<long, Relation> _relations = new();
 
     /// <summary>How two different teams regard each other when nothing was set.</summary>
-    public Relation Default { get; set; } = Relation.Neutral;
+    public Relation Default
+    {
+        get => _default;
+        set => _default = Known(value);
+    }
+    private Relation _default = Relation.Neutral;
+
+    private static Relation Known(Relation relation) =>
+        relation <= Relation.Hostile ? relation : throw new ArgumentOutOfRangeException(nameof(relation), relation, "Unknown relation");
 
     public int Count => _names.Count;
 
     /// <summary>The id of the team with this name, created if it does not exist yet.</summary>
     public int Define(string name)
     {
+        Numbers.Name(name, nameof(name));
         int i = _names.IndexOf(name);
         if (i >= 0) return i;
         _names.Add(name);
         return _names.Count - 1;
     }
+
+    /// <summary>Looks a team up by name without creating it. False (and -1) if there is none of that name.</summary>
+    public bool TryFind(string name, out int team)
+    {
+        team = _names.IndexOf(name);
+        return team >= 0;
+    }
+
+    /// <summary>The names of all teams; a team's id is its place in the list.</summary>
+    public IReadOnlyList<string> Names => _names;
+
+    /// <summary>
+    /// Every relation that was set (<see cref="Set"/>), as: team, the team it regards, how —
+    /// in order of the two ids. Pairs that were never set are <see cref="Default"/> and not listed.
+    /// </summary>
+    public IEnumerable<(int From, int To, Relation Relation)> Relations =>
+        _relations.OrderBy(p => p.Key).Select(p => ((int)(p.Key >> 32), (int)p.Key, p.Value)).ToList();
 
     public string NameOf(int team) => team >= 0 && team < _names.Count ? _names[team] : $"team{team}";
 
@@ -47,6 +73,7 @@ public sealed class Factions
     /// <summary>Sets how <paramref name="a"/> regards <paramref name="b"/>, and by default the reverse as well.</summary>
     public void Set(int a, int b, Relation relation, bool mutual = true)
     {
+        Known(relation);
         if (a == b) return;
         _relations[Key(a, b)] = relation;
         if (mutual) _relations[Key(b, a)] = relation;
@@ -121,7 +148,7 @@ public sealed class Factions
 
     internal void Restore(Data d)
     {
-        Default = d.Default;
+        _default = d.Default;
         _names.Clear();
         _names.AddRange(d.Names);
         _relations.Clear();

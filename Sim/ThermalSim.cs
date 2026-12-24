@@ -172,6 +172,15 @@ public sealed class ThermalSim
     /// <summary>Called for a cell holding gas whose temperature dropped; lets resting steam condense.</summary>
     internal Action<Int3>? Cooled;
 
+    /// <summary>Called for every cell looked at that is at least as hot as <see cref="HotUnits"/> (in 1/32 °C); lets things catch fire. The default never is.</summary>
+    internal Action<Int3>? Hot;
+    internal int HotUnits = int.MaxValue;
+    /// <summary>Called for every cell looked at, if set; lets things freeze and thaw.</summary>
+    internal Action<Int3>? Looked;
+    /// <summary>Called at the start of a step if the material table has changed since the last, also with nothing warm anywhere.</summary>
+    internal Action? TableChanged;
+    private int _table;
+
     /// <summary>Largest denominator <see cref="WeatherColumn(int, int, int, long, long)"/> takes, so that the carry it keeps fits its 64 bits.</summary>
     public const long MaxStepsDen = long.MaxValue / 1024;
 
@@ -309,6 +318,11 @@ public sealed class ThermalSim
 
     private void StepAll()
     {
+        if (_table != _world.Materials.Version)
+        {
+            _table = _world.Materials.Version;
+            TableChanged?.Invoke();
+        }
         WakeIfDue();
         _tick++;
         if (_sources.Count > 0) ApplySources();
@@ -333,6 +347,7 @@ public sealed class ThermalSim
             int next = (int)Math.Clamp(target, current - maxStep, current + maxStep);
             _world.TempOf(_cursor.Require(cell))[World.LocalIndex(cell)] = (short)next;
             _front.MarkChanged(cell);
+            if (HotUnits != int.MaxValue && ambient + next >= HotUnits) Hot?.Invoke(cell);
         }
     }
 
@@ -378,12 +393,14 @@ public sealed class ThermalSim
             _front.MarkChanged(c);
             if (own < start && chunk.Gas != null) Cooled?.Invoke(c);
         }
+        if (HotUnits != int.MaxValue && _world.AmbientTemperatureUnits + own >= HotUnits) Hot?.Invoke(c);
 
         if (chunk.FillAmt[i] != 0)
         {
             var def = _world.Materials[chunk.FillMat[i]];
             if ((def.Melt != null || def.Boil != null) && Convert(c, 1, 1, openSky: false)) _front.MarkChanged(c);
         }
+        Looked?.Invoke(c);
     }
 
     /// <summary>Moves heat between a cell and its neighbour one step up an axis.</summary>
@@ -493,6 +510,16 @@ public sealed class ThermalSim
         {
             quanta = Math.Min(quanta, (World.GasMax - _world.GetGasFine(c, into)) / (change.Yield * World.GasScale));
             if (quanta == 0) return true; // no room for more gas yet
+            if (change.LatentC > 0 && !openSky)
+            {
+                // The heat for it comes out of the cell: no more turns than there is heat for (or one, for the last of it).
+                long each = (long)change.LatentC * World.TemperatureScale;
+                quanta = (int)Math.Min(quanta, 1 + excess / each);
+                // Not below the boiling point, nor below what a cell can hold in a hot climate.
+                ref short own = ref _world.TempOf(_cursor.Require(c))[World.LocalIndex(c)];
+                own = (short)Math.Max(own - Math.Min(excess, quanta * each), -MaxDelta);
+                _front.MarkChanged(c);
+            }
             _world.AddGas(c, into, quanta * change.Yield);
             _world.SetFill(c, mat, (byte)(amt - quanta * change.Units));
             return true;
