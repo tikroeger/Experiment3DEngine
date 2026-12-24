@@ -187,16 +187,16 @@ public sealed partial class Simulation
     // agent stands before, and does not go on if that has changed: what the game did holds.
 
     /// <summary>All about an agent that a way found for it, and its price, depend on.</summary>
-    private readonly record struct Standing(
+    internal readonly record struct Standing(
         bool Present, Int3 Start, List<Int3>? Path, int Next, Int3? Goal, WorkOrder? Work, int WadeBonus,
-        bool InTurns, bool Active, int Session, int Round, int Points);
+        bool InTurns, bool Active, int Session, int Round, int Points, long Trip);
 
-    private Standing StandingOf(Agent agent) => new(
+    internal Standing StandingOf(Agent agent) => new(
         agent.Present, RouteStart(agent), agent.Path, agent.Next, agent.Goal, agent.Work, agent.WadeBonus,
-        InTurns(agent), agent == ActiveAgent, _session, Round, agent.ActionPoints);
+        InTurns(agent), agent == ActiveAgent, _session, Round, agent.ActionPoints, _movers?.TripNumber(agent) ?? -1);
 
     /// <summary>What an order comes to for which a way has been looked for: <paramref name="why"/>, unless the agent does not stand as before.</summary>
-    private Reason After(Agent agent, in Standing before, Reason why) =>
+    internal Reason After(Agent agent, in Standing before, Reason why) =>
         !agent.Present ? Reason.AgentAway : StandingOf(agent) != before ? Reason.Cancelled : why;
 
     /// <summary>One of the game's functions failed while an agent was looking for its way, or about to open a door on it.</summary>
