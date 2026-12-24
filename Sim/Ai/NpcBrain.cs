@@ -53,6 +53,17 @@ public sealed record SenseConfig
     public double ViewRange { get; init; } = 14;
     /// <summary>Within this distance an enemy in plain view is noticed whichever way the NPC faces. 0 turns it off.</summary>
     public double ProximityRange { get; init; } = 1.5;
+    /// <summary>
+    /// How much of an enemy's noticeability is left to this NPC in complete darkness, 0 to 1
+    /// (see <see cref="Perception.Noticeability(double, double, byte, double)"/>): 0.1 for
+    /// ordinary eyes, more for a cat or a guard with a lamp of its own, 0 for one who is blind without light.
+    /// </summary>
+    public double DarkNoticeability { get; init; } = Perception.DarkNoticeability;
+    /// <summary>
+    /// Light (0 to 255) below which this NPC sees nothing at all, however near; 0 (the default)
+    /// for no such limit. Does not apply within <see cref="ProximityRange"/>.
+    /// </summary>
+    public int MinLight { get; init; }
     /// <summary>Awareness gained per second at noticeability 1 (awareness runs from 0 to 1).</summary>
     public double AwarenessGain { get; init; } = 2;
     /// <summary>Awareness lost per second while the target is out of sight.</summary>
@@ -497,7 +508,8 @@ public sealed partial class NpcBrain
             if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
         }
         byte light = Director.Light?.LightAt(seen.Cell) ?? 255;
-        return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light);
+        if (light < cfg.MinLight && d2 > cfg.ProximityRange * cfg.ProximityRange) return 0;
+        return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light, cfg.DarkNoticeability);
     }
 
     /// <summary>Looks around: updates what is known about every enemy. <paramref name="dt"/> is the time since the last look.</summary>

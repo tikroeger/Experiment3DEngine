@@ -679,4 +679,39 @@ public class NpcRound3Tests
         Assert.True(ran, "the guard never ran");
         Assert.Equal(Saved(straight.World), Saved(resumed.World));
     }
+
+    // ---- eyes for the dark ----
+
+    [Fact]
+    public void HowWellAnNpcSeesInTheDarkIsItsOwn()
+    {
+        Assert.Equal(Perception.Noticeability(4, 10, 0), Perception.Noticeability(4, 10, 0, Perception.DarkNoticeability));
+        Assert.Equal(Perception.Noticeability(4, 10, 99), Perception.Noticeability(4, 10, 99, 0.1));
+        Assert.Equal(0, Perception.Noticeability(4, 10, 0, 0));
+        Assert.Equal(Perception.Noticeability(4, 10, 255), Perception.Noticeability(4, 10, 0, 1));
+        Assert.Equal(Perception.Noticeability(4, 10, 0, 1), Perception.Noticeability(4, 10, 0, 7));
+        Assert.Equal(0, Perception.Noticeability(4, 10, 0, double.NaN));
+
+        double SecondsToDetect(SenseConfig senses, byte ambient)
+        {
+            var s = Flat();
+            s.Npcs.Light = new LightMap(s.World, ambient);
+            var guard = s.Guard("guard", new(10, 1, 10), new NpcArchetype { Senses = senses, Behaviours = new Behaviour[] { new Idle() } });
+            var thief = s.Sim.Spawn("thief", new(14, 1, 10));
+            var brain = s.Npcs.BrainOf(guard)!;
+            long start = s.Sim.Tick;
+            return s.RunUntil(() => brain.PerceptOf(thief) is { Detected: true }, 30) ? (s.Sim.Tick - start) * Simulation.TickSeconds : double.PositiveInfinity;
+        }
+        double usual = SecondsToDetect(new SenseConfig(), 0);
+        Assert.Equal(SecondsToDetect(new SenseConfig { DarkNoticeability = 0.1 }, 0), usual);
+        Assert.InRange(usual, 4, 8);                                                       // ten times as long as in the light
+        Assert.InRange(SecondsToDetect(new SenseConfig { DarkNoticeability = 1 }, 0), 0.4, 0.8); // a cat
+        Assert.Equal(SecondsToDetect(new SenseConfig(), 255), SecondsToDetect(new SenseConfig { DarkNoticeability = 1 }, 0));
+        Assert.Equal(double.PositiveInfinity, SecondsToDetect(new SenseConfig { DarkNoticeability = 0 }, 0));
+        Assert.Equal(double.PositiveInfinity, SecondsToDetect(new SenseConfig { MinLight = 40 }, 39));
+        Assert.Equal(SecondsToDetect(new SenseConfig(), 40), SecondsToDetect(new SenseConfig { MinLight = 40 }, 40));
+        // Right next to it even the night-blind notice somebody.
+        var near = new SenseConfig { MinLight = 40, ProximityRange = 5 };
+        Assert.True(SecondsToDetect(near, 0) < 30);
+    }
 }
