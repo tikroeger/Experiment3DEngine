@@ -58,6 +58,7 @@ public class FallingFillTests
     {
         var w = Ground(10);
         w.SetFill(new(7, 2, 7), w.Materials.Id("sand"), 200);
-        Assert.True(Top(w) > 2.2f);
+        // Drawn right on the snow, not from the bottom of its own cell; the smooth surface does not quite reach the peak.
+        Assert.InRange(Top(w), 1.3f, 1 + 210 / 255f);
     }
 }

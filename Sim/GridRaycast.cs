@@ -20,7 +20,7 @@ public static class GridRaycast
 {
     /// <summary>
     /// Walks the grid along a ray and returns the first thing in the way: a cell
-    /// holding a solid or any fill, or a thin wall or floor between two cells.
+    /// holding a solid, the surface of the fill in a cell, or a thin wall or floor between two cells.
     /// What is cut from <paramref name="cutY"/> up is treated as empty, and thin walls lowered
     /// or hidden by <paramref name="wallCut"/> are ignored. With a wall cut both apply only
     /// within its box, see <see cref="Cutaway.From"/>.
@@ -31,21 +31,27 @@ public static class GridRaycast
         double dx, double dy, double dz,
         double maxDist,
         int cutY = int.MaxValue,
-        WallCut? wallCut = null)
+        WallCut? wallCut = null,
+        bool anyFill = false)
     {
-        return Cast(world, ox, oy, oz, dx, dy, dz, maxDist, Cutaway.From(cutY, wallCut));
+        return Cast(world, ox, oy, oz, dx, dy, dz, maxDist, Cutaway.From(cutY, wallCut), anyFill);
     }
 
     /// <summary>
     /// The same for a viewer that hides part of the world: whatever <paramref name="cut"/> hides
     /// or lowers is not in the way, so that the ray hits what is drawn.
     /// </summary>
+    /// <param name="anyFill">
+    /// Normally fill reaches as high as it is drawn, level across its cell: a ray may pass over shallow snow, and
+    /// snow that is still falling is not in the way. With true, a cell with any fill at all is in the way as a whole.
+    /// </param>
     public static RayHit? Cast(
         World world,
         double ox, double oy, double oz,
         double dx, double dy, double dz,
         double maxDist,
-        in Cutaway cut)
+        in Cutaway cut,
+        bool anyFill = false)
     {
         double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         if (len == 0) return null;
@@ -65,7 +71,21 @@ public static class GridRaycast
         while (true)
         {
             var cell = new Int3(x, y, z);
-            if (!cut.IsHidden(cell) && !world.IsEmpty(cell)) return new RayHit(cell, normal, t, false, default, default);
+            if (!cut.IsHidden(cell) && !world.IsEmpty(cell))
+            {
+                if (anyFill || world.GetSolid(cell) != MaterialTable.Air) return new RayHit(cell, normal, t, false, default, default);
+                var seen = cell;
+                double top = FillSurface.Top(world, ref seen, cut);
+                if (top >= 0)
+                {
+                    top += y;
+                    // Into the side of the fill, or down onto it before the ray leaves the cell.
+                    if (oy + dy * t <= top) return new RayHit(seen, normal, t, false, default, default);
+                    double down = dy < 0 ? (top - oy) / dy : double.PositiveInfinity;
+                    if (down <= Math.Min(tMaxX, Math.Min(tMaxY, tMaxZ)))
+                        return down <= maxDist ? new RayHit(seen, Int3.Up, down, false, default, default) : null;
+                }
+            }
 
             Axis axis;
             if (tMaxX <= tMaxY && tMaxX <= tMaxZ)
