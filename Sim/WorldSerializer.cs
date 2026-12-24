@@ -15,7 +15,8 @@ public static class WorldSerializer
     // touches only this block.
     private const int VersionFaces = 2; // thin face layers
     private const int VersionAir = 3; // ambient, temperature and gas
-    private const int Version = VersionAir;
+    private const int VersionState = 4; // named state blocks: clocks and work lists of the simulations
+    private const int Version = VersionState;
 
     public static void Save(World world, Stream output)
     {
@@ -68,6 +69,15 @@ public static class WorldSerializer
             }
         }
         WriteSparse(w, sparse, gas: true);
+
+        var state = world.CollectState();
+        w.Write(state.Count);
+        foreach (var (key, bytes) in state)
+        {
+            w.Write(key);
+            w.Write(bytes.Length);
+            w.Write(bytes);
+        }
     }
 
     private static void WriteSparse(BinaryWriter w, List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)> blocks, bool gas)
@@ -166,6 +176,21 @@ public static class WorldSerializer
             gases = ReadSparse(r, remap, names, gas: true);
         }
 
+        var state = new List<(string, byte[])>();
+        if (version >= VersionState)
+        {
+            int blocks = r.ReadInt32();
+            for (int n = 0; n < blocks; n++)
+            {
+                string key = r.ReadString();
+                int length = r.ReadInt32();
+                if (length < 0) throw new InvalidDataException("World file is corrupt");
+                var bytes = new byte[length];
+                ReadExactly(r, bytes);
+                state.Add((key, bytes));
+            }
+        }
+
         world.Clear();
         foreach (var (cc, chunk) in loaded)
         {
@@ -193,8 +218,10 @@ public static class WorldSerializer
         }
         world.TemperatureVersion++;
         world.GasVersion++;
-        // Lets the temperature and gas simulations pick up where the save left off.
+        // The simulations first queue everything that could move, which is all an older file
+        // allows; then a file that carries their exact state puts them back where they were.
         world.RaiseReloaded();
+        world.RestoreState(state);
     }
 
     private const ushort Unknown = ushort.MaxValue;
