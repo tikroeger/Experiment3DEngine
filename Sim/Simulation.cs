@@ -29,9 +29,22 @@ public sealed class Agent
     public double ShovelSeconds { get; set; } = 0.5;
 
     /// <summary>The cell being shovelled, if any. The agent walks next to it first.</summary>
-    public Int3? ShovelTarget { get; internal set; }
+    public Int3? ShovelTarget => (Work as Simulation.ShovelWork)?.Target;
+    /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction. See <see cref="Sim.Work"/>.</summary>
+    internal Work? Work;
     internal double WorkTimer;
     public bool Shovelling => ShovelTarget != null && !Moving;
+
+    /// <summary>At its place of work and busy with it (not walking there any more).</summary>
+    public bool Working => Work != null && !Moving;
+    /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
+    public Entity? InteractTarget => (Work as Simulation.InteractWork)?.Target;
+    public string? InteractVerb => (Work as Simulation.InteractWork)?.Verb;
+
+    /// <summary>How many things the agent can carry in hand.</summary>
+    public int CarrySlots { get; set; } = 8;
+    /// <summary>Total weight the agent can carry.</summary>
+    public double CarryCapacity { get; set; } = 30;
 
     /// <summary>Set to false by game rules (e.g. no energy left) to make the agent refuse and stop work.</summary>
     public bool CanWork { get; set; } = true;
@@ -91,6 +104,7 @@ public sealed partial class Simulation
         Materials = new MaterialSim(world);
         Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
+        WatchEntityEffects();
     }
 
     public World World { get; }
@@ -139,7 +153,7 @@ public sealed partial class Simulation
     {
         agent.Path = null;
         agent.Goal = null;
-        agent.ShovelTarget = null;
+        agent.Work = null;
         Place(agent, cell);
     }
 
@@ -163,9 +177,9 @@ public sealed partial class Simulation
     public bool OrderMove(Agent agent, Int3 goal)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return false;
-        agent.ShovelTarget = null;
+        agent.Work = null;
         Follow(agent, path);
         return true;
     }
@@ -197,74 +211,11 @@ public sealed partial class Simulation
     /// </summary>
     public bool OrderShovel(Agent agent, Int3 target)
     {
-        if (Mode == TimeMode.TurnBased) return OrderShovelTurn(agent, target);
+        if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
         if (!agent.CanWork) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
-
-        var start = RouteStart(agent);
-        List<Int3>? best = null;
-        foreach (var (dx, dz) in Around)
-        for (int dy = -1; dy <= 1; dy++)
-        {
-            var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
-            // The cell the agent is already in will do even if snow has slid into it since.
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
-            if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
-            var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus);
-            if (path != null && (best == null || path.Count < best.Count)) best = path;
-        }
-        if (best == null) return false;
-
-        Follow(agent, best);
-        agent.ShovelTarget = target;
-        agent.WorkTimer = 0;
-        return true;
-    }
-
-    private void StepShovel(Agent agent, Int3 target)
-    {
-        int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
-        if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(target.Y - agent.Cell.Y) > 1
-            || World.WallBetween(new Int3(agent.Cell.X, target.Y, agent.Cell.Z), target))
-        {
-            agent.ShovelTarget = null; // ended up somewhere it cannot dig from, e.g. the route was cut
-            return;
-        }
-        agent.Facing = Math.Atan2(dx, dz);
-        if (!agent.CanWork)
-        {
-            agent.ShovelTarget = null;
-            return;
-        }
-
-        if (Mode == TimeMode.TurnBased && agent.ActionPoints < ShovelActionPoints)
-        {
-            agent.ShovelTarget = null; // cannot afford another scoop this turn
-            return;
-        }
-
-        agent.WorkTimer += TickSeconds;
-        if (agent.WorkTimer < agent.ShovelSeconds) return;
-        agent.WorkTimer = 0;
-
-        var (mat, amt) = World.GetFill(target);
-        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular)
-        {
-            agent.ShovelTarget = null;
-            return;
-        }
-
-        int scoop = Math.Min(amt, agent.ShovelSize);
-        if (!Throw(target, dx, dz, mat, scoop, agent.ThrowReach))
-        {
-            agent.ShovelTarget = null; // nowhere to put it
-            return;
-        }
-        World.SetFill(target, mat, (byte)(amt - scoop));
-        if (amt == scoop) agent.ShovelTarget = null;
-        if (Mode == TimeMode.TurnBased) agent.ActionPoints -= ShovelActionPoints;
-        Scooped?.Invoke(agent, scoop);
+        return StartWork(agent, new ShovelWork(target));
     }
 
     /// <summary>
@@ -380,7 +331,7 @@ public sealed partial class Simulation
 
     public void Stop(Agent agent)
     {
-        agent.ShovelTarget = null;
+        agent.Work = null;
         if (agent.Path == null) return;
         if (Mode == TimeMode.TurnBased)
         {
@@ -401,7 +352,7 @@ public sealed partial class Simulation
         foreach (var agent in _agents)
         {
             StepAgent(agent);
-            if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
+            if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
         }
 
         if (turnBased)
@@ -450,6 +401,12 @@ public sealed partial class Simulation
         while (agent.Path != null && budget > 1e-9)
         {
             var target = agent.Path[agent.Next];
+            // Doors on the way are opened as the agent sets out through them.
+            if (World.Blockers != null && agent.Cell != target && !World.Entities.OpenForPassage(agent, agent.Cell, target))
+            {
+                TurnBack(agent);
+                continue;
+            }
             double tx = target.X + 0.5, ty = Nav.FeetHeight(World, target), tz = target.Z + 0.5;
             double dx = tx - agent.X, dy = ty - agent.Y, dz = tz - agent.Z;
             double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
@@ -472,6 +429,15 @@ public sealed partial class Simulation
         }
     }
 
+    /// <summary>The door ahead was shut in the agent's face: back to the middle of its cell, and stop there.</summary>
+    private static void TurnBack(Agent agent)
+    {
+        agent.Path = new List<Int3> { agent.Cell };
+        agent.StepCosts = null;
+        agent.Next = 0;
+        agent.Goal = agent.Cell;
+    }
+
     /// <summary>Picks the next waypoint after arriving on one, re-planning if the world changed.</summary>
     private void Advance(Agent agent)
     {
@@ -482,7 +448,7 @@ public sealed partial class Simulation
             return;
         }
 
-        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus))
+        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent))
         {
             agent.Next++;
             if (Mode == TimeMode.TurnBased) ChargeStep(agent);
@@ -496,7 +462,7 @@ public sealed partial class Simulation
         }
 
         // The way ahead is no longer passable: try another route, or give up here.
-        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus) : null;
+        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
         if (replanned is { Count: > 1 })
         {
             agent.Path = replanned;
