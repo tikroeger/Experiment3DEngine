@@ -358,6 +358,11 @@ public sealed partial class StructureSim
     private readonly HashSet<Int3> _blastCells = new();
     private readonly Queue<Int3> _blastQueue = new();
     private bool _exploding;
+    /// <summary>
+    /// Goes up whenever the state is replaced by a load, so that work under way when a handler
+    /// loaded a file stops instead of going on in the loaded world. Not saved.
+    /// </summary>
+    private int _resets;
 
     /// <summary>
     /// An explosion: <see cref="DamageKind.Blast"/> damage to every piece the blast reaches,
@@ -392,7 +397,7 @@ public sealed partial class StructureSim
             return 0;
         }
         _exploding = true;
-        int damaged = 0, broken = 0;
+        int damaged = 0, broken = 0, resets = _resets;
         try
         {
             _blastHits.Clear();
@@ -449,6 +454,7 @@ public sealed partial class StructureSim
                 var result = Damage(piece, strength, DamageKind.Blast);
                 if (result.Outcome == DamageOutcome.Damaged) damaged++;
                 else if (result.Outcome == DamageOutcome.Broken) broken++;
+                if (resets != _resets) return broken; // a handler loaded another state: the blast is not part of it
             }
         }
         finally
@@ -489,13 +495,20 @@ public sealed partial class StructureSim
         if (power > 0) _blastsWaiting.Add((centre, radius, power));
     }
 
-    /// <summary>Sets off what was waiting when the step began; what these ask for in turn waits for the next step.</summary>
+    /// <summary>
+    /// Sets off what was waiting when the step began; what these ask for in turn waits for the next step.
+    /// Each leaves the queue only as it goes off: a file saved by a handler in between holds the others
+    /// (they go off in the first step after loading), and a handler that throws does not lose them.
+    /// </summary>
     private void SetOffQueuedExplosions()
     {
-        int n = Math.Min(_maxExplosions, _blastsWaiting.Count);
-        var now = _blastsWaiting.GetRange(0, n);
-        _blastsWaiting.RemoveRange(0, n);
-        foreach (var (centre, radius, power) in now) Explode(centre, radius, power);
+        int resets = _resets;
+        for (int n = Math.Min(_maxExplosions, _blastsWaiting.Count); n > 0 && resets == _resets; n--)
+        {
+            var (centre, radius, power) = _blastsWaiting[0];
+            _blastsWaiting.RemoveAt(0);
+            Explode(centre, radius, power);
+        }
     }
 
     private void Hit(Piece piece, Int3 centre, int reach16, int power)
@@ -533,6 +546,7 @@ public sealed partial class StructureSim
     /// <summary>The world was replaced by a load: nothing of the old one holds. A saved block then puts its state in place.</summary>
     private void Reset()
     {
+        _resets++;
         _damage.Clear();
         _protected.Clear();
         _protectedCount = 0;

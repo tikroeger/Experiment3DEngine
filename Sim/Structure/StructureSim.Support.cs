@@ -134,8 +134,11 @@ public sealed partial class StructureSim
     public void Step()
     {
         _step++;
+        int resets = _resets;
         if (_blastsWaiting.Count > 0) SetOffQueuedExplosions();
+        if (resets != _resets) return; // a handler loaded another state, which starts with its own next step
         if (_blocked.Count > 0) RetryBlocked();
+        if (resets != _resets) return;
         if (!_enabled) return;
         if (_pending.Count == 0 && !AnyDue()) return;
         SupportPass();
@@ -498,11 +501,20 @@ public sealed partial class StructureSim
             if (due <= _step) _passDue.Add((due, piece));
         }
 
-        // Handlers may edit the world; whatever they do is checked on the next step.
+        // Handlers may edit the world; whatever they do is checked on the next step. If one loads another state, the pass ends.
+        int resets = _resets;
         if (Steadied != null)
-            foreach (var piece in _steadied.ToArray()) Steadied?.Invoke(piece);
+            foreach (var piece in _steadied.ToArray())
+            {
+                Steadied?.Invoke(piece);
+                if (resets != _resets) return;
+            }
         if (Unstable != null)
-            foreach (var (due, piece) in _newlyUnstable.ToArray()) Unstable?.Invoke(piece, due);
+            foreach (var (due, piece) in _newlyUnstable.ToArray())
+            {
+                Unstable?.Invoke(piece, due);
+                if (resets != _resets) return;
+            }
 
         // 6. What is due falls: longest overdue first, then from the bottom up, so many a step.
         if (_passDue.Count == 0) return;
@@ -514,6 +526,7 @@ public sealed partial class StructureSim
             var (mat, shape) = Read(piece);
             if (mat == MaterialTable.Air) _unstable.Remove(piece);
             else BreakPiece(piece, mat, shape, BreakCause.Collapse, DamageKind.Blunt);
+            if (resets != _resets) return;
         }
     }
 }

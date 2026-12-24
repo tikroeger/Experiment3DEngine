@@ -213,7 +213,11 @@ public sealed partial class StructureSim
     {
         _retry.Clear();
         _retry.AddRange(_blocked);
+        int resets = _resets;
         foreach (int id in _retry)
+        {
             if (_blueprints.TryGetValue(id, out var bp)) TryComplete(bp, announce: false);
+            if (resets != _resets) return; // a handler loaded another state
+        }
     }
 }

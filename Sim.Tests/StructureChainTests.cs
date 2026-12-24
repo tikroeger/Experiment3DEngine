@@ -217,4 +217,123 @@ public class StructureChainTests
         Fails(With(4, 0, 0, 0, 0));                      // no power
         Fails(With(4, 255, 255, 255, 255));              // negative power
     }
+
+    // ---- handlers that save, throw or load while several explosions go off in one step ----
+
+    private static readonly Int3[] Corners = { new(4, 1, 4), new(14, 1, 4), new(4, 1, 14), new(14, 1, 14) };
+
+    /// <summary>Four wooden blocks far apart, and an explosion waiting for each.</summary>
+    private static (World World, StructureSim S) FourWaiting(bool queue = true)
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(19, 0, 19), w.Materials.Id("stone"));
+        var s = new StructureSim(w) { Enabled = true };
+        foreach (var c in Corners) w.SetSolid(c, w.Materials.Id("wood"));
+        for (int i = 0; i < 3; i++) s.Step(); // the blocks have been looked at
+        if (queue)
+            foreach (var c in Corners) s.QueueExplosion(c, 1, 100_000);
+        return (w, s);
+    }
+
+    private static int Standing(World w) => Corners.Count(c => w.GetSolid(c) != MaterialTable.Air);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void AFileSavedInsideAnExplosionHoldsTheOthersOfThatStep(int savedAt)
+    {
+        var (w, s) = FourWaiting();
+        byte[]? file = null;
+        int broken = 0;
+        s.Broken += _ => { if (++broken == savedAt) file = Saved(w); };
+        s.Step();
+        Assert.Equal(0, Standing(w));
+
+        var loaded = new World(MaterialTable.CreateDefault());
+        var t = new StructureSim(loaded);
+        WorldSerializer.LoadInto(loaded, new MemoryStream(file!));
+        Assert.Equal(Corners.Skip(savedAt).Select(c => (c, 1, 100_000)), t.QueuedExplosions);
+        Assert.Equal(4 - savedAt, Standing(loaded));
+        t.Step();
+        Assert.Equal(0, Standing(loaded));
+        Assert.True(t.QueuedExplosions.Count == 0);
+    }
+
+    [Fact]
+    public void AHandlerThatThrowsDoesNotLoseTheOtherExplosions()
+    {
+        var (w, s) = FourWaiting();
+        bool thrown = false;
+        s.Broken += _ =>
+        {
+            if (thrown) return;
+            thrown = true;
+            throw new InvalidOperationException("game");
+        };
+        Assert.Throws<InvalidOperationException>(() => s.Step());
+        Assert.Equal(3, s.QueuedExplosions.Count);
+        s.Step();
+        Assert.Equal(0, Standing(w));
+    }
+
+    [Fact]
+    public void AFileLoadedInsideAnExplosionIsNotHitByTheOldOnes()
+    {
+        byte[] file = Saved(FourWaiting(queue: false).World);
+        var (w, s) = FourWaiting();
+        bool loaded = false;
+        s.Broken += _ =>
+        {
+            if (loaded) return;
+            loaded = true;
+            WorldSerializer.LoadInto(w, new MemoryStream(file));
+        };
+        s.Step();
+        Assert.True(loaded);
+        Assert.Equal(file, Saved(w)); // the rest of the step leaves the loaded world alone
+        for (int i = 0; i < 20; i++) s.Step();
+        Assert.Equal(4, Standing(w));
+    }
+
+    [Fact]
+    public void AFileLoadedInsideAnExplosionEndsTheDamageOfThatExplosion()
+    {
+        var (w, s) = FourWaiting(queue: false);
+        for (int x = 8; x <= 10; x++) w.SetSolid(new(x, 1, 9), w.Materials.Id("wood"));
+        for (int i = 0; i < 3; i++) s.Step();
+        byte[] file = Saved(w);
+        int broken = 0, exploded = 0;
+        s.Broken += _ => { if (++broken == 1) WorldSerializer.LoadInto(w, new MemoryStream(file)); };
+        s.Exploded += _ => exploded++;
+        s.Explode(new(9, 2, 9), 4, 100_000); // reaches all three
+        Assert.Equal((1, 0), (broken, exploded));
+        Assert.Equal(file, Saved(w));
+        s.Explode(new(9, 2, 9), 4, 100_000); // and the next one works again
+        Assert.Equal((4, 1), (broken, exploded));
+    }
+
+    [Fact]
+    public void AFileLoadedInsideACollapseEndsThatCollapse()
+    {
+        // A wooden arm on a stone post; without the post all of it falls, several pieces a step.
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(19, 0, 19), w.Materials.Id("stone"));
+        var s = new StructureSim(w) { Enabled = true };
+        w.SetSolidBox(new(5, 1, 5), new(5, 3, 5), w.Materials.Id("wood"));
+        w.SetSolidBox(new(6, 3, 5), new(7, 3, 5), w.Materials.Id("wood"));
+        for (int i = 0; i < 3; i++) s.Step();
+        w.SetSolid(new(5, 1, 5), MaterialTable.Air);
+        s.Step();
+        Assert.False(s.Idle);
+        byte[] file = Saved(w); // everything is about to fall, nothing has
+        int broken = 0;
+        s.Broken += _ => { if (++broken == 1) WorldSerializer.LoadInto(w, new MemoryStream(file)); };
+        for (int i = 0; i < 100 && broken == 0; i++) s.Step();
+        Assert.Equal(1, broken);
+        Assert.Equal(file, Saved(w));
+        for (int i = 0; i < 100; i++) s.Step();
+        Assert.Equal(5, broken); // the one before the load, and all four after it
+    }
 }
