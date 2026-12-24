@@ -228,8 +228,7 @@ public class EntitySaveTests
         Assert.Empty(w.Entities.HeldBy(agent));
         Assert.Equal(1, resets);
         Assert.Equal(1, w.Entities.Create("coin").Id);
-        // Files older than the agent block leave the agents of the running simulation alone.
-        if (version < 4) Assert.Same(agent, sim.Agents.Single());
+        Assert.Empty(sim.Agents); // the file holds none, so none are left
     }
 
     // ---- exact continuation ----

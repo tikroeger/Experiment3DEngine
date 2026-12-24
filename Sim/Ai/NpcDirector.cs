@@ -471,6 +471,8 @@ public sealed partial class NpcDirector
     private void TrackFootsteps()
     {
         var agents = Sim.Agents;
+        // Loading a save may leave fewer agents than there were.
+        if (_lastCell.Count > agents.Count) _lastCell.RemoveRange(agents.Count, _lastCell.Count - agents.Count);
         while (_lastCell.Count < agents.Count) _lastCell.Add(agents[_lastCell.Count].Cell);
         // A handler of NoiseEmitted may spawn agents: only those there were at the start are looked at.
         int count = _lastCell.Count;

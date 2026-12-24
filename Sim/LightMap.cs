@@ -31,6 +31,11 @@ public sealed class LightMap : IDisposable
     private readonly Dictionary<Int3, List<Light>> _byChunk = new();
     private int _nextId = 1;
 
+    /// <param name="world">The world to light.</param>
+    /// <param name="ambient">
+    /// The light everywhere, 0 (dark) to 255. A map made here starts dark; the simulation's own,
+    /// <see cref="Simulation.Lights"/>, starts at 255 so that placing a lamp does not darken a world.
+    /// </param>
     public LightMap(World world, byte ambient = 0)
     {
         _world = world;

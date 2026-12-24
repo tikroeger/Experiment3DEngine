@@ -120,6 +120,8 @@ public sealed partial class Simulation
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
+            // If the file holds agents, its block replaces those here once everybody has been told.
+            if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
         };
         WatchEntityEffects();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
@@ -467,6 +469,7 @@ public sealed partial class Simulation
 
     public void Step()
     {
+        if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
