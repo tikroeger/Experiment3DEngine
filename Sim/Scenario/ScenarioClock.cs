@@ -163,7 +163,14 @@ public sealed class ScenarioClock
     {
         if (ticks < 0) throw new ArgumentOutOfRangeException(nameof(ticks));
         ticks = Math.Min(ticks, Never);
-        int epoch = _s.Epoch;
+        // (If a listener throws on the way, the time still passes whole; the exception comes at the end.)
+        _s.Hold();
+        try { PassAll(ticks, _s.Epoch); }
+        finally { _s.Release(); }
+    }
+
+    private void PassAll(long ticks, int epoch)
+    {
         while (ticks > 0)
         {
             long k = Math.Min(ticks, TicksToNextMoment());

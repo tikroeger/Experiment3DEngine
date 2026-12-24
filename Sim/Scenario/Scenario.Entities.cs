@@ -37,7 +37,7 @@ public sealed partial class Scenario
         entities.Removed += e => PostEntity(e, "removed", -1, 1, null);
         Sim.Interacted += (agent, e, verb) =>
         {
-            if (EntityEventsWanted) Post(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
+            if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
         };
     }
 
@@ -47,7 +47,7 @@ public sealed partial class Scenario
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
         if (!EntityEventsWanted) return;
-        Post(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
+        PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
     }
 
     private void OnEntityState(Entity e, string key)

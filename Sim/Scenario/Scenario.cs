@@ -141,10 +141,10 @@ public sealed partial class Scenario : INames
         Triggers = new TriggerSet(this);
         Objectives = new ObjectiveSet(this);
 
-        sim.TurnStarted += a => Post(new ScenarioEvent(ScenarioEventKind.TurnStart, "", a.Id));
-        sim.TurnEnded += a => Post(new ScenarioEvent(ScenarioEventKind.TurnEnd, "", a.Id));
+        sim.TurnStarted += a => PostFromSim(new ScenarioEvent(ScenarioEventKind.TurnStart, "", a.Id));
+        sim.TurnEnded += a => PostFromSim(new ScenarioEvent(ScenarioEventKind.TurnEnd, "", a.Id));
         sim.RoundStarted += OnRoundStarted;
-        sim.ModeChanged += m => Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
+        sim.ModeChanged += m => PostFromSim(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
         AttachSave();
         AttachEntities();
         sim.World.Reloaded += ResetRun;
@@ -334,11 +334,37 @@ public sealed partial class Scenario : INames
             _busy = false;
             if (_queue.Count == 0) _roots.Clear();
         }
-        if (_thrown is { } thrown)
-        {
-            _thrown = null;
-            thrown.Throw();
-        }
+        if (_holding == 0) Rethrow();
+    }
+
+    // While above 0, what a listener threw is kept: the work in hand is finished first.
+    private int _holding;
+
+    private void Rethrow()
+    {
+        if (_thrown is not { } thrown) return;
+        _thrown = null;
+        thrown.Throw();
+    }
+
+    /// <summary>Keeps what listeners throw until <see cref="Release"/>, so that a piece of work (a step, time passing) is done whole.</summary>
+    internal void Hold() => _holding++;
+
+    internal void Release()
+    {
+        if (--_holding == 0 && !_busy) Rethrow();
+    }
+
+    /// <summary>
+    /// An event the simulation tells. What a listener of the scenario throws about it is not
+    /// thrown into the simulation's own telling (others listen there too): it reaches the game
+    /// from the scenario's part of the step, or from the next call into the scenario.
+    /// </summary>
+    private void PostFromSim(in ScenarioEvent e)
+    {
+        _holding++;
+        try { Post(e); }
+        finally { _holding--; }
     }
 
     internal void Post(in ScenarioEvent e, object? subject = null)
@@ -475,6 +501,13 @@ public sealed partial class Scenario : INames
     /// </summary>
     internal void Step(int elapsed)
     {
+        Hold();
+        try { StepNow(elapsed); }
+        finally { Release(); }
+    }
+
+    private void StepNow(int elapsed)
+    {
         if (_loadPending) FinishLoad();
         // What waited for the rules after a load (events from the save, and what has happened since) comes first.
         // (A listener that loads a file ends this step's part: the rest would be done to the loaded game.)
@@ -507,6 +540,7 @@ public sealed partial class Scenario : INames
     {
         if (_loading) return;
         bool own = Begin();
+        _holding++;
         try
         {
             // The world has settled between the two rounds by now (the clock counted that with
@@ -514,6 +548,10 @@ public sealed partial class Scenario : INames
             if (round > 1) Post(new ScenarioEvent(ScenarioEventKind.RoundEnd, "", Value: round - 1));
             Post(new ScenarioEvent(ScenarioEventKind.RoundStart, "", Value: round));
         }
-        finally { End(own); }
+        finally
+        {
+            try { End(own); }
+            finally { _holding--; }
+        }
     }
 }

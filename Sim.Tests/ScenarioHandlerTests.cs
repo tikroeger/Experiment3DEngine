@@ -438,6 +438,35 @@ public class ScenarioHandlerTests
         Assert.Equal(5 * 60L, sc.Timers.Left("fuse"));
     }
 
+    /// <summary>A listener that throws does not cost time: the step and a span of time are done whole, then the exception comes.</summary>
+    [Fact]
+    public void AListenerThatThrowsDoesNotCostTime()
+    {
+        var sim = ScenarioKit.Flat();
+        var sc = sim.Scenario;
+        sc.LoadJson("""{ "counters": { "n": 0 }, "timers": [ { "name": "beat", "after": "10t", "every": "10t", "start": true } ], "triggers": [ { "name": "count", "on": { "timer": "beat" }, "do": [ { "add": "n" } ] } ] }""");
+        sc.Timers.Fired += _ => throw new InvalidOperationException("view broke");
+        Assert.Throws<InvalidOperationException>(() => sc.Clock.Advance(95));
+        Assert.Equal((95L, 9L), (sc.Clock.Ticks, sc.State.Counter("n")));
+        int thrown = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            try { sim.Step(); }
+            catch (InvalidOperationException) { thrown++; }
+        }
+        Assert.Equal((115L, 11L, 2), (sc.Clock.Ticks, sc.State.Counter("n"), thrown));
+
+        // What the simulation tells is not interrupted either: its other listeners hear it, and the exception comes with the step.
+        int turns = 0;
+        sc.EventRaised += e => { if (e.Kind == ScenarioEventKind.TurnStart) throw new InvalidOperationException("view broke"); };
+        sim.TurnStarted += _ => turns++;
+        sim.Spawn("a", new(3, 1, 3));
+        sim.EnterTurnMode();
+        Assert.True(turns > 0);
+        Assert.Throws<InvalidOperationException>(() => sim.Step());
+        sim.Step();
+    }
+
     /// <summary>What goes over the limit is not only counted: the rule that did it is named.</summary>
     [Fact]
     public void WhatIsDroppedNamesTheRule()

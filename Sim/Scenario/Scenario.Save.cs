@@ -336,6 +336,8 @@ public sealed partial class Scenario
     private void ResetRun()
     {
         Epoch++;
+        _handling = _settling = false; // whatever was being handled belonged to the game that is gone
+        _cursor = null;
         _mismatches.Clear();
         _queue.Clear();
         _pending = null;
@@ -365,6 +367,8 @@ public sealed partial class Scenario
     private void Commit(Saved s)
     {
         Epoch++;
+        _handling = _settling = false;
+        _cursor = null;
         _mismatches.Clear();
         _queue.Clear();
         foreach (var q in s.Queue) _queue.Enqueue(q);
