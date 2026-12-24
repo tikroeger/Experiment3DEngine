@@ -12,6 +12,7 @@ public sealed partial class SoftPuffs : Node3D
         shader_type spatial;
         render_mode skip_vertex_transform, shadows_disabled, depth_draw_never, specular_disabled, diffuse_lambert_wrap;
         uniform float now;
+        uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
         varying float shown;
         varying vec2 disc;
 
@@ -33,7 +34,9 @@ public sealed partial class SoftPuffs : Node3D
             if (r >= 1.0) discard;
             NORMAL = normalize(vec3(disc * 0.8, 1.0 - 0.5 * r));
             ALBEDO = COLOR.rgb;
-            ALPHA = COLOR.a * shown * (1.0 - r * r) * (1.0 - 0.4 * r);
+            // It fades into what is close behind it, so that a wall does not cut it along a line.
+            vec4 seen = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, textureLod(depth_texture, SCREEN_UV, 0.0).r, 1.0);
+            ALPHA = COLOR.a * smoothstep(0.0, 0.45, VERTEX.z - seen.z / seen.w) * shown * (1.0 - r * r) * (1.0 - 0.4 * r);
         }
         """;
 
