@@ -147,10 +147,7 @@ internal sealed class ActiveFront
         if (ChunkFor(p) is { } chunk) Activate(chunk, World.LocalIndex(p));
     }
 
-    private void Activate(Chunk? chunk, int i)
-    {
-        if (chunk != null) CellsOf(chunk).Pending[i >> Chunk.Bits] |= (ushort)(1 << (i & Chunk.Mask));
-    }
+    private void Activate(Chunk chunk, int i) => CellsOf(chunk).Pending[i >> Chunk.Bits] |= (ushort)(1 << (i & Chunk.Mask));
 
     /// <summary>Queues a cell whose content changed, together with the cells that own its lower pairs.</summary>
     public void MarkChanged(Int3 p)
@@ -170,21 +167,29 @@ internal sealed class ActiveFront
     public void MarkRow(Chunk chunk, int row, uint bits)
     {
         var cells = CellsOf(chunk);
-        ref ushort done = ref cells.Done[row];
-        // Once done with, a cell is not looked at again before the next step, even if the world has grown below it.
-        bits &= ~(uint)done;
+        // Once done with, a cell is not looked at again before the next step.
+        bits &= ~(uint)cells.Done[row];
         if (bits == 0) return;
-        done |= (ushort)bits;
+        uint all = bits;
         var pending = cells.Pending;
         pending[row] |= (ushort)(bits | bits >> 1);
         if ((bits & 1) != 0)
-            Activate(chunk.West ?? Grow(chunk.Place + new Int3(-1, 0, 0)), (row << Chunk.Bits) + Chunk.Mask);
+        {
+            if ((chunk.West ?? Grow(chunk.Place + new Int3(-1, 0, 0))) is { } west) Activate(west, (row << Chunk.Bits) + Chunk.Mask);
+            else all &= ~1u;
+        }
         if (row >= Chunk.Size) pending[row - Chunk.Size] |= (ushort)bits;
         else if ((chunk.Below ?? Grow(chunk.Place + Int3.Down)) is { } below)
             CellsOf(below).Pending[row + FrontCells.Rows - Chunk.Size] |= (ushort)bits;
+        else all = 0;
         if ((row & Chunk.Mask) != 0) pending[row - 1] |= (ushort)bits;
         else if ((chunk.North ?? Grow(chunk.Place + new Int3(0, 0, -1))) is { } north)
             CellsOf(north).Pending[row + Chunk.Mask] |= (ushort)bits;
+        else all = 0;
+        // Done with only if all three lower neighbours are queued: the world may grow before the next
+        // step, and then one that was beyond its end has to be queued by the next change here. A
+        // list that comes from a file has no marks and would do so.
+        cells.Done[row] |= (ushort)all;
     }
 
     /// <summary>

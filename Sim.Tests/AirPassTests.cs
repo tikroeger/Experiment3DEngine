@@ -118,6 +118,44 @@ public class AirPassTests
         return sum;
     }
 
+    /// <summary>
+    /// A cell at the edge of the world changes while there is nothing beyond it. Then something is
+    /// built out there, and it changes again before the next step: now the cell beyond has to be
+    /// queued, in the game that went on as in one that was loaded, whose list knows nothing of the first time.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWorldThatGrowsAtItsEdgeGoesOnAsALoadedOne(bool gas)
+    {
+        var w = new World(Table());
+        ushort rock = w.Materials.Id("rock"), fog = w.Materials.Id("fog");
+        w.SetSolidBox(new(0, 0, 0), new(15, 0, 15), rock);
+        var air = new Atmosphere(w);
+        void Change(World world, int n)
+        {
+            if (gas) world.AddGas(new(0, 2, 6), fog, 50 * n);
+            else world.SetTemperature(new(0, 2, 6), 100 * n);
+        }
+        Change(w, 1);
+        w.SetSolid(new(-3, 0, 3), rock);
+
+        var loaded = new World(Table());
+        var loadedAir = new Atmosphere(loaded);
+        WorldSerializer.LoadInto(loaded, new MemoryStream(Saved(w)));
+        Change(w, 2);
+        Change(loaded, 2);
+        for (int i = 0; i < 6; i++) { air.Step(); loadedAir.Step(); }
+        Assert.Equal(Saved(w), Saved(loaded));
+    }
+
+    private static byte[] Saved(World w)
+    {
+        using var file = new MemoryStream();
+        WorldSerializer.Save(w, file);
+        return file.ToArray();
+    }
+
     /// <summary>Marking a row at once is the same as marking its cells one by one, and the list comes out in the order of the cells' keys.</summary>
     [Fact]
     public void TheWorkListIsInOrderAndHoldsEachCellOnce()
@@ -173,12 +211,9 @@ public class AirPassTests
         foreach (var c in new Int3[] { new(1, 1, 1), new(1, 1, 0), new(0, 1, 1), new(2, 1, 1), new(1, 0, 1), new(1, 1, 2), new(1, 2, 1), new(-3, 0, 0) })
             w.SetSolid(new(c.X * 16, c.Y * 16, c.Z * 16), rock);
         Check(w);
-        using var file = new MemoryStream();
-        WorldSerializer.Save(w, file);
-        file.Position = 0;
         var loaded = new World(Table());
         loaded.SetSolid(new(16, 48, 16), rock); // gone after the load
-        WorldSerializer.LoadInto(loaded, file);
+        WorldSerializer.LoadInto(loaded, new MemoryStream(Saved(w)));
         Check(loaded);
 
         static void Check(World w)
