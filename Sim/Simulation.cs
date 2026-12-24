@@ -807,6 +807,11 @@ public sealed partial class Simulation
                 return;
             }
             var target = agent.Path[agent.Next];
+            if (_movers != null && InMiddleOfCell(agent) && _movers.KeepsOut(agent, target))
+            {
+                agent.Held++; // it waits, as for somebody ahead, and looks again then whether the way is still open
+                return;
+            }
             if (agent.Waiting)
             {
                 if (AllySpacing && HoldsBack(agent, target)) return;

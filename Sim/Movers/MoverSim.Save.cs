@@ -21,7 +21,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 2;
+    internal const int StateVersion = 3; // 3: whether it insists on going
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
@@ -91,6 +91,7 @@ public sealed partial class MoverSim
             w.Write(m.BuiltInto.Count);
             foreach (var c in m.BuiltInto) Write(w, c);
             w.Write(m.Wait); w.Write(m.Hold); w.Write(m.Retry); w.Write(m.CrushWait);
+            w.Write(m.Insists);
             w.Write(m.BlockedBy != null);
             if (m.BlockedBy is { } b) Write(w, b);
             w.Write(m.Requests.Count);
@@ -167,7 +168,7 @@ public sealed partial class MoverSim
         {
             int id = r.ReadInt32();
             if (id < 1 || id >= nextId || (movers.Count > 0 && id <= movers[^1].Id)) throw Damaged("ids out of order");
-            var m = ReadMover(r, id, table, materials, agents, entities, attached, out bool sees);
+            var m = ReadMover(r, version, id, table, materials, agents, entities, attached, out bool sees);
             if (sees) looked.Add(id);
             if (m.Alive && !names.Add(m.Name)) throw Damaged("two movers of one name");
             movers.Add(m);
@@ -248,7 +249,7 @@ public sealed partial class MoverSim
         return new MoverBlock((MoverObstacle)kind, ReadInt3(r), r.ReadInt32(), r.ReadInt32(), Flag(r));
     }
 
-    private static Mover ReadMover(BinaryReader r, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> entities, HashSet<int> attached, out bool looked)
+    private static Mover ReadMover(BinaryReader r, int version, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> entities, HashSet<int> attached, out bool looked)
     {
         ushort Material()
         {
@@ -326,6 +327,8 @@ public sealed partial class MoverSim
         m.CrushWait = r.ReadInt32();
         if (m.Wait is < 0 or > MoverSpec.MaxWaitTicks || m.Hold < 0 || m.Hold > spec.MaxHoldTicks || m.Retry is < 0 or > RetryTicks || m.CrushWait is < 0 or > CrushTicks)
             throw Damaged("time");
+        m.Insists = version >= 3 && Flag(r);
+        if (m.Insists && m.BetweenCells) throw Damaged("what it waits for");
         if (Flag(r))
             m.BlockedBy = ReadBlock(r);
         for (int n = ReadCount(r); n > 0; n--)
@@ -393,6 +396,7 @@ public sealed partial class MoverSim
                 if (state.Looked.Contains(m.Id)) m.Looked = Versions;
             }
         }
+        _anyInsists = state.Movers.Exists(m => m.Alive && m.Insists);
         foreach (var t in state.Trips) _trips.Add(t.Agent, t);
         foreach (var e in state.Events) _events.Enqueue(e);
         foreach (var f in state.Failed) _failed.Enqueue(f);

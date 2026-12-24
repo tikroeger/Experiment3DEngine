@@ -17,6 +17,11 @@ public class MoverDoorTermsTests
         var (sim, _) = Lift();
         var w = sim.World;
         ushort brick = w.Materials.Id("brick");
+        // No more floor than is needed: every question is followed by another search for the way.
+        w.SetSolidBox(new(9, 0, 0), new(23, 0, 23), MaterialTable.Air);
+        w.SetSolidBox(new(0, 0, 17), new(8, 0, 23), MaterialTable.Air);
+        w.SetSolidBox(new(13, 5, 0), new(20, 5, 20), MaterialTable.Air);
+        w.SetSolidBox(new(8, 5, 8), new(12, 5, 20), MaterialTable.Air);
         foreach (int floor in new[] { 1, 6 })
             for (int y = floor; y <= floor + 1; y++)
             {
@@ -99,7 +104,8 @@ public class MoverDoorTermsTests
             for (int i = 0; i < 900; i++)
             {
                 if (done && what is "despawn" or "take out" && !a.Present) Assert.True(a.Path == null && a.Work == null && sim.Movers.TripOf(a) == null);
-                if (i % 60 == 0 || (done && most < time)) Assert.Equal(Save(sim), Save(Again(sim)));
+                // (Until it is asked every run is the same as the first.)
+                if ((i % 60 == 0 && (done || time == 0)) || (done && most < time)) Assert.Equal(Save(sim), Save(Again(sim)));
                 if (done) most = time;
                 if (i > 60 && sim.UnderWayTo(a) == null && a.Work == null && a.Path == null) break;
                 sim.Step();
@@ -118,33 +124,34 @@ public class MoverDoorTermsTests
         Assert.InRange(most, 4, 398); // it has been asked, and no more often than was tried
     }
 
-    [Fact]
-    public void APreviewWithALiftShowsNothingToAnAgentThatHasGoneElsewhereMeanwhile()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APreviewWithALiftShowsNothingToAnAgentThatHasGoneElsewhereMeanwhile(bool turns)
     {
-        foreach (bool turns in new[] { false, true })
-            foreach (string what in new[] { "despawn", "take out", "teleport", "home", "change mode" })
-                for (int time = 0, asked = 1; asked > time; time++)
+        foreach (string what in new[] { "despawn", "take out", "teleport", "home", "change mode" })
+            for (int time = 0, asked = 1; asked > time; time++)
+            {
+                var sim = Shaft();
+                var a = sim.Spawn("a", Start);
+                sim.Spawn("b", new(3, 1, 12));
+                if (turns) sim.EnterTurnMode();
+                asked = 0;
+                sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Refusal = (s, _) =>
                 {
-                    var sim = Shaft();
-                    var a = sim.Spawn("a", Start);
-                    sim.Spawn("b", new(3, 1, 12));
-                    if (turns) sim.EnterTurnMode();
-                    asked = 0;
-                    sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Refusal = (s, _) =>
-                    {
-                        if (asked++ == time) Do(s, a, what);
-                        return Reason.None;
-                    } });
-                    var answer = sim.PreviewMove(a, Goal, out var route);
-                    if (asked <= time)
-                    {
-                        Assert.True(time > 0, "never asked");
-                        Assert.Same(sim.Movers.Find("lift"), route!.Ride!.Mover);
-                        continue;
-                    }
-                    Assert.Equal(what is "despawn" or "take out" ? Reason.AgentAway : Reason.Cancelled, answer.Why);
-                    Assert.Null(route);
+                    if (asked++ == time) Do(s, a, what);
+                    return Reason.None;
+                } });
+                var answer = sim.PreviewMove(a, Goal, out var route);
+                if (asked <= time)
+                {
+                    Assert.True(time > 0, "never asked");
+                    Assert.Same(sim.Movers.Find("lift"), route!.Ride!.Mover);
+                    continue;
                 }
+                Assert.Equal(what is "despawn" or "take out" ? Reason.AgentAway : Reason.Cancelled, answer.Why);
+                Assert.Null(route);
+            }
     }
 
     /// <summary>A step that never ends fails the test, and does not hang all of them.</summary>
@@ -199,6 +206,7 @@ public class MoverDoorTermsTests
         sim.OrderMove(a, Goal);
         if (from == "the ride") Until(sim, () => !lift.InGrid);
         stove.Set("armed", true);
+        int still = 0;
         for (int i = 0; i < 700; i++)
         {
             if (i is 0 or 1 or 2 or 5 or 20 or 60 or 120 or 200 or 300)
@@ -214,6 +222,9 @@ public class MoverDoorTermsTests
                 Assert.Equal(Save(original), Save(resumed));
             }
             sim.Step();
+            // It has come to rest, and so has the lift: nothing is asked any more.
+            still = !a.Moving && a.Work == null && sim.Movers.TripOf(a) == null && (lift.InGrid || sim.Movers.Find("lift") == null) ? still + 1 : 0;
+            if (still > 60) break;
         }
         if (what == "home") Assert.Equal(Home, a.Cell);
         if (what == "teleport") Assert.Equal(new Int3(2, 1, 2), a.Cell);
