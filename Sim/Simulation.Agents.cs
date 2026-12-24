@@ -95,6 +95,7 @@ public sealed partial class Simulation
         var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);
         _npcs?.AgentLeft(agent, index);
+        _scenario?.AgentLeft(agent);
         var moved = new List<Entity>();
         var removed = new List<Entity>();
         if (carried == CarriedThings.PutDown) PutDownQuietly(agent, moved);

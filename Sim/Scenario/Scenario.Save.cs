@@ -13,7 +13,8 @@ namespace Sim.Scenarios;
 public sealed partial class Scenario
 {
     public const string StateKey = "scenario";
-    internal const int StateVersion = 1;
+    // 2: where agents were last seen goes by id. 1 had one entry for every id from 0 on: agents could not leave then.
+    internal const int StateVersion = 2;
     private const int MaxNameBytes = 4096;
 
     private sealed class Saved
@@ -29,8 +30,7 @@ public sealed partial class Scenario
         public readonly Dictionary<string, (bool Enabled, long Fired, long ReadyAt)> Triggers = new(StringComparer.Ordinal);
         public readonly Dictionary<string, (ObjectiveState State, long Progress, long Target)> Objectives = new(StringComparer.Ordinal);
         public readonly Dictionary<string, (long Reported, long Total)> Probes = new(StringComparer.Ordinal);
-        public bool[] Known = [];
-        public Int3[] Last = [];
+        public readonly List<(int Id, Int3 Cell)> Last = new();
         public readonly List<ZoneWatch.Seen> Zones = new();
         public readonly List<Waiting> Queue = new();
         public readonly List<int> Roots = new();
@@ -176,14 +176,14 @@ public sealed partial class Scenario
 
     private Action Prepare(BinaryReader r, int version)
     {
-        var s = Read(r);
+        var s = Read(r, version);
         return () => Commit(s);
     }
 
     /// <summary>Reads a block as a load would and throws if it is damaged: for a file that arrives before anybody has used the scenario.</summary>
-    internal static void CheckState(BinaryReader r, int version) => Read(r);
+    internal static void CheckState(BinaryReader r, int version) => Read(r, version);
 
-    private static Saved Read(BinaryReader r)
+    private static Saved Read(BinaryReader r, int version)
     {
         var s = new Saved
         {
@@ -284,12 +284,13 @@ public sealed partial class Scenario
         }
 
         n = ReadCount(r, 13, "agents");
-        s.Known = new bool[n];
-        s.Last = new Int3[n];
         for (int i = 0; i < n; i++)
         {
-            s.Known[i] = ReadBool(r);
-            s.Last[i] = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            bool known = version >= 2 || ReadBool(r);
+            int id = version >= 2 ? r.ReadInt32() : i;
+            if (id < 0 || (s.Last.Count > 0 && id <= s.Last[^1].Id)) throw Bad("the order of the agents in zones");
+            var cell = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            if (known) s.Last.Add((id, cell));
         }
         // The zones as they were when agents were last looked at, with their cells: one that has
         // changed since (just before the save, or between the load and the first step) is noticed.
@@ -425,7 +426,7 @@ public sealed partial class Scenario
         Overflows = s.Overflows;
         State.Restore(s.Values, s.Tags, _mismatches);
         Timers.Restore(s.Timers, s.Skipped, _mismatches);
-        Zones.Restore(s.Known, s.Last, s.Zones);
+        Zones.Restore(s.Last, s.Zones);
         Probes.RebuildAll();
 
         _pending = s;

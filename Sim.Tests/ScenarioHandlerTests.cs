@@ -296,7 +296,7 @@ public class ScenarioHandlerTests
         byte[] file = ScenarioKit.Saved(donor.World);
         var twin = Wired(populate: false, (_, _) => { });
         WorldSerializer.LoadInto(twin.World, new MemoryStream(file));
-        byte[] block = Block(twin);
+        byte[] block = Block(twin), whole = ScenarioKit.Saved(twin.World);
 
         var done = new List<string>();
         foreach (string kind in EveryHandler)
@@ -350,7 +350,9 @@ public class ScenarioHandlerTests
                 if (turns && i % 3 == 0 && sim.Mode == TimeMode.TurnBased && sim.ActiveAgent != null && !sim.ActionInProgress) Do(() => sim.EndTurn());
                 if (sim.Agents.Count >= 2 && !turns) ScenarioSaveTests.Play(sim, turns: false);
                 else sim.Step();
-                Check(); // a file loaded in a handler ends the step, so no later system saw it
+                // A file loaded in a handler ends the step, so no later system saw it; and then all of the world is the file.
+                if (loaded) Assert.True(whole.AsSpan().SequenceEqual(ScenarioKit.Saved(sim.World)), $"after a load inside '{kind}' the world is not what the file says");
+                Check();
             }
         }
         var never = EveryHandler.Except(done).Except(["Loaded"]).ToList();

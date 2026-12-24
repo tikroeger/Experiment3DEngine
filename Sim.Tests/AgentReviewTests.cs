@@ -82,7 +82,7 @@ public class AgentReviewTests
         for (int i = 0; i < 400; i++)
         {
             sim.Step();
-            Assert.True(a.Cell.X <= 6, $"walked to {a.Cell} through {what}");
+            Assert.True(a.Cell != new Int3(7, 1, 5), $"walked through {what}"); // round the outside is fine
         }
     }
 
