@@ -45,43 +45,73 @@ public static class ChunkMesher
     private static readonly int[] SideFaces = { PosX, NegX, PosZ, NegZ };
 
     /// <summary>
-    /// Builds the visible surfaces of one chunk. Cells at or above <paramref name="cutY"/>
+    /// Builds all visible surfaces of one chunk. Cells at or above <paramref name="cutY"/>
     /// are left out, and whatever was sliced gets a dark cap. Thin walls covered by
     /// <paramref name="wallCut"/> are lowered or left out.
     /// </summary>
     public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null)
     {
         var mesh = new MeshData();
-        if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return mesh;
+        AddStructure(mesh, world, chunkCoord, cutY, wallCut ?? WallCut.None);
+        AddFill(mesh, world, chunkCoord, cutY);
+        return mesh;
+    }
 
+    /// <summary>Only blocks, walls and floors. Does not depend on fill.</summary>
+    public static MeshData BuildStructure(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null)
+    {
+        var mesh = new MeshData();
+        AddStructure(mesh, world, chunkCoord, cutY, wallCut ?? WallCut.None);
+        return mesh;
+    }
+
+    /// <summary>Only snow, sand and water. Depends on the structure around it, but not on lowered walls.</summary>
+    public static MeshData BuildFill(World world, Int3 chunkCoord, int cutY = int.MaxValue)
+    {
+        var mesh = new MeshData();
+        AddFill(mesh, world, chunkCoord, cutY);
+        return mesh;
+    }
+
+    private static void AddStructure(MeshData mesh, World world, Int3 chunkCoord, int cutY, WallCut wallCut)
+    {
+        if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
-        if (baseY >= cutY) return mesh;
-        var ctx = new Context(world, mesh, cutY, wallCut ?? WallCut.None);
-        var fill = new FillMesher(world, mesh, cutY, baseX, baseZ);
+        var ctx = new Context(world, mesh, cutY, wallCut);
 
-        for (int ly = 0; ly < Chunk.Size; ly++)
+        for (int ly = 0; ly < Chunk.Size && baseY + ly < cutY; ly++)
+        for (int lz = 0; lz < Chunk.Size; lz++)
+        for (int lx = 0; lx < Chunk.Size; lx++)
         {
-            int y = baseY + ly;
-            if (y >= cutY) break;
-            fill.BeginLayer(y);
+            int i = Chunk.Index(lx, ly, lz);
+            var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
+            ushort solid = chunk.Solid[i];
+            if (solid != MaterialTable.Air) ctx.EmitSolid(p, world.Materials[solid], chunk.Shape[i] == (byte)CellShape.Slab);
+            if (chunk.FaceX[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.X, world.Materials[chunk.FaceX[i]]);
+            if (chunk.FaceZ[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.Z, world.Materials[chunk.FaceZ[i]]);
+            if (chunk.FaceY[i] != MaterialTable.Air) ctx.EmitFloor(p, world.Materials[chunk.FaceY[i]]);
+            ctx.EmitPost(p);
+        }
+    }
+
+    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, int cutY)
+    {
+        if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
+        int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
+        var fill = new FillMesher(world, mesh, cutY, chunkCoord);
+
+        for (int ly = 0; ly < Chunk.Size && baseY + ly < cutY; ly++)
+        {
+            fill.BeginLayer(baseY + ly);
             for (int lz = 0; lz < Chunk.Size; lz++)
             for (int lx = 0; lx < Chunk.Size; lx++)
             {
                 int i = Chunk.Index(lx, ly, lz);
-                var p = new Int3(baseX + lx, y, baseZ + lz);
-                ushort solid = chunk.Solid[i];
-                bool slab = solid != MaterialTable.Air && chunk.Shape[i] == (byte)CellShape.Slab;
-
-                if (solid != MaterialTable.Air) ctx.EmitSolid(p, world.Materials[solid], slab);
+                var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
                 if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
-                else if (solid == MaterialTable.Air || slab) fill.EmitApron(p);
-                if (chunk.FaceX[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.X, world.Materials[chunk.FaceX[i]]);
-                if (chunk.FaceZ[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.Z, world.Materials[chunk.FaceZ[i]]);
-                if (chunk.FaceY[i] != MaterialTable.Air) ctx.EmitFloor(p, world.Materials[chunk.FaceY[i]]);
-                ctx.EmitPost(p);
+                else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
             }
         }
-        return mesh;
     }
 
     /// <summary>Height of the fill surface inside its cell, 0–1.</summary>
