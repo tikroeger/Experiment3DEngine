@@ -16,7 +16,7 @@ public class LevelTests(ITestOutputHelper output)
         origin 0,0,0
         ambient 3.5
         set look=night music="low strings"
-        material glass kind=solid color=0.7,0.85,0.9 conductivity=6
+        material crystal kind=solid color=0.7,0.85,0.9 conductivity=6
         material sand repose=90
 
         legend
@@ -26,7 +26,7 @@ public class LevelTests(ITestOutputHelper output)
         d = solid stone slab fill sand 40
         ~ = fill water 120
         - | = wall brick
-        ^ ; = wall glass
+        ^ ; = wall crystal
         end
 
         layer 0 at 0,0
@@ -69,14 +69,14 @@ public class LevelTests(ITestOutputHelper output)
         var level = ReadSmall();
         var w = level.World;
         var m = w.Materials;
-        ushort stone = m.Id("stone"), wood = m.Id("wood"), brick = m.Id("brick"), glass = m.Id("glass");
+        ushort stone = m.Id("stone"), wood = m.Id("wood"), brick = m.Id("brick"), crystal = m.Id("crystal");
 
         Assert.Equal("Guard hut", level.Name);
         Assert.Equal(new Box3(new Int3(0, 0, 0), new Int3(4, 3, 3)), level.Bounds);
         Assert.Equal(3.5f, w.AmbientCelsius);
         Assert.Equal("night", level.Settings["look"]);
         Assert.Equal("low strings", level.Settings["music"]);
-        Assert.Equal(6, m[glass].Conductivity);
+        Assert.Equal(6, m[crystal].Conductivity);
         Assert.Equal(90, m[m.Id("sand")].Repose);
         Assert.Equal(MaterialKind.Granular, m[m.Id("sand")].Kind);
 
@@ -93,10 +93,10 @@ public class LevelTests(ITestOutputHelper output)
         // side of the last row the z-face of the cells beyond, and likewise east and west.
         for (int x = 1; x <= 3; x++) Assert.Equal(brick, w.GetFace(new Int3(x, 1, 0), Axis.Z));
         Assert.Equal(brick, w.GetFace(new Int3(1, 1, 3), Axis.Z));
-        Assert.Equal(glass, w.GetFace(new Int3(2, 1, 3), Axis.Z));
+        Assert.Equal(crystal, w.GetFace(new Int3(2, 1, 3), Axis.Z));
         Assert.Equal(brick, w.GetFace(new Int3(3, 1, 3), Axis.Z));
         Assert.Equal(brick, w.GetFace(new Int3(1, 1, 0), Axis.X));
-        Assert.Equal(glass, w.GetFace(new Int3(1, 1, 1), Axis.X));
+        Assert.Equal(crystal, w.GetFace(new Int3(1, 1, 1), Axis.X));
         Assert.Equal(brick, w.GetFace(new Int3(1, 1, 2), Axis.X));
         Assert.Equal(brick, w.GetFace(new Int3(4, 1, 0), Axis.X));
         Assert.Equal(MaterialTable.Air, w.GetFace(new Int3(4, 1, 1), Axis.X)); // the doorway
@@ -356,11 +356,11 @@ public class LevelTests(ITestOutputHelper output)
         Assert.Equal(text, LevelWriter.Write(again));
         Assert.Equal(level.Objects.Select(Describe), again.Objects.Select(Describe));
         Assert.Equal(level.Routes["rounds"].Points, again.Routes["rounds"].Points);
-        Assert.Equal(6, again.World.Materials[again.World.Materials.Id("glass")].Conductivity);
+        Assert.Equal(6, again.World.Materials[again.World.Materials.Id("crystal")].Conductivity);
         Assert.Equal(90, again.World.Materials[again.World.Materials.Id("sand")].Repose);
         // The author's symbols are kept, so a diff of an edited level stays small.
         Assert.Contains("\nd = solid stone slab fill sand 40\n", text);
-        Assert.Contains("\n^ ; = wall glass\n", text);
+        Assert.Contains("\n^ ; = wall crystal\n", text);
         Assert.Contains("\n+-+^+-+\n", text);
     }
 
@@ -375,14 +375,14 @@ public class LevelTests(ITestOutputHelper output)
         origin 0,0,0
         ambient -5
         set look=night
-        material glass kind=solid color=0.7,0.85,0.9
+        material crystal kind=solid color=0.7,0.85,0.9
 
         legend
         ~ = fill water 120
         f = floor wood
         # = solid stone
         - | = wall brick
-        ^ ; = wall glass
+        ^ ; = wall crystal
         end
 
         layer 0 at 0,0
@@ -612,8 +612,8 @@ public class LevelDocumentationTests
         var w = level.World;
         Assert.Equal("Guard hut", level.Name);
         Assert.Equal(new Int3(7, 4, 6), level.Bounds.Size);
-        Assert.Equal(w.Materials.Id("glass"), w.GetFace(new Int3(1, 1, 2), Axis.X));      // the west window
-        Assert.Equal(w.Materials.Id("glass"), w.GetFace(new Int3(2, 1, 4), Axis.Z));      // the south window
+        Assert.Equal(w.Materials.Id("frosted"), w.GetFace(new Int3(1, 1, 2), Axis.X));      // the west window
+        Assert.Equal(w.Materials.Id("frosted"), w.GetFace(new Int3(2, 1, 4), Axis.Z));      // the south window
         Assert.Equal(MaterialTable.Air, w.GetFace(new Int3(4, 1, 2), Axis.X));            // the doorway
         Assert.Equal(w.Materials.Id("brick"), w.GetFace(new Int3(4, 2, 2), Axis.X));      // closed one level up
         Assert.Equal(w.Materials.Id("roof"), w.GetFace(new Int3(2, 3, 2), Axis.Y));
