@@ -75,7 +75,7 @@ public partial class AgentView : Node3D
         {
             // The agent faces the middle of it. Handles, locks and buttons are at hand height if the thing reaches up there.
             case EntityPlacement.Cells:
-                height = e.Cell.Y - Position.Y + (e.Def.Carriable ? 0.12f : Mathf.Min(e.Def.Size.Y * 0.55f, 1.05f));
+                height = e.Cell.Y - Position.Y + (e.Def.Carriable && !e.Def.BlocksMovement ? 0.12f : Mathf.Min(e.Def.Size.Y * 0.55f, 1.05f));
                 break;
             case EntityPlacement.Face when e.Axis == Axis.Y:
                 height = e.Cell.Y - Position.Y + (e.Side == FaceSide.Negative ? -0.2f : 0.2f);

@@ -19,6 +19,8 @@ public partial class Main
     private Entity? _pointed;
 
     private readonly List<(int Frame, string Argument)> _later = new();
+    /// <summary>Where the mouse is taken to be, for screenshots.</summary>
+    private Vector2? _mouseAt;
     private int _entityFrames, _entityMeasured;
     private double _entityMs;
 
@@ -55,7 +57,8 @@ public partial class Main
     /// numbers, true and false understood; walls make way for doors and windows. `--use=n,verb[,item]` has somebody walk
     /// there and do it, `--set=n,key=value` changes its state, `--hold=agent,n` and `--put=container,n` move it,
     /// `--hover=n` highlights it, `--menu=n` shows its menu, `--style=name` picks the style of all, `--reload` saves and loads
-    /// in memory, `--many=n` fills the lawn. `--at=frame,argument` does any of these later.
+    /// in memory, `--many=n` fills the lawn. `--mouse=x,y` points at a pixel, `--click` and `--click=right` click there (at least a frame
+    /// later), `--tool=type[,turns]` takes the tool for things in edit mode. `--at=frame,argument` does any of these later.
     /// </summary>
     private bool ApplyEntityArgument(string arg, string value)
     {
@@ -105,6 +108,19 @@ public partial class Main
                 GD.Print($"reloaded {_world.Entities.Count} things in memory");
                 return true;
             }
+            case "--mouse":
+                _mouseAt = new Vector2(float.Parse(parts[0]), float.Parse(parts[1]));
+                return true;
+            case "--click":
+                if (_mode == Mode.Play) PlayClick(value != "right", false);
+                else if (value != "right") Place();
+                else Remove();
+                GD.Print($"clicked at {_hover?.Cell}, thing {_pointed?.ToString() ?? "none"}: {_status}");
+                return true;
+            case "--tool":
+                _entityType = _world.EntityDefs.All.ToList().FindIndex(d => d.Name == parts[0]);
+                _entityTurn = parts.Length > 1 ? int.Parse(parts[1]) : 0;
+                return _entityTool = true;
             case "--many":
                 MakeMany(int.Parse(value));
                 return true;
@@ -335,7 +351,7 @@ public partial class Main
     private bool UseEntity()
     {
         if (_pointed is not { Alive: true } e) return false;
-        if (SelectedViews.Any()) Offer(e, GetViewport().GetMousePosition());
+        if (SelectedViews.Any()) Offer(e, _mouseAt ?? GetViewport().GetMousePosition());
         return true;
     }
 
@@ -399,7 +415,7 @@ public partial class Main
                 GD.Print($"entity view: {_entityView.Count} things, cpu {_entityMs / _entityMeasured:0.000} ms mean, {_entityView.WorstFrameMs:0.00} ms worst; "
                     + $"{RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls");
         }
-        if (_shotPath != null) return;
+        if (_shotPath != null && _mouseAt == null) return;
 
         bool look = _mode == Mode.Play ? PickAgent() == null : _entityTool;
         _pointed = look && !_verbMenu.Visible ? _entityView.Pick(_rayOrigin, _rayDir, (float)(_hover?.Distance ?? 600) + 0.05f) : null;

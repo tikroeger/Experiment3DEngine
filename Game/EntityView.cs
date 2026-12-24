@@ -323,7 +323,7 @@ public partial class EntityView : Node3D
             float y = Nav.FeetHeight(_world, c);
             // What one could pick up lies on the snow rather than under it.
             if (e.Def.Carriable && _world.GetFill(c) is { Amt: > 0 } fill && _world.Materials[fill.Mat].Kind == MaterialKind.Granular)
-                y = Mathf.Max(y, c.Y + fill.Amt / 255f);
+                y = Mathf.Max(y, c.Y + fill.Amt / 255f + 0.03f);
             return new Transform3D(new Basis(Vector3.Up, e.Rotation * Mathf.Pi / 2), new Vector3(c.X + extent.X / 2f, y, c.Z + extent.Z / 2f));
         }
 

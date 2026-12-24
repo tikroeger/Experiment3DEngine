@@ -399,7 +399,7 @@ public partial class Main : Node3D
 
     private void UpdateHover()
     {
-        var mouse = GetViewport().GetMousePosition();
+        var mouse = _mouseAt ?? GetViewport().GetMousePosition();
         _rayOrigin = _camera.ProjectRayOrigin(mouse);
         _rayDir = _camera.ProjectRayNormal(mouse);
         _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.Cut);

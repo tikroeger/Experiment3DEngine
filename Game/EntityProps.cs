@@ -68,7 +68,8 @@ public static class EntityProps
             b.Add(ModelKit.Box(b.Paint(color, roughness), to - from, corner), (from + to) / 2);
             if (!sliced) return;
             var size = to - from;
-            var cap = color.Darkened(0.65f);
+            // Light frames would keep a pale edge if they were only darkened as much as walls are.
+            var cap = color.Darkened(0.65f).Lerp(new Color(0.20f, 0.13f, 0.12f), 0.65f);
             b.Add(ModelKit.Box(b.Paint(cap with { A = 1 }, 0.9f), new(size.X + 0.002f, 0.012f, size.Z + 0.002f), corner, 0.002f), new((from.X + to.X) / 2, height - 0.004f, (from.Z + to.Z) / 2));
         }
     }
