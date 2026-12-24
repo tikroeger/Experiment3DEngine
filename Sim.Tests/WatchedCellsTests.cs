@@ -64,4 +64,48 @@ public class WatchedCellsTests
         Assert.Equal(seen, watched.Count);
         Assert.True(onIce > 0 && onSlabs > 0 && onFloors > 0, $"seen {seen}, on ice {onIce}, slabs {onSlabs}, floors {onFloors}");
     }
+
+    [Fact]
+    public void LidsOnPondsAreNotPassedOver()
+    {
+        var world = new World(IceTests.Table(), FireScenes.Defs()) { AmbientTemperature = -5 };
+        ushort stone = world.Materials.Id("stone"), water = world.Materials.Id("water");
+        world.SetSolidBox(new(0, -3, 0), new(23, 0, 15), stone);
+        // Both two cells deep. With little water in the upper cell the feet are in the cell of the ice, otherwise in the one above.
+        for (int z = 4; z <= 9; z++)
+        for (int x = 0; x < 6; x++)
+        {
+            for (int y = 0; y > -2; y--)
+            {
+                world.SetSolid(new(4 + x, y, z), 0);
+                world.SetFill(new(4 + x, y, z), water, y == 0 ? (byte)90 : (byte)255);
+                world.SetSolid(new(14 + x, y, z), 0);
+                world.SetFill(new(14 + x, y, z), water, y == 0 ? (byte)220 : (byte)255);
+            }
+        }
+        var sim = new Simulation(world) { WeatherArea = (0, 0, 23, 15, 8) };
+        sim.Materials.Bounds = (0, 0, 23, 15);
+        FireScenes.Steps(sim, 450);
+        Int3 low = new(6, 0, 6), high = new(16, 0, 6);
+        Assert.InRange(sim.Ice.LidIn(low), 1, 89);
+        Assert.InRange(sim.Ice.LidIn(high), 1, 219);
+
+        var npcs = sim.EnableNpcs(7);
+        var kind = npcs.Register(new NpcArchetype
+        {
+            Name = "watcher", Behaviours = new Behaviour[] { new Idle() }, Senses = new SenseConfig { ViewRange = 20, FovRadians = 2 * Math.PI },
+        });
+        var brain = npcs.Add(sim.Spawn("watcher", new(11, 1, 6)), kind);
+        var watched = new Dictionary<Int3, double>();
+        brain.WatchedCells(watched);
+        Assert.True(world.IceCarries(low) && watched.ContainsKey(low));
+        Assert.True(world.IceCarries(high + Int3.Up) && watched.ContainsKey(high + Int3.Up));
+        for (int y = -3; y < 5; y++)
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 24; x++)
+        {
+            var cell = new Int3(x, y, z);
+            Assert.Equal(Nav.IsStandable(world, cell) ? brain.NoticeabilityAt(cell) : 0, watched.GetValueOrDefault(cell));
+        }
+    }
 }
