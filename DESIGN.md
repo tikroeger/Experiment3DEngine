@@ -336,7 +336,7 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), removing agents,
 ## 12. Assets
 
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
-- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`. The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
+- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`. The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
 - **Audio:** ElevenLabs for voices and effects, Epidemic Sound for music.
