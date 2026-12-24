@@ -914,7 +914,7 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 
 **Light is the main rule.** The night is `Lights.Ambient = 16`. Below 40 a guard sees somebody only from two steps away (`SenseConfig.MinLight`, `ProximityRange`). Lamps hang on circuits; switches turn off a room, the fuse box all of them. Guards put lights, fuses and doors right again (`PutRight`), and an empty case or an open door breaks an expectation and raises the alarm.
 
-**The crew.** Skills are stats of the rules toolkit. Picking a lock and breaking it are two verbs of the same door, since time and action points belong to a verb and not to a person. `ActionsFor` gives, for one person and one thing, what can be done, what to know about it, and if it cannot be done, why not; the hint at the mouse, the menu and the marks over things all read it. Whoever is caught may slip free once (the shadow twice), which leaves the guard out of breath for one turn. Nobody can be laid hands on before they have had a turn of their own since a guard recognised them (`CrewMember.Warned`).
+**The crew.** Skills are stats of the rules toolkit. What a verb is called, who may do it, why not, and what it costs whom are the engine's terms for verbs (`HeistGame.Terms.cs`): getting past a lock is one verb, `break_in`, which Odile does in four seconds without a sound and Bram in one with a bang. A refusal without words (nothing to shut, not learnt) is not listed; one with words is shown. `ActionsFor` lists the rest for one person and one thing; the hint at the mouse, the menu and the marks over things all read it. Whoever is caught may slip free once (the shadow twice), which leaves the guard out of breath for one turn. Nobody can be laid hands on before they have had a turn of their own since a guard recognised them (`CrewMember.Warned`).
 
 **Alarm.** A pool from 0 to 100 that fades, down to the start of its stage and not below. At 30 guards walk faster, at 60 their chief comes in, at 100 they run and the police are there in two minutes. Cutting the power costs 30 points at once: a dark museum helps, but the guards are wary from then on.
 
@@ -926,7 +926,7 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 
 **Time** runs until a guard has recognised somebody in view, then goes by turns until nobody is watched or hunted any more, or for four quiet rounds.
 
-**Workaround, one place:** somebody caught is put out of reach and their turns are passed (`HeistGame.TakeAway`). It is older than agents that can leave the world and is to be replaced by that.
+**Whoever is caught** is taken out (`Simulation.TakeOut`) and stays in the list, so that the end can say who it was; what they carried stays on the floor. Saves up to 17cb0d1 kept them in a gap of the hedge instead; loading one takes them out.
 
 **Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught; over several evenings the quiet one makes far more than the careless one. Saves of earlier versions (`Sim.Tests/Saves`) load and go on. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
 

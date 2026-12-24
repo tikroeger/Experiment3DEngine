@@ -3,15 +3,6 @@ using Sim.Ai;
 
 namespace Heist;
 
-/// <summary>Something somebody of the crew could do to a thing, for a menu, a hint or a bot.</summary>
-/// <param name="WhyNot">Null if it can be done; otherwise what is in the way, for the player.</param>
-/// <param name="Note">What to know before doing it ("loud").</param>
-public sealed record HeistAction(string Label, Entity Target, string Verb, string? WhyNot = null, string Note = "")
-{
-    public bool Possible => WhyNot == null;
-    public VerbDef Cost => Target.Def.Verb(Verb)!;
-}
-
 public sealed partial class HeistGame
 {
     public const double PickLoudness = 4, BangLoudness = 16, GlassLoudness = 18, CoinLoudness = 11, BellLoudness = 24;
@@ -22,42 +13,30 @@ public sealed partial class HeistGame
 
     private void RegisterVerbs()
     {
-        bool Can(Agent agent, string skill) => MemberOf(agent) is { } who && Has(who, skill);
-
-        foreach (string type in new[] { HeistDefs.Door, HeistDefs.Case })
+        VerbHandler breakIn = (_, agent, e, _) =>
         {
-            Sim.Verbs.Register(type, HeistVerbs.Pick, (_, agent, e, _) =>
+            e.Set(StateKeys.Locked, false);
+            if (Picks(agent))
             {
-                if (!e.IsLocked || !Can(agent, "locks")) return false;
-                e.Set(StateKeys.Locked, false);
                 if (e.Def.Name == HeistDefs.Case) e.Set(StateKeys.Open, true);
                 return true;
-            });
-            Sim.Verbs.Register(type, HeistVerbs.Force, (_, agent, e, _) =>
-            {
-                if (!e.IsLocked || !Can(agent, "strength")) return false;
-                e.Set(HeistKeys.Broken, true);
-                e.Set(StateKeys.Locked, false);
-                e.Set(StateKeys.Open, true);
-                MakeNoise(agent.Cell, type == HeistDefs.Case ? GlassLoudness : BangLoudness, agent);
-                return true;
-            });
-            Sim.Verbs.Register(type, VerbNames.Close, (_, _, e, _) =>
-            {
-                if (!e.IsOpen || e.Get(HeistKeys.Broken).AsBool) return false;
-                e.Set(StateKeys.Open, false);
-                return true;
-            });
-        }
-        Sim.Verbs.Register(HeistVerbs.Wire, (_, agent, e, _) =>
+            }
+            e.Set(HeistKeys.Broken, true);
+            e.Set(StateKeys.Open, true);
+            MakeNoise(agent.Cell, e.Def.Name == HeistDefs.Case ? GlassLoudness : BangLoudness, agent);
+            return true;
+        };
+        Sim.Verbs.Register(HeistVerbs.BreakIn, breakIn);
+        // Saves up to 17cb0d1 may have somebody at it under the names it had; nothing offers these any more.
+        foreach (string old in HeistVerbs.OldBreakIn) Sim.Verbs.Register(old, (sim, agent, e, with) => e.IsLocked && CanBreakIn(agent) && breakIn(sim, agent, e, with));
+
+        Sim.Verbs.Register(HeistVerbs.Wire, (_, _, e, _) =>
         {
-            if (agent.Team != GuardTeam && !Can(agent, "locks")) return false;
             e.Set(StateKeys.On, !e.IsOn);
             return true;
         });
         Sim.Verbs.Register(HeistVerbs.DriveOff, (_, agent, _, _) =>
         {
-            if (MemberOf(agent) is not { Caught: false }) return false;
             foreach (var who in Free.Where(AtVan).ToArray()) Stow(who.Agent); // nobody drives off with it on their knees
             if (!Aboard(Find("crown"))) return false;
             Story.Raise("drive_off", agent);
@@ -78,8 +57,11 @@ public sealed partial class HeistGame
     {
         if (!step.TimeAdvances || step.Tick % 60 != 0) return;
         foreach (var who in _crew)
-            if (who.Agent is { InteractVerb: HeistVerbs.Pick, Moving: false } agent) MakeNoise(agent.Cell, PickLoudness, agent);
+            if (IsPicking(who)) MakeNoise(who.Agent.Cell, PickLoudness, who.Agent);
     }
+
+    /// <summary>Is somebody at work on a lock, without a sound but for the scratching?</summary>
+    public bool IsPicking(CrewMember who) => who.Agent is { Moving: false, InteractVerb: { } verb } agent && (verb == HeistVerbs.BreakIn || HeistVerbs.OldBreakIn.Contains(verb)) && Picks(agent);
 
     // ---- throwing ----
 
@@ -102,71 +84,6 @@ public sealed partial class HeistGame
         return false;
     }
 
-    // ---- what can be done to a thing ----
-
-    /// <summary>
-    /// Everything somebody could do to a thing now, what a click does first. Things that would be
-    /// possible for another of the crew, or with a key, are listed with the reason why not.
-    /// </summary>
-    public List<HeistAction> ActionsFor(CrewMember who, Entity e)
-    {
-        var list = new List<HeistAction>();
-        if (!e.Alive || who.Caught) return list;
-        var store = World.Entities;
-        var agent = who.Agent;
-        bool broken = e.Get(HeistKeys.Broken).AsBool;
-
-        if (store.ContentsAccessible(e) || e.Placement != EntityPlacement.None)
-            if (e.Def.Verb(VerbNames.Take) != null && e.Placement is not EntityPlacement.Held) list.Add(Take(e));
-        if (e.Def.IsContainer && e.Def.Name != HeistDefs.Van && (!e.Def.Openable || e.IsOpen))
-            foreach (var item in store.ContentsOf(e)) list.Add(Take(item));
-
-        if (e.Def.Openable)
-        {
-            string what = Label(e);
-            if (e.IsLocked)
-            {
-                if (store.HasKeyFor(agent, e)) list.Add(new($"Unlock the {what}", e, VerbNames.Unlock, Note: "with the key"));
-                if (e.Def.Verb(HeistVerbs.Pick) != null)
-                {
-                    if (Has(who, "locks")) list.Add(new($"Pick the lock of the {what}", e, HeistVerbs.Pick, Note: "quiet"));
-                    if (Has(who, "strength")) list.Add(new(e.Def.Name == HeistDefs.Case ? $"Smash the {what}" : $"Break the {what} open", e, HeistVerbs.Force, Note: "LOUD"));
-                    if (list.Count == 0) list.Add(new($"Open the {what}", e, VerbNames.Open, "locked: Odile can pick it, Bram can break it"));
-                }
-                else if (list.Count == 0) list.Add(new($"Open the {what}", e, VerbNames.Open, "locked, and too strong to break: find the key"));
-            }
-            else if (!e.IsOpen) list.Add(new($"Open the {what}", e, VerbNames.Open));
-            else if (!broken) list.Add(new($"Close the {what}", e, VerbNames.Close, Note: e.Def.PassableWhenOpen ? "guards notice open doors" : World.Entities.ContentsOf(e).Count > 0 ? "guards notice open cases" : "guards notice empty cases, open or shut"));
-        }
-        if (e.Def.Verb(VerbNames.Toggle) != null)
-        {
-            bool power = store.Get(_fuseBox)!.IsOn;
-            list.Add(new(e.IsOn ? "Switch the light off" : "Switch the light on", e, VerbNames.Toggle, Note: power ? "" : "the power is cut"));
-        }
-        if (e.Id == _fuseBox)
-            list.Add(new(e.IsOn ? "Cut the power" : "Put the power back on", e, HeistVerbs.Wire,
-                Has(who, "locks") ? null : "that is a job for Odile", e.IsOn ? "the whole museum goes dark, and that warns the guards" : ""));
-        if (e.Def.Name == HeistDefs.Van)
-        {
-            // Whoever drives gets there by driving.
-            string missing = string.Join(" and ", Free.Where(c => c != who && !AtVan(c)).Select(c => c.Name));
-            string? why = LootOf(who).Any(l => l.Def.Name == HeistDefs.Crown) || Aboard(Find("crown")) ? null : "not without the Comet Crown";
-            list.Add(new("Drive off", e, HeistVerbs.DriveOff, why, missing.Length > 0 ? $"LEAVES {missing} BEHIND" : "everybody is here"));
-        }
-        return list;
-
-        HeistAction Take(Entity item)
-        {
-            string weight = item.Def.Weight >= 1 ? $"{item.Def.Weight:0} kg" : "";
-            string? why = store.CanCarry(agent, item) ? null
-                : item.Def.Weight > who.Profile.Carries ? $"too heavy for {who.Name}: {weight}, Bram can" : $"{who.Name} carries too much already";
-            return new($"Take the {Label(item)}", item, VerbNames.Take, why, weight);
-        }
-    }
-
     /// <summary>Is somebody back at the van?</summary>
     public bool AtVan(CrewMember who) => World.Zones.Contains("van", who.Agent.Cell);
-
-    /// <summary>Walks there and does it. False if that is not possible (now).</summary>
-    public bool Order(CrewMember who, HeistAction action) => action.Possible && Sim.OrderInteract(who.Agent, action.Target, action.Verb);
 }
