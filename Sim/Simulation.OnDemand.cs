@@ -25,6 +25,7 @@ public sealed partial class Simulation
             (reader, version) => StructureSim.CheckState(World, reader, version));
         OnDemand(HazardSim.StateKey, HazardSim.StateVersion, () => _hazards != null, () => _ = Hazards, (reader, version) => HazardSim.Check(World, reader, version));
         OnDemand(FlightSim.StateKey, FlightSim.StateVersion, () => _flights != null, () => _ = Flights, static (reader, _) => FlightSim.Check(reader));
+        OnDemand(RollSim.StateKey, RollSim.StateVersion, () => _rolling != null, () => _ = Rolling, static (reader, _) => RollSim.Check(reader));
         OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
         // NPCs: the file's block holds the director's random state, so the seed given here never shows.
         // Brains of archetypes the game has not registered yet wait in the director until it has.

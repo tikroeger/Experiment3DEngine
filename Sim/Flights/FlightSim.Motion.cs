@@ -342,7 +342,7 @@ public sealed partial class FlightSim
                 break;
             case Meets.Thing:
                 Note(new Due { Kind = shatters ? FlightNewsKind.BrokeThing : FlightNewsKind.HitThing, Struck = met.Thing!.Id, StruckType = met.Thing.Def.Name, Noise = rules.Noise }, flight, strength);
-                if (shatters) Shatter(met.Thing, met.Thing.Placement == EntityPlacement.Cells ? met.Next : b.Cell);
+                if (shatters) _sim.Shatter(met.Thing, met.Thing.Placement == EntityPlacement.Cells ? met.Next : b.Cell);
                 break;
             case Meets.Wall when outcome == Outcome.GoesOn && hurts && blow == 0:
                 Note(new Due { Kind = FlightNewsKind.HitWall, Noise = rules.Noise }, flight, strength);
@@ -362,7 +362,7 @@ public sealed partial class FlightSim
         {
             case Outcome.Breaks:
                 Note(new Due { Kind = FlightNewsKind.Broke, Cell = b.Cell, Noise = met.With == Meets.Wall ? rules.Noise : 0 }, flight, strength);
-                Shatter(thing, b.Cell);
+                _sim.Shatter(thing, b.Cell);
                 break;
             case Outcome.Sticks:
                 var (face, side) = FaceOf(met, b.Cell);
@@ -383,14 +383,6 @@ public sealed partial class FlightSim
     private bool Has(Piece piece) =>
         (piece.IsFace ? _world.GetFace(piece.Cell, piece.Axis) : _world.GetSolid(piece.Cell)) != MaterialTable.Air;
 
-    /// <summary>Removes a thing that breaks; what was in it lies in a cell.</summary>
-    private void Shatter(Entity thing, Int3 cell)
-    {
-        foreach (var inner in _world.Entities.ContentsOf(thing).ToArray())
-            if (!PlaceNear(inner, cell, 0)) _world.Entities.Unplace(inner);
-        _world.Entities.Remove(thing);
-    }
-
     private void Land(Flight flight, int strength, double noise = 0)
     {
         ref var b = ref flight.Body;
@@ -398,7 +390,7 @@ public sealed partial class FlightSim
         var cell = Settled(b.Cell, out string? into);
         int rotation = b.From >= 0 ? b.From : Heading(b.Vx, b.Vz);
         _flights.Remove(thing.Id);
-        if (PlaceNear(thing, cell, rotation)) Note(new Due { Kind = FlightNewsKind.Landed, Cell = thing.Cell, Into = into, Noise = noise }, flight, strength);
+        if (_sim.PutNear(thing, cell, rotation)) Note(new Due { Kind = FlightNewsKind.Landed, Cell = thing.Cell, Into = into, Noise = noise }, flight, strength);
         else
         {
             // Nowhere to put it: it is left nowhere rather than lost, for the game to decide.
@@ -425,36 +417,6 @@ public sealed partial class FlightSim
 
     /// <summary>The quarter turn that has the length of a thing (its Z at rotation 0) along the way it flew.</summary>
     internal static int Heading(long vx, long vz) => Math.Abs(vx) > Math.Abs(vz) ? vx > 0 ? 1 : 3 : vz >= 0 ? 0 : 2;
-
-    private bool PlaceNear(Entity thing, Int3 cell, int rotation)
-    {
-        if (FindRoom(thing.Def, thing, cell, rotation) is not { } spot) return false;
-        return _world.Entities.PlaceInCells(thing, spot, rotation);
-    }
-
-    /// <summary>The cell for something that comes down in a cell: that one, or for something that blocks the way the nearest with room and nobody in it.</summary>
-    private Int3? FindRoom(EntityDef def, Entity? thing, Int3 cell, int rotation)
-    {
-        bool bulky = def.BlocksMovement && !def.FaceMounted;
-        if (!bulky && _world.Entities.CanPlaceInCells(def, cell, rotation, thing)) return cell;
-        var cells = new List<Int3>();
-        if (Fits(cell)) return cell;
-        // It may have come down on a cell one cannot stand in; then those beside it are looked at.
-        var from = Nav.IsStandable(_world, cell) ? cell : Nav.SnapToStandable(_world, cell);
-        if (from is not { } start) return null;
-        foreach (var spot in Nav.NearbyStandable(_world, start, 64))
-            if (Fits(spot)) return spot;
-        return null;
-
-        bool Fits(Int3 at)
-        {
-            if (!_world.Entities.CanPlaceInCells(def, at, rotation, thing)) return false;
-            if (!bulky) return true;
-            cells.Clear();
-            EntityStore.Footprint(def, at, rotation, cells);
-            return !cells.Exists(_sim.IsBodyIn);
-        }
-    }
 
     // ---- the preview ----
 
@@ -531,7 +493,7 @@ public sealed partial class FlightSim
             if (outcome == Outcome.Lands)
             {
                 cell = Settled(cell, out _);
-                if (FindRoom(def, thing, cell, b.From >= 0 ? b.From : Heading(b.Vx, b.Vz)) is { } room) cell = room;
+                if (_sim.FindRoom(def, thing, cell, b.From >= 0 ? b.From : Heading(b.Vx, b.Vz)) is { } room) cell = room;
                 else end = FlightNewsKind.Lost;
             }
             return new FlightPath(points, end, cell, firstHit) { Agents = agents, Struck = struck, Strength = firstStrength, Reaches = reaches };

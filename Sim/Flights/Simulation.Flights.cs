@@ -28,6 +28,42 @@ public sealed partial class Simulation
     internal bool WouldBreak(Piece piece, int amount) =>
         _structure != null ? _structure.WouldBreak(piece, amount, DamageKind.Blunt) : StructureSim.WouldBreakFresh(World, piece, amount, DamageKind.Blunt);
 
+    /// <summary>Removes a thing that breaks; what was in it lies in a cell or next to it.</summary>
+    internal void Shatter(Entity thing, Int3 cell)
+    {
+        foreach (var inner in World.Entities.ContentsOf(thing).ToArray())
+            if (!PutNear(inner, cell, 0)) World.Entities.Unplace(inner);
+        World.Entities.Remove(thing);
+    }
+
+    /// <summary>Puts a thing into a cell or the nearest there is room in; false, and it stays where it is, if there is none.</summary>
+    internal bool PutNear(Entity thing, Int3 cell, int rotation) =>
+        FindRoom(thing.Def, thing, cell, rotation) is { } spot && World.Entities.PlaceInCells(thing, spot, rotation);
+
+    /// <summary>The cell for something that comes down in a cell: that one, or for something that blocks the way the nearest with room and nobody in it.</summary>
+    internal Int3? FindRoom(EntityDef def, Entity? thing, Int3 cell, int rotation)
+    {
+        bool bulky = def.BlocksMovement && !def.FaceMounted;
+        if (!bulky && World.Entities.CanPlaceInCells(def, cell, rotation, thing)) return cell;
+        var cells = new List<Int3>();
+        if (Fits(cell)) return cell;
+        // It may have come down on a cell one cannot stand in; then those beside it are looked at.
+        var from = Nav.IsStandable(World, cell) ? cell : Nav.SnapToStandable(World, cell);
+        if (from is not { } start) return null;
+        foreach (var spot in Nav.NearbyStandable(World, start, 64))
+            if (Fits(spot)) return spot;
+        return null;
+
+        bool Fits(Int3 at)
+        {
+            if (!World.Entities.CanPlaceInCells(def, at, rotation, thing)) return false;
+            if (!bulky) return true;
+            cells.Clear();
+            EntityStore.Footprint(def, at, rotation, cells);
+            return !cells.Exists(BodyIn);
+        }
+    }
+
     /// <summary>
     /// Has an agent throw something it carries (in hand or in an open bag) into a cell, from where it stands: the job
     /// <see cref="JobNames.ThrowAt"/>. Refused with <see cref="Reason.OutOfReach"/> if it cannot throw that far;

@@ -229,6 +229,7 @@ public sealed partial class Simulation
         };
         Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
+        WatchRolling();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
