@@ -180,6 +180,8 @@ public sealed partial class Simulation
         Materials = new MaterialSim(world);
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
+        Fire = CreateFire();
+        Ice = CreateIce();
         // A file fully says what state the world is in: what it does not hold starts afresh,
         // rather than carrying on from whatever was running before the load.
         world.Reloaded += () =>
@@ -322,7 +324,7 @@ public sealed partial class Simulation
     /// </summary>
     public long Time { get; private set; }
 
-    /// <summary>Raised after each scoop of a shovel, with the amount moved.</summary>
+    /// <summary>Raised after each scoop of a shovel, with the amount moved. Fires for every agent, NPCs included.</summary>
     public event Action<Agent, int>? Scooped;
     /// <summary>Raised after each scoop of a shovel, before <see cref="Scooped"/>, with all there is to know about it: what, how much, from where, and where it landed.</summary>
     public event Action<Scoop>? ScoopLanded;
