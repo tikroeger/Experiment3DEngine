@@ -15,7 +15,7 @@ public sealed class SpiritSim
 {
     public const string SystemName = "spirits";
     /// <summary>In <see cref="StepPhase.AfterAgents"/>, before what is seen is looked at (<see cref="SightSim.SystemOrder"/>).</summary>
-    public const int SystemOrder = 30;
+    public const int SystemOrder = 35;
     /// <summary>How many cells above and below itself a ward bars: a storey, and not the next one.</summary>
     public const int WardReach = 3;
 

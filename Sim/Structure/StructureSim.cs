@@ -277,6 +277,22 @@ public sealed partial class StructureSim
         return new(DamageOutcome.Damaged, (int)applied, hp - now);
     }
 
+    /// <summary>Would <see cref="Damage(Piece, int, DamageKind)"/> break the piece? Changes nothing.</summary>
+    public bool WouldBreak(Piece piece, int amount, DamageKind kind) =>
+        !IsProtected(piece) && WouldBreak(_world, piece, amount, kind, DamageAt(piece));
+
+    /// <summary>The same in a world whose structure nothing has touched yet.</summary>
+    internal static bool WouldBreakFresh(World world, Piece piece, int amount, DamageKind kind) => WouldBreak(world, piece, amount, kind, 0);
+
+    private static bool WouldBreak(World world, Piece piece, int amount, DamageKind kind, int taken)
+    {
+        ushort mat = piece.IsFace ? world.GetFace(piece.Cell, piece.Axis) : world.GetSolid(piece.Cell);
+        if (mat == MaterialTable.Air || amount <= 0) return false;
+        var def = world.Materials[mat];
+        int hp = HitPointsOf(def, piece, piece.IsFace ? CellShape.Full : world.GetShape(piece.Cell));
+        return hp > 0 && taken + (long)amount * (def.Vulnerability ?? Vulnerability.Default).Of(kind) / 100 >= hp;
+    }
+
     /// <summary>Takes damage off a piece again. Returns how much was mended.</summary>
     public int Repair(Piece piece, int amount)
     {
@@ -317,6 +333,7 @@ public sealed partial class StructureSim
             _damage.Remove(piece);
             _unstable.Remove(piece);
             Clear(piece);
+            if (CameDown is { } fell && DebrisCell(piece) is { } at) fell(at, piece.IsFace ? 63 : shape == CellShape.Slab ? 128 : 255);
 
             yield = DebrisOf(def, piece, shape);
             if (yield > 0 && _world.Materials.TryId(def.Debris!.Into, out debris) && _world.Materials[debris].Kind != MaterialKind.Solid)
@@ -350,12 +367,7 @@ public sealed partial class StructureSim
     /// </summary>
     private int PlaceDebris(Piece piece, ushort mat, int amount)
     {
-        var start = piece.Cell;
-        if (piece.IsFace && _world.IsFullSolid(start))
-        {
-            start -= Unit[(int)piece.Axis];
-            if (_world.IsFullSolid(start)) return 0;
-        }
+        if (DebrisCell(piece) is not { } start) return 0;
         if (_world.Materials[mat].Kind == MaterialKind.Gas) return _world.AddGas(start, mat, amount);
 
         int left = amount;
@@ -374,7 +386,29 @@ public sealed partial class StructureSim
         return amount - left;
     }
 
+    /// <summary>The cell the debris of a piece comes out in, or null if both sides of a face are full blocks.</summary>
+    private Int3? DebrisCell(Piece piece)
+    {
+        if (!piece.IsFace || !_world.IsFullSolid(piece.Cell)) return piece.Cell;
+        var across = piece.Cell - Unit[(int)piece.Axis];
+        return _world.IsFullSolid(across) ? null : across;
+    }
+
+    /// <summary>Told of every piece that breaks, in the middle of that change: the cell its debris comes out in, and its size in units of 255 a block.</summary>
+    internal Action<Int3, int>? CameDown;
+
     // ---- explosions ----
+
+    /// <summary>Told the centre of an explosion once it has spread and before it does any damage; <see cref="BlastAt"/> then says what reached a cell.</summary>
+    internal Action<Int3>? BlastSpread;
+    private (Int3 Centre, int Reach16, int Power) _blast;
+
+    /// <summary>The strength of the present explosion in an open cell, 0 where it did not get to. Only during <see cref="BlastSpread"/>.</summary>
+    internal int BlastAt(Int3 cell) =>
+        _blastCells.Contains(cell) ? Strength(CellDistance16(cell, _blast.Centre), _blast.Reach16, _blast.Power) : 0;
+
+    /// <summary>The open cells the present explosion got to. Only during <see cref="BlastSpread"/>.</summary>
+    internal HashSet<Int3> BlastCells => _blastCells;
 
     private readonly List<(Piece Piece, int Strength)> _blastHits = new();
     private readonly HashSet<Piece> _blastSeen = new();
@@ -469,6 +503,9 @@ public sealed partial class StructureSim
                     if (_blastCells.Add(n)) _blastQueue.Enqueue(n);
                 }
             }
+
+            _blast = (centre, reach16, power);
+            BlastSpread?.Invoke(centre); // where everybody stands now, before anything is changed
 
             _blastHits.Sort(static (x, y) => x.Piece.CompareTo(y.Piece));
             // Handlers may edit the world while the damage is dealt; the list is what the blast reached.

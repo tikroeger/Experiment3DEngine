@@ -14,7 +14,7 @@ namespace Sim;
 /// What counts as seeing is what counts for NPCs (Simulation.Sight.cs): view, range, a clear
 /// line, light. A cell is seen if there is a clear line to its middle; a thing in cells if one
 /// of its cells is; one on a face if the cell on a side it can be seen from is, so a shut door is seen from both sides;
-/// one in somebody's hands if its bearer is. What is in a bag, a chest or nowhere is not seen.
+/// one in somebody's hands if its bearer is. What flies is seen in the cell it passes; what is in a bag, a chest or nowhere is not seen.
 ///
 /// Watches are part of the save, definition and all, so one that a game makes while playing is
 /// there after a load. Those given with the rules of a level are there after any load.
@@ -23,7 +23,7 @@ public sealed class SightSim
 {
     public const string SystemName = "sight";
     /// <summary>In <see cref="StepPhase.AfterAgents"/>: before the rules toolkit (50) and scenario logic (100), which may ask.</summary>
-    public const int SystemOrder = 40;
+    public const int SystemOrder = 42;
     /// <summary>Ticks of simulated time between two looks of a watch.</summary>
     public const int LookInterval = Simulation.MaterialInterval;
 
@@ -154,7 +154,7 @@ public sealed class SightSim
                     if (thing.Side != FaceSide.Negative && SeesCell(viewer, eyes, face.Cell)
                         || thing.Side != FaceSide.Positive && SeesCell(viewer, eyes, face.Opposite)) return true;
                 return false;
-            default: return false;
+            default: return _sim.FlyingIn(thing) is { } passing && SeesCell(viewer, eyes, passing);
         }
     }
 
