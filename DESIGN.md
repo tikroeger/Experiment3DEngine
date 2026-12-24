@@ -644,3 +644,46 @@ Cost: a full 128 × 32 × 128 level (eight storeys of rooms, snow everywhere) is
 5. Put anything used twice into a prefab and `stamp` it.
 6. Name what the game needs — places as markers, areas as zones, paths as routes — and let objects refer to them with `@name` instead of repeating coordinates; coordinates inside free data are not turned when a prefab is.
 7. Run the tests; a mistake names its line and column.
+
+## 24. Movers and falling
+
+`MoverSim` (`Sim/Movers/`), reached as `Simulation.Movers`, moves bodies of several cells by themselves along a path and carries what is on them: lifts, platforms, stages, sliding blocks, trapdoors, vehicles. `FallSim`, reached as `Simulation.Falls`, lets fall what has lost its hold. Both are created on first use and know nothing about any game.
+
+**A mover** is a `MoverSpec`: a name, a body (`MoverBody`: full and half blocks, thin walls and floors, relative to an origin; helpers `Platform`, `Block`, `Cabin`), a path of points joined by straight segments along one axis, and rules. A point with a name is a stop; one without is a corner that is passed without stopping. The schedule is on demand (calls are served in the order they came, stops on the way along with them), back and forth, or round and round. Speed is in mm/s (1 to 20,000), acceleration in mm/s² (0 for none). Bodies are moved, never turned: a vehicle goes round a corner sideways.
+
+**Two states.** This is the one big choice.
+
+- *At a stop* the body is written into the grid as ordinary cells and faces. Navigation, light, water, sound, heat, gas, structural support and the meshes see it without knowing about movers, and agents walk onto it like onto any floor.
+- *On the way* it is in no cell. It has an exact position on its path, and **claims** every cell it touches (`MoverClaims`): both, between two cells. A claimed cell cannot be entered by agents, entities or fill; full cells of the body stop sight and sound and its walls what thin walls stop, at the nearest cell.
+
+The alternatives were worse: a body that is always an entity would need every other system to learn about floors that are entities; a body stamped into the grid at every cell of the way would redraw chunks and wake light, heat and water at every cell, jump instead of glide, and could not be between cells at all. So nobody walks, gets on or gets off while it moves; it waits at the stop for whoever is in the middle of a step on or off (`MaxHoldTicks`, then they are stopped where they step and carried off, and go on from the next stop).
+
+**Exactness.** Positions are whole numbers, 3,600,000 to a cell, so that 1 mm/s is 60 units a tick and 1 mm/s² one unit a tick per tick. Nothing is rounded and replays are exact. For drawing there are `Mover.X/Y/Z` (or `Position`), `InGrid` (then the chunk meshes already show the body), `Body` with `CellBroken`/`FaceBroken`, `CarriedFill`, `MoverSim.EntityOffset(entity)` and `FallSim.HeightAbove(entity)`. Agents' positions are kept exact by the simulation.
+
+**The step.** The body goes cell by cell. Only when it is exactly on cells does it look at the cells it is about to enter; when all are clear, or have been cleared, it claims them and goes on. In between nothing can get in its way, which is why nothing can end up inside it. What it meets:
+
+- *Structure, shut doors, other movers*: it stops in front of them, also if it is a rider that would hit them.
+- *Agents and entities*: by rule (`OnAgent`, `OnEntity`). `Stop` waits. `Push` pushes them along, a whole row of crates and whoever stands behind it if need be; an agent that cannot be pushed on steps aside; if neither is possible it stops. `Crush` stops too, but raises `Crushed` at once and every second for as long as it presses: the game decides what that does. It never moves into anybody. `PushOrCrush` crushes what cannot give way.
+- *Fill*: up to `FillLimit` in a cell is shoved aside, to the sides first, lowest pile first, up to `ShoveReach` cells out, otherwise ahead; at more, or where it finds no place, the mover stops. Not a unit is lost. So 0 is a bus that stops at snow and 255 a plough.
+
+A mover turned round in the middle of a cell takes what it is pushing back with it, by less than a cell, and lets go of it on whole cells.
+
+What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten times a second and goes on by itself.
+
+**What rides.** Everything on the *deck*: the cells above full cells and thin floors of the body, and those of its half blocks. Agents; entities standing on it with all of their feet, and what stands on those; fill lying on it. Fixed parts such as the door of a cabin or a lamp on its wall are fixed with `Attach`. `Carries = false` makes a trapdoor: it goes from under what stands on it. What is broken out of a body while it stands at a stop stays broken. With structural support on, give a body a material of `Span` 0: it is firm then; one of wood must be held at its stops like any wood, or comes down.
+
+**Commands and events.** `GoTo` (a call is the same), `Start`, `Stop` (at once, also between stops), `Reverse`, `SetSpeed`; by names `Command("lift", "goto", "up")`. The verb `call` on an entity type sends the mover named in the entity's values `mover` and `stop`: a button or lever needs no code. Events `Departed`, `Arrived`, `Blocked`, `RiderOn`, `RiderOff`, `Crushed`, and all of them in one as `Happened`, with a name such as `lift.arrived` for rules written as data.
+
+**Ways through movers.** `OrderMove` finds them by itself: walk to the stop, call, wait, get on, ride, get off, walk on, over several movers if need be, is one order (`TripOf` tells where in it an agent is). The search is one A* over cells in which the cells beside a mover's stops are joined; riding costs what the agent could have walked in the time, waiting as things stand now included, so a lift competes with the stairs next to it. A shaft is never entered: only cells beside it are joined, and the deck is no floor while the mover is away. If a search takes long, it looks from the goal's side whether the place can be walked to at all and otherwise reckons with rides only. Trips are for real time; in turn-based mode, where an order is priced and done within the turn, an agent walks onto the platform and somebody sends it. Orders to work or to use something do not lead through movers yet.
+
+**Falling** (`Enabled`; switched on by the first mover). Whether an agent is held is looked at every tick: a full block, thin floor or half block, granular fill packed to the top, a blocking entity, a mover. What took the floor away does not matter, so a collapse, an explosion, a dug hole and a trapdoor are all covered. A fall takes its time (9.81 m/s², 50 m/s at most), orders are gone, and `Landed` tells how deep it was in mm and into how much of what fill, so the game can soften it; `Lost` tells of one out of the world. Someone landing on a moving deck rides on. Entities are looked at when they are put down or something next to them changes; one coming down on somebody raises `Struck`, and waits above them until they have stepped aside. Entities on a piece that breaks through `StructureSim` come down at once, as section 19 says.
+
+**In the step.** Systems `movers` (order 10) and `falling` (order 20) in `AfterAgents`: agents walk first, then movers move in order of id, then who has lost the floor falls. Both count by `StepInfo.Elapsed`: nothing moves while a player thinks. A fall makes time pass until it is over; a moving mover does not.
+
+**Handlers may do anything**: command, add and remove movers, order agents, save, load, throw. Nothing calls out from the middle of a cell step. News is told one item at a time from queues that are part of the save, so a file saved by a handler still tells the rest and a handler that throws loses nothing but its own turn; what handlers cause is told in the next round, so they cannot keep one step going for ever. If a handler loads a file, the step it was called from is over (`Simulation.Step`).
+
+**Saving.** The blocks `simulation.movers` (definitions in full, state, trips, news) and `simulation.falling`, in the validating form; claims are worked out anew. A file brings both back by itself. They are left out while there is nothing in them, so a world without movers saves as before.
+
+**Cost** (debug build, busy machine): @COST@
+
+Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; building into cells a passing body claims is not refused and stops it there; a collapse directly under a passing platform may take an entity off it.
