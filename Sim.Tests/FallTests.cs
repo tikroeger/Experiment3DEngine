@@ -251,7 +251,7 @@ public class FallTests
         sim.Falls.Started += _ => { if (!thrown) { thrown = true; throw new NotSupportedException(); } };
         sim.World.SetSolid(new(5, 5, 5), MaterialTable.Air);
         Assert.Throws<NotSupportedException>(() => sim.EndTurn());
-        sim.EndTurn();
+        sim.Step(); // goes on where it was interrupted
         Load(Save(sim));
         Assert.Same(a, sim.ActiveAgent);
         Assert.Equal(2, sim.Round);

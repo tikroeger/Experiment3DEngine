@@ -52,37 +52,11 @@ public sealed partial class World
         Entities.RefreshBlockers();
     }
 
-    // Writes that say nothing until all of a body has been written, so that a handler of
-    // Changed (which may save) never sees half a lift. Changed is raised afterwards.
-
-    internal void PutSolidQuietly(Int3 p, ushort mat, CellShape shape)
-    {
-        var c = GetOrCreateChunk(ChunkOf(p));
-        int i = LocalIndex(p);
-        c.Solid[i] = mat;
-        c.Shape[i] = mat == MaterialTable.Air ? (byte)CellShape.Full : (byte)shape;
-        if (mat != MaterialTable.Air && shape == CellShape.Full && c.Gas != null) ClearGas(c, i);
-        MarkDirty(p);
-    }
-
-    internal void PutFaceQuietly(Int3 p, Axis axis, ushort mat)
-    {
-        GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)] = mat;
-        MarkDirty(p);
-        if (axis == Axis.X) Touch(new Int3(p.X, p.Y, p.Z + 1));
-        else if (axis == Axis.Z) Touch(new Int3(p.X + 1, p.Y, p.Z));
-    }
-
-    internal void PutFillQuietly(Int3 p, ushort mat, int amt)
-    {
-        var c = GetOrCreateChunk(ChunkOf(p));
-        int i = LocalIndex(p);
-        c.FillMat[i] = amt == 0 ? MaterialTable.Air : mat;
-        c.FillAmt[i] = (byte)amt;
-        MarkDirty(p, DirtyKind.Fill);
-    }
-
-    internal void AnnounceChanged(Int3 p) => Tell(p);
+    /// <summary>
+    /// Goes up whenever structure is put somewhere. A mover looks ahead only from whole cells;
+    /// in between it looks again if this has changed: something may stand where it is going.
+    /// </summary>
+    internal int BuiltVersion { get; private set; }
 }
 
 public sealed partial class EntityStore
@@ -95,6 +69,7 @@ public sealed partial class EntityStore
     /// </summary>
     internal void HopQuietly(List<Entity> things, Int3 by, Queue<Int3> touched)
     {
+        BlockingVersion++;
         foreach (var e in things)
         {
             if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Enqueue(c);
@@ -110,6 +85,8 @@ public sealed partial class EntityStore
         }
     }
 
-    internal void AnnounceMoved(Entity e) => Moved?.Invoke(e);
+    /// <summary>As <see cref="World.BuiltVersion"/>, for entities that block: put somewhere, or a door shut.</summary>
+    internal int BlockingVersion { get; private set; }
+
     internal void AnnounceBlocking(Int3 c) => BlockingChanged?.Invoke(c);
 }

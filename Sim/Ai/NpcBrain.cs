@@ -145,7 +145,7 @@ public sealed partial class NpcBrain
     }
 
     /// <summary>Is this brain in charge? Never for an agent on the player's team.</summary>
-    public bool Driven => Enabled && Agent.Team != Factions.Player;
+    public bool Driven => Enabled && Agent.Present && Agent.Team != Factions.Player;
 
     public IReadOnlyList<Behaviour> Behaviours => _behaviours;
     /// <summary>The behaviour that ran at the last think.</summary>
@@ -186,7 +186,7 @@ public sealed partial class NpcBrain
 
     /// <summary>Does this NPC's team regard the other agent as an enemy?</summary>
     public bool IsEnemy(Agent other) =>
-        other != Agent && other.Team != Agent.Team && Sim.Factions.Get(Agent.Team, other.Team) == Relation.Hostile;
+        other != Agent && other.Present && other.Team != Agent.Team && Sim.Factions.Get(Agent.Team, other.Team) == Relation.Hostile;
 
     /// <summary>
     /// Makes an enemy known to the NPC without it having recognised them itself (an alarm, a
@@ -251,7 +251,7 @@ public sealed partial class NpcBrain
                 if (Director.Clock - _moveFailedAt < NpcDirector.RetryTicks) return MoveStatus.Failed;
             }
             else if (MovePending) return MoveStatus.Pending;
-            else if (agent.Moving && agent.Goal == goal) return MoveStatus.Moving;
+            else if (Sim.UnderWayTo(agent) == goal) return MoveStatus.Moving;
         }
 
         _moveGoal = goal;
@@ -327,7 +327,7 @@ public sealed partial class NpcBrain
     {
         CancelMove();
         _besideTarget = null;
-        if (Agent.Moving) Sim.Stop(Agent);
+        if (Sim.UnderWayTo(Agent) != null) Sim.Stop(Agent);
     }
 
     /// <summary>Turns to a heading (radians, 0 faces +Z). Ignored while walking, which sets the facing itself.</summary>
@@ -412,7 +412,7 @@ public sealed partial class NpcBrain
         for (int i = 0; i < agents.Count; i++)
         {
             var other = agents[i];
-            if (other == me || other.Team == me.Team || factions.Get(me.Team, other.Team) != Relation.Hostile) continue;
+            if (other == me || other.TakenOut || other.Team == me.Team || factions.Get(me.Team, other.Team) != Relation.Hostile) continue;
             var p = PerceptOf(other);
             double n = NoticeabilityOf(other);
             if (n > 0)
@@ -431,6 +431,7 @@ public sealed partial class NpcBrain
                         Interest = null;
                         PickThreat();
                         Director.RaiseSpotted(me, other);
+                        if (Removed) return;
                         if (Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
                     }
                     else if (p.Awareness >= cfg.SuspiciousAt) SetInterest(other.Cell, InterestKind.Glimpse, other);
@@ -445,6 +446,8 @@ public sealed partial class NpcBrain
                 }
                 p.Awareness = Math.Max(0, p.Awareness - cfg.AwarenessDecay * dt);
             }
+            // A handler had somebody leave: go on with whoever comes after this one.
+            if (i >= agents.Count || agents[i] != other) i = Sim.IndexFrom(other.Id + 1) - 1;
         }
 
         for (int i = _percepts.Count - 1; i >= 0; i--)

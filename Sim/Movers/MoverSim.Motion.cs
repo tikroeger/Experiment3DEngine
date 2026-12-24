@@ -42,6 +42,7 @@ public sealed partial class MoverSim
             CheckCargo(m);
             if (!m.Running) { Carry(m); return; }
             if (m.Retry > 0) { m.Retry--; Carry(m); return; }
+            if (m.BetweenCells && !StillClear(m)) { Carry(m); return; }
             if (m.Docking || (m.Offset == 0 && !ChooseNext(m)))
             {
                 m.Docking = true;
@@ -72,6 +73,7 @@ public sealed partial class MoverSim
             if (m.BetweenCells) continue;
 
             m.LastDirection = Array.IndexOf(Directions, m.Direction);
+            m.BuiltInto.Clear();
             LetGoOfPushed(m);
             if (m.Offset == m.SegmentLength)
             {
@@ -137,6 +139,48 @@ public sealed partial class MoverSim
         return m.Velocity = v;
     }
 
+    private (int, int) Versions => (World.BuiltVersion, World.Entities.BlockingVersion);
+
+    /// <summary>
+    /// Between two cells nothing can get into the way of itself; but a game may put a block, a wall
+    /// or a chest there with its own hands, or shut a door. Then the mover stops where it is
+    /// until that is gone again. (Building through <see cref="StructureSim"/> is refused there.)
+    /// </summary>
+    private bool StillClear(Mover m)
+    {
+        if (m.Looked == Versions) return true;
+        _front.Clear();
+        _frontList.Clear();
+        _sliding.Clear();
+        var o = m.BaseCell;
+        // A platform slides into a slot in a wall, and so past a solid beside it (see Structure): but not into this one.
+        Int3? built = null;
+        foreach (var c in m.BuiltInto)
+            if (World.GetSolid(c) != MaterialTable.Air && !m.DeckSet.Contains(c - o) && !m.SolidAt.ContainsKey(c - o)) built ??= c;
+        if (built is { } block) Hold(m, new MoverBlock(MoverObstacle.Solid, block), crush: false);
+        else if (Structure(m, o, m.Direction) is { } wall) Hold(m, wall, crush: false);
+        else if (Riders(m, o, m.Direction) is { } hit) Hold(m, hit, CrushesRider(m, hit));
+        else
+        {
+            m.Looked = Versions;
+            m.BlockedBy = null;
+            m.CrushWait = 0;
+            return true;
+        }
+        m.Velocity = 0;
+        m.Retry = RetryTicks;
+        return false;
+    }
+
+    private void NoteBuilt(Int3 c)
+    {
+        if (World.Claims is not { } claims || World.PuttingStateInPlace || claims.OwnerOf(c) is not (int id and > 0)) return;
+        if (World.GetSolid(c) != MaterialTable.Air && Get(id) is { BetweenCells: true } m && !m.BuiltInto.Contains(c)) m.BuiltInto.Add(c);
+    }
+
+    private static bool CrushesRider(Mover m, MoverBlock hit) =>
+        hit.Kind is MoverObstacle.Solid or MoverObstacle.Entity && hit.AgentId >= 0 && Crushes(m.Spec.OnAgent);
+
     // ---- people stepping on and off ----
 
     /// <summary>Is an agent in the middle of a step onto, off or on the deck?</summary>
@@ -152,16 +196,17 @@ public sealed partial class MoverSim
     /// <summary>
     /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
     /// agent counts as being in the cell it walks to from half way on, when some of it is still
-    /// where it came from; and a diagonal step brushes the two cells beside it.
+    /// where it came from; and a diagonal step brushes the two cells beside it. One that falls or
+    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out.
     /// </summary>
     private readonly record struct Sweep(int X0, int Y0, int Z0, int X1, int Y1, int Z1)
     {
         public static Sweep Of(Agent a)
         {
+            if (a.TakenOut) return new Sweep(0, 0, 0, -1, -1, -1);
             var c = a.Cell;
-            if (a.Path is not { } path) return new Sweep(c.X, c.Y, c.Z, c.X, c.Y + 1, c.Z);
             const double r = 0.3;
-            var to = path[a.Next];
+            var to = a.Path is { } path ? path[a.Next] : c;
             double tx = to.X + 0.5, tz = to.Z + 0.5;
             return new Sweep(
                 Math.Min(c.X, Down(Math.Min(a.X, tx) - r)), Math.Min(Math.Min(c.Y, to.Y), Down(a.Y)), Math.Min(c.Z, Down(Math.Min(a.Z, tz) - r)),
@@ -193,13 +238,13 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.Path is not { } path || path.Count == a.Next + 1) continue;
+            if (a.TakenOut || a.Path is not { } path || path.Count == a.Next + 1) continue;
             bool onto = m.DeckSet.Contains(path[a.Next] - o);
             if (!onto && !m.DeckSet.Contains(a.Cell - o)) continue;
             if (!onto) continue; // stepping off: this step frees the deck, let it walk on
             var goal = a.Goal;
             _sim.CutToStep(a);
-            if (goal is { } g && a.Work == null && _sim.Mode == TimeMode.RealTime && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
+            if (goal is { } g && a.Work == null && !_sim.TakesTurnsNow(a) && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
         }
     }
 
@@ -209,10 +254,54 @@ public sealed partial class MoverSim
 
     private bool ForeignSolid(Mover m, Int3 cell, Int3 o) => World.GetSolid(cell) != MaterialTable.Air && !OwnSolid(m, cell, o);
 
-    /// <summary>A thin wall or floor of the world, not of the mover itself.</summary>
+    /// <summary>A thin wall or floor of the world or of another mover, not (only) of the mover itself.</summary>
     private bool ForeignFace(Mover m, FaceRef f, Int3 o) =>
         World.GetFace(f.Cell, f.Axis) != MaterialTable.Air
-        && !(m.InGrid && m.FaceAt.TryGetValue(new FaceRef(f.Cell - o, f.Axis), out int i) && m.FaceState[i] == Mover.Owned);
+        && !(m.InGrid && m.FaceAt.TryGetValue(new FaceRef(f.Cell - o, f.Axis), out int i) && m.FaceState[i] == Mover.Owned
+            && SharesFace(m, f, out _) == null);
+
+    /// <summary>Another mover standing at a stop close enough to have parts in the same places.</summary>
+    private static bool Meets(Mover m, Int3 o, Mover other)
+    {
+        if (other == m || !other.InGrid) return false;
+        var by = other.Points[other.At].Cell - o;
+        int most = m.Reach + other.Reach;
+        return Math.Abs((long)by.X) <= most && Math.Abs((long)by.Y) <= most && Math.Abs((long)by.Z) <= most;
+    }
+
+    /// <summary>The first other mover at a stop that has a wall or floor of its body on a face of the world.</summary>
+    private Mover? SharesFace(Mover m, FaceRef f, out int index)
+    {
+        foreach (var other in _movers.Values)
+            if (Meets(m, f.Cell, other) && other.FaceAt.TryGetValue(new FaceRef(f.Cell - other.Points[other.At].Cell, f.Axis), out index)) return other;
+        index = -1;
+        return null;
+    }
+
+    /// <summary>
+    /// Another mover at a stop that has its floor where this one would have its own: they would be
+    /// in one place. Side by side two may share a wall, and one may stand on the roof of another.
+    /// </summary>
+    private MoverBlock? InPlaceOfAnother(Mover m, Int3 at)
+    {
+        foreach (var other in _movers.Values)
+        {
+            if (!Meets(m, at, other)) continue;
+            var by = at - other.Points[other.At].Cell;
+            foreach (var (f, _) in m.FaceAt)
+                if (f.Axis == Axis.Y && other.FaceAt.ContainsKey(new FaceRef(f.Cell + by, Axis.Y)) && Roof(m, f.Cell) == Roof(other, f.Cell + by))
+                    return new MoverBlock(MoverObstacle.Mover, at + f.Cell);
+        }
+        return null;
+
+        // Is there more of the body below?
+        static bool Roof(Mover m, Int3 k)
+        {
+            for (int y = k.Y - 1; y >= -MoverBody.MaxOffset; y--)
+                if (m.FaceAt.ContainsKey(new FaceRef(k with { Y = y }, Axis.Y)) || m.SolidAt.ContainsKey(k with { Y = y })) return true;
+            return false;
+        }
+    }
 
     /// <summary>A shut door or a window on a face that does not belong to the mover.</summary>
     private Entity? ShutOn(Mover m, FaceRef f)
@@ -258,7 +347,7 @@ public sealed partial class MoverSim
         _frontList.Clear();
         _sliding.Clear();
         if (Structure(m, o, d) is { } wall) return Hold(m, wall, crush: false);
-        if (Riders(m, o, d) is { } hit) return Hold(m, hit, crush: hit.Kind is MoverObstacle.Solid or MoverObstacle.Entity && hit.AgentId >= 0 && Crushes(m.Spec.OnAgent));
+        if (Riders(m, o, d) is { } hit) return Hold(m, hit, CrushesRider(m, hit));
         var result = Obstacles(m, o, d);
         if (result != StepResult.Done) return result;
 
@@ -268,11 +357,7 @@ public sealed partial class MoverSim
         SetClaims(m, claimed: false);
         CollectClaims(m, o, step: true);
         ClaimCells(m);
-        World.HoldChanges(_news.Changed);
-        MoverBlock? inWay;
-        try { inWay = ShoveFill(m, o, d); }
-        finally { World.HoldChanges(null); }
-        if (inWay is { } fill)
+        if (ShoveFill(m, o, d) is { } fill)
         {
             LetGoOfPushed(m);
             if (leaving) PutIntoGrid(m);
@@ -280,6 +365,7 @@ public sealed partial class MoverSim
             return Hold(m, fill, crush: false);
         }
         if (leaving) Leave(m, stop!);
+        m.Looked = Versions;
         return StepResult.Done;
     }
 
@@ -316,6 +402,7 @@ public sealed partial class MoverSim
         bool up = d.X + d.Y + d.Z > 0;
         var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
         int direction = Array.IndexOf(Directions, d);
+        if (InPlaceOfAnother(m, next) is { } taken) return taken;
 
         foreach (var c in m.Body.Cells)
         {
@@ -356,9 +443,15 @@ public sealed partial class MoverSim
                 if (m.DeckSet.Contains(k + d) || m.SolidAt.ContainsKey(k + d)) continue;
                 var t = next + k;
                 if (World.IsFullSolid(t)) continue; // slides into a slot in the wall; a rider would not (see Riders)
+                if (MoverAtStop(t) is { } above && above != m) continue; // passes right under a platform, and what is there stands on that
                 if (OtherMover(m, t) is { } other) return other;
                 Ahead(t);
             }
+        // And so does a chest fixed to its outside.
+        foreach (int id in m.Attached)
+            if (World.Entities.Get(id) is { Placement: EntityPlacement.Cells, Def: { BlocksMovement: true, FaceMounted: false } } e)
+                foreach (var c in World.Entities.CellsOf(e))
+                    if (!m.DeckSet.Contains(c - m.Origin) && !m.SolidAt.ContainsKey(c - m.Origin)) Ahead(c - m.Origin + next);
         return null;
     }
 
@@ -369,7 +462,7 @@ public sealed partial class MoverSim
         var store = World.Entities;
         foreach (int id in m.Attached.ToArray())
         {
-            if (store.Get(id) is { Placement: EntityPlacement.Cells or EntityPlacement.Face } e && Near(e.Cell - o))
+            if (store.Get(id) is { Placement: EntityPlacement.Cells or EntityPlacement.Face } e && (m.InGrid ? Beside(m, e, o) : Near(e.Cell - o)))
             {
                 if (m.InGrid) m.Entities.Add(new Mover.Thing { Id = id, Offset = e.Cell - o });
             }
@@ -386,7 +479,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             var offset = a.Cell - o;
-            if (a.Path != null || !m.DeckSet.Contains(offset) || _sim.FallingIfAny?.IsFalling(a) == true) continue;
+            if (a.Path != null || a.TakenOut || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
             if (!_agentOn.TryGetValue(a.Id, out int on)) SeatAgent(m, a, offset);
             else if (on == m.Id) Reseat(m, a);
         }
@@ -396,7 +489,8 @@ public sealed partial class MoverSim
         _with.Clear();
         foreach (var t in m.Entities) _with.Add(t.Id);
         var on2 = new HashSet<Int3>();
-        foreach (var k in m.Deck) on2.Add(o + k);
+        foreach (var k in m.Deck)
+            if ((MoverAtStop(o + k) ?? m) == m) on2.Add(o + k); // or it stands on a platform that rests on this one
         var look = new List<Int3>(on2);
         for (int i = 0; i < look.Count; i++)
             foreach (var e in store.At(look[i]))
@@ -420,13 +514,15 @@ public sealed partial class MoverSim
         var store = World.Entities;
         _with.Clear();
         foreach (var t in m.Entities) _with.Add(t.Id);
+        // Counted from the cell the body comes from: past the middle they count as being in the next already.
+        var back = o - m.Origin;
         foreach (var t in m.Agents)
-            if (_sim.MoverAgent(t.Id) is { } a && NoRoom(m, o, a.Cell, d, m.SlabDeck.Contains(t.Offset)) is { } b)
+            if (_sim.MoverAgent(t.Id) is not null && NoRoom(m, o, o + t.Offset, d, m.SlabDeck.Contains(t.Offset)) is { } b)
                 return b with { AgentId = t.Id, Rider = true };
         foreach (var t in m.Entities)
         {
-            if (m.Attached.Contains(t.Id) || store.Get(t.Id) is not { } e) continue;
-            if (NoRoom(m, o, e, d) is { } b) return b.EntityId >= 0 ? b with { Rider = true } : b with { EntityId = t.Id, Rider = true };
+            if (store.Get(t.Id) is not { } e) continue;
+            if (NoRoom(m, o, e, d, back) is { } b) return b.EntityId >= 0 ? b with { Rider = true } : b with { EntityId = t.Id, Rider = true };
         }
         foreach (var (offset, _, _) in m.Fill)
         {
@@ -460,9 +556,24 @@ public sealed partial class MoverSim
         return null;
     }
 
-    private MoverBlock? NoRoom(Mover m, Int3 o, Entity e, Int3 d)
+    private MoverBlock? NoRoom(Mover m, Int3 o, Entity e, Int3 d, Int3 back = default)
     {
+        if (e.Placement == EntityPlacement.Face)
+        {
+            // A door or a lamp is as flat as the wall it is on: that must not pass through a block, or slide along inside one.
+            bool Solid(Int3 c) => World.IsFullSolid(c) && !OwnSolid(m, c, o);
+            foreach (var at in World.Entities.FacesOf(e))
+            {
+                var f = new FaceRef(at.Cell + back, at.Axis);
+                var to = new FaceRef(f.Cell + d, f.Axis);
+                bool through = f.Cell + d == f.Opposite || f.Opposite + d == f.Cell;
+                if (!through) { if (Solid(to.Cell) && Solid(to.Opposite)) return new MoverBlock(MoverObstacle.Solid, to.Cell); }
+                else if (Solid(f.Opposite + d == f.Cell ? f.Cell : f.Opposite)) return new MoverBlock(MoverObstacle.Solid, f.Opposite + d == f.Cell ? f.Cell : f.Opposite);
+            }
+            return null;
+        }
         var cells = World.Entities.CellsOf(e);
+        if (back != Int3.Zero) for (int i = 0; i < cells.Count; i++) cells[i] += back;
         bool bulky = e.Def.BlocksMovement && !e.Def.FaceMounted;
         foreach (var c in cells)
         {
@@ -532,7 +643,7 @@ public sealed partial class MoverSim
                     if (!other.InGrid) return Hold(m, block, crush: false); // rides past on another mover
                     DropAgent(other, a.Id);
                 }
-                a.Work = null;
+                _sim.EndJobQuietly(a);
                 m.Agents.Add(new Mover.Thing { Id = a.Id, Offset = a.Cell - o, Pushed = true });
                 m.Agents.Sort(static (x, y) => x.Id.CompareTo(y.Id));
                 _agentOn[a.Id] = m.Id;
@@ -624,6 +735,7 @@ public sealed partial class MoverSim
             var t = m.ClaimedCells[i];
             var (mat, amt) = World.GetFill(t);
             if (amt == 0) continue;
+            if (d.Y == 0 && MoverAtStop(t) != null && !m.SolidAt.ContainsKey(t - next)) continue; // lies on a platform right above
             if (d.Y != 0 && m.Spec.Carries && m.DeckSet.Contains(t - next) && Load(m, t, t - next, mat, amt)) continue;
             // A platform or a cabin that merely comes past at the height of the deck shoves too.
             if (d.Y == 0 && amt > m.Spec.FillLimit) return new MoverBlock(MoverObstacle.Fill, t);
@@ -643,8 +755,7 @@ public sealed partial class MoverSim
             m.Fill[at] = (offset, mat, (byte)(there.Amount + amt));
         }
         else InsertFill(m, offset, mat, amt);
-        World.PutFillQuietly(cell, MaterialTable.Air, 0);
-        _news.Changed.Enqueue(cell);
+        World.SetFill(cell, MaterialTable.Air, 0);
         return true;
     }
 
@@ -743,8 +854,7 @@ public sealed partial class MoverSim
                     if (has > 0 && there != mat) continue;
                     int fits = Math.Min(amt, 255 - has);
                     if (fits == 0) continue;
-                    World.PutFillQuietly(t, mat, has + fits);
-                    _news.Changed.Enqueue(t);
+                    World.SetFill(t, mat, (byte)(has + fits));
                     amt -= fits;
                 }
             }
@@ -755,8 +865,7 @@ public sealed partial class MoverSim
             var (there, has) = World.GetFill(t);
             if (World.IsFullSolid(t) || World.ClaimedByMover(t) || (has > 0 && there != mat) || has == 255) continue;
             int fits = Math.Min(amt, 255 - has);
-            World.PutFillQuietly(t, mat, has + fits);
-            _news.Changed.Enqueue(t);
+            World.SetFill(t, mat, (byte)(has + fits));
             amt -= fits;
         }
     }
@@ -920,8 +1029,35 @@ public sealed partial class MoverSim
         foreach (var k in m.Deck)
         {
             var c = o + k;
-            if (there) _deckAt.TryAdd(c, m.Id);
-            else if (_deckAt.TryGetValue(c, out int id) && id == m.Id) _deckAt.Remove(c);
+            int id = _deckAt.GetValueOrDefault(c);
+            if (there)
+            {
+                if (id == 0 || Carries(m, _movers[id], c)) _deckAt[c] = m.Id;
+                continue;
+            }
+            if (id != m.Id) continue;
+            Mover? next = null;
+            foreach (var other in _movers.Values)
+                if (Meets(m, o, other) && other.Spec.Carries && other.DeckSet.Contains(c - other.Points[other.At].Cell) && (next == null || Carries(other, next, c))) next = other;
+            if (next != null) _deckAt[c] = next.Id;
+            else _deckAt.Remove(c);
+        }
+    }
+
+    /// <summary>
+    /// Of two movers at stops that both have a deck in a cell, the one carries what is there whose
+    /// floor is higher: a platform resting on a block, not the block. If they are level, the older
+    /// one; so it does not depend on which came first, and is the same after a load.
+    /// </summary>
+    private static bool Carries(Mover m, Mover rather, Int3 c)
+    {
+        int a = Height(m), b = Height(rather);
+        return a != b ? a > b : m.Id < rather.Id;
+
+        int Height(Mover x)
+        {
+            var k = c - x.Points[x.At].Cell;
+            return x.SlabDeck.Contains(k) ? 2 : x.FaceAt.ContainsKey(new FaceRef(k, Axis.Y)) ? 1 : 0;
         }
     }
 
@@ -940,8 +1076,11 @@ public sealed partial class MoverSim
         }
         for (int i = 0; i < m.FaceState.Length; i++)
         {
+            if (m.FaceState[i] == Mover.Broken) continue;
             var f = m.Body.Faces[i];
-            if (m.FaceState[i] != Mover.Owned || World.GetFace(o + f.Offset, f.Axis) == f.Material) continue;
+            ushort there = World.GetFace(o + f.Offset, f.Axis);
+            // One that another mover or the world shares with it is gone when nothing is there any more.
+            if (m.FaceState[i] == Mover.Owned ? there == f.Material : there != MaterialTable.Air) continue;
             m.FaceState[i] = Mover.Broken;
             changed = true;
         }
@@ -955,33 +1094,36 @@ public sealed partial class MoverSim
     private void TakeOutOfGrid(Mover m, bool withFill)
     {
         var o = m.Points[m.At].Cell;
-        SetDeck(m, false);
+        SetDeck(m, false); // where another deck is as well, that has it now
         if (withFill && m.Spec.Carries)
         {
             foreach (var k in m.Deck)
-                for (var c = o + k; ; c += Int3.Up)
+                for (var c = o + k; (MoverAtStop(o + k) ?? m) == m; c += Int3.Up)
                 {
                     var (mat, amt) = World.GetFill(c);
                     if (amt == 0 || m.Fill.Exists(f => f.Offset == c - o)) break;
                     if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
                     InsertFill(m, c - o, mat, amt);
-                    World.PutFillQuietly(c, MaterialTable.Air, 0);
-                    _news.Changed.Enqueue(c);
+                    World.SetFill(c, MaterialTable.Air, 0);
                 }
         }
         foreach (var c in m.Body.Cells)
         {
             if (!m.SolidAt.ContainsKey(c.Offset)) continue;
-            World.PutSolidQuietly(o + c.Offset, MaterialTable.Air, CellShape.Full);
-            _news.Changed.Enqueue(o + c.Offset);
+            World.SetSolid(o + c.Offset, MaterialTable.Air);
         }
         for (int i = 0; i < m.FaceState.Length; i++)
         {
             if (m.FaceState[i] != Mover.Owned) continue;
             var f = m.Body.Faces[i];
-            World.PutFaceQuietly(o + f.Offset, f.Axis, MaterialTable.Air);
-            _news.Changed.Enqueue(o + f.Offset);
             m.FaceState[i] = Mover.Whole;
+            // A wall between two cabins stays with the one that stays.
+            if (SharesFace(m, new FaceRef(o + f.Offset, f.Axis), out int shared) is { } other)
+            {
+                other.FaceState[shared] = Mover.Owned;
+                World.SetFace(o + f.Offset, f.Axis, other.Body.Faces[shared].Material);
+            }
+            else World.SetFace(o + f.Offset, f.Axis, MaterialTable.Air);
         }
         m.InGrid = false;
     }
@@ -1010,6 +1152,7 @@ public sealed partial class MoverSim
     {
         _with.Clear();
         foreach (var t in m.Entities) _with.Add(t.Id);
+        if (InPlaceOfAnother(m, o) is { } taken) return taken;
         foreach (var c in m.Body.Cells)
         {
             if (!m.SolidAt.ContainsKey(c.Offset)) continue;
@@ -1041,18 +1184,16 @@ public sealed partial class MoverSim
             if (amt > 0 && c.Shape == CellShape.Full)
             {
                 (displaced ??= new()).Add((at, mat, amt)); // only if the game filled a claimed cell itself
-                World.PutFillQuietly(at, MaterialTable.Air, 0);
+                World.SetFill(at, MaterialTable.Air, 0);
             }
-            World.PutSolidQuietly(at, c.Material, c.Shape);
-            _news.Changed.Enqueue(at);
+            World.SetSolid(at, c.Material, c.Shape);
         }
         for (int i = 0; i < m.FaceState.Length; i++)
         {
             if (m.FaceState[i] == Mover.Broken) continue;
             var f = m.Body.Faces[i];
             if (World.GetFace(o + f.Offset, f.Axis) != MaterialTable.Air) { m.FaceState[i] = Mover.Whole; continue; }
-            World.PutFaceQuietly(o + f.Offset, f.Axis, f.Material);
-            _news.Changed.Enqueue(o + f.Offset);
+            World.SetFace(o + f.Offset, f.Axis, f.Material);
             m.FaceState[i] = Mover.Owned;
         }
         m.InGrid = true;

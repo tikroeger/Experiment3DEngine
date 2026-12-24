@@ -9,15 +9,28 @@ public enum TimeMode
     TurnBased,
 }
 
+/// <summary>What agents that take no turns (<see cref="Agent.TakesTurns"/>) do while the others act one at a time.</summary>
+public enum BystanderRule : byte
+{
+    /// <summary>They finish the step they are on and stand still; they take no orders.</summary>
+    StandStill,
+    /// <summary>They live on as in real time, orders included and without action points, but only while time passes: that is, while somebody whose turn it is acts.</summary>
+    CarryOn,
+}
+
 // Turn-based mode. The rules, in short:
 //
-// - A round gives every agent one turn, in order of Initiative (highest first), then of creation.
-//   Agents spawned during a round join from the next one.
+// - A round gives every agent that takes turns (Agent.TakesTurns) one turn, in order of
+//   Initiative (highest first), then of creation.
+//   Agents spawned during a round join from the next one. One that leaves, or is taken out,
+//   drops out of the round there and then; if it was its turn, the turn passes on.
+//   JoinTurns and LeaveTurns do the same for agents that stay.
+// - Those that take no turns stand still, or carry on while time passes, as Bystanders says.
 // - At the start of a round every agent's ActionPoints are refilled to MaxActionPoints.
 // - Only the agent whose turn it is accepts orders. A step costs Nav.StepPoints (2 orthogonal,
 //   3 diagonal, times the wading cost of the cell entered); a scoop costs ShovelActionPoints.
-// - An order is priced when it is given. A move that costs too much is cut down to the part
-//   that can be paid for, and never ends on a cell another agent holds (walking through one is fine).
+// - An order is priced when it is given. A move, or the way to a job, that costs too much is
+//   cut down to the part that can be paid for, and never ends on a cell another agent holds (walking through one is fine).
 //   Points are taken off step by step as the agent sets out for each cell.
 // - Step() still runs every frame, so motion plays out as in real time. Snow, sand, water and
 //   weather advance only on ticks during which somebody is moving or shovelling, plus
@@ -33,11 +46,21 @@ public sealed partial class Simulation
     // under it. EndTurn() from inside a handler is queued and carried out once the method that
     // raised the event is done, so handlers that pass at once cannot recurse.
     private int _session;
-    /// <summary>The world is settling between two rounds.</summary>
-    private bool _settling;
+    /// <summary>
+    /// The world is settling between two rounds: the steps of that still to do, plus one for
+    /// the start of the next round; 0 at any other time.
+    /// </summary>
+    private int _settleLeft;
     private bool _dispatching;
     private int _queuedEndTurns;
     private Agent? _ending;
+    /// <summary>EndTurnNow has yet to tell that _ending's turn is over.</summary>
+    private bool _endingUntold;
+    // TurnStarted has been raised for the turn _turnIndex points at.
+    private bool _turnOpen;
+    // Whoever's turn it was has left it: the turn is nobody's until it is passed on, and
+    // _turnIndex already points at the next in line.
+    private bool _vacant;
 
     public TimeMode Mode { get; private set; } = TimeMode.RealTime;
 
@@ -47,14 +70,26 @@ public sealed partial class Simulation
     /// <summary>The agents of this round in the order they act.</summary>
     public IReadOnlyList<Agent> TurnOrder => _order;
 
-    /// <summary>The agent whose turn it is, or null in real time.</summary>
-    public Agent? ActiveAgent => Mode == TimeMode.TurnBased && _turnIndex < _order.Count ? _order[_turnIndex] : null;
+    /// <summary>The agent whose turn it is, or null in real time (and for the moment between an agent leaving in its own turn and the next turn).</summary>
+    public Agent? ActiveAgent => Mode == TimeMode.TurnBased && !_vacant && _turnIndex < _order.Count ? _order[_turnIndex] : null;
 
     /// <summary>Action points one scoop of a shovel costs in turn-based mode.</summary>
     public int ShovelActionPoints { get; set; } = 4;
 
     /// <summary>Material steps (a tenth of a second each, weather included) the world runs between two rounds.</summary>
-    public int RoundSettleSteps { get; set; } = 10;
+    public int RoundSettleSteps
+    {
+        get => _roundSettleSteps;
+        set
+        {
+            if (value > MaxRoundSettleSteps) throw new ArgumentOutOfRangeException(nameof(value), $"At most {MaxRoundSettleSteps}: they are all done at once");
+            _roundSettleSteps = value;
+        }
+    }
+    private int _roundSettleSteps = 10;
+
+    /// <summary>The most <see cref="RoundSettleSteps"/> can be: a minute of the world's time.</summary>
+    public const int MaxRoundSettleSteps = 600;
 
     /// <summary>Ticks of turn-based mode during which somebody was acting; the clock the material simulation runs on there.</summary>
     public long ActionTicks { get; private set; }
@@ -65,7 +100,7 @@ public sealed partial class Simulation
         get
         {
             foreach (var a in _agents)
-                if (a.Path != null || a.Work != null) return true;
+                if (!a.TakenOut && !IsFreeBystander(a) && (a.Path != null || a.Work != null)) return true;
             return _falling is { Active: true };
         }
     }
@@ -79,10 +114,133 @@ public sealed partial class Simulation
     /// <summary>Raised when an agent's turn is over, also when leaving turn-based mode ends it.</summary>
     public event Action<Agent>? TurnEnded;
 
+    private BystanderRule _bystanders;
+
+    /// <summary>What agents without turns do in turn-based mode. Saved with the turn state.</summary>
+    public BystanderRule Bystanders
+    {
+        get => _bystanders;
+        set
+        {
+            if (value > BystanderRule.CarryOn) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == _bystanders) return;
+            var free = _agents.FindAll(IsFreeBystander);
+            _bystanders = value;
+            var dropped = free.ConvertAll(agent => (agent, Halt(agent)));
+            TellFailed(dropped, Reason.Cancelled);
+        }
+    }
+
+    /// <summary>For several agents that lost their jobs together.</summary>
+    private void TellFailed(List<(Agent Agent, WorkOrder? Job)> dropped, Reason why)
+    {
+        int loads = World.LoadCount;
+        foreach (var (agent, job) in dropped)
+        {
+            if (World.LoadCount != loads) return;
+            TellFailed(agent, job, why);
+        }
+    }
+
+    /// <summary>Goes by the rules of turn-based mode: everybody while it lasts, except bystanders who carry on.</summary>
+    private bool InTurns(Agent agent) => Mode == TimeMode.TurnBased && (agent.TakesTurns || _bystanders == BystanderRule.StandStill);
+
+    /// <summary>Lives on as in real time while others take turns.</summary>
+    private bool IsFreeBystander(Agent agent) => Mode == TimeMode.TurnBased && !InTurns(agent);
+
+    /// <summary>
+    /// Drops the orders of an agent and lets it finish its step, on to the next cell nobody
+    /// holds, free of charge. Returns the job it had, for <see cref="TellFailed"/>.
+    /// </summary>
+    private WorkOrder? Halt(Agent agent)
+    {
+        var job = TakeWork(agent, Reason.Cancelled);
+        _movers?.Forget(agent);
+        agent.FreeMove = true;
+        EndWait(agent);
+        if (agent.Path != null) StopTurn(agent);
+        return job;
+    }
+
+    /// <summary>
+    /// As <see cref="EnterTurnMode()"/>, choosing first who takes turns: the agents the
+    /// function says yes to, and nobody else. The choice (<see cref="Agent.TakesTurns"/>) stays
+    /// with the agents until it is changed; agents spawned later take turns.
+    /// Does nothing if turn-based mode is on already.
+    /// </summary>
+    public void EnterTurnMode(Func<Agent, bool> takesPart)
+    {
+        ArgumentNullException.ThrowIfNull(takesPart);
+        if (Mode == TimeMode.TurnBased) return;
+        foreach (var agent in _agents) agent.TakesTurns = takesPart(agent);
+        EnterTurnMode();
+    }
+
+    /// <summary>As <see cref="EnterTurnMode(Func{Agent, bool})"/>, for a given list of participants.</summary>
+    public void EnterTurnMode(IEnumerable<Agent> participants)
+    {
+        var chosen = new HashSet<Agent>(participants);
+        EnterTurnMode(chosen.Contains);
+    }
+
+    /// <summary>
+    /// Has an agent take turns. In a running round it gets its turn after the present one,
+    /// where its initiative puts it among those still to come, with full action points; but if
+    /// it has had a turn in this round already, from the next round. Returns true if it is part of the running round.
+    /// </summary>
+    public bool JoinTurns(Agent agent)
+    {
+        if (agent.Gone || AgentById(agent.Id) != agent) return false;
+        bool wasFree = IsFreeBystander(agent);
+        agent.TakesTurns = true;
+        if (Mode != TimeMode.TurnBased || agent.TakenOut) return false;
+        var job = wasFree ? Halt(agent) : null;
+        bool joined = InsertIntoRound(agent);
+        int loads = World.LoadCount;
+        TellFailed(agent, job, Reason.Cancelled);
+        if (World.LoadCount == loads) PassOn(); // if nobody was left it is its turn at once
+        return joined;
+    }
+
+    private bool InsertIntoRound(Agent agent)
+    {
+        if (_order.Contains(agent)) return true;
+        if (Round == 0 || _settleLeft > 0 || agent.LastTurnRound == Round) return false; // the next round takes everybody
+
+        int at = Math.Min(_turnOpen ? _turnIndex + 1 : _turnIndex, _order.Count);
+        while (at < _order.Count && (_order[at].Initiative, -_order[at].Id).CompareTo((agent.Initiative, -agent.Id)) > 0) at++;
+        _order.Insert(at, agent);
+        agent.ActionPoints = agent.MaxActionPoints;
+        return true;
+    }
+
+    /// <summary>
+    /// Has an agent take no more turns, from now on: it stops as at the end of a turn, and if it
+    /// was its turn that ends and passes on. What it does then is up to <see cref="Bystanders"/>. False if it took none.
+    /// </summary>
+    public bool LeaveTurns(Agent agent)
+    {
+        if (agent.Gone || !agent.TakesTurns || AgentById(agent.Id) != agent) return false;
+        if (Mode != TimeMode.TurnBased)
+        {
+            agent.TakesTurns = false;
+            return true;
+        }
+        var job = Halt(agent);
+        agent.TakesTurns = false;
+        bool itsTurn = TakeFromRound(agent);
+        int loads = World.LoadCount;
+        TellFailed(agent, job, Reason.TurnOver);
+        if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
+        if (World.LoadCount == loads) PassOn();
+        return true;
+    }
+
     /// <summary>
     /// Switches to turn-based mode and starts round 1. Standing orders are dropped: agents on
     /// the move finish the step they are on, and agents sharing a cell walk apart to cells of
-    /// their own (lowest id keeps the cell). These adjustments cost no action points.
+    /// their own (lowest id keeps the cell). These adjustments cost no action points. Agents
+    /// that take no turns and may carry on (<see cref="Bystanders"/>) are left to what they are doing.
     /// </summary>
     public void EnterTurnMode()
     {
@@ -90,16 +248,28 @@ public sealed partial class Simulation
         Mode = TimeMode.TurnBased;
         int session = ++_session;
         _queuedEndTurns = 0;
+        _turnOpen = _vacant = false;
+        _settleLeft = 0;
+        _ending = null; // back in from inside a handler of a turn ending
         ActionTicks = 0;
 
         var claimed = new HashSet<Int3>();
         var displaced = new List<Agent>();
-        for (int i = 0; i < _agents.Count; i++) // by index: finishing a step may run a handler that spawns
+        var dropped = new List<(Agent Agent, WorkOrder? Job)>();
+        for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
-            agent.Work = null;
+            agent.LastTurnRound = 0;
+            if (agent.TakenOut) continue;
+            if (IsFreeBystander(agent))
+            {
+                claimed.Add(OccupiedCell(agent));
+                continue;
+            }
+            dropped.Add((agent, TakeWork(agent, Reason.Cancelled)));
             agent.StepCosts = null;
             agent.FreeMove = true;
+            EndWait(agent);
             if (claimed.Add(RouteStart(agent))) FinishStep(agent);
             else displaced.Add(agent);
         }
@@ -120,11 +290,10 @@ public sealed partial class Simulation
         Round = 0;
         Dispatch(() =>
         {
+            TellFailed(dropped, Reason.Cancelled);
+            if (session != _session) return;
             ModeChanged?.Invoke(Mode);
-            if (session != _session) return;
-            StartRound();
-            if (session != _session) return;
-            if (ActiveAgent is { } first) TurnStarted?.Invoke(first);
+            if (session == _session) NextRound();
         });
     }
 
@@ -137,20 +306,38 @@ public sealed partial class Simulation
             return;
         }
         _dispatching = true;
+        int loads = World.LoadCount;
         try
         {
             body();
-            while (_queuedEndTurns > 0 && Mode == TimeMode.TurnBased)
+            // What a file loaded by a handler has open waits for the next step.
+            while ((_queuedEndTurns > 0 || _vacant) && Mode == TimeMode.TurnBased && World.LoadCount == loads)
             {
-                _queuedEndTurns--;
+                if (!_vacant) _queuedEndTurns--;
                 EndTurnNow();
             }
+        }
+        catch when (World.LoadCount == loads)
+        {
+            // A handler failed: whoever called learns of it. A turn that was ending is over all the same, from the next step on.
+            _queuedEndTurns = 0;
+            if (_ending != null && ActiveAgent == _ending)
+            {
+                if (_endingUntold) _queuedEndTurns = 1;
+                else
+                {
+                    _turnIndex++;
+                    _vacant = true;
+                    _turnOpen = false;
+                }
+            }
+            throw;
         }
         finally
         {
             _dispatching = false;
-            _queuedEndTurns = 0;
             _ending = null;
+            _endingUntold = false;
         }
     }
 
@@ -166,11 +353,14 @@ public sealed partial class Simulation
         _queuedEndTurns = 0;
         _order.Clear();
         _turnIndex = 0;
+        _turnOpen = _vacant = false;
+        _settleLeft = 0;
         Round = 0;
         foreach (var agent in _agents)
         {
             agent.StepCosts = null;
             agent.FreeMove = false;
+            agent.LastTurnRound = 0;
         }
         // Not twice for an agent whose TurnEnded handler is what called this.
         if (active != null && active != _ending) TurnEnded?.Invoke(active);
@@ -184,74 +374,142 @@ public sealed partial class Simulation
     /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
     /// Called from a handler of one of the turn events it is carried out after the event has
     /// been dealt with, not inside it; from a system, when its phase is over; while the world
-    /// settles between two rounds it does nothing. (A handler that ends every turn the moment it starts
+    /// settles between two rounds it does nothing. At most as many endings wait as there are
+    /// agents in the order: more in one go than a turn of everybody makes no sense, and calls beyond that do nothing. (A handler that ends every turn the moment it starts
     /// keeps the rounds going for as long as it does so.)
     /// </summary>
     public void EndTurn()
     {
-        if (Mode != TimeMode.TurnBased || _settling) return; // between two rounds it is nobody's turn
+        // Between two rounds it is nobody's turn, and one whose agent has left it passes on anyway.
+        if (Mode != TimeMode.TurnBased || _settleLeft > 0 || _vacant) return;
         if (_dispatching || _runningSystems)
         {
-            _queuedEndTurns++;
+            if (_queuedEndTurns < MostEndings) _queuedEndTurns++;
             return;
         }
         Dispatch(EndTurnNow);
     }
+
+    /// <summary>How many ended turns may wait: one for each agent in the order (before the first round, that will be in it), counting the one just ending.</summary>
+    private int MostEndings =>
+        (Round == 0 ? _agents.Count(a => a.TakesTurns && !a.TakenOut) : _order.Count) - (_endingUntold && ActiveAgent == _ending ? 1 : 0);
 
     private void EndTurnNow()
     {
         int session = _session;
         if (ActiveAgent is { } agent)
         {
-            Stop(agent);
             agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
-            _ending = agent;
-            TurnEnded?.Invoke(agent);
+            (_ending, _endingUntold) = (agent, true);
+            Stop(agent, Reason.TurnOver);
+            if (session != _session) return;
+            _endingUntold = false;
+            if (ActiveAgent == agent) // still, whatever a handler of its job ending did
+            {
+                TurnEnded?.Invoke(agent);
+                if (session != _session) return; // a handler left turn-based mode
+            }
             _ending = null;
-            if (session != _session) return; // a handler left turn-based mode
         }
 
-        // Already past the last one if a handler threw while the world settled: then that is done over.
-        if (_turnIndex < _order.Count) _turnIndex++;
-        if (_turnIndex >= _order.Count)
+        // If the agent left in its own turn the index already points at the next one.
+        if (_vacant) _vacant = false;
+        else _turnIndex++;
+        _turnOpen = false;
+        if (_turnIndex < _order.Count)
         {
-            if (!Settle(session)) return;
-            StartRound();
-            if (session != _session) return;
+            BeginTurn();
+            return;
         }
-        if (ActiveAgent is { } next) TurnStarted?.Invoke(next);
+        _settleLeft = Math.Max(0, RoundSettleSteps) + 1;
+        FinishRound();
+    }
+
+    private void FinishRound()
+    {
+        if (Settle()) NextRound();
+    }
+
+    private void NextRound()
+    {
+        int session = _session;
+        StartRound();
+        if (session == _session) BeginTurn();
+    }
+
+    private void BeginTurn()
+    {
+        if (ActiveAgent is not { } next) return;
+        _turnOpen = true;
+        next.LastTurnRound = Round;
+        TurnStarted?.Invoke(next);
+    }
+
+    /// <summary>
+    /// Takes an agent out of the running round, without raising anything. Returns true if it
+    /// was its turn: then the turn is nobody's until <see cref="PassOn"/>, and the caller has
+    /// to raise TurnEnded.
+    /// </summary>
+    private bool TakeFromRound(Agent agent)
+    {
+        int at = _order.IndexOf(agent);
+        if (at >= 0) _order.RemoveAt(at);
+        _queuedEndTurns = Math.Min(_queuedEndTurns, Math.Max(0, MostEndings));
+        if (at < 0) return false;
+        if (at < _turnIndex) _turnIndex--;
+        else if (at == _turnIndex && _turnOpen && !_vacant)
+        {
+            _vacant = true;
+            _turnOpen = false;
+            return _ending != agent || _endingUntold; // in its own TurnEnded handler it has been told already
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Goes on with whatever of the course of turns is still open: turns that have been ended,
+    /// or are nobody's any more; the turn of the first to join an empty round; and, after
+    /// loading a save made inside a handler or after a handler failed, a round about to start
+    /// or a world still settling. Inside an event or a system that waits until it has been dealt with.
+    /// </summary>
+    private void PassOn()
+    {
+        if (Mode != TimeMode.TurnBased || _dispatching || _runningSystems) return;
+        if (_settleLeft > 0) Dispatch(FinishRound);
+        else if (Round == 0) Dispatch(NextRound);
+        else if (!_turnOpen && ActiveAgent != null) Dispatch(BeginTurn);
+        else if (_vacant || _queuedEndTurns > 0) Dispatch(() => { });
     }
 
     /// <summary>
     /// The world and the systems run on between two rounds, without agents. False if a system
     /// left turn-based mode meanwhile.
     /// </summary>
-    private bool Settle(int session)
+    private bool Settle()
     {
-        _settling = true;
-        try
+        int session = _session;
+        while (_settleLeft > 1)
         {
-            for (int i = 0; i < RoundSettleSteps; i++)
-            {
-                Time += MaterialInterval;
-                RunSystems(StepPhase.BeforeAgents, MaterialInterval);
-                if (session != _session) return false;
-                RunSystems(StepPhase.AfterAgents, MaterialInterval);
-                if (session != _session) return false;
-                StepMaterials();
-                RunSystems(StepPhase.AfterWorld, MaterialInterval);
-                if (session != _session) return false;
-            }
+            _settleLeft--; // this one is under way: it is not done again
+            Time += MaterialInterval;
+            RunSystems(StepPhase.BeforeAgents, MaterialInterval);
+            if (session != _session) return false;
+            RunSystems(StepPhase.AfterAgents, MaterialInterval);
+            if (session != _session) return false;
+            StepMaterials();
+            if (session != _session) return false;
+            RunSystems(StepPhase.AfterWorld, MaterialInterval);
+            if (session != _session) return false;
         }
-        finally { _settling = false; }
         return true;
     }
 
     private void StartRound()
     {
+        _settleLeft = 0;
         Round++;
         _order.Clear();
-        _order.AddRange(_agents.OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
+        _order.AddRange(_agents.Where(a => a.TakesTurns && !a.TakenOut).OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
         foreach (var agent in _order) agent.ActionPoints = agent.MaxActionPoints;
         _turnIndex = 0;
         RoundStarted?.Invoke(Round);
@@ -264,14 +522,14 @@ public sealed partial class Simulation
     public Agent? OccupantOf(Int3 cell)
     {
         foreach (var a in _agents)
-            if (OccupiedCell(a) == cell) return a;
+            if (!a.TakenOut && OccupiedCell(a) == cell) return a;
         return null;
     }
 
     private bool IsOccupied(Int3 cell, Agent except)
     {
         foreach (var a in _agents)
-            if (a != except && OccupiedCell(a) == cell) return true;
+            if (a != except && !a.TakenOut && OccupiedCell(a) == cell) return true;
         return false;
     }
 
@@ -287,7 +545,7 @@ public sealed partial class Simulation
     {
         var (cost, _, _) = TurnSearch(RouteStart(agent), actionPoints, null, agent.WadeBonus, agent);
         foreach (var other in _agents)
-            if (other != agent) cost.Remove(OccupiedCell(other));
+            if (other != agent && !other.TakenOut) cost.Remove(OccupiedCell(other));
         return cost;
     }
 
@@ -298,20 +556,70 @@ public sealed partial class Simulation
     public int? PathCost(Agent agent, Int3 goal)
     {
         if (IsOccupied(goal, agent)) return null;
-        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, goal, agent.WadeBonus, agent);
-        return reached ? cost[goal] : null;
+        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        return reached is { } end ? cost[end] : null;
+    }
+
+    /// <summary>
+    /// Takes action points for something a game does itself. False, with nothing taken, if the
+    /// agent has not got that many, is away or takes no turns. In real time nothing costs
+    /// anything: true, and nothing is taken. Whose turn it is does not matter.
+    ///
+    /// An agent on its way walks only as far as the points left will take it; where that is
+    /// nowhere it could stop, because others hold those cells, the points are refused.
+    /// </summary>
+    public bool SpendActionPoints(Agent agent, int points)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(points);
+        if (!agent.Present) return false;
+        if (Mode != TimeMode.TurnBased || IsFreeBystander(agent)) return true;
+        if (!agent.TakesTurns || agent.ActionPoints < points) return false;
+        if (agent.Path is { } path && agent.StepCosts is { } costs && !agent.FreeMove)
+        {
+            // The step in progress is paid for.
+            int end = -1, ahead = 0;
+            for (int i = agent.Next; i < path.Count; i++)
+            {
+                if (i > agent.Next) ahead += costs[i];
+                if (ahead > agent.ActionPoints - points) break;
+                if (!IsOccupied(path[i], agent)) end = i;
+            }
+            if (end < 0) return false;
+            if (end < path.Count - 1)
+            {
+                path.RemoveRange(end + 1, path.Count - end - 1);
+                costs.RemoveRange(end + 1, costs.Count - end - 1);
+                agent.Goal = path[^1];
+                if (agent.Work != null) agent.Work.Short = true;
+            }
+        }
+        agent.ActionPoints -= points;
+        return true;
+    }
+
+    /// <summary>
+    /// Gives an agent that takes turns more action points for this round, also beyond
+    /// <see cref="Agent.MaxActionPoints"/>. In the next round it has the usual number again.
+    /// False, with nothing given, in real time or if it is away or takes no turns.
+    /// </summary>
+    public bool GrantActionPoints(Agent agent, int points)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(points);
+        if (!agent.Present || !agent.TakesTurns || Mode != TimeMode.TurnBased) return false;
+        agent.ActionPoints = (int)Math.Min(int.MaxValue, (long)agent.ActionPoints + points);
+        return true;
     }
 
     /// <summary>
     /// Cheapest routes by action points from a cell: to everything within the budget, or
-    /// until the goal is reached if one is given. Other agents do not block the way.
+    /// until the first of the goals is reached if any are given. Other agents do not block the way.
     /// </summary>
-    private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, bool Reached) TurnSearch(
-        Int3 start, int budget, Int3? goal, int wadeBonus, Agent? mover, int maxExpanded = 20000)
+    private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, Int3? Reached) TurnSearch(
+        Int3 start, int budget, IReadOnlyList<Int3>? goals, int wadeBonus, Agent? mover, int maxExpanded = 20000)
     {
         var cost = new Dictionary<Int3, int>();
         var from = new Dictionary<Int3, Int3>();
-        if (budget < 0 || !Nav.IsStandable(World, start, ignoreFill: true)) return (cost, from, false);
+        if (budget < 0 || !Nav.IsStandable(World, start, ignoreFill: true)) return (cost, from, null);
         cost[start] = 0;
 
         var open = new PriorityQueue<Int3, int>();
@@ -321,7 +629,7 @@ public sealed partial class Simulation
         while (open.TryDequeue(out var current, out int priority))
         {
             if (priority > cost[current]) continue; // stale queue entry
-            if (current == goal) return (cost, from, true);
+            if (goals != null && goals.Contains(current)) return (cost, from, current);
             if (++expanded > maxExpanded) break;
 
             Nav.Neighbours(World, current, neighbours, wadeBonus: wadeBonus, mover: mover);
@@ -335,19 +643,22 @@ public sealed partial class Simulation
                 open.Enqueue(next, (int)total);
             }
         }
-        return (cost, from, false);
+        return (cost, from, null);
     }
 
     /// <summary>
     /// The route towards a goal an agent can pay for: the cheapest route, cut back to the
     /// last cell that is within the budget and not held by somebody else. Null if the goal is
-    /// held or unreachable, or if not even one step can be made.
+    /// held or unreachable, or if not even one step can be made; <paramref name="why"/> says which.
     /// </summary>
-    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget)
+    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget, out Reason why)
     {
+        why = Reason.Occupied;
         if (IsOccupied(goal, agent)) return null;
-        var (_, from, reached) = TurnSearch(start, int.MaxValue, goal, agent.WadeBonus, agent);
-        if (!reached) return null;
+        why = Reason.Unreachable;
+        var (_, from, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        if (reached == null) return null;
+        why = Reason.NotEnoughPoints;
 
         var path = new List<Int3> { goal };
         for (var c = goal; from.TryGetValue(c, out var prev); c = prev) path.Add(prev);
@@ -367,16 +678,18 @@ public sealed partial class Simulation
 
         path.RemoveRange(last + 1, path.Count - last - 1);
         costs.RemoveRange(last + 1, costs.Count - last - 1);
+        why = Reason.None;
         return (path, costs);
     }
 
-    private bool OrderMoveTurn(Agent agent, Int3 goal)
+    private OrderResult OrderMoveTurn(Agent agent, Int3 goal, out WorkOrder? before)
     {
-        if (agent != ActiveAgent) return false;
-        if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints) is not { } plan) return false;
-        agent.Work = null;
+        before = null;
+        if (agent != ActiveAgent) return Reason.NotYourTurn;
+        if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints, out var why) is not { } plan) return why;
         FollowTurn(agent, plan.Path, plan.Costs);
-        return true;
+        before = TakeWork(agent, Reason.Replaced);
+        return OrderResult.Ok;
     }
 
     private void FollowTurn(Agent agent, List<Int3> path, List<int> costs)
@@ -434,7 +747,7 @@ public sealed partial class Simulation
         if (agent.Goal is { } goal)
         {
             if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent);
-            else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints) is { } plan) (path, costs) = plan;
+            else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints, out _) is { } plan) (path, costs) = plan;
         }
 
         if (path is { Count: > 1 })

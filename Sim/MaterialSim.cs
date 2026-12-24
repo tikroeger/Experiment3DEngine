@@ -53,7 +53,7 @@ public sealed class MaterialSim
     public MaterialSim(World world)
     {
         _world = world;
-        _world.Changed += Wake;
+        _world.ChangedNow += Wake;
         // A door or window opened, shut, put in or taken out: what was held back may move now.
         _world.Entities.BlockingChanged += Wake;
         _world.Reloaded += OnReloaded;
@@ -148,6 +148,13 @@ public sealed class MaterialSim
     }
 
     public void Step()
+    {
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+    }
+
+    private void StepAll()
     {
         _tick++;
         (_processing, _awake) = (_awake, _processing);
@@ -550,6 +557,31 @@ public sealed class MaterialSim
     private bool Deposit(int x, int z, int fromY, int maxY, ushort mat, int amount)
     {
         if (amount <= 0) return true;
+        if (LandingOf(x, z, fromY, maxY, mat, amount) is not { } landing) return false;
+        int landAmt = _world.GetFill(landing).Amt;
+        if (amount <= Full - landAmt) _world.SetFill(landing, mat, (byte)(landAmt + amount));
+        else _world.InOneGo(() =>
+        {
+            int left = amount;
+            for (var t = landing; left > 0; t += Int3.Up)
+            {
+                int tAmt = _world.GetFill(t).Amt;
+                int fits = Math.Min(left, Full - tAmt);
+                if (fits > 0) _world.SetFill(t, mat, (byte)(tAmt + fits));
+                left -= fits;
+            }
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// The cell material dropped into a column would come to lie in, the lowest one if it takes
+    /// several; null if <see cref="Deposit(int, int, int, ushort, int)"/> would refuse it. Changes nothing.
+    /// </summary>
+    public Int3? LandingOf(int x, int z, int fromY, ushort mat, int amount) => LandingOf(x, z, fromY, int.MaxValue, mat, amount);
+
+    private Int3? LandingOf(int x, int z, int fromY, int maxY, ushort mat, int amount)
+    {
         for (int y = fromY; y >= KillY; y--)
         {
             var c = new Int3(x, y, z);
@@ -562,27 +594,19 @@ public sealed class MaterialSim
                 else if (cellAmt > 0 || HasFloor(c)) target = c;
                 else continue;
             }
-            if (target.Y > fromY) return false;
+            if (target.Y > fromY) return null;
 
-            // First make sure all of it fits, then place it.
+            // Only if all of it fits.
             int room = 0, cells = 0;
             for (var t = target; room < amount; t += Int3.Up, cells++)
             {
-                if (t.Y > maxY || Solid(t) || (cells > 0 && HasFloor(t))) return false;
+                if (t.Y > maxY || Solid(t) || (cells > 0 && HasFloor(t))) return null;
                 var (tMat, tAmt) = _world.GetFill(t);
-                if (tAmt > 0 && tMat != mat) return false;
+                if (tAmt > 0 && tMat != mat) return null;
                 room += Full - tAmt;
             }
-            int left = amount;
-            for (var t = target; left > 0; t += Int3.Up)
-            {
-                int tAmt = _world.GetFill(t).Amt;
-                int fits = Math.Min(left, Full - tAmt);
-                if (fits > 0) _world.SetFill(t, mat, (byte)(tAmt + fits));
-                left -= fits;
-            }
-            return true;
+            return target;
         }
-        return false;
+        return null;
     }
 }

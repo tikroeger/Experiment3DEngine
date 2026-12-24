@@ -108,8 +108,10 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         return false;
     }
 
-    public Way? Find(Agent agent, Int3 start, Int3 goal, int maxExpanded)
+    /// <param name="without">A mover not to ride on.</param>
+    public Way? Find(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without = null)
     {
+        _without = without;
         int wade = agent.WadeBonus;
         if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
         if (start == goal) return new Way(new List<Int3> { start }, null, 0, 0, false);
@@ -200,6 +202,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     }
 
     private int _lastBoard;
+    private Mover? _without;
     /// <summary>How many cells and stops the last search looked at.</summary>
     internal int Expanded { get; private set; }
 
@@ -304,7 +307,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             hub.Inside = !DoorInside(hub) ? float.PositiveInfinity : Boarding / 2 + Distance(goal, hub.Min, hub.Max);
             for (int j = 0; j < hub.Count; j++)
             {
-                long ticks = hub.Mover.Running ? MoverSim.RideTicks(hub.Mover, hub.Point, _hubs[hub.First + j].Point) : -1;
+                long ticks = hub.Mover.Running && hub.Mover != _without ? MoverSim.RideTicks(hub.Mover, hub.Point, _hubs[hub.First + j].Point) : -1;
                 _ride[hub.Index, j] = ticks < 0 || j == hub.Index - hub.First ? float.PositiveInfinity : ticks * pace / 60f;
             }
         }

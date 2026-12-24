@@ -44,16 +44,45 @@ public sealed partial class Simulation
 
     // ---- what movers and falling do to agents ----
 
-    internal Agent? MoverAgent(int id)
+    /// <summary>
+    /// Where an agent is going, whatever part of the way it is on: also while it waits for a
+    /// lift or rides on it, when <see cref="Agent.Moving"/> is false and <see cref="Agent.Goal"/>
+    /// at most the stop. Null if it is under way to nowhere.
+    /// </summary>
+    public Int3? UnderWayTo(Agent agent) => _movers?.TripOf(agent)?.Goal ?? (agent.Path != null ? agent.Goal : null);
+
+    /// <summary>An agent that is there: not gone, and not taken out for the time being.</summary>
+    internal Agent? MoverAgent(int id) => AgentById(id) is { TakenOut: false } a ? a : null;
+
+    /// <summary>Goes by the rules of turns, under which nobody waits for a lift.</summary>
+    internal bool TakesTurnsNow(Agent agent) => InTurns(agent);
+
+    // Jobs that movers and falls have put an end to in the middle of their step. Told with
+    // their other news, when the step is complete.
+    private readonly Queue<(Agent Agent, WorkOrder Job)> _endedJobs = new();
+
+    internal void EndJobQuietly(Agent agent)
     {
-        if (id >= 0 && id < _agents.Count && _agents[id].Id == id) return _agents[id];
-        foreach (var a in _agents) if (a.Id == id) return a;
-        return null;
+        if (TakeWork(agent, Reason.Cancelled) is { } job) _endedJobs.Enqueue((agent, job));
+    }
+
+    /// <summary>False if a handler loaded a file.</summary>
+    internal bool TellEndedJobs()
+    {
+        int loads = World.LoadCount;
+        for (int n = _endedJobs.Count; n > 0; n--)
+        {
+            var (agent, job) = _endedJobs.Dequeue();
+            TellFailed(agent, job, Reason.Cancelled);
+            if (World.LoadCount != loads) return false;
+        }
+        return true;
     }
 
     /// <summary>The agent stops on the cell it is stepping onto.</summary>
     internal void CutToStep(Agent agent)
     {
+        EndWait(agent);
         agent.StepCosts = null;
         FinishStep(agent);
     }
@@ -61,7 +90,8 @@ public sealed partial class Simulation
     /// <summary>The agent walks to a cell beside it, or to the middle of its own, whatever it was doing; it costs nothing.</summary>
     internal void ForceStep(Agent agent, Int3 to)
     {
-        agent.Work = null;
+        EndJobQuietly(agent);
+        agent.Held = 0;
         agent.StepCosts = null;
         agent.FreeMove = true;
         agent.Path = new List<Int3> { to };
@@ -71,19 +101,22 @@ public sealed partial class Simulation
 
     internal void DropPath(Agent agent)
     {
+        EndJobQuietly(agent);
+        agent.Held = 0;
         agent.Path = null;
         agent.StepCosts = null;
         agent.Goal = null;
-        agent.Work = null;
     }
 
     internal void Centre(Agent agent) => Place(agent, agent.Cell);
 
-    internal void SendAlong(Agent agent, List<Int3> path)
-    {
-        agent.Work = null;
-        Follow(agent, path);
-    }
+    internal void SendAlong(Agent agent, List<Int3> path) => Follow(agent, path);
+
+    /// <summary>Ends an order without telling: no further than to the end of the step it is on.</summary>
+    internal void HaltQuietly(Agent agent) => StopWalking(agent);
+
+    /// <summary>The same order once more, by the ways there are now. Raises nothing: an agent on a trip has no job it could end.</summary>
+    internal OrderResult MoveAgain(Agent agent, Int3 goal) => MoveQuietly(agent, goal, 20000, out _);
 
     internal Int3 RouteStartOf(Agent agent) => RouteStart(agent);
 }

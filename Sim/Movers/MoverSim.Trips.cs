@@ -24,15 +24,20 @@ public readonly record struct TripInfo(TripStage Stage, Int3 Goal, Mover Mover, 
 // on, ride, and at the other end a new OrderMove to the goal, which may use another
 // mover. Any other order, Stop and Teleport end a trip.
 //
-// Real time only. In turn-based mode an order is priced when it is given and done within the
-// turn, which a wait for a lift is not; there an agent walks onto a platform by itself and
-// the mover is sent by a lever. Entering turn-based mode ends the trips, as it does all orders.
+// Not for those who take turns. There an order is priced when it is given and done within the
+// turn, which a wait for a lift is not; an agent walks onto a platform by itself and the
+// mover is sent by a lever. Entering turn-based mode ends the trips, as it does all orders.
 public sealed partial class MoverSim
 {
     /// <summary>An agent gives up after waiting this long for a mover, in ticks.</summary>
     public const int MaxTripWait = 7200;
     private const int MaxReplans = 4;
     private const int CarriedOffWait = 300;
+    /// <summary>
+    /// At a mover that is held up (<see cref="Mover.BlockedBy"/>) an agent looks for a way without it after
+    /// this many ticks, and as long as there is none again after twice, four times as many and so on.
+    /// </summary>
+    private const int HeldUpWait = 300;
 
     internal struct Trip
     {
@@ -70,23 +75,28 @@ public sealed partial class MoverSim
     /// An order to walk, in real time. Null if movers have nothing to do with it and the order is
     /// to be carried out as usual.
     /// </summary>
-    internal bool? Order(Agent agent, Int3 goal, int maxExpanded)
+    internal OrderResult? Order(Agent agent, Int3 goal, int maxExpanded)
     {
-        if (_movers.Count == 0) return null;
         Forget(agent);
+        if (_movers.Count == 0) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
             // Nobody walks on a moving mover: it does so at the next stop.
-            if (agent.Cell == goal) return true;
+            if (agent.Cell == goal) return OrderResult.Ok;
             _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = under.Id, From = -1, To = -1, Goal = goal, Stage = TripStage.Riding };
-            return true;
+            return OrderResult.Ok;
         }
         _routes ??= new MoverRoutes(this, _sim);
         if (!_routes.Refresh(_layout)) return null; // no mover to ride on
-        var start = _sim.RouteStartOf(agent);
-        if (_routes.Find(agent, start, goal, maxExpanded) is not { } way) return false;
+        if (_routes.Find(agent, _sim.RouteStartOf(agent), goal, maxExpanded) is not { } way) return Reason.Unreachable;
+        SetOut(agent, goal, way);
+        return OrderResult.Ok;
+    }
+
+    private void SetOut(Agent agent, Int3 goal, MoverRoutes.Way way)
+    {
         _sim.SendAlong(agent, way.Walk);
-        if (way.Mover is not { } m) return true;
+        if (way.Mover is not { } m) return;
         var trip = new Trip { Agent = agent.Id, Mover = m.Id, From = way.From, To = way.To, Goal = goal, Landing = way.Walk[^1], Stage = TripStage.Walking };
         if (way.OnDeck && way.Walk.Count == 1 && agent.Path == null)
         {
@@ -94,7 +104,6 @@ public sealed partial class MoverSim
             GoTo(m, way.To);
         }
         _trips[agent.Id] = trip;
-        return true;
     }
 
     /// <summary>Carried off in the middle of a walk: on to the goal from wherever the mover stops.</summary>
@@ -105,16 +114,15 @@ public sealed partial class MoverSim
         _trips[agent.Id] = new Trip { Agent = agent.Id, Mover = mover, From = _movers[mover].At, To = -1, Goal = goal, Stage = TripStage.Riding };
     }
 
-    private void StepTrips(bool turnBased)
+    private void StepTrips()
     {
         if (_trips.Count == 0) return;
-        if (turnBased) { _trips.Clear(); return; }
         _tripIds.Clear();
         _tripIds.AddRange(_trips.Keys);
         foreach (int id in _tripIds)
         {
             if (!_trips.TryGetValue(id, out var t)) continue;
-            if (_sim.MoverAgent(id) is not { } agent || agent.Work != null || _sim.FallingIfAny?.IsFalling(agent) == true) { _trips.Remove(id); continue; }
+            if (_sim.MoverAgent(id) is not { } agent || agent.Work != null || _sim.TakesTurnsNow(agent) || _sim.FallingIfAny?.IsFalling(agent) == true) { _trips.Remove(id); continue; }
             if (StepTrip(agent, ref t))
             {
                 if (_trips.ContainsKey(id)) _trips[id] = t;
@@ -145,9 +153,10 @@ public sealed partial class MoverSim
             case TripStage.Waiting:
                 if (agent.Path != null || agent.Cell != t.Landing) return Replan(agent, ref t); // pushed aside
                 if (!m.Running) return Replan(agent, ref t);
-                if (++t.Waited > MaxTripWait) return false;
+                if (++t.Waited > MaxTripWait) return GiveUp(agent, t, Reason.WaitedTooLong);
                 if (!m.InGrid || m.At != t.From)
                 {
+                    if (AnotherWay(agent, ref t, m)) return true;
                     GoTo(m, t.From);
                     return true;
                 }
@@ -176,7 +185,8 @@ public sealed partial class MoverSim
                 if (t.To >= 0 && m.At != t.To)
                 {
                     if (!m.Running) return Replan(agent, ref t);
-                    if (++t.Waited > MaxTripWait) return false;
+                    if (++t.Waited > MaxTripWait) return GiveUp(agent, t, Reason.WaitedTooLong);
+                    if (AnotherWay(agent, ref t, m)) return true;
                     GoTo(m, t.To);
                     return true;
                 }
@@ -190,13 +200,33 @@ public sealed partial class MoverSim
     private bool Replan(Agent agent, ref Trip t)
     {
         _trips.Remove(agent.Id);
-        if (t.Replans >= MaxReplans) return false;
-        var goal = t.Goal;
+        if (t.Replans >= MaxReplans) return GiveUp(agent, t, Reason.Unreachable);
         int replans = t.Stage == TripStage.Riding ? 0 : t.Replans + 1;
-        _sim.OrderMove(agent, goal);
+        var again = _sim.MoveAgain(agent, t.Goal);
+        if (!again) return GiveUp(agent, t, again.Why);
         if (!_trips.TryGetValue(agent.Id, out var next)) return true; // nothing left to store; see StepTrips
         t = next with { Replans = replans };
         return true;
+    }
+
+    /// <summary>It stands at, or on, a mover that is held up: is there a way without that one? Then it takes it.</summary>
+    private bool AnotherWay(Agent agent, ref Trip t, Mover m)
+    {
+        if (m.BlockedBy == null || t.Replans >= MaxReplans) return false;
+        if (t.Waited % HeldUpWait != 0 || !System.Numerics.BitOperations.IsPow2(t.Waited / HeldUpWait)) return false;
+        _routes ??= new MoverRoutes(this, _sim); // after a load
+        if (!_routes.Refresh(_layout) || _routes.Find(agent, agent.Cell, t.Goal, 20000, without: m) is not { } way) return false;
+        int replans = t.Replans + 1;
+        _trips.Remove(agent.Id);
+        SetOut(agent, t.Goal, way);
+        if (_trips.TryGetValue(agent.Id, out var next)) t = next with { Replans = replans };
+        return true;
+    }
+
+    private bool GiveUp(Agent agent, in Trip t, Reason why)
+    {
+        _failed.Enqueue((agent.Id, t.Goal, why));
+        return false;
     }
 
     /// <summary>The way onto the deck, to the place farthest in that nobody has taken. Null if it is full or cannot be reached.</summary>
@@ -210,7 +240,7 @@ public sealed partial class MoverSim
             if (!Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus)) continue;
             bool taken = false;
             foreach (var a in _sim.Agents)
-                taken |= a != agent && (a.Cell == c || (a.Path is { } p && p[^1] == c));
+                taken |= a != agent && !a.TakenOut && (a.Cell == c || (a.Path is { } p && p[^1] == c));
             if (!taken) free.Add((Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
         }
         // Farthest first on the agent's own level, so that the entrance stays free. Not onto the roof.

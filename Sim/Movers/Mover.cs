@@ -26,7 +26,14 @@ public sealed class Mover
         CellState = new byte[spec.Body.Cells.Count];
         FaceState = new byte[spec.Body.Faces.Count];
         RefreshShape();
+        foreach (var c in SolidAt.Keys) Reach = Math.Max(Reach, Far(c));
+        foreach (var f in FaceAt.Keys) Reach = Math.Max(Reach, Far(f.Cell));
+        Reach++; // the deck on top
+        static int Far(Int3 o) => Math.Max(Math.Max(Math.Abs(o.X), Math.Abs(o.Y)), Math.Abs(o.Z));
     }
+
+    /// <summary>No part of it is farther than this from its origin, along any axis.</summary>
+    internal int Reach { get; }
 
     /// <summary>Unique among the movers of a simulation, never reused, kept across save and load.</summary>
     public int Id { get; }
@@ -122,7 +129,7 @@ public sealed class Mover
 
     /// <summary>Per body cell: <see cref="Broken"/> or not.</summary>
     internal readonly byte[] CellState;
-    /// <summary>Per body face: written into the grid by the mover (<see cref="Owned"/>), not written because the world has a face there (<see cref="Whole"/>), or broken.</summary>
+    /// <summary>Per body face: written into the grid by the mover (<see cref="Owned"/>), not written because the world or another mover has a face there (<see cref="Whole"/>), or broken.</summary>
     internal readonly byte[] FaceState;
 
     /// <summary>Has the part of the body been destroyed? Something that is dug or knocked out of the body while it is at a stop is gone for good; noticed when it is about to leave.</summary>
@@ -203,6 +210,14 @@ public sealed class Mover
     internal readonly List<Int3> ClaimedCells = new();
     internal readonly List<Int3> ClaimedOpaque = new();
     internal readonly List<FaceRef> ClaimedFaces = new();
+
+    /// <summary>
+    /// <see cref="World.BuiltVersion"/> and <see cref="EntityStore.BlockingVersion"/> when it last found the
+    /// way through the cell it is entering clear. Saved as whether they are still the same.
+    /// </summary>
+    internal (int Built, int Blocking) Looked = (-1, -1);
+    /// <summary>Cells where a game has put something solid while this body was claiming them, between two cells.</summary>
+    internal readonly List<Int3> BuiltInto = new();
 
     internal bool IsLoop => Spec.Schedule == MoverSchedule.Loop;
 

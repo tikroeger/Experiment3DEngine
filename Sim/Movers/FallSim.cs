@@ -74,7 +74,7 @@ public sealed partial class FallSim
         _sim = sim;
         _news = new WorldNews(sim.World);
         sim.World.Reloaded += Reset; // the file's own block follows, if it has one
-        sim.World.Changed += Look;
+        sim.World.ChangedNow += Look;
         sim.World.Entities.BlockingChanged += Look;
         sim.World.Entities.Added += Placed;
         sim.World.Entities.Moved += Placed;
@@ -154,39 +154,37 @@ public sealed partial class FallSim
 
     internal void Step(StepInfo info)
     {
-        int resets = _news.Resets;
+        int loads = World.LoadCount;
         Tell(); // what a handler caused last time, or what a file saved by one still had to tell
-        if (!_enabled || resets != _news.Resets) return;
-        // Who has lost their hold is noticed even while a player thinks; that makes time pass.
-        // Agents and entities that handlers add on the way have their turn in the next tick.
-        var agents = _sim.Agents;
-        for (int i = 0, n = agents.Count; i < n && i < agents.Count; i++)
+        // What has fallen out of the world goes, now that this has been told.
+        foreach (int id in _entities.Keys.ToArray())
         {
-            var a = agents[i];
-            if (_agents.ContainsKey(a.Id) || Holds(a)) continue;
-            Begin(a);
-            Tell();
-            if (!_enabled || resets != _news.Resets) return;
+            if (loads != World.LoadCount) return;
+            if (!_entities.TryGetValue(id, out var f) || !f.Lost) continue;
+            _entities.Remove(id);
+            if (World.Entities.Get(id) is { Placement: EntityPlacement.Cells } e && e.Cell == f.Cell) World.Entities.Remove(e);
         }
-        if (_look.Count > 0) LookAround();
+        if (!_enabled || loads != World.LoadCount) return;
 
-        for (int t = 0; t < info.Elapsed; t++)
+        World.BeginChange();
+        try { Work(info.Elapsed); }
+        finally { World.EndChange(); }
+        if (loads != World.LoadCount) return; // a handler has loaded a file: nothing of this is left to tell
+        Tell();
+        if (loads == World.LoadCount) _sim.MoversIfAny?.Tell(); // who has come down on one
+    }
+
+    /// <summary>All of a step, for everybody. Nothing calls out meanwhile.</summary>
+    private void Work(int ticks)
+    {
+        // Who has lost their hold is noticed even while a player thinks; that makes time pass.
+        foreach (var a in _sim.Agents)
+            if (!a.TakenOut && !_agents.ContainsKey(a.Id) && !Holds(a)) Begin(a);
+        if (_look.Count > 0) LookAround();
+        for (int t = 0; t < ticks && _agents.Count + _entities.Count > 0; t++)
         {
-            if (!_enabled || resets != _news.Resets || _agents.Count + _entities.Count == 0) return;
-            foreach (int id in _agents.Keys.ToArray())
-            {
-                if (!_agents.TryGetValue(id, out var f)) continue;
-                StepAgent(f);
-                Tell();
-                if (resets != _news.Resets) return;
-            }
-            foreach (int id in _entities.Keys.ToArray())
-            {
-                if (!_entities.TryGetValue(id, out var f)) continue;
-                StepEntity(f);
-                Tell();
-                if (resets != _news.Resets) return;
-            }
+            foreach (int id in _agents.Keys.ToArray()) StepAgent(_agents[id]);
+            foreach (int id in _entities.Keys.ToArray()) StepEntity(_entities[id]);
         }
     }
 
@@ -196,13 +194,13 @@ public sealed partial class FallSim
     /// <summary>As <see cref="MoverSim.Tell"/>: one item at a time, and what handlers cause waits for the next round.</summary>
     private void Tell()
     {
-        if (_telling || (!_news.Any && _events.Count == 0)) return;
+        if (_telling || World.InChange) return;
         _telling = true;
         try
         {
-            int resets = _news.Resets, events = _events.Count;
-            if (!_news.Tell()) return;
-            for (; events > 0 && resets == _news.Resets; events--) Raise(_events.Dequeue());
+            int loads = World.LoadCount, events = _events.Count;
+            if (!_news.Tell() || !_sim.TellEndedJobs()) return;
+            for (; events > 0 && loads == World.LoadCount; events--) Raise(_events.Dequeue());
         }
         finally { _telling = false; }
     }
@@ -264,7 +262,6 @@ public sealed partial class FallSim
 
     private void LookAround()
     {
-        int resets = _news.Resets;
         foreach (var c in _look.ToArray())
         {
             _look.Remove(c);
@@ -280,8 +277,6 @@ public sealed partial class FallSim
                     Note(Kind.Started, null, e, e.Cell, e.Cell);
                 }
             }
-            Tell();
-            if (!_enabled || resets != _news.Resets) return;
         }
     }
 
@@ -306,12 +301,19 @@ public sealed partial class FallSim
         if (f.Lost) return;
         if (a.Path != null || a.Work != null) _sim.DropPath(a);
 
-        long before = f.Y;
-        f.Speed = Math.Min(f.Speed + Gravity, TopSpeed);
-        f.Y -= f.Speed;
         // It may have been between two cells when the floor went: it drifts to the middle of the one it falls down.
         a.X = Drift(a.X, f.Cell.X + 0.5);
         a.Z = Drift(a.Z, f.Cell.Z + 0.5);
+        if (OverEdge(a, f))
+        {
+            f.Speed = 0;
+            Keep(a, f);
+            return;
+        }
+
+        long before = f.Y;
+        f.Speed = Math.Min(f.Speed + Gravity, TopSpeed);
+        f.Y -= f.Speed;
 
         while (true)
         {
@@ -332,8 +334,6 @@ public sealed partial class FallSim
                 a.Cell = deck.Mover.Origin + deck.Offset;
                 movers.Catch(deck.Mover, a, deck.Offset);
                 Note(Kind.Landed, a, null, f.From, a.Cell, f.FromY - deck.Top, mover: deck.Mover);
-                Tell();
-                movers.Tell();
                 return;
             }
             bool floor = Floor(c);
@@ -364,6 +364,22 @@ public sealed partial class FallSim
             f.Cell = c + Int3.Down;
         }
         Keep(a, f);
+    }
+
+    /// <summary>Is some of the body still over something beside the way down, that it would sink into?</summary>
+    private bool OverEdge(Agent a, Faller f)
+    {
+        const double r = 0.2;
+        if (Math.Abs(a.X - f.Cell.X - 0.5) <= 0.5 - r && Math.Abs(a.Z - f.Cell.Z - 0.5) <= 0.5 - r) return false;
+        int y = (int)Math.Floor((f.Y - f.Speed - Gravity) / (double)Unit);
+        for (int x = (int)Math.Floor(a.X - r); x <= (int)Math.Floor(a.X + r); x++)
+        for (int z = (int)Math.Floor(a.Z - r); z <= (int)Math.Floor(a.Z + r); z++)
+        {
+            if (x == f.Cell.X && z == f.Cell.Z) continue;
+            var c = new Int3(x, y, z);
+            if (World.IsFullSolid(c) || World.ClaimedByMover(c) || OnEntity(c + Int3.Up, null)) return true;
+        }
+        return false;
     }
 
     private static double Drift(double v, double to) => Math.Abs(to - v) <= 0.05 ? to : v + Math.Sign(to - v) * 0.05;
@@ -434,12 +450,7 @@ public sealed partial class FallSim
     {
         var store = World.Entities;
         if (store.Get(f.Id) is not { Placement: EntityPlacement.Cells } e || e.Cell != f.Cell) { _entities.Remove(f.Id); return; }
-        if (f.Lost)
-        {
-            _entities.Remove(f.Id);
-            store.Remove(e);
-            return;
-        }
+        if (f.Lost) return; // goes at the beginning of the next step
         f.Speed = Math.Min(f.Speed + Gravity, TopSpeed);
         f.Y -= f.Speed;
         while (true)
@@ -483,6 +494,7 @@ public sealed partial class FallSim
         bool clear = true;
         foreach (var a in _sim.Agents)
         {
+            if (a.TakenOut) continue;
             bool under = false;
             foreach (var c in cells)
             {

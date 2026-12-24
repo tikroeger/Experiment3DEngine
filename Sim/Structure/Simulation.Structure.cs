@@ -20,7 +20,7 @@ public sealed partial class Simulation
 
     private StructureSim CreateStructure()
     {
-        var structure = new StructureSim(World) { CellOccupied = BodyIn };
+        var structure = new StructureSim(World) { CellOccupied = BodyIn, CellSwept = c => _movers?.Sweeps(c) == true };
         AddEngineSystem(StructureSim.StateKey, StepPhase.AfterWorld, 0, rank: 0, _ => structure.Step());
         return structure;
     }
@@ -30,6 +30,7 @@ public sealed partial class Simulation
     {
         foreach (var agent in _agents)
         {
+            if (agent.TakenOut) continue; // in nobody's way
             if (Covers(agent.Cell, cell)) return true;
             if (agent.Path is { } path && agent.Next < path.Count && Covers(path[agent.Next], cell)) return true;
         }

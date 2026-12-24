@@ -37,6 +37,7 @@ public sealed partial class MoverSim
         _trips.Clear();
         _news.Clear();
         _events.Clear();
+        _failed.Clear();
         _nextId = 1;
         _layout++;
         World.SetClaims(null);
@@ -87,6 +88,9 @@ public sealed partial class MoverSim
             w.Write((byte)m.LastDirection);
             w.Write(m.InGrid); w.Write(m.Docking); w.Write(m.Running);
             w.Write(m.Speed);
+            w.Write(m.BetweenCells && m.Looked == Versions);
+            w.Write(m.BuiltInto.Count);
+            foreach (var c in m.BuiltInto) Write(w, c);
             w.Write(m.Wait); w.Write(m.Hold); w.Write(m.Retry); w.Write(m.CrushWait);
             w.Write(m.BlockedBy != null);
             if (m.BlockedBy is { } b) Write(w, b);
@@ -121,6 +125,8 @@ public sealed partial class MoverSim
             else if (e.Kind is MoverEventKind.RiderOn or MoverEventKind.RiderOff) w.Write(e.AgentId);
             else Write(w, e.Block!.Value);
         }
+        w.Write(_failed.Count);
+        foreach (var f in _failed) { w.Write(f.Agent); Write(w, f.Goal); w.Write(f.Why.Name ?? ""); }
 
         void Things(List<Mover.Thing> list, Func<Mover.Thing, bool> Kept)
         {
@@ -140,7 +146,7 @@ public sealed partial class MoverSim
         return () => Restore(state);
     }
 
-    private sealed record Saved(int NextId, List<Mover> Movers, List<Trip> Trips, Action<WorldNews> News, List<Told> Events);
+    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, Action<WorldNews> News, List<Told> Events, List<(int, Int3, Reason)> Failed);
 
     private static Saved Read(MaterialTable table, BinaryReader r)
     {
@@ -158,11 +164,13 @@ public sealed partial class MoverSim
         var agents = new HashSet<int>();
         var entities = new HashSet<int>();
         var attached = new HashSet<int>();
+        var looked = new HashSet<int>();
         for (int n = ReadCount(r); n > 0; n--)
         {
             int id = r.ReadInt32();
             if (id < 1 || id >= nextId || (movers.Count > 0 && id <= movers[^1].Id)) throw Damaged("ids out of order");
-            var m = ReadMover(r, id, table, materials, agents, entities, attached);
+            var m = ReadMover(r, id, table, materials, agents, entities, attached, out bool sees);
+            if (sees) looked.Add(id);
             if (m.Alive && !names.Add(m.Name)) throw Damaged("two movers of one name");
             movers.Add(m);
         }
@@ -214,7 +222,16 @@ public sealed partial class MoverSim
             }
             events.Add(e);
         }
-        return new Saved(nextId, movers, trips, news, events);
+        var failed = new List<(int, Int3, Reason)>();
+        for (int n = ReadCount(r); n > 0; n--)
+        {
+            int agent = r.ReadInt32();
+            var goal = ReadInt3(r);
+            string why = r.ReadString();
+            if (agent < 0) throw Damaged("news of nobody");
+            failed.Add((agent, goal, why.Length > 0 ? new Reason(why) : Reason.None));
+        }
+        return new Saved(nextId, movers, looked, trips, news, events, failed);
     }
 
     private static void Write(BinaryWriter w, MoverBlock b)
@@ -233,7 +250,7 @@ public sealed partial class MoverSim
         return new MoverBlock((MoverObstacle)kind, ReadInt3(r), r.ReadInt32(), r.ReadInt32(), Flag(r));
     }
 
-    private static Mover ReadMover(BinaryReader r, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> entities, HashSet<int> attached)
+    private static Mover ReadMover(BinaryReader r, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> entities, HashSet<int> attached, out bool looked)
     {
         ushort Material()
         {
@@ -297,6 +314,14 @@ public sealed partial class MoverSim
         if ((m.InGrid || m.Docking) && (m.Offset != 0 || !points[m.At].IsStop || m.Velocity != 0 || m.InGrid == m.Docking)) throw Damaged("at a stop that is none");
         if (!m.InGrid && Array.IndexOf(m.FaceState, Mover.Owned) >= 0) throw Damaged("state of a face");
 
+        looked = Flag(r);
+        if (looked && !m.BetweenCells) throw Damaged("what it has seen");
+        for (int n = ReadCount(r); n > 0; n--)
+        {
+            var c = ReadInt3(r);
+            if (!m.BetweenCells || m.BuiltInto.Contains(c)) throw Damaged("what was built into it");
+            m.BuiltInto.Add(c);
+        }
         m.Wait = r.ReadInt32();
         m.Hold = r.ReadInt32();
         m.Retry = r.ReadInt32();
@@ -367,11 +392,13 @@ public sealed partial class MoverSim
             {
                 CollectClaims(m, m.BaseCell, step: m.BetweenCells);
                 ClaimCells(m, quiet: true);
+                if (state.Looked.Contains(m.Id)) m.Looked = Versions;
             }
         }
         foreach (var t in state.Trips) _trips.Add(t.Agent, t);
         state.News(_news);
         foreach (var e in state.Events) _events.Enqueue(e);
+        foreach (var f in state.Failed) _failed.Enqueue(f);
         // The lamps were put up before the bodies were there.
         if (World.Claims != null) _sim.LightsIfAny?.InvalidateAll();
     }
