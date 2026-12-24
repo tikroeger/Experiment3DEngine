@@ -41,8 +41,31 @@ public partial class SnowMain : Node3D
     /// <summary>Until when a second Enter ends a weekend although a promise would be broken.</summary>
     private double _breakPromiseTime;
     private bool _botJobs;
-    private DirectionalLight3D _sun = null!;
-    private CpuParticles3D _snowfall = null!;
+    private LookRig _look = null!;
+
+    private static readonly Look CalmLook = Look.Winter;
+    /// <summary>Grey light, haze, and thick snow driven sideways.</summary>
+    private static readonly Look BlizzardLook = Look.Winter with
+    {
+        Name = "blizzard",
+        BackgroundTop = new Color(0.56f, 0.62f, 0.72f),
+        BackgroundBottom = new Color(0.74f, 0.77f, 0.83f),
+        AmbientAbove = new Color(0.76f, 0.81f, 0.92f),
+        Sun = Look.Winter.Sun with { Color = new Color(0.86f, 0.90f, 1f), Energy = 0.8f, ShadowOpacity = 0.6f },
+        Fog = new FogLook(new Color(0.78f, 0.82f, 0.88f), Strength: 0.75f, Near: -10, Far: 60),
+        Saturation = 0.95f,
+        Weather = new WeatherLook(Count: 14000, Size: 0.17f, new Color(1f, 1f, 1f, 0.95f), Velocity: new Vector3(4.5f, -5f, 1.5f), Sway: 0.5f)
+        {
+            StaysOutdoors = true,
+        },
+    };
+    /// <summary>Clear air and a milder sun.</summary>
+    private static readonly Look ThawLook = Look.Winter with
+    {
+        Name = "thaw",
+        Sun = Look.Winter.Sun with { Color = new Color(1f, 0.90f, 0.72f), Elevation = 32 },
+        Weather = null,
+    };
 
     private RayHit? _hover;
     private string _status = "";
@@ -60,10 +83,7 @@ public partial class SnowMain : Node3D
     public override void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();
-        // A low winter sun: long shadows make the shape of the snow readable.
-        AddChild(SceneKit.Environment(new Color(0.63f, 0.72f, 0.84f), new Color(0.60f, 0.70f, 0.90f), 0.62f));
-        _sun = SceneKit.Sun(24, 205, new Color(1.0f, 0.90f, 0.76f), 1.15f);
-        AddChild(_sun);
+        _look = LookRig.AddTo(this, CalmLook);
 
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 27 };
         AddChild(_camera);
@@ -140,7 +160,7 @@ public partial class SnowMain : Node3D
         _stage.AddChild(_view);
         _view.Init(_world);
 
-        _dad = AgentView.Create(game.Dad, new Color(0.86f, 0.33f, 0.28f));
+        _dad = AgentView.Create(game.Dad, new Color(0.86f, 0.33f, 0.28f), _world, Outfits.Dad);
         _stage.AddChild(_dad);
         _blower = BuildBlower();
         _dad.AddChild(_blower);
@@ -149,8 +169,6 @@ public partial class SnowMain : Node3D
         _stage.AddChild(BuildLetterbox());
         _bus = BuildBus();
         _stage.AddChild(_bus);
-        _snowfall = BuildSnowfall();
-        _stage.AddChild(_snowfall);
         var fire = game.Level.Fireplace;
         _stage.AddChild(new OmniLight3D
         {
@@ -196,6 +214,7 @@ public partial class SnowMain : Node3D
         // snow bank, with an arrow and the time of the next bus floating above it.
         _stopGlow = new StandardMaterial3D
         {
+            DisableFog = true,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
         };
@@ -281,9 +300,11 @@ public partial class SnowMain : Node3D
         _lastPhase = _game.Phase;
 
         // No bus, no marker.
-        _stopGlowBox.Visible = _stopArrow.Visible = _stopTime.Visible = !_game.Weekend;
+        _stopArrow.Visible = _stopTime.Visible = !_game.Weekend;
+        _stopGlowBox.Visible = !_game.Weekend && _game.Phase == Phase.Morning; // it would tint Dad while he waits
         var colour = _game.Late ? LateColour : OnTimeColour;
-        _stopGlow.AlbedoColor = colour with { A = 0.28f };
+        // Deeper than the marker's own colour: over white snow a light yellow disappears.
+        _stopGlow.AlbedoColor = new Color(colour.R, colour.G, 0f, 0.62f);
         _stopArrowMaterial.AlbedoColor = colour;
         _stopTime.Modulate = colour;
         _stopTime.Text = $"Bus {SnowDayGame.FormatClock(_game.NextBus)}";
@@ -487,36 +508,12 @@ public partial class SnowMain : Node3D
         }
     }
 
-    /// <summary>Flakes over the whole level, drifting with the wind.</summary>
-    private CpuParticles3D BuildSnowfall() => new()
+    private void UpdateWeather() => _look.Look = _game.Weather switch
     {
-        Name = "Snowfall",
-        Position = new Vector3(_game.Level.SizeX / 2f, 14, _game.Level.SizeZ / 2f),
-        Emitting = false,
-        Amount = 1600,
-        Lifetime = 3.2,
-        Preprocess = 3.2,
-        EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
-        EmissionBoxExtents = new Vector3(_game.Level.SizeX / 2f + 4, 1, _game.Level.SizeZ / 2f + 4),
-        Direction = new Vector3(0.45f, -1, 0.15f),
-        Spread = 8,
-        Gravity = Vector3.Zero,
-        InitialVelocityMin = 4,
-        InitialVelocityMax = 5.5f,
-        Mesh = new SphereMesh
-        {
-            Radius = 0.05f, Height = 0.1f, RadialSegments = 4, Rings = 2,
-            Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.White },
-        },
-        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        Weather.Blizzard => BlizzardLook,
+        Weather.Thaw => ThawLook,
+        _ => CalmLook,
     };
-
-    private void UpdateWeather()
-    {
-        _snowfall.Emitting = _game.Weather == Weather.Blizzard && _game.Phase != Phase.DayEnd;
-        _snowfall.Visible = _snowfall.Emitting;
-        _sun.LightEnergy = _game.Weather switch { Weather.Blizzard => 0.45f, Weather.Thaw => 1.35f, _ => 1.15f };
-    }
 
     private static string Describe(Weather weather) => weather switch
     {
@@ -528,6 +525,7 @@ public partial class SnowMain : Node3D
     /// <summary>Shows where salt is working and which tool Dad holds.</summary>
     private void UpdateGadgets()
     {
+        _dad.Tool = _game.UsingBlower ? HeldTools.PushBar : HeldTools.Shovel;
         _blower.Visible = _game.UsingBlower;
         while (_saltPatches.Count < _game.Salted.Count)
         {
@@ -592,7 +590,9 @@ public partial class SnowMain : Node3D
     {
         var cell = _game.Dad.Cell;
         int cut = WallCut.CeilingAbove(_world, cell) ?? int.MaxValue;
-        _view.SetCut(cut, _lowWalls ? WallCut.Around(_world, cell) : WallCut.None);
+        var walls = _lowWalls ? WallCut.Around(_world, cell) : WallCut.None;
+        _view.SetCut(cut, walls);
+        _look.Indoors = walls;
     }
 
     private void UpdateHover()
