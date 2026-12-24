@@ -124,7 +124,8 @@ public partial class SnowMain : Node3D
             }
         }
 
-        // Play ahead without drawing, to look at a later moment.
+        // Play ahead without drawing, to look at a later moment. Only the bot goes to bed by itself.
+        if (!_bot) _botDays = 1;
         while (until > 0 && (_game.Day < _botDays || (_game.Phase != Phase.DayEnd && _game.Clock < until))) Advance();
     }
 
