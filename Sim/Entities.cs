@@ -184,6 +184,14 @@ public sealed partial class EntityStore : IWorldBlockers
     internal Action<World.Event, Entity, string?>? Noted;
 
     internal Action<Int3>? BlockingHandlers => BlockingChanged;
+
+    /// <summary>
+    /// Raised for everything <see cref="Added"/>, <see cref="Moved"/>, <see cref="StateChanged"/> and
+    /// <see cref="Removed"/> are raised for, right after them, and says who did it: <see cref="EntityChange.By"/>.
+    /// </summary>
+    public event Action<EntityChange>? Changed;
+
+    internal Action<EntityChange>? ChangeHandlers => Changed;
     internal Delegate? Handlers(World.Event what) => what switch
     {
         World.Event.Added => Added,
@@ -588,20 +596,28 @@ public sealed partial class EntityStore : IWorldBlockers
         cost = 0;
         points = 0;
         if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return true;
-        foreach (var e in list)
+        for (int i = 0; i < list.Count; i++) // the game's own rules are asked, and may change the list
         {
+            var e = list[i];
             if (!e.Def.BlocksMovement || !e.Blocking) continue;
             if (!e.Def.PassableWhenOpen) return false; // a window, bars: never walked through
             if (e.IsLocked)
             {
-                if (mover == null || !CanUnlock(mover, e)) return false;
-                points += e.Def.Verb(VerbNames.Unlock)?.ActionPoints ?? 0;
+                if (mover == null || !CanUnlock(mover, e) || PassagePoints(mover, e, VerbNames.Unlock) is not { } unlock) return false;
+                points += unlock;
             }
+            if (PassagePoints(mover, e, VerbNames.Open) is not { } open) return false;
             cost += e.Def.PassCost;
-            points += e.Def.Verb(VerbNames.Open)?.ActionPoints ?? 0;
+            points += open;
         }
         return true;
     }
+
+    /// <summary>Action points an agent pays for a verb it carries out in walking through a door; null if it may not. Set once a game has terms for these verbs (<see cref="VerbTerms"/>).</summary>
+    internal Func<Agent, Entity, string, int?>? PassageTerms;
+
+    private int? PassagePoints(Agent? mover, Entity e, string verb) =>
+        mover != null && PassageTerms != null ? PassageTerms(mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
 
     /// <summary>True if something on the face stops a body (or a reaching arm) right now, openable or not.</summary>
     public bool FaceBlocksMovement(Int3 cell, Axis axis) => FaceBlocksMovement(new FaceRef(cell, axis));
@@ -688,6 +704,7 @@ public sealed partial class EntityStore : IWorldBlockers
         if (alongX == (from.Z != to.Z)) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
         int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
         int loads = _world.LoadCount;
+        using var acting = _world.As(agent);
         for (int y = yLow; y <= yHigh; y++)
         {
             var face = FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
@@ -698,10 +715,11 @@ public sealed partial class EntityStore : IWorldBlockers
                 if (!e.Def.PassableWhenOpen) return false;
                 if (e.IsLocked)
                 {
-                    if (!CanUnlock(agent, e)) return false;
+                    if (!CanUnlock(agent, e) || PassagePoints(agent, e, VerbNames.Unlock) == null) return false;
                     e.Set(StateKeys.Locked, false);
                     if (_world.LoadCount != loads) return false;
                 }
+                if (PassagePoints(agent, e, VerbNames.Open) == null) return false;
                 e.Set(StateKeys.Open, true);
                 if (_world.LoadCount != loads) return false; // a handler loaded a file: these are not its doors
             }

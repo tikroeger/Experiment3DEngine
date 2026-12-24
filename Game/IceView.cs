@@ -85,6 +85,8 @@ public sealed partial class IceView : Node3D
     private readonly List<(Int3 Cell, Vector3 At, int Units)> _news = new();
     private bool _freezes, _reloaded = true;
     private long _seen = -1;
+    /// <summary>Time in which the simulation counts one step of a crack.</summary>
+    private const double StepSeconds = 1.0 / 10;
     private float _since = Interval;
     private double _time;
 
@@ -152,7 +154,16 @@ public sealed partial class IceView : Node3D
 
     private void OnCracking(Int3 cell, Agent agent)
     {
-        if (_cracks.Count < MaxCracks) _cracks.Add(new Crack { Cell = cell, At = new Vector3((float)agent.X, cell.Y + _world.GetFill(cell).Amt / 255f, (float)agent.Z) });
+        // After a load this can be told a second time, and it can also start again while the old crack is healing.
+        int known = _cracks.FindIndex(c => c.Cell == cell);
+        if (known >= 0 && _cracks[known].Age <= _style.CrackSeconds) return;
+        if (known >= 0) _cracks.RemoveAt(known);
+        AddCrack(cell, agent, 0);
+    }
+
+    private void AddCrack(Int3 cell, Agent agent, float age)
+    {
+        if (_cracks.Count < MaxCracks) _cracks.Add(new Crack { Cell = cell, Age = age, At = new Vector3((float)agent.X, cell.Y + _world.GetFill(cell).Amt / 255f, (float)agent.Z) });
     }
 
     private void OnBroke(Int3 cell, int units)
@@ -227,6 +238,7 @@ public sealed partial class IceView : Node3D
         _breaks.Clear();
         _seen = -1;
         FindIce();
+        foreach (var crack in _sim.Ice.Cracks) AddCrack(crack.Cell, crack.On, crack.Steps * (float)StepSeconds);
         if (!Array.Exists(_isIce, static i => i)) return;
         foreach (var (cc, chunk) in _world.Chunks)
             for (int i = 0; i < Chunk.Volume; i++)
@@ -241,10 +253,29 @@ public sealed partial class IceView : Node3D
     /// <summary>Takes over lids and sheets, and notes the cells where something is different.</summary>
     private void ReadCells()
     {
+        _now.Clear();
+        bool known = _sim.Ice.ChangedSince(_seen, _now);
         _seen = _sim.Ice.Version;
+        if (known)
+        {
+            foreach (var c in _now)
+            {
+                Take(_lids, IceForm.Lid, c, _sim.Ice.LidIn(c));
+                Take(_sheets, IceForm.Sheet, c, _sim.Ice.SheetIn(c));
+            }
+            return;
+        }
         var cells = _sim.Ice.Cells;
         Read(IceForm.Lid, _lids);
         Read(IceForm.Sheet, _sheets);
+
+        void Take(Dictionary<Int3, (IceForm, int Units)> shown, IceForm form, Int3 c, int units)
+        {
+            if (units == shown.GetValueOrDefault(c).Units) return;
+            if (units == 0) shown.Remove(c);
+            else shown[c] = (form, units);
+            _stale.Add(c);
+        }
 
         void Read(IceForm form, Dictionary<Int3, (IceForm, int Units)> shown)
         {

@@ -28,7 +28,8 @@ public sealed partial class Simulation
     public double WorkProgress(Agent agent)
     {
         if (!agent.Working || Jobs.Find(agent.Work!.Name) is not { } def) return 0;
-        double seconds = def.Seconds(this, agent, agent.Work);
+        // A cost not settled yet is not settled here: looking must not change the game.
+        double seconds = agent.Work.Cost?.Seconds ?? def.Cost?.Invoke(this, agent, agent.Work).Bounded.Seconds ?? def.Seconds(this, agent, agent.Work);
         return seconds > 0 ? Math.Clamp(agent.WorkTimer / seconds, 0, 1) : 0;
     }
 
@@ -45,36 +46,102 @@ public sealed partial class Simulation
     public OrderResult OrderWork(Agent agent, string job, JobTarget target, Entity? with = null, EntityValue data = default) =>
         StartWork(agent, new WorkOrder(job, target, with, data));
 
+    // The functions of a job (and through the job "interact" the game's terms for verbs) are the
+    // game's own. The five methods below ask them. After each, whoever goes on has to see whether
+    // the job is still there: a file may have been loaded, the agent sent elsewhere, the target
+    // removed. If one throws, the job is dropped, or it would throw again in every step and nobody after this agent would ever act.
+
     /// <summary>What speaks against a job at a moment, apart from the agent and the way there.</summary>
     private Reason Obstacle(Agent agent, WorkOrder job, JobDef def, JobPhase phase)
     {
-        if (job.Target.Entity is { } target && (!target.Alive || target.Store != World.Entities)) return Reason.TargetGone;
-        if (job.With is { } with && !def.OwnItemRules && (!with.Alive || World.Entities.CarrierOf(with) != agent.Id)) return Reason.MissingItem;
-        return def.Check?.Invoke(this, agent, job, phase) ?? Reason.None;
+        if (SomethingMissing(agent, job, def) is { IsNone: false } missing) return missing;
+        try { return def.Check?.Invoke(this, agent, job, phase) ?? Reason.None; }
+        catch { DropFailed(agent, job); throw; }
     }
+
+    private int PointsFor(Agent agent, WorkOrder job, JobDef def)
+    {
+        try { return def.Cost != null ? SettledCost(agent, job, def).ActionPoints : Math.Max(0, def.ActionPoints(this, agent, job)); }
+        catch { DropFailed(agent, job); throw; }
+    }
+
+    private double SecondsFor(Agent agent, WorkOrder job, JobDef def)
+    {
+        try { return def.Cost != null ? SettledCost(agent, job, def).Seconds : def.Seconds(this, agent, job); }
+        catch { DropFailed(agent, job); throw; }
+    }
+
+    private void SpotsFor(Agent agent, WorkOrder job, JobDef def, List<Int3> into)
+    {
+        try { ListSpots(agent, job, def, into); }
+        catch { DropFailed(agent, job); throw; }
+    }
+
+    private Int3? EffectFor(Agent agent, WorkOrder job, JobDef def)
+    {
+        try { return def.Effect?.Invoke(this, agent, job); }
+        catch { DropFailed(agent, job); throw; }
+    }
+
+    private static void DropFailed(Agent agent, WorkOrder job)
+    {
+        if (agent.Work == job) agent.Work = null;
+    }
+
+    /// <summary>Asked for once: when the order is accepted. (A job from an older save has none yet and gets it at its first step.)</summary>
+    private WorkCost SettledCost(Agent agent, WorkOrder job, JobDef def) => job.Cost ??= def.Cost!(this, agent, job).Bounded;
+
+    private Reason SomethingMissing(Agent agent, WorkOrder job, JobDef def)
+    {
+        if (job.Target.Entity is { } target && (!target.Alive || target.Store != World.Entities)) return Reason.TargetGone;
+        if (job.With is not { } with) return Reason.None;
+        return !with.Alive || with.Store != World.Entities || (!def.OwnItemRules && World.Entities.CarrierOf(with) != agent.Id) ? Reason.MissingItem : Reason.None;
+    }
+
+    private Reason NotWorking(Agent agent) =>
+        !agent.Present ? Reason.AgentAway : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
 
     private OrderResult StartWork(Agent agent, WorkOrder job)
     {
-        if (!agent.Present) return Reason.AgentAway;
-        if (InTurns(agent) && agent != ActiveAgent) return Reason.NotYourTurn;
-        if (!agent.CanWork) return Reason.CannotWork;
+        if (NotWorking(agent) is { IsNone: false } not) return not;
         if (Jobs.Find(job.Name) is not { } def) return Reason.UnknownJob;
-        if (Obstacle(agent, job, def, JobPhase.Order) is { IsNone: false } why) return why;
 
-        var start = RouteStart(agent);
-        if (DoneAnywhere(agent, job, def))
+        // First all that the game is asked, the cost included, which is settled with this.
+        int loads = World.LoadCount;
+        var why = Obstacle(agent, job, def, JobPhase.Order);
+        if (World.LoadCount != loads) return Reason.Cancelled;
+        if (!why.IsNone) return why;
+        List<Int3>? spots = null;
+        if (!DoneAnywhere(agent, job, def))
+        {
+            spots = new List<Int3>(12);
+            SpotsFor(agent, job, def, spots);
+            if (World.LoadCount != loads) return Reason.Cancelled;
+            if (spots.Count == 0) return Reason.OutOfReach;
+        }
+        int points = def.Cost != null || InTurns(agent) ? PointsFor(agent, job, def) : 0;
+        if (World.LoadCount != loads) return Reason.Cancelled;
+        why = NotWorking(agent); // the answers may have come with changes
+        if (why.IsNone) why = SomethingMissing(agent, job, def);
+        if (!why.IsNone) return why;
+
+        if (spots == null)
         {
             // No walking, it just takes the time.
-            if (InTurns(agent) && agent.ActionPoints < PointsFor(agent, job, def)) return Reason.NotEnoughPoints;
+            if (InTurns(agent) && agent.ActionPoints < points) return Reason.NotEnoughPoints;
             StopWalking(agent);
         }
         else
         {
-            var spots = new List<Int3>(12);
-            SpotsFor(agent, job, def, spots);
-            if (spots.Count == 0) return Reason.OutOfReach;
-            why = InTurns(agent) ? WalkToWorkInTurn(agent, job, def, start, spots) : WalkToWork(agent, start, spots);
+            var start = RouteStart(agent);
+            why = InTurns(agent) ? WalkToWorkInTurn(agent, job, points, start, spots) : WalkToWork(agent, start, spots);
             if (!why.IsNone) return why;
+            why = SomethingMissing(agent, job, def); // removed by the game's terms for a door on the way
+            if (!why.IsNone)
+            {
+                StopWalking(agent);
+                return why;
+            }
         }
 
         var before = TakeWork(agent, Reason.Replaced);
@@ -99,7 +166,7 @@ public sealed partial class Simulation
         return Reason.None;
     }
 
-    private Reason WalkToWorkInTurn(Agent agent, WorkOrder job, JobDef def, Int3 start, List<Int3> spots)
+    private Reason WalkToWorkInTurn(Agent agent, WorkOrder job, int points, Int3 start, List<Int3> spots)
     {
         // One search from the agent, no further than its points reach, covers every spot.
         var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
@@ -122,7 +189,7 @@ public sealed partial class Simulation
 
         if (chosen == start)
         {
-            if (agent.ActionPoints < PointsFor(agent, job, def)) return Reason.NotEnoughPoints;
+            if (agent.ActionPoints < points) return Reason.NotEnoughPoints;
             FollowTurn(agent, new List<Int3> { start }, new List<int> { 0 });
             return Reason.None;
         }
@@ -132,14 +199,12 @@ public sealed partial class Simulation
         return Reason.None;
     }
 
-    private int PointsFor(Agent agent, WorkOrder job, JobDef def) => Math.Max(0, def.ActionPoints(this, agent, job));
-
     /// <summary>Nothing to walk to: the job says so, or its target is in the agent's own hands.</summary>
     private bool DoneAnywhere(Agent agent, WorkOrder job, JobDef def) =>
         job.Target.Entity is { } e ? World.Entities.CarrierOf(e) == agent.Id || (def.Stance == JobStance.Anywhere && def.Spots == null)
             : def.Stance == JobStance.Anywhere && def.Spots == null;
 
-    private void SpotsFor(Agent agent, WorkOrder job, JobDef def, List<Int3> into)
+    private void ListSpots(Agent agent, WorkOrder job, JobDef def, List<Int3> into)
     {
         var target = job.Target;
         if (def.Spots != null) def.Spots(this, agent, job, into);
@@ -163,7 +228,9 @@ public sealed partial class Simulation
             var spots = _spotsAtHand ?? new List<Int3>(12);
             _spotsAtHand = null;
             spots.Clear();
+            int loads = World.LoadCount;
             SpotsFor(agent, job, def, spots);
+            if (World.LoadCount != loads) return false;
             bool there = spots.Contains(agent.Cell);
             _spotsAtHand = spots;
             if (!there) return false;
@@ -228,7 +295,8 @@ public sealed partial class Simulation
 
     private void TellFailed(Agent agent, WorkOrder? job, Reason why)
     {
-        if (job != null) WorkFailed?.Invoke(agent, job, why);
+        if (job == null) return;
+        using (World.As(null)) WorkFailed?.Invoke(agent, job, why);
     }
 
     private void FailWork(Agent agent, Reason why) => TellFailed(agent, TakeWork(agent, why), why);
@@ -241,17 +309,24 @@ public sealed partial class Simulation
             FailWork(agent, Reason.UnknownJob);
             return;
         }
+        int loads = World.LoadCount;
+        // To be seen after each call of a function of the game or a handler: they may have had other plans.
+        bool Over() => World.LoadCount != loads || agent.Work != job || agent.Path != null;
+
         if (job.Short)
         {
             // This is as far as the points went. Real time has come since: on it goes.
             job.Short = false;
             var spots = new List<Int3>(12);
             SpotsFor(agent, job, def, spots);
+            if (Over()) return;
             var why = InTurns(agent) ? Reason.NotEnoughPoints : WalkToWork(agent, agent.Cell, spots);
             if (!why.IsNone) FailWork(agent, why);
             if (!why.IsNone || agent.Path != null) return;
         }
-        if (!InPosition(agent, job, def))
+        bool inPosition = InPosition(agent, job, def);
+        if (Over()) return;
+        if (!inPosition)
         {
             FailWork(agent, Reason.OutOfReach); // ended up somewhere it cannot work from, e.g. the route was cut
             return;
@@ -262,26 +337,33 @@ public sealed partial class Simulation
             return;
         }
         int points = InTurns(agent) ? PointsFor(agent, job, def) : 0;
+        if (Over()) return;
         if (agent.ActionPoints < points)
         {
             FailWork(agent, Reason.NotEnoughPoints); // cannot afford another unit this turn
             return;
         }
 
-        if (agent.WorkTimer == 0 && Obstacle(agent, job, def, JobPhase.Start) is { IsNone: false } obstacle)
+        if (agent.WorkTimer == 0)
         {
-            FailWork(agent, obstacle);
-            return;
+            var obstacle = Obstacle(agent, job, def, JobPhase.Start);
+            if (Over()) return;
+            if (!obstacle.IsNone)
+            {
+                FailWork(agent, obstacle);
+                return;
+            }
         }
-        job.EffectCell = def.Effect?.Invoke(this, agent, job);
+        var effect = EffectFor(agent, job, def);
+        if (Over()) return;
+        job.EffectCell = effect;
         if (!job.Started)
         {
             job.Started = true;
-            int before = World.LoadCount;
             WorkStarted?.Invoke(agent, job);
-            if (World.LoadCount != before) return;
-            if (agent.Work != job || agent.Path != null) return; // a handler had other plans
+            if (Over()) return;
             points = InTurns(agent) ? PointsFor(agent, job, def) : 0;
+            if (Over()) return;
             if (agent.ActionPoints < points) // or spent them on something else
             {
                 FailWork(agent, Reason.NotEnoughPoints);
@@ -290,9 +372,12 @@ public sealed partial class Simulation
         }
 
         agent.WorkTimer += TickSeconds;
-        if (agent.WorkTimer < def.Seconds(this, agent, job)) return;
+        double seconds = SecondsFor(agent, job, def);
+        if (Over() || agent.WorkTimer < seconds) return;
         agent.WorkTimer = 0;
-        if (Obstacle(agent, job, def, JobPhase.Finish) is { IsNone: false } late)
+        var late = Obstacle(agent, job, def, JobPhase.Finish);
+        if (Over()) return;
+        if (!late.IsNone)
         {
             FailWork(agent, late);
             return;
@@ -300,10 +385,12 @@ public sealed partial class Simulation
 
         // Paid first: what the unit does may end the turn, and the bill must not land in the next round.
         var bill = Charge(agent, points);
-        int loads = World.LoadCount;
         job.Completing = true;
         JobResult result;
-        try { result = def.Complete(this, agent, job); }
+        try
+        {
+            using (World.As(agent)) result = def.Complete(this, agent, job);
+        }
         catch
         {
             // Something listening to the effect failed. The unit is not done a second time.
@@ -322,7 +409,7 @@ public sealed partial class Simulation
         }
         job.UnitsDone++;
         job.EffectCell = null; // the next unit chooses anew
-        def.Done?.Invoke(this, agent, job);
+        using (World.As(agent)) def.Done?.Invoke(this, agent, job);
         if (World.LoadCount != loads) return;
         if (!result.More) WorkCompleted?.Invoke(agent, job);
         else if (!job.EndedBy.IsNone) WorkFailed?.Invoke(agent, job, job.EndedBy);
@@ -376,6 +463,7 @@ public sealed partial class Simulation
         Done = (sim, agent, job) =>
         {
             int loads = sim.World.LoadCount;
+            using var nobody = sim.World.As(null);
             sim.ScoopLanded?.Invoke(job.Scoop);
             if (sim.World.LoadCount == loads) sim.Scooped?.Invoke(agent, job.Scoop.Amount);
         },

@@ -788,35 +788,14 @@ public sealed partial class FireView : Node3D
         }
     }
 
-    /// <summary>
-    /// After a load: what was burnt before and does not burn now. The simulation knows, but has no list of it, so everything that can
-    /// burn is asked. Only a world with such materials pays for this, and only once.
-    /// </summary>
+    /// <summary>After a load: what was burnt before and does not burn now.</summary>
     private void FindCharred()
     {
         _burnt.Clear();
         _glow.Clear();
-        var burns = new bool[_world.Materials.Count];
-        bool any = false;
-        for (ushort id = 1; id < burns.Length; id++) any |= burns[id] = _world.Materials[id] is { Burn: not null, Kind: MaterialKind.Solid };
-        if (any)
-            foreach (var (cc, chunk) in _world.Chunks)
-                for (int i = 0; i < Chunk.Volume; i++)
-                {
-                    if (!(burns[chunk.Solid[i]] | burns[chunk.FaceX[i]] | burns[chunk.FaceY[i]] | burns[chunk.FaceZ[i]])) continue;
-                    var c = new Int3((cc.X << Chunk.Bits) + (i & 15), (cc.Y << Chunk.Bits) + (i >> 8), (cc.Z << Chunk.Bits) + (i >> 4 & 15));
-                    Ask(chunk.Solid[i], FireTarget.Block(c));
-                    Ask(chunk.FaceX[i], FireTarget.Face(c, Axis.X));
-                    Ask(chunk.FaceY[i], FireTarget.Face(c, Axis.Y));
-                    Ask(chunk.FaceZ[i], FireTarget.Face(c, Axis.Z));
-                }
-        foreach (var e in _world.Entities.All)
-            if (e.Def.Burn != null && _sim.Fire.BurntOf(FireTarget.Of(e)) > 0) _charredThings.Add(e.Id);
-
-        void Ask(ushort mat, FireTarget t)
-        {
-            if (burns[mat] && _sim.Fire.BurntOf(t) > 0) Char(t, 0);
-        }
+        foreach (var charred in _sim.Fire.Charred)
+            if (charred.Target.Part == FirePart.Entity) _charredThings.Add(charred.Target.EntityId);
+            else Char(charred.Target, 0);
     }
 
     private readonly List<int> _clean = new();

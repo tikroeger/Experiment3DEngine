@@ -125,7 +125,10 @@ public class ScenarioLeavingTests
         int at = now.AsSpan().IndexOf(seen);
         Assert.True(at > 0);
         byte[] old = [.. now[..at], .. Seen(byId: false), .. now[(at + seen.Length)..]];
-        // It ends with three counts of 0: zones that are gone (not in version 1), waiting events, allowances.
+        // Version 4 ends with what the stages follow when next looked at (-1: no event); the older ones do not have it.
+        Assert.Equal(new byte[] { 255, 255, 255, 255 }, old[^4..]);
+        old = old[..^4];
+        // Before that, three counts of 0: zones that are gone (not in version 1), waiting events, allowances.
         Assert.Equal(new byte[12], old[^12..]);
         return version == 1 ? old[..^4] : old;
     }

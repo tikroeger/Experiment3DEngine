@@ -7,8 +7,8 @@ using Sim;
 // Fire and ice in the sandbox: views, tools, keys and command-line arguments.
 public partial class Main
 {
-    /// <summary>What a click with the frost tool cools the air to, and how far the weather goes.</summary>
-    private const int FrostC = -100, WeatherStep = 5, MinWeather = -40, MaxWeather = 40;
+    /// <summary>How much ice a click with the frost tool makes or melts, in 1/255 m, and how far the weather goes.</summary>
+    private const int FrostUnits = 10, WeatherStep = 5, MinWeather = -40, MaxWeather = 40;
 
     private enum FireIceTool { Fire, Frost }
 
@@ -190,14 +190,14 @@ public partial class Main
     private bool PlaceFireIce() => UseFireIce(at =>
     {
         if (_fireIceKind == FireIceTool.Fire) Light(at);
-        else Cool(at, FrostC);
+        else Frost(at, FrostUnits);
     });
 
     /// <summary>Right click with it.</summary>
     private bool RemoveFireIce() => UseFireIce(at =>
     {
         if (_fireIceKind == FireIceTool.Fire) Douse(at);
-        else if (at.IsFace || _sim.Ice.Break(at.Cell) == 0) Cool(at, -FrostC);
+        else if (at.IsFace || _sim.Ice.Break(at.Cell) == 0) Frost(at, -FrostUnits);
     });
 
     private bool UseFireIce(Action<RayHit> use)
@@ -215,13 +215,18 @@ public partial class Main
         _status = _pointer.Thing is { Alive: true } e && _sim.Fire.Extinguish(e) || _sim.Fire.Extinguish(at.OpenCell) > 0 ? "" : "Nothing burns there";
 
     /// <summary>A breath of frost, or of warm air, over a few cells: a finger's breadth of ice with every click.</summary>
-    private void Cool(RayHit hit, int celsius)
+    private void Frost(RayHit hit, int units)
     {
         var middle = hit.IsFace ? hit.OpenCell : hit.Cell;
+        int done = 0;
         for (int y = 0; y <= 1; y++)
         for (int z = -1; z <= 1; z++)
         for (int x = -1; x <= 1; x++)
-            _world.SetTemperature(new Int3(middle.X + x, middle.Y + y, middle.Z + z), celsius);
+        {
+            var c = new Int3(middle.X + x, middle.Y + y, middle.Z + z);
+            done += units > 0 ? _sim.Ice.Freeze(c, units) : _sim.Ice.Thaw(c, -units);
+        }
+        _status = done > 0 ? "" : units > 0 ? "No water there that could freeze" : "No ice there";
     }
 
     // ---- per frame ----
