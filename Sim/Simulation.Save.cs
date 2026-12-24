@@ -18,7 +18,8 @@ namespace Sim;
 // Loading is in two phases (World.AttachState): ReadAgents reads and checks the whole
 // block and changes nothing; the action it returns puts it in place and cannot fail.
 //
-// Orders and entities: an interaction order names its target and, perhaps, an item to use.
+// Orders and entities: a job is saved by the name of its definition (JobDef), which the game
+// registers again; it may name an entity as its target and another as the item to use.
 // When either is removed from the world the order is cancelled at that moment
 // (CancelOrdersFor), so a save never holds an order for something that is gone, and a
 // loaded game cannot differ from the one that went on. Should a file name an entity that
@@ -29,7 +30,7 @@ public sealed partial class Simulation
     /// <summary>
     /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
     /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
-    /// what the others do meanwhile.
+    /// what the others do meanwhile; jobs by name in place of the two kinds there were.
     /// </summary>
     internal const int AgentStateVersion = 2;
 
@@ -119,23 +120,100 @@ public sealed partial class Simulation
             w.Write(a.CarryCapacity);
 
             w.Write(a.WorkTimer);
-            switch (a.Work)
+            if (version >= 2) WriteJob(w, a.Work);
+            else if (a.Work is { Name: JobNames.Shovel } shovel)
             {
-                case ShovelWork shovel:
-                    w.Write((byte)1);
-                    Write(w, shovel.Target);
-                    break;
-                case InteractWork interact:
-                    w.Write((byte)2);
-                    w.Write(interact.Target.Id);
-                    w.Write(interact.Verb);
-                    w.Write(interact.With?.Id ?? 0);
-                    break;
-                default:
-                    w.Write((byte)0);
-                    break;
+                w.Write((byte)1);
+                Write(w, shovel.Target.Cell);
             }
+            else if (a.Work is { Name: JobNames.Interact } interact)
+            {
+                w.Write((byte)2);
+                w.Write(interact.Target.Entity!.Id);
+                w.Write(interact.Data.AsText);
+                w.Write(interact.With?.Id ?? 0);
+            }
+            else w.Write((byte)0);
         }
+    }
+
+    private static void WriteJob(BinaryWriter w, WorkOrder? job)
+    {
+        w.Write(job != null);
+        if (job == null) return;
+        w.Write(job.Name);
+        w.Write((byte)job.Target.Kind);
+        Write(w, job.Target.Cell);
+        w.Write((byte)job.Target.Axis);
+        w.Write(job.Target.Entity?.Id ?? 0);
+        w.Write(job.With?.Id ?? 0);
+        w.Write((byte)job.Data.Kind);
+        if (job.Data.Kind == EntityValueKind.Text) w.Write(job.Data.AsText);
+        else w.Write(job.Data.AsNumber);
+        w.Write(job.Started);
+        w.Write(job.UnitsDone);
+    }
+
+    /// <summary>A job as read: everything but the entities, which are looked up when it is put in place.</summary>
+    private sealed class SavedJob
+    {
+        public string Name = "";
+        public JobTargetKind Kind;
+        public Int3 Cell;
+        public Axis Axis;
+        public int EntityId, WithId, UnitsDone;
+        public EntityValue Data;
+        public bool Started;
+
+        /// <summary>The job itself, or null if an entity it is about is not there: it is dropped whole then, as when the thing is removed in play.</summary>
+        public WorkOrder? Restore(EntityStore entities)
+        {
+            JobTarget target = Cell;
+            if (Kind == JobTargetKind.Face) target = new FaceRef(Cell, Axis);
+            if (Kind == JobTargetKind.Entity)
+            {
+                if (entities.Get(EntityId) is not { } entity) return null;
+                target = entity;
+            }
+            var with = WithId == 0 ? null : entities.Get(WithId);
+            if (WithId != 0 && with == null) return null;
+            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone };
+        }
+    }
+
+    private static SavedJob? ReadJob(BinaryReader r, int version)
+    {
+        if (version < 2)
+            switch (r.ReadByte())
+            {
+                case 0: return null;
+                // Begun or not was not written; taken as not, the start is told (again).
+                case 1: return new SavedJob { Name = JobNames.Shovel, Cell = ReadInt3(r) };
+                case 2: return new SavedJob { Name = JobNames.Interact, Kind = JobTargetKind.Entity, EntityId = r.ReadInt32(), Data = r.ReadString(), WithId = r.ReadInt32() };
+                default: throw Damaged("order of an unknown kind");
+            }
+        if (!ReadFlag(r, "whether there is a job")) return null;
+        var job = new SavedJob { Name = r.ReadString() };
+        byte kind = r.ReadByte();
+        if (job.Name.Length == 0 || kind > (byte)JobTargetKind.Entity) throw Damaged("a job of an unknown kind");
+        job.Kind = (JobTargetKind)kind;
+        job.Cell = ReadInt3(r);
+        byte axis = r.ReadByte();
+        if (axis > (byte)Axis.Z) throw Damaged("the face of a job");
+        job.Axis = (Axis)axis;
+        job.EntityId = r.ReadInt32();
+        job.WithId = r.ReadInt32();
+        job.Data = (EntityValueKind)r.ReadByte() switch
+        {
+            EntityValueKind.None => r.ReadDouble() == 0 ? default : throw Damaged("a job's data"),
+            EntityValueKind.Bool => r.ReadDouble() != 0,
+            EntityValueKind.Number => r.ReadDouble(),
+            EntityValueKind.Text => r.ReadString(),
+            _ => throw Damaged("a job's data"),
+        };
+        job.Started = ReadFlag(r, "whether a job has begun");
+        job.UnitsDone = r.ReadInt32();
+        return job;
     }
 
     /// <summary>
@@ -147,7 +225,9 @@ public sealed partial class Simulation
         for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
-            if (agent.Work is InteractWork order && (order.Target == removed || order.With == removed)) Stop(agent);
+            if (agent.Work is not { } job || !job.Concerns(removed)) continue;
+            Stop(agent, job.Target.Entity == removed ? Reason.TargetGone : Reason.MissingItem);
+            if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
     }
 
@@ -169,10 +249,7 @@ public sealed partial class Simulation
         public bool FreeMove, CanWork;
         public int ShovelSize, ThrowReach, MaxActionPoints, ActionPoints, Initiative, WadeBonus, CarrySlots;
         public double ShovelSeconds, CarryCapacity, WorkTimer;
-        public byte WorkKind;
-        public Int3 ShovelTarget;
-        public int TargetId, WithId;
-        public string Verb = "";
+        public SavedJob? Job;
     }
 
     private static int ReadCount(BinaryReader r, int min = 0)
@@ -281,22 +358,7 @@ public sealed partial class Simulation
             a.CarryCapacity = r.ReadDouble();
 
             a.WorkTimer = r.ReadDouble();
-            a.WorkKind = r.ReadByte();
-            switch (a.WorkKind)
-            {
-                case 0:
-                    break;
-                case 1:
-                    a.ShovelTarget = ReadInt3(r);
-                    break;
-                case 2:
-                    a.TargetId = r.ReadInt32();
-                    a.Verb = r.ReadString();
-                    a.WithId = r.ReadInt32();
-                    break;
-                default:
-                    throw Damaged("order of an unknown kind");
-            }
+            a.Job = ReadJob(r, version);
             saved.Add(a);
         }
         if (version < 2) nextId = saved.Count;
@@ -352,15 +414,7 @@ public sealed partial class Simulation
                 a.CarrySlots = from.CarrySlots;
                 a.CarryCapacity = from.CarryCapacity;
                 a.WorkTimer = from.WorkTimer;
-                a.Work = null;
-                if (from.WorkKind == 1) a.Work = new ShovelWork(from.ShovelTarget);
-                else if (from.WorkKind == 2 && World.Entities.Get(from.TargetId) is { } target)
-                {
-                    // An order for something that is not there is dropped whole, as it is when
-                    // the thing is removed in play: never carried out without its item.
-                    var with = from.WithId == 0 ? null : World.Entities.Get(from.WithId);
-                    if (from.WithId == 0 || with != null) a.Work = new InteractWork(target, from.Verb, with);
-                }
+                a.Work = from.Job?.Restore(World.Entities);
             }
 
             foreach (var gone in held.Values) gone.Gone = true;

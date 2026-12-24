@@ -1,103 +1,196 @@
 namespace Sim;
 
-/// <summary>What one unit of work came to.</summary>
-internal enum WorkResult
-{
-    /// <summary>It could not be done; the job is dropped and nothing is charged.</summary>
-    Failed,
-    /// <summary>Done, and there is more of the same to do.</summary>
-    Continue,
-    /// <summary>Done, and that was the last of it.</summary>
-    Finished,
-}
-
-/// <summary>
-/// A work order: a job an agent walks to and then carries out in timed units — scoops of
-/// a shovel, or the single act of opening a door. The simulation does the part that is
-/// the same for every job (choosing the standing spot, walking there, timing, action
-/// points in turn-based mode, giving up when the agent can no longer work); a subclass
-/// says where one can stand, how long a unit takes and what it does.
-/// </summary>
-internal abstract class Work
-{
-    /// <summary>Cells the job can be done from, in order of preference among equally near ones. Need not be standable.</summary>
-    public abstract void Spots(Simulation sim, Agent agent, List<Int3> into);
-
-    /// <summary>Is the agent, where it stands now, able to do the job? Also turns it to face the work.</summary>
-    public abstract bool InPosition(Simulation sim, Agent agent);
-
-    /// <summary>Seconds one unit takes.</summary>
-    public abstract double Seconds(Simulation sim, Agent agent);
-
-    /// <summary>Action points one unit costs in turn-based mode.</summary>
-    public abstract int Points(Simulation sim, Agent agent);
-
-    /// <summary>Does one unit. The agent's job has already been cleared if the result is not Continue.</summary>
-    public abstract WorkResult Perform(Simulation sim, Agent agent);
-
-    /// <summary>Called after a unit was done and paid for; the place to raise events.</summary>
-    public virtual void Done(Simulation sim, Agent agent) { }
-}
-
+// Work orders: an agent walks to where a job can be done and then does it in timed units —
+// scoops of a shovel, the single act of opening a door, whatever a game defines (JobDef, see
+// Jobs.cs). The part that is the same for every job is here: choosing the standing spot,
+// walking there, timing, action points in turn-based mode, giving up when the agent can no
+// longer work, and telling about all of it. Shovelling, at the end of this file, and
+// interacting with entities (Interaction.cs) are two such jobs.
+//
+// A job a save names but nobody has registered fails with Reason.UnknownJob at the first step.
 public sealed partial class Simulation
 {
+    /// <summary>The kinds of timed work agents can be given. See <see cref="JobDef"/>.</summary>
+    public JobRegistry Jobs { get; } = BuiltInJobs();
+
+    /// <summary>Raised when an agent has got to its place of work and begins. Once per job.</summary>
+    public event Action<Agent, WorkOrder>? WorkStarted;
+    /// <summary>Raised when a job is done: after its last unit, when the agent is free again.</summary>
+    public event Action<Agent, WorkOrder>? WorkCompleted;
     /// <summary>
-    /// Sends an agent off to do a job: to the nearest spot it can be done from (the one it
-    /// is on, if that will do), where <see cref="StepWork"/> takes over. In turn-based mode
-    /// the spot must be within reach of the agent's remaining action points, and an agent
-    /// already in place must be able to pay for one unit. Returns false, changing nothing,
-    /// if there is no such spot.
+    /// Raised when a job that had been ordered ends without being done, on the way there or in
+    /// the middle of it, and why: also when it was cancelled, or replaced by another order. The
+    /// agent is free (or at its new order) by then. A job of many units may have done some; see <see cref="WorkOrder.UnitsDone"/>.
     /// </summary>
-    private bool StartWork(Agent agent, Work work)
+    public event Action<Agent, WorkOrder, Reason>? WorkFailed;
+
+    /// <summary>How far an agent is with the unit of work it is at, 0 to 1. 0 while it is still on the way or has nothing to do.</summary>
+    public double WorkProgress(Agent agent)
     {
+        if (!agent.Working || Jobs.Find(agent.Work!.Name) is not { } def) return 0;
+        double seconds = def.Seconds(this, agent, agent.Work);
+        return seconds > 0 ? Math.Clamp(agent.WorkTimer / seconds, 0, 1) : 0;
+    }
+
+    /// <summary>
+    /// Gives an agent a job to do: it walks to the nearest spot it can be done from and does
+    /// it there. In turn-based mode the spot must be within reach of the action points left,
+    /// and an agent already in place must be able to pay for one unit. If refused, the answer says why and nothing has changed.
+    /// </summary>
+    /// <param name="job">Name of a job registered in <see cref="Jobs"/>.</param>
+    /// <param name="target">A cell, a face or an entity.</param>
+    /// <param name="with">Something the agent carries and uses for it.</param>
+    /// <param name="data">Anything else the job needs to know. Saved with the order.</param>
+    public OrderResult OrderWork(Agent agent, string job, JobTarget target, Entity? with = null, EntityValue data = default) =>
+        StartWork(agent, new WorkOrder(job, target, with, data));
+
+    /// <summary>What speaks against a job at a moment, apart from the agent and the way there.</summary>
+    private Reason Obstacle(Agent agent, WorkOrder job, JobDef def, JobPhase phase)
+    {
+        if (job.Target.Entity is { } target && (!target.Alive || target.Store != World.Entities)) return Reason.TargetGone;
+        if (job.With is { } with && !def.OwnItemRules && (!with.Alive || World.Entities.CarrierOf(with) != agent.Id)) return Reason.MissingItem;
+        return def.Check?.Invoke(this, agent, job, phase) ?? Reason.None;
+    }
+
+    private OrderResult StartWork(Agent agent, WorkOrder job)
+    {
+        if (!agent.Present) return Reason.AgentAway;
+        if (InTurns(agent) && agent != ActiveAgent) return Reason.NotYourTurn;
+        if (!agent.CanWork) return Reason.CannotWork;
+        if (Jobs.Find(job.Name) is not { } def) return Reason.UnknownJob;
+        if (Obstacle(agent, job, def, JobPhase.Order) is { IsNone: false } why) return why;
+
         var start = RouteStart(agent);
-        var spots = new List<Int3>(12);
-        work.Spots(this, agent, spots);
-
-        if (InTurns(agent))
+        if (DoneAnywhere(agent, job, def))
         {
-            if (agent != ActiveAgent) return false;
-            // One search from the agent, no further than its points reach, covers every spot.
-            var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
-            Int3? cheapest = null;
-            int bestCost = int.MaxValue;
-            foreach (var spot in spots)
-            {
-                if (!reach.TryGetValue(spot, out int cost) || cost >= bestCost) continue;
-                if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
-                if (IsOccupied(spot, agent)) continue;
-                (cheapest, bestCost) = (spot, cost);
-            }
-            if (cheapest is not { } chosen) return false;
-
-            if (chosen == start)
-            {
-                if (agent.ActionPoints < work.Points(this, agent)) return false;
-                FollowTurn(agent, new List<Int3> { start }, new List<int> { 0 });
-            }
-            else
-            {
-                if (PlanTurn(agent, start, chosen, agent.ActionPoints) is not { } plan || plan.Path[^1] != chosen) return false;
-                FollowTurn(agent, plan.Path, plan.Costs);
-            }
+            // No walking, it just takes the time.
+            if (InTurns(agent) && agent.ActionPoints < PointsFor(agent, job, def)) return Reason.NotEnoughPoints;
+            StopWalking(agent);
         }
         else
         {
-            List<Int3>? best = null;
-            foreach (var spot in spots)
-            {
-                // The cell the agent is already in will do even if snow has slid into it since.
-                if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
-                var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
-                if (path != null && (best == null || path.Count < best.Count)) best = path;
-            }
-            if (best == null) return false;
-            Follow(agent, best);
+            var spots = new List<Int3>(12);
+            SpotsFor(agent, job, def, spots);
+            if (spots.Count == 0) return Reason.OutOfReach;
+            why = InTurns(agent) ? WalkToWorkInTurn(agent, job, def, start, spots) : WalkToWork(agent, start, spots);
+            if (!why.IsNone) return why;
         }
 
-        agent.Work = work;
+        var before = TakeWork(agent, Reason.Replaced);
+        agent.Work = job;
         agent.WorkTimer = 0;
+        TellFailed(agent, before, Reason.Replaced);
+        return OrderResult.Ok;
+    }
+
+    private Reason WalkToWork(Agent agent, Int3 start, List<Int3> spots)
+    {
+        List<Int3>? best = null;
+        foreach (var spot in spots)
+        {
+            // The cell the agent is already in will do even if snow has slid into it since.
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
+            var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
+            if (path != null && (best == null || path.Count < best.Count)) best = path;
+        }
+        if (best == null) return Reason.Unreachable;
+        Follow(agent, best);
+        return Reason.None;
+    }
+
+    private Reason WalkToWorkInTurn(Agent agent, WorkOrder job, JobDef def, Int3 start, List<Int3> spots)
+    {
+        // One search from the agent, no further than its points reach, covers every spot.
+        var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
+        Int3? cheapest = null;
+        int bestCost = int.MaxValue;
+        foreach (var spot in spots)
+        {
+            if (!reach.TryGetValue(spot, out int cost) || cost >= bestCost) continue;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
+            if (IsOccupied(spot, agent)) continue;
+            (cheapest, bestCost) = (spot, cost);
+        }
+        if (cheapest is not { } chosen) return Reason.NotEnoughPoints;
+
+        if (chosen == start)
+        {
+            if (agent.ActionPoints < PointsFor(agent, job, def)) return Reason.NotEnoughPoints;
+            FollowTurn(agent, new List<Int3> { start }, new List<int> { 0 });
+            return Reason.None;
+        }
+        if (PlanTurn(agent, start, chosen, agent.ActionPoints, out var why) is not { } plan) return why;
+        if (plan.Path[^1] != chosen) return Reason.NotEnoughPoints;
+        FollowTurn(agent, plan.Path, plan.Costs);
+        return Reason.None;
+    }
+
+    private int PointsFor(Agent agent, WorkOrder job, JobDef def) => Math.Max(0, def.ActionPoints(this, agent, job));
+
+    /// <summary>Nothing to walk to: the job says so, or its target is in the agent's own hands.</summary>
+    private bool DoneAnywhere(Agent agent, WorkOrder job, JobDef def) =>
+        job.Target.Entity is { } e ? World.Entities.CarrierOf(e) == agent.Id || (def.Stance == JobStance.Anywhere && def.Spots == null)
+            : def.Stance == JobStance.Anywhere && def.Spots == null;
+
+    private void SpotsFor(Agent agent, WorkOrder job, JobDef def, List<Int3> into)
+    {
+        var target = job.Target;
+        if (def.Spots != null) def.Spots(this, agent, job, into);
+        else if (def.Stance == JobStance.On)
+        {
+            if (target.Entity is { } e) into.AddRange(World.Entities.CellsOf(World.Entities.Outermost(e)));
+            else into.Add(target.Cell);
+            if (target.Kind == JobTargetKind.Face) into.Add(target.Face.Opposite);
+        }
+        else if (target.Entity is { } e) into.AddRange(InteractionSpots(e));
+        else if (target.Kind == JobTargetKind.Face) AddFaceSpots(target.Face, FaceSide.Both, into);
+        else AddSpotsBeside(target.Cell, into);
+    }
+
+    /// <summary>Is the agent, where it stands now, able to do the job? Also turns it to face the work.</summary>
+    private bool InPosition(Agent agent, WorkOrder job, JobDef def)
+    {
+        if (!DoneAnywhere(agent, job, def))
+        {
+            // Lent out while in use, in case a job's own functions lead back here.
+            var spots = _spotsAtHand ?? new List<Int3>(12);
+            _spotsAtHand = null;
+            spots.Clear();
+            SpotsFor(agent, job, def, spots);
+            bool there = spots.Contains(agent.Cell);
+            _spotsAtHand = spots;
+            if (!there) return false;
+        }
+        if (CentreOf(job.Target) is (var x, var z))
+        {
+            double dx = x - agent.X, dz = z - agent.Z;
+            if (dx * dx + dz * dz > 1e-8) agent.Facing = Math.Atan2(dx, dz);
+        }
         return true;
+    }
+
+    private List<Int3>? _spotsAtHand;
+
+    /// <summary>The middle of what is worked on, seen from above; null if it is not in the world but in somebody's hands.</summary>
+    private (double X, double Z)? CentreOf(JobTarget target)
+    {
+        if (target.Kind == JobTargetKind.Cell) return (target.Cell.X + 0.5, target.Cell.Z + 0.5);
+        if (target.Kind == JobTargetKind.Face) return OnFace(target.Face, 0.5, 0.5);
+
+        var e = World.Entities.Outermost(target.Entity!);
+        if (e.Placement == EntityPlacement.Cells)
+        {
+            var size = e.Def.FaceMounted ? new Int3(1, 1, 1) : e.Size;
+            return (e.Cell.X + size.X / 2.0, e.Cell.Z + size.Z / 2.0);
+        }
+        return e.Placement == EntityPlacement.Face ? OnFace(new FaceRef(e.Cell, e.Axis), e.Def.Size.X / 2.0, e.Def.Size.Z / 2.0) : null;
+
+        static (double, double) OnFace(FaceRef face, double halfWidth, double halfDepth) => face.Axis switch
+        {
+            Axis.X => (face.Cell.X, face.Cell.Z + halfWidth),
+            Axis.Z => (face.Cell.X + halfWidth, face.Cell.Z),
+            _ => (face.Cell.X + halfWidth, face.Cell.Z + halfDepth),
+        };
     }
 
     /// <summary>Takes action points for something about to be done; see <see cref="Refund"/>.</summary>
@@ -113,91 +206,155 @@ public sealed partial class Simulation
         if (bill.Session == _session && bill.Round == Round) agent.ActionPoints += bill.Points;
     }
 
-    /// <summary>One tick of an agent that has arrived and is at its job.</summary>
-    private void StepWork(Agent agent, Work work)
+    /// <summary>
+    /// Takes an agent's job away and returns it, for <see cref="TellFailed"/> once everything
+    /// else is in order. Null if it had none, or if the job's effect is just happening: then the job itself sees how it ends.
+    /// </summary>
+    private static WorkOrder? TakeWork(Agent agent, Reason why)
     {
-        if (!work.InPosition(this, agent))
+        var job = agent.Work;
+        agent.Work = null;
+        if (job is not { Completing: true }) return job;
+        job.EndedBy = why;
+        return null;
+    }
+
+    private void TellFailed(Agent agent, WorkOrder? job, Reason why)
+    {
+        if (job != null) WorkFailed?.Invoke(agent, job, why);
+    }
+
+    private void FailWork(Agent agent, Reason why) => TellFailed(agent, TakeWork(agent, why), why);
+
+    /// <summary>One tick of an agent that has arrived and is at its job.</summary>
+    private void StepWork(Agent agent, WorkOrder job)
+    {
+        if (Jobs.Find(job.Name) is not { } def)
         {
-            agent.Work = null; // ended up somewhere it cannot work from, e.g. the route was cut
+            FailWork(agent, Reason.UnknownJob);
+            return;
+        }
+        if (!InPosition(agent, job, def))
+        {
+            FailWork(agent, Reason.OutOfReach); // ended up somewhere it cannot work from, e.g. the route was cut
             return;
         }
         if (!agent.CanWork)
         {
-            agent.Work = null;
+            FailWork(agent, Reason.CannotWork);
+            return;
+        }
+        int points = InTurns(agent) ? PointsFor(agent, job, def) : 0;
+        if (agent.ActionPoints < points)
+        {
+            FailWork(agent, Reason.NotEnoughPoints); // cannot afford another unit this turn
             return;
         }
 
-        int points = InTurns(agent) ? work.Points(this, agent) : 0;
-        if (agent.ActionPoints < points)
+        if (agent.WorkTimer == 0 && Obstacle(agent, job, def, JobPhase.Start) is { IsNone: false } obstacle)
         {
-            agent.Work = null; // cannot afford another unit this turn
+            FailWork(agent, obstacle);
             return;
+        }
+        if (!job.Started)
+        {
+            job.Started = true;
+            WorkStarted?.Invoke(agent, job);
+            if (agent.Work != job || agent.Path != null) return; // a handler had other plans
         }
 
         agent.WorkTimer += TickSeconds;
-        if (agent.WorkTimer < work.Seconds(this, agent)) return;
+        if (agent.WorkTimer < def.Seconds(this, agent, job)) return;
         agent.WorkTimer = 0;
+        if (Obstacle(agent, job, def, JobPhase.Finish) is { IsNone: false } late)
+        {
+            FailWork(agent, late);
+            return;
+        }
 
         // Paid first: what the unit does may end the turn, and the bill must not land in the next round.
         var bill = Charge(agent, points);
-        var result = work.Perform(this, agent);
-        if (result != WorkResult.Continue && agent.Work == work) agent.Work = null;
-        if (result == WorkResult.Failed)
+        job.Completing = true;
+        JobResult result;
+        try { result = def.Complete(this, agent, job); }
+        finally { job.Completing = false; }
+        bool failed = !result.Failure.IsNone;
+        if ((failed || !result.More) && agent.Work == job) agent.Work = null;
+        if (failed)
         {
             Refund(agent, bill);
+            WorkFailed?.Invoke(agent, job, result.Failure);
             return;
         }
-        work.Done(this, agent);
+        job.UnitsDone++;
+        def.Done?.Invoke(this, agent, job);
+        if (!result.More) WorkCompleted?.Invoke(agent, job);
+        else if (!job.EndedBy.IsNone) WorkFailed?.Invoke(agent, job, job.EndedBy);
+    }
+
+    // ---- shovelling ----
+
+    private static JobRegistry BuiltInJobs()
+    {
+        var jobs = new JobRegistry();
+        jobs.Register(ShovelJob);
+        jobs.Register(InteractJob);
+        return jobs;
     }
 
     /// <summary>Clearing snow or sand out of a cell, scoop by scoop, from a cell beside it.</summary>
-    internal sealed class ShovelWork(Int3 target) : Work
+    private static readonly JobDef ShovelJob = new(JobNames.Shovel)
     {
-        private int _scoop;
-
-        public Int3 Target { get; } = target;
-
-        public override void Spots(Simulation sim, Agent agent, List<Int3> into)
+        Seconds = (_, agent, _) => agent.ShovelSeconds,
+        ActionPoints = (sim, _, _) => sim.ShovelActionPoints,
+        Spots = (sim, _, job, into) =>
         {
+            var target = job.Target.Cell;
             foreach (var (dx, dz) in Around)
             for (int dy = -1; dy <= 1; dy++)
             {
-                var spot = new Int3(Target.X + dx, Target.Y + dy, Target.Z + dz);
-                if (!Walled(sim.World, new Int3(spot.X, Target.Y, spot.Z), Target)) into.Add(spot);
+                var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
+                if (!sim.Walled(new Int3(spot.X, target.Y, spot.Z), target)) into.Add(spot);
+            }
+        },
+        // Not at the start of a scoop: a swing at what has just slid away comes to nothing at its end.
+        Check = (sim, _, job, phase) => phase == JobPhase.Start || sim.HoldsGranular(job.Target.Cell) ? Reason.None : Reason.NothingToDo,
+        Complete = (sim, agent, job) =>
+        {
+            var target = job.Target.Cell;
+            var (mat, amt) = sim.World.GetFill(target);
+            int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
+            job.Moved = Math.Min(amt, agent.ShovelSize);
+            if (!sim.Throw(target, agent.Cell, dx, dz, mat, job.Moved, agent.ThrowReach)) return JobResult.Failed(Reason.NoRoom);
+            sim.World.SetFill(target, mat, (byte)(amt - job.Moved));
+            return amt == job.Moved ? JobResult.Finished : JobResult.Continue;
+        },
+        Done = (sim, agent, job) => sim.Scooped?.Invoke(agent, job.Moved),
+    };
+
+    private bool HoldsGranular(Int3 cell)
+    {
+        var (mat, amt) = World.GetFill(cell);
+        return amt > 0 && World.Materials[mat].Kind == MaterialKind.Granular;
+    }
+
+    /// <summary>A thin wall, a shut door or a window between two neighbouring cells: no reaching through.</summary>
+    private bool Walled(Int3 beside, Int3 target) =>
+        World.WallBetween(beside, target) || (World.Blockers != null && World.Entities.FaceBlocksMovement(FaceRef.Between(beside, target)));
+
+    /// <summary>The cells from which one reaches a cell: beside it, at most one level up or down, with nothing solid between.</summary>
+    private void AddSpotsBeside(Int3 cell, List<Int3> into)
+    {
+        foreach (var (dx, dz) in Around)
+        {
+            var beside = new Int3(cell.X + dx, cell.Y, cell.Z + dz);
+            if (Walled(beside, cell)) continue;
+            foreach (int dy in stackalloc[] { 0, -1, 1 })
+            {
+                var spot = new Int3(beside.X, cell.Y + dy, beside.Z);
+                if (dy > 0 && World.HasFloorIn(spot)) continue; // not through the floor one stands on
+                into.Add(spot);
             }
         }
-
-        public override bool InPosition(Simulation sim, Agent agent)
-        {
-            int dx = Target.X - agent.Cell.X, dz = Target.Z - agent.Cell.Z;
-            if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(Target.Y - agent.Cell.Y) > 1
-                || Walled(sim.World, new Int3(agent.Cell.X, Target.Y, agent.Cell.Z), Target))
-                return false;
-            agent.Facing = Math.Atan2(dx, dz);
-            return true;
-        }
-
-        /// <summary>A thin wall, a shut door or a window between the digger's column and the cell: no reaching through.</summary>
-        private static bool Walled(World world, Int3 beside, Int3 target) =>
-            world.WallBetween(beside, target) || (world.Blockers != null && world.Entities.FaceBlocksMovement(FaceRef.Between(beside, target)));
-
-        public override double Seconds(Simulation sim, Agent agent) => agent.ShovelSeconds;
-
-        public override int Points(Simulation sim, Agent agent) => sim.ShovelActionPoints;
-
-        public override WorkResult Perform(Simulation sim, Agent agent)
-        {
-            var world = sim.World;
-            var (mat, amt) = world.GetFill(Target);
-            if (amt == 0 || world.Materials[mat].Kind != MaterialKind.Granular) return WorkResult.Failed;
-
-            int dx = Target.X - agent.Cell.X, dz = Target.Z - agent.Cell.Z;
-            _scoop = Math.Min(amt, agent.ShovelSize);
-            if (!sim.Throw(Target, agent.Cell, dx, dz, mat, _scoop, agent.ThrowReach)) return WorkResult.Failed; // nowhere to put it
-            world.SetFill(Target, mat, (byte)(amt - _scoop));
-            return amt == _scoop ? WorkResult.Finished : WorkResult.Continue;
-        }
-
-        public override void Done(Simulation sim, Agent agent) => sim.Scooped?.Invoke(agent, _scoop);
     }
 }

@@ -52,17 +52,18 @@ public sealed class Agent
     public double ShovelSeconds { get; set; } = 0.5;
 
     /// <summary>The cell being shovelled, if any. The agent walks next to it first.</summary>
-    public Int3? ShovelTarget => (Work as Simulation.ShovelWork)?.Target;
-    /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction. See <see cref="Sim.Work"/>.</summary>
-    internal Work? Work;
+    public Int3? ShovelTarget => Work is { Name: JobNames.Shovel } job ? job.Target.Cell : null;
+    /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction, one of the game's own. See <see cref="JobDef"/>.</summary>
+    public WorkOrder? Job => Work;
+    internal WorkOrder? Work;
     internal double WorkTimer;
     public bool Shovelling => ShovelTarget != null && !Moving;
 
     /// <summary>At its place of work and busy with it (not walking there any more).</summary>
     public bool Working => Work != null && !Moving;
     /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
-    public Entity? InteractTarget => (Work as Simulation.InteractWork)?.Target;
-    public string? InteractVerb => (Work as Simulation.InteractWork)?.Verb;
+    public Entity? InteractTarget => Work is { Name: JobNames.Interact } job ? job.Target.Entity : null;
+    public string? InteractVerb => Work is { Name: JobNames.Interact } job ? job.Data.AsText : null;
 
     /// <summary>How many things the agent can carry in hand.</summary>
     public int CarrySlots { get; set; } = 8;
@@ -280,8 +281,8 @@ public sealed partial class Simulation
         if (agent.Gone) return;
         agent.Path = null;
         agent.Goal = null;
-        agent.Work = null;
         Place(agent, cell);
+        FailWork(agent, Reason.Cancelled);
     }
 
     private void Place(Agent agent, Int3 cell)
@@ -293,19 +294,19 @@ public sealed partial class Simulation
     }
 
     /// <summary>
-    /// Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.
+    /// Sends one agent to a cell, ending what it was doing. Refused, leaving it as it was, if there is no route.
     /// <paramref name="maxExpanded"/> limits how many cells the real-time search may look at
     /// before giving up; turn-based orders are not affected by it.
     /// </summary>
-    public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
+    public OrderResult OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
-        if (!agent.Present) return false;
+        if (!agent.Present) return Reason.AgentAway;
         if (InTurns(agent)) return OrderMoveTurn(agent, goal);
         var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
-        if (path == null) return false;
-        agent.Work = null;
+        if (path == null) return Reason.Unreachable;
         Follow(agent, path);
-        return true;
+        FailWork(agent, Reason.Replaced);
+        return OrderResult.Ok;
     }
 
     /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
@@ -330,17 +331,10 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Tells an agent to clear the snow or sand out of a cell: walk to the nearest spot
-    /// beside it, then throw it scoop by scoop to one side. Returns false if the
+    /// beside it, then throw it scoop by scoop to one side. Refused if the
     /// cell holds nothing to shovel or no spot beside it can be reached.
     /// </summary>
-    public bool OrderShovel(Agent agent, Int3 target)
-    {
-        if (InTurns(agent) && agent != ActiveAgent) return false;
-        if (!agent.CanWork || !agent.Present) return false;
-        var (mat, amt) = World.GetFill(target);
-        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
-        return StartWork(agent, new ShovelWork(target));
-    }
+    public OrderResult OrderShovel(Agent agent, Int3 target) => OrderWork(agent, JobNames.Shovel, target);
 
     /// <summary>
     /// Lands a scoop away from the cell being cleared: sideways, as far out as
@@ -476,9 +470,18 @@ public sealed partial class Simulation
         return dx * dx + dy * dy + dz * dz;
     }
 
-    public void Stop(Agent agent)
+    /// <summary>Tells an agent to stop: it drops its job and walks no further than to the end of the step it is on.</summary>
+    public void Stop(Agent agent) => Stop(agent, Reason.Cancelled);
+
+    private void Stop(Agent agent, Reason why)
     {
-        agent.Work = null;
+        var job = TakeWork(agent, why);
+        StopWalking(agent);
+        TellFailed(agent, job, why);
+    }
+
+    private void StopWalking(Agent agent)
+    {
         if (agent.Path == null) return;
         if (InTurns(agent))
         {

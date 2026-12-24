@@ -106,7 +106,8 @@ public sealed partial class Simulation
             if (value == _bystanders) return;
             var free = _agents.FindAll(IsFreeBystander);
             _bystanders = value;
-            foreach (var agent in free) Halt(agent);
+            var dropped = free.ConvertAll(agent => (agent, Halt(agent)));
+            foreach (var (agent, job) in dropped) TellFailed(agent, job, Reason.Cancelled);
         }
     }
 
@@ -116,12 +117,16 @@ public sealed partial class Simulation
     /// <summary>Lives on as in real time while others take turns.</summary>
     private bool IsFreeBystander(Agent agent) => Mode == TimeMode.TurnBased && !InTurns(agent);
 
-    /// <summary>Drops the orders of an agent and lets it finish its step, on to the next cell nobody holds, free of charge.</summary>
-    private void Halt(Agent agent)
+    /// <summary>
+    /// Drops the orders of an agent and lets it finish its step, on to the next cell nobody
+    /// holds, free of charge. Returns the job it had, for <see cref="TellFailed"/>.
+    /// </summary>
+    private WorkOrder? Halt(Agent agent)
     {
-        agent.Work = null;
+        var job = TakeWork(agent, Reason.Cancelled);
         agent.FreeMove = true;
         if (agent.Path != null) StopTurn(agent);
+        return job;
     }
 
     /// <summary>
@@ -156,7 +161,16 @@ public sealed partial class Simulation
         bool wasFree = IsFreeBystander(agent);
         agent.TakesTurns = true;
         if (Mode != TimeMode.TurnBased || agent.TakenOut) return false;
-        if (wasFree) Halt(agent);
+        var job = wasFree ? Halt(agent) : null;
+        bool joined = InsertIntoRound(agent);
+        TellFailed(agent, job, Reason.Cancelled);
+        // Nobody was left: it is its turn at once.
+        if (joined && !_turnOpen && !_vacant && !_dispatching) Dispatch(BeginTurn);
+        return joined;
+    }
+
+    private bool InsertIntoRound(Agent agent)
+    {
         if (_order.Contains(agent)) return true;
         if (Round == 0 || agent.LastTurnRound == Round) return false; // the next round takes everybody
 
@@ -164,8 +178,6 @@ public sealed partial class Simulation
         while (at < _order.Count && (_order[at].Initiative, -_order[at].Id).CompareTo((agent.Initiative, -agent.Id)) > 0) at++;
         _order.Insert(at, agent);
         agent.ActionPoints = agent.MaxActionPoints;
-        // Nobody was left: it is its turn at once.
-        if (!_turnOpen && !_vacant && !_dispatching) Dispatch(BeginTurn);
         return true;
     }
 
@@ -181,9 +193,10 @@ public sealed partial class Simulation
             agent.TakesTurns = false;
             return true;
         }
-        Halt(agent);
+        var job = Halt(agent);
         agent.TakesTurns = false;
         bool itsTurn = TakeFromRound(agent);
+        TellFailed(agent, job, Reason.TurnOver);
         if (itsTurn) TurnEnded?.Invoke(agent);
         PassOn();
         return true;
@@ -206,7 +219,8 @@ public sealed partial class Simulation
 
         var claimed = new HashSet<Int3>();
         var displaced = new List<Agent>();
-        for (int i = 0; i < _agents.Count; i++) // by index: finishing a step may run a handler that spawns
+        var dropped = new List<(Agent Agent, WorkOrder? Job)>();
+        for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
             agent.LastTurnRound = 0;
@@ -216,7 +230,7 @@ public sealed partial class Simulation
                 claimed.Add(OccupiedCell(agent));
                 continue;
             }
-            agent.Work = null;
+            dropped.Add((agent, TakeWork(agent, Reason.Cancelled)));
             agent.StepCosts = null;
             agent.FreeMove = true;
             if (claimed.Add(RouteStart(agent))) FinishStep(agent);
@@ -239,6 +253,8 @@ public sealed partial class Simulation
         Round = 0;
         Dispatch(() =>
         {
+            foreach (var (agent, job) in dropped) TellFailed(agent, job, Reason.Cancelled);
+            if (session != _session) return;
             ModeChanged?.Invoke(Mode);
             if (session != _session) return;
             StartRound();
@@ -323,12 +339,16 @@ public sealed partial class Simulation
         int session = _session;
         if (ActiveAgent is { } agent)
         {
-            Stop(agent);
-            agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
-            _ending = agent;
-            TurnEnded?.Invoke(agent);
-            _ending = null;
-            if (session != _session) return; // a handler left turn-based mode
+            Stop(agent, Reason.TurnOver);
+            if (session != _session) return;
+            if (ActiveAgent == agent) // still, whatever a handler of its job ending did
+            {
+                agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
+                _ending = agent;
+                TurnEnded?.Invoke(agent);
+                _ending = null;
+                if (session != _session) return; // a handler left turn-based mode
+            }
         }
 
         // If the agent left in its own turn the index already points at the next one.
@@ -472,13 +492,16 @@ public sealed partial class Simulation
     /// <summary>
     /// The route towards a goal an agent can pay for: the cheapest route, cut back to the
     /// last cell that is within the budget and not held by somebody else. Null if the goal is
-    /// held or unreachable, or if not even one step can be made.
+    /// held or unreachable, or if not even one step can be made; <paramref name="why"/> says which.
     /// </summary>
-    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget)
+    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget, out Reason why)
     {
+        why = Reason.Occupied;
         if (IsOccupied(goal, agent)) return null;
+        why = Reason.Unreachable;
         var (_, from, reached) = TurnSearch(start, int.MaxValue, goal, agent.WadeBonus, agent);
         if (!reached) return null;
+        why = Reason.NotEnoughPoints;
 
         var path = new List<Int3> { goal };
         for (var c = goal; from.TryGetValue(c, out var prev); c = prev) path.Add(prev);
@@ -498,16 +521,17 @@ public sealed partial class Simulation
 
         path.RemoveRange(last + 1, path.Count - last - 1);
         costs.RemoveRange(last + 1, costs.Count - last - 1);
+        why = Reason.None;
         return (path, costs);
     }
 
-    private bool OrderMoveTurn(Agent agent, Int3 goal)
+    private OrderResult OrderMoveTurn(Agent agent, Int3 goal)
     {
-        if (agent != ActiveAgent) return false;
-        if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints) is not { } plan) return false;
-        agent.Work = null;
+        if (agent != ActiveAgent) return Reason.NotYourTurn;
+        if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints, out var why) is not { } plan) return why;
         FollowTurn(agent, plan.Path, plan.Costs);
-        return true;
+        FailWork(agent, Reason.Replaced);
+        return OrderResult.Ok;
     }
 
     private void FollowTurn(Agent agent, List<Int3> path, List<int> costs)
@@ -565,7 +589,7 @@ public sealed partial class Simulation
         if (agent.Goal is { } goal)
         {
             if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent);
-            else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints) is { } plan) (path, costs) = plan;
+            else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints, out _) is { } plan) (path, costs) = plan;
         }
 
         if (path is { Count: > 1 })

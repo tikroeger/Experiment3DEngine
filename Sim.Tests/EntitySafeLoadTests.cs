@@ -382,7 +382,7 @@ public class EntitySafeLoadTests
         var altar = donor.Entities.Spawn("altar", new(4, 1, 3))!;
         var coin = donor.Entities.Create("coin");
         donor.Entities.GiveTo(a, coin);
-        a.Work = new Simulation.InteractWork(altar, "pray", coin);
+        a.Work = new WorkOrder(JobNames.Interact, altar, coin, "pray");
         byte[] agents = Block(donor.World, "simulation.agents");
         a.Work = null;
         donor.Entities.Remove(coin); // the entity block is written without the coin

@@ -2,7 +2,8 @@ namespace Sim;
 
 /// <summary>
 /// Carries out a verb on an entity for an agent that is already in reach. Returns false if
-/// it cannot be done (nothing must have changed then). <paramref name="with"/> is a second
+/// it cannot be done (nothing must have changed then), best with
+/// <c>return sim.Refuse(why)</c>, which says why. <paramref name="with"/> is a second
 /// entity the agent carries and uses for it: the item to put in, the tool, the key.
 /// </summary>
 public delegate bool VerbHandler(Simulation sim, Agent agent, Entity target, Entity? with);
@@ -42,7 +43,7 @@ public enum InteractResult
     /// <summary>Turn-based mode, and it is somebody else's turn.</summary>
     NotYourTurn,
     NotEnoughPoints,
-    /// <summary>The verb's handler said no: locked, full, no key, already open.</summary>
+    /// <summary>The verb's handler said no: locked, full, no key, already open. <see cref="Simulation.Interact(Agent, Entity, string, Entity, out Reason)"/> says which.</summary>
     Refused,
 }
 
@@ -50,8 +51,8 @@ public enum InteractResult
 //
 // - An entity type lists its verbs, each with a duration and an action-point price.
 // - Interact() does it on the spot if the agent is in reach; OrderInteract() walks the
-//   agent to a spot in reach first and then spends the duration on it (a work order, like
-//   shovelling). In turn-based mode both charge the verb's action points.
+//   agent to a spot in reach first and then spends the duration on it (the job "interact",
+//   see Jobs.cs). In turn-based mode both charge the verb's action points.
 // - Reach: beside the entity (orthogonally, at most one level up or down, nothing solid
 //   in between: no thin wall, no closed door, no window), on it if it does not block
 //   movement, beside its face for face entities (on its side only, for one mounted on one
@@ -103,29 +104,34 @@ public sealed partial class Simulation
             var faces = store.FacesOf(e);
             for (int i = 0; i < e.Def.Size.X && i < faces.Count; i++) // the bottom row
             {
-                var f = faces[i];
-                if (e.Axis == Axis.Y)
-                {
-                    if (e.Side != FaceSide.Negative)
-                    {
-                        spots.Add(f.Cell);
-                        foreach (var (dx, dz) in Around) spots.Add(new Int3(f.Cell.X + dx, f.Cell.Y, f.Cell.Z + dz));
-                    }
-                    // From below: standing with the head just under it.
-                    if (e.Side != FaceSide.Positive) spots.Add(new Int3(f.Cell.X, f.Cell.Y - 2, f.Cell.Z));
-                    continue;
-                }
-                foreach (int dy in stackalloc[] { 0, -1, 1 })
-                {
-                    var high = new Int3(f.Cell.X, f.Cell.Y + dy, f.Cell.Z);
-                    var low = new Int3(f.Opposite.X, f.Opposite.Y + dy, f.Opposite.Z);
-                    // From one level up one reaches down, but not through the floor one stands on.
-                    if (e.Side != FaceSide.Negative && !(dy > 0 && World.HasFloorIn(high))) spots.Add(high);
-                    if (e.Side != FaceSide.Positive && !(dy > 0 && World.HasFloorIn(low))) spots.Add(low);
-                }
+                AddFaceSpots(faces[i], e.Side, spots);
             }
         }
         return spots;
+    }
+
+    /// <summary>The cells from which one reaches a face that is on a given side of a wall, or in an opening.</summary>
+    private void AddFaceSpots(FaceRef f, FaceSide side, List<Int3> spots)
+    {
+        if (f.Axis == Axis.Y)
+        {
+            if (side != FaceSide.Negative)
+            {
+                spots.Add(f.Cell);
+                foreach (var (dx, dz) in Around) spots.Add(new Int3(f.Cell.X + dx, f.Cell.Y, f.Cell.Z + dz));
+            }
+            // From below: standing with the head just under it.
+            if (side != FaceSide.Positive) spots.Add(new Int3(f.Cell.X, f.Cell.Y - 2, f.Cell.Z));
+            return;
+        }
+        foreach (int dy in stackalloc[] { 0, -1, 1 })
+        {
+            var high = new Int3(f.Cell.X, f.Cell.Y + dy, f.Cell.Z);
+            var low = new Int3(f.Opposite.X, f.Opposite.Y + dy, f.Opposite.Z);
+            // From one level up one reaches down, but not through the floor one stands on.
+            if (side != FaceSide.Negative && !(dy > 0 && World.HasFloorIn(high))) spots.Add(high);
+            if (side != FaceSide.Positive && !(dy > 0 && World.HasFloorIn(low))) spots.Add(low);
+        }
     }
 
     /// <summary>Is the entity within the agent's reach from where it stands?</summary>
@@ -141,8 +147,30 @@ public sealed partial class Simulation
     /// Has the agent do something to an entity right now, without walking and without
     /// spending the verb's duration. In turn-based mode it costs the verb's action points.
     /// </summary>
-    public InteractResult Interact(Agent agent, Entity target, string verb, Entity? with = null)
+    public InteractResult Interact(Agent agent, Entity target, string verb, Entity? with = null) =>
+        Interact(agent, target, verb, with, out _);
+
+    /// <summary>As the short form, and says why nothing was done; <see cref="Reason.None"/> if it was.</summary>
+    public InteractResult Interact(Agent agent, Entity target, string verb, Entity? with, out Reason why)
     {
+        var result = InteractNow(agent, target, verb, with, out why);
+        if (result == InteractResult.Done) Interacted?.Invoke(agent, target, verb);
+        else if (why.IsNone)
+            why = result switch
+            {
+                InteractResult.UnknownVerb => target.Alive ? Reason.UnknownVerb : Reason.TargetGone,
+                InteractResult.OutOfReach => Reason.OutOfReach,
+                InteractResult.CannotWork => agent.Present ? Reason.CannotWork : Reason.AgentAway,
+                InteractResult.NotYourTurn => Reason.NotYourTurn,
+                InteractResult.NotEnoughPoints => Reason.NotEnoughPoints,
+                _ => Reason.Refused,
+            };
+        return result;
+    }
+
+    private InteractResult InteractNow(Agent agent, Entity target, string verb, Entity? with, out Reason why)
+    {
+        why = Reason.None;
         if (!target.Alive || target.Def.Verb(verb) is not { } def) return InteractResult.UnknownVerb;
         bool turnBased = InTurns(agent);
         if (turnBased && agent != ActiveAgent) return InteractResult.NotYourTurn;
@@ -151,45 +179,45 @@ public sealed partial class Simulation
         if (turnBased && agent.ActionPoints < def.ActionPoints) return InteractResult.NotEnoughPoints;
         // Paid first: a verb may end the turn, and the bill must not land in the next round.
         var bill = Charge(agent, turnBased ? def.ActionPoints : 0);
-        if (!PerformVerb(agent, target, verb, with))
-        {
-            Refund(agent, bill);
-            return InteractResult.Refused;
-        }
-        Interacted?.Invoke(agent, target, verb);
-        return InteractResult.Done;
+        why = PerformVerb(agent, target, verb, with);
+        if (why.IsNone) return InteractResult.Done;
+        Refund(agent, bill);
+        return InteractResult.Refused;
     }
 
     /// <summary>
     /// Tells an agent to go and do something to an entity: walk to the nearest spot within
-    /// reach of it, then spend the verb's duration and do it. Returns false if the entity's
+    /// reach of it, then spend the verb's duration and do it. Refused if the entity's
     /// type does not offer the verb or no such spot can be reached (in turn-based mode: with
-    /// the action points left). Whether the verb then succeeds is seen from
-    /// <see cref="Interacted"/> and the entity's state.
+    /// the action points left). Whether the verb can be done is only seen when it is tried:
+    /// then <see cref="Interacted"/> is raised, or <see cref="WorkFailed"/> with the reason.
     /// </summary>
-    public bool OrderInteract(Agent agent, Entity target, string verb, Entity? with = null)
+    public OrderResult OrderInteract(Agent agent, Entity target, string verb, Entity? with = null) =>
+        OrderWork(agent, JobNames.Interact, target, with, verb);
+
+    private Reason _refusal;
+
+    /// <summary>
+    /// For a <see cref="VerbHandler"/> that cannot do what it is asked: <c>return sim.Refuse(Reason.Locked);</c>.
+    /// Notes the reason for whoever gave the order and returns false.
+    /// </summary>
+    public bool Refuse(Reason why)
     {
-        if (!target.Alive || target.Def.Verb(verb) == null || !agent.CanWork || !agent.Present) return false;
-        if (InTurns(agent) && agent != ActiveAgent) return false;
-        var work = new InteractWork(target, verb, with);
-        if (World.Entities.Outermost(target).Placement == EntityPlacement.Held)
-        {
-            // Something the agent holds: no walking, it just takes the time.
-            if (!CanReach(agent, target)) return false;
-            if (InTurns(agent) && agent.ActionPoints < work.Points(this, agent)) return false;
-            Stop(agent);
-            agent.Work = work;
-            agent.WorkTimer = 0;
-            return true;
-        }
-        return StartWork(agent, work);
+        _refusal = why;
+        return false;
     }
 
-    private bool PerformVerb(Agent agent, Entity target, string verb, Entity? with)
+    /// <summary>Carries out a verb; <see cref="Reason.None"/> if that worked.</summary>
+    private Reason PerformVerb(Agent agent, Entity target, string verb, Entity? with)
     {
-        if (with != null && (!with.Alive || World.Entities.CarrierOf(with) != agent.Id)) return false;
-        var handler = Verbs.Find(target.Def, verb);
-        return handler == null || handler(this, agent, target, with);
+        if (with != null && (!with.Alive || World.Entities.CarrierOf(with) != agent.Id)) return Reason.MissingItem;
+        if (Verbs.Find(target.Def, verb) is not { } handler) return Reason.None;
+        var outer = _refusal; // a handler may have the agent do something else first
+        _refusal = Reason.None;
+        bool done = handler(this, agent, target, with);
+        var why = done ? Reason.None : _refusal.IsNone ? Reason.Refused : _refusal;
+        _refusal = outer;
+        return why;
     }
 
     /// <summary>Puts something the agent carries down on the cell it stands in.</summary>
@@ -264,79 +292,53 @@ public sealed partial class Simulation
         if (InTurns(agent)) agent.ActionPoints -= HandlingActionPoints;
     }
 
-    /// <summary>An interaction as a work order: one unit, done from any spot in reach of the entity.</summary>
-    internal sealed class InteractWork(Entity target, string verb, Entity? with) : Work
+    /// <summary>An interaction as a job: one unit, done from any spot in reach of the entity. Its data is the verb.</summary>
+    private static readonly JobDef InteractJob = new(JobNames.Interact)
     {
-        public Entity Target { get; } = target;
-        public string Verb { get; } = verb;
-        public Entity? With { get; } = with;
+        OwnItemRules = true,
+        Seconds = (_, _, job) => VerbOf(job)?.Seconds ?? 0,
+        ActionPoints = (_, _, job) => VerbOf(job)?.ActionPoints ?? 0,
+        Check = (_, _, job, phase) => phase != JobPhase.Order || VerbOf(job) != null ? Reason.None : Reason.UnknownVerb,
+        Complete = (sim, agent, job) =>
+            sim.PerformVerb(agent, job.Target.Entity!, job.Data.AsText, job.With) is { IsNone: false } why ? JobResult.Failed(why) : JobResult.Finished,
+        Done = (sim, agent, job) => sim.Interacted?.Invoke(agent, job.Target.Entity!, job.Data.AsText),
+    };
 
-        public override void Spots(Simulation sim, Agent agent, List<Int3> into) => into.AddRange(sim.InteractionSpots(Target));
-
-        public override bool InPosition(Simulation sim, Agent agent)
-        {
-            if (!sim.CanReach(agent, Target)) return false;
-            if (Centre(sim.World.Entities.Outermost(Target)) is (var x, var z))
-            {
-                double dx = x - agent.X, dz = z - agent.Z;
-                if (dx * dx + dz * dz > 1e-8) agent.Facing = Math.Atan2(dx, dz);
-            }
-            return true;
-        }
-
-        private static (double X, double Z)? Centre(Entity e)
-        {
-            if (e.Placement == EntityPlacement.Cells)
-            {
-                var size = e.Def.FaceMounted ? new Int3(1, 1, 1) : e.Size;
-                return (e.Cell.X + size.X / 2.0, e.Cell.Z + size.Z / 2.0);
-            }
-            if (e.Placement != EntityPlacement.Face) return null;
-            double half = e.Def.Size.X / 2.0;
-            return e.Axis switch
-            {
-                Axis.X => (e.Cell.X, e.Cell.Z + half),
-                Axis.Z => (e.Cell.X + half, e.Cell.Z),
-                _ => (e.Cell.X + half, e.Cell.Z + e.Def.Size.Z / 2.0),
-            };
-        }
-
-        public override double Seconds(Simulation sim, Agent agent) => Target.Def.Verb(Verb)?.Seconds ?? 0;
-
-        public override int Points(Simulation sim, Agent agent) => Target.Def.Verb(Verb)?.ActionPoints ?? 0;
-
-        public override WorkResult Perform(Simulation sim, Agent agent) =>
-            Target.Alive && sim.PerformVerb(agent, Target, Verb, With) ? WorkResult.Finished : WorkResult.Failed;
-
-        public override void Done(Simulation sim, Agent agent) => sim.Interacted?.Invoke(agent, Target, Verb);
-    }
+    private static VerbDef? VerbOf(WorkOrder job) => job.Target.Entity?.Def.Verb(job.Data.AsText);
 
     // ---- the built-in verbs ----
 
     private static VerbRegistry BuiltInVerbs()
     {
         var verbs = new VerbRegistry();
-        verbs.Register(VerbNames.Open, (_, _, t, _) =>
+        verbs.Register(VerbNames.Open, (sim, _, t, _) =>
         {
-            if (!t.Def.Openable || t.IsOpen || t.IsLocked) return false;
+            if (!t.Def.Openable) return false;
+            if (t.IsOpen) return sim.Refuse(Reason.AlreadyDone);
+            if (t.IsLocked) return sim.Refuse(Reason.Locked);
             t.Set(StateKeys.Open, true);
             return true;
         });
-        verbs.Register(VerbNames.Close, (_, _, t, _) =>
+        verbs.Register(VerbNames.Close, (sim, _, t, _) =>
         {
-            if (!t.Def.Openable || !t.IsOpen) return false;
+            if (!t.Def.Openable) return false;
+            if (!t.IsOpen) return sim.Refuse(Reason.AlreadyDone);
             t.Set(StateKeys.Open, false);
             return true;
         });
         verbs.Register(VerbNames.Lock, (sim, agent, t, _) =>
         {
-            if (!t.Def.Openable || t.IsOpen || t.IsLocked || !sim.Entities.CanUnlock(agent, t)) return false;
+            if (!t.Def.Openable) return false;
+            if (t.IsOpen) return sim.Refuse(Reason.StandsOpen);
+            if (t.IsLocked) return sim.Refuse(Reason.AlreadyDone);
+            if (!sim.Entities.CanUnlock(agent, t)) return sim.Refuse(Reason.NoKey);
             t.Set(StateKeys.Locked, true);
             return true;
         });
         verbs.Register(VerbNames.Unlock, (sim, agent, t, _) =>
         {
-            if (!t.IsLocked || !sim.Entities.CanUnlock(agent, t)) return false;
+            if (!t.IsLocked) return sim.Refuse(Reason.AlreadyDone);
+            if (!sim.Entities.CanUnlock(agent, t)) return sim.Refuse(Reason.NoKey);
             t.Set(StateKeys.Locked, false);
             return true;
         });
@@ -349,14 +351,18 @@ public sealed partial class Simulation
         {
             var store = sim.Entities;
             // Not out of somebody's hands, and not out of a closed box.
-            if (t.Placement is EntityPlacement.Held or EntityPlacement.None) return false;
-            if (!store.ContentsAccessible(t)) return false;
-            return store.GiveTo(agent, t);
+            if (t.Placement == EntityPlacement.Held) return sim.Refuse(Reason.HeldBySomebody);
+            if (t.Placement == EntityPlacement.None) return false;
+            if (!store.ContentsAccessible(t)) return sim.Refuse(store.ShutAround(t));
+            return sim.Refuse(store.WhyNotCarry(agent, t)) || store.GiveTo(agent, t);
         });
         verbs.Register(VerbNames.Put, (sim, _, t, with) =>
         {
-            if (with == null || (t.Def.Openable && !t.IsOpen) || !sim.Entities.ContentsAccessible(t)) return false;
-            return sim.Entities.PutInto(t, with);
+            var store = sim.Entities;
+            if (with == null) return sim.Refuse(Reason.MissingItem);
+            if (t.Def.Openable && !t.IsOpen) return sim.Refuse(t.IsLocked ? Reason.Locked : Reason.Shut);
+            if (!store.ContentsAccessible(t)) return sim.Refuse(store.ShutAround(t));
+            return store.PutInto(t, with) || sim.Refuse(t.Def.IsContainer && !store.IsInside(t, with) && t != with ? Reason.NoRoom : Reason.Refused);
         });
         return verbs;
     }

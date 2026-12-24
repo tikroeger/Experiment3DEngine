@@ -87,9 +87,10 @@ public sealed partial class Simulation
         int index = IndexFrom(agent.Id);
         _agents.RemoveAt(index);
         agent.Gone = true;
-        DropOrders(agent);
+        var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);
         _npcs?.AgentLeft(agent, index);
+        TellFailed(agent, job, Reason.AgentAway);
 
         if (carried == CarriedThings.PutDown) PutDownEverything(agent);
         else
@@ -111,9 +112,10 @@ public sealed partial class Simulation
     {
         if (!agent.Present || AgentById(agent.Id) != agent) return false;
         agent.TakenOut = true;
-        DropOrders(agent);
+        var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);
         _npcs?.AgentTakenOut(agent);
+        TellFailed(agent, job, Reason.AgentAway);
         if (itsTurn) TurnEnded?.Invoke(agent);
         AgentTakenOut?.Invoke(agent, true);
         PassOn();
@@ -141,13 +143,13 @@ public sealed partial class Simulation
         return true;
     }
 
-    /// <summary>Whatever the agent was doing is over, at once and in the middle of a step.</summary>
-    private static void DropOrders(Agent agent)
+    /// <summary>Whatever the agent was doing is over, at once and in the middle of a step. Returns the job it had.</summary>
+    private static WorkOrder? DropOrders(Agent agent)
     {
         agent.Path = null;
         agent.StepCosts = null;
         agent.Goal = null;
-        agent.Work = null;
+        return TakeWork(agent, Reason.AgentAway);
     }
 
     /// <summary>
