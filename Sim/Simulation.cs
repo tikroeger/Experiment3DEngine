@@ -255,7 +255,7 @@ public sealed partial class Simulation
     /// </summary>
     public long Time { get; private set; }
 
-    /// <summary>Raised after each scoop of a shovel, with the amount moved.</summary>
+    /// <summary>Raised after each scoop of a shovel, with the amount moved. Fires for every agent, NPCs included.</summary>
     public event Action<Agent, int>? Scooped;
 
     /// <summary>Puts an agent on a cell at once, dropping whatever it was doing.</summary>

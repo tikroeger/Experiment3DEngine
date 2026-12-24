@@ -19,6 +19,19 @@ public sealed partial class Simulation
     /// </summary>
     public NpcDirector EnableNpcs(ulong seed = 1) => _npcs ??= new NpcDirector(this, seed);
 
+    /// <summary>
+    /// Puts the director's handlers in front of any the game subscribed earlier. What they
+    /// note (a new turn, a verb carried out, a scoop thrown) is part of the saved state, so it
+    /// must be noted before a handler of the game can save: otherwise a game saved from such a
+    /// handler would load as if the verb had not been done.
+    /// </summary>
+    internal void ListenFirst(Action<Agent> turnStarted, Action<Agent, Entity, string> interacted, Action<Agent, int> scooped)
+    {
+        TurnStarted = turnStarted + TurnStarted;
+        Interacted = interacted + Interacted;
+        Scooped = scooped + Scooped;
+    }
+
     /// <summary>Raised for every noise, footsteps included (those only where NPCs are enabled).</summary>
     public event Action<Noise>? NoiseEmitted;
 
@@ -36,10 +49,22 @@ public sealed partial class Simulation
     internal Dictionary<Int3, int> WalkCosts(Int3 start, int budget, Agent mover, int maxExpanded) =>
         TurnSearch(start, budget, null, mover.WadeBonus, mover, maxExpanded).Cost;
 
+    /// <summary>
+    /// As above, with everything a noise can carry. A loudness of 0 or less makes no noise.
+    /// Throws if the loudness or the position is not a finite number or the kind is not one
+    /// of <see cref="NoiseKind"/>: a waiting noise is saved, and what is saved must load.
+    /// </summary>
     public void EmitNoise(Noise noise)
     {
+        if (double.IsNaN(noise.Loudness) || double.IsPositiveInfinity(noise.Loudness))
+            throw new ArgumentOutOfRangeException(nameof(noise), noise.Loudness, "A noise's loudness must be a finite number");
+        if (!double.IsFinite(noise.Position.X) || !double.IsFinite(noise.Position.Y) || !double.IsFinite(noise.Position.Z))
+            throw new ArgumentOutOfRangeException(nameof(noise), noise.Position, "A noise's position must be finite");
+        if (noise.Kind > NoiseKind.Alarm)
+            throw new ArgumentOutOfRangeException(nameof(noise), noise.Kind, "Unknown kind of noise");
         if (!(noise.Loudness > 0)) return;
-        NoiseEmitted?.Invoke(noise);
+        // Queued before anybody is told: a handler that loads a file then leaves nothing of the old game behind in the new one.
         _npcs?.Enqueue(noise);
+        NoiseEmitted?.Invoke(noise);
     }
 }
