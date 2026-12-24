@@ -57,7 +57,12 @@ public sealed partial class Scenario
         Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
         Sim.Interacted += (agent, e, verb) =>
         {
-            if (!EntityEventsWanted) return;
+            // (With or without anybody who wants to hear of the verb: what was noted before it is told now.)
+            if (!EntityEventsWanted)
+            {
+                HandleNoted();
+                return;
+            }
             _quietNext = EntityEventsForListenersOnly;
             PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
         };
