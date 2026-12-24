@@ -506,6 +506,52 @@ public sealed partial class EntityStore : IWorldBlockers
         if (list.Count == 0) index.Remove(key);
     }
 
+    // The faces have a map per chunk beside the index. These two are taken for them instead of the general ones above.
+    private void Add(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
+    {
+        Add<FaceRef>(index, face, e);
+        NoteFace(face, true);
+    }
+
+    private void Drop(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
+    {
+        Drop<FaceRef>(index, face, e);
+        if (!index.ContainsKey(face)) NoteFace(face, false);
+    }
+
+    private readonly Dictionary<Int3, FaceMap> _faceMaps = new();
+    /// <summary>Goes up when a chunk gets its first entity on a face or loses its last.</summary>
+    internal int FaceMapsVersion { get; private set; } = 1;
+
+    private void NoteFace(FaceRef face, bool taken)
+    {
+        var cc = World.ChunkOf(face.Cell);
+        if (!_faceMaps.TryGetValue(cc, out var map))
+        {
+            if (!taken) return;
+            _faceMaps[cc] = map = new FaceMap();
+            FaceMapsVersion++;
+        }
+        map.Set(World.LocalIndex(face.Cell), face.Axis, taken);
+        if (map.Count > 0) return;
+        _faceMaps.Remove(cc);
+        FaceMapsVersion++;
+    }
+
+    /// <summary>Which faces in a chunk have an entity on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
+    internal FaceMap? FacesIn(Chunk chunk)
+    {
+        if (chunk.FaceMapSeen != FaceMapsVersion)
+        {
+            chunk.FaceMap = FacesIn(chunk.Place);
+            chunk.FaceMapSeen = FaceMapsVersion;
+        }
+        return chunk.FaceMap;
+    }
+
+    /// <summary>As <see cref="FacesIn(Chunk)"/>, for a chunk that need not exist.</summary>
+    internal FaceMap? FacesIn(Int3 chunk) => _faceMaps.GetValueOrDefault(chunk);
+
     /// <summary>Enters an entity into the index that goes with its placement.</summary>
     private void Attach(Entity e, bool quiet = false)
     {
@@ -769,6 +815,8 @@ public sealed partial class EntityStore : IWorldBlockers
         _all.Clear();
         _byCell.Clear();
         _byFace.Clear();
+        _faceMaps.Clear();
+        FaceMapsVersion++;
         _heldBy.Clear();
         _inside.Clear();
         _blocking = 0;
@@ -794,5 +842,26 @@ public sealed partial class EntityStore : IWorldBlockers
             catch (Exception e) { World.Note(e, ref errors); }
         }
         World.Throw(errors);
+    }
+}
+
+/// <summary>For one chunk, the faces that have entities on them: a bit per cell for each axis, 16 cells along X in a row.</summary>
+internal sealed class FaceMap
+{
+    private const int Rows = Chunk.Size * Chunk.Size;
+    private readonly ushort[] _bits = new ushort[3 * Rows];
+
+    public int Count { get; private set; }
+
+    /// <summary>The cells of a row (<c>lz | ly &lt;&lt; Chunk.Bits</c>) with something on their low face along the axis, bit 0 for lx = 0.</summary>
+    public uint Row(Axis axis, int row) => _bits[(int)axis * Rows + row];
+
+    public void Set(int cell, Axis axis, bool taken)
+    {
+        ref ushort row = ref _bits[(int)axis * Rows + (cell >> Chunk.Bits)];
+        ushort bit = (ushort)(1 << (cell & Chunk.Mask));
+        if ((row & bit) != 0 == taken) return;
+        row ^= bit;
+        Count += taken ? 1 : -1;
     }
 }

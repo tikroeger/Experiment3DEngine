@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace Sim;
 
 /// <summary>
@@ -36,7 +39,11 @@ public sealed class GasSim
     private readonly ActiveFront _front;
     private ChunkCursor _cursor;
     private readonly SortedDictionary<(long Cell, ushort Mat), int> _emitters = new();
+    private (long Cell, ushort Mat, int PerStep)[]? _emitterList; // the same to go through in a step; null if it has to be made anew
+    /// <summary>Every gas of the table; which of them there are in the row being looked at is noted in the first <see cref="_present"/> of <see cref="_flows"/>.</summary>
     private (ushort Id, MaterialDef Def)[] _gases = Array.Empty<(ushort, MaterialDef)>();
+    private Flow[] _flows = Array.Empty<Flow>();
+    private int _present;
     private int _knownMaterials;
     private (int MinX, int MinZ, int MaxX, int MaxZ)? _bounds;
     private long _tick;
@@ -99,6 +106,7 @@ public sealed class GasSim
             _cursor.Forget();
             _front.Restore(keys);
             _emitters.Clear();
+            _emitterList = null;
             foreach (var (key, perStep) in emitters) _emitters[key] = perStep;
         };
     }
@@ -152,9 +160,14 @@ public sealed class GasSim
             throw new ArgumentException($"Material '{_world.Materials[mat].Name}' is not a gas");
         if (perStep <= 0) throw new ArgumentOutOfRangeException(nameof(perStep));
         _emitters[(CellKey.Pack(cell), mat)] = perStep;
+        _emitterList = null;
     }
 
-    public bool RemoveEmitter(Int3 cell, ushort mat) => _emitters.Remove((CellKey.Pack(cell), mat));
+    public bool RemoveEmitter(Int3 cell, ushort mat)
+    {
+        _emitterList = null;
+        return _emitters.Remove((CellKey.Pack(cell), mat));
+    }
 
     /// <summary>Makes the simulation look at a cell on the next step.</summary>
     public void Wake(Int3 c) => _front.MarkChanged(c);
@@ -186,6 +199,7 @@ public sealed class GasSim
         _wakeDue = true;
         _tick = 0;
         _emitters.Clear();
+        _emitterList = null;
     }
 
     private void QueueAll()
@@ -220,16 +234,14 @@ public sealed class GasSim
     }
 
     /// <summary>A cell got colder: if it holds gas that condenses at its new temperature, look at it again.</summary>
-    internal void OnCooled(Int3 c)
+    internal void OnCooled(Chunk chunk, int i)
     {
-        var layers = _cursor.Find(c)?.Gas;
-        if (layers == null) return;
-        int i = World.LocalIndex(c);
+        if (chunk.Gas is not { } layers) return;
         foreach (var layer in layers)
         {
             if (layer.Amt[i] == 0 || _world.Materials[layer.Mat].Condense is not { } condense) continue;
-            if (_world.GetTemperatureUnits(c) >= condense.Point * World.TemperatureScale) continue;
-            _front.MarkChanged(c);
+            if (_world.AmbientTemperatureUnits + (chunk.Temp?[i] ?? 0) >= condense.Point * World.TemperatureScale) continue;
+            _front.MarkChanged(chunk, i);
             return;
         }
     }
@@ -275,14 +287,14 @@ public sealed class GasSim
         _tick++;
         if (_emitters.Count > 0)
         {
-            foreach (var ((cell, mat), perStep) in _emitters)
+            foreach (var (cell, mat, perStep) in _emitterList ??= _emitters.Select(e => (e.Key.Cell, e.Key.Mat, e.Value)).ToArray())
                 _world.AddGas(CellKey.Unpack(cell), mat, perStep); // raises GasChanged, which wakes the cell
         }
-        if (_front.Count == 0) return;
+        if (_front.Empty) return;
 
         if (_knownMaterials != _world.Materials.Count) FindGases();
         var bounds = Bounds;
-        foreach (long key in _front.Begin()) StepCell(CellKey.Unpack(key), bounds);
+        foreach (ref readonly var row in _front.Begin()) StepRow(row.Chunk, row.Row, row.Cells, bounds);
         _world.GasVersion++;
     }
 
@@ -293,125 +305,253 @@ public sealed class GasSim
         for (ushort id = 0; id < _knownMaterials; id++)
             if (_world.Materials[id].Kind == MaterialKind.Gas) list.Add((id, _world.Materials[id]));
         _gases = list.ToArray();
+        _flows = new Flow[_gases.Length];
     }
 
-    private static bool IsFullSolid(Chunk? chunk, int i) =>
-        chunk != null && chunk.Solid[i] != MaterialTable.Air && chunk.Shape[i] == (byte)CellShape.Full;
-
-    private void StepCell(Int3 c, (int MinX, int MinZ, int MaxX, int MaxZ)? bounds)
+    /// <summary>One gas in the row being looked at: its layer here and in the chunks the upper neighbours of the row are in. Null where there is none.</summary>
+    private struct Flow
     {
-        var chunk = _cursor.Find(c);
-        if (chunk == null) return;
-        int i = World.LocalIndex(c);
+        public ushort Gas;
+        public int Buoyancy;
+        public MaterialDef Def;
+        public GasLayer? Own, East, Above, South;
 
-        if (IsFullSolid(chunk, i)) return;
-        // A cell outside the simulated area keeps nothing, but still draws gas out of its neighbours.
-        bool outside = c.Y < MaterialSim.KillY
-            || bounds is { } area && (c.X < area.MinX || c.X > area.MaxX || c.Z < area.MinZ || c.Z > area.MaxZ);
-
-        var nx = new Int3(c.X + 1, c.Y, c.Z);
-        var ny = new Int3(c.X, c.Y + 1, c.Z);
-        var nz = new Int3(c.X, c.Y, c.Z + 1);
-        var chunkX = _cursor.Find(nx);
-        var chunkY = _cursor.Find(ny);
-        var chunkZ = _cursor.Find(nz);
-        int ix = World.LocalIndex(nx), iy = World.LocalIndex(ny), iz = World.LocalIndex(nz);
-        bool openX = !IsFullSolid(chunkX, ix) && (chunkX == null || chunkX.FaceX[ix] == MaterialTable.Air);
-        // Upwards, a half block closes the bottom of its cell just as a thin floor does.
-        bool openY = chunkY == null || (chunkY.Solid[iy] == MaterialTable.Air && chunkY.FaceY[iy] == MaterialTable.Air);
-        bool openZ = !IsFullSolid(chunkZ, iz) && (chunkZ == null || chunkZ.FaceZ[iz] == MaterialTable.Air);
-        // Doors and windows on those faces: shut ones let through a share of the flow, or none.
-        int passX = 256, passY = 256, passZ = 256;
-        if (_world.Blockers is { } blockers)
+        public void Find(Chunk chunk, Chunk? east, Chunk? above, Chunk? south)
         {
-            if (openX) openX = (passX = blockers.FaceGasPassage(nx, Axis.X)) != 0;
-            if (openY) openY = (passY = blockers.FaceGasPassage(ny, Axis.Y)) != 0;
-            if (openZ) openZ = (passZ = blockers.FaceGasPassage(nz, Axis.Z)) != 0;
+            Own = chunk.GasFor(Gas);
+            Above = above == chunk ? Own : above?.GasFor(Gas);
+            South = south == chunk ? Own : south?.GasFor(Gas);
+            East = east?.GasFor(Gas);
         }
-        // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
-        bool room = chunk.FillAmt[i] != 255;
-        bool roomX = chunkX == null || chunkX.FillAmt[ix] != 255;
-        bool roomY = chunkY == null || chunkY.FillAmt[iy] != 255;
-        bool roomZ = chunkZ == null || chunkZ.FillAmt[iz] != 255;
 
-        foreach (var (gas, def) in _gases)
-        {
-            int own = chunk.GasFor(gas)?.Amt[i] ?? 0;
-            int start = own;
-            if (outside) own = 0;
-            if (openX) Exchange(nx, chunkX, ix, gas, 0, room, roomX, passX, ref own);
-            if (openZ) Exchange(nz, chunkZ, iz, gas, 0, room, roomZ, passZ, ref own);
-            if (openY) Exchange(ny, chunkY, iy, gas, Math.Clamp((int)def.Buoyancy, -120, 120), room, roomY, passY, ref own);
-
-            bool pending = false;
-            if (outside)
-            {
-                pending = own > 0;
-                own = 0;
-            }
-            else if (own > 0)
-            {
-                // Under the open sky a share blows away each step, and less than one unit is gone at once.
-                if (def.Dissipation > 0 && _world.IsExposedToSky(c))
-                    own = own < World.GasScale ? 0 : own - own * def.Dissipation / 256;
-                // Gas with a decay rate thins everywhere, so it stays in the work list until it is gone.
-                if (own > 0 && def.Decay > 0) own -= Math.Max(1, own * def.Decay / 256);
-                if (own > 0 && def.Condense is { } condense) pending = Condensing(c, condense, ref own);
-            }
-
-            if (own != start)
-            {
-                World.WriteGas(_world.GasLayerOf(chunk, gas), i, own);
-                _front.MarkChanged(c);
-            }
-            else if (pending) _front.MarkChanged(c);
-        }
+        /// <summary>A layer that is there but holds nothing any more moves nothing either.</summary>
+        public readonly bool Any =>
+            Own is { Count: > 0 } || Above is { Count: > 0 } || South is { Count: > 0 } || East is { Count: > 0 };
     }
 
     /// <summary>
-    /// Evens out one gas between a cell and its neighbour one step up an axis. With buoyancy b
+    /// Looks at some cells of a row of 16 along X, from low to high. What does not change on the
+    /// way is worked out for all of them at once: which of their faces are open, whether there
+    /// is room beyond, which gases there are at all.
+    /// </summary>
+    private void StepRow(Chunk chunk, int row, uint cells, (int MinX, int MinZ, int MaxX, int MaxZ)? bounds)
+    {
+        const uint LastCell = 1u << Chunk.Mask;
+        int first = row << Chunk.Bits, ly = row >> Chunk.Bits, lz = row & Chunk.Mask;
+        // The chunk of the cells above the row and what to add to an index to get there; the same to the south.
+        var above = ly < Chunk.Mask ? chunk : chunk.Above;
+        var south = lz < Chunk.Mask ? chunk : chunk.South;
+        var east = (cells & LastCell) != 0 ? chunk.East : null; // only the last cell has its neighbour in another chunk
+        int toAbove = ly < Chunk.Mask ? 1 << 2 * Chunk.Bits : -(Chunk.Mask << 2 * Chunk.Bits);
+        int toSouth = lz < Chunk.Mask ? 1 << Chunk.Bits : -(Chunk.Mask << Chunk.Bits);
+
+        ulong bits = chunk.GasBits | (above?.GasBits ?? 0) | (south?.GasBits ?? 0) | (east?.GasBits ?? 0);
+        if (bits == 0) return;
+        _present = 0;
+        foreach (var (gas, def) in _gases)
+        {
+            if ((bits >> (gas & 63) & 1) == 0) continue;
+            ref var flow = ref _flows[_present];
+            flow.Gas = gas;
+            flow.Find(chunk, east, above, south);
+            if (!flow.Any) continue;
+            flow.Def = def;
+            flow.Buoyancy = Math.Clamp((int)def.Buoyancy, -120, 120);
+            _present++;
+        }
+        if (_present == 0) return;
+
+        uint solid = CellRows.FullSolid(chunk, first);
+        cells &= ~solid;
+        if (cells == 0) return;
+
+        // The faces to the upper neighbours. Upwards, a half block closes the bottom of its cell just as a thin floor does.
+        uint openX = ~((solid | CellRows.NonZero(chunk.FaceX, first)) >> 1);
+        if (east != null && (IsFullSolid(east, first) || east.FaceX[first] != MaterialTable.Air)) openX &= ~LastCell;
+        uint openY = above == null ? ~0u : ~(CellRows.NonZero(above.Solid, first + toAbove) | CellRows.NonZero(above.FaceY, first + toAbove));
+        uint openZ = south == null ? ~0u : ~(CellRows.FullSolid(south, first + toSouth) | CellRows.NonZero(south.FaceZ, first + toSouth));
+        // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
+        uint room = ~CellRows.Are(chunk.FillAmt, first, 255) & 0xFFFF;
+        uint roomX = room >> 1 | (east == null || east.FillAmt[first] != 255 ? LastCell : 0);
+        uint roomY = above == null ? ~0u : ~CellRows.Are(above.FillAmt, first + toAbove, 255);
+        uint roomZ = south == null ? ~0u : ~CellRows.Are(south.FillAmt, first + toSouth, 255);
+
+        var place = chunk.Place;
+        int x0 = place.X << Chunk.Bits, y = (place.Y << Chunk.Bits) + ly, z = (place.Z << Chunk.Bits) + lz;
+        // A cell outside the simulated area keeps nothing, but still draws gas out of its neighbours.
+        uint outside = 0;
+        if (y < MaterialSim.KillY) outside = ~0u;
+        else if (bounds is { } area && (x0 < area.MinX || x0 + Chunk.Mask > area.MaxX || z < area.MinZ || z > area.MaxZ))
+            for (int lx = 0; lx < Chunk.Size; lx++)
+                if (x0 + lx < area.MinX || x0 + lx > area.MaxX || z < area.MinZ || z > area.MaxZ) outside |= 1u << lx;
+
+        // Doors and windows on those faces: shut ones let through a share of the flow, or none.
+        uint doorsX = 0, doorsY = 0, doorsZ = 0;
+        var blockers = _world.Blockers;
+        if (blockers != null) (doorsX, doorsY, doorsZ) = CellRows.Doors(_world, chunk, row, cells, above, south);
+
+        // Which cells changed, here and in the rows above and to the south; the front is told of a
+        // whole row at once, unless that could create chunks, which has to happen in order.
+        bool oneByOne = _front.CouldGrow(chunk, row, cells);
+        uint changed = 0, changedAbove = 0, changedSouth = 0;
+        int rate = SpreadRate;
+        bool losing = false;
+        for (int n = 0; n < _present; n++) losing |= _flows[n].Def.Dissipation > 0;
+        uint exposed = losing ? CellRows.Exposed(_world, chunk, row, cells) : 0;
+
+        for (uint left = cells; left != 0; left &= left - 1)
+        {
+            int lx = BitOperations.TrailingZeroCount(left), i = first + lx;
+            uint bit = left & (uint)-(int)left;
+            int passX = (openX & bit) != 0 ? 256 : 0, passY = (openY & bit) != 0 ? 256 : 0, passZ = (openZ & bit) != 0 ? 256 : 0;
+            if (((doorsX | doorsY | doorsZ) & bit) != 0) // rarely so
+            {
+                if ((doorsX & bit) != 0 && passX != 0) passX = blockers!.FaceGasPassage(new Int3(x0 + lx + 1, y, z), Axis.X);
+                if ((doorsY & bit) != 0 && passY != 0) passY = blockers!.FaceGasPassage(new Int3(x0 + lx, y + 1, z), Axis.Y);
+                if ((doorsZ & bit) != 0 && passZ != 0) passZ = blockers!.FaceGasPassage(new Int3(x0 + lx, y, z + 1), Axis.Z);
+            }
+            bool isOutside = (outside & bit) != 0, hasRoom = (room & bit) != 0;
+
+            for (int n = 0; n < _present; n++)
+            {
+                ref var flow = ref _flows[n];
+                int own = flow.Own != null ? flow.Own.Amt[i] : 0;
+                int start = own;
+                if (isOutside) own = 0;
+
+                if (passX != 0)
+                {
+                    bool last = lx == Chunk.Mask;
+                    int there = last ? first : i + 1;
+                    var layer = last ? flow.East : flow.Own;
+                    int other = layer != null ? layer.Amt[there] : 0;
+                    int moved = Moved(own, other, 0, rate, passX, hasRoom, (roomX & bit) != 0);
+                    if (moved != 0)
+                    {
+                        own -= moved;
+                        if (last)
+                        {
+                            east ??= _front.ChunkFor(new Int3(x0 + lx + 1, y, z)); // null beyond the world's extent: the gas is gone
+                            if (east != null)
+                            {
+                                World.WriteGas(layer ?? NewLayer(ref flow, east, chunk, east, above, south), there, other + moved);
+                                _front.MarkChanged(east, there);
+                            }
+                        }
+                        else
+                        {
+                            World.WriteGas(layer ?? NewLayer(ref flow, chunk, chunk, east, above, south), there, other + moved);
+                            if (oneByOne) _front.MarkChanged(chunk, there);
+                            else changed |= bit << 1;
+                        }
+                    }
+                }
+                if (passZ != 0)
+                {
+                    int there = i + toSouth;
+                    int other = flow.South != null ? flow.South.Amt[there] : 0;
+                    int moved = Moved(own, other, 0, rate, passZ, hasRoom, (roomZ & bit) != 0);
+                    if (moved != 0)
+                    {
+                        own -= moved;
+                        south ??= _front.ChunkFor(new Int3(x0 + lx, y, z + 1));
+                        if (south != null)
+                        {
+                            World.WriteGas(flow.South ?? NewLayer(ref flow, south, chunk, east, above, south), there, other + moved);
+                            if (oneByOne) _front.MarkChanged(south, there);
+                            else changedSouth |= bit;
+                        }
+                    }
+                }
+                if (passY != 0)
+                {
+                    int there = i + toAbove;
+                    int other = flow.Above != null ? flow.Above.Amt[there] : 0;
+                    int moved = Moved(own, other, flow.Buoyancy, rate, passY, hasRoom, (roomY & bit) != 0);
+                    if (moved != 0)
+                    {
+                        own -= moved;
+                        above ??= _front.ChunkFor(new Int3(x0 + lx, y + 1, z));
+                        if (above != null)
+                        {
+                            World.WriteGas(flow.Above ?? NewLayer(ref flow, above, chunk, east, above, south), there, other + moved);
+                            if (oneByOne) _front.MarkChanged(above, there);
+                            else changedAbove |= bit;
+                        }
+                    }
+                }
+
+                bool pending;
+                if (isOutside)
+                {
+                    pending = own > 0;
+                    own = 0;
+                }
+                else pending = Lose(flow.Def, chunk, i, (exposed & bit) != 0, ref own);
+
+                if (own != start) World.WriteGas(flow.Own ?? NewLayer(ref flow, chunk, chunk, east, above, south), i, own);
+                else if (!pending) continue;
+                if (oneByOne) _front.MarkChanged(chunk, i);
+                else changed |= bit;
+            }
+        }
+        if (changed != 0) _front.MarkRow(chunk, row, changed);
+        if (changedSouth != 0) _front.MarkRow(south!, first + toSouth >> Chunk.Bits, changedSouth);
+        if (changedAbove != 0) _front.MarkRow(above!, first + toAbove >> Chunk.Bits, changedAbove);
+    }
+
+    /// <summary>What a cell loses for good after evening out with its neighbours. True while it has to be looked at again even if that is nothing.</summary>
+    private bool Lose(MaterialDef def, Chunk chunk, int i, bool exposed, ref int own)
+    {
+        // Under the open sky a share blows away each step, and less than one unit is gone at once.
+        if (own > 0 && def.Dissipation > 0 && exposed)
+            own = own < World.GasScale ? 0 : own - own * def.Dissipation / 256;
+        // Gas with a decay rate thins everywhere, so it stays in the work list until it is gone.
+        if (own > 0 && def.Decay > 0) own -= Math.Max(1, own * def.Decay / 256);
+        return own > 0 && def.Condense is { } condense && Condensing(chunk, i, condense, ref own);
+    }
+
+    /// <summary>The first gas of its kind in a chunk; the flow then knows of the new layer, in whichever of its places the chunk is.</summary>
+    private GasLayer NewLayer(ref Flow flow, Chunk where, Chunk chunk, Chunk? east, Chunk? above, Chunk? south)
+    {
+        var layer = _world.GasLayerOf(where, flow.Gas);
+        flow.Find(chunk, east, above, south);
+        return layer;
+    }
+
+    private static bool IsFullSolid(Chunk chunk, int i) =>
+        chunk.Solid[i] != MaterialTable.Air && chunk.Shape[i] == (byte)CellShape.Full;
+
+    /// <summary>
+    /// How much of one gas goes from a cell to its neighbour one step up an axis (negative: the
+    /// other way) to even them out. With buoyancy b
     /// the pair is at rest when upper × (128 − b) = lower × (128 + b); b = 0 is plain levelling.
     /// A move never overshoots that balance, so the gas comes to rest instead of sloshing.
     /// </summary>
-    private void Exchange(Int3 n, Chunk? chunk, int i, ushort gas, int buoyancy, bool room, bool roomN, int passage, ref int own)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Moved(int own, int other, int buoyancy, int rate, int passage, bool room, bool roomThere)
     {
-        int other = chunk?.GasFor(gas)?.Amt[i] ?? 0;
-        if (own == 0 && other == 0) return;
-
         int imbalance = own * (128 + buoyancy) - other * (128 - buoyancy);
-        if (imbalance is > -RestImbalance and < RestImbalance) return;
+        if (imbalance is > -RestImbalance and < RestImbalance) return 0; // so it is with no gas in either
 
-        int moved = Math.Max(1, (int)((long)Math.Abs(imbalance) * SpreadRate >> 16));
+        int moved = Math.Max(1, (int)((long)Math.Abs(imbalance) * rate >> 16));
         if (passage != 256) moved = Math.Max(1, moved * passage >> 8); // squeezing past a shut door
-        if (imbalance > 0)
-        {
-            if (!roomN) return;
-            moved = Math.Min(moved, Math.Min(own, World.GasMax - other));
-        }
-        else
-        {
-            if (!room) return;
-            moved = -Math.Min(moved, Math.Min(other, World.GasMax - own));
-        }
-        if (moved == 0) return;
-
-        own -= moved;
-        chunk ??= _front.ChunkFor(n);
-        if (chunk == null) return; // beyond the world's extent: the gas is gone
-        World.WriteGas(_world.GasLayerOf(chunk, gas), i, other + moved);
-        _front.MarkChanged(n);
+        if (imbalance > 0) return roomThere ? Math.Min(moved, Math.Min(own, World.GasMax - other)) : 0;
+        return room ? -Math.Min(moved, Math.Min(other, World.GasMax - own)) : 0;
     }
 
     /// <summary>Turns gas into fill in a cold cell. Returns true while more is due to condense here.</summary>
-    private bool Condensing(Int3 c, PhaseChange change, ref int own)
+    private bool Condensing(Chunk chunk, int i, PhaseChange change, ref int own)
     {
-        int deficit = change.Point * World.TemperatureScale - _world.GetTemperatureUnits(c);
+        int deficit = change.Point * World.TemperatureScale - _world.AmbientTemperatureUnits - (chunk.Temp?[i] ?? 0);
         int units = change.Units * World.GasScale;
         if (deficit <= 0 || own < units) return false;
         if (!_world.Materials.TryId(change.Into, out ushort into)) return false;
 
-        var (fillMat, fillAmt) = _world.GetFill(c);
+        ushort fillMat = chunk.FillMat[i];
+        byte fillAmt = chunk.FillAmt[i];
         if (fillAmt != 0 && fillMat != into) return false;
+        var c = World.CellAt(chunk.Place, i);
         int quanta = Math.Min(PhaseMath.Quanta(deficit, change.Rate, c, _tick), own / units);
         quanta = Math.Min(quanta, (255 - fillAmt) / change.Yield);
         if (quanta == 0) return fillAmt + change.Yield <= 255;

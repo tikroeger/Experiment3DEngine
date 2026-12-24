@@ -63,8 +63,26 @@ public sealed class Chunk
     /// <summary>One layer per gas present in the chunk; null until the chunk first holds gas.</summary>
     public GasLayer[]? Gas;
 
-    /// <summary>Bookkeeping of <see cref="ThermalSim"/> and <see cref="GasSim"/>: which cells are queued.</summary>
-    internal int[]? ThermalStamp, GasStamp;
+    // ---- where it is in its world; all of this is empty for a chunk that is in none ----
+
+    /// <summary>The chunk's own coordinate.</summary>
+    internal Int3 Place;
+    /// <summary>
+    /// The chunks beside this one; null where there is none (yet). Kept by <see cref="World.GetOrCreateChunk"/>,
+    /// so that a pass over cells goes from chunk to chunk without looking any of them up.
+    /// East is +X, above +Y and south +Z.
+    /// </summary>
+    internal Chunk? West, East, Below, Above, North, South;
+    /// <summary>Bookkeeping of the sparse simulations (<see cref="ActiveFront"/>): which cells are queued. One entry for each, by its number.</summary>
+    internal FrontCells?[] Fronts = Array.Empty<FrontCells?>();
+    /// <summary>The columns of cells this chunk is part of, for asking about the sky; see <see cref="World.CoverOf"/>.</summary>
+    internal int[]? Cover;
+    /// <summary>Which faces in the chunk have an entity on them, as known when <see cref="EntityStore.FaceMapsVersion"/> was <see cref="FaceMapSeen"/>.</summary>
+    internal FaceMap? FaceMap;
+    internal int FaceMapSeen;
+
+    /// <summary>A bit for every gas there is a layer for: bit <c>mat % 64</c>, so another gas may share it. Says quickly what is not there.</summary>
+    internal ulong GasBits;
 
     /// <summary>The layer of one gas, or null if the chunk never held it.</summary>
     public GasLayer? GasFor(ushort mat)
@@ -89,6 +107,7 @@ public sealed class Chunk
         grown[at] = layer;
         Array.Copy(old, at, grown, at + 1, old.Length - at);
         Gas = grown;
+        GasBits |= 1UL << (mat & 63);
         return layer;
     }
 
