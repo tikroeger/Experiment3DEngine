@@ -10,7 +10,7 @@ namespace Sim.Rules;
 ///
 /// A game makes one with its <see cref="Simulation"/>; the kit then adds itself as a system
 /// (<see cref="StepPhase.AfterAgents"/>, order 50 by default, so that it has run before
-/// scenario logic at 100) and counts only ticks in which simulated time advances. A game
+/// scenario logic at 100) and counts exactly the simulated time that passes (<see cref="StepInfo.Elapsed"/>). A game
 /// with a clock of its own makes one with just the world and calls <see cref="Advance"/>.
 ///
 /// Within a tick, effects go first (pulses, then expiries, in the order the effects were
@@ -33,6 +33,12 @@ public sealed class RulesKit
     public const int TicksPerSecond = 60;
     public const string DefaultKey = "rules";
     public const int DefaultOrder = 50;
+    /// <summary>
+    /// How many times in a row handlers may cause further events from one change before the kit
+    /// gives up with an <see cref="InvalidOperationException"/>. The kit's state stays consistent;
+    /// the events not yet delivered are dropped.
+    /// </summary>
+    public const int MaxCascade = 64;
 
     private readonly Simulation? _sim;
     private readonly ulong _firstSeed;
@@ -72,8 +78,20 @@ public sealed class RulesKit
         try
         {
             // If a handler throws, what was not yet delivered stays noted for the next operation.
+            // Events caused by handlers form the next wave. Handlers that keep setting each other
+            // off (remove on depletion, apply again on removal) would go on for ever: stop them.
+            int wave = 0, left = _pending.Count;
             while (_pending.TryDequeue(out var e))
             {
+                if (left-- == 0)
+                {
+                    left = _pending.Count; // this event and all behind it were caused by the last wave
+                    if (++wave > MaxCascade)
+                    {
+                        _pending.Clear();
+                        throw new InvalidOperationException($"Event handlers of the rules kit keep setting each other off (more than {MaxCascade} waves from one change)");
+                    }
+                }
                 if (e.Kind >= Ev.Applied) Effects.Raise(e);
                 else Stats.Raise(e);
             }
@@ -115,10 +133,9 @@ public sealed class RulesKit
     public RulesKit(Simulation sim, ulong seed = 0, string key = DefaultKey, int order = DefaultOrder) : this(sim.World, seed, key)
     {
         _sim = sim;
-        sim.AddSystem(key, StepPhase.AfterAgents, order, info =>
-        {
-            if (info.TimeAdvances) Advance();
-        });
+        // Elapsed is 1 on an ordinary tick, 0 while a player thinks, and a whole world step while
+        // the world settles between rounds: the rules clock is the simulation's own time.
+        sim.AddSystem(key, StepPhase.AfterAgents, order, info => Advance(info.Elapsed));
         sim.TurnEnded += agent => Effects.EndTurn(RuleOwner.Agent(agent.Id));
         sim.RoundStarted += round =>
         {

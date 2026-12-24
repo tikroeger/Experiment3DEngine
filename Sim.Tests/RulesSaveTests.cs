@@ -337,6 +337,54 @@ public class RulesSaveTests
         Assert.False(resumedKit.Effects.Has(RuleOwner.Game, "fever")); // two rounds, and one stand-in turn back in real time
     }
 
+    [Fact]
+    public void ASaveTakenInsideAnyEventHandlerLoadsAndSavesTheSameBytesAgain()
+    {
+        var sim = Flat();
+        var kit = new RulesKit(sim, seed: 99);
+        NewGame(kit);
+        var seen = new Dictionary<string, int>();
+        void Autosave(string from)
+        {
+            seen[from] = seen.GetValueOrDefault(from) + 1;
+            if (seen[from] > 40) return; // enough of each kind
+            byte[] file = Saved(sim.World);
+            var world = new World(MaterialTable.CreateDefault());
+            var other = new RulesKit(world);
+            WorldSerializer.LoadInto(world, new MemoryStream(file));
+            Assert.Equal(RulesBlock(sim.World), RulesBlock(world));
+            other.Advance(5); // and it runs
+        }
+        kit.Stats.Changed += (_, _, _) => Autosave("Changed");
+        kit.Stats.ValueChanged += (_, _, _) => Autosave("ValueChanged");
+        kit.Stats.Depleted += _ => Autosave("Depleted");
+        kit.Stats.Restored += _ => Autosave("Restored");
+        kit.Stats.Filled += _ => Autosave("Filled");
+        kit.Stats.ThresholdCrossed += (_, _, _) => Autosave("ThresholdCrossed");
+        kit.Effects.Applied += (_, _) => Autosave("Applied");
+        kit.Effects.Expired += (_, _) => Autosave("Expired");
+        kit.Effects.Ticked += _ => Autosave("Ticked");
+        foreach (var deck in kit.Chance.Decks)
+        {
+            deck.Drawn += (_, _) => Autosave("Drawn");
+            deck.Reshuffled += _ => Autosave("Reshuffled");
+        }
+        Run(sim, kit, 0, 6000, new List<string>());
+        // Things the script does not do by itself: a capacity falling under the content, an effect on its last pulse.
+        var hp = kit.Stats.Get(Foe, "hp");
+        kit.Stats.Set(hp, hp.Value);
+        kit.Stats.SetBase(hp, 2 * One);
+        kit.Stats.Change(hp, -5 * One);
+        kit.Stats.Change(hp, 1);
+        kit.Effects.Remove(Hero, "poison");
+        kit.Effects.Apply(Hero, "poison");
+        kit.Advance(7 * 60);
+        var events = kit.Chance.Deck("events"); // run it dry twice, so that a draw shuffles the discards back in
+        for (int i = 0; i < 2 * events.Count + 2; i++) events.Discard(events.Draw()!);
+        Assert.Equal("Applied Changed Depleted Drawn Expired Filled Reshuffled Restored ThresholdCrossed Ticked ValueChanged", string.Join(" ", seen.Keys.Order()));
+        Assert.All(seen, kind => Assert.True(kind.Value >= 1, kind.Key));
+    }
+
     // ---- damaged blocks ----
 
     private static (Simulation Sim, RulesKit Kit) Busy(int ticks)

@@ -95,9 +95,10 @@ public sealed class EffectInstance
 /// <summary>
 /// Timed effects and conditions on owners.
 ///
-/// <b>Time.</b> A duration in ticks runs on the rules clock: every tick in real time, and in
-/// turn-based mode only the ticks during which somebody acts (plus the settling time between
-/// rounds), exactly as the world does, so thinking time never burns an effect down. A duration in
+/// <b>Time.</b> A duration in ticks runs on the rules clock, which on a simulation is the
+/// simulation's time: every tick in real time; in turn-based mode the ticks during which
+/// somebody acts and the time the world settles between rounds, but never the time a player
+/// spends thinking. A duration in
 /// turns counts the owner's turns: for an agent, each time its turn ends; for anything else, each
 /// time a round ends. So "2 turns", applied during a turn, lasts through the end of that turn
 /// and of the next. In real time there are no turns, so every <see cref="RulesKit.TurnTicks"/>

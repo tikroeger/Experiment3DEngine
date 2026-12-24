@@ -230,7 +230,7 @@ public class RulesStatsTests
         kit.Advance(120);
         Assert.Equal(new[] { "other", "smoke" }, kit.Stats.All.Select(s => s.Name));
         Assert.Equal(120, other.Current);
-        Assert.Equal(61, kit.Stats.Get(Hero, "smoke").Current); // ticked from the very tick it appeared in (60 to 120)
+        Assert.Equal(60, kit.Stats.Get(Hero, "smoke").Current); // the handler ran when tick 60 was complete; 61 to 120
         Assert.False(fuse.Exists);
     }
 }

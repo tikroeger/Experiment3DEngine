@@ -165,7 +165,7 @@ public class RulesEffectsTests
         var ann = sim.Spawn("ann", new(2, 1, 2));
         var bob = sim.Spawn("bob", new(6, 1, 6));
         var stamina = kit.Stats.DefinePool(RuleOwner.Of(ann), "stamina", 100 * One, start: 0, ratePerSecond: 1 * One);
-        kit.Effects.Define(new EffectDef { Name = "chill", Duration = Duration.Seconds(2) });
+        kit.Effects.Define(new EffectDef { Name = "chill", Duration = Duration.Seconds(20) });
         kit.Effects.Define(new EffectDef { Name = "dazed", Duration = Duration.Turns(2) });
         kit.Effects.Define(new EffectDef { Name = "omen", Duration = Duration.Turns(2) });
 
@@ -183,7 +183,7 @@ public class RulesEffectsTests
         for (int i = 0; i < 1000; i++) sim.Step();
         Assert.Equal(60, kit.Ticks);
         Assert.Equal(1 * One, stamina.Current);
-        Assert.Equal(120, chill.Remaining);
+        Assert.Equal(1200, chill.Remaining);
         Assert.Equal(2, dazed.Remaining);
 
         // Acting: the clock runs for exactly as long as the walk takes.
@@ -192,7 +192,7 @@ public class RulesEffectsTests
         while (sim.ActionInProgress) { sim.Step(); acted++; }
         Assert.True(acted > 10);
         Assert.Equal(60 + acted, kit.Ticks);
-        Assert.Equal(120 - acted, chill.Remaining);
+        Assert.Equal(1200 - acted, chill.Remaining);
         Assert.Equal(2, dazed.Remaining);
 
         sim.EndTurn(); // ann's first turn ends
@@ -210,6 +210,41 @@ public class RulesEffectsTests
         Assert.False(bobDazed.Active);
         Assert.False(omen.Active);
         Assert.True(chill.Active); // seconds do not care about turns
+        // Two rounds ended; the world settled for a second after each, and that time counts.
+        Assert.Equal(1200 - acted - 2 * sim.RoundSettleSteps * Simulation.MaterialInterval, chill.Remaining);
+    }
+
+    [Fact]
+    public void TheRulesClockIsTheSimulationsTimeThroughRealTimeTurnsAndSettling()
+    {
+        var sim = Flat();
+        var kit = new RulesKit(sim);
+        var ann = sim.Spawn("ann", new(2, 1, 2));
+        var bob = sim.Spawn("bob", new(6, 1, 6));
+        var sand = kit.Stats.DefinePool(RuleOwner.Game, "sand", 1_000_000, start: 0, ratePerSecond: 60); // one a tick
+        for (int i = 0; i < 100; i++) sim.Step();
+        Assert.Equal(sim.Time, kit.Ticks);
+
+        sim.EnterTurnMode();
+        for (int round = 0; round < 4; round++)
+        {
+            for (int i = 0; i < 77; i++) sim.Step(); // thinking
+            Assert.True(sim.OrderMove(ann, new(round % 2 == 0 ? 4 : 2, 1, 2)));
+            while (sim.ActionInProgress) sim.Step();
+            Assert.Equal(sim.Time, kit.Ticks);
+            sim.EndTurn();
+            Assert.True(sim.OrderMove(bob, new(6, 1, round % 2 == 0 ? 8 : 6)));
+            while (sim.ActionInProgress) sim.Step();
+            sim.EndTurn(); // the round ends and the world settles
+            Assert.Equal(sim.Time, kit.Ticks);
+        }
+        sim.LeaveTurnMode();
+        for (int i = 0; i < 100; i++) sim.Step();
+        Assert.Equal(sim.Time, kit.Ticks);
+        Assert.Equal(sim.Time, sand.Current);
+        Assert.True(sim.Time > 200 + 4 * sim.RoundSettleSteps * Simulation.MaterialInterval);
+        // Steps count the thinking and not the settling; time counts the settling and not the thinking.
+        Assert.Equal(sim.Time - 4 * sim.RoundSettleSteps * Simulation.MaterialInterval + 4 * 77, sim.Tick);
     }
 
     [Fact]
