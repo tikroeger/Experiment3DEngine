@@ -27,6 +27,7 @@ public sealed class CornerHouse : SnowLevel
     public override Int3 Fireplace => new(HouseX1, 1, 25);
     public override Int3 BusStop => new(20, 1, RoadZ1);
     public override Int3 Letterbox => new(40, 1, 6);
+    public override Area? KioskFront => new Area(KioskX0, KioskZ0, KioskX1, KioskZ0);
     public override Int3 Centre => new(30, 1, 14);
     /// <summary>On the side street, in front of the side gate.</summary>
     public static readonly Int3 SideStreet = new(SideX0, 1, SideDoorZ);
