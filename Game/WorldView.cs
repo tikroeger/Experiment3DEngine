@@ -36,7 +36,15 @@ public partial class WorldView : Node3D
     private World _world = null!;
     private MeshTracker _tracker = null!;
     private double _time;
-    private bool _first = true, _cutChanged;
+    private bool _first = true, _cutChanged, _cutJustChanged;
+
+    /// <summary>For measuring: the chunks rebuilt in the last frame, and the time that and finding them took.</summary>
+    public int LastRebuilt { get; private set; }
+    public double LastFrameMs { get; private set; }
+    /// <summary>Was that because the cutaway had changed, and was it the first frame of it?</summary>
+    public bool LastRecut { get; private set; }
+    public bool LastRecutBegan { get; private set; }
+    private double _recutMs;
 
     /// <summary>What is hidden at the moment. Pass it to <see cref="GridRaycast"/> so that clicks hit what is drawn.</summary>
     public Cutaway Cut { get; private set; } = Cutaway.None;
@@ -71,8 +79,27 @@ public partial class WorldView : Node3D
     /// <summary>Changes what is hidden. Cheap to call every frame: only a different cut rebuilds anything.</summary>
     public void SetCut(Cutaway cut)
     {
-        if (_tracker.Recut(Cut, cut)) _cutChanged = true;
+        if (cut == Cut) return;
+        long start = Stopwatch.GetTimestamp();
+        if (_tracker.Recut(Cut, cut)) _cutChanged = _cutJustChanged = true;
         Cut = cut;
+        _recutMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// Leave the outer walls at the back of an opened building standing, as seen by the current camera, and lower only
+    /// those that would hide something. False lowers all of them.
+    /// </summary>
+    public bool WallsByView { get; set; } = true;
+
+    private ViewSide _side = ViewSide.Any;
+
+    /// <summary>From where the current camera looks, see <see cref="ViewSides.Follow"/>.</summary>
+    private ViewSide Side()
+    {
+        if (GetViewport().GetCamera3D() is not { } camera) return ViewSide.Any;
+        var back = camera.GlobalBasis.Z;
+        return _side = _side.Follow(back.X, back.Z);
     }
 
     // The building around the character, remembered because finding it means walking through all its cells.
@@ -80,13 +107,15 @@ public partial class WorldView : Node3D
 
     /// <summary>
     /// Opens the building someone standing in <paramref name="cell"/> is in, see <see cref="Cutaway.Around"/>.
-    /// Cheap to call every frame: the building is only looked at again when the cell or any structure changes.
+    /// Cheap to call every frame: the building is only looked at again when the cell or any structure changes, and its
+    /// walls are only redrawn when the camera has turned past an axis.
     /// </summary>
+    /// <param name="lowWalls">Lower the walls that hide something, see <see cref="WallsByView"/>; false leaves all of them up.</param>
     /// <returns>The box around the open building and its floor, for <see cref="LookRig.Indoors"/>.</returns>
     public WallCut OpenBuildingAround(Int3 cell, bool lowWalls = true)
     {
         if (_opened is not { } opened || opened.Cell != cell) _opened = opened = (cell, Cutaway.Around(_world, cell));
-        SetCut(lowWalls ? opened.Cut : opened.Cut with { WallY = int.MaxValue });
+        SetCut(!lowWalls ? opened.Cut with { WallY = int.MaxValue } : WallsByView ? opened.Cut with { Side = Side() } : opened.Cut);
         return opened.Cut.Walls;
     }
 
@@ -106,13 +135,23 @@ public partial class WorldView : Node3D
 
     public override void _Process(double delta)
     {
+        long start = Stopwatch.GetTimestamp();
+        (LastRecut, LastRecutBegan, _cutJustChanged) = (_cutChanged, _cutJustChanged, false);
+        LastRebuilt = Work(delta);
+        LastFrameMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds + _recutMs;
+        _recutMs = 0;
+    }
+
+    /// <summary>Rebuilds what the budget allows and returns how many chunks that were.</summary>
+    private int Work(double delta)
+    {
         _time += delta;
         foreach (var (cc, kind) in _tracker.Take())
         {
             Request(cc, kind);
             if ((kind & DirtyKind.Structure) != 0) _opened = null;
         }
-        if (_pending.Count == 0) return;
+        if (_pending.Count == 0) return 0;
 
         var focus = Focus();
         _order.Clear();
@@ -133,6 +172,7 @@ public partial class WorldView : Node3D
             Rebuild(_order[done++].Chunk);
         _first = false;
         if (done == _order.Count) _cutChanged = false;
+        return done;
     }
 
     /// <summary>The point the player is looking at.</summary>
