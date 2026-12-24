@@ -240,4 +240,20 @@ public class FallTests
             Assert.Equal(material == "wood" ? "b" : "a", stage.CurrentStop);
         }
     }
+
+    [Fact]
+    public void AHandlerThatThrowsBetweenTwoRoundsLeavesTheTurnsWhole()
+    {
+        var sim = TwoFloors();
+        var a = sim.Spawn("a", new(5, 6, 5));
+        sim.EnterTurnMode();
+        bool thrown = false;
+        sim.Falls.Started += _ => { if (!thrown) { thrown = true; throw new NotSupportedException(); } };
+        sim.World.SetSolid(new(5, 5, 5), MaterialTable.Air);
+        Assert.Throws<NotSupportedException>(() => sim.EndTurn());
+        sim.EndTurn();
+        Load(Save(sim));
+        Assert.Same(a, sim.ActiveAgent);
+        Assert.Equal(2, sim.Round);
+    }
 }

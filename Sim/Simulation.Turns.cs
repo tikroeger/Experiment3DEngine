@@ -211,7 +211,8 @@ public sealed partial class Simulation
             if (session != _session) return; // a handler left turn-based mode
         }
 
-        _turnIndex++;
+        // Already past the last one if a handler threw while the world settled: then that is done over.
+        if (_turnIndex < _order.Count) _turnIndex++;
         if (_turnIndex >= _order.Count)
         {
             if (!Settle(session)) return;
