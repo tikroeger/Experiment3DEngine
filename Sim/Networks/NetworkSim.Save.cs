@@ -527,7 +527,7 @@ public sealed partial class NetworkSim
         for (int n = 0; n < s.Nets.Length; n++)
         {
             Net? net = null;
-            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0) 
+            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0)
             {
                 ushort kind = (ushort)kindMap[netKind[n]];
                 net = new Net { Id = n, Kind = kind, Fluid = Catalog.SubstanceOf(kind), Spins = Catalog.Kinds[kind].RatedSpeed > 0 };
@@ -539,10 +539,8 @@ public sealed partial class NetworkSim
                 // (where the save says what it carried; the first layout did not).
                 dropped.Add(n);
                 string medium = s.KindMedia[netKind[n]];
-                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n]);
-                if (more != null)
-                    foreach (var (id, heat, _, _) in more.Nets)
-                        if (id == n) _vented += heat;
+                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n] / Math.Max((byte)1, more?.Of(n).Mass ?? 1));
+                _vented += more?.Of(n).Heat ?? 0;
             }
             _nets.Add(net);
             if (net != null) _netCount++;

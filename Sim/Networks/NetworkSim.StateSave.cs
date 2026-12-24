@@ -35,6 +35,20 @@ public sealed partial class NetworkSim
         public (int Id, int Gauge, int Node, int Target, int Band, bool Above, bool Enabled)[] Controls = Array.Empty<(int, int, int, int, int, bool, bool)>();
         public (News News, string Kind)[] News = Array.Empty<(News, string)>();
 
+        /// <summary>What it says of a network; nothing if it does not name it. (They are in ascending order.)</summary>
+        public (long Heat, byte Flags, byte Mass) Of(int net)
+        {
+            int low = 0, high = Nets.Length - 1;
+            while (low <= high)
+            {
+                int middle = (low + high) / 2;
+                if (Nets[middle].Net == net) return (Nets[middle].Heat, Nets[middle].Flags, Nets[middle].Mass);
+                if (Nets[middle].Net < net) low = middle + 1;
+                else high = middle - 1;
+            }
+            return default;
+        }
+
         public bool IsEmpty => (Fired | Brought | Worked | Room | Vented) == 0 && NextControl == 0
             && Nets.Length + Wear.Length + Nodes.Length + Gauges.Length + Controls.Length + News.Length == 0;
     }
@@ -221,8 +235,7 @@ public sealed partial class NetworkSim
     /// <summary>The content of a network as the catalog has its kind now: a mass with heat, or only an amount.</summary>
     private void ResolveContent(Net net, long saved, SavedMore? more)
     {
-        int at = more == null ? -1 : Array.BinarySearch(more.Nets.Select(n => n.Net).ToArray(), net.Id);
-        var (_, heat, flags, mass) = at >= 0 ? more!.Nets[at] : default;
+        var (heat, flags, mass) = more?.Of(net.Id) ?? default;
         net.Creaks = (flags & CreaksFlag) != 0;
         net.Frozen = (flags & FrozenFlag) != 0;
         net.Content = saved;

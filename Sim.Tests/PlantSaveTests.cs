@@ -180,6 +180,11 @@ public class PlantSaveTests
         plain.AddKind(new NetworkKindDef("water_pipe", "water") { VolumePerCell = 40 });
         plain.AddKind(new NetworkKindDef("steam_pipe", "steam") { VolumePerCell = 40 });
         Assert.Equal(30, Read(Bytes(net), plain).Held("water"));
+        // Without the kinds they are spilled, as the amounts they were, and the heat with them.
+        var none = Read(Bytes(net), new NetworkCatalog());
+        Assert.Equal((2, 30L, 0L), (none.SegmentsDroppedOnRead, none.Ledger("water").Spilled, none.HeatBooks.Held));
+        b = none.HeatBooks;
+        Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
     }
 
     [Fact]
