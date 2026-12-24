@@ -875,7 +875,8 @@ Two systems of the step, `Simulation.Fire` (`Sim/Fire/`) and `Simulation.Ice` (`
 - shines from its bearer through the one path of all lamps (section 10, `LightOf`), so a guard with a torch costs what a guard with a lamp costs. For as long as it burns such a thing is a lamp wherever it is, also when put down; `Fire.Lights` leaves it out and `Simulation.Shines` answers for it;
 - heats nothing, is not put out by cold, and lights nothing by itself, so nobody sets a house on fire by walking past a curtain. `Fire.IgniteWith(torch, target or cell)` holds it to something when the game says so; whether that is in reach is the game's rule. `Fire.Ignite(torch)` lights the torch. The one exception is gas that burns;
 - does not count as a flame its bearer or anybody else stands in;
-- goes out in water, snow or sand up to the bearer's head, in a fireproof area, in a container, and by `Extinguish`, after which it may be lit again at once.
+- goes out in water, snow or sand up to the bearer's head, in a fireproof area, in a container, and by `Extinguish`, after which it may be lit again at once;
+- waits while its bearer is taken out: no light, no fuel used, no gas lit, and neither `IsBurning` nor `Fires` knows of it. It goes on when the bearer is back, or when it is given to somebody else or put down. (In a bag it is out in any case, whoever carries the bag.)
 
 Put down, it burns like anything else and lights what it touches, unless its flame is `Guarded` (behind glass). `Flammability.Torch` and `Flammability.Lantern` are ready-made. `LightsGas = false` makes a lamp that is safe in a mine.
 

@@ -125,8 +125,10 @@ public sealed partial class FireSim
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
 
-    /// <summary>Where the agent with an id is; null if there is none.</summary>
+    /// <summary>Where the agent with an id is; null if there is none, or it is taken out.</summary>
     internal Func<int, Int3?>? BearerCell;
+    /// <summary>Is there an agent with this id that is taken out?</summary>
+    internal Func<int, bool>? BearerAway;
 
     /// <summary>Told when something that shines as a lamp while it burns (<see cref="EntityDef.BurnsInHand"/>) has begun or ceased to burn.</summary>
     internal Action<Entity>? LampChanged;
@@ -168,7 +170,7 @@ public sealed partial class FireSim
         }
     }
 
-    /// <summary>Number of fires. (Something burning that was just taken away counts until the next step.)</summary>
+    /// <summary>Number of fires. (Something burning that was just taken away counts until the next step, and a torch for as long as its bearer is taken out.)</summary>
     public int BurningCount => _flames.Count;
     /// <summary>Fires, hot cells and wet things that the next step will look at; 0 means there is nothing to do.</summary>
     public int AwakeCount => _flames.Count + _hot.Count + _damp.Count + _doused.Count + _due.Count;
@@ -277,6 +279,11 @@ public sealed partial class FireSim
 
     private static bool IsHeld(Entity? entity) => entity is { Placement: EntityPlacement.Held };
 
+    /// <summary>Burns in the hand of somebody who is taken out: it is not there, uses no fuel, and goes on when its bearer is back or somebody else has it.</summary>
+    private bool IsPaused(FireTarget t) =>
+        t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Placement: EntityPlacement.Held, Removing: false, Def.BurnsInHand: true } e
+        && BearerAway?.Invoke(e.HolderId) == true;
+
     /// <summary>Where it is: for what somebody carries, the cell the bearer stands in.</summary>
     private Int3 PlaceOf(FireTarget t, Entity? entity)
     {
@@ -288,7 +295,7 @@ public sealed partial class FireSim
 
     // ---- asking ----
 
-    /// <summary>Is this burning?</summary>
+    /// <summary>Is this burning? Not what somebody holds who is taken out: that goes on when they are back.</summary>
     public bool IsBurning(FireTarget target) => FireAt(target) != null;
     public bool IsBurning(Entity entity) => FireAt(FireTarget.Of(entity)) != null;
 
@@ -332,6 +339,7 @@ public sealed partial class FireSim
     {
         if (target.Part == FirePart.Fill) return 0;
         if (FireAt(target) is { } info) return info.Burnt;
+        if (IsPaused(target) && _flames.TryGetValue(target, out var paused)) return paused.Burnt;
         return _scorched.TryGetValue(target, out var s) && Resolve(target, out _, out ushort mat, out _, out _) && mat == s.Mat ? s.Burnt : 0;
     }
 
@@ -490,7 +498,7 @@ public sealed partial class FireSim
     /// <summary>Puts one fire out, as water would: it is cooled and does not catch fire again for <see cref="DampSteps"/> steps. False if it does not burn.</summary>
     public bool Extinguish(FireTarget target)
     {
-        if (!IsBurning(target)) return false;
+        if (!IsBurning(target) && !(_flames.ContainsKey(target) && IsPaused(target))) return false;
         int generation = _generation;
         _world.BeginChange();
         try { End(target, FireEnd.Command); }
@@ -616,7 +624,7 @@ public sealed partial class FireSim
 
     private void StepFlame(FireTarget t)
     {
-        if (!_flames.TryGetValue(t, out var f)) return;
+        if (!_flames.TryGetValue(t, out var f) || IsPaused(t)) return;
         if (!Resolve(t, out var burn, out ushort mat, out int units, out var entity) || mat != f.Mat)
         {
             End(t, FireEnd.Removed);
