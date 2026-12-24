@@ -378,6 +378,7 @@ public sealed partial class FireView : Node3D
         var corner = new Vector3(c.X, c.Y, c.Z);
         // Inside a fire flames stay hot up to their ends; only at its upper edge do they cool to tips.
         float goesOn = Math.Min(_crowd.GetValueOrDefault(c + Int3.Up), 1);
+        float ceiling = Ceiling(info.Target.Part == FirePart.Block ? c + Int3.Up : c);
         int n = 0;
         switch (info.Target.Part)
         {
@@ -467,7 +468,7 @@ public sealed partial class FireView : Node3D
         {
             for (int i = 0; i < 2; i++, n += 3)
                 Add(Scrap, middle + half * (Random(seed, n) * 2 - 1), 0.85f + 0.4f * Random(seed, n + 1), 0.45f * scale);
-            if (Random(seed, 999) < look.Sparks) Add(Spark, middle, 1, 1);
+            if (Random(seed, 999) < look.Sparks && ceiling == float.MaxValue) Add(Spark, middle, 1, 1);
         }
 
         void PlaceOn(Entity e)
@@ -510,6 +511,8 @@ public sealed partial class FireView : Node3D
         {
             if (_buffer.Length < (_count + 1) * Floats) Array.Resize(ref _buffer, Math.Max(256 * Floats, _buffer.Length * 2));
             float w = kind == Spark ? 0.075f : look.Width * width, h = kind == Spark ? 2.6f : look.Height * height * Swell(at);
+            // Tongues sway up to a sixth higher, scraps fly up to a third higher.
+            if (kind != Spark) h = Math.Min(h, Math.Max(ceiling - at.Y, 0.3f) / (kind == Tongue ? 1.2f : 1.5f));
             var into = _buffer.AsSpan(_count * Floats, Floats);
             into.Clear();
             into[0] = into[10] = w;
@@ -522,6 +525,19 @@ public sealed partial class FireView : Node3D
             (_low, _high) = _count == 0 ? (at, at) : (_low.Min(at), _high.Max(at));
             _count++;
         }
+    }
+
+    /// <summary>Where the next floor or block above is, so that no flame comes out on top of it. Only three cells up; what the cutaway hides does not count.</summary>
+    private float Ceiling(Int3 c)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var above = c + Int3.Up;
+            if (_cut.IsHidden(above)) break;
+            if (_world.GetFace(above, Axis.Y) != MaterialTable.Air || _world.IsFullSolid(above)) return above.Y;
+            c = above;
+        }
+        return float.MaxValue;
     }
 
     /// <summary>

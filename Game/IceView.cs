@@ -48,7 +48,7 @@ public sealed partial class IceView : Node3D
     /// <summary>Snow this deep, in 1/255 m, hides the ice below it.</summary>
     private const int HiddenBy = 12;
     /// <summary>Kinds of surface, as the shader knows them.</summary>
-    private const uint Lid = 64, Sheet = 128, Solid = 191, Bank = 255;
+    private const uint Lid = 64, Sheet = 128, Solid = 191, Rock = 240, Bank = 255;
 
     private static Shader? _code, _shardCode;
     private static readonly StringName PCracks = "crack_at", PShow = "crack_show", PCount = "crack_count", PAge = "age";
@@ -338,7 +338,7 @@ public sealed partial class IceView : Node3D
             if (!_lids.TryGetValue(n, out lid) || lid.Units <= thickest) continue;
             (thickest, best) = (lid.Units, n);
         }
-        return thickest == 0 ? 0 : Value(thickest, ChunkMesher.FillTop(_world.GetFill(best).Amt, IsSlab(best)), Free(best + Int3.Up), Bank);
+        return thickest == 0 ? 0 : Value(thickest, ChunkMesher.FillTop(_world.GetFill(best).Amt, IsSlab(best)), Free(best + Int3.Up), _world.IsFullSolid(c) ? Rock : Bank);
 
         static uint Value(int units, float height, float free, uint kind) =>
             (uint)Math.Clamp(units, 1, 255) | (uint)(Math.Clamp(height, 0, 1) * 255 + 0.5f) << 8 | (uint)(free * 255 + 0.5f) << 16 | kind << 24;

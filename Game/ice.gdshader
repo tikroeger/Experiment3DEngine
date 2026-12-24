@@ -10,7 +10,8 @@ const int PAD = 2, SIDE = 20;
 uniform sampler2D depth : hint_depth_texture, filter_nearest;
 uniform sampler2D normals : hint_normal_roughness_texture, filter_nearest;
 // A texel per cell, for the surface that lies in it. r: thickness in 1/255 m; g: height of the surface in the cell;
-// b: how much of it is free of snow; a: 1/4 lid, 2/4 sheet, 3/4 a fill of ice, 1 the bank beside a lid.
+// b: how much of it is free of snow; a: 1/4 lid, 2/4 sheet, 3/4 a fill of ice, 1 the bank beside a lid,
+// a little less if that is a block: the ice runs on inside it, but never over its top.
 uniform sampler2D ice : filter_nearest, repeat_disable;
 uniform ivec3 chunk;
 
@@ -104,7 +105,7 @@ void fragment() {
 	vec4 own = texel(c);
 	int kind = int(own.a * 4.0 + 0.5);
 	bool solid = kind == 3;
-	if (!solid && up.y < 0.6) discard;
+	if (!solid && up.y < 0.6 || kind == 4 && own.a < 0.97) discard;
 
 	// The edge wanders a little, so that it does not run along the cells.
 	vec2 warp = vec2(noise(at.xz * 2.3), noise(at.xz * 2.3 + 19.0)) - 0.5;
