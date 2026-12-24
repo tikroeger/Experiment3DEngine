@@ -1,0 +1,12 @@
+level 1
+name "Garden shed"
+size 3 3 3
+
+// Three by three cells, two high, with a flat roof. No door: it is scenery.
+
+legend
+r = floor roof
+end
+
+wall wood 0,0,0..2,1,2 around
+box r 0,2,0..2,2,2

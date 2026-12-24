@@ -1,0 +1,85 @@
+level 1
+name "The small house"
+size 56 8 30
+origin 0,-1,0
+ambient -5
+set lastday=14 next=snow-corner-house
+
+// The first level of the snow game: a small house in a fenced yard, a garden
+// path to the gate, a pavement, and the road with the bus stop. A neighbour
+// lives next door. The same world as SnowDay/SmallHouse.cs builds in code.
+
+material road kind=solid color=0.25,0.26,0.29
+material paving kind=solid color=0.6,0.58,0.55
+material fence kind=solid color=0.8,0.7,0.52
+
+legend
+# = solid stone
+g = solid grass
+a = solid road
+p = solid paving
+w = solid wood
+r = floor roof
+C = solid stone floor roof
+end
+
+// Ground, road, pavement, the two garden paths.
+box # 0,-1,0..55,-1,29
+box g 0,0,0..55,0,29
+box a 0,0,1..55,0,4
+box p 0,0,5..55,0,5
+box p 16,0,6..17,0,13
+box p 44,0,6..45,0,10
+
+// Two fenced yards, each with a gate two cells wide onto the pavement.
+wall fence 3,1,7..31,1,27 around
+wall none 16,1,7..17,1,7 n
+wall fence 36,1,7..53,1,27 around
+wall none 44,1,7..45,1,7 n
+
+// Dad's house: brick, one storey, flat roof.
+box w 12,0,14..21,0,21
+wall brick 12,1,14..21,3,21 around
+box r 12,4,14..21,4,21
+wall none 16,1,14..16,2,14 n       // front door
+wall none 13,2,14 n                // windows
+wall none 19,2,14 n
+wall none 12,2,17 w
+wall none 15,2,21 s
+
+// Fireplace with a chimney through the roof.
+box # 21,1,18..21,3,18
+box C 21,4,18
+box # 21,5,18
+
+// The house next door, of wood. Its door stands open.
+box w 40,0,11..49,0,18
+wall wood 40,1,11..49,3,18 around
+box r 40,4,11..49,4,18
+wall none 44,1,11..44,2,11 n
+wall none 42,2,11 n
+wall none 47,2,11 n
+
+stamp shed 26,1,22
+
+// ---- what the game needs to know about the place ----
+
+zone house 12,1,14..21,3,21 tags=indoors
+zone busstop 24,1,4..26,1,5 tags=goal
+zone road.main 0,1,1..55,1,4 tags=street ridge=@ridge.main plough=0
+zone ridge.main 0,1,5..55,1,5 tags=ridge
+zone job.post 34,1,5..35,1,5 tags=job client="Post office" task="dig out the letterbox" pay=20
+zone job.lindqvist 44,1,5..44,1,10 tags=job client="Mrs Lindqvist" task="clear the path next door" pay=45
+
+marker bed 14,1,19
+marker frontdoor 16,1,14 facing=n
+marker fireplace 21,1,18
+marker busstop 25,1,4
+marker letterbox 34,1,6
+marker centre 18,1,12
+marker lindqvist.home 44,1,11
+marker lindqvist.shelter 44,1,14
+
+route lindqvist.stroll 34,1,4:s 44,1,9:n wait=6,20
+
+object neighbour 44,1,11 name="Mrs Lindqvist" home=@lindqvist.home shelter=@lindqvist.shelter stroll=@lindqvist.stroll job=@job.lindqvist

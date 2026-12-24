@@ -469,6 +469,133 @@ Measured at 128 × 128 × 32 (`Sim.Bench`, release build): a step with nothing e
 
 Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damage` with `Heat`); damaged variants of a material (cracked brick); blasts moving fill, hurting agents or being stopped by shut doors (the reached cells are handed to the game); agents and entities being hurt or carried down by a collapse (agents are left where they stood and re-plan; events tell the game); fill resting on a collapsing piece is not counted as load; a cap on the size of one support pass (collapses are capped, the search is not); work orders that carry material to blueprints.
 
+**Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are saved with the world (section 19).
+
+## 21. Levels as text
+
+A level is a text file (`Levels/*.level`), read by `LevelReader` into a `Level` and written by `LevelWriter` (`Sim/Levels/`). It replaces writing levels as C# for anything that is data. `Levels/` holds the demo world, both snow levels and the heist's museum; tests check that each loads into exactly the world the C# code builds, cell for cell.
+
+**Why a format of its own and not JSON.** The bulk of a level is a picture: which cell holds what, floor by floor. In JSON that is arrays of quoted strings with no comments, and a thin wall, which lies *between* two cells, has no natural place at all. The format is line-oriented text: one statement per line, `//` comments, and drawn grids for the floors. It diffs line by line, an added window is a one-character change, and a reviewer sees the floor plan.
+
+**What a level holds.** A `Level` is a `World` plus its bounds, a name, free `Settings`, and a list of `Objects`. Zones, markers and routes are in the world (`World.Zones`, `World.Markers`, `World.Routes`). The text describes structure, fill, thin walls and floors, the ambient temperature and materials. Gas, temperatures, heat sources, agents and entities' later state belong to a save, not to a level.
+
+### An example
+
+```level
+level 1
+name "Guard hut"
+size 7 4 6                  // cells along x, y (up), z
+origin 0,0,0                // the lowest cell; default 0,0,0
+ambient -5                  // °C
+set look=night music="low strings"
+material glass kind=solid color=0.7,0.85,0.9
+
+legend
+# = solid stone
+w = solid wood
+s = solid wood slab
+f = floor wood              // a thin floor on the bottom face of the cell
+r = floor roof
+~ = fill snow 120           // fill: material and amount 1..255
+- | = wall brick            // a wall takes two symbols: running along x, and between two cells of a row
+^ ; = wall glass
+end
+
+box # 0,0,0..6,0,5          // the ground: one symbol into every cell of a box
+
+// The hut, drawn at chest height. Rows are z, columns are x, north (−z) is up.
+// Cells sit at odd positions; the characters between and around them are the
+// walls on their edges. The gap in the east wall is the doorway.
+plan 1 at 1,1
++-+-+-+
+|w . .|
++     +
+;. . .
++     +
+|. . .|
++-+^+-+
+end
+
+// One level up there are no openings, so say it in words instead.
+wall brick 1,2,1..3,2,3 around
+box r 1,3,1..3,3,3          // the roof
+stairs wood 5,1,1 s 2       // two half-metre steps, climbing south
+fill snow 1 at 4,4          // exact amounts where a drift needs them; '.' leaves a cell alone
+ 60 120 200
+  .  90 255
+end
+
+zone hut 1,1,1..3,2,3 tags=indoors,room keeper=@post
+zone yard 4,1,1..6,1,5 0,1,0..0,1,5 tags=outdoors plough=440,460
+marker post 2,1,2 facing=e shift=night
+marker gate 6,1,2
+route rounds @post 4,1,2:e @gate 5,1,5:n loop=true wait=4,0,2,6
+object door 3,1,2 face=e locked=true key=hut
+object lamp 2,2,2 face=up
+object guard 2,1,2 facing=e route=@rounds home=@post
+object chest 1,1,3 holds=key holds.1.key=hut
+```
+
+### Statements
+
+- **Header:** `level 1` (the format version) must be the first line. `size` is required and comes before anything is placed; `origin` moves the lowest cell (ground below zero: `origin 0,-1,0`). `ambient`, `name`, `set key=value …` are optional.
+- **`material`** adds a material (`kind=` and `color=` required) or changes one that exists, by name: `material sand repose=90`. Settable: `color`, `destructible`, `repose`, `wade`, `conductivity`. Phase changes (melting, boiling, soaking) are rules of a game and stay in code; a game that has them passes its own table to the reader (`LevelReadOptions.Materials`).
+- **`legend … end`** gives single characters a meaning. A cell symbol says everything about a cell at once: `solid <material> [slab]`, `fill <material> <amount>`, `floor <material>`, in any combination that can exist (no fill in a full block). `.` is always "nothing here"; a blank is always "leave as it is".
+- **`layer <y>` … `end`** is a grid of cell symbols, one character per cell, for floors without walls. `layer 1..3` draws the same grid on several levels. `at <x>,<z>` puts its corner somewhere other than the level's.
+- **`plan <y>` … `end`** is a grid with the edges drawn in: a level of W × D cells takes 2W+1 by 2D+1 characters. Odd rows hold cells at odd columns and, at even columns, the wall between two cells of the row. Even rows hold, at odd columns, the wall between a cell and the one north of it; the last row is the south side of the last cells. The corners (even row, even column) are decoration; `+` reads well. A wall symbol where a cell belongs, or the other way round, is an error that says so. A window is a wall missing at chest height, a doorway one missing two cells high.
+- **`fill <material> <y>` … `end`** is a grid of amounts 0–255 separated by blanks, for snow or water of varying depth.
+- **`box`**, **`wall`**, **`stairs`** say in words what would be tedious to draw: `wall <material|none> <box> <sides>` with sides `n e s w up down` or `around` (the outside of the box); `wall none` cuts openings. `stairs <material> <foot> <n|e|s|w> <steps>` builds half-metre steps.
+- Statements apply in order, each painting over what is there.
+- **Cells and boxes** are written `x,y,z` and `x,y,z..x,y,z`. **Sides** are `n` (−z), `e` (+x), `s` (+z), `w` (−x), `up`, `down`. **Directions** (`facing`) are `n e s w` or whole degrees clockwise from north; `Facing.ToRadians` gives the angle agents use.
+- **`zone <name> <box> … [tags=a,b] [key=value …]`**, **`marker <name> <cell> [facing=] [key=value …]`**, **`route <name> <point> … [key=value …]`** where a point is `<cell>`, `<cell>:<facing>` or `@<marker>`. Names are unique per kind.
+- **`object <type> <cell> [face=<side>] [facing=] [key=value …]`** places something the engine does not interpret. `face` is for things mounted on a wall, floor or ceiling.
+- **Data** is `key=value`, values with blanks in double quotes. A value `@name` (or `@a,@b`) is a reference to a marker, zone or route. Every reference is checked when the file has been read; one that points at nothing is an error at its line and column.
+- A grid row cannot be exactly `end`, and `=` and `"` cannot be symbols.
+
+### Errors
+
+Every mistake throws `LevelFormatException` with file, line and column, what was found and what was expected, for example `hut.level(14,11): unknown material 'brik' (materials: stone, grass, wood, …)` or `…(31,3): unknown cell symbol 'x'; the legend has: # . f w`. Positions outside the level, symbols used as the wrong kind, unclosed blocks and quotes, repeated names and keys, and stamps that do not fit are all caught.
+
+### Prefabs
+
+A prefab is a fragment that is stamped into a level, possibly turned. It is defined in the same file (`prefab <name>` … `end prefab`, with its own `size` and any of the statements above) or is a level file of its own, `<name>.level` next to the level or in `prefabs/` (`LevelReadOptions.Prefabs` for other sources).
+
+`stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [mode=merge|replace]`
+
+- The cell is the lowest corner of where the fragment ends up, after turning. `rot` is clockwise seen from above; `mirror=x` swaps east and west and is applied before the turn.
+- Everything turns together: cells, thin walls (a wall on the north side becomes one on the east side, which may belong to a different cell and axis), stairs, zones, markers with their facings, routes, and objects with their `facing` and `face`.
+- `as=west` renames what the fragment brings to `west.<name>` and rewrites the references among them, so one prefab can be stamped many times.
+- `merge` (default) writes only what the fragment holds; `replace` makes the whole box the fragment, empty cells and missing walls included (a chamber cut into rock).
+- In code: `Level.Stamp(prefab, at, new LevelTransform(quarterTurns, mirror), mode, prefix)`.
+
+### Objects become things through factories
+
+The reader hands objects over untouched. `Level.Build(factories)` gives each to the factory registered for its type (`LevelObjectFactories.Register`) and returns the ones nobody took. `LevelEntities.Spawn(level)` is the ready-made factory for the entity layer: every object whose type is an entity type is spawned — face-mounted types on the `face` side of their cell (doors and windows in the opening, lamps and switches on the side of the cell they are listed in), others in their cell turned by `facing`; `cut=true` lets a door make its own doorway; `holds=key,coin` fills a container, `holds.1.key=vault` sets state on what is inside; every other key becomes state (`locked=true key=vault`). An object that cannot be placed fails with its type, cell and line.
+
+### Zones, markers and routes
+
+They are engine concepts (`Sim/Zones.cs`), siblings of one another: named, unchanging once made, kept in sets ordered by name, with free data. `ZoneSet.At(cell, list)` and `FirstAt(cell, tag)` look only at the zones touching the cell's chunk, so asking for every agent every tick is cheap. `NamedData` reads the data (`Int`, `Ints`, `Flag`, `Ref`, `Refs`).
+
+**They are saved with the world**, in a state block `places`, for three reasons: a save is then complete without the level file it came from; games that build at run time (D, E) make and change rooms while playing; and a trigger that has fired can remove its zone and stay gone. The block belongs to the world from the moment it is made and is part of every save (a few bytes while there are no places). A file says completely which places there are: its block is checked in the first phase of loading, so one that is cut, too long, damaged or from a newer program fails the load and leaves world and places as they were, and a file without the block (from before it existed) leaves no places at all. Objects and settings are *not* saved: they are read once, when a level is set up, and what they became (entities, NPCs) is saved by its own layer.
+
+Reading a level always makes a new world. Nothing here loads a level into a world a party is already playing in.
+
+### Writing
+
+`LevelWriter.Write(level)` or `Write(world)` gives the one canonical text for a world: header, materials that differ from the standard table, a legend of what is used, then each level from the bottom as a `plan` (if it has walls) or `layer`, cropped to its content, equal neighbouring levels sharing one block. Reading that text and writing it again gives the same characters. A level that was read keeps its author's symbols, so exporting an edited level gives a small diff. With more than 48 kinds of cell (snow of every depth), fill amounts move into `fill` grids. The writer does not reproduce `box`, `wall`, `stairs`, `stamp` or comments: it writes what is there, not how it was said.
+
+Cost: a full 128 × 32 × 128 level (eight storeys of rooms, snow everywhere) is about 1 MB of text and reads in well under a second.
+
+### Authoring guide
+
+1. Start from the header and a legend; give every material you use one symbol, lower-case for blocks.
+2. Ground with `box`. Draw each storey that has openings as a `plan`; use `plan 1..3` or `wall … around` where storeys repeat, then cut doors and windows with `wall none`.
+3. Thin floors and roofs are cell symbols (`f = floor wood`) in a `layer` or `box` one level above the room's feet level plus its height.
+4. Count columns in a plan from the legend line of a neighbour: a cell at x is column 2·(x − x0) + 1.
+5. Put anything used twice into a prefab and `stamp` it.
+6. Name what the game needs — places as markers, areas as zones, paths as routes — and let objects refer to them with `@name` instead of repeating coordinates; coordinates inside free data are not turned when a prefab is.
+7. Run the tests; a mistake names its line and column.
+
 ## 22. Scenario logic: state, clock, triggers, objectives
 
 The layer between what the simulation reports and what a game's rules make of it (`Sim/Scenario/`, reached as `Simulation.Scenario`, created on first use). It is written so that the rules of a level are **data**: a JSON description that is easy to write and to review, checked as a whole when it is read. Code can build the same objects, and what code built can be written out as the same JSON (`Scenario.ToJson`).
