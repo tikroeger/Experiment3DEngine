@@ -607,7 +607,8 @@ public sealed partial class Simulation
     }
 
     /// <summary>One step of weather and of snow, sand and water settling. Ends where it is if a handler loads a file.</summary>
-    private void StepMaterials() => World.RunUntilLoaded(StepMaterialsNow);
+    private void StepMaterials() => World.RunUntilLoaded(_stepMaterials ??= StepMaterialsNow);
+    private Action? _stepMaterials; // kept, so that a step allocates nothing
 
     private void StepMaterialsNow()
     {
