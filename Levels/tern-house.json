@@ -1,0 +1,64 @@
+{
+  // The rules of the evening in Tern House. The game reports what happens (a clue understood, a wrong name, a door
+  // burst ...); what it means is decided here. "call" runs one of the game's own actions, see TideGame.Story.cs.
+  "clock": { "rate": 6, "day": 1, "time": "19:40" },
+  "flags": { "flare": false },
+  "counters": { "sea": 0, "quiet_rounds": 0, "clues": 0 },
+  "timers": [
+    { "name": "boat", "after": "3m" },
+    { "name": "boat_waits", "after": "45s" },
+    { "name": "turned", "after": "7s" }
+  ],
+  "objectives": [
+    { "name": "look", "title": "Find clues. Reading needs light" },
+    { "name": "bind", "title": "Take the right thing to the right place and name who called the tide" },
+    { "name": "roof", "title": "Or: from the roof, a flare calls a boat once the sea stands in the hall", "required": false }
+  ],
+  "triggers": [
+    // ---- the way through the evening ----
+    { "name": "inside", "on": { "enter": "house" }, "if": "tagged('party')", "once": true,
+      "do": [ { "call": "say", "arg": "Nobody answers. Water is running somewhere below: the cellar floods first." } ] },
+    { "name": "clue", "on": { "event": "clue" }, "do": [ { "add": "clues" } ] },
+    { "name": "enough", "on": { "counter": "clues", "risesTo": 6 }, "once": true,
+      "do": [ { "objective": "look", "state": "done" }, { "call": "say", "arg": "Six clues. Put them together: it may be enough (N opens the notebook)." } ] },
+
+    // ---- the water climbs ----
+    { "name": "sea_cellar", "on": { "counter": "sea", "risesTo": 11 }, "once": true,
+      "do": [ { "call": "say", "arg": "The sea has found the cellar. What lies down there will be gone in two minutes." } ] },
+    { "name": "sea_cellar_deep", "on": { "counter": "sea", "risesTo": 18 }, "once": true,
+      "do": [ { "call": "say", "arg": "The cellar is nearly too deep to stand in. Come up, and shut the cellar door!" } ] },
+    { "name": "sea_ground", "on": { "counter": "sea", "risesTo": 40 }, "once": true,
+      "do": [ { "call": "say", "arg": "The sea stands at the doorstep. Shut doors hold it for a while." } ] },
+    { "name": "sea_boat", "on": { "counter": "sea", "risesTo": 50 }, "once": true,
+      "do": [ { "call": "say", "arg": "The reef is under water: a flare from the roof would bring a boat now." } ] },
+    { "name": "sea_upper", "on": { "counter": "sea", "risesTo": 70 }, "once": true,
+      "do": [ { "call": "say", "arg": "The water comes up the stairs. After this floor there is only the roof." } ] },
+    { "name": "sea_last", "on": { "counter": "sea", "risesTo": 92 }, "once": true,
+      "do": [ { "call": "say", "arg": "The sea is nearly at the roof." } ] },
+
+    // ---- real time until one of them is after somebody in the dark, then turn by turn until it is not ----
+    { "name": "in_view", "on": { "event": "in_view" }, "if": "not turn_based", "do": [ { "set": "quiet_rounds", "to": 0 }, { "call": "turns" } ] },
+    { "name": "round_quiet", "on": { "round": "start" }, "if": "round > 1 and not threatened()", "do": [ { "add": "quiet_rounds" } ] },
+    { "name": "round_loud", "on": { "round": "start" }, "if": "threatened()", "do": [ { "set": "quiet_rounds", "to": 0 } ] },
+    { "name": "lost_them", "on": { "counter": "quiet_rounds", "risesTo": 1 }, "do": [ { "set": "quiet_rounds", "to": 0 }, { "call": "real_time" } ] },
+
+    // ---- the answer ----
+    { "name": "right", "on": { "event": "right" },
+      "do": [ { "objective": "bind", "state": "done" }, { "start": "turned" }, { "call": "real_time" }, { "call": "say", "arg": "The house holds its breath. Then, far below, the water begins to run OUT." } ] },
+    { "name": "turned", "on": { "timer": "turned" }, "do": [ { "win": "The tide has turned, and it goes out as it should." } ] },
+    { "name": "wrong", "on": { "event": "wrong" },
+      "do": [ { "call": "say", "arg": "Wrong. The whole house shudders: the sea leaps up, and something answers." } ] },
+
+    // ---- the boat ----
+    { "name": "flare", "on": { "event": "flare" },
+      "do": [ { "set": "flare", "to": true }, { "start": "boat" }, { "call": "say", "arg": "The flare goes up. Somebody ashore has seen it: three minutes. Get everybody to the roof!" } ] },
+    { "name": "boat_there", "on": { "timer": "boat" }, "if": "on_roof()", "do": [ { "call": "board" }, { "win": "The boat takes off whoever is on the roof. Behind it the lamps of Tern House go out." } ] },
+    { "name": "boat_waits", "on": { "timer": "boat" }, "if": "not on_roof()", "do": [ { "start": "boat_waits" }, { "call": "say", "arg": "The boat is alongside, and nobody is on the roof! It will not wait long." } ] },
+    { "name": "boat_last", "on": { "timer": "boat_waits" }, "if": "on_roof()", "do": [ { "call": "board" }, { "win": "The boat takes off whoever is on the roof. Behind it the lamps of Tern House go out." } ] },
+    { "name": "boat_gone", "on": { "timer": "boat_waits" }, "if": "not on_roof()", "do": [ { "call": "say", "arg": "The boat has turned back. There will be no other." } ] },
+
+    // ---- how it ends badly ----
+    { "name": "all_down", "on": { "event": "down" }, "if": "nobody_left()", "do": [ { "lose": "Nobody is left on their feet. The water does the rest." } ] },
+    { "name": "all_drowned", "on": { "event": "drowned" }, "if": "nobody_left()", "do": [ { "lose": "The water has taken everybody." } ] }
+  ]
+}

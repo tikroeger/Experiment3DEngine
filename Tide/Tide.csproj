@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sim/Sim.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The level and its rules are data; they travel inside the library, so the game finds them wherever it is started from. -->
+    <EmbeddedResource Include="../Levels/tern-house.level" LogicalName="tern-house.level" />
+    <EmbeddedResource Include="../Levels/tern-house.json" LogicalName="tern-house.json" />
+  </ItemGroup>
+</Project>
