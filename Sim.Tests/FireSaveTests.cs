@@ -80,7 +80,10 @@ public class FireSaveTests(ITestOutputHelper output)
     [Fact]
     public void AFileWithoutTheBlockPutsEverythingOut()
     {
-        byte[] calm = FireScenes.Save(FireScenes.Field().World);
+        var field = FireScenes.Field();
+        _ = field.Lights; // a light map has a block of its own, which the file is to have as well
+        byte[] calm = FireScenes.Save(field.World);
+        Assert.DoesNotContain(field.World.CollectState(), b => b.Key == "fire");
         var sim = Hut();
         sim.Lights.Ambient = 0;
         sim.Fire.MaxBurning = 77;
