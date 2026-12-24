@@ -118,6 +118,39 @@ public class DrainingGroundTests
         else Assert.True(Total(w, "water") > 5000);
     }
 
+    /// <summary>
+    /// Snow thaws unevenly. The cells that are bare first must not become wells for the meltwater
+    /// of all the snow round them, upright columns of water as high as the snow.
+    /// </summary>
+    [Fact]
+    public void AThawInDeepSnowLeavesNoColumnsOfWater()
+    {
+        const int n = 40;
+        var w = new World(MaterialTable.CreateDefault());
+        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
+        w.SetSolidBox(new(0, 0, 0), new(n + 1, 3, n + 1), w.Materials.Id("stone"));
+        w.SetSolidBox(new(1, 0, 1), new(n, 0, n), w.Materials.Id("soil"));
+        w.SetSolidBox(new(1, 1, 1), new(n, 3, n), MaterialTable.Air);
+        var sim = new Simulation(w) { WeatherArea = (1, 1, n, n, 8), AmbientRate = (8, 25) };
+        for (int z = 1; z <= n; z++)
+        for (int x = 1; x <= n; x++)
+            w.SetFill(new(x, 1, z), snow, (byte)(150 + (x * 31 + z * 17) % 100));
+        w.AmbientTemperatureUnits = 6 * World.TemperatureScale;
+        int highest = 0;
+        long most = 0;
+        for (int step = 0; step < 40_000 && Total(w, "snow") > 0; step++)
+        {
+            for (int i = 0; i < Simulation.MaterialInterval; i++) sim.Step();
+            if (step % 10 != 0) continue;
+            most = Math.Max(most, Total(w, "water"));
+            for (int z = 1; z <= n; z++)
+            for (int x = 1; x <= n; x++)
+                if (w.GetFill(new(x, 1, z)) is var (mat, amt) && mat == water) highest = Math.Max(highest, amt);
+        }
+        Assert.Equal(0, Total(w, "snow"));
+        Assert.True(highest <= 64, $"water stood {highest} of 255 high in a cell, {most} units at most in all");
+    }
+
     [Fact]
     public void ASaveInTheMiddleGoesOnExactlyAndKeepsTheCount()
     {

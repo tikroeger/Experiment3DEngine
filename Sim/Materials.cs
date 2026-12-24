@@ -104,8 +104,9 @@ public sealed record MaterialDef(
     /// <summary>
     /// Solid: ground that takes up liquid. As a block, half block or thin floor of this
     /// material it takes <c>Drain / 32</c> units a material step (10 steps a second) out of
-    /// each cell of liquid lying on it, also through snow or sand in between. The liquid is
-    /// gone, and counted in <see cref="MaterialSim.Drained"/>. 0, the default, is watertight.
+    /// each cell of liquid lying on it, also through snow or sand in between. What trickles
+    /// through snow or sand (meltwater, light rain) it takes at once. The liquid is gone, and
+    /// counted in <see cref="MaterialSim.Drained"/>. 0, the default, is watertight.
     /// </summary>
     public byte Drain { get; init; }
 
@@ -182,6 +183,30 @@ public sealed class MaterialTable
         _defs.Add(def);
         _byName[def.Name] = id;
         return id;
+    }
+
+    /// <summary>
+    /// Puts a changed definition in the place of the one with the same name, keeping its id.
+    /// For setting a table up (a level adjusting how steep its sand lies), not for a running
+    /// simulation. The kind cannot change: cells already hold the material in its layer.
+    /// </summary>
+    public void Override(MaterialDef def)
+    {
+        if (!_byName.TryGetValue(def.Name, out ushort id) || id == Air)
+            throw new ArgumentException($"There is no material '{def.Name}' to override");
+        if (_defs[id].Kind != def.Kind)
+            throw new ArgumentException($"Material '{def.Name}' is {_defs[id].Kind} and cannot become {def.Kind}");
+        _defs[id] = def;
+    }
+
+    /// <summary>Takes back the materials added last, down to a count: for undoing a setup that failed half-way, before anything uses them.</summary>
+    internal void RemoveFrom(int count)
+    {
+        for (int i = _defs.Count - 1; i >= count && i > Air; i--)
+        {
+            _byName.Remove(_defs[i].Name);
+            _defs.RemoveAt(i);
+        }
     }
 
     public ushort Id(string name) => _byName[name];

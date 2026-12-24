@@ -1,0 +1,87 @@
+level 1
+name "The corner house"
+size 52 8 36
+origin 0,-1,0
+ambient -5
+set hint="The side street is ploughed at 07:20: a short way out, but a late one"
+
+// The second level of the snow game: a house on a corner, set well back from
+// the main road. The same world as SnowDay/CornerHouse.cs builds in code.
+
+material road kind=solid color=0.25,0.26,0.29
+material paving kind=solid color=0.6,0.58,0.55
+material fence kind=solid color=0.8,0.7,0.52
+
+legend
+# = solid stone
+g = solid grass
+a = solid road
+p = solid paving
+w = solid wood
+r = floor roof
+C = solid stone floor roof
+end
+
+// Ground, both streets with their pavements, the drive, the side path and
+// the paving in front of the kiosk.
+box # 0,-1,0..51,-1,35
+box g 0,0,0..51,0,35
+box a 0,0,1..51,0,4
+box p 0,0,5..51,0,5
+box p 43,0,5..43,0,35
+box a 44,0,5..47,0,35
+box p 32,0,6..33,0,19
+box p 38,0,22..43,0,22
+box p 4,0,6..9,0,6
+
+// The yard, with the front gate and a side gate onto the side street.
+wall fence 12,1,7..42,1,33 around
+wall none 32,1,7..33,1,7 n
+wall none 42,1,22..42,1,23 e
+
+// The house, with a front door, a side door and windows.
+box w 28,0,20..37,0,27
+wall brick 28,1,20..37,3,27 around
+box r 28,4,20..37,4,27
+wall none 32,1,20..32,2,20 n
+wall none 37,1,22..37,2,22 e
+wall none 29,2,20 n
+wall none 35,2,20 n
+wall none 28,2,23 w
+box # 37,1,25..37,3,25
+box C 37,4,25
+box # 37,5,25
+
+// The kiosk, its counter open to the pavement, with a door at the end.
+box w 4,0,7..9,0,11
+wall wood 4,1,7..9,3,11 around
+box r 4,4,7..9,4,11
+wall none 4,2,7..8,2,7 n
+wall none 4,1,7 n
+
+stamp shed 16,1,28
+
+// ---- what the game needs to know about the place ----
+
+zone house 28,1,20..37,3,27 tags=indoors
+zone busstop 19,1,4..21,1,5 tags=goal
+zone road.main 0,1,1..51,1,4 tags=street ridge=@ridge.main plough=0
+zone ridge.main 0,1,5..51,1,5 tags=ridge
+zone road.side 44,1,5..47,1,35 tags=street ridge=@ridge.side plough=440
+zone ridge.side 43,1,6..43,1,35 tags=ridge
+zone job.post 40,1,5..41,1,5 tags=job client="Post office" task="dig out the letterbox" pay=25
+zone job.okafor 4,1,6..9,1,6 tags=job client="Mr Okafor" task="clear the front of the kiosk" pay=60
+
+marker bed 30,1,25
+marker frontdoor 32,1,20 facing=n
+marker fireplace 37,1,25
+marker busstop 20,1,4
+marker letterbox 40,1,6
+marker centre 30,1,14
+marker sidestreet 44,1,22
+marker okafor.home 4,1,7
+marker okafor.shelter 6,1,10
+
+route okafor.stroll 8,1,6:n 5,1,6:n wait=15,15
+
+object neighbour 4,1,7 name="Mr Okafor" home=@okafor.home shelter=@okafor.shelter stroll=@okafor.stroll job=@job.okafor
