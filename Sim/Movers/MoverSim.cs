@@ -1,0 +1,496 @@
+namespace Sim;
+
+// Movers: lifts, platforms, sliding blocks, trapdoors, vehicles.
+//
+// Representation. A mover is at one of its stops or on the way.
+//  - At a stop its body is written into the world as ordinary cells and faces, so that
+//    everything that reads the world (navigation, light, sound, water, heat, structural
+//    support, meshes) sees it without knowing about movers.
+//  - When it sets out the body is taken out of the grid and lives on as an exact position on
+//    its path. For as long as it touches a cell it claims it (MoverClaims), which keeps
+//    agents, entities and fill out and sight and sound from passing through.
+//
+// Moving goes cell by cell. Whenever the body is exactly on cells, the cells it is about to
+// enter are examined; only when all of them are clear, or have been cleared as its rules
+// say, does it claim them and go on. In between nothing can get into its way, so nothing
+// can ever end up inside it.
+//
+// Order. The system "movers" runs in StepPhase.AfterAgents at order 10, once per tick of
+// simulated time (six times for a world step of settling between two rounds, not at all while
+// a player thinks): first the agents on their way with a lift (MoverSim.Trips.cs), then every
+// mover in order of id, then who is standing on what. "falling" (FallSim) follows at order 20.
+//
+// Events are raised after everything a mover did in the tick is in place, so a handler sees
+// (and may save) a consistent world, and may command, add and remove movers.
+public sealed partial class MoverSim
+{
+    public const string SystemName = "movers";
+    public const int SystemOrder = 10;
+
+    /// <summary>+X, -X, +Y, -Y, +Z, -Z.</summary>
+    internal static readonly Int3[] Directions =
+    {
+        new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1),
+    };
+    private static readonly Int3[] Sideways = { new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1) };
+
+    private readonly Simulation _sim;
+    private readonly SortedDictionary<int, Mover> _movers = new();
+    /// <summary>The ids in <see cref="_movers"/>, ascending.</summary>
+    private readonly List<int> _ids = new();
+    private readonly Dictionary<string, Mover> _byName = new(StringComparer.Ordinal);
+    private int _nextId = 1;
+    /// <summary>Goes up whenever a command, an added or removed mover or a load may have pulled the rug from under a loop.</summary>
+    private int _changes;
+
+    // Which mover's deck a cell is, for movers at a stop, and which mover an agent is on.
+    private readonly Dictionary<Int3, int> _deckAt = new();
+    private readonly Dictionary<int, int> _agentOn = new();
+
+    // What has happened and not been told yet.
+    private List<Int3> _changedCells = new();
+    private List<Int3> _blockingCells = new();
+    private List<Entity> _movedEntities = new();
+    private List<MoverEvent> _events = new();
+
+    internal MoverSim(Simulation sim)
+    {
+        _sim = sim;
+        sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, Step);
+        // An entity that calls a lift says so in its data: "mover" and "stop" name where to.
+        if (sim.Verbs.Find(new EntityDef(""), CallVerb) == null) sim.Verbs.Register(CallVerb, CallFor);
+    }
+
+    private World World => _sim.World;
+
+    /// <summary>Every mover, in order of id.</summary>
+    public IReadOnlyCollection<Mover> All => _movers.Values;
+    public int Count => _movers.Count;
+    public Mover? Get(int id) => _movers.GetValueOrDefault(id);
+    public Mover? Find(string name) => _byName.GetValueOrDefault(name);
+
+    /// <summary>A mover has left a stop: its body is out of the grid.</summary>
+    public event Action<Mover, string>? Departed;
+    /// <summary>A mover has reached a stop: its body is in the grid.</summary>
+    public event Action<Mover, string>? Arrived;
+    /// <summary>Something is in a mover's way. Raised once for each thing that holds it up; it goes on by itself when the way is clear.</summary>
+    public event Action<Mover, MoverBlock>? Blocked;
+    /// <summary>An agent has stepped (or fallen) onto a mover.</summary>
+    public event Action<Mover, Agent>? RiderOn;
+    /// <summary>An agent is no longer on a mover.</summary>
+    public event Action<Mover, Agent>? RiderOff;
+    /// <summary>
+    /// A mover presses on an agent or an entity that cannot or need not give way: the game
+    /// decides what that does to it. It is never moved into the thing; it stays where it
+    /// is, and this is raised again every second, until the thing is gone or out of the way.
+    /// </summary>
+    public event Action<Mover, MoverBlock>? Crushed;
+    /// <summary>All of the above in one, with names (<see cref="MoverEvent.Name"/>) for rules written as data.</summary>
+    public event Action<MoverEvent>? Happened;
+
+    // ---- adding and removing ----
+
+    /// <summary>
+    /// Puts a mover into the world, at its starting stop. Null, changing nothing, if there is no
+    /// room: a solid, fill, an agent, an entity that blocks movement or another mover where
+    /// its solid cells go. Throws if the spec makes no sense or the name is taken.
+    /// </summary>
+    public Mover? Add(MoverSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        // A copy of the points: what the caller does to its list later is its own business.
+        if (spec.Points != null) spec = spec with { Points = spec.Points.ToArray() };
+        spec.Validate(World.Materials);
+        if (_byName.ContainsKey(spec.Name)) throw new ArgumentException($"A mover named '{spec.Name}' already exists");
+
+        var origin = spec.Points![spec.Start].Cell;
+        foreach (var c in spec.Body.Cells)
+        {
+            var at = origin + c.Offset;
+            if (World.GetSolid(at) != MaterialTable.Air || World.ClaimedByMover(at)) return null;
+            if (c.Shape == CellShape.Full && World.GetFill(at).Amt > 0) return null;
+            if (World.Entities.BlocksCellMovement(at)) return null;
+            foreach (var a in _sim.Agents) if (c.Shape == CellShape.Full && Touches(a, at)) return null;
+        }
+        _sim.Falls.Enabled = true;
+        var m = new Mover(checked(_nextId++), spec) { Running = spec.Running };
+        _movers.Add(m.Id, m);
+        _ids.Add(m.Id);
+        _byName.Add(m.Name, m);
+        _changes++;
+        _layout++;
+        PutIntoGrid(m);
+        m.Wait = m.Points[m.At].WaitTicks;
+        Tell();
+        return m;
+    }
+
+    /// <summary>
+    /// Takes a mover out. At a stop its body can be left behind as ordinary structure
+    /// (<paramref name="leaveBody"/>); otherwise the body goes, and what it carried is left
+    /// without a floor and falls. Fill it carried is put back into the grid.
+    /// </summary>
+    public bool Remove(Mover m, bool leaveBody = false)
+    {
+        if (!Holds(m)) return false;
+        LetGoOfPushed(m);
+        if (m.InGrid)
+        {
+            NoticeBroken(m);
+            if (!leaveBody) TakeOutOfGrid(m, withFill: false);
+            else SetDeck(m, false);
+        }
+        else
+        {
+            SetClaims(m, claimed: false);
+            var o = m.Origin;
+            foreach (var (offset, mat, amt) in m.Fill) PutFill(o + offset, mat, amt);
+            m.Fill.Clear();
+        }
+        foreach (var rider in m.Agents.ToArray()) DropAgent(m, rider.Id);
+        m.Entities.Clear();
+        m.InGrid = false;
+        m.Velocity = 0;
+        m.Alive = false;
+        _movers.Remove(m.Id);
+        _ids.Remove(m.Id);
+        _byName.Remove(m.Name);
+        _changes++;
+        _layout++;
+        Tell();
+        return true;
+    }
+
+    /// <summary>
+    /// Fixes an entity to a mover, wherever it is placed now: the door of a cabin, a lamp on its
+    /// wall, a lever inside. It then goes where the mover goes and is never in its way. (What
+    /// merely stands on the deck rides along without this.) False if the mover is not at a stop,
+    /// or the entity is not placed in the world or fixed to a mover already.
+    /// </summary>
+    public bool Attach(Mover m, Entity e)
+    {
+        if (!Holds(m) || !m.InGrid || !e.Alive || World.Entities.Get(e.Id) != e) return false;
+        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null) return false;
+        m.Attached.Add(e.Id);
+        _changes++;
+        return true;
+    }
+
+    /// <summary>Undoes <see cref="Attach"/>.</summary>
+    public bool Detach(Mover m, Entity e)
+    {
+        if (!Holds(m) || !m.InGrid || !m.Attached.Remove(e.Id)) return false;
+        _changes++;
+        return true;
+    }
+
+    private Mover? AttachedTo(int entity)
+    {
+        foreach (var m in _movers.Values) if (m.Attached.Contains(entity)) return m;
+        return null;
+    }
+
+    private bool Holds(Mover m) => m.Alive && _movers.TryGetValue(m.Id, out var held) && held == m;
+
+    // ---- commands ----
+
+    /// <summary>
+    /// Sends (or calls: it is the same) a mover to a stop. One that runs to a schedule comes by
+    /// anyway, so nothing changes for it. False if there is no such stop or the mover is stopped.
+    /// </summary>
+    public bool GoTo(Mover m, string stop)
+    {
+        if (!Holds(m) || !m.Running) return false;
+        int i = m.StopIndex(stop);
+        if (i < 0) return false;
+        GoTo(m, i);
+        return true;
+    }
+
+    private void GoTo(Mover m, int point)
+    {
+        if (m.Spec.Schedule != MoverSchedule.OnDemand) return;
+        if (m.InGrid && m.At == point) return;
+        if (m.Requests.Contains(point)) return;
+        m.Requests.Add(point);
+        m.Retry = 0;
+        _changes++;
+    }
+
+    /// <summary>Sets a stopped mover going again.</summary>
+    public bool Start(Mover m)
+    {
+        if (!Holds(m) || m.Running) return false;
+        m.Running = true;
+        m.Retry = 0;
+        _changes++;
+        return true;
+    }
+
+    /// <summary>
+    /// Stops a mover at once and where it is, between two stops and between two cells if that
+    /// is where it is: what it carries stays on it and nobody can get on or off. It stays
+    /// until <see cref="Start"/> or <see cref="Reverse"/>.
+    /// </summary>
+    public bool Stop(Mover m)
+    {
+        if (!Holds(m) || !m.Running) return false;
+        m.Running = false;
+        m.Velocity = 0;
+        m.BlockedBy = null;
+        _changes++;
+        return true;
+    }
+
+    /// <summary>
+    /// Turns a mover round. On the way it goes back to the stop it came from last (one that is
+    /// called on demand forgets its other calls); at a stop, one on a schedule sets out the other
+    /// way next. It starts from standstill, and runs afterwards even if it was stopped. False
+    /// if it is called on demand and at a stop.
+    /// </summary>
+    public bool Reverse(Mover m)
+    {
+        if (!Holds(m)) return false;
+        bool onDemand = m.Spec.Schedule == MoverSchedule.OnDemand;
+        if (m.InGrid && onDemand) return false;
+        LetGoOfPushed(m);
+        m.Heading = -m.Heading;
+        m.Running = true;
+        m.Velocity = 0;
+        m.Retry = 0;
+        m.BlockedBy = null;
+        m.CrushWait = 0;
+        m.Docking = false;
+        if (!m.InGrid)
+        {
+            if (m.Offset > 0)
+            {
+                long length = m.SegmentLength;
+                bool aligned = !m.BetweenCells;
+                (m.At, m.Toward) = (m.Toward, m.At);
+                m.Offset = length - m.Offset;
+                if (!aligned) Reclaim(m);
+            }
+            if (onDemand)
+            {
+                m.Requests.Clear();
+                int k = m.Offset > 0 ? m.Toward : m.At;
+                while (!m.Points[k].IsStop) k = m.Next(k, m.Heading);
+                m.Requests.Add(k);
+            }
+        }
+        _changes++;
+        Tell();
+        return true;
+    }
+
+    /// <summary>Changes the top speed, in mm/s (1 to <see cref="MoverSpec.MaxSpeed"/>).</summary>
+    public void SetSpeed(Mover m, int speed)
+    {
+        if (speed is < 1 or > MoverSpec.MaxSpeed) throw new ArgumentOutOfRangeException(nameof(speed));
+        if (!Holds(m)) return;
+        m.Speed = speed;
+        m.Velocity = Math.Min(m.Velocity, speed * 60L);
+    }
+
+    /// <summary>
+    /// A command by names, for triggers and rules written as data: "goto" (with a stop),
+    /// "start", "stop", "reverse". False if there is no such mover or it cannot do that now.
+    /// </summary>
+    public bool Command(string mover, string command, string? stop = null)
+    {
+        if (Find(mover) is not { } m) return false;
+        return command switch
+        {
+            "goto" or "call" => stop != null && GoTo(m, stop),
+            "start" => Start(m),
+            "stop" => Stop(m),
+            "reverse" => Reverse(m),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// The verb for buttons and levers. An entity type that lists it, with the values "mover"
+    /// and "stop" on the type or the instance, sends that mover there. Without "stop" the mover
+    /// goes to its next stop (from the last back to the first). A game may register its own handler for it.
+    /// </summary>
+    public const string CallVerb = "call";
+
+    private static bool CallFor(Simulation sim, Agent agent, Entity target, Entity? with)
+    {
+        if (sim.Movers.Find(target.Get("mover").AsText) is not { } m) return false;
+        string stop = target.Get("stop").AsText;
+        if (stop.Length > 0) return sim.Movers.GoTo(m, stop);
+        for (int k = 1; k <= m.Points.Count; k++)
+        {
+            int i = (m.At + k) % m.Points.Count;
+            if (m.Points[i].Stop is { } next) return sim.Movers.GoTo(m, next);
+        }
+        return false;
+    }
+
+    // ---- reading ----
+
+    /// <summary>The mover an agent is on, at a stop or on the way; null if it stands on firm ground.</summary>
+    public Mover? MoverUnder(Agent agent) => 
+        _agentOn.TryGetValue(agent.Id, out int id) && Get(id) is { } m && !m.Agents.Exists(t => t.Pushed && t.Id == agent.Id) ? m : null;
+
+    /// <summary>
+    /// Where to draw an entity that a mover is carrying or pushing: how far it is, in metres,
+    /// from the cells it counts as being in. Zero for everything else.
+    /// </summary>
+    public (double X, double Y, double Z) EntityOffset(Entity e)
+    {
+        foreach (var m in _movers.Values)
+        {
+            if (m.InGrid) continue;
+            foreach (var t in m.Entities)
+                if (t.Id == e.Id && e.Cell == m.Origin + t.Offset)
+                {
+                    var o = m.Origin;
+                    return (m.X - o.X, m.Y - o.Y, m.Z - o.Z);
+                }
+        }
+        return default;
+    }
+
+    /// <summary>The mover whose body on the way claims a cell, or null.</summary>
+    public Mover? MoverIn(Int3 cell) => World.Claims?.OwnerOf(cell) is int id and > 0 ? Get(id) : null;
+
+    // ---- the step ----
+
+    private void Step(StepInfo info)
+    {
+        if (_movers.Count == 0) return;
+        for (int i = 0; i < info.Elapsed; i++)
+        {
+            StepTrips(info.TurnBased);
+            // By id, looking the next one up each time: events may add and remove movers, or load a save.
+            for (int id = NextId(0); id != 0; id = NextId(id))
+            {
+                var m = _movers[id];
+                if (Resting(m)) continue;
+                StepMover(m);
+                Tell();
+            }
+            TrackAgents();
+            Tell();
+        }
+    }
+
+    private int NextId(int after)
+    {
+        int i = _ids.BinarySearch(after + 1);
+        if (i < 0) i = ~i;
+        return i < _ids.Count ? _ids[i] : 0;
+    }
+
+    /// <summary>At a stop with nothing to do: called on demand and nobody calls, or stopped.</summary>
+    private static bool Resting(Mover m) =>
+        m.InGrid && m.Wait == 0 && (!m.Running || (m.Spec.Schedule == MoverSchedule.OnDemand && m.Requests.Count == 0));
+
+    /// <summary>Notices who has stepped on or off a mover standing at a stop.</summary>
+    private void TrackAgents()
+    {
+        if (_deckAt.Count == 0 && _agentOn.Count == 0) return;
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var a = agents[i];
+            _agentOn.TryGetValue(a.Id, out int was);
+            if (was != 0 && _movers.TryGetValue(was, out var on) && !on.InGrid) continue; // on the way: see Carry
+            int now = _deckAt.GetValueOrDefault(a.Cell);
+            if (now != 0 && _sim.FallingIfAny?.IsFalling(a) == true) now = 0;
+            if (now != was)
+            {
+                if (was != 0) DropAgent(Get(was), a.Id);
+                if (now != 0) SeatAgent(_movers[now], a, a.Cell - _movers[now].Origin);
+            }
+            else if (now != 0) Reseat(_movers[now], a);
+        }
+        // Agents that are not in the simulation any more.
+        if (_agentOn.Count == 0) return;
+        List<int>? gone = null;
+        foreach (int id in _agentOn.Keys)
+            if (_sim.MoverAgent(id) == null) (gone ??= new()).Add(id);
+        if (gone == null) return;
+        gone.Sort();
+        foreach (int id in gone) DropAgent(Get(_agentOn[id]), id);
+    }
+
+    private static void Reseat(Mover m, Agent a)
+    {
+        var offset = a.Cell - m.Origin;
+        for (int i = 0; i < m.Agents.Count; i++)
+            if (m.Agents[i].Id == a.Id)
+            {
+                if (m.Agents[i].Offset != offset) m.Agents[i] = m.Agents[i] with { Offset = offset };
+                return;
+            }
+    }
+
+    internal void SeatAgent(Mover m, Agent a, Int3 offset)
+    {
+        int at = m.Agents.Count;
+        while (at > 0 && m.Agents[at - 1].Id > a.Id) at--;
+        m.Agents.Insert(at, new Mover.Thing { Id = a.Id, Offset = offset });
+        _agentOn[a.Id] = m.Id;
+        Note(m, MoverEventKind.RiderOn, agent: a);
+    }
+
+    private void DropAgent(Mover? m, int id)
+    {
+        _agentOn.Remove(id);
+        if (m == null) return;
+        m.Agents.RemoveAll(t => t.Id == id);
+        if (_sim.MoverAgent(id) is { } a) Note(m, MoverEventKind.RiderOff, agent: a);
+    }
+
+    private void Note(Mover m, MoverEventKind kind, string? stop = null, Agent? agent = null, Entity? entity = null, MoverBlock? block = null) =>
+        _events.Add(new MoverEvent(kind, m, stop, agent, entity, block));
+
+    /// <summary>
+    /// Tells the world and the listeners what has happened. Everything is in place by now, and
+    /// a handler may do as it likes: what it causes in turn is told by the call it makes.
+    /// </summary>
+    internal void Tell()
+    {
+        while (_changedCells.Count + _blockingCells.Count + _movedEntities.Count + _events.Count > 0)
+        {
+            var cells = _changedCells;
+            var blocking = _blockingCells;
+            var moved = _movedEntities;
+            var events = _events;
+            _changedCells = new();
+            _blockingCells = new();
+            _movedEntities = new();
+            _events = new();
+            foreach (var c in cells) World.AnnounceChanged(c);
+            foreach (var c in blocking) World.Entities.AnnounceBlocking(c);
+            foreach (var e in moved) if (e.Alive) World.Entities.AnnounceMoved(e);
+            foreach (var e in events) Raise(e);
+        }
+    }
+
+    private void Raise(MoverEvent e)
+    {
+        switch (e.Kind)
+        {
+            case MoverEventKind.Departed: Departed?.Invoke(e.Mover, e.Stop!); break;
+            case MoverEventKind.Arrived: Arrived?.Invoke(e.Mover, e.Stop!); break;
+            case MoverEventKind.Blocked: Blocked?.Invoke(e.Mover, e.Block!.Value); break;
+            case MoverEventKind.RiderOn: RiderOn?.Invoke(e.Mover, e.Agent!); break;
+            case MoverEventKind.RiderOff: RiderOff?.Invoke(e.Mover, e.Agent!); break;
+            case MoverEventKind.Crushed: Crushed?.Invoke(e.Mover, e.Block!.Value); break;
+        }
+        Happened?.Invoke(e);
+    }
+
+    private static bool Touches(Agent a, Int3 cell)
+    {
+        if (Body(a.Cell, cell)) return true;
+        return a.Path is { } path && Body(path[a.Next], cell);
+        static bool Body(Int3 feet, Int3 cell) => feet.X == cell.X && feet.Z == cell.Z && (feet.Y == cell.Y || feet.Y + 1 == cell.Y);
+    }
+}

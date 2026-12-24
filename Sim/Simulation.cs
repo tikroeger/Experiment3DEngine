@@ -144,6 +144,7 @@ public sealed partial class Simulation
                 if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
                 return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
             });
+        AttachMovers();
     }
 
     public World World { get; }
@@ -261,6 +262,8 @@ public sealed partial class Simulation
         agent.Path = null;
         agent.Goal = null;
         agent.Work = null;
+        _movers?.Forget(agent);
+        _falling?.Forget(agent);
         Place(agent, cell);
     }
 
@@ -287,7 +290,10 @@ public sealed partial class Simulation
     /// </summary>
     public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
+        if (_falling?.IsFalling(agent) == true) return false;
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
+        // Where there are lifts to ride, the way may lead through them (Sim/Movers/MoverSim.Trips.cs).
+        if (_movers?.Order(agent, goal, maxExpanded) is { } ordered) return ordered;
         var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return false;
         agent.Work = null;
@@ -466,6 +472,7 @@ public sealed partial class Simulation
     public void Stop(Agent agent)
     {
         agent.Work = null;
+        _movers?.Forget(agent);
         if (agent.Path == null) return;
         if (Mode == TimeMode.TurnBased)
         {

@@ -92,6 +92,7 @@ public sealed partial class World
         var list = new List<(string, int, byte[])>();
         foreach (var (key, owner) in _state)
         {
+            if (!StateUsed(key)) continue;
             using var ms = new MemoryStream();
             using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) owner.Save(w);
             list.Add((key, owner.Version, ms.ToArray()));

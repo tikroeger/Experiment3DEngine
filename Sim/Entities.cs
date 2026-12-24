@@ -299,7 +299,7 @@ public sealed partial class EntityStore : IWorldBlockers
         bool solid = def.BlocksMovement && !def.FaceMounted;
         foreach (var c in cells)
         {
-            if (_world.IsFullSolid(c)) return false;
+            if (_world.IsFullSolid(c) || _world.ClaimedByMover(c)) return false;
             if (!solid || !_byCell.TryGetValue(c, out var list)) continue;
             foreach (var other in list)
                 if (other != ignore && other.Def.BlocksMovement && !other.Def.FaceMounted) return false;
@@ -479,7 +479,8 @@ public sealed partial class EntityStore : IWorldBlockers
         if (InWorld(e) && e.Def.CanBlock)
         {
             touched = CellsOf(e);
-            if (--_blocking == 0) _world.Blockers = null;
+            _blocking--;
+            RefreshBlockers();
         }
         e.Placement = EntityPlacement.None;
         e.HolderId = -1;
@@ -497,6 +498,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public bool BlocksCellMovement(Int3 cell)
     {
+        if (_world.ClaimedByMover(cell)) return true;
         if (!_byCell.TryGetValue(cell, out var list)) return false;
         foreach (var e in list)
             if (e.Def.BlocksMovement && !e.Def.FaceMounted && e.Blocking) return true;
@@ -505,6 +507,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public bool BlocksCellSight(Int3 cell)
     {
+        if (_world.Claims is { } claims && claims.Opaque(cell)) return true;
         if (!_byCell.TryGetValue(cell, out var list)) return false;
         foreach (var e in list)
             if (e.Def.BlocksSight && !e.Def.FaceMounted && e.Blocking) return true;
@@ -513,6 +516,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public double CellSoundLoss(Int3 cell)
     {
+        if (_world.Claims is { } claims && claims.Opaque(cell)) return double.PositiveInfinity;
         if (!_byCell.TryGetValue(cell, out var list)) return 0;
         double loss = 0;
         foreach (var e in list)
@@ -524,6 +528,7 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         cost = 0;
         points = 0;
+        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return false;
         if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return true;
         foreach (var e in list)
         {
@@ -545,6 +550,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public bool FaceBlocksMovement(FaceRef face)
     {
+        if (_world.Claims is { } claims && claims.Face(face)) return true;
         if (!_byFace.TryGetValue(face, out var list)) return false;
         foreach (var e in list)
             if (e.Def.BlocksMovement && e.Blocking) return true;
@@ -553,6 +559,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public bool BlocksFaceSight(Int3 cell, Axis axis)
     {
+        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return true;
         if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return false;
         foreach (var e in list)
             if (e.Def.BlocksSight && e.Blocking) return true;
@@ -561,6 +568,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public double FaceSoundLoss(Int3 cell, Axis axis)
     {
+        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return axis == Axis.Y ? SoundSettings.Default.FloorLoss : SoundSettings.Default.WallLoss;
         if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return 0;
         double loss = 0;
         foreach (var e in list)
@@ -570,6 +578,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public int FaceGasPassage(Int3 cell, Axis axis)
     {
+        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return 0;
         if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return 256;
         int passage = 256;
         foreach (var e in list)
@@ -662,7 +671,7 @@ public sealed partial class EntityStore : IWorldBlockers
         _heldBy.Clear();
         _inside.Clear();
         _blocking = 0;
-        _world.Blockers = null;
+        RefreshBlockers();
 
         _nextId = Math.Max(nextId, 1);
         foreach (var e in entities.OrderBy(e => e.Id))

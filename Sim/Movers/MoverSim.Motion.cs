@@ -1,0 +1,1065 @@
+namespace Sim;
+
+// How a mover moves: speed, the cell step with its examination of what is in the way, what
+// it takes along, and going into and out of the grid at stops.
+public sealed partial class MoverSim
+{
+    private const long Unit = Mover.UnitsPerCell;
+    /// <summary>A mover that is held up looks again this often, in ticks.</summary>
+    private const int RetryTicks = 6;
+    /// <summary>How often <see cref="Crushed"/> is raised while a mover presses on something.</summary>
+    private const int CrushTicks = 60;
+    /// <summary>Fill is shoved aside in portions of this much, so that it piles up evenly.</summary>
+    private const int ShovePortion = 64;
+
+    // Scratch, only used within one cell step.
+    private readonly HashSet<Int3> _front = new();
+    private readonly List<Int3> _frontList = new();
+    private readonly List<FaceRef> _sliding = new();
+    private readonly List<Entity> _hopping = new();
+    private readonly HashSet<int> _with = new();
+
+    private enum StepResult { Done, Wait, Blocked }
+
+    private void StepMover(Mover m)
+    {
+        if (m.CrushWait > 0) m.CrushWait--;
+        if (m.InGrid)
+        {
+            if (m.Wait > 0) { m.Wait--; return; }
+            if (!m.Running || !ChooseNext(m)) return;
+            if (m.Retry > 0) { m.Retry--; return; }
+            if (m.Spec.Carries && AnyoneStepping(m))
+            {
+                if (m.Hold < m.Spec.MaxHoldTicks) m.Hold++;
+                else CutShort(m);
+                return;
+            }
+            m.Velocity = 0;
+        }
+        else
+        {
+            CheckCargo(m);
+            if (!m.Running) { Carry(m); return; }
+            if (m.Retry > 0) { m.Retry--; Carry(m); return; }
+            if (m.Docking || (m.Offset == 0 && !ChooseNext(m)))
+            {
+                m.Docking = true;
+                TryDock(m);
+                Carry(m);
+                return;
+            }
+        }
+
+        long left = NextVelocity(m);
+        while (left > 0)
+        {
+            if (!m.BetweenCells)
+            {
+                int changes = _changes;
+                var result = BeginStep(m);
+                if (changes != _changes || !Holds(m)) return; // a handler of the world's events stepped in: look again next tick
+                if (result != StepResult.Done)
+                {
+                    m.Velocity = 0;
+                    if (result == StepResult.Blocked) m.Retry = RetryTicks;
+                    break;
+                }
+                m.BlockedBy = null;
+                m.CrushWait = 0;
+            }
+            long take = Math.Min(left, Unit - m.Offset % Unit);
+            Advance(m, take);
+            left -= take;
+            if (m.BetweenCells) continue;
+
+            m.LastDirection = Array.IndexOf(Directions, m.Direction);
+            LetGoOfPushed(m);
+            if (m.Offset == m.SegmentLength)
+            {
+                m.At = m.Toward;
+                m.Offset = 0;
+            }
+            Reclaim(m);
+            if (m.Offset > 0) continue;
+            if (m.StopsAt(m.At) || !ChooseNext(m))
+            {
+                m.Velocity = 0;
+                m.Docking = true;
+                TryDock(m);
+                break;
+            }
+        }
+        if (!m.InGrid) Carry(m);
+    }
+
+    /// <summary>Settles which point comes next after <see cref="Mover.At"/>. False if there is nowhere to go.</summary>
+    private static bool ChooseNext(Mover m)
+    {
+        if (m.Spec.Schedule == MoverSchedule.OnDemand)
+        {
+            m.Requests.Remove(m.InGrid ? m.At : -1);
+            if (m.Requests.Count == 0 || m.Requests[0] == m.At) return false;
+            m.Heading = Math.Sign(m.Requests[0] - m.At);
+        }
+        int next = m.Next(m.At, m.Heading);
+        if (next < 0)
+        {
+            m.Heading = -m.Heading;
+            next = m.Next(m.At, m.Heading);
+        }
+        m.Toward = next;
+        return true;
+    }
+
+    /// <summary>Speeds up, keeps going or brakes for the next stop. Whole numbers throughout.</summary>
+    private static long NextVelocity(Mover m)
+    {
+        long top = m.Speed * 60L, a = m.Spec.Acceleration;
+        if (a == 0) return m.Velocity = top;
+        long rest = m.SegmentLength - m.Offset;
+        long enough = top * (top + a) / (2 * a) + top;
+        int k = m.Toward;
+        for (int i = 0; i < m.Points.Count && rest < enough && !m.StopsAt(k); i++)
+        {
+            int n = m.Next(k, m.Heading);
+            if (n < 0) break;
+            rest += Mover.Distance(m.Points[k].Cell, m.Points[n].Cell);
+            k = n;
+        }
+        long v = Math.Min(m.Velocity + a, top);
+        // The most from which it can still stop in time, losing a each tick: v (v + a) / 2a.
+        if (v * (v + a) / (2 * a) > rest)
+        {
+            long most = (long)((Math.Sqrt((double)a * a + 8.0 * a * rest) - a) / 2);
+            while (most > 0 && most * (most + a) / (2 * a) > rest) most--;
+            while ((most + 1) * (most + 1 + a) / (2 * a) <= rest) most++;
+            v = Math.Max(Math.Min(v, most), Math.Min(a, Math.Max(rest, 1)));
+        }
+        return m.Velocity = v;
+    }
+
+    // ---- people stepping on and off ----
+
+    /// <summary>Is an agent in the middle of a step onto, off or on the deck?</summary>
+    private bool AnyoneStepping(Mover m)
+    {
+        var o = m.Origin;
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+            if (agents[i].Path is { } path && (m.DeckSet.Contains(agents[i].Cell - o) || m.DeckSet.Contains(path[agents[i].Next] - o))) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// It has waited long enough: everyone stops on the cell they are stepping onto. Those that
+    /// end up on the deck go on to where they wanted at the next stop.
+    /// </summary>
+    private void CutShort(Mover m)
+    {
+        var o = m.Origin;
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var a = agents[i];
+            if (a.Path is not { } path || path.Count == a.Next + 1) continue;
+            bool onto = m.DeckSet.Contains(path[a.Next] - o);
+            if (!onto && !m.DeckSet.Contains(a.Cell - o)) continue;
+            if (!onto) continue; // stepping off: this step frees the deck, let it walk on
+            var goal = a.Goal;
+            _sim.CutToStep(a);
+            if (goal is { } g && a.Work == null && _sim.Mode == TimeMode.RealTime && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
+        }
+    }
+
+    // ---- what is in the way ----
+
+    private bool OwnSolid(Mover m, Int3 cell, Int3 o) => m.InGrid && m.SolidAt.ContainsKey(cell - o);
+
+    private bool ForeignSolid(Mover m, Int3 cell, Int3 o) => World.GetSolid(cell) != MaterialTable.Air && !OwnSolid(m, cell, o);
+
+    /// <summary>A thin wall or floor of the world, not of the mover itself.</summary>
+    private bool ForeignFace(Mover m, FaceRef f, Int3 o) =>
+        World.GetFace(f.Cell, f.Axis) != MaterialTable.Air
+        && !(m.InGrid && m.FaceAt.TryGetValue(new FaceRef(f.Cell - o, f.Axis), out int i) && m.FaceState[i] == Mover.Owned);
+
+    /// <summary>A shut door or a window on a face that does not belong to the mover.</summary>
+    private Entity? ShutOn(Mover m, FaceRef f)
+    {
+        foreach (var e in World.Entities.OnFace(f.Cell, f.Axis))
+            if (e.Def.BlocksMovement && e.Blocking && !m.Attached.Contains(e.Id)) return e;
+        return null;
+    }
+
+    private MoverBlock? OtherMover(Mover m, Int3 cell)
+    {
+        int owner = World.Claims?.OwnerOf(cell) ?? 0;
+        return owner != 0 && owner != m.Id ? new MoverBlock(MoverObstacle.Mover, cell) : null;
+    }
+
+    private void Ahead(Int3 cell)
+    {
+        if (_front.Add(cell)) _frontList.Add(cell);
+    }
+
+    /// <summary>
+    /// The body is exactly on cells and wants to go one on. Examines everything in the way,
+    /// deals with it as the rules say, and if the way is free takes the step's cells.
+    /// </summary>
+    private StepResult BeginStep(Mover m)
+    {
+        var result = TryStep(m);
+        if (result == StepResult.Done) return result;
+        if (Holds(m))
+        {
+            LetGoOfPushed(m);
+            if (m.InGrid) m.Entities.Clear();
+        }
+        return result;
+    }
+
+    private StepResult TryStep(Mover m)
+    {
+        var o = m.BaseCell;
+        var d = m.Direction;
+        if (m.InGrid) NoticeBroken(m);
+        if (m.SolidAt.Count + m.FaceAt.Count == 0) return StepResult.Wait; // nothing left of it
+        PickUp(m, o);
+
+        _front.Clear();
+        _frontList.Clear();
+        _sliding.Clear();
+        if (Structure(m, o, d) is { } wall) return Hold(m, wall, crush: false);
+        if (Riders(m, o, d) is { } hit) return Hold(m, hit, crush: hit.Kind is MoverObstacle.Solid or MoverObstacle.Entity && hit.AgentId >= 0 && Crushes(m.Spec.OnAgent));
+        var result = Obstacles(m, o, d);
+        if (result != StepResult.Done) return result;
+
+        bool leaving = m.InGrid;
+        string? stop = m.CurrentStop;
+        if (leaving) TakeOutOfGrid(m, withFill: true);
+        SetClaims(m, claimed: false);
+        CollectClaims(m, o, step: true);
+        ClaimCells(m);
+        int changes = _changes;
+        if (ShoveFill(m, o, d) is { } fill)
+        {
+            if (!Holds(m)) return StepResult.Wait;
+            LetGoOfPushed(m);
+            if (changes == _changes)
+            {
+                if (leaving) PutIntoGrid(m);
+                else Reclaim(m);
+                return Hold(m, fill, crush: false);
+            }
+            // A handler of the world's events has given it other orders meanwhile: it is out of
+            // the grid now, and goes by them from the next tick on.
+            if (leaving && !m.InGrid) Leave(m, stop!);
+            if (!m.InGrid) Reclaim(m);
+            return StepResult.Wait;
+        }
+        if (leaving) Leave(m, stop!);
+        return StepResult.Done;
+    }
+
+    private void Leave(Mover m, string stop)
+    {
+        m.Hold = 0;
+        Note(m, MoverEventKind.Departed, stop);
+    }
+
+    private static bool Crushes(MoverRule rule) => rule is MoverRule.Crush or MoverRule.PushOrCrush;
+    private static bool Pushes(MoverRule rule) => rule is MoverRule.Push or MoverRule.PushOrCrush;
+
+    private StepResult Hold(Mover m, MoverBlock block, bool crush)
+    {
+        bool same = m.BlockedBy is { } b && b.Kind == block.Kind && b.AgentId == block.AgentId && b.EntityId == block.EntityId && b.Rider == block.Rider;
+        m.BlockedBy = block;
+        if (!same)
+        {
+            m.CrushWait = 0;
+            Note(m, MoverEventKind.Blocked, agent: Of(block.AgentId), entity: World.Entities.Get(block.EntityId), block: block);
+        }
+        if (crush && m.CrushWait == 0)
+        {
+            m.CrushWait = CrushTicks;
+            Note(m, MoverEventKind.Crushed, agent: Of(block.AgentId), entity: World.Entities.Get(block.EntityId), block: block);
+        }
+        return StepResult.Blocked;
+
+        Agent? Of(int id) => id < 0 ? null : _sim.MoverAgent(id);
+    }
+
+    /// <summary>What the body itself would run into; also collects the cells it sweeps.</summary>
+    private MoverBlock? Structure(Mover m, Int3 o, Int3 d)
+    {
+        var next = o + d;
+        bool up = d.X + d.Y + d.Z > 0;
+        var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
+        int direction = Array.IndexOf(Directions, d);
+
+        foreach (var c in m.Body.Cells)
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset) || m.SolidAt.ContainsKey(c.Offset + d)) continue;
+            var t = next + c.Offset;
+            if (ForeignSolid(m, t, o)) return new MoverBlock(MoverObstacle.Solid, t);
+            var f = FaceRef.Between(t - d, t);
+            if (ForeignFace(m, f, o)) return new MoverBlock(MoverObstacle.Solid, t);
+            if (ShutOn(m, f) is { } door) return new MoverBlock(MoverObstacle.Entity, t, EntityId: door.Id);
+            if (OtherMover(m, t) is { } other) return other;
+            Ahead(t);
+        }
+        for (int i = 0; i < m.Body.Faces.Count; i++)
+        {
+            if (m.FaceState[i] == Mover.Broken) continue;
+            var f = m.Body.Faces[i];
+            if (f.Axis != axis)
+            {
+                _sliding.Add(new FaceRef(next + f.Offset, f.Axis));
+                continue;
+            }
+            var at = o + f.Offset;
+            var t = up ? at : at + d;
+            if (m.SolidAt.ContainsKey(t - o)) continue; // a skin on one of its own cells
+            if (ForeignSolid(m, t, o)) return new MoverBlock(MoverObstacle.Solid, t);
+            // A wall or floor of the world where this one is: it came up against it from this
+            // side and cannot go through. (Resting on a floor it may well be lifted off it.)
+            var plane = new FaceRef(at, f.Axis);
+            if (m.LastDirection == direction && ForeignFace(m, plane, o)) return new MoverBlock(MoverObstacle.Solid, t);
+            if (ShutOn(m, plane) is { } door) return new MoverBlock(MoverObstacle.Entity, t, EntityId: door.Id);
+            if (OtherMover(m, t) is { } other) return other;
+            Ahead(t);
+        }
+        // The edge of a platform pushes what stands in front of it at the height of its deck.
+        if (m.Spec.Carries && d.Y == 0)
+            foreach (var k in m.Deck)
+            {
+                if (m.DeckSet.Contains(k + d) || m.SolidAt.ContainsKey(k + d)) continue;
+                var t = next + k;
+                if (World.IsFullSolid(t)) continue; // slides into a slot in the wall; a rider would not (see Riders)
+                if (OtherMover(m, t) is { } other) return other;
+                Ahead(t);
+            }
+        return null;
+    }
+
+    /// <summary>What is on the deck is on the mover from here on. (At a stop: from the moment it wants to leave.)</summary>
+    private void PickUp(Mover m, Int3 o)
+    {
+        if (m.InGrid) m.Entities.Clear();
+        var store = World.Entities;
+        foreach (int id in m.Attached.ToArray())
+        {
+            if (store.Get(id) is { } e && e.Placement is EntityPlacement.Cells or EntityPlacement.Face)
+            {
+                if (m.InGrid) m.Entities.Add(new Mover.Thing { Id = id, Offset = store.Get(id)!.Cell - o });
+            }
+            else m.Attached.Remove(id); // taken off, or gone
+        }
+        if (!m.Spec.Carries) return;
+
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var a = agents[i];
+            var offset = a.Cell - o;
+            if (a.Path != null || !m.DeckSet.Contains(offset) || _sim.FallingIfAny?.IsFalling(a) == true) continue;
+            if (!_agentOn.TryGetValue(a.Id, out int on)) SeatAgent(m, a, offset);
+            else if (on == m.Id) Reseat(m, a);
+        }
+
+        if (store.Count == 0) return;
+        // Entities standing on the deck with all of their feet, and those standing on them.
+        _with.Clear();
+        foreach (var t in m.Entities) _with.Add(t.Id);
+        var on2 = new HashSet<Int3>();
+        foreach (var k in m.Deck) on2.Add(o + k);
+        var look = new List<Int3>(on2);
+        for (int i = 0; i < look.Count; i++)
+            foreach (var e in store.At(look[i]))
+            {
+                if (_with.Contains(e.Id) || e.Cell.Y != look[i].Y || AttachedTo(e.Id) != null) continue;
+                var cells = store.CellsOf(e);
+                if (!cells.TrueForAll(c => c.Y != e.Cell.Y || on2.Contains(c))) continue;
+                _with.Add(e.Id);
+                m.Entities.Add(new Mover.Thing { Id = e.Id, Offset = e.Cell - o });
+                if (!e.Def.BlocksMovement || e.Def.FaceMounted) continue;
+                int top = cells.Max(c => c.Y);
+                foreach (var c in cells)
+                    if (c.Y == top && on2.Add(c + Int3.Up)) look.Add(c + Int3.Up);
+            }
+        m.Entities.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+    }
+
+    /// <summary>What those riding on it would run into.</summary>
+    private MoverBlock? Riders(Mover m, Int3 o, Int3 d)
+    {
+        var store = World.Entities;
+        _with.Clear();
+        foreach (var t in m.Entities) _with.Add(t.Id);
+        foreach (var t in m.Agents)
+            if (_sim.MoverAgent(t.Id) is { } a && NoRoom(m, o, a.Cell, d, m.SlabDeck.Contains(t.Offset)) is { } b)
+                return b with { AgentId = t.Id, Rider = true };
+        foreach (var t in m.Entities)
+        {
+            if (m.Attached.Contains(t.Id) || store.Get(t.Id) is not { } e) continue;
+            if (NoRoom(m, o, e, d) is { } b) return b.EntityId >= 0 ? b with { Rider = true } : b with { EntityId = t.Id, Rider = true };
+        }
+        foreach (var (offset, _, _) in m.Fill)
+        {
+            var t = o + offset + d;
+            if (!World.IsFullSolid(t)) continue;
+            return new MoverBlock(MoverObstacle.Solid, t);
+        }
+        return null;
+    }
+
+    /// <summary>What keeps an agent with its feet in a cell from being moved one cell over, structure and entities that stay behind.</summary>
+    private MoverBlock? NoRoom(Mover m, Int3 o, Int3 feet, Int3 d, bool onSlab)
+    {
+        int tall = onSlab ? 3 : 2;
+        for (int k = 0; k < tall; k++)
+        {
+            var from = new Int3(feet.X, feet.Y + k, feet.Z);
+            var to = from + d;
+            if (d.Y > 0 && k < tall - 1) continue; // where the body is already
+            if (d.Y < 0 && k > 0) break;
+            if (ForeignSolid(m, to, o)) return new MoverBlock(MoverObstacle.Solid, to);
+            var f = FaceRef.Between(from, to);
+            if (ForeignFace(m, f, o)) return new MoverBlock(MoverObstacle.Solid, to);
+            if (ShutOn(m, f) is { } door) return new MoverBlock(MoverObstacle.Entity, to, EntityId: door.Id);
+            if (d.Y == 0 && k > 0 && ForeignFace(m, new FaceRef(to, Axis.Y), o)) return new MoverBlock(MoverObstacle.Solid, to);
+            if (OtherMover(m, to) is { } other) return other;
+            foreach (var e in World.Entities.At(to))
+                if (e.Def.BlocksMovement && !e.Def.FaceMounted && e.Blocking && !_with.Contains(e.Id))
+                    return new MoverBlock(MoverObstacle.Entity, to, EntityId: e.Id);
+        }
+        return null;
+    }
+
+    private MoverBlock? NoRoom(Mover m, Int3 o, Entity e, Int3 d)
+    {
+        var cells = World.Entities.CellsOf(e);
+        bool bulky = e.Def.BlocksMovement && !e.Def.FaceMounted;
+        foreach (var c in cells)
+        {
+            var to = c + d;
+            if (cells.Contains(to)) continue;
+            if (World.IsFullSolid(to) && !OwnSolid(m, to, o)) return new MoverBlock(MoverObstacle.Solid, to);
+            var f = FaceRef.Between(c, to);
+            if (ForeignFace(m, f, o)) return new MoverBlock(MoverObstacle.Solid, to);
+            if (ShutOn(m, f) is { } door) return new MoverBlock(MoverObstacle.Entity, to, EntityId: door.Id);
+            if (OtherMover(m, to) is { } other) return other;
+            if (!bulky) continue;
+            foreach (var x in World.Entities.At(to))
+                if (x != e && x.Def.BlocksMovement && !x.Def.FaceMounted && !_with.Contains(x.Id))
+                    return new MoverBlock(MoverObstacle.Entity, to, EntityId: x.Id);
+        }
+        return null;
+    }
+
+    /// <summary>Agents and entities in the cells ahead: waits for, pushes or presses on them.</summary>
+    private StepResult Obstacles(Mover m, Int3 o, Int3 d)
+    {
+        // A body on the way also looks at the cells it is in: somebody may have been put there.
+        if (!m.InGrid)
+            foreach (var c in m.Body.Cells)
+                if (m.SolidAt.ContainsKey(c.Offset)) Ahead(o + c.Offset);
+
+        var store = World.Entities;
+        if (store.Count > 0)
+        {
+            // Entities first: the cells they are pushed into are added to those in front.
+            for (int i = 0; i < _frontList.Count; i++)
+                foreach (var e in store.At(_frontList[i]))
+                    if (!_with.Contains(e.Id))
+                    {
+                        var result = PushEntity(m, o, d, e, _frontList[i]);
+                        if (result != StepResult.Done) return result;
+                    }
+            foreach (var f in _sliding)
+                foreach (var e in store.At(f.Cell))
+                    if (!_with.Contains(e.Id) && store.At(f.Opposite).Contains(e))
+                        return Hold(m, new MoverBlock(MoverObstacle.Entity, f.Cell, EntityId: e.Id), Crushes(m.Spec.OnEntity));
+        }
+
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var a = agents[i];
+            if (_agentOn.TryGetValue(a.Id, out int on) && on == m.Id && m.Agents.Exists(t => t.Id == a.Id)) continue;
+            bool inFront = InFront(a.Cell) || (a.Path is { } path && InFront(path[a.Next]));
+            var pinched = inFront ? default(FaceRef?) : Pinched(a);
+            if (!inFront && pinched == null) continue;
+            if (_sim.FallingIfAny?.IsFalling(a) == true) return StepResult.Wait; // it will be past in a moment
+            var block = new MoverBlock(MoverObstacle.Agent, pinched?.Cell ?? a.Cell, a.Id);
+            if (m.Spec.OnAgent == MoverRule.Stop) return Hold(m, block, crush: false);
+            if (m.Spec.OnAgent == MoverRule.Crush) return Hold(m, block, crush: true);
+            // Pushing starts from a standstill in the middle of a cell.
+            if (a.Path != null)
+            {
+                _sim.CutToStep(a);
+                Forget(a);
+                return StepResult.Wait;
+            }
+            if (d.Y == 0 && inFront && NoRoom(m, o, a.Cell, d, onSlab: false) == null)
+            {
+                if (_agentOn.TryGetValue(a.Id, out int elsewhere) && Get(elsewhere) is { } other)
+                {
+                    if (!other.InGrid) return Hold(m, block, crush: false); // rides past on another mover
+                    DropAgent(other, a.Id);
+                }
+                a.Work = null;
+                m.Agents.Add(new Mover.Thing { Id = a.Id, Offset = a.Cell - o, Pushed = true });
+                m.Agents.Sort(static (x, y) => x.Id.CompareTo(y.Id));
+                _agentOn[a.Id] = m.Id;
+                continue;
+            }
+            if (StepAside(m, o, d, a)) return StepResult.Wait;
+            return Hold(m, block, crush: m.Spec.OnAgent == MoverRule.PushOrCrush);
+        }
+        return StepResult.Done;
+    }
+
+    private bool InFront(Int3 feet) => _front.Contains(feet) || _front.Contains(feet + Int3.Up);
+
+    /// <summary>A wall or floor sliding along its own plane that would cut through the agent: standing through it, or walking through it.</summary>
+    private FaceRef? Pinched(Agent a)
+    {
+        foreach (var f in _sliding)
+        {
+            if (f.Axis == Axis.Y)
+            {
+                if (a.Cell + Int3.Up == f.Cell) return f;
+                continue;
+            }
+            if (a.Path is not { } path) continue;
+            var from = a.Cell;
+            var to = path[a.Next];
+            // Between the two cells of a step, whichever of them it counts as being in.
+            if (from == to && a.Next > 0) from = path[a.Next - 1];
+            for (int k = 0; k < 2; k++)
+            {
+                var c = f.Cell with { Y = f.Cell.Y - k };
+                var other = f.Opposite with { Y = f.Cell.Y - k };
+                if ((from == c && to == other) || (from == other && to == c)) return f;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The way ahead is closed to it, or the mover comes from above: an agent makes room to the side.</summary>
+    private bool StepAside(Mover m, Int3 o, Int3 d, Agent a)
+    {
+        foreach (var s in Sideways)
+        {
+            if (s == d || s + d == Int3.Zero) continue;
+            var to = a.Cell + s;
+            if (InFront(to) || World.ClaimedByMover(to) || World.ClaimedByMover(to + Int3.Up)) continue;
+            if (NoRoom(m, o, a.Cell, s, onSlab: false) != null || !Nav.IsStandable(World, to, ignoreFill: true)) continue;
+            _sim.ForceStep(a, to);
+            return true;
+        }
+        return false;
+    }
+
+    private StepResult PushEntity(Mover m, Int3 o, Int3 d, Entity e, Int3 at)
+    {
+        var block = new MoverBlock(MoverObstacle.Entity, at, EntityId: e.Id);
+        if (!Pushes(m.Spec.OnEntity)) return Hold(m, block, Crushes(m.Spec.OnEntity));
+        bool stuck = d.Y != 0 || AttachedTo(e.Id) != null || CarriedByOther(m, e);
+        if (!stuck)
+        {
+            // Other entities in the way of this one get pushed with it; anything else stops it.
+            var b = NoRoom(m, o, e, d);
+            if (b is { Kind: MoverObstacle.Entity } next && World.Entities.Get(next.EntityId) is { Placement: EntityPlacement.Cells } further && _with.Count < 64)
+            {
+                _with.Add(e.Id);
+                var result = PushEntity(m, o, d, further, next.Cell);
+                if (result != StepResult.Done) return result;
+                b = NoRoom(m, o, e, d);
+            }
+            stuck = b != null;
+        }
+        if (stuck) return Hold(m, block, crush: m.Spec.OnEntity == MoverRule.PushOrCrush);
+        _with.Add(e.Id);
+        if (!m.Entities.Exists(t => t.Id == e.Id))
+        {
+            m.Entities.Add(new Mover.Thing { Id = e.Id, Offset = e.Cell - o, Pushed = true });
+            m.Entities.Sort(static (x, y) => x.Id.CompareTo(y.Id));
+        }
+        if (e.Def.BlocksMovement && !e.Def.FaceMounted)
+            foreach (var c in World.Entities.CellsOf(e)) Ahead(c + d); // agents there are pushed too
+        return StepResult.Done;
+    }
+
+    private bool CarriedByOther(Mover m, Entity e)
+    {
+        foreach (var other in _movers.Values)
+            if (other != m && !other.InGrid && other.Entities.Exists(t => t.Id == e.Id)) return true;
+        return false;
+    }
+
+    // ---- fill ----
+
+    /// <summary>
+    /// Clears the snow, sand or water out of the cells just claimed: onto the deck where that
+    /// is where it ends up, otherwise to the sides, or ahead. Not a unit is lost: what finds no
+    /// place stays where it is, and the mover does not go there.
+    /// </summary>
+    private MoverBlock? ShoveFill(Mover m, Int3 o, Int3 d)
+    {
+        var next = o + d;
+        int count = m.ClaimedCells.Count;
+        for (int i = 0; i < count && i < m.ClaimedCells.Count; i++)
+        {
+            var t = m.ClaimedCells[i];
+            var (mat, amt) = World.GetFill(t);
+            if (amt == 0) continue;
+            if (d.Y != 0 && m.Spec.Carries && m.DeckSet.Contains(t - next) && Load(m, t, t - next, mat, amt)) continue;
+            // A platform or a cabin that merely comes past at the height of the deck shoves too.
+            if (d.Y == 0 && amt > m.Spec.FillLimit) return new MoverBlock(MoverObstacle.Fill, t);
+            int changes = _changes;
+            if (!Shove(m, t, d, mat, amt)) return new MoverBlock(MoverObstacle.Fill, t);
+            if (changes != _changes) return new MoverBlock(MoverObstacle.Fill, t);
+        }
+        return null;
+    }
+
+    /// <summary>Takes fill in a cell onto the deck there, all of it or none.</summary>
+    private bool Load(Mover m, Int3 cell, Int3 offset, ushort mat, byte amt)
+    {
+        int at = m.Fill.FindIndex(f => f.Offset == offset);
+        if (at >= 0)
+        {
+            var there = m.Fill[at];
+            if (there.Material != mat || there.Amount + amt > 255) return false;
+            m.Fill[at] = (offset, mat, (byte)(there.Amount + amt));
+        }
+        else InsertFill(m, offset, mat, amt);
+        World.PutFillQuietly(cell, MaterialTable.Air, 0);
+        _changedCells.Add(cell);
+        return true;
+    }
+
+    private static void InsertFill(Mover m, Int3 offset, ushort mat, byte amt)
+    {
+        int at = m.Fill.Count;
+        while (at > 0 && Compare(m.Fill[at - 1].Offset, offset) > 0) at--;
+        m.Fill.Insert(at, (offset, mat, amt));
+    }
+
+    internal static int Compare(Int3 a, Int3 b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X);
+
+    private bool Shove(Mover m, Int3 from, Int3 d, ushort mat, int amt)
+    {
+        Span<Int3> spots = stackalloc Int3[4 * MoverSpec.MaxShoveReach];
+        while (amt > 0)
+        {
+            int portion = Math.Min(amt, ShovePortion);
+            // To the sides first, lowest pile first; ahead only when neither side takes it.
+            bool placed = false;
+            for (int pass = 0; pass < 2 && !placed; pass++)
+            {
+                int n = 0;
+                foreach (var s in Sideways)
+                {
+                    bool ahead = s == d;
+                    if (s + d == Int3.Zero || ahead != (pass == 1)) continue;
+                    Reachable(m, from, s, spots, ref n);
+                }
+                while (n > 0 && !placed)
+                {
+                    int best = 0;
+                    for (int i = 1; i < n; i++) if (Pile(spots[i]) < Pile(spots[best])) best = i;
+                    var c = spots[best];
+                    if (_sim.Materials.DepositThrown(c, c.X, c.Z, 2, mat, portion))
+                    {
+                        amt -= portion;
+                        World.SetFill(from, mat, (byte)amt);
+                        placed = true;
+                    }
+                    else spots[best] = spots[--n];
+                }
+            }
+            if (!placed) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The columns beside the body, within reach, that nothing solid cuts off from a cell.</summary>
+    private void Reachable(Mover m, Int3 from, Int3 s, Span<Int3> into, ref int n)
+    {
+        var c = from;
+        int outside = 0;
+        for (int k = 0; k < 2 * MoverBody.MaxOffset && outside < m.Spec.ShoveReach; k++)
+        {
+            var to = c + s;
+            if (World.IsFullSolid(to) || World.WallBetween(c, to) || ShutOn(m, FaceRef.Between(c, to)) != null) return;
+            c = to;
+            int owner = World.Claims?.OwnerOf(c) ?? 0;
+            if (owner == m.Id) continue;
+            if (owner != 0) return;
+            into[n++] = c;
+            outside++;
+        }
+    }
+
+    private int Pile(Int3 c)
+    {
+        int pile = 0;
+        for (int y = c.Y - 1; y <= c.Y + 2; y++)
+        {
+            var cell = new Int3(c.X, y, c.Z);
+            pile += World.IsFullSolid(cell) ? 255 : World.GetFill(cell).Amt;
+        }
+        return pile;
+    }
+
+    /// <summary>
+    /// Puts fill down in a cell, on top of what is there, and beside it if there is no room.
+    /// Quietly; the cells are noted.
+    /// </summary>
+    private void PutFill(Int3 cell, ushort mat, int amt)
+    {
+        for (int ring = 0; amt > 0 && ring <= 16; ring++)
+        {
+            for (int dz = -ring; dz <= ring && amt > 0; dz++)
+            for (int dx = -ring; dx <= ring && amt > 0; dx++)
+            {
+                if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != ring) continue;
+                for (int dy = 0; dy < 64 && amt > 0; dy++)
+                {
+                    var t = new Int3(cell.X + dx, cell.Y + dy, cell.Z + dz);
+                    if (World.IsFullSolid(t) || (dy > 0 && World.HasFloorIn(t))) break;
+                    if (World.ClaimedByMover(t)) break;
+                    var (there, has) = World.GetFill(t);
+                    if (has > 0 && there != mat) continue;
+                    int fits = Math.Min(amt, 255 - has);
+                    if (fits == 0) continue;
+                    World.PutFillQuietly(t, mat, has + fits);
+                    _changedCells.Add(t);
+                    amt -= fits;
+                }
+            }
+        }
+        // Everything around is packed solid: up, through whatever is there, until there is room.
+        for (var t = cell; amt > 0; t += Int3.Up)
+        {
+            var (there, has) = World.GetFill(t);
+            if (World.IsFullSolid(t) || World.ClaimedByMover(t) || (has > 0 && there != mat) || has == 255) continue;
+            int fits = Math.Min(amt, 255 - has);
+            World.PutFillQuietly(t, mat, has + fits);
+            _changedCells.Add(t);
+            amt -= fits;
+        }
+    }
+
+    // ---- the step itself ----
+
+    /// <summary>Moves the body on by less than a cell. When it passes the middle, what goes along changes cells.</summary>
+    private void Advance(Mover m, long units)
+    {
+        var before = m.Origin;
+        m.Offset += units;
+        var after = m.Origin;
+        if (after != before) Hop(m, after - before);
+    }
+
+    private void Hop(Mover m, Int3 by)
+    {
+        SetClaims(m, claimed: false);
+        CollectClaims(m, m.BaseCell, step: m.BetweenCells);
+        ClaimCells(m);
+        foreach (var t in m.Agents)
+            if (_sim.MoverAgent(t.Id) is { } a) a.Cell += by;
+        if (m.Entities.Count == 0) return;
+        _hopping.Clear();
+        foreach (var t in m.Entities)
+            if (World.Entities.Get(t.Id) is { } e) _hopping.Add(e);
+        World.Entities.HopQuietly(_hopping, by, _blockingCells);
+        _movedEntities.AddRange(_hopping);
+        _hopping.Clear();
+    }
+
+    /// <summary>Lets go of agents and entities that are not where the mover left them: taken off by the game, or gone.</summary>
+    private void CheckCargo(Mover m)
+    {
+        var o = m.Origin;
+        for (int i = m.Agents.Count - 1; i >= 0; i--)
+        {
+            var t = m.Agents[i];
+            if (_sim.MoverAgent(t.Id) is { } a && a.Cell == o + t.Offset && _sim.FallingIfAny?.IsFalling(a) != true)
+            {
+                if (a.Path != null) _sim.DropPath(a);
+                continue;
+            }
+            if (t.Pushed) { m.Agents.RemoveAt(i); _agentOn.Remove(t.Id); }
+            else DropAgent(m, t.Id);
+        }
+        for (int i = m.Entities.Count - 1; i >= 0; i--)
+        {
+            var t = m.Entities[i];
+            if (World.Entities.Get(t.Id) is { Placement: EntityPlacement.Cells or EntityPlacement.Face } e && e.Cell == o + t.Offset) continue;
+            m.Entities.RemoveAt(i);
+            m.Attached.Remove(t.Id);
+        }
+    }
+
+    /// <summary>Puts those on it exactly where the body is.</summary>
+    private void Carry(Mover m)
+    {
+        if (m.Agents.Count == 0) return;
+        var p = m.Position;
+        foreach (var t in m.Agents)
+        {
+            if (_sim.MoverAgent(t.Id) is not { } a) continue;
+            a.X = (p.X + t.Offset.X * Unit) / (double)Unit + 0.5;
+            a.Y = (p.Y + t.Offset.Y * Unit + (m.SlabDeck.Contains(t.Offset) ? Unit / 2 : 0)) / (double)Unit;
+            a.Z = (p.Z + t.Offset.Z * Unit) / (double)Unit + 0.5;
+        }
+    }
+
+    /// <summary>What was pushed along stays where it is; the next cell step takes it up again if need be.</summary>
+    private void LetGoOfPushed(Mover m)
+    {
+        for (int i = m.Agents.Count - 1; i >= 0; i--)
+        {
+            if (!m.Agents[i].Pushed) continue;
+            int id = m.Agents[i].Id;
+            m.Agents.RemoveAt(i);
+            _agentOn.Remove(id);
+            if (_sim.MoverAgent(id) is not { } a) continue;
+            // Turned round half way: it walks to the middle of its cell by itself.
+            if (m.BetweenCells) _sim.ForceStep(a, a.Cell);
+            else _sim.Centre(a);
+        }
+        m.Entities.RemoveAll(static t => t.Pushed);
+    }
+
+    // ---- claims ----
+
+    private void SetClaims(Mover m, bool claimed)
+    {
+        if (m.ClaimedCells.Count + m.ClaimedOpaque.Count + m.ClaimedFaces.Count > 0)
+        {
+            World.Claims?.Release(m);
+            Report(m);
+        }
+        m.ClaimedCells.Clear();
+        m.ClaimedOpaque.Clear();
+        m.ClaimedFaces.Clear();
+        if (claimed)
+        {
+            CollectClaims(m, m.BaseCell, step: m.BetweenCells);
+            ClaimCells(m);
+        }
+        else if (World.Claims is { Empty: true }) World.SetClaims(null);
+    }
+
+    /// <summary>Works out anew which cells it holds, after it has moved on.</summary>
+    private void Reclaim(Mover m) => SetClaims(m, claimed: true);
+
+    private void ClaimCells(Mover m, bool quiet = false)
+    {
+        if (m.ClaimedCells.Count + m.ClaimedOpaque.Count + m.ClaimedFaces.Count == 0) return;
+        if (World.Claims == null) World.SetClaims(new MoverClaims());
+        World.Claims!.Take(m);
+        if (!quiet) Report(m);
+    }
+
+    /// <summary>Light, sight and resting fill around the cells have to be looked at again.</summary>
+    private void Report(Mover m)
+    {
+        _blockingCells.AddRange(m.ClaimedCells);
+        foreach (var f in m.ClaimedFaces) { _blockingCells.Add(f.Cell); _blockingCells.Add(f.Opposite); }
+    }
+
+    /// <summary>The cells a body on the way is in: those around where it is now and, during a step, those it is moving into.</summary>
+    private static void CollectClaims(Mover m, Int3 o, bool step)
+    {
+        m.ClaimedCells.Clear();
+        m.ClaimedOpaque.Clear();
+        m.ClaimedFaces.Clear();
+        var d = step ? m.Direction : Int3.Zero;
+        var taken = new HashSet<Int3>();
+        void Take(Int3 c) { if (taken.Add(c)) m.ClaimedCells.Add(c); }
+        for (int k = 0; k < (step ? 2 : 1); k++)
+        {
+            var at = k == 0 ? o : o + d;
+            foreach (var c in m.Body.Cells) if (m.SolidAt.ContainsKey(c.Offset)) Take(at + c.Offset);
+            if (m.Spec.Carries) foreach (var c in m.Deck) Take(at + c);
+            foreach (var f in m.Fill) Take(at + f.Offset);
+        }
+        var origin = m.Origin;
+        foreach (var c in m.Body.Cells)
+            if (c.Shape == CellShape.Full && m.SolidAt.ContainsKey(c.Offset)) m.ClaimedOpaque.Add(origin + c.Offset);
+        var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
+        bool up = d.X + d.Y + d.Z > 0;
+        for (int i = 0; i < m.Body.Faces.Count; i++)
+        {
+            if (m.FaceState[i] == Mover.Broken) continue;
+            var f = m.Body.Faces[i];
+            m.ClaimedFaces.Add(new FaceRef(origin + f.Offset, f.Axis));
+            if (step && f.Axis == axis) Take(up ? o + f.Offset : o + d + f.Offset);
+        }
+    }
+
+    // ---- into and out of the grid ----
+
+    private void SetDeck(Mover m, bool there)
+    {
+        if (!m.Spec.Carries) return;
+        var o = m.Points[m.At].Cell;
+        foreach (var k in m.Deck)
+        {
+            var c = o + k;
+            if (there) _deckAt.TryAdd(c, m.Id);
+            else if (_deckAt.TryGetValue(c, out int id) && id == m.Id) _deckAt.Remove(c);
+        }
+    }
+
+    /// <summary>What has been dug, broken or built over while the body stood in the grid is not part of it any more.</summary>
+    private void NoticeBroken(Mover m)
+    {
+        var o = m.Points[m.At].Cell;
+        bool changed = false;
+        for (int i = 0; i < m.CellState.Length; i++)
+        {
+            if (m.CellState[i] == Mover.Broken) continue;
+            var c = m.Body.Cells[i];
+            if (World.GetSolid(o + c.Offset) == c.Material && World.GetShape(o + c.Offset) == c.Shape) continue;
+            m.CellState[i] = Mover.Broken;
+            changed = true;
+        }
+        for (int i = 0; i < m.FaceState.Length; i++)
+        {
+            var f = m.Body.Faces[i];
+            if (m.FaceState[i] != Mover.Owned || World.GetFace(o + f.Offset, f.Axis) == f.Material) continue;
+            m.FaceState[i] = Mover.Broken;
+            changed = true;
+        }
+        if (!changed) return;
+        SetDeck(m, false);
+        m.RefreshShape();
+        SetDeck(m, true);
+        _layout++;
+    }
+
+    private void TakeOutOfGrid(Mover m, bool withFill)
+    {
+        var o = m.Points[m.At].Cell;
+        SetDeck(m, false);
+        if (withFill && m.Spec.Carries)
+        {
+            foreach (var k in m.Deck)
+                for (var c = o + k; ; c += Int3.Up)
+                {
+                    var (mat, amt) = World.GetFill(c);
+                    if (amt == 0 || m.Fill.Exists(f => f.Offset == c - o)) break;
+                    if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
+                    InsertFill(m, c - o, mat, amt);
+                    World.PutFillQuietly(c, MaterialTable.Air, 0);
+                    _changedCells.Add(c);
+                }
+        }
+        foreach (var c in m.Body.Cells)
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset)) continue;
+            World.PutSolidQuietly(o + c.Offset, MaterialTable.Air, CellShape.Full);
+            _changedCells.Add(o + c.Offset);
+        }
+        for (int i = 0; i < m.FaceState.Length; i++)
+        {
+            if (m.FaceState[i] != Mover.Owned) continue;
+            var f = m.Body.Faces[i];
+            World.PutFaceQuietly(o + f.Offset, f.Axis, MaterialTable.Air);
+            _changedCells.Add(o + f.Offset);
+            m.FaceState[i] = Mover.Whole;
+        }
+        m.InGrid = false;
+    }
+
+    private void TryDock(Mover m)
+    {
+        LetGoOfPushed(m);
+        var o = m.Points[m.At].Cell;
+        PickUp(m, o);
+        if (Jammed(m, o) is { } block)
+        {
+            Hold(m, block, crush: block.Kind == MoverObstacle.Agent && Crushes(m.Spec.OnAgent) || block.Kind == MoverObstacle.Entity && Crushes(m.Spec.OnEntity));
+            m.Retry = RetryTicks;
+            return;
+        }
+        PutIntoGrid(m);
+        m.Requests.Remove(m.At);
+        m.Wait = m.Points[m.At].WaitTicks;
+        m.Hold = m.Retry = m.CrushWait = 0;
+        m.BlockedBy = null;
+        Note(m, MoverEventKind.Arrived, m.Points[m.At].Stop);
+    }
+
+    /// <summary>Something the game put where the body is about to become solid.</summary>
+    private MoverBlock? Jammed(Mover m, Int3 o)
+    {
+        _with.Clear();
+        foreach (var t in m.Entities) _with.Add(t.Id);
+        foreach (var c in m.Body.Cells)
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset)) continue;
+            var at = o + c.Offset;
+            if (World.GetSolid(at) != MaterialTable.Air) return new MoverBlock(MoverObstacle.Solid, at);
+            if (OtherMover(m, at) is { } other) return other;
+            foreach (var e in World.Entities.At(at))
+                if (!_with.Contains(e.Id) && e.Def.BlocksMovement && !e.Def.FaceMounted) return new MoverBlock(MoverObstacle.Entity, at, EntityId: e.Id);
+            if (c.Shape != CellShape.Full) continue;
+            foreach (var a in _sim.Agents)
+                if (Touches(a, at) && !m.Agents.Exists(t => t.Id == a.Id)) return new MoverBlock(MoverObstacle.Agent, at, a.Id);
+        }
+        return null;
+    }
+
+    private void PutIntoGrid(Mover m)
+    {
+        SetClaims(m, claimed: false);
+        var o = m.Points[m.At].Cell;
+        m.Offset = 0;
+        m.Velocity = 0;
+        m.Docking = false;
+        List<(Int3, ushort, byte)>? displaced = null;
+        foreach (var c in m.Body.Cells)
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset)) continue;
+            var at = o + c.Offset;
+            var (mat, amt) = World.GetFill(at);
+            if (amt > 0 && c.Shape == CellShape.Full)
+            {
+                (displaced ??= new()).Add((at, mat, amt)); // only if the game filled a claimed cell itself
+                World.PutFillQuietly(at, MaterialTable.Air, 0);
+            }
+            World.PutSolidQuietly(at, c.Material, c.Shape);
+            _changedCells.Add(at);
+        }
+        for (int i = 0; i < m.FaceState.Length; i++)
+        {
+            if (m.FaceState[i] == Mover.Broken) continue;
+            var f = m.Body.Faces[i];
+            if (World.GetFace(o + f.Offset, f.Axis) != MaterialTable.Air) { m.FaceState[i] = Mover.Whole; continue; }
+            World.PutFaceQuietly(o + f.Offset, f.Axis, f.Material);
+            _changedCells.Add(o + f.Offset);
+            m.FaceState[i] = Mover.Owned;
+        }
+        m.InGrid = true;
+        SetDeck(m, true);
+        foreach (var (offset, mat, amt) in m.Fill) PutFill(o + offset, mat, amt);
+        m.Fill.Clear();
+        if (displaced != null)
+            foreach (var (at, mat, amt) in displaced)
+            {
+                var top = at;
+                while (World.IsFullSolid(top)) top += Int3.Up;
+                PutFill(top, mat, amt);
+            }
+        m.Entities.Clear();
+        Carry(m);
+    }
+}

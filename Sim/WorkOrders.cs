@@ -50,6 +50,7 @@ public sealed partial class Simulation
     /// </summary>
     private bool StartWork(Agent agent, Work work)
     {
+        if (_falling?.IsFalling(agent) == true) return false;
         var start = RouteStart(agent);
         var spots = new List<Int3>(12);
         work.Spots(this, agent, spots);
@@ -95,6 +96,7 @@ public sealed partial class Simulation
             Follow(agent, best);
         }
 
+        _movers?.Forget(agent);
         agent.Work = work;
         agent.WorkTimer = 0;
         return true;
