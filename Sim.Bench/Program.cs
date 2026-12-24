@@ -257,7 +257,7 @@ Report("20 agents walking for 20 s", crowd.Sum(), $"per tick: mean {crowd.Averag
         passes.Add(Ms(structure.Step));
     }
     passes.Sort();
-    Report("600 support passes after one wall piece each", passes.Sum(), $"per pass: mean {passes.Average():0.000}, worst {passes[^1]:0.000} ms, {(structure.PiecesExamined - before) / passes.Count} pieces examined, {structure.UnstableCount} unstable");
+    Report("600 support passes after one wall piece each", passes.Sum(), $"per pass: median {passes[passes.Count / 2]:0.000}, p99 {passes[(int)(passes.Count * 0.99)]:0.000} ms, {(structure.PiecesExamined - before) / passes.Count} pieces examined, {structure.UnstableCount} unstable");
 
     // A deck of 50 thin wooden floors on two stone rails, high over the town; the rails are taken away.
     var rails = new List<Piece>();
