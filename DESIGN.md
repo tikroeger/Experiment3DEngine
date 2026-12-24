@@ -688,6 +688,6 @@ What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten
 
 **Saving.** The blocks `simulation.movers` (definitions in full, state, trips, news) and `simulation.falling`, in the validating form; claims are worked out anew. A file brings both back by itself. They are left out while there is nothing in them, so a world without movers saves as before.
 
-**Cost** (debug build, busy machine): @COST@
+**Cost** (debug build, busy machine): 50 movers standing at stops 0.04 ms a tick, 50 moving 0.3 to 0.9 ms depending on what else the machine does (the test allows 1.5); without movers nothing. An order through a lift on a large floor took 42 ms where the walk to the lift took 9, and looked at about 1,300 cells.
 
 Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; building into cells a passing body claims is not refused and stops it there; a collapse directly under a passing platform may take an entity off it.
