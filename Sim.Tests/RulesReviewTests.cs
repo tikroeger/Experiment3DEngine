@@ -392,6 +392,50 @@ public class RulesReviewTests(ITestOutputHelper o)
         }
     }
 
+    [Fact] public void TheEndOfAnEffectRedefinedWithFewerStacksCanWaitInASave()
+    {
+        EffectDef Poison(int max) => new() { Name = "poison", Duration = Duration.Permanent, Stacking = Stacking.Stack, MaxStacks = max };
+        var w = W(); var kit = new RulesKit(w); byte[]? file = null;
+        kit.Effects.Define(Poison(5));
+        for (int i = 0; i < 4; i++) kit.Effects.Apply(RuleOwner.Game, "poison");
+        var hp = kit.Stats.DefinePool(RuleOwner.Game, "hp", 10 * One);
+        kit.Stats.Changed += (_, _, _) => { kit.Effects.Redefine(Poison(2)); file = Saved(w); };
+        kit.Batch(() => { kit.Stats.Change(hp, -One); kit.Effects.Remove(RuleOwner.Game, "poison"); });
+
+        var loaded = W(); var again = new RulesKit(loaded); var ended = new List<int>();
+        again.Effects.Expired += (e, _) => ended.Add(e.Stacks);
+        Load(loaded, file!);
+        Assert.Equal(file, Saved(loaded));
+        again.Advance();
+        Assert.Equal(new[] { 4 }, ended); // as many as it had when it ended
+    }
+
+    [Theory] [InlineData(false)] [InlineData(true)]
+    public void EventsOfADeckMadeAnewCanWaitInASave(bool reshuffle)
+    {
+        var w = W(); var kit = new RulesKit(w); byte[]? file = null;
+        var deck = kit.Chance.CreateDeck("d", DrawOrder.Top); deck.AddCopies("a", 0, 3);
+        deck.Reshuffled += _ => { };
+        deck.Drawn += (_, _) =>
+        {
+            if (file != null) return;
+            kit.Chance.RemoveDeck("d");
+            kit.Chance.CreateDeck("d", DrawOrder.Top).AddCopies("b", 0, 3); // the same ids again
+            file = Saved(w);
+        };
+        kit.Batch(() => { deck.Draw(2, new List<DeckPiece>()); if (reshuffle) deck.ShuffleDiscardsIn(); });
+
+        var loaded = W(); var again = new RulesKit(loaded); int drawn = 0;
+        Load(loaded, file!);
+        Assert.Equal(file, Saved(loaded));
+        var now = again.Chance.FindDeck("d")!;
+        now.Drawn += (_, _) => drawn++;
+        again.Advance();
+        Assert.Equal(0, drawn); // what waited was about the old deck
+        Assert.Equal("b", now.Draw()!.Kind);
+        Assert.Equal(1, drawn);
+    }
+
     [Fact] public void ABlockWithWaitingEventsIsCheckedLikeEverythingElse()
     {
         // Saved at the first event of the busy tick: every other event is waiting in the block.

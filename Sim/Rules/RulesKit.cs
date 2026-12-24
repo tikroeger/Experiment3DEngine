@@ -338,7 +338,9 @@ public sealed class RulesKit
                 var owner = ReadOwner(r);
                 string name = ReadName(r);
                 int stacks = r.ReadInt32();
-                if (!effects.ByName.TryGetValue(name, out var def) || stacks < 1 || stacks > def.MaxStacks || id < 1 || id >= nextId)
+                // One that has ended keeps the stacks it had, also when the effect was redefined with fewer since.
+                if (!effects.ByName.TryGetValue(name, out var def) || stacks < 1 || stacks > (live == 1 ? def.MaxStacks : Rules.Effects.MaxStacksLimit)
+                    || id < 1 || id >= nextId)
                     throw new InvalidDataException($"An event waits for an effect '{name}' that cannot be");
                 if (live == 1 ? !(byId.TryGetValue(id, out var inst) && inst.Owner == owner && inst.Name == name && inst.Stacks == stacks) : byId.ContainsKey(id))
                     throw new InvalidDataException($"An event waits for an effect '{name}' that is not as it says");
@@ -347,8 +349,10 @@ public sealed class RulesKit
             else
             {
                 string name = ReadName(r);
-                var deck = chance.Decks.Find(d => d.Name == name);
-                if ((live == 1) != (deck != null)) throw new InvalidDataException($"An event waits for a deck '{name}' that is not as it says");
+                // Not live although a deck of that name is there: the old one was removed and a new one made, as with stats.
+                // The two have nothing to do with each other; their pieces may well have the same ids.
+                var deck = live == 1 ? chance.Decks.Find(d => d.Name == name) : null;
+                if (live == 1 && deck == null) throw new InvalidDataException($"An event waits for a deck '{name}' that is not as it says");
                 var detached = live == 1 ? null : Rules.Deck.Detached(Chance, name);
                 DeckPiece? piece = null;
                 int pieceId = 0;
