@@ -21,8 +21,6 @@ public partial class SnowMain : Node3D
     private Label _hud = null!;
     private Label _dayEnd = null!;
     private ColorRect _dayEndBackdrop = null!;
-    private MeshInstance3D _cursor = null!;
-    private StandardMaterial3D _cursorMaterial = null!;
 
     private static readonly Color OnTimeColour = new(1f, 0.80f, 0.16f), LateColour = new(1f, 0.42f, 0.28f);
     private Node3D _bus = null!;
@@ -77,18 +75,24 @@ public partial class SnowMain : Node3D
         Weather = null,
     };
 
-    private RayHit? _hover;
+    private Pointer _pointer = null!;
+    /// <summary>What a left click would do: walk to the round mark, or dig at the square one.</summary>
+    private GroundMarker _goalMark = null!, _digMark = null!;
     private string _status = "";
     private double _statusTime;
     private bool _lowWalls = true;
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--level=2] [--days=N] [--until=HH:MM] [--press=KEY,KEY] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--level=2] [--days=N] [--until=HH:MM] [--press=KEY,KEY] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]
+    // [--point=x,y,z [--click=left|right]]`; the point is a place in the world for the mouse to rest on.
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
     private readonly Queue<Key> _press = new();
     private bool _bot, _botGadgets;
     private int _botDays = 1;
+    private Vector3? _point;
+    private MouseButton? _click;
+    private const int ClickFrame = 10;
 
     public override void _Ready()
     {
@@ -98,8 +102,10 @@ public partial class SnowMain : Node3D
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 27 };
         AddChild(_camera);
 
-        (_cursor, _cursorMaterial) = SceneKit.Cursor();
-        AddChild(_cursor);
+        _goalMark = GroundMarker.Create(new Color(0.45f, 1f, 0.65f), new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.5f);
+        AddChild(_goalMark);
+        _digMark = GroundMarker.Create(new Color(0.30f, 0.62f, 1f), new Vector2(0.76f, 0.76f), corner: 0.12f, fill: 0.4f, reach: 0.5f);
+        AddChild(_digMark);
 
         ShowLevel(args.Contains("--level=2") ? SnowDayGame.StartAtCornerHouse() : new SnowDayGame());
 
@@ -151,18 +157,22 @@ public partial class SnowMain : Node3D
             else if (arg.StartsWith("--yaw=")) _camera.Yaw = float.Parse(value);
             else if (arg.StartsWith("--pitch=")) _camera.Pitch = float.Parse(value);
             else if (arg.StartsWith("--zoom=")) { _camera.SizeGoal = float.Parse(value); _camera.Size = _camera.SizeGoal; }
-            else if (arg.StartsWith("--look="))
-            {
-                var p = value.Split(',');
-                look = new Vector3(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2]));
-            }
+            else if (arg.StartsWith("--look=")) look = Place(value);
+            else if (arg.StartsWith("--point=")) _point = Place(value);
+            else if (arg.StartsWith("--click=")) _click = Enum.Parse<MouseButton>(value, ignoreCase: true);
         }
 
         // Play ahead without drawing, to look at a later moment. Only the bot goes to bed by itself.
         if (!_bot) _botDays = 1;
         while (until > 0 && (_game.Day < _botDays || (_game.Phase != Phase.DayEnd && _game.Clock < until))) Advance();
         if (look is { } target) _camera.Target = target;
-        if (_press.Count > 0) _bot = false; // from here on the keys play
+        if (_press.Count > 0 || _click != null) _bot = false; // from here on the keys and the mouse play
+
+        static Vector3 Place(string value)
+        {
+            var p = value.Split(',');
+            return new Vector3(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2]));
+        }
     }
 
     /// <summary>Shows a game: builds everything that belongs to its level, in place of the level before.</summary>
@@ -177,6 +187,7 @@ public partial class SnowMain : Node3D
         _view = new WorldView { Name = "WorldView" };
         _stage.AddChild(_view);
         _view.Init(_world);
+        _pointer = new Pointer(_world, _view);
 
         _dad = AgentView.Create(game.Dad, new Color(0.86f, 0.33f, 0.28f), _world, SnowOutfits.Dad);
         _stage.AddChild(_dad);
@@ -220,7 +231,6 @@ public partial class SnowMain : Node3D
 
         var centre = game.Level.Centre;
         _camera.Target = new Vector3(centre.X, centre.Y, centre.Z);
-        _hover = null;
         _lastPhase = game.Phase;
         _firstDay = game.Day;
     }
@@ -320,7 +330,9 @@ public partial class SnowMain : Node3D
         if (_shotPath != null && _frames % 5 == 4 && _press.TryDequeue(out var pressed))
             Input.ParseInputEvent(new InputEventKey { Keycode = pressed, Pressed = true });
         UpdateCut();
-        UpdateHover();
+        UpdatePointer();
+        if (_frames == ClickFrame && _click is { } mouseButton && _point is { } place)
+            GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = mouseButton, Pressed = true, Position = _camera.UnprojectPosition(place) }, inLocalCoords: true);
         UpdateHud();
         UpdateBusStop();
         UpdateGadgets();
@@ -336,6 +348,7 @@ public partial class SnowMain : Node3D
         if (_shotPath != null && ++_frames == _shotFrame)
         {
             GD.Print($"day {_game.Day} {SnowDayGame.FormatClock(_game.Clock)} phase {_game.Phase} dad {_game.Dad.Cell} energy {_game.Energy:0} money {_game.Money}");
+            if (_click != null) GD.Print($"clicked {_pointer.Hit?.Cell}: moving {_game.Dad.Moving}, shovelling {_game.Dad.ShovelTarget}, \"{(_statusTime > 0 ? _status : "")}\"");
             GetViewport().GetTexture().GetImage().SavePng(_shotPath);
             GetTree().Quit();
         }
@@ -366,20 +379,22 @@ public partial class SnowMain : Node3D
         }
 
         if (e is not InputEventMouseButton { Pressed: true } button || button.AltPressed) return;
-        if (_game.Phase != Phase.Morning || _hover is not { } hit) return;
+        if (_game.Phase != Phase.Morning) return;
+        _pointer.Update(_camera, button.Position, people: false, things: false); // for exactly where the click was
+        if (_pointer.Hit is not { } hit) return;
         bool left = button.ButtonIndex == MouseButton.Left;
         if (!left && button.ButtonIndex != MouseButton.Right) return;
 
         // Right-click always shovels; left-click shovels snow that is too deep to walk into, and walks otherwise.
         bool snow = !hit.IsFace && IsShovellable(hit.Cell);
-        if (snow && (!left || !Nav.IsStandable(_world, hit.Cell, wadeBonus: _game.Dad.WadeBonus)))
+        if (snow && (!left || TooDeep(hit.Cell)))
         {
             if (_game.Energy < _game.ScoopCost) Say("Too tired to shovel. Rest indoors by the fire.");
             else if (!_game.Sim.OrderShovel(_game.Dad, hit.Cell)) Say("Cannot get next to that yet");
             return;
         }
 
-        if (MoveTarget() is { } goal && !_game.Sim.OrderMove(_game.Dad, goal)) Say("No way there yet: the snow is too deep");
+        if (_pointer.Standing(_game.Dad.WadeBonus) is { } goal && !_game.Sim.OrderMove(_game.Dad, goal)) Say("No way there yet: the snow is too deep");
     }
 
     private static readonly (Upgrade Upgrade, string Name)[] Offers =
@@ -404,7 +419,7 @@ public partial class SnowMain : Node3D
     private void ThrowSalt()
     {
         if (_game.Salt == 0) Say("No salt left");
-        else if (_hover is { } hit && _game.ThrowSalt(hit.Cell.X, hit.Cell.Z)) Say("Salt thrown: the snow there is melting");
+        else if (_pointer.Hit is { } hit && _game.ThrowSalt(hit.Cell.X, hit.Cell.Z)) Say("Salt thrown: the snow there is melting");
         else Say("Point at snow close to Dad to throw salt");
     }
 
@@ -575,40 +590,34 @@ public partial class SnowMain : Node3D
         return amt > 0 && _world.Materials[mat].Kind == MaterialKind.Granular;
     }
 
-    private Int3? MoveTarget()
-    {
-        if (_hover is not { } hit) return null;
-        var cell = !hit.IsFace && _world.GetSolid(hit.Cell) == MaterialTable.Air ? hit.Cell : hit.OpenCell;
-        return Nav.SnapToStandable(_world, cell, wadeBonus: _game.Dad.WadeBonus);
-    }
+    /// <summary>Is the snow here too deep for Dad to walk into?</summary>
+    private bool TooDeep(Int3 cell) => !Nav.IsStandable(_world, cell, wadeBonus: _game.Dad.WadeBonus);
 
     /// <summary>Indoors, hide the roof and lower the walls so Dad stays visible.</summary>
     private void UpdateCut() => _look.Indoors = _view.OpenBuildingAround(_game.Dad.Cell, _lowWalls);
 
-    private void UpdateHover()
+    /// <summary>Shows what a left click would do: see <see cref="_goalMark"/>.</summary>
+    private void UpdatePointer()
     {
-        var mouse = GetViewport().GetMousePosition();
-        var origin = _camera.ProjectRayOrigin(mouse);
-        var dir = _camera.ProjectRayNormal(mouse);
-        _hover = GridRaycast.Cast(_world, origin.X, origin.Y, origin.Z, dir.X, dir.Y, dir.Z, 600, _view.Cut);
-
-        _cursor.Visible = false;
-        if (_shotPath != null || _game.Phase != Phase.Morning || _hover is not { } hit) return;
-
-        if (!hit.IsFace && IsShovellable(hit.Cell) && !Nav.IsStandable(_world, hit.Cell, wadeBonus: _game.Dad.WadeBonus))
+        _digMark.Visible = _goalMark.Visible = false;
+        // For pictures there is no mouse, unless a place for it is given.
+        if (_game.Phase != Phase.Morning || _shotPath != null && _point == null)
         {
-            // Deep snow: clicking will dig it.
-            _cursor.Visible = true;
-            _cursor.Scale = Vector3.One * 1.04f;
-            _cursor.Position = new Vector3(hit.Cell.X + 0.5f, hit.Cell.Y + 0.5f, hit.Cell.Z + 0.5f);
-            _cursorMaterial.AlbedoColor = new Color(0.3f, 0.6f, 1f, 0.35f);
+            _pointer.Clear();
+            return;
         }
-        else if (MoveTarget() is { } goal)
+        var mouse = _point is { } place ? _camera.UnprojectPosition(place) : GetViewport().GetMousePosition();
+        _pointer.Update(_camera, mouse, people: false, things: false);
+        if (_pointer.Hit is not { } hit) return;
+
+        if (!hit.IsFace && IsShovellable(hit.Cell) && TooDeep(hit.Cell)) Show(_digMark, hit.Cell, hit.Cell.Y);
+        else if (_pointer.Standing(_game.Dad.WadeBonus) is { } goal) Show(_goalMark, goal, Nav.FeetHeight(_world, goal));
+
+        // On top of the snow in the cell.
+        void Show(GroundMarker mark, Int3 cell, double ground)
         {
-            _cursor.Visible = true;
-            _cursor.Scale = new Vector3(0.9f, 0.06f, 0.9f);
-            _cursor.Position = new Vector3(goal.X + 0.5f, Nav.FeetHeight(_world, goal) + 0.05f, goal.Z + 0.5f);
-            _cursorMaterial.AlbedoColor = new Color(0.4f, 1f, 0.5f, 0.55f);
+            mark.Visible = true;
+            mark.Position = new Vector3(cell.X + 0.5f, (float)ground + _world.GetFill(cell).Amt / 255f, cell.Z + 0.5f);
         }
     }
 
