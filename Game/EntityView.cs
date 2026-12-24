@@ -497,10 +497,13 @@ public partial class EntityView : Node3D
     /// <summary>The entity a ray meets first, as it is drawn, or a small one it passes close by. Things in somebody's hand are left out.</summary>
     /// <param name="direction">Of length 1.</param>
     /// <param name="reach">How far to look, in metres. Walls, ground and snow are in the way in any case, as far as they are drawn.</param>
-    public Entity? Pick(Vector3 origin, Vector3 direction, float reach = 600)
+    public Entity? Pick(Vector3 origin, Vector3 direction, float reach = 600) => Pick(origin, direction, out _, reach);
+
+    /// <param name="nearest">How far away it is; if there is none, how far one can see.</param>
+    public Entity? Pick(Vector3 origin, Vector3 direction, out float nearest, float reach = 600)
     {
         Shown? best = null;
-        float nearest = FreeSight(origin, direction, reach) + 0.05f;
+        nearest = Pointer.Sight(_world, _cut, origin, direction, reach) + 0.05f;
         foreach (var s in _list)
         {
             if (!s.Visible || s.Held) continue;
@@ -524,32 +527,6 @@ public partial class EntityView : Node3D
             if (radius < 0.4f && off < radius * 0.5f + PickMargin && along - radius < nearest) (best, nearest) = (s, along - radius);
         }
         return best == null ? null : _store.Get(best.Id);
-    }
-
-    /// <summary>
-    /// The distance at which a ray meets the world. The grid takes a cell with a little snow for a full one, which would
-    /// hide what stands behind it, so here the ray goes on above the snow.
-    /// </summary>
-    private float FreeSight(Vector3 origin, Vector3 direction, float reach)
-    {
-        float gone = 0;
-        for (int n = 0; n < 24 && gone < reach; n++)
-        {
-            var from = origin + direction * gone;
-            if (GridRaycast.Cast(_world, from.X, from.Y, from.Z, direction.X, direction.Y, direction.Z, reach - gone, _cut) is not { } hit) return reach;
-            float at = gone + (float)hit.Distance;
-            if (hit.IsFace || _world.GetSolid(hit.Cell) != MaterialTable.Air) return at;
-
-            var p = origin + direction * at;
-            float top = hit.Cell.Y + _world.GetFill(hit.Cell).Amt / 255f;
-            if (p.Y <= top) return at;
-            float leaves = Mathf.Min(Leave(p.X, direction.X, hit.Cell.X), Mathf.Min(Leave(p.Y, direction.Y, hit.Cell.Y), Leave(p.Z, direction.Z, hit.Cell.Z)));
-            if (direction.Y < 0 && (top - p.Y) / direction.Y is var falls && falls <= leaves) return at + falls;
-            gone = at + leaves + 0.0005f;
-        }
-        return reach;
-
-        static float Leave(float p, float d, int cell) => d > 0 ? (cell + 1 - p) / d : d < 0 ? (cell - p) / d : float.PositiveInfinity;
     }
 
     /// <summary>The id of an entity to draw an outline around, or null for none.</summary>

@@ -143,6 +143,12 @@ public class AgentFuzzTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
     public void AnyMomentCanBeSavedAndContinued(int seed)
     {
         var straight = Start(seed);
@@ -153,9 +159,6 @@ public class AgentFuzzTests
             Act(straight, seed, step);
             if (resumed != null) Act(resumed, seed, step);
             if (step - lastSave < 20) continue;
-            // Not in the middle of an NPC's turn: the director does not save yet that it has begun
-            // to think in it, so a save made then does not continue exactly.
-            if (straight.ActiveAgent is { Team: not Factions.Player }) continue;
             lastSave = step;
             saves++;
             byte[] save = Saved(straight.World);

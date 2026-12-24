@@ -150,4 +150,29 @@ public class NpcTimingTests(ITestOutputHelper output)
         Assert.True(perTick < LimitMs, $"{perTick:0.000} ms per tick");
         Assert.True(scoops > 100);
     }
+
+    /// <summary>The cells an NPC watches, for a cone to draw: asked when it moves or turns, not at every tick, and cheap enough for a handful of NPCs at once.</summary>
+    [Fact]
+    public void TheCellsAnNpcWatchesCostAFewMilliseconds()
+    {
+        var w = new World(MaterialTable.CreateDefault(), EntityTestWorld.Defs());
+        w.SetSolidBox(new(0, 0, 0), new(63, 0, 63), w.Materials.Id("stone"));
+        for (int i = 0; i < 40; i++) w.SetSolidBox(new(5 + i * 7 % 50, 1, 5 + i * 11 % 50), new(5 + i * 7 % 50, 3, 5 + i * 11 % 50), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var npcs = sim.EnableNpcs(3);
+        var a = sim.Spawn("a", new(32, 1, 30));
+        a.Team = sim.Factions.Define("guards");
+        var brain = npcs.Add(a, new NpcArchetype { Senses = new SenseConfig { ViewRange = 20 }, Behaviours = new Behaviour[] { new Idle() } });
+        var cells = new Dictionary<Int3, double>();
+        double best = double.MaxValue;
+        for (int i = 0; i < 12; i++)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            brain.WatchedCells(cells);
+            best = Math.Min(best, clock.Elapsed.TotalMilliseconds);
+        }
+        output.WriteLine($"{cells.Count} cells watched at range 20: {best:F2} ms at best");
+        Assert.True(cells.Count > 100);
+        Assert.True(best < 15, $"{best:F2} ms");
+    }
 }
