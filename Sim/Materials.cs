@@ -100,6 +100,15 @@ public sealed record MaterialDef(
     /// clears from a closed room. 0 (the default) keeps gas indoors for good.
     /// </summary>
     public byte Decay { get; init; }
+
+    // ---- fire (see FireSim) ----
+
+    /// <summary>Solid or fill: how it catches fire and burns. Null, the default for every material, does not burn.</summary>
+    public Flammability? Burn { get; init; }
+    /// <summary>Fill: lying on or against something that burns, it puts the fire out (water, snow, sand).</summary>
+    public bool Quenches { get; init; }
+    /// <summary>Gas: how much of its concentration displaces air, in percent. A fire in a cell with too little air goes out; 0 lets it burn on.</summary>
+    public byte Smothers { get; init; } = 100;
 }
 
 /// <summary>Material registry. Id 0 is always "air" (nothing).</summary>
@@ -144,13 +153,14 @@ public sealed class MaterialTable
         {
             WadeLimit = 100, Shallow = (0.58f, 0.70f, 0.90f), Melt = new(0, "water", Units: 4, Yield: 1, Rate: 2),
             Soak = new("water", Units: 1, Yield: 4, BelowC: 0),
-            Floats = true,
+            Floats = true, Quenches = true,
         });
-        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f) });
+        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true });
         // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.
         t.Add(new("water", MaterialKind.Liquid, 0.16f, 0.38f, 0.74f)
         {
             Shallow = (0.42f, 0.66f, 0.86f), Boil = new(100, "steam", Units: 1, Yield: 8, Rate: 8),
+            Quenches = true,
         });
         t.Add(new("steam", MaterialKind.Gas, 0.92f, 0.94f, 0.96f)
         {

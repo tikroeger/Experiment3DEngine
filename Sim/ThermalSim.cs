@@ -172,6 +172,10 @@ public sealed class ThermalSim
     /// <summary>Called for a cell holding gas whose temperature dropped; lets resting steam condense.</summary>
     internal Action<Int3>? Cooled;
 
+    /// <summary>Called for every cell looked at that is at least as hot as <see cref="HotUnits"/> (in 1/32 °C); lets things catch fire. The default never is.</summary>
+    internal Action<Int3>? Hot;
+    internal int HotUnits = int.MaxValue;
+
     /// <summary>Largest denominator <see cref="WeatherColumn(int, int, int, long, long)"/> takes, so that the carry it keeps fits its 64 bits.</summary>
     public const long MaxStepsDen = long.MaxValue / 1024;
 
@@ -369,6 +373,7 @@ public sealed class ThermalSim
             _front.MarkChanged(c);
             if (own < start && chunk.Gas != null) Cooled?.Invoke(c);
         }
+        if (HotUnits != int.MaxValue && _world.AmbientTemperatureUnits + own >= HotUnits) Hot?.Invoke(c);
 
         if (chunk.FillAmt[i] != 0)
         {
