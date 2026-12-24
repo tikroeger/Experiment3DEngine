@@ -137,7 +137,7 @@ public sealed class Level
                 r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
                 NamedData.Renamed(r.Data, Rename)));
         foreach (var o in prefab.Objects)
-            _objects.Add(new LevelObject(o.Type, Cell(o.Cell), Turn(o.Facing), o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)));
+            _objects.Add(new LevelObject(o.Type, Cell(o.Cell), Turn(o.Facing), o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)) { Line = o.Line });
     }
 
     // ---- objects ----

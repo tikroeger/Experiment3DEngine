@@ -1,0 +1,158 @@
+using System.Globalization;
+
+namespace Sim.Levels;
+
+/// <summary>
+/// Turns the objects of a level into entities, for every object whose type is the name of an
+/// entity type of the world. The level reader knows nothing of this; a game calls
+/// <see cref="Spawn"/> once after reading a level, or registers it among its own factories.
+///
+/// How an object is read:
+/// <list type="bullet">
+/// <item>A type that is mounted on a face (door, window, lamp, switch) needs <c>face=</c>: the
+/// side of the object's cell it sits on. What blocks the way (a door, a window) sits in the
+/// opening; anything else hangs on the side of the face that the object's cell is on, so a
+/// lamp listed in a room with <c>face=up</c> hangs from that room's ceiling. <c>mount=both</c>
+/// or <c>mount=side</c> says so explicitly.</item>
+/// <item><c>cut=true</c> removes the thin wall wherever the entity covers it: a door two
+/// cells high makes its own doorway.</item>
+/// <item>Any other type occupies cells from the object's cell on; <c>facing</c> turns it by
+/// quarter turns.</item>
+/// <item><c>holds=a,b</c> puts new entities of those types inside it; <c>holds.1.key=value</c>
+/// sets state on the first of them.</item>
+/// <item>Every other key becomes state of the entity: <c>true</c> and <c>false</c> as flags,
+/// numbers as numbers, the rest as text (<c>locked=true key=vault</c>).</item>
+/// </list>
+/// </summary>
+public static class LevelEntities
+{
+    private const string Holds = "holds", Cut = "cut", Mount = "mount";
+
+    /// <summary>
+    /// Spawns an entity for every object whose type the world's entity table knows, in the
+    /// order they are listed, and returns the objects of other types. Throws
+    /// <see cref="InvalidOperationException"/>, naming the object, if one cannot be placed.
+    /// </summary>
+    public static List<LevelObject> Spawn(Level level, Action<LevelObject, Entity>? made = null)
+    {
+        var rest = new List<LevelObject>();
+        foreach (var obj in level.Objects)
+        {
+            if (!level.World.EntityDefs.TryGet(obj.Type, out _)) rest.Add(obj);
+            else
+            {
+                var entity = SpawnOne(level.World, obj);
+                made?.Invoke(obj, entity);
+            }
+        }
+        return rest;
+    }
+
+    /// <summary>Registers the spawning of entities for every entity type the table has now, for use with <see cref="Level.Build"/>.</summary>
+    public static LevelObjectFactories Register(LevelObjectFactories factories, EntityDefTable defs, Action<LevelObject, Entity>? made = null)
+    {
+        foreach (var def in defs.All)
+            factories.Register(def.Name, (level, obj) =>
+            {
+                var entity = SpawnOne(level.World, obj);
+                made?.Invoke(obj, entity);
+            });
+        return factories;
+    }
+
+    /// <summary>Spawns the entity one object describes. The object's type must be an entity type of the world.</summary>
+    public static Entity SpawnOne(World world, LevelObject obj)
+    {
+        if (!world.EntityDefs.TryGet(obj.Type, out var def))
+            throw new InvalidOperationException($"{obj}: there is no entity type '{obj.Type}'");
+        var store = world.Entities;
+
+        // Everything is checked before anything is made, so a refusal leaves no half-built thing behind.
+        var contents = new List<EntityDef>();
+        foreach (string name in obj.Data.List(Holds))
+        {
+            if (!world.EntityDefs.TryGet(name, out var inner))
+                throw new InvalidOperationException($"{obj}: it should hold a '{name}', but there is no such entity type");
+            contents.Add(inner);
+        }
+        foreach (string key in obj.Data.Keys)
+        {
+            if (!key.StartsWith(Holds + ".", StringComparison.Ordinal)) continue;
+            if (!TrySplitHolds(key, out int index, out _) || index < 1 || index > contents.Count)
+                throw new InvalidOperationException($"{obj}: '{key}' should read holds.<number>.<key>, with a number from 1 to {contents.Count}");
+        }
+
+        Entity? entity;
+        if (def.FaceMounted && obj.Face is { } side)
+        {
+            var (cell, axis) = Sides.FaceOf(obj.Cell, side);
+            FaceSide mount = obj.Data.Text(Mount) switch
+            {
+                null => def.BlocksMovement ? FaceSide.Both : cell == obj.Cell ? FaceSide.Positive : FaceSide.Negative,
+                "both" => FaceSide.Both,
+                "side" => cell == obj.Cell ? FaceSide.Positive : FaceSide.Negative,
+                var other => throw new InvalidOperationException($"{obj}: mount={other} should be mount=both or mount=side"),
+            };
+            if (!store.CanPlaceOnFace(def, cell, axis, mount))
+                throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit on the {side.Text()} side of that cell; something is on that face already");
+            if (obj.Data.Flag(Cut))
+            {
+                var faces = new List<FaceRef>();
+                EntityStore.Faces(def, cell, axis, faces);
+                foreach (var f in faces) LevelOps.SetFace(world, f.Cell, f.Axis, MaterialTable.Air);
+            }
+            entity = store.SpawnOnFace(def.Name, cell, axis, mount);
+        }
+        else if (def.FaceMounted && !def.Carriable)
+            throw new InvalidOperationException($"{obj}: a '{def.Name}' is mounted on a face, so it needs face=n, e, s, w, up or down");
+        else
+        {
+            if (obj.Face != null) throw new InvalidOperationException($"{obj}: a '{def.Name}' is not mounted on a face; drop face=");
+            int facing = obj.Facing ?? 0;
+            if (facing % 90 != 0) throw new InvalidOperationException($"{obj}: an entity turns by quarter turns only, not to {facing} degrees");
+            int rotation = facing / 90;
+            if (!store.CanPlaceInCells(def, obj.Cell, rotation))
+                throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; the cell is solid or something stands in it");
+            entity = store.Spawn(def.Name, obj.Cell, rotation);
+        }
+        if (entity == null) throw new InvalidOperationException($"{obj}: the '{def.Name}' could not be placed");
+
+        foreach (var (key, value) in obj.Data)
+        {
+            if (key is Holds or Cut or Mount || key.StartsWith(Holds + ".", StringComparison.Ordinal)) continue;
+            entity.Set(key, ValueOf(value));
+        }
+
+        var made = new List<Entity>();
+        for (int i = 0; i < contents.Count; i++)
+        {
+            var inner = store.Create(contents[i]);
+            made.Add(inner);
+            foreach (var (key, value) in obj.Data)
+                if (TrySplitHolds(key, out int index, out string state) && index == i + 1) inner.Set(state, ValueOf(value));
+            if (store.PutInto(entity, inner)) continue;
+            foreach (var m in made) store.Remove(m);
+            store.Remove(entity);
+            throw new InvalidOperationException($"{obj}: a '{contents[i].Name}' does not go into a '{def.Name}' (it must be carriable, and the container must have a free slot and the capacity)");
+        }
+        return entity;
+    }
+
+    private static bool TrySplitHolds(string key, out int index, out string state)
+    {
+        index = 0;
+        state = "";
+        if (!key.StartsWith(Holds + ".", StringComparison.Ordinal)) return false;
+        int dot = key.IndexOf('.', Holds.Length + 1);
+        if (dot < 0 || dot == key.Length - 1) return false;
+        state = key[(dot + 1)..];
+        return int.TryParse(key.AsSpan(Holds.Length + 1, dot - Holds.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out index);
+    }
+
+    private static EntityValue ValueOf(string text) => text switch
+    {
+        "true" => true,
+        "false" => false,
+        _ => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : text,
+    };
+}

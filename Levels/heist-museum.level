@@ -87,8 +87,8 @@ object heist.switch 17,4,23 face=w tag=switch.vault circuit=vault
 
 // The guards' desk with the strongroom key in a drawer; the display case and
 // what the party came for.
-object heist.desk 30,1,9 tag=desk holds=key key=vault holds.tag=key.vault
-object heist.case 10,4,18 tag=case key=vault locked=true holds=heist.artefact holds.tag=artefact
+object heist.desk 30,1,9 tag=desk holds=key holds.1.key=vault holds.1.tag=key.vault
+object heist.case 10,4,18 tag=case key=vault locked=true holds=heist.artefact holds.1.tag=artefact
 
 zone inside 6,1,6..33,6,23 tags=indoors
 zone exit 34,1,1..38,1,4 tags=goal

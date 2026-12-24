@@ -886,7 +886,7 @@ public static class LevelReader
                     face = Sides.TryParse(value, out var s) ? s : throw Error(t, $"expected face=n, e, s, w, up or down, found '{value}'");
                 else data[key] = value;
             }
-            level.Add(new LevelObject(type, cell, facing, face, data));
+            level.Add(new LevelObject(type, cell, facing, face, data) { Line = LineNo });
         }
 
         // ---- pieces ----

@@ -139,6 +139,11 @@ public sealed class LevelObject
     public (Int3 Cell, Axis Axis)? WorldFace => Face is { } s ? Sides.FaceOf(Cell, s) : null;
     /// <summary>Free data; see <see cref="NamedData"/> for reading it.</summary>
     public IReadOnlyDictionary<string, string> Data => _data;
+    /// <summary>The line of the level file the object was read from; 0 if it was not read from one.</summary>
+    public int Line { get; init; }
+
+    /// <summary>What it is and where, for messages.</summary>
+    public override string ToString() => $"object {Type} at {CellText.Of(Cell)}" + (Line > 0 ? $" (line {Line})" : "");
 }
 
 /// <summary>What a legend symbol stands for in a cell: structure, fill and thin floor together.</summary>
