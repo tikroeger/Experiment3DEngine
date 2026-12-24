@@ -300,6 +300,26 @@ public class AgentLeavingTests
         Assert.Equal(Saved(sim.World), Saved(resumed.World));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void LeavingRightAfterALoadIsForgottenToo(bool forGood, bool registered)
+    {
+        var sim = Chase();
+        for (int i = 0; i < 900 && sim.Npcs!.Brains.All(b => b.PerceptOf(sim.AgentById(1)!) == null); i++) sim.Step();
+        var kind = sim.Npcs!.ArchetypeNamed("guard")!;
+        // The NPCs of a save are put together when they are first needed, or their archetypes known.
+        var resumed = Load(Saved(sim.World), s => { s.EnableNpcs(3); if (registered) s.Npcs!.Register(kind); });
+        var thief = resumed.AgentById(1)!;
+        if (forGood) resumed.Despawn(thief); else resumed.TakeOut(thief);
+        if (!registered) resumed.Npcs!.Register(kind);
+        Assert.Equal(2, resumed.Npcs!.Brains.Count);
+        Assert.All(resumed.Npcs.Brains, b => Assert.True(b.PerceptOf(thief) == null && b.Threat == null));
+        Run(resumed, 60);
+    }
+
     [Fact]
     public void AGuardThatIsTakenOutRestsAndOneThatLeavesOnItsTurnPassesIt()
     {

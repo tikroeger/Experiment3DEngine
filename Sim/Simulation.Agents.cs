@@ -82,6 +82,7 @@ public sealed partial class Simulation
     {
         if (agent.Gone || AgentById(agent.Id) != agent) return false;
 
+        _npcs?.BeforeLeaving();
         // First everything that has to agree with everything else, so that a handler of what
         // is raised below finds (and may even save) a simulation without the agent.
         int index = IndexFrom(agent.Id);
@@ -111,6 +112,7 @@ public sealed partial class Simulation
     public bool TakeOut(Agent agent)
     {
         if (!agent.Present || AgentById(agent.Id) != agent) return false;
+        _npcs?.BeforeLeaving();
         agent.TakenOut = true;
         var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);

@@ -9,6 +9,13 @@ namespace Sim.Ai;
 // because of it stays a place to look at.
 public sealed partial class NpcDirector
 {
+    /// <summary>
+    /// Before an agent leaves or is taken out: a load that was waiting for this director to be
+    /// needed is put in place, so that what its NPCs knew of the agent can be forgotten. One
+    /// still waiting for archetypes goes on waiting, and leaves the agent out when its time comes.
+    /// </summary>
+    internal void BeforeLeaving() => Resolve(must: false);
+
     /// <summary>An agent has left, from the given position in the list of agents.</summary>
     internal void AgentLeft(Agent agent, int index)
     {
@@ -19,7 +26,6 @@ public sealed partial class NpcDirector
     /// <summary>An agent is not among those a save brought. Where the others were last is the save's to say.</summary>
     internal void AgentDropped(Agent agent)
     {
-        // A load still waiting for archetypes refers to agents by id and will not find this one.
         for (int i = _brains.Count - 1; i >= 0; i--)
         {
             var brain = _brains[i];

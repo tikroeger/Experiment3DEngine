@@ -338,6 +338,7 @@ public sealed partial class Simulation
     private static void Follow(Agent agent, List<Int3> path)
     {
         agent.Goal = path[^1];
+        agent.StepCosts = null; // left over if it walked by the rules of turns until now
         // One that is waiting stands in a cell. It goes on counting, or an order repeated often would keep it there.
         if (agent.Waiting) agent.Path = null;
         if (path.Count < 2) agent.Held = 0;
@@ -705,6 +706,7 @@ public sealed partial class Simulation
         if (replanned is { Count: > 1 })
         {
             agent.Path = replanned;
+            agent.StepCosts = null;
             agent.Next = 1;
         }
         else

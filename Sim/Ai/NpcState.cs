@@ -582,7 +582,7 @@ public sealed partial class NpcBrain
         for (int k = 0; k < d.Percepts.Count; k++)
         {
             var saved = d.Percepts[k];
-            if (AgentOf(saved.Target) is not { } target) continue;
+            if (AgentOf(saved.Target) is not { TakenOut: false } target) continue;
             var p = new Percept(target)
             {
                 Awareness = saved.Awareness,
