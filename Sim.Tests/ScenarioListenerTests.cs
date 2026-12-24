@@ -261,7 +261,7 @@ public class ScenarioListenerTests
         lamp.Set(StateKeys.On, true);
         Assert.Equal(["Entity lamp.on"], seen);
         Assert.Equal((0L, 0, "s0"), (fired, sc.QueueCount, sc.Objectives.CurrentStage?.Name));
-        Assert.Equal(version + 1, sc.Version);
+        Assert.Equal(version, sc.Version); // (nothing has happened: the stages are not looked at with the next step either)
         // A rule about entities added afterwards makes the next such event one like any other.
         sc.LoadJson("""{ "triggers":[{"name":"on","on":{"entity":"lamp","state":"on"},"do":[{"raise":"x"}]}] }""");
         lamp.Set(StateKeys.On, false);

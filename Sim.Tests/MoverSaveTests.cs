@@ -486,7 +486,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         Assert.False(sim.Movers.Attach(m, far!));
         sim.World.Entities.Remove(far!);
         Run(sim, 12);
-        foreach (float speed in new[] { 0f, -1f, float.Epsilon, float.MaxValue } /* others the agents' own block refuses */)
+        foreach (float speed in new[] { 0f, float.Epsilon, float.MaxValue } /* an agent takes no others */)
         {
             var (s, _) = Lift();
             var a = s.Spawn("a", new(1, 1, 5));

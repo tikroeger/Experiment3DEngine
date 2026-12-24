@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../Sim/Sim.csproj" />
     <ProjectReference Include="../SnowDay/SnowDay.csproj" />
+    <ProjectReference Include="../Heist/Heist.csproj" />
   </ItemGroup>
 </Project>

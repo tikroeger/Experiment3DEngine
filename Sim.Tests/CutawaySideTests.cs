@@ -268,9 +268,7 @@ public class CutawaySideTests
         var cut = Cutaway.Around(w, new(14, 1, 14)) with { Side = ViewSide.HighXHighZ };
         // Seen from high x and high z, low over the floor: the back wall is hit, not the snow behind it.
         Assert.Equal(new Int3(12, 2, 14), Shoot()!.Value.FaceCell);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Shoot();
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 1000; i++) Shoot(); }));
 
         RayHit? Shoot() => GridRaycast.Cast(w, 30, 14.3, 14.5, -1, -0.68, 0, 100, cut);
     }

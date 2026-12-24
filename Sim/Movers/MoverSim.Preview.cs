@@ -25,7 +25,7 @@ public sealed partial class MoverSim
     private const int MostForeseen = 36000;
 
     /// <summary>What <see cref="Order"/> would answer, null included, and the way. Changes nothing.</summary>
-    internal OrderResult? Preview(Agent agent, Int3 goal, int maxExpanded, out MoveRoute? route)
+    internal OrderResult? Preview(Agent agent, Int3 goal, int maxExpanded, in Simulation.Standing standing, out MoveRoute? route)
     {
         route = null;
         if (_movers.Count == 0) return null;
@@ -38,8 +38,13 @@ public sealed partial class MoverSim
             return OrderResult.Ok;
         }
         if (Routes() is not { } routes) return null;
-        if (routes.Find(agent, _sim.RouteStartOf(agent), goal, maxExpanded) is not { } way) return Reason.Unreachable;
-        route = Foretell(agent, way);
+        var way = routes.Find(agent, standing.Start, goal, maxExpanded);
+        var why = _sim.After(agent, standing, way == null ? Reason.Unreachable : Reason.None);
+        if (!why.IsNone) return why;
+        var found = Foretell(agent, way!); // asks about doors at the decks once more
+        why = _sim.After(agent, standing, Reason.None);
+        if (!why.IsNone) return why;
+        route = found;
         return OrderResult.Ok;
     }
 

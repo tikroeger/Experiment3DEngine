@@ -170,6 +170,4 @@ public sealed partial class Simulation
 
     /// <summary>The same order once more, by the ways there are now. Raises nothing: an agent on a trip has no job it could end.</summary>
     internal OrderResult MoveAgain(Agent agent, Int3 goal) => MoveQuietly(agent, goal, 20000, out _);
-
-    internal Int3 RouteStartOf(Agent agent) => RouteStart(agent);
 }

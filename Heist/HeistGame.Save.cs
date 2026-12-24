@@ -1,0 +1,81 @@
+using Sim;
+using Sim.Rules;
+
+namespace Heist;
+
+public sealed partial class HeistGame
+{
+    private const string SaveKey = "heist";
+
+    /// <summary>
+    /// Nearly everything is saved by whoever it belongs to: the world with its things, agents, guards'
+    /// minds, stats, the scenario. The game adds who was caught and where a coin in the air is going.
+    /// </summary>
+    private void SetUpSaving()
+    {
+        World.Reloaded += () =>
+        {
+            foreach (var who in _crew) (who.Caught, who.CoinTarget, who.Warned) = (false, null, false);
+        };
+        // Version 2 adds who had a turn since being recognised.
+        World.AttachState(SaveKey, 2, w =>
+        {
+            w.Write(_crew.Count);
+            foreach (var who in _crew)
+            {
+                w.Write(who.Caught);
+                w.Write(who.CoinTarget != null);
+                var c = who.CoinTarget ?? default;
+                w.Write(c.X);
+                w.Write(c.Y);
+                w.Write(c.Z);
+                w.Write(who.Warned);
+            }
+        }, (r, version) =>
+        {
+            if (r.ReadInt32() != _crew.Count) throw new InvalidDataException("The save is of another crew");
+            var read = _crew.Select(_ =>
+            {
+                bool caught = r.ReadBoolean(), throwing = r.ReadBoolean();
+                var c = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+                return (caught, target: throwing ? c : (Int3?)null, warned: version < 2 || r.ReadBoolean());
+            }).ToArray();
+            return () =>
+            {
+                foreach (var who in _crew) (who.Caught, who.CoinTarget, who.Warned) = read[who.Index];
+            };
+        });
+        World.Loaded += () =>
+        {
+            _alarm = Rules.Stats.Get(RuleOwner.Game, "alarm");
+            StateExpectations();
+        };
+    }
+
+    public void Save(Stream stream) => WorldSerializer.Save(World, stream);
+
+    /// <summary>
+    /// Goes on from a save. If it is no good this throws an <see cref="InvalidDataException"/> or another
+    /// <see cref="IOException"/>, whatever is wrong with it, and the game goes on as it was.
+    /// </summary>
+    public void Load(Stream stream)
+    {
+        using var before = new MemoryStream();
+        Save(before);
+        try
+        {
+            WorldSerializer.LoadInto(World, stream);
+        }
+        catch (AggregateException e)
+        {
+            // It was read and put in place, and then something could not follow: back to where we were.
+            before.Position = 0;
+            WorldSerializer.LoadInto(World, before);
+            throw new InvalidDataException("The save could not be gone on from", e);
+        }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentException or OutOfMemoryException)
+        {
+            throw new InvalidDataException("The save is damaged", e); // refused while reading: nothing has changed
+        }
+    }
+}

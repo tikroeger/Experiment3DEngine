@@ -270,19 +270,24 @@ public sealed partial class Simulation
             agent.Walk(agent.Path, agent.Next);
             agent.FreeMove = true;
             EndWait(agent);
-            if (claimed.Add(RouteStart(agent))) agent.FinishStep();
-            else displaced.Add(agent);
+            bool alone = claimed.Add(RouteStart(agent));
+            agent.FinishStep(); // whatever becomes of making room: the old route is over
+            if (!alone) displaced.Add(agent);
         }
         foreach (var agent in displaced)
         {
-            var at = RouteStart(agent);
+            if (!agent.Present) continue;
+            var standing = StandingOf(agent);
+            var at = standing.Start;
             var spot = FreeSpotNear(at, c => !claimed.Contains(c), agent);
             var path = spot is { } s ? Nav.FindPath(World, at, s, wadeBonus: agent.WadeBonus, mover: agent) : null;
-            if (path == null)
+            if (session != _session)
             {
-                agent.FinishStep(); // nowhere to go: the overlap stays
-                continue;
+                TellFailed(dropped, Reason.Cancelled); // the game's terms for a door have ended it again
+                return;
             }
+            if (StandingOf(agent) != standing) continue; // or have done something about this agent
+            if (path == null) continue; // nowhere to go: the overlap stays
             claimed.Add(path[^1]);
             Follow(agent, path);
         }
@@ -664,8 +669,11 @@ public sealed partial class Simulation
     {
         before = null;
         if (agent != ActiveAgent) return Reason.NotYourTurn;
-        if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints, out var why) is not { } plan) return why;
-        FollowTurn(agent, plan.Path, plan.Costs);
+        var standing = StandingOf(agent);
+        var plan = PlanTurn(agent, standing.Start, goal, agent.ActionPoints, out var why);
+        why = After(agent, standing, why);
+        if (!why.IsNone) return why;
+        FollowTurn(agent, plan!.Value.Path, plan.Value.Costs);
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
@@ -674,16 +682,18 @@ public sealed partial class Simulation
     {
         agent.Goal = path[^1];
         agent.FreeMove = false;
-        if (agent.Path != null)
+        if (agent.Path != null && !agent.AtDoor)
         {
             // Between two cells: the step in progress is paid for and becomes the start of the route.
             agent.Walk(path, 0, costs);
         }
         else if (path.Count > 1)
         {
+            // (Sent elsewhere from before a shut door, it does not get back what the step through it cost, as when it is turned back there.)
             agent.Walk(path, 1, costs);
             ChargeStep(agent);
         }
+        else agent.Walk(null);
     }
 
     /// <summary>Takes the price of the step the agent is setting out on off its action points.</summary>
@@ -707,13 +717,15 @@ public sealed partial class Simulation
     {
         List<Int3>? path = null;
         List<int>? costs = null;
+        var standing = StandingOf(agent);
         if (agent.Goal is { } goal)
         {
             if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent);
             else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints, out _) is { } plan) (path, costs) = plan;
         }
 
-        if (path is { Count: > 1 })
+        if (agent.Path != standing.Path) return; // the game's terms for a door have other plans for it
+        if (path is { Count: > 1 } && StandingOf(agent) == standing)
         {
             agent.Walk(path, 1, costs);
             agent.Goal = path[^1];
@@ -722,11 +734,13 @@ public sealed partial class Simulation
         }
 
         agent.Walk(null);
-        if (!IsOccupied(agent.Cell, agent)) return;
+        if (!InTurns(agent) || !IsOccupied(agent.Cell, agent)) return;
 
         // Stranded on somebody else's cell: step aside for free.
+        standing = StandingOf(agent);
         var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent), agent);
-        if (spot is { } s && Nav.FindPath(World, agent.Cell, s, wadeBonus: agent.WadeBonus, mover: agent) is { Count: > 1 } aside)
+        if (spot is { } s && Nav.FindPath(World, agent.Cell, s, wadeBonus: agent.WadeBonus, mover: agent) is { Count: > 1 } aside
+            && StandingOf(agent) == standing)
         {
             agent.Walk(aside, 1);
             agent.Goal = s;

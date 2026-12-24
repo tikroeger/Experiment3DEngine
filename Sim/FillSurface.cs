@@ -27,7 +27,7 @@ internal static class FillSurface
             if (!ContinuesInto(w, q, cut)) break;
             var (below, amount) = w.GetFill(q + Int3.Down);
             if (w.GetFill(q).Mat != below)
-                gaps += FillMesher.Gap(w.Materials[w.GetFill(q).Mat], ChunkMesher.FillTop(amount, IsSlab(w, q + Int3.Down)), height - q.Y);
+                gaps += FillMesher.Gap(w.Materials[w.GetFill(q).Mat], w.Materials[below], ChunkMesher.FillTop(amount, IsSlab(w, q + Int3.Down)), height - q.Y);
         }
         double drawn = height - gaps - p.Y;
         if (drawn < 1.5) drawn -= StairDrop(w, p, top, height - gaps, cut);

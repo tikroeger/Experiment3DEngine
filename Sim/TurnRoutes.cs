@@ -151,6 +151,7 @@ public sealed class TurnRoutes
             catch
             {
                 // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
+                // (It may then come up with another of several ways that cost the same than an order does. The price is right.)
                 _settled.Remove(current);
                 _open.Enqueue(current, priority);
                 throw;
@@ -185,21 +186,34 @@ public sealed partial class Simulation
         route = null;
         if (!agent.Present) return Reason.AgentAway;
         if (_falling?.IsFalling(agent) == true) return Reason.Falling;
-        var start = RouteStart(agent);
+        var standing = StandingOf(agent);
+        var start = standing.Start;
         if (InTurns(agent))
         {
             Reason why = agent != ActiveAgent ? Reason.NotYourTurn : Reason.None;
             if (IsOccupied(goal, agent)) return why.IsNone ? Reason.Occupied : why;
             var search = new TurnRoutes(this, start, agent.WadeBonus, agent);
-            route = search.To(goal) ?? search.ToRide(goal);
+            route = search.To(goal);
+            var changed = After(agent, standing, Reason.None);
+            if (changed.IsNone && route == null)
+            {
+                route = search.ToRide(goal);
+                changed = After(agent, standing, Reason.None);
+            }
+            if (!changed.IsNone)
+            {
+                route = null;
+                return changed;
+            }
             if (!why.IsNone) return why;
             if (route is not { Ride: null }) return Reason.Unreachable;
             return route.Within == 0 && route.Cells.Count > 1 ? Reason.NotEnoughPoints : OrderResult.Ok;
         }
-        if (_movers?.Preview(agent, goal, maxExpanded, out route) is { } answer) return answer;
+        if (_movers?.Preview(agent, goal, maxExpanded, standing, out route) is { } answer) return answer;
         var path = Nav.FindPath(World, start, goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
-        if (path == null) return Reason.Unreachable;
-        route = new MoveRoute(path, new int[path.Count], path.Count - 1, WalkingTime(agent, path));
+        var other = After(agent, standing, path == null ? Reason.Unreachable : Reason.None);
+        if (!other.IsNone) return other;
+        route = new MoveRoute(path!, new int[path!.Count], path.Count - 1, WalkingTime(agent, path));
         return OrderResult.Ok;
     }
 
