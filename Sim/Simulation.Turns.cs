@@ -128,6 +128,7 @@ public sealed partial class Simulation
     {
         var job = TakeWork(agent, Reason.Cancelled);
         agent.FreeMove = true;
+        EndWait(agent);
         if (agent.Path != null) StopTurn(agent);
         return job;
     }
@@ -235,6 +236,7 @@ public sealed partial class Simulation
             dropped.Add((agent, TakeWork(agent, Reason.Cancelled)));
             agent.StepCosts = null;
             agent.FreeMove = true;
+            EndWait(agent);
             if (claimed.Add(RouteStart(agent))) FinishStep(agent);
             else displaced.Add(agent);
         }

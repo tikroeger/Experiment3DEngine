@@ -30,7 +30,7 @@ public sealed partial class Simulation
     /// <summary>
     /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
     /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
-    /// what the others do meanwhile; jobs by name in place of the two kinds there were.
+    /// what the others do meanwhile, how long one has waited for an ally; jobs by name in place of the two kinds there were.
     /// </summary>
     internal const int AgentStateVersion = 2;
 
@@ -86,6 +86,7 @@ public sealed partial class Simulation
                 w.Write(a.TakenOut);
                 w.Write(a.TakesTurns);
                 w.Write(a.LastTurnRound);
+                w.Write(a.Held);
             }
             w.Write(a.Name);
             w.Write(a.Team);
@@ -241,7 +242,7 @@ public sealed partial class Simulation
     {
         public int Id;
         public bool TakenOut, TakesTurns = true;
-        public int LastTurnRound;
+        public int LastTurnRound, Held;
         public string Name = "";
         public int Team;
         public double FootstepLoudness;
@@ -322,6 +323,8 @@ public sealed partial class Simulation
                 a.TakenOut = ReadFlag(r, "taken out");
                 a.TakesTurns = ReadFlag(r, "takes turns");
                 a.LastTurnRound = r.ReadInt32();
+                a.Held = r.ReadInt32();
+                if (a.Held < 0) throw Damaged("how long an agent has waited");
             }
             a.Name = r.ReadString();
             a.Team = r.ReadInt32();
@@ -398,6 +401,7 @@ public sealed partial class Simulation
                 a.TakenOut = from.TakenOut;
                 a.TakesTurns = from.TakesTurns;
                 a.LastTurnRound = from.LastTurnRound;
+                a.Held = from.Held;
                 a.Team = from.Team;
                 a.FootstepLoudness = from.FootstepLoudness;
                 a.Speed = from.Speed;

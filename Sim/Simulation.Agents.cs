@@ -147,6 +147,7 @@ public sealed partial class Simulation
     private static WorkOrder? DropOrders(Agent agent)
     {
         agent.Path = null;
+        agent.Held = 0;
         agent.StepCosts = null;
         agent.Goal = null;
         return TakeWork(agent, Reason.AgentAway);

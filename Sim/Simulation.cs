@@ -45,6 +45,10 @@ public sealed class Agent
 
     public Int3? Goal { get; internal set; }
     public bool Moving => Path != null;
+    /// <summary>On its way, but standing for the moment until an ally ahead has made room; see <see cref="Simulation.AllySpacing"/>.</summary>
+    public bool Waiting => Held > 0;
+    /// <summary>For how many ticks it has been waiting so. While more than 0 it stands in the middle of <see cref="Cell"/>, and the step to the next cell of its path has not begun.</summary>
+    internal int Held;
 
     /// <summary>How much one scoop of the shovel moves, in 1/255 of a cell.</summary>
     public int ShovelSize { get; set; } = 90;
@@ -298,6 +302,7 @@ public sealed partial class Simulation
     {
         if (agent.Gone) return;
         agent.Path = null;
+        agent.Held = 0;
         agent.Goal = null;
         Place(agent, cell);
         FailWork(agent, Reason.Cancelled);
@@ -328,11 +333,14 @@ public sealed partial class Simulation
     }
 
     /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
-    private static Int3 RouteStart(Agent agent) => agent.Path != null ? agent.Path[agent.Next] : agent.Cell;
+    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting ? agent.Path[agent.Next] : agent.Cell;
 
     private static void Follow(Agent agent, List<Int3> path)
     {
         agent.Goal = path[^1];
+        // One that is waiting stands in a cell. It goes on counting, or an order repeated often would keep it there.
+        if (agent.Waiting) agent.Path = null;
+        if (path.Count < 2) agent.Held = 0;
         if (agent.Path != null)
         {
             agent.Path = path;
@@ -523,6 +531,7 @@ public sealed partial class Simulation
 
     private void StopWalking(Agent agent)
     {
+        EndWait(agent);
         if (agent.Path == null) return;
         if (InTurns(agent))
         {
@@ -622,6 +631,7 @@ public sealed partial class Simulation
         while (agent.Path != null && budget > 1e-9)
         {
             var target = agent.Path[agent.Next];
+            if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
             if (World.Blockers != null && agent.Cell != target)
             {
