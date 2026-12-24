@@ -70,37 +70,66 @@ public sealed partial class Scenario
     }
 
     /// <summary>Sets a state value on every entity with the handle. Returns how many there were.</summary>
-    public int SetEntityState(string handle, string key, EntityValue value) => ChangeEntities(handle, key, value, toggle: false);
+    public int SetEntityState(string handle, string key, EntityValue value) => ChangeEntities(handle, key, value, toggle: false, ofRule: false);
 
     /// <summary>Flips a yes-or-no state value on every entity with the handle.</summary>
-    public int ToggleEntityState(string handle, string key) => ChangeEntities(handle, key, default, toggle: true);
+    public int ToggleEntityState(string handle, string key) => ChangeEntities(handle, key, default, toggle: true, ofRule: false);
 
-    private int ChangeEntities(string handle, string key, EntityValue value, bool toggle)
+    /// <summary>The same as an action of a rule: a save made half way goes on with the entities still to do.</summary>
+    internal void ChangeEntitiesByRule(string handle, string key, EntityValue value, bool toggle) => ChangeEntities(handle, key, value, toggle, ofRule: true);
+
+    // The entities a rule's action is still to change: a stretch of the scratch list. (Kept
+    // apart from what a listener switches through the scenario meanwhile.)
+    private int _ruleNext, _ruleEnd;
+    private int[]? _resumeIds;
+    internal void ResumeWith(int[]? ids) => _resumeIds = ids;
+
+    /// <summary>The ids of the entities the action at work is still to change, or null if no such action is at work.</summary>
+    private int[]? EntitiesStillToDo()
+    {
+        if (_ruleEnd == 0) return null;
+        var ids = new int[Math.Max(0, Math.Min(_ruleEnd, _entityScratch.Count) - _ruleNext)];
+        for (int i = 0; i < ids.Length; i++) ids[i] = _entityScratch[_ruleNext + i].Id;
+        return ids;
+    }
+
+    private int ChangeEntities(string handle, string key, EntityValue value, bool toggle, bool ofRule)
     {
         // Collected first: a handler of the change may add or remove entities.
         int start = _entityScratch.Count;
-        foreach (var e in Sim.World.Entities.All)
-            if (HandleOf(e) == handle) _entityScratch.Add(e);
+        if (ofRule && _resumeIds is { } ids)
+        {
+            // From a save made while this action was at work: exactly the ones it had still to do.
+            _resumeIds = null;
+            foreach (int id in ids)
+                if (Sim.World.Entities.Get(id) is { } e) _entityScratch.Add(e);
+        }
+        else
+        {
+            foreach (var e in Sim.World.Entities.All)
+                if (HandleOf(e) == handle) _entityScratch.Add(e);
+        }
         int count = _entityScratch.Count - start;
         int epoch = Epoch;
-        // From a save made while this action was at work: the entities it had done are done.
-        int done = _resumePart;
-        _resumePart = 0;
         try
         {
             // (Others listen to entities too. One of them loading a file ends this; one that
-            // saves finds how far it has got; one that throws does not cost the others their turn.)
-            for (int i = start + done; i < start + count && epoch == Epoch; i++)
+            // saves finds what is still to do; one that throws does not cost the others their turn.)
+            if (ofRule) _ruleEnd = start + count;
+            for (int i = start; i < start + count && epoch == Epoch; i++)
             {
                 var e = _entityScratch[i];
-                _cursorPart = i - start + 1;
+                if (ofRule) _ruleNext = i + 1;
                 if (!e.Alive) continue;
                 try { e.Set(key, toggle ? !e.Get(key).AsBool : value); }
                 catch (Exception x) { Caught(x); }
             }
-            if (epoch == Epoch) _cursorPart = 0;
         }
-        finally { _entityScratch.RemoveRange(start, Math.Min(count, _entityScratch.Count - start)); }
+        finally
+        {
+            if (ofRule) _ruleEnd = 0;
+            _entityScratch.RemoveRange(start, Math.Min(count, _entityScratch.Count - start));
+        }
         return count;
     }
 }

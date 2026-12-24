@@ -51,15 +51,16 @@ public sealed partial class NpcDirector
     ///
     /// For sight, <paramref name="strength"/> is how conspicuous the thing is, 0 to 1 (more
     /// counts as 1). An NPC that knows of an enemy has other worries and ignores it, as do the
-    /// <paramref name="source"/> itself and its allies, and one whose interest this very place
-    /// and kind already is has nothing new to notice. Returns how many NPCs took an interest.
+    /// <paramref name="source"/> itself and its allies. Every stimulus is news, also at the
+    /// place of an earlier one. Returns how many NPCs took an interest.
     /// Nothing is saved: who does not notice it now never will (see
     /// <see cref="NpcBrain.Expect"/> for things that stay to be found).
     ///
     /// Raised from a handler of <see cref="StimulusNoticed"/> (whoever sees the body points it
     /// out to the others), a stimulus waits until the one being passed round has been: it is
     /// raised straight after, and this call returns 0. At most <see cref="MaxChainedStimuli"/>
-    /// follow one stimulus in that way; any more are dropped.
+    /// follow one stimulus in that way; any more are dropped, and what an NPC has noticed since
+    /// the first of them it does not notice again when it is pointed out once more.
     /// </summary>
     public int RaiseStimulus(Int3 cell, InterestKind kind, double strength, bool sightRequired, Agent? source = null)
     {
@@ -72,28 +73,30 @@ public sealed partial class NpcDirector
             if (_chained < MaxChainedStimuli)
             {
                 _chained++;
-                _stimuli.Enqueue((cell, kind, strength, sightRequired, source));
+                _stimuli.Enqueue((cell, kind, strength, sightRequired, source, _world));
             }
             return 0;
         }
 
         _raising = true;
         _chained = 0;
-        int world = _world;
+        _noticedInChain.Clear();
         try
         {
             int noticed = PassRound(cell, kind, strength, sightRequired, source);
-            // What handlers raised meanwhile, in the order they did. A file loaded by one of them empties the queue.
-            while (_stimuli.Count > 0 && world == _world)
+            // What handlers raised meanwhile, in the order they did. Those raised before a
+            // handler loaded a file belong to the game that is gone; those raised after it are the new game's.
+            while (_stimuli.Count > 0)
             {
                 var next = _stimuli.Dequeue();
-                PassRound(next.Cell, next.Kind, next.Strength, next.SightRequired, next.Source);
+                if (next.World == _world) PassRound(next.Cell, next.Kind, next.Strength, next.SightRequired, next.Source);
             }
             return noticed;
         }
         finally
         {
             _stimuli.Clear();
+            _noticedInChain.Clear();
             _raising = false;
         }
     }
@@ -101,7 +104,9 @@ public sealed partial class NpcDirector
     /// <summary>How many stimuli raised by handlers of <see cref="StimulusNoticed"/> may follow the one that set them off.</summary>
     public const int MaxChainedStimuli = 32;
 
-    private readonly Queue<(Int3 Cell, InterestKind Kind, double Strength, bool SightRequired, Agent? Source)> _stimuli = new();
+    private readonly Queue<(Int3 Cell, InterestKind Kind, double Strength, bool SightRequired, Agent? Source, int World)> _stimuli = new();
+    // Who has noticed what since the stimulus that set the chain off: the same thing pointed out again is not news.
+    private readonly HashSet<(NpcBrain, Int3, InterestKind)> _noticedInChain = new();
     private bool _raising;
     private int _chained;
 
@@ -115,7 +120,7 @@ public sealed partial class NpcDirector
         {
             if (world != _world) break; // a handler loaded a file
             if (brain.Removed || !brain.Driven || brain.Threat != null) continue;
-            if (brain.Interest is { } has && has.Cell == cell && has.Kind == kind) continue; // nothing new to it
+            if (_noticedInChain.Contains((brain, cell, kind))) continue; // pointed out to it a moment ago
             if (source != null && (source == brain.Agent || Sim.Factions.Get(brain.Agent.Team, source.Team) == Relation.Ally)) continue;
 
             bool notices = brain.Sees(cell, strength);
@@ -133,7 +138,8 @@ public sealed partial class NpcDirector
             if (!notices) continue;
 
             noticed++;
-            brain.SetInterest(cell, kind, source);
+            _noticedInChain.Add((brain, cell, kind));
+            brain.TakeInterest(cell, kind, source);
             StimulusNoticed?.Invoke(brain.Agent, cell, kind);
             if (!brain.Removed) RefreshAlert(brain);
         }

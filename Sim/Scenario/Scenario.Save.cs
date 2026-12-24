@@ -34,6 +34,7 @@ public sealed partial class Scenario
         public readonly List<ZoneWatch.Seen> Zones = new();
         public readonly List<Waiting> Queue = new();
         public readonly List<int> Roots = new();
+        public readonly List<byte> RootDepth = new();
     }
 
     private Saved? _pending;
@@ -117,9 +118,10 @@ public sealed partial class Scenario
                 now.ResumeTrigger = _cursor.Name;
                 now.ResumePriority = _cursor.Priority;
                 now.ResumeSequence = _cursor.Sequence;
-                // In the middle of an action about several entities: that action again, from the next of them.
-                now.ResumeAction = _cursorAction is ActionEvaluate or ActionAfter ? _cursorAction : _cursorPart > 0 ? _cursorAction : _cursorAction + 1;
-                now.ResumePart = _cursorAction is ActionEvaluate or ActionAfter ? 0 : _cursorPart;
+                // In the middle of a rule's action about several entities: that action again, for those still to do.
+                var toDo = _cursorAction is ActionEvaluate or ActionAfter ? null : EntitiesStillToDo();
+                now.ResumeAction = _cursorAction is ActionEvaluate or ActionAfter ? _cursorAction : toDo != null ? _cursorAction : _cursorAction + 1;
+                now.ResumeIds = toDo;
             }
             else if (_phase != 3) now.ResumeTrigger = null;
             Write(w, now);
@@ -127,6 +129,7 @@ public sealed partial class Scenario
         foreach (var waiting in _queue) Write(w, waiting);
         w.Write(_roots.Count);
         foreach (int left in _roots) w.Write(left);
+        foreach (byte depth in _rootDepth) w.Write(depth);
     }
 
     private static void Write(BinaryWriter w, in Waiting q)
@@ -137,7 +140,10 @@ public sealed partial class Scenario
         if (e.Text != null) w.Write(e.Text);
         w.Write(q.Root); w.Write(q.Resume);
         w.Write(q.ResumeTrigger != null);
-        if (q.ResumeTrigger != null) { w.Write(q.ResumeTrigger); w.Write(q.ResumePriority); w.Write(q.ResumeSequence); w.Write(q.ResumeAction); w.Write(q.ResumePart); }
+        if (q.ResumeTrigger != null) { w.Write(q.ResumeTrigger); w.Write(q.ResumePriority); w.Write(q.ResumeSequence); w.Write(q.ResumeAction);
+            w.Write(q.ResumeIds?.Length ?? -1);
+            if (q.ResumeIds != null) foreach (int id in q.ResumeIds) w.Write(id);
+        }
     }
 
     // ---- reading: check everything, touch nothing ----
@@ -317,8 +323,14 @@ public sealed partial class Scenario
             if (ReadBool(r))
             {
                 q.ResumeTrigger = r.ReadString();
-                q.ResumePriority = r.ReadInt32(); q.ResumeSequence = r.ReadInt64(); q.ResumeAction = r.ReadInt32(); q.ResumePart = r.ReadInt32();
-                if (q.Resume != 3 || q.ResumeAction < ActionEvaluate || q.ResumePart < 0) throw Bad("a waiting event");
+                q.ResumePriority = r.ReadInt32(); q.ResumeSequence = r.ReadInt64(); q.ResumeAction = r.ReadInt32();
+                int ids = r.ReadInt32();
+                if (q.Resume != 3 || q.ResumeAction < ActionEvaluate || ids < -1 || ids * 4L > r.BaseStream.Length - r.BaseStream.Position) throw Bad("a waiting event");
+                if (ids >= 0)
+                {
+                    q.ResumeIds = new int[ids];
+                    for (int k = 0; k < ids; k++) q.ResumeIds[k] = r.ReadInt32();
+                }
             }
             s.Queue.Add(q);
         }
@@ -331,6 +343,12 @@ public sealed partial class Scenario
         }
         foreach (var q in s.Queue)
             if (q.Root < 0 || q.Root >= s.Roots.Count) throw Bad("a waiting event");
+        for (int i = 0; i < n; i++)
+        {
+            byte depth = r.ReadByte();
+            if (depth > MaxTimeDepth) throw Bad("an allowance");
+            s.RootDepth.Add(depth);
+        }
 
         return s;
     }
@@ -396,6 +414,8 @@ public sealed partial class Scenario
         _roots.Clear();
         // (An allowance is never more than the limit, whatever a file says.)
         foreach (int left in s.Roots) _roots.Add(Math.Min(left, MaxEventsPerStep));
+        _rootDepth.Clear();
+        _rootDepth.AddRange(s.RootDepth);
         // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;

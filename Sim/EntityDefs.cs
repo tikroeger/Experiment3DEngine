@@ -148,6 +148,11 @@ public sealed record EntityDef(string Name)
     public string? EmitsGas { get; init; }
     public int GasPerStep { get; init; }
 
+    /// <summary>How it catches fire and burns while placed in the world (see <see cref="FireSim"/>); null, the default, does not. Burnt out, it is removed.</summary>
+    public Flammability? Burn { get; init; }
+    /// <summary>How much of it there is to burn, in the units of a material (a full block has 255).</summary>
+    public int FuelUnits { get; init; } = 255;
+
     public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
 
     /// <summary>Free-form values shared by every entity of the type. Read through <see cref="Entity.Get"/>.</summary>

@@ -35,8 +35,9 @@ namespace Sim.Ai;
 //   block version 2: layout 3 — the content of layout 2, without that leading byte.
 //   block version 3: layout 4 — uses two numbers earlier layouts left unused for the state
 //                    of the turn under way (begun? heard?); adds, per percept, the reaction
-//                    time left, the tick it began in and whether the
-//                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
+//                    time left, the tick it began in and whether the enemy was ever seen
+//                    (taken as seen in earlier layouts); per interest, the clock at which
+//                    it was taken (the clock of the save in earlier layouts); per brain, its
 //                    own parameters (none in earlier layouts) and whether it holds its agent in
 //                    a gait, the job it has its agent doing, and the expectations it has seen
 //                    broken; who controls it, in place of the yes or no of "enabled"; at the
@@ -82,7 +83,7 @@ public sealed partial class NpcDirector
     internal readonly record struct NoiseData(
         long Stamp, double X, double Y, double Z, double Loudness, byte Kind, int Source, int Subject, Int3? About);
 
-    internal readonly record struct InterestData(Int3 Cell, byte Kind, int Source, int Serial);
+    internal readonly record struct InterestData(Int3 Cell, byte Kind, int Source, int Serial, long Since);
 
     internal readonly record struct PerceptData(
         int Target, double Awareness, bool Visible, bool Detected, Int3 LastKnownCell, long LastSeen)
@@ -223,9 +224,14 @@ public sealed partial class NpcDirector
             Mode = (byte)SeenMode,
             TurnThinks = _turnThinks,
             TurnEnded = _turnEnded,
-            TurnSeen = _turnSeen == _turnSerial,
-            TurnHeard = _turnHeard == _turnSerial,
         };
+        // A turn the director has ended is over for it even while the simulation is still
+        // telling everybody (a save from a handler of TurnEnded or RoundStarted): saved as
+        // not begun, so that whoever is active in the loaded game is given a turn and it is ended.
+        bool over = _turnSeen == _turnSerial && _turnEnded;
+        s.TurnSeen = _turnSeen == _turnSerial && !over;
+        s.TurnHeard = _turnHeard == _turnSerial; // what was heard in it stays heard: that is the same either way
+        if (over) (s.TurnThinks, s.TurnEnded) = (0, false);
         s.LastCell.AddRange(_lastCell);
         foreach (var (id, entry) in _gaits)
         {
@@ -346,6 +352,7 @@ public sealed partial class NpcDirector
                 w.Write(interest.Kind);
                 w.Write(interest.Source);
                 w.Write(interest.Serial);
+                if (layout >= 4) w.Write(interest.Since);
             }
 
             w.Write(b.Percepts.Count);
@@ -464,7 +471,7 @@ public sealed partial class NpcDirector
         return d;
     }
 
-    private static Snapshot Read(BinaryReader r, int blockVersion)
+    private Snapshot Read(BinaryReader r, int blockVersion)
     {
         int layout = blockVersion + 1;
         if (blockVersion == 1)
@@ -539,7 +546,10 @@ public sealed partial class NpcDirector
                 byte kind = r.ReadByte();
                 if (kind > (byte)NpcBrain.LastInterestKind) throw Bad($"interest kind {kind}");
                 int source = ReadAgent(r, true, "an interest");
-                b.Interest = new InterestData(cell, kind, source, r.ReadInt32());
+                int serial = r.ReadInt32();
+                long since = layout >= 4 ? r.ReadInt64() : s.Clock;
+                if (since < 0 || since > s.Clock) throw Bad("an interest taken in the future");
+                b.Interest = new InterestData(cell, kind, source, serial, since);
             }
 
             var seen = new HashSet<int>();
@@ -620,7 +630,10 @@ public sealed partial class NpcDirector
             {
                 string type = r.ReadString();
                 int size = ReadCount(r, 1, "bytes of behaviour state");
-                b.Behaviours.Add((type, r.ReadBytes(size)));
+                byte[] state = r.ReadBytes(size);
+                // State in the engine's own form is checked here, where a bad block can still be refused.
+                if (UsesDefaultState(type, b.Archetype, k) && !BehaviourState.WellFormed(state)) throw Bad($"the state of behaviour '{type}'");
+                b.Behaviours.Add((type, state));
             }
             s.Brains.Add(b);
         }
@@ -657,8 +670,34 @@ public sealed partial class NpcDirector
     /// <summary>First phase of a load: read and check the whole block; nothing is changed until the returned action runs.</summary>
     private Action PrepareState(BinaryReader r, int blockVersion)
     {
-        var loaded = Read(r, blockVersion);
+        Snapshot loaded;
+        try
+        {
+            loaded = Read(r, blockVersion);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or OverflowException)
+        {
+            throw Bad($"text or a number in it cannot be read ({e.Message})"); // e.g. the length of a string
+        }
         return () => Commit(loaded);
+    }
+
+    /// <summary>
+    /// Is the state of this behaviour written by the default hook (<see cref="BehaviourState"/>)?
+    /// Known for the engine's own behaviours by their type name, and for a game's when its
+    /// archetype is registered; where it cannot be known the state is taken as it comes, and
+    /// a behaviour that cannot read its own starts afresh.
+    /// </summary>
+    private bool UsesDefaultState(string typeName, string archetype, int index)
+    {
+        var type = typeof(Behaviour).Assembly.GetType(typeName);
+        if (type == null && _archetypes.TryGetValue(archetype, out var known) && index < known.Behaviours.Count
+            && (known.Behaviours[index].GetType().FullName ?? known.Behaviours[index].GetType().Name) == typeName)
+            type = known.Behaviours[index].GetType();
+        if (type == null || !typeof(Behaviour).IsAssignableFrom(type)) return false;
+        var load = type.GetMethod(nameof(Behaviour.LoadState), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, new[] { typeof(BinaryReader), typeof(NpcBrain) }, null);
+        return load?.DeclaringType == typeof(Behaviour);
     }
 
     /// <summary>Second phase; cannot fail. Everything the director itself keeps is in place when this returns.</summary>
@@ -755,7 +794,7 @@ public sealed partial class NpcBrain
             Control = (byte)_control,
             Alert = (byte)Alert,
             InterestSerial = _interestSerial,
-            Interest = Interest is { } i ? new NpcDirector.InterestData(i.Cell, (byte)i.Kind, i.Source?.Id ?? -1, i.Serial) : null,
+            Interest = Interest is { } i ? new NpcDirector.InterestData(i.Cell, (byte)i.Kind, i.Source?.Id ?? -1, i.Serial, i.Since) : null,
             Threat = Threat == null ? -1 : _percepts.IndexOf(Threat),
             MoveGoal = _moveGoal,
             MovePending = MovePending,
@@ -822,7 +861,7 @@ public sealed partial class NpcBrain
         RestoreNoticed(d.Noticed);
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
-        Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial) : null;
+        Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial, i.Since) : null;
 
         var own = d.Parameters;
         _parameters = new NpcParameters
@@ -880,7 +919,7 @@ public sealed partial class NpcBrain
                 using var br = new BinaryReader(new MemoryStream(state), System.Text.Encoding.UTF8);
                 _behaviours[k].LoadState(br, this);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidCastException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidCastException or FormatException or OverflowException)
             {
                 // State this behaviour cannot read (its own format changed): it starts afresh rather than stopping the game.
                 _behaviours[k] = Archetype.Behaviours[k].Instantiate();
@@ -983,6 +1022,42 @@ internal static class BehaviourState
                 case Code.Enum: w.Write(Convert.ToInt64(value)); break;
                 case Code.String: w.Write((string)value!); break;
             }
+        }
+    }
+
+    /// <summary>Do these bytes read as what <see cref="Save"/> writes, to the last byte? Nothing is looked up or set.</summary>
+    public static bool WellFormed(byte[] state)
+    {
+        try
+        {
+            using var r = new BinaryReader(new MemoryStream(state), System.Text.Encoding.UTF8);
+            int n = r.ReadInt32();
+            if (n < 0 || n > state.Length) return false;
+            for (; n > 0; n--)
+            {
+                r.ReadString();
+                byte code = r.ReadByte();
+                if ((code & Nullable) != 0)
+                {
+                    byte has = r.ReadByte();
+                    if (has > 1) return false;
+                    if (has == 0) continue;
+                }
+                switch ((Code)(code & ~Nullable))
+                {
+                    case Code.Bool: if (r.ReadByte() > 1) return false; break;
+                    case Code.Int: case Code.Float: case Code.Agent: r.ReadInt32(); break;
+                    case Code.Long: case Code.Double: case Code.Enum: r.ReadInt64(); break;
+                    case Code.Cell: r.ReadInt32(); r.ReadInt32(); r.ReadInt32(); break;
+                    case Code.String: r.ReadString(); break;
+                    default: return false;
+                }
+            }
+            return r.BaseStream.Position == r.BaseStream.Length;
+        }
+        catch (Exception e) when (e is IOException or FormatException or ArgumentException or OverflowException)
+        {
+            return false;
         }
     }
 

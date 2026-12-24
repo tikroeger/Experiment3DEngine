@@ -149,6 +149,6 @@ public sealed partial class NpcBrain
     {
         if (!_gaitSet) return;
         _gaitSet = false;
-        if (!Removed || Director.Sim.Agents.Count > Agent.Id && Director.Sim.Agents[Agent.Id] == Agent) Director.TrySetGait(Agent, Gait.Walk);
+        if (!Removed || Director.Owns(Agent)) Director.TrySetGait(Agent, Gait.Walk);
     }
 }
