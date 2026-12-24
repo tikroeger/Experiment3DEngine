@@ -802,6 +802,23 @@ public class NeighbourTests
     }
 
     [Fact]
+    public void NobodyWaitsForDadOnceHeIsAtTheBusStop()
+    {
+        var game = OnDay(3);
+        Assert.Single(game.Board.Jobs);
+        game.Sim.Teleport(game.Dad, game.Level.BusStop);
+        game.Step();
+        Assert.Equal(Phase.Waiting, game.Phase);
+        while (game.Phase != Phase.DayEnd && game.Clock < SnowDayGame.GiveUpWaitingAt + 1)
+        {
+            Assert.True(game.Clock >= SnowDayGame.GiveUpWaitingAt || game.Board.Jobs.Count == 1);
+            game.Step();
+        }
+        Assert.True(game.Clock >= SnowDayGame.GiveUpWaitingAt);
+        Assert.Empty(game.Board.Jobs);
+    }
+
+    [Fact]
     public void APromiseIsLeftToDad()
     {
         var game = OnDay(3);

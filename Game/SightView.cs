@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Godot;
 using Sim;
 using Sim.Ai;
@@ -26,8 +27,8 @@ public sealed record SightStyle
 /// alert level, and the place where it believes an enemy to be, or wants to look. <see cref="SightHud"/> draws the meters
 /// above their heads.
 ///
-/// The cells come from the rules the simulation detects by (see <see cref="Watched"/>), with each character's own senses, and
-/// are stronger where it would notice somebody sooner. They are worked out again when a character has moved half a metre or
+/// The cells come from the simulation (<see cref="NpcBrain.WatchedCells"/>), by the very rules it detects by, and are stronger
+/// where the character would notice somebody sooner. They are worked out again when a character has moved half a metre or
 /// turned, or something changed that it can see, a few per frame.
 /// </summary>
 public partial class SightView : Node3D
@@ -49,7 +50,7 @@ public partial class SightView : Node3D
     private SightChanges _changes = null!;
     private readonly Dictionary<Agent, Cone> _cones = new();
     private readonly List<Agent> _gone = new();
-    private readonly Dictionary<Int3, float> _watched = new();
+    private readonly List<KeyValuePair<Int3, double>> _watched = new();
     private readonly List<(GroundMarker Marker, Int3 Cell, Color Color)> _places = new();
     private int _next;
     private (LightMap? Map, long Version) _lightSeen;
@@ -185,8 +186,8 @@ public partial class SightView : Node3D
             cone.Stale = false;
             var a = brain.Agent;
             cone.Pose = (a.X, a.Y, a.Z, a.Facing);
-            Watched(brain, _watched, WadeBonus);
-            cone.Overlay.Show(_watched);
+            brain.WatchedCells(_watched, WadeBonus);
+            cone.Overlay.Show(_watched.Select(c => KeyValuePair.Create(c.Key, (float)c.Value)));
             Repaint(cone);
             Computed++;
             if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= BudgetMs) break;
@@ -216,79 +217,6 @@ public partial class SightView : Node3D
         double d2 = (agent.X - x) * (agent.X - x) + (agent.Y - y) * (agent.Y - y) + (agent.Z - z) * (agent.Z - z);
         double turn = Math.Abs(Math.IEEERemainder(agent.Facing - facing, 2 * Math.PI));
         return agent.Moving ? !(d2 < 0.25) || turn > 0.05 : !(d2 < 1e-6) || turn > 1e-4;
-    }
-
-    /// <summary>
-    /// The cells in which this character would notice an enemy standing there, and how strongly, from 0 to 1: the rule of
-    /// <see cref="NpcBrain.NoticeabilityOf"/> applied to somebody in the middle of each cell one can stand in. That is the view
-    /// wedge and range, all around within the proximity range, a clear line to head or body, and the light there.
-    ///
-    /// <see cref="Perception.VisibleCells(World, Vec3d, double, double, double, VisibleCellFilter)"/> is not used, because it
-    /// answers a slightly different question: it looks at the middles of cells, not at heads and bodies, and measures the
-    /// range from the eye, not from the feet. About one cell in fifteen differs, most of them places where one is seen.
-    /// </summary>
-    public static void Watched(NpcBrain brain, Dictionary<Int3, float> result, int wadeBonus = 0)
-    {
-        result.Clear();
-        var (world, senses, me) = (brain.World, brain.Senses, brain.Agent);
-        double range = senses.ViewRange, near = senses.ProximityRange * senses.ProximityRange;
-        // As in Perception.InViewCone, for the ground plan only and a little generous.
-        double alongX = Math.Sin(me.Facing), alongZ = Math.Cos(me.Facing), narrow = Math.Cos(Math.Min(senses.FovRadians, 2 * Math.PI) / 2) - 1e-6;
-        int reach = (int)Math.Ceiling(range);
-        Int3 at = me.Cell, low = World.ChunkOf(new(at.X - reach, at.Y - reach, at.Z - reach)), high = World.ChunkOf(new(at.X + reach, at.Y + reach, at.Z + reach));
-        for (int cy = low.Y; cy <= high.Y; cy++)
-        for (int cz = low.Z; cz <= high.Z; cz++)
-        for (int cx = low.X; cx <= high.X; cx++)
-        {
-            world.Chunks.TryGetValue(new Int3(cx, cy, cz), out var chunk);
-            world.Chunks.TryGetValue(new Int3(cx, cy - 1, cz), out var under);
-            // Where there is no chunk one can still stand on top of the one below.
-            if (chunk == null && under == null) continue;
-            int levels = chunk == null ? 1 : Chunk.Size;
-            for (int z = 0; z < Chunk.Size; z++)
-            for (int x = 0; x < Chunk.Size; x++)
-            {
-                double dx = (cx << Chunk.Bits) + x + 0.5 - me.X, dz = (cz << Chunk.Bits) + z + 0.5 - me.Z, flat = dx * dx + dz * dz;
-                if (flat >= range * range) continue;
-                if (flat > near && dx * alongX + dz * alongZ < narrow * Math.Sqrt(flat)) continue;
-                for (int y = 0; y < levels; y++)
-                {
-                    // Most cells are air above air: one look at the arrays tells that nobody stands there.
-                    int i = Chunk.Index(x, y, z);
-                    bool ground = chunk != null && (chunk.FaceY[i] != MaterialTable.Air || chunk.Solid[i] != MaterialTable.Air)
-                        || (y > 0 ? Carries(chunk!, i - Chunk.Size * Chunk.Size) : under != null && Carries(under, Chunk.Index(x, Chunk.Mask, z)));
-                    if (!ground) continue;
-                    var cell = new Int3((cx << Chunk.Bits) + x, (cy << Chunk.Bits) + y, (cz << Chunk.Bits) + z);
-                    if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
-                    double n = NoticeabilityAt(brain, cell);
-                    if (n > 0) result[cell] = (float)n;
-                }
-            }
-        }
-
-        static bool Carries(Chunk c, int i) => c.Solid[i] != MaterialTable.Air || c.FillAmt[i] == 255;
-    }
-
-    /// <summary>What <see cref="NpcBrain.NoticeabilityOf"/> would say about somebody standing in the middle of a cell.</summary>
-    public static double NoticeabilityAt(NpcBrain brain, Int3 cell)
-    {
-        var (world, senses, me) = (brain.World, brain.Senses, brain.Agent);
-        var eye = Perception.EyePosition(me);
-        double x = cell.X + 0.5, y = Nav.FeetHeight(world, cell), z = cell.Z + 0.5;
-        double dx = x - me.X, dy = y - me.Y, dz = z - me.Z, d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= senses.ViewRange * senses.ViewRange) return 0;
-        double fov = d2 <= senses.ProximityRange * senses.ProximityRange ? 2 * Math.PI : senses.FovRadians;
-        var head = new Vec3d(x, y + Perception.EyeHeight, z);
-        if (!Perception.InViewCone(eye, me.Facing, fov, senses.ViewRange, head)) return 0;
-        var seen = head;
-        if (!Perception.HasLineOfSight(world, eye, head))
-        {
-            seen = new Vec3d(x, y + 0.8, z);
-            if (!Perception.HasLineOfSight(world, eye, seen)) return 0;
-        }
-        byte light = brain.Director.Light?.LightAt(seen.Cell) ?? 255;
-        if (light < senses.MinLight && d2 > senses.ProximityRange * senses.ProximityRange) return 0;
-        return Perception.Noticeability(eye.DistanceTo(seen), senses.ViewRange, light, senses.DarkNoticeability);
     }
 
     // ---- where they think somebody is ----

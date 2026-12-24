@@ -722,6 +722,9 @@ public sealed partial class NpcBrain
                 }
             }
 
+        // What can hold somebody up, there or in the cell above: blocks, slabs, packed fill, and ice, which is in cells with fill.
+        static bool MayCarry(Chunk c, int i) => c.Solid[i] != MaterialTable.Air || c.FillAmt[i] > 0;
+
         // One can stand on top of the highest block of a chunk, in a part of the world that holds nothing itself.
         void ScanWithTop(Int3 chunk)
         {
@@ -732,6 +735,8 @@ public sealed partial class NpcBrain
 
         void Scan(Int3 chunk, int levels)
         {
+            var here = world.Chunks.GetValueOrDefault(chunk);
+            var under = world.Chunks.GetValueOrDefault(chunk with { Y = chunk.Y - 1 });
             for (int z = 0; z < Chunk.Size; z++)
             for (int x = 0; x < Chunk.Size; x++)
             {
@@ -741,6 +746,10 @@ public sealed partial class NpcBrain
                 if (flat > near && dx * alongX + dz * alongZ < narrow * Math.Sqrt(flat)) continue;
                 for (int y = 0; y < levels; y++)
                 {
+                    // Most cells are air above air: one look at the arrays tells that nobody stands there.
+                    int i = Chunk.Index(x, y, z);
+                    if (!(here != null && (here.FaceY[i] != MaterialTable.Air || MayCarry(here, i))
+                        || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
                     if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
                     double n = NoticeabilityAt(cell);
