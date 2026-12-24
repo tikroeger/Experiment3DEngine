@@ -171,6 +171,7 @@ public class HeistTests
     /// </summary>
     [Theory]
     [InlineData("heist-a6bbcf8.save")]
+    [InlineData("heist-af21576.save")]
     public void ASaveOfAnEarlierVersionStillLoadsAndCanBeWon(string file)
     {
         var game = new HeistGame();
@@ -187,6 +188,30 @@ public class HeistTests
             game.Step();
         }
         Assert.True(game.Over && game.Result!.Won, game.Result?.ToString() ?? "never ended");
+    }
+
+    /// <summary>As above, but later in the evening: Wren is caught, the chief is there and everybody else is being chased.</summary>
+    [Fact]
+    public void ASaveOfAnEarlierVersionWithSomebodyCaughtStillLoadsAndGoesOn()
+    {
+        var game = new HeistGame();
+        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream("heist-af21576-caught.save")!) game.Load(save);
+        Assert.Equal((TimeMode.TurnBased, 6, 2), (game.Sim.Mode, game.Sim.Round, game.Stage));
+        Assert.True(Wren(game).Caught);
+        Assert.Equal(3, game.Guards.Count());
+        byte[] before = Saved(game);
+        var again = new HeistGame();
+        again.Load(new MemoryStream(before));
+        Assert.Equal(before, Saved(again));
+
+        var bot = HeistBot.Reckless();
+        for (int i = 0; i < 60 * 600 && !game.Over; i++)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Over);
+        Assert.False(game.Result!.Won);
     }
 
     [Fact]
