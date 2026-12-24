@@ -183,9 +183,8 @@ public class FireDueTests
         Assert.Equal((1, 1), (outs, loadedOuts));
     }
 
-    /// <summary>Saves in every single event of a fire and lets each file play on: always the same end.</summary>
-    [Fact]
-    public void EverySaveInsideTheEventsOfAFireComesToTheSameEnd()
+    /// <summary>Oil in a pit under a roof, burning, and a piece of cloth that it lights.</summary>
+    private static Simulation OilAndCloth()
     {
         var sim = FireIceYard.Ground(10);
         var w = sim.World;
@@ -195,29 +194,59 @@ public class FireDueTests
         w.SetFill(pit, w.Materials.Id("oil"), 120);
         w.SetFace(new(7, 1, 6), Axis.X, w.Materials.Id("cloth"));
         Assert.True(sim.Fire.Ignite(FireTarget.Fill(pit)));
+        return sim;
+    }
+
+    private static void OnEveryEvent(Simulation sim, Action act)
+    {
+        sim.World.Changed += _ => act();
+        sim.World.TemperatureChanged += _ => act();
+        sim.World.GasChanged += _ => act();
+    }
+
+    /// <summary>Saves in many events of a fire and lets the files play on: always the same end.</summary>
+    [Fact]
+    public void EverySaveInsideTheEventsOfAFireComesToTheSameEnd()
+    {
+        var sim = OilAndCloth();
         var files = new List<byte[]>();
         int events = 0;
         bool on = true;
-        void Take() { if (on && events++ % 97 == 0) files.Add(FireIceYard.Saved(sim)); }
-        w.Changed += _ => Take();
-        w.TemperatureChanged += _ => Take();
-        w.GasChanged += _ => Take();
-        sim.Fire.BurntOut += _ => Take();
+        OnEveryEvent(sim, () => { if (on && events++ % 97 == 0) files.Add(FireIceYard.Saved(sim)); });
         BurnOut(sim);
         on = false;
 
         Assert.True(sim.Fire.UnitsBurnt > 120); // the cloth too
         Assert.InRange(files.Count, 5, 100000);
-        int every = Math.Max(1, files.Count / 12);
-        for (int i = 0; i < files.Count; i += every)
+        for (int i = 0; i < files.Count; i += Math.Max(1, files.Count / 12))
         {
             var loaded = FireIceYard.Loaded(files[i]);
             BurnOut(loaded);
             Assert.Equal(loaded.Fire.AshMade - loaded.Fire.AshLost, FireIceYard.Of(loaded, "ash"));
-            Assert.Equal(sim.Fire.UnitsBurnt, loaded.Fire.UnitsBurnt);
-            Assert.Equal(sim.Fire.GasMade, loaded.Fire.GasMade);
-            Assert.Equal(sim.Fire.AshMade, loaded.Fire.AshMade);
+            Assert.Equal((sim.Fire.UnitsBurnt, sim.Fire.GasMade, sim.Fire.AshMade), (loaded.Fire.UnitsBurnt, loaded.Fire.GasMade, loaded.Fire.AshMade));
         }
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(23)]
+    [InlineData(97)]
+    public void AHandlerThatKeepsThrowingLosesNothing(int every)
+    {
+        var calm = OilAndCloth();
+        BurnOut(calm);
+
+        var sim = OilAndCloth();
+        int events = 0, outs = 0;
+        sim.Fire.BurntOut += _ => outs++;
+        OnEveryEvent(sim, () => { if (++events % every == 0) throw new FireIceYard.Boom(); });
+        for (int i = 0; i < 60000 && sim.Fire.AwakeCount > 0; i++)
+            try { sim.Step(); }
+            catch (FireIceYard.Boom) { }
+        Assert.Equal(0, sim.Fire.AwakeCount);
+        Assert.Equal(2, outs);
+        Assert.Equal((calm.Fire.UnitsBurnt, calm.Fire.GasMade, calm.Fire.AshMade), (sim.Fire.UnitsBurnt, sim.Fire.GasMade, sim.Fire.AshMade));
+        Assert.Equal(sim.Fire.AshMade - sim.Fire.AshLost, FireIceYard.Of(sim, "ash"));
     }
 
     private static void BurnOut(Simulation sim)
