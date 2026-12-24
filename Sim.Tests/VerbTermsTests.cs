@@ -676,9 +676,7 @@ public class VerbTermsTests
         Trap(sim, "", 0, () => { });
         sim.Entities.Changed += _ => { };
         Run(sim, 200);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Run(sim, 600);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.Of(() => Run(sim, 600)));
     }
 
     [Fact]
