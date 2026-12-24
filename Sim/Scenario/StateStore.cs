@@ -17,6 +17,8 @@ public sealed class StateStore
     // What was declared, in order, with the starting values: the definition side, for writing data back.
     private readonly List<(string Name, StateKind Kind)> _declared = new();
     private readonly Dictionary<string, (StateKind Kind, long Number, string Text)> _initial = new(StringComparer.Ordinal);
+    // Values a loaded save held that nothing has declared (yet).
+    private readonly HashSet<string> _fromSave = new(StringComparer.Ordinal);
 
     internal StateStore(Scenario s) => _s = s;
 
@@ -43,6 +45,10 @@ public sealed class StateStore
         if (_initial.TryGetValue(name, out var old))
         {
             if (old.Kind != kind) throw new ArgumentException($"'{name}' is already a {old.Kind.ToString().ToLowerInvariant()}", nameof(name));
+            if (!_fromSave.Remove(name)) return;
+            // A loaded save brought the value; now it gets its declaration and keeps the value.
+            _initial[name] = (kind, number, text);
+            _declared.Add((name, kind));
             return;
         }
         _initial[name] = (kind, number, text);
@@ -175,6 +181,15 @@ public sealed class StateStore
     /// <summary>Puts saved values in place without raising events. Values the save does not hold go back to their starting value.</summary>
     internal void Restore(List<(string Name, StateKind Kind, long Number, string Text)> values, List<(string Tag, int[] Ids)> tags, List<string> mismatches)
     {
+        // What an earlier load brought and nobody declared goes with that load.
+        foreach (var name in _fromSave)
+        {
+            _initial.Remove(name);
+            _flags.Remove(name);
+            _counters.Remove(name);
+            _texts.Remove(name);
+        }
+        _fromSave.Clear();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, kind, number, text) in values)
         {
@@ -184,7 +199,11 @@ public sealed class StateStore
                 mismatches.Add($"state '{name}' is a {d.Kind.ToString().ToLowerInvariant()} here but a {kind.ToString().ToLowerInvariant()} in the save; kept at its starting value");
                 continue;
             }
-            if (!_initial.ContainsKey(name)) Declare(name, kind, 0, "");
+            if (!_initial.ContainsKey(name))
+            {
+                _initial[name] = (kind, 0, "");
+                _fromSave.Add(name);
+            }
             if (kind == StateKind.Flag) _flags[name] = number != 0;
             else if (kind == StateKind.Counter) _counters[name] = number;
             else _texts[name] = text;

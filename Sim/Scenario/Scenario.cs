@@ -196,7 +196,7 @@ public sealed partial class Scenario : INames
         NameKind.Text => State.HasText(name),
         NameKind.Zone => Sim.World.Zones.TryGet(name, out _),
         NameKind.Probe => Probes.Find(name) != null,
-        NameKind.Timer => Timers.Find(name) != null,
+        NameKind.Timer => Timers.Find(name) is { FromSave: false },
         NameKind.Trigger => Triggers.Find(name) != null,
         NameKind.Objective => Objectives.Find(name) != null,
         NameKind.Stage => Objectives.FindStage(name) != null,

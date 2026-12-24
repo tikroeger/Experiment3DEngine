@@ -190,9 +190,18 @@ internal sealed class ScenarioReader(Scenario s)
             if (_errors.Count > 0) throw new ScenarioDataException(_errors);
 
             // Everything checked out: add it. Nothing below can fail.
-            if (clock.Rate is { } rate) s.Clock.SetRate(rate.Num, rate.Den);
-            if (clock.HasDayLength) s.Clock.SetDayLength(clock.DaySeconds);
-            if (clock.Day != null || clock.Time != null) s.Clock.SetTime((int)(clock.Day ?? s.Clock.Day), clock.Time ?? s.Clock.TimeOfDay);
+            if (s.LoadPending)
+            {
+                // Rules set up after a load: where the clock stands and how fast it runs is the save's business.
+                if (clock.Day != null || clock.Time != null)
+                    s.Clock.StartClockTicks = (((clock.Day ?? 1) - 1) * s.Clock.DaySeconds + (clock.Time ?? 0)) * ScenarioClock.TicksPerSecond;
+            }
+            else
+            {
+                if (clock.Rate is { } rate) s.Clock.SetRate(rate.Num, rate.Den);
+                if (clock.HasDayLength) s.Clock.SetDayLength(clock.DaySeconds);
+                if (clock.Day != null || clock.Time != null) s.Clock.SetTime((int)(clock.Day ?? s.Clock.Day), clock.Time ?? s.Clock.TimeOfDay);
+            }
             if (clock.RoundTicks is { } round) s.Clock.RoundTicks = (int)round;
             foreach (var (name, kind, number, text) in values)
             {

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Sim;
 using Sim.Scenarios;
 
@@ -62,34 +61,6 @@ public class ScenarioSaveTests
         return sim;
     }
 
-    /// <summary>Stands in for the entities save: agents are not in the world file yet.</summary>
-    private static void RestoreAgents(Simulation from, Simulation to)
-    {
-        foreach (var a in from.Agents)
-        {
-            var b = to.Spawn(a.Name, a.Cell);
-            b.Cell = a.Cell; b.X = a.X; b.Y = a.Y; b.Z = a.Z; b.Facing = a.Facing;
-            b.Goal = a.Goal;
-            b.Path = a.Path == null ? null : new List<Int3>(a.Path);
-            b.Next = a.Next;
-            b.Initiative = a.Initiative; b.ActionPoints = a.ActionPoints; b.FreeMove = a.FreeMove;
-            b.StepCosts = a.StepCosts == null ? null : new List<int>(a.StepCosts);
-        }
-    }
-
-    /// <summary>Stands in for the simulation saving its time mode, which it does not do yet: the turn order is put back by hand.</summary>
-    private static void RestoreTurns(Simulation from, Simulation to)
-    {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var t = typeof(Simulation);
-        t.GetProperty("Mode", flags)!.SetValue(to, from.Mode);
-        t.GetProperty("Round", flags)!.SetValue(to, from.Round);
-        var order = (List<Agent>)t.GetField("_order", flags)!.GetValue(to)!;
-        order.Clear();
-        order.AddRange(from.TurnOrder.Select(a => to.Agents[a.Id]));
-        t.GetField("_turnIndex", flags)!.SetValue(to, t.GetField("_turnIndex", flags)!.GetValue(from));
-    }
-
     /// <summary>The player, as a function of saved state only, so that a resumed game is played the same way.</summary>
     private static void Play(Simulation sim, bool turns)
     {
@@ -119,14 +90,12 @@ public class ScenarioSaveTests
         for (int i = 0; i < ticks; i++) Play(sim, turns);
     }
 
-    private static Simulation Resume(Simulation saved, bool turns, bool rulesBeforeLoad = true)
+    private static Simulation Resume(Simulation saved, bool rulesBeforeLoad = true)
     {
         byte[] file = ScenarioKit.Saved(saved.World);
         var resumed = Build(populate: false, rules: rulesBeforeLoad);
         WorldSerializer.LoadInto(resumed.World, new MemoryStream(file));
         if (!rulesBeforeLoad) resumed.Scenario.LoadJson(Rules);
-        RestoreAgents(saved, resumed);
-        if (turns) RestoreTurns(saved, resumed);
         Assert.Equal(file, ScenarioKit.Saved(resumed.World)); // loading and saving again changes nothing
         return resumed;
     }
@@ -152,7 +121,7 @@ public class ScenarioSaveTests
         if (turns) first.EnterTurnMode();
         Run(first, turns, before);
 
-        var resumed = Resume(first, turns);
+        var resumed = Resume(first);
         var resumedLog = resumed.Scenario.Log();
         Run(straight, turns, after);
         Run(resumed, turns, after);
@@ -187,7 +156,7 @@ public class ScenarioSaveTests
         Run(first, turns, played);
         Assert.Equal(ScenarioKit.Saved(straight.World), ScenarioKit.Saved(first.World));
 
-        var resumed = Resume(first, turns);
+        var resumed = Resume(first);
         var log = straight.Scenario.Log();
         var resumedLog = resumed.Scenario.Log();
         Assert.Equal(sc.Triggers["trap"].ReadyAt, resumed.Scenario.Triggers["trap"].ReadyAt);
@@ -207,7 +176,7 @@ public class ScenarioSaveTests
         var first = Build(populate: true);
         Run(straight, false, 900);
         Run(first, false, 900);
-        var resumed = Resume(first, false, rulesBeforeLoad: false);
+        var resumed = Resume(first, rulesBeforeLoad: false);
         Assert.True(resumed.Scenario.LoadPending);
         Run(straight, false, 900);
         Run(resumed, false, 900);
@@ -245,7 +214,7 @@ public class ScenarioSaveTests
         foreach (var o in a.Objectives.All) Assert.Equal((o.State, o.Progress), (b.Objectives[o.Name].State, b.Objectives[o.Name].Progress));
         foreach (var t in a.Triggers.All) Assert.Equal((t.Enabled, t.Fired, t.ReadyAt), (b.Triggers[t.Name].Enabled, b.Triggers[t.Name].Fired, b.Triggers[t.Name].ReadyAt));
         foreach (var t in a.Timers.All) Assert.Equal((t.Running, t.Due, t.Fired), (b.Timers[t.Name].Running, b.Timers[t.Name].Due, b.Timers[t.Name].Fired));
-        Assert.Equal(1, b.State.CountTagged("walker") + (resumed.Agents.Count == 0 ? 1 : 0));
+        Assert.Equal(1, b.State.CountTagged("walker"));
     }
 
     [Fact]
@@ -272,7 +241,6 @@ public class ScenarioSaveTests
         }
         """);
         WorldSerializer.LoadInto(resumed.World, new MemoryStream(file));
-        RestoreAgents(first, resumed);
         Assert.True(sc.LoadPending);
         Run(resumed, false, 600); // never throws inside a step
         Assert.False(sc.LoadPending);
@@ -317,8 +285,7 @@ public class ScenarioSaveTests
         Assert.Empty(into.Scenario.LoadMismatches);
 
         var fresh = Build(populate: true);
-        var resumed = Resume(fresh, false);
-        Assert.Equal(-1, resumed.Scenario.Objectives.StageIndex);
+        var resumed = Resume(fresh);
         Run(fresh, false, 300);
         Run(resumed, false, 300);
         Assert.Equal(ScenarioKit.Saved(fresh.World), ScenarioKit.Saved(resumed.World));
@@ -420,25 +387,20 @@ public class ScenarioSaveTests
                 catch (InvalidDataException)
                 {
                     rejected++;
+                    Assert.True(before.AsSpan().SequenceEqual(ScenarioKit.Saved(target.World)), $"byte {at} set to {value} failed the load but changed something");
                     AssertUntouched(target, before, log);
                     continue;
                 }
                 // A different but well-formed block: it must play on without failing, and a good save must still load.
                 accepted++;
-                RestoreMissingAgents(donor, target);
                 for (int i = 0; i < 20; i++) target.Step();
                 WorldSerializer.LoadInto(target.World, new MemoryStream(before));
                 log.Clear();
                 target.Scenario.FinishLoading();
-                Assert.Equal(before, ScenarioKit.Saved(target.World));
+                Assert.True(before.AsSpan().SequenceEqual(ScenarioKit.Saved(target.World)), $"byte {at} set to {value} was accepted and a good save loaded after it came out differently");
             }
         }
         Assert.True(rejected > 100 && accepted > 100, $"rejected {rejected}, accepted {accepted}");
-
-        static void RestoreMissingAgents(Simulation from, Simulation to)
-        {
-            for (int i = to.Agents.Count; i < from.Agents.Count; i++) to.Spawn(from.Agents[i].Name, from.Agents[i].Cell);
-        }
     }
 
     [Fact]

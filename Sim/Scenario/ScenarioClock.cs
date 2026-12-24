@@ -296,6 +296,8 @@ public sealed class ScenarioTimer
     /// <summary>How often it has fired.</summary>
     public long Fired { get; internal set; }
     internal long CycleStart;
+    /// <summary>Came with a loaded save and has not been defined by the game (yet).</summary>
+    internal bool FromSave;
 
     /// <summary>A timer in simulated time: fires <paramref name="seconds"/> after it is started, then every <paramref name="everySeconds"/> if given.</summary>
     public static ScenarioTimer After(string name, double seconds, double everySeconds = 0, bool start = false) => new(name)
@@ -351,11 +353,22 @@ public sealed class TimerSet
     /// <summary>Raised when a timer fires, before the triggers that listen for it run.</summary>
     public event Action<ScenarioTimer>? Fired;
 
+    /// <summary>
+    /// Adds a timer and returns it. Right after a load, a timer the save already holds is
+    /// not replaced: the saved one is returned and runs on as it was.
+    /// </summary>
     public ScenarioTimer Add(ScenarioTimer timer)
     {
         if (timer.At >= 0) timer.OnClock = true;
         if (timer.Problem(_s.Clock.DayTicks) is { } problem) throw new ArgumentException($"Timer '{timer.Name}': {problem}");
-        if (_byName.ContainsKey(timer.Name)) throw new ArgumentException($"There is already a timer '{timer.Name}'");
+        if (_byName.TryGetValue(timer.Name, out var known))
+        {
+            if (!known.FromSave) throw new ArgumentException($"There is already a timer '{timer.Name}'");
+            // A loaded save brought this timer whole: it runs on as saved and is now defined.
+            known.FromSave = false;
+            known.AutoStart = timer.AutoStart;
+            return known;
+        }
         Insert(timer);
         if (timer.AutoStart) Start(timer);
         return timer;
@@ -547,13 +560,20 @@ public sealed class TimerSet
     /// <summary>Puts saved timers in place. A saved timer nobody defined is created; a defined one the save lacks is stopped.</summary>
     internal void Restore(List<ScenarioTimer> saved, long skipped, List<string> mismatches)
     {
+        // Timers an earlier load brought and nobody defined go with that load.
+        for (int i = _timers.Count - 1; i >= 0; i--)
+        {
+            if (!_timers[i].FromSave) continue;
+            _byName.Remove(_timers[i].Name);
+            _timers.RemoveAt(i);
+        }
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var from in saved)
         {
             seen.Add(from.Name);
             if (!_byName.TryGetValue(from.Name, out var t))
             {
-                t = new ScenarioTimer(from.Name);
+                t = new ScenarioTimer(from.Name) { FromSave = true };
                 Insert(t);
             }
             t.OnClock = from.OnClock; t.Daily = from.Daily;

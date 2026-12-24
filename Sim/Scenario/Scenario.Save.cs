@@ -243,8 +243,7 @@ public sealed partial class Scenario
     {
         _mismatches.Clear();
         _queue.Clear();
-        if ((Clock.RateNum, Clock.RateDen) != (s.RateNum, s.RateDen) && (Clock.RateNum, Clock.RateDen) != (1, 1))
-            _mismatches.Add($"the clock ran at {s.RateNum}/{s.RateDen} in the save and is set to {Clock.RateNum}/{Clock.RateDen} here; the save's rate is used");
+        // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;
         Clock.Recalculate();
