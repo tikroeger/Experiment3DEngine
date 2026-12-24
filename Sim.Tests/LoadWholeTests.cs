@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Scenarios;
 using Xunit;
 using static Sim.Tests.EntityTestWorld;
 
@@ -62,6 +63,35 @@ public class LoadWholeTests
         Assert.True(heard > 0);
         Assert.Equal(light, sim.Lights.LightAt(new(5, 1, 5)));
         Assert.Equal(LoadFixTests.Unzip(LoadFixTests.Saved(from)), LoadFixTests.Unzip(LoadFixTests.Saved(w)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RulesFindWhatAFileBringsWhoeverHearsOfItFirst(bool fails)
+    {
+        var from = ScenarioKit.Flat();
+        from.World.Entities.SpawnOnFace("lamp", new(4, 1, 9), Axis.Z)!.Set(Scenario.EntityNameKey, "gate");
+        _ = from.Scenario;
+        var file = LoadFixTests.Saved(from.World);
+
+        // This handler is there before the scenario, so it hears of the load before the scenario does.
+        var sim = ScenarioKit.Flat();
+        bool loading = false;
+        Entity? found = null;
+        sim.World.Entities.Reset += () =>
+        {
+            if (!loading) return;
+            found = sim.Scenario.FindEntity("gate");
+            if (fails) throw new FormatException();
+        };
+        Assert.Null(sim.Scenario.FindEntity("gate"));
+        loading = true;
+        if (fails) Assert.Throws<AggregateException>(() => LoadFixTests.Load(sim.World, file));
+        else LoadFixTests.Load(sim.World, file);
+        var gate = Assert.Single(sim.World.Entities.All);
+        Assert.Same(gate, found);
+        Assert.Same(gate, sim.Scenario.FindEntity("gate"));
     }
 
     [Fact]
