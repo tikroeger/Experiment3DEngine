@@ -177,7 +177,7 @@ public sealed class StateStore
 
     internal bool SetTag(int agent, string tag, bool on)
     {
-        if (tag.StartsWith("team:", StringComparison.Ordinal)) throw new ArgumentException("\"team:N\" tags follow Agent.Team and cannot be set", nameof(tag));
+        if (Scenario.BuiltInTagProblem(tag) is { } builtIn) throw new ArgumentException(builtIn, nameof(tag));
         if (Scenario.NameProblem(tag, "tag") is { } problem) throw new ArgumentException(problem, nameof(tag));
         if (on)
         {
@@ -282,6 +282,15 @@ public sealed class StateStore
             mismatches.Add($"state '{name}' is not in the save; set to its starting value");
         }
         _tags.Clear();
-        foreach (var (tag, ids) in tags) _tags[tag] = new HashSet<int>(ids);
+        foreach (var (tag, ids) in tags)
+        {
+            // A file from before the tag was built in: who is present is the simulation's to say.
+            if (tag == Scenario.PresentTag)
+            {
+                mismatches.Add($"the save holds a tag '{tag}' of the game's own for {ids.Length} agent(s); that tag now follows who is taken out, and what the save said is dropped");
+                continue;
+            }
+            _tags[tag] = new HashSet<int>(ids);
+        }
     }
 }
