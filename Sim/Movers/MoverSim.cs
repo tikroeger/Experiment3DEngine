@@ -85,7 +85,7 @@ public sealed partial class MoverSim
     public event Action<Mover, MoverBlock>? Blocked;
     /// <summary>An agent has stepped (or fallen) onto a mover.</summary>
     public event Action<Mover, Agent>? RiderOn;
-    /// <summary>An agent is no longer on a mover.</summary>
+    /// <summary>An agent is no longer on a mover. Not raised for one that leaves the simulation or is taken out: that is news of its own.</summary>
     public event Action<Mover, Agent>? RiderOff;
     /// <summary>
     /// A mover presses on an agent or an entity that cannot or need not give way: the game

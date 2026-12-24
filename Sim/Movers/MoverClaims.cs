@@ -69,7 +69,6 @@ public sealed partial class EntityStore
     /// </summary>
     internal void HopQuietly(List<Entity> things, Int3 by, Queue<Int3> touched)
     {
-        BlockingVersion++;
         foreach (var e in things)
         {
             if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Enqueue(c);
@@ -85,7 +84,7 @@ public sealed partial class EntityStore
         }
     }
 
-    /// <summary>As <see cref="World.BuiltVersion"/>, for entities that block: put somewhere, or a door shut.</summary>
+    /// <summary>As <see cref="World.BuiltVersion"/>, for entities that block: put somewhere, or a door shut. Not when a mover carries one along: movers mind each other.</summary>
     internal int BlockingVersion { get; private set; }
 
     internal void AnnounceBlocking(Int3 c) => BlockingChanged?.Invoke(c);
