@@ -240,20 +240,23 @@ public partial class SightView : Node3D
         for (int cz = low.Z; cz <= high.Z; cz++)
         for (int cx = low.X; cx <= high.X; cx++)
         {
-            if (!world.Chunks.TryGetValue(new Int3(cx, cy, cz), out var chunk)) continue;
+            world.Chunks.TryGetValue(new Int3(cx, cy, cz), out var chunk);
             world.Chunks.TryGetValue(new Int3(cx, cy - 1, cz), out var under);
+            // Where there is no chunk one can still stand on top of the one below.
+            if (chunk == null && under == null) continue;
+            int levels = chunk == null ? 1 : Chunk.Size;
             for (int z = 0; z < Chunk.Size; z++)
             for (int x = 0; x < Chunk.Size; x++)
             {
                 double dx = (cx << Chunk.Bits) + x + 0.5 - me.X, dz = (cz << Chunk.Bits) + z + 0.5 - me.Z, flat = dx * dx + dz * dz;
                 if (flat >= range * range) continue;
                 if (flat > near && dx * alongX + dz * alongZ < narrow * Math.Sqrt(flat)) continue;
-                for (int y = 0; y < Chunk.Size; y++)
+                for (int y = 0; y < levels; y++)
                 {
                     // Most cells are air above air: one look at the arrays tells that nobody stands there.
                     int i = Chunk.Index(x, y, z);
-                    bool ground = chunk.FaceY[i] != MaterialTable.Air || chunk.Solid[i] != MaterialTable.Air
-                        || (y > 0 ? Carries(chunk, i - Chunk.Size * Chunk.Size) : under != null && Carries(under, Chunk.Index(x, Chunk.Mask, z)));
+                    bool ground = chunk != null && (chunk.FaceY[i] != MaterialTable.Air || chunk.Solid[i] != MaterialTable.Air)
+                        || (y > 0 ? Carries(chunk!, i - Chunk.Size * Chunk.Size) : under != null && Carries(under, Chunk.Index(x, Chunk.Mask, z)));
                     if (!ground) continue;
                     var cell = new Int3((cx << Chunk.Bits) + x, (cy << Chunk.Bits) + y, (cz << Chunk.Bits) + z);
                     if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
@@ -284,7 +287,8 @@ public partial class SightView : Node3D
             if (!Perception.HasLineOfSight(world, eye, seen)) return 0;
         }
         byte light = brain.Director.Light?.LightAt(seen.Cell) ?? 255;
-        return Perception.Noticeability(eye.DistanceTo(seen), senses.ViewRange, light);
+        if (light < senses.MinLight && d2 > senses.ProximityRange * senses.ProximityRange) return 0;
+        return Perception.Noticeability(eye.DistanceTo(seen), senses.ViewRange, light, senses.DarkNoticeability);
     }
 
     // ---- where they think somebody is ----
