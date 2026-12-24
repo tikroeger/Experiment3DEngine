@@ -63,6 +63,9 @@ public partial class EntityView : Node3D
     /// <summary>What the types look like. Changing entries has an effect on models not built yet; see <see cref="Rebuild"/>.</summary>
     public EntityModels Models { get; private set; } = null!;
 
+    /// <summary>Says no for what is not to be drawn, such as things out of sight; null shows all. A changed answer takes effect within <see cref="CheckEvery"/> frames.</summary>
+    public Func<Entity, bool>? Shows { get; set; }
+
     public int Count => _list.Count;
     /// <summary>Time spent here in the last frame, and the most in any frame so far.</summary>
     public double LastFrameMs { get; private set; }
@@ -347,6 +350,7 @@ public partial class EntityView : Node3D
     private float Drawn(Entity e, out bool pier)
     {
         pier = false;
+        if (Shows?.Invoke(e) == false) return 0;
         switch (e.Placement)
         {
             case EntityPlacement.Held:
