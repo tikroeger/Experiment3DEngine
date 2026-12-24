@@ -7,7 +7,7 @@ public sealed class Atmosphere
     {
         Thermal = new ThermalSim(world);
         Gas = new GasSim(world, materials);
-        WakeAll();
+        Thermal.Cooled = Gas.OnCooled;
     }
 
     public ThermalSim Thermal { get; }
