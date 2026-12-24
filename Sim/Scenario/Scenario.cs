@@ -124,6 +124,29 @@ public sealed partial class Scenario : INames
     private readonly List<int> _roots = new();
     // For each: how deep it stands in time passed by rules (0: it simply happened).
     private readonly List<byte> _rootDepth = new();
+    // For each: the outside event it goes back to, and (for that one) what time passed inside time may still set off.
+    private readonly List<int> _rootOrigin = new(), _rootTime = new();
+    private int _rootGeneration;
+
+    /// <summary>
+    /// Asked by the clock before it lets time pass: is this a wait inside what a wait set off,
+    /// with nothing left to spend? Then no time passes at all; that is counted, once.
+    /// </summary>
+    internal bool NoTimeLeft()
+    {
+        if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return false;
+        int depth = _rootDepth[_now.Root] + 1;
+        if (depth <= 1 || (depth <= MaxTimeDepth && _rootTime[_rootOrigin[_now.Root]] > 0)) return false;
+        TimeOverflow();
+        return true;
+    }
+
+    private void TimeOverflow()
+    {
+        Overflows++;
+        string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+        LastOverflow = $"{who} let time pass inside what passed time had set off, beyond {MaxTimeDepth} deep or {MaxEventsPerStep} events for one cause; that time did not pass";
+    }
     /// <summary>How deep time passed by a rule may set off rules that let time pass.</summary>
     public const int MaxTimeDepth = 2;
     private Waiting _now;
@@ -251,6 +274,8 @@ public sealed partial class Scenario : INames
         if (_actions.TryGetValue(name, out var action)) action(this, Current, arg);
     }
 
+    // Zones that rules read after a load named and the loaded world does not have: said when the load is finished.
+    private readonly HashSet<string> _zonesNamedWhilePending = new(StringComparer.Ordinal);
     private bool _entityConditions;
     void INames.UsesEntities() => _entityConditions = true;
 
@@ -307,7 +332,7 @@ public sealed partial class Scenario : INames
         NameKind.Counter => State.IsDeclared(name, StateKind.Counter),
         NameKind.Text => State.IsDeclared(name, StateKind.Text),
         // After a load the world is the save's: a zone may have gone in play, and the rules about it are set up all the same.
-        NameKind.Zone => _loadPending || Sim.World.Zones.Has(name),
+        NameKind.Zone => Sim.World.Zones.Has(name) || (_loadPending && _zonesNamedWhilePending.Add(name) | true),
         NameKind.Probe => Probes.Find(name) != null,
         NameKind.Timer => Timers.Find(name) is { FromSave: false },
         NameKind.Trigger => Triggers.Find(name) != null,
@@ -342,7 +367,7 @@ public sealed partial class Scenario : INames
         finally
         {
             _busy = false;
-            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); }
+            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear(); _rootGeneration++; if (!_loadPending) Zones.ForgetGone(); }
         }
         if (_holding == 0) Rethrow();
     }
@@ -400,20 +425,33 @@ public sealed partial class Scenario : INames
         {
             // Time that a rule or a listener lets pass: what comes due is time's doing and has its
             // own allowance. But time set off by what time set off, and so on, has to end.
-            int depth = _rootDepth[_now.Root] + 1;
-            if (depth > MaxTimeDepth)
+            // The first such wait fires everything on its way. What those events set off by letting
+            // time pass again all draws on one allowance, that of the outside event it began with.
+            int depth = _rootDepth[_now.Root] + 1, origin = _rootOrigin[_now.Root];
+            if (depth > 1)
             {
-                Overflows++;
-                string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
-                LastOverflow = $"{who} let time pass inside what time passed by a rule had set off, more than {MaxTimeDepth} deep; dropped {e.Kind} '{e.Name}'";
-                return;
+                if (depth > MaxTimeDepth || _rootTime[origin] <= 0)
+                {
+                    TimeOverflow();
+                    return;
+                }
+                _rootTime[origin]--;
             }
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
             _rootDepth.Add((byte)depth);
+            _rootOrigin.Add(origin);
+            _rootTime.Add(0);
         }
         else if (caused)
         {
+            // Who feeds the rules: counted, so that what runs over can name the rule that loops and not a bystander.
+            if (_phase == 3 && _cursor != null && Triggers.AnyoneListensFor(e))
+            {
+                long stamp = ((long)_rootGeneration << 32) | (uint)_now.Root;
+                if (_cursor.FedStamp != stamp) { _cursor.FedStamp = stamp; _cursor.Fed = 0; }
+                _cursor.Fed++;
+            }
             // Set off by a rule or a listener: it counts against what its cause may set off.
             root = _now.Root;
             if (_roots[root] <= 0)
@@ -422,7 +460,7 @@ public sealed partial class Scenario : INames
                 if (_roots[root] == 0)
                 {
                     _roots[root] = -1;
-                    string who = _settling ? "the stages" : _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+                    string who = _settling ? "the stages" : _phase == 3 && _cursor != null ? $"trigger '{Triggers.BusiestFor(((long)_rootGeneration << 32) | (uint)_now.Root, _cursor).Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
                     LastOverflow = $"{who} went over the limit of {MaxEventsPerStep} events that one cause may set off; dropped from {e.Kind} '{e.Name}' on";
                 }
                 return;
@@ -434,6 +472,8 @@ public sealed partial class Scenario : INames
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
             _rootDepth.Add(0);
+            _rootOrigin.Add(root);
+            _rootTime.Add(MaxEventsPerStep);
         }
         _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
         // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)

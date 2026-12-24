@@ -151,7 +151,7 @@ public class ScenarioReview2Tests
     }
 
     // R6: who is named when a bystander posts the event that goes over
-    [Theory(Skip = "Left for a small branch after the merge: LastOverflow can name a bystander")] [InlineData(0)] [InlineData(5)] [InlineData(-5)]
+    [Theory] [InlineData(0)] [InlineData(5)] [InlineData(-5)]
     public void TheRuleThatLoopsIsNamed(int priority)
     {
         var sc = ScenarioKit.Flat().Scenario; sc.LoadJson($$"""{ "counters":{"n":0}, "triggers":[{"name":"bystander","priority":{{priority}},"on":{"event":"x"},"do":[{"add":"n"}]},{"name":"loop","on":{"event":"x"},"do":[{"raise":"x"}]}] }""");
@@ -217,7 +217,7 @@ public class ScenarioReview2Tests
     }
 
     // R11: a wrong zone in a condition of rules set up after a load
-    [Fact(Skip = "Left for a small branch after the merge: a misspelt zone in a condition of rules read after a load")]
+    [Fact]
     public void AMisspeltZoneInAConditionIsReportedAfterALoadToo()
     {
         var a = ScenarioKit.Flat(); a.Zone("hall", new(1, 1, 1), new(3, 1, 3)); _ = a.Scenario; a.Step();
@@ -237,7 +237,7 @@ public class ScenarioReview2Tests
     }
 
     // R13: leaving a zone that is gone, told to a listener from a save made while it waited
-    [Fact(Skip = "Left for a small branch after the merge: Zones.Left for a waiting event of a zone removed before the save")]
+    [Fact]
     public void TheListenerHearsOfLeavingARemovedZoneAfterALoad()
     {
         Simulation Make() { var s = ScenarioKit.Flat(); s.Zone("a", new(2, 1, 2), new(5, 1, 5)); s.Zone("b", new(2, 1, 2), new(5, 1, 5)); s.Scenario.LoadJson("""{ "counters":{"n":0} }"""); return s; }
@@ -393,7 +393,7 @@ public class ScenarioReview2Tests
         const string J = """{ "triggers":[{"name":"l","on":{"event":"x"},"do":[{"raise":"x"}]}] }""";
         var a = ScenarioKit.Flat(); a.Scenario.LoadJson(J); byte[]? f = null; a.Scenario.EventRaised += e => f ??= a.World.CollectState().First(b => b.Key == Scenario.StateKey).Bytes; a.Scenario.Raise("x");
         var bytes = f!; bytes[^1] = 0; bytes[^2] = 0x7f; // about 8 million instead of 1000
-        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, 1, x => x.Write(bytes), (r, _) => () => { });
+        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { });
         var c = ScenarioKit.Flat(); c.Scenario.LoadJson(J); try { Load(c.World, Saved(w)); } catch (InvalidDataException) { return; }
         var t = System.Diagnostics.Stopwatch.StartNew(); c.Step(); Assert.True(t.Elapsed.TotalSeconds < 0.2, $"{t.Elapsed.TotalSeconds:0.0} s for one step");
     }
@@ -403,7 +403,7 @@ public class ScenarioReview2Tests
     public void ADamagedBlockFailsTheLoadAlsoBeforeTheScenarioIsUsed()
     {
         var a = ScenarioKit.Flat(); a.Scenario.State.SetFlag("f", true); a.Step(); var bytes = a.World.CollectState().First(b => b.Key == Scenario.StateKey).Bytes; bytes[0] = 0xff; bytes[7] = 0xff;
-        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, 1, x => x.Write(bytes), (r, _) => () => { });
+        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { });
         var c = ScenarioKit.Flat(); Assert.Throws<InvalidDataException>(() => Load(c.World, Saved(w)));
     }
     // a gate of two leaves, data only: another agent on its way in the tick in which the rule opens the gate
