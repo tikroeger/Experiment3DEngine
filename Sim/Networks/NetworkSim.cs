@@ -724,21 +724,39 @@ public sealed partial class NetworkSim
         _leaksChanged = true;
     }
 
-    /// <summary>A full solid placed on a segment breaks it, unless its kind may be embedded.</summary>
-    private readonly List<NetworkSegment> _crushed = new(); // gone, but nobody has been told yet
+    private readonly Dictionary<Int3, List<NetworkSegment>> _crushed = new(); // gone, but nobody has been told yet
+    private readonly List<Int3> _crushAfterStep = new();
+    private bool _stepping;
 
+    /// <summary>A full solid placed on a segment breaks it, unless its kind may be embedded.</summary>
     private void CrushAt(Int3 cell)
     {
         if (_crushable == 0 || !_world!.IsFullSolid(cell)) return;
+        // Put there by the game from the middle of the networks' own step (see INetworkEnvironment),
+        // which is walking over the segments: they go at its end, still as part of it.
+        if (_stepping)
+        {
+            _crushAfterStep.Add(cell);
+            return;
+        }
         for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
-            if (!Catalog.Kinds[kind].Embedded && Take(cell, kind, destroyed: true, out var gone)) _crushed.Add(gone);
+        {
+            if (Catalog.Kinds[kind].Embedded || !Take(cell, kind, destroyed: true, out var gone)) continue;
+            if (!_crushed.TryGetValue(cell, out var here)) _crushed[cell] = here = new List<NetworkSegment>();
+            here.Add(gone);
+        }
+    }
+
+    private void EndStep()
+    {
+        _stepping = false;
+        foreach (var cell in _crushAfterStep) CrushAt(cell);
+        _crushAfterStep.Clear();
     }
 
     private void TellCrushed(Int3 cell)
     {
-        if (_crushed.Count == 0) return;
-        var here = _crushed.FindAll(s => s.Cell == cell);
-        _crushed.RemoveAll(s => s.Cell == cell);
+        if (_crushed.Count == 0 || !_crushed.Remove(cell, out var here)) return;
         int loads = _world!.LoadCount;
         foreach (var gone in here)
         {
