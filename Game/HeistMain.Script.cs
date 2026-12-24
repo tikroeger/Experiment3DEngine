@@ -1,0 +1,274 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Heist;
+using Sim;
+
+// Runs without a hand on the mouse: single pictures, the bot, and whole evenings played by clicks and keys that are sent
+// through the same path as the player's.
+public partial class HeistMain
+{
+    /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
+    private const int ScriptDevice = 77;
+
+    private bool _scripted;
+    private int _speed = 1, _frames, _shotFrame = 30;
+    private string? _shotPath, _shots;
+    private HeistBot? _bot;
+
+    /// <summary>
+    /// `-- --play=win|caught [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
+    /// `--bot` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits. `--ahead=seconds` plays on before
+    /// anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view; `--upstairs` shows the upper floor.
+    /// </summary>
+    private void ReadArguments()
+    {
+        string play = "";
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
+            switch (arg.Split('=')[0])
+            {
+                case "--play": play = value; break;
+                case "--shots": _shots = value; break;
+                case "--fast": _speed = int.Parse(value); break;
+                case "--bot": _bot = HeistBot.Quiet(); break;
+                case "--shot": _shotPath = value; break;
+                case "--frames": _shotFrame = int.Parse(value); break;
+                case "--ahead":
+                    for (int i = 0; i < int.Parse(value) * 60; i++)
+                    {
+                        _bot?.Act(_game);
+                        _game.Step();
+                    }
+                    break;
+                case "--upstairs": _otherFloor = true; break;
+                case "--yaw": _camera.Yaw = float.Parse(value); break;
+                case "--pitch": _camera.Pitch = float.Parse(value); break;
+                case "--zoom": _camera.SizeGoal = _camera.Size = float.Parse(value); break;
+                case "--look":
+                    var p = value.Split(',').Select(float.Parse).ToArray();
+                    _camera.Target = new Vector3(p[0], p[1], p[2]);
+                    break;
+            }
+        }
+        _scripted = play != "" || _shotPath != null || _bot != null;
+        if (play != "") _ = Run(play);
+    }
+
+    private void RunAutomation()
+    {
+        if (_shotPath == null || ++_frames != _shotFrame) return;
+        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetTree().Quit();
+    }
+
+    private async Task Run(string play)
+    {
+        int code = 1;
+        try
+        {
+            _hud.ShowIntro();
+            if (play == "win") await PlayToWin();
+            else if (play == "caught") await PlayToBeCaught();
+            else throw new ArgumentException($"There is no script '{play}'");
+            GD.Print($"heist script '{play}': {_game.Result}");
+            code = 0;
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"heist script '{play}' FAILED: {e.Message}");
+            await Shot("failed");
+        }
+        GetTree().Quit(code);
+    }
+
+    // ---- what a hand does ----
+
+    private async Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task Until(string what, Func<bool> done, double seconds = 60)
+    {
+        double end = _game.Seconds + seconds;
+        ulong stuck = Time.GetTicksMsec() + 120_000;
+        while (!done())
+        {
+            if (_game.Over) throw new InvalidOperationException($"the game was over while waiting for: {what} ({_game.Result})");
+            if (_game.Seconds > end || Time.GetTicksMsec() > stuck) throw new TimeoutException($"waited too long for: {what}");
+            await Frames(1);
+        }
+    }
+
+    private async Task Press(Key key, bool shift = false)
+    {
+        Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = true, ShiftPressed = shift });
+        Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = false, ShiftPressed = shift });
+        await Frames(2);
+    }
+
+    private async Task Point(Vector2 at)
+    {
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        await Frames(2);
+    }
+
+    private async Task Click(Vector2 at)
+    {
+        await Point(at);
+        foreach (bool pressed in new[] { true, false })
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = at, GlobalPosition = at });
+        await Frames(2);
+    }
+
+    /// <summary>Moves the view to a place, as a player would before clicking there.</summary>
+    private async Task LookAt(Vector3 place)
+    {
+        _camera.CenterOn(place);
+        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        await Frames(2);
+    }
+
+    private async Task ClickGround(int x, int y, int z)
+    {
+        var place = new Vector3(x + 0.5f, y, z + 0.5f);
+        await LookAt(place);
+        await Click(_camera.UnprojectPosition(place));
+    }
+
+    /// <summary>Looks for a thing with the mouse until it lights up, checks what the words beside the mouse offer, and clicks.</summary>
+    private async Task ClickThing(string name, string verb)
+    {
+        var thing = _game.Find(name);
+        var outer = _world.Entities.Outermost(thing);
+        var size = outer.Size;
+        var at = new Vector3(outer.Cell.X, outer.Cell.Y, outer.Cell.Z) + (outer.Placement != EntityPlacement.Face ? new Vector3(size.X / 2f, 0, size.Z / 2f)
+            : outer.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
+        await LookAt(at);
+        foreach (float up in new[] { 0.7f, 1.1f, 0.4f, 1.5f, 0.15f })
+        foreach (float side in new[] { 0f, 0.25f, -0.25f })
+        {
+            var spot = _camera.UnprojectPosition(at + new Vector3(side, up, side));
+            await Point(spot);
+            if (_pointed != outer) continue;
+            if (Offer(outer) is not var (who, action) || action.Verb != verb || !action.Possible)
+                throw new InvalidOperationException($"a click on {name} would {Offer(outer)?.Action.Label} ({Offer(outer)?.Action.WhyNot}), not {verb}");
+            await Click(spot);
+            if (who.Agent.InteractTarget == null && !who.Agent.Moving) await Frames(3);
+            return;
+        }
+        throw new InvalidOperationException($"the mouse cannot find {name}");
+    }
+
+    private async Task Shot(string name)
+    {
+        if (_shots == null) return;
+        Directory.CreateDirectory(_shots);
+        await Frames(12);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"heist-{name}.png"));
+    }
+
+    private Agent Guard(int index) => _game.Guards.ElementAt(index);
+    private bool GuardIn(int index, params string[] rooms) => rooms.Any(r => _world.Zones.Contains(r, Guard(index).Cell));
+    private bool Idle(int crew) => _game.Crew[crew].Agent is { Moving: false, InteractTarget: null };
+
+    // ---- whole evenings ----
+
+    /// <summary>In by the service door, the key, the crown, and out, without being seen; with a quick save and load on the way.</summary>
+    private async Task PlayToWin()
+    {
+        await Frames(30);
+        await Shot("intro");
+        await Click(new Vector2(800, 700));
+        await Shot("start");
+        await Press(Key.Key3);
+        await ClickThing("service_door", HeistVerbs.Pick);
+        await Shot("picking");
+        await Until("the service door", () => !_game.Find("service_door").IsLocked);
+        await Press(Key.Key1);
+        await ClickGround(19, 1, 13);
+        await Until("Wren in the workshop", () => _game.Crew[0].Agent.Cell == new Int3(19, 1, 13));
+        await Shot("inside");
+        await Until("the guard among the antiquities", () => GuardIn(0, "antiquities"));
+        await ClickThing("strongroom_key", VerbNames.Take);
+        await Until("the key", () => _game.Find("strongroom_key").Placement == EntityPlacement.Held);
+        await Shot("key");
+        await Press(Key.F5);
+        await Press(Key.F9);
+        await Until("the way upstairs", () => GuardIn(1, "portraits", "office"));
+        await Press(Key.Tab);
+        await ClickThing("strongroom_door", VerbNames.Unlock);
+        await Until("the strongroom door", () => !_game.Find("strongroom_door").IsLocked && Idle(0));
+        await ClickThing("crown_case", VerbNames.Unlock);
+        await Until("the case", () => !_game.Find("crown_case").IsLocked && Idle(0));
+        await Shot("strongroom");
+        await ClickThing("crown_case", VerbNames.Open);
+        await Until("the open case", () => _game.Find("crown_case").IsOpen && Idle(0));
+        await ClickThing("crown_case", VerbNames.Take);
+        await Until("the crown", () => _game.Find("crown").Placement == EntityPlacement.Held);
+        await Shot("crown");
+        await Until("a quiet moment", () => GuardIn(1, "portraits", "office") && !GuardIn(0, "hall", "workshop"));
+        await Press(Key.Tab);
+        await ClickGround(12, 1, 12);
+        await Until("Wren back in the workshop", () => _game.Crew[0].Agent.Cell == new Int3(12, 1, 12));
+        await Press(Key.Key4);
+        await ClickGround(7, 1, 6);
+        double end = _game.Seconds + 60;
+        while (!_game.Over && _game.Seconds < end) await Frames(1);
+        await Frames(10);
+        await Shot("won");
+        if (_game.Result is not { Won: true }) throw new InvalidOperationException($"not won: {_game.Result}");
+        GD.Print($"played: {_game.Result}");
+        await Press(Key.R);
+        if (_game.Over || !_hud.SheetShown) throw new InvalidOperationException("R did not start again");
+    }
+
+    /// <summary>Straight through the hall into the arms of the guard, turn by turn, until all are caught.</summary>
+    private async Task PlayToBeCaught()
+    {
+        await Frames(30);
+        await Press(Key.Enter);
+        await Press(Key.Key3);
+        await ClickThing("service_door", HeistVerbs.Pick);
+        await Until("the service door", () => !_game.Find("service_door").IsLocked);
+        await Press(Key.Key4);
+        await ClickGround(23, 1, 13);
+        await Until("being seen", () => Turns, 90);
+        await Shot("seen");
+        bool moved = false;
+        for (int i = 0; i < 400 && !_game.Over; i++)
+        {
+            await Until("a turn of the crew", () => _turns.Waiting != null || _game.Over || !Turns, 600);
+            if (_game.Over) break;
+            if (!Turns)
+            {
+                await Press(Key.Key4);
+                await ClickGround(24, 1, 15);
+                await Until("being seen again", () => Turns, 120);
+                continue;
+            }
+            if (!moved)
+            {
+                // One walk by mouse, with the price of it on show.
+                moved = true;
+                var here = _game.Sim.ActiveAgent!.Cell;
+                await LookAt(new Vector3(here.X, here.Y, here.Z));
+                await Point(_camera.UnprojectPosition(new Vector3(here.X - 1.5f, here.Y, here.Z + 0.5f)));
+                await Frames(10);
+                await Shot("turns");
+                await Click(_mouse);
+                await Until("the walk", () => !_game.Sim.ActionInProgress);
+            }
+            if (_turns.Waiting != null) await Press(Key.Enter, shift: i % 2 == 1);
+            if (i == 12) await Shot("chase");
+        }
+        await Frames(10);
+        await Shot("lost");
+        if (_game.Result is not { Won: false }) throw new InvalidOperationException($"not lost: {_game.Result}");
+    }
+}

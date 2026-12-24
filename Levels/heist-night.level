@@ -105,7 +105,7 @@ wall none 21,1,20..21,2,21 w
 wall none 29,1,16..29,2,17 w
 object museum_door 21,4,12 face=w cut=true name=archive_door label="archive door"
 object museum_door 29,4,12 face=w cut=true name=office_door label="office door"
-object steel_door 21,4,24 face=w cut=true name=strongroom_door label="strongroom door" locked=true key=strongroom
+object steel_door 21,4,24 face=w cut=true name=strongroom_door label="strongroom door" style=boiler locked=true key=strongroom
 wall none 29,4,24..29,5,25 w
 
 // ---- windows ----
@@ -141,17 +141,17 @@ object night_lamp 34,6,21 face=up circuit=portraits on=true
 object ceiling_lamp 34,6,12 face=up circuit=office on=false
 object ceiling_lamp 15,6,12 face=up circuit=archive on=false
 
-object switch 21,1,15 face=w name=hall_switch label="hall light switch" circuit=hall on=true
+object switch 28,1,14 face=e name=hall_switch label="hall light switch" circuit=hall on=true
 object switch 20,1,18 face=e name=antiquities_switch label="light switch" circuit=antiquities on=true
-object switch 29,1,19 face=w name=sculptures_switch label="light switch" circuit=sculptures on=true
-object switch 29,1,10 face=w name=guardroom_switch label="light switch" circuit=guardroom on=true
+object switch 30,1,26 face=s name=sculptures_switch label="light switch" circuit=sculptures on=true
+object switch 31,1,15 face=s name=guardroom_switch label="light switch" circuit=guardroom on=true
 object switch 20,1,11 face=e name=workshop_switch label="light switch" circuit=workshop on=false
-object switch 21,4,14 face=w name=landing_switch label="landing light switch" circuit=landing on=true
+object switch 28,4,14 face=e name=landing_switch label="landing light switch" circuit=landing on=true
 object switch 20,4,22 face=e name=strongroom_switch label="light switch" circuit=strongroom on=true
-object switch 29,4,22 face=w name=portraits_switch label="light switch" circuit=portraits on=true
-object switch 29,4,14 face=w name=office_switch label="light switch" circuit=office on=false
+object switch 30,4,26 face=s name=portraits_switch label="light switch" circuit=portraits on=true
+object switch 31,4,15 face=s name=office_switch label="light switch" circuit=office on=false
 object switch 20,4,14 face=e name=archive_switch label="light switch" circuit=archive on=false
-object fuse_box 16,1,9 face=n name=fuse_box label="fuse box" on=true
+object fuse_box 16,1,15 face=s name=fuse_box label="fuse box" on=true
 
 object street_lamp 20,1,5 on=true
 object street_lamp 29,1,5 on=true
@@ -196,18 +196,24 @@ object armour 20,4,17
 object bench 33,4,20 facing=n
 object vase 38,4,25
 object vase 30,4,17
-object painting 23,2,26 face=s style=1
-object painting 27,2,26 face=s style=2
-object painting 12,2,16 face=n style=3
-object painting 16,2,16 face=n style=4
-object painting 32,2,16 face=n style=5
-object painting 36,2,16 face=n style=1
-object painting 32,5,16 face=n style=2
-object painting 35,5,16 face=n style=3
-object painting 38,5,16 face=n style=4
-object painting 31,5,26 face=s style=5
-object painting 21,5,18 face=w style=2
-object painting 23,5,26 face=s style=4
+
+// On the walls that face the viewer (south and east ones), where they are seen.
+object painting 23,2,26 face=s motif=1
+object painting 26,2,26 face=s motif=2
+object painting 12,2,26 face=s motif=3
+object painting 16,2,26 face=s motif=0
+object painting 20,2,24 face=e motif=1
+object painting 34,2,26 face=s motif=2
+object painting 39,2,23 face=e motif=0
+object painting 39,2,18 face=e motif=3
+object painting 32,5,26 face=s motif=2
+object painting 36,5,26 face=s motif=1
+object painting 39,5,19 face=e motif=2
+object painting 39,5,24 face=e motif=3
+object painting 22,5,26 face=s motif=0
+object painting 26,5,26 face=s motif=2
+object painting 34,5,15 face=s motif=1
+object painting 34,2,15 face=s motif=0
 
 // ---- places the rules know ----
 zone van 1,1,1..9,2,8 tags=outside
