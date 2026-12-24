@@ -10,7 +10,7 @@ namespace Sim;
 /// All values at a corner or edge depend only on the columns meeting there, never
 /// on which cell is being drawn: that is what keeps the surface free of cracks.
 /// </summary>
-internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX, int baseZ)
+internal sealed class FillMesher
 {
     /// <summary>Quads per cell side.</summary>
     public const int Steps = 4;
@@ -39,7 +39,7 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
         public ushort Mat;
         /// <summary>False if there is no ground within reach.</summary>
         public bool Valid;
-        public bool HasFill;
+        public bool HasFill, Liquid;
         public bool Known, CavityKnown;
         public readonly float Depth => HasFill ? Height - Base : 0f;
 
@@ -64,6 +64,25 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
 
     /// <summary>The columns around a grid corner, going round it.</summary>
     private static readonly (int X, int Z)[] Around = { (-1, -1), (0, -1), (0, 0), (-1, 0) };
+
+    private readonly World world;
+    private readonly MeshData mesh;
+    private readonly int cutY, baseX, baseZ;
+    /// <summary>The chunk being drawn and all its neighbours: every cell the surface depends on is in one of them.</summary>
+    private readonly Chunk?[] _near = new Chunk?[27];
+    private readonly Int3 _nearMin;
+
+    public FillMesher(World world, MeshData mesh, int cutY, Int3 chunk)
+    {
+        this.world = world;
+        this.mesh = mesh;
+        this.cutY = cutY;
+        baseX = chunk.X << Chunk.Bits;
+        baseZ = chunk.Z << Chunk.Bits;
+        _nearMin = new Int3(chunk.X - 1, chunk.Y - 1, chunk.Z - 1);
+        for (int i = 0; i < 27; i++)
+            _near[i] = world.Chunks.GetValueOrDefault(new Int3(_nearMin.X + i % 3, _nearMin.Y + i / 9, _nearMin.Z + i / 3 % 3));
+    }
 
     private readonly Column[] _columns = new Column[Span * Span];
     private readonly Corner[] _corners = new Corner[Corners * Corners];
@@ -98,15 +117,15 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
     /// </summary>
     public void EmitApron(Int3 p)
     {
+        // Only where the ground is in this very cell; otherwise a lower cell takes care of it.
+        if (!IsSlab(p) && FloorOf(p) == MaterialTable.Air && !IsFullSolid(p + Int3.Down)) return;
+
         bool near = false;
         for (int dz = -1; dz <= 1 && !near; dz++)
         for (int dx = -1; dx <= 1 && !near; dx++)
             near = (dx != 0 || dz != 0) && At(p.X + dx, p.Z + dz).HasFill;
         if (!near) return;
 
-        // Only where the ground is in this very cell; otherwise a lower cell takes care of it.
-        ref var own = ref At(p.X, p.Z);
-        if (!own.Valid || own.HasFill || own.Height < p.Y || own.Height >= p.Y + 1) return;
         EmitPatch(p, apron: true);
     }
 
@@ -268,6 +287,8 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
     {
         if (!a.Valid || !b.Valid) return 0f;
         float d = MathF.Abs(a.Height - b.Height);
+        // Water stays level against snow or sand on its banks.
+        if (a.HasFill && b.HasFill && a.Mat != b.Mat && (a.Liquid || b.Liquid)) return 0f;
         if (!a.HasFill && !b.HasFill) return d < 0.01f ? 1f : 0f;
         // Fill lies flat against a bank of bare ground rather than climbing it.
         if (!a.HasFill && a.Height > b.Height + 1e-3f) return 0f;
@@ -419,7 +440,7 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
 
     /// <summary>Is there fill in this cell that rests on fill in the cell below?</summary>
     private bool ContinuesInto(Int3 above) =>
-        Visible(above.Y) && world.GetFill(above).Amt > 0 && world.GetFace(above, Axis.Y) == MaterialTable.Air;
+        Visible(above.Y) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air;
 
     private ref Column At(int x, int z)
     {
@@ -434,22 +455,22 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
     private Column FindColumn(int x, int z)
     {
         var p = new Int3(x, _y, z);
-        if (Visible(p.Y) && world.IsFullSolid(p))
+        if (Visible(p.Y) && IsFullSolid(p))
         {
             // Inside a block: its top, if that is near.
             int limit = p.Y + ReachUp;
-            while (p.Y <= limit && Visible(p.Y) && world.IsFullSolid(p)) p += Int3.Up;
-            if (!Visible(p.Y) || world.GetFill(p).Amt == 0)
+            while (p.Y <= limit && Visible(p.Y) && IsFullSolid(p)) p += Int3.Up;
+            if (!Visible(p.Y) || FillOf(p) == 0)
                 return Column.Bare(p.Y + (Visible(p.Y) && IsSlab(p) ? 0.5f : 0f));
         }
 
         for (int lowest = _y - ReachDown; p.Y >= lowest; p += Int3.Down)
         {
             if (!Visible(p.Y)) continue;
-            if (world.IsFullSolid(p)) return Column.Bare(p.Y + 1);
-            if (world.GetFill(p).Amt > 0) return FillColumn(p);
+            if (IsFullSolid(p)) return Column.Bare(p.Y + 1);
+            if (FillOf(p) > 0) return FillColumn(p);
             if (IsSlab(p)) return Column.Bare(p.Y + 0.5f);
-            if (world.GetFace(p, Axis.Y) != MaterialTable.Air) return Column.Bare(p.Y);
+            if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
         }
         return default;
     }
@@ -459,17 +480,31 @@ internal sealed class FillMesher(World world, MeshData mesh, int cutY, int baseX
         var top = p;
         while (top.Y <= _y + ReachUp && ContinuesInto(top + Int3.Up)) top += Int3.Up;
         var foot = p;
-        while (foot.Y > _y - 2 * ReachDown && ContinuesInto(foot) && world.GetFill(foot + Int3.Down).Amt > 0) foot += Int3.Down;
+        while (foot.Y > _y - 2 * ReachDown && ContinuesInto(foot) && FillOf(foot + Int3.Down) > 0) foot += Int3.Down;
         var (mat, amt) = world.GetFill(top);
         return new Column
         {
-            Valid = true, HasFill = true, Mat = mat,
+            Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
             Height = top.Y + ChunkMesher.FillTop(amt, IsSlab(top)),
             Base = foot.Y + (IsSlab(foot) ? 0.5f : 0f),
         };
     }
 
-    private bool IsSlab(Int3 p) => world.GetSolid(p) != MaterialTable.Air && world.GetShape(p) == CellShape.Slab;
+    // ---- cells: the same answers as the world gives, without looking the chunk up each time ----
+
+    private Chunk? ChunkAt(Int3 p, out int index)
+    {
+        index = Chunk.Index(p.X & Chunk.Mask, p.Y & Chunk.Mask, p.Z & Chunk.Mask);
+        int x = (p.X >> Chunk.Bits) - _nearMin.X, y = (p.Y >> Chunk.Bits) - _nearMin.Y, z = (p.Z >> Chunk.Bits) - _nearMin.Z;
+        return _near[x + z * 3 + y * 9];
+    }
+
+    private byte FillOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FillAmt[i] : (byte)0;
+    private ushort FloorOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FaceY[i] : MaterialTable.Air;
+    private bool IsFullSolid(Int3 p) =>
+        ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full;
+    private bool IsSlab(Int3 p) =>
+        ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Slab;
 
     /// <summary>
     /// How much higher (positive) or lower the fill around a column stands, in metres on

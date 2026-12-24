@@ -201,7 +201,7 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 
 ## 11. Rendering and camera
 
-- Each chunk becomes one mesh, rebuilt when the chunk changes. Hidden faces between solid cells are skipped.
+- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
