@@ -57,7 +57,7 @@ public partial class TurnHud : Control
         var at = _priceAt;
         if (_turns.Route is { } route && GetViewport().GetCamera3D() is { } camera)
         {
-            var goal = route.Goal;
+            var goal = route.Cells[^1];
             var world = _sim.World;
             at = camera.UnprojectPosition(new Vector3(goal.X + 0.5f, Nav.FeetHeight(world, goal) + world.GetFill(goal).Amt / 255f, goal.Z + 0.5f)).Round();
         }
@@ -137,14 +137,14 @@ public partial class TurnHud : Control
         Write(new Vector2(x + (pips ? 10 : 0), corner.Y + 18), text, 15, Colors.White);
     }
 
-    private void DrawPrice(TurnRoute route)
+    private void DrawPrice(MoveRoute route)
     {
         if (_turns.Waiting is not { } agent) return; // under way: the points are being spent, the strip shows it
         int left = agent.ActionPoints;
         string text = route.Cost <= left ? $"{route.Cost} {Unit}" : $"{route.Cost} / {left} {Unit}";
         var size = ThemeDB.FallbackFont.GetStringSize(text, fontSize: 16);
         var box = new Rect2(_priceAt + new Vector2(22, -40), new Vector2(size.X + 18, 26));
-        var color = route.Affordable ? Spending : TooMuch;
+        var color = route.Complete ? Spending : TooMuch;
         Panel(box, Ink, 8, color with { A = 0.9f });
         Write(box.Position + new Vector2(9, 19), text, 16, color);
     }
