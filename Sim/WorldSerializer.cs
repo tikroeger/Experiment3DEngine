@@ -239,6 +239,7 @@ public static class WorldSerializer
         world.BeginCommitState(state, prepared);
         world.RaiseReloaded(errors);
         world.FinishCommitState(errors);
+        world.RaiseLoaded(errors);
         if (errors.Count > 0)
             throw new AggregateException("The world was loaded, but not everything that listens or keeps state with it could follow", errors);
     }
