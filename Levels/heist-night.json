@@ -33,6 +33,7 @@
     { "name": "opal_taken", "on": { "entity": "opal", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Tide Opal is yours." } ] },
     { "name": "idol_taken", "on": { "entity": "idol", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Heron Idol is yours." } ] },
     { "name": "bust_taken", "on": { "entity": "bust", "state": "placement", "becomes": "held" }, "once": true, "do": [ { "call": "say", "arg": "The Harbourmaster is heavy. Mind your steps, they carry." } ] },
+    { "name": "bust_moved", "on": { "entity": "bust", "state": "placement" }, "do": [ { "call": "tread" } ] },
     // Loot goes into the van when its carrier gets there, and also when it is picked up right beside it.
     { "name": "loot_home", "on": { "enter": "van" }, "do": [ { "call": "stow" }, { "raise": "regroup" } ] },
     { "name": "crown_here", "on": { "entity": "crown", "state": "placement", "becomes": "held" }, "if": "inside(van)", "priority": -5, "do": [ { "call": "stow" }, { "raise": "regroup" } ] },

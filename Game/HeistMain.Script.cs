@@ -303,6 +303,11 @@ public partial class HeistMain
         await Shot("tour-loaded");
         await Press(Key.B);
         await Shot("tour-walls");
+
+        // Starting again keeps what the player wants to see of the guards' view.
+        while (_coneMode != 1) await Press(Key.V);
+        await Press(Key.F8);
+        if (_sight.Cones != ConeMode.All) throw new InvalidOperationException("the guards' view was lost when starting again");
     }
 
     /// <summary>Straight through the hall into the arms of the guard, turn by turn, until all are caught.</summary>

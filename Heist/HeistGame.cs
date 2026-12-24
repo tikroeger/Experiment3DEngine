@@ -114,8 +114,7 @@ public sealed partial class HeistGame
             agent.CarryCapacity = profile.Carries;
             agent.CarrySlots = 10;
             agent.Initiative = 10 - member.Index; // whoever was seen moves before the guards do
-            Npcs.SetGaitProfile(agent, new GaitProfile(profile.Speed, profile.Loudness,
-                profile.Speed * 1.5f, profile.Loudness * 1.8, profile.Speed * 0.55f, profile.Loudness * 0.2));
+            SetTread(member);
             var owner = RuleOwner.Of(agent);
             Rules.Stats.Define(owner, "locks", Fixed.Of(profile.Locks));
             Rules.Stats.Define(owner, "strength", Fixed.Of(profile.Strength));
@@ -123,6 +122,18 @@ public sealed partial class HeistGame
             for (int i = 0; i < profile.Coins; i++) World.Entities.GiveTo(agent, World.Entities.Create(HeistDefs.Coin));
             Story.State.Tag(agent, "crew");
         }
+    }
+
+    /// <summary>Steps of somebody with something really heavy in their arms are heard this much farther.</summary>
+    public const double HeavyTread = 1.5;
+    private const double Heavy = 10;
+
+    /// <summary>How fast and how loudly somebody walks and sneaks: as they are, and louder under a heavy load.</summary>
+    private void SetTread(CrewMember who)
+    {
+        float speed = who.Profile.Speed;
+        double loud = who.Profile.Loudness * (World.Entities.HeldBy(who.Agent).Any(e => e.Def.Weight >= Heavy) ? HeavyTread : 1);
+        Npcs.SetGaitProfile(who.Agent, new GaitProfile(speed, loud, speed * 1.5f, loud * 1.8, speed * 0.55f, loud * 0.2));
     }
 
     public bool Has(CrewMember who, string skill) => Rules.Stats.Get(RuleOwner.Of(who.Agent), skill).Value > 0;

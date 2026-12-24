@@ -103,7 +103,7 @@ public partial class HeistMain : Node3D
         var sight = new SightStyle { Calm = new Color(1.0f, 0.74f, 0.22f), Suspicious = new Color(1.0f, 0.46f, 0.08f) };
         _sight = SightView.Create(sim, _view, sight with { Cone = sight.Cone with { Fill = 0.34f } });
         _stage.AddChild(_sight);
-        _sight.Cones = ConeMode.Hovered;
+        ShowCones(); // as the player had chosen before starting again
         _sight.Conceals = a => !IsShown(a);
         _noise = new HeistNoise { Name = "Noise" };
         _stage.AddChild(_noise);

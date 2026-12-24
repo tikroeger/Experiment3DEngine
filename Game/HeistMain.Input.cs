@@ -46,6 +46,8 @@ public partial class HeistMain
         _aiming = false;
     }
 
+    private void ShowCones() => _sight.Cones = _coneMode switch { 0 => ConeMode.Hovered, 1 => ConeMode.All, _ => ConeMode.None };
+
     // ---- pointing ----
 
     private void UpdateHover()
@@ -336,7 +338,7 @@ public partial class HeistMain
                 break;
             case Key.V:
                 _coneMode = (_coneMode + 1) % 3;
-                _sight.Cones = _coneMode switch { 0 => ConeMode.Hovered, 1 => ConeMode.All, _ => ConeMode.None };
+                ShowCones();
                 _hud.Say(_coneMode switch { 0 => "Showing what the nearest guard sees.", 1 => "Showing what every guard sees.", _ => "Not showing what guards see." });
                 break;
             case Key.O:

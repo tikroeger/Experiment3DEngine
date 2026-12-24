@@ -368,6 +368,29 @@ public class HeistTests
         Assert.Equal("", plinth.Get(HeistKeys.Shows).AsText);
     }
 
+    [Fact]
+    public void WhoeverCarriesTheBustIsHeardFarther()
+    {
+        var game = Empty();
+        var bram = Bram(game);
+        double before = bram.Agent.FootstepLoudness;
+        Put(game, bram, 34, 1, 22);
+        game.SetSneaking(bram, true);
+        double sneaking = bram.Agent.FootstepLoudness;
+        Do(game, bram, "bust", VerbNames.Take);
+        Run(game, 0.1);
+        Assert.Equal(sneaking * HeistGame.HeavyTread, bram.Agent.FootstepLoudness, 6);
+        game.SetSneaking(bram, false);
+        Assert.Equal(before * HeistGame.HeavyTread, bram.Agent.FootstepLoudness, 6);
+        // In the van it weighs on nobody.
+        Put(game, bram, 12, 1, 6);
+        Run(game, 0.1);
+        game.Sim.OrderMove(bram.Agent, new Int3(8, 1, 5));
+        Assert.True(RunUntil(game, () => game.Aboard(game.Find("bust"))));
+        Run(game, 0.1);
+        Assert.Equal(before, bram.Agent.FootstepLoudness, 6);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

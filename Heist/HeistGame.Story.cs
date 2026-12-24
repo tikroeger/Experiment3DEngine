@@ -64,6 +64,10 @@ public sealed partial class HeistGame
         story.RegisterAction("alarm", (_, _, points) => RaiseAlarm(int.Parse(points!)));
         story.RegisterAction("ring", (_, _, name) => MakeNoise(Find(name!).Cell, BellLoudness));
         story.RegisterAction("stow", (s, _, _) => Stow(s.EventAgent));
+        story.RegisterAction("tread", (_, _, _) =>
+        {
+            foreach (var who in _crew) SetTread(who);
+        });
         story.RegisterAction("turns", (_, _, _) => Sim.EnterTurnMode());
         story.RegisterAction("real_time", (_, _, _) => Sim.LeaveTurnMode());
         story.RegisterAction("guards_pace", (_, _, pace) =>
