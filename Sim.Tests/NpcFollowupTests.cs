@@ -129,4 +129,65 @@ public class NpcFollowupTests(ITestOutputHelper o)
         Say($"{when}, hero {(heroFirst ? "first" : "second")}: the guard sets off in step {moved[0]} unbroken, {moved[1]} loaded; rounds {a.Round} and {b.Round}"); Assert.True(moved[0] >= 0); Assert.Equal(moved[0], moved[1]); Assert.Equal(a.Round, b.Round);
         Assert.Equal(LoadFixTests.Unzip(Saved(a.World)), LoadFixTests.Unzip(Saved(b.World)));
     }
+
+    // a file with NPC state brings the director back by itself
+    static (World World, Simulation Sim) Bare() { var w = new World(MaterialTable.CreateDefault(), Defs()); w.SetSolidBox(new(0, 0, 0), new(39, 0, 39), w.Materials.Id("stone")); return (w, new Simulation(w)); }
+    static NpcArchetype Patroller() => new() { Name = "k", Behaviours = new Behaviour[] { new Patrol { Waypoints = new Waypoint[] { new(new(4, 1, 5)), new(new(12, 1, 5)) } }, new Plain(), new Investigate() } };
+    static Simulation Patrolling(int ticks) { var (sim, npcs, g) = Flat(); var kind = Patroller(); npcs.Add(Put(sim, g, new(3, 1, 5)), kind); npcs.Add(Put(sim, g, new(3, 1, 9)), kind); sim.EmitNoise(new Vec3d(9.5, 1.5, 9.5), 12); Run(sim, ticks); return sim; }
+
+    [Theory] [InlineData(false)] [InlineData(true)] public void AFileWithNpcsEnablesThemByItself(bool worldLoadedFirst)
+    {
+        var a = Patrolling(200); var f = Saved(a.World);
+        Simulation b;
+        if (worldLoadedFirst) { var w = new World(MaterialTable.CreateDefault(), Defs()); Load(w, f); b = new Simulation(w); }
+        else { b = Bare().Sim; Assert.Null(b.Npcs); Load(b.World, f); }
+        Assert.NotNull(b.Npcs); Assert.Equal(LoadFixTests.Unzip(f), LoadFixTests.Unzip(Saved(b.World)));
+        // The game's behaviours are not known yet: the brains wait, and the file is kept as it is while they do.
+        Assert.Empty(b.Npcs!.Brains); Assert.Throws<InvalidOperationException>(() => b.Step()); // (a game that goes on without them is told so, as ever)
+        var c = Bare().Sim; Load(c.World, f); Assert.Same(c.Npcs, c.EnableNpcs(99)); c.Npcs!.Register(Patroller()); Assert.Equal(2, c.Npcs.Brains.Count);
+        Run(a, 400); Run(c, 400); Say($"brains {c.Npcs.Brains.Count}, at {c.Agents[0].Cell} and {a.Agents[0].Cell}"); Assert.Equal(LoadFixTests.Unzip(Saved(a.World)), LoadFixTests.Unzip(Saved(c.World)));
+    }
+
+    [Fact] public void ADamagedNpcBlockFailsTheLoadBeforeThereIsADirector()
+    {
+        var a = Patrolling(200); var blocks = a.World.CollectState(); int at = blocks.FindIndex(x => x.Key == "npcs"); var bytes = (byte[])blocks[at].Bytes.Clone();
+        byte[] name = System.Text.Encoding.UTF8.GetBytes("_index"); int found = -1; for (int i = 1; i + name.Length <= bytes.Length && found < 0; i++) if (bytes[i - 1] == name.Length && bytes.AsSpan(i, name.Length).SequenceEqual(name)) found = i - 1;
+        Assert.True(found > 0); for (int k = 0; k < 5; k++) bytes[found + k] = 0xFF; blocks[at] = (blocks[at].Key, blocks[at].Version, bytes);
+        var (w, b) = Bare(); b.Spawn("x", new(5, 1, 5)); var before = LoadFixTests.Unzip(Saved(w));
+        Assert.Throws<InvalidDataException>(() => Load(w, OldFormats.Write(a.World, 5, blocks.ToArray()))); Assert.Null(b.Npcs); Assert.Equal(before, LoadFixTests.Unzip(Saved(w)));
+        foreach (int cut in new[] { 3, bytes.Length / 2 }) { blocks[at] = (blocks[at].Key, blocks[at].Version, bytes[..cut]); Assert.Throws<InvalidDataException>(() => Load(w, OldFormats.Write(a.World, 5, blocks.ToArray()))); Assert.Null(b.Npcs); }
+        Run(b, 10);
+    }
+
+    [Fact] public void AFileWithoutNpcsEnablesNothingAndAFileWithNpcsAfterALoadWithoutKeepsTheDirector()
+    {
+        var plain = Bare().Sim; plain.Spawn("x", new(5, 1, 5)); var none = Saved(plain.World); var a = Patrolling(100); var f = Saved(a.World);
+        var b = Bare().Sim; Load(b.World, none); Assert.Null(b.Npcs); Load(b.World, f); var npcs = b.Npcs; Assert.NotNull(npcs); npcs!.Register(Patroller()); Assert.Equal(2, npcs.Brains.Count);
+        Load(b.World, none); Assert.Same(npcs, b.Npcs); Assert.Empty(npcs.Brains); Run(b, 10); Load(b.World, f); Assert.Equal(2, npcs.Brains.Count); Assert.Equal(LoadFixTests.Unzip(f), LoadFixTests.Unzip(Saved(b.World)));
+    }
+
+    // what a cone shows and what is detected: one answer, checked cell by cell against detection itself
+    [Theory] [InlineData(0, false)] [InlineData(1, false)] [InlineData(2, true)] [InlineData(3, false)] [InlineData(4, true)]
+    public void WatchedCellsAreExactlyTheCellsWhereSomebodyStandingIsDetected(int scene, bool lit)
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs()); ushort stone = w.Materials.Id("stone"), brick = w.Materials.Id("brick"), snow = w.Materials.Id("snow"); var rnd = new Random(scene);
+        w.SetSolidBox(new(0, 0, 0), new(47, 0, 47), stone); w.SetSolidBox(new(20, 1, 20), new(30, 15, 30), stone); // a block whose top is the top of its chunk
+        for (int i = 0; i < 60; i++) { var c = new Int3(rnd.Next(48), 1, rnd.Next(48)); if (c.X is > 22 and < 26 && c.Z is > 6 and < 12) continue; if (i % 3 == 0) w.SetSolidBox(c, new(c.X, rnd.Next(1, 4), c.Z), stone); else if (i % 3 == 1) w.SetFace(c, i % 2 == 0 ? Axis.X : Axis.Z, brick); else w.SetFill(c, snow, (byte)rnd.Next(20, 255)); }
+        for (int i = 0; i < 6; i++) w.SetSolid(new(10 + i, 1, 14), w.Materials.Id("stone"));
+        var sim = new Simulation(w); var npcs = sim.EnableNpcs(7); int g = sim.Factions.Define("guards"); sim.Factions.Set(g, 0, Relation.Hostile);
+        if (lit) { sim.Lights.Ambient = 0; sim.Lights.AddLight(new Int3(24, 3, 12), 14, 220); npcs.Light = sim.Lights; }
+        var senses = scene switch { 0 => new SenseConfig(), 1 => new SenseConfig { ViewRange = 30, FovRadians = Math.PI / 3, ProximityRange = 4 }, 2 => new SenseConfig { ViewRange = 18, MinLight = 40, DarkNoticeability = 0.3 }, 3 => new SenseConfig { ViewRange = 12, FovRadians = 2 * Math.PI }, _ => new SenseConfig { ViewRange = 25, FovRadians = 3, MinLight = 10 } };
+        var watcher = Put(sim, g, scene == 3 ? new(25, 16, 25) : new(24, 1, 9), scene * 1.3); var brain = npcs.Add(watcher, new NpcArchetype { Senses = senses, Behaviours = new Behaviour[] { new Idle() } });
+        var probe = sim.Spawn("probe", new(1, 1, 1)); var watched = new Dictionary<Int3, double>(); brain.WatchedCells(watched);
+        int cells = 0, differ = 0, differOld = 0; string first = ""; var old = new HashSet<Int3>(Perception.VisibleCells(w, Perception.EyePosition(watcher), watcher.Facing, senses.FovRadians, senses.ViewRange, VisibleCellFilter.Standable));
+        for (int y = 1; y <= 18; y++) for (int z = -2; z < 50; z++) for (int x = -2; x < 50; x++)
+        {
+            var c = new Int3(x, y, z); if (c == watcher.Cell) continue; if (!Nav.IsStandable(w, c)) { Assert.False(watched.ContainsKey(c)); continue; }
+            sim.Teleport(probe, c); Assert.Equal(c, probe.Cell); double n = brain.NoticeabilityOf(probe); cells++;
+            Assert.Equal(n, brain.NoticeabilityAt(c)); Assert.Equal(n > 0, brain.WouldSee(c));
+            if (watched.TryGetValue(c, out double said) != n > 0 || (n > 0 && said != n)) { differ++; if (first == "") first = $"{c}: detection {n}, list {(watched.ContainsKey(c) ? said : -1)}"; }
+            if (old.Contains(c) != n > 0) differOld++;
+        }
+        Say($"scene {scene}: {cells} cells to stand in, {watched.Count} watched, {differ} differ from detection {first}; VisibleCells differs in {differOld}"); Assert.Equal(0, differ); Assert.True(watched.Count > 20);
+    }
 }

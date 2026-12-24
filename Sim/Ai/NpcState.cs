@@ -471,7 +471,7 @@ public sealed partial class NpcDirector
         return d;
     }
 
-    private Snapshot Read(BinaryReader r, int blockVersion)
+    private static Snapshot Read(BinaryReader r, int blockVersion)
     {
         int layout = blockVersion + 1;
         if (blockVersion == 1)
@@ -670,16 +670,27 @@ public sealed partial class NpcDirector
     /// <summary>First phase of a load: read and check the whole block; nothing is changed until the returned action runs.</summary>
     private Action PrepareState(BinaryReader r, int blockVersion)
     {
-        Snapshot loaded;
+        var loaded = ReadChecked(r, blockVersion);
+        return () => Commit(loaded);
+    }
+
+    /// <summary>
+    /// Reads a block and throws if it is bad, without a director: for a file that brings NPC
+    /// state to a simulation that has not enabled NPCs yet (Simulation.OnDemand.cs), so that
+    /// a damaged block fails the load before anything is touched or the director made.
+    /// </summary>
+    internal static void CheckState(BinaryReader r, int blockVersion) => ReadChecked(r, blockVersion);
+
+    private static Snapshot ReadChecked(BinaryReader r, int blockVersion)
+    {
         try
         {
-            loaded = Read(r, blockVersion);
+            return Read(r, blockVersion);
         }
         catch (Exception e) when (e is FormatException or ArgumentException or OverflowException)
         {
             throw Bad($"text or a number in it cannot be read ({e.Message})"); // e.g. the length of a string
         }
-        return () => Commit(loaded);
     }
 
     /// <summary>

@@ -24,6 +24,9 @@ public sealed partial class Simulation
         OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
             (reader, version) => StructureSim.CheckState(World, reader, version));
         OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
+        // NPCs: the file's block holds the director's random state, so the seed given here never shows.
+        // Brains of archetypes the game has not registered yet wait in the director until it has.
+        OnDemand(Ai.NpcDirector.StateKey, Ai.NpcDirector.BlockVersion, () => _npcs != null, () => EnableNpcs(), Ai.NpcDirector.CheckState);
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
         World.Reloaded += CreateSystemsWithWaitingState;
