@@ -42,6 +42,8 @@ public sealed partial class IceSim
     public const int CarriesGrains = 8;
     /// <summary>Steps for which ice that is too thin for who stands on it still holds.</summary>
     public const int CrackSteps = 10;
+    /// <summary>Events of ice that may be raised inside one another; deeper down, <see cref="Break"/> returns 0.</summary>
+    public const int MaxNesting = 16;
 
     private readonly World _world;
     private readonly MaterialSim _materials;
@@ -56,7 +58,11 @@ public sealed partial class IceSim
     /// <summary>Ice under too much weight, with the steps it has held.</summary>
     private readonly SortedDictionary<long, int> _cracks = new();
     private long _tick;
+    /// <summary>Goes up when a load replaces everything, so that work under way when a handler loaded a file stops.</summary>
     private int _generation;
+    /// <summary>Whether the cell just looked at has changed the world, and so may have run a handler.</summary>
+    private bool _edited;
+    private int _nesting;
     /// <summary>The weather as it was when all cells were last looked at for it; null if that is still to be done.</summary>
     private (int Ambient, bool Acts)? _seen;
 
@@ -177,10 +183,20 @@ public sealed partial class IceSim
 
     // ---- waking ----
 
+    private const int CellLimit = 1 << 20;
+    private static bool InRange(Int3 c) =>
+        c.X is > -CellLimit and < CellLimit && c.Y is > -CellLimit and < CellLimit && c.Z is > -CellLimit and < CellLimit;
+
+    private void SetFill(Int3 c, ushort mat, int amount)
+    {
+        _edited = true;
+        _world.SetFill(c, mat, (byte)amount);
+    }
+
     /// <summary>Queues a cell if there is anything in it that could freeze or thaw at its temperature.</summary>
     private void Wake(Int3 c)
     {
-        if (!_any) return;
+        if (!_any || !InRange(c)) return;
         long key = CellKey.Pack(c);
         if (_sheets.Count > 0 && _sheets.ContainsKey(key) || _lids.Count > 0 && _lids.ContainsKey(key))
         {
@@ -198,7 +214,7 @@ public sealed partial class IceSim
     private void OnChanged(Int3 p)
     {
         if (_knownMaterials != _world.Materials.Count) FindLiquids(); // may be the first of a new material
-        if (!_any) return;
+        if (!_any || !InRange(p)) return;
         long key = CellKey.Pack(p);
         // What is kept here must fit the world at every moment, whoever changed it.
         if (_lids.Count > 0 && _lids.TryGetValue(key, out var lid))
@@ -284,12 +300,15 @@ public sealed partial class IceSim
         {
             _tick++;
             var cells = _active.ToArray();
-            _active.Clear();
             Array.Sort(cells);
             foreach (long key in cells)
             {
-                if (StepCell(key, CellKey.Unpack(key)) && generation == _generation) _active.Add(key);
+                // Crossed off one at a time, and one that changed the world only after another
+                // look: a save taken by a handler holds all that is still to come.
+                _edited = false;
+                bool more = StepCell(key, CellKey.Unpack(key));
                 if (generation != _generation) return;
+                if (!more && !_edited) _active.Remove(key);
             }
         }
         if (_cracks.Count > 0 || _agents().Count > 0) Load(generation);
@@ -376,7 +395,7 @@ public sealed partial class IceSim
     {
         UnitsThawed += units;
         SetLid(key, liquid, left);
-        if (mat != liquid) _world.SetFill(c, liquid, amt); // was ice through and through: liquid with a lid now
+        if (mat != liquid) SetFill(c, liquid, amt); // was ice through and through: liquid with a lid now
         else _materials.Wake(c); // what the lid held back may flow
     }
 
@@ -388,14 +407,14 @@ public sealed partial class IceSim
         if (amt + sheet <= MaxSheet && OnGround(c) && (sheet > 0 || !_sheets.ContainsKey(key)))
         {
             SetSheet(key, liquid, amt + sheet);
-            _world.SetFill(c, MaterialTable.Air, 0);
+            SetFill(c, MaterialTable.Air, 0);
         }
         else if (amt + sheet <= 255)
         {
             if (sheet > 0) SetSheet(key, liquid, 0);
-            _world.SetFill(c, ice, (byte)(amt + sheet));
+            SetFill(c, ice, (byte)(amt + sheet));
         }
-        else _world.SetFill(c, ice, amt);
+        else SetFill(c, ice, amt);
     }
 
     private bool OnGround(Int3 c) => _world.HasFloorIn(c) || _world.IsFullSolid(c + Int3.Down);
@@ -417,7 +436,7 @@ public sealed partial class IceSim
             }
             if (amt + there > MaxSheet || _world.GetFill(c + Int3.Up).Amt > 0) return false;
             SetSheet(key, liquid, amt + there);
-            _world.SetFill(c, MaterialTable.Air, 0);
+            SetFill(c, MaterialTable.Air, 0);
             return true;
         }
         var below = c + Int3.Down;
@@ -428,8 +447,8 @@ public sealed partial class IceSim
         int lid = _lids.TryGetValue(belowKey, out var l) ? l.Units : 0;
         int generation = _generation;
         SetLid(belowKey, liquid, lid + moved);
-        _world.SetFill(below, liquid, (byte)(belowAmt + moved));
-        if (generation == _generation && _world.GetFill(c) == (ice, amt)) _world.SetFill(c, ice, (byte)(amt - moved)); // unless a handler was there first
+        SetFill(below, liquid, (byte)(belowAmt + moved));
+        if (generation == _generation && _world.GetFill(c) == (ice, amt)) SetFill(c, ice, (byte)(amt - moved)); // unless a handler was there first
         return true;
     }
 
@@ -446,7 +465,7 @@ public sealed partial class IceSim
             // It falls, as a fill of ice, if it is free to.
             if (amt != 0) return false;
             SetSheet(key, sheet.Liquid, 0);
-            _world.SetFill(c, ice, sheet.Units);
+            SetFill(c, ice, sheet.Units);
             return true;
         }
         long excess = Excess(c, Point(sheet.Liquid), out long den);
@@ -474,7 +493,7 @@ public sealed partial class IceSim
             if (fits == 0) continue;
             UnitsThawed += fits;
             SetSheet(key, sheet.Liquid, sheet.Units - fits);
-            _world.SetFill(to, sheet.Liquid, (byte)(toAmt + fits));
+            SetFill(to, sheet.Liquid, (byte)(toAmt + fits));
             more = sheet.Units > fits;
             return true;
         }
@@ -514,7 +533,12 @@ public sealed partial class IceSim
             if (held + 1 < CrackSteps)
             {
                 _cracks[key] = held + 1;
-                if (held == 0) Cracking?.Invoke(cell, load.First);
+                if (held == 0 && Cracking is { } cracking)
+                {
+                    _nesting++;
+                    try { cracking(cell, load.First); }
+                    finally { _nesting--; }
+                }
             }
             else
             {
@@ -531,6 +555,7 @@ public sealed partial class IceSim
     /// </summary>
     public int Break(Int3 cell)
     {
+        if (_nesting >= MaxNesting || !InRange(cell)) return 0;
         FindLiquids();
         var (mat, amt) = _world.GetFill(cell);
         long key = CellKey.Pack(cell);
@@ -539,8 +564,12 @@ public sealed partial class IceSim
         if (amt > 0 && liquid != 0 && !OnGround(cell)) units = amt;
         else if (_lids.TryGetValue(key, out var lid)) (liquid, units) = (lid.Liquid, lid.Units);
         else return 0;
+        int generation = _generation;
         Thaw(key, cell, liquid, mat, amt, 0, units);
-        Broke?.Invoke(cell, units);
+        if (generation != _generation || Broke is not { } broke) return units;
+        _nesting++;
+        try { broke(cell, units); }
+        finally { _nesting--; }
         return units;
     }
 }

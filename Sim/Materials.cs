@@ -53,7 +53,10 @@ public sealed record Soak(string Liquid, int Units = 1, int Yield = 1, int Below
 /// </summary>
 public sealed record Freezing(string Into, int PointC = 0, int Rate = 1)
 {
-    public int Rate { get; init; } = Rate is >= 1 and <= 10_000 ? Rate : throw new ArgumentOutOfRangeException(nameof(Rate));
+    private readonly int _rate = Within(Rate);
+    public int Rate { get => _rate; init => _rate = Within(value); }
+
+    private static int Within(int rate) => rate is >= 1 and <= 10_000 ? rate : throw new ArgumentOutOfRangeException(nameof(Rate), "Must be 1 to 10,000");
 }
 
 public sealed record MaterialDef(

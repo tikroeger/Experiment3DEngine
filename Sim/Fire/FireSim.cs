@@ -23,7 +23,11 @@ namespace Sim;
 ///
 /// <b>Order and handlers.</b> Everything runs in the order of <see cref="FireTarget"/>, with no
 /// random numbers. A handler of any event may light and put out fires and change the world: every
-/// fire is looked up again after anything that can have called one.
+/// fire is looked up again after anything that can have called one. It may load a file: then
+/// what was going on stops (see _generation), and the state is that of the file. Work waiting
+/// for the step is crossed off one item at a time, so that a save taken by a handler holds the
+/// rest and a handler that throws does not lose it. Handlers that light things in answer to
+/// one another are cut off after <see cref="MaxNesting"/> events inside one another.
 /// </summary>
 public sealed partial class FireSim
 {
@@ -31,6 +35,8 @@ public sealed partial class FireSim
     public const int StarveSteps = 20;
     /// <summary>Steps for which something that was put out does not catch fire again.</summary>
     public const int DampSteps = 100;
+    /// <summary>Events of fire that may be raised inside one another; deeper down, Ignite returns false.</summary>
+    public const int MaxNesting = 16;
     /// <summary>Default of <see cref="MaxBurning"/>.</summary>
     public const int DefaultMaxBurning = 512;
     /// <summary>Default of <see cref="MaxLights"/>.</summary>
@@ -82,6 +88,7 @@ public sealed partial class FireSim
     /// <summary>Goes up when a load replaces everything, so that a loop that caused it stops.</summary>
     private int _generation;
     private bool _stepping, _lightsStale;
+    private int _nesting;
 
     internal FireSim(World world, ThermalSim thermal, Func<LightMap?> lightMap)
     {
@@ -217,7 +224,7 @@ public sealed partial class FireSim
         {
             entity = _world.Entities.Get(t.EntityId);
             if (entity == null || entity.Removing || entity.Def.Burn is not { } own || entity.Def.FuelUnits <= 0) return false;
-            if (entity.Placement is not (EntityPlacement.Cells or EntityPlacement.Face)) return false;
+            if (entity.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || !InRange(entity.Cell)) return false;
             burn = own;
             units = Math.Min(entity.Def.FuelUnits, MaxBurnt);
             return true;
@@ -412,15 +419,26 @@ public sealed partial class FireSim
     {
         if (_flames.ContainsKey(t) || !Resolve(t, out var burn, out ushort mat, out int units, out var entity)) return Try.Never;
         if (IsFireproof(t, entity)) return Try.Never;
-        if (_flames.Count >= _maxBurning || _damp.ContainsKey(t) || Quenched(t, burn, entity) || !HasAir(t, burn, entity)) return Try.NotNow;
+        if (_nesting >= MaxNesting || _flames.Count >= _maxBurning || _damp.ContainsKey(t) || Quenched(t, burn, entity) || !HasAir(t, burn, entity)) return Try.NotNow;
 
         var flame = new Flame { Mat = mat, Cell = PlaceOf(t, entity) };
         if (_scorched.Remove(t, out var before) && before.Mat == mat) flame.Burnt = before.Burnt;
         _flames[t] = flame;
         FlamesChanged();
-        Ignited?.Invoke(Info(t, flame, units, flame.Cell));
+        Raise(Ignited, Info(t, flame, units, flame.Cell));
         return Try.Lit;
     }
+
+    private void Raise(Action<FireInfo>? handlers, FireInfo info)
+    {
+        if (handlers == null) return;
+        _nesting++;
+        try { handlers(info); }
+        finally { _nesting--; }
+    }
+
+    /// <summary>Counts on, up to a limit that is never reached in earnest, so that no yield can make a counter overflow.</summary>
+    private static long Sum(long counter, long more) => more > long.MaxValue - counter ? long.MaxValue : counter + more;
 
     /// <summary>Puts one fire out, as water would: it is cooled and does not catch fire again for <see cref="DampSteps"/> steps. False if it does not burn.</summary>
     public bool Extinguish(FireTarget target)
@@ -469,18 +487,23 @@ public sealed partial class FireSim
         if (cooled) _damp[t] = DampSteps;
         FlamesChanged();
         var info = Info(t, f, there ? units : 0, place);
+        int generation = _generation;
 
         if (cooled)
         {
             var air = Rent();
             AirCells(t, entity, air);
             foreach (var c in air)
-                if (_world.GetTemperatureUnits(c) > Units(DousedC)) _world.SetTemperatureUnits(c, Units(DousedC));
+                if (generation == _generation && _world.GetTemperatureUnits(c) > Units(DousedC)) _world.SetTemperatureUnits(c, Units(DousedC));
             Return(air);
         }
+        if (generation != _generation) return;
         // Fill that burnt in part leaves the ash of that part.
         if (t.Part == FirePart.Fill && f.Mat < _fuels.Length && _fuels[f.Mat] is { } fuel) LeaveAsh(fuel, f.Burnt, place);
-        Extinguished?.Invoke(info, why);
+        if (generation != _generation || Extinguished == null) return;
+        _nesting++;
+        try { Extinguished(info, why); }
+        finally { _nesting--; }
     }
 
     /// <summary>Nothing is left of the fuel: the thing goes, by the world's own setters, and its ash comes.</summary>
@@ -496,7 +519,7 @@ public sealed partial class FireSim
         TakeAway(t, burn, entity);
         if (generation == _generation) LeaveAsh(burn, f.Burnt, place);
         if (generation != _generation) return; // a handler loaded another world
-        BurntOut?.Invoke(info);
+        Raise(BurntOut, info);
     }
 
     /// <summary>
@@ -522,8 +545,8 @@ public sealed partial class FireSim
     {
         if (burn.Ash is not { } name || !_world.Materials.TryId(name, out ushort ash)) return;
         if (_world.Materials[ash].Kind is not (MaterialKind.Granular or MaterialKind.Liquid)) return;
-        int left = burnt / burn.UnitsPerAsh;
-        AshMade += left;
+        int left = burnt / burn.UnitsPerAsh, generation = _generation;
+        AshMade = Sum(AshMade, left);
         for (int up = 0; up <= 3 && left > 0; up++)
         {
             var c = new Int3(cell.X, cell.Y + up, cell.Z);
@@ -534,8 +557,9 @@ public sealed partial class FireSim
             if (fits == 0) continue;
             left -= fits;
             _world.SetFill(c, ash, (byte)(amt + fits));
+            if (generation != _generation) return;
         }
-        AshLost += left;
+        AshLost = Sum(AshLost, left);
     }
 
     // ---- the step ----
@@ -562,7 +586,7 @@ public sealed partial class FireSim
     private void StepAll()
     {
         int generation = _generation;
-        _steps++;
+        _steps = (_steps + 1) & int.MaxValue;
 
         if (_damp.Count > 0)
             foreach (var t in _damp.Keys.ToArray())
@@ -570,10 +594,9 @@ public sealed partial class FireSim
 
         if (_doused.Count > 0)
         {
-            var doused = _doused.ToArray();
-            _doused.Clear();
-            foreach (var t in doused)
+            foreach (var t in _doused.ToArray())
             {
+                _doused.Remove(t);
                 End(t, FireEnd.Doused);
                 if (generation != _generation) return;
             }
@@ -643,11 +666,12 @@ public sealed partial class FireSim
             int used = Math.Clamp(f.Sub >> 4, 0, Math.Max(left, 0));
             f.Sub &= 15;
             f.Burnt = Math.Min(f.Burnt + used, MaxBurnt);
-            UnitsBurnt += used;
+            UnitsBurnt = Sum(UnitsBurnt, used);
+            int generation = _generation;
             bool finished = used >= left;
             if (used > 0 && t.Part == FirePart.Fill) _world.SetFill(t.Cell, f.Mat, (byte)(units - used));
-            if (used > 0) GiveOff(burn, used, air);
-            Heat(burn, air);
+            if (used > 0 && generation == _generation) GiveOff(burn, used, air);
+            if (generation == _generation) Heat(burn, air);
 
             // Any of that may have run a handler that put this fire out or took the thing away.
             if (!_flames.TryGetValue(t, out var still) || still != f) return;
@@ -663,9 +687,10 @@ public sealed partial class FireSim
 
     private void Heat(Flammability burn, List<Int3> air)
     {
-        int flame = Units(burn.FlameC), step = burn.HeatStepC * World.TemperatureScale;
+        int flame = Units(burn.FlameC), step = burn.HeatStepC * World.TemperatureScale, generation = _generation;
         foreach (var c in air)
         {
+            if (generation != _generation) return;
             int now = _world.GetTemperatureUnits(c);
             if (now < flame) _world.SetTemperatureUnits(c, Math.Min(flame, now + step));
         }
@@ -674,19 +699,21 @@ public sealed partial class FireSim
     /// <summary>Smoke goes into the cells of air at the fire, the one highest up first, as far as there is room.</summary>
     private void GiveOff(Flammability burn, int used, List<Int3> air)
     {
+        int generation = _generation;
         foreach (var gas in burn.Gives)
         {
             if (gas.PerUnit <= 0 || !_world.Materials.TryId(gas.Gas, out ushort id) || _world.Materials[id].Kind != MaterialKind.Gas) continue;
             long made = (long)used * gas.PerUnit;
-            GasMade += made;
+            GasMade = Sum(GasMade, made);
             int left = (int)Math.Min(made, int.MaxValue);
             long lost = made - left;
             foreach (var c in air)
             {
                 if (left == 0) break;
                 left -= _world.AddGas(c, id, left);
+                if (generation != _generation) return;
             }
-            GasLost += lost + left;
+            GasLost = Sum(GasLost, lost + left);
         }
     }
 
@@ -747,24 +774,31 @@ public sealed partial class FireSim
     private void LightHotThings(int generation)
     {
         var cells = _hot.ToArray();
-        _hot.Clear();
         Array.Sort(cells);
         var found = RentTargets();
         foreach (long key in cells)
         {
             var c = CellKey.Unpack(key);
             int temp = _world.GetTemperatureUnits(c);
-            if (temp < _thermal.HotUnits) continue;
+            if (temp < _thermal.HotUnits)
+            {
+                _hot.Remove(key);
+                continue;
+            }
+            bool again = false;
             found.Clear();
             Exposed(c, found, neighbours: true);
             for (int i = 0; i < found.Count; i++)
             {
                 if (_flames.ContainsKey(found[i])) continue;
                 if (!Resolve(found[i], out var burn, out _, out _, out _) || temp < Units(burn.IgniteC)) continue;
-                if (TryIgnite(found[i]) == Try.NotNow) _hot.Add(key);
+                // Something that was lit has told its handlers, who may have heated the cell anew: look again too.
+                again |= TryIgnite(found[i]) != Try.Never;
                 if (generation != _generation) break;
             }
             if (generation != _generation) break;
+            // Crossed off only now, so that a save in between holds what is left to light here.
+            if (!again) _hot.Remove(key);
         }
         ReturnTargets(found);
     }
