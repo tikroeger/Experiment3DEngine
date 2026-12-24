@@ -55,22 +55,21 @@ internal struct ChunkCursor
 /// The work list of a sparse cell simulation. A step looks at every queued cell and at the
 /// pairs it forms with its +X, +Y and +Z neighbours, so a changed cell queues itself and its
 /// three lower neighbours. Stamps stored in the chunks keep the list free of duplicates
-/// without hashing. One front per kind exists per world.
+/// without hashing, which is why a world can have only one thermal and one gas simulation.
 /// </summary>
 internal sealed class ActiveFront
 {
+    private readonly World _world;
     private readonly bool _gas;
-    private readonly bool _createChunks;
     private ChunkCursor _cursor;
     private List<long> _pending = new();
     private List<long> _current = new();
     private int _gen = 1;
 
-    /// <param name="createChunks">If false, cells in chunks that do not exist are never queued.</param>
-    public ActiveFront(World world, bool gas, bool createChunks)
+    public ActiveFront(World world, bool gas)
     {
+        _world = world;
         _gas = gas;
-        _createChunks = createChunks;
         _cursor = new ChunkCursor(world);
     }
 
@@ -79,10 +78,13 @@ internal sealed class ActiveFront
     private int[] Stamps(Chunk c) =>
         _gas ? c.GasStamp ??= new int[Chunk.Volume] : c.ThermalStamp ??= new int[Chunk.Volume];
 
+    /// <summary>The chunk of a cell, created if missing; null beyond the world's extent, where nothing is simulated.</summary>
+    public Chunk? ChunkFor(Int3 p) => _cursor.Find(p) ?? (_world.InExtent(p) ? _cursor.Require(p) : null);
+
     /// <summary>Queues one cell for the next step.</summary>
     public void Activate(Int3 p)
     {
-        var chunk = _createChunks ? _cursor.Require(p) : _cursor.Find(p);
+        var chunk = ChunkFor(p);
         if (chunk == null) return;
         var stamps = Stamps(chunk);
         int i = World.LocalIndex(p);
@@ -94,7 +96,7 @@ internal sealed class ActiveFront
     /// <summary>Queues a cell whose content changed, together with the cells that own its lower pairs.</summary>
     public void MarkChanged(Int3 p)
     {
-        var chunk = _createChunks ? _cursor.Require(p) : _cursor.Find(p);
+        var chunk = ChunkFor(p);
         if (chunk == null) return;
         var stamps = Stamps(chunk);
         int i = World.LocalIndex(p);

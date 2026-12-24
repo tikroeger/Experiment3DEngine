@@ -42,6 +42,37 @@ public sealed partial class World
 
     internal void RaiseReloaded() => Reloaded?.Invoke();
 
+    private int _extentChunks = -1;
+    private Int3 _extentMin, _extentMax;
+
+    /// <summary>
+    /// True if the cell lies inside the box around all existing chunks. Heat and gas spread
+    /// into empty chunks of that box, creating them; beyond it they are lost, which keeps a
+    /// chimney from building chunks into the sky.
+    /// </summary>
+    internal bool InExtent(Int3 p)
+    {
+        if (_extentChunks != _chunks.Count) FindExtent();
+        var cc = ChunkOf(p);
+        return cc.X >= _extentMin.X && cc.X <= _extentMax.X
+            && cc.Y >= _extentMin.Y && cc.Y <= _extentMax.Y
+            && cc.Z >= _extentMin.Z && cc.Z <= _extentMax.Z;
+    }
+
+    private void FindExtent()
+    {
+        _extentChunks = _chunks.Count;
+        var min = new Int3(int.MaxValue, int.MaxValue, int.MaxValue);
+        var max = new Int3(int.MinValue, int.MinValue, int.MinValue);
+        foreach (var cc in _chunks.Keys)
+        {
+            min = new Int3(Math.Min(min.X, cc.X), Math.Min(min.Y, cc.Y), Math.Min(min.Z, cc.Z));
+            max = new Int3(Math.Max(max.X, cc.X), Math.Max(max.Y, cc.Y), Math.Max(max.Z, cc.Z));
+        }
+        _extentMin = min;
+        _extentMax = max;
+    }
+
     // ---- temperature ----
 
     /// <summary>Temperature of a cell in 1/<see cref="TemperatureScale"/> °C.</summary>
@@ -211,7 +242,7 @@ public sealed partial class World
             throw new ArgumentException($"Material '{Materials[mat].Name}' is not a gas");
     }
 
-    private static Int3 CellAt(Int3 cc, int i) => new(
+    internal static Int3 CellAt(Int3 cc, int i) => new(
         (cc.X << Chunk.Bits) + (i & Chunk.Mask),
         (cc.Y << Chunk.Bits) + (i >> (2 * Chunk.Bits)),
         (cc.Z << Chunk.Bits) + ((i >> Chunk.Bits) & Chunk.Mask));
@@ -232,8 +263,6 @@ public sealed partial class World
     {
         private readonly World _world;
         private readonly Dictionary<long, int> _cover = new();
-        private int _knownChunks = -1;
-        private int _top, _bottom;
 
         public SkyCover(World world)
         {
@@ -265,18 +294,10 @@ public sealed partial class World
 
         private int Scan(int x, int z)
         {
-            if (_knownChunks != _world._chunks.Count)
-            {
-                _knownChunks = _world._chunks.Count;
-                _top = int.MinValue;
-                _bottom = int.MaxValue;
-                foreach (var cc in _world._chunks.Keys)
-                {
-                    _top = Math.Max(_top, (cc.Y << Chunk.Bits) + Chunk.Mask);
-                    _bottom = Math.Min(_bottom, cc.Y << Chunk.Bits);
-                }
-            }
-            for (int y = _top; y >= _bottom; y--)
+            if (_world._chunks.Count == 0) return int.MinValue;
+            if (_world._extentChunks != _world._chunks.Count) _world.FindExtent();
+            int top = (_world._extentMax.Y << Chunk.Bits) + Chunk.Mask, bottom = _world._extentMin.Y << Chunk.Bits;
+            for (int y = top; y >= bottom; y--)
             {
                 int cover = CoverOf(new Int3(x, y, z));
                 if (cover != int.MinValue) return cover;

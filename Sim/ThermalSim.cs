@@ -8,7 +8,7 @@ namespace Sim;
 /// their difference and to how well the materials between them conduct; a thin wall or a
 /// solid block lets through far less than open air. Cells open to the sky lose a share of
 /// their difference to the air, so heat fades with distance from its source. Space beyond
-/// the existing chunks stays at ambient and swallows whatever heat reaches it.
+/// the box around all existing chunks stays at ambient and swallows whatever heat reaches it.
 ///
 /// Only cells near something that changed are looked at. With no heat source and nothing
 /// away from ambient the step does nothing.
@@ -30,7 +30,7 @@ public sealed class ThermalSim
     public ThermalSim(World world)
     {
         _world = world;
-        _front = new ActiveFront(world, gas: false, createChunks: false);
+        _front = new ActiveFront(world, gas: false);
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
         world.TemperatureChanged += Wake;
@@ -200,7 +200,8 @@ public sealed class ThermalSim
         }
 
         own -= flow;
-        if (chunk == null) return; // beyond the world: the heat is gone
+        chunk ??= _front.ChunkFor(n);
+        if (chunk == null) return; // beyond the world's extent: the heat is gone
         _world.TempOf(chunk)[i] = (short)(other + flow);
         _front.MarkChanged(n);
     }

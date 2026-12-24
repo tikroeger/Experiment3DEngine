@@ -9,7 +9,8 @@ namespace Sim;
 /// so gas is conserved exactly, except where a rule removes it on purpose:
 ///
 /// - a cell open to the sky loses a share each step (<see cref="MaterialDef.Dissipation"/>),
-/// - gas outside <see cref="Bounds"/> or below <see cref="MaterialSim.KillY"/> is removed,
+/// - gas outside <see cref="Bounds"/>, below <see cref="MaterialSim.KillY"/> or beyond the box
+///   around all existing chunks is removed,
 /// - a gas with a <see cref="MaterialDef.Condense"/> rule turns into fill where it is cold,
 /// - building a full solid in a cell removes the gas in it.
 ///
@@ -38,7 +39,7 @@ public sealed class GasSim
     {
         _world = world;
         _materials = materials;
-        _front = new ActiveFront(world, gas: true, createChunks: true);
+        _front = new ActiveFront(world, gas: true);
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
         world.GasChanged += Wake;
@@ -87,7 +88,16 @@ public sealed class GasSim
         _cursor.Forget();
         if (!_world.AnyGas) return;
         var cells = new List<Int3>();
-        foreach (var (cell, _, _) in _world.GasCells()) cells.Add(cell);
+        foreach (var (cc, chunk) in _world.Chunks)
+        {
+            if (chunk.Gas == null) continue;
+            for (int i = 0; i < Chunk.Volume; i++)
+            {
+                bool any = false;
+                foreach (var layer in chunk.Gas) any |= layer.Amt[i] != 0;
+                if (any) cells.Add(World.CellAt(cc, i));
+            }
+        }
         foreach (var cell in cells) _front.MarkChanged(cell);
     }
 
@@ -146,6 +156,7 @@ public sealed class GasSim
     private void StepCell(Int3 c, (int MinX, int MinZ, int MaxX, int MaxZ)? bounds)
     {
         var chunk = _cursor.Find(c);
+        if (chunk == null) return;
         int i = World.LocalIndex(c);
 
         if (IsFullSolid(chunk, i)) return;
@@ -164,14 +175,14 @@ public sealed class GasSim
         bool openY = !IsFullSolid(chunkY, iy) && (chunkY == null || chunkY.FaceY[iy] == MaterialTable.Air);
         bool openZ = !IsFullSolid(chunkZ, iz) && (chunkZ == null || chunkZ.FaceZ[iz] == MaterialTable.Air);
         // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
-        bool room = chunk == null || chunk.FillAmt[i] != 255;
+        bool room = chunk.FillAmt[i] != 255;
         bool roomX = chunkX == null || chunkX.FillAmt[ix] != 255;
         bool roomY = chunkY == null || chunkY.FillAmt[iy] != 255;
         bool roomZ = chunkZ == null || chunkZ.FillAmt[iz] != 255;
 
         foreach (var (gas, def) in _gases)
         {
-            int own = chunk?.GasFor(gas)?.Amt[i] ?? 0;
+            int own = chunk.GasFor(gas)?.Amt[i] ?? 0;
             int start = own;
             if (outside) own = 0;
             if (openX) Exchange(nx, chunkX, ix, gas, 0, room, roomX, ref own);
@@ -194,7 +205,6 @@ public sealed class GasSim
 
             if (own != start)
             {
-                chunk ??= _cursor.Require(c);
                 World.WriteGas(_world.GasLayerOf(chunk, gas), i, own);
                 _front.MarkChanged(c);
             }
@@ -229,7 +239,8 @@ public sealed class GasSim
         if (moved == 0) return;
 
         own -= moved;
-        chunk ??= _cursor.Require(n);
+        chunk ??= _front.ChunkFor(n);
+        if (chunk == null) return; // beyond the world's extent: the gas is gone
         World.WriteGas(_world.GasLayerOf(chunk, gas), i, other + moved);
         _front.MarkChanged(n);
     }

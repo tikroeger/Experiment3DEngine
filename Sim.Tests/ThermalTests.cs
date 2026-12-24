@@ -242,6 +242,7 @@ public class ThermalTests
         Assert.NotEmpty(a.GasCells());
         Assert.Equal(a.TemperatureCells(), b.TemperatureCells());
         Assert.Equal(a.GasCells(), b.GasCells());
+        Assert.Equal(Saved(a), Saved(b));
         Assert.Equal(Total(a, a.Materials.Id("snow")), Total(b, b.Materials.Id("snow")));
         Assert.Equal(Total(a, a.Materials.Id("water")), Total(b, b.Materials.Id("water")));
     }

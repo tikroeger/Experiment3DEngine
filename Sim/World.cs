@@ -86,6 +86,7 @@ public sealed partial class World
         var c = GetOrCreateChunk(ChunkOf(p));
         int i = LocalIndex(p);
         if (c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full) return;
+        if (mat != MaterialTable.Air && Materials[mat].Kind == MaterialKind.Gas) return; // gas lives in its own layer: AddGas
         if (mat == MaterialTable.Air || amt == 0)
         {
             mat = MaterialTable.Air;
@@ -180,6 +181,7 @@ public sealed partial class World
         _chunks.Clear();
         _thermalChunks = 0;
         _gasLayers = 0;
+        _extentChunks = -1;
     }
 
     internal void MarkChunkDirty(Int3 cc) => _dirty.Add(cc);
