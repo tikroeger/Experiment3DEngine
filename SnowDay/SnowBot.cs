@@ -35,7 +35,7 @@ public static class SnowBot
             int depth = game.World.GetFill(cell).Amt + game.World.GetFill(cell + Int3.Up).Amt;
             scoops += Math.Ceiling(depth * 1.2 / game.Dad.ShovelSize);
         }
-        return Math.Min(game.MaxEnergy, (scoops + 1) * SnowDayGame.ScoopEnergy);
+        return Math.Min(game.MaxEnergy, (scoops + 1) * game.ScoopCost);
     }
 
     /// <summary>Gives Dad a new order if he has nothing to do. Call once per tick before <see cref="SnowDayGame.Step"/>.</summary>
@@ -48,7 +48,7 @@ public static class SnowBot
         if (game.Resting && game.Sim.Tick % 30 != 0) return;
 
         var world = game.World;
-        bool tired = game.Energy < SnowDayGame.ScoopEnergy;
+        bool tired = game.Energy < game.ScoopCost;
         if (tired || (game.Resting && game.Energy < EnergyToFinish(game)))
         {
             // Out of breath: go back in and wait by the fire.
@@ -77,5 +77,19 @@ public static class SnowBot
             if (i > 1) game.Sim.OrderMove(dad, from);
             return;
         }
+    }
+
+    /// <summary>
+    /// Also puts salt and snow blower to use: a bag of salt on the way ahead as soon as Dad is
+    /// at the door, and the blower once the neighbours are up. Call after <see cref="Act"/>.
+    /// </summary>
+    public static void UseGadgets(SnowDayGame game)
+    {
+        if (game.Phase != Phase.Morning) return;
+        if (!game.UsingBlower && game.Fuel > 0 && game.Clock >= SnowDayGame.QuietUntil) game.UseBlower(true);
+        if (game.Salt == 0 || game.Salted.Count > 0) return;
+        var dad = game.Dad.Cell;
+        if (dad.X != SnowLevel.DoorX || dad.Z > SnowLevel.HouseZ0) return;
+        game.ThrowSalt(dad.X, dad.Z - SnowDayGame.SaltReach);
     }
 }
