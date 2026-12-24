@@ -9,10 +9,10 @@
     { "name": "police", "after": "2m" }
   ],
   "objectives": [
-    { "name": "get_in", "title": "Get into the museum" },
+    { "name": "get_in", "title": "Get in: Odile can pick the side door" },
     { "name": "get_key", "title": "Strongroom key: guards' desk, ground floor" },
     { "name": "get_crown", "title": "The Comet Crown: strongroom, upstairs" },
-    { "name": "get_out", "title": "Everybody back to the van, and drive off" },
+    { "name": "get_out", "title": "Everybody back to the van" },
     { "name": "opal", "title": "Tide Opal: Antiquities, downstairs", "required": false },
     { "name": "idol", "title": "Heron Idol: Portraits, upstairs", "required": false },
     { "name": "bust", "title": "Bronze Harbourmaster: Sculptures (heavy)", "required": false }

@@ -4,7 +4,7 @@ using Godot;
 /// <summary>Small signs over things that can be used: a padlock for what is locked, a star for what is worth something, else a dot.</summary>
 public partial class HeistMarks : Control
 {
-    public readonly List<(Camera3D Camera, Vector3 At, bool Locked, bool Possible, bool Precious)> Marks = new();
+    public readonly List<(Camera3D Camera, Vector3 At, bool Locked, bool Possible, bool Precious, bool First)> Marks = new();
 
     private static readonly Color Usable = new(0.75f, 0.95f, 1f, 0.95f), Not = new(0.75f, 0.60f, 0.58f, 0.75f), Gold = new(1f, 0.82f, 0.35f), Back = new(0.04f, 0.05f, 0.09f, 0.75f);
 
@@ -18,11 +18,17 @@ public partial class HeistMarks : Control
 
     public override void _Draw()
     {
-        foreach (var (camera, world, locked, possible, precious) in Marks)
+        foreach (var (camera, world, locked, possible, precious, first) in Marks)
         {
             if (camera.IsPositionBehind(world)) continue;
             var at = camera.UnprojectPosition(world);
             var color = precious && !locked ? Gold : possible ? Usable : Not;
+            if (first)
+            {
+                float beat = Time.GetTicksMsec() % 1400 / 1400f;
+                DrawArc(at, 12 + 16 * beat, 0, Mathf.Tau, 32, new Color(Gold, 1 - beat), 3, true);
+                color = Gold;
+            }
             DrawCircle(at, locked || precious ? 10 : 5.5f, Back, antialiased: true);
             if (locked)
             {

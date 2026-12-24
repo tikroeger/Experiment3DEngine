@@ -350,8 +350,8 @@ public class HeistTests
         var game = new HeistGame();
         var guard = game.Guards.First();
         Assert.True(RunUntil(game, () => game.World.Zones.Contains("guardroom", guard.Cell) && !guard.Moving, 120));
-        var target = new Int3(24, 1, 18);
-        Put(game, Odile(game), 24, 1, 24);
+        var target = new Int3(30, 1, 12); // through the door the guard left open
+        Put(game, Odile(game), 23, 1, 12);
         Assert.False(game.CanThrowTo(Odile(game), new Int3(15, 1, 12)), "through walls");
         Assert.True(game.OrderThrow(Odile(game), target));
         Assert.True(RunUntil(game, () => game.CoinsOf(Odile(game)).Count() == 1, 5));

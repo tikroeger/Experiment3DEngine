@@ -9,6 +9,8 @@ using Sim.Ai;
 // What the mouse points at, what a click there does, and the keys.
 public partial class HeistMain
 {
+    private static readonly Color WalkHere = new(0.45f, 1f, 0.65f), ThrowHere = new(1f, 0.85f, 0.35f);
+
     private Vector2 _mouse;
     private Vector3 _rayFrom, _rayAlong;
     private RayHit? _hover;
@@ -62,7 +64,7 @@ public partial class HeistMain
         _cursor.Visible = false;
         bool ground = goal != null && _pointed == null && _pointedAgent == null;
         _turns.PointAt(Turns && !_aiming && ground ? goal : null);
-        if (ground && (_aiming || !Turns)) ShowCursor(goal!.Value, _aiming ? new Color(1f, 0.85f, 0.35f, 0.6f) : new Color(0.4f, 1f, 0.6f, 0.5f));
+        if (ground && (_aiming || !Turns)) ShowCursor(goal!.Value, _aiming ? ThrowHere : WalkHere);
         ShowWhoHears(_aiming ? goal : null);
         _hud.Hint(idle ? "" : HintFor(goal), _mouse);
     }
@@ -80,9 +82,8 @@ public partial class HeistMain
     private void ShowCursor(Int3 cell, Color color)
     {
         _cursor.Visible = true;
-        _cursor.Scale = new Vector3(0.9f, 0.05f, 0.9f);
-        _cursor.Position = new Vector3(cell.X + 0.5f, Nav.FeetHeight(_world, cell) + 0.05f, cell.Z + 0.5f);
-        _cursorPaint.AlbedoColor = color;
+        _cursor.Position = new Vector3(cell.X + 0.5f, Nav.FeetHeight(_world, cell), cell.Z + 0.5f);
+        _cursor.Color = color;
     }
 
     /// <summary>The cell to stand in that the mouse points at.</summary>
@@ -276,11 +277,17 @@ public partial class HeistMain
             UpdateHover(); // for exactly where the click was, not where the mouse was a frame ago
             if (_hud.SheetShown)
             {
-                if (!_game.Over) _hud.CloseSheet();
+                if (!_game.Over) CloseSheet();
             }
             else if (button.ButtonIndex == MouseButton.Left) LeftClick();
             else RightClick();
         }
+    }
+
+    private void CloseSheet()
+    {
+        _hud.CloseSheet();
+        if (_game.Seconds < 1) _hud.Say("The side door by the van is locked, but Odile can pick it: press 3, then click the door.");
     }
 
     private void KeyPressed(InputEventKey key)
@@ -298,7 +305,7 @@ public partial class HeistMain
         if (_game.Over) return;
         if (_hud.SheetShown)
         {
-            if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P) _hud.CloseSheet();
+            if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P) CloseSheet();
             return;
         }
         switch (key.Keycode)
@@ -331,6 +338,9 @@ public partial class HeistMain
                 _coneMode = (_coneMode + 1) % 3;
                 _sight.Cones = _coneMode switch { 0 => ConeMode.Hovered, 1 => ConeMode.All, _ => ConeMode.None };
                 _hud.Say(_coneMode switch { 0 => "Showing what the nearest guard sees.", 1 => "Showing what every guard sees.", _ => "Not showing what guards see." });
+                break;
+            case Key.O:
+                _hud.GoalsOpen = !_hud.GoalsOpen;
                 break;
             case Key.B:
                 _highWalls = !_highWalls;

@@ -23,7 +23,7 @@ public partial class HeistMain : Node3D
     private static readonly Look NightLook = Look.Night with
     {
         Name = "heist",
-        AmbientEnergy = 0.42f, Saturation = 0.92f, Contrast = 1.14f, Weather = null,
+        AmbientEnergy = 0.55f, Saturation = 0.92f, Contrast = 1.06f, Weather = null,
         Fog = new FogLook(new Color(0.05f, 0.07f, 0.12f), Strength: 0.6f, Near: 8, Far: 45),
     };
 
@@ -43,8 +43,7 @@ public partial class HeistMain : Node3D
     private CanvasLayer _layer = null!;
     private HeistHud _hud = null!;
     private HeistMarks _marks = null!;
-    private MeshInstance3D _cursor = null!;
-    private StandardMaterial3D _cursorPaint = null!;
+    private GroundMarker _cursor = null!;
     private PopupMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
@@ -61,7 +60,7 @@ public partial class HeistMain : Node3D
         _look = LookRig.AddTo(this, NightLook);
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 22 };
         AddChild(_camera);
-        (_cursor, _cursorPaint) = SceneKit.Cursor();
+        _cursor = GroundMarker.Create(WalkHere, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
         AddChild(_cursor);
         _layer = new CanvasLayer();
         AddChild(_layer);
@@ -97,10 +96,12 @@ public partial class HeistMain : Node3D
         var sim = _game.Sim;
         _turns = TurnView.Create(sim, _view);
         _stage.AddChild(_turns);
-        _dark = FogView.Create(sim, new FogStyle { DarkCover = 0.56f, Dark = new Color(0.012f, 0.020f, 0.060f) });
+        _dark = FogView.Create(sim, new FogStyle { DarkCover = 0.46f, Dark = new Color(0.020f, 0.032f, 0.080f) });
         _stage.AddChild(_dark);
         _dark.Darkness = true;
-        _sight = SightView.Create(sim, _view);
+        // The usual pale yellow is lost on moonlit marble.
+        var sight = new SightStyle { Calm = new Color(1.0f, 0.74f, 0.22f), Suspicious = new Color(1.0f, 0.46f, 0.08f) };
+        _sight = SightView.Create(sim, _view, sight with { Cone = sight.Cone with { Fill = 0.34f } });
         _stage.AddChild(_sight);
         _sight.Cones = ConeMode.Hovered;
         _sight.Conceals = a => !IsShown(a);
@@ -110,6 +111,7 @@ public partial class HeistMain : Node3D
         _stage.AddChild(_heard);
 
         _hud = HeistHud.Create(_game);
+        _hud.Mouse = () => _mouse;
         _hud.Selected = _selected.Contains;
         _hud.Picked += Select;
         _layer.AddChild(_hud);
@@ -135,7 +137,7 @@ public partial class HeistMain : Node3D
         _otherFloor = _endShown = _aiming = false;
         _lastActive = null;
         ShowPeople();
-        _camera.Target = new Vector3(13, 1, 11);
+        _camera.Target = new Vector3(15, 1, 12);
     }
 
     /// <summary>One figure for every agent there is; done again after a load, which replaces the agents.</summary>
@@ -149,6 +151,9 @@ public partial class HeistMain : Node3D
             var view = AgentView.Create(agent, _game.MemberOf(agent) is { } who ? HeistProps.CrewColors[who.Index] : new Color(0.3f, 0.4f, 0.7f), _world, HeistProps.OutfitOf(_game, agent));
             _stage.AddChild(view);
             _people.Add(view);
+            // Only for the eye: guards go by the LightMap.
+            if (_game.MemberOf(agent) != null)
+                view.AddChild(new OmniLight3D { Position = new Vector3(0, 1.9f, 0.6f), OmniRange = 2.4f, LightEnergy = 0.55f, LightSpecular = 0, LightColor = new Color(0.75f, 0.85f, 1f) });
         }
     }
 
@@ -159,7 +164,7 @@ public partial class HeistMain : Node3D
         {
             if (crew && noise.Loudness > 2) _noise.Show(noise.Position, noise.Loudness, new Color(0.65f, 0.85f, 1f), 0.28);
         }
-        else if (noise.Kind == NoiseKind.Alarm) _noise.Show(noise.Position, noise.Loudness, new Color(1f, 0.35f, 0.28f), 0.45);
+        else if (noise.Kind == NoiseKind.Alarm) _noise.Show(noise.Position, noise.Loudness, new Color(1f, 0.35f, 0.28f), 0.4);
         else _noise.Show(noise.Position, noise.Loudness, noise.Loudness > 12 ? new Color(1f, 0.55f, 0.25f) : new Color(1f, 0.92f, 0.60f));
     }
 
@@ -289,7 +294,9 @@ public partial class HeistMain : Node3D
             var at = new Vector3(e.Cell.X, e.Cell.Y, e.Cell.Z) + (e.Placement != EntityPlacement.Face ? new Vector3(e.Size.X / 2f, 0, e.Size.Z / 2f)
                 : e.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
             float up = e.Placement == EntityPlacement.Face ? 0.9f : Math.Min(e.Size.Y, 2) + 0.35f;
-            _marks.Marks.Add((_camera, at + new Vector3(0, up, 0), e.IsLocked, offer.Action.Possible, HeistGame.IsLoot(e) || e.Get(HeistKeys.Shows).AsText.Length > 0));
+            // The way in is pointed out until somebody has opened something.
+            bool first = e.Get(HeistKeys.Name).AsText == "service_door" && e.IsLocked && _game.Story.Objectives["get_in"].State != Sim.Scenarios.ObjectiveState.Done;
+            _marks.Marks.Add((_camera, at + new Vector3(0, up, 0), e.IsLocked, offer.Action.Possible, HeistGame.IsLoot(e) || e.Get(HeistKeys.Shows).AsText.Length > 0, first));
         }
     }
 

@@ -134,7 +134,7 @@ public sealed partial class HeistGame
                 else if (list.Count == 0) list.Add(new($"Open the {what}", e, VerbNames.Open, "locked, and too strong to break: find the key"));
             }
             else if (!e.IsOpen) list.Add(new($"Open the {what}", e, VerbNames.Open));
-            else if (!broken) list.Add(new($"Close the {what}", e, VerbNames.Close, Note: e.Def.PassableWhenOpen ? "guards notice open doors" : "guards notice open cases"));
+            else if (!broken) list.Add(new($"Close the {what}", e, VerbNames.Close, Note: e.Def.PassableWhenOpen ? "guards notice open doors" : World.Entities.ContentsOf(e).Count > 0 ? "guards notice open cases" : "guards notice empty cases, open or shut"));
         }
         if (e.Def.Verb(VerbNames.Toggle) != null)
         {

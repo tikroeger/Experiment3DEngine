@@ -121,11 +121,11 @@ public partial class HeistMain
         await Frames(2);
     }
 
-    private async Task Click(Vector2 at)
+    private async Task Click(Vector2 at, MouseButton which = MouseButton.Left)
     {
         await Point(at);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
         await Frames(2);
     }
 
@@ -145,7 +145,7 @@ public partial class HeistMain
     }
 
     /// <summary>Looks for a thing with the mouse until it lights up, checks what the words beside the mouse offer, and clicks.</summary>
-    private async Task ClickThing(string name, string verb)
+    private async Task ClickThing(string name, string verb, MouseButton button = MouseButton.Left)
     {
         var thing = _game.Find(name);
         var outer = _world.Entities.Outermost(thing);
@@ -161,8 +161,8 @@ public partial class HeistMain
             if (_pointed != outer) continue;
             if (Offer(outer) is not var (who, action) || action.Verb != verb || !action.Possible)
                 throw new InvalidOperationException($"a click on {name} would {Offer(outer)?.Action.Label} ({Offer(outer)?.Action.WhyNot}), not {verb}");
-            await Click(spot);
-            if (who.Agent.InteractTarget == null && !who.Agent.Moving) await Frames(3);
+            await Click(spot, button);
+            if (button == MouseButton.Left && who.Agent.InteractTarget == null && !who.Agent.Moving) await Frames(3);
             return;
         }
         throw new InvalidOperationException($"the mouse cannot find {name}");
@@ -190,8 +190,25 @@ public partial class HeistMain
         await Shot("intro");
         await Click(new Vector2(800, 700));
         await Shot("start");
+        await Press(Key.H);
+        await Shot("help");
+        await Click(new Vector2(800, 500));
+
+        // Aim a coin and think better of it.
+        await Press(Key.T);
+        await Point(_camera.UnprojectPosition(new Vector3(9.5f, 1, 12.5f)));
+        await Shot("aiming");
+        await Press(Key.Escape);
+        if (_aiming || _game.CoinsOf(_game.Crew[0]).Count() != 3) throw new InvalidOperationException("Esc did not put the coin away");
+
+        // The door by way of the menu.
         await Press(Key.Key3);
-        await ClickThing("service_door", HeistVerbs.Pick);
+        await ClickThing("service_door", HeistVerbs.Pick, MouseButton.Right);
+        if (!_menu.Visible) throw new InvalidOperationException("a right click opened no menu");
+        await Shot("menu");
+        await Click(new Vector2(_menu.Position.X + 40, _menu.Position.Y + 16));
+        if (_game.Crew[2].Agent.InteractVerb != HeistVerbs.Pick) throw new InvalidOperationException("the menu gave no order");
+        await Until("Odile at the lock", () => !_game.Crew[2].Agent.Moving);
         await Shot("picking");
         await Until("the service door", () => !_game.Find("service_door").IsLocked);
         await Press(Key.Key1);
@@ -234,7 +251,7 @@ public partial class HeistMain
         await Frames(10);
         await Shot("won");
         if (_game.Result is not { Won: true }) throw new InvalidOperationException($"not won: {_game.Result}");
-        GD.Print($"played: {_game.Result}");
+        GD.Print($"played: {_game.Result}; {Engine.GetFramesPerSecond()} frames a second");
         await Press(Key.R);
         if (_game.Over || !_hud.SheetShown) throw new InvalidOperationException("R did not start again");
     }

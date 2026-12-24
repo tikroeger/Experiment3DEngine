@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using Sim;
@@ -17,7 +18,7 @@ public partial class HeistNoise : Node3D
     {
         Code = """
             shader_type spatial;
-            render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, fog_disabled, shadows_disabled;
+            render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
             uniform vec3 colour : source_color;
             uniform float reach;
             uniform float front;
@@ -27,10 +28,10 @@ public partial class HeistNoise : Node3D
             void fragment() {
                 float r = length(at) * reach;
                 float edge = front * reach;
-                float width = 0.10;
+                float width = 0.045;
                 float line = smoothstep(width + 0.05, width, abs(r - edge));
-                float wake = smoothstep(edge - 1.6, edge, r) * step(r, edge) * 0.35;
-                float limit = smoothstep(0.07, 0.03, abs(r - reach + 0.1)) * 0.5;
+                float wake = smoothstep(edge - 0.8, edge, r) * step(r, edge) * 0.10;
+                float limit = smoothstep(0.07, 0.03, abs(r - reach + 0.1)) * 0.2;
                 ALBEDO = colour;
                 ALPHA = clamp(line + wake + limit, 0.0, 1.0) * strength;
             }
@@ -51,7 +52,7 @@ public partial class HeistNoise : Node3D
             Position = new Vector3((float)at.X, Mathf.Floor((float)at.Y) + 0.08f, (float)at.Z), Scale = new Vector3((float)loudness, 1, (float)loudness),
         };
         AddChild(node);
-        var wave = new Wave { Node = node, Paint = paint, Life = 0.35 + loudness * 0.05 };
+        var wave = new Wave { Node = node, Paint = paint, Life = 0.4 + Math.Min(loudness, 12) * 0.03 };
         paint.SetShaderParameter("strength", (float)strength);
         node.SetMeta("strength", strength);
         _waves.Add(wave);
@@ -77,6 +78,6 @@ public partial class HeistNoise : Node3D
     {
         float t = (float)(wave.Age / wave.Life);
         wave.Paint.SetShaderParameter("front", Mathf.Sqrt(t));
-        wave.Paint.SetShaderParameter("strength", (1 - t * t) * (float)wave.Node.GetMeta("strength").AsDouble());
+        wave.Paint.SetShaderParameter("strength", (1 - t) * (1 - t) * (float)wave.Node.GetMeta("strength").AsDouble());
     }
 }

@@ -25,6 +25,7 @@ public partial class HeistHud : Control
     private AlarmBar _alarm = null!;
     private readonly List<CrewCard> _cards = new();
     private double _messageLeft;
+    private ulong _saidAt;
     private string _goalsText = "", _hintText = "";
 
     /// <summary>A card was clicked.</summary>
@@ -122,8 +123,13 @@ public partial class HeistHud : Control
     /// <summary>A line about what happened, shown for a while.</summary>
     public void Say(string text)
     {
-        _message.Text = text;
-        _messageLeft = 4 + text.Length * 0.045;
+        // Two things at once are both worth reading; more than two are not.
+        bool together = _message.Visible && Time.GetTicksMsec() - _saidAt < 600 && _message.Text != text;
+        _message.Text = together ? _message.Text.Split('\n')[^1] + "\n" + text : text;
+        _messageLeft = 4 + _message.Text.Length * 0.045;
+        _saidAt = Time.GetTicksMsec();
+        _message.Visible = !SheetShown;
+        _message.ResetSize();
     }
 
     /// <summary>Words beside the mouse: what a click there does. Empty for none. Bbcode.</summary>
@@ -168,6 +174,7 @@ public partial class HeistHud : Control
             + "Half past two at night. Upstairs in the strongroom lies the [b]Comet Crown[/b]. The key to the strongroom is in the guards' desk "
             + "on the ground floor. Get in, take the crown, and bring everybody back to the van and drive off before dawn.\n\n"
             + crew + "\n\n"
+            + $"{Tint(Gold, "The way in")} is the side door next to the van. It is locked: let Odile ({Key("3")}) pick it.\n"
             + $"{Tint(Gold, "Stay in the dark.")} Where it is dark a guard only sees you from two steps away. The coloured floor is what a guard sees.\n"
             + $"{Tint(Gold, "Listen.")} Guards hear steps and noises. Sneak past them ({Key("C")}), or throw a coin ({Key("T")}) to send them somewhere else.\n"
             + $"{Tint(Gold, "Leave no trace.")} Guards notice open doors, dark rooms and empty cases, and the alarm rises.\n"
@@ -184,6 +191,7 @@ public partial class HeistHud : Control
         + $"{Key("T")}  throw a coin: then click where it should land, or {Key("Esc")}\n"
         + $"{Key("Tab")}  look at the other floor      {Key("Space")}  back to whoever is chosen\n"
         + $"{Key("V")}  what guards see: the guard pointed at and the nearest, all, or none\n"
+        + $"{Key("O")}  all goals, or only the next one (or point at them)\n"
         + $"{Key("G")}  mark everything on this floor that can be used, not only what is near      {Key("B")}  walls up or down\n\n"
         + $"{Key("Enter")}  turn by turn: end this turn      {Key("Shift+Enter")}  end the turns of the whole crew\n\n"
         + $"{Key("W A S D")}  move the view      {Key("Q  E")}  turn it      {Key("Z  X")}  tilt it      {Key("Mouse wheel")}  nearer or farther\n"
@@ -221,9 +229,24 @@ public partial class HeistHud : Control
         foreach (var card in _cards) card.QueueRedraw();
     }
 
+    /// <summary>All goals on show, not only the next; pointing at them does the same for as long.</summary>
+    public bool GoalsOpen { get; set; }
+    /// <summary>Where the mouse is.</summary>
+    public Func<Vector2> Mouse { get; set; } = () => Vector2.Zero;
+
     private void UpdateGoals()
     {
         string text = "";
+        var all = _game.Story.Objectives.All;
+        if (!GoalsOpen && !_goalsBox.GetGlobalRect().HasPoint(Mouse()))
+        {
+            var goal = all.FirstOrDefault(o => o.Required && o.State != ObjectiveState.Done);
+            int extra = all.Count(o => !o.Required), got = all.Count(o => !o.Required && o.State == ObjectiveState.Done);
+            text = Tint(Gold, "• ") + (goal?.Title ?? "Drive off: click the van") + "\n"
+                + Tint(Dim, $"{all.Count(o => o.Required && o.State == ObjectiveState.Done)} of {all.Count(o => o.Required)} done, extras {got} of {extra}  (O: all)");
+            ShowGoals(text);
+            return;
+        }
         bool extras = false, next = false;
         foreach (var o in _game.Story.Objectives.All)
         {
@@ -238,8 +261,13 @@ public partial class HeistHud : Control
             next |= now;
             string line = o.Title;
             if (!o.Required && !done && _game.Story.FindEntity(o.Name) is { } thing && _game.World.Entities.CarrierOf(thing) is >= 0 and var id && id < _game.Crew.Count) line += $" - {_game.Crew[id].Name} has it";
-            text += (done ? Tint(Good, "+ " + line) : now ? Tint(Gold, "> ") + line : Tint(Dim, "- " + line)) + "\n";
+            text += (done ? Tint(Good, "✓ " + line) : now ? Tint(Gold, "• ") + line : Tint(Dim, "• " + line)) + "\n";
         }
+        ShowGoals(text);
+    }
+
+    private void ShowGoals(string text)
+    {
         if (text == _goalsText) return;
         _goalsText = text;
         _goals.Text = text.TrimEnd('\n');
@@ -304,7 +332,7 @@ public partial class HeistHud : Control
             DrawCircle(new Vector2(22, 23), 11, who.Caught ? Dim : color);
             DrawString(font, new Vector2(18, 29), $"{Index + 1}", fontSize: 15, modulate: new Color(0.05f, 0.06f, 0.1f));
             DrawString(font, new Vector2(40, 23), who.Name, fontSize: 18, modulate: ink);
-            DrawString(font, new Vector2(40, 38), who.Profile.Role, fontSize: 12, modulate: Dim);
+            DrawString(font, new Vector2(40, 38), $"{who.Profile.Role}  -  {who.Agent.MaxActionPoints} AP a turn", fontSize: 12, modulate: Dim);
             if (who.Caught)
             {
                 DrawString(font, new Vector2(14, 70), "CAUGHT", fontSize: 20, modulate: Bad);
@@ -325,7 +353,7 @@ public partial class HeistHud : Control
                 _ => who.Sneaking ? "sneaking" : who.Agent.Moving ? "walking" : "waiting",
             };
             DrawString(font, new Vector2(14, 87), $"{doing}  -  {Game.CoinsOf(who).Count()} coins", fontSize: 13, modulate: ink);
-            var things = Game.World.Entities.HeldBy(who.Agent).Where(e => e.Def.Name != HeistDefs.Coin).Select(HeistGame.Label).ToList();
+            var things = Game.World.Entities.HeldBy(who.Agent).Where(e => e.Def.Name != HeistDefs.Coin).OrderByDescending(HeistGame.IsLoot).Select(e => HeistGame.IsLoot(e) ? HeistGame.Label(e) : e.Def.Name.Replace('_', ' ')).ToList();
             DrawString(font, new Vector2(14, 107), things.Count == 0 ? $"slips free {(Game.SlipsLeft(who) switch { 0 => "no more", 1 => "once", _ => "twice" })}" : string.Join(", ", things),
                 HorizontalAlignment.Left, Size.X - 24, 13, things.Count == 0 ? Dim : Gold);
         }
