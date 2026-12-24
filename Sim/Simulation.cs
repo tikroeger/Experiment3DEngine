@@ -230,6 +230,7 @@ public sealed partial class Simulation
         Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
         WatchRolling();
+        WatchTraps();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
@@ -866,7 +867,8 @@ public sealed partial class Simulation
             return;
         }
 
-        bool open = Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent);
+        // (Or it has just learnt of a trap on its way.)
+        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent);
         if (agent.Path != path) return; // sent elsewhere by the game's terms for a door
         if (open)
         {

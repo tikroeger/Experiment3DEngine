@@ -159,7 +159,7 @@ public sealed partial class HazardSim
                 one.Type = r.ReadString();
                 one.By = r.ReadInt32();
                 one.Cause = r.ReadString();
-                Require(one.Thing > 0 && one.Type.Length > 0 && one.By >= -1);
+                Require(one.Thing >= 0 && one.Thing > 0 == one.Type.Length > 0 && one.By >= -1);
             }
             if (known) due.Add(one);
             else if (i < left) batch--;

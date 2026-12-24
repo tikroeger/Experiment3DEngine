@@ -83,7 +83,7 @@ public readonly record struct HazardEvent(Agent Agent, HazardKind Kind, HazardPh
 
     /// <summary>For <see cref="HazardKind.Impact"/>: what hit the agent; null if it broke or is gone since.</summary>
     public Entity? Thing { get; init; }
-    /// <summary>For <see cref="HazardKind.Impact"/>: the type of what hit the agent.</summary>
+    /// <summary>For <see cref="HazardKind.Impact"/>: the type of what hit the agent; null for blades and spikes, which are no thing (<see cref="Cause"/> then names the trap).</summary>
     public string? ThingType { get; init; }
     /// <summary>For <see cref="HazardKind.Impact"/>: who threw it or set it going, or null.</summary>
     public Agent? By { get; init; }
