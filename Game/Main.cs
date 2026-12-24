@@ -114,7 +114,7 @@ public partial class Main : Node3D
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
-            if (ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value)) continue;
+            if (ApplyWallArgument(arg, value) || ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value)) continue;
             if (arg.StartsWith("--shot=")) _shotPath = value;
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--edit") _mode = Mode.Edit;
@@ -158,6 +158,7 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        UpdateWalls(delta);
         UpdateCut();
         UpdateHover();
         UpdateAir(delta);
@@ -407,7 +408,7 @@ public partial class Main : Node3D
 
     /// <summary>
     /// In play mode the cut follows the leader: of the building they are in, everything from the
-    /// ceiling up is hidden and the walls are lowered. In edit mode it is a level set by hand,
+    /// ceiling up is hidden and the walls in front are lowered. In edit mode it is a level set by hand,
     /// for the whole world.
     /// </summary>
     private void UpdateCut()
@@ -473,7 +474,7 @@ public partial class Main : Node3D
             _hud.Text =
                 $"PLAY   {party}  {(_sim.Snowfall > 0 ? "Snowing  " : "")}{_status}\n" +
                 "Click ground: move selected · Right-click snow or sand: shovel it · Click character: select · Shift-click: add/remove\n" +
-                "1–3 select one · G select all · Space centre · N: snowfall on/off · V: indoor walls low/full\n" +
+                "1–3 select one · G select all · Space centre · N: snowfall on/off · V: indoor walls in front low/full\n" +
                 $"{PlayEntityHud()}\n" +
                 $"{PlayTurnHud()}\n" +
                 $"{camera}\n" +
