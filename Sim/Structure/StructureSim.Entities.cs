@@ -52,10 +52,14 @@ public sealed partial class StructureSim
         var work = new List<Entity>();
         AroundBlock(cell, work);
         work.AddRange(_world.Entities.At(cell));
-        Settle(work);
+        var unseated = new List<EntityUnseatedEvent>();
+        int resets = _resets;
+        _world.InOneGo(() => Settle(work, unseated));
+        Announce(unseated, resets);
     }
 
-    private void SettleEntitiesAfter(Piece gone)
+    /// <summary>Lets go of what a piece held that has just gone. Part of the same change; the caller tells of it afterwards (<see cref="Announce"/>).</summary>
+    private void SettleEntitiesAfter(Piece gone, List<EntityUnseatedEvent> unseated)
     {
         var store = _world.Entities;
         if (store.Count == 0) return;
@@ -84,7 +88,7 @@ public sealed partial class StructureSim
             }
             if (gone.Part == PiecePart.FaceY) work.AddRange(store.At(c));
         }
-        Settle(work);
+        Settle(work, unseated);
     }
 
     /// <summary>Everything mounted on a face that a block in the cell touches, and what stands on the block.</summary>
@@ -109,7 +113,7 @@ public sealed partial class StructureSim
         work.AddRange(store.At(c + Int3.Up));
     }
 
-    private void Settle(List<Entity> work)
+    private void Settle(List<Entity> work, List<EntityUnseatedEvent> unseated)
     {
         var store = _world.Entities;
         // In order of id, and each only once per round; what rested on a thing that went is added behind.
@@ -128,28 +132,39 @@ public sealed partial class StructureSim
                 if (e.Def.Carriable && store.PlaceInCells(e, cell))
                 {
                     var to = Fall(e, work, seen);
-                    Announce(e, to == null ? UnseatOutcome.Lost : UnseatOutcome.Dropped, from, to ?? from);
+                    Unseat(e, to == null ? UnseatOutcome.Lost : UnseatOutcome.Dropped, from, to ?? from);
                 }
                 else
                 {
                     store.Remove(e);
-                    Announce(e, UnseatOutcome.Removed, from, from);
+                    Unseat(e, UnseatOutcome.Removed, from, from);
                 }
             }
             else if (e.Placement == EntityPlacement.Cells)
             {
                 var from = e.Cell;
                 var to = Fall(e, work, seen);
-                if (to == null) Announce(e, UnseatOutcome.Lost, from, from);
-                else if (to != from) Announce(e, UnseatOutcome.Fell, from, to.Value);
+                if (to == null) Unseat(e, UnseatOutcome.Lost, from, from);
+                else if (to != from) Unseat(e, UnseatOutcome.Fell, from, to.Value);
             }
+        }
+
+        void Unseat(Entity e, UnseatOutcome outcome, Int3 from, Int3 to)
+        {
+            EntitiesUnseated++;
+            unseated.Add(new EntityUnseatedEvent(e, outcome, from, to));
         }
     }
 
-    private void Announce(Entity e, UnseatOutcome outcome, Int3 from, Int3 to)
+    /// <summary>Raises the events about what lost its hold, until a handler loads a file. False if one has, since <paramref name="resets"/>.</summary>
+    private bool Announce(List<EntityUnseatedEvent> unseated, int resets)
     {
-        EntitiesUnseated++;
-        EntityUnseated?.Invoke(new EntityUnseatedEvent(e, outcome, from, to));
+        foreach (var news in unseated)
+        {
+            if (_resets != resets) return false;
+            EntityUnseated?.Invoke(news);
+        }
+        return _resets == resets;
     }
 
     private static bool LiesBelow(Piece piece, int bottom) =>

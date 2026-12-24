@@ -55,7 +55,7 @@ public sealed class MaterialSim
         _world = world;
         _world.ChangedNow += Wake;
         // A door or window opened, shut, put in or taken out: what was held back may move now.
-        _world.Entities.BlockingChanged += Wake;
+        _world.Entities.BlockingChangedNow += Wake;
         _world.Reloaded += OnReloaded;
         _world.AttachState("materials", 2, SaveState, PrepareState);
     }

@@ -139,7 +139,7 @@ public sealed partial class World
     {
         LoadCount++;
         _held.Clear(); // about cells that are gone
-        _heldSet.Clear();
+        _heldCells.Clear();
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
             if (!prepared.ContainsKey(key)) _unclaimedState[key] = (version, bytes);
@@ -156,17 +156,20 @@ public sealed partial class World
     /// </summary>
     internal int LoadCount { get; private set; }
 
-    private enum CellEvent : byte { Changed, Temperature, Gas }
+    /// <summary>What can be held back: news about a cell, and news about an entity.</summary>
+    internal enum Event : byte { Changed, Temperature, Gas, Blocking, Added, Moved, State, Removed }
+
+    private readonly record struct News(Event What, Int3 Cell, Entity? Entity = null, string? Key = null);
 
     private int _holding;
     private bool _raisingHeld;
-    private readonly Queue<(CellEvent Event, Int3 Cell)> _held = new();
-    private readonly HashSet<(CellEvent Event, Int3 Cell)> _heldSet = new();
+    private readonly Queue<News> _held = new();
+    private readonly HashSet<(Event What, Int3 Cell)> _heldCells = new();
 
     /// <summary>
     /// Makes several changes that belong together, such as taking snow from one cell and putting
-    /// it into another. Cell events are held back until all of it is done, and then raised in
-    /// order, each cell once: a handler that saves, throws or loads finds a whole world. Inside
+    /// it into another. Events about cells and entities are held back until all of it is done, and
+    /// then raised in order, each cell once: a handler that saves, throws or loads finds a whole world. Inside
     /// another call, or a step of the world, they wait for the end of the outermost one. If
     /// <paramref name="changes"/> throws, the events about what it did change are still raised.
     /// Changes must not be made from <see cref="ChangedNow"/>.
@@ -196,52 +199,75 @@ public sealed partial class World
         {
             while (_held.TryDequeue(out var next))
             {
-                _heldSet.Remove(next);
-                try { Raise(next.Event, next.Cell); }
+                if (next.Entity == null) _heldCells.Remove((next.What, next.Cell));
+                try { Raise(next); }
                 catch (Exception e) { (errors ??= new()).Add(e); }
             }
         }
         finally { _raisingHeld = false; }
         if (errors == null) return;
         if (errors.Count == 1) ExceptionDispatchInfo.Throw(errors[0]);
-        throw new AggregateException("Handlers of a cell event failed", errors);
+        throw new AggregateException("Handlers of a change of the world failed", errors);
     }
 
-    /// <summary>Tells the engine about a changed cell, and the game too unless events are being held back. False if a handler loaded a file.</summary>
-    private bool Tell(CellEvent what, Int3 p)
+    /// <summary>Tells the engine about a cell, and the game too unless events are being held back. False if a handler loaded a file.</summary>
+    internal bool Tell(Event what, Int3 p)
     {
         (what switch
         {
-            CellEvent.Changed => ChangedNow,
-            CellEvent.Temperature => TemperatureChangedNow,
-            _ => GasChangedNow,
+            Event.Changed => ChangedNow,
+            Event.Temperature => TemperatureChangedNow,
+            Event.Gas => GasChangedNow,
+            _ => Entities.BlockingChangedNow,
         })?.Invoke(p);
-        if (_holding == 0) return Raise(what, p);
-        if (Handlers(what) != null && _heldSet.Add((what, p))) _held.Enqueue((what, p));
+        if (_holding == 0) return Raise(new News(what, p));
+        if (CellHandlers(what) != null && _heldCells.Add((what, p))) _held.Enqueue(new News(what, p));
         return true;
     }
 
-    private Action<Int3>? Handlers(CellEvent what) => what switch
+    /// <summary>As <see cref="Tell(Event, Int3)"/>, about an entity.</summary>
+    internal bool Tell(Event what, Entity e, string? key = null)
     {
-        CellEvent.Changed => Changed,
-        CellEvent.Temperature => TemperatureChanged,
-        _ => GasChanged,
+        Entities.Now?.Invoke(what, e, key);
+        var news = new News(what, default, e, key);
+        if (_holding == 0) return Raise(news);
+        if (Entities.Handlers(what) != null) _held.Enqueue(news);
+        return true;
+    }
+
+    private Action<Int3>? CellHandlers(Event what) => what switch
+    {
+        Event.Changed => Changed,
+        Event.Temperature => TemperatureChanged,
+        Event.Gas => GasChanged,
+        _ => Entities.BlockingHandlers,
     };
 
     /// <summary>
-    /// Raises an event about a cell. If a handler loads a file, those after it are not called:
-    /// the cell they would hear about is not there any more. False in that case.
+    /// Raises an event. If a handler loads a file, those after it are not called: the cell or
+    /// entity they would hear about is not there any more. False in that case.
     /// </summary>
-    private bool Raise(CellEvent what, Int3 p)
+    private bool Raise(in News news)
     {
-        if (Handlers(what) is not { } handlers) return true;
         int loads = LoadCount;
-        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        if (news.Entity == null)
         {
-            handler(p);
-            if (LoadCount != loads) break;
+            if (CellHandlers(news.What) is not { } handlers) return true;
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+            {
+                handler(news.Cell);
+                if (LoadCount != loads) return false;
+            }
+            return true;
         }
-        return LoadCount == loads;
+        if (Entities.Handlers(news.What) is not { } others) return true;
+        foreach (var handler in Delegate.EnumerateInvocationList(others))
+        {
+            if (handler is Action<Entity, string> state) state(news.Entity, news.Key!);
+            else ((Action<Entity>)handler)(news.Entity);
+            if (LoadCount != loads) return false;
+        }
+        return true;
     }
 
     /// <summary>

@@ -1,0 +1,186 @@
+using Sim;
+using static Sim.Tests.EntityTestWorld;
+
+namespace Sim.Tests;
+
+/// <summary>
+/// Whatever is done to entities is done completely before anybody hears of it: a handler of any
+/// event about it that saves, fails or loads a file finds nothing half placed, half removed or
+/// half fallen down.
+/// </summary>
+public class WholeEntityChangeTests
+{
+    private sealed class Bug : Exception { }
+
+    private static readonly Dictionary<string, Action<Simulation>> Changes = new()
+    {
+        ["move"] = sim => Assert.True(sim.Entities.PlaceInCells(Named(sim, "machine"), new(16, 1, 14))),
+        ["spawn"] = sim => sim.Entities.Spawn("altar", new(18, 1, 18)),
+        ["mount"] = sim => sim.Entities.SpawnOnFace("door", new(WallX, 1, DoorZ), Axis.X),
+        ["remove"] = sim => Assert.True(sim.Entities.Remove(Named(sim, "chest"))),
+        ["unplace"] = sim => sim.Entities.Unplace(Named(sim, "machine")),
+        ["give"] = sim => Assert.True(sim.Entities.GiveTo(sim.Agents[0], Named(sim, "painting"))),
+        ["store"] = sim => Assert.True(sim.Entities.PutInto(Named(sim, "chest"), Named(sim, "coin"))),
+        ["state"] = sim => Named(sim, "window").Set(StateKeys.Open, true),
+        ["switch"] = sim => Named(sim, "stove").Set(StateKeys.On, true),
+        ["break"] = sim => Assert.True(sim.Structure.Break(Piece.Face(new(WallX, 2, 12), Axis.X))),
+        ["fall"] = sim => sim.Structure.Remove(Piece.Block(new(14, 1, 3))),
+        ["leave"] = sim => Assert.True(sim.Despawn(sim.Agents[0])),
+        ["leave with all"] = sim => Assert.True(sim.Despawn(sim.Agents[0], CarriedThings.Remove)),
+    };
+
+    public static TheoryData<string> Names()
+    {
+        var data = new TheoryData<string>();
+        foreach (string name in Changes.Keys) data.Add(name);
+        return data;
+    }
+
+    private static Entity Named(Simulation sim, string name) => sim.Entities.All.First(e => e.Def.Name == name);
+
+    private static Simulation Game()
+    {
+        var w = Walled();
+        ushort brick = w.Materials.Id("brick");
+        w.SetFace(new(WallX, 1, 9), Axis.X, 0);
+        w.SetSolid(new(14, 1, 3), brick);
+        var sim = NewSim(w);
+        var store = sim.Entities;
+        store.Spawn("machine", new(13, 1, 13));
+        var chest = store.Spawn("chest", new(3, 1, 3))!;
+        var bag = store.Create("bag");
+        Assert.True(store.PutInto(bag, store.Create("coin")));
+        Assert.True(store.PutInto(chest, bag));
+        store.Spawn("coin", new(5, 1, 5));
+        store.SpawnOnFace("window", new(WallX, 1, 9), Axis.X);
+        store.Spawn("stove", new(20, 1, 20));
+        // On one wall piece: a painting that can be carried and a lamp that cannot, back to back.
+        store.SpawnOnFace("painting", new(WallX, 2, 12), Axis.X, FaceSide.Positive);
+        store.SpawnOnFace("lamp", new(WallX, 2, 12), Axis.X, FaceSide.Negative);
+        // On a block: an altar with a coin on it.
+        store.Spawn("altar", new(14, 2, 3));
+        store.Spawn("coin", new(14, 3, 3));
+        var agent = sim.Spawn("porter", new(7, 1, 7));
+        agent.CarryCapacity = 100;
+        Assert.True(store.GiveTo(agent, store.Create("anvil")));
+        Assert.True(store.GiveTo(agent, store.Create("bag")));
+        return sim;
+    }
+
+    private static void Listen(Simulation sim, Action heard)
+    {
+        var store = sim.Entities;
+        store.Added += _ => heard();
+        store.Moved += _ => heard();
+        store.Removed += _ => heard();
+        store.StateChanged += (_, _) => heard();
+        store.BlockingChanged += _ => heard();
+        sim.World.Changed += _ => heard();
+        sim.Structure.EntityUnseated += _ => heard();
+    }
+
+    private static byte[] Saved(World w)
+    {
+        using var ms = new MemoryStream();
+        WorldSerializer.Save(w, ms);
+        return ms.ToArray();
+    }
+
+    /// <summary>What the change leaves behind undisturbed, and how many events tell of it.</summary>
+    private static (string Entities, long Unseated, int Events) Plain(string name)
+    {
+        var sim = Game();
+        int events = 0;
+        Listen(sim, () => events++);
+        Changes[name](sim);
+        Assert.True(events > 0);
+        return (Describe(sim.World), sim.Structure.EntitiesUnseated, events);
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void ASaveInAnyEventHoldsAllOfIt(string name)
+    {
+        var plain = Plain(name);
+        var sim = Game();
+        int events = 0;
+        Listen(sim, () =>
+        {
+            events++;
+            Assert.Equal(plain.Entities, Describe(sim.World));
+            var loaded = NewSim(SaveAndLoad(sim.World));
+            Assert.Equal(plain.Entities, Describe(loaded.World));
+            Assert.Equal(plain.Unseated, loaded.Structure.EntitiesUnseated);
+        });
+        Changes[name](sim);
+        Assert.Equal(plain.Events, events);
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void AHandlerThatFailsCostsNothing(string name)
+    {
+        var plain = Plain(name);
+        for (int k = 0; k < plain.Events; k++)
+        {
+            var sim = Game();
+            int events = 0;
+            Listen(sim, () => { if (events++ == k) throw new Bug(); });
+            Assert.Throws<Bug>(() => Changes[name](sim));
+            Assert.Equal(plain.Entities, Describe(sim.World));
+            Assert.Equal(plain.Unseated, sim.Structure.EntitiesUnseated);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void AFileLoadedInAnyEventIsLeftAsItIs(string name)
+    {
+        var other = Game();
+        for (int i = 0; i < 20; i++) other.Step();
+        Assert.True(other.Entities.Remove(Named(other, "machine")));
+        _ = other.Structure;
+        byte[] file = Saved(other.World);
+        int events = Plain(name).Events;
+        for (int k = 0; k < events; k++)
+        {
+            var sim = Game();
+            int heard = 0;
+            Listen(sim, () => { if (heard++ == k) WorldSerializer.LoadInto(sim.World, new MemoryStream(file)); });
+            Changes[name](sim);
+            Assert.True(file.AsSpan().SequenceEqual(Saved(sim.World)), $"{name}: loaded in event {k} of {events}");
+        }
+    }
+
+    [Fact]
+    public void OfThingsRemovedTogetherTheContentsAreToldFirstAndAllAreGone()
+    {
+        var sim = Game();
+        var gone = new List<string>();
+        sim.Entities.Removed += e =>
+        {
+            gone.Add(e.Def.Name);
+            Assert.False(e.Alive);
+            Assert.DoesNotContain(sim.Entities.All, x => x.Def.Name == "chest");
+        };
+        sim.Entities.Remove(Named(sim, "chest"));
+        Assert.Equal(new[] { "coin", "bag", "chest" }, gone);
+    }
+
+    [Fact]
+    public void ALampRemovedInAHandlerIsOutAtOnce()
+    {
+        var sim = Game();
+        sim.Lights.Ambient = 0;
+        var cell = new Int3(WallX - 1, 2, 12);
+        Assert.True(sim.Lights.LightAt(cell) > 0);
+        sim.Entities.Moved += e =>
+        {
+            if (e.Def.Name != "machine") return;
+            sim.Entities.Remove(Named(sim, "lamp"));
+            Assert.Equal(0, sim.Lights.LightAt(cell)); // the engine's own books do not wait
+        };
+        Changes["move"](sim);
+        Assert.DoesNotContain(sim.Entities.All, x => x.Def.Name == "lamp");
+    }
+}
