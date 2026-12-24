@@ -278,7 +278,7 @@ public sealed partial class FireSim
                 _shown.RemoveAt(at);
                 _lightIds.RemoveAt(at);
             }
-            else ids.Add(map.AddLight(light.Cell, light.Radius, light.Intensity));
+            else ids.Add(map.AddLamp(light.Cell, light.Radius, light.Intensity));
         }
         foreach (int id in _lightIds) map.RemoveLight(id);
         _lightIds.Clear();

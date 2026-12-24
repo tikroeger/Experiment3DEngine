@@ -16,9 +16,10 @@ public sealed partial class Simulation
     /// The light levels of the world, made at first use: by the game asking for it, or by
     /// the first lamp (an entity whose type has a <see cref="EntityDef.LightRadius"/>) placed
     /// in the world. Lamps keep their lights in it by themselves; a game can add its own
-    /// (<see cref="LightMap.AddLight"/>), which like <see cref="LightMap.Ambient"/> are its
-    /// to set up again after loading. Ambient starts at 255, full daylight everywhere, so
-    /// lamps make no difference until the game turns it down for night or for a cellar.
+    /// (<see cref="LightMap.AddLight"/>), which are saved with the world under the same ids,
+    /// as is <see cref="LightMap.Ambient"/>. Ambient starts at 255, full daylight everywhere,
+    /// so lamps make no difference until the game turns it down for night or for a cellar;
+    /// a file without lights in it goes back to that.
     /// NPCs see by this map unless <see cref="Ai.NpcDirector.Light"/> is given another.
     /// </summary>
     public LightMap Lights
@@ -27,16 +28,31 @@ public sealed partial class Simulation
         {
             if (_lights == null)
             {
-                _lights = new LightMap(World, 255);
+                CreateLights();
                 foreach (var e in World.Entities.All) RefreshEffects(e);
                 Fire.SyncLights();
             }
-            return _lights;
+            return _lights!;
         }
     }
 
     /// <summary><see cref="Lights"/> if it exists yet, without making it.</summary>
     public LightMap? LightsIfAny => _lights;
+
+    private const string LightStateKey = "lights";
+    private const int LightStateVersion = 1;
+    private static readonly LightMap.Saved NoLights = new(255, 1, new());
+
+    private void CreateLights()
+    {
+        var map = _lights = new LightMap(World, NoLights.Ambient);
+        World.Reloaded += () => map.Restore(NoLights);
+        World.AttachState(LightStateKey, LightStateVersion, map.Save, (r, _) =>
+        {
+            var saved = LightMap.Read(r);
+            return () => map.Restore(saved);
+        });
+    }
 
     private void WatchEntityEffects()
     {
@@ -76,7 +92,7 @@ public sealed partial class Simulation
         // A lamp in the world, lit or not, is what brings the light map into being.
         if (e.Def.LightRadius > 0 && _lights == null)
         {
-            _lights = new LightMap(World, 255);
+            CreateLights();
             Fire.SyncLights();
         }
         if (e.Get(StateKeys.On).Kind != EntityValueKind.None && !e.IsOn) return;
@@ -89,7 +105,7 @@ public sealed partial class Simulation
             gas = mat;
         int light = 0;
         if (e.Def.LightRadius > 0)
-            light = _lights!.AddLight(cell, Math.Min(e.Def.LightRadius, LightMap.MaxRadius), e.Def.LightIntensity);
+            light = _lights!.AddLamp(cell, Math.Min(e.Def.LightRadius, LightMap.MaxRadius), e.Def.LightIntensity);
         if (heat == null && gas == MaterialTable.Air && light == 0) return;
         _effects[e.Id] = (cell, heat, gas, gas == MaterialTable.Air ? 0 : e.Def.GasPerStep, light);
         Resolve(cell, heat, gas);
