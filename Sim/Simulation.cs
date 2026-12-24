@@ -441,10 +441,10 @@ public sealed partial class Simulation
 
         if (chosen is { } kept)
         {
-            int r = Math.Abs(kept.X - from.X) + Math.Abs(kept.Z - from.Z);
+            long r = Math.Abs((long)kept.X - from.X) + Math.Abs((long)kept.Z - from.Z); // (it may come from a damaged file)
             foreach (var (sx, sz) in stackalloc[] { (dz, dx), (-dz, -dx), (dx, dz) })
                 if (r >= 1 && r <= reach && kept.X == from.X + sx * r && kept.Z == from.Z + sz * r
-                    && Landing(from, sx, sz, r) is { } column && In(column) is { } still)
+                    && Landing(from, sx, sz, (int)r) is { } column && In(column) is { } still)
                     return still;
         }
 

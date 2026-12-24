@@ -61,16 +61,15 @@ public class ScenarioTimingTests(ITestOutputHelper output)
         for (int i = 0; i < 200; i++) sc.Step(true);
 
         const int steps = 100_000;
-        long allocated = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
         for (int i = 0; i < steps; i++) sc.Step(true);
         double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency / steps;
-        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.Equal(steps + 200, sc.Clock.Ticks);
+        long allocated = Allocations.Of(() => { for (int i = 0; i < steps; i++) sc.Step(true); });
 
         output.WriteLine($"idle step, {Triggers} triggers, {Zones} zones, {Agents} agents: {ms * 1000:0.000} µs, {allocated} bytes allocated");
         Assert.Equal(0, allocated);
         Assert.True(ms < 0.01, $"{ms} ms per idle step");
-        Assert.Equal(steps + 200, sc.Clock.Ticks);
         _ = sim;
     }
 
