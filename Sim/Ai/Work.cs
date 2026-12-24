@@ -20,11 +20,10 @@ internal enum WorkKind : byte
 {
     None,
     Shovel,
-    // EXTENSION POINT (entities): Interact — "use this entity with this verb" (open a door,
-    // pull a lever, pick something up), wrapping Simulation.OrderInteract as Shovel wraps
-    // OrderShovel. It belongs here, next to Shovel: one more kind, the entity's id and the
-    // verb as its target (saved with the brain), NpcBrain.Interact(entity, verb) returning a
-    // WorkStatus exactly as Shovel does, carried out in ExecuteWork and stopped in Stop.
+    Interact,
+    // A further kind of job goes here, with its target among the brain's work fields (saved
+    // in NpcState.cs), a method like Shovel and Interact returning a WorkStatus, and a case
+    // in ExecuteWork.
 }
 
 // Work as something a brain does. A behaviour asks through the brain — brain.Shovel(cell) —
@@ -38,6 +37,8 @@ public sealed partial class NpcBrain
     private bool _workStarted, _workProgress, _workFailed;
     internal bool WorkPending;
     private long _workFailedAt;
+    private Entity? _workEntity, _workWith;
+    private string _workVerb = "";
 
     /// <summary>The cell this brain has its agent working on (or heading for, or waiting to), if any.</summary>
     public Int3? WorkTarget => _work == WorkKind.None ? null : _workCell;
@@ -119,6 +120,93 @@ public sealed partial class NpcBrain
         return WorkStatus.Pending;
     }
 
+    /// <summary>The entity this brain has its agent doing something to (or heading for, or waiting to), if any.</summary>
+    public Entity? InteractTarget => _work == WorkKind.Interact ? _workEntity : null;
+
+    /// <summary>
+    /// Asks to do something to an entity — open a door, pull a lever, take a thing — and says
+    /// how that is going; called at every think like <see cref="Shovel"/>. The agent walks to
+    /// the nearest spot within reach and spends the verb's time (<see cref="Simulation.OrderInteract"/>);
+    /// the path search is rationed like any other in real time, and in turn-based mode the
+    /// order is given at once on the NPC's own turn.
+    ///
+    /// <see cref="WorkStatus.Done"/> is reported once, when the verb has been carried out; the
+    /// job is over then, and asking again asks for it again — so a behaviour looks at the
+    /// entity (is the door open?) before it asks. <see cref="WorkStatus.Failed"/> means the
+    /// entity is gone or has no such verb, cannot be reached, or refused (locked, already so).
+    /// </summary>
+    public WorkStatus Interact(Entity target, string verb, Entity? with = null)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(verb);
+        var agent = Agent;
+        if (_work != WorkKind.Interact || _workEntity != target || _workVerb != verb || _workWith != with)
+        {
+            Stop();
+            _work = WorkKind.Interact;
+            _workEntity = target;
+            _workVerb = verb;
+            _workWith = with;
+        }
+        else if (_moveGoal != null || _besideTarget != null)
+        {
+            CancelMove();
+            _besideTarget = null;
+        }
+
+        if (agent.InteractTarget == target && agent.InteractVerb == verb) return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+
+        if (_workStarted)
+        {
+            // The order is over: either the verb was carried out, or it came to nothing.
+            if (_workProgress)
+            {
+                CancelWork();
+                return WorkStatus.Done;
+            }
+            _workStarted = false;
+            _workFailed = true;
+            _workFailedAt = Director.Clock;
+        }
+        if (!target.Alive || target.Def.Verb(verb) == null) return WorkStatus.Failed;
+
+        bool turns = Sim.Mode == TimeMode.TurnBased;
+        if (_workFailed)
+        {
+            if (!turns && Director.Clock - _workFailedAt < NpcDirector.RetryTicks) return WorkStatus.Failed;
+            _workFailed = false;
+        }
+        if (turns)
+        {
+            if (Sim.ActiveAgent != agent) return WorkStatus.Pending;
+            Director.PathSearches++;
+            if (Sim.OrderInteract(agent, target, verb, with))
+            {
+                _workStarted = true;
+                _workProgress = false;
+                return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+            }
+            return agent.ActionPoints < agent.MaxActionPoints ? WorkStatus.Pending : WorkStatus.Failed;
+        }
+        if (!WorkPending)
+        {
+            WorkPending = true;
+            Director.QueueMove(this);
+        }
+        return WorkStatus.Pending;
+    }
+
+    /// <summary>This brain's agent carried out a verb: if that was the job, it is done.</summary>
+    internal void NoteInteracted(Entity target, string verb)
+    {
+        if (_work == WorkKind.Interact && _workStarted && _workEntity == target && _workVerb == verb) _workProgress = true;
+    }
+
+    internal void EntityGone(Entity entity)
+    {
+        if (_work == WorkKind.Interact && (_workEntity == entity || _workWith == entity)) CancelWork();
+    }
+
     /// <summary>Does a cell hold snow, sand or the like — something <see cref="Shovel"/> could move?</summary>
     public bool HoldsLooseFill(Int3 cell)
     {
@@ -144,7 +232,18 @@ public sealed partial class NpcBrain
                     _workFailedAt = Director.Clock;
                 }
                 break;
-            // EXTENSION POINT (entities): case WorkKind.Interact — order the interaction here.
+            case WorkKind.Interact:
+                if (_workEntity is { Alive: true } entity && Sim.OrderInteract(Agent, entity, _workVerb, _workWith is { Alive: true } ? _workWith : null))
+                {
+                    _workStarted = true;
+                    _workProgress = false;
+                }
+                else
+                {
+                    _workFailed = true;
+                    _workFailedAt = Director.Clock;
+                }
+                break;
         }
     }
 
@@ -159,6 +258,8 @@ public sealed partial class NpcBrain
     {
         _work = WorkKind.None;
         _workCell = default;
+        _workEntity = _workWith = null;
+        _workVerb = "";
         WorkPending = false;
         _workStarted = _workProgress = _workFailed = false;
         _workFailedAt = 0;

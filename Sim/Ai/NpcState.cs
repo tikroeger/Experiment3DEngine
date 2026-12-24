@@ -164,6 +164,8 @@ public sealed partial class NpcDirector
         public Int3 WorkCell;
         public bool WorkPending, WorkStarted, WorkProgress, WorkFailed;
         public long WorkFailedAt;
+        public int WorkEntity = -1, WorkWith = -1;
+        public string WorkVerb = "";
         public List<string> Noticed = new();
         public int Agent;
         public string Archetype = "";
@@ -376,6 +378,9 @@ public sealed partial class NpcDirector
                 w.Write(b.WorkProgress);
                 w.Write(b.WorkFailed);
                 w.Write(b.WorkFailedAt);
+                w.Write(b.WorkEntity);
+                w.Write(b.WorkVerb);
+                w.Write(b.WorkWith);
                 w.Write(b.Noticed.Count);
                 foreach (string name in b.Noticed) w.Write(name);
             }
@@ -566,13 +571,20 @@ public sealed partial class NpcDirector
                 b.Parameters = ParameterData.Read(r);
                 b.GaitSet = ReadFlag(r, "gait set");
                 b.Work = r.ReadByte();
-                if (b.Work > (byte)WorkKind.Shovel) throw Bad($"kind of work {b.Work}");
+                if (b.Work > (byte)WorkKind.Interact) throw Bad($"kind of work {b.Work}");
                 b.WorkCell = ReadCell(r);
                 b.WorkPending = ReadFlag(r, "work pending");
                 b.WorkStarted = ReadFlag(r, "work started");
                 b.WorkProgress = ReadFlag(r, "work progress");
                 b.WorkFailed = ReadFlag(r, "work failed");
                 b.WorkFailedAt = r.ReadInt64();
+                b.WorkEntity = r.ReadInt32();
+                b.WorkVerb = r.ReadString();
+                b.WorkWith = r.ReadInt32();
+                if (b.Work == (byte)WorkKind.Interact
+                        ? b.WorkEntity < 0 || b.WorkWith < -1 || b.WorkCell != default
+                        : b.WorkEntity != -1 || b.WorkWith != -1 || b.WorkVerb.Length != 0)
+                    throw Bad("a job on an entity that does not fit its kind");
                 if (b.Work == 0 && (b.WorkPending || b.WorkStarted || b.WorkProgress || b.WorkFailed || b.WorkFailedAt != 0 || b.WorkCell != default))
                     throw Bad("the state of a job without a job");
                 if (b.WorkPending && b.MovePending) throw Bad("a walk and a job asked for at once");
@@ -739,6 +751,9 @@ public sealed partial class NpcBrain
             WorkProgress = _workProgress,
             WorkFailed = _workFailed,
             WorkFailedAt = _workFailedAt,
+            WorkEntity = _workEntity?.Id ?? -1,
+            WorkVerb = _workVerb,
+            WorkWith = _workWith?.Id ?? -1,
             Noticed = NoticedNames(),
         };
         var own = _parameters;
@@ -779,6 +794,10 @@ public sealed partial class NpcBrain
         _workProgress = d.WorkProgress;
         _workFailed = d.WorkFailed;
         _workFailedAt = d.WorkFailedAt;
+        _workVerb = d.WorkVerb;
+        _workEntity = d.WorkEntity >= 0 ? World.Entities.Get(d.WorkEntity) : null;
+        _workWith = d.WorkWith >= 0 ? World.Entities.Get(d.WorkWith) : null;
+        if (_work == WorkKind.Interact && _workEntity == null) CancelWork(); // the thing is not in this world
         RestoreNoticed(d.Noticed);
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;

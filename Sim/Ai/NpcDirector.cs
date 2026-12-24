@@ -28,6 +28,7 @@ public sealed partial class NpcDirector
     private readonly List<NpcBrain> _visit = new();
     private readonly List<Int3> _lastCell = new();
     private ulong _random;
+    private readonly ulong _seedState;
 
     private TimeMode _mode;
     // Counts turn starts, so a turn is known as new even when the same agent acts again in a
@@ -44,6 +45,18 @@ public sealed partial class NpcDirector
         _mode = sim.Mode;
         sim.World.AttachState(StateKey, BlockVersion, SaveState, PrepareState);
         sim.TurnStarted += _ => _turnSerial++;
+        _seedState = _random;
+        sim.World.Reloaded += OnWorldReloaded;
+        sim.Interacted += (agent, target, verb) =>
+        {
+            foreach (var brain in _brains)
+                if (brain.Agent == agent) brain.NoteInteracted(target, verb);
+        };
+        // A job on a thing ends with the thing, as the agent's own order does.
+        sim.World.Entities.Removed += entity =>
+        {
+            foreach (var brain in _brains) brain.EntityGone(entity);
+        };
         sim.Scooped += (agent, _) =>
         {
             foreach (var brain in _brains)
@@ -52,6 +65,32 @@ public sealed partial class NpcDirector
     }
 
     public Simulation Sim { get; }
+
+    /// <summary>
+    /// A file has replaced the world. A file says completely what state the world is in, so
+    /// whatever was going on here belongs to the game that is gone: the director goes back to
+    /// how <see cref="Simulation.EnableNpcs"/> made it — no brains, clock at 0, the random
+    /// state of its seed, nothing waiting to be heard or resolved, no gaits — and the file's
+    /// "npcs" block, if it has one, is then put in place over that. What the game set up
+    /// stays: registered archetypes, light, sound settings and budgets.
+    /// </summary>
+    private void OnWorldReloaded()
+    {
+        foreach (var brain in _brains) brain.Removed = true;
+        _brains.Clear();
+        _moves.Clear();
+        _noises.Clear();
+        _lastCell.Clear();
+        _gaits.Clear();
+        _loaded = null;
+        Clock = 0;
+        _random = _seedState;
+        PathSearches = SoundSearches = NoisesDropped = 0;
+        _mode = Sim.Mode;
+        _turnSeen = -1;
+        _turnThinks = 0;
+        _turnEnded = false;
+    }
 
     private LightMap? _light;
 
