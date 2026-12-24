@@ -51,7 +51,8 @@ public class NpcSaveTests
     {
         public required Simulation Sim;
         public required NpcDirector Npcs;
-        public required NpcArchetype Rounds, Stroller;
+        public required NpcArchetype Rounds, Stroller, Worker;
+        public int Used;
         public int Guards;
         public World World => Sim.World;
     }
@@ -67,13 +68,22 @@ public class NpcSaveTests
             for (int y = 1; y <= 3; y++)
             for (int z = 0; z < Size; z++)
                 if (!((z == 10 || z == 36) && y < 3)) w.SetFace(new(24, y, z), Axis.X, brick);
+            // A machine whose nearest side, seen from the worker, is a closed cupboard.
+            w.SetSolidBox(Machine, Machine + Int3.Up, w.Materials.Id("stone"));
+            for (int y = 1; y <= 3; y++)
+            {
+                w.SetFace(new(Machine.X, y, Machine.Z + 1), Axis.X, brick);
+                w.SetFace(new(Machine.X + 1, y, Machine.Z + 1), Axis.X, brick);
+                w.SetFace(new(Machine.X, y, Machine.Z + 2), Axis.Z, brick);
+            }
         }
         var sim = new Simulation(w);
         var npcs = sim.EnableNpcs(seed);
         npcs.Light = new LightMap(w, 60);
         npcs.Light.AddLight(new Int3(12, 3, 12), 10, 220);
 
-        var scene = new Scene
+        Scene scene = null!;
+        scene = new Scene
         {
             Sim = sim,
             Npcs = npcs,
@@ -92,6 +102,16 @@ public class NpcSaveTests
                 Name = "stroller",
                 Behaviours = new Behaviour[] { new Wander { Centre = new(34, 1, 30), Radius = 8, PauseMin = 0.1, PauseMax = 1.5 }, new Investigate(), new Pursue() },
             }),
+            Worker = npcs.Register(new NpcArchetype
+            {
+                Name = "worker",
+                Senses = new SenseConfig { ViewRange = 3 },
+                Behaviours = new Behaviour[]
+                {
+                    new Idle { Post = new Int3(44, 1, 30) },
+                    new GoToAndInteract { Target = b => b.Director.Clock % 900 < 500 ? Machine : null, Interact = (_, _) => scene.Used++ },
+                },
+            }),
         };
         if (!populate) return scene;
 
@@ -107,8 +127,11 @@ public class NpcSaveTests
         Npc("g0", new(4, 1, 4), scene.Rounds);
         Npc("g1", new(20, 1, 20), scene.Rounds);
         for (int i = 0; i < 5; i++) Npc($"w{i}", new(30 + i * 2, 1, 30), scene.Stroller);
+        Npc("worker", new(Machine.X, 1, Machine.Z + 4), scene.Worker);
         return scene;
     }
+
+    private static readonly Int3 Machine = new(44, 1, 42);
 
     private static readonly Int3[] Route = { new(30, 1, 12), new(12, 1, 12), new(40, 1, 40), new(6, 1, 30) };
 
@@ -141,6 +164,7 @@ public class NpcSaveTests
 
     [Theory]
     [InlineData(1, 300)]
+    [InlineData(25, 200)]    // early on, while the worker is finding its way round its machine
     [InlineData(133, 900)]
     [InlineData(702, 700)]   // noise heard, investigations under way
     [InlineData(1000, 800)]
@@ -289,14 +313,23 @@ public class NpcSaveTests
         Assert.Equal(Relation.Hostile, other.Factions.Get(Factions.Player, town)); // the default
     }
 
-    [Fact]
-    public void AnNpcBlockWrittenWithTheFactionsInsideStillLoads()
+    /// <summary>
+    /// The layouts the "npcs" block has had: 1 and 2 with the factions inside, a short-lived
+    /// 2 without them (and the body of 1), and 3, today's.
+    /// </summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void AnNpcBlockInAnyEarlierLayoutStillLoads(byte layout, bool bare)
     {
         var first = Build(populate: true);
         Run(first, 0, 600, null);
-        first.Npcs.WriteVersion1 = true;
+        first.Npcs.WriteVersion = layout;
+        first.Npcs.WriteBare = bare;
         byte[] old = Saved(first.World);
-        first.Npcs.WriteVersion1 = false;
+        first.Npcs.WriteVersion = 3;
+        first.Npcs.WriteBare = false;
         Assert.NotEqual(old, Saved(first.World));
 
         var resumed = Build(populate: false);
@@ -304,11 +337,18 @@ public class NpcSaveTests
         Assert.True(resumed.Sim.Factions.AreHostile(first.Guards, Factions.Player));
         Assert.Equal(first.Npcs.Brains.Count, resumed.Npcs.Brains.Count);
         Assert.Equal(first.Npcs.RandomState, resumed.Npcs.RandomState);
-        // Saved again it is in today's layout, and the two games go on alike.
-        Assert.Equal(Saved(first.World), Saved(resumed.World));
+        for (int i = 0; i < first.Npcs.Brains.Count; i++)
+        {
+            Assert.Equal(first.Npcs.Brains[i].Alert, resumed.Npcs.Brains[i].Alert);
+            Assert.Equal(first.Npcs.Brains[i].Current?.Name, resumed.Npcs.Brains[i].Current?.Name);
+        }
+        // Saved again it is in today's layout.
+        Assert.Equal(Saved(first.World).Length, Saved(resumed.World).Length);
         Run(first, 600, 900, null);
         Run(resumed, 600, 900, null);
-        Assert.Equal(Saved(first.World), Saved(resumed.World));
+        // The body of layout 1 lacks what 2 added (when a waiting noise was made, the walk-beside
+        // memory), so only a save with the body of 2 goes on exactly like the game it came from.
+        if (layout == 2 && !bare) Assert.Equal(Saved(first.World), Saved(resumed.World));
     }
 
     [Fact]
@@ -351,7 +391,7 @@ public class NpcSaveTests
         {
             NpcBrain a = first.Npcs.Brains[i], b = resumed.Npcs.Brains[i];
             Assert.Same(resumed.Sim.Agents[a.Agent.Id], b.Agent);
-            Assert.Same(a.Archetype.Name == "rounds" ? resumed.Rounds : resumed.Stroller, b.Archetype);
+            Assert.Same(resumed.Npcs.ArchetypeNamed(a.Archetype.Name), b.Archetype);
             Assert.Equal(a.Alert, b.Alert);
             Assert.Equal(a.Current?.Name, b.Current?.Name);
             Assert.Equal(a.Interest?.Cell, b.Interest?.Cell);
@@ -367,10 +407,48 @@ public class NpcSaveTests
             }
             Assert.Equal(a.Threat?.Target.Id, b.Threat?.Target.Id);
             Assert.Equal(a.Behaviour<Patrol>()?.Index, b.Behaviour<Patrol>()?.Index);
-            Assert.Equal(a.Behaviour<Pursue>()!.Phase, b.Behaviour<Pursue>()!.Phase);
+            Assert.Equal(a.Behaviour<Pursue>()?.Phase, b.Behaviour<Pursue>()?.Phase);
             anyBusy |= a.Current is Investigate or Pursue;
         }
         Assert.True(anyPercept && anyBusy, "the moment saved should have something going on");
+    }
+
+    [Fact]
+    public void TheWorkerInTheReplaySceneGetsRoundItsMachine()
+    {
+        var s = Build(populate: true);
+        Run(s, 0, 25, null);
+        Assert.True(s.Npcs.PathSearches >= 1);
+        Assert.Equal(0, s.Used);
+        Run(s, 25, 400, null);
+        Assert.True(s.Used > 0, "never got to the machine");
+    }
+
+    [Fact]
+    public void ASaveInThePreviousLayoutStillLoads()
+    {
+        var first = Build(populate: true);
+        Run(first, 0, 705, null);
+        first.Npcs.WriteVersion = 1;
+        byte[] old = Saved(first.World);
+        first.Npcs.WriteVersion = 3;
+        Assert.NotEqual(old.Length, Saved(first.World).Length);
+
+        var resumed = Build(populate: false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(old));
+        Assert.Equal(old, Saved(resumed.World)); // passed on untouched while nothing has claimed it
+
+        Assert.Equal(first.Npcs.Brains.Count, resumed.Npcs.Brains.Count);
+        for (int i = 0; i < first.Npcs.Brains.Count; i++)
+        {
+            Assert.Equal(first.Npcs.Brains[i].Alert, resumed.Npcs.Brains[i].Alert);
+            Assert.Equal(first.Npcs.Brains[i].Current?.Name, resumed.Npcs.Brains[i].Current?.Name);
+            Assert.Equal(first.Npcs.Brains[i].Interest?.Cell, resumed.Npcs.Brains[i].Interest?.Cell);
+        }
+        Assert.Equal(first.Npcs.RandomState, resumed.Npcs.RandomState);
+        Run(resumed, 705, 1300, null);
+        Assert.True(resumed.Used > 0);
+        Assert.NotEqual(old.Length, Saved(resumed.World).Length); // and written in the current layout from now on
     }
 
     [Fact]
@@ -393,6 +471,7 @@ public class NpcSaveTests
 
         npcs.Register(first.Rounds);
         npcs.Register(first.Stroller);
+        npcs.Register(first.Worker);
         Assert.Equal(first.Npcs.Brains.Count, npcs.Brains.Count);
         Assert.Equal(first.Npcs.RandomState, npcs.RandomState);
         sim.Step();

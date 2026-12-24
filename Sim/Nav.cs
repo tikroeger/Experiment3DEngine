@@ -160,6 +160,13 @@ public static class Nav
     internal static bool Unobstructed(World w, Int3 a, Int3 b)
     {
         if (w.Blockers == null) return true;
+        if (a.X != b.X && a.Z != b.Z)
+        {
+            // Diagonal neighbours: both ways round the corner.
+            var viaX = new Int3(b.X, a.Y, a.Z);
+            var viaZ = new Int3(a.X, a.Y, b.Z);
+            return Unobstructed(w, a, viaX) && Unobstructed(w, viaX, b) && Unobstructed(w, a, viaZ) && Unobstructed(w, viaZ, b);
+        }
         var axis = a.X != b.X ? Axis.X : Axis.Z;
         int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
         for (int y = yLow; y <= yHigh; y++)

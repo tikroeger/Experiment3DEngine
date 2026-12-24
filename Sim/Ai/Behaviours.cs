@@ -73,8 +73,8 @@ public readonly record struct Waypoint(Int3 Cell, double Wait = 0, double? Facin
 /// <summary>Walks a list of waypoints in order, round and round or back and forth. A waypoint that cannot be reached is skipped.</summary>
 public sealed class Patrol : Behaviour
 {
-    private int _index, _direction = 1;
-    private double _wait;
+    private int _index, _direction = 1, _failures;
+    private double _wait, _rest;
     private bool _there;
 
     public Patrol() { Priority = 2; }
@@ -82,6 +82,8 @@ public sealed class Patrol : Behaviour
     public IReadOnlyList<Waypoint> Waypoints { get; init; } = Array.Empty<Waypoint>();
     /// <summary>True: after the last waypoint comes the first. False: back the way it came.</summary>
     public bool Loop { get; init; } = true;
+    /// <summary>Seconds to stand still after every waypoint in turn proved unreachable, before trying again.</summary>
+    public double RestSeconds { get; init; } = 5;
 
     /// <summary>The waypoint the NPC is heading for or waiting at.</summary>
     public int Index => _index;
@@ -92,6 +94,11 @@ public sealed class Patrol : Behaviour
 
     public override void Update(NpcBrain brain, double dt)
     {
+        if (_rest > 0)
+        {
+            _rest -= dt;
+            if (_rest > 0) return;
+        }
         // Twice round at most: leaving a waypoint whose wait is over sets off for the next at once.
         for (int pass = 0; pass < 2; pass++)
         {
@@ -100,9 +107,15 @@ public sealed class Patrol : Behaviour
             if (status == MoveStatus.Failed)
             {
                 Advance();
+                if (++_failures >= Waypoints.Count)
+                {
+                    _failures = 0; // nowhere to go at present: do not keep searching
+                    _rest = RestSeconds;
+                }
                 return;
             }
             if (status != MoveStatus.Arrived) return;
+            _failures = 0;
 
             if (!_there)
             {
@@ -300,7 +313,7 @@ public sealed class Pursue : Behaviour
             if (_repath <= 0 || !brain.Agent.Moving)
             {
                 _repath = RepathSeconds;
-                if (brain.Director.ApproachCell(brain.Agent, target.Cell) is { } goal) brain.MoveTo(goal);
+                brain.MoveBeside(target.Cell);
             }
             return;
         }
@@ -470,7 +483,7 @@ public sealed class Follow : Behaviour
         }
         if (_repath > 0 && brain.Agent.Moving) return;
         _repath = RepathSeconds;
-        if (brain.Director.ApproachCell(brain.Agent, Simulation.OccupiedCell(leader)) is { } goal) brain.MoveTo(goal);
+        brain.MoveBeside(Simulation.OccupiedCell(leader));
     }
 }
 
@@ -498,8 +511,8 @@ public sealed class GoToAndInteract : Behaviour
     public override void Update(NpcBrain brain, double dt)
     {
         if (_target is not { } target) return;
-        var goal = Reach <= 0 ? target : brain.Director.ApproachCell(brain.Agent, target);
-        if (goal is not { } g || brain.MoveTo(g) != MoveStatus.Arrived) return;
+        var status = Reach <= 0 ? brain.MoveTo(target) : brain.MoveBeside(target);
+        if (status != MoveStatus.Arrived) return;
         if (Reach > 0) brain.FaceCell(target);
         Interact(brain, target);
     }
