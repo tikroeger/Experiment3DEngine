@@ -384,8 +384,13 @@ public sealed partial class StructureSim
         if (radius < 1 || radius > MaxBlastRadius) throw new ArgumentOutOfRangeException(nameof(radius));
         reached?.Clear();
         if (power <= 0) return 0;
-        // An explosion set off by another one's events would trample the lists in use.
-        if (_exploding) throw new InvalidOperationException("Explode may not be called from a handler of another explosion's damage; queue it for the next step");
+        // An explosion asked for by another one's events waits its turn: a barrel that breaks
+        // in a blast goes off on the next step, not in the middle of the first one's damage.
+        if (_exploding)
+        {
+            QueueExplosion(centre, radius, power);
+            return 0;
+        }
         _exploding = true;
         int damaged = 0, broken = 0;
         try
@@ -454,6 +459,45 @@ public sealed partial class StructureSim
         return broken;
     }
 
+    private readonly List<(Int3 Centre, int Radius, int Power)> _blastsWaiting = new();
+    private int _maxExplosions = 4;
+
+    /// <summary>
+    /// How many waiting explosions go off in one step; the rest wait for the next, in the
+    /// order they were asked for. At least 1. Saved.
+    /// </summary>
+    public int MaxExplosionsPerStep
+    {
+        get => _maxExplosions;
+        set => _maxExplosions = value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
+
+    /// <summary>Explosions waiting to go off, the next one first.</summary>
+    public IReadOnlyList<(Int3 Centre, int Radius, int Power)> QueuedExplosions => _blastsWaiting;
+
+    /// <summary>
+    /// Asks for an explosion on the next step instead of now. <see cref="Explode"/> does this
+    /// by itself when it is called while another explosion is dealing its damage (from a
+    /// handler of <see cref="Broken"/> or <see cref="Damaged"/>, say), so a chain of barrels
+    /// needs no bookkeeping in the game: each link goes off one step after the one that set
+    /// it off, in the order asked, at most <see cref="MaxExplosionsPerStep"/> a step. Those
+    /// waiting are saved. A queued explosion reports through <see cref="Exploded"/>.
+    /// </summary>
+    public void QueueExplosion(Int3 centre, int radius, int power)
+    {
+        if (radius < 1 || radius > MaxBlastRadius) throw new ArgumentOutOfRangeException(nameof(radius));
+        if (power > 0) _blastsWaiting.Add((centre, radius, power));
+    }
+
+    /// <summary>Sets off what was waiting when the step began; what these ask for in turn waits for the next step.</summary>
+    private void SetOffQueuedExplosions()
+    {
+        int n = Math.Min(_maxExplosions, _blastsWaiting.Count);
+        var now = _blastsWaiting.GetRange(0, n);
+        _blastsWaiting.RemoveRange(0, n);
+        foreach (var (centre, radius, power) in now) Explode(centre, radius, power);
+    }
+
     private void Hit(Piece piece, Int3 centre, int reach16, int power)
     {
         if (!_blastSeen.Add(piece)) return;
@@ -497,6 +541,7 @@ public sealed partial class StructureSim
         _blueprints.Clear();
         _planned.Clear();
         _blocked.Clear();
+        _blastsWaiting.Clear();
         _nextBlueprint = 1;
         _step = 0;
         DebrisPlaced = DebrisLost = FillDestroyed = BrokenCount = EntitiesUnseated = 0;

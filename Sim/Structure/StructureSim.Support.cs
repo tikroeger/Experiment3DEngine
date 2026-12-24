@@ -87,7 +87,7 @@ public sealed partial class StructureSim
     /// </summary>
     public long PiecesExamined { get; private set; }
     /// <summary>True if the next step has nothing to do.</summary>
-    public bool Idle => _blocked.Count == 0 && (!_enabled || (_pending.Count == 0 && _unstable.Count == 0));
+    public bool Idle => _blocked.Count == 0 && _blastsWaiting.Count == 0 && (!_enabled || (_pending.Count == 0 && _unstable.Count == 0));
 
     /// <summary>Whether a piece is waiting to fall.</summary>
     public bool IsUnstable(Piece piece) => _unstable.ContainsKey(piece);
@@ -134,6 +134,7 @@ public sealed partial class StructureSim
     public void Step()
     {
         _step++;
+        if (_blastsWaiting.Count > 0) SetOffQueuedExplosions();
         if (_blocked.Count > 0) RetryBlocked();
         if (!_enabled) return;
         if (_pending.Count == 0 && !AnyDue()) return;

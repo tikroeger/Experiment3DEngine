@@ -7,8 +7,8 @@ namespace Sim;
 public sealed partial class StructureSim
 {
     public const string StateKey = "structure";
-    /// <summary>Layout version of the block. 1 is the first.</summary>
-    public const int StateVersion = 1;
+    /// <summary>Layout version of the block. 1 is the first; 2 adds the explosions waiting to go off, at the end.</summary>
+    public const int StateVersion = 2;
 
     private void SaveState(BinaryWriter w)
     {
@@ -96,6 +96,17 @@ public sealed partial class StructureSim
             w.Write(bp.Required);
             w.Write(bp.Progress);
             w.Write((byte)bp.Blocked);
+        }
+
+        w.Write(_maxExplosions);
+        w.Write(_blastsWaiting.Count);
+        foreach (var (centre, radius, power) in _blastsWaiting)
+        {
+            w.Write(centre.X);
+            w.Write(centre.Y);
+            w.Write(centre.Z);
+            w.Write((byte)radius);
+            w.Write(power);
         }
     }
 
@@ -233,9 +244,27 @@ public sealed partial class StructureSim
             blueprints.Add(new Blueprint(id, piece, mat, shape, required) { Progress = progress, Blocked = (BuildResult)blocked });
         }
 
+        int maxExplosions = 4;
+        var blasts = new List<(Int3, int, int)>();
+        if (version >= 2)
+        {
+            maxExplosions = r.ReadInt32();
+            if (maxExplosions < 1) throw Bad("a setting or counter out of range");
+            int blastCount = Count(r, 17);
+            for (int i = 0; i < blastCount; i++)
+            {
+                var centre = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+                int radius = r.ReadByte(), power = r.ReadInt32();
+                if (radius < 1 || radius > MaxBlastRadius || power < 1) throw Bad("an explosion that cannot be");
+                blasts.Add((centre, radius, power));
+            }
+        }
+
         return () =>
         {
             Reset();
+            _maxExplosions = maxExplosions;
+            _blastsWaiting.AddRange(blasts);
             _enabled = (flags & 1) != 0;
             GroundY = (flags & 2) != 0 ? ground : null;
             _collapseDelay = delay;

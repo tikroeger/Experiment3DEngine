@@ -230,27 +230,44 @@ public class StructureRestoreTests
             Ticks(sim, 25); // thinking
             sim.OrderMove(walker, new(2 + (round + 1) % 2 * 3, 1, 2));
             for (int i = 0; i < 400 && sim.ActionInProgress; i++) sim.Step();
-            sim.EndTurn();
-            Ticks(sim, 80); // the round settles
+            sim.EndTurn(); // the world settles before the next round
         }
     }
 
     [Fact]
-    public void InTurnBasedModeACollapseWaitsWhileNobodyActs()
+    public void InTurnBasedModeACollapseWaitsWhileThePlayerThinksAndGoesOnWithActionsAndBetweenRounds()
     {
         var sim = TurnScene();
         var s = sim.Structure;
+        var walker = sim.Agents[0];
         Ticks(sim, 600); // ten seconds of thinking
         Assert.Equal(0, s.StepCount);
         Assert.Equal(0, s.UnstableCount); // not even looked at yet
         Assert.True(s.PendingChecks > 0);
         long broken = s.BrokenCount;
 
-        Rounds(sim, 0, 1);
-        Assert.True(s.StepCount > 0);
-        long steps = s.StepCount, fallen = s.BrokenCount;
+        // Somebody acts: the world's clock runs, and the structure with it.
+        sim.OrderMove(walker, new(3, 1, 2));
+        for (int i = 0; i < 400 && sim.ActionInProgress; i++) sim.Step();
+        long acted = s.StepCount;
+        Assert.True(acted > 0);
+        Assert.True(s.UnstableCount > 0); // found, and waiting out its delay
+
+        // Thinking again: nothing moves.
+        long fallen = s.BrokenCount;
         Ticks(sim, 600);
-        Assert.Equal(steps, s.StepCount);
+        Assert.Equal(acted, s.StepCount);
+        Assert.Equal(fallen, s.BrokenCount);
+
+        // Between two rounds the world settles, and the collapse goes on with it, one step for each world step.
+        sim.EndTurn();
+        Assert.Equal(acted + sim.RoundSettleSteps, s.StepCount);
+        Assert.True(s.BrokenCount > fallen, "nothing fell while the world settled");
+
+        // And the next round waits again.
+        long settled = s.StepCount; fallen = s.BrokenCount;
+        Ticks(sim, 600);
+        Assert.Equal(settled, s.StepCount);
         Assert.Equal(fallen, s.BrokenCount);
 
         Rounds(sim, 1, 6);
