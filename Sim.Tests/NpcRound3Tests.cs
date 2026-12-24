@@ -176,6 +176,102 @@ public class NpcRound3Tests
         Assert.False(brain.Reacting);
     }
 
+    // ---- told of, or seen ----
+
+    private static (Scene, Agent Lookout, Agent Guard, Agent Thief) Barracks(bool populate = true)
+    {
+        // The lookout stands in the open; the second guard behind a wall with a doorway, facing away.
+        var s = Flat();
+        WallX(s.World, 15, 0, 39);
+        for (int y = 1; y <= 2; y++) s.World.SetFace(new(15, y, 12), Axis.X, 0);
+        var shouter = s.Npcs.Register(new NpcArchetype { Name = "lookout", ShoutLoudness = 25, Behaviours = new Behaviour[] { new Idle() } });
+        var sleeper = s.Npcs.Register(new NpcArchetype { Name = "sleeper", ReactionSeconds = 0, Behaviours = new Behaviour[] { new Idle(), new Pursue() } });
+        var lookout = s.Sim.Spawn("lookout", new(20, 1, 20));
+        var guard = s.Sim.Spawn("guard", new(10, 1, 20));
+        lookout.Team = guard.Team = s.Guards;
+        lookout.Facing = East;
+        guard.Facing = West;
+        if (populate)
+        {
+            s.Npcs.Add(lookout, shouter);
+            s.Npcs.Add(guard, sleeper);
+        }
+        var thief = s.Sim.Spawn("thief", new(24, 1, 20));
+        thief.FootstepLoudness = 0;
+        return (s, lookout, guard, thief);
+    }
+
+    [Fact]
+    public void AGuardToldOfAnEnemyReportsTheFirstTimeItSeesThatEnemyItself()
+    {
+        var (s, lookout, guard, thief) = Barracks();
+        var log = new List<string>();
+        s.Npcs.TargetSpotted += (a, _) => log.Add($"{a.Name} spotted");
+        s.Npcs.TargetSighted += (a, _, told) => log.Add($"{a.Name} sighted{(told ? " (told)" : "")}");
+        var brain = s.Npcs.BrainOf(guard)!;
+
+        Assert.True(s.RunUntil(() => brain.Threat != null, 5));
+        Assert.Equal(new[] { "lookout spotted", "lookout sighted" }, log);
+        var percept = brain.PerceptOf(thief)!;
+        Assert.True(percept.Detected);
+        Assert.False(percept.Visible);
+        Assert.False(percept.Sighted);
+        Assert.True(percept.KnownByReportOnly);
+        Assert.True(s.Npcs.BrainOf(lookout)!.PerceptOf(thief)!.Sighted);
+
+        // It goes to look, comes through the doorway and sees the thief: once, and never "spotted".
+        Assert.True(s.RunUntil(() => percept.Sighted, 20));
+        Assert.True(percept.Visible);
+        Assert.False(percept.KnownByReportOnly);
+        s.Run(3);
+        Assert.Equal(new[] { "lookout spotted", "lookout sighted", "guard sighted (told)" }, log);
+    }
+
+    [Fact]
+    public void ForgettingAnEnemyMakesTheNextSightingCountAgain()
+    {
+        var (s, _, guard, thief) = Barracks();
+        int sightings = 0;
+        s.Npcs.TargetSighted += (a, _, _) => { if (a == guard) sightings++; };
+        var brain = s.Npcs.BrainOf(guard)!;
+        s.Sim.Teleport(thief, new(5, 1, 20)); // in front of the guard, out of the lookout's sight
+        Assert.True(s.RunUntil(() => sightings == 1, 5));
+        brain.Forget(thief);
+        Assert.True(s.RunUntil(() => sightings == 2, 5));
+    }
+
+    [Fact]
+    public void RevealingAnEnemyThatIsInViewCountsAsSeeingIt()
+    {
+        var s = Flat();
+        var guard = s.Guard("guard", new(10, 1, 10), new NpcArchetype { Senses = new SenseConfig { AwarenessGain = 0.01 }, Behaviours = new Behaviour[] { new Idle() } });
+        var thief = s.Sim.Spawn("thief", new(14, 1, 10));
+        var told = new List<bool>();
+        s.Npcs.TargetSighted += (_, _, t) => told.Add(t);
+        s.Run(0.5);
+        var brain = s.Npcs.BrainOf(guard)!;
+        Assert.True(brain.PerceptOf(thief) is { Visible: true, Detected: false });
+        brain.Reveal(thief, thief.Cell);
+        Assert.Equal(new[] { true }, told);
+        Assert.True(brain.PerceptOf(thief)!.Sighted);
+        s.Run(1);
+        Assert.Single(told);
+    }
+
+    [Fact]
+    public void WhetherAnEnemyWasSeenIsSaved()
+    {
+        var (a, _, guardA, thiefA) = Barracks();
+        Assert.True(a.RunUntil(() => a.Npcs.BrainOf(guardA)!.Threat != null, 5));
+        Assert.False(a.Npcs.BrainOf(guardA)!.PerceptOf(thiefA)!.Sighted);
+
+        var (b, lookoutB, guardB, thiefB) = Barracks(populate: false);
+        WorldSerializer.LoadInto(b.World, new MemoryStream(Saved(a.World)));
+        Assert.False(b.Npcs.BrainOf(guardB)!.PerceptOf(thiefB)!.Sighted);
+        Assert.True(b.Npcs.BrainOf(lookoutB)!.PerceptOf(thiefB)!.Sighted);
+        Assert.Equal(Saved(a.World), Saved(b.World));
+    }
+
     [Fact]
     public void ReactionTimeLeftIsSavedExactly()
     {

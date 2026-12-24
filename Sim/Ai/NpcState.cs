@@ -33,7 +33,8 @@ namespace Sim.Ai;
 //                    two-phase form existed). Layout 2 added when each waiting noise was
 //                    made and each brain's walk-up-beside memory.
 //   block version 2: layout 3 — the content of layout 2, without that leading byte.
-//   block version 3: layout 4 — adds, per percept, the reaction time left.
+//   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
+//                    enemy was ever seen (taken as seen in earlier layouts).
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -81,6 +82,7 @@ public sealed partial class NpcDirector
         int Target, double Awareness, bool Visible, bool Detected, Int3 LastKnownCell, long LastSeen)
     {
         public double ReactionLeft { get; init; }
+        public bool Sighted { get; init; } = Detected;
     }
 
     internal sealed class BrainData
@@ -259,7 +261,11 @@ public sealed partial class NpcDirector
                 w.Write(p.Detected);
                 Write(w, p.LastKnownCell);
                 w.Write(p.LastSeen);
-                if (layout >= 4) w.Write(p.ReactionLeft);
+                if (layout >= 4)
+                {
+                    w.Write(p.ReactionLeft);
+                    w.Write(p.Sighted);
+                }
             }
             w.Write(b.Threat);
 
@@ -416,7 +422,9 @@ public sealed partial class NpcDirector
                 {
                     double reaction = ReadNumber(r, "reaction time");
                     if (reaction < 0) throw Bad("a negative reaction time");
-                    p = p with { ReactionLeft = reaction };
+                    bool sighted = ReadFlag(r, "sighted");
+                    if (sighted && !detected) throw Bad("an enemy seen for what it is but not known");
+                    p = p with { ReactionLeft = reaction, Sighted = sighted };
                 }
                 b.Percepts.Add(p);
             }
@@ -567,7 +575,7 @@ public sealed partial class NpcBrain
             Current = Current == null ? -1 : _behaviours.IndexOf(Current),
         };
         foreach (var p in _percepts)
-            d.Percepts.Add(new NpcDirector.PerceptData(p.Target.Id, p.Awareness, p.Visible, p.Detected, p.LastKnownCell, p.LastSeen) { ReactionLeft = p.ReactionLeft });
+            d.Percepts.Add(new NpcDirector.PerceptData(p.Target.Id, p.Awareness, p.Visible, p.Detected, p.LastKnownCell, p.LastSeen) { ReactionLeft = p.ReactionLeft, Sighted = p.Sighted });
         foreach (var b in _behaviours)
         {
             using var ms = new MemoryStream();
@@ -602,6 +610,7 @@ public sealed partial class NpcBrain
                 LastKnownCell = saved.LastKnownCell,
                 LastSeen = saved.LastSeen,
                 ReactionLeft = saved.ReactionLeft,
+                Sighted = saved.Sighted,
             };
             _percepts.Add(p);
             if (k == d.Threat) Threat = p;

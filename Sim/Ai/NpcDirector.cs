@@ -98,8 +98,16 @@ public sealed partial class NpcDirector
 
     /// <summary>An NPC's alert level changed: agent, old level, new level.</summary>
     public event Action<Agent, AlertLevel, AlertLevel>? AlertChanged;
-    /// <summary>An NPC recognised an enemy by sight: NPC, enemy.</summary>
+    /// <summary>An NPC recognised an enemy by sight: NPC, enemy. Not raised for an NPC that was told of the enemy; see <see cref="TargetSighted"/>.</summary>
     public event Action<Agent, Agent>? TargetSpotted;
+    /// <summary>
+    /// The first time an NPC has an enemy it knows of in view: NPC, enemy, and whether it had
+    /// been told of that enemy before (true: a guard alerted by a shout or
+    /// <see cref="NpcBrain.Reveal"/> now sees the intruder itself; false: it recognised the
+    /// enemy by its own eyes, raised straight after <see cref="TargetSpotted"/>). Once per NPC
+    /// and enemy until the enemy is forgotten.
+    /// </summary>
+    public event Action<Agent, Agent, bool>? TargetSighted;
     /// <summary>A recognised enemy went out of an NPC's sight: NPC, enemy.</summary>
     public event Action<Agent, Agent>? TargetLost;
     /// <summary>An NPC stopped caring about a recognised enemy (search over, or forgotten): NPC, enemy.</summary>
@@ -480,6 +488,7 @@ public sealed partial class NpcDirector
     }
 
     internal void RaiseSpotted(Agent npc, Agent target) => TargetSpotted?.Invoke(npc, target);
+    internal void RaiseSighted(Agent npc, Agent target, bool told) => TargetSighted?.Invoke(npc, target, told);
     internal void RaiseLost(Agent npc, Agent target) => TargetLost?.Invoke(npc, target);
     internal void RaiseGaveUp(Agent npc, Agent target) => GaveUp?.Invoke(npc, target);
     internal void RaiseCaught(Agent npc, Agent target) => Caught?.Invoke(npc, target);

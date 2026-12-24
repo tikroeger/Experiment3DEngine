@@ -68,6 +68,15 @@ public sealed class Percept
     public bool Visible { get; internal set; }
     /// <summary>Recognised as an enemy: awareness reached 1, or an ally raised the alarm. Stays until forgotten.</summary>
     public bool Detected { get; internal set; }
+    /// <summary>
+    /// The NPC has had this enemy in view itself while knowing it for one, at least once since
+    /// it came to know of it. False for an enemy it has only been told about (a shout,
+    /// <see cref="NpcBrain.Reveal"/>) and has not set eyes on yet; the first time it does,
+    /// <see cref="NpcDirector.TargetSighted"/> is raised.
+    /// </summary>
+    public bool Sighted { get; internal set; }
+    /// <summary>Known as an enemy from what others said only: <see cref="Detected"/> but never <see cref="Sighted"/>.</summary>
+    public bool KnownByReportOnly => Detected && !Sighted;
     /// <summary>Where the target was when last seen (or reported).</summary>
     public Int3 LastKnownCell { get; internal set; }
     /// <summary><see cref="NpcDirector.Clock"/> at that moment.</summary>
@@ -228,6 +237,11 @@ public sealed partial class NpcBrain
         p.Detected = true;
         Interest = null;
         PickThreat();
+        if (p.Visible && !p.Sighted)
+        {
+            p.Sighted = true;
+            Director.RaiseSighted(Agent, target, told: true);
+        }
         return true;
     }
 
@@ -441,7 +455,16 @@ public sealed partial class NpcBrain
                 p.Visible = true;
                 p.LastKnownCell = other.Cell;
                 p.LastSeen = Director.Clock;
-                if (p.Detected) p.Awareness = 1;
+                if (p.Detected)
+                {
+                    p.Awareness = 1;
+                    if (!p.Sighted)
+                    {
+                        // Told of this enemy before; now it sees for itself.
+                        p.Sighted = true;
+                        Director.RaiseSighted(me, other, told: true);
+                    }
+                }
                 else
                 {
                     p.Awareness = Math.Min(1, p.Awareness + n * cfg.AwarenessGain * dt);
@@ -451,7 +474,9 @@ public sealed partial class NpcBrain
                         p.ReactionLeft = Math.Max(0, Archetype.ReactionSeconds);
                         Interest = null;
                         PickThreat();
+                        p.Sighted = true;
                         Director.RaiseSpotted(me, other);
+                        Director.RaiseSighted(me, other, told: false);
                         if (Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
                     }
                     else if (p.Awareness >= cfg.SuspiciousAt) SetInterest(other.Cell, InterestKind.Glimpse, other);
