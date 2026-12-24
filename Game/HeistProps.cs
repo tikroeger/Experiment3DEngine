@@ -44,8 +44,11 @@ public static class HeistProps
         FaceHair = FaceHair.Beard, HairColor = new(0.72f, 0.70f, 0.66f), Tool = HeldTools.Torch,
     };
 
+    /// <summary>What a guard is marked with, in the turn order and over the head.</summary>
+    public static Color GuardColor(Agent guard) => HeistGame.IsChief(guard) ? new Color(0.95f, 0.45f, 0.45f) : guard.Id % 2 == 1 ? new Color(0.50f, 0.68f, 1f) : new Color(0.78f, 0.62f, 1f);
+
     public static Outfit OutfitOf(HeistGame game, Agent agent) =>
-        game.MemberOf(agent) is { } who ? Crew[who.Index] : agent.Name.StartsWith("Chief", StringComparison.Ordinal) ? Chief : Warden;
+        game.MemberOf(agent) is { } who ? Crew[who.Index] : HeistGame.IsChief(agent) ? Chief : Warden;
 
     public static void Register(EntityModels models)
     {

@@ -157,7 +157,7 @@ public partial class HeistMain
         if (_pointedAgent is { } agent)
         {
             if (_game.MemberOf(agent) is { } mate) return Turns ? $"{mate.Name}, {agent.ActionPoints} action points" : $"Choose {mate.Name}";
-            return _game.Npcs.BrainOf(agent) is not { } brain ? "" : $"{agent.Name}: " + brain.Alert switch
+            return _game.Npcs.BrainOf(agent) is not { } brain ? "" : $"{HeistGame.TitleOf(agent)}: " + brain.Alert switch
             {
                 _ when !brain.Enabled => Tint("#7fd0ff", "out of breath"),
                 AlertLevel.Alert => Tint("#ff5a4a", "hunting"),

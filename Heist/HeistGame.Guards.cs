@@ -47,6 +47,15 @@ public sealed partial class HeistGame
     public const string Winded = "winded";
     private const string OpenedByGuard = "guarded";
 
+    private const string ChiefName = "Dorn";
+
+    /// <summary>Is this the chief, who comes when the alarm is raised?</summary>
+    public static bool IsChief(Agent guard) => ShortNameOf(guard) == ChiefName;
+    /// <summary>What a guard is called where there is little room. (In saves up to af21576 the title is part of the name.)</summary>
+    public static string ShortNameOf(Agent guard) => guard.Name[(guard.Name.LastIndexOf(' ') + 1)..];
+    /// <summary>A guard's name with the rank, for a sentence.</summary>
+    public static string TitleOf(Agent guard) => $"{(IsChief(guard) ? "Chief" : "Warden")} {ShortNameOf(guard)}";
+
     private NpcArchetype _guard = null!;
 
     private void SetUpGuards()
@@ -68,8 +77,8 @@ public sealed partial class HeistGame
 
         if (_options.Guards)
         {
-            AddGuard("Warden Hask", "ground_rounds");
-            AddGuard("Warden Pell", "upper_rounds");
+            AddGuard("Hask", "ground_rounds");
+            AddGuard("Pell", "upper_rounds");
         }
 
         Npcs.TargetSpotted += (guard, target) => Story.Raise("spotted", target, guard.Id);
@@ -196,10 +205,10 @@ public sealed partial class HeistGame
             Npcs.BrainOf(guard)!.Enabled = false;
             Rules.Effects.Apply(RuleOwner.Of(guard), Winded);
             Story.Raise("slipped", target, guard.Id);
-            Say($"{who.Name} slips out of {guard.Name}'s grip! {(SlipsLeft(who) > 0 ? "That will work once more." : "That will not work again.")}");
+            Say($"{who.Name} slips out of {TitleOf(guard)}'s grip! {(SlipsLeft(who) > 0 ? "That will work once more." : "That will not work again.")}");
             return;
         }
-        Say($"{who.Name} is caught by {guard.Name}.");
+        Say($"{who.Name} is caught by {TitleOf(guard)}.");
         TakeAway(who);
         Story.Raise("caught", target, guard.Id);
     }

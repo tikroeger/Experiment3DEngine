@@ -1,10 +1,14 @@
 using System.Collections.Generic;
 using Godot;
 
-/// <summary>Small signs over things that can be used: a padlock for what is locked, a star for what is worth something, else a dot.</summary>
+/// <summary>
+/// Small signs over things that can be used: a padlock for what is locked, a star for what is worth something, else a dot.
+/// And at the feet of the guards their names, as in the turn order.
+/// </summary>
 public partial class HeistMarks : Control
 {
     public readonly List<(Camera3D Camera, Vector3 At, bool Locked, bool Possible, bool Precious, bool First)> Marks = new();
+    public readonly List<(Camera3D Camera, Vector3 Feet, string Name, Color Color, bool Active)> Names = new();
 
     private static readonly Color Usable = new(0.75f, 0.95f, 1f, 0.95f), Not = new(0.75f, 0.60f, 0.58f, 0.75f), Gold = new(1f, 0.82f, 0.35f), Back = new(0.04f, 0.05f, 0.09f, 0.75f);
 
@@ -43,6 +47,18 @@ public partial class HeistMarks : Control
                 DrawColoredPolygon(star, color);
             }
             else DrawCircle(at, 3, color, antialiased: true);
+        }
+        var font = ThemeDB.FallbackFont;
+        foreach (var (camera, feet, name, color, active) in Names)
+        {
+            if (camera.IsPositionBehind(feet)) continue;
+            const int size = 13;
+            float wide = font.GetStringSize(name, fontSize: size).X;
+            var box = new Rect2(camera.UnprojectPosition(feet).Round() + new Vector2(-(wide + 32) / 2, 14), new Vector2(wide + 32, 20));
+            DrawRect(box, Back);
+            if (active) DrawRect(box, Colors.White, filled: false, width: 1.5f);
+            DrawCircle(box.Position + new Vector2(12, 10), 6.5f, color, antialiased: true);
+            DrawString(font, box.Position + new Vector2(24, 15), name, fontSize: size, modulate: Colors.White);
         }
     }
 }

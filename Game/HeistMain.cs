@@ -120,7 +120,7 @@ public partial class HeistMain : Node3D
         _layer.AddChild(marks);
         _layer.MoveChild(marks, 0);
         var strip = TurnHud.Create(_turns);
-        strip.ColorOf = a => _game.MemberOf(a) is { } who ? HeistProps.CrewColors[who.Index] : new Color(0.55f, 0.60f, 0.80f);
+        strip.ColorOf = a => _game.MemberOf(a) is { } who ? HeistProps.CrewColors[who.Index] : HeistProps.GuardColor(a);
         strip.Conceals = a => _game.MemberOf(a) is { Caught: true };
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 1);
@@ -252,6 +252,7 @@ public partial class HeistMain : Node3D
 
         UpdateHover();
         UpdateMarks();
+        UpdateNames();
         _sight.Hovered = _coneMode == 0 ? GuardToShow() : null;
         _hud.KeyLine = _game.Sim.Mode == TimeMode.TurnBased
             ? "TURN BY TURN\nEnter: end turn   Shift+Enter: end all turns\nH: help"
@@ -299,6 +300,16 @@ public partial class HeistMain : Node3D
             bool first = e.Get(HeistKeys.Name).AsText == "service_door" && e.IsLocked && _game.Story.Objectives["get_in"].State != Sim.Scenarios.ObjectiveState.Done;
             _marks.Marks.Add((_camera, at + new Vector3(0, up, 0), e.IsLocked, offer.Action.Possible, HeistGame.IsLoot(e) || e.Get(HeistKeys.Shows).AsText.Length > 0, first));
         }
+    }
+
+    /// <summary>In turn mode every guard in view bears the name and the colour they have in the turn order.</summary>
+    private void UpdateNames()
+    {
+        _marks.Names.Clear();
+        if (_game.Sim.Mode != TimeMode.TurnBased || _hud.SheetShown) return;
+        foreach (var view in _people)
+            if (view.Visible && _game.MemberOf(view.Agent) == null)
+                _marks.Names.Add((_camera, view.Position, HeistGame.ShortNameOf(view.Agent), HeistProps.GuardColor(view.Agent), view.Agent == _game.Sim.ActiveAgent));
     }
 
     private int _marksIn;

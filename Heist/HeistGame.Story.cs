@@ -77,7 +77,7 @@ public sealed partial class HeistGame
         story.RegisterAction("reinforce", (_, _, _) =>
         {
             if (!_options.Guards) return;
-            var chief = AddGuard("Chief Dorn", "chief_rounds");
+            var chief = AddGuard(ChiefName, "chief_rounds");
             Sim.Teleport(chief, World.Markers["reinforcement"].Cell);
             SetPace(chief, 1.9f);
             StateExpectations(Npcs.BrainOf(chief)!);

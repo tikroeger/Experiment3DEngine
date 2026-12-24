@@ -115,7 +115,7 @@ public class HeistTests
         Assert.Equal(3, result.Caught.Count);
         Assert.Equal(0, result.Score);
         Assert.True(result.Stage >= 2, result.ToString());
-        Assert.Contains(game.Guards, g => g.Name == "Chief Dorn");
+        Assert.Contains(game.Guards, g => HeistGame.TitleOf(g) == "Chief Dorn");
     }
 
     [Fact]
@@ -579,6 +579,7 @@ public class HeistTests
         var game = new HeistGame();
         var wren = Wren(game);
         var slips = new List<int>();
+        Put(game, wren, 12, 1, 12); // at the van it would go into the van
         Assert.True(game.World.Entities.GiveTo(wren.Agent, game.Find("opal")));
         for (int i = 0; i < 60 * 300 && !wren.Caught; i++)
         {
