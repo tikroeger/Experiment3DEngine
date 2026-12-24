@@ -87,6 +87,19 @@ public sealed partial class World
             };
         });
 
+    private readonly Dictionary<string, StateOwner> _stateChecks = new();
+
+    /// <summary>
+    /// Names a check for a block that may arrive while it has no owner: a system that is only
+    /// created when a file brings its state. The check reads the block like a prepare step and
+    /// throws if it is bad, so that such a file too fails before the world is touched.
+    /// </summary>
+    internal void CheckStateWithoutOwner(string key, int version, Action<BinaryReader, int> check) =>
+        _stateChecks[key] = new StateOwner(version, static _ => { }, (r, v) => { check(r, v); return static () => { }; });
+
+    /// <summary>Is a block for this key waiting for an owner: loaded, or being loaded, with nobody attached to take it?</summary>
+    internal bool HasUnclaimedState(string key) => _unclaimedState.ContainsKey(key);
+
     internal List<(string Key, int Version, byte[] Bytes)> CollectState()
     {
         var list = new List<(string, int, byte[])>();
@@ -113,6 +126,7 @@ public sealed partial class World
         {
             if (!seen.Add(key)) throw new InvalidDataException($"World file holds state block '{key}' twice");
             if (_state.TryGetValue(key, out var owner)) prepared[key] = (version, bytes, Prepare(key, owner, version, bytes));
+            else if (_stateChecks.TryGetValue(key, out var check)) Prepare(key, check, version, bytes);
         }
         return prepared;
     }

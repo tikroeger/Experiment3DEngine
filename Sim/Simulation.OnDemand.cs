@@ -1,0 +1,58 @@
+namespace Sim;
+
+// Engine-owned systems that exist only once somebody uses them, so that a game without them
+// pays nothing. Two things would otherwise go wrong silently:
+//
+//  - A file holding such a system's state, loaded by a game that has not touched the system
+//    yet, would keep the block and never run it. So each on-demand system is listed here with
+//    the key of its state block, and is created by the simulation itself whenever that block
+//    arrives without an owner: during a load, or at construction on a world loaded before.
+//    The block is checked before the world is touched even while the system does not exist.
+//
+//  - A system created by a load would be added to the step later (or earlier) than in the run
+//    that was saved, and so run on the other side of a game's system of the same phase and
+//    order. So engine systems do not take a place in the game's sequence at all: within a
+//    phase and an order number they run before every system added with AddSystem, among
+//    themselves by a fixed rank. Where a system stands in the step therefore never depends on
+//    when it was created.
+public sealed partial class Simulation
+{
+    private readonly List<(string StateKey, Func<bool> Exists, Action Create)> _onDemand = new();
+
+    private void WatchOnDemandSystems()
+    {
+        OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
+            (reader, version) => StructureSim.CheckState(World, reader, version));
+        World.Reloaded += CreateSystemsWithWaitingState;
+        CreateSystemsWithWaitingState();
+    }
+
+    private void OnDemand(string stateKey, int stateVersion, Func<bool> exists, Action create, Action<BinaryReader, int> check)
+    {
+        _onDemand.Add((stateKey, exists, create));
+        World.CheckStateWithoutOwner(stateKey, stateVersion, check);
+    }
+
+    private void CreateSystemsWithWaitingState()
+    {
+        foreach (var (key, exists, create) in _onDemand)
+            if (!exists() && World.HasUnclaimedState(key)) create();
+    }
+
+    /// <summary>
+    /// Adds a system of the engine's own. Within its phase and order number it runs before
+    /// every system added with <see cref="AddSystem"/> and after engine systems of a lower
+    /// <paramref name="rank"/>, whenever it is added.
+    /// </summary>
+    private void AddEngineSystem(string name, StepPhase phase, int order, int rank, Action<StepInfo> run)
+    {
+        foreach (var list in _systems)
+            foreach (var s in list)
+                if (s.Name == name) throw new ArgumentException($"A system named '{name}' is already added", nameof(name));
+        var entry = new SystemEntry(name, order, long.MinValue + rank, run);
+        var target = _systems[(int)phase];
+        int at = 0;
+        while (at < target.Count && (target[at].Order < order || (target[at].Order == order && target[at].Sequence < entry.Sequence))) at++;
+        target.Insert(at, entry);
+    }
+}

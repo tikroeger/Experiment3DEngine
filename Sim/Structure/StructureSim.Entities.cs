@@ -1,0 +1,248 @@
+namespace Sim;
+
+/// <summary>What became of an entity whose wall or floor went away.</summary>
+public enum UnseatOutcome : byte
+{
+    /// <summary>It was fixed to what broke and is gone (through <see cref="EntityStore.Remove"/>): a door, a window, a wall lamp.</summary>
+    Removed,
+    /// <summary>It hung on what broke and can be carried: it now lies in a cell as an item.</summary>
+    Dropped,
+    /// <summary>It stood on what broke and came down to the next thing that carries it.</summary>
+    Fell,
+    /// <summary>It fell out of the world and was removed.</summary>
+    Lost,
+}
+
+/// <param name="From">The cell it was in or on before.</param>
+/// <param name="To">The cell it lies or stands in now; <paramref name="From"/> if it is gone.</param>
+public readonly record struct EntityUnseatedEvent(Entity Entity, UnseatOutcome Outcome, Int3 From, Int3 To);
+
+// What happens to doors, windows, lamps and furniture when the structure that holds them
+// goes. Nothing floats: whenever a piece is broken or removed through StructureSim, whether
+// support is on or not, the entities on and around it are looked at there and then.
+//
+//  - An entity mounted on one side of a face (a lamp, a switch, a painting) needs the thin
+//    wall or floor on that face, or a full block behind it.
+//  - An entity in an opening (a door, a window, a hatch) needs a frame: any piece touching
+//    one of its faces, by a surface or an edge. For doors and windows what lies under their
+//    lower edge does not count, so a door does not stay standing on its sill when the walls
+//    have gone.
+//  - An entity in cells (a chest, a machine, an item lying about) needs something under at
+//    least one of its lowest cells: a full block, a half block or thin floor in the cell,
+//    or another entity that blocks movement. Snow, sand and rubble do not carry it: debris
+//    moves on, and what lay on it would be left hanging. It comes down through them.
+//
+// What has lost its hold is removed if it was mounted and cannot be carried, and otherwise
+// comes down, at once, to the first place that carries it. What rested on it follows.
+public sealed partial class StructureSim
+{
+    /// <summary>An entity lost the wall or floor that held it; raised after it was removed or moved.</summary>
+    public event Action<EntityUnseatedEvent>? EntityUnseated;
+
+    /// <summary>Entities that lost their hold so far (saved).</summary>
+    public long EntitiesUnseated { get; private set; }
+
+    /// <summary>
+    /// Looks at the entities in, on and above a cell and lets go of those that nothing holds.
+    /// For structure changed with the world's own setters instead of through this class.
+    /// </summary>
+    public void SettleEntities(Int3 cell)
+    {
+        if (_world.Entities.Count == 0) return;
+        var work = new List<Entity>();
+        AroundBlock(cell, work);
+        work.AddRange(_world.Entities.At(cell));
+        Settle(work);
+    }
+
+    private void SettleEntitiesAfter(Piece gone)
+    {
+        var store = _world.Entities;
+        if (store.Count == 0) return;
+        var work = new List<Entity>();
+        var c = gone.Cell;
+        if (!gone.IsFace)
+        {
+            AroundBlock(c, work);
+            work.AddRange(store.At(c));
+        }
+        else
+        {
+            int axis = (int)gone.Axis;
+            var n = Unit[axis];
+            work.AddRange(store.OnFace(c, gone.Axis));
+            for (int b = 0; b < 3; b++)
+            {
+                if (b == axis) continue;
+                var v = Unit[b];
+                work.AddRange(store.OnFace(c + v, gone.Axis));
+                work.AddRange(store.OnFace(c - v, gone.Axis));
+                work.AddRange(store.OnFace(c, (Axis)b));
+                work.AddRange(store.OnFace(c - n, (Axis)b));
+                work.AddRange(store.OnFace(c + v, (Axis)b));
+                work.AddRange(store.OnFace(c - n + v, (Axis)b));
+            }
+            if (gone.Part == PiecePart.FaceY) work.AddRange(store.At(c));
+        }
+        Settle(work);
+    }
+
+    /// <summary>Everything mounted on a face that a block in the cell touches, and what stands on the block.</summary>
+    private void AroundBlock(Int3 c, List<Entity> work)
+    {
+        var store = _world.Entities;
+        for (int a = 0; a < 3; a++)
+        {
+            var u = Unit[a];
+            work.AddRange(store.OnFace(c, (Axis)a));
+            work.AddRange(store.OnFace(c + u, (Axis)a));
+            for (int b = 0; b < 3; b++)
+            {
+                if (b == a) continue;
+                var v = Unit[b];
+                work.AddRange(store.OnFace(c - v, (Axis)a));
+                work.AddRange(store.OnFace(c + v, (Axis)a));
+                work.AddRange(store.OnFace(c + u - v, (Axis)a));
+                work.AddRange(store.OnFace(c + u + v, (Axis)a));
+            }
+        }
+        work.AddRange(store.At(c + Int3.Up));
+    }
+
+    private void Settle(List<Entity> work)
+    {
+        var store = _world.Entities;
+        // In order of id, and each only once per round; what rested on a thing that went is added behind.
+        work.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        var seen = new HashSet<int>();
+        for (int i = 0; i < work.Count; i++)
+        {
+            var e = work[i];
+            if (!e.Alive || !seen.Add(e.Id)) continue;
+            if (e.Placement == EntityPlacement.Face)
+            {
+                if (Held(e)) continue;
+                var from = e.Cell;
+                var cell = e.Side == FaceSide.Negative ? new FaceRef(e.Cell, e.Axis).Opposite : e.Cell;
+                if (_world.IsFullSolid(cell)) cell = e.Side == FaceSide.Negative ? e.Cell : new FaceRef(e.Cell, e.Axis).Opposite;
+                if (e.Def.Carriable && store.PlaceInCells(e, cell))
+                {
+                    var to = Fall(e, work, seen);
+                    Announce(e, to == null ? UnseatOutcome.Lost : UnseatOutcome.Dropped, from, to ?? from);
+                }
+                else
+                {
+                    store.Remove(e);
+                    Announce(e, UnseatOutcome.Removed, from, from);
+                }
+            }
+            else if (e.Placement == EntityPlacement.Cells)
+            {
+                var from = e.Cell;
+                var to = Fall(e, work, seen);
+                if (to == null) Announce(e, UnseatOutcome.Lost, from, from);
+                else if (to != from) Announce(e, UnseatOutcome.Fell, from, to.Value);
+            }
+        }
+    }
+
+    private void Announce(Entity e, UnseatOutcome outcome, Int3 from, Int3 to)
+    {
+        EntitiesUnseated++;
+        EntityUnseated?.Invoke(new EntityUnseatedEvent(e, outcome, from, to));
+    }
+
+    private static bool LiesBelow(Piece piece, int bottom) =>
+        piece.Part == PiecePart.FaceY ? piece.Cell.Y <= bottom : piece.Cell.Y < bottom;
+
+    /// <summary>Does anything hold an entity that is mounted on a face?</summary>
+    private bool Held(Entity e)
+    {
+        foreach (var f in _world.Entities.FacesOf(e))
+        {
+            var place = Piece.Face(f.Cell, f.Axis);
+            if (Read(place).Mat != MaterialTable.Air) return true;
+            if (e.Side != FaceSide.Both)
+            {
+                if (_world.IsFullSolid(e.Side == FaceSide.Positive ? f.Opposite : f.Cell)) return true;
+                continue;
+            }
+            var s = _query;
+            s.Begin(_world);
+            Neighbours(s, place, false);
+            foreach (var near in s.Near)
+                if (f.Axis == Axis.Y || !LiesBelow(near.Piece, e.Cell.Y)) return true;
+        }
+        return false;
+    }
+
+    private bool Carried(Entity e, Int3 origin, List<Int3> cells)
+    {
+        cells.Clear();
+        EntityStore.Footprint(e.Def, origin, e.Rotation, cells);
+        foreach (var c in cells)
+        {
+            if (c.Y != origin.Y) continue;
+            if (_world.HasFloorIn(c)) return true;
+            var below = c + Int3.Down;
+            if (_world.IsFullSolid(below)) return true;
+            foreach (var other in _world.Entities.At(below))
+                if (other != e && other.Def.BlocksMovement && !other.Def.FaceMounted) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Lets an entity in cells come down to where something carries it. Returns where it is
+    /// now, or null if it fell out of the world and was removed.
+    /// </summary>
+    private Int3? Fall(Entity e, List<Entity> work, HashSet<int> seen)
+    {
+        var store = _world.Entities;
+        var cells = new List<Int3>();
+        var from = e.Cell;
+        var at = from;
+        bool lost = false;
+        while (!Carried(e, at, cells))
+        {
+            var next = at + Int3.Down;
+            if (next.Y < MaterialSim.KillY) { lost = true; break; }
+            if (!store.CanPlaceInCells(e.Def, next, e.Rotation, e)) break; // wedged: it stays on what is in its way
+            at = next;
+        }
+        if (!lost && at == from) return from;
+
+        // What stood on it comes after it.
+        cells.Clear();
+        EntityStore.Footprint(e.Def, from, e.Rotation, cells);
+        int top = from.Y + e.Size.Y - 1;
+        foreach (var c in cells)
+        {
+            if (c.Y != top) continue;
+            foreach (var above in store.At(c + Int3.Up))
+                if (above != e)
+                {
+                    seen.Remove(above.Id);
+                    work.Add(above);
+                }
+        }
+        if (lost)
+        {
+            store.Remove(e);
+            return null;
+        }
+        store.PlaceInCells(e, at, e.Rotation);
+        return at;
+    }
+
+    /// <summary>Is an entity where a piece would go: one in the cell of a block, or one in the opening a wall or floor would close?</summary>
+    private bool EntityInTheWay(Piece piece)
+    {
+        var store = _world.Entities;
+        if (store.Count == 0) return false;
+        if (!piece.IsFace) return store.At(piece.Cell).Count > 0;
+        foreach (var e in store.OnFace(piece.Cell, piece.Axis))
+            if (e.Side == FaceSide.Both) return true;
+        return false;
+    }
+}

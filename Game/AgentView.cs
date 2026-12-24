@@ -28,6 +28,9 @@ public partial class AgentView : Node3D
         set => _figure.Tool = value;
     }
 
+    /// <summary>The hand that holds what the agent carries, for <see cref="EntityView.Init"/>.</summary>
+    public Node3D Hand => _figure.FreeHand;
+
     /// <param name="color">Colour of the coat if no outfit is given.</param>
     /// <param name="world">Given a world, the feet follow the treads of its staircases and the shovel shows what is being dug.</param>
     public static AgentView Create(Agent agent, Color color, World? world = null, Outfit? outfit = null)
@@ -62,6 +65,33 @@ public partial class AgentView : Node3D
         return new((float)Agent.X, stairs ?? (float)Agent.Y, (float)Agent.Z);
     }
 
+    /// <summary>Where the hand goes while the agent works on an entity, in the space of the figure.</summary>
+    private Vector3? ReachPoint()
+    {
+        if (!Agent.Working || Agent.InteractTarget is not { } target || _world == null) return null;
+        var e = _world.Entities.Outermost(target);
+        float height, reach = 0.46f;
+        switch (e.Placement)
+        {
+            // The agent faces the middle of it. Handles, locks and buttons are at hand height if the thing reaches up there.
+            case EntityPlacement.Cells:
+                height = e.Cell.Y - Position.Y + (e.Def.Carriable && !e.Def.BlocksMovement ? 0.12f : Mathf.Min(e.Def.Size.Y * 0.55f, 1.05f));
+                break;
+            case EntityPlacement.Face when e.Axis == Axis.Y:
+                height = e.Cell.Y - Position.Y + (e.Side == FaceSide.Negative ? -0.2f : 0.2f);
+                break;
+            case EntityPlacement.Face:
+                float low = e.Cell.Y - Position.Y;
+                height = Mathf.Clamp(1.02f, low + 0.3f, low + e.Def.Size.Y - 0.3f);
+                break;
+            default: // in the agent's own hands
+                height = 1.0f;
+                reach = 0.30f;
+                break;
+        }
+        return new Vector3(0.05f, Mathf.Clamp(height, 0.08f, 1.65f), reach) / _figure.Scale.X;
+    }
+
     /// <summary>
     /// Height of the ground above the figure's own at one of its feet. The body glides along the slope of a
     /// staircase, which touches the back of each tread; the feet stand on the treads themselves.
@@ -89,6 +119,8 @@ public partial class AgentView : Node3D
             var material = _world.Materials[fill.Mat];
             _figure.LoadColor = new Color(material.R, material.G, material.B);
         }
+
+        _figure.ReachTo = ReachPoint();
 
         // The steps follow the movement on screen, but not a jump to somewhere else.
         float moved = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();
