@@ -649,7 +649,7 @@ public class LevelReviewTests
         var level = LevelReader.Read("level 1\nsize 3 3 3\nmaterial ash kind=granular color=0,0,0\nset a=b\nlayer 0\n...\nend\n");
         var e = Assert.Throws<ArgumentException>(() => level.Stamp(hut, new(1, 1, 1)));
         Assert.Contains("'marble'", e.Message);
-        Assert.Empty(level.World.Chunks.Values.Where(c => c.Solid.Any(s => s != 0) || c.FaceX.Any(s => s != 0)));
+        Assert.DoesNotContain(level.World.Chunks.Values, c => c.Solid.Any(s => s != 0) || c.FaceX.Any(s => s != 0));
 
         // With marble known here under another number, everything arrives as what it was.
         level = LevelReader.Read("level 1\nsize 3 3 3\nmaterial ash kind=granular color=0,0,0\nmaterial marble kind=solid color=1,1,1\n");
