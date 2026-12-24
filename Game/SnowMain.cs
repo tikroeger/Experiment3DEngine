@@ -303,7 +303,7 @@ public partial class SnowMain : Node3D
 
         // Right-click always shovels; left-click shovels snow that is too deep to walk into, and walks otherwise.
         bool snow = !hit.IsFace && IsShovellable(hit.Cell);
-        if (snow && (!left || !Nav.IsStandable(_world, hit.Cell)))
+        if (snow && (!left || !Nav.IsStandable(_world, hit.Cell, wadeBonus: _game.Dad.WadeBonus)))
         {
             if (_game.Energy < _game.ScoopCost) Say("Too tired to shovel. Rest indoors by the fire.");
             else if (!_game.Sim.OrderShovel(_game.Dad, hit.Cell)) Say("Cannot get next to that yet");
@@ -319,6 +319,7 @@ public partial class SnowMain : Node3D
         (Upgrade.Thermos, "Bigger thermos (more energy)"),
         (Upgrade.Salt, "Bag of salt (melts a patch of snow)"),
         (Upgrade.Blower, "Snow blower (fast, loud, needs fuel)"),
+        (Upgrade.Boots, "Higher boots (wade through deeper snow, tiring)"),
         (Upgrade.Fuel, "Fill up the snow blower"),
     };
 
@@ -403,7 +404,7 @@ public partial class SnowMain : Node3D
     {
         if (_hover is not { } hit) return null;
         var cell = !hit.IsFace && _world.GetSolid(hit.Cell) == MaterialTable.Air ? hit.Cell : hit.OpenCell;
-        return Nav.SnapToStandable(_world, cell);
+        return Nav.SnapToStandable(_world, cell, wadeBonus: _game.Dad.WadeBonus);
     }
 
     /// <summary>Indoors, hide the roof and lower the walls so Dad stays visible.</summary>
@@ -424,7 +425,7 @@ public partial class SnowMain : Node3D
         _cursor.Visible = false;
         if (_shotPath != null || _game.Phase != Phase.Morning || _hover is not { } hit) return;
 
-        if (!hit.IsFace && IsShovellable(hit.Cell) && !Nav.IsStandable(_world, hit.Cell))
+        if (!hit.IsFace && IsShovellable(hit.Cell) && !Nav.IsStandable(_world, hit.Cell, wadeBonus: _game.Dad.WadeBonus))
         {
             // Deep snow: clicking will dig it.
             _cursor.Visible = true;
@@ -486,7 +487,7 @@ public partial class SnowMain : Node3D
         string Offer(int key, string name, Upgrade upgrade) =>
             _game.NextCost(upgrade) is { } cost
                 ? $"[{key}]  {name}: {cost}{(cost > _game.Money ? "  (not enough money)" : "")}"
-                : $"{name}: {(upgrade is Upgrade.Shovel or Upgrade.Thermos ? "best there is" : "nothing more needed")}";
+                : $"{name}: {(upgrade is Upgrade.Shovel or Upgrade.Thermos or Upgrade.Boots ? "best there is" : "nothing more needed")}";
         var offers = Offers.Select((o, i) => (o.Upgrade, Text: Offer(i + 1, o.Name, o.Upgrade)))
             .Where(o => o.Upgrade != Upgrade.Fuel || _game.HasBlower).Select(o => o.Text);
         string fine = _game.Fine > 0 ? $"Fine for noise before {SnowDayGame.FormatClock(SnowDayGame.QuietUntil)}    −{_game.Fine}\n" : "";
