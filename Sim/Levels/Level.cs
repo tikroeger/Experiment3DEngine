@@ -314,13 +314,17 @@ public sealed class Level
     /// Hands every object to the factory registered for its type, in the order they are
     /// listed, and returns those no factory wanted, for the game to deal with or complain about.
     /// A factory may add and remove objects: one removed before its turn is skipped, and one
-    /// added on the way waits for the next call.
+    /// added on the way waits for the next call. If one loads a file into the world, the rest are left.
     /// </summary>
     public List<LevelObject> Build(LevelObjectFactories factories)
     {
         var unhandled = new List<LevelObject>();
+        int loads = World.LoadCount;
         foreach (var o in ObjectsToBuild())
+        {
+            if (World.LoadCount != loads) break;
             if (!factories.TryBuild(this, o)) unhandled.Add(o);
+        }
         return unhandled;
     }
 }

@@ -183,4 +183,54 @@ public class WholeEntityChangeTests
         Changes["move"](sim);
         Assert.DoesNotContain(sim.Entities.All, x => x.Def.Name == "lamp");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatALevelPlacesIsWholeAndStopsAtALoad(bool build)
+    {
+        const string text = "level 1\nsize 9 4 9\nwall brick 1,0,1..3,2,3 around\n"
+            + "object door 2,0,1 face=n cut=true locked=true\nobject chest 2,0,2 holds=key locked=true\nobject chest 6,0,6 holds=key locked=true\n";
+        Sim.Levels.Level Start(Action<World> heard)
+        {
+            var level = Sim.Levels.LevelReader.Read(text);
+            var w = level.World;
+            w.Changed += _ => heard(w);
+            w.Entities.Added += _ => heard(w);
+            w.Entities.Moved += _ => heard(w);
+            w.Entities.StateChanged += (_, _) => heard(w);
+            w.Entities.BlockingChanged += _ => heard(w);
+            return level;
+        }
+        void Place(Sim.Levels.Level level)
+        {
+            if (build) level.Build(Sim.Levels.LevelEntities.Register(new(), level.World.EntityDefs));
+            else Sim.Levels.LevelEntities.Spawn(level);
+        }
+
+        int events = 0;
+        var plain = Start(w =>
+        {
+            events++;
+            // The doorway is never open without its door, no lock is still to come and no chest empty.
+            var file = SaveAndLoad(w, new World(MaterialTable.CreateDefault()));
+            var door = file.Entities.All.First(e => e.Def.Name == "door");
+            Assert.True(door.IsLocked);
+            if (file.Entities.All.FirstOrDefault(e => e.Def.Name == "chest") is not { } chest) return;
+            Assert.True(chest.IsLocked);
+            Assert.Single(file.Entities.ContentsOf(chest));
+        });
+        Place(plain);
+        Assert.Equal(5, plain.World.Entities.Count); // a door, two chests, two keys
+        Assert.True(events > 5, $"{events}");
+
+        byte[] other = Saved(new World(MaterialTable.CreateDefault()) { AmbientTemperature = 3 });
+        for (int k = 0; k < events; k++)
+        {
+            int heard = 0;
+            var level = Start(w => { if (heard++ == k) WorldSerializer.LoadInto(w, new MemoryStream(other)); });
+            Place(level);
+            Assert.True(other.AsSpan().SequenceEqual(Saved(level.World)), $"loaded in event {k} of {events}");
+        }
+    }
 }
