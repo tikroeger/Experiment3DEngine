@@ -24,7 +24,8 @@ namespace Sim;
 ///   with liquid hanging above it.
 ///
 /// The only conversions are those the materials state (melting and soaking), in whole
-/// quanta; everything else is moved.
+/// quanta. Liquid on ground that takes it up (<see cref="MaterialDef.Drain"/>) leaves the
+/// world and is counted; everything else is moved.
 /// </summary>
 public sealed class MaterialSim
 {
@@ -56,7 +57,7 @@ public sealed class MaterialSim
         // A door or window opened, shut, put in or taken out: what was held back may move now.
         _world.Entities.BlockingChanged += Wake;
         _world.Reloaded += OnReloaded;
-        _world.AttachState("materials", 1, SaveState, PrepareState);
+        _world.AttachState("materials", 2, SaveState, PrepareState);
     }
 
     /// <summary>
@@ -75,6 +76,7 @@ public sealed class MaterialSim
         int i = 0;
         foreach (var c in _awake) keys[i++] = CellKey.Pack(c);
         ActiveFront.Write(w, keys.Order().ToArray());
+        w.Write(Drained); // since version 2
     }
 
     /// <summary>
@@ -85,6 +87,7 @@ public sealed class MaterialSim
     {
         RestoredFromSave = false;
         _tick = 0;
+        Drained = 0;
         _awake.Clear();
         _received.Clear();
         WakeAll();
@@ -94,9 +97,12 @@ public sealed class MaterialSim
     {
         long tick = r.ReadInt64();
         long[] keys = ActiveFront.Read(r);
+        long drained = version >= 2 ? r.ReadInt64() : 0;
+        if (drained < 0) throw new InvalidDataException("The materials block is corrupt: a negative amount drained");
         return () =>
         {
             RestoredFromSave = true;
+            Drained = drained;
             _tick = tick;
             _awake.Clear();
             foreach (long key in keys) _awake.Add(CellKey.Unpack(key));
@@ -111,6 +117,9 @@ public sealed class MaterialSim
 
     /// <summary>Number of cells that will be examined on the next step; 0 means everything has settled.</summary>
     public int AwakeCount => _awake.Count;
+
+    /// <summary>Units of liquid the ground has taken up so far (<see cref="MaterialDef.Drain"/>).</summary>
+    public long Drained { get; private set; }
 
     /// <summary>Marks a cell and its six neighbours for examination.</summary>
     public void Wake(Int3 c)
@@ -171,8 +180,44 @@ public sealed class MaterialSim
         // The part of a liquid that is frozen, the lid on a pond, stays where it is.
         int frozen = _world.Ice is { } ice ? ice.LidIn(c) : 0;
         if (TryFall(c, mat, amount, def, frozen)) return;
-        if (def.Kind == MaterialKind.Liquid) Spread(c, mat, amount, frozen);
-        else Slide(c, mat, amount, def);
+        if (def.Kind != MaterialKind.Liquid) Slide(c, mat, amount, def);
+        else if (DrainAway(c, mat, amount, frozen) is var left && left > frozen) Spread(c, mat, left, frozen);
+    }
+
+    /// <summary>How many cells of snow or sand liquid is drawn down through to reach the ground.</summary>
+    private const int DrainReach = 16;
+
+    /// <summary>Lets the ground take its share of the liquid lying on it, but nothing of the <paramref name="frozen"/> part. Returns what is left.</summary>
+    private int DrainAway(Int3 c, ushort mat, int amount, int frozen)
+    {
+        if (amount <= frozen) return amount;
+        int rate = DrainUnder(c);
+        if (rate == 0) return amount;
+        _awake.Add(c); // it goes on until the liquid is gone, even in steps that take nothing
+        // Fractions are spread over the steps, and over the cells, so that a pond does not sink in jerks.
+        long phase = _tick + c.X * 7L + c.Z * 13L;
+        int taken = (int)Math.Min(amount - frozen, (phase * rate >> 5) - ((phase - 1) * rate >> 5));
+        if (taken == 0) return amount;
+        _world.SetFill(c, mat, (byte)(amount - taken));
+        Drained += taken;
+        return amount - taken;
+    }
+
+    /// <summary>What the ground takes that the cell's liquid lies on, directly or on grains lying on it.</summary>
+    private int DrainUnder(Int3 c)
+    {
+        for (int depth = 0; depth <= DrainReach; depth++, c += Int3.Down)
+        {
+            if (_world.Ice?.SheetIn(c) > 0) return 0; // ice on the ground seals it
+            ushort solid = _world.GetSolid(c);
+            if (solid != MaterialTable.Air) return _world.Materials[solid].Drain; // a half block
+            ushort floor = _world.GetFace(c, Axis.Y);
+            if (floor != MaterialTable.Air) return _world.Materials[floor].Drain;
+            var below = c + Int3.Down;
+            if (_world.IsFullSolid(below)) return _world.Materials[_world.GetSolid(below)].Drain;
+            if (!IsGrains(below)) return 0;
+        }
+        return 0;
     }
 
     /// <summary>Does fill in the cell rest on a thin floor or a half block in it? Then it neither falls out nor is fallen through.</summary>

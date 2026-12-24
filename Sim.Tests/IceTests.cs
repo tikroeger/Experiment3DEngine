@@ -445,4 +445,38 @@ public class IceTests(ITestOutputHelper output)
         Assert.Equal(50, w.SlipperyAt(new(3, 1, 3)));
         Assert.True(sim.Fire.Ignite(FireTarget.Block(new(5, 1, 5))));
     }
+
+    [Fact]
+    public void SoilTakesUpWaterButNotIceNorThroughIt()
+    {
+        var sim = Ground(-5);
+        var w = sim.World;
+        ushort soil = w.Materials.Id("soil"), water = w.Materials.Id("water");
+        w.SetSolidBox(new(4, 0, 4), new(9, 0, 9), soil);
+        for (int i = 3; i <= 10; i++)
+            foreach (var c in new Int3[] { new(i, 1, 3), new(i, 1, 10), new(3, 1, i), new(10, 1, i) }) w.SetSolid(c, w.Materials.Id("stone"));
+        for (int z = 4; z <= 9; z++)
+        for (int x = 4; x <= 9; x++) w.SetFill(new(x, 1, z), water, 100);
+        long before = AllWater(sim);
+        Rest(sim);
+        long ice = AllWater(sim);
+        output.WriteLine($"{sim.Materials.Drained} of {before} went into the soil before the rest was ice");
+        Assert.True(sim.Materials.Drained > 0 && ice > 0);
+        Assert.Equal(before, ice + sim.Materials.Drained);
+        Assert.Equal(0, ThawTests.Total(w, water));
+
+        // Frozen soil holds water; thawed, it takes all of it.
+        long drained = sim.Materials.Drained;
+        w.AmbientTemperature = 0;
+        w.SetFill(new(6, 1, 6), 0, 0);
+        w.SetFill(new(6, 1, 6), w.Materials.Id("ice"), 20);
+        FireScenes.Steps(sim, 3);
+        Assert.Equal(20, sim.Ice.SheetIn(new(6, 1, 6)));
+        w.SetFill(new(6, 1, 6), water, 5);
+        FireScenes.Steps(sim, 50);
+        Assert.Equal(drained, sim.Materials.Drained);
+        w.AmbientTemperature = 5;
+        Rest(sim);
+        Assert.Equal(0, AllWater(sim));
+    }
 }
