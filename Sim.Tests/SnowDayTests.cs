@@ -6,7 +6,7 @@ namespace Sim.Tests;
 
 public class SnowDayTests
 {
-    private static void PlayWithBot(SnowDayGame game, int maxTicks = 60 * 60 * 7)
+    internal static void PlayWithBot(SnowDayGame game, int maxTicks = 60 * 60 * 7)
     {
         for (int i = 0; i < maxTicks && game.Phase != Phase.DayEnd; i++)
         {
@@ -188,6 +188,124 @@ public class SnowDayTests
         Assert.Equal(game.MaxEnergy, game.Energy);
     }
 
+    [Fact]
+    public void EachNightBuriesTheClearedPathAgain()
+    {
+        var game = new SnowDayGame();
+        PlayWithBot(game);
+        long cleared = SnowOnRoute(game);
+        game.Sleep();
+        Assert.True(SnowOnRoute(game) > cleared + 300);
+        Assert.Null(Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop));
+    }
+
+    [Fact]
+    public void AWeekCanBePlayedThroughByTheBot()
+    {
+        var game = new SnowDayGame();
+        int arrivals = 0;
+        for (int day = 1; day <= 7; day++)
+        {
+            PlayWithBot(game);
+            Assert.Equal(Phase.DayEnd, game.Phase);
+            if (game.Summary!.Value.Arrived) arrivals++;
+            // Spend on the shovel first, then the thermos.
+            while (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Thermos)) { }
+            game.Sleep();
+        }
+        Assert.Equal(8, game.Day);
+        Assert.True(arrivals >= 6, $"only {arrivals} of 7 days reached the bus");
+        Assert.True(game.ShovelLevel >= 2);
+    }
+
+    [Fact]
+    public void TheGameIsDeterministic()
+    {
+        (int, double, int) Run()
+        {
+            var game = new SnowDayGame();
+            PlayWithBot(game);
+            game.Sleep();
+            PlayWithBot(game);
+            return (game.Money, game.Summary!.Value.ArrivalClock, game.Dad.Cell.X);
+        }
+        Assert.Equal(Run(), Run());
+    }
+}
+
+/// <summary>
+/// Measures the difficulty curve with the bot. The arrival time and scoops of each day are
+/// written to the test output (`dotnet test --logger "console;verbosity=detailed"`).
+/// </summary>
+public abstract class SnowBalance(ITestOutputHelper output)
+{
+    protected DaySummary[] Play(int days, bool upgrades, bool jobs = false)
+    {
+        var game = new SnowDayGame();
+        int scoops = 0;
+        game.Sim.Scooped += (_, _) => scoops++;
+        var result = new DaySummary[days];
+        for (int day = 0; day < days; day++)
+        {
+            scoops = 0;
+            double lowest = game.Energy;
+            while (game.Phase != Phase.DayEnd)
+            {
+                SnowBot.Act(game, jobs);
+                game.Step();
+                lowest = Math.Min(lowest, game.Energy);
+            }
+            var s = result[day] = game.Summary!.Value;
+            output.WriteLine($"day {s.Day,2}  {(s.Arrived ? SnowDayGame.FormatClock(s.ArrivalClock) : "never")}  scoops {scoops,3}  " +
+                $"lowest energy {lowest,3:0}/{game.MaxEnergy:0}  jobs {s.JobPay,2}  money {game.Money,4}  shovel {game.ShovelLevel + 1}  thermos {game.ThermosLevel + 1}");
+            while (upgrades && (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Thermos))) { }
+            game.Sleep();
+        }
+        return result;
+    }
+}
+
+public class SnowBalanceWithoutUpgrades(ITestOutputHelper output) : SnowBalance(output)
+{
+    [Fact]
+    public void StartsComfortableAndGetsTight()
+    {
+        var days = Play(14, upgrades: false);
+        Assert.InRange(days[0].ArrivalClock, 7 * 60 + 15, 7 * 60 + 40);
+        // Days 4 to 7: at least two late, but never hopeless.
+        Assert.True(days[3..7].Count(d => d.ArrivalClock > SnowDayGame.WorkStart) >= 2);
+        Assert.All(days, d => Assert.True(d.Arrived, $"day {d.Day} never reached the bus"));
+    }
+}
+
+public class SnowBalanceWithUpgrades(ITestOutputHelper output) : SnowBalance(output)
+{
+    [Fact]
+    public void AlwaysLeaveAFairChanceToBeOnTime()
+    {
+        var days = Play(14, upgrades: true);
+        Assert.All(days, d => Assert.True(d.Arrived && d.ArrivalClock <= 7 * 60 + 40, $"day {d.Day}: {SnowDayGame.FormatClock(d.ArrivalClock)}"));
+    }
+}
+
+public class SnowBalanceWithJobs(ITestOutputHelper output) : SnowBalance(output)
+{
+    [Fact]
+    public void JobsAreWorthTheEffortButNotFree()
+    {
+        var days = Play(14, upgrades: true, jobs: true);
+        output.WriteLine($"earned with jobs: {days.Sum(d => d.JobPay)}");
+        Assert.True(days.Count(d => d.JobPay > 0) >= 7, "hardly any job can be done");
+        Assert.True(days.Count(d => d.JobPay == 0) >= 3, "every job can be done with ease");
+        Assert.All(days, d => Assert.True(d.Bus == SnowDayGame.WorkStart, $"day {d.Day}: late because of a job"));
+    }
+}
+
+/// <summary>Gadgets and jobs; a class of its own so that it runs in parallel with the rest.</summary>
+public class SnowGadgetAndJobTests
+{
+    private static void PlayWithBot(SnowDayGame game) => SnowDayTests.PlayWithBot(game);
+
     /// <summary>Plays days until there is money for something, buys it and goes to bed.</summary>
     private static SnowDayGame GameWith(Upgrade upgrade)
     {
@@ -298,101 +416,61 @@ public class SnowDayTests
     }
 
     [Fact]
-    public void EachNightBuriesTheClearedPathAgain()
+    public void AJobPaysOnceWhenItsPlaceIsClearAndCocoaHelps()
     {
         var game = new SnowDayGame();
+        Assert.Empty(game.Board.Jobs); // the first day is for learning
         PlayWithBot(game);
-        long cleared = SnowOnRoute(game);
         game.Sleep();
-        Assert.True(SnowOnRoute(game) > cleared + 300);
-        Assert.Null(Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop));
-    }
 
-    [Fact]
-    public void AWeekCanBePlayedThroughByTheBot()
-    {
-        var game = new SnowDayGame();
-        int arrivals = 0;
-        for (int day = 1; day <= 7; day++)
+        var job = Assert.Single(game.Board.Jobs);
+        Assert.Equal(0, job.CellsDone);
+        Assert.True(game.Board.Accept(job));
+        Assert.False(game.Board.Accept(job));
+        foreach (var cell in job.Place)
         {
-            PlayWithBot(game);
-            Assert.Equal(Phase.DayEnd, game.Phase);
-            if (game.Summary!.Value.Arrived) arrivals++;
-            // Spend on the shovel first, then the thermos.
-            while (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Thermos)) { }
-            game.Sleep();
+            game.World.SetFill(cell, 0, 0);
+            game.World.SetFill(cell + Int3.Up, 0, 0);
         }
-        Assert.Equal(8, game.Day);
-        Assert.True(arrivals >= 6, $"only {arrivals} of 7 days reached the bus");
-        Assert.True(game.ShovelLevel >= 2);
+        int money = game.Money;
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.Equal(JobState.Done, job.State);
+        Assert.Equal(money + job.Pay, game.Money);
+        Assert.Equal(game.MaxEnergy, game.Energy); // cocoa never overfills
+        for (int i = 0; i < 600; i++) game.Step();
+        Assert.Equal(money + job.Pay, game.Money);
+        PlayWithBot(game);
+        Assert.Equal(job.Pay, game.Summary!.Value.JobPay);
     }
 
     [Fact]
-    public void TheGameIsDeterministic()
+    public void ABrokenPromiseIsRememberedButAnIgnoredOfferIsNot()
     {
-        (int, double, int) Run()
+        (Job, SnowDayGame) DayTwo()
         {
             var game = new SnowDayGame();
             PlayWithBot(game);
             game.Sleep();
-            PlayWithBot(game);
-            return (game.Money, game.Summary!.Value.ArrivalClock, game.Dad.Cell.X);
+            return (Assert.Single(game.Board.Jobs), game);
         }
-        Assert.Equal(Run(), Run());
-    }
-}
-
-/// <summary>
-/// Measures the difficulty curve with the bot. The arrival time and scoops of each day are
-/// written to the test output (`dotnet test --logger "console;verbosity=detailed"`).
-/// </summary>
-public abstract class SnowBalance(ITestOutputHelper output)
-{
-    protected DaySummary[] Play(int days, bool upgrades)
-    {
-        var game = new SnowDayGame();
-        int scoops = 0;
-        game.Sim.Scooped += (_, _) => scoops++;
-        var result = new DaySummary[days];
-        for (int day = 0; day < days; day++)
+        void NextDays(SnowDayGame game, int days)
         {
-            scoops = 0;
-            double lowest = game.Energy;
-            while (game.Phase != Phase.DayEnd)
-            {
-                SnowBot.Act(game);
-                game.Step();
-                lowest = Math.Min(lowest, game.Energy);
-            }
-            var s = result[day] = game.Summary!.Value;
-            output.WriteLine($"day {s.Day,2}  {(s.Arrived ? SnowDayGame.FormatClock(s.ArrivalClock) : "never")}  scoops {scoops,3}  " +
-                $"lowest energy {lowest,3:0}/{game.MaxEnergy:0}  money {game.Money,4}  shovel {game.ShovelLevel + 1}  thermos {game.ThermosLevel + 1}");
-            while (upgrades && (game.Buy(Upgrade.Shovel) || game.Buy(Upgrade.Thermos))) { }
-            game.Sleep();
+            for (int i = 0; i < days; i++) { PlayWithBot(game); game.Sleep(); }
         }
-        return result;
-    }
-}
 
-public class SnowBalanceWithoutUpgrades(ITestOutputHelper output) : SnowBalance(output)
-{
-    [Fact]
-    public void StartsComfortableAndGetsTight()
-    {
-        var days = Play(14, upgrades: false);
-        Assert.InRange(days[0].ArrivalClock, 7 * 60 + 15, 7 * 60 + 40);
-        // Days 4 to 7: at least two late, but never hopeless.
-        Assert.True(days[3..7].Count(d => d.ArrivalClock > SnowDayGame.WorkStart) >= 2);
-        Assert.All(days, d => Assert.True(d.Arrived, $"day {d.Day} never reached the bus"));
-    }
-}
+        var (ignored, relaxed) = DayTwo();
+        NextDays(relaxed, 2);
+        Assert.Equal(ignored.Client, Assert.Single(relaxed.Board.Jobs).Client);
 
-public class SnowBalanceWithUpgrades(ITestOutputHelper output) : SnowBalance(output)
-{
-    [Fact]
-    public void AlwaysLeaveAFairChanceToBeOnTime()
-    {
-        var days = Play(14, upgrades: true);
-        Assert.All(days, d => Assert.True(d.Arrived && d.ArrivalClock <= 7 * 60 + 40, $"day {d.Day}: {SnowDayGame.FormatClock(d.ArrivalClock)}"));
+        var (promised, careless) = DayTwo();
+        careless.Board.Accept(promised);
+        PlayWithBot(careless); // goes straight to the bus
+        Assert.Equal(JobState.Broken, promised.State);
+        Assert.Equal(0, careless.Summary!.Value.JobPay);
+        careless.Sleep();
+        NextDays(careless, 1);
+        Assert.Empty(careless.Board.Jobs); // day 4: still cross
+        NextDays(careless, 2);
+        Assert.Equal(promised.Client, Assert.Single(careless.Board.Jobs).Client); // day 6
     }
 }
