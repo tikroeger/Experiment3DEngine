@@ -114,6 +114,9 @@ public sealed partial class Scenario
         return count;
     }
 
+    /// <summary>A time that leaves room to add to: nothing read from a file may overflow later.</summary>
+    private static bool Sane(long time) => time >= 0 && time < 1L << 60;
+
     private static bool ReadBool(BinaryReader r)
     {
         byte b = r.ReadByte();
@@ -127,7 +130,7 @@ public sealed partial class Scenario
             Ticks = r.ReadInt64(), ClockTicks = r.ReadInt64(), Frac = r.ReadInt64(),
             RateNum = r.ReadInt32(), RateDen = r.ReadInt32(), DaySeconds = r.ReadInt64(), Paused = ReadBool(r),
         };
-        if (s.Ticks < 0 || s.ClockTicks < 0 || s.RateNum < 0 || s.RateDen <= 0 || s.Frac < 0 || s.Frac >= s.RateDen || s.DaySeconds <= 0 || s.DaySeconds > int.MaxValue)
+        if (!Sane(s.Ticks) || !Sane(s.ClockTicks) || s.RateNum < 0 || s.RateDen <= 0 || s.Frac < 0 || s.Frac >= s.RateDen || s.DaySeconds <= 0 || s.DaySeconds > int.MaxValue)
             throw Bad("the clock");
         byte outcome = r.ReadByte();
         if (outcome > (byte)ScenarioOutcome.Lost) throw Bad("the outcome");
@@ -185,7 +188,8 @@ public sealed partial class Scenario
                 Due = r.ReadInt64(), LeftWhenPaused = r.ReadInt64(), Fired = r.ReadInt64(), CycleStart = r.ReadInt64(),
             };
             long dayTicks = s.DaySeconds * ScenarioClock.TicksPerSecond;
-            if (t.Problem(dayTicks) != null || t.At < -1 || t.Until < -1 || t.Due < 0 || t.LeftWhenPaused < 0 || t.Fired < 0 || t.CycleStart < 0 || (t.Paused && !t.Running))
+            if (t.Problem(dayTicks) != null || t.At < -1 || t.Until < -1 || !Sane(t.Delay) || !Sane(t.Every) || !Sane(t.Due) || !Sane(t.LeftWhenPaused)
+                || t.Fired < 0 || !Sane(t.CycleStart) || (t.Paused && !t.Running))
                 throw Bad($"timer '{name}'");
             s.Timers.Add(t);
         }
@@ -197,7 +201,7 @@ public sealed partial class Scenario
         {
             string name = ReadName(r, "a trigger");
             var value = (ReadBool(r), r.ReadInt64(), r.ReadInt64());
-            if (value.Item2 < 0 || value.Item3 < 0 || !s.Triggers.TryAdd(name, value)) throw Bad($"trigger '{name}'");
+            if (value.Item2 < 0 || !Sane(value.Item3) || !s.Triggers.TryAdd(name, value)) throw Bad($"trigger '{name}'");
         }
 
         n = ReadCount(r, 19, "objectives");
