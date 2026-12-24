@@ -409,6 +409,7 @@ public partial class Main
         _entityFrames++;
         foreach (var (_, argument) in _later.Where(l => l.Frame == _entityFrames).ToList())
             if (!ApplyEntityArgument(argument, argument[(argument.IndexOf('=') + 1)..])
+                && !ApplyFireIceArgument(argument, argument[(argument.IndexOf('=') + 1)..])
                 && !ApplyTurnArgument(argument, argument.Contains('=') ? argument[(argument.IndexOf('=') + 1)..] : "")) GD.PrintErr($"cannot do later: {argument}");
 
         if (_measure && _entityFrames >= 60)

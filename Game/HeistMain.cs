@@ -44,7 +44,7 @@ public partial class HeistMain : Node3D
     private HeistHud _hud = null!;
     private HeistMarks _marks = null!;
     private GroundMarker _cursor = null!;
-    private PopupMenu _menu = null!;
+    private ChoiceMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
     private bool _peopleStale, _otherFloor, _leaderUp, _endShown, _highWalls;
@@ -64,9 +64,8 @@ public partial class HeistMain : Node3D
         AddChild(_cursor);
         _layer = new CanvasLayer();
         AddChild(_layer);
-        _menu = new PopupMenu();
+        _menu = new ChoiceMenu();
         AddChild(_menu);
-        _menu.IndexPressed += index => Chosen((int)index);
         _seed = SeedAsked();
         Begin();
         ReadArguments();
@@ -96,6 +95,15 @@ public partial class HeistMain : Node3D
         var models = EntityModels.CreateDefault(Furnishing.Museum);
         HeistProps.Register(models);
         _things.Init(_world, _view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
+
+        _pointer = new Pointer(_world, _view)
+        {
+            People = _people,
+            Things = _things,
+            // Furniture is only in the way; a click there is a click on the floor beside it.
+            Matters = e => Offer(e) != null,
+            PersonMargin = 0.12f,
+        };
 
         var sim = _game.Sim;
         _turns = TurnView.Create(sim, _view);
