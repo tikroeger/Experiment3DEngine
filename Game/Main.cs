@@ -28,6 +28,7 @@ public partial class Main : Node3D
     private World _world = null!;
     private WorldView _view = null!;
     private IsoCamera _camera = null!;
+    private LookRig _look = null!;
     private Label _hud = null!;
     private MeshInstance3D _cursor = null!;
     private StandardMaterial3D _cursorMaterial = null!;
@@ -42,7 +43,7 @@ public partial class Main : Node3D
     private Vector3 _rayOrigin, _rayDir;
     private string _status = "";
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--goto=x,y,z] [--edit] [--cut=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--goto=x,y,z] [--edit] [--cut=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z] [--look-preset=name]`
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
@@ -54,8 +55,7 @@ public partial class Main : Node3D
         _sim.Materials.Bounds = (0, 0, DemoWorld.Size - 1, DemoWorld.Size - 1);
         _material = _world.Materials.Id("brick");
 
-        AddChild(SceneKit.Environment(new Color(0.10f, 0.12f, 0.16f), new Color(0.62f, 0.68f, 0.80f), 0.55f));
-        AddChild(SceneKit.Sun(52, 150, new Color(1.0f, 0.96f, 0.88f), 1.25f));
+        _look = LookRig.AddTo(this, Look.Neutral);
 
         _view = new WorldView { Name = "WorldView" };
         AddChild(_view);
@@ -68,10 +68,11 @@ public partial class Main : Node3D
         AddChild(_cursor);
 
         string[] names = { "Ada", "Bram", "Cleo" };
+        Outfit[] outfits = { Outfits.Explorer, Outfits.Watchman, Outfits.Reporter };
         for (int i = 0; i < DemoWorld.PartyStart.Length; i++)
         {
             var agent = _sim.Spawn(names[i % names.Length], DemoWorld.PartyStart[i]);
-            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length]);
+            var view = AgentView.Create(agent, PartyColors[i % PartyColors.Length], _world, outfits[i % outfits.Length]);
             AddChild(view);
             view.Selected = true;
             _agentViews.Add(view);
@@ -102,6 +103,11 @@ public partial class Main : Node3D
             else if (arg.StartsWith("--pitch=")) _camera.Pitch = float.Parse(value);
             else if (arg.StartsWith("--zoom=")) { _camera.SizeGoal = float.Parse(value); _camera.Size = _camera.SizeGoal; }
             else if (arg.StartsWith("--look=") && ParseCell(value) is { } look) _camera.Target = new Vector3(look.X, look.Y, look.Z);
+            else if (arg.StartsWith("--look-preset="))
+            {
+                if (Look.Find(value) is { } preset) _look.Look = preset;
+                else GD.PrintErr($"unknown look '{value}', there are: {string.Join(", ", Look.Presets.Select(p => p.Name))}");
+            }
             else if (arg.StartsWith("--shovel=") && ParseCell(value) is { } snowCell)
             {
                 bool ok = _sim.Agents.Any(a => _sim.OrderShovel(a, snowCell));
@@ -161,6 +167,7 @@ public partial class Main : Node3D
             int number = key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9 ? (int)(key.Keycode - Key.Key1) + 1 : 0;
             if (key.Keycode == Key.Key0 && _mode == Mode.Edit) number = 10;
             if (key.Keycode == Key.Tab && !key.Echo) _mode = _mode == Mode.Play ? Mode.Edit : Mode.Play;
+            else if (key.Keycode == Key.L && !key.Echo) _look.Look = _look.Look.Next();
             else if (key.Keycode == Key.F5 && !key.Echo) Save();
             else if (key.Keycode == Key.F9 && !key.Echo) Load();
             else if (_mode == Mode.Play)
@@ -386,6 +393,7 @@ public partial class Main : Node3D
             if (_lowWalls) wallCut = WallCut.Around(_world, leader.Agent.Cell);
         }
         _view.SetCut(cut >= DemoWorld.TopY ? int.MaxValue : cut, wallCut);
+        _look.Indoors = wallCut;
     }
 
     private void UpdateHover()
@@ -426,7 +434,8 @@ public partial class Main : Node3D
 
     private void UpdateHud()
     {
-        const string camera = "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · middle-drag or Alt-drag orbit";
+        string camera = "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · middle-drag or Alt-drag orbit\n" +
+            $"L: next look (now: {_look.Look.Name})";
         if (_mode == Mode.Play)
         {
             string party = "";

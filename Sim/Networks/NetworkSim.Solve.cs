@@ -4,7 +4,8 @@ namespace Sim;
 //   1. open ends leak pipe content into the world,
 //   2. intakes take from the world into their buffers,
 //   3. every network with ports balances: producers and storage → pipes → consumers and storage,
-//   4. nodes run their cycles (input buffers → output buffers), and outlets emit into the world.
+//   4. nodes run their cycles (input buffers → output buffers) if they are warm enough, switch
+//      their heat sources on or off, and outlets emit into the world.
 // A node's buffers decouple it from its networks, so each network is solved on its own
 // and the outcome does not depend on the order of networks. A chain of machines
 // passes a change along at one machine per step.
@@ -29,12 +30,15 @@ public sealed partial class NetworkSim
 
     private readonly List<Entry> _order = new();
     private readonly List<Net> _active = new();
+    private readonly List<NetworkNode> _heaters = new(); // ascending id
+    private readonly Dictionary<Int3, int> _heatSet = new();
     private long[] _want = Array.Empty<long>();
     private long[] _got = Array.Empty<long>();
 
     /// <summary>Advances every network and node by one step. Meant to run at the material cadence, 10 times a second.</summary>
     public void Step()
     {
+        if (_pendingState != null) LoadPendingState();
         Tick++;
         if (_segCount == 0 && _nodes.Count == 0) return;
         if (_orderDirty) RebuildOrder();
@@ -43,6 +47,7 @@ public sealed partial class NetworkSim
         StepIntakes();
         foreach (var net in _active) Solve(net);
         StepNodes();
+        if (_heaters.Count > 0) StepHeat();
     }
 
     /// <summary>
@@ -59,9 +64,11 @@ public sealed partial class NetworkSim
         }
         _active.Clear();
         _order.Clear();
+        _heaters.Clear();
 
         foreach (var node in _nodes)
         {
+            if (node.Heating || node.Def.HeatsTo != null) _heaters.Add(node);
             for (int p = 0; p < node.Segs.Length; p++)
             {
                 var port = node.Ports[p];
@@ -112,7 +119,13 @@ public sealed partial class NetworkSim
 
     private void StepLeaks()
     {
-        foreach (int key in _leaks)
+        if (_leaksChanged)
+        {
+            _leaksChanged = false;
+            _leakOrder.Clear();
+            _leakOrder.AddRange(_leaks);
+        }
+        foreach (int key in _leakOrder)
         {
             var seg = _segs[key >> 3]!;
             var net = _nets[seg.Net]!;
@@ -163,9 +176,16 @@ public sealed partial class NetworkSim
         {
             var ports = node.Ports;
             int cycles = 0;
+            node.TooCold = false;
             if (node.Enabled && node.HasCycle)
             {
                 cycles = node.Throttle;
+                if (node.Def.NeedsHeat is { } needed && cycles > 0
+                    && (_world == null || _world.GetTemperature(node.Cell + node.Def.HeatOffset) < needed))
+                {
+                    node.TooCold = true;
+                    cycles = 0;
+                }
                 for (int p = 0; p < ports.Length && cycles > 0; p++)
                 {
                     var port = ports[p];
@@ -202,6 +222,33 @@ public sealed partial class NetworkSim
                 }
                 node.Flows[p] = -gone;
             }
+        }
+    }
+
+    /// <summary>
+    /// Keeps the heat sources in step with which nodes ran. Idle heaters are stopped first and
+    /// running ones set afterwards, so a cell shared by several heaters never loses its source
+    /// while one of them still runs. Where their temperatures differ the highest wins.
+    /// </summary>
+    private void StepHeat()
+    {
+        foreach (var node in _heaters)
+        {
+            if (!node.Heating) continue;
+            bool runs = node.LastCycles > 0 && Thermal != null && node.Def.HeatsTo != null;
+            // Also stopped if the definition now puts the heat somewhere else than where the source is.
+            if (!runs || node.HeatCell != node.Cell + node.Def.HeatOffset) StopHeating(node);
+        }
+        if (Thermal == null) return;
+        _heatSet.Clear();
+        foreach (var node in _heaters)
+        {
+            if (node.LastCycles <= 0 || node.Def.HeatsTo is not { } target) continue;
+            node.HeatCell = node.Cell + node.Def.HeatOffset;
+            node.Heating = true;
+            if (_heatSet.TryGetValue(node.HeatCell, out int hottest) && hottest >= target) continue;
+            _heatSet[node.HeatCell] = target;
+            Thermal.SetSource(node.HeatCell, target);
         }
     }
 
@@ -247,7 +294,7 @@ public sealed partial class NetworkSim
         long lossWanted = need > 0 ? Tick * lossRate / 1000 - (Tick - 1) * lossRate / 1000 : 0;
 
         // Producers fill what is asked for, then the pipes, then storage.
-        long supplied = Math.Min(Math.Min(offered, limit), need + lossWanted + (volume - net.Content) + chargeRoom);
+        long supplied = Math.Max(0, Math.Min(Math.Min(offered, limit), need + lossWanted + (volume - net.Content) + chargeRoom));
         Allot(net.OutStart, net.StoStart, supplied);
         for (int i = net.OutStart; i < net.StoStart; i++)
         {

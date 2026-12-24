@@ -96,15 +96,17 @@ public class WorldTests
         var w = NewWorld();
         ushort stone = w.Materials.Id("stone");
 
+        // Six sides, and a rounded edge along each side of the top.
         w.SetSolid(new(1, 1, 1), stone);
-        Assert.Equal(12, ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+        Assert.Equal(2 * (6 + 4), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
 
         w.SetSolid(new(2, 1, 1), stone);
-        Assert.Equal(20, ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+        Assert.Equal(2 * (10 + 6), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
 
-        // A slab does not hide its neighbour's side, and always shows its own top.
+        // A slab does not hide its neighbour's side, and always shows its own top. It has
+        // square edges, so the two rounded edges running into it are closed by a triangle each.
         w.SetSolid(new(2, 1, 1), stone, CellShape.Slab);
-        Assert.Equal(2 * (6 + 5), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+        Assert.Equal(2 * (6 + 5 + 3) + 2, ChunkMesher.Build(w, Int3.Zero).TriangleCount);
     }
 
     [Fact]
@@ -114,7 +116,7 @@ public class WorldTests
         ushort stone = w.Materials.Id("stone");
         w.SetSolidBox(new(1, 0, 1), new(1, 3, 1), stone); // a 4-high pillar
 
-        Assert.Equal(2 * (4 * 4 + 2), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+        Assert.Equal(2 * (4 * 4 + 2 + 4), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
         Assert.Equal(2 * (2 * 4 + 2), ChunkMesher.Build(w, Int3.Zero, cutY: 2).TriangleCount);
         Assert.Equal(0, ChunkMesher.Build(w, Int3.Zero, cutY: 0).TriangleCount);
     }
@@ -312,7 +314,7 @@ public class WorldTests
         for (int x = 1; x <= 2; x++)
             w.SetFill(new(x, 1, z), water, 128);
 
-        var mesh = ChunkMesher.Build(w, Int3.Zero);
+        var mesh = ChunkMesher.BuildFill(w, Int3.Zero);
         float level = 1 + 128 / 255f;
         for (int i = 0; i < mesh.Positions.Count; i += 3)
         {
@@ -320,6 +322,82 @@ public class WorldTests
             bool inBasin = mesh.Positions[i] is > 0.99f and < 3.01f && mesh.Positions[i + 2] is > 0.99f and < 3.01f;
             if (inBasin && y > 1.001f && y < 1.999f) Assert.Equal(level, y, 3);
         }
+    }
+
+    [Fact]
+    public void HalfMetreStepsAreDrawnAsAStaircase()
+    {
+        var w = DemoWorld.Create();
+        const int z = DemoWorld.HouseZ1, x0 = 11, steps = 6;
+
+        // All six cells rise towards +x and nothing else in the house counts as stairs.
+        int found = 0;
+        for (int y = 1; y < DemoWorld.RoofY; y++)
+        for (int cz = DemoWorld.HouseZ0; cz <= DemoWorld.HouseZ1; cz++)
+        for (int x = DemoWorld.HouseX0; x <= DemoWorld.HouseX1; x++)
+        {
+            int direction = ChunkMesher.StairDirection(w, new(x, y, cz));
+            if (direction < 0) continue;
+            found++;
+            Assert.Equal(0, direction);
+            Assert.Equal(z, cz);
+        }
+        Assert.Equal(steps, found);
+
+        // The surface runs evenly from the lower floor to the upper one.
+        for (float along = 0.05f; along < steps; along += 0.1f)
+        {
+            float x = x0 + along;
+            // Where a character is between cell centres: half a metre up per cell.
+            double feet = Math.Clamp(1 + 0.5 * (along + 0.5), 1, DemoWorld.UpperY);
+            Assert.Equal(1 + along / 2, ChunkMesher.StairSurface(w, x, feet, z + 0.5)!.Value, 3);
+        }
+        // Flat next to the stairs, and left alone further away.
+        Assert.Equal(1f, ChunkMesher.StairSurface(w, x0 - 0.3, 1.1, z + 0.5));
+        Assert.Equal((float)DemoWorld.UpperY, ChunkMesher.StairSurface(w, x0 + steps + 0.3, DemoWorld.UpperY, z + 0.5));
+        Assert.Null(ChunkMesher.StairSurface(w, 14.5, 1, DemoWorld.HouseZ0 + 0.5));
+    }
+
+    [Fact]
+    public void RoundedEdgesOfPitsAndMoundsLeaveNoHoles()
+    {
+        // An L-shaped pit and an L-shaped mound have both kinds of corner. Seen from above,
+        // the surface must cover every point exactly once: count the area of upward faces.
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(11, 1, 11), stone);
+        foreach (var (x, z) in new[] { (2, 2), (3, 2), (3, 3) }) w.SetSolid(new(x, 1, z), 0);
+        foreach (var (x, z) in new[] { (7, 7), (8, 7), (8, 8) }) w.SetSolid(new(x, 2, z), stone);
+
+        var mesh = ChunkMesher.BuildStructure(w, Int3.Zero);
+        double area = 0;
+        for (int t = 0; t < mesh.Indices.Count; t += 3)
+        {
+            // Front faces are clockwise, so the y of (c - a) × (b - a) points out of the surface.
+            var (ax, az) = At(mesh.Indices[t]);
+            var (bx, bz) = At(mesh.Indices[t + 1]);
+            var (cx, cz) = At(mesh.Indices[t + 2]);
+            double up = ((cz - az) * (bx - ax) - (cx - ax) * (bz - az)) / 2;
+            if (up > 0) area += up;
+        }
+        Assert.Equal(12 * 12, area, 3);
+
+        (double, double) At(int v) => (mesh.Positions[v * 3], mesh.Positions[v * 3 + 2]);
+    }
+
+    [Fact]
+    public void ALonePlatformIsNotAStaircase()
+    {
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(8, 0, 8), stone);
+        for (int z = 3; z <= 5; z++)
+        for (int x = 3; x <= 5; x++)
+            w.SetSolid(new(x, 1, z), stone, CellShape.Slab);
+        for (int z = 0; z <= 8; z++)
+        for (int x = 0; x <= 8; x++)
+        for (int y = 0; y <= 1; y++)
+            Assert.Equal(-1, ChunkMesher.StairDirection(w, new(x, y, z)));
     }
 
     [Fact]

@@ -1,13 +1,17 @@
 using Godot;
 using Sim;
 
-/// <summary>Placeholder body for one agent: a capsule with a nose and a selection ring.</summary>
+/// <summary>One agent on screen: its figure, which moves as the agent does, and a selection ring.</summary>
 public partial class AgentView : Node3D
 {
     public const float Height = 1.7f;
     public const float Radius = 0.28f;
+    /// <summary>Metres per second above which movement is taken for a teleport.</summary>
+    private const float MaxSpeed = 15f;
 
+    private CharacterModel _figure = null!;
     private MeshInstance3D _ring = null!;
+    private World? _world;
 
     public Agent Agent { get; private set; } = null!;
 
@@ -17,21 +21,20 @@ public partial class AgentView : Node3D
         set => _ring.Visible = value;
     }
 
-    public static AgentView Create(Agent agent, Color color)
+    /// <summary>What the figure carries; may be changed at any time.</summary>
+    public HeldTool? Tool
     {
-        var view = new AgentView { Agent = agent, Name = agent.Name };
+        get => _figure.Tool;
+        set => _figure.Tool = value;
+    }
 
-        var bodyMaterial = new StandardMaterial3D { AlbedoColor = color, Roughness = 0.7f };
-        view.AddChild(new MeshInstance3D
-        {
-            Mesh = new CapsuleMesh { Radius = Radius, Height = Height, Material = bodyMaterial },
-            Position = new Vector3(0, Height / 2, 0),
-        });
-        view.AddChild(new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.16f, 0.22f), Material = bodyMaterial },
-            Position = new Vector3(0, Height * 0.8f, Radius),
-        });
+    /// <param name="color">Colour of the coat if no outfit is given.</param>
+    /// <param name="world">Given a world, the feet follow the treads of its staircases and the shovel shows what is being dug.</param>
+    public static AgentView Create(Agent agent, Color color, World? world = null, Outfit? outfit = null)
+    {
+        var view = new AgentView { Agent = agent, Name = agent.Name, _world = world };
+        view._figure = CharacterModel.Create(outfit ?? Outfits.Plain(color), agent.Id);
+        view.AddChild(view._figure);
 
         var ringMaterial = new StandardMaterial3D
         {
@@ -48,17 +51,46 @@ public partial class AgentView : Node3D
         };
         view.AddChild(view._ring);
 
-        view.Position = SimPosition(agent);
+        view.Position = view.SimPosition();
         return view;
     }
 
-    private static Vector3 SimPosition(Agent a) => new((float)a.X, (float)a.Y, (float)a.Z);
+    private Vector3 SimPosition()
+    {
+        float? stairs = _world == null ? null : ChunkMesher.StairSurface(_world, Agent.X, Agent.Y, Agent.Z);
+        return new((float)Agent.X, stairs ?? (float)Agent.Y, (float)Agent.Z);
+    }
+
+    /// <summary>
+    /// Height of the ground above the figure's own at one of its feet. The body glides along the slope of a
+    /// staircase, which touches the back of each tread; the feet stand on the treads themselves.
+    /// </summary>
+    private float? TreadUnder(Vector3 foot)
+    {
+        var at = Position + Basis * foot;
+        if (ChunkMesher.StairSurface(_world!, at.X, Agent.Y, at.Z) is not { } slope) return null;
+        const float rise = 0.5f / ChunkMesher.Treads;
+        return Mathf.Ceil(slope / rise - 0.01f) * rise - Position.Y;
+    }
 
     public override void _Process(double delta)
     {
         // The sim moves in fixed ticks; ease towards it so motion is smooth at any frame rate.
-        float k = 1f - Mathf.Exp(-30f * (float)delta);
-        Position = Position.Lerp(SimPosition(Agent), k);
-        Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, (float)Agent.Facing, 1f - Mathf.Exp(-12f * (float)delta)), 0);
+        float dt = (float)delta;
+        var before = Position;
+        Position = Position.Lerp(SimPosition(), 1f - Mathf.Exp(-30f * dt));
+        Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, (float)Agent.Facing, 1f - Mathf.Exp(-12f * dt)), 0);
+
+        _figure.ScoopSeconds = (float)Agent.ShovelSeconds;
+        _figure.Work(Agent.Shovelling ? Agent.ShovelTarget : null);
+        if (_world != null && Agent.ShovelTarget is { } target && _world.GetFill(target) is { Amt: > 0 } fill)
+        {
+            var material = _world.Materials[fill.Mat];
+            _figure.LoadColor = new Color(material.R, material.G, material.B);
+        }
+
+        // The steps follow the movement on screen, but not a jump to somewhere else.
+        float moved = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();
+        _figure.Advance(dt, moved < MaxSpeed * dt ? moved : 0, _world == null ? null : TreadUnder, Position.Y - before.Y);
     }
 }
