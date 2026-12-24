@@ -81,6 +81,7 @@ public partial class GasView : Node3D
 
     private World _world = null!;
     private WorldView? _cutFrom;
+    private Cutaway _seenCut = Cutaway.None;
     private DirectionalLight3D? _sun;
     private Shader _shader = null!;
     private BoxMesh _box = null!;
@@ -89,7 +90,7 @@ public partial class GasView : Node3D
     private double _blend = 1;
     private (Vector3 Direction, Color Sun, Color Ambient, float Thickness, float Drift) _look;
 
-    /// <param name="cutFrom">Gas at or above this view's <see cref="WorldView.CutY"/> is hidden; null shows everything.</param>
+    /// <param name="cutFrom">Gas in cells that this view's <see cref="WorldView.Cut"/> hides is not drawn; null shows everything.</param>
     /// <param name="sun">Light that shades the gas; if null, the first directional light in the scene.</param>
     public void Init(World world, WorldView? cutFrom = null, DirectionalLight3D? sun = null)
     {
@@ -135,15 +136,17 @@ public partial class GasView : Node3D
             _blend = Math.Min(1, _blend + delta / Math.Max(Interval, 0.001));
             if (_blend > 0.999) Settle();
         }
-        if (_blend >= 1 && _seen != _world.GasVersion) Refresh();
+        var cut = _cutFrom?.Cut ?? Cutaway.None;
+        if (_blend >= 1 && (_seen != _world.GasVersion || _seenCut != cut)) Refresh(cut);
         if (_views.Count == 0) return;
 
         UpdateLook();
-        int cut = _cutFrom?.CutY ?? int.MaxValue;
-        float cutY = cut == int.MaxValue ? 1e6f : cut;
+        // Hidden cells are left out of the volumes. A cut through the whole world is also a clean edge.
+        int level = cut.Area == null ? cut.Y : int.MaxValue;
+        float cutY = level == int.MaxValue ? 1e6f : level;
         foreach (var view in _views.Values)
         {
-            view.Node.Visible = view.Node.Position.Y - view.Node.Scale.Y / 2 < cut;
+            view.Node.Visible = view.Node.Position.Y - view.Node.Scale.Y / 2 < level;
             view.Material.SetShaderParameter(PBlend, (float)_blend);
             view.Material.SetShaderParameter(PCutY, cutY);
         }
@@ -152,8 +155,9 @@ public partial class GasView : Node3D
     // ---- reading the world ----
 
     /// <summary>Reads all gas and starts the move towards it.</summary>
-    private void Refresh()
+    private void Refresh(in Cutaway cut)
     {
+        _seenCut = cut;
         _seen = _world.GasVersion;
         if (_colors.Length != _world.Materials.Count)
         {
@@ -175,6 +179,7 @@ public partial class GasView : Node3D
         ChunkGas? own = null;
         foreach (var (cell, mat, amt) in _world.GasCells())
         {
+            if (cut.IsHidden(cell)) continue;
             var color = _colors[mat];
             float a = amt / 255f;
             // The cell itself, and the rim of every chunk it borders on.
