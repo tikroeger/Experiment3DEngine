@@ -449,6 +449,89 @@ public class EntityReviewTests(ITestOutputHelper output)
         Assert.Equal(0, beyond);
     }
 
+    /// <summary>
+    /// Every event the simulation and the entities raise, each with a handler that spawns an
+    /// agent the first time it fires, through walking, a door, taking, dropping, shovelling
+    /// and a round of turns.
+    /// </summary>
+    [Theory]
+    [InlineData("StateChanged")]
+    [InlineData("BlockingChanged")]
+    [InlineData("Moved")]
+    [InlineData("Added")]
+    [InlineData("Removed")]
+    [InlineData("Interacted")]
+    [InlineData("Scooped")]
+    [InlineData("ModeChanged")]
+    [InlineData("RoundStarted")]
+    [InlineData("TurnStarted")]
+    [InlineData("TurnEnded")]
+    public void AHandlerOfAnyEventMaySpawnAnAgent(string which)
+    {
+        var w = Walled();
+        var door = Door(w);
+        var coin = w.Entities.Spawn("coin", new(4, 1, 8))!;
+        w.SetFill(new(6, 1, 9), w.Materials.Id("snow"), 100);
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, DoorZ));
+        var b = sim.Spawn("b", new(5, 1, 8));
+        int fired = 0, next = 14;
+        void Spawn()
+        {
+            fired++;
+            if (fired <= 3) sim.Spawn("extra" + fired, new(next++, 1, 15));
+        }
+        switch (which)
+        {
+            case "StateChanged": w.Entities.StateChanged += (_, _) => Spawn(); break;
+            case "BlockingChanged": w.Entities.BlockingChanged += _ => Spawn(); break;
+            case "Moved": w.Entities.Moved += _ => Spawn(); break;
+            case "Added": w.Entities.Added += _ => Spawn(); break;
+            case "Removed": w.Entities.Removed += _ => Spawn(); break;
+            case "Interacted": sim.Interacted += (_, _, _) => Spawn(); break;
+            case "Scooped": sim.Scooped += (_, _) => Spawn(); break;
+            case "ModeChanged": sim.ModeChanged += _ => Spawn(); break;
+            case "RoundStarted": sim.RoundStarted += _ => Spawn(); break;
+            case "TurnStarted": sim.TurnStarted += _ => Spawn(); break;
+            case "TurnEnded": sim.TurnEnded += _ => Spawn(); break;
+        }
+
+        var ex = Record.Exception(() =>
+        {
+            // In real time: both at once, one through the door, one picking up and shovelling.
+            Assert.True(sim.OrderMove(a, new(12, 1, DoorZ)));
+            Assert.True(sim.OrderInteract(b, coin, VerbNames.Take));
+            Settle(sim);
+            Assert.True(sim.OrderInteract(a, door, VerbNames.Close));
+            Assert.True(sim.OrderShovel(b, new(6, 1, 9)));
+            Settle(sim);
+            sim.Drop(b, coin);
+            w.Entities.Spawn("coin", new(7, 1, 12));
+            w.Entities.Remove(coin);
+
+            // By turns: everybody, the newcomers included, gets a turn; then back, in mid-step.
+            sim.EnterTurnMode();
+            for (int turn = 0; turn < 12; turn++)
+            {
+                var active = sim.ActiveAgent!;
+                if (active == a) sim.OrderInteract(a, door, VerbNames.Open);
+                else sim.OrderMove(active, new(active.Cell.X, 1, active.Cell.Z + 1));
+                Settle(sim);
+                sim.EndTurn();
+            }
+            sim.OrderMove(sim.ActiveAgent!, new(sim.ActiveAgent!.Cell.X, 1, sim.ActiveAgent.Cell.Z + 2));
+            sim.Step();
+            sim.LeaveTurnMode();
+            sim.OrderMove(a, new(3, 1, DoorZ));
+            for (int i = 0; i < 5; i++) sim.Step();
+            sim.EnterTurnMode(); // with agents in the middle of a step
+            Settle(sim);
+        });
+        Assert.Null(ex);
+        Assert.True(fired > 0, "the event never fired");
+        Assert.Equal(2 + Math.Min(fired, 3), sim.Agents.Count);
+    }
+
     /// <summary>Main raised one event inside the agent loop already.</summary>
     [Fact]
     public void ForComparisonSpawningFromScoopedAsOnMain()
@@ -475,14 +558,18 @@ public class EntityReviewMoreTests
         return sum;
     }
 
-    /// <summary>A room two cells high (y 1 and 2) over x, z 2..8, with the given ceiling at y = 3.</summary>
-    private static World Room(string ceiling)
+    /// <summary>
+    /// A room two cells high (y 1 and 2) over x, z 2..8, with the given ceiling at y = 3.
+    /// With <paramref name="porch"/> the ceiling is only over the shoveller and the dig (x 4..5, z 5).
+    /// </summary>
+    private static World Room(string ceiling, bool porch = false)
     {
         var w = Floor();
         ushort stone = w.Materials.Id("stone"), wood = w.Materials.Id("wood");
         for (int x = 2; x <= 8; x++)
         for (int z = 2; z <= 8; z++)
         {
+            if (porch && (z != 5 || x < 4 || x > 5)) continue;
             if (ceiling == "slab") w.SetSolid(new(x, 3, z), stone, CellShape.Slab);
             else if (ceiling == "floor") w.SetFace(new(x, 3, z), Axis.Y, wood);
             else if (ceiling == "block") w.SetSolid(new(x, 3, z), stone);
@@ -495,9 +582,12 @@ public class EntityReviewMoreTests
     [InlineData("floor")]
     [InlineData("block")]
     [InlineData("sky")]
-    public void SnowShovelledIndoorsStaysUnderTheCeiling(string ceiling)
+    [InlineData("slab", true)]
+    [InlineData("floor", true)]
+    [InlineData("block", true)]
+    public void SnowShovelledIndoorsStaysUnderTheCeiling(string ceiling, bool porch = false)
     {
-        var w = Room(ceiling);
+        var w = Room(ceiling, porch);
         ushort snow = w.Materials.Id("snow");
         var target = new Int3(5, 1, 5);
         w.SetFill(target, snow, 255);
@@ -529,8 +619,55 @@ public class EntityReviewMoreTests
             var (mat, amt) = w.GetFill(new(x, y, z));
             if (mat == snow) above += amt;
         }
-        if (ceiling == "sky") return; // nothing to stay under
+        if (ceiling == "sky") return; // nothing to stay under; see the next test
+        // Under a ceiling nothing gets above it — not even beside it, where the sky is open
+        // (the porch): a scoop does not arc over the roof its thrower stands under.
         Assert.Equal(0, above);
+    }
+
+    /// <summary>
+    /// Banks two cells high and full on every side a short throw reaches: the only way to be
+    /// rid of a scoop is onto their tops, two above the dig. Under the open sky that is where
+    /// it goes; under a ceiling at that height there is nowhere, and nothing moves.
+    /// </summary>
+    [Theory]
+    [InlineData("sky", false)]
+    [InlineData("slab", false)]
+    [InlineData("floor", false)]
+    [InlineData("block", false)]
+    [InlineData("slab", true)]
+    [InlineData("floor", true)]
+    [InlineData("block", true)]
+    public void AScoopIsHeavedTwoAboveTheDigOnlyUnderTheOpenSky(string ceiling, bool porch)
+    {
+        var w = Room(ceiling, porch);
+        ushort snow = w.Materials.Id("snow");
+        var target = new Int3(5, 1, 5);
+        w.SetFill(target, snow, 255);
+        foreach (var (x, z) in new[] { (5, 4), (5, 6), (6, 5) })
+        for (int y = 1; y <= 2; y++)
+            w.SetFill(new(x, y, z), snow, 255);
+        var sim = NewSim(w);
+        sim.Materials.Bounds = (0, 0, Size - 1, Size - 1);
+        var a = sim.Spawn("a", new(4, 1, 5));
+        a.ThrowReach = 1;
+        a.ShovelSeconds = 0; // at once, before the banks have had time to slump
+        long before = Fill(w, snow);
+
+        Assert.True(sim.OrderShovel(a, target));
+        sim.Step();
+
+        Assert.Equal(before, Fill(w, snow));
+        if (ceiling == "sky") Assert.True(w.GetFill(target).Amt < 255); // the first scoop went up and over
+        else
+        {
+            Assert.Equal(255, w.GetFill(target).Amt);
+            Assert.False(sim.ActionInProgress); // given up: nowhere to put it
+            for (int x = 0; x < Size; x++)
+            for (int z = 0; z < Size; z++)
+            for (int y = 3; y <= 6; y++)
+                Assert.Equal(0, w.GetFill(new(x, y, z)).Amt);
+        }
     }
 
     [Fact]

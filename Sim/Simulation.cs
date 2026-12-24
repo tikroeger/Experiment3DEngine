@@ -112,11 +112,7 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         WatchEntityEffects();
-        // Left out of the file while there is nothing in it: a simulation without agents, teams
-        // or turns saves exactly as it did before agents were saved. (Such a file, like an
-        // older one, leaves the agents of the game it is loaded into alone.)
-        world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents,
-            () => _agents.Count > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral);
+        world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
         world.Entities.Removed += CancelOrdersFor;
         // The clock and the random source, so weather after loading falls as it would have.
@@ -277,7 +273,7 @@ public sealed partial class Simulation
     /// <paramref name="reach"/> allows unless the pile there is much higher than one
     /// nearer by, so that it does not slide back into the hole. Failing that, straight ahead.
     /// </summary>
-    private bool Throw(Int3 from, int dx, int dz, ushort mat, int amount, int reach)
+    private bool Throw(Int3 from, Int3 thrower, int dx, int dz, ushort mat, int amount, int reach)
     {
         reach = Math.Clamp(reach, 1, MaxThrowReach);
         Span<(Int3 Cell, int Score)> spots = stackalloc (Int3, int)[2 * MaxThrowReach];
@@ -305,7 +301,7 @@ public sealed partial class Simulation
                 // A scoop can be heaved onto a bank up to two cells above where it was dug,
                 // but never through a ceiling onto the floor above.
                 var c = spots[i].Cell;
-                if (Materials.Deposit(c.X, c.Z, ThrowTop(c), mat, amount)) return true;
+                if (Materials.Deposit(c.X, c.Z, ThrowTop(from, thrower, c), mat, amount)) return true;
             }
         }
         return false;
@@ -313,16 +309,18 @@ public sealed partial class Simulation
 
     /// <summary>
     /// The highest cell of a landing column a scoop can come down from: up to two above the
-    /// level of the dig, and below anything that covers the column there — a full block, a
-    /// half block or a thin floor (<see cref="World.CoverAt"/>).
-    /// (To be replaced by the world's own helper for this question once that is on main.)
+    /// level of the dig, and below anything that covers the column there, the column of the dig
+    /// or the one the thrower stands in — a full block, a half block or a thin floor
+    /// (<see cref="World.CoverAt"/>). A scoop neither passes through a ceiling nor arcs over one.
     /// </summary>
-    private int ThrowTop(Int3 landing)
+    private int ThrowTop(Int3 from, Int3 thrower, Int3 landing)
     {
-        int y = landing.Y;
+        int y = from.Y;
         for (int up = 0; up < 2; up++)
         {
             if (World.CoverAt(new Int3(landing.X, y + 1, landing.Z)) != ColumnCover.None) break;
+            if (World.CoverAt(new Int3(from.X, y + 1, from.Z)) != ColumnCover.None) break;
+            if (World.CoverAt(new Int3(thrower.X, y + 1, thrower.Z)) != ColumnCover.None) break;
             y++;
         }
         return y;

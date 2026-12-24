@@ -4,7 +4,7 @@ namespace Sim;
 // list, a game's own records) and has to be saved with it for a save to continue exactly.
 public sealed partial class World
 {
-    private sealed record StateOwner(int Version, Action<BinaryWriter> Save, Func<BinaryReader, int, Action> Prepare, Func<bool>? Used = null);
+    private sealed record StateOwner(int Version, Action<BinaryWriter> Save, Func<BinaryReader, int, Action> Prepare);
 
     private readonly SortedDictionary<string, StateOwner> _state = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Version, byte[] Bytes)> _unclaimedState = new();
@@ -29,18 +29,10 @@ public sealed partial class World
     /// A block loaded before anything asked for it is kept, saved again unchanged, and
     /// delivered on attaching. Attaching the same key again replaces the earlier owner.
     /// </summary>
-    public void AttachState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare) =>
-        AttachState(key, version, save, prepare, null);
-
-    /// <summary>
-    /// The same, for an owner that often has nothing to save: while <paramref name="used"/>
-    /// says false the block is left out of the file altogether. (Entities: a world that never
-    /// had one saves exactly as it did before entities existed.)
-    /// </summary>
-    internal void AttachState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare, Func<bool>? used)
+    public void AttachState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare)
     {
         if (version < 1) throw new ArgumentOutOfRangeException(nameof(version));
-        var owner = new StateOwner(version, save, prepare, used);
+        var owner = new StateOwner(version, save, prepare);
         _state[key] = owner;
         if (!_unclaimedState.TryGetValue(key, out var block)) return;
         var commit = Prepare(key, owner, block.Version, block.Bytes); // throws and keeps the block if it is bad
@@ -70,7 +62,6 @@ public sealed partial class World
         var list = new List<(string, int, byte[])>();
         foreach (var (key, owner) in _state)
         {
-            if (owner.Used is { } used && !used()) continue;
             using var ms = new MemoryStream();
             using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) owner.Save(w);
             list.Add((key, owner.Version, ms.ToArray()));

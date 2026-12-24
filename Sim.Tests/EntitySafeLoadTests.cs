@@ -117,6 +117,29 @@ public class EntitySafeLoadTests
         Assert.Equal(Saved(donor.World), Saved(sim.World));
     }
 
+    [Fact]
+    public void AFileFromASimulationWithoutAgentsLeavesTheAgentsOfTheGameAlone()
+    {
+        // A level saved without characters, teams or turns: its agent block is one byte saying so.
+        var level = NewSim(Walled());
+        Door(level.World);
+        Run(level, 5);
+        Assert.Equal(new byte[] { 0 }, Block(level.World, "simulation.agents"));
+
+        var sim = Game();
+        var agents = sim.Agents.ToArray();
+        var cells = agents.Select(a => a.Cell).ToArray();
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(Saved(level.World)));
+        Assert.Equal(agents, sim.Agents);
+        Assert.Equal(cells, sim.Agents.Select(a => a.Cell));
+        Assert.Equal(TimeMode.TurnBased, sim.Mode);
+        Assert.Equal(1, sim.World.Entities.Count); // the entities are the file's: its door and nothing else
+
+        // The first byte is 0 or 1 and nothing follows a 0.
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, new byte[] { 2 }));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, new byte[] { 0, 0 }));
+    }
+
     [Theory]
     [InlineData("entities")]
     [InlineData("simulation.agents")]

@@ -343,7 +343,9 @@ public class NpcSaveTests
             Assert.Equal(first.Npcs.Brains[i].Current?.Name, resumed.Npcs.Brains[i].Current?.Name);
         }
         // Saved again it is in today's layout.
-        Assert.Equal(Saved(first.World).Length, Saved(resumed.World).Length);
+        // (The block is compared, not the file: the file is compressed, so its length says little.)
+        static int NpcBlock(World w) => w.CollectState().Single(b => b.Key == NpcDirector.StateKey).Bytes.Length;
+        Assert.Equal(NpcBlock(first.World), NpcBlock(resumed.World));
         Run(first, 600, 900, null);
         Run(resumed, 600, 900, null);
         // The body of layout 1 lacks what 2 added (when a waiting noise was made, the walk-beside

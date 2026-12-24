@@ -92,8 +92,9 @@ public sealed partial class Simulation
 
         var claimed = new HashSet<Int3>();
         var displaced = new List<Agent>();
-        foreach (var agent in _agents)
+        for (int i = 0; i < _agents.Count; i++) // by index: finishing a step may run a handler that spawns
         {
+            var agent = _agents[i];
             agent.Work = null;
             agent.StepCosts = null;
             agent.FreeMove = true;

@@ -646,8 +646,6 @@ public sealed partial class EntityStore : IWorldBlockers
     // ---- save and load ----
 
     internal int NextId => _nextId;
-    /// <summary>Has this world ever had an entity? Until then there is nothing to save.</summary>
-    internal bool EverUsed => _all.Count > 0 || _nextId != 1;
 
     internal void Clear()
     {

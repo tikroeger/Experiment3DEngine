@@ -16,9 +16,8 @@ public sealed partial class World
         Entities = new EntityStore(this);
         // A loaded file replaces the entities too: none, unless it brings an entity block.
         Reloaded += Entities.Clear;
-        // Entities are a state block of the world's own, left out of the file while the world
-        // has never had one, so that such a world saves exactly as it did before they existed.
-        AttachState(EntityStore.StateKey, EntityStore.StateVersion, Entities.SaveState, Entities.PrepareState, () => Entities.EverUsed);
+        // Entities are a state block of the world's own (a few bytes while there are none).
+        AttachState(EntityStore.StateKey, EntityStore.StateVersion, Entities.SaveState, Entities.PrepareState);
     }
 
     public MaterialTable Materials { get; }

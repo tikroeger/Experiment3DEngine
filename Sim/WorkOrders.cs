@@ -193,7 +193,7 @@ public sealed partial class Simulation
 
             int dx = Target.X - agent.Cell.X, dz = Target.Z - agent.Cell.Z;
             _scoop = Math.Min(amt, agent.ShovelSize);
-            if (!sim.Throw(Target, dx, dz, mat, _scoop, agent.ThrowReach)) return WorkResult.Failed; // nowhere to put it
+            if (!sim.Throw(Target, agent.Cell, dx, dz, mat, _scoop, agent.ThrowReach)) return WorkResult.Failed; // nowhere to put it
             world.SetFill(Target, mat, (byte)(amt - _scoop));
             return amt == _scoop ? WorkResult.Finished : WorkResult.Continue;
         }

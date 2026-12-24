@@ -65,7 +65,13 @@ public sealed partial class EntityStore
     internal Action PrepareState(BinaryReader r, int version)
     {
         var (entities, nextId) = Parse(r);
-        return () => Restore(entities, nextId);
+        return () =>
+        {
+            // The world was emptied of entities when the file replaced it (World.Reloaded);
+            // a block that brings none has nothing more to say.
+            if (entities.Count == 0 && nextId == 1 && _all.Count == 0 && _nextId == 1) return;
+            Restore(entities, nextId);
+        };
     }
 
     /// <summary>

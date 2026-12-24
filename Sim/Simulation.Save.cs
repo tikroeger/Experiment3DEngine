@@ -29,8 +29,17 @@ public sealed partial class Simulation
     /// <summary>Raised after agents and turn state were replaced by loading a save.</summary>
     public event Action? AgentsRestored;
 
+    /// <summary>Is there anything for the agent block to hold: an agent, a team relation, a turn?</summary>
+    private bool AgentStateUsed =>
+        _agents.Count > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
+
     private void SaveAgents(BinaryWriter w)
     {
+        // Nothing to hold: the block says so in its first byte and ends there, and such a block
+        // leaves the agents of the game it is loaded into alone, as a file from before agents
+        // were saved does. (A level made without characters can be loaded under a running party.)
+        w.Write(AgentStateUsed);
+        if (!AgentStateUsed) return;
         w.Write((byte)Mode);
         w.Write(Round);
         w.Write(_turnIndex);
@@ -141,6 +150,9 @@ public sealed partial class Simulation
 
     private Action ReadAgents(BinaryReader r, int version)
     {
+        byte used = r.ReadByte();
+        if (used > 1) throw Damaged("first byte");
+        if (used == 0) return () => { }; // written by a simulation with nothing to save, see SaveAgents
         byte mode = r.ReadByte();
         if (mode > (byte)TimeMode.TurnBased) throw Damaged("time mode");
         int round = r.ReadInt32();
