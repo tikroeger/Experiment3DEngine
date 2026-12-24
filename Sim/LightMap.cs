@@ -1,0 +1,176 @@
+namespace Sim;
+
+/// <summary>
+/// Sparse light levels: an ambient level plus point lights, each lighting the
+/// cells within its radius that it has a clear line to. Light is blocked by
+/// exactly what blocks sight.
+///
+/// Each light keeps its own small field. A change to the world near a light only
+/// marks that light stale; the field is recomputed the next time it is asked for.
+/// The map listens to <see cref="World.Changed"/>, so call <see cref="Dispose"/>
+/// when it is no longer needed, and <see cref="InvalidateAll"/> after replacing
+/// the world's content wholesale (loading a save does not raise Changed).
+/// </summary>
+public sealed class LightMap : IDisposable
+{
+    /// <summary>Largest radius a light may have, in cells.</summary>
+    public const int MaxRadius = 32;
+
+    private sealed class Light
+    {
+        public Int3 Cell;
+        public int Radius;
+        public byte Intensity;
+        public byte[]? Field;
+        public bool Stale = true;
+    }
+
+    private readonly World _world;
+    private readonly Dictionary<int, Light> _lights = new();
+    /// <summary>Lights whose reach (plus one cell) overlaps each chunk.</summary>
+    private readonly Dictionary<Int3, List<Light>> _byChunk = new();
+    private int _nextId = 1;
+
+    public LightMap(World world, byte ambient = 0)
+    {
+        _world = world;
+        Ambient = ambient;
+        _world.Changed += OnWorldChanged;
+    }
+
+    /// <summary>Light present everywhere, including inside closed rooms (0–255).</summary>
+    public byte Ambient { get; set; }
+
+    public int Count => _lights.Count;
+
+    /// <summary>How many light fields have been computed so far; for tests and profiling.</summary>
+    public int Recomputes { get; private set; }
+
+    /// <summary>
+    /// Adds a point light at the centre of a cell and returns its id.
+    /// It gives <paramref name="intensity"/> in its own cell, falling off linearly
+    /// to nothing at <paramref name="radius"/> metres.
+    /// </summary>
+    public int AddLight(Int3 cell, int radius, byte intensity)
+    {
+        if (radius < 1 || radius > MaxRadius)
+            throw new ArgumentOutOfRangeException(nameof(radius), $"Light radius must be 1..{MaxRadius}");
+        var light = new Light { Cell = cell, Radius = radius, Intensity = intensity };
+        int id = _nextId++;
+        _lights[id] = light;
+        Index(light, add: true);
+        return id;
+    }
+
+    public bool RemoveLight(int id)
+    {
+        if (!_lights.Remove(id, out var light)) return false;
+        Index(light, add: false);
+        return true;
+    }
+
+    /// <summary>Moves a light (a carried lantern). Returns false if there is no such light.</summary>
+    public bool MoveLight(int id, Int3 cell)
+    {
+        if (!_lights.TryGetValue(id, out var light)) return false;
+        if (light.Cell == cell) return true;
+        Index(light, add: false);
+        light.Cell = cell;
+        light.Stale = true;
+        Index(light, add: true);
+        return true;
+    }
+
+    /// <summary>Marks every light stale, e.g. after a world was loaded.</summary>
+    public void InvalidateAll()
+    {
+        foreach (var light in _lights.Values) light.Stale = true;
+    }
+
+    /// <summary>
+    /// Light level in a cell, 0–255: ambient plus every light that reaches it, capped.
+    /// Full solids only ever have the ambient level.
+    /// </summary>
+    public byte LightAt(Int3 cell)
+    {
+        int total = Ambient;
+        if (_byChunk.TryGetValue(World.ChunkOf(cell), out var list))
+        {
+            foreach (var light in list)
+            {
+                int r = light.Radius;
+                int dx = cell.X - light.Cell.X, dy = cell.Y - light.Cell.Y, dz = cell.Z - light.Cell.Z;
+                if (dx < -r || dx > r || dy < -r || dy > r || dz < -r || dz > r) continue;
+                if (light.Stale || light.Field == null) Compute(light);
+                int side = 2 * r + 1;
+                total += light.Field![(dx + r) + (dz + r) * side + (dy + r) * side * side];
+            }
+        }
+        return (byte)Math.Min(total, 255);
+    }
+
+    public void Dispose() => _world.Changed -= OnWorldChanged;
+
+    private void OnWorldChanged(Int3 p)
+    {
+        if (!_byChunk.TryGetValue(World.ChunkOf(p), out var list)) return;
+        foreach (var light in list)
+        {
+            if (light.Stale) continue;
+            int r = light.Radius + 1; // a face on the far side of the outermost lit cell still matters
+            if (Math.Abs(p.X - light.Cell.X) <= r && Math.Abs(p.Y - light.Cell.Y) <= r && Math.Abs(p.Z - light.Cell.Z) <= r)
+                light.Stale = true;
+        }
+    }
+
+    private void Index(Light light, bool add)
+    {
+        int r = light.Radius + 1;
+        var lo = World.ChunkOf(new Int3(light.Cell.X - r, light.Cell.Y - r, light.Cell.Z - r));
+        var hi = World.ChunkOf(new Int3(light.Cell.X + r, light.Cell.Y + r, light.Cell.Z + r));
+        for (int cy = lo.Y; cy <= hi.Y; cy++)
+        for (int cz = lo.Z; cz <= hi.Z; cz++)
+        for (int cx = lo.X; cx <= hi.X; cx++)
+        {
+            var key = new Int3(cx, cy, cz);
+            if (add)
+            {
+                if (!_byChunk.TryGetValue(key, out var list)) _byChunk[key] = list = new List<Light>();
+                list.Add(light);
+            }
+            else if (_byChunk.TryGetValue(key, out var list))
+            {
+                list.Remove(light);
+                if (list.Count == 0) _byChunk.Remove(key);
+            }
+        }
+    }
+
+    private void Compute(Light light)
+    {
+        int r = light.Radius, side = 2 * r + 1;
+        var field = light.Field;
+        if (field == null || field.Length != side * side * side) field = new byte[side * side * side];
+        else Array.Clear(field);
+
+        var reader = new CellReader(_world);
+        var c = light.Cell;
+        double lx = c.X + 0.5, ly = c.Y + 0.5, lz = c.Z + 0.5;
+        for (int dy = -r; dy <= r; dy++)
+        for (int dz = -r; dz <= r; dz++)
+        for (int dx = -r; dx <= r; dx++)
+        {
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            int level = (int)Math.Round(light.Intensity * (1 - d / r));
+            if (level <= 0) continue;
+            int x = c.X + dx, y = c.Y + dy, z = c.Z + dz;
+            if (reader.OpaqueHeight(x, y, z) >= 1) continue;
+            if (!Occlusion.Clear(ref reader, lx, ly, lz, x + 0.5, y + 0.5, z + 0.5, skipA: true, skipB: true)) continue;
+            field[(dx + r) + (dz + r) * side + (dy + r) * side * side] = (byte)level;
+        }
+
+        light.Field = field;
+        light.Stale = false;
+        Recomputes++;
+    }
+}
