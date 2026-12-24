@@ -364,6 +364,7 @@ public sealed partial class Simulation
                 Materials.Deposit(x, z, area.TopY, snow, SnowPerHit);
             }
         }
+        _networks?.Step();
         Materials.Step();
     }
 
