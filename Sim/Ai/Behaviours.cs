@@ -524,7 +524,7 @@ public sealed class Follow : Behaviour
     public int Distance { get; init; } = 2;
     public double RepathSeconds { get; init; } = 0.5;
 
-    public override double Score(NpcBrain brain) => (brain.Parameters.Leader ?? Leader) != null ? Priority : 0;
+    public override double Score(NpcBrain brain) => (brain.Parameters.Leader ?? Leader) is { Gone: false } ? Priority : 0;
 
     public override void Enter(NpcBrain brain) => _repath = 0;
 

@@ -330,7 +330,8 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>Puts an entity into cells, from wherever it was. Returns false and changes nothing if it does not fit.</summary>
     public bool PlaceInCells(Entity e, Int3 origin, int rotation = 0) => PlaceInCells(e, origin, rotation, quiet: false);
 
-    private bool PlaceInCells(Entity e, Int3 origin, int rotation, bool quiet)
+    /// <summary>With <paramref name="quiet"/> the caller raises the event itself (<see cref="RaiseMoved"/>), once all it has to change is changed.</summary>
+    internal bool PlaceInCells(Entity e, Int3 origin, int rotation, bool quiet)
     {
         rotation &= 3;
         if (e.Store != this || !CanPlaceInCells(e.Def, origin, rotation, e)) return false;
@@ -362,11 +363,28 @@ public sealed partial class EntityStore : IWorldBlockers
     }
 
     /// <summary>Takes an entity out of the world without removing it: it is nowhere until placed again.</summary>
-    public void Unplace(Entity e)
+    public void Unplace(Entity e) => Unplace(e, quiet: false);
+
+    internal void Unplace(Entity e, bool quiet)
     {
         if (e.Store != this || e.Placement == EntityPlacement.None) return;
         Detach(e);
-        Moved?.Invoke(e);
+        if (!quiet) Moved?.Invoke(e);
+    }
+
+    internal void RaiseMoved(Entity e) => Moved?.Invoke(e);
+    internal void RaiseRemoved(Entity e) => Removed?.Invoke(e);
+
+    /// <summary>As <see cref="Remove"/>, but only adds what was removed to a list, contents before their container; the caller raises the events.</summary>
+    internal void RemoveQuietly(Entity e, List<Entity> removed)
+    {
+        if (e.Store != this || e.Removing) return;
+        e.Removing = true;
+        while (_inside.TryGetValue(e.Id, out var contents) && contents.Count > 0) RemoveQuietly(contents[^1], removed);
+        Detach(e);
+        _all.Remove(e.Id);
+        e.Store = null;
+        removed.Add(e);
     }
 
     /// <summary>The cells an entity occupies (in cells) or touches on either side (on a face); empty if it is carried.</summary>
@@ -624,6 +642,7 @@ public sealed partial class EntityStore : IWorldBlockers
         // route was made, the agent does not squeeze past its edge.
         if (alongX == (from.Z != to.Z)) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
         int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
+        int loads = _world.LoadCount;
         for (int y = yLow; y <= yHigh; y++)
         {
             var face = FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
@@ -636,8 +655,10 @@ public sealed partial class EntityStore : IWorldBlockers
                 {
                     if (!CanUnlock(agent, e)) return false;
                     e.Set(StateKeys.Locked, false);
+                    if (_world.LoadCount != loads) return false;
                 }
                 e.Set(StateKeys.Open, true);
+                if (_world.LoadCount != loads) return false; // a handler loaded a file: these are not its doors
             }
         }
         return true;

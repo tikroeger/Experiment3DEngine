@@ -1,0 +1,77 @@
+using Sim.Ai;
+
+namespace Sim;
+
+// Allies keep off each other while walking in real time.
+//
+// Before an agent sets out from the middle of its cell it looks at the next one. If an ally is
+// in there or on its way into it, it holds back and looks again at every tick, so that a party
+// goes in file through a door and up a staircase. In turn-based mode only one agent moves at a
+// time and nothing of this applies.
+//
+// It cannot deadlock, because every wait has an end, after which it walks on through the ally:
+// - after a short wait if waiting is no use: the ally stands there for good (it has arrived, it
+//   works), or waits itself to come the other way. Two groups that meet in a corridor pass
+//   through each other so, one step apart; and once one of a pair has set out the other goes at once;
+// - after a long one if the ally is only being held up by others. That unties a ring of agents
+//   each waiting for the next.
+//
+// The rule looks at the agents and their next cells only: one pass over the list for each step
+// and each tick of waiting, and never a search for another way.
+public sealed partial class Simulation
+{
+    /// <summary>
+    /// Whether allies (<see cref="Factions"/>) keep off each other while walking in real time:
+    /// one holds back rather than entering a cell another is in or about to enter, though never
+    /// for long. On unless a game turns it off; not saved, being a rule of the game.
+    /// </summary>
+    public bool AllySpacing { get; set; } = true;
+
+    /// <summary>Ticks an agent waits for an ally that is not going to make room by itself.</summary>
+    internal const int ShortWait = 24;
+    /// <summary>Ticks it waits for one that wants to move on.</summary>
+    internal const int LongWait = 180;
+
+    private static bool InMiddleOfCell(Agent a) => a.X == a.Cell.X + 0.5 && a.Z == a.Cell.Z + 0.5;
+
+    /// <summary>Is the agent between two cells, on the way to the next one of its path?</summary>
+    private static bool InStep(Agent a) => a.Path != null && !InMiddleOfCell(a);
+
+    /// <summary>Called at every tick of a walk: does the agent stay where it is because of an ally ahead? Counts how long it has.</summary>
+    private bool HoldsBack(Agent agent, Int3 next)
+    {
+        if (agent.Cell == next || !InMiddleOfCell(agent) || InTurns(agent)) return false;
+
+        int patience = 0;
+        foreach (var other in _agents)
+        {
+            if (other == agent || other.TakenOut) continue;
+            Int3? heading = other.Path?[other.Next];
+            bool inStep = InStep(other);
+            if (other.Cell != next && !(inStep && heading == next)) continue;
+            if (Factions.Get(agent.Team, other.Team) != Relation.Ally) continue;
+
+            bool comingHere = heading == agent.Cell;
+            if (inStep && comingHere) continue; // it is walking through here already: past it
+            patience = Math.Max(patience, heading == null || comingHere ? ShortWait : LongWait);
+        }
+        if (agent.Held >= patience)
+        {
+            agent.Held = 0;
+            return false;
+        }
+        agent.Held++;
+        double dx = next.X - agent.Cell.X, dz = next.Z - agent.Cell.Z;
+        agent.Facing = Math.Atan2(dx, dz);
+        return true;
+    }
+
+    /// <summary>An agent that is waiting stands in a cell and has no step to finish: it is on its way no longer.</summary>
+    private static void EndWait(Agent agent)
+    {
+        if (!agent.Waiting) return;
+        agent.Held = 0;
+        agent.Walk(null);
+        agent.Goal = agent.Cell;
+    }
+}

@@ -152,7 +152,7 @@ public sealed class TriggerAction
             case ActionKind.Progress: if (s.Objectives.Find(Target) is { } p) s.Objectives.SetProgress(p, p.Progress + Value); break;
             case ActionKind.NextStage: s.Objectives.NextStage(); break;
             case ActionKind.GoToStage: s.Objectives.GoToStage(Target); break;
-            case ActionKind.Tag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, true); break;
+            case ActionKind.Tag: if (s.EventAgent is { } a) s.State.Tag(a, Target); break;
             case ActionKind.Untag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, false); break;
             case ActionKind.Call: s.CallAction(Target, Text); break;
             case ActionKind.SetEntity:

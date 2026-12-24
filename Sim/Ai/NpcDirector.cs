@@ -207,9 +207,7 @@ public sealed partial class NpcDirector
     /// <summary>Is the agent one of this simulation's? Not by its place in the list alone: that need not be its id.</summary>
     internal bool Owns(Agent agent)
     {
-        var agents = Sim.Agents;
-        if (agent.Id < 0) return false;
-        return agent.Id < agents.Count && agents[agent.Id] == agent || agents.Contains(agent);
+        return agent.Id >= 0 && Sim.AgentById(agent.Id) == agent;
     }
 
     /// <summary>Throws unless the agent is one of this simulation's: NPC state is kept, and saved, by agent id.</summary>
@@ -315,7 +313,7 @@ public sealed partial class NpcDirector
     private bool HeldByOther(Int3 cell, Agent mover)
     {
         foreach (var a in Sim.Agents)
-            if (a != mover && Simulation.OccupiedCell(a) == cell) return true;
+            if (a != mover && !a.TakenOut && Simulation.OccupiedCell(a) == cell) return true;
         return false;
     }
 
@@ -367,6 +365,7 @@ public sealed partial class NpcDirector
         // how long a player thinks must not decide what an NPC knows on its turn.
         bool turns = _mode == TimeMode.TurnBased;
         if (timePasses) DeliverNoises(MaxSoundsPerTick);
+        if (world != _world) return;
         if (turns && _turnHeard != _turnSerial)
         {
             _turnHeard = _turnSerial;
@@ -495,8 +494,9 @@ public sealed partial class NpcDirector
 
     // ---- noise ----
 
-    internal void Enqueue(in Noise noise)
+    internal void Enqueue(in Noise made)
     {
+        if (WithoutGone(made) is not { } noise) return;
         // One footstep per walker is enough: a newer one takes the place of one still waiting.
         if (noise.Kind == NoiseKind.Footstep && noise.Source != null)
             for (int i = 0; i < _noises.Count; i++)
@@ -528,11 +528,11 @@ public sealed partial class NpcDirector
         // Loading a save may leave fewer agents than there were.
         if (_lastCell.Count > agents.Count) _lastCell.RemoveRange(agents.Count, _lastCell.Count - agents.Count);
         while (_lastCell.Count < agents.Count) _lastCell.Add(agents[_lastCell.Count].Cell);
-        // A handler of NoiseEmitted may spawn agents: only those there were at the start are looked at.
-        int count = _lastCell.Count;
+        // A handler of NoiseEmitted may spawn agents, who have no last cell yet and are looked at
+        // next time, or have some leave, whose last cell goes with them.
         bool anyone = _brains.Count > 0;
         int world = _world;
-        for (int i = 0; i < count && world == _world && i < agents.Count; i++)
+        for (int i = 0; i < _lastCell.Count && world == _world && i < agents.Count; i++)
         {
             var a = agents[i];
             var c = a.Cell;
@@ -550,6 +550,7 @@ public sealed partial class NpcDirector
             double loudness = Math.Min(a.FootstepLoudness, double.MaxValue);
             if (!(loudness > 0) || !anyone) continue;
             Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), loudness, NoiseKind.Footstep, a));
+            if (world == _world && (i >= agents.Count || agents[i] != a)) i = Sim.IndexFrom(a.Id + 1) - 1;
         }
     }
 
@@ -607,7 +608,10 @@ public sealed partial class NpcDirector
             for (int i = 0; i < _listeners.Count; i++)
             {
                 var brain = _listeners[i];
-                if (brain.Removed) continue;
+                if (brain.Removed || !brain.Driven) continue;
+                // Or have whoever made the noise leave, and the others then hear it as nobody's, or not at all.
+                if (WithoutGone(noise) is not { } still) break;
+                noise = still;
                 var ear = brain.Agent.Cell + Int3.Up;
                 double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
                 if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud);

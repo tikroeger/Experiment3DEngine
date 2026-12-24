@@ -238,7 +238,11 @@ public sealed partial class Scenario : INames
     internal int Epoch { get; private set; }
     internal int QueueCount => _queue.Count;
 
-    internal Agent? AgentById(int id) => id >= 0 && id < Sim.Agents.Count ? Sim.Agents[id] : null;
+    /// <summary>The agent with an id, or null if it has left (its events may still be waiting then).</summary>
+    internal Agent? AgentById(int id) => Sim.AgentById(id);
+
+    /// <summary>An agent has left for good: its tags go with it, without events. That it left its zones is told in the next step.</summary>
+    internal void AgentLeft(Agent agent) => State.Forget(agent.Id);
 
     /// <summary>
     /// Raises a named game event: triggers with that source run, and <see cref="EventRaised"/>

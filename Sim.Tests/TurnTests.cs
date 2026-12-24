@@ -465,11 +465,12 @@ public class TurnTests
         sim.Scooped += (_, _) => scoops++;
         sim.EnterTurnMode();
 
-        // No spot beside the snow on its own side of the wall is within reach: refused outright.
-        Assert.False(sim.OrderShovel(a, new(5, 1, 1)));
+        // No spot beside the snow on its own side of the wall is within reach: it sets out along the
+        // way round, does not reach through the wall, and gets no scoop done this turn.
+        Assert.True(sim.OrderShovel(a, new(5, 1, 1)));
         Settle(sim);
-        Assert.Equal(new Int3(4, 1, 0), a.Cell);
-        Assert.Equal(6, a.ActionPoints);
+        Assert.NotEqual(new Int3(4, 1, 0), a.Cell);
+        Assert.True(a.ActionPoints < 6);
         Assert.Null(a.ShovelTarget);
         Assert.Equal(0, scoops);
     }
