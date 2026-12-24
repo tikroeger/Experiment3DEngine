@@ -139,6 +139,10 @@ public readonly record struct FireTarget : IComparable<FireTarget>
 /// <param name="Choked">It has no air at the moment: no flame, no heat, and it will go out unless that changes.</param>
 public readonly record struct FireInfo(FireTarget Target, Int3 Cell, ushort Material, int Age, int Burnt, int Fuel, bool Choked);
 
+/// <summary>Something that has burnt in part and does not burn now, as <see cref="FireSim.Charred"/> lists it.</summary>
+/// <param name="Burnt">Units of it that are gone, as from <see cref="FireSim.BurntOf"/>.</param>
+public readonly record struct Charred(FireTarget Target, int Burnt);
+
 /// <summary>Why a fire went out before its fuel was used up.</summary>
 public enum FireEnd : byte
 {

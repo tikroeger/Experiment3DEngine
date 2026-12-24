@@ -254,6 +254,8 @@ public sealed partial class Simulation
     private void CancelOrdersFor(Entity removed)
     {
         var taken = TakeOrdersFor(removed);
+        if (_endedJobs.Count > 0)
+            foreach (var (agent, job) in TakeEndedJobs((_, job) => job.Concerns(removed))) taken.Add((agent, job, Reason.Cancelled));
         if (taken.Count > 0) _cancelled[removed] = taken;
     }
 
@@ -432,8 +434,9 @@ public sealed partial class Simulation
             // The agent is on its way to Path[Next], and pays StepCosts[Next] on arriving.
             if (a.Path != null && (a.Next < 0 || a.Next >= a.Path.Count)) throw Damaged("path position out of range");
             if (a.Path != null && a.StepCosts != null && a.StepCosts.Count != a.Path.Count) throw Damaged("path and its costs differ in length");
-            if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing) && float.IsFinite(a.Speed)))
+            if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing)))
                 throw Damaged("position");
+            if (!(float.IsFinite(a.Speed) && a.Speed >= 0)) throw Damaged("a speed that cannot be");
             // An agent is in its cell or on the step into or out of it, and a route goes from cell to
             // neighbouring cell: nothing the simulation does leaves it otherwise (StepAgent, Teleport).
             if (Math.Abs(a.X - (a.Cell.X + 0.5)) > 1.01 || Math.Abs(a.Z - (a.Cell.Z + 0.5)) > 1.01 || a.Y < a.Cell.Y - 1.01 || a.Y > a.Cell.Y + 1.51)

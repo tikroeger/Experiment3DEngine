@@ -4,7 +4,7 @@ namespace Sim;
 /// The way an order to move takes, as <see cref="Simulation.PreviewMove"/> and
 /// <see cref="TurnRoutes.To"/> tell it before the order is given.
 /// </summary>
-/// <param name="Cells">Every cell walked through, first the one the agent starts from, last the one asked for.</param>
+/// <param name="Cells">Every cell walked through, first the one the agent starts from, last the one asked for or, if there is a <see cref="Ride"/>, the one beside the mover's stop.</param>
 /// <param name="Points">Action points used up on reaching each of these cells. Zeros in real time, where walking costs none.</param>
 /// <param name="Within">
 /// Index of the cell an order given now would end on: in turn-based mode the last one the agent
@@ -13,12 +13,20 @@ namespace Sim;
 /// <param name="Seconds">How long walking all of it takes, if nothing gets in the way or changes meanwhile.</param>
 public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Points, int Within, double Seconds)
 {
+    /// <summary>
+    /// What comes after these cells, if the way leads through a lift or another mover; null if one
+    /// walks all of it. An order given in turn-based mode never rides: there this tells which lift
+    /// leads to the goal and where it is boarded, and the order itself is refused.
+    /// </summary>
+    public RideAhead? Ride { get; init; }
+    /// <summary>Seconds until the goal is reached, with all waiting and riding. Null if that cannot be known (<see cref="RideAhead"/>).</summary>
+    public double? Expected => Ride == null ? Seconds : Seconds + Ride.Wait + Ride.Travel + Ride.Then?.Expected;
     /// <summary>Action points for all of it.</summary>
     public int Cost => Points[^1];
     /// <summary>Action points for the part up to <see cref="Within"/>.</summary>
     public int WithinCost => Points[Within];
-    /// <summary>True if an order given now would get there.</summary>
-    public bool Complete => Within == Cells.Count - 1;
+    /// <summary>True if an order given now would walk all the way to the goal.</summary>
+    public bool Complete => Ride == null && Within == Cells.Count - 1;
 }
 
 /// <summary>
@@ -96,6 +104,18 @@ public sealed class TurnRoutes
         return new MoveRoute(cells, points, within, _sim.WalkingTime(Agent, cells));
     }
 
+    /// <summary>
+    /// For a goal nobody can walk to: the cheapest route to the lift or other mover that leads there, and which
+    /// it is (<see cref="MoveRoute.Ride"/>). It is told as the search for orders in real time finds
+    /// it now. When the mover comes is not told: others may call it first, and time
+    /// passes only while somebody acts. Null if there is none, or none is needed.
+    /// </summary>
+    public MoveRoute? ToRide(Int3 goal)
+    {
+        if (Agent == null || _sim.MoversIfAny?.FirstRide(Agent, Start, goal) is not { } first) return null;
+        return To(first.Landing) is { } route ? route with { Ride = first.Ride } : null;
+    }
+
     internal List<Int3> WayTo(Int3 goal)
     {
         var cells = new List<Int3> { goal };
@@ -131,6 +151,7 @@ public sealed class TurnRoutes
             catch
             {
                 // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
+                // (It may then come up with another of several ways that cost the same than an order does. The price is right.)
                 _settled.Remove(current);
                 _open.Enqueue(current, priority);
                 throw;
@@ -156,25 +177,43 @@ public sealed partial class Simulation
     /// <summary>
     /// What <see cref="OrderMove"/> would answer, and the way the agent would take, without
     /// ordering anything. In turn-based mode there is a route also if it is not the agent's turn,
-    /// or if its points do not get it anywhere; see <see cref="MoveRoute.Within"/>.
+    /// or if its points do not get it anywhere; see <see cref="MoveRoute.Within"/>. Where the way leads through a lift,
+    /// the route goes as far as the stop and <see cref="MoveRoute.Ride"/> says what comes then. In turns no order
+    /// does that: the answer is that the goal cannot be reached, and the route is the way to the lift.
     /// </summary>
     public OrderResult PreviewMove(Agent agent, Int3 goal, out MoveRoute? route, int maxExpanded = 20000)
     {
         route = null;
         if (!agent.Present) return Reason.AgentAway;
-        var start = RouteStart(agent);
+        if (_falling?.IsFalling(agent) == true) return Reason.Falling;
+        var standing = StandingOf(agent);
+        var start = standing.Start;
         if (InTurns(agent))
         {
             Reason why = agent != ActiveAgent ? Reason.NotYourTurn : Reason.None;
             if (IsOccupied(goal, agent)) return why.IsNone ? Reason.Occupied : why;
-            route = new TurnRoutes(this, start, agent.WadeBonus, agent).To(goal);
+            var search = new TurnRoutes(this, start, agent.WadeBonus, agent);
+            route = search.To(goal);
+            var changed = After(agent, standing, Reason.None);
+            if (changed.IsNone && route == null)
+            {
+                route = search.ToRide(goal);
+                changed = After(agent, standing, Reason.None);
+            }
+            if (!changed.IsNone)
+            {
+                route = null;
+                return changed;
+            }
             if (!why.IsNone) return why;
-            if (route == null) return Reason.Unreachable;
+            if (route is not { Ride: null }) return Reason.Unreachable;
             return route.Within == 0 && route.Cells.Count > 1 ? Reason.NotEnoughPoints : OrderResult.Ok;
         }
+        if (_movers?.Preview(agent, goal, maxExpanded, standing, out route) is { } answer) return answer;
         var path = Nav.FindPath(World, start, goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
-        if (path == null) return Reason.Unreachable;
-        route = new MoveRoute(path, new int[path.Count], path.Count - 1, WalkingTime(agent, path));
+        var other = After(agent, standing, path == null ? Reason.Unreachable : Reason.None);
+        if (!other.IsNone) return other;
+        route = new MoveRoute(path!, new int[path!.Count], path.Count - 1, WalkingTime(agent, path));
         return OrderResult.Ok;
     }
 
@@ -182,8 +221,16 @@ public sealed partial class Simulation
     internal double WalkingTime(Agent? agent, IReadOnlyList<Int3> cells)
     {
         if (agent == null) return 0;
+        return WalkingTime(agent, cells, agent.X, agent.Y, agent.Z);
+    }
+
+    /// <summary>The same from the middle of the first cell.</summary>
+    internal double WalkingTimeFrom(Agent agent, IReadOnlyList<Int3> cells) =>
+        WalkingTime(agent, cells, cells[0].X + 0.5, Nav.FeetHeight(World, cells[0]), cells[0].Z + 0.5);
+
+    private double WalkingTime(Agent agent, IReadOnlyList<Int3> cells, double x, double y, double z)
+    {
         double seconds = 0;
-        var (x, y, z) = (agent.X, agent.Y, agent.Z);
         for (int i = 0; i < cells.Count; i++)
         {
             double tx = cells[i].X + 0.5, ty = Nav.FeetHeight(World, cells[i]), tz = cells[i].Z + 0.5;

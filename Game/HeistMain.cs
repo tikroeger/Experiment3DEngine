@@ -44,7 +44,7 @@ public partial class HeistMain : Node3D
     private HeistHud _hud = null!;
     private HeistMarks _marks = null!;
     private GroundMarker _cursor = null!;
-    private PopupMenu _menu = null!;
+    private ChoiceMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
     private bool _peopleStale, _otherFloor, _leaderUp, _endShown, _highWalls;
@@ -64,9 +64,8 @@ public partial class HeistMain : Node3D
         AddChild(_cursor);
         _layer = new CanvasLayer();
         AddChild(_layer);
-        _menu = new PopupMenu();
+        _menu = new ChoiceMenu();
         AddChild(_menu);
-        _menu.IndexPressed += index => Chosen((int)index);
         _seed = SeedAsked();
         Begin();
         ReadArguments();
@@ -97,6 +96,15 @@ public partial class HeistMain : Node3D
         HeistProps.Register(models);
         _things.Init(_world, _view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
 
+        _pointer = new Pointer(_world, _view)
+        {
+            People = _people,
+            Things = _things,
+            // Furniture is only in the way; a click there is a click on the floor beside it.
+            Matters = e => Offer(e) != null,
+            PersonMargin = 0.12f,
+        };
+
         var sim = _game.Sim;
         _turns = TurnView.Create(sim, _view);
         _stage.AddChild(_turns);
@@ -125,7 +133,6 @@ public partial class HeistMain : Node3D
         _layer.MoveChild(marks, 0);
         var strip = TurnHud.Create(_turns);
         strip.ColorOf = a => _game.MemberOf(a) is { } who ? HeistProps.CrewColors[who.Index] : HeistProps.GuardColor(a);
-        strip.Conceals = a => _game.MemberOf(a) is { Caught: true };
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 1);
         _marks = new HeistMarks { Name = "Marks" };
@@ -324,7 +331,7 @@ public partial class HeistMain : Node3D
     /// <summary>Is somebody on the floor on show, or outside where they can be seen anyway?</summary>
     private bool IsShown(Agent agent)
     {
-        if (_game.MemberOf(agent) is { Caught: true }) return false;
+        if (agent.TakenOut) return false;
         return !_world.Zones.Contains("museum", agent.Cell) || agent.Cell.Y >= 3 == Upstairs;
     }
 

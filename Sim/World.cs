@@ -109,6 +109,7 @@ public sealed partial class World
             if (c.Gas != null) ClearGas(c, i);
         }
         MarkDirty(p);
+        if (mat != MaterialTable.Air) BuiltVersion++;
         Tell(Event.Changed, p);
     }
 
@@ -138,6 +139,7 @@ public sealed partial class World
         if (face == mat) return; // nothing changes, so nobody is told
         face = mat;
         MarkDirty(p);
+        if (mat != MaterialTable.Air) BuiltVersion++;
         if (!Tell(Event.Changed, p)) return;
         // A wall's far-end corner post is meshed by the next cell along the wall,
         // so that cell's chunk has to exist and be rebuilt too.
