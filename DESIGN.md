@@ -517,6 +517,6 @@ The alternatives were an ice material alone (a pond would have to freeze a whole
 
 **Saving.** Blocks `fire` and `ice`, version 1, in the validating form, by material name. They are optional (`World.AttachOptionalState`): an owner that writes nothing gets no block.
 
-**Cost.** Nothing where nothing burns, freezes or thaws. Measured at 128 × 128 × 32 (`Sim.Bench`, release build, on a busy machine): a two-storey wooden house of 612 pieces burns down in 556 world steps, the fire itself 0.4 ms per step on average, with the heat and smoke it causes 5.2 ms; a pond of 20 × 20 × 2 freezes through at 0.06 ms per step and thaws at 0.13 ms, 0.3 ms with the water moving.
+**Cost.** Nothing where nothing burns, freezes or thaws. Measured at 128 × 128 × 32 (`Sim.Bench`, release build, on a busy machine): a two-storey wooden house of 612 pieces burns down in 556 world steps, median 3.1 ms per step with all the heat and smoke it causes, of which the fire itself 0.14 ms (means 5 to 12 ms and 0.4 to 0.8 ms, depending on what else the machine did); a pond of 20 × 20 × 2 freezes through at a median of 0.02 ms per step and thaws at 0.06 ms, 0.14 ms with the water moving.
 
 Not yet: gas that burns or explodes; fire harming things that do not burn; fire carried in somebody's hands (a burning thing that is picked up goes out); a climate hot enough to light things by itself.
