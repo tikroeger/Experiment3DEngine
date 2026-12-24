@@ -12,14 +12,12 @@ public partial class HeistMain
     private static readonly Color WalkHere = new(0.45f, 1f, 0.65f), ThrowHere = new(1f, 0.85f, 0.35f);
 
     private Vector2 _mouse;
-    private Vector3 _rayFrom, _rayAlong;
-    private RayHit? _hover;
-    private Entity? _pointed;
-    private Agent? _pointedAgent;
+    private Pointer _pointer = null!;
+    private Entity? _pointed => _pointer.Thing;
+    private Agent? _pointedAgent => _pointer.Person?.Agent;
     private bool _aiming;
     private int _coneMode;
     private Int3? _heardAt;
-    private readonly List<(CrewMember Who, HeistAction Action)> _offered = new();
 
     /// <summary>Whoever of the chosen comes first; the one the view follows.</summary>
     private CrewMember? Leader => _selected.Count == 0 ? null : _game.Crew[_selected.Min()];
@@ -52,33 +50,19 @@ public partial class HeistMain
 
     private void UpdateHover()
     {
-        _rayFrom = _camera.ProjectRayOrigin(_mouse);
-        _rayAlong = _camera.ProjectRayNormal(_mouse);
-        _hover = GridRaycast.Cast(_world, _rayFrom.X, _rayFrom.Y, _rayFrom.Z, _rayAlong.X, _rayAlong.Y, _rayAlong.Z, 600, _view.Cut);
-        bool idle = _hud.SheetShown || _menu.Visible || Over(_mouse);
-        _pointedAgent = idle ? null : PickAgent();
-        _pointed = idle || _aiming || _pointedAgent != null ? null : _things.Pick(_rayFrom, _rayAlong);
-        // Furniture is only in the way; a click there is a click on the floor beside it.
-        if (_pointed != null && Offer(_pointed) == null) _pointed = null;
+        bool idle = _hud.SheetShown || _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        if (idle) _pointer.Clear();
+        else _pointer.Update(_camera, _mouse, things: !_aiming);
         _things.Highlight = _pointed?.Id;
 
-        var goal = idle ? null : Goal();
+        var goal = Goal();
         _cursor.Visible = false;
-        bool ground = goal != null && _pointed == null && _pointedAgent == null;
+        // A coin can be thrown past people, or to their feet.
+        bool ground = goal != null && (_aiming || _pointer.OnGround);
         _turns.PointAt(Turns && !_aiming && ground ? goal : null);
         if (ground && (_aiming || !Turns)) ShowCursor(goal!.Value, _aiming ? ThrowHere : WalkHere);
         ShowWhoHears(_aiming ? goal : null);
         _hud.Hint(idle ? "" : HintFor(goal), _mouse);
-    }
-
-    /// <summary>Is the mouse over something of the HUD that takes clicks?</summary>
-    private bool Over(Vector2 at) => _layer.GetChildren().OfType<Control>().Any(c => Takes(c, at));
-
-    private static bool Takes(Control control, Vector2 at)
-    {
-        if (!control.Visible) return false;
-        if (control.MouseFilter == Control.MouseFilterEnum.Stop && control.GetGlobalRect().HasPoint(at)) return true;
-        return control.GetChildren().OfType<Control>().Any(c => Takes(c, at));
     }
 
     private void ShowCursor(Int3 cell, Color color)
@@ -89,29 +73,7 @@ public partial class HeistMain
     }
 
     /// <summary>The cell to stand in that the mouse points at.</summary>
-    private Int3? Goal()
-    {
-        if (_hover is not { } hit) return null;
-        var cell = !hit.IsFace && _world.GetSolid(hit.Cell) == MaterialTable.Air ? hit.Cell : hit.OpenCell;
-        return Nav.SnapToStandable(_world, cell);
-    }
-
-    private Agent? PickAgent()
-    {
-        double limit = _hover?.Distance + 0.6 ?? double.MaxValue, nearest = double.MaxValue;
-        Agent? best = null;
-        foreach (var view in _people)
-        {
-            if (!view.Visible) continue;
-            for (float h = 0.25f; h < AgentView.Height; h += 0.3f)
-            {
-                var to = view.Position + new Vector3(0, h, 0) - _rayFrom;
-                float along = to.Dot(_rayAlong), off = (to - _rayAlong * along).Length();
-                if (off < AgentView.Radius + 0.12f && along < limit && along < nearest) (best, nearest) = (view.Agent, along);
-            }
-        }
-        return best;
-    }
+    private Int3? Goal() => _pointer.Standing();
 
     /// <summary>While aiming: the floor on which a guard would hear the coin.</summary>
     private void ShowWhoHears(Int3? at)
@@ -217,7 +179,8 @@ public partial class HeistMain
             Do(who, action);
             return;
         }
-        if (Goal() is not { } goal) return;
+        // Whoever clicks on a guard does not mean the floor behind them, and least of all wants to walk up to them.
+        if (_pointedAgent != null || Goal() is not { } goal) return;
         if (Turns)
         {
             if (_turns.Waiting == null) _hud.Say("The guards are moving.");
@@ -237,21 +200,13 @@ public partial class HeistMain
             return;
         }
         if (_pointed == null) return;
-        _offered.Clear();
-        _offered.AddRange(Choices(_pointed));
-        if (_offered.Count == 0) return;
-        _menu.Clear();
-        foreach (var (who, action) in _offered)
-            _menu.AddItem($"{who.Name}: {action.Label}{(Turns ? $" ({action.Cost.ActionPoints} AP)" : "")}{(action.Note.Length > 0 ? $"  -  {action.Note}" : "")}");
-        _menu.Position = (Vector2I)_mouse + new Vector2I(4, 4);
-        _menu.ResetSize();
-        _menu.Popup();
+        _menu.Open(_mouse + new Vector2(4, 4), Choices(_pointed).Select<(CrewMember Who, HeistAction Action), (string, Action?)>(c =>
+            ($"{c.Who.Name}: {c.Action.Label}{(Turns ? $" ({c.Action.Cost.ActionPoints} AP)" : "")}{(c.Action.Note.Length > 0 ? $"  -  {c.Action.Note}" : "")}",
+            () => Chosen(c.Who, c.Action))));
     }
 
-    private void Chosen(int index)
+    private void Chosen(CrewMember who, HeistAction action)
     {
-        if (index >= _offered.Count) return;
-        var (who, action) = _offered[index];
         // Things may have changed while the menu was open.
         if (_game.ActionsFor(who, action.Target).FirstOrDefault(a => a.Verb == action.Verb) is { } still) Do(who, still);
         else if (action.Target.Alive) Do(who, action);
