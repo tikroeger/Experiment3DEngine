@@ -345,6 +345,7 @@ public sealed partial class NetworkSim
     private readonly record struct News(NetworkAlarmKind What, Int3 Cell, ushort Kind, int Value, int Node = -1, int Gauge = -1, int Mark = -1, byte Sides = 0, int Segment = -1);
 
     private readonly Queue<News> _news = new();
+    private const int MostToldAtOnce = 1000;
     private bool _telling;
     private int _generation;
     /// <summary>Called when there is something that will have to be told outside the step of the world; see <see cref="Simulation.Networks"/>.</summary>
@@ -364,7 +365,8 @@ public sealed partial class NetworkSim
         _telling = true;
         try
         {
-            while (_news.TryDequeue(out var news))
+            // (A handler that breaks something at every news would have no end: the rest is told at the next step.)
+            for (int told = 0; told < MostToldAtOnce && _news.TryDequeue(out var news); told++)
             {
                 var gauge = news.Gauge >= 0 && news.Gauge < _gauges.Count ? _gauges[news.Gauge] : null;
                 var mark = gauge != null && news.Mark >= 0 && news.Mark < gauge.Marks.Count ? gauge.Marks[news.Mark] : null;
