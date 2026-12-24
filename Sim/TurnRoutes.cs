@@ -115,15 +115,25 @@ public sealed class TurnRoutes
         {
             if (priority > _cost[current] || !_settled.Add(current)) continue; // stale queue entry
             cells--;
-            Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
-            foreach (var (next, _) in _neighbours)
+            try
             {
-                long total = (long)priority + Nav.StepPoints(_sim.World, current, next, Agent);
-                if (total > budget) continue;
-                if (_cost.TryGetValue(next, out int old) && old <= total) continue;
-                _cost[next] = (int)total;
-                _from[next] = current;
-                _open.Enqueue(next, (int)total);
+                Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
+                foreach (var (next, _) in _neighbours)
+                {
+                    long total = (long)priority + Nav.StepPoints(_sim.World, current, next, Agent);
+                    if (total > budget) continue;
+                    if (_cost.TryGetValue(next, out int old) && old <= total) continue;
+                    _cost[next] = (int)total;
+                    _from[next] = current;
+                    _open.Enqueue(next, (int)total);
+                }
+            }
+            catch
+            {
+                // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
+                _settled.Remove(current);
+                _open.Enqueue(current, priority);
+                throw;
             }
             if (goals != null && goals.Contains(current)) return current;
         }

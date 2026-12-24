@@ -127,12 +127,12 @@ public class ScenarioWaitsTests
             // the waits inside them together no more moments pass than allowed, each firing every timer once at most.
             long bound = timers * (outerTicks / shortest + outerWaits + sc.MaxMomentsPerStep);
             // (Should the bound not hold, the run ends here instead of taking minutes and gigabytes:
-            // no further wait once it is passed or the memory has grown by half a gigabyte.)
-            long before = GC.GetTotalMemory(false);
+            // no further wait once it is passed or half a gigabyte has been allocated.)
+            long before = GC.GetAllocatedBytesForCurrentThread(); // its own: other tests run beside it
             bool cut = false;
             sc.RegisterAction("wait", (x, _, a) =>
             {
-                cut |= x.Timers.All.Sum(t => t.Fired) > bound || GC.GetTotalMemory(false) - before > 512L << 20;
+                cut |= x.Timers.All.Sum(t => t.Fired) > bound || GC.GetAllocatedBytesForCurrentThread() - before > 512L << 20;
                 if (!cut) x.Clock.Advance(long.Parse(a!));
             });
             sc.LoadJson(json.ToString());
