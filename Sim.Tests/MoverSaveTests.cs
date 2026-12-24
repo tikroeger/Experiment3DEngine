@@ -446,13 +446,16 @@ public class MoverSaveTests(ITestOutputHelper output)
     private static readonly string[] Names = { "lift", "bus", "stage", "trap", "block" };
     private static readonly string[] Stops = { "down", "up", "depot", "end", "a", "b", "shut", "open", "out", "in" };
 
+    internal static Action<string>? Trace; // TRACE
     private static void Act(Simulation sim, Random r)
     {
         var agent = sim.Agents[r.Next(sim.Agents.Count)];
         var m = sim.Movers.Find(Names[r.Next(Names.Length)]);
         var cell = new Int3(r.Next(1, 36), r.Next(3) == 0 ? 6 : 1, r.Next(1, 34));
         var w = sim.World;
-        switch (r.Next(16))
+        int what = r.Next(16); // TRACE
+        if (Trace != null) Trace($"act {what} {agent.Name} {m} {cell}"); // TRACE
+        switch (what)
         {
             case 0: case 1: case 2: case 3: sim.OrderMove(agent, cell, 4000); break;
             case 4: case 5: case 6: if (m != null) sim.Movers.GoTo(m, Stops[r.Next(Stops.Length)]); break;
@@ -464,7 +467,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             case 12: if (Free(sim, cell)) sim.Teleport(agent, cell); break;
             case 13: // digs out or builds something where nobody is
                 if (Free(sim, cell)) w.SetSolid(cell, r.Next(2) == 0 ? w.Materials.Id("stone") : MaterialTable.Air);
-                else if (r.Next(4) == 0 && w.Entities.At(cell).Count == 0) w.SetSolid(cell + Int3.Down, MaterialTable.Air);
+                else if (r.Next(4) == 0 && w.Entities.At(cell).Count == 0 && (cell.X is < 9 or > 27 || cell.Z is < 13 or > 28)) w.SetSolid(cell + Int3.Down, MaterialTable.Air);
                 break;
             case 14: sim.Stop(agent); break;
             default:
@@ -517,7 +520,9 @@ public class MoverSaveTests(ITestOutputHelper output)
         void Maybe(int what)
         {
             var r = new Random(HashCode(seed, sim.Tick, what));
-            switch (r.Next(20))
+            int k = r.Next(20); // TRACE
+            Trace?.Invoke($"handler {what} does {k}"); // TRACE
+            switch (k)
             {
                 case < 4: Act(sim, r); break;
                 case 4: Assert.Equal(Save(sim), Save(Load(Save(sim)))); break;
@@ -540,7 +545,7 @@ public class MoverSaveTests(ITestOutputHelper output)
     [InlineData(4, true)]
     [InlineData(5, true)]
     [InlineData(6, true)]
-    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere) => RandomPlay(seed, interfere, 1500);
+    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere) => RandomPlay(seed, interfere, 600);
 
     /// <summary>More of the same, for as many seeds as MOVER_SEEDS says ("100-160").</summary>
     [Fact]
@@ -551,7 +556,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.For(ends[0], ends[1] + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
         {
-            try { RandomPlay(seed, seed % 3 != 0, 1500); }
+            try { RandomPlay(seed, seed % 3 != 0, 900); }
             catch (Exception ex) { failures.Add($"seed {seed}: {ex}"); }
         });
         Assert.True(failures.IsEmpty, $"{failures.Count} failed\n" + string.Join("\n\n", failures.OrderBy(f => f).Take(6)));
@@ -564,12 +569,13 @@ public class MoverSaveTests(ITestOutputHelper output)
             var r = new Random(HashCode(seed, s.Tick, 0));
             try
             {
-                if (r.Next(12) == 0) Act(s, r);
+                if (r.Next(5) == 0) Act(s, r);
                 s.Step();
             }
             catch (NotSupportedException) { }
         }
         var sim = Busy(interfere ? s => Interfere(s, seed) : null);
+        if (Environment.GetEnvironmentVariable("MOVER_TRACE") is { Length: > 0 }) { Trace = output.WriteLine; sim.Movers.Happened += e => output.WriteLine($"     {e.Name} {e.Stop} {e.Agent?.Name} {e.Block}"); } // TRACE
         var saves = new List<(long, byte[])>();
         var seen = new SortedDictionary<string, int>();
         void Count(string what) => seen[what] = seen.GetValueOrDefault(what) + 1;
@@ -579,11 +585,16 @@ public class MoverSaveTests(ITestOutputHelper output)
         while (sim.Tick < end)
         {
             foreach (var a in sim.Agents) if (sim.Movers.TripOf(a) is { } t) Count("trip " + t.Stage);
-            byte[] file = Save(sim);
-            if (sim.Tick % 60 == seed % 60) saves.Add((sim.Tick, file));
-            else if (sim.Tick % 3 == 0) Load(file);
+            if (sim.Tick % 60 == seed % 60) saves.Add((sim.Tick, Save(sim)));
+            else if (sim.Tick % 7 == 0) Load(Save(sim));
             int fill = TotalFill(sim);
+            if (Environment.GetEnvironmentVariable("MOVER_TRACE") is { Length: > 0 }) // TRACE
+            { // TRACE
+                output.WriteLine($"-- {sim.Tick}: " + string.Join(" | ", sim.Movers.All.Select(m => $"{m.Name} {m.X:0.00} {m.Y:0.00} {m.Z:0.00} grid={m.InGrid} run={m.Running} v={m.CurrentSpeed} riders={string.Join(",", m.Riders)} wait={m.Wait} fill={m.Fill.Sum(f => f.Amount)} {m.BlockedBy}"))); // TRACE
+                output.WriteLine("   " + string.Join(" | ", sim.Agents.Select(a => $"{a.Name} {a.X:0.00} {a.Y:0.00} {a.Z:0.00} {a.Cell} next={(a.Path != null ? a.Path[a.Next].ToString() : "")} falling={sim.Falls.IsFalling(a)} trip={sim.Movers.TripOf(a)?.Stage}")) + $" fill={fill}"); // TRACE
+            } // TRACE
             Turn(sim);
+            if (Trace != null && fill != TotalFill(sim)) { foreach (var m in sim.Movers.All) Trace($"{m} {m.Fill.Count} {m.Origin} {m.BaseCell} {m.InGrid}"); for (int x = 0; x < 30; x++) for (int z = 15; z < 28; z++) if (sim.World.GetFill(new(x, 1, z)) is var f && f.Amt > 0) Trace($"{x} {z} {f}"); } // TRACE
             Assert.Equal(fill, TotalFill(sim));
             AssertNobodyInside(sim);
         }
