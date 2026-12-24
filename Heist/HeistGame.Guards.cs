@@ -132,17 +132,19 @@ public sealed partial class HeistGame
             string name = e.Get(HeistKeys.Name).AsText;
             int id = e.Id;
             Entity Now() => World.Entities.Get(id)!;
-            if (e.Def.Name == HeistDefs.SteelDoor || (e.Def.Name == HeistDefs.Door && e.Get(StateKeys.Key).AsText.Length > 0))
+            if (e.Def.Name is HeistDefs.SteelDoor or HeistDefs.Door)
             {
-                // Judged from inside, where there is light to see it by.
+                // Judged from the side where there is light to see it by.
                 var face = new FaceRef(e.Cell, e.Axis);
-                var inside = World.Zones.Contains("museum", e.Cell) ? e.Cell : face.Opposite;
-                brain.Expect(name, inside, () => !Now().IsOpen || Now().Get(OpenedByGuard).AsBool);
+                brain.Expect(name, UsuallyLit(e.Cell) || !UsuallyLit(face.Opposite) ? e.Cell : face.Opposite, () => !Now().IsOpen || Now().Get(OpenedByGuard).AsBool);
             }
             else if (e.Def.Name == HeistDefs.Case)
                 brain.Expect(name, e.Cell + Int3.Up, () => !Now().IsOpen && World.Entities.ContentsOf(Now()).Count > 0);
         }
     }
+
+    /// <summary>Is a place in a room whose light burns when nobody has touched it?</summary>
+    private bool UsuallyLit(Int3 cell) => _circuits.Any(c => c.UsuallyOn && c.Room.Contains(cell));
 
     /// <summary>A door a guard went through is no reason for the others to worry.</summary>
     private void NoteWhoOpened(Entity door)

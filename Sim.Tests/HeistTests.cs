@@ -519,6 +519,23 @@ public class HeistTests
         Assert.True(game.Alarm > 0);
     }
 
+    /// <summary>What the words beside the mouse say about every door is true.</summary>
+    [Theory]
+    [InlineData("workshop_door", 21, 1, 14)]
+    [InlineData("guard_door", 28, 1, 12)]
+    [InlineData("office_door", 28, 4, 12)]
+    [InlineData("archive_door", 21, 4, 12)]
+    public void GuardsNoticeInsideDoorsLeftOpenToo(string door, int x, int y, int z)
+    {
+        var game = new HeistGame();
+        Put(game, Wren(game), x, y, z);
+        Do(game, Wren(game), door, VerbNames.Open);
+        Assert.Contains("guards notice", game.ActionsFor(Wren(game), game.Find(door)).Single(a => a.Verb == VerbNames.Close).Note);
+        Put(game, Wren(game), 7, 1, 5);
+        Assert.True(RunUntil(game, () => !game.Find(door).IsOpen, 180), "nobody shut it");
+        Assert.True(game.Alarm > 0);
+    }
+
     [Fact]
     public void ACoinDrawsAGuardToWhereItLands()
     {
