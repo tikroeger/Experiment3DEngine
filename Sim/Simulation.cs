@@ -443,12 +443,15 @@ public sealed partial class Simulation
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
+        bool timeAdvances = !turnBased || acting;
+        RunSystems(StepPhase.BeforeAgents, timeAdvances, turnBased);
         foreach (var agent in _agents)
         {
             StepAgent(agent);
             if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
         }
-        _npcs?.Step(!turnBased || acting);
+        _npcs?.Step(timeAdvances);
+        RunSystems(StepPhase.AfterAgents, timeAdvances, turnBased);
 
         if (turnBased)
         {
@@ -461,6 +464,7 @@ public sealed partial class Simulation
         else if (Tick % MaterialInterval != 0) return;
 
         StepMaterials();
+        RunSystems(StepPhase.AfterWorld, true, turnBased);
     }
 
     /// <summary>One step of weather and of snow, sand and water settling.</summary>
