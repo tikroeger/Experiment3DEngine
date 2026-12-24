@@ -329,6 +329,9 @@ public class ScenarioHandlerTests
         Assert.False(sc.Timers.IsRunning("fuse"));
 
         Assert.Equal(start, Block(played));
+        // (Zones are level data; where a load clears them, the game sets them again.)
+        played.Zone("strip", new(8, 1, 0), new(10, 1, 31));
+        played.Zone("yard", new(14, 1, 2), new(22, 1, 12));
         var fresh = ScenarioSaveTests.Build(populate: true);
 
         // Loaded is told with the first thing that happens, and from there the two play alike.

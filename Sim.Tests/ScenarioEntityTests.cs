@@ -156,7 +156,8 @@ public class ScenarioDesignExampleTests
         string dir = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(dir, "DESIGN.md"))) dir = Path.GetDirectoryName(dir) ?? throw new FileNotFoundException("DESIGN.md");
         string text = File.ReadAllText(Path.Combine(dir, "DESIGN.md"));
-        int section = text.IndexOf("## 19. Scenario logic", StringComparison.Ordinal);
+        int section = text.IndexOf(". Scenario logic: state, clock", StringComparison.Ordinal);
+        Assert.True(section > 0);
         int start = text.IndexOf("```json", section, StringComparison.Ordinal) + "```json".Length;
         return text[start..text.IndexOf("```", start, StringComparison.Ordinal)];
     }
