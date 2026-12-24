@@ -6,13 +6,34 @@ public sealed class Agent
     internal List<Int3>? Path;
     internal int Next;
 
+    /// <summary>
+    /// Unique within its simulation, never reused, kept across save and load. Ids go up in the
+    /// order agents are spawned; once one has left they are no longer positions in <see cref="Simulation.Agents"/>.
+    /// </summary>
     public required int Id { get; init; }
+
+    /// <summary>The agent has left the simulation for good (<see cref="Simulation.Despawn"/>, or a load that does not know it). It accepts no orders and nothing can be handed to it.</summary>
+    public bool Gone { get; internal set; }
+    /// <summary>
+    /// Taken out for the time being (<see cref="Simulation.TakeOut"/>): still there, with what it
+    /// carries, but it does nothing, gets no turns, holds no cell and is nobody's enemy.
+    /// </summary>
+    public bool TakenOut { get; internal set; }
+    /// <summary>In the simulation and able to act.</summary>
+    internal bool Present => !Gone && !TakenOut;
+
     /// <summary>The agent's name. Loading a save brings the name of the file.</summary>
     public required string Name { get => _name; init => _name = value; }
     internal string _name = "";
 
     /// <summary>Walking speed on clear ground, metres per second.</summary>
-    public float Speed { get; set; } = 3.2f;
+    public float Speed
+    {
+        get => _speed;
+        // What is not a number would make a save that does not load.
+        set => _speed = float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Speed must be a finite number");
+    }
+    private float _speed = 3.2f;
 
     /// <summary>The cell the agent currently counts as standing in.</summary>
     public Int3 Cell { get; internal set; }
@@ -238,6 +259,7 @@ public sealed partial class Simulation
     }
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
+    /// <summary>Every agent in the simulation, those taken out included, in order of id. Look one up with <see cref="AgentById"/>, not by position.</summary>
     public IReadOnlyList<Agent> Agents => _agents;
     public long Tick { get; private set; }
 
@@ -247,18 +269,11 @@ public sealed partial class Simulation
     /// <summary>Puts an agent on a cell at once, dropping whatever it was doing.</summary>
     public void Teleport(Agent agent, Int3 cell)
     {
+        if (agent.Gone) return;
         agent.Path = null;
         agent.Goal = null;
         agent.Work = null;
         Place(agent, cell);
-    }
-
-    public Agent Spawn(string name, Int3 cell)
-    {
-        var agent = new Agent { Id = _agents.Count, Name = name };
-        Place(agent, cell);
-        _agents.Add(agent);
-        return agent;
     }
 
     private void Place(Agent agent, Int3 cell)
@@ -276,6 +291,7 @@ public sealed partial class Simulation
     /// </summary>
     public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
+        if (!agent.Present) return false;
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
         var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return false;
@@ -312,7 +328,7 @@ public sealed partial class Simulation
     public bool OrderShovel(Agent agent, Int3 target)
     {
         if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
-        if (!agent.CanWork) return false;
+        if (!agent.CanWork || !agent.Present) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
         return StartWork(agent, new ShovelWork(target));
@@ -413,7 +429,7 @@ public sealed partial class Simulation
         // In turn-based mode each member acts individually: only the one whose turn it is goes.
         if (Mode == TimeMode.TurnBased)
             return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
-        var ordered = group.OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
+        var ordered = group.Where(a => a.Present).OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
         if (ordered.Count == 0) return 0;
 
         // Each member picks from the spots it can stand on itself, nearest to the goal first.
@@ -470,18 +486,22 @@ public sealed partial class Simulation
     public void Step()
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
+        // Only after an exception, or loading a save made at such a moment, is a turn still nobody's here.
+        PassOn();
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
         bool timeAdvances = !turnBased || acting;
         RunSystems(StepPhase.BeforeAgents, timeAdvances, turnBased);
-        // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
-        // may spawn agents. Those join at the end of the list and take this step too.
+        // A handler of anything raised on the way (a door opening, a scoop, a verb) may spawn
+        // agents, which join at the end of the list and take this step too, or have some leave.
         for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
+            if (agent.TakenOut) continue;
             StepAgent(agent);
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
+            if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
         _npcs?.Step(timeAdvances);
         RunSystems(StepPhase.AfterAgents, timeAdvances, turnBased);

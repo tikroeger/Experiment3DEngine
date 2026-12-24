@@ -146,7 +146,7 @@ public sealed partial class Simulation
         if (!target.Alive || target.Def.Verb(verb) is not { } def) return InteractResult.UnknownVerb;
         bool turnBased = Mode == TimeMode.TurnBased;
         if (turnBased && agent != ActiveAgent) return InteractResult.NotYourTurn;
-        if (!agent.CanWork) return InteractResult.CannotWork;
+        if (!agent.CanWork || !agent.Present) return InteractResult.CannotWork;
         if (!CanReach(agent, target)) return InteractResult.OutOfReach;
         if (turnBased && agent.ActionPoints < def.ActionPoints) return InteractResult.NotEnoughPoints;
         // Paid first: a verb may end the turn, and the bill must not land in the next round.
@@ -169,7 +169,7 @@ public sealed partial class Simulation
     /// </summary>
     public bool OrderInteract(Agent agent, Entity target, string verb, Entity? with = null)
     {
-        if (!target.Alive || target.Def.Verb(verb) == null || !agent.CanWork) return false;
+        if (!target.Alive || target.Def.Verb(verb) == null || !agent.CanWork || !agent.Present) return false;
         if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
         var work = new InteractWork(target, verb, with);
         if (World.Entities.Outermost(target).Placement == EntityPlacement.Held)
@@ -200,7 +200,7 @@ public sealed partial class Simulation
     /// </remarks>
     public bool Drop(Agent agent, Entity item)
     {
-        if (!item.Alive || World.Entities.CarrierOf(item) != agent.Id) return false;
+        if (!item.Alive || !agent.Present || World.Entities.CarrierOf(item) != agent.Id) return false;
         if (!PayForHandling(agent)) return false;
         Int3 where = agent.Cell;
         if (item.Def.BlocksMovement && !item.Def.FaceMounted)
@@ -226,12 +226,15 @@ public sealed partial class Simulation
             cells.Clear();
             EntityStore.Footprint(item.Def, spot, 0, cells);
             bool free = true;
-            foreach (var a in _agents)
-                free &= !cells.Contains(a.Cell) && !(a.Path != null && cells.Contains(a.Path[a.Next]));
+            foreach (var a in _agents) free &= !StandsIn(a, cells);
             if (free) return spot;
         }
         return null;
     }
+
+    /// <summary>Is an agent in one of the cells, or stepping into one? Not counting those taken out, who are in nobody's way.</summary>
+    private static bool StandsIn(Agent a, List<Int3> cells) =>
+        !a.TakenOut && (cells.Contains(a.Cell) || (a.Path != null && cells.Contains(a.Path[a.Next])));
 
     /// <summary>
     /// Hands something one agent carries to another standing on the same cell or right beside
@@ -239,7 +242,7 @@ public sealed partial class Simulation
     /// </summary>
     public bool Give(Agent from, Agent to, Entity item)
     {
-        if (from == to || !item.Alive || World.Entities.CarrierOf(item) != from.Id) return false;
+        if (from == to || !item.Alive || !from.Present || World.Entities.CarrierOf(item) != from.Id) return false;
         int dx = Math.Abs(to.Cell.X - from.Cell.X), dz = Math.Abs(to.Cell.Z - from.Cell.Z);
         if (dx + dz > 1 || Math.Abs(to.Cell.Y - from.Cell.Y) > 1) return false;
         if (dx + dz == 1)

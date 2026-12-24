@@ -68,7 +68,7 @@ public sealed partial class EntityStore
     /// <summary>Could the agent take the entity in hand: is it carriable, is a slot free, is it not too heavy?</summary>
     public bool CanCarry(Agent agent, Entity e)
     {
-        if (e.Store != this || !e.Def.Carriable) return false;
+        if (e.Store != this || !e.Def.Carriable || agent.Gone) return false;
         if (e.Placement == EntityPlacement.Held && e.HolderId == agent.Id) return true;
         if (HeldBy(agent).Count >= agent.CarrySlots) return false;
         // Taking something out of a bag one already carries adds no weight.

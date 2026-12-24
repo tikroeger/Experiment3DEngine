@@ -8,9 +8,9 @@ namespace Sim;
 // The key sorts after "entities" and blocks are delivered in order of key, so the
 // entities an agent's order refers to are there when the agents are read.
 //
-// Loading keeps the Agent objects a game already holds: agents are matched by id (their
-// position in the list) and take on everything in the file, the name included; missing ones
-// are created and surplus ones dropped. A file that holds no agents (one from before they
+// Loading keeps the Agent objects a game already holds: agents are matched by id and take on
+// everything in the file, the name included; missing ones are created, and those the file does
+// not know are dropped (Agent.Gone). A file that holds no agents (one from before they
 // were saved, or one written by a simulation without any) leaves none: a file says completely
 // what state the world is in. Per-game settings of the simulation itself (weather
 // area, action point prices) are not saved.
@@ -26,7 +26,11 @@ namespace Sim;
 public sealed partial class Simulation
 {
     internal const string AgentStateKey = "simulation.agents";
-    private const int AgentStateVersion = 1;
+    /// <summary>
+    /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
+    /// list and is not written. 2: ids, the next free id, and who is taken out.
+    /// </summary>
+    internal const int AgentStateVersion = 2;
 
     /// <summary>
     /// Raised after agents and turn state were replaced by loading a save, also when the save
@@ -34,11 +38,21 @@ public sealed partial class Simulation
     /// </summary>
     public event Action? AgentsRestored;
 
-    /// <summary>Is there anything for the agent block to hold: an agent, a team relation, a turn?</summary>
+    /// <summary>Is there anything for the agent block to hold: an agent (or an id once used by one), a team relation, a turn?</summary>
     private bool AgentStateUsed =>
-        _agents.Count > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
+        _nextAgentId > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
 
-    private void SaveAgents(BinaryWriter w)
+    private void SaveAgents(BinaryWriter w) => WriteAgents(w, AgentStateVersion);
+
+    /// <summary>The block as an earlier layout wrote it, for tests of loading old saves. Only for what that layout could say.</summary>
+    internal byte[] AgentBlockInLayout(int version)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) WriteAgents(w, version);
+        return ms.ToArray();
+    }
+
+    private void WriteAgents(BinaryWriter w, int version)
     {
         // Nothing to hold: the block says so in its first byte and ends there. Loading it
         // clears the agents, teams and turns, as loading a file without the block does.
@@ -47,6 +61,11 @@ public sealed partial class Simulation
         w.Write((byte)Mode);
         w.Write(Round);
         w.Write(_turnIndex);
+        if (version >= 2)
+        {
+            w.Write(_vacant);
+            w.Write(_nextAgentId);
+        }
         w.Write(_order.Count);
         foreach (var a in _order) w.Write(a.Id);
 
@@ -58,6 +77,11 @@ public sealed partial class Simulation
         w.Write(_agents.Count);
         foreach (var a in _agents)
         {
+            if (version >= 2)
+            {
+                w.Write(a.Id);
+                w.Write(a.TakenOut);
+            }
             w.Write(a.Name);
             w.Write(a.Team);
             w.Write(a.FootstepLoudness);
@@ -125,6 +149,8 @@ public sealed partial class Simulation
 
     private sealed class SavedAgent
     {
+        public int Id;
+        public bool TakenOut;
         public string Name = "";
         public int Team;
         public double FootstepLoudness;
@@ -161,10 +187,13 @@ public sealed partial class Simulation
         Mode = TimeMode.RealTime;
         Round = 0;
         _turnIndex = 0;
+        _turnOpen = _vacant = false;
         _order.Clear();
         _session++;
         _queuedEndTurns = 0;
         _agents.Clear();
+        _nextAgentId = 0;
+        foreach (var agent in gone) agent.Gone = true;
         Factions.Restore(new Ai.Factions().Capture());
         foreach (var agent in gone) _npcs?.Remove(agent);
 
@@ -183,6 +212,8 @@ public sealed partial class Simulation
         if (mode > (byte)TimeMode.TurnBased) throw Damaged("time mode");
         int round = r.ReadInt32();
         int turnIndex = r.ReadInt32();
+        bool vacant = version >= 2 && ReadFlag(r, "whose turn it is");
+        int nextId = version >= 2 ? r.ReadInt32() : 0;
         var orderIds = new int[ReadCount(r)];
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
         if (round < 0 || turnIndex < 0 || turnIndex > orderIds.Length) throw Damaged("turn out of range");
@@ -192,7 +223,11 @@ public sealed partial class Simulation
         var saved = new List<SavedAgent>();
         for (int n = ReadCount(r); n > 0; n--)
         {
-            var a = new SavedAgent { Name = r.ReadString() };
+            // Before ids were written they were the positions in the list.
+            var a = new SavedAgent { Id = version >= 2 ? r.ReadInt32() : saved.Count };
+            if (a.Id <= (saved.Count > 0 ? saved[^1].Id : -1)) throw Damaged("agents are not in order of id");
+            a.TakenOut = version >= 2 && ReadFlag(r, "taken out");
+            a.Name = r.ReadString();
             a.Team = r.ReadInt32();
             a.FootstepLoudness = r.ReadDouble();
             a.Speed = r.ReadSingle();
@@ -251,9 +286,12 @@ public sealed partial class Simulation
             }
             saved.Add(a);
         }
-        var seen = new HashSet<int>();
-        foreach (int id in orderIds)
-            if (id < 0 || id >= saved.Count || !seen.Add(id)) throw Damaged("turn order names an agent that is not there");
+        if (version < 2) nextId = saved.Count;
+        if (nextId < 0 || (saved.Count > 0 && nextId <= saved[^1].Id)) throw Damaged("the next free id is taken");
+        var ids = new HashSet<int>();
+        foreach (var a in saved) ids.Add(a.Id);
+        foreach (int id in orderIds) // each once, and only those there are
+            if (!ids.Remove(id)) throw Damaged("turn order names an agent that is not there");
 
         return () =>
         {
@@ -261,16 +299,21 @@ public sealed partial class Simulation
             Mode = (TimeMode)mode;
             Round = round;
             _turnIndex = turnIndex;
+            _vacant = vacant;
+            _turnOpen = !vacant;
+            _nextAgentId = nextId;
             Factions.Restore(factions);
 
-            if (_agents.Count > saved.Count) _agents.RemoveRange(saved.Count, _agents.Count - saved.Count);
-            for (int id = 0; id < saved.Count; id++)
+            // An agent the game already holds stays the same object.
+            var held = new Dictionary<int, Agent>();
+            foreach (var a in _agents) held[a.Id] = a;
+            _agents.Clear();
+            foreach (var from in saved)
             {
-                var from = saved[id];
-                // An agent the game already holds stays the same object.
-                if (id == _agents.Count) _agents.Add(new Agent { Id = id, Name = from.Name });
-                var a = _agents[id];
+                if (!held.Remove(from.Id, out var a)) a = new Agent { Id = from.Id, Name = from.Name };
+                _agents.Add(a);
                 a._name = from.Name;
+                a.TakenOut = from.TakenOut;
                 a.Team = from.Team;
                 a.FootstepLoudness = from.FootstepLoudness;
                 a.Speed = from.Speed;
@@ -304,15 +347,23 @@ public sealed partial class Simulation
                 }
             }
 
+            foreach (var gone in held.Values) gone.Gone = true;
+            foreach (var gone in held.Values) _npcs?.AgentDropped(gone);
+
             _order.Clear();
-            foreach (int id in orderIds)
-                if (id >= 0 && id < _agents.Count) _order.Add(_agents[id]);
+            foreach (int id in orderIds) _order.Add(AgentById(id)!);
             _session++; // whatever was going on in turn-based mode before the load is over
             _queuedEndTurns = 0;
 
             if (Mode != before) ModeChanged?.Invoke(Mode);
             AgentsRestored?.Invoke();
         };
+    }
+
+    private static bool ReadFlag(BinaryReader r, string what)
+    {
+        byte b = r.ReadByte();
+        return b <= 1 ? b == 1 : throw Damaged(what);
     }
 
     private static void Write(BinaryWriter w, Int3 c)

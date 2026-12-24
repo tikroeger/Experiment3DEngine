@@ -12,7 +12,8 @@ public enum TimeMode
 // Turn-based mode. The rules, in short:
 //
 // - A round gives every agent one turn, in order of Initiative (highest first), then of creation.
-//   Agents spawned during a round join from the next one.
+//   Agents spawned during a round join from the next one. One that leaves, or is taken out,
+//   drops out of the round there and then; if it was its turn, the turn passes on.
 // - At the start of a round every agent's ActionPoints are refilled to MaxActionPoints.
 // - Only the agent whose turn it is accepts orders. A step costs Nav.StepPoints (2 orthogonal,
 //   3 diagonal, times the wading cost of the cell entered); a scoop costs ShovelActionPoints.
@@ -36,6 +37,11 @@ public sealed partial class Simulation
     private bool _dispatching;
     private int _queuedEndTurns;
     private Agent? _ending;
+    // TurnStarted has been raised for the turn _turnIndex points at.
+    private bool _turnOpen;
+    // Whoever's turn it was has left it: the turn is nobody's until it is passed on, and
+    // _turnIndex already points at the next in line.
+    private bool _vacant;
 
     public TimeMode Mode { get; private set; } = TimeMode.RealTime;
 
@@ -45,8 +51,8 @@ public sealed partial class Simulation
     /// <summary>The agents of this round in the order they act.</summary>
     public IReadOnlyList<Agent> TurnOrder => _order;
 
-    /// <summary>The agent whose turn it is, or null in real time.</summary>
-    public Agent? ActiveAgent => Mode == TimeMode.TurnBased && _turnIndex < _order.Count ? _order[_turnIndex] : null;
+    /// <summary>The agent whose turn it is, or null in real time (and for the moment between an agent leaving in its own turn and the next turn).</summary>
+    public Agent? ActiveAgent => Mode == TimeMode.TurnBased && !_vacant && _turnIndex < _order.Count ? _order[_turnIndex] : null;
 
     /// <summary>Action points one scoop of a shovel costs in turn-based mode.</summary>
     public int ShovelActionPoints { get; set; } = 4;
@@ -63,7 +69,7 @@ public sealed partial class Simulation
         get
         {
             foreach (var a in _agents)
-                if (a.Path != null || a.Work != null) return true;
+                if (!a.TakenOut && (a.Path != null || a.Work != null)) return true;
             return false;
         }
     }
@@ -88,6 +94,7 @@ public sealed partial class Simulation
         Mode = TimeMode.TurnBased;
         int session = ++_session;
         _queuedEndTurns = 0;
+        _turnOpen = _vacant = false;
         ActionTicks = 0;
 
         var claimed = new HashSet<Int3>();
@@ -95,6 +102,7 @@ public sealed partial class Simulation
         for (int i = 0; i < _agents.Count; i++) // by index: finishing a step may run a handler that spawns
         {
             var agent = _agents[i];
+            if (agent.TakenOut) continue;
             agent.Work = null;
             agent.StepCosts = null;
             agent.FreeMove = true;
@@ -122,7 +130,7 @@ public sealed partial class Simulation
             if (session != _session) return;
             StartRound();
             if (session != _session) return;
-            if (ActiveAgent is { } first) TurnStarted?.Invoke(first);
+            BeginTurn();
         });
     }
 
@@ -138,9 +146,9 @@ public sealed partial class Simulation
         try
         {
             body();
-            while (_queuedEndTurns > 0 && Mode == TimeMode.TurnBased)
+            while ((_queuedEndTurns > 0 || _vacant) && Mode == TimeMode.TurnBased)
             {
-                _queuedEndTurns--;
+                if (_queuedEndTurns > 0) _queuedEndTurns--;
                 EndTurnNow();
             }
         }
@@ -164,6 +172,7 @@ public sealed partial class Simulation
         _queuedEndTurns = 0;
         _order.Clear();
         _turnIndex = 0;
+        _turnOpen = _vacant = false;
         Round = 0;
         foreach (var agent in _agents)
         {
@@ -208,21 +217,57 @@ public sealed partial class Simulation
             if (session != _session) return; // a handler left turn-based mode
         }
 
-        _turnIndex++;
+        // If the agent left in its own turn the index already points at the next one.
+        if (_vacant) _vacant = false;
+        else _turnIndex++;
+        _turnOpen = false;
         if (_turnIndex >= _order.Count)
         {
             for (int i = 0; i < RoundSettleSteps; i++) StepMaterials();
             StartRound();
             if (session != _session) return;
         }
-        if (ActiveAgent is { } next) TurnStarted?.Invoke(next);
+        BeginTurn();
+    }
+
+    private void BeginTurn()
+    {
+        if (ActiveAgent is not { } next) return;
+        _turnOpen = true;
+        TurnStarted?.Invoke(next);
+    }
+
+    /// <summary>
+    /// Takes an agent out of the running round, without raising anything. Returns true if it
+    /// was its turn: then the turn is nobody's until <see cref="PassOn"/>, and the caller has
+    /// to raise TurnEnded.
+    /// </summary>
+    private bool TakeFromRound(Agent agent)
+    {
+        int at = _order.IndexOf(agent);
+        if (at < 0) return false;
+        _order.RemoveAt(at);
+        if (at < _turnIndex) _turnIndex--;
+        else if (at == _turnIndex && _turnOpen && !_vacant)
+        {
+            _vacant = true;
+            _turnOpen = false;
+            return _ending != agent; // in its own TurnEnded handler it has been told already
+        }
+        return false;
+    }
+
+    /// <summary>Starts the next turn if the present one is nobody's any more. Inside an event that waits until the event has been dealt with.</summary>
+    private void PassOn()
+    {
+        if (_vacant && !_dispatching && Mode == TimeMode.TurnBased) Dispatch(() => { });
     }
 
     private void StartRound()
     {
         Round++;
         _order.Clear();
-        _order.AddRange(_agents.OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
+        _order.AddRange(_agents.Where(a => !a.TakenOut).OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
         foreach (var agent in _order) agent.ActionPoints = agent.MaxActionPoints;
         _turnIndex = 0;
         RoundStarted?.Invoke(Round);
@@ -235,14 +280,14 @@ public sealed partial class Simulation
     public Agent? OccupantOf(Int3 cell)
     {
         foreach (var a in _agents)
-            if (OccupiedCell(a) == cell) return a;
+            if (!a.TakenOut && OccupiedCell(a) == cell) return a;
         return null;
     }
 
     private bool IsOccupied(Int3 cell, Agent except)
     {
         foreach (var a in _agents)
-            if (a != except && OccupiedCell(a) == cell) return true;
+            if (a != except && !a.TakenOut && OccupiedCell(a) == cell) return true;
         return false;
     }
 
@@ -258,7 +303,7 @@ public sealed partial class Simulation
     {
         var (cost, _, _) = TurnSearch(RouteStart(agent), actionPoints, null, agent.WadeBonus, agent);
         foreach (var other in _agents)
-            if (other != agent) cost.Remove(OccupiedCell(other));
+            if (other != agent && !other.TakenOut) cost.Remove(OccupiedCell(other));
         return cost;
     }
 

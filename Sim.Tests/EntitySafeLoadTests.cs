@@ -67,6 +67,9 @@ public class EntitySafeLoadTests
         return OldFormats.Write(donor.World, 5, blocks);
     }
 
+    private const int AgentsVersion = Simulation.AgentStateVersion;
+    private static int VersionOf(string key) => key == "entities" ? EntityStore.StateVersion : AgentsVersion;
+
     private static byte[] Block(World w, string key) => w.CollectState().Single(b => b.Key == key).Bytes;
 
     private static byte[] Bytes(Action<BinaryWriter> write)
@@ -144,8 +147,8 @@ public class EntitySafeLoadTests
         Assert.Equal(1, sim.World.Entities.Count); // the entities are the file's: its door and nothing else
 
         // The first byte is 0 or 1 and nothing follows a 0.
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, new byte[] { 2 }));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, new byte[] { 0, 0 }));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, new byte[] { 2 }));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, new byte[] { 0, 0 }));
     }
 
     [Fact]
@@ -181,7 +184,7 @@ public class EntitySafeLoadTests
     {
         byte[] whole = Block(Donor.Value.World, key);
         foreach (int length in new[] { 0, 1, 5, whole.Length / 2, whole.Length - 1 })
-            AssertRefusedAndNothingChanged(FileWith(key, 1, whole[..length]));
+            AssertRefusedAndNothingChanged(FileWith(key, VersionOf(key), whole[..length]));
     }
 
     [Theory]
@@ -190,7 +193,7 @@ public class EntitySafeLoadTests
     public void ABlockWithSomethingAfterItsEndIsRefused(string key)
     {
         byte[] whole = Block(Donor.Value.World, key);
-        AssertRefusedAndNothingChanged(FileWith(key, 1, whole.Append((byte)0).ToArray()));
+        AssertRefusedAndNothingChanged(FileWith(key, VersionOf(key), whole.Append((byte)0).ToArray()));
     }
 
     [Theory]
@@ -199,7 +202,7 @@ public class EntitySafeLoadTests
     public void ABlockFromANewerVersionIsRefused(string key)
     {
         byte[] whole = Block(Donor.Value.World, key);
-        AssertRefusedAndNothingChanged(FileWith(key, 2, whole));
+        AssertRefusedAndNothingChanged(FileWith(key, VersionOf(key) + 1, whole));
     }
 
     [Theory]
@@ -212,7 +215,7 @@ public class EntitySafeLoadTests
         {
             var bytes = new byte[rng.Next(1, 200)];
             rng.NextBytes(bytes);
-            AssertRefusedAndNothingChanged(FileWith(key, 1, bytes));
+            AssertRefusedAndNothingChanged(FileWith(key, VersionOf(key), bytes));
         }
     }
 
@@ -231,7 +234,7 @@ public class EntitySafeLoadTests
             bad[i] ^= 0xFF;
             var sim = Game();
             byte[] before = Saved(sim.World);
-            var error = Record.Exception(() => WorldSerializer.LoadInto(sim.World, new MemoryStream(FileWith(key, 1, bad))));
+            var error = Record.Exception(() => WorldSerializer.LoadInto(sim.World, new MemoryStream(FileWith(key, VersionOf(key), bad))));
             if (error != null)
             {
                 Assert.IsType<InvalidDataException>(error);
@@ -346,28 +349,28 @@ public class EntitySafeLoadTests
     public void AgentBlocksWithIndexesOutOfRangeAreRefused()
     {
         // Where the agent is on its path; the turn; the turn order.
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s =>
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s =>
         {
             s.Agents[0].Path = new List<Int3> { new(3, 1, 3), new(4, 1, 3) };
             s.Agents[0].StepCosts = null;
             s.Agents[0].Next = 2;
         })));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s =>
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s =>
         {
             s.Agents[0].Path = new List<Int3> { new(3, 1, 3), new(4, 1, 3) };
             s.Agents[0].StepCosts = null;
             s.Agents[0].Next = -1;
         })));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s =>
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s =>
         {
             s.Agents[0].Path = new List<Int3> { new(3, 1, 3), new(4, 1, 3) };
             s.Agents[0].Next = 1;
             s.Agents[0].StepCosts = new List<int> { 0 };
         })));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s => SetPrivate(s, "_turnIndex", -1))));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s => SetPrivate(s, "_turnIndex", 3))));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s => SetPrivate(s, "_order", new List<Agent> { s.Agents[0], s.Agents[0] }))));
-        AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, AgentBlockAfter(s => s.Agents[1].X = double.NaN)));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s => SetPrivate(s, "_turnIndex", -1))));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s => SetPrivate(s, "_turnIndex", 3))));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s => SetPrivate(s, "_order", new List<Agent> { s.Agents[0], s.Agents[0] }))));
+        AssertRefusedAndNothingChanged(FileWith("simulation.agents", AgentsVersion, AgentBlockAfter(s => s.Agents[1].X = double.NaN)));
     }
 
     [Fact]
@@ -383,7 +386,7 @@ public class EntitySafeLoadTests
         byte[] agents = Block(donor.World, "simulation.agents");
         a.Work = null;
         donor.Entities.Remove(coin); // the entity block is written without the coin
-        var blocks = donor.World.CollectState().Where(b => b.Key != "simulation.agents").Append(("simulation.agents", 1, agents))
+        var blocks = donor.World.CollectState().Where(b => b.Key != "simulation.agents").Append(("simulation.agents", AgentsVersion, agents))
             .OrderBy(b => b.Item1, StringComparer.Ordinal).ToArray();
 
         var sim = Game();
