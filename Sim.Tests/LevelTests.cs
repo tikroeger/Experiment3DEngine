@@ -597,3 +597,41 @@ public class LevelTests(ITestOutputHelper output)
         Assert.True(text.Length < 3_000_000, $"the text is {text.Length} characters");
     }
 }
+
+/// <summary>The example in DESIGN.md is a level that loads, and says what the text around it claims.</summary>
+public class LevelDocumentationTests
+{
+    [Fact]
+    public void TheExampleInTheDesignDocumentLoads()
+    {
+        string design = File.ReadAllText(Path.Combine(Path.GetDirectoryName(LevelSupport.LevelsFolder())!, "DESIGN.md")).Replace("\r\n", "\n");
+        int start = design.IndexOf("```level\n", StringComparison.Ordinal) + "```level\n".Length;
+        string text = design[start..design.IndexOf("\n```", start, StringComparison.Ordinal)] + "\n";
+
+        var level = LevelReader.Read(text, new LevelReadOptions { SourceName = "DESIGN.md example" });
+        var w = level.World;
+        Assert.Equal("Guard hut", level.Name);
+        Assert.Equal(new Int3(7, 4, 6), level.Bounds.Size);
+        Assert.Equal(w.Materials.Id("glass"), w.GetFace(new Int3(1, 1, 2), Axis.X));      // the west window
+        Assert.Equal(w.Materials.Id("glass"), w.GetFace(new Int3(2, 1, 4), Axis.Z));      // the south window
+        Assert.Equal(MaterialTable.Air, w.GetFace(new Int3(4, 1, 2), Axis.X));            // the doorway
+        Assert.Equal(w.Materials.Id("brick"), w.GetFace(new Int3(4, 2, 2), Axis.X));      // closed one level up
+        Assert.Equal(w.Materials.Id("roof"), w.GetFace(new Int3(2, 3, 2), Axis.Y));
+        Assert.Equal(CellShape.Slab, w.GetShape(new Int3(5, 1, 1)));
+        Assert.True(w.IsFullSolid(new Int3(5, 1, 2)));
+        Assert.Equal((byte)255, w.GetFill(new Int3(6, 1, 5)).Amt);
+        Assert.Equal(new[] { 440, 460 }, level.Zones["yard"].Data.Ints("plough"));
+        Assert.Equal(4, level.Routes["rounds"].Points.Count);
+        Assert.Equal("post", level.Routes["rounds"].Points[0].Marker);
+        Assert.Empty(level.BrokenReferences());
+
+        // The objects become entities with the ready-made factory; the guard is left for the game.
+        var rest = LevelEntities.Spawn(level);
+        Assert.Equal("guard", Assert.Single(rest).Type);
+        Assert.True(Assert.Single(w.Entities.OnFace(new Int3(4, 1, 2), Axis.X)).IsLocked);
+        Assert.Equal(4, w.Entities.Count); // door, lamp, chest and the key inside it
+
+        string written = LevelWriter.Write(level);
+        Assert.Equal(written, LevelWriter.Write(LevelReader.Read(written)));
+    }
+}
