@@ -13,6 +13,8 @@ public sealed record Neighbour(string Name, Int3 Home, Int3 Shelter, IReadOnlyLi
 /// <summary>
 /// Shovels a set of cells clear, nearest first, one scoop at a time. Knows nothing about whose
 /// cells they are; <see cref="Allowed"/> says when to work.
+/// Unlike the engine's <see cref="WorkCells"/> it goes on to the next cell as soon as one can be
+/// walked on: in deep snow the last of it slides in from next door for as long as one digs.
 /// </summary>
 public sealed class ClearCells : Behaviour
 {
@@ -31,8 +33,6 @@ public sealed class ClearCells : Behaviour
         if (!brain.Sim.OrderShovel(agent, cell)) brain.Sim.OrderShovel(agent, cell + Int3.Up);
     }
 
-    public override void Exit(NpcBrain brain) => brain.Sim.Stop(brain.Agent);
-
     private Int3? Next(NpcBrain brain)
     {
         Int3? best = null;
@@ -45,50 +45,4 @@ public sealed class ClearCells : Behaviour
         }
         return best;
     }
-}
-
-/// <summary>Goes to a place and stays there for as long as there is a reason to.</summary>
-public sealed class TakeShelter : Behaviour
-{
-    public TakeShelter() { Priority = 15; }
-
-    public required Int3 Place { get; init; }
-    public required Func<bool> Needed { get; init; }
-
-    public override double Score(NpcBrain brain) => Needed() ? Priority : 0;
-
-    public override void Update(NpcBrain brain, double dt) => brain.MoveTo(Place);
-}
-
-/// <summary>Stops and turns to somebody who comes near, once a day, and then has something to say.</summary>
-public sealed class Greet : Behaviour
-{
-    private long _until = -1;
-    private int _greetedOn = -1;
-
-    public Greet() { Priority = 20; }
-
-    public required Agent Who { get; init; }
-    public required Func<int> Today { get; init; }
-    public required Action Say { get; init; }
-    public double Range { get; init; } = 5;
-    public double Seconds { get; init; } = 2.5;
-
-    public override double Score(NpcBrain brain)
-    {
-        if (brain.Sim.Tick < _until) return Priority;
-        return _greetedOn != Today() && brain.DistanceTo(Who) <= Range
-            && Perception.HasLineOfSight(brain.World, Eyes(brain.Agent), Eyes(Who)) ? Priority : 0;
-    }
-
-    private static Vec3d Eyes(Agent a) => new(a.X, a.Y + 1.5, a.Z);
-
-    public override void Enter(NpcBrain brain)
-    {
-        _greetedOn = Today();
-        _until = brain.Sim.Tick + (long)(Seconds / Simulation.TickSeconds);
-        Say();
-    }
-
-    public override void Update(NpcBrain brain, double dt) => brain.FaceTowards(Who.X, Who.Z);
 }
