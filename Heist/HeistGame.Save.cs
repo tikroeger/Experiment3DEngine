@@ -7,6 +7,8 @@ namespace Heist;
 public sealed partial class HeistGame
 {
     private const string SaveKey = "heist";
+    /// <summary>What the rules look for by name; without it there is no evening to go on with.</summary>
+    private static readonly string[] Needed = ["crown", "crown_case", "van", "fuse_box", "strongroom_key", "opal", "idol", "bust"];
 
     /// <summary>
     /// Nearly everything is saved by whoever it belongs to: the world with its things, agents, guards'
@@ -77,14 +79,19 @@ public sealed partial class HeistGame
         }
         catch (AggregateException e)
         {
-            // It was read and put in place, and then something could not follow: back to where we were.
-            before.Position = 0;
-            WorldSerializer.LoadInto(World, before);
-            throw new InvalidDataException("The save could not be gone on from", e);
+            throw GoneBack(e); // it was read and put in place, and then something could not follow
         }
         catch (Exception e) when (e is FormatException or OverflowException or ArgumentException or OutOfMemoryException)
         {
             throw new InvalidDataException("The save is damaged", e); // refused while reading: nothing has changed
+        }
+        if (Needed.FirstOrDefault(name => Story.FindEntity(name) == null) is { } missing) throw GoneBack(new KeyNotFoundException($"There is no '{missing}' in it"));
+
+        InvalidDataException GoneBack(Exception why)
+        {
+            before.Position = 0;
+            WorldSerializer.LoadInto(World, before);
+            return new InvalidDataException("The save could not be gone on from", why);
         }
     }
 }

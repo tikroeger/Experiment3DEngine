@@ -301,6 +301,13 @@ public class HeistTests
         Assert.IsType<OverflowException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(8, 255, 255, 255, 255))).InnerException);
         Assert.Equal(before, Saved(game));
 
+        // Everything fits together, only the crown is called something else: nobody could ever carry it off.
+        byte[] named = [4, .. "name"u8, (byte)EntityValueKind.Text, 5, .. "crown"u8];
+        int at = raw.ToArray().AsSpan().IndexOf(named);
+        Assert.True(at > 0);
+        Assert.IsType<KeyNotFoundException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(at + named.Length - 1, (byte)'m'))).InnerException);
+        Assert.Equal(before, Saved(game));
+
         // Read without complaint, but somebody who listens fails: then the old game is put back.
         using var other = new MemoryStream();
         new HeistGame(new HeistOptions { Seed = 3 }).Save(other);
