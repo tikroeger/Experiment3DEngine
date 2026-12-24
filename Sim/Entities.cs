@@ -180,6 +180,8 @@ public sealed partial class EntityStore : IWorldBlockers
     // As World.ChangedNow: at once, for the engine's own bookkeeping, which may only take note.
     internal Action<Int3>? BlockingChangedNow;
     internal Action<World.Event, Entity, string?>? Now;
+    /// <summary>As <see cref="Now"/>, but exactly once for each event that is going to be raised (Now may come more often).</summary>
+    internal Action<World.Event, Entity, string?>? Noted;
 
     internal Action<Int3>? BlockingHandlers => BlockingChanged;
     internal Delegate? Handlers(World.Event what) => what switch
