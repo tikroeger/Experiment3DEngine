@@ -22,7 +22,7 @@ public partial class Main
     /// <summary>Where the mouse is taken to be, for screenshots.</summary>
     private Vector2? _mouseAt;
     private int _entityFrames, _entityMeasured;
-    private double _entityMs;
+    private double _entityMs, _entityWorst;
 
     private EntityDef EntityType => _world.EntityDefs.All[_entityType];
 
@@ -61,7 +61,7 @@ public partial class Main
     /// there and do it, `--set=n,key=value` changes its state, `--hold=agent,n` and `--put=container,n` move it,
     /// `--hover=n` highlights it, `--menu=n` shows its menu, `--style=name` picks the style of all, `--reload` saves and loads
     /// in memory, `--many=n` fills the lawn. `--mouse=x,y` points at a pixel, `--click` and `--click=right` click there (at least a frame
-    /// later), `--tool=type[,turns]` takes the tool for things in edit mode,
+    /// later), `--tool=type[,turns]` takes the tool for things in edit mode, `--key=name` presses one of the keys for things,
     /// `--block=material,x,y,z,x2,y2,z2` fills a box with blocks. `--at=frame,argument` does any of these later.
     /// </summary>
     private bool ApplyEntityArgument(string arg, string value)
@@ -126,6 +126,11 @@ public partial class Main
                 else if (value != "right") Place();
                 else Remove();
                 GD.Print($"clicked at {_hover?.Cell}, thing {_pointed?.ToString() ?? "none"}: {_status}");
+                return true;
+            case "--key":
+                // Only the keys for things: nothing here can overwrite a saved game.
+                GD.Print($"{arg}: {EntityKey(new InputEventKey { Keycode = Enum.Parse<Key>(value) }, 0)}, pointing at {_pointed?.ToString() ?? "nothing"}, "
+                    + string.Join(" ", _pointed?.State.Select(v => $"{v.Key}={v.Value}") ?? Array.Empty<string>()));
                 return true;
             case "--tool":
                 _entityType = _world.EntityDefs.All.ToList().FindIndex(d => d.Name == parts[0]);
@@ -420,9 +425,10 @@ public partial class Main
         if (_measure && _entityFrames >= 60)
         {
             _entityMs += _entityView.LastFrameMs;
+            _entityWorst = Math.Max(_entityWorst, _entityView.LastFrameMs);
             _entityMeasured++;
             if (_frames == _shotFrame - 1)
-                GD.Print($"entity view: {_entityView.Count} things, cpu {_entityMs / _entityMeasured:0.000} ms mean, {_entityView.WorstFrameMs:0.00} ms worst; "
+                GD.Print($"entity view: {_entityView.Count} things, cpu {_entityMs / _entityMeasured:0.000} ms mean, {_entityWorst:0.00} ms worst, {_entityView.WorstFrameMs:0.0} ms with the first second; "
                     + $"{RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls");
         }
         if (_shotPath != null && _mouseAt == null) return;
