@@ -54,7 +54,9 @@ public class CarriedFireTests
         sim.OrderMove(agent, new(18, 1, 2));
         for (int i = 0; i < 2000 && agent.Cell.X < 18; i++) sim.Step();
         FireScenes.Steps(sim, 1);
-        Assert.Equal(new Int3(18, 1, 2), Assert.Single(sim.Fire.Lights).Cell);
+        Assert.Empty(sim.Fire.Lights); // it is a lamp of its own, not counted twice
+        Assert.True(sim.Shines(torch));
+        Assert.False(sim.Shines(stick));
         Assert.True(map.LightAt(new(19, 1, 3)) > map.LightAt(new(3, 1, 3)) + 50);
         int burnt = sim.Fire.BurntOf(FireTarget.Of(torch));
         Assert.True(burnt > 0);
@@ -64,6 +66,11 @@ public class CarriedFireTests
         Assert.True(sim.Fire.IsBurning(torch));
         Assert.True(sim.Fire.BurntOf(FireTarget.Of(torch)) > burnt);
         Assert.True(sim.World.GetTemperature(new(17, 1, 5)) > 20);
+        Assert.True(sim.Shines(torch) && map.LightAt(new(16, 1, 5)) > 100);
+        Assert.True(sim.Fire.Extinguish(torch));
+        Assert.False(sim.Shines(torch));
+        Assert.Equal(0, map.LightAt(new(16, 1, 5)));
+        ends.RemoveAt(1);
         Assert.Single(ends);
     }
 

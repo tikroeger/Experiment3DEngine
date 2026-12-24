@@ -170,6 +170,10 @@ public sealed record EntityDef(string Name)
     /// False, the default: it goes out when it is picked up.
     /// </summary>
     public bool BurnsInHand { get; init; }
+    /// <summary>Such a thing is a lamp for as long as it burns, with the light its <see cref="Burn"/> says, in the hand and out of it.</summary>
+    internal bool ShinesAsItBurns => BurnsInHand && Burn is { LightRadius: > 0 };
+    /// <summary>A lamp of either kind, lit or not.</summary>
+    internal bool IsLamp => LightRadius > 0 || ShinesAsItBurns;
 
     /// <summary>
     /// From which strength of an explosion on things of this type are told of by

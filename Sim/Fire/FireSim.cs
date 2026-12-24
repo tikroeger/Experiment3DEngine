@@ -128,6 +128,9 @@ public sealed partial class FireSim
     /// <summary>Where the agent with an id is; null if there is none.</summary>
     internal Func<int, Int3?>? BearerCell;
 
+    /// <summary>Told when something that shines as a lamp while it burns (<see cref="EntityDef.BurnsInHand"/>) has begun or ceased to burn.</summary>
+    internal Action<Entity>? LampChanged;
+
     /// <summary>Told of every cell in which a block or thin wall has burnt away.</summary>
     internal Action<Int3>? StructureGone;
 
@@ -476,6 +479,7 @@ public sealed partial class FireSim
         _flames[t] = flame;
         CountNear(t, flame);
         FlamesChanged();
+        TellLamp(t);
         Announce(Tell.Ignited, Info(t, flame, units, flame.Cell));
         return Try.Lit;
     }
@@ -549,6 +553,12 @@ public sealed partial class FireSim
         if (t.Part == FirePart.Fill && f.Mat < _fuels.Length && _fuels[f.Mat] is { } fuel) LeaveAsh(info.Cell, fuel, f.Burnt);
         Announce(Tell.Extinguished, info, why);
         FlamesChanged();
+        TellLamp(t);
+    }
+
+    private void TellLamp(FireTarget t)
+    {
+        if (t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Def.ShinesAsItBurns: true } lamp) LampChanged?.Invoke(lamp);
     }
 
     // ---- the step ----
@@ -624,9 +634,7 @@ public sealed partial class FireSim
             End(t, FireEnd.Doused);
             return;
         }
-        var place = PlaceOf(t, entity);
-        if (held && f.Cell != place) FlamesChanged(); // the light goes with it
-        f.Cell = place;
+        f.Cell = PlaceOf(t, entity);
         var air = Rent();
         try
         {
@@ -676,6 +684,7 @@ public sealed partial class FireSim
             LeaveAsh(f.Cell, burn, f.Burnt);
             Announce(Tell.BurntOut, Info(t, f, 0, f.Cell) with { Fuel = 0 }, clear: clear);
             FlamesChanged();
+            TellLamp(t);
         }
         finally { Return(air); }
     }

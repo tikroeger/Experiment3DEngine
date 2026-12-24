@@ -257,7 +257,8 @@ public sealed partial class FireSim
     /// The fires as lights, burning gas among them, for a light map or a view: fires in the same block of 4 × 4 × 4
     /// cells count as one light, stronger and wider the more there are, and of these the
     /// <see cref="MaxLights"/> with the most fires are given. It depends on nothing but what
-    /// burns. <see cref="Simulation.Lights"/> takes them over by itself, if it is used.
+    /// burns. Torches and the like (<see cref="EntityDef.BurnsInHand"/>) are not among them: each is a
+    /// lamp of its own (see <see cref="Simulation.Shines"/>). <see cref="Simulation.Lights"/> takes them over by itself, if it is used.
     /// </summary>
     public IReadOnlyList<FireLight> Lights
     {
@@ -273,8 +274,8 @@ public sealed partial class FireSim
             foreach (var (t, f) in _flames)
             {
                 if (!Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || burn.LightRadius == 0) continue;
-                // One that is carried shines from where the last step saw it: so it does after a load too.
-                Add(IsHeld(entity) ? f.Cell : PlaceOf(t, entity), burn.LightRadius, burn.LightIntensity);
+                if (entity is { Def.BurnsInHand: true }) continue; // a lamp: see Simulation.LightOf
+                Add(PlaceOf(t, entity), burn.LightRadius, burn.LightIntensity);
             }
             if (Gas is { BurningCount: > 0 } gas)
                 foreach (var flame in gas.Burning)
