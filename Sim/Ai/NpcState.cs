@@ -735,10 +735,11 @@ public sealed partial class NpcDirector
     private bool Resolve(bool must)
     {
         if (_loaded is not { } s) return true;
-        var agents = Sim.Agents;
 
-        string? missing = agents.Count < s.AgentsNeeded
-            ? $"the save refers to {s.AgentsNeeded} agents but the simulation has {agents.Count}" : null;
+        // By id: every id below the number needed must have been given out. An agent that had
+        // one and has left since the save was put in place is simply not found any more.
+        string? missing = Sim.NextAgentId < s.AgentsNeeded
+            ? $"the save refers to {s.AgentsNeeded} agents but the simulation has {Sim.NextAgentId}" : null;
         foreach (var b in s.Brains)
             if (!_archetypes.ContainsKey(b.Archetype)) missing ??= $"no archetype named '{b.Archetype}' is registered";
         if (missing != null)
@@ -747,7 +748,7 @@ public sealed partial class NpcDirector
             return false;
         }
         _loaded = null;
-        Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
+        Agent? AgentOf(int id) => Sim.AgentById(id);
 
         // The saved noises are older than any made since the load. They go in first, and those
         // made since are queued again behind them, exactly as if they had been made with the
@@ -757,12 +758,13 @@ public sealed partial class NpcDirector
         var since = _noises.ToArray();
         _noises.Clear();
         foreach (var n in s.Noises)
-            _noises.Add((new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp));
+            if (n.Source < 0 || n.Kind == (byte)NoiseKind.Other || AgentOf(n.Source) != null) // see WithoutGone
+                _noises.Add((new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp));
         foreach (var (noise, _) in since) Enqueue(noise);
 
         foreach (var data in s.Brains)
         {
-            var agent = agents[data.Agent];
+            if (AgentOf(data.Agent) is not { } agent) continue;
             Remove(agent); // a brain given since the load gives way to the saved one
             var brain = new NpcBrain(this, agent, _archetypes[data.Archetype]);
             brain.Restore(data);
@@ -843,8 +845,7 @@ public sealed partial class NpcBrain
     /// <summary>Takes over saved state. The data was checked when it was read; what refers to agents that are not there is dropped.</summary>
     internal void Restore(NpcDirector.BrainData d)
     {
-        var agents = Sim.Agents;
-        Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
+        Agent? AgentOf(int id) => Sim.AgentById(id);
 
         _control = (BrainControl)d.Control;
         _gaitSet = d.GaitSet;
@@ -881,7 +882,7 @@ public sealed partial class NpcBrain
         for (int k = 0; k < d.Percepts.Count; k++)
         {
             var saved = d.Percepts[k];
-            if (AgentOf(saved.Target) is not { } target) continue;
+            if (AgentOf(saved.Target) is not { TakenOut: false } target) continue;
             var p = new Percept(target)
             {
                 Awareness = saved.Awareness,
@@ -996,6 +997,13 @@ internal static class BehaviourState
         return (byte)((byte)code.Value | flag);
     }
 
+    /// <summary>Clears every field that refers to an agent, as when it had never been set.</summary>
+    public static void Forget(Behaviour behaviour, Agent agent)
+    {
+        foreach (var (field, code) in Fields(behaviour.GetType()))
+            if ((Code)(code & ~Nullable) == Code.Agent && ReferenceEquals(field.GetValue(behaviour), agent)) field.SetValue(behaviour, null);
+    }
+
     public static void Save(Behaviour behaviour, BinaryWriter w)
     {
         var fields = Fields(behaviour.GetType());
@@ -1079,7 +1087,7 @@ internal static class BehaviourState
                     case Code.Float: value = r.ReadSingle(); break;
                     case Code.Double: value = r.ReadDouble(); break;
                     case Code.Cell: int x = r.ReadInt32(), y = r.ReadInt32(), z = r.ReadInt32(); value = new Int3(x, y, z); break;
-                    case Code.Agent: int id = r.ReadInt32(); value = id >= 0 && id < brain.Sim.Agents.Count ? brain.Sim.Agents[id] : null; break;
+                    case Code.Agent: value = brain.Sim.AgentById(r.ReadInt32()); break;
                     case Code.Enum: value = r.ReadInt64(); break;
                     case Code.String: value = r.ReadString(); break;
                     default: throw new InvalidDataException($"Unknown field type {code} in saved behaviour state");

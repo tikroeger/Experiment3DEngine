@@ -97,8 +97,8 @@ public class EntityFuzzTests(ITestOutputHelper output)
             case 17:
             {
                 // Now and then the very thing somebody is on the way to, or means to use there.
-                var busy = sim.Agents.Select(a => a.Work).OfType<Simulation.InteractWork>().FirstOrDefault();
-                store.Remove(busy != null && rng.Next(2) == 0 ? (busy.With is { Alive: true } with ? with : busy.Target) : Any());
+                var busy = sim.Agents.Select(a => a.Work).FirstOrDefault(j => j?.Name == JobNames.Interact);
+                store.Remove(busy != null && rng.Next(2) == 0 ? (busy.With is { Alive: true } with ? with : busy.Target.Entity!) : Any());
                 break;
             }
         }
@@ -223,7 +223,7 @@ public class EntityFuzzTests(ITestOutputHelper output)
                     if (first.Mode == TimeMode.TurnBased) Interlocked.Increment(ref turnSaves);
                     if (first.Agents.Any(a => a.Work != null)) Interlocked.Increment(ref workSaves);
                     byte[] save = Saved(first.World);
-                    bool stale = first.Agents.Any(a => a.Work is Simulation.InteractWork i && (!i.Target.Alive || i.With is { Alive: false }));
+                    bool stale = first.Agents.Any(a => a.Work is { Name: JobNames.Interact } i && (!i.Target.Entity!.Alive || i.With is { Alive: false }));
 
                     foreach (bool dirty in new[] { false, true })
                     {

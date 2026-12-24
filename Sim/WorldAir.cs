@@ -158,7 +158,7 @@ public sealed partial class World
         if (temp[i] == delta) return;
         temp[i] = (short)delta;
         TemperatureVersion++;
-        TemperatureChanged?.Invoke(p);
+        Tell(TemperatureChanged, p);
     }
 
     /// <summary>Sets the temperature of a cell in °C.</summary>
@@ -212,7 +212,7 @@ public sealed partial class World
         if (layer.Amt[i] == amt * GasScale) return;
         WriteGas(layer, i, amt * GasScale);
         GasVersion++;
-        GasChanged?.Invoke(p);
+        Tell(GasChanged, p);
     }
 
     /// <summary>
@@ -231,7 +231,7 @@ public sealed partial class World
         if (added == 0) return 0;
         WriteGas(layer, i, layer.Amt[i] + added * GasScale);
         GasVersion++;
-        GasChanged?.Invoke(p);
+        Tell(GasChanged, p);
         return added;
     }
 

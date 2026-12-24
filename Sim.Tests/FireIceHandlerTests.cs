@@ -104,7 +104,14 @@ public class FireIceHandlerTests(ITestOutputHelper output)
                         for (int x = 2; x <= 6; x += 2) sim.World.SetFill(new(x, 2, 2), sim.World.Materials.Id("water"), 100);
                     if (i == 60) sim.Fire.Ignite(new Int3(12, 2, 2));
                     if (i == 100) sim.World.AmbientTemperature = 8;
-                    FireScenes.Steps(sim, 1);
+                    for (int k = 0; k < Simulation.MaterialInterval; k++)
+                    {
+                        sim.Step();
+                        // A file loaded in a handler ends the step: no later system runs in it, so it is checked here.
+                        if (!loaded) continue;
+                        Assert.True(file.AsSpan().SequenceEqual(Save(sim)), $"{which} {nth}: something went on after the load");
+                        throw new DoneException();
+                    }
                 }
             }
             catch (DoneException) { loads++; }
