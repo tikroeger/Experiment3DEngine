@@ -654,6 +654,122 @@ public class NpcTests
         Assert.Equal(3, used.Count);
     }
 
+    [Fact]
+    public void FleeDoesNotRunIntoADeadEnd()
+    {
+        var s = Flat(60);
+        // An alcove straight ahead of the visitor, open only towards the monster: rows 19..21, x 22..27.
+        WallZ(s.Sim.World, 19, 22, 27);
+        WallZ(s.Sim.World, 22, 22, 27);
+        WallX(s.Sim.World, 28, 19, 21);
+        int civilians = s.Sim.Factions.Define("civilians");
+        s.Sim.Factions.Set(civilians, Factions.Player, Relation.Hostile, mutual: false);
+        var civ = s.Sim.Spawn("visitor", new(20, 1, 20));
+        civ.Team = civilians;
+        s.Npcs.Add(civ, new NpcArchetype
+        {
+            Senses = new SenseConfig { FovRadians = 2 * Math.PI },
+            Behaviours = new Behaviour[] { new Idle(), new Flee { SafeDistance = 12 } },
+        });
+        var player = s.Sim.Spawn("monster", new(13, 1, 20));
+
+        double min = double.MaxValue;
+        int tick = 0;
+        s.Run(8, () =>
+        {
+            if (tick++ % 20 == 0) s.Sim.OrderMove(player, civ.Cell);
+            min = Math.Min(min, Distance(civ, player));
+            Assert.False(civ.Cell.X is >= 23 and <= 27 && civ.Cell.Z is >= 19 and <= 21, $"ran into the alcove at {civ.Cell}");
+        });
+        Assert.True(min > 3.5, $"let the monster get within {min:0.0} m");
+        Assert.True(civ.Cell.X > 28, $"only got to {civ.Cell}");
+    }
+
+    [Fact]
+    public void FleeCorneredStillPicksTheFarthestSpotItCanReach()
+    {
+        var s = Flat(60);
+        // A closed room of 5 x 5 with the monster in the doorway.
+        WallZ(s.Sim.World, 18, 20, 24);
+        WallZ(s.Sim.World, 23, 20, 24);
+        WallX(s.Sim.World, 25, 18, 22);
+        WallX(s.Sim.World, 20, 18, 22);
+        DoorX(s.Sim.World, 20, 20);
+        int civilians = s.Sim.Factions.Define("civilians");
+        s.Sim.Factions.Set(civilians, Factions.Player, Relation.Hostile, mutual: false);
+        var civ = s.Sim.Spawn("visitor", new(21, 1, 20));
+        civ.Team = civilians;
+        s.Npcs.Add(civ, new NpcArchetype
+        {
+            Senses = new SenseConfig { FovRadians = 2 * Math.PI },
+            Behaviours = new Behaviour[] { new Idle(), new Flee() },
+        });
+        s.Sim.Spawn("monster", new(18, 1, 20));
+        s.Run(4);
+        Assert.Equal(24, civ.Cell.X);
+        Assert.False(civ.Moving);
+    }
+
+    [Fact]
+    public void NpcsUseTheirAgentsWadeBonusWhenChoosingWhereToGo()
+    {
+        var s = Flat(20);
+        ushort snow = s.Sim.World.Materials.Id("snow");
+        for (int x = 4; x <= 14; x++)
+        for (int z = 4; z <= 14; z++)
+            s.Sim.World.SetFill(new(x, 1, z), snow, 130); // too deep to wade without help
+        var archetype = new NpcArchetype { Behaviours = new Behaviour[] { new Idle() } };
+        var walker = s.Guard("walker", new(2, 1, 9), archetype);
+        var yeti = s.Guard("yeti", new(2, 1, 10), archetype);
+        yeti.WadeBonus = 50;
+
+        var target = new Int3(9, 1, 9);
+        Assert.Null(s.Npcs.ApproachCell(walker, target));
+        Assert.NotNull(s.Npcs.ApproachCell(yeti, target));
+        Assert.Null(s.Npcs.BrainOf(walker)!.RandomCellNear(target, 2));
+        Assert.NotNull(s.Npcs.BrainOf(yeti)!.RandomCellNear(target, 2));
+
+        s.Npcs.Add(yeti, new NpcArchetype { Name = "curious", Behaviours = new Behaviour[] { new Idle(), new Investigate() } })
+            .SetInterest(target, InterestKind.Noise);
+        Assert.True(s.RunUntil(() => yeti.Cell == target, 20), $"the yeti stopped at {yeti.Cell}");
+    }
+
+    [Fact]
+    public void AnUnreachableGoalCostsAnNpcOnlyASmallSearch()
+    {
+        var s = Flat(60);
+        WallX(s.Sim.World, 30, 0, 59); // cuts the map in two: the far side is large, so not "penned in"
+        var post = new Int3(33, 1, 30);
+        var guard = s.Guard("guard", new(27, 1, 30), new NpcArchetype { Behaviours = new Behaviour[] { new Idle { Post = post } } });
+
+        int budget = s.Npcs.PathBudget(guard, post);
+        Assert.InRange(budget, 500, 600); // 400 + 4 × 6², against 20 000 by default
+        s.Npcs.PathEffort = 8;
+        Assert.InRange(s.Npcs.PathBudget(guard, post), 650, 700);
+        Assert.Equal(20000, s.Npcs.PathBudget(guard, new Int3(1000, 1, 1000)));
+
+        s.Run(1);
+        Assert.Equal(1, s.Npcs.PathSearches);
+        Assert.Equal(MoveStatus.Failed, s.Npcs.BrainOf(guard)!.MoveTo(post));
+        s.Run(3);
+        Assert.InRange(s.Npcs.PathSearches, 2, 3); // tried again after two seconds, not at every think
+        Assert.Equal(new Int3(27, 1, 30), guard.Cell);
+    }
+
+    [Fact]
+    public void OrderMoveCanBeGivenASmallerSearchLimit()
+    {
+        var s = Flat(40);
+        WallX(s.Sim.World, 20, 0, 39);
+        DoorX(s.Sim.World, 20, 38);
+        var a = s.Sim.Spawn("a", new(18, 1, 2));
+        var goal = new Int3(21, 1, 2); // three cells away, but round by the far doorway
+        Assert.False(s.Sim.OrderMove(a, goal, maxExpanded: 300));
+        Assert.False(a.Moving);
+        Assert.True(s.Sim.OrderMove(a, goal));
+        Assert.True(a.Moving);
+    }
+
     // ---- turn-based ----
 
     [Fact]

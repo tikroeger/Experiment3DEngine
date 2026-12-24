@@ -28,6 +28,13 @@ public sealed partial class Simulation
     public void EmitNoise(Vec3d position, double loudness, Agent? source = null, NoiseKind kind = NoiseKind.Other) =>
         EmitNoise(new Noise(position, loudness, kind, source));
 
+    /// <summary>
+    /// What it costs to walk from a cell to every cell within a budget, in action points
+    /// (<see cref="Nav.StepPoints"/>), whatever the time mode. Other agents are not in the way.
+    /// </summary>
+    internal Dictionary<Int3, int> WalkCosts(Int3 start, int budget, int wadeBonus, int maxExpanded) =>
+        TurnSearch(start, budget, null, wadeBonus, maxExpanded).Cost;
+
     public void EmitNoise(Noise noise)
     {
         if (!(noise.Loudness > 0)) return;

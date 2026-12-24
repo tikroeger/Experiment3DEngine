@@ -95,7 +95,7 @@ public sealed record NpcArchetype
 /// One NPC's mind: what it perceives, how alert it is and which behaviour is running.
 /// Behaviours act through it (<see cref="MoveTo"/>, <see cref="Face"/>, …) and never order the agent directly.
 /// </summary>
-public sealed class NpcBrain
+public sealed partial class NpcBrain
 {
     private readonly List<Behaviour> _behaviours = new();
     private readonly List<Percept> _percepts = new();
@@ -239,7 +239,7 @@ public sealed class NpcBrain
     {
         MovePending = false;
         if (_moveGoal is not { } goal) return;
-        if (!Sim.OrderMove(Agent, goal))
+        if (!Sim.OrderMove(Agent, goal, Director.PathBudget(Agent, goal)))
         {
             _moveFailed = true;
             _moveFailedAt = Director.Clock;
@@ -286,7 +286,7 @@ public sealed class NpcBrain
         {
             int x = centre.X + Random(2 * radius + 1) - radius;
             int z = centre.Z + Random(2 * radius + 1) - radius;
-            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1) is { } c
+            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus) is { } c
                 && Math.Abs(c.X - centre.X) <= radius && Math.Abs(c.Z - centre.Z) <= radius) return c;
         }
         return null;

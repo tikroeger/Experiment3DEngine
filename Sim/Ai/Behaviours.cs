@@ -34,6 +34,18 @@ public abstract class Behaviour
 
     public virtual void Exit(NpcBrain brain) { }
 
+    /// <summary>
+    /// Writes this behaviour's running state into a save. The default writes every non-public
+    /// field of a simple type (numbers, bool, enums, strings, <see cref="Int3"/>, an
+    /// <see cref="Agent"/> by id, and nullable versions of those) by name, which covers a
+    /// behaviour that keeps its state as values. Configuration — public init properties — is
+    /// not saved: it comes from the archetype. Override both methods for anything else.
+    /// </summary>
+    protected internal virtual void SaveState(BinaryWriter writer) => BehaviourState.Save(this, writer);
+
+    /// <summary>Reads back what <see cref="SaveState"/> wrote. The brain's agents are in place by now.</summary>
+    protected internal virtual void LoadState(BinaryReader reader, NpcBrain brain) => BehaviourState.Load(this, reader, brain);
+
     internal Behaviour Instantiate() => (Behaviour)MemberwiseClone();
 }
 
@@ -186,7 +198,7 @@ public sealed class Investigate : Behaviour
         if (interest.Serial != _serial)
         {
             _serial = interest.Serial;
-            _destination = Nav.SnapToStandable(brain.World, interest.Cell);
+            _destination = Nav.SnapToStandable(brain.World, interest.Cell, wadeBonus: brain.Agent.WadeBonus);
             _arrived = false;
             _elapsed = 0;
         }
@@ -376,23 +388,57 @@ public sealed class Flee : Behaviour
         if (_destination == null || _repick <= 0)
         {
             _repick = RepickSeconds;
-            _destination = null;
-            double best = distance + 0.5; // only somewhere clearly better than staying put
-            for (int i = 0; i < 12; i++)
-            {
-                double angle = i * (Math.PI / 6);
-                var probe = new Int3(
-                    (int)Math.Floor(me.X + Math.Sin(angle) * StepDistance), me.Cell.Y,
-                    (int)Math.Floor(me.Z + Math.Cos(angle) * StepDistance));
-                if (Nav.SnapToStandable(brain.World, probe, 1) is not { } c || c == _dead) continue;
-                double d = Math.Sqrt((c.X + 0.5 - tx) * (c.X + 0.5 - tx) + (c.Z + 0.5 - tz) * (c.Z + 0.5 - tz));
-                if (d > best) (best, _destination) = (d, c);
-            }
+            _destination = Pick(brain, tx, tz, distance);
         }
         if (_destination is not { } goal) return;
         var status = brain.MoveTo(goal);
         if (status == MoveStatus.Failed) _dead = goal;
         if (status is MoveStatus.Failed or MoveStatus.Arrived) _destination = null;
+    }
+
+    /// <summary>
+    /// Where to run: among the cells that can be walked to with a small budget, one that is
+    /// clearly farther from the enemy than here and that the enemy could not reach first even
+    /// in a straight line. Cells at the edge of the budget — from where the way goes on —
+    /// are preferred, which keeps it out of alcoves and blind corridors shorter than the budget.
+    /// </summary>
+    private Int3? Pick(NpcBrain brain, double tx, double tz, double distance)
+    {
+        var me = brain.Agent;
+        // In action points: StepDistance straight steps, and half as much again for going round things.
+        int budget = StepDistance * (Nav.OrthogonalStepPoints + 1);
+        var costs = brain.Sim.WalkCosts(me.Cell, budget, me.WadeBonus, maxExpanded: 600);
+
+        Int3? best = null;
+        double bestDistance = distance + 0.5; // only somewhere clearly better than staying put
+        bool bestOpen = false;
+        int bestCost = 0;
+        foreach (var (c, cost) in costs)
+        {
+            if (cost == 0 || c == _dead) continue;
+            double d = Math.Sqrt((c.X + 0.5 - tx) * (c.X + 0.5 - tx) + (c.Z + 0.5 - tz) * (c.Z + 0.5 - tz));
+            if (d <= distance + 0.5 || d * Nav.OrthogonalStepPoints <= cost) continue;
+            bool open = cost > budget - Nav.DiagonalStepPoints;
+            if (best is { } b)
+            {
+                if (open != bestOpen)
+                {
+                    if (!open) continue;
+                }
+                else if (d != bestDistance)
+                {
+                    if (d < bestDistance) continue;
+                }
+                else if (cost != bestCost)
+                {
+                    if (cost > bestCost) continue;
+                }
+                // The order cells come out of the search in must not matter.
+                else if ((c.Y, c.Z, c.X).CompareTo((b.Y, b.Z, b.X)) >= 0) continue;
+            }
+            (best, bestDistance, bestOpen, bestCost) = (c, d, open, cost);
+        }
+        return best;
     }
 }
 

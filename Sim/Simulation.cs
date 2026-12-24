@@ -175,11 +175,15 @@ public sealed partial class Simulation
         agent.Z = cell.Z + 0.5;
     }
 
-    /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
-    public bool OrderMove(Agent agent, Int3 goal)
+    /// <summary>
+    /// Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.
+    /// <paramref name="maxExpanded"/> limits how many cells the real-time search may look at
+    /// before giving up; turn-based orders are not affected by it.
+    /// </summary>
+    public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus);
         if (path == null) return false;
         agent.ShovelTarget = null;
         Follow(agent, path);

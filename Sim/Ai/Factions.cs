@@ -54,5 +54,31 @@ public sealed class Factions
 
     public bool AreHostile(int a, int b) => Get(a, b) == Relation.Hostile;
 
+    internal void Save(BinaryWriter w)
+    {
+        w.Write((byte)Default);
+        w.Write(_names.Count);
+        foreach (var name in _names) w.Write(name);
+        w.Write(_relations.Count);
+        foreach (var (key, relation) in _relations.OrderBy(p => p.Key))
+        {
+            w.Write(key);
+            w.Write((byte)relation);
+        }
+    }
+
+    internal void Load(BinaryReader r)
+    {
+        Default = (Relation)r.ReadByte();
+        _names.Clear();
+        for (int n = r.ReadInt32(); n > 0; n--) _names.Add(r.ReadString());
+        _relations.Clear();
+        for (int n = r.ReadInt32(); n > 0; n--)
+        {
+            long key = r.ReadInt64();
+            _relations[key] = (Relation)r.ReadByte();
+        }
+    }
+
     private static long Key(int a, int b) => ((long)a << 32) | (uint)b;
 }

@@ -12,7 +12,7 @@ namespace Sim.Ai;
 /// Everything is deterministic: NPCs are visited in order of agent id, requests are served
 /// first come first served, and all randomness comes from one seeded generator.
 /// </summary>
-public sealed class NpcDirector
+public sealed partial class NpcDirector
 {
     /// <summary>Real time: ticks before a walk that found no route is tried again.</summary>
     public const int RetryTicks = 120;
@@ -39,6 +39,7 @@ public sealed class NpcDirector
         _random = seed * 0x9E3779B97F4A7C15 + 0x2545F4914F6CDD1D;
         if (_random == 0) _random = 0x9E3779B97F4A7C15;
         _mode = sim.Mode;
+        sim.World.AttachState(StateKey, SaveState, LoadState);
     }
 
     public Simulation Sim { get; }
@@ -53,6 +54,21 @@ public sealed class NpcDirector
     /// <summary>At most this many noises are spread through the world per tick; further ones wait.</summary>
     public int MaxSoundsPerTick { get; set; } = 4;
 
+    /// <summary>
+    /// How hard NPCs look for a route in real time: a search may look at this many cells per
+    /// square cell of straight-line distance to the goal (plus a few hundred), up to the
+    /// simulation's usual limit. 4 covers every cell nearer than the goal; raise it for mazes.
+    /// </summary>
+    public double PathEffort { get; set; } = 4;
+
+    /// <summary>The cell limit for one NPC's path search to a goal. See <see cref="PathEffort"/>.</summary>
+    public int PathBudget(Agent agent, Int3 goal)
+    {
+        double dx = goal.X + 0.5 - agent.X, dy = goal.Y - agent.Y, dz = goal.Z + 0.5 - agent.Z;
+        double cells = 400 + PathEffort * (dx * dx + dy * dy + dz * dz);
+        return (int)Math.Clamp(cells, 400, 20000);
+    }
+
     /// <summary>The AI's clock in ticks. Runs with the simulation in real time, and only while somebody acts in turn-based mode.</summary>
     public long Clock { get; private set; }
     /// <summary>Path searches made so far, for tests and profiling.</summary>
@@ -60,7 +76,14 @@ public sealed class NpcDirector
     /// <summary>Sound propagations made so far, for tests and profiling.</summary>
     public long SoundSearches { get; private set; }
 
-    public IReadOnlyList<NpcBrain> Brains => _brains;
+    public IReadOnlyList<NpcBrain> Brains
+    {
+        get
+        {
+            Resolve(must: false);
+            return _brains;
+        }
+    }
 
     /// <summary>An NPC's alert level changed: agent, old level, new level.</summary>
     public event Action<Agent, AlertLevel, AlertLevel>? AlertChanged;
@@ -86,6 +109,7 @@ public sealed class NpcDirector
     public NpcBrain Add(Agent agent, NpcArchetype archetype)
     {
         Remove(agent);
+        _archetypes.TryAdd(archetype.Name, archetype);
         var brain = new NpcBrain(this, agent, archetype);
         int at = _brains.Count;
         while (at > 0 && _brains[at - 1].Agent.Id > agent.Id) at--;
@@ -95,6 +119,7 @@ public sealed class NpcDirector
 
     public bool Remove(Agent agent)
     {
+        Resolve(must: false);
         for (int i = 0; i < _brains.Count; i++)
         {
             if (_brains[i].Agent != agent) continue;
@@ -107,6 +132,7 @@ public sealed class NpcDirector
 
     public NpcBrain? BrainOf(Agent agent)
     {
+        Resolve(must: false);
         foreach (var b in _brains)
             if (b.Agent == agent) return b;
         return null;
@@ -133,6 +159,7 @@ public sealed class NpcDirector
     public Int3? ApproachCell(Agent mover, Int3 target)
     {
         var world = Sim.World;
+        int wade = mover.WadeBonus;
         bool walkIn = Nav.IsStandable(world, target, ignoreFill: true);
         Int3? best = null;
         double bestD = double.MaxValue;
@@ -143,7 +170,7 @@ public sealed class NpcDirector
             for (int dy = -1; dy <= 1; dy++)
             {
                 var c = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
-                if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell)) continue;
+                if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell, wade)) continue;
                 if (walkIn)
                 {
                     if (!Nav.CanStep(world, c, target, ignoreFill: true)) continue;
@@ -194,6 +221,7 @@ public sealed class NpcDirector
     internal void Step(bool timePasses)
     {
         var sim = Sim;
+        Resolve(must: true);
         if (sim.Mode != _mode) OnModeChanged();
         TrackFootsteps();
         if (_brains.Count == 0)
