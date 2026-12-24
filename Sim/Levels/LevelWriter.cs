@@ -219,7 +219,9 @@ public static class LevelWriter
             for (int ii = i; ii <= i1; ii++)
                 roof[ii, jj] = 0;
             var box = new Box3(new Int3(b.Min.X + i, y, b.Min.Z + j), new Int3(b.Min.X + i1, y, b.Min.Z + j1));
-            sb.Append("wall ").Append(MaterialName(w.Materials[mat])).Append(' ').Append(CellText.Of(box)).Append(" up\n");
+            // Bare, "none" would mean no wall.
+            string name = MaterialName(w.Materials[mat]);
+            sb.Append("wall ").Append(name == "none" ? "\"none\"" : name).Append(' ').Append(CellText.Of(box)).Append(" up\n");
 
             bool RowIs(int row)
             {
@@ -329,6 +331,7 @@ public static class LevelWriter
                 if (old.Repose != def.Repose) parts.Add(Inv($"repose={def.Repose}"));
                 if (old.WadeLimit != def.WadeLimit) parts.Add(Inv($"wade={def.WadeLimit}"));
                 if (old.Conductivity != def.Conductivity) parts.Add(Conductivity(def));
+                if (old.Drain != def.Drain) parts.Add(Inv($"drain={def.Drain}"));
                 if (parts.Count == 0) continue;
             }
             else
@@ -340,6 +343,7 @@ public static class LevelWriter
                 if (def.Repose != fresh.Repose) parts.Add(Inv($"repose={def.Repose}"));
                 if (def.WadeLimit != fresh.WadeLimit) parts.Add(Inv($"wade={def.WadeLimit}"));
                 if (def.Conductivity != fresh.Conductivity) parts.Add(Conductivity(def));
+                if (def.Drain != fresh.Drain) parts.Add(Inv($"drain={def.Drain}"));
             }
             sb.Append("material ").Append(MaterialName(def)).Append(' ').Append(string.Join(" ", parts)).Append('\n');
         }

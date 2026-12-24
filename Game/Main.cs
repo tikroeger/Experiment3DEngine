@@ -76,6 +76,7 @@ public partial class Main : Node3D
         layer.AddChild(_hud);
         InitAir();
         InitEntities();
+        InitTurns(layer);
 
         ApplyCommandLine();
     }
@@ -100,12 +101,12 @@ public partial class Main : Node3D
         Outfit[] outfits = { Outfits.Explorer, Outfits.Watchman, Outfits.Reporter };
         foreach (var agent in _sim.Agents)
         {
-            var view = AgentView.Create(agent, PartyColors[agent.Id % PartyColors.Length], _world, outfits[agent.Id % outfits.Length]);
+            var view = AgentView.Create(agent, PartyColors[agent.Id % PartyColors.Length], _world, IsOurs(agent) ? outfits[agent.Id % outfits.Length] : GuardOutfit);
             AddChild(view);
             view.Selected = selected.Contains(agent.Id);
             _agentViews.Add(view);
         }
-        if (!SelectedViews.Any()) foreach (var view in _agentViews) view.Selected = true;
+        if (!SelectedViews.Any()) foreach (var view in _agentViews) view.Selected = IsOurs(view.Agent);
     }
 
     private void ApplyCommandLine()
@@ -113,7 +114,7 @@ public partial class Main : Node3D
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
-            if (ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value)) continue;
+            if (ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value)) continue;
             if (arg.StartsWith("--shot=")) _shotPath = value;
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--edit") _mode = Mode.Edit;
@@ -161,9 +162,10 @@ public partial class Main : Node3D
         UpdateHover();
         UpdateAir(delta);
         UpdateEntities();
+        UpdateTurns();
         UpdateHud();
 
-        foreach (var view in _agentViews) view.Visible = !_view.IsHidden(view.Agent.Cell);
+        foreach (var view in _agentViews) view.Visible = !_view.IsHidden(view.Agent.Cell) && IsShown(view.Agent);
 
         if (_shotPath != null && ++_frames == _shotFrame)
         {
@@ -188,15 +190,15 @@ public partial class Main : Node3D
         {
             int number = key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9 ? (int)(key.Keycode - Key.Key1) + 1 : 0;
             if (key.Keycode == Key.Key0 && _mode == Mode.Edit) number = 10;
-            if (EntityKey(key, number)) return;
+            if (EntityKey(key, number) || TurnKey(key)) return;
             if (key.Keycode == Key.Tab && !key.Echo) _mode = _mode == Mode.Play ? Mode.Edit : Mode.Play;
             else if (key.Keycode == Key.L && !key.Echo) _look.Look = _look.Look.Next();
             else if (key.Keycode == Key.F5 && !key.Echo) Save();
             else if (key.Keycode == Key.F9 && !key.Echo) Load();
             else if (_mode == Mode.Play)
             {
-                if (number > 0 && number <= _agentViews.Count) SelectOnly(_agentViews[number - 1]);
-                else if (key.Keycode == Key.G) foreach (var v in _agentViews) v.Selected = true;
+                if (number > 0 && number <= _agentViews.Count && IsOurs(_agentViews[number - 1].Agent)) SelectOnly(_agentViews[number - 1]);
+                else if (key.Keycode == Key.G) foreach (var v in _agentViews) v.Selected = IsOurs(v.Agent);
                 else if (key.Keycode == Key.Space && Leader is { } leader) _camera.CenterOn(leader.Position);
                 else if (key.Keycode == Key.N && !key.Echo) _sim.Snowfall = _sim.Snowfall == 0 ? SnowfallRate : 0;
                 else if (key.Keycode == Key.V && !key.Echo) _lowWalls = !_lowWalls;
@@ -219,7 +221,8 @@ public partial class Main : Node3D
 
     private void PlayClick(bool left, bool shift)
     {
-        if (left && PickAgent() is { } picked)
+        if (TurnClick(left)) return;
+        if (left && PickAgent() is { } picked && IsOurs(picked.Agent))
         {
             if (shift) picked.Selected = !picked.Selected;
             else SelectOnly(picked);
@@ -464,6 +467,7 @@ public partial class Main : Node3D
             for (int i = 0; i < _agentViews.Count; i++)
             {
                 var v = _agentViews[i];
+                if (!IsOurs(v.Agent)) continue;
                 party += v.Selected ? $"[{i + 1} {v.Agent.Name}] " : $"{i + 1} {v.Agent.Name}  ";
             }
             _hud.Text =
@@ -471,6 +475,7 @@ public partial class Main : Node3D
                 "Click ground: move selected · Right-click snow or sand: shovel it · Click character: select · Shift-click: add/remove\n" +
                 "1–3 select one · G select all · Space centre · N: snowfall on/off · V: indoor walls low/full\n" +
                 $"{PlayEntityHud()}\n" +
+                $"{PlayTurnHud()}\n" +
                 $"{camera}\n" +
                 "Tab: edit mode";
             return;
