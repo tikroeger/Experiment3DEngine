@@ -124,11 +124,26 @@ What was built for gas and temperature (`ThermalSim`, `GasSim`, joined in `Atmos
 
 - **Ambient.** The world has one ambient temperature (default −5 °C). Cells store their difference from it, so an untouched world needs no storage and a change of weather is one assignment.
 - **Outdoors.** A cell with no solid and no thin floor above it is open to the sky (`World.IsExposedToSky`, cached per column). There heat relaxes towards ambient and gas blows away at a per-gas rate. Heat and gas that leave the box around all existing chunks, or the simulation bounds, are lost.
-- **Phase changes** are data on the material and convert whole quanta, so `source × yield + result × units` is constant: 4 snow → 1 water above 0 °C, 1 water → 8 steam above 100 °C, 8 steam → 1 water below 60 °C. The rate grows with the distance from the phase point. Meltwater appears on top of or beside the snow and then flows as any water does; a rest of snow smaller than one quantum vanishes and is counted. Freezing is not implemented yet. On a thaw day the game picks cells and calls `ThermalSim.ApplyPhaseChange`, as asleep snow is not looked at.
+- **Phase changes** are data on the material and convert whole quanta, so `source × yield + result × units` is constant: 4 snow → 1 water above 0 °C, 1 water → 8 steam above 100 °C, 8 steam → 1 water below 60 °C. The rate grows with the distance from the phase point. Meltwater appears on top of or beside the snow and then flows as any water does; a rest of snow smaller than one quantum vanishes and is counted. Freezing of standing water is not implemented yet.
+- **Thaw.** When the ambient temperature is above a fill material's melting point, the simulation lets the weather act on a few random columns of the weather area per step (`Simulation.ThawColumns`, default 32), using the same random source as precipitation. Each hit melts the surface fill by as much as the whole area's share of time, so the speed of the thaw does not depend on the number of columns, only its graininess. Snow under a roof is out of the weather. A material can also name an `Evaporate` rule that the weather applies the same way (puddles drying; off by default). Indoors, snow melts as soon as the heat of a fire reaches it, without having to be awake.
+- **Cooling wakes gas.** A cell that gets colder, or a drop of the ambient temperature, makes resting steam there condense.
+- **Gas decay.** A gas can have a `Decay` rate at which it thins everywhere, so smoke clears from a closed room; the default is none.
 - **Sparse.** Both keep a list of cells to look at: those that changed last step and the neighbours that share a pair with them, in a fixed order. No source, no gas and nothing away from ambient means no work at all.
 - **Exact.** Gas only moves between cells in integer amounts (stored with eight extra bits so it can even out over long distances); it disappears only by the rules above.
 - **Not a mesh change.** Neither layer marks chunks dirty or raises `Changed`. A view polls `World.GasVersion` / `TemperatureVersion` and reads `World.GasCells()` to draw gas as particles or volumes.
-- Sources and emitters belong to whoever owns the fireplace or chimney and are registered again after loading; temperatures and gas themselves are saved.
+- Heat sources and gas emitters are saved with the world, like temperatures and gas.
+
+### Where two fill materials meet
+
+A cell holds one fill material. Three rules cover what happens at the boundary, all exact:
+
+- **Landing.** Weather and thrown material land on a surface of another material as on ground: rain comes to lie in the cell above snow, snow in the cell above a pond.
+- **Granular sinks through liquid** by swapping with the cell below, so snow and sand end up on the bottom with the water above.
+- **Liquid lies on granular** however deep the granular layer is, and levels out and runs off its edges like water on the ground. A granular material may name a liquid it **soaks up** while it is cold (`MaterialDef.Soak`): 1 water on snow below 0 °C becomes 4 snow, the exact reverse of melting, so rain on a frozen snowfield and meltwater reaching cold snow freeze into it, while on thawing snow the water stays and runs downhill.
+
+### Continuing from a save
+
+Which resting cells a step looks at decides the order things move in, so a save holds, besides the cells, the clock and the work list of each simulation and the simulation's tick and random source. They are stored as named state blocks (`World.AttachState`), which a game can use for its own records too. N steps, save, load, M steps gives the same world, byte for byte, as N + M steps.
 
 Performance approach:
 
@@ -236,7 +251,7 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 
 - One compressed binary file per world: chunks, entities, simulation state, clock.
 - Materials and entity types are stored by name, so saves survive tables being reordered or extended.
-- A version number in the header, with upgrade code when the format changes.
+- A version number in the header, with upgrade code when the format changes. Version 4 adds named state blocks that anything attached to the world can register (`World.AttachState`); all earlier versions load.
 - The same format serves hand-built levels; the in-game debug editor is the first level editor.
 
 ## 14. Technology and layout
