@@ -20,7 +20,7 @@ internal readonly record struct TrapWord(string Text, int Col, int Eq)
 }
 
 /// <summary>What a text about traps is checked against: nothing without a world (a text that was checked before), and cells only against the bounds of a level.</summary>
-internal readonly record struct TrapPlaces(World? World, Box3? Bounds = null);
+internal readonly record struct TrapPlaces(World? World, Box3? Bounds = null, bool Types = true);
 
 /// <summary>
 /// The text of traps, one grammar for level files, scenario data, code and saves:
@@ -269,6 +269,7 @@ internal static class TrapText
             if (places.World is not { } world) return;
             if (kind is TrapEffectKind.Shoot or TrapEffectKind.Drop)
             {
+                if (!places.Types) return; // nobody said which there are
                 if (!world.EntityDefs.TryGet(name.Text, out var type)) throw new TrapTextException(name.Col, $"there is no entity type '{name.Text}'");
                 if (type.FaceMounted && !type.Carriable) throw new TrapTextException(name.Col, $"a '{name.Text}' is part of the building and cannot fly");
             }

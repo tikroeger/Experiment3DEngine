@@ -626,6 +626,7 @@ object chest 1,1,3 holds=key holds.1.key=hut
 - **Cells and boxes** are written `x,y,z` and `x,y,z..x,y,z`. **Sides** are `n` (−z), `e` (+x), `s` (+z), `w` (−x), `up`, `down`. **Directions** (`facing`) are `n e s w` or whole degrees clockwise from north; `Facing.ToRadians` gives the angle agents use.
 - **`zone <name> <box> … [tags=a,b] [key=value …]`**, **`marker <name> <cell> [facing=] [key=value …]`**, **`route <name> <point> … [key=value …]`** where a point is `<cell>`, `<cell>:<facing>` or `@<marker>`. Names are unique per kind.
 - **`object <type> <cell> [face=<side>] [facing=] [key=value …]`** places something the engine does not interpret. `face` is for things mounted on a wall, floor or ceiling.
+- **`trap <name> [setting=…]`**, lines of what it does, an optional `back` with more, and `end`: section 28.3.
 - **Data** is `key=value`, values with blanks in double quotes. Inside quotes `\"` and `\\` stand for a quote and a backslash, `\n`, `\r` and `\t` for a line break, a carriage return and a tab; no other control character may appear in a file. A value `@name` (or `@a,@b`) is a reference to a marker, zone or route. Every reference is checked when the file has been read; one that points at nothing is an error at its line and column.
 - A grid row cannot be exactly `end`, and `=` and `"` cannot be symbols.
 
@@ -783,9 +784,10 @@ The parts:
 | `stages` | `name`, `title`, `advanceWhen`, `failWhen` |
 | `objectives` | `name`, `title`, `required`, `stage`, `target`, `counter`, `probe`, `daily`, `state` (default: hidden in a stage, otherwise active) |
 | `autoResolve` | true or false |
+| `traps` | `name`, the settings of section 28.3, `data`, `do` and `back` (lists of lines) |
 | `triggers` | `name`, `on`, `if`, `do`, `once` or `max`, `cooldown`, `priority`, `enabled` |
-| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`. Optionally `becomes`, or for counters, probes and progress `risesTo` / `fallsTo` |
-| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `call`+`arg`, `win`, `lose` |
+| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`; `trap` (what happened to it with `becomes`). Optionally `becomes`, or for counters, probes and progress `risesTo` / `fallsTo` |
+| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `trap`+`order`, `call`+`arg`, `win`, `lose` |
 
 Lengths of time are a number of seconds or a text: `"30s"`, `"0.5s"`, `"5m"`, `"2h"`, `"90t"` (ticks), `"00:20"`.
 
@@ -970,8 +972,9 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 | `Gas` | concentration, one exposure for each gas | feet and head, or the head only if it is `Breathed` |
 | `Blast` | strength of the explosion there, as `Explode` works it out: weaker with distance, stopped by walls | the stronger of feet and head |
 | `Debris` | size of what came down (63 thin wall, 128 half block, 255 block) | the first person below, unless a floor, block or blocking entity is in between |
+| `Impact` | how hard something thrown, shot or rolling, or a blade hit (`FlightSim.StrengthOf`); `Thing`, `ThingType` (null for a blade), `By`, `Cause` | who was hit |
 
-The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second), `Ended` after `Linger` steps without. The other two are blows, `Struck`, told once. `HazardEvent.Acts` is true for all but `Ended`: a game that takes hit points by the second needs one handler with one `if`.
+The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second), `Ended` after `Linger` steps without. The other three are blows, `Struck`, told once. `HazardEvent.Acts` is true for all but `Ended`: a game that takes hit points by the second needs one handler with one `if`.
 
 **Limits are data.** `Hazards.Define("person", new HazardLimits { HotC = 50, Gases = … })` says from which strength on a kind of agent is told of what; null leaves a kind out. `Hazards.Everyone` is the kind of all who have none of their own, `SetKind(agent, kind)` gives one. Definitions are set at every start, like jobs; who is of which kind is saved.
 
@@ -981,9 +984,9 @@ The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second),
 
 **When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told at the end of the tick, never in the middle of the explosion: a handler finds the world whole. What handlers cause is told in the next tick, so a chain goes one link at a time.
 
-**Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself, because where a thing lands is a matter of the game's look and there is no physics to answer it.
+**Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself; a game that wants them to fly calls `Flights.Launch` (section 28) there.
 
-**Saving.** Optional block `hazards`, version 1: kinds, what lasts, and what is still to be told, so a save made in any of its events goes on exactly.
+**Saving.** Optional block `hazards`, version 2 (1 is still read): kinds, what lasts, and what is still to be told, so a save made in any of its events goes on exactly.
 
 **Cost** (`Sim.Bench`, release build, 128 × 128 × 32). Twenty people with nothing near them: 0.6 to 0.7 µs per tick, no memory. 32,000 cells of gas that could burn and do not: 0.7 µs per tick on top of what the gas costs to spread. A cloud of 4,000 cells burning off, 256 cells at a time: fire and burning gas 0.09 ms per world step in the mean, 0.7 ms at worst; the air that spreads its heat and smoke takes far more, 28 ms. The same cloud exploding in four pockets: 9.4 ms at worst.
 
@@ -1019,3 +1022,102 @@ Decisions:
 - Things that burn in the hand burn on in the air, and lamps shine on their way.
 
 Not covered: two things do not meet in the air; a thrown thing does not lead a moving target; what a wall leaves as rubble is not in the preview.
+
+### 28.2 Rolling (`Sim/Rolling`, `Simulation.Rolling`)
+
+A type with `Rolls: RollRules` rolls: a ball of 1×1×1 to 3×3×3 cells, or with `Log` a log or barrel, which rolls only across its length. It starts by a push (`Rolling.Push(thing, direction, mm/s, by, cause)`, or the verb `push`), when a trap or a rule lets it go (`Rolling.Release`), and by itself when it stands on a slope or its support is gone. A thing whose state `held` is true is wedged and stays until it is released or the state is taken away.
+
+It rolls along x or z from cell to cell and up and down in half cells, so stairs, half blocks and slopes are all the same to it: downhill it gains speed, on the level it loses `Friction`, uphill it slows down and comes back. At a wall a ball turns into the open side of a corridor or bounces; what is weak (glass, thin brick, a vase, a chair) breaks or is pushed along. Over an edge it falls. Sand, snow and water slow it; a barrel with `Floats` stays on top. With `Fills` it becomes part of the ground in a hole of its size.
+
+People in its way are run over once per passage: `RollNews` and `HazardKind.Impact`, with who set it going. `Rolling.All` and `Rolling.Of(thing)` tell a view the exact position, the direction, the speed and how far it has turned (`Rolled`), also right after a load.
+
+Decisions:
+- *Cells, not physics.* Every step can be computed in whole numbers, a corridor steers it exactly, and a level author can foresee where it goes. It never rolls diagonally.
+- *Top speed 6 m/s* by default, between running (5.1) and hopeless: a chase that can be designed. `TopSpeed` changes it.
+- *In turn mode* it moves only while somebody acts: the boulder is a countdown, not an action that has to end before the next turn.
+- *Its noise is nobody's*, that of a throw is the thrower's: guards look for whoever threw the stone, not for the owner of a boulder.
+
+Not covered: balls do not push each other in a row like billiard balls beyond the first; a log does not turn.
+
+### 28.3 Traps (`Sim/Traps`, `Simulation.Traps`)
+
+A trap is data: **signs** that set it off, **what it does**, and who knows of it. It has no body. Plates, wires, levers and doors are entities, known by name as in the scenario (section 22: the `name` value, else the type), so several plates can work one door and one plate several things.
+
+**Signs are states of entities.** `EntityDef.Senses` makes a type feel, and what it feels sets its state `on`:
+
+| `SenseRules` | on while |
+|---|---|
+| `Weight` | that many kg are on it: people (75 kg and what they carry; `Traps.BodyWeight`), things and what is in them, what rolls over it; for a container (a pedestal) what is in it |
+| `Crossed` | somebody or something is in its cells or flies through them |
+| `Light` | it is at least that bright there |
+| `People`, `Things` | false: these do not count |
+| `Stays` | once on it stays on: a wire that has snapped |
+
+The state `senses` on one entity replaces its type's weight or light. A lever, a chest (`chest:open`), a lamp that goes out (`!lamp`) or a taken idol (`idol:taken`) need no sense at all; their state is the sign. Because it is ordinary state, the scenario hears of plates like of any lever, and a rule of its own is never needed twice.
+
+**In a level file:**
+
+```
+object plate 8,1,2 name=p1
+object boulder 1,1,2 name=ball held=true
+
+trap darts when=p1 delay=0.2s reset=2s hidden=true notice=2 data.find=12
+  shoot dart 8,1,6;8,2,6 dir=n speed=18
+  wait 0.5s
+  noise 8,1,6 loudness=10
+end
+
+trap gate when=p2,p3 need=all
+  set gate open=true
+back
+  set gate open=false
+end
+```
+
+| Setting | |
+|---|---|
+| `when=` | signs divided by commas: `plate` (its `on`), `chest:open`, `idol:taken`, `!lamp`. Without it the trap goes off only by hand, by a rule or in a rhythm |
+| `need=` | `any` (default), `all`, or how many |
+| `delay=`, `reset=` | before the first thing it does; after the last until it can go off again |
+| `once=true`, `uses=` | how often in all |
+| `every=`, `phase=` | a rhythm, while the signs hold, or always without signs; and when it begins |
+| `armed=false` | has to be armed first |
+| `hidden=true`, `notice=`, `known=` | nobody knows it; found by whoever sees it from so many metres; teams that know it |
+| `area=`, `avoid=` | dangerous cells besides those of the signs; what a way round is worth in cells per dangerous cell (50), or `never` |
+| `at=` | further entities it can be disarmed at |
+| `data.<key>=` | for the game: how hard to find, how hard to disarm |
+
+| Line | |
+|---|---|
+| `shoot <type> <cells> dir=\|to= [speed=]` | something flies from each cell (28.1) |
+| `drop <type> <cells>` | something falls, and rolls on if it can |
+| `roll <entity> [dir=] [speed=]` | lets a boulder go (28.2) |
+| `set <entity> <key>=<value>`, `toggle <entity> <key>` | doors, lamps, a trapdoor's state, anything a view shows |
+| `strike <cells> strength= [for=]` | blades, spikes: a blow to each who is there or comes in, once each |
+| `pour <material> <cells> amount= [for=]`, `gas <gas> <cells> amount= [for=]` | sand, water, gas, once or in every world step |
+| `ignite`, `break [side=] [damage=]`, `explode radius= power=`, `noise loudness=` | |
+| `trap <name> setoff\|arm\|disarm\|jam` | one trap works another |
+| `wait <time>` | |
+
+Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone above. `back` begins what it does when the signs have ceased. A prefab takes its traps along, turned; with `as=west` the trap is `west.<name>`, and so are the names of the fragment's own plates and doors that its traps speak of. Every mistake is an error with line and column, also a name no object has. The reader puts traps into `Level.Traps`; `LevelTraps.Set(level, sim)`, after the objects are spawned, hands them to the simulation.
+
+**In a scenario** the section `traps` takes the same settings, and the same lines in `do` and `back`. `{"trap": "darts", "becomes": "setoff"}` is a source (`setoff stuck back ready armed disarmed jammed notdisarmed found`), `{"trap": "darts", "order": "setoff"}` an action (`setoff arm disarm jam`, `reveal` to the event's agent, `mark` for everybody), `trap_is(darts, disarmed)` a condition. So a timer, a zone, a counter or a word spoken sets off a trap through a rule, and conditions no trap has are the scenario's.
+
+**In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
+
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+
+**Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
+
+**For a view**, all there after a load: `Trap.State`, `TicksLeft`, `Fired`, `Marked`; `Traps.Active` for what lasts (blades that are out, sand that runs); the plates' `on`; `Traps.IsConcealed(entity, agent)` for what must not be shown to whom; `Traps.CellsOf(trap)` to mark the ground.
+
+Decisions:
+- *Extending, not a second rule system.* Traps have no conditions, counters or stages; the scenario has. What is new is only what rules cannot do: feel weight, run steps with waits exactly to the tick, be hidden and be walked round.
+- *It goes off on the edge*, when its signs come to hold, not again while they do. What holds when it is first looked at does not count, so a level may begin with the idol on its pedestal.
+- *Everything is done at the end of the step*, when the world is whole, and told in the same order; a handler may save, load, disarm or throw.
+- *A dart belongs to no person*: `By` is empty and `Cause` is the name of the trap, so it can hit the one who set it off. The news of the trap says who that was.
+- *In turn mode* delays and rhythms run while somebody acts, and nobody has to wait for them.
+- *What a save holds counts*: traps are saved with their definition (optional block `traps`, version 1). A scenario adds only those a save does not know. Hooks are the game's and set at every start.
+- *There is no removing* a trap: a disarmed one is out of the way.
+
+Not covered: a sense of its own for sound (a rule hears noise), traps that move with a machine, and NPCs who set or repair traps by themselves (the orders are there for a game's jobs).

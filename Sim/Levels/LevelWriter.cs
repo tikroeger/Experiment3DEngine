@@ -166,6 +166,7 @@ public static class LevelWriter
             AppendData(sb, o.Data, "face", "facing");
             sb.Append('\n');
         }
+        foreach (var t in level.Traps) sb.Append('\n').Append(TrapText.Write(t));
         return sb.ToString();
     }
 
@@ -185,6 +186,9 @@ public static class LevelWriter
         foreach (var p in route.Points)
             Inside(b.Contains(p.Cell), $"A point of route '{route.Name}' ({CellText.Of(p.Cell)})");
         foreach (var o in level.Objects) Inside(b.Contains(o.Cell), $"The {o}");
+        foreach (var t in level.Traps)
+        foreach (var box in t.Area.Concat(t.Do.Concat(t.Back).SelectMany(e => e.To is { } to ? e.Cells.Append(new Box3(to, to)) : e.Cells)))
+            Inside(b.Contains(box), $"A part of trap '{t.Name}' ({CellText.Of(box)})");
     }
 
     /// <summary>
