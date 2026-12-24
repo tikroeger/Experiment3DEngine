@@ -15,7 +15,7 @@ public class AgentHandlerTests
     private static readonly string[] Events =
     {
         "WorkStarted", "WorkCompleted", "WorkFailed", "ScoopLanded", "Scooped", "Interacted", "AgentSpawned", "AgentLeft", "AgentTakenOut",
-        "ModeChanged", "RoundStarted", "TurnStarted", "TurnEnded", "Moved", "Removed", "StateChanged", "Noise", "Spotted", "System",
+        "ModeChanged", "RoundStarted", "TurnStarted", "TurnEnded", "Moved", "Removed", "StateChanged", "Noise", "Spotted", "System", "Changed",
     };
 
     private static void Prepare(Simulation sim)
@@ -125,6 +125,7 @@ public class AgentHandlerTests
         sim.Entities.Moved += _ => told("Moved");
         sim.Entities.Removed += _ => told("Removed");
         sim.Entities.StateChanged += (_, _) => told("StateChanged");
+        sim.World.Changed += _ => told("Changed");
         sim.NoiseEmitted += _ => told("Noise");
         sim.Npcs!.TargetSpotted += (_, _) => told("Spotted");
         sim.AddSystem("probe", StepPhase.BeforeAgents, 0, _ => told("System"));

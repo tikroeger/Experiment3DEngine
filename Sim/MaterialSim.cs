@@ -548,8 +548,8 @@ public sealed class MaterialSim
     {
         if (amount <= 0) return true;
         if (LandingOf(x, z, fromY, maxY, mat, amount) is not { } landing) return false;
-        int left = amount;
-        for (var t = landing; left > 0; t += Int3.Up)
+        int left = amount, loads = _world.LoadCount;
+        for (var t = landing; left > 0 && _world.LoadCount == loads; t += Int3.Up)
         {
             int tAmt = _world.GetFill(t).Amt;
             int fits = Math.Min(left, Full - tAmt);

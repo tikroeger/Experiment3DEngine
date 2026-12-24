@@ -153,6 +153,56 @@ public sealed partial class World
     /// </summary>
     internal int LoadCount { get; private set; }
 
+    private int _telling;        // how many cell events are being raised, one inside the other
+    private int _stepLoads = -1; // LoadCount when the step begun by RunUntilLoaded began; -1 outside one
+
+    private sealed class LoadedMeanwhileException : Exception { }
+
+    /// <summary>
+    /// Raises an event about a cell. If a handler loads a file, those after it are not called:
+    /// the cell they would hear about is not there any more. False in that case.
+    /// </summary>
+    private bool Tell(Action<Int3>? handlers, Int3 p)
+    {
+        if (handlers == null) return true;
+        int loads = LoadCount;
+        _telling++;
+        try
+        {
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+            {
+                handler(p);
+                if (LoadCount != loads) break;
+            }
+        }
+        finally { _telling--; }
+        StopIfLoaded();
+        return LoadCount == loads;
+    }
+
+    /// <summary>
+    /// Runs a step of the world that ends at once when a handler of a cell event loads a file.
+    /// Heat, gas, fill and networks change cells in the middle of their work, often several that
+    /// belong together, and none of it may go on in the loaded world: so the setter that
+    /// raised the event does not return to them. Handlers themselves are never cut short. False if a file was loaded.
+    /// </summary>
+    internal bool RunUntilLoaded(Action step)
+    {
+        var before = (_telling, _stepLoads);
+        int loads = LoadCount;
+        (_telling, _stepLoads) = (0, loads);
+        try { step(); }
+        catch (LoadedMeanwhileException) { }
+        finally { (_telling, _stepLoads) = before; }
+        return LoadCount == loads;
+    }
+
+    /// <summary>Ends the step (<see cref="RunUntilLoaded"/>) if a file has been loaded since it began. For after calling a game's own function in one.</summary>
+    internal void StopIfLoaded()
+    {
+        if (_telling == 0 && _stepLoads >= 0 && _stepLoads != LoadCount) throw new LoadedMeanwhileException();
+    }
+
     /// <summary>
     /// For a <see cref="Reloaded"/> handler: does the file being put in place hold a block for
     /// this key? An owner that has events to raise can then leave its reset to the block.

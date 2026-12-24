@@ -606,8 +606,10 @@ public sealed partial class Simulation
         RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 
-    /// <summary>One step of weather and of snow, sand and water settling.</summary>
-    private void StepMaterials()
+    /// <summary>One step of weather and of snow, sand and water settling. Ends where it is if a handler loads a file.</summary>
+    private void StepMaterials() => World.RunUntilLoaded(StepMaterialsNow);
+
+    private void StepMaterialsNow()
     {
         var area = WeatherArea;
         foreach (var falling in Weather)

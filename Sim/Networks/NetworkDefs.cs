@@ -229,11 +229,13 @@ public sealed class WorldNetworkEnvironment : INetworkEnvironment
     /// <summary>Emit for media without a world material: (cell, medium, amount) → amount accepted.</summary>
     public Func<Int3, NetworkMediumDef, int, int>? EmitOther { get; set; }
 
+    private int Unloaded(int amount) { _world.StopIfLoaded(); return amount; } // a callback may have loaded a file
+
     public int Take(Int3 cell, NetworkMediumDef medium, int max)
     {
         if (max <= 0) return 0;
         if (medium.Material == null || !_world.Materials.TryId(medium.Material, out ushort mat))
-            return TakeOther?.Invoke(cell, medium, max) ?? 0;
+            return Unloaded(TakeOther?.Invoke(cell, medium, max) ?? 0);
         if (_world.Materials[mat].Kind == MaterialKind.Gas) return _world.RemoveGas(cell, mat, max);
         var (cellMat, amt) = _world.GetFill(cell);
         if (amt == 0 || cellMat != mat) return 0;
@@ -246,7 +248,7 @@ public sealed class WorldNetworkEnvironment : INetworkEnvironment
     {
         if (amount <= 0) return 0;
         if (medium.Material == null || !_world.Materials.TryId(medium.Material, out ushort mat))
-            return EmitOther?.Invoke(cell, medium, amount) ?? amount;
+            return Unloaded(EmitOther?.Invoke(cell, medium, amount) ?? amount);
         if (_world.Materials[mat].Kind == MaterialKind.Gas) return _world.AddGas(cell, mat, amount);
         // Deposit is all or nothing, so a nearly full spot gets what still fits by halving.
         for (int n = amount; n > 0; n /= 2)

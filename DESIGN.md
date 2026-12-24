@@ -657,7 +657,7 @@ Cost: a full 128 × 32 × 128 level (eight storeys of rooms, snow everywhere) is
 
 **What a handler may do.** Anything: have agents leave, give orders, end turns, save, fail, or load a file. Orders, leaving and turns change all they have to change first and raise their events afterwards, one by one.
 
-- *Loading* (`World.LoadCount` goes up): whoever raised the event stops there. No further event of the old game comes, and the loaded game stays byte for byte the file until the next call.
+- *Loading* (`World.LoadCount` goes up): whoever raised the event stops there. No further event of the old game comes, and the loaded game stays byte for byte the file until the next call. Inside the step of the world (weather, networks, fill, heat, gas) this holds for the events of cells too: `World.RunUntilLoaded` ends the step where it is, so these systems need no checks of their own as long as they change cells through the setters of `World`.
 - *Saving*: the agent block says what of the course of turns is still to come (a turn that is ending, ended turns still queued, a round about to start, a world still settling between rounds), and the next `Step` of the loaded game goes on with it. Events of what had already happened are not raised again. What is not made up for is the rest of the tick the save was made in, for agents that had not had their share of it. A save made inside `JobDef.Complete` takes the unit for done and the job for finished; `Done` is the place for events.
 - *Failing*: the exception reaches the caller of `Step`, `EndTurn` and so on; the turns go on with the next step.
 
