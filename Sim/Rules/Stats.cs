@@ -605,7 +605,7 @@ public sealed class Stats
                 if (k > 0 && level <= s.Levels[k - 1]) throw new InvalidDataException("Thresholds are out of order");
                 s.Levels.Add(level);
             }
-            int mods = RulesKit.ReadCount(r, 39);
+            int mods = RulesKit.ReadCount(r, 36);
             for (int k = 0; k < mods; k++)
             {
                 var m = new StatModifier { Id = r.ReadInt64(), Source = RulesKit.ReadName(r) };
