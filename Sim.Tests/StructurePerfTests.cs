@@ -8,6 +8,7 @@ namespace Sim.Tests;
 /// which is the same on every machine; the time limits are loose and only catch a blunder.
 /// The real figures are printed by Sim.Bench.
 /// </summary>
+[Collection("Timing")]
 public class StructurePerfTests
 {
     private const int Size = 128, Ground = 8;

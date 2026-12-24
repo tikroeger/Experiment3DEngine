@@ -335,6 +335,7 @@ public class StructureSaveTests
 
     private static long Key(int x, int y, int z) => CellKey.Pack(new Int3(x, y, z));
 
+    /// <summary>The fields of a block of layout 1, written by hand (layout 2 adds the waiting explosions at the end; see StructureChainTests).</summary>
     private sealed class Fields
     {
         public byte Flags = 3;
@@ -357,7 +358,7 @@ public class StructureSaveTests
     public void TheHandWrittenBlockLoads()
     {
         var sim = Scene(populate: true);
-        WorldSerializer.LoadInto(sim.World, new MemoryStream(FileWithBlock(HandBlock())));
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(FileWithBlock(HandBlock(), 1)));
         var s = sim.Structure;
         Assert.Equal((true, 0, 40L, 3, 2, 2, 1), (s.Enabled, s.GroundY, s.StepCount, s.ProtectedCount, s.DamagedCount, s.PendingChecks, s.UnstableCount));
         Assert.Equal(BuildResult.AgentInTheWay, s.GetBlueprint(3)!.Blocked);
@@ -415,7 +416,7 @@ public class StructureSaveTests
     [MemberData(nameof(Spoilers))]
     public void ABlockWithOneBadFieldChangesNothing(string what)
     {
-        AssertLoadFailsAndChangesNothing(FileWithBlock(HandBlock(SpoilerTable[what])));
+        AssertLoadFailsAndChangesNothing(FileWithBlock(HandBlock(SpoilerTable[what]), 1));
     }
 
     [Fact]

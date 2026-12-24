@@ -274,6 +274,34 @@ public class StructureRestoreTests
         Assert.True(s.BrokenCount > broken + 10, $"{s.BrokenCount - broken} pieces fell");
     }
 
+    /// <summary>The reviewer's case: a small tower cut at its foot in turn-based mode, nobody moving at all.</summary>
+    [Fact]
+    public void ACollapseWaitsWhileThePlayerThinks()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(11, 0, 11), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        sim.Spawn("a", new(9, 1, 9));
+        var s = sim.Structure;
+        s.Enabled = true;
+        ushort wood = w.Materials.Id("wood");
+        for (int y = 1; y < 4; y++) s.Place(Piece.Block(new(3, y, 3)), wood);
+        s.Place(Piece.Block(new(4, 3, 3)), wood);
+        Ticks(sim, 60);
+        sim.EnterTurnMode();
+        s.Remove(Piece.Block(new(3, 1, 3)));
+
+        Ticks(sim, 600);
+        Assert.Equal(0, s.BrokenCount); // nothing fell during thinking
+        for (int k = 0; k < 6; k++)
+        {
+            sim.EndTurn();
+            Ticks(sim, 30);
+        }
+        Assert.Equal(3, s.BrokenCount); // the world settles between rounds, and the tower comes down with it
+        Assert.True(s.Idle);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
