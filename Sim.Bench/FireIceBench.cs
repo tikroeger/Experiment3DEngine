@@ -13,6 +13,8 @@ public static class FireIceBench
         House(report: true);
         Pond(report: false);
         Pond(report: true);
+        Flood(report: false);
+        Flood(report: true);
     }
 
     private static Simulation Flat(int ambient)
@@ -51,6 +53,43 @@ public static class FireIceBench
         {
             var sorted = times.Order().ToList();
             return $"mean {sorted.Average():0.000} ms, median {sorted[sorted.Count / 2]:0.000} ms, p99 {sorted[(int)(sorted.Count * 0.99)]:0.000} ms, worst {sorted[^1]:0.000} ms";
+        }
+    }
+
+    /// <summary>What a fire costs that is nowhere near what moves: 96 × 96 cells of water in heaps run out into each other, with and without one burning block high above.</summary>
+    private static void Flood(bool report)
+    {
+        const int rounds = 8, steps = 60;
+        var times = new[] { new List<double>(), new List<double>() };
+        long changes = 0;
+        for (int round = 0; round < rounds; round++)
+            foreach (int fires in new[] { 0, 1 })
+            {
+                var sim = Flat(10);
+                var w = sim.World;
+                ushort water = w.Materials.Id("water");
+                for (int x = 1; x < 97; x++)
+                for (int z = 1; z < 97; z++)
+                for (int y = Ground; y < Ground + 3; y++)
+                    if ((x / 3 + z / 3) % 2 == 0) w.SetFill(new Int3(x, y, z), water, 255);
+                var post = new Int3(50, Ground + 9, 50);
+                w.SetSolid(post, w.Materials.Id("wood"));
+                if (fires > 0 && !sim.Fire.Ignite(FireTarget.Block(post))) throw new InvalidOperationException("does not burn");
+                if (fires > 0) w.SetTemperature(post + Int3.Up, 300); // as it is above a fire
+                changes = 0;
+                w.Changed += _ => changes++;
+                for (int i = 0; i < steps; i++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    sim.Materials.Step();
+                    times[fires].Add((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
+                }
+            }
+        if (!report) return;
+        foreach (int fires in new[] { 0, 1 })
+        {
+            var sorted = times[fires].Order().ToList();
+            Console.WriteLine($"{(fires == 0 ? "a flood, nothing burns" : "  the same with one fire far off"),-46}{sorted[sorted.Count / 2],10:0.00} ms  median material step, best {sorted[0]:0.00} ms, {changes / steps} cells changed in each");
         }
     }
 

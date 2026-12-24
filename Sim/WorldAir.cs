@@ -66,8 +66,10 @@ public sealed partial class World
 
     /// <summary>Raised when temperature is set from outside the simulation (not for every diffusion step).</summary>
     public event Action<Int3>? TemperatureChanged;
+    internal event Action<Int3>? TemperatureChangedNow; // see ChangedNow
     /// <summary>Raised when gas is set or added from outside the gas simulation (not for every flow).</summary>
     public event Action<Int3>? GasChanged;
+    internal event Action<Int3>? GasChangedNow;
     /// <summary>
     /// Raised by loading a save once its cells are in place, but before any saved state is
     /// (<see cref="AttachState(string, int, Action{BinaryWriter}, Func{BinaryReader, int, Action})"/>):
@@ -158,7 +160,7 @@ public sealed partial class World
         if (temp[i] == delta) return;
         temp[i] = (short)delta;
         TemperatureVersion++;
-        Tell(TemperatureChanged, p);
+        Tell(CellEvent.Temperature, p);
     }
 
     /// <summary>Sets the temperature of a cell in °C.</summary>
@@ -212,7 +214,7 @@ public sealed partial class World
         if (layer.Amt[i] == amt * GasScale) return;
         WriteGas(layer, i, amt * GasScale);
         GasVersion++;
-        Tell(GasChanged, p);
+        Tell(CellEvent.Gas, p);
     }
 
     /// <summary>
@@ -231,7 +233,7 @@ public sealed partial class World
         if (added == 0) return 0;
         WriteGas(layer, i, layer.Amt[i] + added * GasScale);
         GasVersion++;
-        Tell(GasChanged, p);
+        Tell(CellEvent.Gas, p);
         return added;
     }
 
@@ -366,7 +368,7 @@ public sealed partial class World
         public SkyCover(World world)
         {
             _world = world;
-            world.Changed += OnChanged;
+            world.ChangedNow += OnChanged;
             world.Reloaded += _cover.Clear;
         }
 
