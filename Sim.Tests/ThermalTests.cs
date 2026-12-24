@@ -326,7 +326,8 @@ public class ThermalTests
         Assert.Equal(w.Materials.Id("stone"), w.GetSolid(new(3, 0, 3)));
         Assert.Equal((w.Materials.Id("snow"), (byte)90), w.GetFill(new(4, 1, 4)));
         Assert.Equal(version >= 2 ? w.Materials.Id("wood") : MaterialTable.Air, w.GetFace(new(6, 1, 6), Axis.X));
-        Assert.Equal(18, w.AmbientTemperature);
+        // The file holds no temperature at all, so the world is at the default, not at what it was before.
+        Assert.Equal(World.DefaultAmbientUnits, w.AmbientTemperatureUnits);
         Assert.Empty(w.TemperatureCells());
         Assert.Empty(w.GasCells());
     }
