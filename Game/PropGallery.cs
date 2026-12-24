@@ -40,6 +40,31 @@ public partial class PropGallery : Node3D
             new("van", 1.9f, 4, () => MuseumProps.Van()),
             new("skeleton", 5.6f, 1.8f, () => MuseumProps.Skeleton()),
         }),
+        ("Opera house", new Exhibit[]
+        {
+            new("curtain", 8.4f, 1.6f, () => OperaProps.Curtain()),
+            new("organ", 4, 1.6f, () => OperaProps.Organ()),
+            new("grand piano", 1.6f, 2, () => OperaProps.GrandPiano()),
+            new("stool", 0.5f, 0.5f, () => OperaProps.Stool()),
+            new("tree", 2, 0.8f, () => OperaProps.Scenery(SceneryKind.Tree)),
+            new("moon", 2, 0.8f, () => OperaProps.Scenery(SceneryKind.Moon)),
+            new("castle", 2, 0.8f, () => OperaProps.Scenery(SceneryKind.Castle)),
+            new("waves", 2, 0.8f, () => OperaProps.Scenery(SceneryKind.Waves)),
+            new("column", 0.9f, 0.9f, () => OperaProps.Column()),
+            new("harp", 1, 0.5f, () => OperaProps.Harp()),
+            new("cello", 0.6f, 0.6f, () => OperaProps.Cello()),
+            new("violin", 0.6f, 0.7f, () => OperaProps.Violin()),
+            new("kettledrum", 0.9f, 0.9f, () => OperaProps.Kettledrum()),
+            new("music stand", 0.7f, 0.6f, () => OperaProps.MusicStand()),
+            new("podium", 1, 1, () => OperaProps.Podium()),
+            new("throne", 0.9f, 0.9f, () => OperaProps.Throne()),
+            new("seats", 2.1f, 0.8f, () => OperaProps.SeatRow()),
+            new("stage lamp", 0.9f, 0.9f, () => OperaProps.StageLamp()),
+            new("ghost light", 0.6f, 0.6f, () => OperaProps.GhostLight()),
+            new("candelabra", 0.6f, 0.6f, () => OperaProps.Candelabra()),
+            new("masks", 1.4f, 0.2f, () => OperaProps.Masks(), 1.2f),
+            new("chandelier", 2, 2, () => Hanging(OperaProps.Chandelier(), 3.2f)),
+        }),
     };
 
     private const float RowWidth = 15f, Gap = 1.1f;
@@ -137,8 +162,8 @@ public partial class PropGallery : Node3D
             Mesh = ModelKit.Box(new StandardMaterial3D { AlbedoColor = new Color(0.52f, 0.54f, 0.58f), Roughness = 0.9f }, new(widest + 3, 0.3f, z + 1.5f), 0.3f, 0.05f),
             Position = new Vector3(widest / 2, -0.15f, z / 2 - 0.2f),
         });
-        _camera.Target = new(widest / 2, 0.6f, z / 2 - 0.4f);
-        _camera.SizeGoal = Mathf.Max(widest * 0.68f, z * 0.85f);
+        _camera.Target = new(widest / 2, 1.2f, z / 2 - 0.4f);
+        _camera.SizeGoal = Mathf.Max(widest * 0.72f, z * 0.85f) + 1;
         _title.Text = string.Join("   ", Sets.Select((s, i) => i == _set ? $"[{i + 1} {s.Name}]" : $"{i + 1} {s.Name}")) + "\nL: light   O: open   Q/E: turn   wheel: zoom";
         OpenAll();
     }
@@ -168,7 +193,20 @@ public partial class PropGallery : Node3D
         {
             if (lid.GetParent().Name == "DisplayCase") MuseumProps.OpenDisplayCase(lid, _open ? 1 : 0);
             else if (lid.GetParent().Name == "Sarcophagus") MuseumProps.OpenSarcophagus(lid, _open ? 1 : 0);
+            else if (lid.GetParent().Name == "GrandPiano") OperaProps.OpenPiano(lid, _open ? 1 : 0);
         }
+        foreach (string half in new[] { "Left", "Right" })
+            if (_stage.GetNodeOrNull<Node3D>($"Curtain/{half}") is { } cloth) OperaProps.DrawCurtain(cloth, _open ? 1 : 0);
+    }
+
+    /// <summary>Something whose origin is at the ceiling, hung from a gallows.</summary>
+    private static Node3D Hanging(Node3D thing, float height)
+    {
+        var b = new ModelBuilder();
+        var grey = b.Paint(new Color(0.36f, 0.42f, 0.44f), 0.9f);
+        b.Rod(grey, new(-1.2f, 0, -0.9f), new(-1.2f, height, -0.9f), 0.05f);
+        b.Rod(grey, new(-1.2f, height, -0.9f), new(0, height, 0), 0.05f);
+        return On(b.Build("Hanging"), thing, height);
     }
 
     private static Node3D On(Node3D stand, Node3D thing, float height)
