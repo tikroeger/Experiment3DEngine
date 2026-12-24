@@ -129,14 +129,24 @@ public class WorldTests
         w.SetFill(new(2, 1, 2), snow, 51); // a fifth of a cell
 
         var mesh = ChunkMesher.Build(w, Int3.Zero);
-        // Four top triangles plus four low skirts.
-        Assert.Equal(groundTriangles + 4 + 4 * 2, mesh.TriangleCount);
+        // Four triangles on the cell itself; around it the surface tapers out over two
+        // triangles on each side and a single corner-cutting one on each diagonal. No vertical sides.
+        Assert.Equal(groundTriangles + 4 + 4 * 2 + 4 * 1, mesh.TriangleCount);
 
-        // A lone patch (true height 1.2) is pulled down towards the ground at y = 1 on all sides.
-        var heights = new SortedSet<float>();
+        // A lone patch (true height 1.2) is pulled down towards the ground at y = 1 on all sides,
+        // and reaches the ground exactly at the outer corners of the surrounding cells.
+        float max = 0;
+        bool touchesGroundAtOuterEdge = false;
         for (int i = 0; i < mesh.Positions.Count; i += 3)
-            if (mesh.Positions[i + 1] > 1.001f) heights.Add(MathF.Round(mesh.Positions[i + 1], 3));
-        Assert.Equal(new[] { 1.05f }, heights);
+        {
+            float x = mesh.Positions[i], y = mesh.Positions[i + 1], z = mesh.Positions[i + 2];
+            bool onSlope = mesh.Normals[i + 1] is > 0.5f and < 1f;
+            if (!onSlope) continue;
+            max = MathF.Max(max, y);
+            if (x == 1f && z == 2f && y == 1f) touchesGroundAtOuterEdge = true;
+        }
+        Assert.Equal(1.05f, max, 3);
+        Assert.True(touchesGroundAtOuterEdge);
     }
 
     [Fact]

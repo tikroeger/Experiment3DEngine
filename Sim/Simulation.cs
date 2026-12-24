@@ -28,15 +28,32 @@ public sealed class Agent
 public sealed class Simulation
 {
     public const double TickSeconds = 1.0 / 60.0;
+    /// <summary>Snow, sand and water move once every this many ticks (10 times a second).</summary>
+    public const int MaterialInterval = 6;
 
     private readonly List<Agent> _agents = new();
+
+    private ulong _random = 0x9E3779B97F4A7C15;
 
     public Simulation(World world)
     {
         World = world;
+        Materials = new MaterialSim(world);
+        Materials.WakeAll();
     }
 
     public World World { get; }
+    public MaterialSim Materials { get; }
+
+    /// <summary>
+    /// Snowfall: how many columns of <see cref="WeatherArea"/> receive snow on each
+    /// material step. 0 turns it off.
+    /// </summary>
+    public int Snowfall { get; set; }
+    /// <summary>Amount of snow added to a column per hit, in 1/255 of a cell.</summary>
+    public int SnowPerHit { get; set; } = 8;
+    /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
+    public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
     public long Tick { get; private set; }
 
@@ -111,6 +128,28 @@ public sealed class Simulation
     {
         Tick++;
         foreach (var agent in _agents) StepAgent(agent);
+        if (Tick % MaterialInterval != 0) return;
+
+        if (Snowfall > 0 && World.Materials.TryId("snow", out ushort snow))
+        {
+            var area = WeatherArea;
+            for (int i = 0; i < Snowfall; i++)
+            {
+                int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
+                int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
+                Materials.Deposit(x, z, area.TopY, snow, SnowPerHit);
+            }
+        }
+        Materials.Step();
+    }
+
+    /// <summary>Deterministic random number in [0, bound).</summary>
+    private int NextRandom(int bound)
+    {
+        _random ^= _random << 13;
+        _random ^= _random >> 7;
+        _random ^= _random << 17;
+        return (int)(_random % (ulong)bound);
     }
 
     private void StepAgent(Agent agent)

@@ -16,6 +16,8 @@ public partial class Main : Node3D
 
     private const string SavePath = "user://world.e3dw";
     private const int FillStep = 64;
+    /// <summary>Columns hit per material step when it snows; about a cell of depth per minute and a half here.</summary>
+    private const int SnowfallRate = 40;
 
     private static readonly Color[] PartyColors =
     {
@@ -35,6 +37,7 @@ public partial class Main : Node3D
     private Tool _tool = Tool.Block;
     private ushort _material;
     private int _manualCut = DemoWorld.TopY; // TopY means "show everything"
+    private bool _lowWalls = true;
     private RayHit? _hover;
     private Vector3 _rayOrigin, _rayDir;
     private string _status = "";
@@ -47,7 +50,8 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         _world = DemoWorld.Create();
-        _sim = new Simulation(_world);
+        _sim = new Simulation(_world) { WeatherArea = (0, 0, DemoWorld.Size - 1, DemoWorld.Size - 1, DemoWorld.TopY + 4) };
+        _sim.Materials.Bounds = (0, 0, DemoWorld.Size - 1, DemoWorld.Size - 1);
         _material = _world.Materials.Id("brick");
 
         AddChild(BuildEnvironment());
@@ -93,6 +97,8 @@ public partial class Main : Node3D
             if (arg.StartsWith("--shot=")) _shotPath = value;
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--edit") _mode = Mode.Edit;
+            else if (arg.StartsWith("--snow=")) _sim.Snowfall = int.Parse(value);
+            else if (arg == "--fullwalls") _lowWalls = false;
             else if (arg.StartsWith("--cut=")) _manualCut = int.Parse(value);
             else if (arg.StartsWith("--yaw=")) _camera.Yaw = float.Parse(value);
             else if (arg.StartsWith("--pitch=")) _camera.Pitch = float.Parse(value);
@@ -157,6 +163,8 @@ public partial class Main : Node3D
                 if (number > 0 && number <= _agentViews.Count) SelectOnly(_agentViews[number - 1]);
                 else if (key.Keycode == Key.G) foreach (var v in _agentViews) v.Selected = true;
                 else if (key.Keycode == Key.Space && Leader is { } leader) _camera.CenterOn(leader.Position);
+                else if (key.Keycode == Key.N && !key.Echo) _sim.Snowfall = _sim.Snowfall == 0 ? SnowfallRate : 0;
+                else if (key.Keycode == Key.V && !key.Echo) _lowWalls = !_lowWalls;
             }
             else
             {
@@ -319,6 +327,7 @@ public partial class Main : Node3D
         {
             using var file = File.OpenRead(ProjectSettings.GlobalizePath(SavePath));
             WorldSerializer.LoadInto(_world, file);
+            _sim.Materials.WakeAll();
             _status = "Loaded";
         }
         catch (FileNotFoundException)
@@ -340,6 +349,7 @@ public partial class Main : Node3D
     private void UpdateCut()
     {
         int cut = _manualCut;
+        int lowWall = int.MaxValue;
         if (_mode == Mode.Play && Leader is { } leader)
         {
             cut = DemoWorld.TopY;
@@ -350,11 +360,13 @@ public partial class Main : Node3D
                 if (_world.GetFace(above, Axis.Y) != MaterialTable.Air || _world.GetSolid(above) != MaterialTable.Air)
                 {
                     cut = y;
+                    // Indoors: lower the walls of the leader's storey so they do not hide the party.
+                    if (_lowWalls) lowWall = c.Y;
                     break;
                 }
             }
         }
-        _view.SetCut(cut >= DemoWorld.TopY ? int.MaxValue : cut);
+        _view.SetCut(cut >= DemoWorld.TopY ? int.MaxValue : cut, lowWall);
     }
 
     private void UpdateHover()
@@ -362,7 +374,7 @@ public partial class Main : Node3D
         var mouse = GetViewport().GetMousePosition();
         _rayOrigin = _camera.ProjectRayOrigin(mouse);
         _rayDir = _camera.ProjectRayNormal(mouse);
-        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.CutY);
+        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.CutY, _view.LowWallY);
 
         _cursor.Visible = false;
         if (_shotPath != null || _hover is not { } hit) return;
@@ -405,8 +417,9 @@ public partial class Main : Node3D
                 party += v.Selected ? $"[{i + 1} {v.Agent.Name}] " : $"{i + 1} {v.Agent.Name}  ";
             }
             _hud.Text =
-                $"PLAY   {party}  {_status}\n" +
+                $"PLAY   {party}  {(_sim.Snowfall > 0 ? "Snowing  " : "")}{_status}\n" +
                 "Click ground: move selected · Click character: select · Shift-click: add/remove · 1–3 select one · G select all · Space centre\n" +
+                "N: snowfall on/off · V: indoor walls low/full\n" +
                 $"{camera}\n" +
                 "Tab: edit mode";
             return;

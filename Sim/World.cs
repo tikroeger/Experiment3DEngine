@@ -15,6 +15,9 @@ public sealed class World
     }
 
     public MaterialTable Materials { get; }
+
+    /// <summary>Raised for every cell whose content was changed through the Set* methods.</summary>
+    public event Action<Int3>? Changed;
     public IReadOnlyDictionary<Int3, Chunk> Chunks => _chunks;
 
     public static Int3 ChunkOf(Int3 p) => new(p.X >> Chunk.Bits, p.Y >> Chunk.Bits, p.Z >> Chunk.Bits);
@@ -73,6 +76,7 @@ public sealed class World
             c.FillAmt[i] = 0;
         }
         MarkDirty(p);
+        Changed?.Invoke(p);
     }
 
     /// <summary>Sets the fill of a cell. Ignored if the cell is a full solid.</summary>
@@ -86,9 +90,11 @@ public sealed class World
             mat = MaterialTable.Air;
             amt = 0;
         }
+        if (c.FillMat[i] == mat && c.FillAmt[i] == amt) return;
         c.FillMat[i] = mat;
         c.FillAmt[i] = amt;
         MarkDirty(p);
+        Changed?.Invoke(p);
     }
 
     /// <summary>Sets or removes (material 0) the thin wall or floor on a cell's low face.</summary>
@@ -96,6 +102,7 @@ public sealed class World
     {
         GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)] = mat;
         MarkDirty(p);
+        Changed?.Invoke(p);
         // A wall's far-end corner post is meshed by the next cell along the wall,
         // so that cell's chunk has to exist and be rebuilt too.
         if (axis == Axis.X) Touch(new Int3(p.X, p.Y, p.Z + 1));

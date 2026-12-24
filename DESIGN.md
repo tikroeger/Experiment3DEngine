@@ -217,7 +217,7 @@ Each milestone ends in something that runs.
 
 1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
 2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
-3. **Materials** — next. Granular and liquid simulation; then gas and temperature.
+3. **Materials** — partly done. Snow and sand fall, pile up and slide; water falls and levels; snowfall; indoor walls drop to knee height around the party. Gas and temperature are still to come.
 4. **Game B prototype** — snowfall, shovelling, energy and money. First real test of whether the foundation is pleasant to build on.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
 6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E.
@@ -238,6 +238,6 @@ Taken on 2026-12-24:
 
 ## 17. Open questions
 
-1. **Occluding walls.** When the party is indoors, the walls nearest the camera hide it. Options: fade those walls, drop them to knee height, or leave it to camera rotation. I propose dropping them to knee height for the leader's storey.
+1. **Occluding walls.** Built as proposed: indoors, all thin walls of the leader's storey drop to knee height (key V switches back to full walls). Open point: whether only the walls facing the camera should drop.
 2. **Characters blocking each other.** At present party members walk through one another and only their destinations are distinct. Real-time games usually allow this for allies; turn-based play will need one character per cell.
 3. **Level content.** With no hand-authoring, levels come from generators or from descriptions turned into data. Which should game B use: a fixed handcrafted-by-script street, or a generated one that differs per playthrough?

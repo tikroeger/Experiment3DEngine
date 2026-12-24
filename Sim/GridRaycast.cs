@@ -21,14 +21,16 @@ public static class GridRaycast
     /// <summary>
     /// Walks the grid along a ray and returns the first thing in the way: a cell
     /// holding a solid or any fill, or a thin wall or floor between two cells.
-    /// Cells at or above <paramref name="cutY"/> are treated as empty (floor cutaway).
+    /// Cells at or above <paramref name="cutY"/> are treated as empty (floor cutaway),
+    /// and thin walls at or above <paramref name="lowWallY"/> are ignored (lowered walls).
     /// </summary>
     public static RayHit? Cast(
         World world,
         double ox, double oy, double oz,
         double dx, double dy, double dz,
         double maxDist,
-        int cutY = int.MaxValue)
+        int cutY = int.MaxValue,
+        int lowWallY = int.MaxValue)
     {
         double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         if (len == 0) return null;
@@ -69,7 +71,7 @@ public static class GridRaycast
             var next = new Int3(x, y, z);
             int step = axis == Axis.X ? stepX : axis == Axis.Y ? stepY : stepZ;
             var owner = step > 0 ? next : cell;
-            if (owner.Y < cutY && world.GetFace(owner, axis) != MaterialTable.Air)
+            if (owner.Y < cutY && (axis == Axis.Y || owner.Y < lowWallY) && world.GetFace(owner, axis) != MaterialTable.Air)
                 return new RayHit(cell, normal, t, true, owner, axis);
         }
     }

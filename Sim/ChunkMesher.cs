@@ -26,6 +26,8 @@ public static class ChunkMesher
     /// <summary>Half the visual thickness of a thin wall, and the full thickness of a thin floor.</summary>
     public const float WallHalf = 0.12f;
     public const float FloorThickness = 0.12f;
+    /// <summary>Height of a wall that has been lowered so it does not hide what is behind it.</summary>
+    public const float LowWallHeight = 0.3f;
 
     private const float CutCapShade = 0.35f;
     /// <summary>Wall tops sit a hair below the cell top so a floor or roof laid on them does not flicker.</summary>
@@ -41,16 +43,17 @@ public static class ChunkMesher
 
     /// <summary>
     /// Builds the visible surfaces of one chunk. Cells at or above <paramref name="cutY"/>
-    /// are left out, and whatever was sliced gets a dark cap.
+    /// are left out, and whatever was sliced gets a dark cap. Thin walls at level
+    /// <paramref name="lowWallY"/> are drawn knee-high and those above it not at all.
     /// </summary>
-    public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue)
+    public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, int lowWallY = int.MaxValue)
     {
         var mesh = new MeshData();
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return mesh;
 
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
         if (baseY >= cutY) return mesh;
-        var ctx = new Context(world, mesh, cutY);
+        var ctx = new Context(world, mesh, cutY, lowWallY);
 
         for (int ly = 0; ly < Chunk.Size; ly++)
         {
@@ -70,6 +73,7 @@ public static class ChunkMesher
                 if (chunk.FaceZ[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.Z, world.Materials[chunk.FaceZ[i]]);
                 if (chunk.FaceY[i] != MaterialTable.Air) ctx.EmitFloor(p, world.Materials[chunk.FaceY[i]]);
                 ctx.EmitPost(p);
+                if (solid == MaterialTable.Air && chunk.FillAmt[i] == 0) ctx.EmitApron(p);
             }
         }
         return mesh;
@@ -82,7 +86,7 @@ public static class ChunkMesher
         return baseH + amt / 255f * (1f - baseH);
     }
 
-    private sealed class Context(World world, MeshData mesh, int cutY)
+    private sealed class Context(World world, MeshData mesh, int cutY, int lowWallY)
     {
         private bool Visible(Int3 p) => p.Y < cutY;
         private bool Occludes(Int3 p) => p.Y < cutY && world.IsFullSolid(p);
@@ -120,6 +124,8 @@ public static class ChunkMesher
         /// <summary>Wall segment between its two corner posts.</summary>
         public void EmitWall(Int3 p, Axis axis, MaterialDef mat)
         {
+            if (p.Y > lowWallY) return;
+            float top = p.Y + (p.Y == lowWallY ? LowWallHeight : 1f);
             float x0, x1, z0, z1;
             int sideA, sideB;
             if (axis == Axis.X)
@@ -132,15 +138,17 @@ public static class ChunkMesher
                 x0 = p.X + WallHalf; x1 = p.X + 1 - WallHalf; z0 = p.Z - WallHalf; z1 = p.Z + WallHalf;
                 sideA = PosZ; sideB = NegZ;
             }
-            BoxFace(sideA, x0, p.Y, z0, x1, p.Y + 1, z1, mat.R, mat.G, mat.B);
-            BoxFace(sideB, x0, p.Y, z0, x1, p.Y + 1, z1, mat.R, mat.G, mat.B);
+            BoxFace(sideA, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            BoxFace(sideB, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
-            var above = p + Int3.Up;
-            bool continues = HasWall(above, axis);
-            if (continues && Visible(above)) return;
-            float k = continues ? CutCapShade : 1f;
-            BoxFace(PosY, x0, p.Y, z0, x1, p.Y + 1 - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
+            bool continues = HasWall(p + Int3.Up, axis);
+            if (continues && WallShownAbove(p)) return;
+            float k = continues || p.Y == lowWallY ? CutCapShade : 1f;
+            BoxFace(PosY, x0, p.Y, z0, x1, top - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
         }
+
+        /// <summary>Is the wall cell above this one drawn, so that this one needs no top?</summary>
+        private bool WallShownAbove(Int3 p) => p.Y + 1 < cutY && p.Y < lowWallY;
 
         /// <summary>Material of the corner post at the low-X, low-Z vertical edge of a cell, or 0.</summary>
         private ushort PostMaterial(Int3 p)
@@ -156,22 +164,23 @@ public static class ChunkMesher
         /// <summary>Square post where walls meet or end; it fills the corner the wall segments leave open.</summary>
         public void EmitPost(Int3 p)
         {
+            if (p.Y > lowWallY) return;
             ushort id = PostMaterial(p);
             if (id == MaterialTable.Air) return;
             var mat = world.Materials[id];
             float x0 = p.X - WallHalf, x1 = p.X + WallHalf, z0 = p.Z - WallHalf, z1 = p.Z + WallHalf;
+            float top = p.Y + (p.Y == lowWallY ? LowWallHeight : 1f);
 
             // A side is hidden where a wall segment runs off in that direction.
-            if (!HasWall(p, Axis.Z)) BoxFace(PosX, x0, p.Y, z0, x1, p.Y + 1, z1, mat.R, mat.G, mat.B);
-            if (!HasWall(new Int3(p.X - 1, p.Y, p.Z), Axis.Z)) BoxFace(NegX, x0, p.Y, z0, x1, p.Y + 1, z1, mat.R, mat.G, mat.B);
-            if (!HasWall(p, Axis.X)) BoxFace(PosZ, x0, p.Y, z0, x1, p.Y + 1, z1, mat.R, mat.G, mat.B);
-            if (!HasWall(new Int3(p.X, p.Y, p.Z - 1), Axis.X)) BoxFace(NegZ, x0, p.Y, z0, x1, p.Y + 1, z1, mat.R, mat.G, mat.B);
+            if (!HasWall(p, Axis.Z)) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (!HasWall(new Int3(p.X - 1, p.Y, p.Z), Axis.Z)) BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (!HasWall(p, Axis.X)) BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (!HasWall(new Int3(p.X, p.Y, p.Z - 1), Axis.X)) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
-            var above = p + Int3.Up;
-            bool continues = PostMaterial(above) != MaterialTable.Air;
-            if (continues && Visible(above)) return;
-            float k = continues ? CutCapShade : 1f;
-            BoxFace(PosY, x0, p.Y, z0, x1, p.Y + 1 - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
+            bool continues = PostMaterial(p + Int3.Up) != MaterialTable.Air;
+            if (continues && WallShownAbove(p)) return;
+            float k = continues || p.Y == lowWallY ? CutCapShade : 1f;
+            BoxFace(PosY, x0, p.Y, z0, x1, top - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
         }
 
         /// <summary>Thin floor hanging just below the bottom plane of the cell, so its top is level with y.</summary>
@@ -200,16 +209,29 @@ public static class ChunkMesher
             var mat = world.Materials[fillMat];
             float r = mat.R, g = mat.G, b = mat.B;
             float bottom = p.Y + (onSlab ? 0.5f : 0f);
+            var above = p + Int3.Up;
+            byte aboveAmt = FillOf(above, fillMat);
 
-            if (FillOf(p + Int3.Up, fillMat) > 0)
+            if (aboveAmt > 0)
             {
-                // Buried part of a column: plain vertical sides where it is exposed.
-                foreach (int f in SideFaces)
+                // Buried part of a column: vertical sides where the column stands free.
+                // Directly under the surface they stop at the surface's edge, so they
+                // never poke through the slope.
+                bool underSurface = FillOf(above + Int3.Up, fillMat) == 0;
+                float top = p.Y + 1;
+                float t00 = top, t01 = top, t11 = top, t10 = top;
+                if (underSurface)
                 {
-                    var n = p + Dirs[f];
-                    if (Occludes(n) || FillOf(n, fillMat) == 255) continue;
-                    BoxFace(f, p.X, bottom, p.Z, p.X + 1, p.Y + 1, p.Z + 1, r, g, b);
+                    float aboveOwn = above.Y + FillTop(aboveAmt, IsSlab(above));
+                    t00 = Math.Clamp(CornerHeight(above, 0, 0, fillMat, aboveOwn), bottom, top);
+                    t01 = Math.Clamp(CornerHeight(above, 0, 1, fillMat, aboveOwn), bottom, top);
+                    t11 = Math.Clamp(CornerHeight(above, 1, 1, fillMat, aboveOwn), bottom, top);
+                    t10 = Math.Clamp(CornerHeight(above, 1, 0, fillMat, aboveOwn), bottom, top);
                 }
+                Side(p, PosX, fillMat, bottom, p.X + 1, p.Z + 1, t11, p.X + 1, p.Z, t10, r, g, b, buried: true);
+                Side(p, NegX, fillMat, bottom, p.X, p.Z, t00, p.X, p.Z + 1, t01, r, g, b, buried: true);
+                Side(p, PosZ, fillMat, bottom, p.X, p.Z + 1, t01, p.X + 1, p.Z + 1, t11, r, g, b, buried: true);
+                Side(p, NegZ, fillMat, bottom, p.X + 1, p.Z, t10, p.X, p.Z, t00, r, g, b, buried: true);
                 return;
             }
 
@@ -220,30 +242,108 @@ public static class ChunkMesher
             float h01 = CornerHeight(p, 0, 1, fillMat, own);
             float h11 = CornerHeight(p, 1, 1, fillMat, own);
             float h10 = CornerHeight(p, 1, 0, fillMat, own);
+            Fan(p, h00, h01, h11, h10, r, g, b);
+
+            // Sides close the gap down to the base where no neighbouring surface joins.
+            Side(p, PosX, fillMat, bottom, p.X + 1, p.Z + 1, h11, p.X + 1, p.Z, h10, r, g, b, buried: false);
+            Side(p, NegX, fillMat, bottom, p.X, p.Z, h00, p.X, p.Z + 1, h01, r, g, b, buried: false);
+            Side(p, PosZ, fillMat, bottom, p.X, p.Z + 1, h01, p.X + 1, p.Z + 1, h11, r, g, b, buried: false);
+            Side(p, NegZ, fillMat, bottom, p.X + 1, p.Z, h10, p.X, p.Z, h00, r, g, b, buried: false);
+        }
+
+        /// <summary>
+        /// For an empty cell next to fill: the thin edge of the neighbouring surface,
+        /// tapering to nothing across this cell. This is what keeps the outline of a
+        /// snow field from following the cell borders.
+        /// </summary>
+        public void EmitApron(Int3 p)
+        {
+            if (!CanCarryApron(p)) return;
+            ushort first = 0, second = 0;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dz == 0) continue;
+                var n = new Int3(p.X + dx, p.Y, p.Z + dz);
+                if (!Visible(n)) continue;
+                var (m, amt) = world.GetFill(n);
+                if (amt == 0 || m == first || m == second) continue;
+                if (first == 0) first = m; else if (second == 0) second = m;
+            }
+            if (first != 0) Apron(p, first);
+            if (second != 0) Apron(p, second);
+        }
+
+        private void Apron(Int3 p, ushort fillMat)
+        {
+            var mat = world.Materials[fillMat];
+            float ground = p.Y;
+            float h00 = CornerHeight(p, 0, 0, fillMat, ground);
+            float h01 = CornerHeight(p, 0, 1, fillMat, ground);
+            float h11 = CornerHeight(p, 1, 1, fillMat, ground);
+            float h10 = CornerHeight(p, 1, 0, fillMat, ground);
+            float r = mat.R, g = mat.G, b = mat.B;
+            float flat = ground + 0.002f;
+            float x0 = p.X, x1 = p.X + 1, z0 = p.Z, z1 = p.Z + 1;
+
+            // Two triangles, split so that a single raised corner gives a diagonal edge:
+            // the outline of the surface then cuts across cells instead of following them.
+            if (MathF.Abs(h00 - h11) > MathF.Abs(h01 - h10))
+            {
+                if (h00 > flat || h01 > flat || h10 > flat) Triangle(x0, h00, z0, x0, h01, z1, x1, h10, z0, r, g, b);
+                if (h01 > flat || h11 > flat || h10 > flat) Triangle(x0, h01, z1, x1, h11, z1, x1, h10, z0, r, g, b);
+            }
+            else
+            {
+                if (h00 > flat || h01 > flat || h11 > flat) Triangle(x0, h00, z0, x0, h01, z1, x1, h11, z1, r, g, b);
+                if (h00 > flat || h11 > flat || h10 > flat) Triangle(x0, h00, z0, x1, h11, z1, x1, h10, z0, r, g, b);
+            }
+        }
+
+        /// <summary>An empty cell with ground under it, onto which a neighbouring surface can taper out.</summary>
+        private bool CanCarryApron(Int3 p)
+        {
+            if (!Visible(p) || world.GetSolid(p) != MaterialTable.Air || world.GetFill(p).Amt > 0) return false;
+            if (world.GetFace(p, Axis.Y) != MaterialTable.Air) return true;
+            var below = p + Int3.Down;
+            return world.IsFullSolid(below) || world.GetFill(below).Amt == 255;
+        }
+
+        /// <summary>Four triangles around the cell centre.</summary>
+        private void Fan(Int3 p, float h00, float h01, float h11, float h10, float r, float g, float b)
+        {
             float centre = (h00 + h01 + h11 + h10) / 4f;
             float cx = p.X + 0.5f, cz = p.Z + 0.5f;
-
             Triangle(cx, centre, cz, p.X, h00, p.Z, p.X, h01, p.Z + 1, r, g, b);
             Triangle(cx, centre, cz, p.X, h01, p.Z + 1, p.X + 1, h11, p.Z + 1, r, g, b);
             Triangle(cx, centre, cz, p.X + 1, h11, p.Z + 1, p.X + 1, h10, p.Z, r, g, b);
             Triangle(cx, centre, cz, p.X + 1, h10, p.Z, p.X, h00, p.Z, r, g, b);
-
-            // Skirts close the gap down to the base where no neighbouring surface continues.
-            Skirt(p, PosX, fillMat, bottom, p.X + 1, p.Z + 1, h11, p.X + 1, p.Z, h10, r, g, b);
-            Skirt(p, NegX, fillMat, bottom, p.X, p.Z, h00, p.X, p.Z + 1, h01, r, g, b);
-            Skirt(p, PosZ, fillMat, bottom, p.X, p.Z + 1, h01, p.X + 1, p.Z + 1, h11, r, g, b);
-            Skirt(p, NegZ, fillMat, bottom, p.X + 1, p.Z, h10, p.X, p.Z, h00, r, g, b);
         }
 
-        private void Skirt(Int3 p, int face, ushort fillMat, float bottom,
-            float ax, float az, float ah, float bx, float bz, float bh, float r, float g, float b)
+        /// <summary>
+        /// Vertical side of a fill cell from its base up to the given heights at the two
+        /// ends of the edge, drawn only where the neighbouring column does not continue the surface.
+        /// </summary>
+        private void Side(Int3 p, int face, ushort fillMat, float bottom,
+            float ax, float az, float ah, float bx, float bz, float bh, float r, float g, float b, bool buried)
         {
             var n = p + Dirs[face];
-            if (Occludes(n) || world.WallBetween(p, n)) return;
-            if (FillOf(n, fillMat) > 0 || FillOf(n + Int3.Up, fillMat) > 0) return;
+            if (Occludes(n)) return;
+            if (!world.WallBetween(p, n))
+            {
+                if (FillOf(n, fillMat) > 0) return;
+                if (!buried)
+                {
+                    // The surface carries on over the neighbour if it has fill one level up
+                    // or down, or bare ground the surface can taper onto.
+                    var nDown = n + Int3.Down;
+                    if (FillOf(n + Int3.Up, fillMat) > 0 || FillOf(nDown, fillMat) > 0) return;
+                    if (CanCarryApron(n) || CanCarryApron(nDown)) return;
+                }
+            }
             if (ah - bottom < 0.01f && bh - bottom < 0.01f) return;
             var d = Dirs[face];
-            Quad(ax, bottom, az, bx, bottom, bz, bx, bh, bz, ax, ah, az, d.X, d.Y, d.Z, r, g, b);
+            Quad(ax, bottom, az, bx, bottom, bz, bx, Math.Max(bh, bottom), bz, ax, Math.Max(ah, bottom), az, d.X, d.Y, d.Z, r, g, b);
         }
 
         /// <summary>

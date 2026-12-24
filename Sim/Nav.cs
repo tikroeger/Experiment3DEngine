@@ -25,13 +25,16 @@ public static class Nav
     /// <summary>Nothing in the cell that a body cannot pass through.</summary>
     private static bool BodyFits(World w, Int3 c) => w.GetSolid(c) == MaterialTable.Air && !HasFloorFace(w, c);
 
-    /// <summary>Can a character stand with its feet in this cell?</summary>
-    public static bool IsStandable(World w, Int3 c)
+    /// <summary>
+    /// Can a character stand with its feet in this cell? With <paramref name="ignoreFill"/>
+    /// the depth of snow or water is not considered, only the structure.
+    /// </summary>
+    public static bool IsStandable(World w, Int3 c, bool ignoreFill = false)
     {
         if (w.IsFullSolid(c)) return false;
 
         var (fillMat, fillAmt) = w.GetFill(c);
-        if (fillAmt > 0)
+        if (fillAmt > 0 && !ignoreFill)
         {
             bool liquid = w.Materials[fillMat].Kind == MaterialKind.Liquid;
             if (fillAmt > (liquid ? MaxWadeLiquid : MaxWadeGranular)) return false;
@@ -62,7 +65,8 @@ public static class Nav
     {
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
         if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0)) return false;
-        if (!IsStandable(w, a) || !IsStandable(w, b)) return false;
+        // The cell being left may have filled up since it was entered; one can still wade out of it.
+        if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b)) return false;
         if (Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
 
         if (dx != 0 && dz != 0)
@@ -113,7 +117,7 @@ public static class Nav
     /// </summary>
     public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000)
     {
-        if (!IsStandable(w, start) || !IsStandable(w, goal)) return null;
+        if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal)) return null;
         if (start == goal) return new List<Int3> { start };
 
         var open = new PriorityQueue<Int3, float>();

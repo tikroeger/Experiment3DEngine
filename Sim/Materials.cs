@@ -16,7 +16,12 @@ public sealed record MaterialDef(
     float R,
     float G,
     float B,
-    bool Destructible = true);
+    bool Destructible = true,
+    /// <summary>
+    /// Granular only: the height difference, in 1/255 m per metre of distance, that a
+    /// pile can hold before it slides. Higher means steeper piles.
+    /// </summary>
+    byte Repose = 128);
 
 /// <summary>Material registry. Id 0 is always "air" (nothing).</summary>
 public sealed class MaterialTable
@@ -55,8 +60,8 @@ public sealed class MaterialTable
         t.Add(new("wood", MaterialKind.Solid, 0.62f, 0.44f, 0.27f));
         t.Add(new("brick", MaterialKind.Solid, 0.66f, 0.33f, 0.27f));
         t.Add(new("roof", MaterialKind.Solid, 0.30f, 0.32f, 0.40f));
-        t.Add(new("snow", MaterialKind.Granular, 0.94f, 0.96f, 1.00f));
-        t.Add(new("sand", MaterialKind.Granular, 0.86f, 0.76f, 0.50f));
+        t.Add(new("snow", MaterialKind.Granular, 0.94f, 0.96f, 1.00f, Repose: 170));
+        t.Add(new("sand", MaterialKind.Granular, 0.86f, 0.76f, 0.50f, Repose: 110));
         t.Add(new("water", MaterialKind.Liquid, 0.22f, 0.46f, 0.80f));
         return t;
     }
