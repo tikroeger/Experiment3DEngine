@@ -7,7 +7,7 @@ using Sim;
 /// of any size. The box grows with the zoom: panning and orbiting move past the specks as past
 /// real ones, while zooming leaves them where they are on screen.
 /// </summary>
-public partial class Weather : MultiMeshInstance3D
+public partial class WeatherView : MultiMeshInstance3D
 {
     private const float ReferenceZoom = 30f;
     /// <summary>Edge lengths of the box, in screen heights. Wide enough to fill the screen at every camera angle.</summary>
@@ -71,11 +71,11 @@ public partial class Weather : MultiMeshInstance3D
     private Vector3 _offset;
     private Vector3? _lastFocus;
 
-    public Weather() { } // for Godot
+    public WeatherView() { } // for Godot
 
-    public Weather(WeatherLook look)
+    public WeatherView(WeatherLook look)
     {
-        Name = "Weather";
+        Name = "WeatherView";
         _look = look;
         _material.Shader = new Shader { Code = SpeckShader };
         _material.SetShaderParameter("colour", look.Color);

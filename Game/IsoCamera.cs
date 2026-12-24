@@ -151,7 +151,7 @@ public partial class IsoCamera : Camera3D
         float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
         foreach (var node in GetTree().Root.FindChildren("*", nameof(GeometryInstance3D), true, false))
         {
-            if (node is Weather or GpuParticles3D) continue; // fills the view, not part of the scene
+            if (node is WeatherView or GpuParticles3D) continue; // fills the view, not part of the scene
             var visual = (GeometryInstance3D)node;
             var box = visual.GlobalTransform * visual.GetAabb();
             bottom = Mathf.Min(bottom, box.Position.Y);

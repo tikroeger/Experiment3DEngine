@@ -25,7 +25,7 @@ public partial class LookRig : Node3D
     private readonly Godot.Environment _environment = new();
     private readonly ShaderMaterial _background = new();
     private readonly DirectionalLight3D _sun = new() { Name = "Sun" };
-    private Weather? _weather;
+    private WeatherView? _weather;
     private Look _look = Look.Neutral;
     private WallCut _indoors = WallCut.None;
 
@@ -119,7 +119,7 @@ public partial class LookRig : Node3D
         _weather = null;
         if (look.Weather is { } weather)
         {
-            _weather = new Weather(weather);
+            _weather = new WeatherView(weather);
             _weather.SetIndoors(_indoors);
             AddChild(_weather);
         }
