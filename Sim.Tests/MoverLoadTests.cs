@@ -110,6 +110,21 @@ public class MoverLoadTests
         Assert.Equal(told.Skip(1), later);
         Assert.DoesNotContain(sim.World.CollectState(), block => block.Key == "simulation.endedjobs");
 
+        // Damaged anywhere, the block is refused or can be played on.
+        var blocks = Load(file!).World.CollectState();
+        byte[] good = blocks.Single(block => block.Key == "simulation.endedjobs").Bytes;
+        int refused = 0;
+        for (int i = 0; i <= good.Length; i++)
+            foreach (int value in new[] { 0, 1, 2, 127, 128, 255, -1 })
+            {
+                byte[] bytes = value < 0 || i == good.Length ? good[..Math.Max(0, i - 1)] : (byte[])good.Clone();
+                if (bytes.Length == good.Length) bytes[i] = (byte)value;
+                byte[] damaged = OldFormats.Write(sim.World, 5, blocks.Select(block => block.Key == "simulation.endedjobs" ? (block.Key, block.Version, bytes) : block).ToArray());
+                try { Run(Load(damaged), 3); }
+                catch (InvalidDataException) { refused++; }
+            }
+        Assert.True(refused > good.Length);
+
         // One who leaves before that takes the news along.
         again = Load(file!);
         later.Clear();

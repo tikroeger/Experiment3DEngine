@@ -452,4 +452,33 @@ public class MoverRuleTests
         if (crate != null) Assert.Equal(new Int3(7, 1, 4), crate.Cell);
         Assert.True(w.IsFullSolid(new(8, 1, 4)));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMoverOfHalfBlocksLeavesNobodyWithTheirFeetInIt(bool carries)
+    {
+        int stepping = 0;
+        for (int phase = 0; phase < 40; phase += 3)
+        {
+            var sim = new Simulation(Floor());
+            ushort wood = sim.World.Materials.Id("wood");
+            var body = new MoverBody(from z in Enumerable.Range(0, 2) from x in Enumerable.Range(0, 3) select new MoverCell(new(x, 0, z), wood, CellShape.Slab));
+            var m = sim.Movers.Add(new MoverSpec("m", body, new MoverPoint[] { new(new(8, 1, 5), "a"), new(new(16, 1, 5), "b") }) { Carries = carries, OnAgent = MoverRule.Push, Speed = 1500 })!;
+            var a = sim.Spawn("a", new(6, 1, 5));
+            Assert.True(sim.OrderMove(a, new(9, 1, 5)));
+            Until(sim, () => a.X > 7.2);
+            Run(sim, phase);
+            sim.Movers.GoTo(m, "b");
+            for (int k = 0; k < 600 && !(m.InGrid && m.CurrentStop == "b"); k++)
+            {
+                bool walking = a.Path != null;
+                sim.Step();
+                if (walking && a.Path != null) stepping++;
+                if (walking) Assert.True(m.InGrid || a.Path == null, $"left at phase {phase} while they were stepping");
+            }
+            Assert.Equal("b", m.CurrentStop);
+        }
+        Assert.True(stepping > 0);
+    }
 }

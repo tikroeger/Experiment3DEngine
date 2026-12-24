@@ -29,7 +29,7 @@ public sealed partial class MoverSim
             if (m.Wait > 0) { m.Wait--; return; }
             if (!m.Running || !ChooseNext(m)) return;
             if (m.Retry > 0) { m.Retry--; return; }
-            if (m.Spec.Carries && AnyoneStepping(m))
+            if (AnyoneStepping(m)) // also if it carries nobody: a half block would leave with their feet in it
             {
                 if (m.Hold < m.Spec.MaxHoldTicks) m.Hold++;
                 else CutShort(m);
@@ -244,7 +244,7 @@ public sealed partial class MoverSim
             if (!onto) continue; // stepping off: this step frees the deck, let it walk on
             var goal = a.Goal;
             _sim.CutToStep(a);
-            if (goal is { } g && a.Work == null && !_sim.TakesTurnsNow(a) && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
+            if (m.Spec.Carries && goal is { } g && a.Work == null && !_sim.TakesTurnsNow(a) && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
         }
     }
 

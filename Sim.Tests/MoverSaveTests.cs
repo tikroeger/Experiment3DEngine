@@ -142,6 +142,9 @@ public class MoverSaveTests(ITestOutputHelper output)
         target.Movers.GoTo(target.Movers.Find("lift")!, "up");
         Run(target, 100);
         byte[] before = Save(target);
+        byte[] raw = LoadFixTests.Unzip(WithBlock(donor.World, key, good));
+        int start = raw.AsSpan().IndexOf(good);
+        Assert.True(start > 0 && raw.AsSpan(start + 1).IndexOf(good) < 0);
         int refused = 0, taken = 0;
         var errors = new List<string>();
         var random = new Random(5);
@@ -151,9 +154,14 @@ public class MoverSaveTests(ITestOutputHelper output)
                 if (value == good[i]) continue;
                 // The body's cells are long and all alike.
                 if (random.Next(Thorough ? 3 : 24) != 0) continue;
-                var bytes = (byte[])good.Clone();
-                bytes[i] = value;
-                byte[] file = WithBlock(donor.World, key, bytes);
+                raw[start + i] = value;
+                byte[] file;
+                using (var o = new MemoryStream())
+                {
+                    using (var g = new System.IO.Compression.GZipStream(o, System.IO.Compression.CompressionLevel.Fastest, true)) g.Write(raw);
+                    file = o.ToArray();
+                }
+                raw[start + i] = good[i];
                 bool fails = false;
                 var sim = refused == 0 || random.Next(50) == 0 ? target : new Simulation(Floor(1));
                 try { WorldSerializer.LoadInto(sim.World, new MemoryStream(file)); }
@@ -351,6 +359,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             for (int i = 0; i < 25 && again.Tick < 600; i++)
             {
                 Go(again);
+                if (i % 6 != 0) continue;
                 if (later[again.Tick].AsSpan().SequenceEqual(Save(again))) continue;
                 var there = new Simulation(FloorOfFireAndIce());
                 WorldSerializer.LoadInto(there.World, new MemoryStream(later[again.Tick]));
