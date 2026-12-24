@@ -6,12 +6,13 @@ namespace Sim.Ai;
 /// </summary>
 public sealed class Expectation
 {
-    internal Expectation(string name, Int3 cell, Func<bool> asExpected, double strength)
+    internal Expectation(string name, Int3 cell, Func<bool> asExpected, double strength, bool inDark)
     {
         Name = name;
         Cell = cell;
         AsExpected = asExpected;
         Strength = strength;
+        InDark = inDark;
     }
 
     /// <summary>Tells this expectation from the NPC's others, and finds its saved state again after loading.</summary>
@@ -22,6 +23,8 @@ public sealed class Expectation
     public Func<bool> AsExpected { get; }
     /// <summary>How conspicuous a difference is, 0 to 1, as for <see cref="NpcDirector.RaiseStimulus"/>.</summary>
     public double Strength { get; }
+    /// <summary>The difference shows however dark it is there: a lamp that is out, a room without light.</summary>
+    public bool InDark { get; }
     /// <summary>
     /// The NPC has seen that it is not as expected, and has not seen it put right since. With
     /// <see cref="NpcArchetype.Tells"/>: it knows so, by its own eyes or because it was told.
@@ -165,7 +168,10 @@ public sealed partial class NpcBrain
     /// How noticeable a place is to this NPC right now, 0 to 1: inside its view wedge and range
     /// (or very near), with a clear line to the cell, scaled by distance and by the light there.
     /// </summary>
-    public double NoticeabilityOf(Int3 cell)
+    public double NoticeabilityOf(Int3 cell) => NoticeabilityOf(cell, inDark: false);
+
+    /// <param name="inDark">Whether the place shows however dark it is: as if it lay in full light.</param>
+    private double NoticeabilityOf(Int3 cell, bool inDark)
     {
         var cfg = Senses;
         var eye = Perception.EyePosition(Agent);
@@ -176,15 +182,15 @@ public sealed partial class NpcBrain
         bool near = d2 <= cfg.ProximityRange * cfg.ProximityRange;
         if (!Perception.InViewCone(eye, Agent.Facing, near ? 2 * Math.PI : cfg.FovRadians, cfg.ViewRange, point)) return 0;
         if (!Perception.CanSeeCell(World, eye, cell)) return 0;
-        byte light = Director.Light?.LightAt(cell) ?? 255;
+        byte light = inDark ? (byte)255 : Director.Light?.LightAt(cell) ?? 255;
         if (light < cfg.MinLight && !near) return 0;
         return Perception.Noticeability(Math.Sqrt(d2), cfg.ViewRange, light, cfg.DarkNoticeability);
     }
 
     /// <summary>Does something of the given conspicuousness (0 to 1) at a cell catch this NPC's eye?</summary>
-    internal bool Sees(Int3 cell, double strength)
+    internal bool Sees(Int3 cell, double strength, bool inDark = false)
     {
-        double n = NoticeabilityOf(cell);
+        double n = NoticeabilityOf(cell, inDark);
         return n > 0 && Math.Min(strength, 1) * n >= Senses.StimulusThreshold;
     }
 
@@ -209,12 +215,16 @@ public sealed partial class NpcBrain
     /// expectation stated during a look (by a handler of <see cref="NpcDirector.ExpectationBroken"/>,
     /// say) is first checked at the next look.
     /// </summary>
-    public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1)
+    /// <param name="inDark">
+    /// The difference shows however dark the place is, from as far as in full light: a lamp
+    /// that is out, a window without a light behind it. For how light a place is, see <see cref="ExpectLight"/>.
+    /// </param>
+    public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1, bool inDark = false)
     {
         Numbers.Name(name, nameof(name));
         ArgumentNullException.ThrowIfNull(asExpected);
         if (double.IsNaN(strength)) throw new ArgumentOutOfRangeException(nameof(strength), strength, "Must be a number");
-        var expectation = new Expectation(name, cell, asExpected, strength) { Known = KnownOf(name) };
+        var expectation = new Expectation(name, cell, asExpected, strength, inDark) { Known = KnownOf(name) };
         for (int i = 0; i < _expectations.Count; i++)
         {
             if (_expectations[i].Name != name) continue;
@@ -224,6 +234,22 @@ public sealed partial class NpcBrain
         _expectations.Add(expectation);
         return expectation;
     }
+
+    /// <summary>The light level a lit room is expected to have at least (<see cref="ExpectLight"/>), of 255.</summary>
+    public const byte LitLevel = 64;
+
+    /// <summary>
+    /// Tells the NPC that a place should be lit: an <see cref="Expect"/> like any other (found
+    /// once, told to the team, stated again after loading) that is broken while the light at <paramref name="cell"/>
+    /// is below <paramref name="atLeast"/>. That it is dark there is seen from as far as anything in full light, given a clear line.
+    ///
+    /// What counts is how light the place is of itself: lights that somebody carries do not
+    /// (<see cref="LightMap.FixedLightAt"/>), or a guard's own lantern would hide from it that the lamps are
+    /// out. Take an open cell under the lamp or in the middle of the room; inside a solid one it is always dark.
+    /// Without a light map (<see cref="NpcDirector.Light"/>) every place is lit.
+    /// </summary>
+    public Expectation ExpectLight(string name, Int3 cell, byte atLeast = LitLevel, double strength = 1) =>
+        Expect(name, cell, () => (Director.Light?.FixedLightAt(cell) ?? 255) >= atLeast, strength, inDark: true);
 
     /// <summary>Drops an expectation. Returns false if there was none of that name.</summary>
     public bool StopExpecting(string name)
@@ -241,7 +267,7 @@ public sealed partial class NpcBrain
         for (int i = 0; i < count && i < _expectations.Count; i++)
         {
             var e = _expectations[i];
-            if (!Sees(e.Cell, e.Strength)) continue;
+            if (!Sees(e.Cell, e.Strength, e.InDark)) continue;
             bool asExpected = e.AsExpected();
             if (Removed || _epoch != epoch) return; // the game's function reset or removed the brain
             var known = e.Known;
