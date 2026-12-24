@@ -166,6 +166,8 @@ Performance approach:
 
 - Only cells that changed recently, and their neighbours, are processed. Settled regions cost nothing.
 - Amounts are integers, so the result is exact and deterministic and mass is conserved.
+- Heat and gas keep their work list as bits, 16 cells along X to a row, in the chunks themselves, and work through it row by row in the order Y, Z, X. What does not change within a step (walls, floors, doors, cells full to the brim, the sky above) is worked out for a whole row at once; chunks know their neighbours, so no cell has to be looked up. The cells themselves are still changed one after the other in that order, because each sees what the one before it left. The order is part of the rules: a save plays on the same only if it is kept, and `AirPassTests` holds it to the bit.
+- `Sim.Bench air` measures heat and gas alone, case by case, with a checksum of what came out. A change that is only meant to be faster must leave the checksums as they are.
 
 ### Weather
 
