@@ -371,3 +371,46 @@ A *system* is anything added with `Simulation.AddSystem(name, phase, order, run)
 Each system is told the tick and whether **simulated time advances** in it. In real time it always does. In turn-based mode it does only while somebody acts, so a system that counts time counts only those ticks, and the time a player spends thinking changes nothing.
 
 **Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are level data and are not written into saves yet.
+
+## 19. Rules toolkit
+
+`Sim/Rules/` holds the bookkeeping every game would otherwise write for itself: numbers with modifiers, timed conditions, and chance. It knows no game. A game makes one `RulesKit` and describes its own rules as data on it.
+
+**Wiring.** `new RulesKit(simulation, seed)` adds the kit as a system (section 18) in `AfterAgents` with order 50, so that it has run before scenario logic at 100, and attaches one state block, `"rules"`, to the world. It counts only ticks in which simulated time advances. `Simulation.cs` is not touched. A game with a clock of its own (the snow game counts game minutes) makes the kit with just the world and calls `Advance(ticks)`. Within a tick, effects go first (pulses, then expiries, in the order the effects were applied), then pool rates (in the order the stats were defined).
+
+**Numbers.** Everything is a whole number of thousandths (`Fixed.One` = 1000 = one point = the factor 1). No floating point, so results and saves are identical everywhere. Products round down. A game that wants plain whole numbers can simply use them; only factors (`Multiply`, `Increase`) and rates per second assume thousandths.
+
+**Owners.** A `RuleOwner` is a kind and an id: the game itself, an agent, an entity (once entities exist), or a custom number.
+
+**Stats** (`kit.Stats`) are named numbers on an owner.
+
+- An *attribute* (`Define`) has a base and a `Value`. Skills, speeds and **costs** are attributes: "scoop cost" is a stat that actions read and `TrySpend(pool, cost)` pays, so a condition that makes work dearer is a modifier on the cost.
+- A *pool* (`DefinePool`) has in addition a `Current` content between a floor and its `Value`, which is its capacity, and a rate per second. Energy, health, heat, money and an alert meter are pools.
+- **Modifiers** have a source name and are applied in a fixed order, whatever order they were added in: (1) `Set` replaces the base, the highest priority counting and the newest among equals; (2) every `Add` is summed; (3) every `Increase` is summed and applied once (+50 % and +20 % is ×1.7); (4) each `Multiply` in turn, oldest first (×0.5 and ×0.5 is ×0.25); (5) `AtMost`, then `AtLeast`; (6) the stat's own hard minimum and maximum. A pool's rate is worked out the same way from its base rate.
+- **Rates that are switched, not stacked.** Two conditions that each restore a pool at their own speed (resting, catching breath) each `Set` the rate with a priority. Only one `Set` counts, so they never add up; the better one wins while both apply. Things meant to stack use `Add`.
+- **When a capacity changes**, the pool's own rule says what happens to the content: `Keep` (default; it stays, and is cut only if it no longer fits), `Shift` (it moves by as much as the capacity did) or `Scale` (it keeps its share).
+- Rates are paid out once per tick with the remainder carried, so 1 point a second is exactly 60 points a minute. Nothing builds up against a limit.
+- Events: `Changed`, `ValueChanged`, `Depleted` (came down to the floor), `Restored` (left it again), `Filled` (rose to capacity), `ThresholdCrossed` (level, rising or falling; rising means reaching the level). `Explain(stat)` lists base and modifiers with the running result, for a UI.
+
+**Effects** (`kit.Effects`) are named, timed conditions on an owner, defined as data (`EffectDef`): a duration, a stacking rule (`Refresh`, `Stack` up to a maximum, `Ignore`), modifiers on the owner's stats for as long as it lasts, and optionally a period at which it pulses and changes a pool (damage or healing over time, per stack). `ApplyModifier` is the short form for one modifier with a duration.
+
+- A duration in **seconds** runs on the rules clock: every tick in real time; in turn-based mode only ticks during which somebody acts, so thinking time never burns an effect down. (The one second the world settles between rounds is not counted.)
+- A duration in **turns** counts the owner's turns: an agent's effect when that agent's turn ends, anything else's when a round ends. "Two turns" applied during a turn lasts through the end of that turn and the next. In real time there are no turns, so `TurnTicks` ticks (120, two seconds, by default) stand for one.
+- On a tick or turn where both fall due, the pulse comes before the expiry.
+- Events: `Applied` (new, refreshed, stacked), `Expired` (timed out, removed), `Ticked`.
+
+**Chance** (`kit.Chance`).
+
+- **Streams.** `Stream("loot")` is a random source of its own, started from the kit's seed and its name, so a roll added in one system never shifts another. Unbiased bounded numbers, ranges, a chance of n in m, shuffling.
+- **Dice.** `Dice.Parse("2d6+3")`, `d20`, `4d6kh3`, `1d8-1d4+2`; a roll lists every die and which were dropped.
+- **Weighted tables** (`WeightedTable<T>`) are game data and not saved.
+- **Decks and bags** (`CreateDeck`) hold *pieces*: an id, a kind, a value and named whole-number properties, with no meaning attached. Three piles: draw, held, discard. Drawing is without replacement, from the top (a deck) or at random (a bag); pieces can be added, removed, discarded, returned on top, at the bottom or at random, and the discards shuffled back in, by hand or automatically when the draw pile runs out. `Peek(n)` shows what comes next; in a bag that decides it.
+- **Checks.** `kit.Check(owner, "skill").Against(difficulty).With("source", amount).Draw(bag).Resolve()` adds skill, modifiers and a drawn piece's value (or a dice roll) and compares with the difficulty. The result holds the whole working: how the skill's value came about, each modifier and its source, the piece or dice, total and margin. A piece with the property `"check"` decides alone (above 0 passes, below 0 fails). The drawn piece stays held; discarding or returning it is the game's decision.
+
+**Saving.** One block holds everything: clock, seed, stats with thresholds and modifiers, effect definitions and effects in place, every stream's state, every deck pile in order. Definitions are saved by value, so the block needs no catalog and is checked completely before anything is touched: counts against the block's size, enum values, ranges, ids, names, that every pool's content fits, and that every modifier of an effect matches an effect in place. A damaged block fails the load and changes nothing; committing cannot fail. After a load, stats, streams and decks a game already holds stay valid where the save has the same owner and name (others are marked as gone); effect instances and pieces are new objects. A game defines its effects at every start; defining the same definition again is accepted, a changed one needs `Redefine`, which updates effects in place.
+
+**Tested** (`Sim.Tests/Rules*Tests.cs`): the order of application under every order of adding; exact rates; N steps, save, load, M steps equal to N + M byte for byte, saved mid-effect and mid-deck; every truncation and every flipped byte of a block; stream independence. Without touching the games: the snow game's energy per scoop, thermos, wet snow, boots and two ways of resting; a heist alert meter with thresholds, decay and lockdown; an investigation skill test with a token bag and a two-turn penalty.
+
+**Cost:** 10 000 pools that all change every tick, a fifth of them modified, plus 500 pulsing effects: about 0.5 ms per tick in a debug build, 0.3 ms in release, without allocating. Pools at rest and attributes cost a comparison each.
+
+Not yet: stats on entities beyond the id (there are no entities), removing an owner's stats and effects when an agent is removed (a game calls `RemoveOwner`), a duration in turns for an agent id that takes no turns (it waits for ever in turn-based mode), effects that react during somebody else's turn, and turn-based mode itself surviving a save (the simulation does not save its mode).

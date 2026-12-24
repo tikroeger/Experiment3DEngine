@@ -3,7 +3,7 @@ namespace Sim.Rules;
 /// <summary>What kind of thing a stat, an effect or a modifier belongs to.</summary>
 public enum OwnerKind : byte
 {
-    /// <summary>The game as a whole: money, an alert meter, the doom clock.</summary>
+    /// <summary>The game as a whole: money, an alarm level, a countdown.</summary>
     Game,
     /// <summary>An <see cref="Sim.Agent"/>, by its id.</summary>
     Agent,
