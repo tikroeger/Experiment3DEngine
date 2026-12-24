@@ -42,6 +42,41 @@ public partial class EntityView : Node3D
         public Transform3D Place, FlyFrom;
         public float Fly = 1;
         public EntityPlacement Placement;
+        /// <summary>How far it is from its cells at the moment, and what it is on there, see <see cref="Displace"/>.</summary>
+        public Vector3 Shift;
+        public World? On;
+        public bool Shifted;
+    }
+
+    /// <summary>Something that is not to be drawn in its cells but a little away from them.</summary>
+    /// <param name="On">What it stands on or hangs on, at the same cells, if that is not in the world itself: the body of a lift on its way.</param>
+    public readonly record struct Displaced(int Id, Vector3 Shift, World? On);
+
+    private readonly List<Shown> _shifted = new();
+    /// <summary>What the thing being looked at stands or hangs on.</summary>
+    private World _ground = null!;
+
+    /// <summary>All things that are somewhere else than in their cells now, for this frame; <see cref="MoverView"/> says so in each.</summary>
+    public void Displace(List<Displaced> things)
+    {
+        if (things.Count == 0 && _shifted.Count == 0) return;
+        foreach (var s in _shifted) s.Shifted = false;
+        int before = _shifted.Count;
+        foreach (var (id, shift, on) in things)
+        {
+            if (!_shown.TryGetValue(id, out var s)) continue;
+            if (s.On != on) _changed.Add(id);
+            (s.Shift, s.On, s.Shifted) = (shift, on, true);
+            _shifted.Add(s);
+        }
+        for (int i = 0; i < before; i++)
+            if (_shifted[i] is { Shifted: false } s && _shown.GetValueOrDefault(s.Id) == s) // not gone in the meantime
+            {
+                (s.Shift, s.On) = (default, null);
+                if (s is { Held: false, Fly: >= 1 }) s.Root.Transform = s.Place;
+                _changed.Add(s.Id);
+            }
+        _shifted.RemoveRange(0, before);
     }
 
     private World _world = null!;
@@ -172,7 +207,8 @@ public partial class EntityView : Node3D
         {
             if (s.Moving) Animate(s, dt);
             if (s.Held) Carry(s, dt);
-            else if (s.Fly < 1) Fly(s, s.Place, dt);
+            else if (s.Fly < 1) Fly(s, Now(s), dt);
+            else if (s.Shifted) s.Root.Transform = Now(s);
         }
         LastFrameMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         WorstFrameMs = Math.Max(WorstFrameMs, LastFrameMs);
@@ -213,6 +249,7 @@ public partial class EntityView : Node3D
         s.Placement = e.Placement;
         s.Held = e.Placement == EntityPlacement.Held;
 
+        _ground = s.On ?? _world;
         float drawn = Drawn(e, out bool pier);
         var shape = ShapeOf(s, e, drawn);
         if (!ReferenceEquals(shape, s.Shape) && shape != s.Shape) snap |= !Dress(s, shape);
@@ -241,7 +278,7 @@ public partial class EntityView : Node3D
                 place = place.ScaledLocal(new(1, drawn / s.Shape.Size.Y, 1));
             s.Place = place;
             if (moved && wasVisible && !snap && s.Visible) { s.FlyFrom = from; s.Fly = 0; }
-            if (s.Fly >= 1) s.Root.Transform = place;
+            if (s.Fly >= 1) s.Root.Transform = Now(s);
         }
         else if (moved && wasVisible && !snap && s.Held) { s.FlyFrom = from; s.Fly = 0; }
         else if (moved) s.Fly = 1;
@@ -259,7 +296,7 @@ public partial class EntityView : Node3D
         float height = !s.Model.CanBeCut || e.Placement == EntityPlacement.Held ? size.Y
             : drawn > 0 ? Mathf.Min(drawn, size.Y) : s.Shape?.Height ?? size.Y;
         Color? tint = e.Get("tint") is { Kind: EntityValueKind.Text } text ? Color.FromString(text.AsText, Colors.Magenta) : null;
-        var shape = new EntityShape(def, size, height, Models.StyleOf(e), tint, flat, s.Model.Variant?.Invoke(e, _world));
+        var shape = new EntityShape(def, size, height, Models.StyleOf(e), tint, flat, s.Model.Variant?.Invoke(e, _ground));
         return shape == s.Shape ? s.Shape : shape;
     }
 
@@ -315,6 +352,8 @@ public partial class EntityView : Node3D
 
     // ---- where things are ----
 
+    private static Transform3D Now(Shown s) => s.Place with { Origin = s.Place.Origin + s.Shift };
+
     /// <summary>From the space of a model to the world.</summary>
     private Transform3D Stand(Entity e)
     {
@@ -323,9 +362,9 @@ public partial class EntityView : Node3D
         if (e.Placement != EntityPlacement.Face)
         {
             var extent = e.Def.FaceMounted ? new Int3(1, 1, 1) : e.Size;
-            float y = Nav.FeetHeight(_world, c);
+            float y = Nav.FeetHeight(_ground, c);
             // What one could pick up lies on the snow rather than under it.
-            if (e.Def.Carriable && _world.GetFill(c) is { Amt: > 0 } fill && _world.Materials[fill.Mat].Kind == MaterialKind.Granular)
+            if (e.Def.Carriable && _ground.GetFill(c) is { Amt: > 0 } fill && _ground.Materials[fill.Mat].Kind == MaterialKind.Granular)
                 y = Mathf.Max(y, c.Y + fill.Amt / 255f + 0.03f);
             return new Transform3D(new Basis(Vector3.Up, e.Rotation * Mathf.Pi / 2), new Vector3(c.X + extent.X / 2f, y, c.Z + extent.Z / 2f));
         }
@@ -340,7 +379,7 @@ public partial class EntityView : Node3D
             _ => new Vector3(c.X + size.X / 2f, c.Y, c.Z + size.Z),
         };
         // Onto the surface of what it is mounted on; a solid block ends right at the face.
-        if (e.Side != FaceSide.Both && _world.GetFace(c, e.Axis) != MaterialTable.Air)
+        if (e.Side != FaceSide.Both && _ground.GetFace(c, e.Axis) != MaterialTable.Air)
             at += front * (e.Axis != Axis.Y ? ChunkMesher.WallHalf : e.Side == FaceSide.Negative ? ChunkMesher.FloorThickness : 0);
         return new Transform3D(new Basis(up.Cross(front), up, front), at);
     }
@@ -390,11 +429,11 @@ public partial class EntityView : Node3D
     /// <summary>Is it on or between thin walls, which are lowered, and not on or between solid blocks, which are not?</summary>
     private bool InThinWall(Entity e)
     {
-        if (e.Side != FaceSide.Both) return _world.GetFace(e.Cell, e.Axis) != MaterialTable.Air;
+        if (e.Side != FaceSide.Both) return _ground.GetFace(e.Cell, e.Axis) != MaterialTable.Air;
         int width = e.Def.Size.X;
         Int3 Beside(int i) => e.Axis == Axis.X ? e.Cell with { Z = e.Cell.Z + i } : e.Cell with { X = e.Cell.X + i };
         return Wall(Beside(-1)) || Wall(Beside(width)) || Wall(e.Cell with { Y = e.Cell.Y + e.Def.Size.Y }) || Wall(e.Cell + Int3.Down);
-        bool Wall(Int3 c) => _world.GetFace(c, e.Axis) != MaterialTable.Air;
+        bool Wall(Int3 c) => _ground.GetFace(c, e.Axis) != MaterialTable.Air;
     }
 
     /// <summary>Is the cell a wall lamp hangs in still to be seen, though the wall is not?</summary>
@@ -410,8 +449,8 @@ public partial class EntityView : Node3D
             s.Pier = null;
             return;
         }
-        ushort material = _world.GetFace(e.Cell, e.Axis);
-        if (material == MaterialTable.Air) material = _world.GetFace(e.Cell + Int3.Down, e.Axis);
+        ushort material = _ground.GetFace(e.Cell, e.Axis);
+        if (material == MaterialTable.Air) material = _ground.GetFace(e.Cell + Int3.Down, e.Axis);
         if (material == MaterialTable.Air) return;
         float bottom = _cut.WallY + ChunkMesher.LowWallHeight - 0.02f - e.Cell.Y, top = s.Bounds.End.Y + 0.05f;
         // A thing in the opening itself, like a window, only needs the wall below it.
@@ -424,7 +463,7 @@ public partial class EntityView : Node3D
         if (top - bottom < 0.05f) return;
         s.PierShape = shape;
 
-        var def = _world.Materials[material];
+        var def = _ground.Materials[material];
         var color = new Color(def.R, def.G, def.B);
         const float thick = 2 * ChunkMesher.WallHalf;
         var b = new ModelBuilder();
