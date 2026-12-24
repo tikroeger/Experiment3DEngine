@@ -141,7 +141,7 @@ public partial class Main : Node3D
         UpdateAir(delta);
         UpdateHud();
 
-        foreach (var view in _agentViews) view.Visible = view.Agent.Cell.Y < _view.CutY;
+        foreach (var view in _agentViews) view.Visible = !_view.IsHidden(view.Agent.Cell);
 
         if (_shotPath != null && ++_frames == _shotFrame)
         {
@@ -273,7 +273,7 @@ public partial class Main : Node3D
         if (_hover is not { } hit) return;
         var def = _world.Materials[_material];
         var target = hit.OpenCell;
-        if (target.Y >= _view.CutY) return; // would be invisible
+        if (_view.IsHidden(target)) return; // would be invisible
 
         if (def.Kind != MaterialKind.Solid)
         {
@@ -301,7 +301,7 @@ public partial class Main : Node3D
                     // Clicking a wall raises it by one cell.
                     var above = hit.FaceCell + Int3.Up;
                     while (_world.GetFace(above, hit.FaceAxis) != MaterialTable.Air) above += Int3.Up;
-                    if (above.Y < _view.CutY) _world.SetFace(above, hit.FaceAxis, _material);
+                    if (!_view.Cut.IsWallHidden(above, hit.FaceAxis)) _world.SetFace(above, hit.FaceAxis, _material);
                 }
                 else
                 {
@@ -377,22 +377,16 @@ public partial class Main : Node3D
     // ---- per-frame ----
 
     /// <summary>
-    /// In play mode the cut follows the leader: everything from the first ceiling
-    /// above them upwards is hidden. In edit mode it is set by hand.
+    /// In play mode the cut follows the leader: of the building they are in, everything from the
+    /// ceiling up is hidden and the walls are lowered. In edit mode it is a level set by hand,
+    /// for the whole world.
     /// </summary>
     private void UpdateCut()
     {
-        int cut = _manualCut;
-        var wallCut = WallCut.None;
-        if (_mode == Mode.Play && Leader is { } leader)
-        {
-            // Indoors: hide everything from the ceiling up, and lower the walls of
-            // the building the leader is in so they do not hide the party.
-            cut = WallCut.CeilingAbove(_world, leader.Agent.Cell) ?? DemoWorld.TopY;
-            if (_lowWalls) wallCut = WallCut.Around(_world, leader.Agent.Cell);
-        }
-        _view.SetCut(cut >= DemoWorld.TopY ? int.MaxValue : cut, wallCut);
-        _look.Indoors = wallCut;
+        var leader = _mode == Mode.Play ? Leader?.Agent : null;
+        if (leader != null) _view.SetCut(Cutaway.Around(_world, leader.Cell, _lowWalls));
+        else _view.SetCut(_manualCut >= DemoWorld.TopY ? Cutaway.None : new Cutaway(_manualCut));
+        _look.Indoors = leader != null ? WallCut.Around(_world, leader.Cell) : WallCut.None;
     }
 
     private void UpdateHover()
@@ -400,7 +394,7 @@ public partial class Main : Node3D
         var mouse = GetViewport().GetMousePosition();
         _rayOrigin = _camera.ProjectRayOrigin(mouse);
         _rayDir = _camera.ProjectRayNormal(mouse);
-        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.CutY, _view.WallCut);
+        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.Cut);
 
         _cursor.Visible = false;
         if (_shotPath != null || _hover is not { } hit) return;

@@ -21,8 +21,9 @@ public static class GridRaycast
     /// <summary>
     /// Walks the grid along a ray and returns the first thing in the way: a cell
     /// holding a solid or any fill, or a thin wall or floor between two cells.
-    /// Cells at or above <paramref name="cutY"/> are treated as empty (floor cutaway),
-    /// and thin walls lowered or hidden by <paramref name="wallCut"/> are ignored.
+    /// What is cut from <paramref name="cutY"/> up is treated as empty, and thin walls lowered
+    /// or hidden by <paramref name="wallCut"/> are ignored. With a wall cut both apply only
+    /// within its box, see <see cref="Cutaway.From"/>.
     /// </summary>
     public static RayHit? Cast(
         World world,
@@ -31,6 +32,20 @@ public static class GridRaycast
         double maxDist,
         int cutY = int.MaxValue,
         WallCut? wallCut = null)
+    {
+        return Cast(world, ox, oy, oz, dx, dy, dz, maxDist, Cutaway.From(cutY, wallCut));
+    }
+
+    /// <summary>
+    /// The same for a viewer that hides part of the world: whatever <paramref name="cut"/> hides
+    /// or lowers is not in the way, so that the ray hits what is drawn.
+    /// </summary>
+    public static RayHit? Cast(
+        World world,
+        double ox, double oy, double oz,
+        double dx, double dy, double dz,
+        double maxDist,
+        in Cutaway cut)
     {
         double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         if (len == 0) return null;
@@ -45,13 +60,12 @@ public static class GridRaycast
         double tMaxY = dy > 0 ? (y + 1 - oy) / dy : dy < 0 ? (y - oy) / dy : double.PositiveInfinity;
         double tMaxZ = dz > 0 ? (z + 1 - oz) / dz : dz < 0 ? (z - oz) / dz : double.PositiveInfinity;
 
-        var cut = wallCut ?? WallCut.None;
         var normal = Int3.Zero;
         double t = 0;
         while (true)
         {
             var cell = new Int3(x, y, z);
-            if (y < cutY && !world.IsEmpty(cell)) return new RayHit(cell, normal, t, false, default, default);
+            if (!cut.IsHidden(cell) && !world.IsEmpty(cell)) return new RayHit(cell, normal, t, false, default, default);
 
             Axis axis;
             if (tMaxX <= tMaxY && tMaxX <= tMaxZ)
@@ -72,7 +86,7 @@ public static class GridRaycast
             var next = new Int3(x, y, z);
             int step = axis == Axis.X ? stepX : axis == Axis.Y ? stepY : stepZ;
             var owner = step > 0 ? next : cell;
-            if (owner.Y < cutY && (axis == Axis.Y || !cut.Affects(owner)) && world.GetFace(owner, axis) != MaterialTable.Air)
+            if (!(axis == Axis.Y ? cut.IsHidden(owner) : cut.IsWallOpen(owner, axis)) && world.GetFace(owner, axis) != MaterialTable.Air)
                 return new RayHit(cell, normal, t, true, owner, axis);
         }
     }
