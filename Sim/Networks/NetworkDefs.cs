@@ -120,6 +120,7 @@ public sealed record NetworkNodeDef
     /// <summary>
     /// If set, the node is a heat source of this temperature in °C at its heat cell for as long
     /// as it runs, and stops being one when it idles or is removed: a radiator, a furnace.
+    /// Several nodes may heat the same cell; it then gets the highest of their temperatures.
     /// Needs <see cref="NetworkSim.Thermal"/>.
     /// </summary>
     public int? HeatsTo { get; init; }

@@ -199,6 +199,8 @@ public sealed partial class NetworkSim
     private readonly List<int> _freeNets = new();
     private readonly List<NetworkNode> _nodes = new(); // ascending id
     private readonly SortedSet<int> _leaks = new(); // segment id * 8 + side
+    private readonly List<int> _leakOrder = new();  // the same, as a list the step can walk without allocating
+    private bool _leaksChanged;
     private readonly List<Totals> _totals = new();
     private readonly Stack<int> _stack = new();
     private readonly List<List<int>> _parts = new();
@@ -457,7 +459,16 @@ public sealed partial class NetworkSim
     {
         if (!node.Heating) return;
         node.Heating = false;
-        Thermal?.RemoveSource(node.HeatCell);
+        if (Thermal == null) return;
+        // Another node may still be heating the same cell: the source stays, at the hottest of what is left.
+        int? hottest = null;
+        foreach (var other in _nodes)
+        {
+            if (!other.Heating || other.HeatCell != node.HeatCell || other.Def.HeatsTo is not { } target) continue;
+            if (hottest == null || target > hottest) hottest = target;
+        }
+        if (hottest is { } keep) Thermal.SetSource(node.HeatCell, keep);
+        else Thermal.RemoveSource(node.HeatCell);
     }
 
     public void SetPriority(NetworkNode node, int priority)
@@ -690,6 +701,7 @@ public sealed partial class NetworkSim
     {
         s.OpenEnds |= (byte)(1 << side);
         _leaks.Add(s.Id * 8 + side);
+        _leaksChanged = true;
     }
 
     private void ClearLeak(Seg s, int side)
@@ -697,6 +709,7 @@ public sealed partial class NetworkSim
         if ((s.OpenEnds & (1 << side)) == 0) return;
         s.OpenEnds &= (byte)~(1 << side);
         _leaks.Remove(s.Id * 8 + side);
+        _leaksChanged = true;
     }
 
     /// <summary>A full solid placed on a segment breaks it, unless its kind may be embedded.</summary>
