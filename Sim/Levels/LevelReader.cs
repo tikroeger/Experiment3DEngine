@@ -145,7 +145,8 @@ public static class LevelReader
         public HashSet<string> Loading { get; } = new(StringComparer.Ordinal);
     }
 
-    private readonly record struct Token(string Text, int Col, int Eq)
+    /// <param name="Quoted">Written with quotes: never a word of the format, always a name or a value.</param>
+    private readonly record struct Token(string Text, int Col, int Eq, bool Quoted = false)
     {
         public bool IsPair => Eq > 0;
         public string Key => Text[..Eq];
@@ -705,7 +706,8 @@ public static class LevelReader
         {
             const string usage = "wall <material|none> <x>,<y>,<z>..<x>,<y>,<z> <n|e|s|w|up|down|around> …";
             if (toks.Count < 4) throw ErrorAtEnd($"expected '{usage}'");
-            ushort mat = toks[1].Text == "none" ? MaterialTable.Air : Material(toks[1]);
+            // A material that happens to be called "none" is written in quotes.
+            ushort mat = toks[1].Text == "none" && !toks[1].Quoted ? MaterialTable.Air : Material(toks[1]);
             var box = BoxIn(level, toks[2]);
             for (int i = 3; i < toks.Count; i++)
             {
@@ -1067,6 +1069,7 @@ public static class LevelReader
                 if (char.IsWhiteSpace(line[i])) { i++; continue; }
                 if (comments && line[i] == '/' && i + 1 < line.Length && line[i + 1] == '/') break;
                 int col = i + 1, eq = -1;
+                bool quoted = false;
                 sb.Clear();
                 while (i < line.Length && !char.IsWhiteSpace(line[i]))
                 {
@@ -1074,6 +1077,7 @@ public static class LevelReader
                     if (ch == '"')
                     {
                         int open = i;
+                        quoted = true;
                         i++;
                         while (true)
                         {
@@ -1095,7 +1099,7 @@ public static class LevelReader
                     sb.Append(ch);
                     i++;
                 }
-                toks.Add(new Token(sb.ToString(), col, eq));
+                toks.Add(new Token(sb.ToString(), col, eq, quoted));
             }
             return toks;
         }

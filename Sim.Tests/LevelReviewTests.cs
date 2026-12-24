@@ -685,4 +685,192 @@ public class LevelReviewTests
         var other = LevelReader.Read("level 1\nsize 3 3 3\nmaterial marble kind=liquid color=1,1,1\n");
         Assert.Contains("is solid, but here 'marble' is liquid", Assert.Throws<ArgumentException>(() => other.Stamp(hut, new(1, 1, 1))).Message);
     }
+
+    // ---- a second review ----
+
+    [Theory]
+    [InlineData(1_500_000_000)]
+    [InlineData(2_000_000_000)]
+    public void PlacesVeryFarApartAreRefusedByTheWriter(int far) => Within(10, () =>
+    {
+        var w = NewWorld();
+        w.Markers.Set(new Marker("a", new(-far, 0, 0)));
+        w.Markers.Set(new Marker("b", new(far, 0, 0)));
+        Assert.Throws<ArgumentException>(() => LevelWriter.Write(w));
+        Assert.Throws<ArgumentException>(() => new Level(w, Box(-far, 0, 0, far, 0, 0)));
+    });
+
+    [Fact]
+    public void ARoofOfAMaterialCalledNoneSurvives()
+    {
+        MaterialTable Table()
+        {
+            var t = MaterialTable.CreateDefault();
+            t.Add(new("none", MaterialKind.Solid, 1, 1, 1));
+            return t;
+        }
+        var level = new Level(new World(Table()), Box(0, 0, 0, 1, 1, 1));
+        ushort none = level.World.Materials.Id("none");
+        level.World.SetFace(new(0, 2, 0), Axis.Y, none);
+        level.World.SetFace(new(1, 1, 0), Axis.X, none);
+        level.World.SetSolid(new(1, 0, 1), none);
+        string text = LevelWriter.Write(level);
+        Assert.Contains("\nwall \"none\" 0,1,0 up\n", text);
+        // Both as a material of the level's own and as one the reader's table has already.
+        LevelSupport.AssertSameCells(level.World, LevelReader.Read(text).World);
+        string known = LevelWriter.Write(level, new LevelWriteOptions { BaseMaterials = Table() });
+        var again = LevelReader.Read(known, new LevelReadOptions { Materials = Table() });
+        LevelSupport.AssertSameCells(level.World, again.World);
+        Assert.Equal(known, LevelWriter.Write(again, new LevelWriteOptions { BaseMaterials = Table() }));
+
+        // Bare, the word still cuts; in quotes, it is the material.
+        var cut = LevelReader.Read("level 1\nsize 2 2 2\nwall brick 0,0,0..1,1,1 up\nwall none 0,1,0 up\nwall \"none\" 1,1,1 up\n", new LevelReadOptions { Materials = Table() });
+        Assert.Equal(MaterialTable.Air, cut.World.GetFace(new(0, 2, 0), Axis.Y));
+        Assert.Equal(none, cut.World.GetFace(new(1, 2, 1), Axis.Y));
+        var e = Assert.Throws<LevelFormatException>(() => LevelReader.Read("level 1\nsize 2 2 2\nwall \"none\" 1,1,1 up\n"));
+        Assert.Contains("unknown material 'none'", e.Problem);
+    }
+
+    [Theory]
+    [InlineData("rot=180")]
+    [InlineData("mirror=x")]
+    public void AWideThingTurnedOutOfTheLevelIsAFormatError(string turn)
+    {
+        var defs = EntityDefTable.CreateDefault();
+        defs.Add(new EntityDef("sofa") { BlocksMovement = true, Size = new(3, 1, 1) });
+        var options = new LevelReadOptions { NewWorld = m => new World(m, defs) };
+        const string head = "level 1\nsize 9 3 9\nprefab p\nsize 1 1 1\nobject sofa 0,0,0\nend prefab\n";
+        var e = Assert.Throws<LevelFormatException>(() => LevelReader.Read(head + "stamp p 0,0,0 " + turn + "\n", options));
+        Assert.Equal(7, e.Line);
+        Assert.Contains("its sofa would come to lie at -2,0,0, outside the level", e.Problem);
+
+        // Further in it fits, and what was read can be written.
+        var level = LevelReader.Read(head + "stamp p 2,0,0 " + turn + "\n", options);
+        Assert.Equal(new Int3(0, 0, 0), level.Objects[0].Cell);
+        LevelReader.Read(LevelWriter.Write(level), options);
+
+        // From code nothing has been changed by a stamp that is refused.
+        var prefab = LevelReader.Read("level 1\nsize 1 1 1\nlegend\n# = solid stone\nend\nbox # 0,0,0\nobject sofa 0,0,0\nmarker m 0,0,0\n", options);
+        var target = new Level(new World(MaterialTable.CreateDefault(), defs), Box(0, 0, 0, 8, 2, 8));
+        Assert.Throws<ArgumentException>(() => target.Stamp(prefab, new(0, 0, 0), new LevelTransform(2)));
+        Assert.Equal((0, 0, 0), (target.World.Chunks.Count, target.Markers.Count, target.Objects.Count));
+    }
+
+    [Fact]
+    public void AnAddedHandlerThatThrowsLeavesNothingBehind()
+    {
+        var level = LevelReader.Read("level 1\nsize 5 4 5\nwall brick 1,0,1..3,2,3 around\nobject door 2,0,1 face=n cut=true\nobject chest 2,0,2 holds=key\n");
+        var w = level.World;
+        w.Entities.Added += _ => throw new Exception("game bug");
+        Assert.ThrowsAny<Exception>(() => LevelEntities.Spawn(level));
+        Assert.Equal((true, 0), (w.GetFace(new(2, 0, 1), Axis.Z) != 0, w.Entities.Count));
+        Assert.ThrowsAny<Exception>(() => LevelEntities.SpawnOne(w, level.Objects[1]));
+        Assert.Equal(0, w.Entities.Count);
+    }
+
+    private static byte[] FileOf(string name, bool block = true)
+    {
+        var w = NewWorld();
+        w.SetSolid(new(name[0], 0, 0), 1);
+        w.Zones.Set(new Zone("z" + name, new[] { Box(0, 0, 0, 1, 1, 1) }));
+        w.Zones.Set(new Zone("both", new[] { Box(0, 0, 0, name[0], 1, 1) }));
+        w.Markers.Set(new Marker("m" + name, default));
+        w.Routes.Set(new Route("r" + name, new[] { new RoutePoint(default) }));
+        w.Entities.Spawn("chest", new(name[0], 5, 0));
+        return block ? Saved(w) : OldFormats.Write(w, 5);
+    }
+
+    [Theory]
+    [InlineData("Zones", true)]
+    [InlineData("Markers", true)]
+    [InlineData("Routes", true)]
+    [InlineData("Zones", false)]
+    public void ALoadFromAHandlerDuringALoadEndsInTheInnerFile(string from, bool block)
+    {
+        var w = NewWorld();
+        _ = new Simulation(w);
+        w.Zones.Set(new Zone("start", new[] { Box(0, 0, 0, 1, 1, 1) }));
+        w.Markers.Set(new Marker("start", default));
+        byte[] a = FileOf("A", block), b = FileOf("B");
+        bool once = false;
+        string? inner = null;
+        void Go()
+        {
+            if (once) return;
+            once = true;
+            try { Load(w, b); }
+            catch (Exception e) { inner = e.GetBaseException().Message; }
+        }
+        if (from == "Zones") w.Zones.Changed += _ => Go();
+        else if (from == "Markers") w.Markers.Changed += _ => Go();
+        else w.Routes.Changed += _ => Go();
+        string? outer = null;
+        try { Load(w, a); }
+        catch (Exception e) { outer = e.ToString(); }
+        string got = $"zones {string.Join(",", w.Zones.All.Select(z => z.Name))}; markers {string.Join(",", w.Markers.All.Select(z => z.Name))}; " +
+                     $"routes {string.Join(",", w.Routes.All.Select(z => z.Name))}; cells {(w.GetSolid(new('A', 0, 0)) != 0 ? "A" : "")}{(w.GetSolid(new('B', 0, 0)) != 0 ? "B" : "")}; " +
+                     $"chest {string.Join(",", w.Entities.All.Select(e => (char)e.Cell.X))}; inner {inner}; outer {outer?.Split('\n')[0]}";
+        Assert.Equal("zones both,zB; markers mB; routes rB; cells B; chest B; inner ; outer ", got);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EveryNameIsToldOnceWithEverythingInPlace(bool block)
+    {
+        var w = NewWorld();
+        foreach (var n in new[] { "a", "both", "zA" })
+        {
+            w.Zones.Set(new Zone(n, new[] { Box(0, 0, 0, 1, 1, 1) }));
+            w.Markers.Set(new Marker(n, default));
+            w.Routes.Set(new Route(n, new[] { new RoutePoint(default) }));
+        }
+        var heard = new List<string>();
+        var states = new HashSet<string>();
+        string State() => $"{w.Zones.Count},{w.Markers.Count},{w.Routes.Count}";
+        int thrown = 0;
+        w.Zones.Changed += _ => { thrown++; throw new Exception("x"); };
+        w.Markers.Changed += _ => { thrown++; throw new Exception("x"); };
+        w.Zones.Changed += n => { heard.Add("z:" + n); states.Add(State()); };
+        w.Markers.Changed += n => { heard.Add("m:" + n); states.Add(State()); };
+        w.Routes.Changed += n => { heard.Add("r:" + n); states.Add(State()); };
+        Assert.Throws<AggregateException>(() => Load(w, FileOf("A", block)));
+        var markers = block ? new[] { "a", "both", "mA", "zA" } : new[] { "a", "both", "zA" };
+        var routes = block ? new[] { "a", "both", "rA", "zA" } : new[] { "a", "both", "zA" };
+        Assert.Equal(new[] { "z:a", "z:both", "z:zA" }.Concat(markers.Select(m => "m:" + m)).Concat(routes.Select(m => "r:" + m)), heard);
+        Assert.Equal(new[] { block ? "2,1,1" : "0,0,0" }, states);
+        Assert.Equal(3 + markers.Length, thrown);
+    }
+
+    [Fact]
+    public void WideThingsInAPrefabInAPrefabCoverTheTurnedCellsInAll64Ways()
+    {
+        int n = 0;
+        var defs = EntityDefTable.CreateDefault();
+        defs.Add(new EntityDef("sofa") { Size = new(3, 1, 2) });
+        defs.Add(new EntityDef("gate") { FaceMounted = true, Size = new(2, 2, 1) });
+        static string Turn(int t) => $"rot={t % 4 * 90}" + (t > 3 ? " mirror=x" : "");
+        for (int a = 0; a < 8; a++)
+        for (int b = 0; b < 8; b++)
+        for (int k = 0; k < 10; k++)
+        {
+            string what = k >= 5
+                ? (k == 9 ? "gate 1,0,1 face=n cut=true" : $"gate 1,0,1 face={"nesw"[k - 5]}")
+                : k == 4 ? "sofa 1,0,1" : $"sofa 1,0,1 facing={"nesw"[k]}";
+            Level Read(string stamp) => LevelReader.Read(
+                $"level 1\nsize 20 5 20\nprefab p\nsize 5 3 6\nobject {what}\nend prefab\nprefab q\nsize 9 4 8\nstamp p 1,1,1 {Turn(a)}\nend prefab\n{stamp}\n",
+                new LevelReadOptions { NewWorld = m => new World(m, defs) });
+            HashSet<Int3> Cells(Level l)
+            {
+                LevelEntities.Spawn(l);
+                return l.World.Entities.CellsOf(l.World.Entities.All.Single()).ToHashSet();
+            }
+            var one = Cells(Read("stamp q 0,0,0"));
+            var two = Cells(Read("stamp q 5,1,5 " + Turn(b)));
+            var t = new LevelTransform(b % 4, b > 3);
+            Assert.True(one.Select(c => t.MapCell(c, new(9, 4, 8)) + new Int3(5, 1, 5)).ToHashSet().SetEquals(two), $"{what} {Turn(a)} then {Turn(b)}");
+            n++;
+        }
+        Assert.Equal(640, n);
+    }
 }

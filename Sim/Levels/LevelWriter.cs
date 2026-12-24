@@ -219,7 +219,9 @@ public static class LevelWriter
             for (int ii = i; ii <= i1; ii++)
                 roof[ii, jj] = 0;
             var box = new Box3(new Int3(b.Min.X + i, y, b.Min.Z + j), new Int3(b.Min.X + i1, y, b.Min.Z + j1));
-            sb.Append("wall ").Append(MaterialName(w.Materials[mat])).Append(' ').Append(CellText.Of(box)).Append(" up\n");
+            // Bare, "none" would mean no wall.
+            string name = MaterialName(w.Materials[mat]);
+            sb.Append("wall ").Append(name == "none" ? "\"none\"" : name).Append(' ').Append(CellText.Of(box)).Append(" up\n");
 
             bool RowIs(int row)
             {
