@@ -13,7 +13,7 @@ public readonly record struct Box3(Int3 Min, Int3 Max)
     public bool Contains(Int3 c) =>
         c.X >= Min.X && c.X <= Max.X && c.Y >= Min.Y && c.Y <= Max.Y && c.Z >= Min.Z && c.Z <= Max.Z;
 
-    public long CellCount => IsValid ? (long)(Max.X - Min.X + 1) * (Max.Y - Min.Y + 1) * (Max.Z - Min.Z + 1) : 0;
+    public long CellCount => IsValid ? ((long)Max.X - Min.X + 1) * ((long)Max.Y - Min.Y + 1) * ((long)Max.Z - Min.Z + 1) : 0;
 
     /// <summary>Cells along each axis. Only for a box no wider than the number range (2,147,483,647 cells); see <see cref="CellCount"/> for any box.</summary>
     public Int3 Size => new(Max.X - Min.X + 1, Max.Y - Min.Y + 1, Max.Z - Min.Z + 1);
