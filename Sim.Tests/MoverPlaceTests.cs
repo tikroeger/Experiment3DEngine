@@ -220,6 +220,27 @@ public class MoverPlaceTests
         Assert.Equal(Save(sim), Save(again));
     }
 
+    /// <summary>A record of it was kept in memory but not in a save, so the two went on differently (random play, seed 397).</summary>
+    [Fact]
+    public void DamageToABodyIsForgottenWhenItLeaves()
+    {
+        var sim = new Simulation(Floor());
+        var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Cabin(new(2, 2, 2), Wood(sim), Stone(sim)), new[] { P(4, 1, 4, "a"), P(4, 8, 4, "b") }))!;
+        var wall = Piece.Face(new(4, 1, 4), Axis.X);
+        sim.Structure.Damage(wall, 5, DamageKind.Blunt);
+        Assert.True(sim.Structure.DamageAt(wall) > 0);
+        sim.Movers.GoTo(m, "b");
+        Until(sim, () => m.CurrentStop == "b");
+        var again = Load(Save(sim));
+        foreach (var s in new[] { sim, again })
+        {
+            s.Movers.Command("m", "goto", "a");
+            Until(s, () => s.Movers.Find("m")!.CurrentStop == "a");
+            Assert.Equal(0, s.Structure.DamageAt(wall));
+        }
+        Assert.Equal(Save(sim), Save(again));
+    }
+
     [Fact]
     public void AFinishedBlueprintWaitsUntilTheMoverHasPassed()
     {
