@@ -36,7 +36,19 @@ public sealed class WorkCells : Behaviour
 
     public WorkCells() { Priority = 10; }
 
-    public IReadOnlyList<Int3> Cells { get; init; } = Array.Empty<Int3>();
+    /// <summary>
+    /// The cells to clear. A copy is taken when the behaviour is made, as of
+    /// <see cref="NpcParameters.Cells"/>: a list changed afterwards changes nothing here. To
+    /// give an NPC other cells, give it other parameters or another archetype.
+    /// </summary>
+    public IReadOnlyList<Int3> Cells
+    {
+        get => _cells;
+        init => _cells = (value ?? throw new ArgumentNullException(nameof(Cells))).ToArray();
+    }
+
+    private readonly Int3[] _cells = Array.Empty<Int3>();
+
     /// <summary>May the NPC work now? Asked at every think; null means always.</summary>
     public Func<NpcBrain, bool>? Allowed { get; init; }
     /// <summary>
@@ -51,6 +63,7 @@ public sealed class WorkCells : Behaviour
     public IReadOnlyList<Int3> CellsOf(NpcBrain brain) => brain.Parameters.Cells ?? Cells;
 
     // The columns of a list, looked up at every scoop: worked out once for each list there is.
+    // (Both kinds of list are copies nobody else holds, so one worked out stays right.)
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<Int3>, HashSet<(int, int)>> Columns = new();
 
     /// <summary>Is this column one of those the NPC is to clear?</summary>

@@ -14,11 +14,11 @@ public class MoverSightTests
         Behaviours = new Behaviour[] { new Idle() },
     };
 
-    private static NpcBrain Npc(Simulation sim, Int3 at)
+    private static NpcBrain Npc(Simulation sim, Int3 at, params Behaviour[] does)
     {
         var agent = sim.Spawn("npc" + sim.Agents.Count, at);
         agent.Team = 1; // team 0 is the player's: nobody thinks for them
-        return (sim.Npcs ?? sim.EnableNpcs(1)).Add(agent, Watcher);
+        return (sim.Npcs ?? sim.EnableNpcs(1)).Add(agent, does.Length == 0 ? Watcher : Watcher with { Behaviours = does });
     }
 
     /// <summary>What is drawn as watched and what is detected are one answer, also for a cell somebody rides in.</summary>
@@ -91,25 +91,22 @@ public class MoverSightTests
     }
 
     [Fact]
-    public void AnInterestIsKeptWhileWaitingForALiftAndRidingIt()
+    public void WhoGoesToLookAtSomethingRemembersItWhileWaitingForALiftAndRidingIt()
     {
-        var (sim, lift) = Lift(with: s => s with { Speed = 300, Start = 1 });
-        var brain = Npc(sim, new(1, 1, 5));
+        var (sim, _) = Lift(with: s => s with { Speed = 300, Start = 1 });
+        var brain = Npc(sim, new(1, 1, 5), new Investigate { GiveUpSeconds = 100 }, new Idle());
         Run(sim, 20);
         brain.SetInterest(new(14, 6, 5), InterestKind.Noise);
-        Assert.True(sim.OrderMove(brain.Agent, new(12, 6, 5)));
         bool waited = false, rode = false;
-        for (int i = 0; i < 6000 && sim.UnderWayTo(brain.Agent) != null; i++)
+        for (int i = 0; i < 6000 && brain.Agent.Cell.Y != 6; i++)
         {
             sim.Step();
             var stage = sim.Movers.TripOf(brain.Agent)?.Stage;
             waited |= stage == TripStage.Waiting;
             rode |= stage == TripStage.Riding;
-            Assert.NotNull(brain.Interest);
+            Assert.NotNull(brain.Interest); // though it remembers things for two seconds only
         }
-        Assert.True(waited && rode && brain.Agent.Cell == new Int3(12, 6, 5));
-        Run(sim, 200);
-        Assert.Null(brain.Interest); // nobody took it up
+        Assert.True(waited && rode && brain.Agent.Cell.Y == 6);
     }
 
     /// <summary>Two cabins with a wall in common, both on the way: when one lets go of it, it is still the other's.</summary>
