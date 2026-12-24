@@ -14,7 +14,28 @@ public enum Phase
     DayEnd,
 }
 
-public enum Upgrade { Shovel, Thermos }
+public enum Upgrade
+{
+    Shovel,
+    Thermos,
+    /// <summary>One bag of road salt; can be bought again and again.</summary>
+    Salt,
+    /// <summary>A snow blower, with a full tank.</summary>
+    Blower,
+    /// <summary>Fills the snow blower's tank.</summary>
+    Fuel,
+}
+
+/// <summary>A spot where salt is melting the snow.</summary>
+public sealed class SaltSpot(Int3 cell)
+{
+    /// <summary>The cells the salt works on, relative to where it landed.</summary>
+    public static readonly (int Dx, int Dz)[] Shape = { (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1) };
+
+    public Int3 Cell { get; } = cell;
+    public double MinutesLeft { get; internal set; } = SnowDayGame.SaltMinutes;
+    internal double Pending;
+}
 
 /// <param name="Arrived">Whether the bus stop was reached in time.</param>
 /// <param name="ArrivalClock">Minutes since midnight at the bus stop (or when the day was given up).</param>
@@ -41,6 +62,20 @@ public sealed class SnowDayGame
     public static readonly int[] ThermosEnergy = { 100, 140, 180 };
     public static readonly int[] ThermosCosts = { 0, 90, 180 };
 
+    public const int SaltCost = 15, MaxSalt = 5;
+    /// <summary>Salt: how far it can be thrown, how long it works in game minutes, and how much it melts per minute.</summary>
+    public const int SaltReach = 3, SaltMinutes = 30, SaltMelt = 6;
+
+    public const int BlowerCost = 350, FuelCost = 12, FuelTank = 40;
+    /// <summary>The snow blower's scoops: big, quick and easy, but each one burns a unit of fuel.</summary>
+    public const int BlowerSize = 200;
+    /// <summary>How many cells away snow lands: the blower clears its own banks.</summary>
+    public const int ShovelReach = 2, BlowerReach = 4;
+    public const double BlowerSeconds = 0.8, BlowerEnergy = 1;
+    /// <summary>Using the blower before this time wakes the street and costs a fine, once a day.</summary>
+    public const int QuietUntil = 7 * 60, NoiseFine = 15;
+
+    private readonly List<SaltSpot> _salted = new();
     private readonly ushort _snow;
     private int? _bus;
     private double _arrival;
@@ -55,7 +90,7 @@ public sealed class SnowDayGame
         };
         Sim.Materials.Bounds = (0, 0, SnowLevel.SizeX - 1, SnowLevel.SizeZ - 1);
         Dad = Sim.Spawn("Dad", SnowLevel.Bed);
-        Sim.Scooped += (_, _) => Energy = Math.Max(0, Energy - ScoopEnergy);
+        Sim.Scooped += (_, _) => OnScoop();
         Day = 1;
         BeginMorning();
     }
@@ -73,6 +108,18 @@ public sealed class SnowDayGame
     public int ShovelLevel { get; private set; }
     public int ThermosLevel { get; private set; }
     public DaySummary? Summary { get; private set; }
+
+    /// <summary>Bags of salt in the shed.</summary>
+    public int Salt { get; private set; }
+    public IReadOnlyList<SaltSpot> Salted => _salted;
+    public bool HasBlower { get; private set; }
+    /// <summary>Scoops left in the blower's tank.</summary>
+    public int Fuel { get; private set; }
+    public bool UsingBlower { get; private set; }
+    /// <summary>Fine for noise this morning, taken off the day's money.</summary>
+    public int Fine { get; private set; }
+    /// <summary>Energy one scoop takes with the tool in hand.</summary>
+    public double ScoopCost => UsingBlower ? BlowerEnergy : ScoopEnergy;
 
     public double MaxEnergy => ThermosEnergy[ThermosLevel];
     public bool Resting => Phase == Phase.Morning && SnowLevel.IsIndoors(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null && Energy < MaxEnergy;
@@ -101,7 +148,8 @@ public sealed class SnowDayGame
         if (Phase != Phase.Morning) return;
 
         if (Resting) Energy = Math.Min(MaxEnergy, Energy + RestPerMinute * minutes);
-        Dad.CanWork = Energy >= ScoopEnergy;
+        Dad.CanWork = Energy >= ScoopCost;
+        MeltSalted(minutes);
 
         Sim.Step();
         Clock += minutes;
@@ -113,6 +161,72 @@ public sealed class SnowDayGame
             Phase = Phase.Waiting;
         }
         else if (Clock >= TooLate) EndDay();
+    }
+
+    private void OnScoop()
+    {
+        Energy = Math.Max(0, Energy - ScoopCost);
+        if (!UsingBlower) return;
+        if (Clock < QuietUntil) Fine = NoiseFine;
+        if (--Fuel == 0) TakeTool(blower: false);
+    }
+
+    /// <summary>Switches between shovel and snow blower. Returns false if there is no blower or no fuel.</summary>
+    public bool UseBlower(bool on)
+    {
+        if (Phase != Phase.Morning || (on && (!HasBlower || Fuel == 0))) return false;
+        TakeTool(on);
+        return true;
+    }
+
+    private void TakeTool(bool blower)
+    {
+        UsingBlower = blower;
+        Dad.ShovelSize = blower ? BlowerSize : ShovelSizes[ShovelLevel];
+        Dad.ShovelSeconds = blower ? BlowerSeconds : ScoopSeconds;
+        Dad.ThrowReach = blower ? BlowerReach : ShovelReach;
+    }
+
+    /// <summary>
+    /// Throws a bag of salt onto a cell near Dad. The snow there and on the four cells
+    /// around it melts away over the next half hour.
+    /// </summary>
+    public bool ThrowSalt(int x, int z)
+    {
+        var cell = new Int3(x, 1, z);
+        if (Phase != Phase.Morning || Salt == 0 || SnowLevel.IsIndoors(cell)) return false;
+        if (Math.Max(Math.Abs(x - Dad.Cell.X), Math.Abs(z - Dad.Cell.Z)) > SaltReach) return false;
+        if (World.GetFill(cell).Amt == 0) return false;
+        Salt--;
+        _salted.Add(new SaltSpot(cell));
+        return true;
+    }
+
+    private void MeltSalted(double minutes)
+    {
+        const int portion = 4; // melt in small bites, so the snow is not redrawn every tick
+        foreach (var spot in _salted)
+        {
+            spot.MinutesLeft -= minutes;
+            spot.Pending += SaltMelt * minutes;
+            if (spot.Pending < portion) continue;
+            spot.Pending -= portion;
+            foreach (var (dx, dz) in SaltSpot.Shape)
+            {
+                var cell = spot.Cell + new Int3(dx, 0, dz);
+                if (!World.WallBetween(spot.Cell, cell)) Melt(cell, portion);
+            }
+        }
+        _salted.RemoveAll(s => s.MinutesLeft <= 0);
+    }
+
+    /// <summary>Takes snow off the top of a column.</summary>
+    private void Melt(Int3 cell, int amount)
+    {
+        if (World.GetFill(cell).Amt == 0) return;
+        while (World.GetFill(cell + Int3.Up).Amt > 0) cell += Int3.Up;
+        var (mat, amt) = World.GetFill(cell);
+        if (mat == _snow) World.SetFill(cell, _snow, (byte)Math.Max(0, amt - amount));
     }
 
     private void StepBus(double minutes)
@@ -131,17 +245,21 @@ public sealed class SnowDayGame
     {
         double hours = _bus is { } bus ? (WorkEnd - bus) / 60.0 : 0;
         int wage = _bus is { } taken ? Wage(taken) : 0;
-        Money += wage - Upkeep;
+        Money += wage - Upkeep - Fine;
         Summary = new DaySummary(Day, _bus != null, _bus != null ? _arrival : Clock, _bus, hours, wage, Upkeep, Money);
         Sim.Stop(Dad);
         Phase = Phase.DayEnd;
     }
 
-    /// <summary>Price of the next level of an upgrade, or null if it is at its maximum.</summary>
+    /// <summary>Price of an upgrade's next level, or null if there is nothing more to buy.</summary>
     public int? NextCost(Upgrade upgrade) => upgrade switch
     {
         Upgrade.Shovel => ShovelLevel + 1 < ShovelCosts.Length ? ShovelCosts[ShovelLevel + 1] : null,
-        _ => ThermosLevel + 1 < ThermosCosts.Length ? ThermosCosts[ThermosLevel + 1] : null,
+        Upgrade.Thermos => ThermosLevel + 1 < ThermosCosts.Length ? ThermosCosts[ThermosLevel + 1] : null,
+        Upgrade.Salt => Salt < MaxSalt ? SaltCost : null,
+        Upgrade.Blower => HasBlower ? null : BlowerCost,
+        Upgrade.Fuel => HasBlower && Fuel < FuelTank ? FuelCost : null,
+        _ => null,
     };
 
     /// <summary>Buys the next level of an upgrade. Only possible at the end of a day, with enough money.</summary>
@@ -149,8 +267,14 @@ public sealed class SnowDayGame
     {
         if (Phase != Phase.DayEnd || NextCost(upgrade) is not { } cost || Money < cost) return false;
         Money -= cost;
-        if (upgrade == Upgrade.Shovel) ShovelLevel++;
-        else ThermosLevel++;
+        switch (upgrade)
+        {
+            case Upgrade.Shovel: ShovelLevel++; break;
+            case Upgrade.Thermos: ThermosLevel++; break;
+            case Upgrade.Salt: Salt++; break;
+            case Upgrade.Blower: HasBlower = true; Fuel = FuelTank; break;
+            case Upgrade.Fuel: Fuel = FuelTank; break;
+        }
         return true;
     }
 
@@ -165,8 +289,9 @@ public sealed class SnowDayGame
     private void BeginMorning()
     {
         Sim.Teleport(Dad, SnowLevel.Bed);
-        Dad.ShovelSize = ShovelSizes[ShovelLevel];
-        Dad.ShovelSeconds = ScoopSeconds;
+        TakeTool(blower: false);
+        _salted.Clear();
+        Fine = 0;
         Dad.CanWork = true;
         Energy = MaxEnergy;
         Clock = MorningStart;

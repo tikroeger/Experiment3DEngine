@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Sim;
 using SnowDay;
@@ -27,17 +29,19 @@ public partial class SnowMain : Node3D
     private Label3D _stopTime = null!;
     private Label _busInfo = null!;
     private Phase _lastPhase;
+    private Node3D _blower = null!;
+    private readonly List<MeshInstance3D> _saltPatches = new();
 
     private RayHit? _hover;
     private string _status = "";
     private double _statusTime;
     private bool _lowWalls = true;
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--bot] [--days=N] [--until=HH:MM] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets]] [--days=N] [--until=HH:MM] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
-    private bool _bot;
+    private bool _bot, _botGadgets;
     private int _botDays = 1;
 
     public override void _Ready()
@@ -61,6 +65,8 @@ public partial class SnowMain : Node3D
 
         _dad = AgentView.Create(_game.Dad, new Color(0.86f, 0.33f, 0.28f));
         AddChild(_dad);
+        _blower = BuildBlower();
+        _dad.AddChild(_blower);
 
         AddChild(BuildBusStop());
         _bus = BuildBus();
@@ -101,6 +107,7 @@ public partial class SnowMain : Node3D
             if (arg.StartsWith("--shot=")) _shotPath = value;
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--bot") _bot = true;
+            else if (arg == "--gadgets") _botGadgets = true;
             else if (arg.StartsWith("--days=")) _botDays = int.Parse(value);
             else if (arg.StartsWith("--until="))
             {
@@ -117,7 +124,8 @@ public partial class SnowMain : Node3D
             }
         }
 
-        // Play ahead without drawing, to look at a later moment.
+        // Play ahead without drawing, to look at a later moment. Only the bot goes to bed by itself.
+        if (!_bot) _botDays = 1;
         while (until > 0 && (_game.Day < _botDays || (_game.Phase != Phase.DayEnd && _game.Clock < until))) Advance();
     }
 
@@ -240,9 +248,12 @@ public partial class SnowMain : Node3D
         if (_bot)
         {
             SnowBot.Act(_game);
+            if (_botGadgets) SnowBot.UseGadgets(_game);
             if (_game.Phase == Phase.DayEnd && _game.Day < _botDays)
             {
-                while (_game.Buy(Upgrade.Shovel) || _game.Buy(Upgrade.Thermos)) { }
+                if (_botGadgets && !_game.HasBlower) _game.Buy(Upgrade.Blower); // saves up for it first
+                else if (_botGadgets) while (_game.Buy(Upgrade.Fuel) || _game.Buy(Upgrade.Salt)) { }
+                else while (_game.Buy(Upgrade.Shovel) || _game.Buy(Upgrade.Thermos)) { }
                 _game.Sleep();
             }
         }
@@ -256,6 +267,7 @@ public partial class SnowMain : Node3D
         UpdateHover();
         UpdateHud();
         UpdateBusStop();
+        UpdateGadgets();
         _dad.Visible = _game.Dad.Cell.Y < _view.CutY && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
 
         if (_shotPath != null && ++_frames == _shotFrame)
@@ -272,10 +284,13 @@ public partial class SnowMain : Node3D
         {
             if (key.Keycode == Key.V) _lowWalls = !_lowWalls;
             else if (key.Keycode == Key.Space && _game.Phase == Phase.Morning) _camera.CenterOn(_dad.Position);
+            else if (key.Keycode == Key.B && _game.Phase == Phase.Morning) ToggleBlower();
+            else if (key.Keycode == Key.T && _game.Phase == Phase.Morning) ThrowSalt();
             else if (_game.Phase == Phase.DayEnd)
             {
-                if (key.Keycode == Key.Key1) Say(_game.Buy(Upgrade.Shovel) ? "Bought a bigger shovel" : "Cannot buy that");
-                else if (key.Keycode == Key.Key2) Say(_game.Buy(Upgrade.Thermos) ? "Bought a bigger thermos" : "Cannot buy that");
+                int offer = (int)key.Keycode - (int)Key.Key1;
+                if (offer >= 0 && offer < Offers.Length)
+                    Say(_game.Buy(Offers[offer].Upgrade) ? $"Bought: {Offers[offer].Name}" : "Cannot buy that");
                 else if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space) _game.Sleep();
             }
             return;
@@ -290,12 +305,86 @@ public partial class SnowMain : Node3D
         bool snow = !hit.IsFace && IsShovellable(hit.Cell);
         if (snow && (!left || !Nav.IsStandable(_world, hit.Cell)))
         {
-            if (_game.Energy < SnowDayGame.ScoopEnergy) Say("Too tired to shovel. Rest indoors by the fire.");
+            if (_game.Energy < _game.ScoopCost) Say("Too tired to shovel. Rest indoors by the fire.");
             else if (!_game.Sim.OrderShovel(_game.Dad, hit.Cell)) Say("Cannot get next to that yet");
             return;
         }
 
         if (MoveTarget() is { } goal && !_game.Sim.OrderMove(_game.Dad, goal)) Say("No way there yet: the snow is too deep");
+    }
+
+    private static readonly (Upgrade Upgrade, string Name)[] Offers =
+    {
+        (Upgrade.Shovel, "Bigger shovel"),
+        (Upgrade.Thermos, "Bigger thermos (more energy)"),
+        (Upgrade.Salt, "Bag of salt (melts a patch of snow)"),
+        (Upgrade.Blower, "Snow blower (fast, loud, needs fuel)"),
+        (Upgrade.Fuel, "Fill up the snow blower"),
+    };
+
+    private void ToggleBlower()
+    {
+        if (!_game.HasBlower) Say("You have no snow blower");
+        else if (!_game.UseBlower(!_game.UsingBlower)) Say("The snow blower is out of fuel");
+        else if (_game.UsingBlower && _game.Clock < SnowDayGame.QuietUntil)
+            Say($"Snow blower on. Before {SnowDayGame.FormatClock(SnowDayGame.QuietUntil)} the noise costs a fine of {SnowDayGame.NoiseFine}!");
+        else Say(_game.UsingBlower ? "Snow blower on" : "Back to the shovel");
+    }
+
+    private void ThrowSalt()
+    {
+        if (_game.Salt == 0) Say("No salt left");
+        else if (_hover is { } hit && _game.ThrowSalt(hit.Cell.X, hit.Cell.Z)) Say("Salt thrown: the snow there is melting");
+        else Say("Point at snow close to Dad to throw salt");
+    }
+
+    /// <summary>Shows where salt is working and which tool Dad holds.</summary>
+    private void UpdateGadgets()
+    {
+        _blower.Visible = _game.UsingBlower;
+        while (_saltPatches.Count < _game.Salted.Count)
+        {
+            var patch = new MeshInstance3D
+            {
+                Mesh = new CylinderMesh
+                {
+                    TopRadius = 1.3f, BottomRadius = 1.3f, Height = 0.04f,
+                    Material = new StandardMaterial3D
+                    {
+                        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                        AlbedoColor = new Color(0.15f, 0.75f, 0.80f, 0.45f),
+                    },
+                },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            _saltPatches.Add(patch);
+            AddChild(patch);
+        }
+        for (int i = 0; i < _saltPatches.Count; i++)
+        {
+            _saltPatches[i].Visible = i < _game.Salted.Count;
+            if (i >= _game.Salted.Count) continue;
+            // Float just above the highest snow the salt is working on.
+            var spot = _game.Salted[i];
+            float top = 1;
+            foreach (var (dx, dz) in SaltSpot.Shape)
+            for (int y = 1; y <= 3; y++)
+            {
+                int amount = _world.GetFill(spot.Cell + new Int3(dx, y - 1, dz)).Amt;
+                if (amount > 0) top = Math.Max(top, y + amount / 255f);
+            }
+            _saltPatches[i].Position = new Vector3(spot.Cell.X + 0.5f, top + 0.05f, spot.Cell.Z + 0.5f);
+        }
+    }
+
+    private static Node3D BuildBlower()
+    {
+        var orange = new StandardMaterial3D { AlbedoColor = new Color(0.95f, 0.50f, 0.12f), Roughness = 0.5f };
+        var root = new Node3D { Name = "Blower", Visible = false };
+        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.75f, 0.5f, 0.55f), Material = orange }, Position = new Vector3(0, 0.3f, 0.7f) });
+        root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.09f, BottomRadius = 0.12f, Height = 0.5f, Material = orange }, Position = new Vector3(0, 0.75f, 0.75f) });
+        return root;
     }
 
     private void Say(string text)
@@ -364,7 +453,7 @@ public partial class SnowMain : Node3D
         _dayEnd.Visible = dayEnd;
         _dayEndBackdrop.Visible = dayEnd;
 
-        string activity = _game.Dad.Shovelling ? "Shovelling" : _game.Resting ? "Resting by the fire" : "";
+        string activity = _game.Dad.Shovelling ? (_game.UsingBlower ? "Blowing snow" : "Shovelling") : _game.Resting ? "Resting by the fire" : "";
         string message = _statusTime > 0 ? _status : activity;
         string bus = SnowDayGame.FormatClock(_game.NextBus);
         int minutes = Math.Max(0, (int)Math.Ceiling(_game.NextBus - _game.Clock));
@@ -377,14 +466,17 @@ public partial class SnowMain : Node3D
             _ when _game.Late => $"LATE! Next bus {bus}, in {minutes} min    Wages lost: {_game.WagesLost}",
             _ => $"Bus in {minutes} min",
         };
+        string tool = _game.UsingBlower ? "Snow blower" : $"Shovel level {_game.ShovelLevel + 1}";
+        if (_game.HasBlower) tool += $"    Fuel {_game.Fuel}/{SnowDayGame.FuelTank}";
+        string gadgets = (_game.Salt > 0 ? "T: throw salt at the mouse · " : "") + (_game.HasBlower ? "B: snow blower on/off · " : "");
         _hud.Text =
             $"Day {_game.Day}    {SnowDayGame.FormatClock(_game.Clock)}\n" +
             $"Energy {Bar(_game.Energy, _game.MaxEnergy)} {_game.Energy:0}/{_game.MaxEnergy:0}\n" +
-            $"Money {_game.Money}    Shovel level {_game.ShovelLevel + 1}\n" +
+            $"Money {_game.Money}    {tool}    Salt {_game.Salt}\n" +
             $"{message}\n\n" +
             "Click deep snow: shovel it · Click ground: walk · Right-click: shovel even shallow snow\n" +
             "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay · Rest indoors to regain energy\n" +
-            "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls";
+            $"{gadgets}" + "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls";
 
         if (!dayEnd || _game.Summary is not { } s) return;
         string headline = s.Bus is not { } taken ? "Snowed in. No work today."
@@ -394,14 +486,16 @@ public partial class SnowMain : Node3D
         string Offer(int key, string name, Upgrade upgrade) =>
             _game.NextCost(upgrade) is { } cost
                 ? $"[{key}]  {name}: {cost}{(cost > _game.Money ? "  (not enough money)" : "")}"
-                : $"{name}: best there is";
+                : $"{name}: {(upgrade is Upgrade.Shovel or Upgrade.Thermos ? "best there is" : "nothing more needed")}";
+        var offers = Offers.Select((o, i) => (o.Upgrade, Text: Offer(i + 1, o.Name, o.Upgrade)))
+            .Where(o => o.Upgrade != Upgrade.Fuel || _game.HasBlower).Select(o => o.Text);
+        string fine = _game.Fine > 0 ? $"Fine for noise before {SnowDayGame.FormatClock(SnowDayGame.QuietUntil)}    −{_game.Fine}\n" : "";
         _dayEnd.Text =
             $"Day {s.Day}\n{headline}\n\n" +
             $"Worked {s.HoursWorked:0.0} hours    +{s.Wage}\n" +
-            $"House upkeep    −{s.Upkeep}\n" +
+            $"House upkeep    −{s.Upkeep}\n{fine}" +
             $"Money    {_game.Money}\n\n" +
-            $"{Offer(1, "Bigger shovel", Upgrade.Shovel)}\n" +
-            $"{Offer(2, "Bigger thermos (more energy)", Upgrade.Thermos)}\n\n" +
+            $"{string.Join("\n", offers)}\n\n" +
             $"[Enter]  Sleep\n{(_statusTime > 0 ? _status : "")}";
     }
 }
