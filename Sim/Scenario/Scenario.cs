@@ -285,6 +285,12 @@ public sealed partial class Scenario : INames
     public Agent? EventAgent => AgentById(Current.Agent);
 
     internal long Version { get; private set; }
+
+    /// <summary>
+    /// The clock has moved. That is something happening: a stage that waits for a time, or for
+    /// anything else no event tells (who stands where), is looked at with the step, whoever listens.
+    /// </summary>
+    internal void TimePassed() => Version++;
     /// <summary>Counts loads: what is being handled when the run-time state is replaced is abandoned.</summary>
     internal int Epoch { get; private set; }
     internal int QueueCount => _queue.Count;
@@ -672,7 +678,10 @@ public sealed partial class Scenario : INames
         Current = e;
         _handling = true;
         _cursor = null;
-        Version++;
+        // (An entity event made for listeners only is nothing happening: without the listener it would
+        // not be there, and the stages must not be looked at on its account, now or with the next step.
+        // A beat for listeners only has happened either way: time has passed.)
+        if (!(_now.Quiet && e.Kind == ScenarioEventKind.Entity)) Version++;
         int from = _now.Resume;
         if (from < 1)
         {
