@@ -101,131 +101,44 @@ public static class Facing
     }
 }
 
-/// <summary>A box of cells, both corners included.</summary>
-public readonly record struct CellBox(Int3 Min, Int3 Max)
+/// <summary>How cells and boxes are written in level text and in messages.</summary>
+public static class CellText
 {
-    /// <summary>The box spanned by any two opposite corners.</summary>
-    public static CellBox Of(Int3 a, Int3 b) => new(
-        new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z)),
-        new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z)));
-
-    public Int3 Size => new(Max.X - Min.X + 1, Max.Y - Min.Y + 1, Max.Z - Min.Z + 1);
-    public long Volume => (long)Size.X * Size.Y * Size.Z;
-
-    public bool Contains(Int3 c) =>
-        c.X >= Min.X && c.X <= Max.X && c.Y >= Min.Y && c.Y <= Max.Y && c.Z >= Min.Z && c.Z <= Max.Z;
-
-    public bool Contains(CellBox b) => Contains(b.Min) && Contains(b.Max);
-
-    public CellBox Union(CellBox b) => new(
-        new(Math.Min(Min.X, b.Min.X), Math.Min(Min.Y, b.Min.Y), Math.Min(Min.Z, b.Min.Z)),
-        new(Math.Max(Max.X, b.Max.X), Math.Max(Max.Y, b.Max.Y), Math.Max(Max.Z, b.Max.Z)));
-
-    /// <summary>Every cell, by y, then z, then x.</summary>
-    public IEnumerable<Int3> Cells()
-    {
-        for (int y = Min.Y; y <= Max.Y; y++)
-        for (int z = Min.Z; z <= Max.Z; z++)
-        for (int x = Min.X; x <= Max.X; x++)
-            yield return new Int3(x, y, z);
-    }
-
-    public override string ToString() => Min == Max ? Text(Min) : Text(Min) + ".." + Text(Max);
-
-    internal static string Text(Int3 c) => string.Create(CultureInfo.InvariantCulture, $"{c.X},{c.Y},{c.Z}");
-}
-
-/// <summary>
-/// Free key/value data on a named thing or an object, kept as text in key order. The engine
-/// does not interpret it, with one exception: a value written <c>@name</c> (or a comma list of
-/// them) refers to a marker, zone or route of the level. Such references are checked when a
-/// level is read and renamed along with their targets when a prefab is stamped under a prefix.
-/// </summary>
-public sealed class Props : SortedDictionary<string, string>
-{
-    public Props() : base(StringComparer.Ordinal) { }
-    public Props(IEnumerable<KeyValuePair<string, string>> items) : base(StringComparer.Ordinal)
-    {
-        foreach (var (k, v) in items) this[k] = v;
-    }
-
-    public string? Get(string key) => TryGetValue(key, out var v) ? v : null;
-    public string Get(string key, string fallback) => TryGetValue(key, out var v) ? v : fallback;
-
-    public int Int(string key, int fallback = 0) =>
-        TryGetValue(key, out var v) && int.TryParse(v, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n) ? n : fallback;
-
-    public double Number(string key, double fallback = 0) =>
-        TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) ? n : fallback;
-
-    public bool Flag(string key, bool fallback = false) =>
-        TryGetValue(key, out var v) ? v is "true" or "yes" or "1" : fallback;
-
-    /// <summary>A comma-separated value as its parts; empty if the key is missing.</summary>
-    public string[] List(string key) =>
-        TryGetValue(key, out var v) && v.Length > 0 ? v.Split(',') : Array.Empty<string>();
-
-    public int[] Ints(string key) => Array.ConvertAll(List(key), s => int.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture));
-
-    /// <summary>The name a value <c>@name</c> refers to, or null if the key is missing or not a reference.</summary>
-    public string? Ref(string key) => TryGetValue(key, out var v) && v.Length > 1 && v[0] == '@' && !v.Contains(',') ? v[1..] : null;
-
-    /// <summary>The names in a list of references <c>@a,@b</c>.</summary>
-    public string[] Refs(string key) => Array.ConvertAll(List(key), s => s.StartsWith('@') ? s[1..] : s);
-
-    /// <summary>The names a value refers to, if every part of it is written <c>@name</c>; otherwise none.</summary>
-    public static IReadOnlyList<string> ReferencesIn(string value)
-    {
-        if (value.Length < 2 || value[0] != '@') return Array.Empty<string>();
-        var parts = value.Split(',');
-        foreach (var p in parts)
-            if (p.Length < 2 || p[0] != '@') return Array.Empty<string>();
-        return Array.ConvertAll(parts, p => p[1..]);
-    }
-
-    internal Props Renamed(Func<string, string> rename)
-    {
-        var copy = new Props();
-        foreach (var (k, v) in this)
-        {
-            var refs = ReferencesIn(v);
-            copy[k] = refs.Count == 0 ? v : string.Join(",", refs.Select(r => "@" + rename(r)));
-        }
-        return copy;
-    }
-}
-
-/// <summary>A named point: a spawn point, a bed, a bus stop.</summary>
-public sealed record Marker(string Name, Int3 Cell)
-{
-    /// <summary>Degrees as in <see cref="Levels.Facing"/>, or null if the place has no direction.</summary>
-    public int? Facing { get; init; }
-    public Props Properties { get; init; } = new();
-}
-
-/// <summary>One stop of a <see cref="Route"/>.</summary>
-/// <param name="Facing">Which way to look there (degrees as in <see cref="Levels.Facing"/>), if it matters.</param>
-/// <param name="Marker">The marker the point was taken from, if it was written as a reference.</param>
-public readonly record struct RoutePoint(Int3 Cell, int? Facing = null, string? Marker = null);
-
-/// <summary>A named, ordered list of points: a patrol, a stroll, a delivery round.</summary>
-public sealed record Route(string Name, IReadOnlyList<RoutePoint> Points)
-{
-    public Props Properties { get; init; } = new();
-    public IEnumerable<Int3> Cells => Points.Select(p => p.Cell);
+    public static string Of(Int3 c) => string.Create(CultureInfo.InvariantCulture, $"{c.X},{c.Y},{c.Z}");
+    public static string Of(Box3 b) => b.Min == b.Max ? Of(b.Min) : Of(b.Min) + ".." + Of(b.Max);
 }
 
 /// <summary>
 /// Something placed in the level that the engine does not interpret: a door, a lamp, a guard,
 /// a machine. The game, or a factory registered for the type, turns it into whatever it is.
 /// </summary>
-public sealed record LevelObject(string Type, Int3 Cell)
+public sealed class LevelObject
 {
+    private readonly SortedDictionary<string, string> _data;
+
+    public LevelObject(string type, Int3 cell, int? facing = null, Side? face = null, IEnumerable<KeyValuePair<string, string>>? data = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        Type = type;
+        Cell = cell;
+        Facing = facing is { } f ? Levels.Facing.Normalize(f) : null;
+        Face = face;
+        _data = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (data != null)
+            foreach (var pair in data) _data[pair.Key] = pair.Value;
+    }
+
+    public string Type { get; }
+    public Int3 Cell { get; }
     /// <summary>Degrees as in <see cref="Levels.Facing"/>, or null.</summary>
-    public int? Facing { get; init; }
+    public int? Facing { get; }
+    public double? FacingRadians => Facing is { } f ? Levels.Facing.ToRadians(f) : null;
     /// <summary>For things mounted on a wall, floor or ceiling: the side of <see cref="Cell"/> they sit on.</summary>
-    public Side? Face { get; init; }
-    public Props Properties { get; init; } = new();
+    public Side? Face { get; }
+    /// <summary>The face <see cref="Face"/> names, the way the world stores faces; null if the object is not mounted.</summary>
+    public (Int3 Cell, Axis Axis)? WorldFace => Face is { } s ? Sides.FaceOf(Cell, s) : null;
+    /// <summary>Free data; see <see cref="NamedData"/> for reading it.</summary>
+    public IReadOnlyDictionary<string, string> Data => _data;
 }
 
 /// <summary>What a legend symbol stands for in a cell: structure, fill and thin floor together.</summary>

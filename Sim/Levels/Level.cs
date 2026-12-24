@@ -2,17 +2,17 @@ namespace Sim.Levels;
 
 /// <summary>
 /// A level, or a fragment of one (a prefab): a world together with what a game needs to find
-/// its way around it. Zones live in the world (<see cref="World.Zones"/>) and are saved with
-/// it; markers, routes and objects are fixed level data that a game reads when it sets up.
+/// its way around it. Zones, markers and routes live in the world (<see cref="World.Zones"/>,
+/// <see cref="World.Markers"/>, <see cref="World.Routes"/>) and are saved with it. Objects
+/// and settings are read once, when a game sets the level up, and are not part of a save.
 /// </summary>
 public sealed class Level
 {
-    private readonly List<Marker> _markers = new();
-    private readonly List<Route> _routes = new();
     private readonly List<LevelObject> _objects = new();
 
-    public Level(World world, CellBox bounds)
+    public Level(World world, Box3 bounds)
     {
+        if (!bounds.IsValid) throw new ArgumentException("The bounds of a level have their corners the wrong way round", nameof(bounds));
         World = world;
         Bounds = bounds;
     }
@@ -20,50 +20,26 @@ public sealed class Level
     public string Name { get; set; } = "";
     public World World { get; }
     /// <summary>The cells the level may use.</summary>
-    public CellBox Bounds { get; }
-    public ZoneMap Zones => World.Zones;
-    public IReadOnlyList<Marker> Markers => _markers;
-    public IReadOnlyList<Route> Routes => _routes;
+    public Box3 Bounds { get; }
+    public ZoneSet Zones => World.Zones;
+    public MarkerSet Markers => World.Markers;
+    public RouteSet Routes => World.Routes;
+    /// <summary>In the order they were placed.</summary>
     public IReadOnlyList<LevelObject> Objects => _objects;
     /// <summary>Free settings for the game: weather, look, music.</summary>
-    public Props Settings { get; } = new();
+    public SortedDictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
     /// <summary>The symbols the level was written with, reused when it is written again.</summary>
     public Legend Legend { get; } = new();
 
     /// <summary>A level around whatever a world holds, for writing it out.</summary>
     public static Level FromWorld(World world) => new(world, LevelWriter.ContentBounds(world));
 
-    // ---- named things ----
-
-    public Marker? FindMarker(string name) => _markers.Find(m => m.Name == name);
-    public Marker Marker(string name) => FindMarker(name) ?? throw new KeyNotFoundException($"The level has no marker '{name}'");
-    public Route? FindRoute(string name) => _routes.Find(r => r.Name == name);
-    public Route Route(string name) => FindRoute(name) ?? throw new KeyNotFoundException($"The level has no route '{name}'");
-    public Zone Zone(string name) => Zones[name];
     public IEnumerable<LevelObject> ObjectsOfType(string type) => _objects.Where(o => o.Type == type);
+    public void Add(LevelObject obj) => _objects.Add(obj);
+    public bool Remove(LevelObject obj) => _objects.Remove(obj);
 
     /// <summary>True if a marker, a zone or a route has this name: what a reference <c>@name</c> may point at.</summary>
-    public bool HasName(string name) => FindMarker(name) != null || FindRoute(name) != null || Zones.Contains(name);
-
-    public void Add(Marker marker)
-    {
-        if (FindMarker(marker.Name) != null) throw new ArgumentException($"Marker '{marker.Name}' already exists");
-        _markers.Add(marker);
-    }
-
-    public void Add(Route route)
-    {
-        if (FindRoute(route.Name) != null) throw new ArgumentException($"Route '{route.Name}' already exists");
-        if (route.Points.Count == 0) throw new ArgumentException($"Route '{route.Name}' has no points");
-        _routes.Add(route);
-    }
-
-    public void Add(LevelObject obj) => _objects.Add(obj);
-    public void Add(Zone zone) => Zones.Add(zone);
-
-    public bool RemoveMarker(string name) => _markers.RemoveAll(m => m.Name == name) > 0;
-    public bool RemoveRoute(string name) => _routes.RemoveAll(r => r.Name == name) > 0;
-    public bool Remove(LevelObject obj) => _objects.Remove(obj);
+    public bool HasName(string name) => Markers.Has(name) || Routes.Has(name) || Zones.Has(name);
 
     /// <summary>
     /// Every reference <c>@name</c> in the data of zones, markers, routes and objects that
@@ -72,21 +48,21 @@ public sealed class Level
     public List<string> BrokenReferences()
     {
         var broken = new List<string>();
-        void Check(string owner, Props props)
+        void Check(string owner, IReadOnlyDictionary<string, string> data)
         {
-            foreach (var (key, value) in props)
-            foreach (var name in Props.ReferencesIn(value))
+            foreach (var (key, value) in data)
+            foreach (var name in NamedData.References(value))
                 if (!HasName(name)) broken.Add($"{owner}: {key}=@{name}");
         }
-        foreach (var z in Zones.All) Check($"zone {z.Name}", z.Properties);
-        foreach (var m in _markers) Check($"marker {m.Name}", m.Properties);
-        foreach (var r in _routes)
+        foreach (var z in Zones.All) Check($"zone {z.Name}", z.Data);
+        foreach (var m in Markers.All) Check($"marker {m.Name}", m.Data);
+        foreach (var r in Routes.All)
         {
-            Check($"route {r.Name}", r.Properties);
+            Check($"route {r.Name}", r.Data);
             foreach (var p in r.Points)
-                if (p.Marker != null && FindMarker(p.Marker) == null) broken.Add($"route {r.Name}: @{p.Marker}");
+                if (p.Marker != null && !Markers.Has(p.Marker)) broken.Add($"route {r.Name}: @{p.Marker}");
         }
-        foreach (var o in _objects) Check($"object {o.Type} at {CellBox.Text(o.Cell)}", o.Properties);
+        foreach (var o in _objects) Check($"object {o.Type} at {CellText.Of(o.Cell)}", o.Data);
         return broken;
     }
 
@@ -104,19 +80,20 @@ public sealed class Level
     {
         Int3 size = prefab.Bounds.Size, origin = prefab.Bounds.Min;
         Int3 turned = transform.MapSize(size);
-        var target = new CellBox(at, new(at.X + turned.X - 1, at.Y + turned.Y - 1, at.Z + turned.Z - 1));
+        var target = new Box3(at, new(at.X + turned.X - 1, at.Y + turned.Y - 1, at.Z + turned.Z - 1));
         if (!Bounds.Contains(target))
-            throw new ArgumentException($"The fragment would cover {target}, which is not inside the level ({Bounds})");
+            throw new ArgumentException($"it would cover {CellText.Of(target)}, which is not inside the level ({CellText.Of(Bounds)})");
 
         string Rename(string name) => string.IsNullOrEmpty(prefix) ? name : prefix + "." + name;
         foreach (var z in prefab.Zones.All)
-            if (Zones.Contains(Rename(z.Name))) throw new ArgumentException($"Zone '{Rename(z.Name)}' already exists; stamp it under another name (as=…)");
-        foreach (var m in prefab.Markers)
-            if (FindMarker(Rename(m.Name)) != null) throw new ArgumentException($"Marker '{Rename(m.Name)}' already exists; stamp it under another name (as=…)");
-        foreach (var r in prefab.Routes)
-            if (FindRoute(Rename(r.Name)) != null) throw new ArgumentException($"Route '{Rename(r.Name)}' already exists; stamp it under another name (as=…)");
+            if (Zones.Has(Rename(z.Name))) throw new ArgumentException($"zone '{Rename(z.Name)}' already exists; stamp under another name with as=<prefix>");
+        foreach (var m in prefab.Markers.All)
+            if (Markers.Has(Rename(m.Name))) throw new ArgumentException($"marker '{Rename(m.Name)}' already exists; stamp under another name with as=<prefix>");
+        foreach (var r in prefab.Routes.All)
+            if (Routes.Has(Rename(r.Name))) throw new ArgumentException($"route '{Rename(r.Name)}' already exists; stamp under another name with as=<prefix>");
 
         Int3 Cell(Int3 world) => transform.MapCell(world - origin, size) + at;
+        int? Turn(int? facing) => facing is { } f ? transform.MapFacing(f) : null;
 
         World src = prefab.World, dst = World;
         bool replace = mode == StampMode.Replace;
@@ -134,10 +111,11 @@ public sealed class Level
                 else if (!kind.IsEmpty)
                 {
                     if (kind.Solid != MaterialTable.Air) LevelOps.SetSolid(dst, to, kind.Solid, kind.Shape);
-                    if (kind.FillAmt != 0) dst.SetFill(to, kind.FillMat, kind.FillAmt);
+                    if (kind.FillAmt != 0) LevelOps.SetFill(dst, to, kind.FillMat, kind.FillAmt);
                     if (kind.Floor != MaterialTable.Air) LevelOps.SetFace(dst, to, Axis.Y, kind.Floor);
                 }
             }
+            // Walls on the far sides of the box belong to cells just outside it.
             if (z < size.Z) CopyWall(Axis.X);
             if (x < size.X) CopyWall(Axis.Z);
 
@@ -151,26 +129,15 @@ public sealed class Level
         }
 
         foreach (var z in prefab.Zones.All)
-            Zones.Add(new Zone(Rename(z.Name), z.Boxes.Select(b => CellBox.Of(Cell(b.Min), Cell(b.Max))), z.Tags, z.Properties.Renamed(Rename)));
-        foreach (var m in prefab.Markers)
-            _markers.Add(new Marker(Rename(m.Name), Cell(m.Cell))
-            {
-                Facing = m.Facing is { } f ? transform.MapFacing(f) : null,
-                Properties = m.Properties.Renamed(Rename),
-            });
-        foreach (var r in prefab.Routes)
-            _routes.Add(new Route(Rename(r.Name), r.Points.Select(p => new RoutePoint(
-                Cell(p.Cell), p.Facing is { } f ? transform.MapFacing(f) : null, p.Marker == null ? null : Rename(p.Marker))).ToArray())
-            {
-                Properties = r.Properties.Renamed(Rename),
-            });
+            Zones.Set(new Zone(Rename(z.Name), z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, Rename)));
+        foreach (var m in prefab.Markers.All)
+            Markers.Set(new Marker(Rename(m.Name), Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, Rename)));
+        foreach (var r in prefab.Routes.All)
+            Routes.Set(new Route(Rename(r.Name),
+                r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
+                NamedData.Renamed(r.Data, Rename)));
         foreach (var o in prefab.Objects)
-            _objects.Add(new LevelObject(o.Type, Cell(o.Cell))
-            {
-                Facing = o.Facing is { } f ? transform.MapFacing(f) : null,
-                Face = o.Face is { } s ? transform.MapSide(s) : null,
-                Properties = o.Properties.Renamed(Rename),
-            });
+            _objects.Add(new LevelObject(o.Type, Cell(o.Cell), Turn(o.Facing), o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)));
     }
 
     // ---- objects ----

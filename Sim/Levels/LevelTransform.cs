@@ -35,7 +35,7 @@ public readonly record struct LevelTransform(int QuarterTurns = 0, bool Mirror =
         return new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
     }
 
-    public CellBox MapBox(CellBox box, Int3 size) => CellBox.Of(MapCell(box.Min, size), MapCell(box.Max, size));
+    public Box3 MapBox(Box3 box, Int3 size) => Box3.Of(MapCell(box.Min, size), MapCell(box.Max, size));
 
     /// <summary>
     /// Maps a thin face given the way the world stores it (owning cell and axis). A wall on
