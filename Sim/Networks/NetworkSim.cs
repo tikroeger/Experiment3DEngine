@@ -58,7 +58,11 @@ public sealed class NetworkNode
     internal readonly int[] Rates;
     internal readonly NetworkPortDef[] Ports;
     internal readonly bool HasCycle;
-    private int _throttle;
+    // For ports of a medium that belongs to a substance: which form, and the heat of what is in the buffer. Null if there are none.
+    internal readonly (Substance? Of, FluidPart Part)[]? Parts;
+    internal readonly long[]? Heats;
+    internal NetworkSim? Owner;
+    private int _throttle, _opening = Wide;
 
     internal NetworkNode(int id, NetworkNodeDef def, Int3 cell, NetworkCatalog catalog)
     {
@@ -79,9 +83,16 @@ public sealed class NetworkNode
         {
             var p = def.Ports[i];
             Mediums[i] = catalog.MediumId(p.Medium);
+            if (catalog.PartOf(Mediums[i]) is { Part: not FluidPart.None } part)
+            {
+                Parts ??= new (Substance?, FluidPart)[n];
+                Heats ??= new long[n];
+                Parts[i] = part;
+            }
             Segs[i] = -1;
             Rates[i] = p.MaxRate;
-            if (p.Role == NetworkPortRole.Storage) Caps[i] = p.Amount;
+            if (p.Role == NetworkPortRole.Through) Caps[i] = 0; // nothing stays in it
+            else if (p.Role == NetworkPortRole.Storage) Caps[i] = p.Amount;
             else
             {
                 HasCycle = true;
@@ -102,6 +113,27 @@ public sealed class NetworkNode
         get => _throttle;
         set => _throttle = Math.Clamp(value, 0, Def.MaxCycles);
     }
+    /// <summary>
+    /// How far a valve, damper or throttle is open, 0 to 1000. A link lets through that share, a
+    /// machine runs at that share of <see cref="Throttle"/>. What handwheels and
+    /// <see cref="NetworkControl"/>s turn. 1000 at first.
+    /// </summary>
+    public int Opening
+    {
+        get => _opening;
+        set => _opening = Math.Clamp(value, 0, Wide);
+    }
+    internal const int Wide = 1000;
+    /// <summary>A name to find it by (<see cref="NetworkSim.FindNode"/>), for levels, levers and gauges. Saved. Need not be unique: the oldest is found.</summary>
+    public string? Name { get; set; }
+    /// <summary>How far it has got up to speed, 0 to 1000, for machines that take time for it (<see cref="NetworkNodeDef.Rises"/>).</summary>
+    public int Speed => Pace / 1000;
+    /// <summary>In 1/1,000,000; and the part of a cycle that is due already, in the same measure.</summary>
+    internal int Pace;
+    internal long Due;
+    /// <summary>A safety valve that is blowing.</summary>
+    public bool Blowing { get; internal set; }
+
     /// <summary>Change with <see cref="NetworkSim.SetPriority"/>.</summary>
     public int Priority { get; internal set; }
     /// <summary>Cycles run on the last step; compare with <see cref="NetworkNodeDef.MaxCycles"/> for "is it running".</summary>
@@ -128,6 +160,7 @@ public sealed class NetworkNode
     public int Add(int port, int amount)
     {
         int fits = Math.Clamp(amount, 0, Caps[port] - Levels[port]);
+        if (Heats != null) Owner?.BringIn(this, port, fits, Cell);
         Levels[port] += fits;
         return fits;
     }
@@ -136,6 +169,7 @@ public sealed class NetworkNode
     public int Remove(int port, int amount)
     {
         int taken = Math.Clamp(amount, 0, Levels[port]);
+        if (Heats != null) Owner?.LetOut(this, port, taken);
         Levels[port] -= taken;
         return taken;
     }
@@ -162,6 +196,8 @@ public sealed partial class NetworkSim
         /// <summary>Position in its network's segment list.</summary>
         public int Index;
         public int Mark;
+        /// <summary>How worn it is, 0 to 999; at <see cref="Broken"/> it is gone.</summary>
+        public int Wear;
     }
 
     internal sealed class Net
@@ -176,6 +212,26 @@ public sealed partial class NetworkSim
 
         public long Stored, StorageCap, Offered, Demand, Supplied, Discharged, Delivered, Charged, Lost;
         public long LeakAmount, LeakTick = -1;
+
+        // Kinds with a substance: Content is the mass in units of the gas, and this the heat (see Substance).
+        public Substance? Fluid;
+        public long Heat;
+        public bool Stale = true; // Phase is to be worked out again
+        public FluidPhase Phase;
+        // Kinds with a speed: Content is the energy.
+        public bool Spins;
+        public long Fly; // what the flywheels on it hold at the rated speed
+        // Both.
+        public bool Creaks, Frozen;
+        public long Out, OutTick = -1; // what has left it on this step, against the capacity of the kind
+        public bool ShapeStale = true; // the next four are to be looked up again
+        public int Weakest = -1, Wear, Bottom, Top;
+
+        public void Changed(bool shape = false)
+        {
+            Stale = true;
+            ShapeStale |= shape;
+        }
 
         public void ClearStats() =>
             Stored = StorageCap = Offered = Demand = Supplied = Discharged = Delivered = Charged = Lost = 0;
@@ -277,6 +333,7 @@ public sealed partial class NetworkSim
 
         var net = NewNet(kind);
         net.Segs.Add(seg.Id);
+        if (net.Fluid != null && def.Shell > 0) BringShell(net, cell);
         seg.Net = net.Id;
         Link(seg);
         Touch();
@@ -411,8 +468,14 @@ public sealed partial class NetworkSim
     {
         ushort m = Catalog.MediumId(medium);
         long sum = 0;
+        var part = Catalog.PartOf(m);
         foreach (var net in _nets)
-            if (net != null && Catalog.MediumOfKind(net.Kind) == m) sum += net.Content;
+            if (net == null) continue;
+            else if (net.Fluid != null)
+            {
+                if (net.Fluid == part.Of) sum += part.Part == FluidPart.Liquid ? PhaseOf(net).Liquid : part.Part == FluidPart.Gas ? PhaseOf(net).Gas : 0;
+            }
+            else if (Catalog.MediumOfKind(net.Kind) == m) sum += net.Content;
         foreach (var node in _nodes)
             for (int p = 0; p < node.Levels.Length; p++)
                 if (node.Mediums[p] == m) sum += node.Levels[p];
@@ -437,7 +500,7 @@ public sealed partial class NetworkSim
     {
         RequireLoaded();
         Catalog.AddNode(def);
-        var node = new NetworkNode(_nextNodeId++, def, cell, Catalog);
+        var node = new NetworkNode(_nextNodeId++, def, cell, Catalog) { Owner = this };
         _nodes.Add(node);
         _orderDirty = true;
         return node;
@@ -452,8 +515,11 @@ public sealed partial class NetworkSim
         for (int p = 0; p < node.Levels.Length; p++)
         {
             TotalsFor(node.Mediums[p]).Spilled += node.Levels[p];
+            if (node.Heats != null) LetOut(node, p, node.Levels[p]);
             node.Levels[p] = 0;
         }
+        node.Owner = null;
+        DropControlsOf(node);
         _orderDirty = true;
         return true;
     }
@@ -500,7 +566,7 @@ public sealed partial class NetworkSim
         s.Id, s.Cell, s.Kind, (NetworkSides)s.Mask, (NetworkSides)s.Links, (NetworkSides)s.OpenEnds, s.Closed, s.Net);
 
     private NetworkStats Stats(Net n) => new(
-        n.Id, n.Kind, n.Segs.Count, n.Content, Volume(n), n.Stored, n.StorageCap,
+        n.Id, n.Kind, n.Segs.Count, n.Fluid == null ? n.Content : Own(n, PhaseOf(n)), Volume(n), n.Stored, n.StorageCap,
         n.Offered, n.Demand, n.Supplied, n.Discharged, n.Delivered, n.Charged, n.Lost,
         n.LeakTick == Tick ? n.LeakAmount : 0);
 
@@ -514,7 +580,7 @@ public sealed partial class NetworkSim
 
     private Net NewNet(ushort kind)
     {
-        var net = new Net { Kind = kind };
+        var net = new Net { Kind = kind, Fluid = Catalog.SubstanceOf(kind), Spins = Catalog.Kinds[kind].RatedSpeed > 0 };
         if (_freeNets.Count > 0)
         {
             net.Id = _freeNets[^1];
@@ -568,6 +634,10 @@ public sealed partial class NetworkSim
             a.Segs.Add(id);
         }
         a.Content += b.Content;
+        a.Heat += b.Heat;
+        a.Creaks |= b.Creaks;
+        a.Frozen |= b.Frozen;
+        a.Changed(shape: true);
         FreeNet(b);
     }
 
@@ -604,7 +674,8 @@ public sealed partial class NetworkSim
     /// <summary>Moves a segment that has no connections left out of its network into one of its own.</summary>
     private void Carve(Seg s, Net net)
     {
-        long share = net.Content / net.Segs.Count;
+        // (What flywheels hold stays with the rest, or goes with the piece they sit on.)
+        long share = net.Spins ? SpinShare(net, s) : net.Content / net.Segs.Count, heat = net.Heat / net.Segs.Count;
         int last = net.Segs[^1];
         net.Segs[s.Index] = last;
         _segs[last]!.Index = s.Index;
@@ -614,6 +685,9 @@ public sealed partial class NetworkSim
         var own = NewNet(s.Kind);
         own.Segs.Add(s.Id);
         own.Content = share;
+        own.Heat = heat;
+        net.Heat -= heat;
+        net.Changed(shape: true);
         s.Net = own.Id;
         s.Index = 0;
     }
@@ -650,6 +724,11 @@ public sealed partial class NetworkSim
         if (_parts.Count == 1) return;
 
         long content = net.Content, given = 0;
+        if (net.Fluid != null || net.Spins)
+        {
+            SplitPhysical(net);
+            return;
+        }
         int total = net.Segs.Count;
         long perCell = Catalog.Kinds[net.Kind].VolumePerCell;
         Span<int> ids = stackalloc int[_parts.Count];
@@ -705,7 +784,8 @@ public sealed partial class NetworkSim
 
         // The segment is now alone in a network holding its share of the content.
         var net = _nets[seg.Net]!;
-        TotalsFor(Catalog.MediumOfKind(kind)).Spilled += net.Content;
+        if (net.Fluid != null) SpillAll(net);
+        else TotalsFor(Catalog.MediumOfKind(kind)).Spilled += net.Content;
         FreeNet(net);
         for (int d = 0; d < 6; d++) ClearLeak(seg, d);
         _byCell.Remove((cell, kind));

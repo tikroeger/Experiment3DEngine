@@ -198,7 +198,9 @@ Pipes, shafts and wires are **not** simulated as cell fluids; that would be slow
 - **A catalog that does not match a save never stops the simulation.** Putting the state in place cannot fail; it adapts, and books every unit that no longer fits as spilled: a pipe, buffer or store that now holds less is cut down to what fits, a port that is gone or carries something else loses its content, a node whose definition no longer exists is dropped with what it held (`NodesDroppedOnRead`), and segments of a kind the catalog does not know are dropped, whole networks at a time, with what their pipes held (`SegmentsDroppedOnRead`). Dropping was chosen over failing because the block is read inside `Simulation.Step`: an error there would repeat on every step and stall materials, heat and gas along with the pipes, for the sake of pipes the game can no longer simulate anyway. The price is that loading with the wrong catalog and saving again loses those pipes for good, so a game that cares checks the two counters after `LoadPendingState()`. (A first-layout save does not say what its kinds carried, so the content of a dropped network is not booked there.) Should putting the state in place ever fail in a way the structure check ought to have ruled out, the networks are emptied and `LoadProblem` says why; stepping goes on.
 - **Cost** (`Sim.Bench`): 5 000 segments in 50 networks with 200 nodes take about 0.013 ms per step without allocating; cutting a 100-segment run about 0.02 ms, mending it 0.001 ms.
 
-Not yet: temperature and pressure of the medium itself (steam is just an amount, and a hot pipe does not warm the room it runs through), flow limits per segment rather than per network, and direction (one-way valves). Nodes that are entities with a footprint are machines (section 30).
+Temperature, pressure, one-way valves, shafts with momentum and the machines of a steam plant are in section 29; kinds that do not ask for them behave as described here. Nodes that are entities with a footprint are machines, and belts carry goods (section 30).
+
+Not yet: flow limits per segment rather than per network.
 
 ## 7. Entities
 
@@ -710,7 +712,7 @@ What a timer *is* comes from the game's definition; a save holds only how far it
 
 **Events and triggers.** Everything above raises events; a game adds its own with `Scenario.Raise(name, agent, value, text)` — which is how anything the simulation tells a game (spotted, caught, a machine ran dry) gets into its rules. A **trigger** is: *on* a kind of event (optionally one name, optionally only when its value becomes, rises to or falls to something), *if* a condition holds, *do* a list of actions; with `once` / `max`, a `cooldown` in scenario time, a `priority`, and `enabled`.
 
-- *Conditions* are text: `alert >= 3 and not lockdown`, `time < 07:30 and count(bus_stop, 'dad') > 0`, `agents('party', 'caught') == agents('party')`. Values are whole numbers, times of day (`07:30`) and lengths (`30s`) in seconds, texts, flags, counters, the clock (`time day seconds ticks round turn_based`), the event being handled (`event.name event.value event.old event.text agent.id agent.team agent.name`), and functions over zones, tags, timers, triggers, objectives, probes and entities (listed on `Condition`). A game registers its own tests and calls them as `name()` or `name('argument')`.
+- *Conditions* are text: `alert >= 3 and not lockdown`, `time < 07:30 and count(bus_stop, 'dad') > 0`, `agents('party', 'caught') == agents('party')`. Values are whole numbers, times of day (`07:30`) and lengths (`30s`) in seconds, texts, flags, counters, the clock (`time day seconds ticks round turn_based`), the event being handled (`event.name event.value event.old event.text agent.id agent.team agent.name`), and functions over zones, tags, timers, triggers, objectives, probes, entities and the gauges of networks (`reading('boiler')`, section 29) (listed on `Condition`). A game registers its own tests and calls them as `name()` or `name('argument')`.
 - *Actions*: set a flag, counter or text; add to a counter; start, stop, pause, resume a timer; raise a named event; enable or disable a trigger; set an objective's state or add to its progress; go to the next or a named stage; tag or untag the event's agent; set or toggle an entity's state; win or lose; and `call` an action the game registered by name.
 - *Telling the game.* Everything the scenario tells a game — a flag changed, a timer fired, an agent entered a zone, an objective or stage changed, the outcome — is raised from the same queue, in the order things happened and after all state is in place. A handler may do anything: start the timer that just fired, reopen the objective, add rules, remove the zone, save, load. What that causes waits its turn. **Rules run whatever listeners do**: if a listener, a registered action, condition or cell test throws, the other listeners of that event, the trigger's remaining actions and all later triggers and events are still handled, and the first such exception then reaches the caller (of the step, or of the call between steps). A condition that throws counts as not holding. A step, and a span of time passed with `Clock.Advance`, are done whole before the exception comes; what a listener throws about something the simulation tells (a turn starting, an entity changing) is not thrown into the simulation's own telling but comes with the scenario's part of the step.
 - *Order.* For one event, triggers run by priority (highest first), then in the order they were added; each sees what the ones before it changed. **Nothing recurses**: whatever an action causes is queued behind the events already waiting, and the queue is emptied at the end of the scenario's part of the step (or at once, when something happens between steps).
@@ -944,7 +946,7 @@ The alternatives were an ice material alone (a pond would have to freeze a whole
 
 **Slippery** is a property to ask for, `World.SlipperyAt(cell)`, 0 to 100, from `MaterialDef.Slippery`. Eight units of snow or sand on the ice bring it to 0. Navigation takes it as up to half a cell of extra cost; whether somebody slips is the game's rule.
 
-**Not covered.** Water in the pipes of networks does not freeze: networks have no temperature. What a burst pipe spills freezes like any water, and a heater on a wire thaws. An intake in a frozen pond takes ice as if it were water; no unit is lost by it. Lids and sheets are drawn by `IceView` (section 11). For views, `Ice.Version` says that something is different, `Ice.ChangedSince(version, cells)` where, and `Ice.Cells` is all of it, for the start, after a load and after more than 4096 changes. A block built onto a sheet destroys it as it destroys fill, counted in `UnitsDestroyed`.
+**Not covered.** Water in the pipes of networks freezes by rules of its own, and only in kinds with a substance (section 29). What a burst pipe spills freezes like any water, and a heater on a wire thaws. An intake in a frozen pond takes ice as if it were water; no unit is lost by it. Lids and sheets are drawn by `IceView` (section 11). For views, `Ice.Version` says that something is different, `Ice.ChangedSince(version, cells)` where, and `Ice.Cells` is all of it, for the start, after a load and after more than 4096 changes. A block built onto a sheet destroys it as it destroys fill, counted in `UnitsDestroyed`.
 
 ### Both
 
@@ -985,6 +987,110 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 **Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught; over several evenings the quiet one makes far more than the careless one. Saves of earlier versions (`Sim.Tests/Saves`) load and go on. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
 
 **Scripted runs.** `-- --play=win` and `-- --play=caught` play an evening by mouse and key events sent through the same path as a player's, check what the hints offer, print the result and quit with 0 or 1; `--shots=folder` takes pictures. They quick save to a file of their own.
+
+## 29. Steam and pressure
+
+Networks (section 6) carry amounts. A segment kind can ask for more, one of two things:
+
+- a **substance** (`NetworkKindDef.Substance`): what is in it is a liquid and its gas, with a temperature and a pressure. Pipes, tanks, boilers and radiators are all kinds of this sort and differ in their numbers only;
+- a **rated speed** (`RatedSpeed`): a shaft with momentum. Its content is energy, and the speed follows from it.
+
+Kinds that ask for neither, and games that have none that do, are as before: the same results, the same saves, no system, no time.
+
+### What a network of a substance is
+
+One body with **two numbers: how much is in it, and how much heat**. Temperature, pressure, how much of it is steam and how much is ice follow from them (`SubstanceDef`, `Substance.Phase`), worked out when they are asked for after a change. So there are no rules for boiling, condensing or freezing, nothing that has to be kept in balance with something else, and nothing that can swing: it boils because there is heat for it, and pressure rises with content and with heat because the boiling curve says so.
+
+- Water: a unit of heat warms one unit by 1 °C, boiling takes 200, thawing 80; a unit makes 8 of steam, as in the cell world. The curve is that of real water (1 bar at 100 °C, 10 at 180). Another substance is another `SubstanceDef`.
+- Pressures are hundredths of a bar above that of the air. A kind for the gas has the pressure of its steam. A kind for the liquid has a cushion of air that is pressed together as it fills, so a pump has something to push against; one with `OpenTop` has only the weight of the water.
+- **Height:** for liquid a tenth of a bar per metre. A pump of 1 bar lifts water ten metres.
+- **The walls** (`Shell`) hold heat too. A cold steam pipe first condenses what comes into it, and an empty boiler over a fire gets hot rather than infinitely hot.
+- **The rooms:** each segment shares heat with its cell, both ways, by `HeatLoss`: a bare pipe 4, a wrapped one 1, a radiator 32. This goes from segment to segment, an eighth of them a step.
+- **Ice:** below 0 °C the water freezes bit by bit. From half on nothing liquid gets through. Frozen through and at least half full, the pipe wears and bursts, unless it `StandsFrost`.
+- **Ports** of water, steam and heat plug into any kind that holds the substance: a boiler takes water, gives steam and is heated. `Kind` on a port says which, if several share the cell. `From`, `Full` and `UpTo` are the readings at which an input begins to get something and gets all it wants, and against which an output can push.
+
+**Decided:** one temperature and one pressure per network, not per segment. A step then costs by networks and ports, not by pipes, and a player can understand a gauge. The price: a long pipe is as warm at its far end as at the boiler, and a stretch out in the cold does not freeze by itself. Where that matters, put a valve in between: every valve makes two networks of one. For the same reason the capacity of a kind limits a network as a whole, which makes a thin pipe between two valves or fittings a bottleneck.
+
+### Links
+
+A node with a `NetworkLinkDef` and two `Through` ports lets something pass between two networks, or out into the world (`NetworkPortDef.Vent`), driven by the difference in pressure and never more than evens it out. `OneWay`, `OpensAt`/`ShutsAt` (safety valve), `Holds` (reducing valve). Between two heat ports it passes heat but no water: a condenser. Between shafts it is a clutch or, with `GearTo`/`GearFrom`, a gearbox; it conserves energy, not momentum. `NetworkNode.Opening`, 0 to 1000, says how far it is open; for a machine it is the throttle.
+
+### Machines
+
+Recipes as ever, with a few additions: `Period` (one cycle in so many steps), `Rises` and `Falls` (steps to full speed and to a standstill), `UsesHeat` (what an engine takes out of its steam), `Cools` (a cooling tower), `Flywheel` on the port of a shaft. The heat of what goes in comes out with what goes out. `Turned(quarterTurns)` gives the same machine facing elsewhere, by the name `engine@1`.
+
+`PlantKit` holds definitions to take, change with `with` or replace: the kinds `water_pipe thin_water_pipe tank steam_pipe wrapped_steam_pipe radiator boiler shaft wire`, and the machines `firebox electric_heater engine open_engine turbine generator pump electric_pump hand_pump well tap condenser cooling_tower steam_valve water_valve one_way_valve reducing_valve radiator_valve thin_fitting steam_trap safety_valve whistle clutch gearbox_up gearbox_down`. `PlantKit.AddTo(catalog)` adds them all, sparing names that are taken. A governor is not a machine but a control (below).
+
+### Limits and what comes of them
+
+`Stands` is the pressure (or speed) a kind stands, `StandsHeat` the temperature: a boiler run dry. From 80 % on the network **creaks**: `NetworkAlarmKind.Creaking` once, and `NetworkState.Creaking`, `Strain` and `WeakSpot` for as long as it lasts. Beyond 100 % its weakest segment wears, the faster the further beyond, and bursts at 1000. Wear stays, and lowers what the segment stands to half at the end, until somebody mends it (`Repair`); `Damage` adds to it from outside. Which of several equally good segments is the weakest is settled by a mix of their numbers, so it is not always the first.
+
+A burst segment is gone, as if destroyed: its neighbours leak, the more the higher the pressure. With `Blast` it explodes: everything in it comes out, into up to 64 open cells around it, and `StructureSim.QueueExplosion` does the rest in the same step, with more power for more pressure. Steam and temperature go into the ordinary layers, so what hurts people there does so here.
+
+### Gauges, controls, hands
+
+- `AddGauge(name, quantity, cell, kind, marks…)`: pressure, temperature, speed, level, strain, satisfied, flow. A **mark** tells when the reading comes up to it and when it falls below, by `Alarm` and, if it names one, as a scenario event with the reading as value and the gauge's name as text. In conditions: `reading('boiler') >= 600`. An unknown gauge reads 0; it is not checked when the rules are read, since gauges come and go.
+- `AddControl(gauge, node, target, band, opensAbove)`: sets the opening of a node by a gauge on every step, in proportion within the band. A governor, a float valve, a damper. `Enabled = false` hands it back to whoever is at the wheel.
+- `PlantHands.AddTo(sim)`: the entity types `handwheel` (verbs `open_more`, `open_less`; state `sets=<name of the machine>`, `turn=<step>`) and `lever` (`toggle`), and the job `mend_pipe` on a cell, which also puts back a segment that is gone if the order names its kind.
+- `Alarm` tells everything in the order it happened, as the engine system `networks` when the step of the world is whole. What is waiting is saved.
+
+### In a level
+
+`LevelNetworks.Register(factories, sim)` reads `pipe`, `machine`, `gauge` and `control`. The plant of the tests (`Sim.Tests/PlantTests.cs`), a closed circuit from coal to light:
+
+```level
+level 1
+size 20 7 12
+origin -2,0,-5
+ambient 15
+legend
+# = solid stone
+c = fill coal 160
+end
+box # -2,0,-5..17,0,6
+box c 0,1,0..0,1,0
+object pipe 0,2,0 kind=boiler to=1;2;0,1;2;1,0;2;1 put=water units=650 celsius=90
+object pipe 3,2,0 kind=steam_pipe to=5;2;0
+object pipe 6,3,0 kind=wrapped_steam_pipe to=8;3;0
+object pipe 6,3,0 kind=wrapped_steam_pipe to=6;3;1,3;3;1,3;2;1
+object pipe 10,3,0 kind=water_pipe to=11;3;0 put=water units=30
+object pipe 13,3,0 kind=water_pipe put=water units=20
+object pipe 15,3,0 kind=water_pipe to=15;3;2,10;3;2,10;3;0 put=water units=200
+object pipe 7,2,0 kind=shaft to=7;2;-2
+object pipe 7,2,-2 kind=wire to=2;2;-2,2;2;1
+object pipe 7,2,-2 kind=wire to=12;2;-2,12;2;0,12;3;0
+object machine 0,1,0 type=firebox name=fire facing=s
+object machine 0,2,0 type=safety_valve name=safety
+object machine 2,2,0 type=steam_valve name=main open=0
+object machine 6,2,0 type=engine name=engine
+object machine 7,2,-2 type=generator name=generator
+object machine 9,3,0 type=condenser name=condenser
+object machine 12,3,0 type=electric_pump name=cooling priority=2
+object machine 14,3,0 type=cooling_tower name=tower
+object machine 2,2,1 type=electric_pump name=feed priority=2 facing=s
+object machine 9,2,-2 type=lamps name=lamps
+object gauge 0,2,0 name=boiler kind=boiler shows=pressure marks=600:steam_up,900:danger:safe_again
+object gauge 0,2,0 name=glass kind=boiler shows=level
+object gauge 7,2,0 name=turns kind=shaft shows=speed
+object control 0,1,0 gauge=boiler sets=fire target=750 band=150
+object control 0,1,0 gauge=glass sets=feed target=700 band=50
+```
+
+(`lamps` is a definition of the test.) The boiler is up to pressure after half a minute; then somebody opens the valve `main`. In a prefab write runs of pipe relative to `facing=`, `run=f4,r2,u1`, since coordinates in data are not turned.
+
+### What a view reads
+
+`Segments` with kind, links and open ends as before; `StateAt(cell, kind)` or `TryGetState(network)` for pressure, temperature, level, speed, ice, strain, wear, weak spot and creaking; `WearOf(cell, kind)`; of a node `Speed`, `Opening`, `Blowing`, `Flow(port)` (a whistle sounds while it is not 0) and `LastCycles`; `Gauges` with `Value`. All of it is there after a load, once the catalog is filled and `LoadPendingState` or a step has run.
+
+### Books and saves
+
+Mass: what is put in and made is what is held, used, leaked, spilled and given out, a unit of water counting as 8. Heat (`HeatBooks`): held = fired + brought − worked − given to rooms − vented, to the last unit, checked in every step of random play in the tests.
+
+The block `networks` is unchanged; for a kind with a substance its content is the mass. Heat, wear, openings, names, gauges, controls and news still to be told are in a second, optional block `networks.state`, version 1, checked by itself and against the first before anything changes. A save from before a kind had a substance loads: its water takes the temperature outside, its steam that of boiling. Taking the substance away again keeps the amounts.
+
+**Cost.** 4 000 segments of steam pipe in 20 networks take about 0.01 to 0.06 ms a step (`Sim.Bench` and the timing test, on a busy machine) and allocate nothing; plain networks take what they took before. The exchange with the rooms does look at an eighth of all segments each step, also when nothing changes.
+
+**Not covered:** one temperature per network, as said; which way it flows inside a network; water hammer; a blast that damages pipes other than by the blocks that fall on them (`Damage` is there for a game to call); storage ports on kinds with a substance or a speed (a tank is a kind); a cooling tower loses no water; machines in a prefab that is mirrored keep their hand; a fire that wants air; an unwatched steam pipe fills with condensate until a `steam_trap` or pump takes it out, which is meant.
 
 ## 30. Machines, goods and building
 
