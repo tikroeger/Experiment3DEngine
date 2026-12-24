@@ -674,9 +674,13 @@ public sealed partial class Simulation
         RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 
-    /// <summary>One step of weather and of snow, sand and water settling. Ends where it is if a handler loads a file.</summary>
-    private void StepMaterials() => World.RunUntilLoaded(_stepMaterials ??= StepMaterialsNow);
-    private Action? _stepMaterials; // kept, so that a step allocates nothing
+    /// <summary>One step of weather and of snow, sand and water settling. Its cell events are raised when it is complete.</summary>
+    private void StepMaterials()
+    {
+        World.BeginChange();
+        try { StepMaterialsNow(); }
+        finally { World.EndChange(); }
+    }
 
     private void StepMaterialsNow()
     {

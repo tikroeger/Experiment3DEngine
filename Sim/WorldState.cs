@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 namespace Sim;
 
 // State that belongs to something attached to the world (a simulation's clock and work
@@ -159,6 +160,8 @@ public sealed partial class World
     internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
         LoadCount++;
+        _held.Clear(); // about cells that are gone
+        _heldSet.Clear();
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
             if (!prepared.ContainsKey(key)) _unclaimedState[key] = (version, bytes);
@@ -175,54 +178,105 @@ public sealed partial class World
     /// </summary>
     internal int LoadCount { get; private set; }
 
-    private int _telling;        // how many cell events are being raised, one inside the other
-    private int _stepLoads = -1; // LoadCount when the step begun by RunUntilLoaded began; -1 outside one
+    private enum CellEvent : byte { Changed, Temperature, Gas }
 
-    private sealed class LoadedMeanwhileException : Exception { }
+    private int _holding;
+    private bool _raisingHeld;
+    private readonly Queue<(CellEvent Event, Int3 Cell)> _held = new();
+    private readonly HashSet<(CellEvent Event, Int3 Cell)> _heldSet = new();
+
+    /// <summary>
+    /// Makes several changes that belong together, such as taking snow from one cell and putting
+    /// it into another. Cell events are held back until all of it is done, and then raised in
+    /// order, each cell once: a handler that saves, throws or loads finds a whole world. Inside
+    /// another call, or a step of the world, they wait for the end of the outermost one. If
+    /// <paramref name="changes"/> throws, the events about what it did change are still raised.
+    /// Changes must not be made from <see cref="ChangedNow"/>.
+    /// </summary>
+    internal void InOneGo(Action changes)
+    {
+        BeginChange();
+        try { changes(); }
+        finally { EndChange(); }
+    }
+
+    /// <summary><see cref="InOneGo"/> without a delegate, for what runs every step. <see cref="EndChange"/> has to follow, also after an exception.</summary>
+    internal void BeginChange() => _holding++;
+
+    /// <summary>False between <see cref="BeginChange"/> and <see cref="EndChange"/>: only the world may be changed then, and no event raised.</summary>
+    internal bool IsWhole => _holding == 0;
+
+    internal void EndChange()
+    {
+        if (--_holding == 0 && _held.Count > 0) RaiseHeld();
+    }
+
+    /// <summary>All of them, also if a handler throws: that comes out at the end. If one loads a file, the rest are void.</summary>
+    private void RaiseHeld()
+    {
+        if (_raisingHeld) return; // a handler made changes of its own: their events join the queue being worked off
+        List<Exception>? errors = null;
+        _raisingHeld = true;
+        try
+        {
+            while (_held.TryDequeue(out var next))
+            {
+                _heldSet.Remove(next);
+                try { Raise(next.Event, next.Cell); }
+                catch (Exception e) { (errors ??= new()).Add(e); }
+            }
+        }
+        finally { _raisingHeld = false; }
+        if (errors == null) return;
+        if (errors.Count == 1) ExceptionDispatchInfo.Throw(errors[0]);
+        throw new AggregateException("Handlers of a cell event failed", errors);
+    }
+
+    /// <summary>Tells the engine about a changed cell, and the game too unless events are being held back. False if a handler loaded a file.</summary>
+    private bool Tell(CellEvent what, Int3 p)
+    {
+        (what switch
+        {
+            CellEvent.Changed => ChangedNow,
+            CellEvent.Temperature => TemperatureChangedNow,
+            _ => GasChangedNow,
+        })?.Invoke(p);
+        if (_holding == 0) return Raise(what, p);
+        if (Handlers(what) != null && _heldSet.Add((what, p))) _held.Enqueue((what, p));
+        return true;
+    }
+
+    private Action<Int3>? Handlers(CellEvent what) => what switch
+    {
+        CellEvent.Changed => Changed,
+        CellEvent.Temperature => TemperatureChanged,
+        _ => GasChanged,
+    };
 
     /// <summary>
     /// Raises an event about a cell. If a handler loads a file, those after it are not called:
     /// the cell they would hear about is not there any more. False in that case.
     /// </summary>
-    private bool Tell(Action<Int3>? handlers, Int3 p)
+    private bool Raise(CellEvent what, Int3 p)
     {
-        if (handlers == null) return true;
+        if (Handlers(what) is not { } handlers) return true;
         int loads = LoadCount;
-        _telling++;
-        try
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
-            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
-            {
-                handler(p);
-                if (LoadCount != loads) break;
-            }
+            handler(p);
+            if (LoadCount != loads) break;
         }
-        finally { _telling--; }
-        StopIfLoaded();
         return LoadCount == loads;
     }
 
     /// <summary>
-    /// Runs a step of the world that ends at once when a handler of a cell event loads a file.
-    /// Heat, gas, fill and networks change cells in the middle of their work, often several that
-    /// belong together, and none of it may go on in the loaded world: so the setter that
-    /// raised the event does not return to them. Handlers themselves are never cut short. False if a file was loaded.
+    /// For saving and loading. In the middle of a change only a game's own functions are called,
+    /// those that networks take from and give to: a file written there would hold half a step.
     /// </summary>
-    internal bool RunUntilLoaded(Action step)
+    internal void RequireWhole()
     {
-        var before = (_telling, _stepLoads);
-        int loads = LoadCount;
-        (_telling, _stepLoads) = (0, loads);
-        try { step(); }
-        catch (LoadedMeanwhileException) { }
-        finally { (_telling, _stepLoads) = before; }
-        return LoadCount == loads;
-    }
-
-    /// <summary>Ends the step (<see cref="RunUntilLoaded"/>) if a file has been loaded since it began. For after calling a game's own function in one.</summary>
-    internal void StopIfLoaded()
-    {
-        if (_telling == 0 && _stepLoads >= 0 && _stepLoads != LoadCount) throw new LoadedMeanwhileException();
+        if (_holding > 0)
+            throw new InvalidOperationException("The world is in the middle of a change. Save or load from an event such as World.Changed instead, or after the step.");
     }
 
     /// <summary>

@@ -810,9 +810,7 @@ public class NetworkTests
         ushort snow = w.Materials.Id("snow");
         for (int i = 0; i < 10; i++) sim.Step(); // warm up
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) net.Step();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 1000; i++) net.Step(); }));
         Assert.Equal(0, net.NetworkCount);
 
         // World edits go past it untouched too.
