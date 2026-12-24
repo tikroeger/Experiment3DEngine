@@ -403,7 +403,9 @@ Taken on 2026-12-24:
 
 A *system* is anything added with `Simulation.AddSystem(name, phase, order, run)`: a subsystem of the engine or a game's own rules. Within a phase systems run by ascending order number, and in the order they were added where numbers are equal. This is the one place to hook into the step; new subsystems do not add their own call to `Step`. Systems are not saved: whoever adds one adds it again when the simulation is created, in the same order.
 
-Each system is told the tick and whether **simulated time advances** in it. In real time it always does. In turn-based mode it does only while somebody acts, so a system that counts time counts only those ticks, and the time a player spends thinking changes nothing.
+**One clock.** `Simulation.Time` is simulated time in ticks: every tick in real time; in turn-based mode the ticks during which somebody acts, and the time the world settles between two rounds. It never runs while a player thinks, and it is saved. Each system is given its share as `StepInfo.Elapsed`: 1 on an ordinary tick, 0 while a player thinks, 6 for each world step of settling (and always 6 in `AfterWorld`). A system that counts time adds up `Elapsed` and nothing else, so that ten seconds mean the same to an effect, a timer and a collapse.
+
+**Between rounds** the world settles for `RoundSettleSteps` world steps at once. Each is steps 2, 5 and 6 above, without a new tick number, agents or NPCs. A system may not call `Step`; a turn it ends ends when its phase is over.
 
 **Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are level data and are not written into saves yet.
 
