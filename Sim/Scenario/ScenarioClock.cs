@@ -140,6 +140,14 @@ public sealed class ScenarioClock
         if (day < 1 || day > MaxDay || timeOfDaySeconds < 0 || timeOfDaySeconds >= DaySeconds) throw new ArgumentOutOfRangeException(nameof(day));
         long target = ((day - 1) * DaySeconds + timeOfDaySeconds) * TicksPerSecond;
         if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
+        // (If a listener throws about what waited since a load, or on the way, the jump is still made.)
+        _s.Hold();
+        try { JumpNow(target); }
+        finally { _s.Release(); }
+    }
+
+    private void JumpNow(long target)
+    {
         _s.CatchUp();
         int oldDay = Day;
         bool own = _s.Begin();

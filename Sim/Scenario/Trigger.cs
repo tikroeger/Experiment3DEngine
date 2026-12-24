@@ -156,9 +156,9 @@ public sealed class TriggerAction
             case ActionKind.Untag: if (s.Current.Agent >= 0) s.State.SetTag(s.Current.Agent, Target, false); break;
             case ActionKind.Call: s.CallAction(Target, Text); break;
             case ActionKind.SetEntity:
-                s.SetEntityState(Target, Key!, SetKind == StateKind.Flag ? EntityValue.Of(Value != 0) : SetKind == StateKind.Counter ? EntityValue.Of((double)Value) : EntityValue.Of(Text ?? ""));
+                s.ChangeEntitiesByRule(Target, Key!, SetKind == StateKind.Flag ? EntityValue.Of(Value != 0) : SetKind == StateKind.Counter ? EntityValue.Of((double)Value) : EntityValue.Of(Text ?? ""), toggle: false);
                 break;
-            case ActionKind.ToggleEntity: s.ToggleEntityState(Target, Key!); break;
+            case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -358,9 +358,9 @@ public sealed class TriggerSet
                     if (waiting.ResumeAction == Scenario.ActionEvaluate) Try(t, e, epoch);
                     else if (waiting.ResumeAction != Scenario.ActionAfter)
                     {
-                        _s.ResumeAtPart(waiting.ResumePart);
+                        _s.ResumeWith(waiting.ResumeIds);
                         Run(t, waiting.ResumeAction, e, epoch);
-                        _s.ResumeAtPart(0);
+                        _s.ResumeWith(null);
                     }
                 }
                 else if (t.Priority > waiting.ResumePriority || (t.Priority == waiting.ResumePriority && t.Sequence < waiting.ResumeSequence)) continue; // had its turn

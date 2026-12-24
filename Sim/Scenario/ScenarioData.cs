@@ -391,12 +391,14 @@ internal sealed class ScenarioReader(Scenario s)
     {
         if (!IsObject(e, where, "name", "title", "required", "stage", "target", "counter", "probe", "daily", "state")) return null;
         string? name = Str(e, "name", where, required: true);
+        long? target = Int(e, "target", where);
+        if (target < 0) Err(where, "'target' cannot be negative");
         var o = new Objective(name ?? "")
         {
             Title = Str(e, "title", where) ?? "",
             Required = Bool(e, "required", where) ?? true,
             Stage = Str(e, "stage", where),
-            Target = Int(e, "target", where) ?? 0,
+            Target = Math.Max(0, target ?? 0),
             Counter = Str(e, "counter", where),
             Probe = Str(e, "probe", where),
             Daily = Bool(e, "daily", where) ?? false,

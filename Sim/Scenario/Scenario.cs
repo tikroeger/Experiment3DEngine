@@ -111,7 +111,9 @@ public sealed partial class Scenario : INames
         /// <summary>0 for an event not begun. From a save made while it was being handled: 1 listeners to EventRaised have heard it, 2 its part's listeners too, 3 the triggers were under way.</summary>
         public byte Resume;
         public string? ResumeTrigger;
-        public int ResumePriority, ResumeAction, ResumePart;
+        public int ResumePriority, ResumeAction;
+        /// <summary>For an action of a rule that was changing several entities: the ids of those still to do.</summary>
+        public int[]? ResumeIds;
         public long ResumeSequence;
     }
 
@@ -120,13 +122,15 @@ public sealed partial class Scenario : INames
     private readonly Queue<Waiting> _queue = new();
     // What each outside event may still set off (see MaxEventsPerStep); -1 once it has run over and that was noted.
     private readonly List<int> _roots = new();
+    // For each: how deep it stands in time passed by rules (0: it simply happened).
+    private readonly List<byte> _rootDepth = new();
+    /// <summary>How deep time passed by a rule may set off rules that let time pass.</summary>
+    public const int MaxTimeDepth = 2;
     private Waiting _now;
     private bool _handling, _settling, _loading, _constructing = true;
     private byte _phase;
     private Trigger? _cursor;
-    // (Part: how many of the entities an action is about are done; a save in between goes on with the next.)
-    private int _cursorAction, _cursorPart, _resumePart, _burstEpoch;
-    internal void ResumeAtPart(int part) => _resumePart = part;
+    private int _cursorAction, _burstEpoch;
     private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _thrown;
     private readonly Dictionary<string, Action<Scenario, ScenarioEvent, string?>> _actions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<Scenario, ScenarioEvent, string?, bool>> _conditions = new(StringComparer.Ordinal);
@@ -152,7 +156,8 @@ public sealed partial class Scenario : INames
         sim.World.Reloaded += ResetRun;
         sim.World.Loaded += OnWorldLoaded;
         // The first step after a load is a step like any other: what waited is handled before anybody moves.
-        sim.AddSystem(SystemName + ".begin", StepPhase.BeforeAgents, SystemOrder, _ => { if (_loadPending || _queue.Count > 0) { Hold(); try { CatchUp(); } finally { Release(); } } });
+        // (What a listener throws about it comes with the scenario's own part of the step, which is done whole.)
+        sim.AddSystem(SystemName + ".begin", StepPhase.BeforeAgents, int.MinValue, _ => { if (_loadPending || _queue.Count > 0) { _holding++; try { CatchUp(); } finally { _holding--; } } });
         sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.Elapsed));
         sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
         _constructing = false;
@@ -284,7 +289,6 @@ public sealed partial class Scenario : INames
     {
         _cursor = trigger;
         _cursorAction = action;
-        _cursorPart = 0;
     }
 
     internal bool CallCondition(string name, string? arg) => _conditions.TryGetValue(name, out var test) && test(this, Current, arg);
@@ -338,7 +342,7 @@ public sealed partial class Scenario : INames
         finally
         {
             _busy = false;
-            if (_queue.Count == 0) _roots.Clear();
+            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); }
         }
         if (_holding == 0) Rethrow();
     }
@@ -391,7 +395,24 @@ public sealed partial class Scenario : INames
     internal void Post(in ScenarioEvent e, object? subject = null)
     {
         int root;
-        if ((_handling || _settling) && _outside == 0 && _now.Root >= 0 && _now.Root < _roots.Count)
+        bool caused = (_handling || _settling) && _now.Root >= 0 && _now.Root < _roots.Count;
+        if (caused && _outside > 0)
+        {
+            // Time that a rule or a listener lets pass: what comes due is time's doing and has its
+            // own allowance. But time set off by what time set off, and so on, has to end.
+            int depth = _rootDepth[_now.Root] + 1;
+            if (depth > MaxTimeDepth)
+            {
+                Overflows++;
+                string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+                LastOverflow = $"{who} let time pass inside what time passed by a rule had set off, more than {MaxTimeDepth} deep; dropped {e.Kind} '{e.Name}'";
+                return;
+            }
+            root = _roots.Count;
+            _roots.Add(MaxEventsPerStep);
+            _rootDepth.Add((byte)depth);
+        }
+        else if (caused)
         {
             // Set off by a rule or a listener: it counts against what its cause may set off.
             root = _now.Root;
@@ -412,9 +433,11 @@ public sealed partial class Scenario : INames
         {
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
+            _rootDepth.Add(0);
         }
         _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
-        if (_busy || _loadPending) return;
+        // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)
+        if (_busy || _loadPending || _loading) return;
         End(Begin());
     }
 
