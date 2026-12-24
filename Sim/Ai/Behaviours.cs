@@ -251,7 +251,7 @@ public sealed class Investigate : Behaviour
         if (interest.Serial != _serial)
         {
             _serial = interest.Serial;
-            _destination = Nav.SnapToStandable(brain.World, interest.Cell, wadeBonus: brain.Agent.WadeBonus);
+            _destination = Nav.SnapToStandable(brain.World, interest.Cell, wadeBonus: brain.Agent.WadeBonus, mover: brain.Agent);
             _arrived = false;
             _elapsed = 0;
         }

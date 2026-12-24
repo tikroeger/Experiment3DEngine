@@ -56,6 +56,7 @@ public sealed partial class Simulation
     internal double NoticeabilityOf(Agent viewer, SenseConfig cfg, Agent other)
     {
         if (!other.Present) return 0; // nobody sees one who is not there
+        if (other.Spirit is { } spirit && (spirit.Hidden || spirit.Body.Seen != null)) return SpiritNoticeability(viewer, cfg, other, spirit);
         double n = NoticeabilityAt(viewer, cfg, other.X, other.Y, other.Z);
         return n > 0 ? Seen(n, VisibilityOf(other)) : 0;
     }

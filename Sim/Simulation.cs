@@ -49,6 +49,14 @@ public sealed class Agent
     private Int3 _cell;
     /// <summary>The lights in the simulation's map that go where the agent goes; null while it never carried one.</summary>
     internal CarriedLamps? Lamps;
+    /// <summary>What is different about its body; null for somebody ordinary.</summary>
+    internal Spirit? Spirit;
+    /// <summary>What it passes through, who sees it and what it is bound to, if it is not as others are; see <see cref="SpiritSim.SetBody"/>.</summary>
+    public AgentBody? Body => Spirit?.Body;
+    /// <summary>Does it make itself felt where it goes: with footsteps, prints, its weight on a plate? Everybody does but a body that is <see cref="AgentBody.Traceless"/>.</summary>
+    public bool LeavesTraces => Spirit is not { Body.Traceless: true };
+    /// <summary>Is it in the way of others who want its cell?</summary>
+    internal bool InTheWay => !TakenOut && Spirit is not { Body.Things: true };
     public double X { get; internal set; }
     public double Y { get; internal set; }
     public double Z { get; internal set; }
@@ -619,14 +627,14 @@ public sealed partial class Simulation
         foreach (var agent in ordered)
         {
             // With doors about, what is near depends on who has which key: no sharing of lists then.
-            if (World.Blockers != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            if (World.Blockers != null || agent.Spirit != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
             {
                 Int3? around = goal;
-                if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
-                    around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
+                if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus, mover: agent))
+                    around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus, mover: agent);
                 // Enough for everybody, in case the others took the nearer ones.
                 spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus, agent) : new List<Int3>();
-                spotsFor[agent.WadeBonus] = spots;
+                if (agent.Spirit == null) spotsFor[agent.WadeBonus] = spots;
             }
             foreach (var spot in spots)
             {
@@ -811,7 +819,7 @@ public sealed partial class Simulation
             }
             else if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
-            if (World.Blockers != null && agent.Cell != target)
+            if (World.Blockers != null && agent.Cell != target && agent.Spirit is not { Body.Things: true } && (agent.Cell.X != target.X || agent.Cell.Z != target.Z))
             {
                 var path = agent.Path;
                 int next = agent.Next, loads = World.LoadCount;
@@ -828,7 +836,7 @@ public sealed partial class Simulation
             double tx = target.X + 0.5, ty = Nav.FeetHeight(World, target), tz = target.Z + 0.5;
             double dx = tx - agent.X, dy = ty - agent.Y, dz = tz - agent.Z;
             double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            double speed = agent.Speed / Nav.MoveCost(World, target);
+            double speed = agent.Speed / Nav.MoveCost(World, target, agent);
 
             if (dx * dx + dz * dz > 1e-8) agent.Facing = Math.Atan2(dx, dz);
 

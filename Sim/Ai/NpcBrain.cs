@@ -633,7 +633,7 @@ public sealed partial class NpcBrain
         {
             int x = centre.X + Random(2 * radius + 1) - radius;
             int z = centre.Z + Random(2 * radius + 1) - radius;
-            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus) is { } c
+            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus, Agent) is { } c
                 && Math.Abs((long)c.X - centre.X) <= radius && Math.Abs((long)c.Z - centre.Z) <= radius) return c;
         }
         return null;
@@ -680,7 +680,7 @@ public sealed partial class NpcBrain
     public double NoticeabilityAt(Int3 cell, Agent who)
     {
         double n = NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5, who, cell);
-        return n > 0 ? Seen(n, Sim.VisibilityOf(who)) : 0;
+        return n > 0 ? Seen(n, Sim.VisibilityOf(who) * Sim.SeenShare(Agent, who, cell)) : 0;
     }
 
     /// <summary>Would this NPC see somebody standing in the middle of this cell right now? See <see cref="NoticeabilityAt(Int3)"/>.</summary>
@@ -773,8 +773,8 @@ public sealed partial class NpcBrain
                     if (!(here != null && (here.FaceY[i] != MaterialTable.Air || MayCarry(here, i))
                         || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
-                    if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
-                    double n = Seen(NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(world, cell), cell.Z + 0.5, who, cell), visibility);
+                    if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus, mover: who)) continue;
+                    double n = Seen(NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(world, cell), cell.Z + 0.5, who, cell), who?.Spirit == null ? visibility : visibility * Sim.SeenShare(me, who, cell));
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }

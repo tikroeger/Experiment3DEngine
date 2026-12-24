@@ -525,14 +525,15 @@ public sealed partial class Simulation
     public Agent? OccupantOf(Int3 cell)
     {
         foreach (var a in _agents)
-            if (!a.TakenOut && OccupiedCell(a) == cell) return a;
+            if (a.InTheWay && OccupiedCell(a) == cell) return a;
         return null;
     }
 
     internal bool IsOccupied(Int3 cell, Agent except)
     {
+        if (!except.InTheWay) return false; // nobody is in the way of one who is in nobody's
         foreach (var a in _agents)
-            if (a != except && !a.TakenOut && OccupiedCell(a) == cell) return true;
+            if (a != except && a.InTheWay && OccupiedCell(a) == cell) return true;
         return false;
     }
 
@@ -635,7 +636,7 @@ public sealed partial class Simulation
         why = Reason.Occupied;
         if (IsOccupied(goal, agent)) return null;
         why = Reason.Unreachable;
-        if (goal != start && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus)) return null; // or the whole level is searched
+        if (goal != start && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus, mover: agent)) return null; // or the whole level is searched
         var (_, routes, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
         if (reached == null) return null;
         why = Reason.NotEnoughPoints;
@@ -737,7 +738,7 @@ public sealed partial class Simulation
     private Int3? FreeSpotNear(Int3 around, Func<Int3, bool> free, Agent mover)
     {
         int wadeBonus = mover.WadeBonus;
-        var origin = Nav.IsStandable(World, around, wadeBonus: wadeBonus) ? around : Nav.SnapToStandable(World, around, wadeBonus: wadeBonus);
+        var origin = Nav.IsStandable(World, around, wadeBonus: wadeBonus, mover: mover) ? around : Nav.SnapToStandable(World, around, wadeBonus: wadeBonus, mover: mover);
         if (origin is not { } o) return null;
         foreach (var c in Nav.NearbyStandable(World, o, 2 * _agents.Count + 1, wadeBonus, mover))
             if (free(c)) return c;

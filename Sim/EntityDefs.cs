@@ -78,6 +78,12 @@ public static class StateKeys
     public const string Key = "key";
     /// <summary>Text naming how a lamp's light lives (<see cref="LightPlay"/>): "flicker", say.</summary>
     public const string Play = "play";
+    /// <summary>Text naming what a thing keeps away: a line of salt, a charm over the door (<see cref="AgentBody.StoppedBy"/>).</summary>
+    public const string Ward = "ward";
+    /// <summary>Text naming what one sees with it in the hand and not without (<see cref="SeenIf.Through"/>).</summary>
+    public const string Reveals = "reveals";
+    /// <summary>Yes for a thing on a wall that one sees a reflection in (<see cref="SeenIf.InMirror"/>).</summary>
+    public const string Mirror = "mirror";
 }
 
 /// <summary>Something that can be done to an entity of a type, and what it costs the one doing it.</summary>

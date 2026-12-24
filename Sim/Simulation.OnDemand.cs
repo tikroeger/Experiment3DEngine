@@ -30,6 +30,7 @@ public sealed partial class Simulation
             (reader, version) => NoteNpcAgentsInFile(Ai.NpcDirector.CheckState(reader, version)));
         WatchSight();
         WatchLightPlays();
+        WatchSpirits();
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
         World.Reloaded += CreateSystemsWithWaitingState;

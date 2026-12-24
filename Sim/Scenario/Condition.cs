@@ -63,7 +63,7 @@ internal sealed class ConditionParser
     private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
     {
         "and", "or", "not", "true", "false", "time", "day", "seconds", "ticks", "round", "turn_based", "stage", "outcome",
-        "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name",
+        "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name", "agent.traceless",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
         "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value",
         "in_sight", "out_of_sight", "can_see",
@@ -301,6 +301,7 @@ internal sealed class ConditionParser
             case "event.text": return new Val(s => s.Current.Text ?? "");
             case "agent.id": return new Val(s => (long)s.Current.Agent);
             case "agent.team": return new Val(s => s.EventAgent?.Team ?? -1L);
+            case "agent.traceless": return new Val(s => s.EventAgent is { LeavesTraces: false });
             case "agent.name": return new Val(s => s.EventAgent?.Name ?? "");
         }
         if (Reserved.Contains(name)) throw Fail($"'{name}' needs an argument in brackets", at);

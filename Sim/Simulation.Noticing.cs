@@ -36,7 +36,7 @@ public sealed partial class Simulation
     /// How far the agent's footsteps are heard now, in metres of sound reach: <see cref="Agent.FootstepLoudness"/> ×
     /// <see cref="LoudnessOf"/>. What NPCs hear, and what a view shows.
     /// </summary>
-    public double FootstepsOf(Agent agent) => agent.FootstepLoudness * LoudnessOf(agent);
+    public double FootstepsOf(Agent agent) => agent.LeavesTraces ? agent.FootstepLoudness * LoudnessOf(agent) : 0;
 
     /// <summary>
     /// A noise an agent makes where it stands, louder or quieter as it is itself
