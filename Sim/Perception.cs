@@ -169,11 +169,21 @@ public static class Perception
     /// and reaches 0 at the edge of the range, and darkness scales it down to a tenth.
     /// A stealth game adds this to a suspicion meter each tick, or compares it with a threshold.
     /// </summary>
-    public static double Noticeability(double distance, double range, byte light)
+    public static double Noticeability(double distance, double range, byte light) =>
+        Noticeability(distance, range, light, DarkNoticeability);
+
+    /// <summary>
+    /// As <see cref="Noticeability(double, double, byte)"/>, for an observer with eyes of its
+    /// own for the dark: <paramref name="darkNoticeability"/> (0 to 1) is the share that
+    /// remains in complete darkness — 0 for one who sees nothing without light, 1 for one to
+    /// whom light makes no difference.
+    /// </summary>
+    public static double Noticeability(double distance, double range, byte light, double darkNoticeability)
     {
         if (range <= 0 || distance >= range) return 0;
         double d = Math.Max(distance, 0) / range;
-        return (1 - d * d) * (DarkNoticeability + (1 - DarkNoticeability) * light / 255.0);
+        double dark = darkNoticeability >= 1 ? 1 : darkNoticeability > 0 ? darkNoticeability : 0;
+        return (1 - d * d) * (dark + (1 - dark) * light / 255.0);
     }
 
     /// <summary>
