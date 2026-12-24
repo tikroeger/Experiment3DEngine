@@ -117,6 +117,25 @@ public class IceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ThinIceHoldsWhoIsTakenOutOrLeavesAsItCracks()
+    {
+        var sim = Ground(-5);
+        Pond(sim, 2);
+        FireScenes.Steps(sim, 300);
+        Assert.InRange(sim.Ice.LidIn(new(6, 0, 6)), 30, 45);
+        int cracks = 0, broke = 0;
+        sim.Ice.Broke += (_, _) => broke++;
+        sim.Ice.Cracking += (_, agent) => { cracks++; sim.Despawn(agent); };
+        var a = sim.Spawn("a", new(6, 1, 6));
+        sim.TakeOut(a);
+        FireScenes.Steps(sim, 15);
+        Assert.Equal((0, 0), (cracks, broke));
+        sim.BringBack(a);
+        FireScenes.Steps(sim, 15);
+        Assert.Equal((1, 0), (cracks, broke));
+    }
+
+    [Fact]
     public void ThinIceCracksUnderWhoStaysOnItAndGivesWay()
     {
         var sim = Ground(-5);

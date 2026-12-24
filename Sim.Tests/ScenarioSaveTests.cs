@@ -333,7 +333,7 @@ public class ScenarioSaveTests
         var (donor, target, before, log) = BadBlockScene();
         byte[] good = Block(donor);
         byte[] bad = (byte[])good.Clone();
-        int version = 1;
+        int version = Scenario.StateVersion;
         // Layout: ticks 0, clock ticks 8, remainder 16, rate 24 and 28, day length 32, paused 40, outcome 41,
         // reason (one length byte, empty) 42, overflows 43, stage index 51, stage name from 55.
         int stageNameLength = good[55];

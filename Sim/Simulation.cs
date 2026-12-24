@@ -6,13 +6,34 @@ public sealed class Agent
     internal List<Int3>? Path;
     internal int Next;
 
+    /// <summary>
+    /// Unique within its simulation, never reused, kept across save and load. Ids go up in the
+    /// order agents are spawned; once one has left they are no longer positions in <see cref="Simulation.Agents"/>.
+    /// </summary>
     public required int Id { get; init; }
+
+    /// <summary>The agent has left the simulation for good (<see cref="Simulation.Despawn"/>, or a load that does not know it). It accepts no orders and nothing can be handed to it.</summary>
+    public bool Gone { get; internal set; }
+    /// <summary>
+    /// Taken out for the time being (<see cref="Simulation.TakeOut"/>): still there, with what it
+    /// carries, but it does nothing, gets no turns, holds no cell and is nobody's enemy.
+    /// </summary>
+    public bool TakenOut { get; internal set; }
+    /// <summary>In the simulation and able to act.</summary>
+    internal bool Present => !Gone && !TakenOut;
+
     /// <summary>The agent's name. Loading a save brings the name of the file.</summary>
     public required string Name { get => _name; init => _name = value; }
     internal string _name = "";
 
     /// <summary>Walking speed on clear ground, metres per second.</summary>
-    public float Speed { get; set; } = 3.2f;
+    public float Speed
+    {
+        get => _speed;
+        // What is not a number would make a save that does not load.
+        set => _speed = float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Speed must be a finite number");
+    }
+    private float _speed = 3.2f;
 
     /// <summary>The cell the agent currently counts as standing in.</summary>
     public Int3 Cell { get; internal set; }
@@ -24,6 +45,10 @@ public sealed class Agent
 
     public Int3? Goal { get; internal set; }
     public bool Moving => Path != null;
+    /// <summary>On its way, but standing for the moment until an ally ahead has made room; see <see cref="Simulation.AllySpacing"/>.</summary>
+    public bool Waiting => Held > 0;
+    /// <summary>For how many ticks it has been waiting so. While more than 0 it stands in the middle of <see cref="Cell"/>, and the step to the next cell of its path has not begun.</summary>
+    internal int Held;
 
     /// <summary>How much one scoop of the shovel moves, in 1/255 of a cell.</summary>
     public int ShovelSize { get; set; } = 90;
@@ -31,17 +56,23 @@ public sealed class Agent
     public double ShovelSeconds { get; set; } = 0.5;
 
     /// <summary>The cell being shovelled, if any. The agent walks next to it first.</summary>
-    public Int3? ShovelTarget => (Work as Simulation.ShovelWork)?.Target;
-    /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction. See <see cref="Sim.Work"/>.</summary>
-    internal Work? Work;
+    public Int3? ShovelTarget => Work is { Name: JobNames.Shovel } job ? job.Target.Cell : null;
+    /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction, one of the game's own. See <see cref="JobDef"/>.</summary>
+    public WorkOrder? Job => Work;
+    /// <summary>
+    /// Where the effect of what the agent is doing will land, known from the moment it begins:
+    /// for shovelling the cell the scoop is going to come down in. Null while it is not at work, or if the job has no such place. See <see cref="JobDef.Effect"/>.
+    /// </summary>
+    public Int3? EffectCell => Work?.EffectCell;
+    internal WorkOrder? Work;
     internal double WorkTimer;
     public bool Shovelling => ShovelTarget != null && !Moving;
 
     /// <summary>At its place of work and busy with it (not walking there any more).</summary>
     public bool Working => Work != null && !Moving;
     /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
-    public Entity? InteractTarget => (Work as Simulation.InteractWork)?.Target;
-    public string? InteractVerb => (Work as Simulation.InteractWork)?.Verb;
+    public Entity? InteractTarget => Work is { Name: JobNames.Interact } job ? job.Target.Entity : null;
+    public string? InteractVerb => Work is { Name: JobNames.Interact } job ? job.Data.AsText : null;
 
     /// <summary>How many things the agent can carry in hand.</summary>
     public int CarrySlots { get; set; } = 8;
@@ -57,6 +88,14 @@ public sealed class Agent
     public int ActionPoints { get; internal set; } = 12;
     /// <summary>Turn order: higher acts earlier in a round; ties go to the agent created first.</summary>
     public int Initiative { get; set; }
+    /// <summary>
+    /// Whether the agent gets turns in turn-based mode. Everybody does unless the game says
+    /// otherwise: see <see cref="Simulation.EnterTurnMode(Func{Agent, bool})"/>,
+    /// <see cref="Simulation.JoinTurns"/> and <see cref="Simulation.LeaveTurns"/>.
+    /// </summary>
+    public bool TakesTurns { get; internal set; } = true;
+    /// <summary>The last round in which it had a turn; 0 for none since turn-based mode began.</summary>
+    internal int LastTurnRound;
 
     /// <summary>
     /// Added to a fill material's wade limit for this agent, in 1/255 of a cell (boots).
@@ -67,6 +106,35 @@ public sealed class Agent
 
     /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
     internal List<int>? StepCosts;
+
+    /// <summary>
+    /// Puts the agent on a path, at a position in it, or on none. The only way the simulation
+    /// changes these three: what the steps cost belongs to one path and must not outlive it (a
+    /// save in which they do not match is refused).
+    /// </summary>
+    internal void Walk(List<Int3>? path, int next = 0, List<int>? costs = null)
+    {
+        Path = path;
+        Next = path == null ? 0 : next;
+        StepCosts = path == null ? null : costs;
+    }
+
+    /// <summary>Shortens the path: the position <paramref name="end"/> is the last.</summary>
+    internal void CutAfter(int end)
+    {
+        Path!.RemoveRange(end + 1, Path.Count - end - 1);
+        StepCosts?.RemoveRange(end + 1, StepCosts.Count - end - 1);
+        Goal = Path[^1];
+    }
+
+    /// <summary>Drops everything after the step in progress, at no cost.</summary>
+    internal void FinishStep()
+    {
+        if (Path == null) return;
+        Walk(new List<Int3> { Path[Next] });
+        Goal = Path[0];
+    }
+
     /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
     internal bool FreeMove;
 
@@ -244,6 +312,7 @@ public sealed partial class Simulation
     }
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
+    /// <summary>Every agent in the simulation, those taken out included, in order of id. Look one up with <see cref="AgentById"/>, not by position.</summary>
     public IReadOnlyList<Agent> Agents => _agents;
     /// <summary>Calls of <see cref="Step"/> so far, also while nothing moves in turn-based mode.</summary>
     public long Tick { get; private set; }
@@ -257,22 +326,18 @@ public sealed partial class Simulation
 
     /// <summary>Raised after each scoop of a shovel, with the amount moved. Fires for every agent, NPCs included.</summary>
     public event Action<Agent, int>? Scooped;
+    /// <summary>Raised after each scoop of a shovel, before <see cref="Scooped"/>, with all there is to know about it: what, how much, from where, and where it landed.</summary>
+    public event Action<Scoop>? ScoopLanded;
 
     /// <summary>Puts an agent on a cell at once, dropping whatever it was doing.</summary>
     public void Teleport(Agent agent, Int3 cell)
     {
-        agent.Path = null;
+        if (agent.Gone) return;
+        agent.Walk(null);
+        agent.Held = 0;
         agent.Goal = null;
-        agent.Work = null;
         Place(agent, cell);
-    }
-
-    public Agent Spawn(string name, Int3 cell)
-    {
-        var agent = new Agent { Id = _agents.Count, Name = name };
-        Place(agent, cell);
-        _agents.Add(agent);
-        return agent;
+        FailWork(agent, Reason.Cancelled);
     }
 
     private void Place(Agent agent, Int3 cell)
@@ -284,63 +349,77 @@ public sealed partial class Simulation
     }
 
     /// <summary>
-    /// Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.
+    /// Sends one agent to a cell, ending what it was doing. Refused, leaving it as it was, if there is no route.
     /// <paramref name="maxExpanded"/> limits how many cells the real-time search may look at
     /// before giving up; turn-based orders are not affected by it.
     /// </summary>
-    public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
+    public OrderResult OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
-        if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
+        var result = MoveQuietly(agent, goal, maxExpanded, out var before);
+        TellFailed(agent, before, Reason.Replaced);
+        return result;
+    }
+
+    /// <summary>As <see cref="OrderMove"/>, but leaves it to the caller to tell about the job this ends.</summary>
+    private OrderResult MoveQuietly(Agent agent, Int3 goal, int maxExpanded, out WorkOrder? before)
+    {
+        before = null;
+        if (!agent.Present) return Reason.AgentAway;
+        if (InTurns(agent)) return OrderMoveTurn(agent, goal, out before);
         var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
-        if (path == null) return false;
-        agent.Work = null;
+        if (path == null) return Reason.Unreachable;
         Follow(agent, path);
-        return true;
+        before = TakeWork(agent, Reason.Replaced);
+        return OrderResult.Ok;
     }
 
     /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
-    private static Int3 RouteStart(Agent agent) => agent.Path != null ? agent.Path[agent.Next] : agent.Cell;
+    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting ? agent.Path[agent.Next] : agent.Cell;
 
     private static void Follow(Agent agent, List<Int3> path)
     {
         agent.Goal = path[^1];
-        if (agent.Path != null)
-        {
-            agent.Path = path;
-            agent.Next = 0;
-        }
-        else if (path.Count > 1)
-        {
-            agent.Path = path;
-            agent.Next = 1;
-        }
+        // One that is waiting stands in a cell. It goes on counting, or an order repeated often would keep it there.
+        bool inStep = agent.Path != null && !agent.Waiting;
+        if (path.Count < 2) agent.Held = 0;
+        if (inStep) agent.Walk(path, 0);
+        else if (path.Count > 1) agent.Walk(path, 1);
+        else agent.Walk(null);
     }
 
     private static readonly (int Dx, int Dz)[] Around = { (1, 0), (-1, 0), (0, 1), (0, -1) };
 
     /// <summary>
     /// Tells an agent to clear the snow or sand out of a cell: walk to the nearest spot
-    /// beside it, then throw it scoop by scoop to one side. Returns false if the
+    /// beside it, then throw it scoop by scoop to one side. Refused if the
     /// cell holds nothing to shovel or no spot beside it can be reached.
     /// </summary>
-    public bool OrderShovel(Agent agent, Int3 target)
-    {
-        if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
-        if (!agent.CanWork) return false;
-        var (mat, amt) = World.GetFill(target);
-        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
-        return StartWork(agent, new ShovelWork(target));
-    }
+    public OrderResult OrderShovel(Agent agent, Int3 target) => OrderWork(agent, JobNames.Shovel, target);
 
     /// <summary>
-    /// Lands a scoop away from the cell being cleared: sideways, as far out as
+    /// Where a scoop out of the cell being cleared is to land. Away from it: sideways, as far out as
     /// <paramref name="reach"/> allows unless the pile there is much higher than one
     /// nearer by, so that it does not slide back into the hole. Failing that, straight ahead.
+    /// A column <paramref name="chosen"/> before is kept for as long as it can take the scoop,
+    /// even if another has become better: the digger has turned that way. Its height follows
+    /// the pile. Null if there is nowhere to put it.
     /// </summary>
-    private bool Throw(Int3 from, Int3 thrower, int dx, int dz, ushort mat, int amount, int reach)
+    private Int3? AimScoop(Int3 from, Int3 thrower, ushort mat, int amount, int reach, Int3? chosen)
     {
+        int dx = from.X - thrower.X, dz = from.Z - thrower.Z;
         reach = Math.Clamp(reach, 1, MaxThrowReach);
         Span<(Int3 Cell, int Score)> spots = stackalloc (Int3, int)[2 * MaxThrowReach];
+
+        Int3? In(Int3 column) => Materials.LandingOf(column.X, column.Z, ThrowTop(from, thrower, column), mat, amount);
+
+        if (chosen is { } kept)
+        {
+            int r = Math.Abs(kept.X - from.X) + Math.Abs(kept.Z - from.Z);
+            foreach (var (sx, sz) in stackalloc[] { (dz, dx), (-dz, -dx), (dx, dz) })
+                if (r >= 1 && r <= reach && kept.X == from.X + sx * r && kept.Z == from.Z + sz * r
+                    && Landing(from, sx, sz, r) is { } column && In(column) is { } still)
+                    return still;
+        }
 
         // Sideways first, then ahead; within each, lowest pile first.
         for (int pass = 0; pass < 2; pass++)
@@ -364,11 +443,19 @@ public sealed partial class Simulation
             {
                 // A scoop can be heaved onto a bank up to two cells above where it was dug,
                 // but never through a ceiling onto the floor above.
-                var c = spots[i].Cell;
-                if (Materials.Deposit(c.X, c.Z, ThrowTop(from, thrower, c), mat, amount)) return true;
+                if (In(spots[i].Cell) is { } landing) return landing;
             }
         }
-        return false;
+        return null;
+    }
+
+    /// <summary>The landing cell of the scoop an agent is taking, or null if it holds nothing or cannot be put anywhere.</summary>
+    private Int3? AimScoop(Agent agent, WorkOrder job)
+    {
+        var from = job.Target.Cell;
+        if (!HoldsGranular(from)) return null;
+        var (mat, amt) = World.GetFill(from);
+        return AimScoop(from, agent.Cell, mat, Math.Min(amt, agent.ShovelSize), agent.ThrowReach, job.EffectCell);
     }
 
     /// <summary>
@@ -425,9 +512,9 @@ public sealed partial class Simulation
     public int OrderGroupMove(IReadOnlyList<Agent> group, Int3 goal)
     {
         // In turn-based mode each member acts individually: only the one whose turn it is goes.
-        if (Mode == TimeMode.TurnBased)
-            return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
-        var ordered = group.OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
+        if (Mode == TimeMode.TurnBased && !group.All(IsFreeBystander))
+            return ActiveAgent is { } active && group.Contains(active) && OrderMove(active, goal) ? 1 : 0;
+        var ordered = group.Where(a => a.Present).OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
         if (ordered.Count == 0) return 0;
 
         // Each member picks from the spots it can stand on itself, nearest to the goal first.
@@ -438,6 +525,7 @@ public sealed partial class Simulation
         var spotsFor = new Dictionary<int, List<Int3>>();
         var taken = new HashSet<Int3>();
         int moved = 0;
+        var replaced = new List<(Agent, WorkOrder?)>();
         foreach (var agent in ordered)
         {
             // With doors about, what is near depends on who has which key: no sharing of lists then.
@@ -453,10 +541,12 @@ public sealed partial class Simulation
             foreach (var spot in spots)
             {
                 if (!taken.Add(spot)) continue;
-                if (OrderMove(agent, spot)) moved++;
+                if (MoveQuietly(agent, spot, 20000, out var before)) moved++;
+                replaced.Add((agent, before));
                 break;
             }
         }
+        TellFailed(replaced, Reason.Replaced); // once all are on their way
         return moved;
     }
 
@@ -466,24 +556,36 @@ public sealed partial class Simulation
         return dx * dx + dy * dy + dz * dz;
     }
 
-    public void Stop(Agent agent)
+    /// <summary>Tells an agent to stop: it drops its job and walks no further than to the end of the step it is on.</summary>
+    public void Stop(Agent agent) => Stop(agent, Reason.Cancelled);
+
+    private void Stop(Agent agent, Reason why)
     {
-        agent.Work = null;
+        var job = TakeWork(agent, why);
+        StopWalking(agent);
+        TellFailed(agent, job, why);
+    }
+
+    private void StopWalking(Agent agent)
+    {
+        EndWait(agent);
         if (agent.Path == null) return;
-        if (Mode == TimeMode.TurnBased)
+        if (InTurns(agent))
         {
             StopTurn(agent);
             return;
         }
-        // Finish the step in progress so the agent ends on a cell centre.
-        agent.Path = new List<Int3> { agent.Path[agent.Next] };
-        agent.Next = 0;
-        agent.Goal = agent.Path[0];
+        agent.FinishStep(); // so that it ends on a cell centre
     }
 
     public void Step()
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
+        int loads = World.LoadCount;
+        // Something of the course of turns is still open here only after an exception, or after
+        // loading a save made inside a handler.
+        PassOn();
+        if (World.LoadCount != loads) return; // see World.LoadCount; so at every turn below
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
@@ -491,16 +593,23 @@ public sealed partial class Simulation
         int elapsed = timeAdvances ? 1 : 0;
         Time += elapsed;
         RunSystems(StepPhase.BeforeAgents, elapsed);
-        // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
-        // may spawn agents. Those join at the end of the list and take this step too.
+        if (World.LoadCount != loads) return;
+        // A handler of anything raised on the way (a door opening, a scoop, a verb) may spawn
+        // agents, which join at the end of the list and take this step too, or have some leave.
         for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
+            if (agent.TakenOut || (!timeAdvances && IsFreeBystander(agent))) continue;
             StepAgent(agent);
+            if (World.LoadCount != loads) return;
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
+            if (World.LoadCount != loads) return;
+            if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
         _npcs?.Step(timeAdvances);
+        if (World.LoadCount != loads) return;
         RunSystems(StepPhase.AfterAgents, elapsed);
+        if (World.LoadCount != loads) return;
 
         if (turnBased)
         {
@@ -513,11 +622,15 @@ public sealed partial class Simulation
         else if (Tick % MaterialInterval != 0) return;
 
         StepMaterials();
+        if (World.LoadCount != loads) return;
         RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 
-    /// <summary>One step of weather and of snow, sand and water settling.</summary>
-    private void StepMaterials()
+    /// <summary>One step of weather and of snow, sand and water settling. Ends where it is if a handler loads a file.</summary>
+    private void StepMaterials() => World.RunUntilLoaded(_stepMaterials ??= StepMaterialsNow);
+    private Action? _stepMaterials; // kept, so that a step allocates nothing
+
+    private void StepMaterialsNow()
     {
         var area = WeatherArea;
         foreach (var falling in Weather)
@@ -564,12 +677,25 @@ public sealed partial class Simulation
         while (agent.Path != null && budget > 1e-9)
         {
             var target = agent.Path[agent.Next];
+            if (agent.Waiting)
+            {
+                if (AllySpacing && HoldsBack(agent, target)) return;
+                agent.Held = 0;
+                // What was open when it arrived here may have been closed while it stood.
+                if (!Nav.CanStep(World, agent.Cell, target, wadeBonus: agent.WadeBonus, mover: agent))
+                {
+                    Replan(agent);
+                    continue;
+                }
+            }
+            else if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
             if (World.Blockers != null && agent.Cell != target)
             {
                 var path = agent.Path;
-                int next = agent.Next;
+                int next = agent.Next, loads = World.LoadCount;
                 bool open = World.Entities.OpenForPassage(agent, agent.Cell, target);
+                if (World.LoadCount != loads) return;
                 // A handler of the door's events may have sent the agent elsewhere: start over from what holds now.
                 if (!ReferenceEquals(agent.Path, path) || agent.Next != next) continue;
                 if (!open)
@@ -603,9 +729,7 @@ public sealed partial class Simulation
     /// <summary>The door ahead was shut in the agent's face: back to the middle of its cell, and stop there.</summary>
     private static void TurnBack(Agent agent)
     {
-        agent.Path = new List<Int3> { agent.Cell };
-        agent.StepCosts = null;
-        agent.Next = 0;
+        agent.Walk(new List<Int3> { agent.Cell });
         agent.Goal = agent.Cell;
     }
 
@@ -615,33 +739,26 @@ public sealed partial class Simulation
         var path = agent.Path!;
         if (agent.Next + 1 >= path.Count)
         {
-            agent.Path = null;
+            agent.Walk(null);
             return;
         }
 
         if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent))
         {
             agent.Next++;
-            if (Mode == TimeMode.TurnBased) ChargeStep(agent);
+            if (InTurns(agent)) ChargeStep(agent);
             return;
         }
 
-        if (Mode == TimeMode.TurnBased)
-        {
-            ReplanTurn(agent);
-            return;
-        }
+        if (InTurns(agent)) ReplanTurn(agent);
+        else Replan(agent);
+    }
 
-        // The way ahead is no longer passable: try another route, or give up here.
-        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
-        if (replanned is { Count: > 1 })
-        {
-            agent.Path = replanned;
-            agent.Next = 1;
-        }
-        else
-        {
-            agent.Path = null;
-        }
+    /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
+    private void Replan(Agent agent)
+    {
+        var path = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
+        if (path is { Count: > 1 }) agent.Walk(path, 1);
+        else agent.Walk(null);
     }
 }
