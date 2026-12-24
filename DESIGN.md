@@ -141,6 +141,7 @@ A cell holds one fill material, lying on the bottom of the cell. A liquid and a 
 - **Landing.** Weather and thrown material land on a surface of another material as on ground: rain comes to lie in the cell above snow, snow or sand in the cell above a pond.
 - **Liquid on granular runs through it.** Liquid too shallow to flow (less than 8 units) that lies on snow or sand moves at once to the nearest place lower down where it comes out of the grains, underneath them or beside them: meltwater appears on the ground at the edge of a snowfield, rain at the foot of a sand heap, condensation on the bare floor beside the snow. The search goes through the grains nearest first (64 cells) and then along the layer under the liquid in the four directions (64 cells each). It always ends lower than it began, so it comes to rest. A deeper body of liquid flows over the grains as over ground, runs off their edges, and the film it leaves runs through. Only where there is no way out (a hollow filled with snow from wall to wall) does shallow liquid stay on top.
 - **Cold snow takes water up first.** A granular material may name a liquid it soaks up while it is cold (`MaterialDef.Soak`): 1 water on snow below 0 °C becomes 4 snow, the exact reverse of melting, so rain on a frozen snowfield freezes into it.
+- **Ground can take up liquid** (`MaterialDef.Drain`, a solid; off by default). Ground of such a material takes `Drain / 32` units a material step out of each cell of liquid lying on it, also through snow or sand up to 16 cells deep, so a thaw in a walled yard does not end as a lake. A film trickling down through snow or sand (less than 8 units) it takes at once: otherwise the first cells to melt bare would become wells for the meltwater of all the snow round them. On watertight ground that still happens, as the water has to stand somewhere. What it takes leaves the world and is counted in `MaterialSim.Drained` (saved). Of the default materials only `soil` drains (3: a hand-deep puddle is gone in under half a minute). A basin, a cellar or a street that should flood is built of anything else.
 - **Snow floats** (`MaterialDef.Floats`). It lies on a pond without moving the water, which keeps its level. If the liquid is what the material melts into and is above the melting point, whole quanta melt into it on contact, at the melt ratio (4 snow to 1 water), so the pond rises by exactly the meltwater.
 - **Sand sinks, once there is enough of it.** Granular material that does not float goes down through a cell of liquid when there is at least as much of it as of the liquid: it then stands on the bottom of that cell at least as high as the liquid stood, and the liquid is pushed out, sideways through the grains into the water around it, or on top if there is no room. So in shallow water a heap grows from the bottom and the water around it rises by exactly the water it replaced; in deep water sand goes down a full cell at a time and the surface rises by exactly its volume. Less than that waits on the surface without spreading. The price of one material per cell is that a thin layer of sand under water cannot exist: sand is either still on the surface or has taken the water's place.
 
@@ -425,7 +426,7 @@ A *system* is anything added with `Simulation.AddSystem(name, phase, order, run)
 
 **Between rounds** the world settles for `RoundSettleSteps` world steps at once. Each is steps 2, 5 and 6 above, without a new tick number, agents or NPCs. A system may not call `Step`; a turn it ends ends when its phase is over.
 
-**Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are level data and are not written into saves yet.
+**Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. They are saved with the world (section 21).
 
 ## 19. Destruction, construction and structural support
 
@@ -478,3 +479,177 @@ Measured at 128 × 128 × 32 (`Sim.Bench`, release build): a step with nothing e
 **Cost of a very large collapse.** Collapses are capped per step, the search is not: every pass looks at all pieces that are due or could lean on an edited place. In the reviewer's measurement a building of 5,400 pieces cut all round its base falls in 227 steps at 3.1 ms mean and 36 ms worst per step (Release), which is more than one 60 Hz frame for the worst step. The worst step is the pass that first finds the whole building without support; the mean comes from every later pass walking all pieces still due while only `MaxCollapsesPerStep` of them fall. Spreading a pass over steps would change at which step a piece is found unstable and needs a saved cursor, so it is left as the next thing to do here rather than done in passing; until then a game with buildings of that size raises `MaxCollapsesPerStep` (fewer, heavier passes) or keeps spans short.
 
 Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damage` with `Heat`); damaged variants of a material (cracked brick); blasts moving fill, hurting agents or being stopped by shut doors (the reached cells are handed to the game); agents and entities being hurt or carried down by a collapse (agents are left where they stood and re-plan; events tell the game); fill resting on a collapsing piece is not counted as load; a cap on the size of one support pass (collapses are capped, the search is not); work orders that carry material to blueprints.
+
+## 20. Rules toolkit
+
+`Sim/Rules/` holds the bookkeeping every game would otherwise write for itself: numbers with modifiers, timed conditions, and chance. It knows no game. A game makes one `RulesKit` and describes its own rules as data on it.
+
+**Wiring.** `new RulesKit(simulation, seed)` adds the kit as a system (section 18) in `AfterAgents` with order 50, so that it has run before scenario logic at 100, and attaches one state block, `"rules"`, to the world. Each time it runs it advances by `StepInfo.Elapsed`, so the rules clock is the simulation's own time (`kit.Ticks` equals `Simulation.Time`): one tick on an ordinary tick, nothing while a player thinks, a whole world step while the world settles between rounds. Ten seconds mean the same to an effect as to scenario logic. `Simulation.cs` is not touched. A game with a clock of its own (the snow game counts game minutes) makes the kit with just the world and calls `Advance(ticks)`. Within a tick, effects go first (pulses, then expiries, in the order the effects were applied), then pool rates (in the order the stats were defined).
+
+**Events come after the change.** No handler runs in the middle of anything. Every operation puts all of its state in place and notes what happened; the notes are delivered, oldest first, when the outermost operation is complete — for the clock, when the tick is complete; `kit.Batch(...)` makes several changes one operation. This holds for the events of decks too. A handler therefore always finds a consistent kit: it may save, load, apply and remove effects, define and remove stats. What it causes is delivered after what was already noted, and an effect it applies is first counted in the next tick or turn. The numbers an event carries are those of the moment it happened; the stat itself may have moved on, or be gone. Events noted but not yet delivered are state and are **saved**: a save made in the handler of the first of two deaths still holds the second, and after loading it is delivered at the start of the next operation or tick (never inside the load), so N + M holds there too. If a handler loads a file, nothing more is delivered from before, a running `Advance` ends, and the kit is exactly the file. If a handler throws, the kit is unharmed and the events not yet delivered come with the next operation. Handlers that set each other off without end are stopped with an `InvalidOperationException` after 64 waves (`RulesKit.MaxCascade`) or 100 000 events caused by handlers (`MaxCascadeEvents`; the events of the operation itself, however many, do not count); the state stays sound. The kit throws here where scenario logic drops and counts, because the kit's handlers are code and scenario rules are data: a programmer's endless loop should be loud, while a level author's mistake should not end the game.
+
+**Numbers.** Everything is a whole number of thousandths (`Fixed.One` = 1000 = one point = the factor 1). No floating point, so results and saves are identical everywhere. Products round down. A game that wants plain whole numbers can simply use them; only factors (`Multiply`, `Increase`) and rates per second assume thousandths.
+
+**Owners.** A `RuleOwner` is a kind and an id: the game itself, an agent, an entity, or a custom number (`RuleOwner.Of(agent)`, `RuleOwner.Of(entity)`).
+
+**Stats** (`kit.Stats`) are named numbers on an owner.
+
+- An *attribute* (`Define`) has a base and a `Value`. Skills, speeds and **costs** are attributes: "scoop cost" is a stat that actions read and `TrySpend(pool, cost)` pays, so a condition that makes work dearer is a modifier on the cost.
+- A *pool* (`DefinePool`) has in addition a `Current` content between a floor and its `Value`, which is its capacity, and a rate per second. Energy, health, heat, money and an alert meter are pools.
+- **Modifiers** have a source name and are applied in a fixed order, whatever order they were added in: (1) `Set` replaces the base, the highest priority counting and the newest among equals; (2) every `Add` is summed; (3) every `Increase` is summed and applied once (+50 % and +20 % is ×1.7); (4) each `Multiply` in turn, oldest first (×0.5 and ×0.5 is ×0.25); (5) `AtMost`, then `AtLeast`; (6) the stat's own hard minimum and maximum. A pool's rate is worked out the same way from its base rate.
+- **Rates that are switched, not stacked.** Two conditions that each restore a pool at their own speed (resting, catching breath) each `Set` the rate with a priority. Only one `Set` counts, so they never add up; the better one wins while both apply. Things meant to stack use `Add`.
+- **When a capacity changes**, the pool's own rule says what happens to the content: `Keep` (default; it stays, and is cut only if it no longer fits), `Shift` (it moves by as much as the capacity did) or `Scale` (it keeps its share).
+- Rates are paid out once per tick with the remainder carried, so 1 point a second is exactly 60 points a minute. Nothing builds up against a limit.
+- Events: `Changed`, `ValueChanged`, `Depleted` (came down to the floor), `Restored` (left it again), `Filled` (rose to capacity), `ThresholdCrossed` (level, rising or falling; rising means reaching the level). `Explain(stat)` lists base and modifiers with the running result, for a UI.
+
+**Effects** (`kit.Effects`) are named, timed conditions on an owner, defined as data (`EffectDef`): a duration, a stacking rule (`Refresh`, `Stack` up to a maximum, `Ignore`), modifiers on the owner's stats for as long as it lasts, and optionally a period at which it pulses and changes a pool (damage or healing over time, per stack). `ApplyModifier` is the short form for one modifier with a duration.
+
+- A duration in **seconds** runs on the rules clock: every tick in real time; in turn-based mode the ticks during which somebody acts and the second the world settles between rounds, but never thinking time.
+- A duration in **turns** counts the owner's turns: an agent's effect when that agent's turn ends, anything else's when a round ends. "Two turns" applied during a turn lasts through the end of that turn and the next. In real time there are no turns, so `TurnTicks` ticks (120, two seconds, by default) stand for one.
+- On a tick or turn where both fall due, the pulse comes before the expiry.
+- Events: `Applied` (new, refreshed, stacked), `Expired` (timed out, removed), `Ticked`.
+
+**Chance** (`kit.Chance`).
+
+- **Streams.** `Stream("loot")` is a random source of its own, started from the kit's seed and its name, so a roll added in one system never shifts another. Unbiased bounded numbers, ranges, a chance of n in m, shuffling.
+- **Dice.** `Dice.Parse("2d6+3")`, `d20`, `4d6kh3`, `1d8-1d4+2`; a roll lists every die and which were dropped.
+- **Weighted tables** (`WeightedTable<T>`) are game data and not saved.
+- **Decks and bags** (`CreateDeck`) hold *pieces* (`DeckPiece`; `Piece` is the structural piece of section 19): an id, a kind, a value and named whole-number properties, with no meaning attached. Three piles: draw, held, discard. Drawing is without replacement, from the top (a deck) or at random (a bag). A bag has no order: pieces added or returned simply go in, and only an explicit `Place.Top` makes a piece the one known to come next; pieces can be added, removed, discarded, returned on top, at the bottom or at random, and the discards shuffled back in, by hand or automatically when the draw pile runs out. `Peek(n)` shows what comes next; in a bag that decides it.
+- **Checks.** `kit.Check(owner, "skill").Against(difficulty).With("source", amount).Draw(bag).Resolve()` adds skill, modifiers and a drawn piece's value (or a dice roll) and compares with the difficulty. The result holds the whole working: how the skill's value came about, each modifier and its source, the piece or dice, total and margin. A piece with the property `"check"` decides alone (above 0 passes, below 0 fails). The drawn piece stays held; discarding or returning it is the game's decision.
+
+**Saving.** One block holds everything: clock, seed, stats with thresholds and modifiers, effect definitions and effects in place, every stream's state, every deck pile in order, and the events still waiting to be delivered (with what they are about, even if that is gone by then). Definitions are saved by value, so the block needs no catalog and is checked completely before anything is touched: counts against the block's size, enum values, ranges, ids, names, that every pool's content fits, and that every modifier of an effect matches an effect in place. A damaged block fails the load and changes nothing; committing cannot fail. Every load of the world first empties the kit (on `World.Reloaded`); the file's block, if it has one, then fills it. Stats, streams and decks a game already holds stay valid where the save has the same owner and name (others are marked as gone and hold nothing); effect instances and pieces are new objects. After loading a file **without** a rules block the kit is as newly made — clock at 0, streams starting over from the seed — and the game defines its stats, effects and decks again as for a new game. A game defines its effects at every start; defining the same definition again is accepted, a changed one needs `Redefine`, which updates effects in place.
+
+**Tested** (`Sim.Tests/Rules*Tests.cs`): the order of application under every order of adding; exact rates; N steps, save, load, M steps equal to N + M byte for byte, saved mid-effect and mid-deck; every truncation and every flipped byte of a block; a save from inside every kind of event handler; random play with handlers that interfere, saved at random moments; bags over thousands of seeds; the kit's clock against `Simulation.Time` over turn-based rounds; stream independence. Without touching the games: the snow game's energy per scoop, thermos, wet snow, boots and two ways of resting; a heist alert meter with thresholds, decay and lockdown; an investigation skill test with a token bag and a two-turn penalty.
+
+**Cost:** 10 000 pools that all change every tick, a fifth of them modified, plus 500 pulsing effects: about 1 ms per tick in a debug build, a fraction of that in release, without allocating (the test allows 2 ms). Pools at rest and attributes cost a comparison each.
+
+Not yet: removing an owner's stats and effects by itself when an agent or entity is removed (a game calls `RemoveOwner`, for instance from `EntityStore.Removed`), a duration in turns for an agent id that takes no turns (it waits for ever in turn-based mode), and effects that react during somebody else's turn.
+
+## 21. Levels as text
+
+A level is a text file (`Levels/*.level`), read by `LevelReader` into a `Level` and written by `LevelWriter` (`Sim/Levels/`). It replaces writing levels as C# for anything that is data. `Levels/` holds the demo world, both snow levels and the heist's museum; tests check that each loads into exactly the world the C# code builds, cell for cell.
+
+**Why a format of its own and not JSON.** The bulk of a level is a picture: which cell holds what, floor by floor. In JSON that is arrays of quoted strings with no comments, and a thin wall, which lies *between* two cells, has no natural place at all. The format is line-oriented text: one statement per line, `//` comments, and drawn grids for the floors. It diffs line by line, an added window is a one-character change, and a reviewer sees the floor plan.
+
+**What a level holds.** A `Level` is a `World` plus its bounds, a name, free `Settings`, and a list of `Objects`. Zones, markers and routes are in the world (`World.Zones`, `World.Markers`, `World.Routes`). The text describes structure, fill, thin walls and floors, the ambient temperature and materials. Gas, temperatures, heat sources, agents and entities' later state belong to a save, not to a level.
+
+### An example
+
+```level
+level 1
+name "Guard hut"
+size 7 4 6                  // cells along x, y (up), z
+origin 0,0,0                // the lowest cell; default 0,0,0
+ambient -5                  // °C
+set look=night music="low strings"
+material frosted kind=solid color=0.7,0.85,0.9   // a material of the level's own
+
+legend
+# = solid stone
+w = solid wood
+s = solid wood slab
+f = floor wood              // a thin floor on the bottom face of the cell
+r = floor roof
+~ = fill snow 120           // fill: material and amount 1..255
+- | = wall brick            // a wall takes two symbols: running along x, and between two cells of a row
+^ ; = wall frosted
+end
+
+box # 0,0,0..6,0,5          // the ground: one symbol into every cell of a box
+
+// The hut, drawn at chest height. Rows are z, columns are x, north (−z) is up.
+// Cells sit at odd positions; the characters between and around them are the
+// walls on their edges. The gap in the east wall is the doorway.
+plan 1 at 1,1
++-+-+-+
+|w . .|
++     +
+;. . .
++     +
+|. . .|
++-+^+-+
+end
+
+// One level up there are no openings, so say it in words instead.
+wall brick 1,2,1..3,2,3 around
+box r 1,3,1..3,3,3          // the roof
+stairs wood 5,1,1 s 2       // two half-metre steps, climbing south
+fill snow 1 at 4,4          // exact amounts where a drift needs them; '.' leaves a cell alone
+ 60 120 200
+  .  90 255
+end
+
+zone hut 1,1,1..3,2,3 tags=indoors,room keeper=@post
+zone yard 4,1,1..6,1,5 0,1,0..0,1,5 tags=outdoors plough=440,460
+marker post 2,1,2 facing=e shift=night
+marker gate 6,1,2
+route rounds @post 4,1,2:e @gate 5,1,5:n loop=true wait=4,0,2,6
+object door 3,1,2 face=e locked=true key=hut
+object lamp 2,2,2 face=up
+object guard 2,1,2 facing=e route=@rounds home=@post
+object chest 1,1,3 holds=key holds.1.key=hut
+```
+
+### Statements
+
+- **Header:** `level 1` (the format version) must be the first line. `size` is required and comes before anything is placed (at most 1024 × 256 × 1024); `origin` moves the lowest cell (ground below zero: `origin 0,-1,0`), and no cell may lie further out than ±2,000,000,000. `ambient` (−1000 to 10000 °C), `name` (free text) and `set key=value …` are optional.
+- **`material`** adds a material (`kind=` and `color=` required) or changes one that exists, by name: `material sand repose=90`; a name with blanks goes in quotes wherever it is used. Settable: `color`, `destructible`, `repose`, `wade`, `conductivity`. Phase changes (melting, boiling, soaking) are rules of a game and stay in code; a game that has them passes its own table to the reader (`LevelReadOptions.Materials`).
+- **`legend … end`** gives single characters a meaning. A cell symbol says everything about a cell at once: `solid <material> [slab]`, `fill <material> <amount>`, `floor <material>`, in any combination that can exist (no fill in a full block). `.` is always "nothing here"; a blank is always "leave as it is".
+- **`layer <y>` … `end`** is a grid of cell symbols, one character per cell, for floors without walls. `layer 1..3` draws the same grid on several levels. `at <x>,<z>` puts its corner somewhere other than the level's.
+- **`plan <y>` … `end`** is a grid with the edges drawn in: a level of W × D cells takes 2W+1 by 2D+1 characters. Odd rows hold cells at odd columns and, at even columns, the wall between two cells of the row. Even rows hold, at odd columns, the wall between a cell and the one north of it; the last row is the south side of the last cells. The corners (even row, even column) are decoration; `+` reads well. A wall symbol where a cell belongs, or the other way round, is an error that says so. A window is a wall missing at chest height, a doorway one missing two cells high.
+- **`fill <material> <y>` … `end`** is a grid of amounts 0–255 separated by blanks, for snow or water of varying depth.
+- **`box`**, **`wall`**, **`stairs`** say in words what would be tedious to draw: `wall <material|none> <box> <sides>` with sides `n e s w up down` or `around` (the outside of the box); `wall none` cuts openings. `wall <material> <box> up` on the highest layer is a roof lying on top of the level. `stairs <material> <foot> <n|e|s|w> <steps>` builds half-metre steps.
+- Statements apply in order, each painting over what is there.
+- **Cells and boxes** are written `x,y,z` and `x,y,z..x,y,z`. **Sides** are `n` (−z), `e` (+x), `s` (+z), `w` (−x), `up`, `down`. **Directions** (`facing`) are `n e s w` or whole degrees clockwise from north; `Facing.ToRadians` gives the angle agents use.
+- **`zone <name> <box> … [tags=a,b] [key=value …]`**, **`marker <name> <cell> [facing=] [key=value …]`**, **`route <name> <point> … [key=value …]`** where a point is `<cell>`, `<cell>:<facing>` or `@<marker>`. Names are unique per kind.
+- **`object <type> <cell> [face=<side>] [facing=] [key=value …]`** places something the engine does not interpret. `face` is for things mounted on a wall, floor or ceiling.
+- **Data** is `key=value`, values with blanks in double quotes. Inside quotes `\"` and `\\` stand for a quote and a backslash, `\n`, `\r` and `\t` for a line break, a carriage return and a tab; no other control character may appear in a file. A value `@name` (or `@a,@b`) is a reference to a marker, zone or route. Every reference is checked when the file has been read; one that points at nothing is an error at its line and column.
+- A grid row cannot be exactly `end`, and `=` and `"` cannot be symbols.
+
+### Errors
+
+Every mistake throws `LevelFormatException` with file, line and column, what was found and what was expected, for example `hut.level(14,11): unknown material 'brik' (materials: stone, grass, wood, …)` or `…(31,3): unknown cell symbol 'x'; the legend has: # . f w`. Positions outside the level, symbols used as the wrong kind, unclosed blocks and quotes, repeated names and keys, and stamps that do not fit are all caught.
+
+### Prefabs
+
+A prefab is a fragment that is stamped into a level, possibly turned. It is defined in the same file (`prefab <name>` … `end prefab`, with its own `size` and any of the statements above) or is a level file of its own, `<name>.level` next to the level or in `prefabs/` (`LevelReadOptions.Prefabs` for other sources).
+
+`stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [mode=merge|replace]`
+
+- The cell is the lowest corner of where the fragment ends up, after turning. `rot` is clockwise seen from above; `mirror=x` swaps east and west and is applied before the turn.
+- Everything turns together: cells, thin walls (a wall on the north side becomes one on the east side, which may belong to a different cell and axis), stairs, zones, markers with their facings, routes, and objects with their `facing` and `face`.
+- `as=west` renames what the fragment brings to `west.<name>` and rewrites the references among them, so one prefab can be stamped many times.
+- `merge` (default) writes only what the fragment holds; `replace` makes the whole box the fragment, empty cells and missing walls included (a chamber cut into rock). Either way the walls on the fragment's far sides and a roof on its highest layer come with it. Fill that would land inside a full block is an error in a file; from code `Stamp` returns how often it happened.
+- An object that covers more than one cell (a sofa three cells long, a gate two faces wide) is listed at the lowest corner of what it covers, and still is after a turn: the stamp knows its size if its type is an entity type of the level's world, and such a thing turns with the prefab even without `facing`. Types the world does not know are taken as one cell.
+- Materials go by name: a prefab read on its own, with a table of its own, arrives as what it was, and is refused if the level lacks one of its materials.
+- In code: `Level.Stamp(prefab, at, new LevelTransform(quarterTurns, mirror), mode, prefix)`.
+
+### Objects become things through factories
+
+The reader hands objects over untouched. `Level.Build(factories)` gives each to the factory registered for its type (`LevelObjectFactories.Register`) and returns the ones nobody took. `LevelEntities.Spawn(level)` is the ready-made factory for the entity layer: every object whose type is an entity type is spawned — face-mounted types on the `face` side of their cell (doors and windows in the opening, lamps and switches on the side of the cell they are listed in), others in their cell turned by `facing`; `cut=true` lets a door make its own doorway; `holds=key,coin` fills a container, `holds.1.key=vault` sets state on what is inside; every other key becomes state (`locked=true key=vault`). An object that cannot be placed fails with its type, cell and line, and leaves nothing behind, not even the doorway it cut. A factory may add and remove objects while a level is built.
+
+### Zones, markers and routes
+
+They are engine concepts (`Sim/Zones.cs`), siblings of one another: named, unchanging once made, kept in sets ordered by name, with free data. `ZoneSet.At(cell, list)` and `FirstAt(cell, tag)` look only at the zones touching the cell's chunk, so asking for every agent every tick is cheap; a zone touching more than 512 chunks ("the whole map") is not listed chunk by chunk but looked at on every lookup. Whatever can be built can be saved and comes back equal: directions are kept as 0–359, and names are stored as they are, whatever characters they hold. `NamedData` reads the data (`Int`, `Ints`, `Flag`, `Ref`, `Refs`).
+
+**They are saved with the world**, in a state block `places`, for three reasons: a save is then complete without the level file it came from; games that build at run time (D, E) make and change rooms while playing; and a trigger that has fired can remove its zone and stay gone. The block belongs to the world from the moment it is made and is part of every save (a few bytes while there are no places). A file says completely which places there are: its block is checked in the first phase of loading, so one that is cut, too long, damaged or from a newer program fails the load and leaves world and places as they were, and a file without the block (from before it existed) leaves no places at all. A load puts zones, markers and routes in place together and only then raises their `Changed` events (zones, then markers, then routes, each name that was there or is there now once), so a listener hearing of one zone finds everything else of the file; every listener hears every name even if another one throws. Objects and settings are *not* saved: they are read once, when a level is set up, and what they became (entities, NPCs) is saved by its own layer.
+
+Reading a level always makes a new world. Nothing here loads a level into a world a party is already playing in.
+
+### Writing
+
+`LevelWriter.Write(level)` or `Write(world)` gives the one canonical text for a world: header, materials that differ from the standard table, a legend of what is used, then each level from the bottom as a `plan` (if it has walls) or `layer`, cropped to its content, equal neighbouring levels sharing one block. Reading that text and writing it again gives the same characters. A level that was read keeps its author's symbols, so exporting an edited level gives a small diff. With more than 48 kinds of cell (snow of every depth), fill amounts move into `fill` grids. The writer does not reproduce `box`, `wall`, `stairs`, `stamp` or comments: it writes what is there, not how it was said (only a roof on top of the highest layer is written as `wall … up`). `Write(world)` takes the box around everything the world holds, zones, markers and routes included.
+
+What the writer writes, the reader reads. What the format cannot say is refused with an `ArgumentException` naming it: a level beyond the size limits, a place or object outside the level's bounds, a name or key the format cannot write, a material whose kind differs from the reader's table or whose values are out of range. A failed read leaves the material table it was given as it found it.
+
+Cost: a full 128 × 32 × 128 level (eight storeys of rooms, snow everywhere) is about 1 MB of text and reads in well under a second.
+
+### Authoring guide
+
+1. Start from the header and a legend; give every material you use one symbol, lower-case for blocks.
+2. Ground with `box`. Draw each storey that has openings as a `plan`; use `plan 1..3` or `wall … around` where storeys repeat, then cut doors and windows with `wall none`.
+3. Thin floors and roofs are cell symbols (`f = floor wood`) in a `layer` or `box` one level above the room's feet level plus its height.
+4. Count columns in a plan from the legend line of a neighbour: a cell at x is column 2·(x − x0) + 1.
+5. Put anything used twice into a prefab and `stamp` it.
+6. Name what the game needs — places as markers, areas as zones, paths as routes — and let objects refer to them with `@name` instead of repeating coordinates; coordinates inside free data are not turned when a prefab is.
+7. Run the tests; a mistake names its line and column.

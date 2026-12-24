@@ -68,17 +68,34 @@ public sealed partial class World
     public event Action<Int3>? TemperatureChanged;
     /// <summary>Raised when gas is set or added from outside the gas simulation (not for every flow).</summary>
     public event Action<Int3>? GasChanged;
-    /// <summary>Raised after the whole content was replaced by loading a save.</summary>
+    /// <summary>
+    /// Raised by loading a save once its cells are in place, but before any saved state is
+    /// (<see cref="AttachState(string, int, Action{BinaryWriter}, Func{BinaryReader, int, Action})"/>):
+    /// for whoever keeps something about the old content. See <see cref="Loaded"/> for afterwards.
+    /// </summary>
     public event Action? Reloaded;
+    /// <summary>
+    /// Raised by loading a save when everything is in place: cells and every block of saved
+    /// state, whatever the names of the blocks, so that agents, entities, turns and a game's
+    /// own data can refer to each other. This is where a game whose block holds ids looks them
+    /// up. If something could not be put in place the event is raised all the same, before
+    /// loading throws. State attached only afterwards is not waited for.
+    /// </summary>
+    public event Action? Loaded;
 
     internal bool AnyTemperature => _thermalChunks > 0;
     internal bool AnyGas => _gasLayers > 0;
 
     /// <summary>Tells every subscriber, even if one of them fails; failures are added to the list.</summary>
-    internal void RaiseReloaded(List<Exception> errors)
+    internal void RaiseReloaded(List<Exception> errors) => Raise(Reloaded, errors);
+
+    /// <summary>As <see cref="RaiseReloaded"/>.</summary>
+    internal void RaiseLoaded(List<Exception> errors) => Raise(Loaded, errors);
+
+    private static void Raise(Action? listeners, List<Exception> errors)
     {
-        if (Reloaded == null) return;
-        foreach (Action handler in Reloaded.GetInvocationList())
+        if (listeners == null) return;
+        foreach (Action handler in listeners.GetInvocationList())
         {
             try { handler(); }
             catch (Exception ex) { errors.Add(ex); }
