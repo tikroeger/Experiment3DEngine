@@ -7,7 +7,11 @@ using Godot;
 /// </summary>
 public partial class IsoCamera : Camera3D
 {
-    private const float Distance = 200f;
+    /// <summary>
+    /// How far the camera stands from the point it looks at. It has no influence on the picture;
+    /// it only has to keep the tallest scene in front of the camera at every angle.
+    /// </summary>
+    public const float Distance = 400f;
     private const float MinPitch = 20f, MaxPitch = 80f;
     private const float MinSize = 6f, MaxSize = 90f;
 
@@ -18,13 +22,24 @@ public partial class IsoCamera : Camera3D
 
     private Vector3 _targetSmooth;
 
+    /// <summary>The point in the middle of the screen right now; it follows <see cref="Target"/> smoothly.</summary>
+    public Vector3 Focus => _targetSmooth;
+
+    // Lowest and highest point of everything in the scene, see FitDepth. Generous until measured.
+    private float _bottom = -8f, _top = 40f;
+    private double _measureIn;
+    private const double MeasureInterval = 0.25;
+    /// <summary>Room for things that rise or appear between two measurements.</summary>
+    private const float HeightMargin = 2f;
+
     public override void _Ready()
     {
         Projection = ProjectionType.Orthogonal;
         Size = SizeGoal;
-        Near = 1f;
-        Far = 600f;
         Current = true;
+        // By default Godot fades out ambient occlusion 50 to 300 m from the camera; this one stands farther away.
+        RenderingServer.EnvironmentSetSsaoQuality(
+            RenderingServer.EnvironmentSsaoQuality.Medium, true, 0.5f, 2, Distance * 4, Distance * 5);
         _targetSmooth = Target;
         UpdateTransform();
     }
@@ -47,6 +62,7 @@ public partial class IsoCamera : Camera3D
 
         Size = Mathf.Lerp(Size, SizeGoal, 1f - Mathf.Exp(-14f * dt));
         _targetSmooth = _targetSmooth.Lerp(Target, 1f - Mathf.Exp(-18f * dt));
+        if ((_measureIn -= delta) <= 0) MeasureScene();
         UpdateTransform();
     }
 
@@ -105,5 +121,42 @@ public partial class IsoCamera : Camera3D
             Mathf.Cos(yaw) * Mathf.Cos(pitch)) * Distance;
         Position = _targetSmooth + offset;
         LookAt(_targetSmooth, Vector3.Up);
+        FitDepth(pitch);
+    }
+
+    /// <summary>
+    /// Puts the near and far plane just around what can be on screen. Godot spreads the shadow map
+    /// of an orthographic view over everything between these planes (it ignores the light's own
+    /// shadow distance), so a tight fit is what makes shadows sharp, at every zoom level.
+    /// </summary>
+    private void FitDepth(float pitch)
+    {
+        // The ground is tilted against the view: half a screen up it is this much farther away,
+        // and something higher up is nearer by its height over the sine.
+        float ground = Size / 2 / Mathf.Tan(pitch);
+        float perHeight = 1 / Mathf.Sin(pitch);
+        float near = ground + (_top + HeightMargin - _targetSmooth.Y) * perHeight;
+        float far = ground + (_targetSmooth.Y - _bottom + HeightMargin) * perHeight;
+
+        // Whole steps, so that small camera movements do not resize the shadow map and make edges crawl.
+        float step = Mathf.Max(1f, Mathf.Pow(2f, Mathf.Floor(Mathf.Log(Size) / Mathf.Log(2f)) - 2f));
+        Near = Mathf.Max(0.1f, Distance - Mathf.Ceil(near / step) * step);
+        Far = Distance + Mathf.Max(step, Mathf.Ceil(far / step) * step);
+    }
+
+    /// <summary>Finds the height range of all meshes in the scene, hidden ones included.</summary>
+    private void MeasureScene()
+    {
+        _measureIn = MeasureInterval;
+        float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+        foreach (var node in GetTree().Root.FindChildren("*", nameof(GeometryInstance3D), true, false))
+        {
+            if (node is WeatherView or GpuParticles3D) continue; // fills the view, not part of the scene
+            var visual = (GeometryInstance3D)node;
+            var box = visual.GlobalTransform * visual.GetAabb();
+            bottom = Mathf.Min(bottom, box.Position.Y);
+            top = Mathf.Max(top, box.End.Y);
+        }
+        if (bottom <= top) (_bottom, _top) = (bottom, top);
     }
 }

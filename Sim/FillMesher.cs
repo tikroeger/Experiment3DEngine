@@ -444,9 +444,9 @@ internal sealed class FillMesher
 
     private bool Visible(int y) => y < cutY;
 
-    /// <summary>Is there fill in this cell that rests on fill in the cell below?</summary>
+    /// <summary>Is there fill in this cell that rests on fill in the cell below, with no floor or slab between them?</summary>
     private bool ContinuesInto(Int3 above) =>
-        Visible(above.Y) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air;
+        Visible(above.Y) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above);
 
     private ref Column At(int x, int z)
     {
