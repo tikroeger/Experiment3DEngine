@@ -35,14 +35,33 @@ public sealed class Agent
 
     /// <summary>Set to false by game rules (e.g. no energy left) to make the agent refuse and stop work.</summary>
     public bool CanWork { get; set; } = true;
+
+    /// <summary>Action points the agent gets at the start of each turn-based round. See <see cref="Nav.StepPoints"/> for what a step costs.</summary>
+    public int MaxActionPoints { get; set; } = 12;
+    /// <summary>Action points left this round. Only spent in turn-based mode.</summary>
+    public int ActionPoints { get; internal set; } = 12;
+    /// <summary>Turn order: higher acts earlier in a round; ties go to the agent created first.</summary>
+    public int Initiative { get; set; }
+
+    /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
+    internal List<int>? StepCosts;
+    /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
+    internal bool FreeMove;
+
+    /// <summary>How many cells away a scoop can be thrown, 1 to <see cref="Simulation.MaxThrowReach"/>.</summary>
+    public int ThrowReach { get; set; } = 2;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
-public sealed class Simulation
+public sealed partial class Simulation
 {
     public const double TickSeconds = 1.0 / 60.0;
     /// <summary>Snow, sand and water move once every this many ticks (10 times a second).</summary>
     public const int MaterialInterval = 6;
+    /// <summary>The farthest any tool can throw, in cells.</summary>
+    public const int MaxThrowReach = 6;
+    /// <summary>How much higher a pile may be, per cell of extra distance, and still be the preferred place to throw onto.</summary>
+    public const int FarThrowBonus = 250;
 
     private readonly List<Agent> _agents = new();
 
@@ -101,6 +120,7 @@ public sealed class Simulation
     /// <summary>Sends one agent to a cell. Returns false (and leaves it as it was) if there is no route.</summary>
     public bool OrderMove(Agent agent, Int3 goal)
     {
+        if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
         var path = Nav.FindPath(World, RouteStart(agent), goal);
         if (path == null) return false;
         agent.ShovelTarget = null;
@@ -135,6 +155,7 @@ public sealed class Simulation
     /// </summary>
     public bool OrderShovel(Agent agent, Int3 target)
     {
+        if (Mode == TimeMode.TurnBased) return OrderShovelTurn(agent, target);
         if (!agent.CanWork) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
@@ -162,15 +183,22 @@ public sealed class Simulation
     private void StepShovel(Agent agent, Int3 target)
     {
         int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
-        if (Math.Abs(dx) + Math.Abs(dz) != 1)
+        if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(target.Y - agent.Cell.Y) > 1
+            || World.WallBetween(new Int3(agent.Cell.X, target.Y, agent.Cell.Z), target))
         {
-            agent.ShovelTarget = null; // ended up somewhere else, e.g. the route was cut
+            agent.ShovelTarget = null; // ended up somewhere it cannot dig from, e.g. the route was cut
             return;
         }
         agent.Facing = Math.Atan2(dx, dz);
         if (!agent.CanWork)
         {
             agent.ShovelTarget = null;
+            return;
+        }
+
+        if (Mode == TimeMode.TurnBased && agent.ActionPoints < ShovelActionPoints)
+        {
+            agent.ShovelTarget = null; // cannot afford another scoop this turn
             return;
         }
 
@@ -186,39 +214,66 @@ public sealed class Simulation
         }
 
         int scoop = Math.Min(amt, agent.ShovelSize);
-        if (!Throw(target, dx, dz, mat, scoop))
+        if (!Throw(target, dx, dz, mat, scoop, agent.ThrowReach))
         {
             agent.ShovelTarget = null; // nowhere to put it
             return;
         }
         World.SetFill(target, mat, (byte)(amt - scoop));
         if (amt == scoop) agent.ShovelTarget = null;
+        if (Mode == TimeMode.TurnBased) agent.ActionPoints -= ShovelActionPoints;
         Scooped?.Invoke(agent, scoop);
     }
 
     /// <summary>
-    /// Lands a scoop away from the cell being cleared: to whichever side has less on it,
-    /// two cells out if the way is clear, else one; failing that, straight ahead.
+    /// Lands a scoop away from the cell being cleared: sideways, as far out as
+    /// <paramref name="reach"/> allows unless the pile there is much higher than one
+    /// nearer by, so that it does not slide back into the hole. Failing that, straight ahead.
     /// </summary>
-    private bool Throw(Int3 from, int dx, int dz, ushort mat, int amount)
+    private bool Throw(Int3 from, int dx, int dz, ushort mat, int amount, int reach)
     {
-        Span<(int Dx, int Dz, int Reach)> tries = stackalloc (int, int, int)[]
-        {
-            (dz, dx, 2), (-dz, -dx, 2), (dz, dx, 1), (-dz, -dx, 1), (dx, dz, 2), (dx, dz, 1),
-        };
-        // Of each left/right pair, try the emptier side first.
-        for (int pair = 0; pair < 4; pair += 2)
-        {
-            if (LandingLoad(from, tries[pair + 1]) < LandingLoad(from, tries[pair]))
-                (tries[pair], tries[pair + 1]) = (tries[pair + 1], tries[pair]);
-        }
+        reach = Math.Clamp(reach, 1, MaxThrowReach);
+        Span<(Int3 Cell, int Score)> spots = stackalloc (Int3, int)[2 * MaxThrowReach];
 
-        foreach (var (tx, tz, reach) in tries)
+        // Sideways first, then ahead; within each, lowest pile first.
+        for (int pass = 0; pass < 2; pass++)
         {
-            // A scoop can be heaved onto a bank up to two cells above where it was dug.
-            if (Landing(from, tx, tz, reach) is { } c && Materials.Deposit(c.X, c.Z, from.Y + 2, mat, amount)) return true;
+            int count = 0;
+            for (int r = 1; r <= reach; r++)
+            {
+                if (pass == 0)
+                {
+                    Consider(spots, ref count, from, dz, dx, r);
+                    Consider(spots, ref count, from, -dz, -dx, r);
+                }
+                else Consider(spots, ref count, from, dx, dz, r);
+            }
+            // Insertion sort: tiny, and stable so equal spots keep a fixed order.
+            for (int i = 1; i < count; i++)
+                for (int j = i; j > 0 && spots[j].Score < spots[j - 1].Score; j--)
+                    (spots[j], spots[j - 1]) = (spots[j - 1], spots[j]);
+
+            for (int i = 0; i < count; i++)
+            {
+                // A scoop can be heaved onto a bank up to two cells above where it was dug.
+                var c = spots[i].Cell;
+                if (Materials.Deposit(c.X, c.Z, from.Y + 2, mat, amount)) return true;
+            }
         }
         return false;
+    }
+
+    private void Consider(Span<(Int3 Cell, int Score)> spots, ref int count, Int3 from, int dx, int dz, int reach)
+    {
+        if (Landing(from, dx, dz, reach) is not { } c) return;
+        // Height of what is piled there, around the level of the dig, less a bonus for distance.
+        int pile = 0;
+        for (int y = from.Y - 1; y <= from.Y + 2; y++)
+        {
+            var cell = new Int3(c.X, y, c.Z);
+            pile += World.IsFullSolid(cell) ? 255 : World.GetFill(cell).Amt;
+        }
+        spots[count++] = (c, pile - reach * FarThrowBonus);
     }
 
     /// <summary>The cell a throw in a direction would land in, or null if a wall or block is in the way.</summary>
@@ -234,18 +289,15 @@ public sealed class Simulation
         return c;
     }
 
-    private int LandingLoad(Int3 from, (int Dx, int Dz, int Reach) t)
-    {
-        if (Landing(from, t.Dx, t.Dz, t.Reach) is not { } c) return int.MaxValue;
-        return World.GetFill(c).Amt + World.GetFill(c + Int3.Up).Amt;
-    }
-
     /// <summary>
     /// Sends a group towards a cell, each member to its own spot around it.
     /// Returns how many found a route.
     /// </summary>
     public int OrderGroupMove(IReadOnlyList<Agent> group, Int3 goal)
     {
+        // In turn-based mode each member acts individually: only the one whose turn it is goes.
+        if (Mode == TimeMode.TurnBased)
+            return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
         var spots = Nav.NearbyStandable(World, goal, group.Count);
         var ordered = group.OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
         int moved = 0;
@@ -264,6 +316,11 @@ public sealed class Simulation
     {
         agent.ShovelTarget = null;
         if (agent.Path == null) return;
+        if (Mode == TimeMode.TurnBased)
+        {
+            StopTurn(agent);
+            return;
+        }
         // Finish the step in progress so the agent ends on a cell centre.
         agent.Path = new List<Int3> { agent.Path[agent.Next] };
         agent.Next = 0;
@@ -273,13 +330,30 @@ public sealed class Simulation
     public void Step()
     {
         Tick++;
+        bool turnBased = Mode == TimeMode.TurnBased;
+        bool acting = turnBased && ActionInProgress;
         foreach (var agent in _agents)
         {
             StepAgent(agent);
             if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
         }
-        if (Tick % MaterialInterval != 0) return;
 
+        if (turnBased)
+        {
+            // The world only moves while somebody acts, counted on its own clock so that
+            // the time a player spends thinking makes no difference to the outcome.
+            if (!acting) return;
+            ActionTicks++;
+            if (ActionTicks % MaterialInterval != 0) return;
+        }
+        else if (Tick % MaterialInterval != 0) return;
+
+        StepMaterials();
+    }
+
+    /// <summary>One step of weather and of snow, sand and water settling.</summary>
+    private void StepMaterials()
+    {
         if (Snowfall > 0 && World.Materials.TryId("snow", out ushort snow))
         {
             var area = WeatherArea;
@@ -343,6 +417,13 @@ public sealed class Simulation
         if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1]))
         {
             agent.Next++;
+            if (Mode == TimeMode.TurnBased) ChargeStep(agent);
+            return;
+        }
+
+        if (Mode == TimeMode.TurnBased)
+        {
+            ReplanTurn(agent);
             return;
         }
 

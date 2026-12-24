@@ -152,6 +152,18 @@ One model serves both modes: **every action costs time units.**
 
 This also gives pause and fast-forward for free, which the builder games want.
 
+### As built (first version)
+
+`Simulation.Mode` is `RealTime` (default, unchanged) or `TurnBased`; `EnterTurnMode()` / `LeaveTurnMode()` switch, and `ModeChanged`, `RoundStarted`, `TurnStarted`, `TurnEnded` let a UI follow along. The rules live in `Sim/Simulation.Turns.cs`.
+
+- **Rounds and turns.** A round gives each agent one turn, ordered by `Agent.Initiative` (highest first), then by creation. `EndTurn()` passes on; after the last agent a new round starts. Only `ActiveAgent` accepts orders.
+- **Action points** stand in for time units for now. Each agent gets `MaxActionPoints` (default 12) at the start of a round. A step costs `Nav.StepPoints`: 2 orthogonal, 3 diagonal, multiplied by `Nav.MoveCost` of the cell entered and rounded — so 12 points are six clear steps, and snow at 100/255 doubles the price. A scoop costs `ShovelActionPoints` (default 4).
+- **Orders are priced when given** and cut down to what can be paid for: a move stops on the last affordable cell, a shovelling job stops when the next scoop is too dear. A shovelling order is refused unless the agent can get beside the cell this turn. Points come off as each step or scoop happens. Unfinished orders are not carried into the next round.
+- **One agent per cell.** A move may pass through other agents but never ends on a cell one holds (where it stands, or where it is about to stop). Entering turn-based mode lets agents finish the step they are on and walks overlapping ones apart, free of charge. Real time still lets agents overlap in transit.
+- **Motion is still continuous.** `Step()` runs every frame in both modes and the acting agent walks exactly as in real time; nobody is ever left between cells when a turn ends.
+- **The world waits while the player thinks.** Snow, sand, water and weather advance only on ticks during which somebody is acting (`ActionInProgress`), plus `RoundSettleSteps` material steps (default 10, one second) between rounds. This departs from "everyone advances by the time spent" above: it is simpler, and idle ticks change nothing, so the outcome depends only on the orders given.
+- **For the UI:** `ReachableCells(agent)` gives every cell the agent can end on with its remaining points and the cost of each; `PathCost(agent, goal)` gives the price of a route regardless of what is left.
+
 ## 9. Navigation
 
 The grid is the source of truth for movement. Godot's navigation mesh is not used, because the world changes constantly.
@@ -173,14 +185,28 @@ Perception is computed from the grid, so it reflects changes immediately:
 
 Behaviour starts as state machines per creature type (patrol, investigate, chase, flee), with a scoring step for choosing between goals. Behaviour is defined per game; the foundation provides perception, pathing and the action queue.
 
+### What is built
+
+Sight, light and sound are pure functions and small services over the world (`Sim/Perception.cs`, `LightMap.cs`, `Sound.cs`), sharing one definition of what is in the way (`Occlusion.cs`). Gas and darkness do not reduce sight yet; darkness enters through the noticeability score instead.
+
+- **Occluders:** full solids, the lower half of a slab, snow and sand up to their surface, thin walls and thin floors. Missing faces (doorways, windows, stairwells) and water let sight and light through.
+- **Line of sight** (`HasLineOfSight`) is an exact grid walk between two continuous points. The end points are put in a fixed order first, so the answer is the same in both directions. A line that passes exactly through a cell edge or corner is only clear if every way round that edge is clear, so walls or blocks that merely meet at a corner cannot be peeked through — the same rule as no corner-cutting in navigation.
+- **Field of view:** a horizontal wedge around the agent's facing with a range; looking up and down is not limited. `CanSee` is the single-target test (wedge, range, then line of sight). `VisibleCells` lists every cell whose centre passes the same test, either all open cells or only standable ones, so a drawn vision cone and actual detection always agree. Eyes are 1.6 m above the feet. At range 20 this costs about 0.5–1.5 ms for a 120° wedge and 1–4 ms for a full circle.
+- **Light** (`LightMap`): an ambient level plus point lights (cell, radius up to 32, intensity). A light reaches the cells it has a clear line to, falling off linearly to zero at its radius; levels add up to at most 255. Each light caches its own field; a world change within its reach marks only that light stale, and it is recomputed when next queried (about 0.2 ms at radius 8, 2–3 ms at radius 16).
+- **Noticeability** for stealth: `(1 − (distance / range)²) × (0.1 + 0.9 × light / 255)`, and 0 without a clear view. Games feed it into a suspicion meter.
+- **Sound** (`Sound.EmitSound`, `HearingAt`, `Hearers`): loudness is measured in metres of reach. Sound takes the cheapest path from cell to cell: 1 per metre, plus 8 for each thin wall and 10 for each thin floor it goes through; full solids stop it. So a noise is heard round corners and through doorways, faintly through a wall, and not at all through rock. The search is bounded by the loudness and a radius cap.
+- All of it is deterministic: no randomness, fixed iteration orders, and whole-number costs for sound.
+
+Not yet: gas reducing sight, doors and glass as face entities (a closed door will need to block sight and muffle sound; glass to block sound only), crouching, and saving lights with the world.
+
 ## 11. Rendering and camera
 
 - Each chunk becomes one mesh, rebuilt when the chunk changes. Hidden faces between solid cells are skipped.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
-- Fill surfaces (snow, sand, water) are drawn as one sloped surface: each corner is the average of the columns meeting there, so neighbouring cells blend instead of stepping.
-- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, smooth shading, and per-game modular meshes and materials in place of flat colours.
+- Fill surfaces (snow, sand, water) are drawn as one smooth spline surface through the column heights, with the same height and normal on both sides of every cell and chunk border. Drops steeper than settled snow can hold (such as roof edges), and walls, split it into an upper and a lower edge with a cut face between them. Hollows are shaded and crests brightened, so a dug path stands out.
+- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
 
 ## 12. Assets
@@ -206,6 +232,7 @@ Behaviour starts as state machines per creature type (patrol, investigate, chase
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
 Sim.Tests/    unit tests for the foundation and for game rules
+Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
 Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox
 DESIGN.md     this document
 ```

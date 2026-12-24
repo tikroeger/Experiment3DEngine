@@ -95,6 +95,23 @@ public static class Nav
     /// <summary>Cost multiplier for walking into a cell: wading through fill is slow.</summary>
     public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
 
+    /// <summary>Action points for an orthogonal step onto clear ground in turn-based mode.</summary>
+    public const int OrthogonalStepPoints = 2;
+    /// <summary>Action points for a diagonal step onto clear ground: one and a half orthogonal steps.</summary>
+    public const int DiagonalStepPoints = 3;
+
+    /// <summary>
+    /// Whole action points for one step between neighbouring cells in turn-based mode:
+    /// 2 for an orthogonal step (level or up/down a step), 3 for a diagonal one, times
+    /// <see cref="MoveCost"/> of the cell entered, rounded to nearest (halves up).
+    /// So snow filling 100/255 of a cell doubles the price, and a shallow dusting costs nothing extra.
+    /// </summary>
+    public static int StepPoints(World w, Int3 from, Int3 to)
+    {
+        int basePoints = from.X != to.X && from.Z != to.Z ? DiagonalStepPoints : OrthogonalStepPoints;
+        return Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
+    }
+
     public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false)
     {
         result.Clear();
@@ -119,6 +136,7 @@ public static class Nav
     {
         if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal, ignoreFill)) return null;
         if (start == goal) return new List<Int3> { start };
+        if (GoalIsPenned(w, start, goal, ignoreFill)) return null;
 
         var open = new PriorityQueue<Int3, float>();
         var cameFrom = new Dictionary<Int3, Int3>();
@@ -156,6 +174,39 @@ public static class Nav
             }
         }
         return null;
+    }
+
+    /// <summary>How many cells around a goal are explored to find out whether it is shut in.</summary>
+    public const int PenCheckCells = 256;
+
+    /// <summary>
+    /// True if the goal lies in a small closed-off pocket that does not contain the start:
+    /// a quick walk backwards from the goal runs out of cells. Without this, an order to
+    /// somewhere unreachable makes the main search visit the whole map before giving up.
+    /// </summary>
+    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill)
+    {
+        var seen = new HashSet<Int3> { goal };
+        var queue = new Queue<Int3>();
+        queue.Enqueue(goal);
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            // Every cell from which c can be stepped into.
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                if (dx == 0 && dz == 0) continue;
+                if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
+                var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
+                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill)) continue;
+                if (n == start || seen.Count >= PenCheckCells) return false;
+                seen.Add(n);
+                queue.Enqueue(n);
+            }
+        }
+        return true;
     }
 
     private static float Heuristic(Int3 a, Int3 b)

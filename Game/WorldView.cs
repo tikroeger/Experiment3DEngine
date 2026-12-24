@@ -1,11 +1,13 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using Godot;
 using Sim;
 
 /// <summary>Keeps one mesh per chunk in step with the Sim world.</summary>
 public partial class WorldView : Node3D
 {
-    private const int RebuildsPerFrame = 16;
+    /// <summary>Time spent on rebuilding meshes per frame; what does not fit waits for the next one.</summary>
+    private const double RebuildMilliseconds = 4;
 
     private readonly Dictionary<Int3, MeshInstance3D> _instances = new();
     private readonly Queue<Int3> _queue = new();
@@ -28,7 +30,28 @@ public partial class WorldView : Node3D
             VertexColorIsSrgb = true,
             Roughness = 0.9f,
         };
+        _world.Changed += OnCellChanged;
         _world.MarkAllDirty();
+    }
+
+    public override void _ExitTree() => _world.Changed -= OnCellChanged;
+
+    /// <summary>
+    /// The soft fill surface looks a few cells around, so a change near a chunk border
+    /// also affects neighbours that the world itself does not report.
+    /// </summary>
+    private void OnCellChanged(Int3 p)
+    {
+        const int side = ChunkMesher.ReachSide;
+        var min = World.ChunkOf(new Int3(p.X - side, p.Y - ChunkMesher.ReachUp, p.Z - side));
+        var max = World.ChunkOf(new Int3(p.X + side, p.Y + ChunkMesher.ReachDown, p.Z + side));
+        for (int y = min.Y; y <= max.Y; y++)
+        for (int z = min.Z; z <= max.Z; z++)
+        for (int x = min.X; x <= max.X; x++)
+        {
+            var cc = new Int3(x, y, z);
+            if (_world.Chunks.ContainsKey(cc) && _queued.Add(cc)) _queue.Enqueue(cc);
+        }
     }
 
     public void SetCut(int cutY, WallCut? wallCut = null)
@@ -45,7 +68,8 @@ public partial class WorldView : Node3D
         foreach (var cc in _world.TakeDirty())
             if (_queued.Add(cc)) _queue.Enqueue(cc);
 
-        for (int n = 0; n < RebuildsPerFrame && _queue.Count > 0; n++)
+        long start = Stopwatch.GetTimestamp();
+        while (_queue.Count > 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds < RebuildMilliseconds)
         {
             var cc = _queue.Dequeue();
             _queued.Remove(cc);
