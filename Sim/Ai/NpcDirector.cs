@@ -204,12 +204,19 @@ public sealed partial class NpcDirector
         return brain;
     }
 
+    /// <summary>Is the agent one of this simulation's? Not by its place in the list alone: that need not be its id.</summary>
+    internal bool Owns(Agent agent)
+    {
+        var agents = Sim.Agents;
+        if (agent.Id < 0) return false;
+        return agent.Id < agents.Count && agents[agent.Id] == agent || agents.Contains(agent);
+    }
+
     /// <summary>Throws unless the agent is one of this simulation's: NPC state is kept, and saved, by agent id.</summary>
     private Agent Own(Agent agent)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        var agents = Sim.Agents;
-        if (agent.Id < 0 || agent.Id >= agents.Count || agents[agent.Id] != agent)
+        if (!Owns(agent))
             throw new ArgumentException($"Agent '{agent.Name}' is not one of this simulation's agents", nameof(agent));
         return agent;
     }

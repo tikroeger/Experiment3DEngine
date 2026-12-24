@@ -230,7 +230,7 @@ public sealed partial class NpcDirector
         // not begun, so that whoever is active in the loaded game is given a turn and it is ended.
         bool over = _turnSeen == _turnSerial && _turnEnded;
         s.TurnSeen = _turnSeen == _turnSerial && !over;
-        s.TurnHeard = _turnHeard == _turnSerial && !over;
+        s.TurnHeard = _turnHeard == _turnSerial; // what was heard in it stays heard: that is the same either way
         if (over) (s.TurnThinks, s.TurnEnded) = (0, false);
         s.LastCell.AddRange(_lastCell);
         foreach (var (id, entry) in _gaits)
