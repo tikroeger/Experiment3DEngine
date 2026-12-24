@@ -7,14 +7,32 @@ namespace Sim;
 internal static class FillSurface
 {
     /// <summary>
-    /// Top of the fill in a cell above the bottom of the cell, 0 to 1, or a negative number if none is drawn there:
-    /// no fill, or fill that is still falling.
+    /// Top of the fill in a cell above the bottom of the cell, up to 1, or a negative number if none is drawn there:
+    /// no fill, fill that is still falling, or fill floating so low that all of it is drawn in the cell below.
     /// </summary>
-    public static double Top(World w, Int3 p, in Cutaway cut)
+    /// <param name="cell">In: the cell asked about. Out: the one whose fill is seen there, which may be floating on it.</param>
+    public static double Top(World w, ref Int3 cell, in Cutaway cut)
     {
-        byte amount = w.GetFill(p).Amt;
-        if (amount == 0 || IsFalling(w, p)) return -1;
-        return ContinuesInto(w, p + Int3.Up, cut) ? 1 : ChunkMesher.FillTop(amount, IsSlab(w, p));
+        var p = cell;
+        if (w.GetFill(p).Amt == 0 || IsFalling(w, p)) return -1;
+        var top = p;
+        while (ContinuesInto(w, top + Int3.Up, cut))
+        {
+            top += Int3.Up;
+            if (top.Y > p.Y + FillMesher.GapReach) return 1; // more on top than it could be lowered by
+        }
+        float height = top.Y + ChunkMesher.FillTop(w.GetFill(top).Amt, IsSlab(w, top)), gaps = 0f;
+        for (var q = top; q.Y > height - FillMesher.GapReach; q += Int3.Down)
+        {
+            if (!ContinuesInto(w, q, cut)) break;
+            var (below, amount) = w.GetFill(q + Int3.Down);
+            if (w.GetFill(q).Mat != below)
+                gaps += FillMesher.Gap(w.Materials[w.GetFill(q).Mat], ChunkMesher.FillTop(amount, IsSlab(w, q + Int3.Down)), height - q.Y);
+        }
+        double drawn = height - gaps - p.Y;
+        if (drawn >= 1) return 1;
+        if (drawn >= 0) cell = top;
+        return drawn;
     }
 
     private static bool IsSlab(World w, Int3 p) => w.GetSolid(p) != MaterialTable.Air && w.GetShape(p) == CellShape.Slab;

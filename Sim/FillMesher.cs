@@ -34,6 +34,10 @@ internal sealed class FillMesher
     public const int ReachUp = 2, ReachDown = 6;
     /// <summary>Fill from which on a cell holds up more of the same material above it.</summary>
     public const int EnoughToCarry = 192;
+    /// <summary>What floats less than this many metres below the top of a pile is drawn right on what carries it, see <see cref="Gap"/>.</summary>
+    public const int GapReach = 4;
+    /// <summary>How far the surface hangs down along the border of its chunk, if asked for.</summary>
+    private const float SkirtDepth = 0.25f;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
@@ -82,6 +86,7 @@ internal sealed class FillMesher
     private static readonly (int X, int Z)[] Around = { (-1, -1), (0, -1), (0, 0), (-1, 0) };
 
     private readonly World world;
+    private readonly bool skirts;
     private readonly MeshData mesh;
     private readonly Cutaway cut;
     private readonly int baseX, baseZ;
@@ -89,8 +94,9 @@ internal sealed class FillMesher
     private readonly Chunk?[] _near = new Chunk?[27];
     private readonly Int3 _nearMin;
 
-    public FillMesher(World world, MeshData mesh, Cutaway cut, Int3 chunk)
+    public FillMesher(World world, MeshData mesh, Cutaway cut, Int3 chunk, bool skirts = false)
     {
+        this.skirts = skirts;
         this.world = world;
         this.mesh = mesh;
         this.cut = cut;
@@ -218,10 +224,32 @@ internal sealed class FillMesher
             }
         }
 
-        CutFace(p, own, liquid, 1, 0, _net[8], _net[5], _net[2]);
-        CutFace(p, own, liquid, -1, 0, _net[0], _net[3], _net[6]);
-        CutFace(p, own, liquid, 0, 1, _net[6], _net[7], _net[8]);
-        CutFace(p, own, liquid, 0, -1, _net[2], _net[1], _net[0]);
+        void Skirt(int start, int step)
+        {
+            if (!skirts) return;
+            int before = -1;
+            for (int i = 0; i < n; i++)
+            {
+                int top = _grid[start + i * step], at = 3 * top;
+                // Not through the floor it lies on.
+                float y = mesh.Positions[at + 1], hem = Math.Min(y, Math.Max(y - SkirtDepth, own.Base - Sink));
+                int low = Vertex(mesh.Positions[at], hem, mesh.Positions[at + 2],
+                    mesh.Normals[at], mesh.Normals[at + 1], mesh.Normals[at + 2], new(mesh.Colors[at], mesh.Colors[at + 1], mesh.Colors[at + 2]));
+                if (i > 0)
+                {
+                    int left = _grid[start + (i - 1) * step];
+                    mesh.Indices.Add(left); mesh.Indices.Add(top); mesh.Indices.Add(low);
+                    mesh.Indices.Add(left); mesh.Indices.Add(low); mesh.Indices.Add(before);
+                }
+                before = low;
+            }
+        }
+
+        // Edges from left to right as seen from outside. A cut face closes the border of the chunk by itself.
+        if (!CutFace(p, own, liquid, 1, 0, _net[8], _net[5], _net[2]) && (p.X & Chunk.Mask) == Chunk.Mask) Skirt(n * n - 1, -n);
+        if (!CutFace(p, own, liquid, -1, 0, _net[0], _net[3], _net[6]) && (p.X & Chunk.Mask) == 0) Skirt(0, n);
+        if (!CutFace(p, own, liquid, 0, 1, _net[6], _net[7], _net[8]) && (p.Z & Chunk.Mask) == Chunk.Mask) Skirt(n * (n - 1), 1);
+        if (!CutFace(p, own, liquid, 0, -1, _net[2], _net[1], _net[0]) && (p.Z & Chunk.Mask) == 0) Skirt(n - 1, -1);
 
         void Face(int a, int b, int c)
         {
@@ -234,9 +262,9 @@ internal sealed class FillMesher
 
     /// <summary>
     /// The face between this cell's edge and the lower edge of the neighbouring surface,
-    /// given the edge's control points from left to right as seen from outside.
+    /// given the edge's control points from left to right as seen from outside. False if the two surfaces meet.
     /// </summary>
-    private void CutFace(Int3 p, in Column own, bool liquid, int dx, int dz, in Node a, in Node m, in Node b)
+    private bool CutFace(Int3 p, in Column own, bool liquid, int dx, int dz, in Node a, in Node m, in Node b)
     {
         int nx = p.X + dx, nz = p.Z + dz;
         var other = At(nx, nz);
@@ -256,7 +284,7 @@ internal sealed class FillMesher
         {
             oa = om = ob = new Node { Y = float.NegativeInfinity };
         }
-        if (a.Y - oa.Y < 1e-5f && m.Y - om.Y < 1e-5f && b.Y - ob.Y < 1e-5f) return;
+        if (a.Y - oa.Y < 1e-5f && m.Y - om.Y < 1e-5f && b.Y - ob.Y < 1e-5f) return false;
 
         // Over the rounded edge of a block the face hangs down a little, so no gap shows under it.
         float hang = 0f;
@@ -304,6 +332,7 @@ internal sealed class FillMesher
             }
             previous = v;
         }
+        return true;
     }
 
     /// <summary>The material tapering out onto an empty cell: that of the thickest layer beside it.</summary>
@@ -336,11 +365,21 @@ internal sealed class FillMesher
         if (a.HasFill && b.HasFill && a.Mat != b.Mat && (a.Liquid || b.Liquid)) return 0f;
         if (!a.HasFill && !b.HasFill) return d < 0.01f ? 1f : 0f;
         // Fill lies flat against a bank of bare ground rather than climbing it.
-        if (!a.HasFill && a.Height > b.Height + 1e-3f) return 0f;
-        if (!b.HasFill && b.Height > a.Height + 1e-3f) return 0f;
+        if (!a.HasFill && a.Height > b.Height + 1e-3f) return b.Liquid ? 0f : Drape(d);
+        if (!b.HasFill && b.Height > a.Height + 1e-3f) return a.Liquid ? 0f : Drape(d);
         float t = Math.Clamp((d - SlopeLimit) / (CutLimit - SlopeLimit), 0f, 1f);
         return 1f - t * t * (3f - 2f * t);
     }
+
+    /// <summary>
+    /// How far snow or sand lies over the edge of a step instead of ending below it: 1 fully, 0 not at all. Only for
+    /// steps lower than half a cell, such as the bank of a pond with snow on both.
+    /// </summary>
+    private static float Drape(float step) => Math.Clamp((0.4f - step) / 0.1f, 0f, 1f);
+
+    /// <summary>Raises a point between columns whose average lies below the ground of the highest: the edge would poke through.</summary>
+    private static float OverEdge(float y, float ground, float lowest) =>
+        y < ground ? y + (ground - y) * Drape(ground - lowest) : y;
 
     /// <summary>Is the first column sliced by the cut, and the other one, outside the cut, not lower?</summary>
     private static bool LeansOnSlice(in Column a, in Column b) =>
@@ -378,6 +417,8 @@ internal sealed class FillMesher
         };
         if (own.HasFill) node.Tint = other.HasFill && w > 0f && other.Mat != own.Mat ? MixTints(TintOf(own.Mat), TintOf(other.Mat), w / total) : TintOf(own.Mat);
         else if (node.Fill > 0f) node.Tint = TintOf(other.Mat);
+        if (w > 0f && !own.Liquid && !other.Liquid)
+            node.Y = OverEdge(node.Y, Math.Max(own.Base, other.Base), Math.Min(own.Height, other.Height));
         return Finish(node, own);
     }
 
@@ -424,11 +465,15 @@ internal sealed class FillMesher
         for (int q = 0; q < 4; q++)
         {
             var node = new Node { X = x + ox, Z = z + oz };
-            float total = 0f;
+            float total = 0f, ground = float.NegativeInfinity, lowest = float.PositiveInfinity;
+            bool liquid = false;
             for (int k = 0; k < 4; k++)
             {
                 float weight = w[q * 4 + k];
                 if (weight <= 0f) continue;
+                ground = Math.Max(ground, c[k].Base);
+                lowest = Math.Min(lowest, c[k].Height);
+                liquid |= c[k].Liquid;
                 total += weight;
                 node.Y += weight * c[k].Height;
                 node.Depth += weight * c[k].Depth;
@@ -443,6 +488,7 @@ internal sealed class FillMesher
             node.Y /= total;
             node.Depth /= total;
             node.Cavity /= total;
+            if (!liquid) node.Y = OverEdge(node.Y, ground, lowest);
             node = Finish(node, c[q]);
             switch (q)
             {
@@ -563,13 +609,27 @@ internal sealed class FillMesher
         var foot = p;
         while (foot.Y > _y - 2 * ReachDown && ContinuesInto(foot) && FillOf(foot + Int3.Down) > 0) foot += Int3.Down;
         var (mat, amt) = world.GetFill(top);
+        float height = top.Y + ChunkMesher.FillTop(amt, IsSlab(top)), gaps = 0f;
+        for (var q = top; q.Y > foot.Y && q.Y > height - GapReach; q += Int3.Down)
+            if (MaterialOf(q) != MaterialOf(q + Int3.Down))
+                gaps += Gap(world.Materials[MaterialOf(q)], ChunkMesher.FillTop(FillOf(q + Int3.Down), IsSlab(q + Int3.Down)), height - q.Y);
         return new Column
         {
             Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
-            Height = top.Y + ChunkMesher.FillTop(amt, IsSlab(top)),
+            Height = height - gaps,
             Base = foot.Y + (IsSlab(foot) ? 0.5f : 0f),
         };
     }
+
+    /// <summary>
+    /// How much lower a pile is drawn because of the empty space where one material lies on another. Every material
+    /// starts at the bottom of a cell, so snow on a pond that does not quite fill its cell would stand above the water.
+    /// Not under a liquid, whose surface has to stay level. The effect ends smoothly deep inside a pile.
+    /// </summary>
+    /// <param name="below">Top of the lower material above the bottom of its cell.</param>
+    /// <param name="depth">From the top of the pile down to where the upper material starts.</param>
+    public static float Gap(MaterialDef upper, float below, float depth) =>
+        upper.Kind == MaterialKind.Liquid ? 0f : (1f - below) * Math.Clamp((GapReach - depth) / 2f, 0f, 1f);
 
     // ---- cells: the same answers as the world gives, without looking the chunk up each time ----
 
