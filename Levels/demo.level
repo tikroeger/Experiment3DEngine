@@ -1,0 +1,176 @@
+level 1
+name "Demo world"
+size 32 9 32
+origin 0,-1,0
+ambient -5
+
+// A two-storey house with thin walls on a lawn, with a snow field, a drift,
+// a sand heap and a pond. The same world as Sim/DemoWorld.cs builds in code.
+
+legend
+# = solid stone
+g = solid grass
+w = solid wood
+f = floor wood
+r = floor roof
+~ = fill water 200
+- | = wall brick
+_ : = wall wood
+end
+
+// Ground, the wooden floor of the house, and the pond dug into the lawn.
+box # 0,-1,0..31,-1,31
+box g 0,0,0..31,0,31
+box w 10,0,10..19,0,16
+box ~ 24,0,21..28,0,27
+
+// Ground floor, three cells high. The front door is the gap in the north wall;
+// the wooden wall divides off a room in the north-east, with a doorway.
+plan 1 at 10,10
++-+-+-+-+ +-+-+-+-+-+
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++-+-+-+-+-+-+-+-+-+-+
+end
+
+// Chest height: the doorways again, and a window in every outer wall.
+plan 2 at 10,10
++-+ +-+-+ +-+-+ +-+-+
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+ . . . . . . . . . . 
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++-+-+-+ +-+-+-+-+-+-+
+end
+
+plan 3 at 10,10
++-+-+-+-+-+-+-+-+-+-+
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . .:. . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++-+-+-+-+-+-+-+-+-+-+
+end
+
+// Upper storey: the same outer walls, on a thin wooden floor that is open
+// above the stairs.
+plan 4..6 at 10,10
++-+-+-+-+-+-+-+-+-+-+
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++ + + + + + + + + + +
+|. . . . . . . . . .|
++-+-+-+-+-+-+-+-+-+-+
+end
+
+layer 4 at 10,10
+ffffffffff
+ffffffffff
+ffffffffff
+ffffffffff
+ffffffffff
+ffffffffff
+f......fff
+end
+
+wall none 11,5,10 n
+wall none 17,5,10 n
+wall none 13,5,16 s
+wall none 10,5,12 w
+wall none 19,5,12 e
+
+box r 10,7,10..19,7,16
+
+// Six half-metre steps along the back wall, climbing east to the upper storey.
+stairs wood 11,1,16 e 6
+
+// Snow field in front of the house, uneven depth.
+fill snow 1 at 3,1
+223 191 150 118 111 132 172 211 231 223 190 149 117 111 133 173 211 231 222 189 148 117 112 134 174 212
+172 140  98  66  60  81 120 159 179 171 139  97  66  60  82 121 160 179 171 138  96  65  60  83 122 161
+131  99  57  25  20  40  79 118 138 130  98  56  25  20  41  80 119 138 130  97  55  24  20  41  81 120
+131  99  57  26  20  40  80 119 139 131  98  56  25  20  41  81 119 139 130  97  55  25  20  42  82 120
+173 141  99  67  61  82 121 160 180 172 140  98  67  61  83 122 161 180 172 139  97  66  61  84 123 162
+224 192 150 119 112 133 173 211 232 223 191 149 118 112 134 174 212 232 223 190 148 118 112 135 175 213
+246 214 172 141 134 155 195 234 254 246 213 172 140 134 156 196 234 254 245 212 171 140 135 157 197 235
+end
+
+// A deep drift against the west wall.
+fill snow 1 at 7,11
+ 70 170 255
+ 70 170 255
+ 70 170 255
+ 70 170 255
+ 70 170 255
+end
+
+fill snow 2 at 9,11
+ 60
+ 90
+120
+150
+180
+end
+
+// Sand heap.
+fill sand 1 at 4,22
+150 150 150 150 150
+150 255 255 255 150
+150 255 255 255 150
+150 255 255 255 150
+150 150 150 150 150
+end
+
+fill sand 2 at 5,23
+ 45  45  45
+ 45 195  45
+ 45  45  45
+end
+
+zone house 10,1,10..19,6,16 tags=indoors
+zone pond 24,0,21..28,0,27 tags=water
+zone snowfield 3,1,1..28,1,7
+
+marker party.1 14,1,8 facing=s
+marker party.2 13,1,9 facing=s
+marker party.3 15,1,9 facing=s
+marker stairs.foot 10,1,16
+marker stairs.top 17,4,16

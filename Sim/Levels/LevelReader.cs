@@ -178,7 +178,11 @@ public static class LevelReader
             var body = new Body { StartLine = 1 };
             ParseBody(body);
             if (body.Level == null)
-                throw Error(Math.Max(1, _lines.Length), 1, "the level has no 'size <x> <y> <z>' line");
+            {
+                int last = _lines.Length;
+                while (last > 1 && _lines[last - 1].Trim().Length == 0) last--;
+                throw Error(last, 1, "the level has no 'size <x> <y> <z>' line");
+            }
             foreach (var (k, v) in _legend.Cells) body.Level.Legend.Cells[k] = v;
             foreach (var (k, v) in _legend.Walls) body.Level.Legend.Walls[k] = v;
             return body.Level;
@@ -308,11 +312,15 @@ public static class LevelReader
         {
             if (body.Level == null)
             {
-                if (body.PrefabName != null) throw Error(at!.Value, $"prefab '{body.PrefabName}' has no 'size <x> <y> <z>' line");
-                return;
+                if (body.Size == null)
+                {
+                    if (body.PrefabName != null) throw Error(at!.Value, $"prefab '{body.PrefabName}' has no 'size <x> <y> <z>' line");
+                    return;
+                }
+                Ensure(body, default); // sized but empty
             }
             foreach (var (name, line, col) in body.References)
-                if (!body.Level.HasName(name))
+                if (!body.Level!.HasName(name))
                     throw Error(line, col, $"'@{name}' refers to nothing: there is no marker, zone or route named '{name}'{Known(body.Level)}");
         }
 
