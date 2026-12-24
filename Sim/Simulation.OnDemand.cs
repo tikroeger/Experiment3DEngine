@@ -23,6 +23,7 @@ public sealed partial class Simulation
     {
         OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
             (reader, version) => StructureSim.CheckState(World, reader, version));
+        OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
     }
