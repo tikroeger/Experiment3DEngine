@@ -174,6 +174,7 @@ The grid is the source of truth for movement. Godot's navigation mesh is not use
 - Updates are local: an edit only recomputes walkability near the changed cell.
 - The same search answers the turn-based question "which cells can I reach with the time I have left".
 - If a game ends up with many agents heading to the same places, add shared flow fields then.
+- Built: `Agent.WadeBonus` raises the fill depth one agent can wade through (boots). Every route, reachable set and step check for an agent uses its own limit. It makes deep fill passable, not faster — `Nav.MoveCost` is the same for everybody — and never opens a cell that is full or has fill above it.
 
 ## 10. Perception and AI
 
