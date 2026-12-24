@@ -796,6 +796,29 @@ public class NeighbourTests
         Assert.Null(game.SaidBy(lady));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void NobodyIsBuriedInABlizzard(int level)
+    {
+        var game = level == 1 ? OnDay(4) : SnowDayGame.StartAtCornerHouse();
+        while (game.Weather != Weather.Blizzard)
+        {
+            Home.PlayMorning(game);
+            game.GoOn();
+        }
+        var person = game.Neighbours[0];
+        double buriedSince = -1;
+        while (game.Phase == Phase.Morning) // Dad stays in bed until noon
+        {
+            game.Step();
+            if (Nav.IsStandable(game.World, person.Cell)) buriedSince = -1;
+            else if (buriedSince < 0) buriedSince = game.Clock;
+            else Assert.True(game.Clock - buriedSince < 3, $"{person.Name} buried at {SnowDayGame.FormatClock(game.Clock)}");
+        }
+        Assert.Equal(game.Level.Neighbours[0].Shelter, person.Cell);
+    }
+
     [Fact]
     public void TheKioskOwnerDigsHisFrontToo()
     {
