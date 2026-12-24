@@ -11,7 +11,11 @@ namespace Sim;
 public static class WorldSerializer
 {
     private const uint Magic = 0x57443345; // "E3DW"
-    private const int Version = 2; // 2 adds the thin face layers
+    // One constant per addition to the format, so a new one is a new line and a renumbering
+    // touches only this block.
+    private const int VersionFaces = 2; // thin face layers
+    private const int VersionAir = 3; // ambient, temperature and gas
+    private const int Version = VersionAir;
 
     public static void Save(World world, Stream output)
     {
@@ -36,6 +40,72 @@ public static class WorldSerializer
             w.Write(MemoryMarshal.AsBytes(chunk.FaceY.AsSpan()));
             w.Write(MemoryMarshal.AsBytes(chunk.FaceZ.AsSpan()));
         }
+
+        // Temperature and gas are sparse: only cells away from ambient, only cells holding gas.
+        w.Write(world.AmbientTemperature);
+        var sparse = new List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)>();
+        foreach (var (cc, chunk) in world.Chunks)
+        {
+            if (chunk.Temp == null) continue;
+            var cells = new List<(ushort, short)>();
+            for (int i = 0; i < Chunk.Volume; i++)
+                if (chunk.Temp[i] != 0) cells.Add(((ushort)i, chunk.Temp[i]));
+            if (cells.Count > 0) sparse.Add((cc, 0, cells));
+        }
+        WriteSparse(w, sparse, gas: false);
+
+        sparse.Clear();
+        foreach (var (cc, chunk) in world.Chunks)
+        {
+            if (chunk.Gas == null) continue;
+            foreach (var layer in chunk.Gas)
+            {
+                if (layer.Count == 0) continue;
+                var cells = new List<(ushort, short)>(layer.Count);
+                for (int i = 0; i < Chunk.Volume; i++)
+                    if (layer.Amt[i] != 0) cells.Add(((ushort)i, (short)layer.Amt[i]));
+                sparse.Add((cc, layer.Mat, cells));
+            }
+        }
+        WriteSparse(w, sparse, gas: true);
+    }
+
+    private static void WriteSparse(BinaryWriter w, List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)> blocks, bool gas)
+    {
+        w.Write(blocks.Count);
+        foreach (var (cc, mat, cells) in blocks)
+        {
+            w.Write(cc.X); w.Write(cc.Y); w.Write(cc.Z);
+            if (gas) w.Write(mat);
+            w.Write(cells.Count);
+            foreach (var (index, value) in cells)
+            {
+                w.Write(index);
+                w.Write(value);
+            }
+        }
+    }
+
+    private static List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)> ReadSparse(BinaryReader r, ushort[] remap, string[] names, bool gas)
+    {
+        int count = r.ReadInt32();
+        var blocks = new List<(Int3, ushort, List<(ushort, short)>)>();
+        for (int n = 0; n < count; n++)
+        {
+            var cc = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            ushort mat = gas ? Remap(remap, names, r.ReadUInt16()) : (ushort)0;
+            int cellCount = r.ReadInt32();
+            if (cellCount is < 0 or > Chunk.Volume) throw new InvalidDataException("World file is corrupt");
+            var cells = new List<(ushort, short)>(cellCount);
+            for (int k = 0; k < cellCount; k++)
+            {
+                ushort index = r.ReadUInt16();
+                if (index >= Chunk.Volume) throw new InvalidDataException("World file is corrupt");
+                cells.Add((index, r.ReadInt16()));
+            }
+            blocks.Add((cc, mat, cells));
+        }
+        return blocks;
     }
 
     /// <summary>Replaces the contents of <paramref name="world"/> with the saved world.</summary>
@@ -50,11 +120,12 @@ public static class WorldSerializer
 
         int matCount = r.ReadInt32();
         var remap = new ushort[matCount];
+        var names = new string[matCount];
         for (int i = 0; i < matCount; i++)
         {
-            string name = r.ReadString();
-            if (!world.Materials.TryId(name, out remap[i]))
-                throw new InvalidDataException($"World file uses unknown material '{name}'");
+            names[i] = r.ReadString();
+            // A material this table lacks is only a problem if some cell uses it.
+            if (!world.Materials.TryId(names[i], out remap[i])) remap[i] = Unknown;
         }
 
         // Read everything before touching the world, so a corrupt file leaves it intact.
@@ -68,7 +139,7 @@ public static class WorldSerializer
             ReadExactly(r, chunk.Shape);
             ReadExactly(r, MemoryMarshal.AsBytes(chunk.FillMat.AsSpan()));
             ReadExactly(r, chunk.FillAmt);
-            if (version >= 2)
+            if (version >= VersionFaces)
             {
                 ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceX.AsSpan()));
                 ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceY.AsSpan()));
@@ -76,13 +147,23 @@ public static class WorldSerializer
             }
             for (int i = 0; i < Chunk.Volume; i++)
             {
-                chunk.Solid[i] = Remap(remap, chunk.Solid[i]);
-                chunk.FillMat[i] = Remap(remap, chunk.FillMat[i]);
-                chunk.FaceX[i] = Remap(remap, chunk.FaceX[i]);
-                chunk.FaceY[i] = Remap(remap, chunk.FaceY[i]);
-                chunk.FaceZ[i] = Remap(remap, chunk.FaceZ[i]);
+                chunk.Solid[i] = Remap(remap, names, chunk.Solid[i]);
+                chunk.FillMat[i] = Remap(remap, names, chunk.FillMat[i]);
+                chunk.FaceX[i] = Remap(remap, names, chunk.FaceX[i]);
+                chunk.FaceY[i] = Remap(remap, names, chunk.FaceY[i]);
+                chunk.FaceZ[i] = Remap(remap, names, chunk.FaceZ[i]);
             }
             loaded.Add((cc, chunk));
+        }
+
+        int ambient = world.AmbientTemperature;
+        var temps = new List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)>();
+        var gases = temps;
+        if (version >= VersionAir)
+        {
+            ambient = r.ReadInt32();
+            temps = ReadSparse(r, remap, names, gas: false);
+            gases = ReadSparse(r, remap, names, gas: true);
         }
 
         world.Clear();
@@ -98,11 +179,30 @@ public static class WorldSerializer
             chunk.FaceZ.CopyTo(target.FaceZ, 0);
             world.MarkChunkDirty(cc);
         }
+
+        world.AmbientTemperature = ambient;
+        foreach (var (cc, _, cells) in temps)
+        {
+            var temp = world.TempOf(world.GetOrCreateChunk(cc));
+            foreach (var (index, value) in cells) temp[index] = value;
+        }
+        foreach (var (cc, mat, cells) in gases)
+        {
+            var layer = world.GasLayerOf(world.GetOrCreateChunk(cc), mat);
+            foreach (var (index, value) in cells) World.WriteGas(layer, index, (ushort)value);
+        }
+        world.TemperatureVersion++;
+        world.GasVersion++;
+        // Lets the temperature and gas simulations pick up where the save left off.
+        world.RaiseReloaded();
     }
 
-    private static ushort Remap(ushort[] remap, ushort id)
+    private const ushort Unknown = ushort.MaxValue;
+
+    private static ushort Remap(ushort[] remap, string[] names, ushort id)
     {
         if (id >= remap.Length) throw new InvalidDataException($"World file references material id {id} it does not define");
+        if (remap[id] == Unknown) throw new InvalidDataException($"World file uses unknown material '{names[id]}'");
         return remap[id];
     }
 

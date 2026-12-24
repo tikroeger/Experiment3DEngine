@@ -210,6 +210,9 @@ public class SnowDayTests
         Assert.False(game.ThrowSalt(spot.X, spot.Z)); // too far from the bed
         game.Sim.Teleport(game.Dad, new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0));
         Assert.False(game.ThrowSalt(SnowLevel.DoorX - 1, SnowLevel.HouseZ0 + 1)); // indoors
+        game.Sim.Teleport(game.Dad, new Int3(18, 1, SnowLevel.HouseZ0));
+        Assert.False(game.ThrowSalt(18, SnowLevel.HouseZ0 - 2)); // through the wall
+        game.Sim.Teleport(game.Dad, new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0));
         Assert.Equal(1, game.Salt);
 
         long Snow() => Enumerable.Range(1, 4).Sum(y => (long)game.World.GetFill(new Int3(spot.X, y, spot.Z)).Amt);
@@ -227,6 +230,31 @@ public class SnowDayTests
         Assert.Equal(farBefore, (long)game.World.GetFill(far).Amt);
         Assert.Equal(energy, game.Energy);
         Assert.Empty(game.Salted);
+    }
+
+    [Fact]
+    public void BootsCrossDeeperSnowButItIsTiring()
+    {
+        var plain = new SnowDayGame();
+        var booted = GameWith(Upgrade.Boots);
+        Assert.Equal(SnowDayGame.BootsBonus[1], booted.Dad.WadeBonus);
+        var next = SnowLevel.Bed + new Int3(0, 0, -1);
+        foreach (var game in new[] { plain, booted })
+            game.World.SetFill(next, game.World.Materials.Id("snow"), 130);
+
+        Assert.False(plain.Sim.OrderMove(plain.Dad, next));
+        Assert.True(booted.Sim.OrderMove(booted.Dad, next));
+        double energy = booted.Energy;
+        while (booted.Dad.Moving) booted.Step();
+        Assert.Equal(next, booted.Dad.Cell);
+        Assert.Equal(energy - SnowDayGame.WadeEnergy, booted.Energy, 1);
+
+        // They save digging, but the way to the bus is never free.
+        int scoops = 0;
+        booted.Sim.Scooped += (_, _) => scoops++;
+        PlayWithBot(booted);
+        Assert.True(booted.Summary!.Value.Arrived);
+        Assert.InRange(scoops, 5, 40);
     }
 
     [Fact]

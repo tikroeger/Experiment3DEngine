@@ -78,8 +78,8 @@ The Sim runs at a fixed tick; Godot renders at display rate and interpolates bet
 | Solid | material id and shape | the structure: walls, floors, ground |
 | Faces | material id per low X, Y and Z face | thin walls and thin floors between cells |
 | Fill | material id and amount 0–255 | snow, sand, water; a cell can be partly full |
-| Gas | concentration per gas type | smoke, steam, poison; later milestone |
-| Temperature | degrees | drives melting, freezing, steam; later milestone |
+| Gas | concentration 0–255 per gas type | smoke, steam, poison; shares the cell with fill; allocated per chunk and gas only where there is gas |
+| Temperature | difference from the world's ambient temperature, in 1/32 °C | drives melting and boiling; allocated per chunk only where something is warm or cold |
 
 - **Shapes** of a solid: full block, half-height slab, ramp, stair. Slabs give half-metre steps.
 - **Partial fill** covers "half-covered in snow" without needing non-cubic cells. A cell holding a slab can still hold fill above the slab.
@@ -91,10 +91,11 @@ The Sim runs at a fixed tick; Godot renders at display rate and interpolates bet
 
 A table of material definitions, referenced by id and saved by name:
 
-- kind: solid, granular or liquid
+- kind: solid, granular, liquid or gas
 - appearance: colour now, texture and mesh set later
 - destructibility and hit points
-- physical parameters: density, angle of repose, viscosity, melting point and what it melts into
+- physical parameters: angle of repose, heat conductivity, gas buoyancy and dissipation
+- phase changes as data: a temperature, the material it turns into, and an exact ratio (snow melts 4 : 1 into water, water boils 1 : 8 into steam, steam condenses 8 : 1 into water)
 
 Games add their own materials to the table.
 
@@ -116,8 +117,18 @@ Cellular automata on the fill, gas and temperature layers, at a fixed tick of ab
 
 - **Granular** (snow, sand, ash, coal): falls if the cell below has room; otherwise slides to a lower neighbour when the height difference exceeds the material's angle of repose.
 - **Liquid** (water): falls, then evens out with its horizontal neighbours. This gives flooding and draining.
-- **Gas**: spreads to neighbours by diffusion; light gases rise, heavy ones sink.
-- **Temperature**: diffuses through cells at a rate set by the material; triggers phase changes such as snow to water and water to steam.
+- **Gas**: evens out with its six neighbours, biased up or down by the gas's buoyancy, so smoke gathers under a ceiling and heavy gas pools on the floor. Full solids, thin walls and thin floors block it; a door opening lets it through. Each gas is independent of the others and of the fill below it.
+- **Temperature**: neighbouring cells exchange heat in proportion to their difference and to the least conductive thing between them (air 40, stone 3, a wooden wall 1, in 1/256 per step), so walls insulate and a closed room holds its heat. Heat sources pin a cell to a target temperature.
+
+What was built for gas and temperature (`ThermalSim`, `GasSim`, joined in `Atmosphere`, stepped right after the material step):
+
+- **Ambient.** The world has one ambient temperature (default −5 °C). Cells store their difference from it, so an untouched world needs no storage and a change of weather is one assignment.
+- **Outdoors.** A cell with no solid and no thin floor above it is open to the sky (`World.IsExposedToSky`, cached per column). There heat relaxes towards ambient and gas blows away at a per-gas rate. Heat and gas that leave the box around all existing chunks, or the simulation bounds, are lost.
+- **Phase changes** are data on the material and convert whole quanta, so `source × yield + result × units` is constant: 4 snow → 1 water above 0 °C, 1 water → 8 steam above 100 °C, 8 steam → 1 water below 60 °C. The rate grows with the distance from the phase point. Meltwater appears on top of or beside the snow and then flows as any water does; a rest of snow smaller than one quantum vanishes and is counted. Freezing is not implemented yet. On a thaw day the game picks cells and calls `ThermalSim.ApplyPhaseChange`, as asleep snow is not looked at.
+- **Sparse.** Both keep a list of cells to look at: those that changed last step and the neighbours that share a pair with them, in a fixed order. No source, no gas and nothing away from ambient means no work at all.
+- **Exact.** Gas only moves between cells in integer amounts (stored with eight extra bits so it can even out over long distances); it disappears only by the rules above.
+- **Not a mesh change.** Neither layer marks chunks dirty or raises `Changed`. A view polls `World.GasVersion` / `TemperatureVersion` and reads `World.GasCells()` to draw gas as particles or volumes.
+- Sources and emitters belong to whoever owns the fireplace or chimney and are registered again after loading; temperatures and gas themselves are saved.
 
 Performance approach:
 
@@ -206,7 +217,7 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 
 ## 11. Rendering and camera
 
-- Each chunk becomes one mesh, rebuilt when the chunk changes. Hidden faces between solid cells are skipped.
+- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.

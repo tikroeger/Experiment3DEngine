@@ -90,10 +90,13 @@ public sealed partial class Simulation
         World = world;
         Materials = new MaterialSim(world);
         Materials.WakeAll();
+        Air = new Atmosphere(world, Materials);
     }
 
     public World World { get; }
     public MaterialSim Materials { get; }
+    /// <summary>Temperature and gas; stepped together with <see cref="Materials"/>.</summary>
+    public Atmosphere Air { get; }
 
     /// <summary>
     /// What is falling from the sky onto <see cref="WeatherArea"/>: any number of fill
@@ -429,6 +432,7 @@ public sealed partial class Simulation
             }
         }
         Materials.Step();
+        Air.Step();
     }
 
     /// <summary>Deterministic random number in [0, bound).</summary>

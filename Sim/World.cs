@@ -4,7 +4,7 @@ namespace Sim;
 /// The cell world. All edits go through the Set* methods so that the affected
 /// chunks are marked dirty for whoever consumes <see cref="TakeDirty"/>.
 /// </summary>
-public sealed class World
+public sealed partial class World
 {
     private readonly Dictionary<Int3, Chunk> _chunks = new();
     private readonly Dictionary<Int3, DirtyKind> _dirty = new();
@@ -22,7 +22,7 @@ public sealed class World
 
     public static Int3 ChunkOf(Int3 p) => new(p.X >> Chunk.Bits, p.Y >> Chunk.Bits, p.Z >> Chunk.Bits);
 
-    private static int LocalIndex(Int3 p) =>
+    internal static int LocalIndex(Int3 p) =>
         Chunk.Index(p.X & Chunk.Mask, p.Y & Chunk.Mask, p.Z & Chunk.Mask);
 
     // ---- reads ----
@@ -74,6 +74,7 @@ public sealed class World
         {
             c.FillMat[i] = MaterialTable.Air;
             c.FillAmt[i] = 0;
+            if (c.Gas != null) ClearGas(c, i);
         }
         MarkDirty(p);
         Changed?.Invoke(p);
@@ -85,6 +86,7 @@ public sealed class World
         var c = GetOrCreateChunk(ChunkOf(p));
         int i = LocalIndex(p);
         if (c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full) return;
+        if (mat != MaterialTable.Air && Materials[mat].Kind == MaterialKind.Gas) return; // gas lives in its own layer: AddGas
         if (mat == MaterialTable.Air || amt == 0)
         {
             mat = MaterialTable.Air;
@@ -195,6 +197,9 @@ public sealed class World
     {
         foreach (var key in _chunks.Keys) AddDirty(key, DirtyKind.All);
         _chunks.Clear();
+        _thermalChunks = 0;
+        _gasLayers = 0;
+        _extentChunks = -1;
     }
 
     internal void MarkChunkDirty(Int3 cc) => AddDirty(cc, DirtyKind.All);

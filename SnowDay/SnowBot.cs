@@ -31,7 +31,7 @@ public static class SnowBot
         double scoops = 0;
         foreach (var cell in route)
         {
-            if (Nav.IsStandable(game.World, cell)) continue;
+            if (Nav.IsStandable(game.World, cell, wadeBonus: game.Dad.WadeBonus)) continue;
             int depth = game.World.GetFill(cell).Amt + game.World.GetFill(cell + Int3.Up).Amt;
             scoops += Math.Ceiling(depth * 1.2 / game.Dad.ShovelSize);
         }
@@ -65,13 +65,13 @@ public static class SnowBot
         for (int i = 1; i < route.Count; i++)
         {
             var from = route[i - 1];
-            if (Nav.CanStep(world, from, route[i])) continue;
+            if (Nav.CanStep(world, from, route[i], wadeBonus: dad.WadeBonus)) continue;
 
             // Something on this step is too deep: the cell itself or, on a diagonal
             // step, one of the two cells around the corner.
             Span<Int3> blockers = stackalloc[] { route[i], new Int3(route[i].X, from.Y, from.Z), new Int3(from.X, from.Y, route[i].Z) };
             foreach (var cell in blockers)
-                if (!Nav.IsStandable(world, cell) && Dig(game, cell)) return;
+                if (!Nav.IsStandable(world, cell, wadeBonus: dad.WadeBonus) && Dig(game, cell)) return;
 
             // Cannot reach it from here: walk as far along the route as possible first.
             if (i > 1) game.Sim.OrderMove(dad, from);

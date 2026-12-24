@@ -174,22 +174,41 @@ public class WorldTests
         return w;
     }
 
-    private static MeshData BuildFillOnly(World w, Int3 chunk)
+    [Fact]
+    public void StructureAndFillMeshesAddUpToTheWholeChunk()
     {
-        var mesh = new MeshData();
-        var fill = new FillMesher(w, mesh, int.MaxValue, chunk.X * Chunk.Size, chunk.Z * Chunk.Size);
-        for (int y = 0; y < Chunk.Size; y++)
+        var w = SnowyWorld();
+        var cut = new WallCut(1, 12, 14, 20, 20);
+        foreach (var cc in w.Chunks.Keys)
+        foreach (int cutY in new[] { 2, int.MaxValue })
         {
-            fill.BeginLayer(y);
-            for (int z = 0; z < Chunk.Size; z++)
-            for (int x = 0; x < Chunk.Size; x++)
-            {
-                var p = new Int3(chunk.X * Chunk.Size + x, y, chunk.Z * Chunk.Size + z);
-                if (w.GetFill(p).Amt > 0) fill.EmitFill(p);
-                else if (!w.IsFullSolid(p)) fill.EmitApron(p);
-            }
+            var whole = ChunkMesher.Build(w, cc, cutY, cut);
+            var structure = ChunkMesher.BuildStructure(w, cc, cutY, cut);
+            var fill = ChunkMesher.BuildFill(w, cc, cutY);
+            Assert.Equal(whole.Positions, structure.Positions.Concat(fill.Positions));
+            Assert.Equal(whole.TriangleCount, structure.TriangleCount + fill.TriangleCount);
         }
-        return mesh;
+
+        // Structure does not depend on fill, so a viewer may skip it when only snow changed.
+        var before = ChunkMesher.BuildStructure(w, Int3.Zero).Positions;
+        w.SetFill(new(5, 2, 5), 0, 0);
+        Assert.Equal(before, ChunkMesher.BuildStructure(w, Int3.Zero).Positions);
+    }
+
+    [Fact]
+    public void FillChangesAffectOnlyMeshesWithinReach()
+    {
+        // The viewer rebuilds only the chunks within the mesher's reach of a changed cell.
+        var w = SnowyWorld();
+        ushort snow = w.Materials.Id("snow");
+        foreach (int x in new[] { 16 + ChunkMesher.ReachSide, 16 + ChunkMesher.ReachSide - 1 })
+        {
+            var before = ChunkMesher.BuildFill(w, Int3.Zero);
+            w.SetFill(new(x, 3, 4), snow, 200);
+            var after = ChunkMesher.BuildFill(w, Int3.Zero);
+            bool same = before.Positions.SequenceEqual(after.Positions) && before.Colors.SequenceEqual(after.Colors);
+            Assert.Equal(x - 15 > ChunkMesher.ReachSide, same);
+        }
     }
 
     [Fact]
@@ -203,7 +222,7 @@ public class WorldTests
         for (int cz = 0; cz < 2; cz++)
         for (int cx = 0; cx < 2; cx++)
         {
-            var mesh = BuildFillOnly(w, new Int3(cx, 0, cz));
+            var mesh = ChunkMesher.BuildFill(w, new Int3(cx, 0, cz));
             for (int t = 0; t < mesh.Indices.Count; t += 3)
             {
                 var a = Key(mesh, mesh.Indices[t]);
@@ -246,7 +265,7 @@ public class WorldTests
         // Upward-facing vertices on the border x = 16, by position: one normal each side.
         Dictionary<(float, float), List<float>> Border(int cx)
         {
-            var mesh = BuildFillOnly(w, new Int3(cx, 0, 0));
+            var mesh = ChunkMesher.BuildFill(w, new Int3(cx, 0, 0));
             var result = new Dictionary<(float, float), List<float>>();
             for (int i = 0; i < mesh.Positions.Count; i += 3)
             {
@@ -269,7 +288,7 @@ public class WorldTests
     {
         // The floor indoors is far lower; neither the wall nor the window may drag the snow down to it.
         var w = SnowyWorld();
-        var mesh = BuildFillOnly(w, new Int3(0, 0, 0));
+        var mesh = ChunkMesher.BuildFill(w, new Int3(0, 0, 0));
         int seen = 0;
         for (int i = 0; i < mesh.Positions.Count; i += 3)
         {
@@ -301,6 +320,34 @@ public class WorldTests
             bool inBasin = mesh.Positions[i] is > 0.99f and < 3.01f && mesh.Positions[i + 2] is > 0.99f and < 3.01f;
             if (inBasin && y > 1.001f && y < 1.999f) Assert.Equal(level, y, 3);
         }
+    }
+
+    [Fact]
+    public void WaterStaysLevelBetweenSnowyBanks()
+    {
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone"), water = w.Materials.Id("water"), snow = w.Materials.Id("snow");
+        w.SetSolidBox(new(0, 0, 0), new(7, 1, 7), stone);
+        for (int z = 0; z <= 7; z++)
+        for (int x = 0; x <= 7; x++)
+        {
+            bool pond = x is >= 2 and <= 5 && z is >= 2 and <= 5;
+            if (!pond) { w.SetFill(new(x, 2, z), snow, 60); continue; }
+            w.SetSolid(new(x, 1, z), 0);
+            w.SetFill(new(x, 1, z), water, 200);
+        }
+
+        var mesh = ChunkMesher.BuildFill(w, Int3.Zero);
+        int seen = 0;
+        for (int i = 0; i < mesh.Positions.Count; i += 3)
+        {
+            // Upward faces over the pond, away from its rim.
+            if (mesh.Normals[i + 1] < 0.9f || mesh.Positions[i] is <= 2f or >= 6f || mesh.Positions[i + 2] is <= 2f or >= 6f) continue;
+            if (mesh.Positions[i + 1] > 2f) continue; // snow leaning over the pond's corners
+            seen++;
+            Assert.Equal(1 + 200 / 255f, mesh.Positions[i + 1], 3);
+        }
+        Assert.True(seen > 50);
     }
 
     [Fact]
