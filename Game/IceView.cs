@@ -276,11 +276,21 @@ public sealed partial class IceView : Node3D
             var (material, amount) = _world.GetFill(c);
             bool ice = amount > 0 && IsIce(material);
             if (ice ? _solid.Add(c) : _solid.Remove(c)) _stale.Add(c);
-            else if (ice || Known(c) || Known(c + Int3.Down)) _stale.Add(c);
+            else if (ice || Known(c) || Known(c + Int3.Down) || BesideLid(c)) _stale.Add(c);
         }
         _touched.Clear();
 
         bool Known(Int3 c) => _lids.ContainsKey(c) || _sheets.ContainsKey(c) || _solid.Contains(c);
+
+        // Ice runs on under its bank, but not over open water, and that may flow there or drain away.
+        bool BesideLid(Int3 c)
+        {
+            if (_lids.Count == 0) return false;
+            for (int z = -1; z <= 1; z++)
+            for (int x = -1; x <= 1; x++)
+                if (_lids.ContainsKey(new Int3(c.X + x, c.Y, c.Z + z))) return true;
+            return false;
+        }
     }
 
     // ---- the picture ----
