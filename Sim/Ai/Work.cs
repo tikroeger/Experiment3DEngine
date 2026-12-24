@@ -109,13 +109,17 @@ public sealed partial class NpcBrain
             return agent.ActionPoints < agent.MaxActionPoints ? WorkStatus.Pending : WorkStatus.Failed;
         }
 
-        Director.PathSearches++;
-        ExecuteWork();
-        if (_workFailed) return WorkStatus.Failed;
-        return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+        // Finding the way there is a path search like any other: it waits its turn in the
+        // director's queue and counts against the tick's budget.
+        if (!WorkPending)
+        {
+            WorkPending = true;
+            Director.QueueMove(this);
+        }
+        return WorkStatus.Pending;
     }
 
-    /// <summary>Carries out the work asked for.</summary>
+    /// <summary>Carries out the work asked for; called by the director within its path budget.</summary>
     internal void ExecuteWork()
     {
         WorkPending = false;

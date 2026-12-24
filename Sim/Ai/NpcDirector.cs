@@ -58,7 +58,7 @@ public sealed partial class NpcDirector
     /// <summary>How sound travels for hearing.</summary>
     public SoundSettings SoundSettings { get; set; } = SoundSettings.Default;
 
-    /// <summary>Real time: at most this many path searches per tick; further requests wait their turn.</summary>
+    /// <summary>Real time: at most this many requests that need a path search — walks and jobs alike — are carried out per tick; further ones wait their turn.</summary>
     public int MaxPathsPerTick { get; set; } = 2;
     /// <summary>At most this many noises are spread through the world per tick; further ones wait.</summary>
     public int MaxSoundsPerTick { get; set; } = 4;
@@ -374,15 +374,16 @@ public sealed partial class NpcDirector
         {
             var brain = _moves.Dequeue();
             brain.MoveQueued = false;
-            if (!brain.MovePending) continue;
+            if (!brain.MovePending && !brain.WorkPending) continue;
             if (brain.Removed || !brain.Driven)
             {
-                brain.CancelMove(); // switched off or handed to the player since it asked
+                brain.CancelRequests(); // switched off or handed to the player since it asked
                 continue;
             }
             budget--;
             PathSearches++;
-            brain.ExecuteMove();
+            if (brain.MovePending) brain.ExecuteMove();
+            else brain.ExecuteWork();
         }
     }
 

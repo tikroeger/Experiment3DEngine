@@ -1072,7 +1072,7 @@ public class NpcRound3Tests
         Assert.Equal((byte)0, s.World.GetFill(Drift).Amt);
         Assert.Null(brain.WorkTarget);
         Assert.Null(digger.ShovelTarget);
-        Assert.Equal(WorkStatus.Moving, dig.Seen[0]);
+        Assert.Equal(new[] { WorkStatus.Pending, WorkStatus.Moving }, dig.Seen.Take(2));
         Assert.Equal(WorkStatus.Done, dig.Seen[^1]);
         Assert.DoesNotContain(WorkStatus.Failed, dig.Seen);
     }
@@ -1108,8 +1108,9 @@ public class NpcRound3Tests
     {
         var (s, digger, brain, _) = Yard(() => false);
         s.Run(0.2);
-        Assert.Equal(WorkStatus.Moving, brain.Shovel(Drift));
+        Assert.Equal(WorkStatus.Pending, brain.Shovel(Drift));
         s.Run(0.5);
+        Assert.Equal(WorkStatus.Moving, brain.Shovel(Drift));
         Assert.Equal(MoveStatus.Pending, brain.MoveTo(new(6, 1, 20)));
         Assert.Null(brain.WorkTarget);
         Assert.Null(digger.ShovelTarget);
@@ -1118,7 +1119,8 @@ public class NpcRound3Tests
         brain.StopWorking(); // there is no job: nothing happens
         Assert.True(digger.Moving);
 
-        Assert.Equal(WorkStatus.Moving, brain.Shovel(Drift));
+        Assert.Equal(WorkStatus.Pending, brain.Shovel(Drift));
+        Assert.Null(digger.ShovelTarget); // asked for, not begun
         Assert.True(s.RunUntil(() => digger.Shovelling, 10));
         brain.StopWorking();
         Assert.Null(digger.ShovelTarget);
@@ -1202,5 +1204,46 @@ public class NpcRound3Tests
         Assert.True(scoops >= 3, $"{scoops} scoops");
         Assert.Equal(scoops, onOwnTurn);
         Assert.Contains(WorkStatus.Working, dig.Seen);
+    }
+
+    [Fact]
+    public void JobsWaitTheirTurnInThePathBudgetLikeWalks()
+    {
+        var s = Flat(60);
+        ushort snow = s.World.Materials.Id("snow");
+        var kinds = new List<NpcArchetype>();
+        var diggers = new List<(Agent Agent, Dig Dig)>();
+        for (int i = 0; i < 12; i++)
+        {
+            var cell = new Int3(10 + 4 * i, 1, 30);
+            s.World.SetFill(cell, snow, 200);
+            var kind = new NpcArchetype { Name = $"digger{i}", ThinkInterval = 1, Behaviours = new Behaviour[] { new Dig { Cell = cell } } };
+            var agent = s.Guard($"d{i}", new(10 + 4 * i, 1, 10), kind);
+            diggers.Add((agent, s.Npcs.BrainOf(agent)!.Behaviour<Dig>()!));
+        }
+        s.Npcs.MaxPathsPerTick = 2;
+
+        // All twelve ask in the first tick; two are served per tick, in the order they asked.
+        for (int tick = 1; tick <= 6; tick++)
+        {
+            s.Sim.Step();
+            Assert.Equal(2 * tick, s.Npcs.PathSearches);
+            Assert.Equal(2 * tick, diggers.Count(d => d.Agent.ShovelTarget != null));
+            for (int i = 0; i < 12; i++) Assert.Equal(i < 2 * tick, diggers[i].Agent.ShovelTarget != null);
+        }
+        s.Sim.Step();
+        Assert.Equal(12, s.Npcs.PathSearches);
+        Assert.All(diggers, d => Assert.Equal(WorkStatus.Moving, d.Dig.Last));
+
+        // A brain taken out of charge while it waits loses its place and its request.
+        var late = s.Guard("late", new(5, 1, 50), new NpcArchetype { Name = "late", ThinkInterval = 1, Behaviours = new Behaviour[] { new Dig { Cell = new(10, 1, 30) } } });
+        s.Npcs.MaxPathsPerTick = 0;
+        s.Sim.Step();
+        Assert.Equal(WorkStatus.Pending, s.Npcs.BrainOf(late)!.Behaviour<Dig>()!.Last);
+        s.Npcs.BrainOf(late)!.Control = BrainControl.External;
+        s.Npcs.MaxPathsPerTick = 2;
+        s.Run(0.5);
+        Assert.Null(late.ShovelTarget);
+        Assert.Equal(12, s.Npcs.PathSearches);
     }
 }
