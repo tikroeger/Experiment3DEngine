@@ -1,0 +1,58 @@
+using Sim;
+using Sim.Rules;
+
+namespace Heist;
+
+public sealed partial class HeistGame
+{
+    private const string SaveKey = "heist";
+
+    /// <summary>
+    /// Nearly everything is saved by whoever it belongs to: the world with its things, agents, guards'
+    /// minds, stats, the scenario. The game adds who was caught and where a coin in the air is going.
+    /// </summary>
+    private void SetUpSaving()
+    {
+        World.Reloaded += () =>
+        {
+            foreach (var who in _crew) (who.Caught, who.CoinTarget) = (false, null);
+        };
+        World.AttachState(SaveKey, 1, w =>
+        {
+            w.Write(_crew.Count);
+            foreach (var who in _crew)
+            {
+                w.Write(who.Caught);
+                w.Write(who.CoinTarget != null);
+                var c = who.CoinTarget ?? default;
+                w.Write(c.X);
+                w.Write(c.Y);
+                w.Write(c.Z);
+            }
+        }, (r, _) =>
+        {
+            if (r.ReadInt32() != _crew.Count) throw new InvalidDataException("The save is of another crew");
+            var read = _crew.Select(_ =>
+            {
+                bool caught = r.ReadBoolean(), throwing = r.ReadBoolean();
+                var c = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+                return (caught, target: throwing ? c : (Int3?)null);
+            }).ToArray();
+            return () =>
+            {
+                foreach (var who in _crew) (who.Caught, who.CoinTarget) = read[who.Index];
+            };
+        });
+        World.Loaded += () =>
+        {
+            Sim.Lights.Ambient = NightLight;
+            _alarm = Rules.Stats.Get(RuleOwner.Game, "alarm");
+            StateExpectations();
+        };
+    }
+
+    public void Save(Stream stream) => WorldSerializer.Save(World, stream);
+
+    /// <summary>Goes on from a save. The save is read and checked first: if it is no good this throws and the game goes on as it was.</summary>
+    public void Load(Stream stream) => WorldSerializer.LoadInto(World, stream);
+}

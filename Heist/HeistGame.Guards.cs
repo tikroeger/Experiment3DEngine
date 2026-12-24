@@ -1,0 +1,204 @@
+using Sim;
+using Sim.Ai;
+using Sim.Levels;
+using Sim.Rules;
+
+namespace Heist;
+
+/// <summary>
+/// Puts right what is not as it should be: shuts a door somebody left open, switches the light
+/// of a dark room on again, puts the fuses back in.
+/// </summary>
+public sealed class PutRight : Behaviour
+{
+    private int _entity = -1;
+    private string _verb = "";
+
+    public PutRight() { Priority = 40; }
+
+    public required HeistGame Game { get; init; }
+
+    /// <summary>Remembers a thing to see to as soon as there is nothing more urgent.</summary>
+    public void SeeTo(Entity e, string verb) => (_entity, _verb) = (e.Id, verb);
+
+    public override double Score(NpcBrain brain)
+    {
+        if (_entity < 0 && Game.WhatDarkens(brain.Agent.Cell) is { } dark)
+        {
+            SeeTo(dark, dark.Def.Name == HeistDefs.FuseBox ? HeistVerbs.Wire : VerbNames.Toggle);
+            Game.Notice(brain.Agent, "oddity", dark);
+        }
+        return _entity >= 0 ? Priority : 0;
+    }
+
+    public override void Update(NpcBrain brain, double dt)
+    {
+        var e = brain.World.Entities.Get(_entity);
+        bool done = e == null || (_verb == VerbNames.Close ? !e.IsOpen : e.IsOn);
+        if (!done && brain.Interact(e!, _verb) is not (WorkStatus.Done or WorkStatus.Failed)) return;
+        _entity = -1;
+    }
+}
+
+public sealed partial class HeistGame
+{
+    /// <summary>In less light than this (0 to 255) somebody is only seen from close by.</summary>
+    public const int HiddenBelow = 40;
+    public const string Winded = "winded";
+    private const string OpenedByGuard = "guarded";
+
+    private NpcArchetype _guard = null!;
+
+    private void SetUpGuards()
+    {
+        _guard = Npcs.Register(new NpcArchetype
+        {
+            Name = "museum.guard",
+            Senses = new SenseConfig
+            {
+                FovRadians = 95 * Math.PI / 180, ViewRange = 12, AwarenessGain = 1.5, AwarenessDecay = 0.3,
+                SuspiciousAt = 0.35, HearingThreshold = 0.8, MemorySeconds = 25,
+                // The dark hides: below this light nobody is seen from more than two steps away.
+                MinLight = HiddenBelow, ProximityRange = 2.2,
+            },
+            ShoutLoudness = 13, TurnSeconds = 2, ReactionSeconds = 0.6,
+            Behaviours = [new Patrol(), new PutRight { Game = this }, new Investigate { LookSeconds = 4 }, new Pursue { UseGait = Gait.Run, SearchSeconds = 6, SearchRadius = 4 }],
+        });
+        Rules.Effects.Define(new EffectDef { Name = Winded, Duration = Duration.Turns(2) });
+
+        if (_options.Guards)
+        {
+            AddGuard("Warden Hask", "ground_rounds");
+            AddGuard("Warden Pell", "upper_rounds");
+        }
+
+        Npcs.TargetSpotted += (guard, target) => Story.Raise("spotted", target, guard.Id);
+        Npcs.AlertChanged += (guard, _, now) =>
+        {
+            if (now == AlertLevel.Suspicious && Npcs.BrainOf(guard)?.Interest is { Kind: InterestKind.Glimpse, Source: { } source }) Story.Raise("glimpse", source, guard.Id);
+        };
+        Npcs.NoiseHeard += (guard, noise, _) =>
+        {
+            if (noise.Kind != NoiseKind.Alarm && noise.Source is { } source && MemberOf(source) != null) Story.Raise("heard", source, guard.Id);
+        };
+        Npcs.ExpectationBroken += (guard, e) =>
+        {
+            var thing = Find(e.Name);
+            Notice(guard, thing.Def.Name == HeistDefs.Case ? "theft" : "oddity", thing);
+            if (thing.Def.PassableWhenOpen && !thing.Get(HeistKeys.Broken).AsBool) Npcs.BrainOf(guard)?.Behaviour<PutRight>()?.SeeTo(thing, VerbNames.Close);
+        };
+        Npcs.Caught += OnCaught;
+        Rules.Effects.Expired += (effect, _) =>
+        {
+            if (effect.Name == Winded && effect.Owner.Kind == OwnerKind.Agent && Npcs.BrainOf(Sim.Agents[effect.Owner.Id]) is { } brain) brain.Enabled = true;
+        };
+        Sim.TurnStarted += PassKeptTurn;
+        Sim.AddSystem("heist.locks", StepPhase.BeforeAgents, 10, ScratchAtLocks);
+        Sim.AddSystem("heist.watch", StepPhase.AfterAgents, 60, _ =>
+        {
+            if (Sim.Mode == TimeMode.RealTime && Watched()) Story.Raise("in_view");
+        });
+        StateExpectations();
+    }
+
+    private Agent AddGuard(string name, string route)
+    {
+        var walk = World.Routes[route];
+        double[] waits = walk.Data.List("wait").Select(w => double.Parse(w, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var points = walk.Points.Select((p, i) => new Waypoint(p.Cell, i < waits.Length ? waits[i] : 0, p.FacingRadians)).ToArray();
+        var guard = Sim.Spawn(name, points[0].Cell);
+        guard.Team = GuardTeam;
+        guard.MaxActionPoints = 10;
+        Npcs.Add(guard, _guard, new NpcParameters { Waypoints = points });
+        SetPace(guard, 1.5f);
+        return guard;
+    }
+
+    private void SetPace(Agent guard, float walk) => Npcs.SetGaitProfile(guard, new GaitProfile(walk, 7, 3.1f, 10, 1, 2));
+
+    /// <summary>
+    /// Tells every guard how the doors and cases should be. Said again after loading, since what an
+    /// expectation asks is code; what each guard had noticed is in the save.
+    /// </summary>
+    private void StateExpectations()
+    {
+        foreach (var brain in Npcs.Brains) StateExpectations(brain);
+    }
+
+    private void StateExpectations(NpcBrain brain)
+    {
+        foreach (var e in World.Entities.All)
+        {
+            string name = e.Get(HeistKeys.Name).AsText;
+            int id = e.Id;
+            Entity Now() => World.Entities.Get(id)!;
+            if (e.Def.Name == HeistDefs.SteelDoor || (e.Def.Name == HeistDefs.Door && e.Get(StateKeys.Key).AsText.Length > 0))
+            {
+                // Judged from inside, where there is light to see it by.
+                var face = new FaceRef(e.Cell, e.Axis);
+                var inside = World.Zones.Contains("museum", e.Cell) ? e.Cell : face.Opposite;
+                brain.Expect(name, inside, () => !Now().IsOpen || Now().Get(OpenedByGuard).AsBool);
+            }
+            else if (e.Def.Name == HeistDefs.Case)
+                brain.Expect(name, e.Cell + Int3.Up, () => !Now().IsOpen && World.Entities.ContentsOf(Now()).Count > 0);
+        }
+    }
+
+    /// <summary>A door a guard went through is no reason for the others to worry.</summary>
+    private void NoteWhoOpened(Entity door)
+    {
+        double Off(Agent a) => Math.Abs(a.X - door.Cell.X - 0.5) + Math.Abs(a.Z - door.Cell.Z - 0.5) + 2 * Math.Abs(a.Y - door.Cell.Y);
+        door.Set(OpenedByGuard, Sim.Agents.MinBy(Off) is { } nearest && nearest.Team == GuardTeam);
+    }
+
+    /// <summary>A guard found something amiss. What one of them has found is no news when another does, until it is put right.</summary>
+    internal void Notice(Agent guard, string what, Entity thing)
+    {
+        if (thing.Get(HeistKeys.Noted).AsBool) return;
+        thing.Set(HeistKeys.Noted, true);
+        Story.Raise(what, guard, thing.Id, thing.Get(HeistKeys.Name).AsText);
+    }
+
+    /// <summary>Does a guard who has recognised an intruder have somebody of the crew in view?</summary>
+    public bool Watched()
+    {
+        foreach (var brain in Npcs.Brains)
+        foreach (var p in brain.Percepts)
+            if (p.Detected && p.Visible && MemberOf(p.Target) is { Caught: false }) return true;
+        return false;
+    }
+
+    /// <summary>Is a guard still after somebody, in view or not?</summary>
+    public bool Hunted() => Npcs.Brains.Any(b => b.Threat != null);
+
+    /// <summary>How nearly somebody has been recognised, 0 to 1, by the guard who is nearest to it.</summary>
+    public double Noticed(CrewMember who)
+    {
+        double most = 0;
+        foreach (var brain in Npcs.Brains) most = Math.Max(most, brain.AwarenessOf(who.Agent));
+        return most;
+    }
+
+    /// <summary>How light it is where somebody stands, 0 to 255: what the guards see by.</summary>
+    public byte LightOn(CrewMember who) => Sim.Lights.LightAt(new Vec3d(who.Agent.X, who.Agent.Y + Perception.EyeHeight, who.Agent.Z).Cell);
+
+    /// <summary>Is somebody in the dark, where only a guard two steps away would see them?</summary>
+    public bool Hidden(CrewMember who) => LightOn(who) < HiddenBelow;
+
+    private void OnCaught(Agent guard, Agent target)
+    {
+        if (MemberOf(target) is not { Caught: false } who) return;
+        if (Rules.Stats.TrySpend(Rules.Stats.Get(RuleOwner.Of(target), "slips"), Fixed.One))
+        {
+            // Wriggled free: the guard needs a moment to recover.
+            Npcs.BrainOf(guard)!.Enabled = false;
+            Rules.Effects.Apply(RuleOwner.Of(guard), Winded);
+            Story.Raise("slipped", target, guard.Id);
+            Say($"{who.Name} slips out of {guard.Name}'s grip! {(SlipsLeft(who) > 0 ? "That will work once more." : "That will not work again.")}");
+            return;
+        }
+        Say($"{who.Name} is caught by {guard.Name}.");
+        TakeAway(who);
+        Story.Raise("caught", target, guard.Id);
+    }
+}
