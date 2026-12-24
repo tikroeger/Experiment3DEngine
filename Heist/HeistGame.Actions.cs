@@ -148,9 +148,10 @@ public sealed partial class HeistGame
                 Has(who, "locks") ? null : "that is a job for Odile", e.IsOn ? "the whole museum goes dark" : ""));
         if (e.Def.Name == HeistDefs.Van)
         {
-            string missing = string.Join(" and ", Free.Where(c => !AtVan(c)).Select(c => c.Name));
+            // Whoever drives gets there by driving.
+            string missing = string.Join(" and ", Free.Where(c => c != who && !AtVan(c)).Select(c => c.Name));
             string? why = LootOf(who).Any(l => l.Def.Name == HeistDefs.Crown) || Aboard(Find("crown")) ? null : "not without the Comet Crown";
-            list.Add(new("Drive off", e, HeistVerbs.DriveOff, why, missing.Length > 0 && missing != who.Name ? $"LEAVES {missing} BEHIND" : "everybody is here"));
+            list.Add(new("Drive off", e, HeistVerbs.DriveOff, why, missing.Length > 0 ? $"LEAVES {missing} BEHIND" : "everybody is here"));
         }
         return list;
 

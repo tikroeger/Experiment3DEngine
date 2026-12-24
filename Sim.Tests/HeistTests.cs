@@ -590,4 +590,16 @@ public class HeistTests
         Assert.True(RunUntil(game, () => game.Over, 200));
         Assert.InRange(game.Seconds - now, left - 1, left + 1);
     }
+
+    [Fact]
+    public void TheDriverIsNotAmongThoseLeftBehind()
+    {
+        var game = Empty();
+        game.World.Entities.PutInto(game.Find("van"), game.Find("crown"));
+        string Note() => Assert.Single(game.ActionsFor(Wren(game), game.Find("van"))).Note;
+        Put(game, Wren(game), 12, 1, 5);
+        Assert.Equal("everybody is here", Note());
+        Put(game, Bram(game), 12, 1, 20);
+        Assert.Equal("LEAVES Bram BEHIND", Note());
+    }
 }
