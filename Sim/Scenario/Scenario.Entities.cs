@@ -35,6 +35,12 @@ public sealed partial class Scenario
         // Noted when it is done: who set it off, and whose allowance it draws on, is known only
         // then. Entity events are told once the whole change is made, when the rule that made it
         // may have ended. Rules run when it is told.
+        // Which entity a handle means: noted at the moment of the change, not when it is told.
+        entities.Noted += (what, _, key) =>
+        {
+            if (what is World.Event.Added or World.Event.Removed || (what == World.Event.State && key == EntityNameKey)) _entitiesStamp++;
+        };
+        entities.Reset += () => _entitiesStamp++;
         entities.Noted += (what, e, key) =>
         {
             if (what == World.Event.State) OnEntityState(e, key!);
@@ -96,10 +102,30 @@ public sealed partial class Scenario
     /// <summary>The first entity (by id) with the handle, or null.</summary>
     public Entity? FindEntity(string handle)
     {
+        // Asked by conditions, a stage's among them, with every step: the answer is kept per handle,
+        // also "nobody", for as long as no entity has come, gone or changed its name.
+        if (_foundEntities.TryGetValue(handle, out var known) && known.Stamp == _entitiesStamp)
+        {
+            if (known.Entity is not { } k) return null;
+            // (Taken away without a word yet, as what an agent carried when it left: look again.)
+            if (Sim.World.Entities.Get(k.Id) == k) return k;
+        }
+        Entity? found = null;
         foreach (var e in Sim.World.Entities.All)
-            if (HandleOf(e) == handle) return e;
-        return null;
+            if (HandleOf(e) == handle)
+            {
+                found = e;
+                break;
+            }
+        // (Handles come from rules and conditions, which are few; should a game ask for ever new ones, start over.)
+        if (_foundEntities.Count >= 4096) _foundEntities.Clear();
+        _foundEntities[handle] = (found, _entitiesStamp);
+        return found;
     }
+
+    private readonly Dictionary<string, (Entity? Entity, long Stamp)> _foundEntities = new(StringComparer.Ordinal);
+    // Counted up whenever which entity a handle means may have changed.
+    private long _entitiesStamp;
 
     /// <summary>Sets a state value on every entity with the handle. Returns how many there were.</summary>
     public int SetEntityState(string handle, string key, EntityValue value) => ChangeEntities(handle, key, value, toggle: false, ofRule: false);
