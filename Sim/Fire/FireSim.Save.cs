@@ -11,9 +11,10 @@ namespace Sim;
 //   int count, damp:     target, int steps left
 //   int count, doused:   target
 //   int count, hot cells: long key, ascending
+//   int count, due:      target, int material, cell, age, burnt, fuel, bool choked, byte event (0 lit, 1 burnt out, 2 + FireEnd), bool to be cleared away
 //
 // A target is its part and then an entity id or a packed cell; lists are in strictly ascending
-// order. Preparing checks all of it; what this program's tables no longer let burn is dropped.
+// order, except what is due, which is in the order in which it came about. Preparing checks all of it; what this program's tables no longer let burn is dropped.
 public sealed partial class FireSim
 {
     internal const string StateKey = "fire";
@@ -70,12 +71,7 @@ public sealed partial class FireSim
         var index = new Dictionary<ushort, int>();
         foreach (var f in _flames.Values) Name(f.Mat);
         foreach (var s in _scorched.Values) Name(s.Mat);
-        foreach (var d in _due)
-        {
-            Name(d.Info.Material);
-            Name(d.AshMat);
-            foreach (var g in d.Gas) Name(g.Mat);
-        }
+        foreach (var d in _due) Name(d.Info.Material);
         w.Write(names.Count);
         foreach (string name in names) w.Write(name);
 
@@ -111,25 +107,15 @@ public sealed partial class FireSim
         foreach (var d in _due)
         {
             Write(w, d.Info.Target);
-            w.Write(Index(d.Info.Material));
+            w.Write(d.Info.Material == 0 ? -1 : index[d.Info.Material]);
             w.Write(CellKey.Pack(d.Info.Cell));
             w.Write(d.Info.Age);
             w.Write(d.Info.Burnt);
             w.Write(d.Info.Fuel);
             w.Write(d.Info.Choked);
-            w.Write((byte)(d.Why is { } why ? 1 + (int)why : 0));
-            w.Write((byte)((d.Cool ? 1 : 0) | (d.Take ? 2 : 0) | (d.Gone ? 4 : 0) | (d.Tell ? 8 : 0)));
-            w.Write(Index(d.AshMat));
-            w.Write(d.Ash);
-            w.Write(d.Gas.Length);
-            foreach (var g in d.Gas)
-            {
-                w.Write(Index(g.Mat));
-                w.Write(g.Left);
-            }
+            w.Write((byte)(d.Tell == Tell.Extinguished ? 2 + (int)d.Why : (int)d.Tell));
+            w.Write(d.Clear);
         }
-
-        int Index(ushort mat) => mat == 0 ? -1 : index[mat];
 
         void Name(ushort mat)
         {
@@ -215,34 +201,25 @@ public sealed partial class FireSim
         }
 
         var due = new List<Due>();
-        for (int n = Count(44); n > 0; n--)
+        for (int n = Count(32); n > 0; n--)
         {
-            last = null; // these are in the order in which they came about
+            last = null;
             var t = Target();
             int name = r.ReadInt32();
-            Require((t.Part == FirePart.Entity) == (name == -1));
-            bool known = Material(name, out ushort mat);
             var place = Cell(r.ReadInt64());
             int age = r.ReadInt32(), gone = r.ReadInt32(), fuel = r.ReadInt32();
             bool choked = Flag();
-            byte why = r.ReadByte(), parts = r.ReadByte();
-            int ashName = r.ReadInt32(), ash = r.ReadInt32();
-            Require(age is >= 0 and <= MaxAge && gone is >= 0 and <= MaxBurnt && fuel >= 0 && why <= 1 + (int)FireEnd.Command && parts < 16 && ash >= 0 && (ash == 0 || ashName >= 0));
-            Require((parts & 4) == 0 || t.Part != FirePart.Entity && t.Part != FirePart.Fill);
-            var gas = new (ushort, int)[Count(8)];
-            for (int i = 0; i < gas.Length; i++)
-            {
-                int gasName = r.ReadInt32(), left = r.ReadInt32();
-                Require(left >= 0);
-                gas[i] = Material(gasName, out ushort g) && _world.Materials[g].Kind == MaterialKind.Gas ? (g, left) : ((ushort)0, 0);
-            }
-            if (!Material(ashName, out ushort ashMat) || _world.Materials[ashMat].Kind is not (MaterialKind.Granular or MaterialKind.Liquid)) ash = 0;
-            if (!known && t.Part != FirePart.Entity) continue;
+            byte what = r.ReadByte();
+            bool clear = Flag();
+            Require((t.Part == FirePart.Entity) == (name == -1) && name >= -1 && name < names.Length);
+            Require(age is >= 0 and <= MaxAge && gone is >= 0 and <= MaxBurnt && fuel >= 0 && what <= 2 + (int)FireEnd.Command);
+            Require(!clear || what == (byte)Tell.BurntOut && t.Part != FirePart.Fill);
+            ushort mat = 0;
+            if (name >= 0 && !_world.Materials.TryId(names[name], out mat)) continue; // gone from the table
             due.Add(new Due
             {
-                Info = new FireInfo(t, place, mat, age, gone, fuel, choked), Why = why == 0 ? null : (FireEnd)(why - 1),
-                Cool = (parts & 1) != 0, Take = (parts & 2) != 0, Gone = (parts & 4) != 0, Tell = (parts & 8) != 0,
-                AshMat = ash > 0 ? ashMat : (ushort)0, Ash = ash, Gas = gas.Where(g => g.Item1 != 0).ToArray(),
+                Info = new FireInfo(t, place, mat, age, gone, fuel, choked), Clear = clear, Depth = 1,
+                Tell = (Tell)Math.Min(what, (byte)Tell.Extinguished), Why = what < 2 ? default : (FireEnd)(what - 2),
             });
         }
 
@@ -264,7 +241,7 @@ public sealed partial class FireSim
             foreach (var (t, left) in damp) _damp[t] = left;
             foreach (var t in doused) _doused.Add(t);
             foreach (long key in hot) _hot.Add(key);
-            _due.AddRange(due);
+            foreach (var d in due) _due.Enqueue(d);
         };
 
         static void Require(bool ok)
@@ -314,14 +291,6 @@ public sealed partial class FireSim
             Require(last is not { } before || before.CompareTo(t) < 0);
             last = t;
             return t;
-        }
-
-        // Any material by its place in the list; -1 for none. False if there is none, or it is gone from the table.
-        bool Material(int name, out ushort mat)
-        {
-            mat = 0;
-            Require(name >= -1 && name < names.Length);
-            return name >= 0 && _world.Materials.TryId(names[name], out mat) && mat != MaterialTable.Air;
         }
 
         // False for a material that is gone from the table or no longer burns.

@@ -193,6 +193,9 @@ public sealed partial class World
     /// <summary><see cref="InOneGo"/> without a delegate, for what runs every step. <see cref="EndChange"/> has to follow, also after an exception.</summary>
     internal void BeginChange() => _holding++;
 
+    /// <summary>False between <see cref="BeginChange"/> and <see cref="EndChange"/>: only the world may be changed then, and no event raised.</summary>
+    internal bool IsWhole => _holding == 0;
+
     internal void EndChange()
     {
         if (--_holding == 0 && _held.Count > 0) RaiseHeld();
