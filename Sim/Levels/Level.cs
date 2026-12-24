@@ -1,0 +1,365 @@
+namespace Sim.Levels;
+
+/// <summary>
+/// A level, or a fragment of one (a prefab): a world together with what a game needs to find
+/// its way around it. Zones, markers and routes live in the world (<see cref="World.Zones"/>,
+/// <see cref="World.Markers"/>, <see cref="World.Routes"/>) and are saved with it. Objects
+/// and settings are read once, when a game sets the level up, and are not part of a save.
+/// </summary>
+public sealed class Level
+{
+    private readonly List<LevelObject> _objects = new();
+
+    /// <summary>No cell of a level lies further from the origin than this on any axis, which leaves room to count past its edges.</summary>
+    public const int MaxCoordinate = 2_000_000_000;
+
+    public Level(World world, Box3 bounds)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (!bounds.IsValid) throw new ArgumentException("The bounds of a level have their corners the wrong way round", nameof(bounds));
+        if (!InRange(bounds))
+            throw new ArgumentException($"The bounds of a level must stay within {-MaxCoordinate} to {MaxCoordinate} on every axis", nameof(bounds));
+        World = world;
+        Bounds = bounds;
+    }
+
+    public string Name { get; set; } = "";
+    public World World { get; }
+    /// <summary>The cells the level may use.</summary>
+    public Box3 Bounds { get; }
+    public ZoneSet Zones => World.Zones;
+    public MarkerSet Markers => World.Markers;
+    public RouteSet Routes => World.Routes;
+    /// <summary>In the order they were placed.</summary>
+    public IReadOnlyList<LevelObject> Objects => _objects;
+    /// <summary>Free settings for the game: weather, look, music.</summary>
+    public SortedDictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
+    /// <summary>The symbols the level was written with, reused when it is written again.</summary>
+    public Legend Legend { get; } = new();
+
+    /// <summary>A level around whatever a world holds, its zones, markers and routes included, for writing it out.</summary>
+    public static Level FromWorld(World world) => new(world, LevelWriter.ContentBounds(world));
+
+    internal static bool InRange(Box3 b) =>
+        b.Min.X >= -MaxCoordinate && b.Min.Y >= -MaxCoordinate && b.Min.Z >= -MaxCoordinate &&
+        b.Max.X <= MaxCoordinate && b.Max.Y <= MaxCoordinate && b.Max.Z <= MaxCoordinate;
+
+    public IEnumerable<LevelObject> ObjectsOfType(string type) => _objects.Where(o => o.Type == type);
+    public void Add(LevelObject obj)
+    {
+        ArgumentNullException.ThrowIfNull(obj);
+        _objects.Add(obj);
+        _objectsVersion++;
+    }
+
+    public bool Remove(LevelObject obj)
+    {
+        if (!_objects.Remove(obj)) return false;
+        _objectsVersion++;
+        return true;
+    }
+
+    private int _objectsVersion;
+
+    /// <summary>
+    /// The objects as they are now, each handed out only if it is still in the level when its
+    /// turn comes: whoever works through them may add and remove objects on the way.
+    /// </summary>
+    internal IEnumerable<LevelObject> ObjectsToBuild()
+    {
+        var snapshot = _objects.ToArray();
+        int version = _objectsVersion;
+        foreach (var o in snapshot)
+            if (version == _objectsVersion || _objects.Contains(o)) yield return o;
+    }
+
+    /// <summary>True if a marker, a zone or a route has this name: what a reference <c>@name</c> may point at.</summary>
+    public bool HasName(string name) => Markers.Has(name) || Routes.Has(name) || Zones.Has(name);
+
+    /// <summary>
+    /// Every reference <c>@name</c> in the data of zones, markers, routes and objects that
+    /// points at nothing, as "owner: key=@name". Empty for a level that hangs together.
+    /// </summary>
+    public List<string> BrokenReferences()
+    {
+        var broken = new List<string>();
+        void Check(string owner, IReadOnlyDictionary<string, string> data)
+        {
+            foreach (var (key, value) in data)
+            foreach (var name in NamedData.References(value))
+                if (!HasName(name)) broken.Add($"{owner}: {key}=@{name}");
+        }
+        foreach (var z in Zones.All) Check($"zone {z.Name}", z.Data);
+        foreach (var m in Markers.All) Check($"marker {m.Name}", m.Data);
+        foreach (var r in Routes.All)
+        {
+            Check($"route {r.Name}", r.Data);
+            foreach (var p in r.Points)
+                if (p.Marker != null && !Markers.Has(p.Marker)) broken.Add($"route {r.Name}: @{p.Marker}");
+        }
+        foreach (var o in _objects) Check($"object {o.Type} at {CellText.Of(o.Cell)}", o.Data);
+        return broken;
+    }
+
+    // ---- stamping ----
+
+    /// <summary>
+    /// Copies a fragment into this level with its lowest corner (after turning) at
+    /// <paramref name="at"/>: cells, thin walls and floors, zones, markers, routes and
+    /// objects, all turned alike. With a <paramref name="prefix"/>, every name the fragment
+    /// brings becomes "prefix.name", and so do the references to them in its data.
+    ///
+    /// The walls on the far sides of the fragment come with it, and so does a thin floor
+    /// lying on top of its highest layer (a roof), wherever the fragment has one.
+    /// Materials go by name, so a fragment with a material table of its own arrives as what
+    /// it was. An object whose type is an entity type of this level's world and covers more
+    /// than one cell keeps covering the turned cells; a type the world does not know is
+    /// taken to stand in one cell.
+    ///
+    /// Throws <see cref="ArgumentException"/> if it does not fit, a name is taken or a
+    /// material is missing here; in that case nothing has been changed. Fill that would land
+    /// inside a full block cannot be placed; the result says how often that happened.
+    /// </summary>
+    public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null)
+    {
+        ArgumentNullException.ThrowIfNull(prefab);
+        Int3 size = prefab.Bounds.Size, origin = prefab.Bounds.Min;
+        Int3 turned = transform.MapSize(size);
+        long maxX = (long)at.X + turned.X - 1, maxY = (long)at.Y + turned.Y - 1, maxZ = (long)at.Z + turned.Z - 1;
+        if (maxX > Bounds.Max.X || maxY > Bounds.Max.Y || maxZ > Bounds.Max.Z || !Bounds.Contains(at))
+            throw new ArgumentException($"it would cover {CellText.Of(at)}..{maxX},{maxY},{maxZ}, which is not inside the level ({CellText.Of(Bounds)})");
+
+        string Rename(string name) => string.IsNullOrEmpty(prefix) ? name : prefix + "." + name;
+        foreach (var z in prefab.Zones.All)
+            if (Zones.Has(Rename(z.Name))) throw new ArgumentException($"zone '{Rename(z.Name)}' already exists; stamp under another name with as=<prefix>");
+        foreach (var m in prefab.Markers.All)
+            if (Markers.Has(Rename(m.Name))) throw new ArgumentException($"marker '{Rename(m.Name)}' already exists; stamp under another name with as=<prefix>");
+        foreach (var r in prefab.Routes.All)
+            if (Routes.Has(Rename(r.Name))) throw new ArgumentException($"route '{Rename(r.Name)}' already exists; stamp under another name with as=<prefix>");
+
+        World src = prefab.World, dst = World;
+        ushort[]? ids = ReferenceEquals(src.Materials, dst.Materials) ? null : MaterialsByName(prefab, dst.Materials);
+        ushort Mat(ushort id) => ids == null ? id : ids[id];
+
+        Int3 Cell(Int3 world) => transform.MapCell(world - origin, size) + at;
+        int? Turn(int? facing) => facing is { } f ? transform.MapFacing(f) : null;
+
+        bool replace = mode == StampMode.Replace;
+        int fillLost = 0;
+        Int3? firstLost = null;
+        for (int y = 0; y < size.Y; y++)
+        for (int z = 0; z <= size.Z; z++)
+        for (int x = 0; x <= size.X; x++)
+        {
+            var local = new Int3(x, y, z);
+            var from = origin + local;
+            if (x < size.X && z < size.Z)
+            {
+                var kind = CellKind.At(src, from);
+                kind = kind with { Solid = Mat(kind.Solid), FillMat = Mat(kind.FillMat), Floor = Mat(kind.Floor) };
+                var to = transform.MapCell(local, size) + at;
+                if (replace) LevelOps.SetCell(dst, to, kind);
+                else if (!kind.IsEmpty)
+                {
+                    if (kind.Solid != MaterialTable.Air) LevelOps.SetSolid(dst, to, kind.Solid, kind.Shape);
+                    if (kind.FillAmt != 0)
+                    {
+                        if (dst.IsFullSolid(to))
+                        {
+                            fillLost++;
+                            firstLost ??= to;
+                        }
+                        else LevelOps.SetFill(dst, to, kind.FillMat, kind.FillAmt);
+                    }
+                    if (kind.Floor != MaterialTable.Air) LevelOps.SetFace(dst, to, Axis.Y, kind.Floor);
+                }
+            }
+            // Walls on the far sides of the box belong to cells just outside it.
+            if (z < size.Z) CopyWall(Axis.X);
+            if (x < size.X) CopyWall(Axis.Z);
+
+            void CopyWall(Axis axis)
+            {
+                ushort mat = Mat(src.GetFace(from, axis));
+                if (mat == MaterialTable.Air && !replace) return;
+                var (cell, turnedAxis) = transform.MapFace(local, axis, size);
+                LevelOps.SetFace(dst, cell + at, turnedAxis, mat);
+            }
+        }
+        // A roof on the highest layer is the floor of the cells above the box. What the
+        // fragment has there comes with it; where it has none, what lies above stays.
+        for (int z = 0; z < size.Z; z++)
+        for (int x = 0; x < size.X; x++)
+        {
+            var local = new Int3(x, size.Y, z);
+            ushort mat = Mat(src.GetFace(origin + local, Axis.Y));
+            if (mat != MaterialTable.Air) LevelOps.SetFace(dst, transform.MapCell(local, size) + at, Axis.Y, mat);
+        }
+
+        foreach (var z in prefab.Zones.All)
+            Zones.Set(new Zone(Rename(z.Name), z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, Rename)));
+        foreach (var m in prefab.Markers.All)
+            Markers.Set(new Marker(Rename(m.Name), Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, Rename)));
+        foreach (var r in prefab.Routes.All)
+            Routes.Set(new Route(Rename(r.Name),
+                r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
+                NamedData.Renamed(r.Data, Rename)));
+        foreach (var o in prefab.Objects.ToArray())
+        {
+            // The object's cell is the lowest corner of what it covers; turned, another corner is the lowest.
+            var (extent, turnsByDefault) = Extent(o);
+            var covered = Box3.Of(Cell(o.Cell), Cell(o.Cell + extent));
+            int? facing = Turn(o.Facing);
+            if (facing == null && turnsByDefault && transform.MapFacing(0) is var f and not 0) facing = f;
+            Add(new LevelObject(o.Type, covered.Min, facing, o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)) { Line = o.Line });
+        }
+        return new StampResult(fillLost, firstLost);
+    }
+
+    /// <summary>
+    /// How far what an object stands for reaches from its cell, as the level's world knows
+    /// the type; and whether it has a direction even when none is written.
+    /// </summary>
+    private (Int3 Extent, bool Turns) Extent(LevelObject o)
+    {
+        if (!World.EntityDefs.TryGet(o.Type, out var def)) return (Int3.Zero, false);
+        if (def.FaceMounted && o.Face is { } side)
+        {
+            // A row of faces from the object's cell on: along x on a north or south side, along z on an east or west one.
+            int along = def.Size.X - 1;
+            return (side switch
+            {
+                Side.North or Side.South => new Int3(along, 0, 0),
+                Side.East or Side.West => new Int3(0, 0, along),
+                _ => new Int3(along, 0, def.Size.Z - 1),
+            }, false);
+        }
+        if (def.FaceMounted) return (Int3.Zero, false);
+        var size = EntityStore.Turned(def, (o.Facing ?? 0) / 90);
+        return (new Int3(size.X - 1, 0, size.Z - 1), true);
+    }
+
+    /// <summary>For each material id of a fragment's table that the fragment uses, the id of the material of that name here.</summary>
+    private static ushort[] MaterialsByName(Level prefab, MaterialTable here)
+    {
+        var there = prefab.World.Materials;
+        var ids = new ushort[there.Count];
+        var seen = new bool[there.Count];
+        void Use(ushort id)
+        {
+            if (id == MaterialTable.Air || seen[id]) return;
+            seen[id] = true;
+            var def = there[id];
+            if (!here.TryId(def.Name, out ushort mine))
+                throw new ArgumentException($"it uses the material '{def.Name}', which this level does not have");
+            if (here[mine].Kind != def.Kind)
+                throw new ArgumentException($"its material '{def.Name}' is {def.Kind.ToString().ToLowerInvariant()}, but here '{def.Name}' is {here[mine].Kind.ToString().ToLowerInvariant()}");
+            ids[id] = mine;
+        }
+        var b = prefab.Bounds;
+        var w = prefab.World;
+        for (int y = b.Min.Y; y <= b.Max.Y + 1; y++)
+        for (int z = b.Min.Z; z <= b.Max.Z + 1; z++)
+        for (int x = b.Min.X; x <= b.Max.X + 1; x++)
+        {
+            var p = new Int3(x, y, z);
+            bool inX = x <= b.Max.X, inY = y <= b.Max.Y, inZ = z <= b.Max.Z;
+            if (inX && inZ) Use(w.GetFace(p, Axis.Y));
+            if (!inY) continue;
+            if (inX && inZ)
+            {
+                Use(w.GetSolid(p));
+                var (mat, amt) = w.GetFill(p);
+                if (amt != 0) Use(mat);
+            }
+            if (inZ) Use(w.GetFace(p, Axis.X));
+            if (inX) Use(w.GetFace(p, Axis.Z));
+        }
+        return ids;
+    }
+
+    // ---- objects ----
+
+    /// <summary>
+    /// Hands every object to the factory registered for its type, in the order they are
+    /// listed, and returns those no factory wanted, for the game to deal with or complain about.
+    /// A factory may add and remove objects: one removed before its turn is skipped, and one
+    /// added on the way waits for the next call.
+    /// </summary>
+    public List<LevelObject> Build(LevelObjectFactories factories)
+    {
+        var unhandled = new List<LevelObject>();
+        foreach (var o in ObjectsToBuild())
+            if (!factories.TryBuild(this, o)) unhandled.Add(o);
+        return unhandled;
+    }
+}
+
+/// <summary>What a stamp could not do.</summary>
+/// <param name="FillLost">In how many cells the fragment's fill met a full block and was left out.</param>
+/// <param name="FirstFillLost">The first such cell.</param>
+public readonly record struct StampResult(int FillLost, Int3? FirstFillLost);
+
+/// <summary>
+/// Who makes what out of the objects of a level. A layer that knows how to make doors, lamps
+/// or guards registers itself under the type names it understands, so the level code needs to
+/// know none of them.
+/// </summary>
+public sealed class LevelObjectFactories
+{
+    private readonly Dictionary<string, Action<Level, LevelObject>> _byType = new(StringComparer.Ordinal);
+    private Action<Level, LevelObject>? _fallback;
+
+    public LevelObjectFactories Register(string type, Action<Level, LevelObject> build)
+    {
+        _byType[type] = build;
+        return this;
+    }
+
+    /// <summary>A factory for every type nobody registered.</summary>
+    public LevelObjectFactories RegisterFallback(Action<Level, LevelObject> build)
+    {
+        _fallback = build;
+        return this;
+    }
+
+    public bool Handles(string type) => _fallback != null || _byType.ContainsKey(type);
+
+    internal bool TryBuild(Level level, LevelObject obj)
+    {
+        if (_byType.TryGetValue(obj.Type, out var build)) build(level, obj);
+        else if (_fallback != null) _fallback(level, obj);
+        else return false;
+        return true;
+    }
+}
+
+/// <summary>Edits that only touch the world where something differs, so that empty space creates no chunks.</summary>
+internal static class LevelOps
+{
+    public static void SetSolid(World w, Int3 p, ushort mat, CellShape shape)
+    {
+        if (mat == MaterialTable.Air) shape = CellShape.Full;
+        if (w.GetSolid(p) == mat && w.GetShape(p) == shape) return;
+        w.SetSolid(p, mat, shape);
+    }
+
+    public static void SetFace(World w, Int3 p, Axis axis, ushort mat)
+    {
+        if (w.GetFace(p, axis) != mat) w.SetFace(p, axis, mat);
+    }
+
+    public static void SetFill(World w, Int3 p, ushort mat, byte amt)
+    {
+        var (m, a) = w.GetFill(p);
+        if (amt == 0 ? a == 0 : m == mat && a == amt) return;
+        w.SetFill(p, mat, amt);
+    }
+
+    public static void SetCell(World w, Int3 p, CellKind kind)
+    {
+        SetSolid(w, p, kind.Solid, kind.Shape);
+        SetFill(w, p, kind.FillMat, kind.FillAmt);
+        SetFace(w, p, Axis.Y, kind.Floor);
+    }
+}

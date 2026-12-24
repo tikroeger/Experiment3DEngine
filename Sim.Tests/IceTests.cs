@@ -479,4 +479,16 @@ public class IceTests(ITestOutputHelper output)
         Rest(sim);
         Assert.Equal(0, AllWater(sim));
     }
+
+    [Fact]
+    public void ADefinitionPutInPlaceOfAnotherCountsForWhatTheTableCanDo()
+    {
+        var table = MaterialTables.Freezing(MaterialTable.CreateDefault());
+        Assert.True(table.CanFreeze && table.AnySlippery);
+        table.Override(table[table.Id("water")] with { Freeze = null });
+        table.Override(table[table.Id("ice")] with { Slippery = 0 });
+        Assert.False(table.CanFreeze || table.AnySlippery);
+        table.Override(table[table.Id("water")] with { Freeze = new Freezing("ice") });
+        Assert.True(table.CanFreeze);
+    }
 }
