@@ -30,7 +30,8 @@ public sealed class Objective
     /// <summary>The stage it belongs to, if any: it becomes active when that stage is entered.</summary>
     public string? Stage { get; init; }
     /// <summary>Progress at which an active objective is done by itself; 0 for none.</summary>
-    public long Target { get; set; }
+    public long Target { get => _target; set => _target = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(Target), value, "A target cannot be negative"); }
+    private long _target;
     /// <summary>A counter whose value is this objective's progress.</summary>
     public string? Counter { get; init; }
     /// <summary>A probe whose passing cells are this objective's progress and whose cell count is its target.</summary>
@@ -280,9 +281,10 @@ public sealed class ObjectiveSet
                 {
                     var o = _all[i];
                     if (o.Probe != e.Name || _s.Probes.Find(e.Name) is not { } probe) continue;
+                    int total = probe.Total; // (counts it if nothing has yet, as right after a load)
                     if (!probe.Exists) continue;
-                    bool grew = o.Target != probe.Total;
-                    o.Target = probe.Total;
+                    bool grew = o.Target != total;
+                    o.Target = total;
                     if (grew && o.Progress == probe.Done) TellProgress(o, probe.Done); // the same number of cells, out of more
                     SetProgress(o, probe.Done);
                     CheckDone(o);

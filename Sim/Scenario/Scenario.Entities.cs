@@ -83,14 +83,22 @@ public sealed partial class Scenario
             if (HandleOf(e) == handle) _entityScratch.Add(e);
         int count = _entityScratch.Count - start;
         int epoch = Epoch;
+        // From a save made while this action was at work: the entities it had done are done.
+        int done = _resumePart;
+        _resumePart = 0;
         try
         {
-            // (Others listen to entities too; one of them loading a file ends this.)
-            for (int i = start; i < start + count && epoch == Epoch; i++)
+            // (Others listen to entities too. One of them loading a file ends this; one that
+            // saves finds how far it has got; one that throws does not cost the others their turn.)
+            for (int i = start + done; i < start + count && epoch == Epoch; i++)
             {
                 var e = _entityScratch[i];
-                if (e.Alive) e.Set(key, toggle ? !e.Get(key).AsBool : value);
+                _cursorPart = i - start + 1;
+                if (!e.Alive) continue;
+                try { e.Set(key, toggle ? !e.Get(key).AsBool : value); }
+                catch (Exception x) { Caught(x); }
             }
+            if (epoch == Epoch) _cursorPart = 0;
         }
         finally { _entityScratch.RemoveRange(start, Math.Min(count, _entityScratch.Count - start)); }
         return count;

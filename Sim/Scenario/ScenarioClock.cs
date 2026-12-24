@@ -77,6 +77,7 @@ public sealed class ScenarioClock
     }
 
     internal long DeclaredDaySeconds => _setDaySeconds;
+    internal (int Num, int Den) Declared => (_setRateNum, _setRateDen);
 
     /// <summary>What a new game starts with, noted without touching the clock as it runs (it is a loaded save's).</summary>
     internal void Declare((int Num, int Den)? rate, long? daySeconds, long? day, long? time)
@@ -139,8 +140,10 @@ public sealed class ScenarioClock
         if (day < 1 || day > MaxDay || timeOfDaySeconds < 0 || timeOfDaySeconds >= DaySeconds) throw new ArgumentOutOfRangeException(nameof(day));
         long target = ((day - 1) * DaySeconds + timeOfDaySeconds) * TicksPerSecond;
         if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
+        _s.CatchUp();
         int oldDay = Day;
         bool own = _s.Begin();
+        _s.Outside(true);
         try
         {
             ClockTicks = target;
@@ -149,7 +152,11 @@ public sealed class ScenarioClock
             _s.Timers.AfterJump();
             if (Day != oldDay) _s.Post(new ScenarioEvent(ScenarioEventKind.Day, "", Value: Day, Old: oldDay));
         }
-        finally { _s.End(own); }
+        finally
+        {
+            _s.Outside(false);
+            _s.End(own);
+        }
     }
 
     /// <summary>Jumps to the next time the clock shows a time of day (tomorrow if it is that time now or later).</summary>
@@ -165,7 +172,12 @@ public sealed class ScenarioClock
         ticks = Math.Min(ticks, Never);
         // (If a listener throws on the way, the time still passes whole; the exception comes at the end.)
         _s.Hold();
-        try { PassAll(ticks, _s.Epoch); }
+        try
+        {
+            // Right after a load: first what waited, then time.
+            _s.CatchUp();
+            PassAll(ticks, _s.Epoch);
+        }
         finally { _s.Release(); }
     }
 
@@ -176,12 +188,18 @@ public sealed class ScenarioClock
             long k = Math.Min(ticks, TicksToNextMoment());
             ticks -= k;
             bool own = _s.Begin();
+            // (Also when a rule lets time pass: what comes due is time's doing, not the rule's.)
+            _s.Outside(true);
             try
             {
                 Pass(k);
                 _s.Timers.FireDue();
             }
-            finally { _s.End(own); }
+            finally
+            {
+                _s.Outside(false);
+                _s.End(own);
+            }
             // A listener loaded a file: the time left to pass belonged to the game that is gone.
             if (epoch != _s.Epoch) return;
         }
@@ -311,13 +329,18 @@ public sealed class ScenarioTimer
     /// <summary>Counts calendar time instead of simulated time. Always true for a timer with <see cref="At"/>.</summary>
     public bool OnClock { get; set; }
     /// <summary>How long after starting it fires, in its unit. Not used with <see cref="At"/>.</summary>
-    public long Delay { get; set; }
+    public long Delay { get => _delay; set => _delay = Length(value, nameof(Delay)); }
+    private long _delay, _every, _at = -1, _until = -1;
+    private static long Length(long ticks, string what) =>
+        ticks >= 0 && ticks <= ScenarioClock.MaxDuration ? ticks : throw new ArgumentOutOfRangeException(what, ticks, "A length of time is between 0 and ScenarioClock.MaxDuration ticks");
+    private static long TimeOfDay(long ticks, string what) =>
+        ticks >= -1 && ticks < ScenarioClock.Never ? ticks : throw new ArgumentOutOfRangeException(what, ticks, "A time of day is -1 for none, or 0 and more");
     /// <summary>The time of day it fires at, in 1/60 clock seconds since midnight; -1 for none.</summary>
-    public long At { get; set; } = -1;
+    public long At { get => _at; set => _at = TimeOfDay(value, nameof(At)); }
     /// <summary>After firing, fire again this much later; 0 for once only.</summary>
-    public long Every { get; set; }
+    public long Every { get => _every; set => _every = Length(value, nameof(Every)); }
     /// <summary>With <see cref="At"/> and <see cref="Every"/>: the last time of day it may fire at; -1 for no end.</summary>
-    public long Until { get; set; } = -1;
+    public long Until { get => _until; set => _until = TimeOfDay(value, nameof(Until)); }
     /// <summary>With <see cref="At"/>: start over at that time every day.</summary>
     public bool Daily { get; set; }
     /// <summary>Start as soon as it is added.</summary>
@@ -540,7 +563,6 @@ public sealed class TimerSet
         t.Paused = false;
         long due = Now(t) + t.LeftWhenPaused;
         // (One with a time of day fires late this once and is back on the calendar afterwards.)
-        if (t.At < 0) t.CycleStart += due - t.Due;
         t.Due = due;
         Recalculate();
     }

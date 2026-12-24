@@ -111,7 +111,7 @@ public sealed partial class Scenario : INames
         /// <summary>0 for an event not begun. From a save made while it was being handled: 1 listeners to EventRaised have heard it, 2 its part's listeners too, 3 the triggers were under way.</summary>
         public byte Resume;
         public string? ResumeTrigger;
-        public int ResumePriority, ResumeAction;
+        public int ResumePriority, ResumeAction, ResumePart;
         public long ResumeSequence;
     }
 
@@ -124,7 +124,9 @@ public sealed partial class Scenario : INames
     private bool _handling, _settling, _loading, _constructing = true;
     private byte _phase;
     private Trigger? _cursor;
-    private int _cursorAction, _burstEpoch;
+    // (Part: how many of the entities an action is about are done; a save in between goes on with the next.)
+    private int _cursorAction, _cursorPart, _resumePart, _burstEpoch;
+    internal void ResumeAtPart(int part) => _resumePart = part;
     private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _thrown;
     private readonly Dictionary<string, Action<Scenario, ScenarioEvent, string?>> _actions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<Scenario, ScenarioEvent, string?, bool>> _conditions = new(StringComparer.Ordinal);
@@ -149,6 +151,8 @@ public sealed partial class Scenario : INames
         AttachEntities();
         sim.World.Reloaded += ResetRun;
         sim.World.Loaded += OnWorldLoaded;
+        // The first step after a load is a step like any other: what waited is handled before anybody moves.
+        sim.AddSystem(SystemName + ".begin", StepPhase.BeforeAgents, SystemOrder, _ => { if (_loadPending || _queue.Count > 0) { Hold(); try { CatchUp(); } finally { Release(); } } });
         sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.Elapsed));
         sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
         _constructing = false;
@@ -218,6 +222,7 @@ public sealed partial class Scenario : INames
     public void Resolve(ScenarioOutcome outcome, string reason = "")
     {
         if (outcome == ScenarioOutcome.None || Outcome != ScenarioOutcome.None) return;
+        ArgumentNullException.ThrowIfNull(reason);
         Outcome = outcome;
         OutcomeReason = reason;
         Post(new ScenarioEvent(ScenarioEventKind.Outcome, outcome == ScenarioOutcome.Won ? "won" : "lost", Text: reason));
@@ -279,6 +284,7 @@ public sealed partial class Scenario : INames
     {
         _cursor = trigger;
         _cursorAction = action;
+        _cursorPart = 0;
     }
 
     internal bool CallCondition(string name, string? arg) => _conditions.TryGetValue(name, out var test) && test(this, Current, arg);
@@ -337,6 +343,18 @@ public sealed partial class Scenario : INames
         if (_holding == 0) Rethrow();
     }
 
+    // While above 0, what is posted is not the doing of the rule being handled: time passing inside an action.
+    private int _outside;
+    internal void Outside(bool begin) => _outside += begin ? 1 : -1;
+
+    /// <summary>After a load: takes up the save's state for good and handles what has waited since. Before anything else that happens.</summary>
+    internal void CatchUp()
+    {
+        if (_busy) return;
+        if (_loadPending) FinishLoad();
+        if (_queue.Count > 0) End(Begin());
+    }
+
     // While above 0, what a listener threw is kept: the work in hand is finished first.
     private int _holding;
 
@@ -362,6 +380,9 @@ public sealed partial class Scenario : INames
     /// </summary>
     private void PostFromSim(in ScenarioEvent e)
     {
+        // While a file is put in place what the simulation does is the load's doing, not play.
+        // (What the game itself raises or sets then, in a World.Loaded listener of its own, counts.)
+        if (_loading) return;
         _holding++;
         try { Post(e); }
         finally { _holding--; }
@@ -369,10 +390,8 @@ public sealed partial class Scenario : INames
 
     internal void Post(in ScenarioEvent e, object? subject = null)
     {
-        // While a file is put in place whatever happens is the load's doing, not play.
-        if (_loading) return;
         int root;
-        if ((_handling || _settling) && _now.Root >= 0 && _now.Root < _roots.Count)
+        if ((_handling || _settling) && _outside == 0 && _now.Root >= 0 && _now.Root < _roots.Count)
         {
             // Set off by a rule or a listener: it counts against what its cause may set off.
             root = _now.Root;
@@ -417,7 +436,12 @@ public sealed partial class Scenario : INames
                 _handling = false;
                 Current = NoEvent;
                 _settling = true;
-                more = Objectives.Settle(epoch);
+                try { more = Objectives.Settle(epoch); }
+                catch (Exception x)
+                {
+                    Caught(x);
+                    more = false;
+                }
                 _settling = false;
                 if (epoch != Epoch) return;
             }
@@ -460,7 +484,10 @@ public sealed partial class Scenario : INames
         if (from < 3)
         {
             _phase = 2;
-            Objectives.OnEvent(e);
+            // (An objective that follows a probe asks its cell test, which is the game's.)
+            try { Objectives.OnEvent(e); }
+            catch (Exception x) { Caught(x); }
+            if (epoch != Epoch) return;
         }
         _phase = 3;
         Triggers.Dispatch(_now, epoch);

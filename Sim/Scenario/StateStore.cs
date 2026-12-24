@@ -161,6 +161,7 @@ public sealed class StateStore
 
     public bool SetText(string name, string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         if (!_texts.TryGetValue(name, out var old)) { DefineText(name); old = ""; }
         if (old == value) return false;
         _texts[name] = value;
