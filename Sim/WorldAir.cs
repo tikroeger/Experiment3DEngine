@@ -308,6 +308,24 @@ public sealed partial class World
         return c.FaceY[i] != MaterialTable.Air ? ColumnCover.Floor : ColumnCover.None;
     }
 
+    /// <summary>
+    /// How high something thrown up from a cell can get in that cell's column: the height of
+    /// the highest cell it can enter without passing through cover (see <see cref="CoverAt"/>),
+    /// at most <paramref name="rise"/> cells above <paramref name="from"/>. A full block, a
+    /// half block or a thin floor in the cell above stops it, since each closes that cell's
+    /// underside; under the open sky the answer is <c>from.Y + rise</c>. What is in
+    /// <paramref name="from"/> itself does not count: the throw starts there.
+    /// A throw into a neighbouring column passes over at this height, so
+    /// <see cref="MaterialSim.Deposit"/> from it lands nothing on a roof from underneath.
+    /// </summary>
+    public int HighestOpenAbove(Int3 from, int rise)
+    {
+        int y = from.Y;
+        for (int top = from.Y + Math.Max(rise, 0); y < top; y++)
+            if (CoverAt(new Int3(from.X, y + 1, from.Z)) != ColumnCover.None) break;
+        return y;
+    }
+
     /// <summary>True if fill in the cell rests on something in the cell itself: a half block or a thin floor.</summary>
     public bool HasFloorIn(Int3 p) => CoverAt(p) == ColumnCover.Floor;
 

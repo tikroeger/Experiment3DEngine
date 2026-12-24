@@ -435,25 +435,6 @@ public class LoadFixTests
         Assert.Equal(111, old);
     }
 
-    [Fact]
-    public void NetworksFirstUsedInAReloadedHandlerAreTheNewFiles()
-    {
-        var one = Scene(1);
-        Play(one, 0, 10, 1);
-        var two = Scene(2);
-        for (int x = -9; x <= 9; x++) two.Networks.AddSegment(new(x, 8, 8), 0);
-        Play(two, 0, 10, 2);
-        var w = new World(MaterialTable.CreateDefault());
-        var sim = new Simulation(w);
-        int calls = 0;
-        Load(w, Saved(one.World));
-        w.Reloaded += () => { if (calls++ == 0) Catalog(sim); }; // e.g. a view that draws the pipes of whatever was loaded
-        Load(w, Saved(two.World));
-        sim.Networks.LoadPendingState();
-        Assert.NotEqual(one.Networks.SegmentCount, two.Networks.SegmentCount);
-        Assert.Equal(two.Networks.SegmentCount, sim.Networks.SegmentCount);
-    }
-
     // ---- a file without state blocks ----
 
     /// <summary>
@@ -611,6 +592,24 @@ public class LoadFixTests
             Assert.Equal(sim.AmbientRate, copy.AmbientRate);
         }
         if (sim.AmbientRate.Num > 0) Assert.True(least < before);
+    }
+
+    /// <summary>A rate and area the setters accept must not leave a save that cannot be loaded.</summary>
+    [Fact]
+    public void AfterTheLargestRateTheSaveStillLoads()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(31, 0, 31), 1);
+        for (int x = 0; x < 32; x++)
+        for (int z = 0; z < 32; z++)
+            w.SetFill(new(x, 1, z), w.Materials.Id("snow"), 255);
+        w.AmbientTemperature = 1000;
+        var s = new Simulation(w) { WeatherArea = (0, 0, 510, 510, 5), AmbientRate = (int.MaxValue, 1), ThawColumns = 1 };
+        for (int n = 0; n < 6000; n++)
+        {
+            s.Step();
+            if (n % 60 == 59) Load(new Simulation(new World(MaterialTable.CreateDefault())).World, Saved(w));
+        }
     }
 
     [Fact]

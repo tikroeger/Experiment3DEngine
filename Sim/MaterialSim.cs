@@ -315,7 +315,25 @@ public sealed class MaterialSim
     /// All or nothing: returns false, and places nothing, if the column has no surface
     /// to land on or there is not room for all of it.
     /// </summary>
-    public bool Deposit(int x, int z, int fromY, ushort mat, int amount)
+    public bool Deposit(int x, int z, int fromY, ushort mat, int amount) => Deposit(x, z, fromY, int.MaxValue, mat, amount);
+
+    /// <summary>
+    /// Throws material from a cell onto the column at (<paramref name="x"/>, <paramref name="z"/>),
+    /// as a shovel does: it rises at most <paramref name="rise"/> cells above
+    /// <paramref name="from"/>, less under a ceiling (<see cref="World.HighestOpenAbove"/>),
+    /// crosses over at that height and comes down like <see cref="Deposit(int, int, int, ushort, int)"/>.
+    /// So it can land on a bank or a ledge up to that high, never on top of the roof it was
+    /// thrown under, and the heap it makes does not reach higher than the throw. Walls
+    /// between the columns are the caller's business. All or nothing.
+    /// </summary>
+    public bool DepositThrown(Int3 from, int x, int z, int rise, ushort mat, int amount)
+    {
+        int top = _world.HighestOpenAbove(from, rise);
+        return Deposit(x, z, top, top, mat, amount);
+    }
+
+    /// <param name="maxY">Nothing is placed above this height; what would stack higher does not fit.</param>
+    private bool Deposit(int x, int z, int fromY, int maxY, ushort mat, int amount)
     {
         if (amount <= 0) return true;
         for (int y = fromY; y >= KillY; y--)
@@ -336,7 +354,7 @@ public sealed class MaterialSim
             int room = 0, cells = 0;
             for (var t = target; room < amount; t += Int3.Up, cells++)
             {
-                if (_world.IsFullSolid(t) || (cells > 0 && HasFloor(t))) return false;
+                if (t.Y > maxY || _world.IsFullSolid(t) || (cells > 0 && HasFloor(t))) return false;
                 var (tMat, tAmt) = _world.GetFill(t);
                 if (tAmt > 0 && tMat != mat) return false;
                 room += Full - tAmt;
