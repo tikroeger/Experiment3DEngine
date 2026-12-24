@@ -24,11 +24,14 @@ namespace Sim;
 //    the simulation from stepping.
 //
 // Layouts. The world file gives every block a version, and that is the layout number here:
-//   1, 2  the first layout: an inner version number (always 2), then the body without the
-//         kinds' media. Written by the first versions as block version 1.
-//   3     no inner number; each kind is stored with the name of its medium, so that the
-//         content of a dropped network can be booked to the right ledger.
-// Write and Read, for a stream of their own, put the layout number in front.
+//   1  the first layout: an inner version number (always 2), then the body without the
+//      kinds' media.
+//   2  never written as a block: 2 is the first layout's inner number, kept free so that the
+//      number in front of a stream of its own (see below) means one thing.
+//   3  no inner number; each kind is stored with the name of its medium, so that the
+//      content of a dropped network can be booked to the right ledger.
+// Write and Read, for a stream of their own, put the layout number in front: 2 for the first
+// layout, 3 for this one.
 public sealed partial class NetworkSim
 {
     /// <summary>Layout written now; the version of the networks block in a world file.</summary>
@@ -152,7 +155,7 @@ public sealed partial class NetworkSim
     public void Read(BinaryReader r)
     {
         int version = r.ReadInt32();
-        if (version is < LegacyInnerVersion or > SaveVersion)
+        if (version is not (LegacyInnerVersion or SaveVersion))
             throw new InvalidDataException($"Unsupported network save version {version}");
         SavedState state;
         try
@@ -171,9 +174,9 @@ public sealed partial class NetworkSim
 
     private static SavedState Parse(BinaryReader r, int blockVersion)
     {
-        if (blockVersion is < 1 or > SaveVersion)
+        if (blockVersion is not (1 or SaveVersion))
             throw new InvalidDataException($"Unsupported networks block version {blockVersion}");
-        if (blockVersion < 3 && r.ReadInt32() != LegacyInnerVersion)
+        if (blockVersion == 1 && r.ReadInt32() != LegacyInnerVersion)
             throw new InvalidDataException("Networks block has an unknown inner version");
         return ParseBody(r, blockVersion);
     }
@@ -200,8 +203,15 @@ public sealed partial class NetworkSim
     {
         long v = r.ReadInt64();
         if (v < 0) Bad("a negative amount");
+        if (v > MaxAmount) Bad("an amount beyond anything a run could reach");
         return v;
     }
+
+    /// <summary>No counter gets near this, and below it the sums made while a save is put in place cannot wrap around.</summary>
+    private const long MaxAmount = 1L << 56;
+
+    /// <summary>Adds to a ledger without ever wrapping into the negative, which the next load would reject.</summary>
+    private static void Spill(Totals t, long amount) => t.Spilled = t.Spilled > long.MaxValue - amount ? long.MaxValue : t.Spilled + amount;
 
     private static Int3 Cell(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 
@@ -501,7 +511,7 @@ public sealed partial class NetworkSim
                 // (where the save says what it carried; the first layout did not).
                 dropped.Add(n);
                 string medium = s.KindMedia[netKind[n]];
-                if (medium.Length > 0) TotalsFor(Catalog.MediumId(medium)).Spilled += s.Nets[n];
+                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n]);
             }
             _nets.Add(net);
             if (net != null) _netCount++;
@@ -550,7 +560,7 @@ public sealed partial class NetworkSim
             if (net == null) continue;
             // The kind may hold less per cell than when this was saved.
             long content = Math.Min(net.Content, Volume(net));
-            if (content < net.Content) TotalsFor(Catalog.MediumOfKind(net.Kind)).Spilled += net.Content - content;
+            if (content < net.Content) Spill(TotalsFor(Catalog.MediumOfKind(net.Kind)), net.Content - content);
             net.Content = content;
         }
 
@@ -586,7 +596,7 @@ public sealed partial class NetworkSim
                     node.Levels[p] = Math.Min(level, node.Caps[p]);
                     level -= node.Levels[p];
                 }
-                if (level > 0) TotalsFor(Catalog.MediumId(medium)).Spilled += level;
+                if (level > 0) Spill(TotalsFor(Catalog.MediumId(medium)), level);
             }
         }
         Touch();
