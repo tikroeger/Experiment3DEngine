@@ -453,8 +453,8 @@ public class NpcHandlerTests(ITestOutputHelper output)
         int turn = factions + 4 + 4 + 4 + 8 + 8 + 8 + 8 + 1;
         Assert.Equal(0, BitConverter.ToInt32(bytes, turn));
         Assert.Equal(1, BitConverter.ToInt32(bytes, turn + 4));
-        // The one gait is the last thing in the block: agent, gait, own, three speeds and loudnesses.
-        int gait = bytes.Length - 42 + 4;
+        // The one gait is the last thing in the block: agent, gait, own, three speeds and loudnesses, three visibilities.
+        int gait = bytes.Length - 66 + 4;
         Assert.Equal((byte)Gait.Run, bytes[gait]);
         switch (how)
         {
