@@ -31,7 +31,7 @@ public sealed partial class Simulation
                 CreateLights();
                 foreach (var e in World.Entities.All) RefreshEffects(e);
             }
-            return _lights;
+            return _lights!;
         }
     }
 
