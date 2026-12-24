@@ -58,7 +58,8 @@ public sealed partial class FireSim
     /// The cells of air at the surface of a thing, highest first: what it heats, and where it
     /// needs air. For a block the open neighbours, for a half block its own cell, for a thin
     /// wall or floor both sides, for fill its own cell or, if that is full to the brim, the one
-    /// above; for an entity the cells it stands in or, on a face, the side it is mounted on.
+    /// above; for an entity the cells it stands in or, on a face, the side it is mounted on, and for
+    /// one that is carried the cell of its bearer's head.
     /// </summary>
     private void AirCells(FireTarget t, Entity? entity, List<Int3> into)
     {
@@ -85,6 +86,14 @@ public sealed partial class FireSim
                 }
                 break;
             case FirePart.Entity:
+                if (IsHeld(entity))
+                {
+                    // Held up beside the head.
+                    var feet = PlaceOf(t, entity);
+                    AddOnce(feet + Int3.Up);
+                    if (into.Count == 0) AddOnce(feet);
+                    break;
+                }
                 if (entity!.Placement == EntityPlacement.Face)
                 {
                     foreach (var f in _world.Entities.FacesOf(entity))
@@ -150,6 +159,8 @@ public sealed partial class FireSim
                 return Wets(up, DouseOnTop, burn) && FaceOpen(t.Cell, up);
             case FirePart.FaceY:
                 return Wets(t.Cell, DouseOnTop, burn);
+            case FirePart.Entity when IsHeld(entity):
+                return Wets(PlaceOf(t, entity) + Int3.Up, DouseBeside, burn);
             case FirePart.Entity:
                 var cells = Rent();
                 AirCells(t, entity, cells);
@@ -228,6 +239,7 @@ public sealed partial class FireSim
             if (f.Choked || !Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || !burn.LightsGas) continue;
             air.Clear();
             AirCells(t, entity, air);
+            if (IsHeld(entity) && !air.Contains(f.Cell)) air.Add(f.Cell); // what lies on the ground too
             into.AddRange(air);
         }
         Return(air);
@@ -261,7 +273,8 @@ public sealed partial class FireSim
             foreach (var (t, f) in _flames)
             {
                 if (!Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || burn.LightRadius == 0) continue;
-                Add(PlaceOf(t, entity), burn.LightRadius, burn.LightIntensity);
+                // One that is carried shines from where the last step saw it: so it does after a load too.
+                Add(IsHeld(entity) ? f.Cell : PlaceOf(t, entity), burn.LightRadius, burn.LightIntensity);
             }
             if (Gas is { BurningCount: > 0 } gas)
                 foreach (var flame in gas.Burning)

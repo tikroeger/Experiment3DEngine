@@ -68,7 +68,7 @@ public sealed partial class GasFireSim
     internal Action? Needed;
     internal bool IsNeeded => _gases.Count > 0;
 
-    /// <summary>Gas has caught fire in a cell, by a flame, a spark or heat. Not raised for the cells it spreads to: see <see cref="Burning"/>.</summary>
+    /// <summary>Gas has caught fire in a cell, by a flame, a spark or heat, and none burnt beside it. Not raised for the cells it spreads to: see <see cref="Burning"/>.</summary>
     public event Action<GasFlame>? Ignited;
     /// <summary>Gas has exploded.</summary>
     public event Action<GasExplosion>? Exploded;
@@ -293,6 +293,7 @@ public sealed partial class GasFireSim
             return true;
         }
         if (_burning.Count >= _maxBurning) return false;
+        for (int k = 0; k < 6 && !spreading; k++) spreading = _burning.ContainsKey((CellKey.Pack(FireSim.Neighbour(cell, k)), gas));
         _burning[key] = 0;
         if (!spreading) _due.Enqueue(new Due(false, new GasExplosion(cell, gas, 0, 0, 0, 0)));
         return true;

@@ -154,6 +154,13 @@ public sealed record EntityDef(string Name)
     public int FuelUnits { get; init; } = 255;
 
     /// <summary>
+    /// Goes on burning in somebody's hands: a torch, a lantern. It shines and uses up its fuel there, but lights
+    /// nothing beside it unless the game says so (<see cref="FireSim.IgniteWith(Entity, FireTarget)"/>).
+    /// False, the default: it goes out when it is picked up.
+    /// </summary>
+    public bool BurnsInHand { get; init; }
+
+    /// <summary>
     /// From which strength of an explosion on things of this type are told of by
     /// <see cref="HazardSim.EntityBlasted"/>, so that the game can break or throw them. Null, the default: never.
     /// </summary>
