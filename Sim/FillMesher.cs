@@ -56,9 +56,32 @@ internal sealed class FillMesher
         /// <summary>A block sliced by the cut. Nothing is drawn on top of it, so no surface may lean onto it.</summary>
         public bool Sliced;
         public bool Known, CavityKnown;
-        public readonly float Depth => HasFill ? Height - Base : 0f;
+        /// <summary>On a staircase: how much the ground rises from the middle of the cell to its edge in either direction.</summary>
+        public float RiseX, RiseZ;
+        /// <summary>How much lower than the flat top of a step the column is drawn because of the treads.</summary>
+        public float Drop;
+        /// <summary>How far above the ground a layer on stairs starts at the least, so that it covers the edges of the treads.</summary>
+        public float Cover;
+        /// <summary>Does another step follow at the upper end? Otherwise there is a landing, which is level.</summary>
+        public bool GoesOn;
+        public bool OnStairs;
+        public float Depth;
+        /// <summary>The height without regard to treads.</summary>
+        public readonly float Flat => Height + Drop;
 
         public static Column Bare(float height) => new() { Valid = true, Height = height, Base = height };
+
+        public readonly float RiseTo(int dx, int dz) => dx * RiseX + dz * RiseZ;
+
+        /// <summary>Turns a column on stairs into what it is at one of its edges or corners: higher or lower than in the middle.</summary>
+        public void Toward(int dx, int dz)
+        {
+            float rise = RiseTo(dx, dz);
+            Base += rise;
+            bool landing = HasFill && rise > 0f && !GoesOn;
+            if (landing) Cover = 0f; // the layer is as high there already
+            else Height += rise;
+        }
     }
 
     /// <summary>Colour of a thick and of a thin layer of a material, or of a mixture of several.</summary>
@@ -105,9 +128,14 @@ internal sealed class FillMesher
         baseZ = chunk.Z << Chunk.Bits;
         _nearMin = new Int3(chunk.X - 1, chunk.Y - 1, chunk.Z - 1);
         for (int i = 0; i < 27; i++)
+        {
             _near[i] = world.Chunks.GetValueOrDefault(new Int3(_nearMin.X + i % 3, _nearMin.Y + i / 9, _nearMin.Z + i / 3 % 3));
+            _slabs |= _near[i] != null && _near[i]!.Shape.AsSpan().Contains((byte)CellShape.Slab);
+        }
     }
 
+    /// <summary>Is there any half block around? Without one there are no stairs to look for.</summary>
+    private readonly bool _slabs;
     private readonly Tint?[] _tints;
     private readonly Column[] _columns = new Column[Span * Span];
     private readonly Corner[] _corners = new Corner[Corners * Corners];
@@ -232,7 +260,7 @@ internal sealed class FillMesher
             {
                 int top = _grid[start + i * step], at = 3 * top;
                 // Not through the floor it lies on.
-                float y = mesh.Positions[at + 1], hem = Math.Min(y, Math.Max(y - SkirtDepth, own.Base - Sink));
+                float y = mesh.Positions[at + 1], hem = Math.Min(y, Math.Max(y - SkirtDepth, own.Base - Math.Abs(own.RiseX + own.RiseZ) - Sink));
                 int low = Vertex(mesh.Positions[at], hem, mesh.Positions[at + 2],
                     mesh.Normals[at], mesh.Normals[at + 1], mesh.Normals[at + 2], new(mesh.Colors[at], mesh.Colors[at + 1], mesh.Colors[at + 2]));
                 if (i > 0)
@@ -254,10 +282,12 @@ internal sealed class FillMesher
         void Face(int a, int b, int c)
         {
             // The part of a tapered edge that is below the ground.
-            if (apron && _gridY[a] < own.Height && _gridY[b] < own.Height && _gridY[c] < own.Height) return;
+            if (apron && _gridY[a] < Ground(a) && _gridY[b] < Ground(b) && _gridY[c] < Ground(c)) return;
             // Corners are counter-clockwise from above; front faces are clockwise.
             mesh.Indices.Add(_grid[a]); mesh.Indices.Add(_grid[c]); mesh.Indices.Add(_grid[b]);
         }
+
+        float Ground(int at) => own.Height + own.RiseX * (at % n * 2f / Steps - 1f) + own.RiseZ * (at / n * 2f / Steps - 1f);
     }
 
     /// <summary>
@@ -288,11 +318,15 @@ internal sealed class FillMesher
 
         // Over the rounded edge of a block the face hangs down a little, so no gap shows under it.
         float hang = 0f;
-        var ground = new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z);
-        if (IsFullSolid(ground) && own.Base == MathF.Round(own.Base) && !ChunkMesher.SlicedBeside(world, cut, ground)) hang = ChunkMesher.Bevel;
+        var block = new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z);
+        if (IsFullSolid(block) && own.Base == MathF.Round(own.Base) && !ChunkMesher.SlicedBeside(world, cut, block)) hang = ChunkMesher.Bevel;
 
         // Above a sliced block there is no surface to meet: the face goes down as far as the layer.
         bool openSlice = LeansOnSlice(other, own);
+        // Along the side of a staircase the ground slopes; the edge runs from left to right as seen from outside.
+        // The stone of the treads stands up to half a tread above that slope and gets covered from outside.
+        float shift = own.RiseTo(dx, dz) == 0f && own.RiseX + own.RiseZ != 0f ? 0.006f : 0f;
+        float leftBase = own.Base + own.RiseTo(dx - dz, dz + dx), rightBase = own.Base + own.RiseTo(dx + dz, dz - dx);
 
         int previous = -1;
         for (int i = 0; i <= Steps; i++)
@@ -303,7 +337,8 @@ internal sealed class FillMesher
             float top = wa * a.Y + wm * m.Y + wb * b.Y;
             float low = other.Valid && !openSlice ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
             // Not where the layer has thinned out to nothing: there the ground itself is in view.
-            float bottom = own.Base - hang * Math.Clamp((top - own.Base) / 0.05f, 0f, 1f);
+            float ground = leftBase + (rightBase - leftBase) * t;
+            float bottom = ground - hang * Math.Clamp((top - ground) / 0.05f, 0f, 1f);
             low = Math.Min(top, Math.Max(low, bottom));
 
             // Outward normal: across the direction of the edge.
@@ -323,6 +358,8 @@ internal sealed class FillMesher
             var deep = CutColour(tint);
             var rim = Vector3.Lerp(SurfaceColour(tint, liquid, depth, cavity, 1f), deep, 0.35f * open);
             var foot = Vector3.Lerp(rim, deep, open);
+            x += dx * shift;
+            z += dz * shift;
             int v = Vertex(x, top, z, ox * scale, lift * scale, oz * scale, rim);
             Vertex(x, low, z, ox * footScale, footLift * footScale, oz * footScale, foot);
             if (previous >= 0)
@@ -377,9 +414,15 @@ internal sealed class FillMesher
     /// </summary>
     private static float Drape(float step) => Math.Clamp((0.4f - step) / 0.1f, 0f, 1f);
 
-    /// <summary>Raises a point between columns whose average lies below the ground of the highest: the edge would poke through.</summary>
-    private static float OverEdge(float y, float ground, float lowest) =>
-        y < ground ? y + (ground - y) * Drape(ground - lowest) : y;
+    /// <summary>
+    /// How far a point between columns is raised to the ground of the higher one, whose edge would poke through otherwise:
+    /// 1 fully, 0 not at all. With snow on both, steps of half a metre are covered as well, the more the thicker it lies.
+    /// </summary>
+    private static float OverEdge(in Column high, in Column low)
+    {
+        float step = high.Base - low.Height;
+        return Math.Max(Drape(step), Math.Clamp((0.6f - step) / 0.1f, 0f, 1f) * Math.Clamp(Math.Min(high.Depth, low.Depth) / 0.1f, 0f, 1f));
+    }
 
     /// <summary>Is the first column sliced by the cut, and the other one, outside the cut, not lower?</summary>
     private static bool LeansOnSlice(in Column a, in Column b) =>
@@ -392,8 +435,8 @@ internal sealed class FillMesher
     private bool Walled(in Column a, in Column b, int ax, int az, int bx, int bz)
     {
         if (!a.Valid || !b.Valid) return false;
-        int from = (int)MathF.Floor(Math.Min(a.Height, b.Height) + 1e-3f);
-        int to = Math.Max(from, (int)MathF.Floor(Math.Max(a.Height, b.Height) - 1e-3f));
+        int from = (int)MathF.Floor(Math.Min(a.Flat, b.Flat) + 1e-3f);
+        int to = Math.Max(from, (int)MathF.Floor(Math.Max(a.Flat, b.Flat) - 1e-3f));
         for (int y = from; y <= to; y++)
             if (world.WallBetween(new Int3(ax, y, az), new Int3(bx, y, bz))) return true;
         return false;
@@ -404,6 +447,8 @@ internal sealed class FillMesher
     {
         var own = At(x, z);
         var other = At(x + dx, z + dz);
+        if (own.OnStairs) own.Toward(dx, dz);
+        if (other.OnStairs) other.Toward(-dx, -dz);
         float w = Walled(own, other, x, z, x + dx, z + dz) ? 0f : Blend(own, other);
         float total = 1f + w;
         var node = new Node
@@ -418,13 +463,18 @@ internal sealed class FillMesher
         if (own.HasFill) node.Tint = other.HasFill && w > 0f && other.Mat != own.Mat ? MixTints(TintOf(own.Mat), TintOf(other.Mat), w / total) : TintOf(own.Mat);
         else if (node.Fill > 0f) node.Tint = TintOf(other.Mat);
         if (w > 0f && !own.Liquid && !other.Liquid)
-            node.Y = OverEdge(node.Y, Math.Max(own.Base, other.Base), Math.Min(own.Height, other.Height));
-        return Finish(node, own);
+        {
+            bool higher = own.Base >= other.Base;
+            float ground = higher ? own.Base : other.Base;
+            if (node.Y < ground) node.Y += (ground - node.Y) * (higher ? OverEdge(own, other) : OverEdge(other, own));
+        }
+        return Finish(node, own, other.HasFill ? 0f : w);
     }
 
-    private static Node Finish(Node node, in Column own)
+    /// <param name="bare">How far the point is shared with bare ground: there a layer thins out and lets the treads of stairs show.</param>
+    private static Node Finish(Node node, in Column own, float bare)
     {
-        if (own.HasFill) node.Y = Math.Max(node.Y, own.Base);
+        if (own.HasFill) node.Y = Math.Max(node.Y, own.Base + own.Cover * (1f - bare));
         else node.Y -= Sink * (1f - Math.Min(1f, node.Fill));
         return node;
     }
@@ -439,6 +489,7 @@ internal sealed class FillMesher
         for (int q = 0; q < 4; q++)
         {
             c[q] = At(x + Around[q].X, z + Around[q].Z);
+            if (c[q].OnStairs) c[q].Toward(-2 * Around[q].X - 1, -2 * Around[q].Z - 1);
             cavity[q] = CavityAt(x + Around[q].X, z + Around[q].Z);
         }
 
@@ -462,23 +513,33 @@ internal sealed class FillMesher
         }
 
         var (ox, oz) = wall ? (0f, 0f) : Rounding(c, w);
+        Span<Node> nodes = stackalloc Node[4];
+        float highest = float.NegativeInfinity;
+        bool someBare = false;
+        for (int q = 0; q < 4; q++)
+        {
+            highest = Math.Max(highest, c[q].Base);
+            someBare |= c[q].Valid && !c[q].HasFill;
+        }
         for (int q = 0; q < 4; q++)
         {
             var node = new Node { X = x + ox, Z = z + oz };
-            float total = 0f, ground = float.NegativeInfinity, lowest = float.PositiveInfinity;
+            float total = 0f, bare = 0f;
             bool liquid = false;
             for (int k = 0; k < 4; k++)
             {
                 float weight = w[q * 4 + k];
                 if (weight <= 0f) continue;
-                ground = Math.Max(ground, c[k].Base);
-                lowest = Math.Min(lowest, c[k].Height);
                 liquid |= c[k].Liquid;
                 total += weight;
                 node.Y += weight * c[k].Height;
                 node.Depth += weight * c[k].Depth;
                 node.Cavity += weight * cavity[k];
-                if (!c[k].HasFill) continue;
+                if (!c[k].HasFill)
+                {
+                    bare = Math.Max(bare, weight);
+                    continue;
+                }
                 node.Fill += weight;
                 // Each further column takes its share of what is there so far; equal materials stay exactly equal.
                 var tint = TintOf(c[k].Mat);
@@ -488,16 +549,34 @@ internal sealed class FillMesher
             node.Y /= total;
             node.Depth /= total;
             node.Cavity /= total;
-            if (!liquid) node.Y = OverEdge(node.Y, ground, lowest);
-            node = Finish(node, c[q]);
-            switch (q)
+            if (!liquid && node.Y < highest)
             {
-                case 0: corner.N0 = node; break;
-                case 1: corner.N1 = node; break;
-                case 2: corner.N2 = node; break;
-                default: corner.N3 = node; break;
+                float raise = 0f;
+                for (int k = 0; k < 4; k++)
+                {
+                    if (w[q * 4 + k] <= 0f || c[k].Base <= node.Y) continue;
+                    float share = 1f;
+                    for (int j = 0; j < 4; j++)
+                        if (w[q * 4 + j] > 0f && c[j].Height < c[k].Base) share = Math.Min(share, OverEdge(c[k], c[j]));
+                    raise = Math.Max(raise, (c[k].Base - node.Y) * share);
+                }
+                node.Y += raise;
             }
+            nodes[q] = Finish(node, c[q], bare);
         }
+
+        // Bare ground at the edge of a step has no part in the snow below, but the snow beside it does and is lower there
+        // for it. The two have to meet, or the thin edge on the bare ground would stand up like a flap.
+        for (int q = 0; q < 4 && someBare; q++)
+        {
+            if (!c[q].Valid || c[q].HasFill) continue;
+            float lower = 0f;
+            for (int k = 0; k < 4; k++)
+                if (c[k].HasFill && !c[k].Liquid && c[k].Height >= c[q].Height)
+                    lower = Math.Max(lower, (nodes[q].Y - Math.Max(nodes[k].Y, c[q].Height)) * w[q * 4 + k]);
+            nodes[q].Y -= lower;
+        }
+        (corner.N0, corner.N1, corner.N2, corner.N3) = (nodes[0], nodes[1], nodes[2], nodes[3]);
         corner.Known = true;
         return ref corner;
 
@@ -588,15 +667,15 @@ internal sealed class FillMesher
             int limit = p.Y + ReachUp;
             while (p.Y <= limit && p.Y < cutY && IsFullSolid(p)) p += Int3.Up;
             if (p.Y >= cutY) return Column.Bare(p.Y) with { Sliced = true };
-            if (FillOf(p) == 0) return Column.Bare(p.Y + (IsSlab(p) ? 0.5f : 0f));
+            if (FillOf(p) == 0) return AlongStairs(Column.Bare(p.Y + (IsSlab(p) ? 0.5f : 0f)), p);
         }
 
         for (int lowest = _y - ReachDown; p.Y >= lowest; p += Int3.Down)
         {
             if (p.Y >= cutY) continue;
-            if (IsFullSolid(p)) return Column.Bare(p.Y + 1) with { Sliced = p.Y + 1 == cutY };
+            if (IsFullSolid(p)) return p.Y + 1 == cutY ? Column.Bare(p.Y + 1) with { Sliced = true } : AlongStairs(Column.Bare(p.Y + 1), p + Int3.Up);
             if (FillOf(p) > 0 && !IsFalling(p)) return FillColumn(p);
-            if (IsSlab(p)) return Column.Bare(p.Y + 0.5f);
+            if (IsSlab(p)) return AlongStairs(Column.Bare(p.Y + 0.5f), p);
             if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
         }
         return default;
@@ -613,12 +692,64 @@ internal sealed class FillMesher
         for (var q = top; q.Y > foot.Y && q.Y > height - GapReach; q += Int3.Down)
             if (MaterialOf(q) != MaterialOf(q + Int3.Down))
                 gaps += Gap(world.Materials[MaterialOf(q)], ChunkMesher.FillTop(FillOf(q + Int3.Down), IsSlab(q + Int3.Down)), height - q.Y);
-        return new Column
+        height -= gaps;
+        float ground = foot.Y + (IsSlab(foot) ? 0.5f : 0f);
+        return AlongStairs(new Column
         {
             Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
-            Height = height - gaps,
-            Base = foot.Y + (IsSlab(foot) ? 0.5f : 0f),
-        };
+            Height = height, Base = ground, Depth = height - ground,
+        }, foot);
+    }
+
+    /// <summary>
+    /// A flight of half steps is drawn with small treads that rise from the level of the lower neighbour to the top of the
+    /// step. Snow and sand follow that slope instead of lying flat on a top that is not there.
+    /// </summary>
+    /// <param name="foot">The lowest open cell of the column, or the half block itself.</param>
+    private Column AlongStairs(Column c, Int3 foot)
+    {
+        // No further than a change is reported: this looks at the cells around the foot as well.
+        if (!_slabs || c.Liquid || foot.Y < _y - ReachDown + 2 || foot.Y > _y + ReachUp) return c;
+        // Every step made of a whole block has a half block next to it. Quick to rule out, which matters: this is asked for all ground.
+        var block = foot + Int3.Down;
+        if (!IsSlab(foot) && !IsSlab(block + new Int3(1, 0, 0)) && !IsSlab(block + new Int3(-1, 0, 0))
+            && !IsSlab(block + new Int3(0, 0, 1)) && !IsSlab(block + new Int3(0, 0, -1))) return c;
+        int rises = StairsUnder(world, foot);
+        if (rises < 0) return c;
+        float even = EvenOut(c.Depth);
+        if (even <= 0f) return c;
+        (c.RiseX, c.RiseZ) = rises switch { 0 => (0.25f, 0f), 1 => (-0.25f, 0f), 4 => (0f, 0.25f), _ => (0f, -0.25f) };
+        c.OnStairs = true;
+        c.RiseX *= even;
+        c.RiseZ *= even;
+        c.Base -= 0.25f * even;
+        c.Drop = c.HasFill ? StairDrop(c.Depth) : 0.25f;
+        c.Height -= c.Drop;
+        if (!c.HasFill) return c;
+        c.Cover = HalfTread * Math.Clamp(c.Depth / CoversTreads, 0f, 1f) * even;
+        var next = foot + new Int3(Math.Sign(c.RiseX), IsSlab(foot) ? 1 : 0, Math.Sign(c.RiseZ));
+        c.GoesOn = StairsUnder(world, next) == rises;
+        return c;
+    }
+
+    /// <summary>How much of the slope of stairs is left under a layer: all up to half a metre, nothing from a metre on.</summary>
+    private static float EvenOut(float depth) => Math.Clamp((1f - depth) / 0.5f, 0f, 1f);
+
+    /// <summary>The front edges of the treads stand this far above the slope of the stairs; a layer this thick covers them.</summary>
+    private const float HalfTread = 0.5f / ChunkMesher.Treads, CoversTreads = 0.05f;
+
+    /// <summary>
+    /// How much lower a layer is drawn in the middle of a step because it lies on the slope of the treads. All but the
+    /// thinnest covers the edges of the treads; under the last one before a landing the curve needs a little extra for that.
+    /// </summary>
+    public static float StairDrop(float depth) => (0.25f - 0.2f * Math.Clamp(depth / CoversTreads, 0f, 1f)) * EvenOut(depth);
+
+    /// <summary>The direction in which stairs rise whose step carries what stands in this cell, see <see cref="ChunkMesher.StairDirection"/>; otherwise -1.</summary>
+    public static int StairsUnder(World world, Int3 foot)
+    {
+        if (world.GetSolid(foot) != MaterialTable.Air) return ChunkMesher.StairDirection(world, foot);
+        if (world.GetFace(foot, Axis.Y) != MaterialTable.Air || !world.IsFullSolid(foot + Int3.Down)) return -1;
+        return ChunkMesher.StairDirection(world, foot + Int3.Down);
     }
 
     /// <summary>
@@ -646,7 +777,7 @@ internal sealed class FillMesher
     private bool IsFullSolid(Int3 p) =>
         ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full;
     private bool IsSlab(Int3 p) =>
-        ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Slab;
+        _slabs && ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Slab;
 
     /// <summary>
     /// How much higher (positive) or lower the fill around a column stands, in metres on
@@ -664,7 +795,7 @@ internal sealed class FillMesher
             for (int dx = -2; dx <= 2; dx++)
             {
                 ref var c = ref At(x + dx, z + dz);
-                if (c.HasFill) sum += Math.Clamp(c.Height - own.Height, -1f, 1f);
+                if (c.HasFill) sum += Math.Clamp(c.Flat - own.Flat, -1f, 1f);
             }
         }
         own.Cavity = sum / 24f;
