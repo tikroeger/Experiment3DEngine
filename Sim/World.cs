@@ -18,6 +18,8 @@ public sealed partial class World
         Reloaded += Entities.Clear;
         // Entities are a state block of the world's own (a few bytes while there are none).
         AttachState(EntityStore.StateKey, EntityStore.StateVersion, Entities.SaveState, Entities.PrepareState);
+        // Zones, markers and routes likewise: a file says all of them, and none if it has no block.
+        AttachPlaces();
     }
 
     public MaterialTable Materials { get; }

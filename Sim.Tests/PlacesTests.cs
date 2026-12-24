@@ -42,38 +42,49 @@ public class PlacesTests
         other.Markers.Changed += changed.Add;
         WorldSerializer.LoadInto(other, new MemoryStream(save));
         Assert.Equal(Describe(first), Describe(other));
-        Assert.Equal(new[] { "bed", "old", "yard", "gate", "well" }, changed);
+        // First everything that was there goes, then what the file holds arrives.
+        Assert.Equal(new[] { "old", "gate", "bed", "yard", "gate", "well" }, changed);
         Assert.False(other.Zones.Contains("old", Int3.Zero));
         Assert.True(other.Zones.Contains("yard", new Int3(-2, 1, 2)));
         Assert.Equal(save, Saved(other));
 
-        // Into a world nobody has asked for places yet: they are there when somebody does.
-        var late = NewWorld();
-        WorldSerializer.LoadInto(late, new MemoryStream(save));
-        Assert.Equal(save, Saved(late)); // carried along untouched
-        Assert.Equal(Describe(first), Describe(late));
-        Assert.Equal(270, late.Markers["gate"].Facing);
-        Assert.Equal("gate", late.Routes["round"].Points[0].Marker);
-        Assert.Equal(new[] { 440, 460 }, late.Zones["yard"].Data.Ints("plough"));
-        Assert.Equal(save, Saved(late));
+        // Into a new world; and saving right after loading gives the file again, byte for byte.
+        var fresh = NewWorld();
+        WorldSerializer.LoadInto(fresh, new MemoryStream(save));
+        Assert.Equal(Describe(first), Describe(fresh));
+        Assert.Equal(270, fresh.Markers["gate"].Facing);
+        Assert.Equal("gate", fresh.Routes["round"].Points[0].Marker);
+        Assert.Equal(new[] { 440, 460 }, fresh.Zones["yard"].Data.Ints("plough"));
+        Assert.Equal(save, Saved(fresh));
     }
 
     [Fact]
-    public void AWorldThatNeverAsksForPlacesSavesNoBlockAndASaveWithoutOneLeavesThemAlone()
+    public void AFileSaysCompletelyWhichPlacesThereAre()
     {
+        // A world without places, loaded over one that has them, leaves none.
         var plain = NewWorld();
         plain.SetSolid(Int3.Zero, plain.Materials.Id("stone"));
         byte[] save = Saved(plain);
-        var same = NewWorld();
-        same.SetSolid(Int3.Zero, same.Materials.Id("stone"));
-        _ = same.Zones.Count; // asking is enough to make them part of the save
-        Assert.True(Saved(same).Length > save.Length);
-
         var w = WithPlaces();
-        string before = Describe(w);
+        var gone = new List<string>();
+        w.Zones.Changed += gone.Add;
+        w.Markers.Changed += gone.Add;
+        w.Routes.Changed += gone.Add;
         WorldSerializer.LoadInto(w, new MemoryStream(save));
-        Assert.Equal(before, Describe(w));
-        Assert.Equal(MaterialTable.Air, w.GetSolid(new Int3(5, 0, 5)));
+        Assert.Equal((0, 0, 0), (w.Zones.Count, w.Markers.Count, w.Routes.Count));
+        Assert.Equal(new[] { "bed", "yard", "gate", "well", "round" }, gone);
+        Assert.False(w.Zones.Contains("yard", new Int3(1, 1, 1)));
+        var found = new List<Zone>();
+        w.Zones.At(new Int3(4, 1, 4), found);
+        Assert.Empty(found);
+        Assert.Equal(save, Saved(w));
+
+        // So does a file from before the block existed, which has no places block at all.
+        byte[] old = OldFormats.Write(plain, 5);
+        w = WithPlaces();
+        WorldSerializer.LoadInto(w, new MemoryStream(old));
+        Assert.Equal((0, 0, 0), (w.Zones.Count, w.Markers.Count, w.Routes.Count));
+        Assert.Equal(save, Saved(w)); // the same state as the world it was written from
     }
 
     public static IEnumerable<object[]> BadBlocks()
@@ -131,11 +142,6 @@ public class PlacesTests
         Assert.Equal(before, Saved(w));
         Assert.Equal(MaterialTable.Air, w.GetSolid(new Int3(3, 3, 3)));
 
-        // Loaded before anybody asked, the bad block fails at the first question, and again at the next.
-        var late = NewWorld();
-        WorldSerializer.LoadInto(late, new MemoryStream(bad));
-        Assert.ThrowsAny<InvalidDataException>(() => late.Zones);
-        Assert.ThrowsAny<InvalidDataException>(() => late.Markers);
     }
 
     [Fact]

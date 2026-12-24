@@ -405,7 +405,7 @@ A *system* is anything added with `Simulation.AddSystem(name, phase, order, run)
 
 Each system is told the tick and whether **simulated time advances** in it. In real time it always does. In turn-based mode it does only while somebody acts, so a system that counts time counts only those ticks, and the time a player spends thinking changes nothing.
 
-**Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are level data and are not written into saves yet.
+**Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are saved with the world (section 19).
 
 ## 19. Levels as text
 
@@ -512,7 +512,7 @@ The reader hands objects over untouched. `Level.Build(factories)` gives each to 
 
 They are engine concepts (`Sim/Zones.cs`), siblings of one another: named, unchanging once made, kept in sets ordered by name, with free data. `ZoneSet.At(cell, list)` and `FirstAt(cell, tag)` look only at the zones touching the cell's chunk, so asking for every agent every tick is cheap. `NamedData` reads the data (`Int`, `Ints`, `Flag`, `Ref`, `Refs`).
 
-**They are saved with the world** (this replaces the last sentence of section 18), in a state block `places`, for three reasons: a save is then complete without the level file it came from; games that build at run time (D, E) make and change rooms while playing; and a trigger that has fired can remove its zone and stay gone. The block is attached the first time any of the three is asked for, so a world that never uses them writes nothing. It is loaded in the two checked phases: a block that is cut, too long, damaged or from a newer program fails the load and leaves world and places as they were. A save from before the block existed leaves the places as they are. Objects and settings are *not* saved: they are read once, when a level is set up, and what they became (entities, NPCs) is saved by its own layer.
+**They are saved with the world**, in a state block `places`, for three reasons: a save is then complete without the level file it came from; games that build at run time (D, E) make and change rooms while playing; and a trigger that has fired can remove its zone and stay gone. The block belongs to the world from the moment it is made and is part of every save (a few bytes while there are no places). A file says completely which places there are: its block is checked in the first phase of loading, so one that is cut, too long, damaged or from a newer program fails the load and leaves world and places as they were, and a file without the block (from before it existed) leaves no places at all. Objects and settings are *not* saved: they are read once, when a level is set up, and what they became (entities, NPCs) is saved by its own layer.
 
 Reading a level always makes a new world. Nothing here loads a level into a world a party is already playing in.
 

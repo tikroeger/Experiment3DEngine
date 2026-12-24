@@ -173,8 +173,8 @@ public class SafeLoadTests
     {
         // "thermal" is the last block: the blocks before it are fine and prepared, and still nothing of them is applied.
         var donor = Scene(20, seed: 3);
-        // (The entity layer adds "entities" and "simulation.agents"; both sort before "thermal".)
-        Assert.True(donor.World.CollectState().Select(b => b.Key).SequenceEqual(new[] { "entities", "gas", "materials", "simulation", "simulation.agents", "thermal" }));
+        // (The entity layer adds "entities" and "simulation.agents", the world its "places"; all sort before "thermal".)
+        Assert.True(donor.World.CollectState().Select(b => b.Key).SequenceEqual(new[] { "entities", "gas", "materials", "places", "simulation", "simulation.agents", "thermal" }));
         AssertLoadFailsAndChangesNothing(FileWithBlock("thermal", 2, new byte[] { 1, 2, 3 }));
     }
 

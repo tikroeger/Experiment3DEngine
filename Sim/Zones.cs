@@ -419,39 +419,31 @@ public sealed partial class World
     public const string PlacesStateKey = "places";
     public const int PlacesLayoutVersion = 1;
 
-    private ZoneSet? _zones;
-    private MarkerSet? _markers;
-    private RouteSet? _routes;
-
     /// <summary>
     /// The named regions of this world. Together with <see cref="Markers"/> and
-    /// <see cref="Routes"/> they are saved with the world, in the state block <c>places</c>,
-    /// from the moment any of the three is first asked for; a world that never asks pays
-    /// nothing and its saves hold no such block. A save made before this block existed leaves
-    /// all three as they were, so whoever built the world sets them again after loading it.
+    /// <see cref="Routes"/> they are part of every save, in the state block <c>places</c>. A
+    /// loaded file says all of them: its block is checked before the load changes anything,
+    /// and a file without one (from before the block existed) leaves none.
     /// </summary>
-    public ZoneSet Zones { get { AttachPlaces(); return _zones!; } }
+    public ZoneSet Zones { get; } = new();
 
     /// <summary>The named points of this world. Saved as <see cref="Zones"/> are.</summary>
-    public MarkerSet Markers { get { AttachPlaces(); return _markers!; } }
+    public MarkerSet Markers { get; } = new();
 
     /// <summary>The named routes of this world. Saved as <see cref="Zones"/> are.</summary>
-    public RouteSet Routes { get { AttachPlaces(); return _routes!; } }
+    public RouteSet Routes { get; } = new();
 
     private void AttachPlaces()
     {
-        if (_zones != null) return;
-        ZoneSet zones = new();
-        MarkerSet markers = new();
-        RouteSet routes = new();
-        // A block loaded before anybody asked is checked and put in place right here; if it is
-        // bad this throws, and nothing has been set.
+        Reloaded += () =>
+        {
+            Zones.Clear();
+            Markers.Clear();
+            Routes.Clear();
+        };
         AttachState(PlacesStateKey, PlacesLayoutVersion,
-            w => PlacesBlock.Save(w, zones, markers, routes),
-            (r, version) => PlacesBlock.Prepare(r, version, zones, markers, routes));
-        _markers = markers;
-        _routes = routes;
-        _zones = zones;
+            w => PlacesBlock.Save(w, Zones, Markers, Routes),
+            (r, version) => PlacesBlock.Prepare(r, version, Zones, Markers, Routes));
     }
 }
 
