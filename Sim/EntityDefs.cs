@@ -106,6 +106,24 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public double SoundLoss { get; init; }
 
+    /// <summary>
+    /// On a face: the share of the usual flow of gas, in 1/256, that gets past it while it is
+    /// in the way (a door that is shut). 256 lets gas through freely, 0 seals; a few units
+    /// make a door that leaks under its edge. See <see cref="GasSim"/>.
+    /// </summary>
+    public int GasPassage { get; init; } = 256;
+    /// <summary>
+    /// On a face: the most heat that crosses it while it is in the way, as the share of a
+    /// temperature difference per step in 1/256, like <see cref="MaterialDef.Conductivity"/>
+    /// of a thin wall (open air is <see cref="ThermalSim.AirConductivity"/>). Null leaves heat alone.
+    /// </summary>
+    public int? HeatConductivity { get; init; }
+
+    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world (and switched on, if it has an "on" state); 0 for none. See <see cref="Simulation.Lights"/>.</summary>
+    public int LightRadius { get; init; }
+    /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>
+    public byte LightIntensity { get; init; } = 255;
+
     /// <summary>Has an open/closed state.</summary>
     public bool Openable { get; init; }
     /// <summary>While open it blocks neither movement nor sight nor sound: doors, gates, shutters.</summary>
@@ -139,7 +157,7 @@ public sealed record EntityDef(string Name)
 
     public bool IsContainer => Slots > 0;
     /// <summary>Can get in the way of anything at all.</summary>
-    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0;
+    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0 || GasPassage < 256 || HeatConductivity != null;
 
     public VerbDef? Verb(string name)
     {
@@ -181,6 +199,7 @@ public sealed class EntityDefTable
         {
             FaceMounted = true, Size = new(1, 2, 1),
             BlocksMovement = true, BlocksSight = true, SoundLoss = 6,
+            GasPassage = 4, HeatConductivity = 3,
             Openable = true, PassableWhenOpen = true, PassCost = 1f,
             Verbs = new VerbDef[]
             {
@@ -191,6 +210,7 @@ public sealed class EntityDefTable
         t.Add(new EntityDef("window")
         {
             FaceMounted = true, BlocksMovement = true, SoundLoss = 4,
+            GasPassage = 0, HeatConductivity = 4,
         });
         t.Add(new EntityDef("key")
         {
@@ -206,6 +226,12 @@ public sealed class EntityDefTable
                 new(VerbNames.Lock, 0.8, 2), new(VerbNames.Unlock, 0.8, 2),
                 new(VerbNames.Put, 0.3, 1),
             },
+        });
+        t.Add(new EntityDef("lamp")
+        {
+            FaceMounted = true, LightRadius = 8, LightIntensity = 230,
+            InitialState = new Dictionary<string, EntityValue> { [StateKeys.On] = true },
+            Verbs = new VerbDef[] { new(VerbNames.Toggle, 0.2, 1) },
         });
         t.Add(new EntityDef("switch")
         {

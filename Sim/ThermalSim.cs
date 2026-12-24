@@ -33,6 +33,8 @@ public sealed class ThermalSim
         _front = new ActiveFront(world, gas: false);
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
+        // A door or window opened, shut, put in or taken out: the same as a wall changing there.
+        world.Entities.BlockingChanged += OnWorldChanged;
         world.TemperatureChanged += Wake;
         world.Reloaded += WakeAll;
         WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
@@ -284,6 +286,8 @@ public sealed class ThermalSim
             ushort face = chunk.Faces(axis)[i];
             if (face != MaterialTable.Air) k = Math.Min(k, _world.Materials[face].Conductivity);
         }
+        // A shut door or window in an opening holds heat back like a thin wall of its own.
+        if (_world.Blockers is { } blockers) k = Math.Min(k, blockers.FaceHeatConductivity(n, axis));
 
         int flow = diff * k / 256;
         if (flow == 0)

@@ -86,52 +86,79 @@ public sealed partial class Simulation
         }
     }
 
-    private void LoadAgents(BinaryReader r)
+    // Loading is in two parts, so that a bad block is found before anything was changed:
+    // ReadAgents only reads (and throws on bad data), the action it returns only applies.
+    private void LoadAgents(BinaryReader r) => ReadAgents(r)();
+
+    private sealed class SavedAgent
+    {
+        public string Name = "";
+        public bool HasTeam;
+        public int Team;
+        public double FootstepLoudness;
+        public float Speed;
+        public Int3 Cell;
+        public double X, Y, Z, Facing;
+        public Int3? Goal;
+        public List<Int3>? Path;
+        public int Next;
+        public List<int>? StepCosts;
+        public bool FreeMove, CanWork;
+        public int ShovelSize, ThrowReach, MaxActionPoints, ActionPoints, Initiative, WadeBonus, CarrySlots;
+        public double ShovelSeconds, CarryCapacity, WorkTimer;
+        public byte WorkKind;
+        public Int3 ShovelTarget;
+        public int TargetId, WithId;
+        public string Verb = "";
+    }
+
+    private static int ReadCount(BinaryReader r, int min = 0)
+    {
+        int n = r.ReadInt32();
+        // No list in this block has an element of less than a byte: more than is left is nonsense.
+        if (n < min || n > r.BaseStream.Length - r.BaseStream.Position)
+            throw new InvalidDataException("World file has a corrupt agent block");
+        return n;
+    }
+
+    private Action ReadAgents(BinaryReader r)
     {
         int version = r.ReadInt32();
         if (version is < 1 or > AgentStateVersion) throw new InvalidDataException("World file has an agent block of an unknown version");
-        var before = Mode;
 
-        Mode = (TimeMode)r.ReadByte();
-        Round = r.ReadInt32();
-        _turnIndex = r.ReadInt32();
-        var orderIds = new int[r.ReadInt32()];
+        byte mode = r.ReadByte();
+        if (mode > (byte)TimeMode.TurnBased) throw new InvalidDataException("World file has a corrupt agent block");
+        int round = r.ReadInt32();
+        int turnIndex = r.ReadInt32();
+        var orderIds = new int[ReadCount(r)];
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
 
-        if (version >= 2) Factions.Load(r);
+        Action? factions = version >= 2 ? Factions.Read(r) : null;
 
-        int count = r.ReadInt32();
-        if (count < 0) throw new InvalidDataException("World file has a corrupt agent block");
-        if (_agents.Count > count) _agents.RemoveRange(count, _agents.Count - count);
-        for (int id = 0; id < count; id++)
+        var saved = new List<SavedAgent>();
+        for (int n = ReadCount(r); n > 0; n--)
         {
-            string name = r.ReadString();
-            // An agent the game already holds stays the same object.
-            if (id == _agents.Count) _agents.Add(new Agent { Id = id, Name = name });
-            var a = _agents[id];
+            var a = new SavedAgent { Name = r.ReadString() };
             if (version >= 2)
             {
+                a.HasTeam = true;
                 a.Team = r.ReadInt32();
                 a.FootstepLoudness = r.ReadDouble();
             }
-
             a.Speed = r.ReadSingle();
             a.Cell = ReadInt3(r);
             a.X = r.ReadDouble(); a.Y = r.ReadDouble(); a.Z = r.ReadDouble();
             a.Facing = r.ReadDouble();
             a.Goal = r.ReadBoolean() ? ReadInt3(r) : null;
 
-            int pathCount = r.ReadInt32();
-            a.Path = null;
-            a.Next = 0;
+            int pathCount = ReadCount(r, -1);
             if (pathCount >= 0)
             {
                 a.Path = new List<Int3>(pathCount);
                 for (int i = 0; i < pathCount; i++) a.Path.Add(ReadInt3(r));
                 a.Next = r.ReadInt32();
             }
-            int costCount = r.ReadInt32();
-            a.StepCosts = null;
+            int costCount = ReadCount(r, -1);
             if (costCount >= 0)
             {
                 a.StepCosts = new List<int>(costCount);
@@ -151,30 +178,81 @@ public sealed partial class Simulation
             a.CarryCapacity = r.ReadDouble();
 
             a.WorkTimer = r.ReadDouble();
-            a.Work = null;
-            switch (r.ReadByte())
+            a.WorkKind = r.ReadByte();
+            switch (a.WorkKind)
             {
+                case 0:
+                    break;
                 case 1:
-                    a.Work = new ShovelWork(ReadInt3(r));
+                    a.ShovelTarget = ReadInt3(r);
                     break;
                 case 2:
-                    var target = World.Entities.Get(r.ReadInt32());
-                    string verb = r.ReadString();
-                    int with = r.ReadInt32();
-                    // An order for something that is no longer there is simply dropped.
-                    if (target != null) a.Work = new InteractWork(target, verb, with == 0 ? null : World.Entities.Get(with));
+                    a.TargetId = r.ReadInt32();
+                    a.Verb = r.ReadString();
+                    a.WithId = r.ReadInt32();
                     break;
+                default:
+                    throw new InvalidDataException("World file has an agent order of an unknown kind");
             }
+            saved.Add(a);
         }
 
-        _order.Clear();
-        foreach (int id in orderIds)
-            if (id >= 0 && id < _agents.Count) _order.Add(_agents[id]);
-        _session++; // whatever was going on in turn-based mode before the load is over
-        _queuedEndTurns = 0;
+        return () =>
+        {
+            var before = Mode;
+            Mode = (TimeMode)mode;
+            Round = round;
+            _turnIndex = turnIndex;
+            factions?.Invoke();
 
-        if (Mode != before) ModeChanged?.Invoke(Mode);
-        AgentsRestored?.Invoke();
+            if (_agents.Count > saved.Count) _agents.RemoveRange(saved.Count, _agents.Count - saved.Count);
+            for (int id = 0; id < saved.Count; id++)
+            {
+                var from = saved[id];
+                // An agent the game already holds stays the same object.
+                if (id == _agents.Count) _agents.Add(new Agent { Id = id, Name = from.Name });
+                var a = _agents[id];
+                if (from.HasTeam)
+                {
+                    a.Team = from.Team;
+                    a.FootstepLoudness = from.FootstepLoudness;
+                }
+                a.Speed = from.Speed;
+                a.Cell = from.Cell;
+                a.X = from.X; a.Y = from.Y; a.Z = from.Z;
+                a.Facing = from.Facing;
+                a.Goal = from.Goal;
+                a.Path = from.Path;
+                a.Next = from.Next;
+                a.StepCosts = from.StepCosts;
+                a.FreeMove = from.FreeMove;
+                a.ShovelSize = from.ShovelSize;
+                a.ShovelSeconds = from.ShovelSeconds;
+                a.ThrowReach = from.ThrowReach;
+                a.CanWork = from.CanWork;
+                a.MaxActionPoints = from.MaxActionPoints;
+                a.ActionPoints = from.ActionPoints;
+                a.Initiative = from.Initiative;
+                a.WadeBonus = from.WadeBonus;
+                a.CarrySlots = from.CarrySlots;
+                a.CarryCapacity = from.CarryCapacity;
+                a.WorkTimer = from.WorkTimer;
+                a.Work = null;
+                if (from.WorkKind == 1) a.Work = new ShovelWork(from.ShovelTarget);
+                // An order for something that is no longer there is simply dropped.
+                else if (from.WorkKind == 2 && World.Entities.Get(from.TargetId) is { } target)
+                    a.Work = new InteractWork(target, from.Verb, from.WithId == 0 ? null : World.Entities.Get(from.WithId));
+            }
+
+            _order.Clear();
+            foreach (int id in orderIds)
+                if (id >= 0 && id < _agents.Count) _order.Add(_agents[id]);
+            _session++; // whatever was going on in turn-based mode before the load is over
+            _queuedEndTurns = 0;
+
+            if (Mode != before) ModeChanged?.Invoke(Mode);
+            AgentsRestored?.Invoke();
+        };
     }
 
     private static void Write(BinaryWriter w, Int3 c)

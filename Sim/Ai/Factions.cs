@@ -67,16 +67,35 @@ public sealed class Factions
         }
     }
 
-    internal void Load(BinaryReader r)
+    internal void Load(BinaryReader r) => Read(r)();
+
+    /// <summary>Reads saved factions without changing anything; the action returned puts them in place.</summary>
+    internal Action Read(BinaryReader r)
     {
-        Default = (Relation)r.ReadByte();
-        _names.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--) _names.Add(r.ReadString());
-        _relations.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--)
+        byte regard = r.ReadByte();
+        if (regard > (byte)Relation.Hostile) throw new InvalidDataException("World file has corrupt factions");
+        var names = new List<string>();
+        for (int n = Count(r); n > 0; n--) names.Add(r.ReadString());
+        var relations = new Dictionary<long, Relation>();
+        for (int n = Count(r); n > 0; n--)
         {
             long key = r.ReadInt64();
-            _relations[key] = (Relation)r.ReadByte();
+            relations[key] = (Relation)r.ReadByte();
+        }
+        return () =>
+        {
+            Default = (Relation)regard;
+            _names.Clear();
+            _names.AddRange(names);
+            _relations.Clear();
+            foreach (var (key, relation) in relations) _relations[key] = relation;
+        };
+
+        static int Count(BinaryReader r)
+        {
+            int n = r.ReadInt32();
+            if (n < 0 || n > r.BaseStream.Length - r.BaseStream.Position) throw new InvalidDataException("World file has corrupt factions");
+            return n;
         }
     }
 

@@ -44,8 +44,17 @@ public sealed partial class NpcDirector
 
     public Simulation Sim { get; }
 
-    /// <summary>Light levels for sight. Null means everything is fully lit.</summary>
-    public LightMap? Light { get; set; }
+    private LightMap? _light;
+
+    /// <summary>
+    /// Light levels for sight: the simulation's own (<see cref="Simulation.Lights"/>, once
+    /// that exists) unless another map is set here. Null means everything is fully lit.
+    /// </summary>
+    public LightMap? Light
+    {
+        get => _light ?? Sim.LightsIfAny;
+        set => _light = value;
+    }
     /// <summary>How sound travels for hearing.</summary>
     public SoundSettings SoundSettings { get; set; } = SoundSettings.Default;
 

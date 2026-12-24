@@ -5,7 +5,8 @@ namespace Sim;
 /// eight more bits of precision, see <see cref="GasLayer"/>), independent
 /// of other gases and of the fill below it. Neighbouring cells even out, with a bias up or
 /// down given by the gas's buoyancy; full solids, thin walls and thin floors block it, door
-/// and window openings let it through. Amounts are integers that only move between cells,
+/// and window openings let it through — unless a door or window entity there is shut
+/// (<see cref="EntityDef.GasPassage"/>). Amounts are integers that only move between cells,
 /// so gas is conserved exactly, except where a rule removes it on purpose:
 ///
 /// - a cell open to the sky loses a share each step (<see cref="MaterialDef.Dissipation"/>),
@@ -43,6 +44,8 @@ public sealed class GasSim
         _front = new ActiveFront(world, gas: true);
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
+        // A door or window opened, shut, put in or taken out: the same as a wall changing there.
+        world.Entities.BlockingChanged += OnWorldChanged;
         world.GasChanged += Wake;
         world.Reloaded += WakeAll;
         world.AmbientChanged += OnAmbientChanged;
@@ -241,6 +244,14 @@ public sealed class GasSim
         bool openX = !IsFullSolid(chunkX, ix) && (chunkX == null || chunkX.FaceX[ix] == MaterialTable.Air);
         bool openY = !IsFullSolid(chunkY, iy) && (chunkY == null || chunkY.FaceY[iy] == MaterialTable.Air);
         bool openZ = !IsFullSolid(chunkZ, iz) && (chunkZ == null || chunkZ.FaceZ[iz] == MaterialTable.Air);
+        // Doors and windows on those faces: shut ones let through a share of the flow, or none.
+        int passX = 256, passY = 256, passZ = 256;
+        if (_world.Blockers is { } blockers)
+        {
+            if (openX) openX = (passX = blockers.FaceGasPassage(nx, Axis.X)) != 0;
+            if (openY) openY = (passY = blockers.FaceGasPassage(ny, Axis.Y)) != 0;
+            if (openZ) openZ = (passZ = blockers.FaceGasPassage(nz, Axis.Z)) != 0;
+        }
         // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
         bool room = chunk.FillAmt[i] != 255;
         bool roomX = chunkX == null || chunkX.FillAmt[ix] != 255;
@@ -252,9 +263,9 @@ public sealed class GasSim
             int own = chunk.GasFor(gas)?.Amt[i] ?? 0;
             int start = own;
             if (outside) own = 0;
-            if (openX) Exchange(nx, chunkX, ix, gas, 0, room, roomX, ref own);
-            if (openZ) Exchange(nz, chunkZ, iz, gas, 0, room, roomZ, ref own);
-            if (openY) Exchange(ny, chunkY, iy, gas, Math.Clamp((int)def.Buoyancy, -120, 120), room, roomY, ref own);
+            if (openX) Exchange(nx, chunkX, ix, gas, 0, room, roomX, passX, ref own);
+            if (openZ) Exchange(nz, chunkZ, iz, gas, 0, room, roomZ, passZ, ref own);
+            if (openY) Exchange(ny, chunkY, iy, gas, Math.Clamp((int)def.Buoyancy, -120, 120), room, roomY, passY, ref own);
 
             bool pending = false;
             if (outside)
@@ -286,7 +297,7 @@ public sealed class GasSim
     /// the pair is at rest when upper × (128 − b) = lower × (128 + b); b = 0 is plain levelling.
     /// A move never overshoots that balance, so the gas comes to rest instead of sloshing.
     /// </summary>
-    private void Exchange(Int3 n, Chunk? chunk, int i, ushort gas, int buoyancy, bool room, bool roomN, ref int own)
+    private void Exchange(Int3 n, Chunk? chunk, int i, ushort gas, int buoyancy, bool room, bool roomN, int passage, ref int own)
     {
         int other = chunk?.GasFor(gas)?.Amt[i] ?? 0;
         if (own == 0 && other == 0) return;
@@ -295,6 +306,7 @@ public sealed class GasSim
         if (imbalance is > -RestImbalance and < RestImbalance) return;
 
         int moved = Math.Max(1, (int)((long)Math.Abs(imbalance) * SpreadRate >> 16));
+        if (passage != 256) moved = Math.Max(1, moved * passage >> 8); // squeezing past a shut door
         if (imbalance > 0)
         {
             if (!roomN) return;
