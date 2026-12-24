@@ -143,6 +143,9 @@ public sealed partial class World
         _loadingState = prepared;
     }
 
+    /// <summary>From the moment a load empties the world until all of the file is in place: no other file may be loaded meanwhile.</summary>
+    internal bool BeingLoaded { get; set; }
+
     /// <summary>
     /// For a <see cref="Reloaded"/> handler: does the file being put in place hold a block for
     /// this key? An owner that has events to raise can then leave its reset to the block.
