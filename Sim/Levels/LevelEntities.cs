@@ -84,6 +84,7 @@ public static class LevelEntities
 
         // A doorway cut for an entity that is then refused is closed again.
         var cut = new List<(FaceRef Face, ushort Was)>();
+        int firstNew = store.NextId;
         Entity? entity = null;
         var made = new List<Entity>();
         try
@@ -147,8 +148,9 @@ public static class LevelEntities
         }
         catch
         {
-            foreach (var m in made) store.Remove(m);
-            if (entity != null) store.Remove(entity);
+            // Whatever was made on the way goes, also what a listener that then failed had already been told of.
+            for (int id = store.NextId - 1; id >= firstNew; id--)
+                if (store.Get(id) is { } left) store.Remove(left);
             foreach (var (face, was) in cut) world.SetFace(face.Cell, face.Axis, was);
             throw;
         }
