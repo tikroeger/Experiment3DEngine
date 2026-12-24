@@ -261,7 +261,7 @@ public sealed class SnowDayGame
 
     // ---- the neighbours ----
 
-    /// <summary>On working days, neighbours who got no promise by then dig themselves out.</summary>
+    /// <summary>On working days, neighbours who got no promise by then dig themselves out, or stay in if there is a blizzard.</summary>
     public const int GiveUpWaitingAt = 7 * 60 + 20;
     /// <summary>Neighbours take their time: a small shovel, and a long breath between scoops.</summary>
     private const int NeighbourShovel = 45;
@@ -300,6 +300,8 @@ public sealed class SnowDayGame
                 Behaviours =
                 [
                     new Greet { Who = Dad, Today = () => Day, Say = () => Speak(n.Name, Greeting(n.Name)) },
+                    // Snow falls faster than they dig: outdoors a blizzard would bury them.
+                    new TakeShelter { Place = n.Shelter, Needed = () => Weather == Weather.Blizzard },
                     // Nobody digs where Dad has been asked to, or has promised to.
                     new ClearCells
                     {
@@ -317,13 +319,14 @@ public sealed class SnowDayGame
     {
         { State: JobState.Offered } => "Good morning! Could you dig me out?",
         { State: JobState.Accepted } => "How kind of you to help!",
-        _ => Board.BearsGrudge(name, Day) ? "Hmph. You promised." : "Good morning!",
+        _ => Board.BearsGrudge(name, Day) ? "Hmph. You promised."
+            : Weather == Weather.Blizzard ? "What a storm! Take care out there." : "Good morning!",
     };
 
     private void StopWaiting()
     {
         foreach (var n in _neighbours)
-            if (JobOf(n.Name) is { } job && Board.Withdraw(job)) Speak(n.Name, "Never mind, I will do it myself.");
+            if (JobOf(n.Name) is { } job && Board.Withdraw(job)) Speak(n.Name, Weather == Weather.Blizzard ? "Never mind, I am staying in today." : "Never mind, I will do it myself.");
     }
 
     private void WakeNeighbours()
