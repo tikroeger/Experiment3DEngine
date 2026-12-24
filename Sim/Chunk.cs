@@ -1,5 +1,7 @@
 namespace Sim;
 
+public enum Axis : byte { X, Y, Z }
+
 public enum CellShape : byte
 {
     Full = 0,
@@ -23,6 +25,14 @@ public sealed class Chunk
     public readonly ushort[] FillMat = new ushort[Volume];
     /// <summary>How full the cell is with <see cref="FillMat"/>, 0–255.</summary>
     public readonly byte[] FillAmt = new byte[Volume];
+    /// <summary>Thin wall on the cell's low-X face (the plane x = cell.X); material id, 0 = none.</summary>
+    public readonly ushort[] FaceX = new ushort[Volume];
+    /// <summary>Thin floor on the cell's bottom face (the plane y = cell.Y).</summary>
+    public readonly ushort[] FaceY = new ushort[Volume];
+    /// <summary>Thin wall on the cell's low-Z face (the plane z = cell.Z).</summary>
+    public readonly ushort[] FaceZ = new ushort[Volume];
+
+    public ushort[] Faces(Axis axis) => axis switch { Axis.X => FaceX, Axis.Y => FaceY, _ => FaceZ };
 
     public static int Index(int lx, int ly, int lz) => lx | (lz << Bits) | (ly << (2 * Bits));
 }

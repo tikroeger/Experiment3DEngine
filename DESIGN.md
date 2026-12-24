@@ -1,6 +1,6 @@
 # Experiment3DEngine — design draft
 
-Status: draft 1, 2026-12-24. Nothing here is final; open questions are collected in the last section.
+Status: draft 2, 2026-12-24. Decisions taken so far are listed in section 16, remaining questions in section 17.
 
 ## 1. Purpose
 
@@ -24,7 +24,7 @@ The candidate games:
 
 ### Non-goals
 
-- Large open worlds. Target is building scale: roughly 128 × 128 × 32 cells.
+- Large open worlds. Target is building scale: up to 128 × 128 × 32 cells, large enough for a plant hall full of big machines.
 - Full structural physics (collapse, rigid-body debris).
 - Multiplayer.
 - Photorealism.
@@ -76,13 +76,16 @@ The Sim runs at a fixed tick; Godot renders at display rate and interpolates bet
 | Layer | Content | Notes |
 |---|---|---|
 | Solid | material id and shape | the structure: walls, floors, ground |
+| Faces | material id per low X, Y and Z face | thin walls and thin floors between cells |
 | Fill | material id and amount 0–255 | snow, sand, water; a cell can be partly full |
 | Gas | concentration per gas type | smoke, steam, poison; later milestone |
 | Temperature | degrees | drives melting, freezing, steam; later milestone |
 
 - **Shapes** of a solid: full block, half-height slab, ramp, stair. Slabs give half-metre steps.
 - **Partial fill** covers "half-covered in snow" without needing non-cubic cells. A cell holding a slab can still hold fill above the slab.
-- **Face features** — doors, windows, railings, thin walls — attach to a face of a cell rather than occupying it. This keeps interiors from needing metre-thick walls. They are entities (see section 7) that register on a face.
+- **Thin walls and floors** sit on the faces between cells rather than filling a cell. A wall is drawn about a quarter of a metre thick with posts at corners, so it looks solid without costing floor space. Each cell stores the faces on its low X, low Y and low Z side, so every face has exactly one owner.
+- A window is a wall with the face missing at chest height; a doorway is a gap two cells high. Doors, glass and railings will be entities attached to a face (see section 7).
+- Blocks remain for ground, rock, stairs and anything genuinely massive.
 
 ### Materials
 
@@ -144,6 +147,7 @@ One model serves both modes: **every action costs time units.**
 
 - In real-time mode the clock runs continuously and actions take their duration.
 - In turn-based mode the clock advances only as the active character spends time units; everyone else, and the material simulation, advance by the same amount.
+- The player controls a party. In real time an order goes to the whole selected group, and each member takes its own spot around the destination. In turn-based mode each member acts individually.
 - A trigger (being spotted, a ritual starting) switches modes. Movement, AI and simulation code are the same in both.
 
 This also gives pause and fast-forward for free, which the builder games want.
@@ -172,10 +176,11 @@ Behaviour starts as state machines per creature type (patrol, investigate, chase
 ## 11. Rendering and camera
 
 - Each chunk becomes one mesh, rebuilt when the chunk changes. Hidden faces between solid cells are skipped.
-- Orthographic isometric camera: pan, zoom, rotate in 90° steps.
-- **Floor cutaway:** everything above a chosen level is hidden, and walls sliced by the cut get a visible cap. By default the cut follows the active character's floor.
-- Blocks first, then a proper look per game: modular wall, floor and prop meshes selected by material and neighbours, replacing plain cubes.
-- Fill surfaces (snow, water) get smoothed tops and their own shaders later; flat-topped boxes are enough to start.
+- **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
+- Orthographic camera that orbits freely: pan, zoom, turn and tilt.
+- **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
+- Fill surfaces (snow, sand, water) are drawn as one sloped surface: each corner is the average of the columns meeting there, so neighbouring cells blend instead of stepping.
+- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, smooth shading, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
 
 ## 12. Assets
@@ -210,19 +215,29 @@ Individual games would later be their own folders next to `Game/`, each dependin
 
 Each milestone ends in something that runs.
 
-1. **World sandbox** — chunked grid, mesher, isometric camera with cutaway, click-to-edit, save and load.
-2. **Character** — click-to-move with pathfinding across floors, stairs and ramps; cutaway follows the character.
-3. **Materials** — granular and liquid simulation; then gas and temperature.
+1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
+2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
+3. **Materials** — next. Granular and liquid simulation; then gas and temperature.
 4. **Game B prototype** — snowfall, shovelling, energy and money. First real test of whether the foundation is pleasant to build on.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
-6. **Building and networks** — placing machines and face features, pipe graph. Enables D and E.
+6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E.
 
-## 16. Open questions
+## 16. Decisions
 
-1. **First test game.** I propose B (snow). It is the smallest and exercises the core. Alternative: go straight to the idea you care most about.
-2. **Wall thickness.** Full-block walls only at first, or thin face walls from the start? Thin walls make better interiors (A, C, E) but complicate meshing, navigation and line of sight. I propose blocks first, thin walls at milestone 6.
-3. **Cell size.** 1 m cubes with slabs for half steps, as written. A 0.5 m grid would give finer snow and pipes at 8 times the cell count.
-4. **Camera.** Fixed isometric with 90° rotation, as written, or free rotation?
-5. **Look.** Stylised low-poly is assumed. Should the block look stay visible (charming for B), or be fully hidden behind modular meshes (better for horror in A, C, E)?
-6. **Scale of game D.** How large is a plant: one hall of about 40 × 40 × 10 cells, or several connected halls? This sets the performance target for gas, temperature and networks.
-7. **Characters at once.** A single avatar, or a party that can be split up (C suggests a party)? Affects camera, cutaway and turn order.
+Taken on 2026-12-24:
+
+- **Engine:** Godot 4.8 with C#.
+- **Party:** more than one character. Click to move; as a group in real time, individually in turn-based mode.
+- **Camera:** free orbit, not fixed 90° steps.
+- **First game:** B, snow shovelling.
+- **Cell size:** 1 m. Coarseness is solved visually by blending neighbouring cells, not by a finer grid.
+- **Walls:** thin, on cell faces, drawn thick. They do not occupy a cell.
+- **Look:** the block structure should disappear as far as possible; one look per game on top of that.
+- **Scale:** up to 128 × 128 × 32 cells.
+- **Working mode:** the foundation is built by AI; the human directs and playtests. No investment in hand-authoring tools beyond the debug editor.
+
+## 17. Open questions
+
+1. **Occluding walls.** When the party is indoors, the walls nearest the camera hide it. Options: fade those walls, drop them to knee height, or leave it to camera rotation. I propose dropping them to knee height for the leader's storey.
+2. **Characters blocking each other.** At present party members walk through one another and only their destinations are distinct. Real-time games usually allow this for allies; turn-based play will need one character per cell.
+3. **Level content.** With no hand-authoring, levels come from generators or from descriptions turned into data. Which should game B use: a fixed handcrafted-by-script street, or a generated one that differs per playthrough?

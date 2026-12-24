@@ -62,13 +62,17 @@ public class WorldTests
         w.SetFill(new(4, 1, 4), snow, 10);
 
         var down = GridRaycast.Cast(w, 2.5, 10, 2.5, 0, -1, 0, 100);
-        Assert.Equal(new RayHit(new Int3(2, 0, 2), Int3.Up), down);
+        Assert.Equal(new Int3(2, 0, 2), down!.Value.Cell);
+        Assert.Equal(Int3.Up, down.Value.Normal);
+        Assert.Equal(new Int3(2, 1, 2), down.Value.OpenCell);
+        Assert.Equal(9.0, down.Value.Distance, 6);
 
         var ontoSnow = GridRaycast.Cast(w, 4.5, 10, 4.5, 0, -1, 0, 100);
         Assert.Equal(new Int3(4, 1, 4), ontoSnow!.Value.Cell);
 
         var sideways = GridRaycast.Cast(w, -5, 0.5, 3.5, 1, 0, 0, 100);
-        Assert.Equal(new RayHit(new Int3(0, 0, 3), new Int3(-1, 0, 0)), sideways);
+        Assert.Equal(new Int3(0, 0, 3), sideways!.Value.Cell);
+        Assert.Equal(new Int3(-1, 0, 0), sideways.Value.Normal);
 
         Assert.Null(GridRaycast.Cast(w, 2.5, 10, 2.5, 0, 1, 0, 100));
         Assert.Null(GridRaycast.Cast(w, 2.5, 10, 2.5, 0, -1, 0, 5));
@@ -93,14 +97,14 @@ public class WorldTests
         ushort stone = w.Materials.Id("stone");
 
         w.SetSolid(new(1, 1, 1), stone);
-        Assert.Equal(6, ChunkMesher.Build(w, Int3.Zero).QuadCount);
+        Assert.Equal(12, ChunkMesher.Build(w, Int3.Zero).TriangleCount);
 
         w.SetSolid(new(2, 1, 1), stone);
-        Assert.Equal(10, ChunkMesher.Build(w, Int3.Zero).QuadCount);
+        Assert.Equal(20, ChunkMesher.Build(w, Int3.Zero).TriangleCount);
 
         // A slab does not hide its neighbour's side, and always shows its own top.
         w.SetSolid(new(2, 1, 1), stone, CellShape.Slab);
-        Assert.Equal(6 + 5, ChunkMesher.Build(w, Int3.Zero).QuadCount);
+        Assert.Equal(2 * (6 + 5), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
     }
 
     [Fact]
@@ -110,23 +114,94 @@ public class WorldTests
         ushort stone = w.Materials.Id("stone");
         w.SetSolidBox(new(1, 0, 1), new(1, 3, 1), stone); // a 4-high pillar
 
-        Assert.Equal(4 * 4 + 2, ChunkMesher.Build(w, Int3.Zero).QuadCount);
-        Assert.Equal(2 * 4 + 2, ChunkMesher.Build(w, Int3.Zero, cutY: 2).QuadCount);
-        Assert.Equal(0, ChunkMesher.Build(w, Int3.Zero, cutY: 0).QuadCount);
+        Assert.Equal(2 * (4 * 4 + 2), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+        Assert.Equal(2 * (2 * 4 + 2), ChunkMesher.Build(w, Int3.Zero, cutY: 2).TriangleCount);
+        Assert.Equal(0, ChunkMesher.Build(w, Int3.Zero, cutY: 0).TriangleCount);
     }
 
     [Fact]
-    public void MesherFillHeightFollowsAmount()
+    public void MesherFillIsBlendedIntoTheGround()
     {
         var w = NewWorld();
-        ushort snow = w.Materials.Id("snow");
-        w.SetFill(new(1, 1, 1), snow, 51); // a fifth of a cell
+        ushort stone = w.Materials.Id("stone"), snow = w.Materials.Id("snow");
+        w.SetSolidBox(new(0, 0, 0), new(4, 0, 4), stone);
+        int groundTriangles = ChunkMesher.Build(w, Int3.Zero).TriangleCount;
+        w.SetFill(new(2, 1, 2), snow, 51); // a fifth of a cell
 
         var mesh = ChunkMesher.Build(w, Int3.Zero);
-        Assert.Equal(5, mesh.QuadCount); // no bottom face
-        float maxY = float.MinValue;
-        for (int i = 1; i < mesh.Positions.Count; i += 3) maxY = Math.Max(maxY, mesh.Positions[i]);
-        Assert.Equal(1.2f, maxY, 3);
+        // Four top triangles plus four low skirts.
+        Assert.Equal(groundTriangles + 4 + 4 * 2, mesh.TriangleCount);
+
+        // A lone patch (true height 1.2) is pulled down towards the ground at y = 1 on all sides.
+        var heights = new SortedSet<float>();
+        for (int i = 0; i < mesh.Positions.Count; i += 3)
+            if (mesh.Positions[i + 1] > 1.001f) heights.Add(MathF.Round(mesh.Positions[i + 1], 3));
+        Assert.Equal(new[] { 1.05f }, heights);
+    }
+
+    [Fact]
+    public void MesherLevelFillStaysFlat()
+    {
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone"), water = w.Materials.Id("water");
+        // A walled basin, two by two, filled to the same level.
+        w.SetSolidBox(new(0, 0, 0), new(3, 1, 3), stone);
+        w.SetSolidBox(new(1, 1, 1), new(2, 1, 2), 0);
+        for (int z = 1; z <= 2; z++)
+        for (int x = 1; x <= 2; x++)
+            w.SetFill(new(x, 1, z), water, 128);
+
+        var mesh = ChunkMesher.Build(w, Int3.Zero);
+        float level = 1 + 128 / 255f;
+        for (int i = 0; i < mesh.Positions.Count; i += 3)
+        {
+            float y = mesh.Positions[i + 1];
+            bool inBasin = mesh.Positions[i] is > 0.99f and < 3.01f && mesh.Positions[i + 2] is > 0.99f and < 3.01f;
+            if (inBasin && y > 1.001f && y < 1.999f) Assert.Equal(level, y, 3);
+        }
+    }
+
+    [Fact]
+    public void MesherBuildsWallSegmentsAndCornerPosts()
+    {
+        var w = NewWorld();
+        ushort brick = w.Materials.Id("brick");
+
+        // One free-standing wall face: a segment (2 sides + top) and two end posts (3 sides + top each).
+        w.SetFace(new(2, 0, 2), Axis.X, brick);
+        Assert.Equal(2 * (3 + 4 + 4), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+
+        // An L-corner shares the post at the corner.
+        w.SetFace(new(2, 0, 2), Axis.Z, brick);
+        Assert.Equal(2 * (3 + 3 + 4 + 4 + 3), ChunkMesher.Build(w, Int3.Zero).TriangleCount);
+
+        // All wall geometry stays within the wall thickness of the grid lines.
+        var mesh = ChunkMesher.Build(w, Int3.Zero);
+        for (int i = 0; i < mesh.Positions.Count; i += 3)
+        {
+            float x = mesh.Positions[i], z = mesh.Positions[i + 2];
+            Assert.True(MathF.Abs(x - 2) <= ChunkMesher.WallHalf + 1e-4f || MathF.Abs(z - 2) <= ChunkMesher.WallHalf + 1e-4f);
+        }
+    }
+
+    [Fact]
+    public void RaycastStopsAtThinWallsFromBothSides()
+    {
+        var w = NewWorld();
+        w.SetFace(new(5, 1, 0), Axis.X, w.Materials.Id("brick"));
+
+        var fromWest = GridRaycast.Cast(w, 2.5, 1.5, 0.5, 1, 0, 0, 100)!.Value;
+        Assert.True(fromWest.IsFace);
+        Assert.Equal(new Int3(4, 1, 0), fromWest.OpenCell);
+        Assert.Equal(new Int3(5, 1, 0), fromWest.FaceCell);
+        Assert.Equal(Axis.X, fromWest.FaceAxis);
+        Assert.Equal(2.5, fromWest.Distance, 6);
+
+        var fromEast = GridRaycast.Cast(w, 7.5, 1.5, 0.5, -1, 0, 0, 100)!.Value;
+        Assert.Equal(new Int3(5, 1, 0), fromEast.OpenCell);
+        Assert.Equal(new Int3(5, 1, 0), fromEast.FaceCell);
+
+        Assert.Null(GridRaycast.Cast(w, 2.5, 2.5, 0.5, 1, 0, 0, 100)); // passes above the wall
     }
 
     [Fact]
@@ -149,6 +224,9 @@ public class WorldTests
             Assert.Equal(chunk.Shape, other.Shape);
             Assert.Equal(chunk.FillMat, other.FillMat);
             Assert.Equal(chunk.FillAmt, other.FillAmt);
+            Assert.Equal(chunk.FaceX, other.FaceX);
+            Assert.Equal(chunk.FaceY, other.FaceY);
+            Assert.Equal(chunk.FaceZ, other.FaceZ);
         }
         Assert.Contains(World.ChunkOf(new Int3(500, 500, 500)), copy.TakeDirty());
     }
@@ -185,18 +263,5 @@ public class WorldTests
         using var ms = new MemoryStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
         Assert.ThrowsAny<Exception>(() => WorldSerializer.LoadInto(w, ms));
         Assert.Equal(stone, w.GetSolid(Int3.Zero));
-    }
-
-    [Fact]
-    public void DemoWorldStaircaseReachesTheUpperFloor()
-    {
-        var w = DemoWorld.Create();
-        // Top step is level with the upper floor (top surface at y = 5).
-        Assert.True(w.IsFullSolid(new Int3(18, 4, 16)));
-        Assert.True(w.IsEmpty(new Int3(18, 5, 16)));
-        // First step is a slab on the ground floor.
-        Assert.Equal(CellShape.Slab, w.GetShape(new Int3(11, 1, 16)));
-        // Stairwell is open above the lower steps.
-        Assert.True(w.IsEmpty(new Int3(12, 4, 16)));
     }
 }

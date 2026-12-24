@@ -11,7 +11,7 @@ namespace Sim;
 public static class WorldSerializer
 {
     private const uint Magic = 0x57443345; // "E3DW"
-    private const int Version = 1;
+    private const int Version = 2; // 2 adds the thin face layers
 
     public static void Save(World world, Stream output)
     {
@@ -32,6 +32,9 @@ public static class WorldSerializer
             w.Write(chunk.Shape);
             w.Write(MemoryMarshal.AsBytes(chunk.FillMat.AsSpan()));
             w.Write(chunk.FillAmt);
+            w.Write(MemoryMarshal.AsBytes(chunk.FaceX.AsSpan()));
+            w.Write(MemoryMarshal.AsBytes(chunk.FaceY.AsSpan()));
+            w.Write(MemoryMarshal.AsBytes(chunk.FaceZ.AsSpan()));
         }
     }
 
@@ -43,7 +46,7 @@ public static class WorldSerializer
 
         if (r.ReadUInt32() != Magic) throw new InvalidDataException("Not a world file");
         int version = r.ReadInt32();
-        if (version != Version) throw new InvalidDataException($"Unsupported world file version {version}");
+        if (version is < 1 or > Version) throw new InvalidDataException($"Unsupported world file version {version}");
 
         int matCount = r.ReadInt32();
         var remap = new ushort[matCount];
@@ -65,10 +68,19 @@ public static class WorldSerializer
             ReadExactly(r, chunk.Shape);
             ReadExactly(r, MemoryMarshal.AsBytes(chunk.FillMat.AsSpan()));
             ReadExactly(r, chunk.FillAmt);
+            if (version >= 2)
+            {
+                ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceX.AsSpan()));
+                ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceY.AsSpan()));
+                ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceZ.AsSpan()));
+            }
             for (int i = 0; i < Chunk.Volume; i++)
             {
                 chunk.Solid[i] = Remap(remap, chunk.Solid[i]);
                 chunk.FillMat[i] = Remap(remap, chunk.FillMat[i]);
+                chunk.FaceX[i] = Remap(remap, chunk.FaceX[i]);
+                chunk.FaceY[i] = Remap(remap, chunk.FaceY[i]);
+                chunk.FaceZ[i] = Remap(remap, chunk.FaceZ[i]);
             }
             loaded.Add((cc, chunk));
         }
@@ -81,6 +93,9 @@ public static class WorldSerializer
             chunk.Shape.CopyTo(target.Shape, 0);
             chunk.FillMat.CopyTo(target.FillMat, 0);
             chunk.FillAmt.CopyTo(target.FillAmt, 0);
+            chunk.FaceX.CopyTo(target.FaceX, 0);
+            chunk.FaceY.CopyTo(target.FaceY, 0);
+            chunk.FaceZ.CopyTo(target.FaceZ, 0);
             world.MarkChunkDirty(cc);
         }
     }

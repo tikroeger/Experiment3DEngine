@@ -44,6 +44,18 @@ public sealed class World
         return c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full;
     }
 
+    /// <summary>Material of the thin wall or floor on the low face of a cell along <paramref name="axis"/>; 0 = none.</summary>
+    public ushort GetFace(Int3 p, Axis axis) =>
+        _chunks.TryGetValue(ChunkOf(p), out var c) ? c.Faces(axis)[LocalIndex(p)] : MaterialTable.Air;
+
+    /// <summary>True if a thin wall separates two horizontally adjacent cells (same Y, one step in X or Z).</summary>
+    public bool WallBetween(Int3 a, Int3 b)
+    {
+        if (b.X != a.X) return GetFace(b.X > a.X ? b : a, Axis.X) != MaterialTable.Air;
+        return GetFace(b.Z > a.Z ? b : a, Axis.Z) != MaterialTable.Air;
+    }
+
+    /// <summary>True if the cell holds neither structure nor fill. Thin faces do not count.</summary>
     public bool IsEmpty(Int3 p) => GetSolid(p) == MaterialTable.Air && GetFill(p).Amt == 0;
 
     // ---- edits ----
@@ -79,6 +91,23 @@ public sealed class World
         MarkDirty(p);
     }
 
+    /// <summary>Sets or removes (material 0) the thin wall or floor on a cell's low face.</summary>
+    public void SetFace(Int3 p, Axis axis, ushort mat)
+    {
+        GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)] = mat;
+        MarkDirty(p);
+        // A wall's far-end corner post is meshed by the next cell along the wall,
+        // so that cell's chunk has to exist and be rebuilt too.
+        if (axis == Axis.X) Touch(new Int3(p.X, p.Y, p.Z + 1));
+        else if (axis == Axis.Z) Touch(new Int3(p.X + 1, p.Y, p.Z));
+    }
+
+    private void Touch(Int3 p)
+    {
+        GetOrCreateChunk(ChunkOf(p));
+        MarkDirty(p);
+    }
+
     /// <summary>Fills an inclusive box with a full solid (or clears it with material 0).</summary>
     public void SetSolidBox(Int3 min, Int3 max, ushort mat)
     {
@@ -107,19 +136,21 @@ public sealed class World
     {
         var cc = ChunkOf(p);
         _dirty.Add(cc);
-        // A cell on a chunk border also changes which faces the neighbouring chunk shows.
+        // A cell on a chunk border also changes the mesh of the neighbouring chunks
+        // (hidden faces, smoothed fill corners), including diagonal ones.
         int lx = p.X & Chunk.Mask, ly = p.Y & Chunk.Mask, lz = p.Z & Chunk.Mask;
-        if (lx == 0) MarkIfExists(new Int3(cc.X - 1, cc.Y, cc.Z));
-        if (lx == Chunk.Mask) MarkIfExists(new Int3(cc.X + 1, cc.Y, cc.Z));
-        if (ly == 0) MarkIfExists(new Int3(cc.X, cc.Y - 1, cc.Z));
-        if (ly == Chunk.Mask) MarkIfExists(new Int3(cc.X, cc.Y + 1, cc.Z));
-        if (lz == 0) MarkIfExists(new Int3(cc.X, cc.Y, cc.Z - 1));
-        if (lz == Chunk.Mask) MarkIfExists(new Int3(cc.X, cc.Y, cc.Z + 1));
-    }
+        if (lx is > 0 and < Chunk.Mask && ly is > 0 and < Chunk.Mask && lz is > 0 and < Chunk.Mask) return;
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            if (dx == 0 && dy == 0 && dz == 0) continue;
+            if (!Touches(lx, dx) || !Touches(ly, dy) || !Touches(lz, dz)) continue;
+            var n = new Int3(cc.X + dx, cc.Y + dy, cc.Z + dz);
+            if (_chunks.ContainsKey(n)) _dirty.Add(n);
+        }
 
-    private void MarkIfExists(Int3 cc)
-    {
-        if (_chunks.ContainsKey(cc)) _dirty.Add(cc);
+        static bool Touches(int local, int d) => d == 0 || (d < 0 ? local == 0 : local == Chunk.Mask);
     }
 
     // ---- chunk access (used by save/load) ----

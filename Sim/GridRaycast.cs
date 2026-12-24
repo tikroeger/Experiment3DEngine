@@ -1,13 +1,26 @@
 namespace Sim;
 
-/// <param name="Cell">The first non-empty cell the ray entered.</param>
-/// <param name="Normal">The face it entered through (zero if the ray started inside the cell).</param>
-public readonly record struct RayHit(Int3 Cell, Int3 Normal);
+/// <summary>Result of a ray walk through the grid.</summary>
+/// <param name="Cell">
+/// For a cell hit: the first non-empty cell the ray entered.
+/// For a face hit: the open cell the ray was in when it ran into the thin wall or floor.
+/// </param>
+/// <param name="Normal">Direction pointing back out of the surface that was hit (zero if the ray started inside a cell).</param>
+/// <param name="Distance">Distance along the ray to the hit.</param>
+/// <param name="IsFace">True if a thin wall or floor was hit rather than a cell.</param>
+/// <param name="FaceCell">The cell that owns the face (only for face hits).</param>
+/// <param name="FaceAxis">Which face of <paramref name="FaceCell"/> (only for face hits).</param>
+public readonly record struct RayHit(Int3 Cell, Int3 Normal, double Distance, bool IsFace, Int3 FaceCell, Axis FaceAxis)
+{
+    /// <summary>The open cell in front of the surface that was hit.</summary>
+    public Int3 OpenCell => IsFace ? Cell : Cell + Normal;
+}
 
 public static class GridRaycast
 {
     /// <summary>
-    /// Walks the grid along a ray and returns the first cell holding a solid or any fill.
+    /// Walks the grid along a ray and returns the first thing in the way: a cell
+    /// holding a solid or any fill, or a thin wall or floor between two cells.
     /// Cells at or above <paramref name="cutY"/> are treated as empty (floor cutaway).
     /// </summary>
     public static RayHit? Cast(
@@ -31,26 +44,33 @@ public static class GridRaycast
         double tMaxZ = dz > 0 ? (z + 1 - oz) / dz : dz < 0 ? (z - oz) / dz : double.PositiveInfinity;
 
         var normal = Int3.Zero;
+        double t = 0;
         while (true)
         {
             var cell = new Int3(x, y, z);
-            if (y < cutY && !world.IsEmpty(cell)) return new RayHit(cell, normal);
+            if (y < cutY && !world.IsEmpty(cell)) return new RayHit(cell, normal, t, false, default, default);
 
+            Axis axis;
             if (tMaxX <= tMaxY && tMaxX <= tMaxZ)
             {
-                if (tMaxX > maxDist) return null;
-                x += stepX; tMaxX += tDeltaX; normal = new Int3(-stepX, 0, 0);
+                t = tMaxX; x += stepX; tMaxX += tDeltaX; normal = new Int3(-stepX, 0, 0); axis = Axis.X;
             }
             else if (tMaxY <= tMaxZ)
             {
-                if (tMaxY > maxDist) return null;
-                y += stepY; tMaxY += tDeltaY; normal = new Int3(0, -stepY, 0);
+                t = tMaxY; y += stepY; tMaxY += tDeltaY; normal = new Int3(0, -stepY, 0); axis = Axis.Y;
             }
             else
             {
-                if (tMaxZ > maxDist) return null;
-                z += stepZ; tMaxZ += tDeltaZ; normal = new Int3(0, 0, -stepZ);
+                t = tMaxZ; z += stepZ; tMaxZ += tDeltaZ; normal = new Int3(0, 0, -stepZ); axis = Axis.Z;
             }
+            if (t > maxDist) return null;
+
+            // The face just crossed belongs to whichever of the two cells has the higher coordinate.
+            var next = new Int3(x, y, z);
+            int step = axis == Axis.X ? stepX : axis == Axis.Y ? stepY : stepZ;
+            var owner = step > 0 ? next : cell;
+            if (owner.Y < cutY && world.GetFace(owner, axis) != MaterialTable.Air)
+                return new RayHit(cell, normal, t, true, owner, axis);
         }
     }
 }

@@ -1,0 +1,206 @@
+namespace Sim;
+
+/// <summary>
+/// Walkability and pathfinding, derived directly from the cells so that it is
+/// always in step with the world. A character is one cell wide and two tall
+/// and is identified by the cell its feet are in.
+/// </summary>
+public static class Nav
+{
+    /// <summary>Granular fill deeper than this cannot be waded through; it has to be cleared.</summary>
+    public const byte MaxWadeGranular = 200;
+    /// <summary>Liquid deeper than this cannot be waded through.</summary>
+    public const byte MaxWadeLiquid = 140;
+    /// <summary>Largest height difference that can be walked without a ladder.</summary>
+    public const float MaxStep = 0.5f;
+
+    private const float Sqrt2 = 1.41421356f;
+
+    private static readonly (int Dx, int Dz)[] Orthogonal = { (1, 0), (-1, 0), (0, 1), (0, -1) };
+    private static readonly (int Dx, int Dz)[] Diagonal = { (1, 1), (1, -1), (-1, 1), (-1, -1) };
+
+    private static bool HasFloorFace(World w, Int3 c) => w.GetFace(c, Axis.Y) != MaterialTable.Air;
+    private static bool IsSlab(World w, Int3 c) => w.GetSolid(c) != MaterialTable.Air && w.GetShape(c) == CellShape.Slab;
+
+    /// <summary>Nothing in the cell that a body cannot pass through.</summary>
+    private static bool BodyFits(World w, Int3 c) => w.GetSolid(c) == MaterialTable.Air && !HasFloorFace(w, c);
+
+    /// <summary>Can a character stand with its feet in this cell?</summary>
+    public static bool IsStandable(World w, Int3 c)
+    {
+        if (w.IsFullSolid(c)) return false;
+
+        var (fillMat, fillAmt) = w.GetFill(c);
+        if (fillAmt > 0)
+        {
+            bool liquid = w.Materials[fillMat].Kind == MaterialKind.Liquid;
+            if (fillAmt > (liquid ? MaxWadeLiquid : MaxWadeGranular)) return false;
+        }
+
+        var up1 = c + Int3.Up;
+        if (IsSlab(w, c))
+        {
+            // Standing half a metre up, so the body reaches into the third cell.
+            return BodyFits(w, up1) && BodyFits(w, up1 + Int3.Up);
+        }
+
+        var below = c + Int3.Down;
+        bool supported = w.IsFullSolid(below) || HasFloorFace(w, c);
+        if (!supported)
+        {
+            var (belowMat, belowAmt) = w.GetFill(below);
+            supported = belowAmt == 255 && w.Materials[belowMat].Kind == MaterialKind.Granular;
+        }
+        return supported && BodyFits(w, up1);
+    }
+
+    /// <summary>Height of the feet of a character standing in the cell.</summary>
+    public static float FeetHeight(World w, Int3 c) => c.Y + (IsSlab(w, c) ? 0.5f : 0f);
+
+    /// <summary>Can a character walk from one standable cell directly to a neighbouring one?</summary>
+    public static bool CanStep(World w, Int3 a, Int3 b)
+    {
+        int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+        if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0)) return false;
+        if (!IsStandable(w, a) || !IsStandable(w, b)) return false;
+        if (Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
+
+        if (dx != 0 && dz != 0)
+        {
+            // Diagonal: only on one level, and only if neither corner is cut.
+            if (dy != 0) return false;
+            var viaX = new Int3(a.X + dx, a.Y, a.Z);
+            var viaZ = new Int3(a.X, a.Y, a.Z + dz);
+            return CanStep(w, a, viaX) && CanStep(w, viaX, b) && CanStep(w, a, viaZ) && CanStep(w, viaZ, b);
+        }
+
+        // No thin wall in the way anywhere along the body.
+        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        for (int y = yLow; y <= yHigh; y++)
+            if (w.WallBetween(new Int3(a.X, y, a.Z), new Int3(b.X, y, b.Z))) return false;
+
+        // Changing level: the head must clear whatever is above the lower cell.
+        if (dy != 0)
+        {
+            var lower = dy > 0 ? a : b;
+            if (!BodyFits(w, new Int3(lower.X, yHigh, lower.Z))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Cost multiplier for walking into a cell: wading through fill is slow.</summary>
+    public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
+
+    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result)
+    {
+        result.Clear();
+        foreach (var (dx, dz) in Orthogonal)
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
+            if (CanStep(w, a, b)) result.Add((b, MoveCost(w, b)));
+        }
+        foreach (var (dx, dz) in Diagonal)
+        {
+            var b = new Int3(a.X + dx, a.Y, a.Z + dz);
+            if (CanStep(w, a, b)) result.Add((b, Sqrt2 * MoveCost(w, b)));
+        }
+    }
+
+    /// <summary>
+    /// A* from start to goal. Returns the cells to walk through, including both ends,
+    /// or null if there is no route within the search budget.
+    /// </summary>
+    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000)
+    {
+        if (!IsStandable(w, start) || !IsStandable(w, goal)) return null;
+        if (start == goal) return new List<Int3> { start };
+
+        var open = new PriorityQueue<Int3, float>();
+        var cameFrom = new Dictionary<Int3, Int3>();
+        var best = new Dictionary<Int3, float> { [start] = 0 };
+        var neighbours = new List<(Int3, float)>(12);
+        open.Enqueue(start, Heuristic(start, goal));
+
+        int expanded = 0;
+        while (open.TryDequeue(out var current, out float priority))
+        {
+            if (current == goal)
+            {
+                var path = new List<Int3> { current };
+                while (cameFrom.TryGetValue(current, out var prev))
+                {
+                    current = prev;
+                    path.Add(current);
+                }
+                path.Reverse();
+                return path;
+            }
+
+            float g = best[current];
+            if (priority > g + Heuristic(current, goal) + 0.0001f) continue; // stale queue entry
+            if (++expanded > maxExpanded) return null;
+
+            Neighbours(w, current, neighbours);
+            foreach (var (next, cost) in neighbours)
+            {
+                float ng = g + cost;
+                if (best.TryGetValue(next, out float old) && old <= ng) continue;
+                best[next] = ng;
+                cameFrom[next] = current;
+                open.Enqueue(next, ng + Heuristic(next, goal));
+            }
+        }
+        return null;
+    }
+
+    private static float Heuristic(Int3 a, Int3 b)
+    {
+        int dx = Math.Abs(a.X - b.X), dz = Math.Abs(a.Z - b.Z), dy = Math.Abs(a.Y - b.Y);
+        return Math.Max(dx, dz) + (Sqrt2 - 1) * Math.Min(dx, dz) + dy * 0.5f;
+    }
+
+    /// <summary>
+    /// The standable cells closest to <paramref name="around"/> by walking distance,
+    /// nearest first, starting with the cell itself. Used to spread a group around a destination.
+    /// </summary>
+    public static List<Int3> NearbyStandable(World w, Int3 around, int count)
+    {
+        var result = new List<Int3>(count);
+        if (count <= 0 || !IsStandable(w, around)) return result;
+
+        var seen = new HashSet<Int3> { around };
+        var queue = new Queue<Int3>();
+        var neighbours = new List<(Int3, float)>(12);
+        queue.Enqueue(around);
+        while (queue.Count > 0 && result.Count < count)
+        {
+            var c = queue.Dequeue();
+            result.Add(c);
+            Neighbours(w, c, neighbours);
+            foreach (var (n, _) in neighbours)
+                if (seen.Add(n)) queue.Enqueue(n);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Finds a standable cell at or near a clicked cell: the cell itself, one level
+    /// up or down, then the surrounding cells out to <paramref name="radius"/>.
+    /// </summary>
+    public static Int3? SnapToStandable(World w, Int3 c, int radius = 2)
+    {
+        for (int r = 0; r <= radius; r++)
+        for (int dz = -r; dz <= r; dz++)
+        for (int dx = -r; dx <= r; dx++)
+        {
+            if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != r) continue;
+            foreach (int dy in stackalloc[] { 0, -1, 1 })
+            {
+                var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
+                if (IsStandable(w, n)) return n;
+            }
+        }
+        return null;
+    }
+}
