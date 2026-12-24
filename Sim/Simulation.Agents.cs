@@ -50,6 +50,7 @@ public sealed partial class Simulation
         var agent = new Agent { Id = checked(_nextAgentId++), Name = name };
         Place(agent, cell);
         _agents.Add(agent);
+        RefreshCarried(agent); // a file from before agents were saved may say what it holds
         using (World.As(null)) AgentSpawned?.Invoke(agent);
         return agent;
     }
@@ -130,6 +131,7 @@ public sealed partial class Simulation
         var job = DropOrders(agent);
         bool itsTurn = TakeFromRound(agent);
         _npcs?.AgentTakenOut(agent);
+        RefreshCarried(agent);
         int loads = World.LoadCount;
         TellFailed(agent, job, Reason.AgentAway);
         using var nobody = World.As(null);
@@ -156,6 +158,7 @@ public sealed partial class Simulation
             agent.Goal = agent.Cell;
             agent.FreeMove = true;
         }
+        RefreshCarried(agent);
         using (World.As(null)) AgentTakenOut?.Invoke(agent, false);
         return true;
     }

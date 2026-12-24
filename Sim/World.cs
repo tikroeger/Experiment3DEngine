@@ -47,6 +47,8 @@ public sealed partial class World
     /// </summary>
     internal event Action<Int3>? ChangedNow;
     public IReadOnlyDictionary<Int3, Chunk> Chunks => _chunks;
+    /// <summary><see cref="Chunks"/>, to go through without allocating.</summary>
+    internal Dictionary<Int3, Chunk> ChunksByPlace => _chunks;
 
     public static Int3 ChunkOf(Int3 p) => new(p.X >> Chunk.Bits, p.Y >> Chunk.Bits, p.Z >> Chunk.Bits);
 

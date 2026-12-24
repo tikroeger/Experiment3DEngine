@@ -36,7 +36,19 @@ public sealed class Agent
     private float _speed = 3.2f;
 
     /// <summary>The cell the agent currently counts as standing in.</summary>
-    public Int3 Cell { get; internal set; }
+    public Int3 Cell
+    {
+        get => _cell;
+        internal set
+        {
+            if (_cell == value) return;
+            _cell = value;
+            Lamps?.MoveTo(value); // so that what it carries lights the place it is in, whoever moved it
+        }
+    }
+    private Int3 _cell;
+    /// <summary>The lights in the simulation's map that go where the agent goes; null while it never carried one.</summary>
+    internal CarriedLamps? Lamps;
     public double X { get; internal set; }
     public double Y { get; internal set; }
     public double Z { get; internal set; }
@@ -153,6 +165,25 @@ public sealed class Agent
     public int Team { get; set; }
     /// <summary>How far the agent's footsteps carry, in metres of sound reach; 0 walks silently. Only heard where NPCs are enabled.</summary>
     public double FootstepLoudness { get; set; } = 5;
+
+    /// <summary>
+    /// How easily the agent is seen, as a factor on how noticeable it is to anybody: 1 as anybody,
+    /// 0.5 half as fast, 0 not at all. One part of <see cref="Simulation.VisibilityOf"/>; the
+    /// others are its gait and what it carries. The game's to set (a skill, a costume, a potion).
+    /// </summary>
+    public double Visibility { get => _visibility; set => _visibility = Factor(value, nameof(Visibility)); }
+    /// <summary>
+    /// How loud the agent is in all it does, as a factor on its footsteps and on what is made with
+    /// <see cref="Simulation.MakeNoise"/>: 1 as anybody, 0 not to be heard. One part of
+    /// <see cref="Simulation.LoudnessOf"/>, the other is what it carries. The game's to set (soft shoes, a limp).
+    /// </summary>
+    public double Loudness { get => _loudness; set => _loudness = Factor(value, nameof(Loudness)); }
+    private double _visibility = 1, _loudness = 1;
+
+    /// <summary>A factor that can be reckoned with, and saved: a number, not endless, not below 0.</summary>
+    internal static bool IsFactor(double value) => value >= 0 && double.IsFinite(value);
+    internal static double Factor(double value, string what) =>
+        IsFactor(value) ? value : throw new ArgumentOutOfRangeException(what, value, "Must be a finite number, not below 0");
 }
 
 /// <summary>One fill material falling from the sky.</summary>
@@ -189,6 +220,7 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         Fire = CreateFire();
+        GasFire = CreateGasFire();
         Ice = CreateIce();
         // A file fully says what state the world is in: what it does not hold starts afresh,
         // rather than carrying on from whatever was running before the load.

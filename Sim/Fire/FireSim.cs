@@ -117,9 +117,19 @@ public sealed partial class FireSim
             }
         };
         world.Reloaded += OnReloaded;
-        world.Loaded += () => _nearStale = true; // only now is every burning entity sure to be there
+        world.Loaded += () =>
+        {
+            _nearStale = true; // only now is every burning entity sure to be there
+            SyncLights(); // and gas that burns
+        };
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
+
+    /// <summary>Where the agent with an id is; null if there is none.</summary>
+    internal Func<int, Int3?>? BearerCell;
+
+    /// <summary>Told when something that shines as a lamp while it burns (<see cref="EntityDef.BurnsInHand"/>) has begun or ceased to burn.</summary>
+    internal Action<Entity>? LampChanged;
 
     /// <summary>Told of every cell in which a block or thin wall has burnt away.</summary>
     internal Action<Int3>? StructureGone;
@@ -219,7 +229,7 @@ public sealed partial class FireSim
     private static int Units(int celsius) => Math.Clamp(celsius, -10_000_000, 10_000_000) * World.TemperatureScale;
 
     private const int CellLimit = 1 << 20;
-    private static bool InRange(Int3 c) =>
+    internal static bool InRange(Int3 c) =>
         c.X is > -CellLimit and < CellLimit && c.Y is > -CellLimit and < CellLimit && c.Z is > -CellLimit and < CellLimit;
 
     /// <summary>What a target is right now; false if there is nothing there that can burn.</summary>
@@ -233,7 +243,11 @@ public sealed partial class FireSim
         {
             entity = _world.Entities.Get(t.EntityId);
             if (entity == null || entity.Removing || entity.Def.Burn is not { } own || entity.Def.FuelUnits <= 0) return false;
-            if (entity.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || !InRange(entity.Cell)) return false;
+            if (IsHeld(entity))
+            {
+                if (!entity.Def.BurnsInHand || BearerCell?.Invoke(entity.HolderId) is not { } at || !InRange(at)) return false;
+            }
+            else if (entity.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || !InRange(entity.Cell)) return false;
             burn = own;
             units = Math.Min(entity.Def.FuelUnits, MaxBurnt);
             return true;
@@ -261,9 +275,13 @@ public sealed partial class FireSim
         return true;
     }
 
+    private static bool IsHeld(Entity? entity) => entity is { Placement: EntityPlacement.Held };
+
+    /// <summary>Where it is: for what somebody carries, the cell the bearer stands in.</summary>
     private Int3 PlaceOf(FireTarget t, Entity? entity)
     {
         if (entity == null) return t.Cell;
+        if (IsHeld(entity)) return BearerCell?.Invoke(entity.HolderId) ?? entity.Cell;
         return entity.Placement == EntityPlacement.Face && entity.Side == FaceSide.Negative
             ? new FaceRef(entity.Cell, entity.Axis).Opposite : entity.Cell;
     }
@@ -274,7 +292,7 @@ public sealed partial class FireSim
     public bool IsBurning(FireTarget target) => FireAt(target) != null;
     public bool IsBurning(Entity entity) => FireAt(FireTarget.Of(entity)) != null;
 
-    /// <summary>Does anything burn in this cell: its block, fill, one of its six faces or an entity in it or on them?</summary>
+    /// <summary>Does anything burn in this cell: its block, fill, one of its six faces or an entity in it or on them? What somebody carries does not count.</summary>
     public bool IsBurning(Int3 cell)
     {
         if (_flames.Count == 0) return false;
@@ -345,16 +363,26 @@ public sealed partial class FireSim
     /// </summary>
     public HeatExposure ExposureAt(Int3 cell)
     {
+        var source = cell;
+        return new HeatExposure(_world.GetTemperature(cell), FlamesAt(cell, ref source));
+    }
+
+    private bool IsGuarded(FireTarget t) => Resolve(t, out var burn, out _, out _, out _) && burn.Guarded;
+
+    /// <summary>
+    /// The number of things that burn with an open flame in a cell or bordering on it, without what
+    /// is carried: a torch does not burn its bearer. If there are any, <paramref name="source"/> is where the first of them is.
+    /// </summary>
+    internal int FlamesAt(Int3 cell, ref Int3 source)
+    {
+        if (_flames.Count == 0 || !InRange(cell) || !IsNearFire(cell)) return 0;
         int flames = 0;
-        if (_flames.Count > 0)
-        {
-            var found = RentTargets();
-            Exposed(cell, found, neighbours: true);
-            foreach (var t in found)
-                if (FireAt(t) is { Choked: false }) flames++;
-            ReturnTargets(found);
-        }
-        return new HeatExposure(_world.GetTemperature(cell), flames);
+        var found = RentTargets();
+        Exposed(cell, found, neighbours: true);
+        foreach (var t in found)
+            if (FireAt(t) is { Choked: false } info && !IsGuarded(t) && flames++ == 0) source = info.Cell;
+        ReturnTargets(found);
+        return flames;
     }
 
     /// <summary>What an agent is exposed to: the hotter of the two cells its body is in, and the flames at either.</summary>
@@ -404,6 +432,7 @@ public sealed partial class FireSim
     private bool IsFireproof(FireTarget t, Entity? entity)
     {
         if (_fireproof.Count == 0) return false;
+        if (IsHeld(entity)) return IsFireproof(PlaceOf(t, entity));
         if (entity != null)
         {
             foreach (var c in _world.Entities.CellsOf(entity))
@@ -449,6 +478,16 @@ public sealed partial class FireSim
         return lit;
     }
 
+    /// <summary>
+    /// Holds a burning thing, such as the torch in somebody's hand, to something. False if that
+    /// does not burn, has no flame for lack of air, or the other thing cannot be lit (see
+    /// <see cref="Ignite(FireTarget)"/>). Who may reach what is the game's rule.
+    /// </summary>
+    public bool IgniteWith(Entity flame, FireTarget target) => FireAt(FireTarget.Of(flame)) is { Choked: false } && Ignite(target);
+
+    /// <summary>Holds a burning thing into a cell, as <see cref="Ignite(Int3)"/> does. Returns how many things caught fire.</summary>
+    public int IgniteWith(Entity flame, Int3 cell) => FireAt(FireTarget.Of(flame)) is { Choked: false } ? Ignite(cell) : 0;
+
     private enum Try { Lit, Never, NotNow }
 
     private Try TryIgnite(FireTarget t)
@@ -462,6 +501,7 @@ public sealed partial class FireSim
         _flames[t] = flame;
         CountNear(t, flame);
         FlamesChanged();
+        TellLamp(t);
         Announce(Tell.Ignited, Info(t, flame, units, flame.Cell));
         return Try.Lit;
     }
@@ -519,7 +559,10 @@ public sealed partial class FireSim
         // A thing that somebody has picked up is not there to burn, but it is as charred as before.
         bool kept = there || t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Removing: false };
         if (kept && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt);
-        if (there && why is FireEnd.Doused or FireEnd.Command)
+        bool held = there && IsHeld(entity);
+        // In the hand nothing around it is hot: put out by command, it may be lit again at once.
+        if (held && why == FireEnd.Doused) _damp[t] = DampSteps;
+        if (there && !held && why is FireEnd.Doused or FireEnd.Command)
         {
             _damp[t] = DampSteps;
             var air = Rent();
@@ -532,6 +575,12 @@ public sealed partial class FireSim
         if (t.Part == FirePart.Fill && f.Mat < _fuels.Length && _fuels[f.Mat] is { } fuel) LeaveAsh(info.Cell, fuel, f.Burnt);
         Announce(Tell.Extinguished, info, why);
         FlamesChanged();
+        TellLamp(t);
+    }
+
+    private void TellLamp(FireTarget t)
+    {
+        if (t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Def.ShinesAsItBurns: true } lamp) LampChanged?.Invoke(lamp);
     }
 
     // ---- the step ----
@@ -601,6 +650,12 @@ public sealed partial class FireSim
             return;
         }
 
+        bool held = IsHeld(entity);
+        if (held && Quenched(t, burn, entity)) // its bearer has waded into it
+        {
+            End(t, FireEnd.Doused);
+            return;
+        }
         f.Cell = PlaceOf(t, entity);
         var air = Rent();
         try
@@ -616,7 +671,7 @@ public sealed partial class FireSim
             air.RemoveRange(breathing, air.Count - breathing);
 
             f.Choked = breathing == 0;
-            bool cold = hottest < Units(burn.OutC);
+            bool cold = !held && hottest < Units(burn.OutC); // (in the hand it does not heat the air either)
             if (!f.Choked && !cold) f.Starved = 0;
             else if (f.Starved + 1 >= StarveSteps)
             {
@@ -634,11 +689,11 @@ public sealed partial class FireSim
             f.Burnt = Math.Min(f.Burnt + used, MaxBurnt);
             UnitsBurnt = Sum(UnitsBurnt, used);
             if (used > 0 && t.Part == FirePart.Fill) _world.SetFill(t.Cell, f.Mat, (byte)(units - used));
-            Heat(burn, air);
+            if (!held) Heat(burn, air);
             GiveOff(burn, used, air);
             if (used < left)
             {
-                if (f.Age % LookInterval == 0) LightNeighbours(t, f, entity, air);
+                if (f.Age % LookInterval == 0 && !held && !burn.Guarded) LightNeighbours(t, f, entity, air);
                 return;
             }
 
@@ -651,6 +706,7 @@ public sealed partial class FireSim
             LeaveAsh(f.Cell, burn, f.Burnt);
             Announce(Tell.BurntOut, Info(t, f, 0, f.Cell) with { Fuel = 0 }, clear: clear);
             FlamesChanged();
+            TellLamp(t);
         }
         finally { Return(air); }
     }
@@ -845,7 +901,13 @@ public sealed partial class FireSim
         if (t.Part == FirePart.Entity)
         {
             // Taken out of the world it has no cells. It stays counted where it was until it is put somewhere or goes out.
-            if (_world.Entities.Get(t.EntityId) is not { } entity || _world.Entities.CellsOf(entity) is not { Count: > 0 } cells) return;
+            if (_world.Entities.Get(t.EntityId) is not { } entity) return;
+            if (IsHeld(entity)) // it is looked at in every step, wherever it goes
+            {
+                ForgetNear(f);
+                return;
+            }
+            if (_world.Entities.CellsOf(entity) is not { Count: > 0 } cells) return;
             min = max = cells[0];
             foreach (var c in cells)
             {
@@ -903,6 +965,7 @@ public sealed partial class FireSim
         if (_flames.TryGetValue(t, out var f))
         {
             CountNear(t, f);
+            if (Resolve(t, out _, out _, out _, out _)) f.Cell = PlaceOf(t, e);
             // It may have been put into water, or into sand.
             if (Resolve(t, out var burn, out _, out _, out var entity) && Quenched(t, burn, entity)) _doused.Add(t);
             FlamesChanged();
