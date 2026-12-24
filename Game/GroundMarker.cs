@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 
 /// <summary>
@@ -12,6 +13,7 @@ public partial class GroundMarker : Node3D
     private const string PaintShader = """
         shader_type spatial;
         render_mode unshaded, fog_disabled, shadows_disabled, cull_front, depth_test_disabled, depth_draw_never;
+        stencil_mode read, compare_not_equal, 77; // KeepOffMark
 
         uniform sampler2D depth : hint_depth_texture, filter_nearest;
         uniform vec3 colour : source_color;
@@ -119,6 +121,40 @@ public partial class GroundMarker : Node3D
         marker.Animated = true;
         marker.ArrowHeight = arrowHeight;
         return marker;
+    }
+
+    /// <summary>What <see cref="KeepOff"/> leaves in the stencil buffer; the paint shader skips pixels that have it.</summary>
+    private const int KeepOffMark = 77;
+
+    /// <summary>
+    /// Keeps every ground marker off a model: furniture, a counter, a vehicle. Call it once when the model is complete.
+    /// It works for the opaque standard materials of the model, which it replaces with copies on this model only;
+    /// parts with a shader of their own are still painted.
+    /// </summary>
+    public static void KeepOff(Node model)
+    {
+        var copies = new Dictionary<Material, Material>();
+        void Visit(Node node)
+        {
+            if (node is MeshInstance3D { Mesh: { } mesh } part)
+                for (int i = 0; i < mesh.GetSurfaceCount(); i++)
+                {
+                    if (part.GetActiveMaterial(i) is not BaseMaterial3D { Transparency: BaseMaterial3D.TransparencyEnum.Disabled } material) continue;
+                    if (!copies.TryGetValue(material, out var copy))
+                    {
+                        var marked = (BaseMaterial3D)material.Duplicate();
+                        marked.StencilMode = BaseMaterial3D.StencilModeEnum.Custom;
+                        marked.StencilFlags = (int)BaseMaterial3D.StencilFlagsEnum.Write;
+                        marked.StencilCompare = BaseMaterial3D.StencilCompareEnum.Always;
+                        marked.StencilReference = KeepOffMark;
+                        copies[material] = copy = marked;
+                    }
+                    if (part.MaterialOverride != null) { part.MaterialOverride = copy; break; }
+                    part.SetSurfaceOverrideMaterial(i, copy);
+                }
+            foreach (var child in node.GetChildren()) Visit(child);
+        }
+        Visit(model);
     }
 
     /// <summary>May be changed at any time; the dark lines follow in a dark shade of it.</summary>

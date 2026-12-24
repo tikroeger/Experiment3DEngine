@@ -205,6 +205,7 @@ public class WorldTests
         ushort snow = w.Materials.Id("snow");
         foreach (int x in new[] { 16 + ChunkMesher.ReachSide, 16 + ChunkMesher.ReachSide - 1 })
         {
+            for (int y = 1; y <= 2; y++) w.SetFill(new(x, y, 4), snow, 255); // something to rest on: falling snow is not drawn
             var before = ChunkMesher.BuildFill(w, Int3.Zero);
             w.SetFill(new(x, 3, 4), snow, 200);
             var after = ChunkMesher.BuildFill(w, Int3.Zero);
