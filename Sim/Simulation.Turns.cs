@@ -498,9 +498,7 @@ public sealed partial class Simulation
             if (session != _session) return false;
             RunSystems(StepPhase.AfterAgents, MaterialInterval);
             if (session != _session) return false;
-            StepMaterials();
-            if (session != _session) return false;
-            RunSystems(StepPhase.AfterWorld, MaterialInterval);
+            StepWorld();
             if (session != _session) return false;
         }
         return true;
@@ -634,6 +632,7 @@ public sealed partial class Simulation
         why = Reason.Occupied;
         if (IsOccupied(goal, agent)) return null;
         why = Reason.Unreachable;
+        if (goal != start && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus)) return null; // or the whole level is searched
         var (_, routes, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
         if (reached == null) return null;
         why = Reason.NotEnoughPoints;
