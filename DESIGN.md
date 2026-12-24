@@ -354,3 +354,20 @@ Taken on 2026-12-24:
 2. **Characters blocking each other.** At present party members walk through one another and only their destinations are distinct. Real-time games usually allow this for allies; turn-based play will need one character per cell.
 3. **Level content.** Decided: fixed levels, written as scripts (`SnowDay/SnowLevel.cs`).
 4. **Game B balance.** Tuned with the bot: day 1 reaches the bus around 07:30; without upgrades most of days 4–7 are late, with them there is always at least 20 minutes to spare. The `SnowBalance` tests print and check the curve. Open point: how much slower a human is than the bot, to be found by playtesting.
+
+## 18. The order of a tick, and named zones
+
+**One tick** (`Simulation.Step`) always runs in this order, which replays depend on:
+
+1. The tick number advances.
+2. Systems in `BeforeAgents`.
+3. Agents, in the order they were added: movement, then work.
+4. NPCs.
+5. Systems in `AfterAgents`.
+6. On a world step only (every sixth tick of advancing time): weather, thaw, networks, materials, air; then systems in `AfterWorld`.
+
+A *system* is anything added with `Simulation.AddSystem(name, phase, order, run)`: a subsystem of the engine or a game's own rules. Within a phase systems run by ascending order number, and in the order they were added where numbers are equal. This is the one place to hook into the step; new subsystems do not add their own call to `Step`. Systems are not saved: whoever adds one adds it again when the simulation is created, in the same order.
+
+Each system is told the tick and whether **simulated time advances** in it. In real time it always does. In turn-based mode it does only while somebody acts, so a system that counts time counts only those ticks, and the time a player spends thinking changes nothing.
+
+**Zones** (`World.Zones`) are the named regions of a world: one or more boxes of cells, with tags and free extra data. The engine attaches no meaning to them; levels define them, and games, triggers and AI refer to them by name. `Zone` is the only type for named regions. Zones are level data and are not written into saves yet.
