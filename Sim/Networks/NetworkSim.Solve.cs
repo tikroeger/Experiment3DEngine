@@ -4,7 +4,8 @@ namespace Sim;
 //   1. open ends leak pipe content into the world,
 //   2. intakes take from the world into their buffers,
 //   3. every network with ports balances: producers and storage → pipes → consumers and storage,
-//   4. nodes run their cycles (input buffers → output buffers), and outlets emit into the world.
+//   4. nodes run their cycles (input buffers → output buffers) if they are warm enough, switch
+//      their heat sources on or off, and outlets emit into the world.
 // A node's buffers decouple it from its networks, so each network is solved on its own
 // and the outcome does not depend on the order of networks. A chain of machines
 // passes a change along at one machine per step.
@@ -35,6 +36,7 @@ public sealed partial class NetworkSim
     /// <summary>Advances every network and node by one step. Meant to run at the material cadence, 10 times a second.</summary>
     public void Step()
     {
+        if (_pendingState != null) LoadPendingState();
         Tick++;
         if (_segCount == 0 && _nodes.Count == 0) return;
         if (_orderDirty) RebuildOrder();
@@ -163,9 +165,16 @@ public sealed partial class NetworkSim
         {
             var ports = node.Ports;
             int cycles = 0;
+            node.TooCold = false;
             if (node.Enabled && node.HasCycle)
             {
                 cycles = node.Throttle;
+                if (node.Def.NeedsHeat is { } needed && cycles > 0
+                    && (_world == null || _world.GetTemperature(node.Cell + node.Def.HeatOffset) < needed))
+                {
+                    node.TooCold = true;
+                    cycles = 0;
+                }
                 for (int p = 0; p < ports.Length && cycles > 0; p++)
                 {
                     var port = ports[p];
@@ -184,6 +193,18 @@ public sealed partial class NetworkSim
                 }
             }
             node.LastCycles = cycles;
+            if (node.Heating || node.Def.HeatsTo != null)
+            {
+                int? heatsTo = node.Def.HeatsTo;
+                // Set again on every running step, so two nodes heating one cell do not undo each other.
+                if (cycles > 0 && Thermal != null && heatsTo is { } target)
+                {
+                    node.HeatCell = node.Cell + node.Def.HeatOffset;
+                    Thermal.SetSource(node.HeatCell, target);
+                    node.Heating = true;
+                }
+                else StopHeating(node);
+            }
 
             for (int p = 0; p < ports.Length; p++)
             {
@@ -247,7 +268,7 @@ public sealed partial class NetworkSim
         long lossWanted = need > 0 ? Tick * lossRate / 1000 - (Tick - 1) * lossRate / 1000 : 0;
 
         // Producers fill what is asked for, then the pipes, then storage.
-        long supplied = Math.Min(Math.Min(offered, limit), need + lossWanted + (volume - net.Content) + chargeRoom);
+        long supplied = Math.Max(0, Math.Min(Math.Min(offered, limit), need + lossWanted + (volume - net.Content) + chargeRoom));
         Allot(net.OutStart, net.StoStart, supplied);
         for (int i = net.OutStart; i < net.StoStart; i++)
         {

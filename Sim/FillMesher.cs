@@ -227,6 +227,10 @@ internal sealed class FillMesher
         }
         if (a.Y - oa.Y < 1e-5f && m.Y - om.Y < 1e-5f && b.Y - ob.Y < 1e-5f) return;
 
+        // Over the rounded edge of a block the face hangs down a little, so no gap shows under it.
+        float hang = 0f;
+        if (IsFullSolid(new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z)) && own.Base == MathF.Round(own.Base)) hang = ChunkMesher.Bevel;
+
         var deep = CutColour(mat);
         int previous = -1;
         for (int i = 0; i <= Steps; i++)
@@ -236,7 +240,9 @@ internal sealed class FillMesher
             float x = wa * a.X + wm * m.X + wb * b.X, z = wa * a.Z + wm * m.Z + wb * b.Z;
             float top = wa * a.Y + wm * m.Y + wb * b.Y;
             float low = other.Valid ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
-            low = Math.Min(top, Math.Max(low, own.Base));
+            // Not where the layer has thinned out to nothing: there the ground itself is in view.
+            float bottom = own.Base - hang * Math.Clamp((top - own.Base) / 0.05f, 0f, 1f);
+            low = Math.Min(top, Math.Max(low, bottom));
 
             // Outward normal: across the direction of the edge.
             float tx = s * (m.X - a.X) + t * (b.X - m.X), tz = s * (m.Z - a.Z) + t * (b.Z - m.Z);
