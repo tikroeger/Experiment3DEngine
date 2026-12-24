@@ -416,6 +416,18 @@ public sealed partial class NpcBrain
         Interest = new Interest(cell, kind, source, ++_interestSerial, Director.Clock);
     }
 
+    /// <summary>
+    /// Keeps the interest in mind for another <see cref="SenseConfig.MemorySeconds"/> from now.
+    /// For a behaviour that is busy with it, called at every think for as long as it is
+    /// (<see cref="Investigate"/> does, on the way there and while it looks around): a walk
+    /// longer than the memory then does not end halfway. Nothing else renews it — an NPC that
+    /// happens to walk that way for another reason forgets all the same.
+    /// </summary>
+    public void KeepInterest()
+    {
+        if (Interest is { } i && i.Since != Director.Clock) Interest = i with { Since = Director.Clock };
+    }
+
     /// <summary>As <see cref="SetInterest"/>, but something new at the place of its present interest counts as new.</summary>
     internal bool TakeInterest(Int3 cell, InterestKind kind, Agent? source)
     {
@@ -637,22 +649,110 @@ public sealed partial class NpcBrain
     /// How noticeable another agent is to this NPC right now, 0 to 1: inside the view wedge (or
     /// very close), with a clear line to its head or body, scaled by distance and by the light it stands in.
     /// </summary>
-    public double NoticeabilityOf(Agent other)
+    public double NoticeabilityOf(Agent other) => other.Present ? NoticeabilityAt(other.X, other.Y, other.Z) : 0; // nobody sees one who is not there
+
+    /// <summary>
+    /// How noticeable somebody standing in the middle of a cell would be to this NPC right
+    /// now, 0 to 1; above 0 it would see them. This is <see cref="NoticeabilityOf"/> asked
+    /// about a place instead of an agent, by the very same points and rules: an agent that
+    /// stands there (feet at <see cref="Nav.FeetHeight"/>, in the middle) gets this answer.
+    /// Whether one can stand in the cell is not looked at.
+    /// </summary>
+    public double NoticeabilityAt(Int3 cell) => NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5);
+
+    /// <summary>Would this NPC see somebody standing in the middle of this cell right now? See <see cref="NoticeabilityAt(Int3)"/>.</summary>
+    public bool WouldSee(Int3 cell) => NoticeabilityAt(cell) > 0;
+
+    /// <summary>
+    /// Every cell one can stand in where this NPC would see somebody standing right now, with
+    /// how noticeable they would be there (<see cref="NoticeabilityAt(Int3)"/>): what a drawn
+    /// vision cone has to show to agree with detection cell for cell. The collection is
+    /// emptied first; the order is the same for the same world and NPC.
+    /// <paramref name="wadeBonus"/> is that of whoever might stand there (<see cref="Agent.WadeBonus"/>).
+    /// (<see cref="Perception.VisibleCells(World, Vec3d, double, double, double, VisibleCellFilter)"/>
+    /// answers another question — which cells' middles an eye sees — and is right for fog of war.)
+    /// </summary>
+    public void WatchedCells(ICollection<KeyValuePair<Int3, double>> result, int wadeBonus = 0)
+    {
+        result.Clear();
+        var world = World;
+        var cfg = Senses;
+        var me = Agent;
+        double range = cfg.ViewRange;
+        if (!(range > 0) || !me.Present) return;
+        double near = cfg.ProximityRange * cfg.ProximityRange;
+        // The ground plan of the rule in NoticeabilityAt, a shade generous: what it lets through is asked properly.
+        double alongX = Math.Sin(me.Facing), alongZ = Math.Cos(me.Facing);
+        double narrow = cfg.FovRadians >= 2 * Math.PI ? -2 : Math.Cos(Math.Max(cfg.FovRadians, 0) / 2) - 1e-6;
+        int reach = (int)Math.Min(Math.Ceiling(range), 1 << 20) + 1;
+        Int3 at = me.Cell;
+        Int3 low = World.ChunkOf(new(at.X - reach, at.Y - reach, at.Z - reach)), high = World.ChunkOf(new(at.X + reach, at.Y + reach, at.Z + reach));
+        // A view far wider than the world: go by the chunks there are instead of by the box.
+        long box = ((long)high.X - low.X + 1) * ((long)high.Y - low.Y + 1) * ((long)high.Z - low.Z + 1);
+        if (box > world.Chunks.Count)
+        {
+            _chunkScratch ??= new List<Int3>();
+            _chunkScratch.Clear();
+            foreach (var key in world.Chunks.Keys)
+                if (key.X >= low.X && key.X <= high.X && key.Y >= low.Y && key.Y <= high.Y && key.Z >= low.Z && key.Z <= high.Z) _chunkScratch.Add(key);
+            _chunkScratch.Sort(static (a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
+            foreach (var key in _chunkScratch) ScanWithTop(key);
+        }
+        else
+        {
+            for (int cy = low.Y; cy <= high.Y; cy++)
+            for (int cz = low.Z; cz <= high.Z; cz++)
+            for (int cx = low.X; cx <= high.X; cx++)
+                if (world.Chunks.ContainsKey(new Int3(cx, cy, cz))) ScanWithTop(new Int3(cx, cy, cz));
+        }
+
+        // One can stand on top of the highest block of a chunk, in a part of the world that holds nothing itself.
+        void ScanWithTop(Int3 chunk)
+        {
+            Scan(chunk, Chunk.Size);
+            var above = new Int3(chunk.X, chunk.Y + 1, chunk.Z);
+            if (!world.Chunks.ContainsKey(above)) Scan(above, 1);
+        }
+
+        void Scan(Int3 chunk, int levels)
+        {
+            for (int z = 0; z < Chunk.Size; z++)
+            for (int x = 0; x < Chunk.Size; x++)
+            {
+                int wx = (chunk.X << Chunk.Bits) + x, wz = (chunk.Z << Chunk.Bits) + z;
+                double dx = wx + 0.5 - me.X, dz = wz + 0.5 - me.Z, flat = dx * dx + dz * dz;
+                if (flat >= range * range) continue;
+                if (flat > near && dx * alongX + dz * alongZ < narrow * Math.Sqrt(flat)) continue;
+                for (int y = 0; y < levels; y++)
+                {
+                    var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
+                    if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
+                    double n = NoticeabilityAt(cell);
+                    if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
+                }
+            }
+        }
+    }
+
+    private List<Int3>? _chunkScratch;
+
+    private double NoticeabilityAt(double x, double y, double z)
     {
         var cfg = Senses;
         var me = Agent;
+        if (!me.Present) return 0; // taken out or gone: it watches nothing
         var eye = Perception.EyePosition(me);
-        double dx = other.X - me.X, dy = other.Y - me.Y, dz = other.Z - me.Z;
+        double dx = x - me.X, dy = y - me.Y, dz = z - me.Z;
         double d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
         double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;
 
-        var head = new Vec3d(other.X, other.Y + Perception.EyeHeight, other.Z);
+        var head = new Vec3d(x, y + Perception.EyeHeight, z);
         if (!Perception.InViewCone(eye, me.Facing, fov, cfg.ViewRange, head)) return 0;
         var seen = head;
         if (!Perception.HasLineOfSight(World, eye, head))
         {
-            seen = new Vec3d(other.X, other.Y + 0.8, other.Z);
+            seen = new Vec3d(x, y + 0.8, z);
             if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
         }
         byte light = Director.Light?.LightAt(seen.Cell) ?? 255;
@@ -670,7 +770,6 @@ public sealed partial class NpcBrain
         var agents = Sim.Agents;
         int epoch = _epoch;
         long tick = Sim.Tick;
-        if (Interest is { } stale && (Director.Clock - stale.Since) * Simulation.TickSeconds > cfg.MemorySeconds) Interest = null;
         // Before anybody can be recognised at this look, and not for an enemy it was told of
         // in this very tick: a reaction never ends in the tick it began.
         foreach (var known in _percepts)
@@ -800,6 +899,10 @@ public sealed partial class NpcBrain
         // A job that is finished and that nobody asked about in this think is over: its
         // "done" is not kept for whoever asks for the same thing some other time.
         if (!_workAsked && !Removed && _epoch == epoch) DropFinishedWork();
+        if (Removed || _epoch != epoch) return;
+        // After the behaviours have had their say, so that one busy with it can keep it.
+        // Forgotten like an enemy not seen again, unless a behaviour busy with it has kept it at this think.
+        if (Interest is { } mind && (Director.Clock - mind.Since) * Simulation.TickSeconds > Senses.MemorySeconds) Interest = null;
     }
 
     private void ThinkOn(double dt)
@@ -807,7 +910,7 @@ public sealed partial class NpcBrain
         // Scores, Enter, Exit and Update are the game's code as much as any event handler is,
         // and may reset the brain, remove it, load a file or take the NPC over: after each of
         // them the think goes on only if the brain is still the same and still in charge.
-        int epoch = _epoch;
+        int epoch = _epoch, loads = Sim.World.LoadCount;
         Behaviour? best = null;
         double bestScore = 0;
         for (int i = 0; i < _behaviours.Count; i++)
@@ -827,7 +930,13 @@ public sealed partial class NpcBrain
             old?.Exit(this);
             if (Interrupted(epoch))
             {
-                if (old != null && !Removed && _epoch == epoch) Director.RaiseBehaviourChanged(Agent, old, null);
+                // Its Exit took the NPC over or reset the brain. Left it is all the same, and
+                // that is told; a file loaded there has put another game in this one's place.
+                if (old == null || Removed || Sim.World.LoadCount != loads || Current != null) return;
+                // The gait was the behaviour's and goes with it. The walk is left alone: whoever
+                // took the NPC over gives its orders now, and may have given one already.
+                if (_epoch == epoch) RestoreGait();
+                Director.RaiseBehaviourChanged(Agent, old, null);
                 return;
             }
             Stop(); // the walk and the work the old behaviour had ordered

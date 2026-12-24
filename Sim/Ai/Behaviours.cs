@@ -247,6 +247,7 @@ public sealed class Investigate : Behaviour
     public override void Update(NpcBrain brain, double dt)
     {
         if (brain.Interest is not { } interest) return;
+        brain.KeepInterest(); // it gives the place up by its own clocks (GiveUpSeconds, LookSeconds)
         if (interest.Serial != _serial)
         {
             _serial = interest.Serial;

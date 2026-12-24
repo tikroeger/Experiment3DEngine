@@ -10,12 +10,19 @@ public sealed partial class Simulation
     /// <summary>Teams and how they regard each other. Every agent starts on team 0, the player's.</summary>
     public Factions Factions { get; } = new();
 
-    /// <summary>The NPC service, or null while no NPCs were ever enabled.</summary>
+    /// <summary>
+    /// The NPC service, or null while no NPCs were ever enabled. A file that holds NPC state
+    /// enables them by itself when it is loaded, so a game need not know beforehand whether
+    /// a save has NPCs in it; it registers its archetypes afterwards, and the brains of the
+    /// file wait for them.
+    /// </summary>
     public NpcDirector? Npcs => _npcs;
 
     /// <summary>
     /// Turns on computer-controlled agents and returns the service that runs them. The seed
-    /// fixes every random choice NPCs make. Calling it again returns the same service.
+    /// fixes every random choice NPCs make. Calling it again returns the same service — also
+    /// when a loaded file has made it meanwhile, whose random state then stands and the seed
+    /// given here is not used.
     /// </summary>
     public NpcDirector EnableNpcs(ulong seed = 1) => _npcs ??= new NpcDirector(this, seed);
 
