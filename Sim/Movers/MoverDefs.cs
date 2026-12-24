@@ -20,8 +20,8 @@ public sealed class MoverBody
 
     public MoverBody(IEnumerable<MoverCell>? cells, IEnumerable<MoverFace>? faces = null)
     {
-        Cells = cells?.ToArray() ?? Array.Empty<MoverCell>();
-        Faces = faces?.ToArray() ?? Array.Empty<MoverFace>();
+        Cells = Array.AsReadOnly(cells?.ToArray() ?? Array.Empty<MoverCell>());
+        Faces = Array.AsReadOnly(faces?.ToArray() ?? Array.Empty<MoverFace>());
         if (Cells.Count + Faces.Count == 0) throw new ArgumentException("A mover needs at least one cell or face");
         if (Cells.Count + Faces.Count > MaxParts) throw new ArgumentException($"A mover may have at most {MaxParts} cells and faces");
         var seen = new HashSet<Int3>();
@@ -164,6 +164,7 @@ public sealed record MoverSpec(string Name, MoverBody Body, IReadOnlyList<MoverP
     internal void Validate(MaterialTable materials)
     {
         ArgumentException.ThrowIfNullOrEmpty(Name);
+        Need(IsText(Name), "the name is not valid text");
         ArgumentNullException.ThrowIfNull(Body);
         ArgumentNullException.ThrowIfNull(Points);
         static void Need(bool ok, string what) { if (!ok) throw new ArgumentException($"Mover: {what}"); }
@@ -187,7 +188,7 @@ public sealed record MoverSpec(string Name, MoverBody Body, IReadOnlyList<MoverP
             Need(p != null, "a point is missing");
             Need(Math.Abs((long)p!.Cell.X) <= MaxCoordinate && Math.Abs((long)p.Cell.Y) <= MaxCoordinate && Math.Abs((long)p.Cell.Z) <= MaxCoordinate, "a point is too far out");
             Need(p.WaitTicks is >= 0 and <= MaxWaitTicks, "waiting time out of range");
-            if (p.Stop != null) Need(p.Stop.Length > 0 && names.Add(p.Stop), "stops need names, each its own");
+            if (p.Stop != null) Need(p.Stop.Length > 0 && IsText(p.Stop) && names.Add(p.Stop), "stops need names, each its own");
             if (i + 1 < Points.Count || Schedule == MoverSchedule.Loop)
             {
                 var q = Points[(i + 1) % Points.Count];
@@ -197,6 +198,18 @@ public sealed record MoverSpec(string Name, MoverBody Body, IReadOnlyList<MoverP
             }
         }
         if (Schedule != MoverSchedule.Loop) Need(Points[0].IsStop && Points[^1].IsStop, "both ends of the path must be stops");
+    }
+
+    /// <summary>A string with half a surrogate pair cannot be written to a file and read back as it was.</summary>
+    private static bool IsText(string s)
+    {
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (!char.IsSurrogate(s[i])) continue;
+            if (!char.IsSurrogatePair(s, i)) return false;
+            i++;
+        }
+        return true;
     }
 
     private static bool IsStructure(MaterialTable materials, ushort id) =>

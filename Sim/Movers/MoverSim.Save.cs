@@ -1,19 +1,23 @@
 namespace Sim;
 
 // Movers are saved whole, definition and state, as the state block "simulation.movers" (see
-// World.AttachState), so a file brings its movers back by itself. The key sorts after
-// "simulation.agents": when the block is put in place the agents and entities it names are there.
+// World.AttachState), so a file brings its movers back by itself.
 //
 //   int next id
 //   int material count, then their names
 //   int mover count, then per mover, in order of id: the spec, then where it is and what it is
 //     doing, what is on it, and what it has been called to
 //   int trip count, then the trips in order of agent
+//   what has happened and not been told yet: news of the world (WorldNews), then the events
+//
+// A mover that has been taken out is written too, marked as such, while there is still
+// something to tell about it.
 //
 // Reading checks everything against everything within the block and changes nothing. A
 // definition goes through the same MoverSpec.Validate as one a game hands in, so neither side
 // can hold what the other refuses. Which cells a mover claims follows from where it is.
-// Agents and entities a block names that are not there when it is put in place are left out.
+// The agents and entities it names may be put in place after it (a system created by the very
+// load is), so they are not looked up here; one that is not there is let go of by the next step.
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
@@ -22,7 +26,7 @@ public sealed partial class MoverSim
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
     /// <summary>As it was before the first mover. Listeners stay.</summary>
-    internal void Reset()
+    private void Reset()
     {
         foreach (var m in _movers.Values) m.Alive = false;
         _movers.Clear();
@@ -31,21 +35,19 @@ public sealed partial class MoverSim
         _deckAt.Clear();
         _agentOn.Clear();
         _trips.Clear();
-        _changedCells.Clear();
-        _blockingCells.Clear();
-        _movedEntities.Clear();
+        _news.Clear();
         _events.Clear();
         _nextId = 1;
-        _loads++;
-        _changes++;
         _layout++;
         World.SetClaims(null);
     }
 
-    internal void Save(BinaryWriter w)
+    private void Save(BinaryWriter w)
     {
         var materials = new SortedSet<ushort>();
-        foreach (var m in _movers.Values)
+        var movers = new SortedDictionary<int, Mover>(_movers);
+        foreach (var e in _events) movers.TryAdd(e.Mover.Id, e.Mover);
+        foreach (var m in movers.Values)
         {
             foreach (var c in m.Body.Cells) materials.Add(c.Material);
             foreach (var f in m.Body.Faces) materials.Add(f.Material);
@@ -59,11 +61,12 @@ public sealed partial class MoverSim
         w.Write(names.Count);
         foreach (string n in names) w.Write(n);
 
-        w.Write(_movers.Count);
-        foreach (var m in _movers.Values)
+        w.Write(movers.Count);
+        foreach (var m in movers.Values)
         {
             var s = m.Spec;
             w.Write(m.Id);
+            w.Write(m.Alive);
             w.Write(s.Name);
             w.Write(m.Body.Cells.Count);
             foreach (var c in m.Body.Cells) { Write(w, c.Offset); w.Write(Index(c.Material)); w.Write((byte)c.Shape); }
@@ -86,7 +89,7 @@ public sealed partial class MoverSim
             w.Write(m.Speed);
             w.Write(m.Wait); w.Write(m.Hold); w.Write(m.Retry); w.Write(m.CrushWait);
             w.Write(m.BlockedBy != null);
-            if (m.BlockedBy is { } b) { w.Write((byte)b.Kind); Write(w, b.Cell); w.Write(b.AgentId); w.Write(b.EntityId); w.Write(b.Rider); }
+            if (m.BlockedBy is { } b) Write(w, b);
             w.Write(m.Requests.Count);
             foreach (int k in m.Requests) w.Write(k);
             // What it pushes is with it from one cell to the next only.
@@ -107,6 +110,18 @@ public sealed partial class MoverSim
             w.Write((byte)t.Stage); w.Write(t.Waited); w.Write(t.Replans);
         }
 
+        _news.Save(w);
+        w.Write(_events.Count);
+        foreach (var e in _events)
+        {
+            w.Write((byte)e.Kind);
+            w.Write(e.General);
+            w.Write(e.Mover.Id);
+            if (e.Kind is MoverEventKind.Departed or MoverEventKind.Arrived) w.Write(e.Stop!);
+            else if (e.Kind is MoverEventKind.RiderOn or MoverEventKind.RiderOff) w.Write(e.AgentId);
+            else Write(w, e.Block!.Value);
+        }
+
         void Things(List<Mover.Thing> list, Func<Mover.Thing, bool> Kept)
         {
             w.Write(list.Count(Kept));
@@ -116,9 +131,19 @@ public sealed partial class MoverSim
 
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged mover block: {what}");
 
-    internal static Action Prepare(Simulation sim, BinaryReader r)
+    /// <summary>For a file that comes before anybody has used movers.</summary>
+    internal static void Check(MaterialTable table, BinaryReader r) => Read(table, r);
+
+    private Action Prepare(BinaryReader r)
     {
-        var table = sim.World.Materials;
+        var state = Read(World.Materials, r);
+        return () => Restore(state);
+    }
+
+    private sealed record Saved(int NextId, List<Mover> Movers, List<Trip> Trips, Action<WorldNews> News, List<Told> Events);
+
+    private static Saved Read(MaterialTable table, BinaryReader r)
+    {
         int nextId = r.ReadInt32();
         if (nextId < 1) throw Damaged("next id");
         var materials = new ushort[ReadCount(r)];
@@ -138,7 +163,7 @@ public sealed partial class MoverSim
             int id = r.ReadInt32();
             if (id < 1 || id >= nextId || (movers.Count > 0 && id <= movers[^1].Id)) throw Damaged("ids out of order");
             var m = ReadMover(r, id, table, materials, agents, entities, attached);
-            if (!names.Add(m.Name)) throw Damaged("two movers of one name");
+            if (m.Alive && !names.Add(m.Name)) throw Damaged("two movers of one name");
             movers.Add(m);
         }
 
@@ -154,7 +179,7 @@ public sealed partial class MoverSim
             if (t.Waited < 0 || t.Waited > MaxTripWait + 1 || t.Replans < 0 || t.Replans > MaxReplans) throw Damaged("trip");
             // A mover that has been taken out in the meantime is noticed on the next tick.
             if (t.Mover < 1 || t.Mover >= nextId || t.From < -1 || t.To < -1) throw Damaged("trip on no mover");
-            if (movers.Find(m => m.Id == t.Mover) is { } mover)
+            if (movers.Find(m => m.Id == t.Mover) is { Alive: true } mover)
             {
                 if (t.From >= mover.Points.Count || t.To >= mover.Points.Count) throw Damaged("trip to no stop");
                 if ((t.From >= 0 && !mover.Points[t.From].IsStop) || (t.To >= 0 && !mover.Points[t.To].IsStop)) throw Damaged("trip to no stop");
@@ -162,7 +187,50 @@ public sealed partial class MoverSim
             if (t.Stage != TripStage.Riding && (t.From < 0 || t.To < 0)) throw Damaged("trip from nowhere");
             trips.Add(t);
         }
-        return () => sim.Movers.Restore(nextId, movers, trips);
+
+        var news = WorldNews.Read(r);
+        var events = new List<Told>();
+        for (int n = ReadCount(r); n > 0; n--)
+        {
+            byte kind = r.ReadByte();
+            bool general = Flag(r);
+            int id = r.ReadInt32();
+            if (movers.Find(m => m.Id == id) is not { } mover) throw Damaged("news of no mover");
+            var e = new Told((MoverEventKind)kind, mover, null, -1, null, general);
+            switch (e.Kind)
+            {
+                case MoverEventKind.Departed or MoverEventKind.Arrived:
+                    e = e with { Stop = r.ReadString() };
+                    if (mover.StopIndex(e.Stop) < 0) throw Damaged("news of no stop");
+                    break;
+                case MoverEventKind.RiderOn or MoverEventKind.RiderOff:
+                    e = e with { AgentId = r.ReadInt32() };
+                    if (e.AgentId < 0) throw Damaged("news of nobody");
+                    break;
+                case MoverEventKind.Blocked or MoverEventKind.Crushed:
+                    e = e with { Block = ReadBlock(r) };
+                    break;
+                default: throw Damaged("news of an unknown kind");
+            }
+            events.Add(e);
+        }
+        return new Saved(nextId, movers, trips, news, events);
+    }
+
+    private static void Write(BinaryWriter w, MoverBlock b)
+    {
+        w.Write((byte)b.Kind);
+        Write(w, b.Cell);
+        w.Write(b.AgentId);
+        w.Write(b.EntityId);
+        w.Write(b.Rider);
+    }
+
+    private static MoverBlock ReadBlock(BinaryReader r)
+    {
+        byte kind = r.ReadByte();
+        if (kind > (byte)MoverObstacle.Mover) throw Damaged("obstacle");
+        return new MoverBlock((MoverObstacle)kind, ReadInt3(r), r.ReadInt32(), r.ReadInt32(), Flag(r));
     }
 
     private static Mover ReadMover(BinaryReader r, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> entities, HashSet<int> attached)
@@ -173,6 +241,7 @@ public sealed partial class MoverSim
             return i >= 0 && i < materials.Length ? materials[i] : throw Damaged("material");
         }
 
+        bool alive = Flag(r);
         string name = r.ReadString();
         var cells = new MoverCell[ReadCount(r)];
         for (int i = 0; i < cells.Length; i++) cells[i] = new MoverCell(ReadInt3(r), Material(), (CellShape)r.ReadByte());
@@ -193,7 +262,7 @@ public sealed partial class MoverSim
         MoverSpec spec;
         try
         {
-            spec = new MoverSpec(name, new MoverBody(cells, faces), points)
+            spec = new MoverSpec(name, new MoverBody(cells, faces), Array.AsReadOnly(points))
             {
                 Schedule = (MoverSchedule)r.ReadByte(),
                 Speed = r.ReadInt32(), Acceleration = r.ReadInt32(), Start = r.ReadInt32(),
@@ -205,7 +274,7 @@ public sealed partial class MoverSim
         }
         catch (ArgumentException ex) { throw Damaged(ex.Message); }
 
-        var m = new Mover(id, spec);
+        var m = new Mover(id, spec) { Alive = alive };
         for (int i = 0; i < m.CellState.Length; i++)
             if ((m.CellState[i] = r.ReadByte()) is not (Mover.Whole or Mover.Broken)) throw Damaged("state of a cell");
         for (int i = 0; i < m.FaceState.Length; i++)
@@ -235,18 +304,14 @@ public sealed partial class MoverSim
         if (m.Wait is < 0 or > MoverSpec.MaxWaitTicks || m.Hold < 0 || m.Hold > spec.MaxHoldTicks || m.Retry is < 0 or > RetryTicks || m.CrushWait is < 0 or > CrushTicks)
             throw Damaged("time");
         if (Flag(r))
-        {
-            byte kind = r.ReadByte();
-            if (kind > (byte)MoverObstacle.Mover) throw Damaged("obstacle");
-            m.BlockedBy = new MoverBlock((MoverObstacle)kind, ReadInt3(r), r.ReadInt32(), r.ReadInt32(), Flag(r));
-        }
+            m.BlockedBy = ReadBlock(r);
         for (int n = ReadCount(r); n > 0; n--)
         {
             int k = r.ReadInt32();
             if (k < 0 || k >= points.Length || !points[k].IsStop || m.Requests.Contains(k) || spec.Schedule != MoverSchedule.OnDemand) throw Damaged("call to no stop");
             m.Requests.Add(k);
         }
-        if (!m.InGrid && spec.Schedule == MoverSchedule.OnDemand && m.Requests.Count == 0) throw Damaged("under way to nowhere");
+        if (alive && !m.InGrid && spec.Schedule == MoverSchedule.OnDemand && m.Requests.Count == 0) throw Damaged("under way to nowhere");
         Things(m.Agents, agents, 0);
         Things(m.Entities, entities, 1);
         for (int n = ReadCount(r); n > 0; n--)
@@ -264,6 +329,7 @@ public sealed partial class MoverSim
             if (!Near(offset) || (m.Fill.Count > 0 && Compare(m.Fill[^1].Offset, offset) >= 0)) throw Damaged("fill it carries");
             m.Fill.Add((offset, mat, amt));
         }
+        if (!alive && (m.InGrid || m.Running || m.Agents.Count + m.Entities.Count + m.Attached.Count + m.Fill.Count > 0)) throw Damaged("one that is gone is not");
         return m;
 
         void Things(List<Mover.Thing> into, HashSet<int> seen, int least)
@@ -280,21 +346,21 @@ public sealed partial class MoverSim
         }
     }
 
-    /// <summary>More than any body, what lies on it and what it pushes can be apart.</summary>
-    private static bool Near(Int3 o) => Math.Abs((long)o.X) <= 100_000 && Math.Abs((long)o.Y) <= 100_000 && Math.Abs((long)o.Z) <= 100_000;
+    /// <summary>How far from its origin a mover may take things along: far more than what lies on it or is pushed by it can be.</summary>
+    private const int MaxReach = 100_000_000;
+    private static bool Near(Int3 o) => Math.Abs((long)o.X) <= MaxReach && Math.Abs((long)o.Y) <= MaxReach && Math.Abs((long)o.Z) <= MaxReach;
 
     /// <summary>Second phase of loading. Raises nothing: whoever listens hears of a load from the world.</summary>
-    private void Restore(int nextId, List<Mover> movers, List<Trip> trips)
+    private void Restore(Saved state)
     {
         Reset();
-        _nextId = nextId;
-        foreach (var m in movers)
+        _nextId = state.NextId;
+        foreach (var m in state.Movers)
         {
+            if (!m.Alive) continue;
             _movers.Add(m.Id, m);
             _ids.Add(m.Id);
             _byName.Add(m.Name, m);
-            m.Agents.RemoveAll(t => _sim.MoverAgent(t.Id) == null);
-            m.Entities.RemoveAll(t => World.Entities.Get(t.Id) == null);
             foreach (var t in m.Agents) _agentOn[t.Id] = m.Id;
             if (m.InGrid) SetDeck(m, true);
             else
@@ -303,14 +369,15 @@ public sealed partial class MoverSim
                 ClaimCells(m, quiet: true);
             }
         }
-        foreach (var t in trips)
-            if (_sim.MoverAgent(t.Agent) != null) _trips.Add(t.Agent, t);
+        foreach (var t in state.Trips) _trips.Add(t.Agent, t);
+        state.News(_news);
+        foreach (var e in state.Events) _events.Enqueue(e);
         // The lamps were put up before the bodies were there.
         if (World.Claims != null) _sim.LightsIfAny?.InvalidateAll();
     }
 
     /// <summary>No list in the block has an element of less than a byte: more than is left is nonsense.</summary>
-    private static int ReadCount(BinaryReader r)
+    internal static int ReadCount(BinaryReader r)
     {
         int n = r.ReadInt32();
         return n >= 0 && n <= r.BaseStream.Length - r.BaseStream.Position ? n : throw Damaged("a count");
@@ -318,6 +385,6 @@ public sealed partial class MoverSim
 
     private static bool Flag(BinaryReader r) => r.ReadByte() switch { 0 => false, 1 => true, _ => throw Damaged("a flag") };
 
-    private static void Write(BinaryWriter w, Int3 c) { w.Write(c.X); w.Write(c.Y); w.Write(c.Z); }
-    private static Int3 ReadInt3(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+    internal static void Write(BinaryWriter w, Int3 c) { w.Write(c.X); w.Write(c.Y); w.Write(c.Z); }
+    internal static Int3 ReadInt3(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 }

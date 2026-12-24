@@ -56,15 +56,7 @@ public sealed partial class MoverSim
         {
             if (!m.BetweenCells)
             {
-                int changes = _changes;
                 var result = BeginStep(m);
-                if (changes != _changes || !Holds(m))
-                {
-                    // A handler of the world's events stepped in: look again next tick.
-                    if (m.InGrid || !m.Running) m.Velocity = 0;
-                    if (!m.InGrid && Holds(m)) Carry(m);
-                    return;
-                }
                 if (result != StepResult.Done)
                 {
                     m.Velocity = 0;
@@ -216,11 +208,8 @@ public sealed partial class MoverSim
     {
         var result = TryStep(m);
         if (result == StepResult.Done) return result;
-        if (Holds(m))
-        {
-            LetGoOfPushed(m);
-            if (m.InGrid) m.Entities.Clear();
-        }
+        LetGoOfPushed(m);
+        if (m.InGrid) m.Entities.Clear();
         return result;
     }
 
@@ -246,22 +235,16 @@ public sealed partial class MoverSim
         SetClaims(m, claimed: false);
         CollectClaims(m, o, step: true);
         ClaimCells(m);
-        int changes = _changes;
-        if (ShoveFill(m, o, d) is { } fill)
+        World.HoldChanges(_news.Changed);
+        MoverBlock? inWay;
+        try { inWay = ShoveFill(m, o, d); }
+        finally { World.HoldChanges(null); }
+        if (inWay is { } fill)
         {
-            if (!Holds(m)) return StepResult.Wait;
             LetGoOfPushed(m);
-            if (changes == _changes)
-            {
-                if (leaving) PutIntoGrid(m);
-                else Reclaim(m);
-                return Hold(m, fill, crush: false);
-            }
-            // A handler of the world's events has given it other orders meanwhile: it is out of
-            // the grid now, and goes by them from the next tick on.
-            if (leaving && !m.InGrid) Leave(m, stop!);
-            if (!m.InGrid) Reclaim(m);
-            return StepResult.Wait;
+            if (leaving) PutIntoGrid(m);
+            else Reclaim(m);
+            return Hold(m, fill, crush: false);
         }
         if (leaving) Leave(m, stop!);
         return StepResult.Done;
@@ -283,16 +266,14 @@ public sealed partial class MoverSim
         if (!same)
         {
             m.CrushWait = 0;
-            Note(m, MoverEventKind.Blocked, agent: Of(block.AgentId), entity: World.Entities.Get(block.EntityId), block: block);
+            Note(m, MoverEventKind.Blocked, block: block);
         }
         if (crush && m.CrushWait == 0)
         {
             m.CrushWait = CrushTicks;
-            Note(m, MoverEventKind.Crushed, agent: Of(block.AgentId), entity: World.Entities.Get(block.EntityId), block: block);
+            Note(m, MoverEventKind.Crushed, block: block);
         }
         return StepResult.Blocked;
-
-        Agent? Of(int id) => id < 0 ? null : _sim.MoverAgent(id);
     }
 
     /// <summary>What the body itself would run into; also collects the cells it sweeps.</summary>
@@ -355,9 +336,9 @@ public sealed partial class MoverSim
         var store = World.Entities;
         foreach (int id in m.Attached.ToArray())
         {
-            if (store.Get(id) is { } e && e.Placement is EntityPlacement.Cells or EntityPlacement.Face)
+            if (store.Get(id) is { Placement: EntityPlacement.Cells or EntityPlacement.Face } e && Near(e.Cell - o))
             {
-                if (m.InGrid) m.Entities.Add(new Mover.Thing { Id = id, Offset = store.Get(id)!.Cell - o });
+                if (m.InGrid) m.Entities.Add(new Mover.Thing { Id = id, Offset = e.Cell - o });
             }
             else m.Attached.Remove(id); // taken off, or gone
         }
@@ -624,9 +605,7 @@ public sealed partial class MoverSim
             if (d.Y != 0 && m.Spec.Carries && m.DeckSet.Contains(t - next) && Load(m, t, t - next, mat, amt)) continue;
             // A platform or a cabin that merely comes past at the height of the deck shoves too.
             if (d.Y == 0 && amt > m.Spec.FillLimit) return new MoverBlock(MoverObstacle.Fill, t);
-            int changes = _changes;
             if (!Shove(m, t, d, mat, amt)) return new MoverBlock(MoverObstacle.Fill, t);
-            if (changes != _changes) return new MoverBlock(MoverObstacle.Fill, t);
         }
         return null;
     }
@@ -643,7 +622,7 @@ public sealed partial class MoverSim
         }
         else InsertFill(m, offset, mat, amt);
         World.PutFillQuietly(cell, MaterialTable.Air, 0);
-        _changedCells.Add(cell);
+        _news.Changed.Enqueue(cell);
         return true;
     }
 
@@ -743,7 +722,7 @@ public sealed partial class MoverSim
                     int fits = Math.Min(amt, 255 - has);
                     if (fits == 0) continue;
                     World.PutFillQuietly(t, mat, has + fits);
-                    _changedCells.Add(t);
+                    _news.Changed.Enqueue(t);
                     amt -= fits;
                 }
             }
@@ -755,7 +734,7 @@ public sealed partial class MoverSim
             if (World.IsFullSolid(t) || World.ClaimedByMover(t) || (has > 0 && there != mat) || has == 255) continue;
             int fits = Math.Min(amt, 255 - has);
             World.PutFillQuietly(t, mat, has + fits);
-            _changedCells.Add(t);
+            _news.Changed.Enqueue(t);
             amt -= fits;
         }
     }
@@ -782,8 +761,8 @@ public sealed partial class MoverSim
         _hopping.Clear();
         foreach (var t in m.Entities)
             if (World.Entities.Get(t.Id) is { } e) _hopping.Add(e);
-        World.Entities.HopQuietly(_hopping, by, _blockingCells);
-        _movedEntities.AddRange(_hopping);
+        World.Entities.HopQuietly(_hopping, by, _news.Blocking);
+        foreach (var e in _hopping) _news.Moved.Enqueue(e.Id);
         _hopping.Clear();
     }
 
@@ -876,8 +855,8 @@ public sealed partial class MoverSim
     /// <summary>Light, sight and resting fill around the cells have to be looked at again.</summary>
     private void Report(Mover m)
     {
-        _blockingCells.AddRange(m.ClaimedCells);
-        foreach (var f in m.ClaimedFaces) { _blockingCells.Add(f.Cell); _blockingCells.Add(f.Opposite); }
+        _news.Block(m.ClaimedCells);
+        foreach (var f in m.ClaimedFaces) { _news.Blocking.Enqueue(f.Cell); _news.Blocking.Enqueue(f.Opposite); }
     }
 
     /// <summary>The cells a body on the way is in: those around where it is now and, during a step, those it is moving into.</summary>
@@ -965,21 +944,21 @@ public sealed partial class MoverSim
                     if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
                     InsertFill(m, c - o, mat, amt);
                     World.PutFillQuietly(c, MaterialTable.Air, 0);
-                    _changedCells.Add(c);
+                    _news.Changed.Enqueue(c);
                 }
         }
         foreach (var c in m.Body.Cells)
         {
             if (!m.SolidAt.ContainsKey(c.Offset)) continue;
             World.PutSolidQuietly(o + c.Offset, MaterialTable.Air, CellShape.Full);
-            _changedCells.Add(o + c.Offset);
+            _news.Changed.Enqueue(o + c.Offset);
         }
         for (int i = 0; i < m.FaceState.Length; i++)
         {
             if (m.FaceState[i] != Mover.Owned) continue;
             var f = m.Body.Faces[i];
             World.PutFaceQuietly(o + f.Offset, f.Axis, MaterialTable.Air);
-            _changedCells.Add(o + f.Offset);
+            _news.Changed.Enqueue(o + f.Offset);
             m.FaceState[i] = Mover.Whole;
         }
         m.InGrid = false;
@@ -1043,7 +1022,7 @@ public sealed partial class MoverSim
                 World.PutFillQuietly(at, MaterialTable.Air, 0);
             }
             World.PutSolidQuietly(at, c.Material, c.Shape);
-            _changedCells.Add(at);
+            _news.Changed.Enqueue(at);
         }
         for (int i = 0; i < m.FaceState.Length; i++)
         {
@@ -1051,7 +1030,7 @@ public sealed partial class MoverSim
             var f = m.Body.Faces[i];
             if (World.GetFace(o + f.Offset, f.Axis) != MaterialTable.Air) { m.FaceState[i] = Mover.Whole; continue; }
             World.PutFaceQuietly(o + f.Offset, f.Axis, f.Material);
-            _changedCells.Add(o + f.Offset);
+            _news.Changed.Enqueue(o + f.Offset);
             m.FaceState[i] = Mover.Owned;
         }
         m.InGrid = true;

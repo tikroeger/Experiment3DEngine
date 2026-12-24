@@ -93,7 +93,7 @@ public sealed partial class World
             if (c.Gas != null) ClearGas(c, i);
         }
         MarkDirty(p);
-        Changed?.Invoke(p);
+        Tell(p);
     }
 
     /// <summary>Sets the fill of a cell. Ignored if the cell is a full solid.</summary>
@@ -112,7 +112,7 @@ public sealed partial class World
         c.FillMat[i] = mat;
         c.FillAmt[i] = amt;
         MarkDirty(p, DirtyKind.Fill);
-        Changed?.Invoke(p);
+        Tell(p);
     }
 
     /// <summary>Sets or removes (material 0) the thin wall or floor on a cell's low face.</summary>
@@ -120,7 +120,7 @@ public sealed partial class World
     {
         GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)] = mat;
         MarkDirty(p);
-        Changed?.Invoke(p);
+        Tell(p);
         // A wall's far-end corner post is meshed by the next cell along the wall,
         // so that cell's chunk has to exist and be rebuilt too.
         if (axis == Axis.X) Touch(new Int3(p.X, p.Y, p.Z + 1));

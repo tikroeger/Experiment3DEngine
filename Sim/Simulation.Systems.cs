@@ -100,7 +100,8 @@ public sealed partial class Simulation
         int endTurns = 0;
         try
         {
-            for (int i = 0; i < _running.Count; i++) _running[i].Run(info);
+            int loads = _loads;
+            for (int i = 0; i < _running.Count && loads == _loads; i++) _running[i].Run(info); // a system's handler may load a file
         }
         finally
         {

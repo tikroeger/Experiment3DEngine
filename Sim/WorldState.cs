@@ -159,10 +159,15 @@ public sealed partial class World
         _loadingState = null;
         foreach (var (key, block) in prepared.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
+            PuttingStateInPlace = true;
             try { block.Commit(); }
             catch (Exception ex) { errors.Add(new InvalidOperationException($"State block '{key}' could not be put in place", ex)); }
+            finally { PuttingStateInPlace = false; }
         }
     }
+
+    /// <summary>True while a load puts saved state in place: what is announced then is no change to what the file says.</summary>
+    internal bool PuttingStateInPlace { get; private set; }
 
     private static Action Prepare(string key, StateOwner owner, int version, byte[] bytes)
     {

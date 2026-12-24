@@ -212,7 +212,7 @@ public class MoverRuleTests
         Assert.False(sim.Movers.Remove(lift));
         Assert.Equal(new[] { a }, off);
         Until(sim, () => landed != null);
-        Assert.Equal((int)((y - 1) * 1000), landed!.Value.Millimetres);
+        Assert.Equal((int)Math.Round((y - 1) * 1000), landed!.Value.Millimetres);
         Assert.Equal(new Int3(6, 1, 5), a.Cell);
     }
 

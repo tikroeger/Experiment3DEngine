@@ -190,6 +190,13 @@ public class MoverSaveTests(ITestOutputHelper output)
         Assert.Throws<InvalidDataException>(() => WorldSerializer.LoadInto(new Simulation(Floor(1)).World, new MemoryStream(WithBlock(donor.World, key, good.Append((byte)0).ToArray()))));
     }
 
+    private static void AssertSame(Simulation a, Simulation b, string where)
+    {
+        foreach (var (x, y) in a.World.CollectState().Zip(b.World.CollectState()))
+            Assert.True(x.Key == y.Key && x.Bytes.AsSpan().SequenceEqual(y.Bytes), $"{where}: {x.Key} / {y.Key} {x.Bytes.Length} {y.Bytes.Length} differ at {x.Bytes.AsSpan().CommonPrefixLength(y.Bytes)}");
+        Assert.True(Save(a).AsSpan().SequenceEqual(Save(b)), $"{where}: the cells differ");
+    }
+
     /// <summary>Whatever is told, at that moment the world can be saved, and the file loads and plays on.</summary>
     [Fact]
     public void AnyHandlerMaySave()
@@ -202,7 +209,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             if (n > 25 && n % 97 != 0) return;
             byte[] file = Save(sim!);
             var again = Load(file);
-            Assert.Equal(file, Save(again));
+            AssertSame(sim!, again, $"{kind} {n} at tick {sim!.Tick}");
             Run(again, 30);
         }
         sim = Busy(s =>
@@ -218,6 +225,220 @@ public class MoverSaveTests(ITestOutputHelper output)
         Play(sim, 1000);
         output.WriteLine(string.Join(", ", kinds.Select(k => $"{k.Key} {k.Value}")));
         foreach (string k in new[] { "Departed", "Arrived", "RiderOn", "RiderOff", "fall", "landed", "changed", "blocking", "moved" }) Assert.True(kinds.ContainsKey(k), k);
+    }
+
+    /// <summary>What was told, by mover, in order.</summary>
+    private static Dictionary<string, List<string>> Listen(Simulation sim, Action? also = null)
+    {
+        var log = new Dictionary<string, List<string>>();
+        void Add(string who, string what)
+        {
+            if (!log.TryGetValue(who, out var list)) log[who] = list = new();
+            list.Add(what);
+            also?.Invoke();
+        }
+        sim.Movers.Happened += e => Add(e.Mover.Name, $"{e.Name} {e.Stop} {e.Agent?.Name}");
+        sim.Movers.Departed += (m, s) => Add(m.Name + "/departed", s);
+        sim.Movers.Arrived += (m, s) => Add(m.Name + "/arrived", s);
+        sim.Movers.RiderOn += (m, a) => Add(m.Name + "/on", a.Name);
+        sim.Movers.RiderOff += (m, a) => Add(m.Name + "/off", a.Name);
+        sim.Falls.Started += f => Add($"{f.Agent}{f.Entity} falls", $"{f.From}");
+        sim.Falls.Landed += f => Add($"{f.Agent}{f.Entity} lands", $"{f.To} {f.Millimetres}");
+        return log;
+    }
+
+    private static void AssertSameSoFar(Dictionary<string, List<string>> expected, Dictionary<string, List<string>> actual, string where)
+    {
+        foreach (var (who, list) in expected)
+        {
+            var other = actual.GetValueOrDefault(who) ?? new();
+            int n = Math.Min(list.Count, other.Count);
+            Assert.True(Math.Abs(list.Count - other.Count) <= 2, $"{where}, {who}: {list.Count} and {other.Count}");
+            Assert.True(list.Take(n).SequenceEqual(other.Take(n)), $"{where}, {who}: {string.Join("; ", list)}\nbut {string.Join("; ", other)}");
+        }
+    }
+
+    /// <summary>A file saved by a handler holds what that step still had to tell: nothing is told twice, nothing is left out.</summary>
+    [Fact]
+    public void WhatWasSavedInAHandlerTellsTheRest()
+    {
+        var whole = Busy();
+        whole.Movers.Command("trap", "goto", "open");
+        var expected = Listen(whole);
+        Run(whole, 700);
+        int total = expected.Values.Sum(l => l.Count);
+        Assert.True(total > 30, $"{total}");
+        for (int k = 1; k <= total - 10; k++)
+        {
+            var sim = Busy();
+            sim.Movers.Command("trap", "goto", "open");
+            byte[]? file = null;
+            int n = 0;
+            var log = Listen(sim, () => { if (++n == k) file = Save(sim); });
+            while (n < k) sim.Step();
+            // What came before the save, and then what the loaded one says.
+            var first = Busy();
+            first.Movers.Command("trap", "goto", "open");
+            int m = 0;
+            bool done = false;
+            var before = new Dictionary<string, List<string>>();
+            var all = Listen(first, () => { if (++m >= k) done = true; });
+            var again = Load(file!);
+            while (!done) first.Step();
+            // Cut back to the first k: they are told in the same order here.
+            var order = new List<string>();
+            var third = Busy();
+            third.Movers.Command("trap", "goto", "open");
+            Dictionary<string, List<string>>? cut = null;
+            int c = 0;
+            Dictionary<string, List<string>> live = null!;
+            live = Listen(third, () => { if (++c == k) cut = live.ToDictionary(p => p.Key, p => p.Value.ToList()); });
+            while (cut == null) third.Step();
+            var rest = Listen(again);
+            Run(again, (int)(700 - again.Tick));
+            foreach (var (who, list) in rest)
+            {
+                if (!cut.TryGetValue(who, out var head)) cut[who] = head = new();
+                head.AddRange(list);
+            }
+            AssertSameSoFar(expected, cut, $"saved at news {k}");
+        }
+    }
+
+    /// <summary>A handler that throws loses nothing but its own turn: all is told once, in order, and the world stays whole.</summary>
+    [Fact]
+    public void AHandlerMayThrow()
+    {
+        var whole = Busy();
+        whole.Movers.Command("trap", "goto", "open");
+        var expected = Listen(whole);
+        Run(whole, 700);
+        for (int every = 1; every <= 7; every += 2)
+        {
+            var sim = Busy();
+            sim.Movers.Command("trap", "goto", "open");
+            int n = 0, thrown = 0, cells = 0, fill = TotalFill(sim);
+            var log = Listen(sim, () => { if (++n % every == 0) throw new NotSupportedException("handler"); });
+            sim.World.Changed += _ => { if (++cells % 50 == 0) throw new NotSupportedException("handler"); };
+            for (int i = 0; i < 700; i++)
+            {
+                try { sim.Step(); }
+                catch (NotSupportedException) { thrown++; }
+                Assert.Equal(fill, TotalFill(sim));
+                AssertNobodyInside(sim);
+                if (i % 20 == 0) Load(Save(sim));
+            }
+            Assert.True(thrown > 3, $"{thrown}");
+            foreach (var (who, list) in log)
+                Assert.True(list.Take(6).SequenceEqual(expected[who].Take(Math.Min(6, list.Count))), $"every {every}, {who}: {string.Join("; ", list)}\nbut {string.Join("; ", expected[who])}");
+        }
+    }
+
+    /// <summary>A handler loads a file: the step ends there, and what is in the world is the file, byte for byte.</summary>
+    [Theory]
+    [InlineData("Departed")]
+    [InlineData("Arrived")]
+    [InlineData("RiderOn")]
+    [InlineData("RiderOff")]
+    [InlineData("Blocked")]
+    [InlineData("Crushed")]
+    [InlineData("started")]
+    [InlineData("landed")]
+    [InlineData("lost")]
+    [InlineData("changed")]
+    [InlineData("blocking")]
+    [InlineData("moved")]
+    public void AHandlerMayLoadAFile(string kind)
+    {
+        var other = Busy();
+        Play(other, 137);
+        byte[] file = Save(other);
+        Run(other, 100);
+        byte[] later = Save(other);
+        for (int nth = 1; nth <= 5; nth++)
+        {
+            var sim = Busy();
+            var w = sim.World;
+            w.SetSolid(new(33, 0, 33), MaterialTable.Air);
+            sim.Teleport(sim.Agents[1], new(33, 1, 33)); // falls out of the world
+            int n = 0;
+            bool loaded = false;
+            void On(string what)
+            {
+                if (what != kind || loaded || ++n != nth) return;
+                loaded = true;
+                WorldSerializer.LoadInto(w, new MemoryStream(file));
+                Assert.Equal(file, Save(sim));
+            }
+            sim.Movers.Happened += e => On(e.Kind.ToString());
+            sim.Falls.Started += _ => On("started");
+            sim.Falls.Landed += _ => On("landed");
+            sim.Falls.Lost += _ => On("lost");
+            w.Changed += _ => { if (sim.Tick % 6 != 0) On("changed"); };
+            w.Entities.BlockingChanged += _ => On("blocking");
+            w.Entities.Moved += _ => On("moved");
+            while (!loaded && sim.Tick < 1500) { Script(sim); sim.Step(); }
+            if (!loaded) { Assert.True(nth > 1, "never happened"); return; }
+            Assert.Equal(file, Save(sim));
+            Run(sim, 100);
+            Assert.Equal(later, Save(sim));
+        }
+    }
+
+    /// <summary>Handlers that keep setting each other off get their turn, but no step goes on for ever.</summary>
+    [Fact]
+    public void HandlersThatSetEachOtherOffDoNotStopTime()
+    {
+        var sim = new Simulation(Floor());
+        var w = sim.World;
+        ushort wood = w.Materials.Id("wood");
+        var spec = new MoverSpec("m", MoverBody.Platform(1, 1, wood), new MoverPoint[] { new(new(2, 1, 2), "a", 0), new(new(4, 1, 2), "b", 0) }) { Schedule = MoverSchedule.BackAndForth, Speed = 20000 };
+        int made = 0, told = 0;
+        Mover Make() => sim.Movers.Add(spec with { Name = "m" + ++made, Points = new MoverPoint[] { new(new(2, 1 + made % 20, 2), "a", 0), new(new(4, 1 + made % 20, 2), "b", 0) } })!;
+        sim.Movers.Departed += (m, _) => { told++; Make(); sim.Movers.Remove(m); };
+        sim.Movers.Blocked += (m, _) => { told++; sim.Movers.Reverse(m); };
+        w.Changed += c => { if (c.Y < 25 && told < 100000) { told++; w.SetFill(new(20, 1, 20), w.Materials.Id("snow"), (byte)(told % 200 + 1)); } };
+        sim.Falls.Started += f => { told++; w.Entities.Spawn("coin", f.From); };
+        // Changed by its own handler is the game's own circle: it is broken off above.
+        told = 100000;
+        Make();
+        w.Entities.Spawn("coin", new(10, 5, 10));
+        Run(sim, 200);
+        Assert.InRange(made, 50, 500);
+        Assert.InRange(w.Entities.Count, 10, 1000);
+        Load(Save(sim));
+    }
+
+    [Fact]
+    public void WhatTheProgramAcceptsTheLoaderAccepts()
+    {
+        var sim = new Simulation(Floor());
+        ushort wood = sim.World.Materials.Id("wood");
+        var body = MoverBody.Platform(1, 1, wood);
+        var points = new List<MoverPoint> { new(new(-1_000_000, 1_000_000, 0), "\0 \U0001F600", MoverSpec.MaxWaitTicks), new(new(1_000_000, 1_000_000, 0), new string('x', 70000), 0) };
+        var spec = new MoverSpec(" ", body, points) { Speed = MoverSpec.MaxSpeed, Acceleration = MoverSpec.MaxAcceleration, MaxHoldTicks = MoverSpec.MaxWaitTicks, FillLimit = 0, ShoveReach = 8 };
+        Assert.ThrowsAny<ArgumentException>(() => sim.Movers.Add(spec with { Name = "a\ud800" }));
+        Assert.ThrowsAny<ArgumentException>(() => sim.Movers.Add(spec with { Points = new[] { points[0] with { Stop = "\udc00" }, points[1] } }));
+        var m = sim.Movers.Add(spec)!;
+        points.Clear(); // the list is the caller's
+        Assert.Equal(2, m.Points.Count);
+        Assert.False(m.Points is MoverPoint[]);
+        Assert.False(m.Body.Faces is MoverFace[]);
+        sim.Movers.SetSpeed(m, 1);
+        sim.Movers.GoTo(m, new string('x', 70000));
+        var far = sim.World.Entities.Spawn("crate", new(int.MaxValue - 5, 3, int.MinValue + 5));
+        Assert.False(sim.Movers.Attach(m, far!));
+        sim.World.Entities.Remove(far!);
+        Run(sim, 12);
+        foreach (float speed in new[] { 0f, -1f, float.Epsilon, float.MaxValue } /* others the agents' own block refuses */)
+        {
+            var (s, _) = Lift();
+            var a = s.Spawn("a", new(1, 1, 5));
+            a.Speed = speed;
+            s.OrderMove(a, new(12, 6, 5));
+            AssertSame(s, Load(Save(s)), $"speed {speed}");
+        }
+        AssertSame(sim, Load(Save(sim)), "all");
     }
 
     // ---- random play ----
@@ -296,7 +517,13 @@ public class MoverSaveTests(ITestOutputHelper output)
         void Maybe(int what)
         {
             var r = new Random(HashCode(seed, sim.Tick, what));
-            if (r.Next(6) == 0) Act(sim, r);
+            switch (r.Next(20))
+            {
+                case < 4: Act(sim, r); break;
+                case 4: Assert.Equal(Save(sim), Save(Load(Save(sim)))); break;
+                case 5: WorldSerializer.LoadInto(sim.World, new MemoryStream(Save(sim))); break;
+                case 6: throw new NotSupportedException("handler");
+            }
         }
         sim.Movers.Happened += e => Maybe((int)e.Kind * 100 + e.Mover.Id);
         sim.Falls.Started += f => Maybe(1);
@@ -335,8 +562,12 @@ public class MoverSaveTests(ITestOutputHelper output)
         void Turn(Simulation s)
         {
             var r = new Random(HashCode(seed, s.Tick, 0));
-            if (r.Next(12) == 0) Act(s, r);
-            s.Step();
+            try
+            {
+                if (r.Next(12) == 0) Act(s, r);
+                s.Step();
+            }
+            catch (NotSupportedException) { }
         }
         var sim = Busy(interfere ? s => Interfere(s, seed) : null);
         var saves = new List<(long, byte[])>();

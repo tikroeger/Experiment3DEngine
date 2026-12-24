@@ -20,8 +20,9 @@ namespace Sim;
 // a player thinks): first the agents on their way with a lift (MoverSim.Trips.cs), then every
 // mover in order of id, then who is standing on what. "falling" (FallSim) follows at order 20.
 //
-// Events are raised after everything a mover did in the tick is in place, so a handler sees
-// (and may save) a consistent world, and may command, add and remove movers.
+// Events, those of the world and its entities included, are raised after everything a mover
+// did in the tick is in place, and nothing calls out in between. So a handler always sees (and
+// may save) a consistent world, and may command, add and remove movers, load a file or throw.
 public sealed partial class MoverSim
 {
     public const string SystemName = "movers";
@@ -40,27 +41,30 @@ public sealed partial class MoverSim
     private readonly List<int> _ids = new();
     private readonly Dictionary<string, Mover> _byName = new(StringComparer.Ordinal);
     private int _nextId = 1;
-    /// <summary>Goes up whenever a command, an added or removed mover or a load may have pulled the rug from under a loop.</summary>
-    private int _changes;
-    private int _loads;
 
     // Which mover's deck a cell is, for movers at a stop, and which mover an agent is on.
     private readonly Dictionary<Int3, int> _deckAt = new();
     private readonly Dictionary<int, int> _agentOn = new();
 
-    // What has happened and not been told yet.
-    private List<Int3> _changedCells = new();
-    private List<Int3> _blockingCells = new();
-    private List<Entity> _movedEntities = new();
-    private List<MoverEvent> _events = new();
+    // What has happened and not been told yet; saved with everything else.
+    private readonly WorldNews _news;
+    private readonly Queue<Told> _events = new();
+    private bool _telling;
+
+    /// <summary>An event on its way to the listeners: first to those of its own kind, then to those of <see cref="Happened"/>.</summary>
+    private readonly record struct Told(MoverEventKind Kind, Mover Mover, string? Stop, int AgentId, MoverBlock? Block, bool General);
 
     internal MoverSim(Simulation sim)
     {
         _sim = sim;
-        sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, Step);
+        _news = new WorldNews(sim.World);
+        sim.World.Reloaded += Reset; // the file's own block follows, if it has one
         // An entity that calls a lift says so in its data: "mover" and "stop" name where to.
         if (sim.Verbs.Find(new EntityDef(""), CallVerb) == null) sim.Verbs.Register(CallVerb, CallFor);
     }
+
+    /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
+    internal void Attach() => World.AttachStateIfUsed(StateKey, StateVersion, () => Used, Save, (r, _) => Prepare(r));
 
     private World World => _sim.World;
 
@@ -100,7 +104,7 @@ public sealed partial class MoverSim
     {
         ArgumentNullException.ThrowIfNull(spec);
         // A copy of the points: what the caller does to its list later is its own business.
-        if (spec.Points != null) spec = spec with { Points = spec.Points.ToArray() };
+        if (spec.Points != null) spec = spec with { Points = Array.AsReadOnly(spec.Points.ToArray()) };
         spec.Validate(World.Materials);
         if (_byName.ContainsKey(spec.Name)) throw new ArgumentException($"A mover named '{spec.Name}' already exists");
 
@@ -118,7 +122,6 @@ public sealed partial class MoverSim
         _movers.Add(m.Id, m);
         _ids.Add(m.Id);
         _byName.Add(m.Name, m);
-        _changes++;
         _layout++;
         PutIntoGrid(m);
         m.Wait = m.Points[m.At].WaitTicks;
@@ -151,12 +154,16 @@ public sealed partial class MoverSim
         foreach (var rider in m.Agents.ToArray()) DropAgent(m, rider.Id);
         m.Entities.Clear();
         m.InGrid = false;
+        m.Docking = false;
+        m.Running = false;
         m.Velocity = 0;
+        m.BlockedBy = null;
+        m.Attached.Clear();
+        for (int i = 0; i < m.FaceState.Length; i++) if (m.FaceState[i] == Mover.Owned) m.FaceState[i] = Mover.Whole;
         m.Alive = false;
         _movers.Remove(m.Id);
         _ids.Remove(m.Id);
         _byName.Remove(m.Name);
-        _changes++;
         _layout++;
         Tell();
         return true;
@@ -171,9 +178,8 @@ public sealed partial class MoverSim
     public bool Attach(Mover m, Entity e)
     {
         if (!Holds(m) || !m.InGrid || !e.Alive || World.Entities.Get(e.Id) != e) return false;
-        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null) return false;
+        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null || !Near(e.Cell - m.Origin)) return false;
         m.Attached.Add(e.Id);
-        _changes++;
         return true;
     }
 
@@ -181,7 +187,6 @@ public sealed partial class MoverSim
     public bool Detach(Mover m, Entity e)
     {
         if (!Holds(m) || !m.InGrid || !m.Attached.Remove(e.Id)) return false;
-        _changes++;
         return true;
     }
 
@@ -215,7 +220,6 @@ public sealed partial class MoverSim
         if (m.Requests.Contains(point)) return;
         m.Requests.Add(point);
         m.Retry = 0;
-        _changes++;
     }
 
     /// <summary>Sets a stopped mover going again.</summary>
@@ -224,7 +228,6 @@ public sealed partial class MoverSim
         if (!Holds(m) || m.Running) return false;
         m.Running = true;
         m.Retry = 0;
-        _changes++;
         return true;
     }
 
@@ -239,7 +242,6 @@ public sealed partial class MoverSim
         m.Running = false;
         m.Velocity = 0;
         m.BlockedBy = null;
-        _changes++;
         return true;
     }
 
@@ -282,7 +284,6 @@ public sealed partial class MoverSim
                 m.Requests.Add(k);
             }
         }
-        _changes++;
         Tell();
         return true;
     }
@@ -363,25 +364,28 @@ public sealed partial class MoverSim
 
     // ---- the step ----
 
-    private void Step(StepInfo info)
+    internal void Step(StepInfo info)
     {
-        if (_movers.Count == 0) return;
-        int loads = _loads;
+        int resets = _news.Resets;
+        Tell(); // what handlers caused last time, or what a file saved by one still had to tell
+        if (_movers.Count == 0 || resets != _news.Resets) return;
         for (int i = 0; i < info.Elapsed; i++)
         {
             StepTrips(info.TurnBased);
-            // By id, looking the next one up each time: events may add and remove movers, or load a save.
-            for (int id = NextId(0); id != 0; id = NextId(id))
+            // By id, looking the next one up each time: events may add and remove movers, or load
+            // a save. One that is added meanwhile sets out in the next tick.
+            int last = _nextId;
+            for (int id = NextId(0); id != 0 && id < last; id = NextId(id))
             {
                 var m = _movers[id];
                 if (Resting(m)) continue;
                 StepMover(m);
                 Tell();
-                if (loads != _loads) return; // a handler has loaded a file: what is here now was not in this tick
+                if (resets != _news.Resets) return; // a handler has loaded a file: what is here now was not in this tick
             }
             TrackAgents();
             Tell();
-            if (loads != _loads) return;
+            if (resets != _news.Resets) return;
         }
     }
 
@@ -442,7 +446,7 @@ public sealed partial class MoverSim
         while (at > 0 && m.Agents[at - 1].Id > a.Id) at--;
         m.Agents.Insert(at, new Mover.Thing { Id = a.Id, Offset = offset });
         _agentOn[a.Id] = m.Id;
-        Note(m, MoverEventKind.RiderOn, agent: a);
+        Note(m, MoverEventKind.RiderOn, agent: a.Id);
     }
 
     private void DropAgent(Mover? m, int id)
@@ -450,52 +454,51 @@ public sealed partial class MoverSim
         _agentOn.Remove(id);
         if (m == null) return;
         m.Agents.RemoveAll(t => t.Id == id);
-        if (_sim.MoverAgent(id) is { } a) Note(m, MoverEventKind.RiderOff, agent: a);
+        if (_sim.MoverAgent(id) != null) Note(m, MoverEventKind.RiderOff, agent: id);
     }
 
-    private void Note(Mover m, MoverEventKind kind, string? stop = null, Agent? agent = null, Entity? entity = null, MoverBlock? block = null) =>
-        _events.Add(new MoverEvent(kind, m, stop, agent, entity, block));
+    private void Note(Mover m, MoverEventKind kind, string? stop = null, int agent = -1, MoverBlock? block = null)
+    {
+        var e = new Told(kind, m, stop, agent, block, General: false);
+        _events.Enqueue(e);
+        _events.Enqueue(e with { General = true });
+    }
 
     /// <summary>
     /// Tells the world and the listeners what has happened. Everything is in place by now, and
-    /// a handler may do as it likes: what it causes in turn is told by the call it makes.
+    /// a handler may do as it likes: command, add and remove movers, save, load, throw. What it
+    /// causes is told in the next round, at the latest in the next tick; see <see cref="WorldNews"/>.
     /// </summary>
     internal void Tell()
     {
-        int loads = _loads;
-        while (_changedCells.Count + _blockingCells.Count + _movedEntities.Count + _events.Count > 0)
+        if (_telling || (!_news.Any && _events.Count == 0)) return;
+        _telling = true;
+        try
         {
-            var cells = _changedCells;
-            var blocking = _blockingCells;
-            var moved = _movedEntities;
-            var events = _events;
-            _changedCells = new();
-            _blockingCells = new();
-            _movedEntities = new();
-            _events = new();
-            foreach (var c in cells) World.AnnounceChanged(c);
-            foreach (var c in blocking) World.Entities.AnnounceBlocking(c);
-            foreach (var e in moved) if (e.Alive) World.Entities.AnnounceMoved(e);
-            foreach (var e in events)
-            {
-                if (loads != _loads) return;
-                Raise(e);
-            }
+            int resets = _news.Resets, events = _events.Count;
+            if (!_news.Tell()) return;
+            for (; events > 0 && resets == _news.Resets; events--) Raise(_events.Dequeue());
         }
+        finally { _telling = false; }
     }
 
-    private void Raise(MoverEvent e)
+    private void Raise(Told t)
     {
-        switch (e.Kind)
+        // Whom it is about may be gone by the time it is told.
+        int id = t.AgentId >= 0 ? t.AgentId : t.Block?.AgentId ?? -1;
+        var agent = id >= 0 ? _sim.MoverAgent(id) : null;
+        var entity = t.Block is { EntityId: >= 0 } b ? World.Entities.Get(b.EntityId) : null;
+        if (t.Kind is MoverEventKind.RiderOn or MoverEventKind.RiderOff && agent == null) return;
+        if (t.General) { Happened?.Invoke(new MoverEvent(t.Kind, t.Mover, t.Stop, agent, entity, t.Block)); return; }
+        switch (t.Kind)
         {
-            case MoverEventKind.Departed: Departed?.Invoke(e.Mover, e.Stop!); break;
-            case MoverEventKind.Arrived: Arrived?.Invoke(e.Mover, e.Stop!); break;
-            case MoverEventKind.Blocked: Blocked?.Invoke(e.Mover, e.Block!.Value); break;
-            case MoverEventKind.RiderOn: RiderOn?.Invoke(e.Mover, e.Agent!); break;
-            case MoverEventKind.RiderOff: RiderOff?.Invoke(e.Mover, e.Agent!); break;
-            case MoverEventKind.Crushed: Crushed?.Invoke(e.Mover, e.Block!.Value); break;
+            case MoverEventKind.Departed: Departed?.Invoke(t.Mover, t.Stop!); break;
+            case MoverEventKind.Arrived: Arrived?.Invoke(t.Mover, t.Stop!); break;
+            case MoverEventKind.Blocked: Blocked?.Invoke(t.Mover, t.Block!.Value); break;
+            case MoverEventKind.RiderOn: RiderOn?.Invoke(t.Mover, agent!); break;
+            case MoverEventKind.RiderOff: RiderOff?.Invoke(t.Mover, agent!); break;
+            default: Crushed?.Invoke(t.Mover, t.Block!.Value); break;
         }
-        Happened?.Invoke(e);
     }
 
     private static bool Touches(Agent a, Int3 cell)

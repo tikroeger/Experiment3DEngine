@@ -82,7 +82,7 @@ public sealed partial class World
         MarkDirty(p, DirtyKind.Fill);
     }
 
-    internal void AnnounceChanged(Int3 p) => Changed?.Invoke(p);
+    internal void AnnounceChanged(Int3 p) => Tell(p);
 }
 
 public sealed partial class EntityStore
@@ -93,11 +93,11 @@ public sealed partial class EntityStore
     /// Moves placed entities one cell over, all at once and without raising anything; the cells
     /// where something that blocks was or is are added to <paramref name="touched"/>.
     /// </summary>
-    internal void HopQuietly(List<Entity> things, Int3 by, List<Int3> touched)
+    internal void HopQuietly(List<Entity> things, Int3 by, Queue<Int3> touched)
     {
         foreach (var e in things)
         {
-            if (e.Def.CanBlock) touched.AddRange(CellsOf(e));
+            if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Enqueue(c);
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Drop(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Drop(_byFace, f, e);
         }
@@ -106,7 +106,7 @@ public sealed partial class EntityStore
             e.Cell += by;
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Add(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Add(_byFace, f, e);
-            if (e.Def.CanBlock) touched.AddRange(CellsOf(e));
+            if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Enqueue(c);
         }
     }
 

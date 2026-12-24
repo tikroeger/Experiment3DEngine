@@ -10,35 +10,36 @@ public sealed partial class Simulation
     /// without any pays nothing, and its saves hold nothing about them. Saved with the world:
     /// loading a file that has movers brings them back, moving on, without the game doing anything.
     /// </summary>
-    public MoverSim Movers => _movers ??= new MoverSim(this);
+    public MoverSim Movers => _movers ?? CreateMovers();
 
     /// <summary>
     /// Falling of agents and entities that have lost what they stood on. Switched on by
     /// <see cref="FallSim.Enabled"/>, and by adding the first mover.
     /// </summary>
-    public FallSim Falls => _falling ??= new FallSim(this);
+    public FallSim Falls => _falling ?? CreateFalls();
 
     /// <summary><see cref="Movers"/> if there are any yet, without making them.</summary>
     internal MoverSim? MoversIfAny => _movers;
     internal FallSim? FallingIfAny => _falling;
 
-    /// <summary>
-    /// Called at the end of the constructor. The blocks have owners from the start, so that a
-    /// damaged one fails the load before anything is touched, but are written only once there
-    /// is something to write.
-    /// </summary>
-    private void AttachMovers()
+    // As with every system of the engine that exists on demand (see Simulation.OnDemand.cs), a
+    // file that holds the block creates it, and its place in the step does not depend on when.
+    // Unlike others, movers and falling write a block only once there is something in it.
+
+    private MoverSim CreateMovers()
     {
-        World.Reloaded += () =>
-        {
-            // The file's own block follows, if it has one. Until then nothing moves and nothing falls.
-            _movers?.Reset();
-            _falling?.Reset();
-        };
-        World.AttachStateIfUsed(FallSim.StateKey, FallSim.StateVersion, () => _falling is { Used: true },
-            w => _falling!.Save(w), (r, version) => FallSim.Prepare(this, r));
-        World.AttachStateIfUsed(MoverSim.StateKey, MoverSim.StateVersion, () => _movers is { Used: true },
-            w => _movers!.Save(w), (r, version) => MoverSim.Prepare(this, r));
+        _movers = new MoverSim(this);
+        AddEngineSystem(MoverSim.SystemName, StepPhase.AfterAgents, MoverSim.SystemOrder, rank: 0, _movers.Step);
+        _movers.Attach();
+        return _movers;
+    }
+
+    private FallSim CreateFalls()
+    {
+        _falling = new FallSim(this);
+        AddEngineSystem(FallSim.SystemName, StepPhase.AfterAgents, FallSim.SystemOrder, rank: 0, _falling.Step);
+        _falling.Attach();
+        return _falling;
     }
 
     // ---- what movers and falling do to agents ----

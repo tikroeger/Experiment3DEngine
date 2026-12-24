@@ -103,6 +103,9 @@ public sealed partial class Simulation
 
     private readonly List<Agent> _agents = new();
 
+    /// <summary>How many files have been loaded. See <see cref="Step"/>.</summary>
+    private int _loads;
+
     private const ulong RandomSeed = 0x9E3779B97F4A7C15;
     private ulong _random = RandomSeed;
 
@@ -121,6 +124,7 @@ public sealed partial class Simulation
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
+            _loads++;
             // If the file holds agents, its block replaces those here once everybody has been told.
             if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
         };
@@ -145,7 +149,6 @@ public sealed partial class Simulation
                 if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
                 return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
             });
-        AttachMovers();
     }
 
     public World World { get; }
@@ -495,17 +498,25 @@ public sealed partial class Simulation
         bool timeAdvances = !turnBased || acting;
         int elapsed = timeAdvances ? 1 : 0;
         Time += elapsed;
+        // A handler may load a file at any time. The step it was called from is over then: what
+        // is in the world now is exactly the file, and goes on with its own next step.
+        int loads = _loads;
         RunSystems(StepPhase.BeforeAgents, elapsed);
+        if (loads != _loads) return;
         // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
         // may spawn agents. Those join at the end of the list and take this step too.
         for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
             StepAgent(agent);
+            if (loads != _loads) return;
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
+            if (loads != _loads) return;
         }
         _npcs?.Step(timeAdvances);
+        if (loads != _loads) return;
         RunSystems(StepPhase.AfterAgents, elapsed);
+        if (loads != _loads) return;
 
         if (turnBased)
         {
@@ -518,6 +529,7 @@ public sealed partial class Simulation
         else if (Tick % MaterialInterval != 0) return;
 
         StepMaterials();
+        if (loads != _loads) return;
         RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 

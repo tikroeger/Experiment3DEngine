@@ -46,7 +46,7 @@ public sealed partial class FallSim
         public int Id;
         public Int3 From, Cell;
         public long FromY, Y, Speed;
-        /// <summary>Has fallen out of the world. An agent stays there until the game takes care of it.</summary>
+        /// <summary>Has fallen out of the world. An agent stays there until the game takes care of it; an entity goes on the next tick.</summary>
         public bool Lost;
     }
 
@@ -57,19 +57,31 @@ public sealed partial class FallSim
     private readonly SortedDictionary<int, Faller> _entities = new();
     /// <summary>Cells where something changed that may have held an entity up; looked at on the next tick.</summary>
     private readonly SortedSet<Int3> _look = new(Comparer<Int3>.Create(MoverSim.Compare));
-    private readonly List<int> _ids = new();
-    private int _loads;
     private bool _enabled;
+
+    // What has happened and not been told yet; saved with everything else.
+    private readonly WorldNews _news;
+    private readonly Queue<Told> _events = new();
+    private bool _telling;
+
+    private enum Kind : byte { Started, Landed, Lost, Struck }
+
+    /// <summary>A <see cref="Fall"/> on its way to the listeners, by ids; -1 for none.</summary>
+    private readonly record struct Told(Kind Kind, int AgentId, int EntityId, Int3 From, Int3 To, int Millimetres, string? Into, int Depth, int MoverId, int StruckId);
 
     internal FallSim(Simulation sim)
     {
         _sim = sim;
+        _news = new WorldNews(sim.World);
+        sim.World.Reloaded += Reset; // the file's own block follows, if it has one
         sim.World.Changed += Look;
         sim.World.Entities.BlockingChanged += Look;
         sim.World.Entities.Added += Placed;
         sim.World.Entities.Moved += Placed;
-        sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, Step);
     }
+
+    /// <summary>Takes charge of the state block, and of one that is waiting for it. Once it is in the simulation, which that needs.</summary>
+    internal void Attach() => World.AttachStateIfUsed(StateKey, StateVersion, () => Used, Save, (r, _) => Prepare(r));
 
     private World World => _sim.World;
 
@@ -88,11 +100,14 @@ public sealed partial class FallSim
         }
     }
 
+    // Events are raised when what they tell is in place, one at a time and never from the
+    // middle of anything: a handler may order, teleport, save, load a file or throw.
+
     /// <summary>An agent or entity has begun to fall. Its orders are gone.</summary>
     public event Action<Fall>? Started;
     /// <summary>It has come down.</summary>
     public event Action<Fall>? Landed;
-    /// <summary>It has fallen out of the world. An entity is removed; an agent stays below until the game teleports or removes it.</summary>
+    /// <summary>It has fallen out of the world. An entity is removed after this; an agent stays below until the game teleports or removes it.</summary>
     public event Action<Fall>? Lost;
     /// <summary>An entity that blocks movement has come down on an agent, who is moved aside if there is room; how deep it fell so far.</summary>
     public event Action<Fall, Agent>? Struck;
@@ -104,7 +119,7 @@ public sealed partial class FallSim
     public double HeightAbove(Entity entity) =>
         _entities.TryGetValue(entity.Id, out var f) && f.Cell == entity.Cell ? (f.Y - f.Cell.Y * Unit) / (double)Unit : 0;
 
-    internal bool Used => _enabled;
+    internal bool Used => _enabled || _news.Any || _events.Count > 0;
 
     /// <summary>Is anything on its way down? Then time passes in turn-based mode.</summary>
     internal bool Active
@@ -119,51 +134,92 @@ public sealed partial class FallSim
 
     internal void Forget(Agent agent) => _agents.Remove(agent.Id);
 
-    internal void Reset()
+    private void Reset()
     {
-        _loads++;
+        _news.Clear();
+        _events.Clear();
         Enabled = false;
     }
 
     private void Look(Int3 c)
     {
-        if (!_enabled || World.Entities.Count == 0) return;
+        if (!_enabled || World.PuttingStateInPlace || World.Entities.Count == 0) return;
         if (World.Entities.At(c).Count > 0 || World.Entities.At(c + Int3.Up).Count > 0) _look.Add(c);
     }
 
     private void Placed(Entity e)
     {
-        if (_enabled && e.Placement == EntityPlacement.Cells) _look.Add(e.Cell);
+        if (_enabled && !World.PuttingStateInPlace && e.Placement == EntityPlacement.Cells) _look.Add(e.Cell);
     }
 
-    private void Step(StepInfo info)
+    internal void Step(StepInfo info)
     {
-        if (!_enabled) return;
-        int loads = _loads;
+        int resets = _news.Resets;
+        Tell(); // what a handler caused last time, or what a file saved by one still had to tell
+        if (!_enabled || resets != _news.Resets) return;
         // Who has lost their hold is noticed even while a player thinks; that makes time pass.
+        // Agents and entities that handlers add on the way have their turn in the next tick.
         var agents = _sim.Agents;
-        for (int i = 0; i < agents.Count && _enabled && loads == _loads; i++)
+        for (int i = 0, n = agents.Count; i < n && i < agents.Count; i++)
         {
             var a = agents[i];
-            if (!_agents.ContainsKey(a.Id) && !Holds(a)) Begin(a);
+            if (_agents.ContainsKey(a.Id) || Holds(a)) continue;
+            Begin(a);
+            Tell();
+            if (!_enabled || resets != _news.Resets) return;
         }
-        if (_look.Count > 0 && _enabled && loads == _loads) LookAround();
+        if (_look.Count > 0) LookAround();
 
         for (int t = 0; t < info.Elapsed; t++)
         {
-            if (_agents.Count + _entities.Count == 0 || loads != _loads) return;
-            _ids.Clear();
-            _ids.AddRange(_agents.Keys);
-            foreach (int id in _ids.ToArray())
+            if (!_enabled || resets != _news.Resets || _agents.Count + _entities.Count == 0) return;
+            foreach (int id in _agents.Keys.ToArray())
             {
-                if (loads != _loads) return;
-                if (_agents.TryGetValue(id, out var f)) StepAgent(f);
+                if (!_agents.TryGetValue(id, out var f)) continue;
+                StepAgent(f);
+                Tell();
+                if (resets != _news.Resets) return;
             }
             foreach (int id in _entities.Keys.ToArray())
             {
-                if (loads != _loads) return;
-                if (_entities.TryGetValue(id, out var f)) StepEntity(f);
+                if (!_entities.TryGetValue(id, out var f)) continue;
+                StepEntity(f);
+                Tell();
+                if (resets != _news.Resets) return;
             }
+        }
+    }
+
+    private void Note(Kind kind, Agent? agent, Entity? entity, Int3 from, Int3 to, long depth = 0, (string? Into, int Depth) soft = default, Mover? mover = null, int struck = -1) =>
+        _events.Enqueue(new Told(kind, agent?.Id ?? -1, entity?.Id ?? -1, from, to, Millimetres(depth), soft.Into, soft.Depth, mover?.Id ?? -1, struck));
+
+    /// <summary>As <see cref="MoverSim.Tell"/>: one item at a time, and what handlers cause waits for the next round.</summary>
+    private void Tell()
+    {
+        if (_telling || (!_news.Any && _events.Count == 0)) return;
+        _telling = true;
+        try
+        {
+            int resets = _news.Resets, events = _events.Count;
+            if (!_news.Tell()) return;
+            for (; events > 0 && resets == _news.Resets; events--) Raise(_events.Dequeue());
+        }
+        finally { _telling = false; }
+    }
+
+    private void Raise(Told t)
+    {
+        // Whom it is about may be gone by the time it is told.
+        var agent = t.AgentId >= 0 ? _sim.MoverAgent(t.AgentId) : null;
+        var entity = t.EntityId >= 0 ? World.Entities.Get(t.EntityId) : null;
+        if (agent == null && entity == null) return;
+        var fall = new Fall(agent, entity, t.From, t.To, t.Millimetres, t.Into, t.Depth, t.MoverId >= 0 ? _sim.MoversIfAny?.Get(t.MoverId) : null);
+        switch (t.Kind)
+        {
+            case Kind.Started: Started?.Invoke(fall); break;
+            case Kind.Landed: Landed?.Invoke(fall); break;
+            case Kind.Lost: Lost?.Invoke(fall); break;
+            default: if (_sim.MoverAgent(t.StruckId) is { } struck) Struck?.Invoke(fall, struck); break;
         }
     }
 
@@ -208,23 +264,25 @@ public sealed partial class FallSim
 
     private void LookAround()
     {
-        var cells = _look.ToArray();
-        _look.Clear();
-        int loads = _loads;
-        foreach (var c in cells)
+        int resets = _news.Resets;
+        foreach (var c in _look.ToArray())
+        {
+            _look.Remove(c);
             for (int up = 0; up <= 1; up++)
             {
                 var at = c + new Int3(0, up, 0);
                 if (World.Entities.At(at).Count == 0) continue;
-                foreach (var e in World.Entities.At(at).ToArray())
+                foreach (var e in World.Entities.At(at))
                 {
-                    if (!_enabled || loads != _loads) return;
-                    if (!e.Alive || e.Placement != EntityPlacement.Cells || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
+                    if (e.Placement != EntityPlacement.Cells || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
                     long y = e.Cell.Y * Unit;
                     _entities[e.Id] = new Faller { Id = e.Id, From = e.Cell, Cell = e.Cell, FromY = y, Y = y };
-                    Started?.Invoke(new Fall(null, e, e.Cell, e.Cell, 0));
+                    Note(Kind.Started, null, e, e.Cell, e.Cell);
                 }
             }
+            Tell();
+            if (!_enabled || resets != _news.Resets) return;
+        }
     }
 
     // ---- agents ----
@@ -238,7 +296,7 @@ public sealed partial class FallSim
         _sim.DropPath(a);
         _sim.MoversIfAny?.Forget(a);
         _agents[a.Id] = new Faller { Id = a.Id, From = a.Cell, Cell = a.Cell, FromY = y, Y = y };
-        Started?.Invoke(new Fall(a, null, a.Cell, a.Cell, 0));
+        Note(Kind.Started, a, null, a.Cell, a.Cell);
     }
 
     private void StepAgent(Faller f)
@@ -263,7 +321,7 @@ public sealed partial class FallSim
                 f.Lost = true;
                 f.Speed = 0;
                 Keep(a, f);
-                Lost?.Invoke(new Fall(a, null, f.From, c, Millimetres(f.FromY - f.Y)));
+                Note(Kind.Lost, a, null, f.From, c, f.FromY - f.Y);
                 return;
             }
             if (_sim.MoversIfAny is { } movers && movers.DeckUnder(c) is { } deck)
@@ -273,7 +331,8 @@ public sealed partial class FallSim
                 _agents.Remove(a.Id);
                 a.Cell = deck.Mover.Origin + deck.Offset;
                 movers.Catch(deck.Mover, a, deck.Offset);
-                Landed?.Invoke(new Fall(a, null, f.From, a.Cell, Millimetres(f.FromY - deck.Top), Mover: deck.Mover));
+                Note(Kind.Landed, a, null, f.From, a.Cell, f.FromY - deck.Top, mover: deck.Mover);
+                Tell();
                 movers.Tell();
                 return;
             }
@@ -322,8 +381,7 @@ public sealed partial class FallSim
         a.Cell = f.Cell;
         a.Y = Nav.FeetHeight(World, f.Cell);
         if (a.X != f.Cell.X + 0.5 || a.Z != f.Cell.Z + 0.5) _sim.ForceStep(a, f.Cell);
-        var (into, depth) = Soft(f.Cell);
-        Landed?.Invoke(new Fall(a, null, f.From, f.Cell, Millimetres(f.FromY - f.Y), into, depth));
+        Note(Kind.Landed, a, null, f.From, f.Cell, f.FromY - f.Y, Soft(f.Cell));
     }
 
     /// <summary>The fill in and above the cell, and under it as far as it is packed full.</summary>
@@ -376,6 +434,12 @@ public sealed partial class FallSim
     {
         var store = World.Entities;
         if (store.Get(f.Id) is not { Placement: EntityPlacement.Cells } e || e.Cell != f.Cell) { _entities.Remove(f.Id); return; }
+        if (f.Lost)
+        {
+            _entities.Remove(f.Id);
+            store.Remove(e);
+            return;
+        }
         f.Speed = Math.Min(f.Speed + Gravity, TopSpeed);
         f.Y -= f.Speed;
         while (true)
@@ -383,19 +447,16 @@ public sealed partial class FallSim
             long level = f.Cell.Y * Unit;
             if (f.Cell.Y < KillY)
             {
-                _entities.Remove(e.Id);
-                var gone = new Fall(null, e, f.From, f.Cell, Millimetres(f.FromY - f.Y));
-                store.Remove(e);
-                Lost?.Invoke(gone);
-                return;
+                f.Lost = true;
+                f.Speed = 0;
+                Note(Kind.Lost, null, e, f.From, f.Cell, f.FromY - f.Y);
+                break;
             }
             if (f.Y > level) break;
             if (Holds(e))
             {
-                if (f.Speed > 0) f.Y = level;
                 _entities.Remove(e.Id);
-                var (into, depth) = Soft(e.Cell);
-                Landed?.Invoke(new Fall(null, e, f.From, e.Cell, Millimetres(f.FromY - level), into, depth, _sim.MoversIfAny?.MoverIn(e.Cell + Int3.Down)));
+                Note(Kind.Landed, null, e, f.From, e.Cell, f.FromY - level, Soft(e.Cell), _sim.MoversIfAny?.MoverIn(e.Cell + Int3.Down));
                 return;
             }
             if (f.Y == level) break;
@@ -406,14 +467,11 @@ public sealed partial class FallSim
                 f.Speed = 0;
                 break;
             }
-            if (!_entities.ContainsKey(e.Id)) return; // a handler has seen to it
+            // What stands on it loses its hold, whatever becomes of the news.
+            foreach (var c in store.CellsOf(e)) _look.Add(c);
             f.Cell += Int3.Down;
-            _entities[e.Id] = f;
-            var touched = new List<Int3>();
-            store.HopQuietly(new List<Entity> { e }, Int3.Down, touched);
-            foreach (var c in touched) store.AnnounceBlocking(c);
-            store.AnnounceMoved(e);
-            if (!_entities.TryGetValue(e.Id, out var now) || now.Cell != e.Cell || !e.Alive) return;
+            store.HopQuietly(new List<Entity> { e }, Int3.Down, _news.Blocking);
+            _news.Moved.Enqueue(e.Id);
         }
         _entities[e.Id] = f;
     }
@@ -422,10 +480,9 @@ public sealed partial class FallSim
     private bool MakeRoom(Entity e, Faller f)
     {
         var cells = World.Entities.CellsOf(e);
-        var agents = _sim.Agents;
-        for (int i = 0; i < agents.Count; i++)
+        bool clear = true;
+        foreach (var a in _sim.Agents)
         {
-            var a = agents[i];
             bool under = false;
             foreach (var c in cells)
             {
@@ -434,18 +491,14 @@ public sealed partial class FallSim
                 under |= a.Cell == next || a.Cell + Int3.Up == next || (a.Path is { } p && (p[a.Next] == next || p[a.Next] + Int3.Up == next));
             }
             if (!under) continue;
-            if (f.Speed > 2 * Gravity)
-            {
-                Struck?.Invoke(new Fall(null, e, f.From, e.Cell, Millimetres(f.FromY - f.Y)), a);
-                if (!e.Alive || !_entities.ContainsKey(e.Id)) return true;
-                if (i >= agents.Count || agents[i] != a) return false; // it has been dealt with; look again next tick
-            }
-            if (IsFalling(a)) return false;
+            clear = false; // until it has stepped out
+            if (f.Speed > 2 * Gravity) Note(Kind.Struck, null, e, f.From, e.Cell, f.FromY - f.Y, struck: a.Id);
+            if (IsFalling(a)) continue;
             if (a.Path != null)
             {
                 // In the middle of a step: it finishes that first, and then makes room if it still has to.
                 _sim.CutToStep(a);
-                return false;
+                continue;
             }
             Int3? free = null;
             foreach (var s in Around)
@@ -455,12 +508,11 @@ public sealed partial class FallSim
                 free = to;
                 break;
             }
-            if (free is not { } aside) return false;
+            if (free is not { } aside) continue;
             _sim.MoversIfAny?.Forget(a);
             _sim.ForceStep(a, aside);
-            return false; // until it has stepped out
         }
-        return true;
+        return clear;
     }
 }
 

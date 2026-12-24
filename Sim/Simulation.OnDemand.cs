@@ -23,6 +23,8 @@ public sealed partial class Simulation
     {
         OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
             (reader, version) => StructureSim.CheckState(World, reader, version));
+        OnDemand(FallSim.StateKey, FallSim.StateVersion, () => _falling != null, () => _ = Falls, (reader, _) => FallSim.Check(reader));
+        OnDemand(MoverSim.StateKey, MoverSim.StateVersion, () => _movers != null, () => _ = Movers, (reader, _) => MoverSim.Check(World.Materials, reader));
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
     }
