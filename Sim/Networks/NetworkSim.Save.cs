@@ -79,15 +79,28 @@ public sealed partial class NetworkSim
 
     private SavedState? _pending;
 
-    /// <summary>Nodes left out when the last save was put in place because their definition was not in the catalog.</summary>
+    /// <summary>
+    /// Nodes left out when the last save was put in place because their definition was not in the catalog.
+    /// A game should check this (with <see cref="SegmentsDroppedOnRead"/> and <see cref="LoadProblem"/>)
+    /// before it writes over the save it loaded: what was dropped is not in the next save, so
+    /// saving after a catalog mismatch loses those nodes for good.
+    /// </summary>
     public int NodesDroppedOnRead { get; private set; }
 
-    /// <summary>Segments left out when the last save was put in place because their kind was not in the catalog.</summary>
+    /// <summary>
+    /// Segments left out when the last save was put in place because their kind was not in the catalog.
+    /// A game should check this (with <see cref="NodesDroppedOnRead"/> and <see cref="LoadProblem"/>)
+    /// before it writes over the save it loaded: what was dropped is not in the next save, so
+    /// saving after a catalog mismatch loses those pipes, and what they held, for good.
+    /// </summary>
     public int SegmentsDroppedOnRead { get; private set; }
 
     /// <summary>
     /// Null normally. If putting a save in place failed in a way that should not be possible, the
     /// networks were emptied instead and this says why; stepping goes on regardless.
+    /// A game should check this (with <see cref="SegmentsDroppedOnRead"/> and
+    /// <see cref="NodesDroppedOnRead"/>) before it writes over the save it loaded: saving
+    /// now would replace the networks in the file with the empty ones.
     /// </summary>
     public string? LoadProblem { get; private set; }
 
@@ -210,8 +223,8 @@ public sealed partial class NetworkSim
     /// <summary>No counter gets near this, and below it the sums made while a save is put in place cannot wrap around.</summary>
     private const long MaxAmount = 1L << 56;
 
-    /// <summary>Adds to a ledger without ever wrapping into the negative, which the next load would reject.</summary>
-    private static void Spill(Totals t, long amount) => t.Spilled = t.Spilled > long.MaxValue - amount ? long.MaxValue : t.Spilled + amount;
+    /// <summary>Adds to a ledger without ever passing <see cref="MaxAmount"/>, beyond which the next load would reject it.</summary>
+    private static void Spill(Totals t, long amount) => t.Spilled = amount > MaxAmount - t.Spilled ? MaxAmount : t.Spilled + amount;
 
     private static Int3 Cell(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 
