@@ -283,6 +283,23 @@ public class FireDueTests
     }
 
     [Fact]
+    public void ASaveWhileAshIsPutDownSavesTheSameAgain()
+    {
+        var sim = FireIceYard.Ground(10, 10);
+        var w = sim.World;
+        ushort ash = w.Materials.Id("ash");
+        w.SetSolid(Foot, w.Materials.Id("wood"));
+        Assert.True(sim.Fire.Ignite(FireTarget.Block(Foot)));
+        byte[]? file = null;
+        w.Changed += p =>
+        {
+            if (file == null && w.GetFill(p).Mat == ash) file = FireIceYard.Saved(sim);
+        };
+        RunUntil(sim, () => file != null);
+        Assert.Equal(file, FireIceYard.Saved(FireIceYard.Loaded(file!)));
+    }
+
+    [Fact]
     public void SandPutsAFireOutOnceTheWallBetweenThemIsGone()
     {
         var sim = FireIceYard.Ground(10);

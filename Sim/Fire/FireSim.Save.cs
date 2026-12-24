@@ -28,6 +28,7 @@ public sealed partial class FireSim
     {
         _generation++;
         _flames.Clear();
+        _nearStale = true;
         _scorched.Clear();
         _damp.Clear();
         _doused.Clear();
@@ -235,6 +236,7 @@ public sealed partial class FireSim
             AshLost = ashLost;
             _fireproof.AddRange(boxes);
             foreach (var (t, f) in flames) _flames[t] = f;
+            _nearStale = true;
             foreach (var (t, mat, gone) in scorched) _scorched[t] = (mat, gone);
             FlamesChanged();
             if (!_anyFuel) return; // nothing here burns: nothing to wait for either

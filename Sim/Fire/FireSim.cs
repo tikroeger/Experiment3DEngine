@@ -65,6 +65,9 @@ public sealed partial class FireSim
         /// <summary>Steps without air or warmth in a row.</summary>
         public int Starved;
         public bool Choked;
+        /// <summary>The chunks in which a change may matter to it, as counted in <see cref="_near"/>; none if <see cref="Counted"/> is not set.</summary>
+        public Int3 From, To;
+        public bool Counted;
     }
 
     private readonly World _world;
@@ -112,6 +115,7 @@ public sealed partial class FireSim
             _damp.Remove(FireTarget.Of(e));
         };
         world.Reloaded += OnReloaded;
+        world.Loaded += () => _nearStale = true; // only now is every burning entity sure to be there
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
 
@@ -432,6 +436,7 @@ public sealed partial class FireSim
         var flame = new Flame { Mat = mat, Cell = PlaceOf(t, entity) };
         if (_scorched.Remove(t, out var before) && before.Mat == mat) flame.Burnt = before.Burnt;
         _flames[t] = flame;
+        CountNear(t, flame);
         FlamesChanged();
         Announce(Tell.Ignited, Info(t, flame, units, flame.Cell));
         return Try.Lit;
@@ -483,6 +488,7 @@ public sealed partial class FireSim
     private void End(FireTarget t, FireEnd why)
     {
         if (!_flames.Remove(t, out var f)) return;
+        ForgetNear(f);
         _doused.Remove(t);
         bool there = Resolve(t, out _, out ushort mat, out int units, out var entity) && mat == f.Mat;
         var info = Info(t, f, there ? units : 0, there ? PlaceOf(t, entity) : f.Cell);
@@ -614,6 +620,7 @@ public sealed partial class FireSim
 
             // Burnt up.
             _flames.Remove(t);
+            ForgetNear(f);
             _doused.Remove(t);
             _scorched.Remove(t);
             bool clear = TakeAway(t, burn);
@@ -738,13 +745,25 @@ public sealed partial class FireSim
         if (!_anyFuel && _flames.Count == 0) return;
         if (_scorched.Count > 0) ForgetScorched(p);
         // Something may have been put where it is hot. The cell itself and its neighbours: a block shows its surface to those.
-        if (_world.AnyTemperature)
-        {
-            OnTemperatureChanged(p);
-            for (int k = 0; k < 6; k++) OnTemperatureChanged(Neighbour(p, k));
-        }
-        if (_flames.Count == 0) return;
+        if (_anyFuel && _world.AnyTemperature) NoteHotAround(p);
         DouseAround(p);
+    }
+
+    /// <summary>As <see cref="OnTemperatureChanged"/> for a cell and its six neighbours, but quick where the whole chunk is as warm as the surroundings.</summary>
+    private void NoteHotAround(Int3 p)
+    {
+        bool plain = _cursor.Find(p)?.Temp == null && _world.AmbientTemperatureUnits < _thermal.HotUnits;
+        if (plain && Inside(p.X) && Inside(p.Y) && Inside(p.Z)) return;
+        var cc = World.ChunkOf(p);
+        if (!plain) OnTemperatureChanged(p);
+        for (int k = 0; k < 6; k++)
+        {
+            var n = Neighbour(p, k);
+            if (!plain || World.ChunkOf(n) != cc) OnTemperatureChanged(n);
+        }
+
+        // Neither the first nor the last of its chunk, so that both neighbours are in it too.
+        static bool Inside(int x) => ((x + 1) & (Chunk.Size - 1)) > 1;
     }
 
     /// <summary>
@@ -753,7 +772,7 @@ public sealed partial class FireSim
     /// </summary>
     private void DouseAround(Int3 p)
     {
-        if (_flames.Count == 0 || !InRange(p)) return;
+        if (_flames.Count == 0 || !IsNearFire(p) || !InRange(p)) return;
         var found = RentTargets();
         Exposed(p, found, neighbours: true);
         // The faces of a cell also part its neighbours from what is in it.
@@ -763,6 +782,79 @@ public sealed partial class FireSim
         foreach (var t in found)
             if (_flames.ContainsKey(t) && Resolve(t, out var burn, out _, out _, out var entity) && Quenched(t, burn, entity)) _doused.Add(t);
         ReturnTargets(found);
+    }
+
+    // Most cells that change are nowhere near a fire. So the fires are counted by chunk, each in
+    // all chunks that hold a cell of it or a neighbour of one: DouseAround finds no fire further away.
+
+    private readonly Dictionary<Int3, int> _near = new();
+    /// <summary>After a load <see cref="_near"/> is made anew when it is first asked for.</summary>
+    private bool _nearStale;
+    /// <summary>The chunk last asked for and the answer: what changes in a row is mostly in one chunk.</summary>
+    private (Int3 Chunk, bool Near)? _asked;
+
+    private bool IsNearFire(Int3 p)
+    {
+        if (_nearStale)
+        {
+            _nearStale = false;
+            _asked = null;
+            _near.Clear();
+            foreach (var (t, f) in _flames)
+            {
+                f.Counted = false;
+                CountNear(t, f);
+            }
+        }
+        var cc = World.ChunkOf(p);
+        if (_asked is { } last && last.Chunk == cc) return last.Near;
+        bool near = _near.ContainsKey(cc);
+        _asked = (cc, near);
+        return near;
+    }
+
+    /// <summary>Counts a fire where it is now, and no longer where it was.</summary>
+    private void CountNear(FireTarget t, Flame f)
+    {
+        if (_nearStale) return;
+        Int3 min = t.Cell, max = t.Cell;
+        if (t.Part == FirePart.Entity)
+        {
+            // Taken out of the world it has no cells. It stays counted where it was until it is put somewhere or goes out.
+            if (_world.Entities.Get(t.EntityId) is not { } entity || _world.Entities.CellsOf(entity) is not { Count: > 0 } cells) return;
+            min = max = cells[0];
+            foreach (var c in cells)
+            {
+                min = new Int3(Math.Min(min.X, c.X), Math.Min(min.Y, c.Y), Math.Min(min.Z, c.Z));
+                max = new Int3(Math.Max(max.X, c.X), Math.Max(max.Y, c.Y), Math.Max(max.Z, c.Z));
+            }
+        }
+        else if (t.Part is not (FirePart.Block or FirePart.Fill)) min = new FaceRef(t.Cell, t.Axis).Opposite;
+        ForgetNear(f);
+        f.From = World.ChunkOf(new Int3(min.X - 1, min.Y - 1, min.Z - 1));
+        f.To = World.ChunkOf(new Int3(max.X + 1, max.Y + 1, max.Z + 1));
+        f.Counted = true;
+        AddNear(f, 1);
+    }
+
+    private void ForgetNear(Flame f)
+    {
+        if (f.Counted && !_nearStale) AddNear(f, -1);
+        f.Counted = false;
+    }
+
+    private void AddNear(Flame f, int by)
+    {
+        _asked = null;
+        for (int y = f.From.Y; y <= f.To.Y; y++)
+        for (int z = f.From.Z; z <= f.To.Z; z++)
+        for (int x = f.From.X; x <= f.To.X; x++)
+        {
+            var key = new Int3(x, y, z);
+            int count = _near.GetValueOrDefault(key) + by;
+            if (count > 0) _near[key] = count;
+            else _near.Remove(key);
+        }
     }
 
     /// <summary>What was charred and has been replaced starts afresh.</summary>
@@ -783,7 +875,14 @@ public sealed partial class FireSim
     {
         if (e.Def.Burn == null) return;
         FindFuels();
-        if (_flames.ContainsKey(FireTarget.Of(e))) FlamesChanged();
+        var t = FireTarget.Of(e);
+        if (_flames.TryGetValue(t, out var f))
+        {
+            CountNear(t, f);
+            // It may have been put into water, or into sand.
+            if (Resolve(t, out var burn, out _, out _, out var entity) && Quenched(t, burn, entity)) _doused.Add(t);
+            FlamesChanged();
+        }
         if (_world.AnyTemperature)
             foreach (var c in _world.Entities.CellsOf(e)) OnTemperatureChanged(c);
     }
