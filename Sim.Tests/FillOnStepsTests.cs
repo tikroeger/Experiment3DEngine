@@ -72,7 +72,9 @@ public class FillOnStepsTests
     [Fact]
     public void ClearedGroundAtTheEdgeOfAStepHasNoFlap()
     {
-        var w = HalfStep(0.4f, out ushort snow);
+        var w = HalfStep(0.45f, out ushort snow);
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 8; x++) w.SetFill(new(x, 1, z), snow, OnBlock(0.1f)); // little below the step, much on it
         for (int x = 8; x < 16; x++) w.SetFill(new(x, 1, 7), snow, 0);
         var mesh = ChunkMesher.BuildFill(w, Int3.Zero);
         // Where the cleared cell, the snow beside it and the snow below the step meet, all surfaces are at one height.
