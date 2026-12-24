@@ -79,11 +79,15 @@ public sealed class Chunk
     internal GasLayer GasForOrCreate(ushort mat)
     {
         if (GasFor(mat) is { } existing) return existing;
+        // Kept in order of material, so that the order says nothing about which gas came first.
         var layer = new GasLayer(mat);
         var old = Gas ?? Array.Empty<GasLayer>();
         var grown = new GasLayer[old.Length + 1];
-        old.CopyTo(grown, 0);
-        grown[^1] = layer;
+        int at = 0;
+        while (at < old.Length && old[at].Mat < mat) at++;
+        Array.Copy(old, 0, grown, 0, at);
+        grown[at] = layer;
+        Array.Copy(old, at, grown, at + 1, old.Length - at);
         Gas = grown;
         return layer;
     }
