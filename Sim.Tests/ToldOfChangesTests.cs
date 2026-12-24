@@ -343,4 +343,71 @@ public class ToldOfChangesTests
         FireScenes.Steps(sim, 2);
         Assert.Equal(new[] { "a", "c" }, warned);
     }
+
+    [Fact]
+    public void WhatAnAgentLeavesBehindIsHeardOfWholeAndByAll()
+    {
+        foreach (var carried in new[] { CarriedThings.PutDown, CarriedThings.Remove })
+        {
+            var w = Floor();
+            var sim = new Simulation(w);
+            var porter = sim.Spawn("porter", new(8, 1, 8));
+            porter.CarryCapacity = 100;
+            for (int i = 0; i < 3; i++) Assert.True(sim.Entities.GiveTo(porter, sim.Entities.Create("coin")));
+            var first = new List<int>();
+            var second = new List<int>();
+            byte[]? file = null;
+            void Hear(Entity e) { first.Add(e.Id); file ??= Saved(w); throw new Bug(); }
+            if (carried == CarriedThings.PutDown)
+            {
+                sim.Entities.Moved += Hear;
+                sim.Entities.Moved += e => second.Add(e.Id);
+            }
+            else
+            {
+                sim.Entities.Removed += Hear;
+                sim.Entities.Removed += e => second.Add(e.Id);
+            }
+            int left = 0;
+            sim.AgentLeft += _ => left++;
+            Assert.Throws<AggregateException>(() => sim.Despawn(porter, carried));
+            Assert.Equal(3, first.Count);
+            Assert.Equal(first, second);
+            Assert.Equal(1, left);
+            Assert.Equal(Saved(w), file);
+        }
+    }
+
+    [Theory]
+    [InlineData("a door that answers itself")]
+    [InlineData("a wall that breaks meanwhile")]
+    public void WhateverIsUnderWayIsFinishedWhenHandlersAreStopped(string what)
+    {
+        var w = Walled();
+        w.SetFace(new(WallX, 2, 12), Axis.X, w.Materials.Id("brick"));
+        var sim = new Simulation(w);
+        var door = Door(w);
+        int told = 0, wasOn = 0;
+        if (what.StartsWith("a door"))
+            w.Entities.BlockingChanged += _ => { if (++told < 5 * World.MaxAnswers) door.Set(StateKeys.Open, !door.IsOpen); };
+        else
+        {
+            foreach (var side in new[] { FaceSide.Positive, FaceSide.Negative })
+                Assert.NotNull(w.Entities.SpawnOnFace("painting", new(WallX, 2, 12), Axis.X, side));
+            w.Entities.Moved += _ => { };
+            w.Entities.StateChanged += (e, _) =>
+            {
+                if (++told < 5 * World.MaxAnswers) e.Set("n", told);
+                if (told != World.MaxAnswers) return;
+                Assert.True(sim.Structure.Break(Piece.Face(new(WallX, 2, 12), Axis.X)));
+                wasOn++;
+            };
+        }
+        var x = Assert.Throws<InvalidOperationException>(() => door.Set(StateKeys.Open, true));
+        Assert.Contains("without end", x.Message);
+        Assert.InRange(told, World.MaxAnswers / 4, 4 * World.MaxAnswers + 10); // (a door that opens is told of in four cells)
+        if (what.StartsWith("a door")) return;
+        Assert.Equal(1, wasOn);
+        Assert.DoesNotContain(w.Entities.All, e => e.Def.Name == "painting" && e.Placement == EntityPlacement.Face);
+    }
 }

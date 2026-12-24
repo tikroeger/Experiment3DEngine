@@ -176,6 +176,7 @@ public sealed partial class World
     private int _holding;
     private bool _raisingHeld;
     private int _depth; // of the event being raised
+    private Exception? _endless; // handlers that never stop have been found out, and the queue is given up
     private readonly Queue<News> _held = new();
     private readonly HashSet<Int3>[] _heldCells = { new(), new(), new(), new() }; // by event: what about cells is waiting
 
@@ -274,6 +275,8 @@ public sealed partial class World
         {
             _raisingHeld = false;
             _depth = 0;
+            if (_endless != null) Note(_endless, ref errors);
+            _endless = null;
         }
         if (most > KeptRoom)
         {
@@ -313,11 +316,14 @@ public sealed partial class World
 
     private bool Enqueue(in News news)
     {
+        if (_endless != null) return true; // nothing more is told until those have stopped
         if (news.Depth > MaxAnswers || _held.Count > MaxWaiting)
         {
+            // Not thrown from here: whoever is making the change finishes it first.
             DropHeld();
             string last = news.Entity is { } e ? $"{e} ({news.Key ?? news.What.ToString()})" : $"cell {news.Cell.X},{news.Cell.Y},{news.Cell.Z} ({news.What})";
-            throw new InvalidOperationException($"Handlers of changes of the world set each other off without end; the last was {last}. Events still waiting were dropped.");
+            _endless = new InvalidOperationException($"Handlers of changes of the world set each other off without end; the last was {last}. Events still waiting were dropped.");
+            return true;
         }
         _held.Enqueue(news);
         if (_holding > 0 || _raisingHeld) return true;
