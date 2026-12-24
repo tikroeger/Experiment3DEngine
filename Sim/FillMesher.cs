@@ -65,7 +65,8 @@ internal sealed class FillMesher
         public bool Grains;
         /// <summary>In the surface of grains: this ground is the surface of a liquid, which is never quite level.</summary>
         public bool Afloat;
-        public bool Known, CavityKnown;
+        public bool Known, CavityKnown, SqueezeKnown;
+        public float Squeeze;
         /// <summary>On a staircase: how much the ground rises from the middle of the cell to its edge in either direction.</summary>
         public float RiseX, RiseZ;
         /// <summary>How much lower than the flat top of a step the column is drawn because of the treads.</summary>
@@ -155,8 +156,8 @@ internal sealed class FillMesher
     /// <summary>What there is in each column.</summary>
     private readonly Column[] _found = new Column[Span * Span];
     /// <summary>The columns and corners of the surface being drawn, and those of the other one.</summary>
-    private Column[] _columns = new Column[Span * Span], _otherColumns = new Column[Span * Span];
-    private Corner[] _corners = new Corner[Corners * Corners], _otherCorners = new Corner[Corners * Corners];
+    private Column[] _columns = Array.Empty<Column>(), _otherColumns = Array.Empty<Column>();
+    private Corner[] _corners = Array.Empty<Corner>(), _otherCorners = Array.Empty<Corner>();
     private bool _liquids, _bothUsed;
     private readonly Node[] _net = new Node[9];
     private readonly int[] _grid = new int[(Steps + 1) * (Steps + 1)];
@@ -183,11 +184,17 @@ internal sealed class FillMesher
     /// <summary>Turns to the surface of the liquids or to that of the grains.</summary>
     private void Turn(bool liquids)
     {
-        if (liquids == _liquids) return;
-        _liquids = liquids;
-        _bothUsed = true;
-        (_columns, _otherColumns) = (_otherColumns, _columns);
-        (_corners, _otherCorners) = (_otherCorners, _corners);
+        if (liquids != _liquids)
+        {
+            _liquids = liquids;
+            _bothUsed = true;
+            (_columns, _otherColumns) = (_otherColumns, _columns);
+            (_corners, _otherCorners) = (_otherCorners, _corners);
+        }
+        // Most chunks hold no fill, and most others have only one of the two surfaces.
+        if (_columns.Length > 0) return;
+        _columns = new Column[Span * Span];
+        _corners = new Corner[Corners * Corners];
     }
 
     // ---- cells ----
@@ -248,10 +255,17 @@ internal sealed class FillMesher
         _net[3] = Middle(p.X, p.Z, -1, 0);
         _net[5] = Middle(p.X, p.Z, 1, 0);
         var (banksX, banksZ) = Banks(p.X, p.Z);
+        float squeeze = Squeeze(p.X, p.Z);
+        // Between banks the edge of the grains is pulled far down, but no farther than needed to stay under the water.
+        // Cells that share a side have to agree on that.
+        bool limited = own.Afloat && Math.Max(squeeze, Math.Max(Math.Max(Squeeze(p.X - 1, p.Z), Squeeze(p.X + 1, p.Z)), Math.Max(Squeeze(p.X, p.Z - 1), Squeeze(p.X, p.Z + 1)))) > 0f;
+        float lowest = limited ? Lowest(p.X, p.Z) : 0f;
+        float left = limited ? Math.Min(lowest, Lowest(p.X - 1, p.Z)) : 0f, right = limited ? Math.Min(lowest, Lowest(p.X + 1, p.Z)) : 0f;
+        float back = limited ? Math.Min(lowest, Lowest(p.X, p.Z - 1)) : 0f, front = limited ? Math.Min(lowest, Lowest(p.X, p.Z + 1)) : 0f;
         _net[4] = new Node
         {
             X = p.X + 0.5f, Z = p.Z + 0.5f, Cavity = cavity, Depth = own.Depth,
-            Y = (apron ? own.Height - Sink : own.Height) - (banksX + banksZ + Math.Min(banksX, banksZ)) * own.Clear,
+            Y = (apron ? own.Height - Sink : own.Height) - (banksX + banksZ + Math.Min(banksX, banksZ)) * own.Clear - squeeze,
             Fill = apron ? 0f : 1f, Tint = apron ? default : TintOf(own),
         };
 
@@ -282,6 +296,8 @@ internal sealed class FillMesher
         {
             float u = i / (float)Steps, v = j / (float)Steps;
             Evaluate(u, v, out var at, out float nx, out float ny, out float nz);
+            // The corners themselves are never pulled.
+            if (limited && (i is not (0 or Steps) || j is not (0 or Steps))) at.Y = Math.Max(at.Y, i == 0 ? left : i == Steps ? right : j == 0 ? back : j == Steps ? front : lowest);
             var c = SurfaceColour(mixed ? TintAt(u, v) : tint, liquid, at.Depth, at.Cavity, ny);
             _gridY[i + j * n] = at.Y;
             _grid[i + j * n] = Vertex(at.X, at.Y, at.Z, nx, ny, nz, c);
@@ -530,6 +546,8 @@ internal sealed class FillMesher
             var (otherX, otherZ) = Banks(x + dx, z + dz);
             node.Y -= clear * (dx == 0 ? Math.Max(ownX, otherX) : Math.Max(ownZ, otherZ));
         }
+        // The same on water: no snow lies across a ditch, nor across its mouth.
+        if (own.Afloat && other.Afloat) node.Y -= Math.Max(Squeeze(x, z), Squeeze(x + dx, z + dz));
         return node;
     }
 
@@ -552,6 +570,55 @@ internal sealed class FillMesher
             float height = own.RiseTo(dx, dz) != 0f ? other.Depth : other.Flat - own.Flat;
             return 2f * Math.Max(0f, height) * Blend(own, other);
         }
+    }
+
+    /// <summary>
+    /// In the surface of grains: how far the middle of a cell of water is pulled down, because of banks on several sides of it.
+    /// The edge of a single bank reaches over up to three quarters of the cell. That makes a gentle shore, but
+    /// from both sides of a ditch it would close over the water, and what is too deep to wade would look like a hollow in the snow.
+    /// </summary>
+    private float Squeeze(int x, int z)
+    {
+        ref var own = ref At(x, z);
+        if (!own.Afloat) return 0f;
+        if (own.SqueezeKnown) return own.Squeeze;
+        // How high the banks lift the middle of the cell, by the weights of the spline, and how high the highest would alone.
+        float lift = 0f, highest = 0f, opposite = 0f, narrow = 0f;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            float bank = Bank(own, x, z, dx, dz);
+            if (bank <= 0f) continue;
+            bool beside = dx == 0 || dz == 0;
+            lift += bank * (beside ? 3f / 32f : 1f / 64f);
+            highest = Math.Max(highest, bank);
+            // The bank across, or for the bend of a ditch those on the two sides across. In the corner of a pond there is none.
+            opposite = Math.Max(opposite, Math.Min(bank, beside ? Bank(own, x, z, -dx, -dz) : Math.Min(Bank(own, x, z, -dx, 0), Bank(own, x, z, 0, -dz))));
+            // Two cells of water between the banks: less than half of them would be left.
+            if (beside && At(x - dx, z - dz).Afloat) narrow = Math.Max(narrow, Math.Min(bank, Bank(own, x, z, -2 * dx, -2 * dz)));
+        }
+        own.Squeeze = Math.Max(Math.Min(8f * Math.Max(0f, lift - highest / 8f), 3f * opposite), 0.35f * narrow);
+        own.SqueezeKnown = true;
+        return own.Squeeze;
+    }
+
+    /// <summary>No point of the surface in this cell would be lower than this if nothing pulled it down.</summary>
+    private float Lowest(int x, int z)
+    {
+        float lowest = At(x, z).Height;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (At(x + dx, z + dz) is { Valid: true } c) lowest = Math.Min(lowest, c.Height);
+        return lowest - 2f * Sink;
+    }
+
+    /// <summary>How much higher than the water of a column the snow or sand of another one is that slopes down to it.</summary>
+    private float Bank(in Column water, int x, int z, int dx, int dz)
+    {
+        ref var other = ref At(x + dx, z + dz);
+        if (!other.HasFill || other.Height <= water.Height) return 0f;
+        if (Math.Abs(dx) + Math.Abs(dz) == 1 && Walled(water, other, x, z, x + dx, z + dz)) return 0f;
+        return (other.Height - water.Height) * Blend(water, other);
     }
 
     /// <param name="bare">How far the point is shared with bare ground: there a layer thins out and lets the treads of stairs show.</param>

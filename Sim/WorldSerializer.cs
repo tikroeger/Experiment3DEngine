@@ -137,6 +137,7 @@ public static class WorldSerializer
         if (world.LookingForWay > 0)
             throw new InvalidOperationException("The terms for a door are being asked while somebody looks for a way. Load after that, or from the terms' other uses.");
         world.RequireWhole();
+        using var nobody = world.As(null); // also if an agent's verb loads it: see EntityNews.cs
         using var gz = new GZipStream(input, CompressionMode.Decompress, leaveOpen: true);
         using var r = new BinaryReader(gz, Encoding.UTF8, leaveOpen: true);
 

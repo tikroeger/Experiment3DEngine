@@ -88,9 +88,7 @@ public class ScenarioLookupTests
         gate?.Set(StateKeys.On, false);
         sc.LoadJson("""{ "stages":[{"name":"s0","advanceWhen":"entity_is(gate, on) or entity_value(gate, level) > 3"},{"name":"s1"}] }""");
         for (int i = 0; i < 500; i++) sc.Step(true);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) sc.Step(true);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 1000; i++) sc.Step(true); }));
         Assert.Equal("s0", sc.Objectives.CurrentStage?.Name);
         // And what is kept is not out of date: the gate appears, or is switched, and the stage is left with that step.
         if (gate == null) (gate = es.SpawnOnFace("lamp", new(1, 1, 25), Axis.Z)!).Set(Scenario.EntityNameKey, "gate");

@@ -72,12 +72,10 @@ public class RulesTimingTests(ITestOutputHelper output)
         kit.Advance(2000); // warm up: everything jitted, every list at its size
 
         Array.Clear(counts);
-        long before = GC.GetAllocatedBytesForCurrentThread();
         kit.Advance(3000);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        output.WriteLine($"3000 ticks: {counts[0]} changes, {counts[1]} thresholds, {counts[2]} pulses, {counts[3]} turn-rounds, {allocated} bytes");
-        Assert.Equal(0, allocated);
+        output.WriteLine($"3000 ticks: {counts[0]} changes, {counts[1]} thresholds, {counts[2]} pulses, {counts[3]} turn-rounds");
         Assert.True(counts[0] > 100_000 && counts[1] > 1000 && counts[2] > 100_000 && counts[3] > 1000, "not everything was exercised");
+        Assert.Equal(0, Allocations.Of(() => kit.Advance(3000)));
     }
 
     [Fact]
@@ -93,9 +91,8 @@ public class RulesTimingTests(ITestOutputHelper output)
         kit.Effects.Apply(hero, "bleed");
         for (int i = 0; i < 600; i++) sim.Step();
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 600; i++) sim.Step();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.Equal(20 * One, hp.Current); // 3 − 2 a second for 20 seconds
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 600; i++) sim.Step(); }));
     }
 }

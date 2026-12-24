@@ -32,7 +32,7 @@ public partial class WorldView : Node3D
     private readonly Dictionary<Int3, ChunkView> _chunks = new();
     private readonly HashSet<Int3> _pending = new();
     private readonly List<(float Rank, Int3 Chunk)> _order = new();
-    private StandardMaterial3D _material = null!;
+    private Material _material = null!;
     private World _world = null!;
     private MeshTracker _tracker = null!;
     private double _time;
@@ -64,12 +64,7 @@ public partial class WorldView : Node3D
     public void Init(World world)
     {
         _world = world;
-        _material = new StandardMaterial3D
-        {
-            VertexColorUseAsAlbedo = true,
-            VertexColorIsSrgb = true,
-            Roughness = 0.9f,
-        };
+        _material = SurfaceLook.Create(world.Materials);
         _tracker = new MeshTracker(world);
         _world.MarkAllDirty();
     }
