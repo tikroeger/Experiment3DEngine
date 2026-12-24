@@ -147,3 +147,66 @@ public class ScenarioEntityTests
         Assert.Equal(ScenarioKit.Saved(straight.World), ScenarioKit.Saved(resumed.World));
     }
 }
+
+/// <summary>The example in DESIGN.md is read from the file and played, so it cannot rot.</summary>
+public class ScenarioDesignExampleTests
+{
+    private static string Example()
+    {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "DESIGN.md"))) dir = Path.GetDirectoryName(dir) ?? throw new FileNotFoundException("DESIGN.md");
+        string text = File.ReadAllText(Path.Combine(dir, "DESIGN.md"));
+        int section = text.IndexOf("## 19. Scenario logic", StringComparison.Ordinal);
+        int start = text.IndexOf("```json", section, StringComparison.Ordinal) + "```json".Length;
+        return text[start..text.IndexOf("```", start, StringComparison.Ordinal)];
+    }
+
+    [Fact]
+    public void TheExampleInTheDesignDocumentLoadsAndPlays()
+    {
+        var sim = ScenarioKit.Flat();
+        var w = sim.World;
+        w.EntityDefs.Add(new EntityDef("idol") { Carriable = true, Weight = 1, Verbs = [new VerbDef(VerbNames.Take, 0.3, 1)] });
+        sim.Zone("pit", new(14, 1, 14), new(15, 1, 15));
+        sim.Zone("corridor", new(8, 1, 2), new(8, 1, 3));
+        var lever = w.Entities.SpawnOnFace("switch", new(4, 1, 4), Axis.X)!;
+        var gate = w.Entities.SpawnOnFace("door", new(6, 1, 4), Axis.X)!;
+        var idol = w.Entities.Spawn("idol", new(20, 1, 20))!;
+        lever.Set("name", "gate_lever");
+        gate.Set("name", "gate");
+        idol.Set("name", "idol");
+        var raider = sim.Spawn("raider", new(4, 1, 4));
+        var sc = sim.Scenario;
+        sc.State.Tag(raider, "party");
+        sc.LoadJson(Example());
+        sim.Step();
+        Assert.Equal("way_in", sc.Objectives.CurrentStage!.Name);
+
+        Assert.Equal(InteractResult.Done, sim.Interact(raider, lever, VerbNames.Toggle));
+        Assert.True(gate.IsOpen && sc.State.Flag("gate_open"));
+        Assert.Equal("way_out", sc.Objectives.CurrentStage!.Name);
+        sim.Run(20.1);
+        Assert.False(gate.IsOpen || lever.IsOn || sc.State.Flag("gate_open"));
+
+        sim.Teleport(raider, new(8, 1, 2));
+        sim.Step();
+        Assert.Equal(1, sc.State.Counter("alert"));
+        sim.Run(31); // 23:00 plus 31 minutes at a minute a second
+        Assert.Equal(1, sc.State.Counter("bells"));
+
+        sim.Teleport(raider, new(20, 1, 20));
+        Assert.Equal(InteractResult.Done, sim.Interact(raider, idol, VerbNames.Take));
+        Assert.Equal((ScenarioOutcome.Won, "all stages complete"), (sc.Outcome, sc.OutcomeReason));
+        Assert.Equal(ObjectiveState.Active, sc.Objectives["flood_pit"].State);
+        Assert.Equal(sc.ToJson(), Reloaded(sc.ToJson()));
+
+        string Reloaded(string json)
+        {
+            var again = ScenarioKit.Flat();
+            again.Zone("pit", new(14, 1, 14), new(15, 1, 15));
+            again.Zone("corridor", new(8, 1, 2), new(8, 1, 3));
+            again.Scenario.LoadJson(json);
+            return again.Scenario.ToJson();
+        }
+    }
+}

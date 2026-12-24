@@ -101,7 +101,7 @@ public sealed class ScenarioClock
 
     /// <summary>
     /// Moves the calendar forward without the time in between happening: the night after
-    /// the bus has left. Simulated time (<see cref="Ticks"/>) does not move. Clock timers
+    /// the day's play is over. Simulated time (<see cref="Ticks"/>) does not move. Clock timers
     /// that were passed over do not fire: repeating and daily ones go on at their next
     /// time, single ones stop (<see cref="TimerSet.Skipped"/> counts both). A new day
     /// raises the day event once.
