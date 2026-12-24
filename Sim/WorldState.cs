@@ -130,16 +130,26 @@ public sealed partial class World
     }
 
     /// <summary>First phase of loading: every owner checks its block. Changes nothing; throws if any block is bad.</summary>
+    /// <summary>
+    /// Raised before the blocks of a file are read and checked, and after all of them were:
+    /// for owners of blocks that refer to each other. A handler of the second throws
+    /// <see cref="InvalidDataException"/> if they do not agree, which fails the load like a bad block.
+    /// </summary>
+    internal event Action? StatePreparing, StatePrepared;
+
     internal Dictionary<string, (int Version, byte[] Bytes, Action Commit)> PrepareState(List<(string Key, int Version, byte[] Bytes)> blocks)
     {
         var prepared = new Dictionary<string, (int, byte[], Action)>();
         var seen = new HashSet<string>();
+        StatePreparing?.Invoke();
         foreach (var (key, version, bytes) in blocks)
         {
             if (!seen.Add(key)) throw new InvalidDataException($"World file holds state block '{key}' twice");
             if (_state.TryGetValue(key, out var owner)) prepared[key] = (version, bytes, Prepare(key, owner, version, bytes));
             else if (_stateChecks.TryGetValue(key, out var check)) Prepare(key, check, version, bytes);
         }
+        // What one block says about another (ids it refers to) can only be checked when both were read.
+        StatePrepared?.Invoke();
         return prepared;
     }
 
@@ -180,6 +190,7 @@ public sealed partial class World
     private int _holding;
     private bool _raisingHeld;
     private int _depth; // of the event being raised
+    private long _answersLeft; // while events are raised: how many more changes handlers may make
     private Exception? _endless; // handlers that never stop have been found out, and the queue is given up
     private readonly Queue<News> _held = new();
     private readonly HashSet<Int3>[] _heldCells = { new(), new(), new(), new() }; // by event: what about cells is waiting
@@ -192,8 +203,12 @@ public sealed partial class World
 
     /// <summary>Handlers that answer each other this often in a row are taken for ones that never stop.</summary>
     internal const int MaxAnswers = 100_000;
-    /// <summary>More events than this can only wait if handlers cause ever more of them: it is several for every cell of the largest world.</summary>
-    private const int MaxWaiting = 5_000_000;
+    /// <summary>
+    /// So many changes by handlers are allowed in answer to one change, and <see cref="AnswersEach"/> more
+    /// for every event of that change itself: several for every cell of the largest world. Handlers that change a
+    /// whole room each time reach this long before <see cref="MaxAnswers"/>. The change itself may be as large as it likes.
+    /// </summary>
+    private const int MaxAnswersInAll = 2_000_000, AnswersEach = 8;
     /// <summary>The room the queue keeps for the next time; what one large change needed beyond it is given back.</summary>
     private const int KeptRoom = 65_536;
 
@@ -240,12 +255,16 @@ public sealed partial class World
 
     internal static void Note(Exception e, ref List<Exception>? errors) => (errors ??= new()).Add(e);
 
-    /// <summary>The one failure as it is, or all of them together.</summary>
+    /// <summary>The one failure as it is, or all of them together, side by side also if some came together already.</summary>
     internal static void Throw(List<Exception>? errors)
     {
         if (errors == null) return;
         if (errors.Count == 1) ExceptionDispatchInfo.Throw(errors[0]);
-        throw new AggregateException("Several things failed in a change of the world and in telling of it", errors);
+        var all = new List<Exception>();
+        foreach (var e in errors)
+            if (e is AggregateException several) all.AddRange(several.Flatten().InnerExceptions);
+            else all.Add(e);
+        throw new AggregateException("Several things failed in a change of the world and in telling of it", all);
     }
 
     /// <summary><see cref="InOneGo"/> without a delegate, for what runs every step. <see cref="EndChange"/> has to follow, also after an exception.</summary>
@@ -265,6 +284,7 @@ public sealed partial class World
         if (_raisingHeld) return; // a handler made changes of its own: their events join the queue being worked off
         List<Exception>? errors = null;
         int most = _held.Count;
+        _answersLeft = MaxAnswersInAll + (long)AnswersEach * most;
         _raisingHeld = true;
         try
         {
@@ -305,7 +325,8 @@ public sealed partial class World
             Event.Gas => GasChangedNow,
             _ => Entities.BlockingChangedNow,
         })?.Invoke(p);
-        if (CellHandlers(what) == null || !_heldCells[(int)what].Add(p)) return true;
+        // (Once the queue is given up nothing may be marked as waiting in it: nobody would ever hear of that cell again.)
+        if (CellHandlers(what) == null || GivenUp(what, p, null, null) || !_heldCells[(int)what].Add(p)) return true;
         return Enqueue(new News(what, p, null, null, NextDepth));
     }
 
@@ -314,23 +335,28 @@ public sealed partial class World
     {
         Entities.Now?.Invoke(what, e, key);
         Entities.Noted?.Invoke(what, e, key);
-        if (Entities.Handlers(what) == null && Entities.ChangeHandlers == null) return true;
+        if (Entities.Handlers(what) == null && Entities.ChangeHandlers == null || GivenUp(what, default, e, key)) return true;
         return Enqueue(new News(what, default, e, key, NextDepth, _acting)); // who it is matters now and not when it is told
     }
 
     private int NextDepth => _raisingHeld ? _depth + 1 : 0;
 
+    /// <summary>
+    /// Is nothing more told, because handlers never stop? This is where they are found out. It is
+    /// not thrown from here: whoever is making the change finishes it first.
+    /// </summary>
+    private bool GivenUp(Event what, Int3 cell, Entity? e, string? key)
+    {
+        if (_endless != null) return true;
+        if (!_raisingHeld || _depth < MaxAnswers && --_answersLeft >= 0) return false;
+        DropHeld();
+        string last = e != null ? $"{e} ({key ?? what.ToString()})" : $"cell {cell.X},{cell.Y},{cell.Z} ({what})";
+        _endless = new InvalidOperationException($"Handlers of changes of the world set each other off without end; the last was {last}. Events still waiting were dropped.");
+        return true;
+    }
+
     private bool Enqueue(in News news)
     {
-        if (_endless != null) return true; // nothing more is told until those have stopped
-        if (news.Depth > MaxAnswers || _held.Count > MaxWaiting)
-        {
-            // Not thrown from here: whoever is making the change finishes it first.
-            DropHeld();
-            string last = news.Entity is { } e ? $"{e} ({news.Key ?? news.What.ToString()})" : $"cell {news.Cell.X},{news.Cell.Y},{news.Cell.Z} ({news.What})";
-            _endless = new InvalidOperationException($"Handlers of changes of the world set each other off without end; the last was {last}. Events still waiting were dropped.");
-            return true;
-        }
         _held.Enqueue(news);
         if (_holding > 0 || _raisingHeld) return true;
         int loads = LoadCount;

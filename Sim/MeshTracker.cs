@@ -103,7 +103,7 @@ public sealed class MeshTracker : IDisposable
     /// The meshes of a chunk that a changed cut reaches: those near a column that is cut at
     /// another level than before, at the heights where something appears or disappears.
     /// </summary>
-    private static DirtyKind AffectedBy(Int3 cc, in Cutaway from, in Cutaway to)
+    private DirtyKind AffectedBy(Int3 cc, in Cutaway from, in Cutaway to)
     {
         const int side = ChunkMesher.CutReachSide > ChunkMesher.ReachSide ? ChunkMesher.CutReachSide : ChunkMesher.ReachSide;
         int bottom = cc.Y << Chunk.Bits, top = bottom + Chunk.Mask;
@@ -116,8 +116,7 @@ public sealed class MeshTracker : IDisposable
         for (int z = minZ; z <= maxZ && kind != DirtyKind.All; z++)
         for (int x = minX; x <= maxX && kind != DirtyKind.All; x++)
         {
-            var (cutA, wallA) = Levels(a, x, z);
-            var (cutB, wallB) = Levels(b, x, z);
+            int cutA = a.LevelAt(x, z), cutB = b.LevelAt(x, z);
             if (cutA != cutB)
             {
                 // Cells from the lower up to below the higher level.
@@ -125,18 +124,22 @@ public sealed class MeshTracker : IDisposable
                 if (top >= low - ChunkMesher.ReachUp && bottom <= high + ChunkMesher.ReachDown) kind |= DirtyKind.Fill;
                 if (top >= low - ChunkMesher.CutReachY && bottom <= high + ChunkMesher.CutReachY) kind |= DirtyKind.Structure;
             }
-            if (wallA != wallB)
+            Wall(Axis.X);
+            Wall(Axis.Z);
+
+            void Wall(Axis axis)
             {
-                // The wall at the level itself is lowered, those above it are hidden.
-                long low = Math.Min(wallA, wallB), high = Math.Max(wallA, wallB);
-                if (top >= low - ChunkMesher.CutReachY && bottom <= high + ChunkMesher.CutReachY) kind |= DirtyKind.Structure;
+                int wallA = a.WallLevelAt(x, z, axis), wallB = b.WallLevelAt(x, z, axis);
+                if (wallA == wallB) return;
+                // The wall at the level itself is lowered, those above it are hidden. Where none is built nothing changes:
+                // a building of solid blocks looks the same from every side.
+                int low = Math.Max(Math.Min(wallA, wallB), bottom - ChunkMesher.CutReachY);
+                int high = Math.Min(Math.Max(wallA, wallB), top + ChunkMesher.CutReachY);
+                for (int y = low; y <= high && (kind & DirtyKind.Structure) == 0; y++)
+                    if (_world.GetFace(new Int3(x, y, z), axis) != MaterialTable.Air) kind |= DirtyKind.Structure;
             }
         }
         return kind;
-
-        // From where on cells and walls are cut in a column.
-        static (int Cut, int Wall) Levels(in Cutaway cut, int x, int z) =>
-            cut.Covers(x, z) ? (cut.Y, Math.Min(cut.Y, cut.WallY)) : (int.MaxValue, int.MaxValue);
     }
 
     /// <summary>Marks the chunks holding any mesh cell that looks at <paramref name="p"/>.</summary>

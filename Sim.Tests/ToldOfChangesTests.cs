@@ -410,4 +410,91 @@ public class ToldOfChangesTests
         Assert.Equal(1, wasOn);
         Assert.DoesNotContain(w.Entities.All, e => e.Def.Name == "painting" && e.Placement == EntityPlacement.Face);
     }
+
+    [Theory]
+    [InlineData("two cells")]
+    [InlineData("a room")]
+    [InlineData("temperature")]
+    [InlineData("a door and a cell")]
+    public void EverybodyHearsAgainAfterHandlersWereStopped(string how)
+    {
+        var w = Floor();
+        ushort brick = w.Materials.Id("brick");
+        Int3 a = new(5, 1, 5), b = new(6, 1, 5);
+        var door = w.Entities.SpawnOnFace("door", new(9, 1, 9), Axis.X)!;
+        bool on = true;
+        int n = 0;
+        ushort Other(Int3 c) => w.IsFullSolid(c) ? (ushort)0 : brick;
+        void Answer(Int3 _)
+        {
+            if (!on || ++n > 5 * World.MaxAnswers) return;
+            switch (how)
+            {
+                case "two cells": w.SetSolid(a, Other(a)); w.SetSolid(b, Other(b)); break;
+                case "a room": w.SetSolidBox(a, new(10, 4, 10), Other(a)); break;
+                case "temperature": w.SetTemperature(a, n % 300); w.SetTemperature(b, n % 300); break;
+                default: door.Set(StateKeys.Open, !door.IsOpen); w.SetSolid(b, Other(b)); break;
+            }
+        }
+        var heard = new HashSet<Int3>();
+        w.Changed += Answer;
+        w.TemperatureChanged += Answer;
+        w.Changed += c => heard.Add(c);
+        w.TemperatureChanged += c => heard.Add(c);
+        w.Entities.StateChanged += (_, _) => { };
+        w.Entities.BlockingChanged += c => heard.Add(c);
+
+        Assert.Throws<InvalidOperationException>(() => w.SetSolid(new(2, 1, 2), brick));
+        Assert.InRange(n, 2, 4 * World.MaxAnswers);
+        on = false;
+        for (int x = 4; x < 12; x++)
+        for (int y = 1; y < 6; y++)
+        for (int z = 4; z < 12; z++)
+        {
+            var c = new Int3(x, y, z);
+            heard.Clear();
+            w.SetSolid(c, Other(c));
+            Assert.Contains(c, heard);
+            heard.Clear();
+            w.SetSolid(c, 0);
+            heard.Clear();
+            w.SetTemperature(c, 555);
+            Assert.Contains(c, heard);
+        }
+        heard.Clear();
+        door.Set(StateKeys.Open, !door.IsOpen);
+        Assert.NotEmpty(heard);
+    }
+
+    [Fact]
+    public void AChangeMayBeAsLargeAsItLikes()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        ushort stone = w.Materials.Id("stone");
+        int told = 0;
+        w.Changed += c =>
+        {
+            told++;
+            if (c.Y == 0) w.SetTemperature(c, 30); // an honest answer here and there
+        };
+        w.TemperatureChanged += _ => told++;
+        const int Size = 512, Height = 20; // more than five million
+        w.SetSolidBox(new(0, 0, 0), new(Size - 1, Height - 1, Size - 1), stone);
+        Assert.Equal(Size * Size * (Height + 1), told);
+        w.SetSolid(new(3, 100, 3), stone);
+        Assert.Equal(Size * Size * (Height + 1) + 1, told);
+    }
+
+    [Fact]
+    public void FailuresAreToldSideBySide()
+    {
+        var w = Floor();
+        w.Changed += _ => throw new Bug();
+        w.Changed += _ => throw new FormatException();
+        var x = Assert.Throws<AggregateException>(() => w.ChangeAndTell(
+            () => w.SetSolid(new(3, 1, 3), 1),
+            () => throw new Bug()));
+        Assert.Equal(new[] { typeof(Bug), typeof(FormatException), typeof(Bug) }, x.InnerExceptions.Select(e => e.GetType()));
+        Assert.StartsWith("Several things failed", x.Message);
+    }
 }

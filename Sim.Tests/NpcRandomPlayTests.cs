@@ -33,7 +33,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
         public override double Score(NpcBrain b) { G.On("mscore", b.Agent.Id); return (b.Director.Clock / 40 + b.Agent.Id) % 3 == 0 ? Priority : 0; }
         public override void Enter(NpcBrain b) => G.On("menter", b.Agent.Id);
         public override void Exit(NpcBrain b) => G.On("mexit", b.Agent.Id);
-        public override void Relocated(NpcBrain b) { G.NoReset++; try { G.On("mrelocated", b.Agent.Id); } finally { G.NoReset--; } }
+        public override void Relocated(NpcBrain b) => G.On("mrelocated", b.Agent.Id);
         public override void Update(NpcBrain b, double dt) { _n++; G.On("mupdate", b.Agent.Id); if (b.IsRunning(this)) b.MoveTo(new(3 + (_n / 9 + b.Agent.Id * 5) % 20, 1, 4 + b.Agent.Id)); }
     }
 
@@ -55,7 +55,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
     sealed class Game
     {
         public Simulation Sim = null!; public NpcDirector Npcs = null!; public NpcArchetype[] Kinds = null!; public World W => Sim.World;
-        public StringBuilder Log = new(); public List<(string What, byte[] File)> Inner = new(); public bool Handlers, SaveInside, LoadInside, Workers, RealTimeOnly; public byte[]? Checkpoint; public int Depth, Events, NoReset; public Dictionary<string, int> Count = new();
+        public StringBuilder Log = new(); public List<(string What, byte[] File)> Inner = new(); public bool Handlers, SaveInside, LoadInside, Workers, RealTimeOnly; public byte[]? Checkpoint; public int Depth, Events; public Dictionary<string, int> Count = new();
 
         public void Expectations() { foreach (var b in Npcs.Brains.ToArray()) Expect(b); }
         void Expect(NpcBrain b) { for (int i = 0; i < 2; i++) { var c = new Int3(2 + (b.Agent.Id * 5 + i * 9) % (N - 4), 1, 2 + (b.Agent.Id * 3 + i * 4) % (N - 4)); var w = W; b.Expect("e" + i, c, () => w.GetFill(c).Amt < 40, .9); } }
@@ -76,7 +76,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
             Events++; Count[what] = Count.GetValueOrDefault(what) + 1;
             if (what[0] != 'm' || what == "mode") Log.Append(what).Append(string.Join(",", v)).Append('@').Append(Sim.Tick).Append(';');
             uint h = H(v.Append(Sim.Tick).Append(what[0]).Append(what.Length).ToArray());
-            if (SaveInside && h % (what[0] == 't' || what[0] == 'r' ? 5 : 41) == 0) Inner.Add((what, LoadFixTests.Saved(W)));
+            if (SaveInside && h % (what[0] == 't' || what[0] == 'r' ? 3 : 41) == 0) Inner.Add((what, LoadFixTests.Saved(W)));
             // A handler loads the checkpoint: whatever was under way ends there, and the game plays on from the file.
             if (LoadInside && Checkpoint != null && Depth == 0 && h % 157 == 5) { Count["loaded inside"] = Count.GetValueOrDefault("loaded inside") + 1; LoadFixTests.Load(W, Checkpoint); Expectations(); Npcs.Light?.InvalidateAll(); return; }
             if (Handlers && Depth == 0 && h % 13 == 3 && v.Length > 0 && v[0] >= 0 && Npcs.BrainOf(Sim.Agents[(int)v[0]]) is { } taken) { taken.Control = (BrainControl)(h / 13 % 3); if (h / 39 % 2 == 0 && Sim.Mode == TimeMode.RealTime) Sim.OrderMove(taken.Agent, new((int)(h / 91 % N), 1, (int)(h / 177 % N))); }
@@ -112,7 +112,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
                 case 7: case 8: Npcs.RaiseStimulus(Any(), (InterestKind)r.Next(3), r.Next(3) == 0 ? r.Next(20) : r.NextDouble(), r.Next(2) == 0, r.Next(2) == 0 ? a : null); break;
                 case 9: b?.Reveal(Who(), Any()); break;
                 case 10: if (b is { Percepts.Count: > 0 }) b.Forget(b.Percepts[r.Next(b.Percepts.Count)].Target); break;
-                case 11: if (NoReset == 0) b?.Reset(); break;
+                case 11: b?.Reset(); break;
                 case 12: Sim.Teleport(a, Any()); break;
                 case 13: Sim.Factions.Set(r.Next(4), r.Next(4), (Relation)r.Next(3), r.Next(2) == 0); break;
                 case 14: if (r.Next(6) == 0) { if (Sim.Mode == TimeMode.RealTime) Sim.EnterTurnMode(); else Sim.LeaveTurnMode(); } break;
@@ -189,7 +189,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
                         try
                         {
                             LoadFixTests.Load(c.W, f); c.Expectations(); if (!LoadFixTests.Unzip(LoadFixTests.Saved(c.W)).SequenceEqual(LoadFixTests.Unzip(f))) Bad("save from a handler: saved again differs", $"seed {seed} tick {t} in {what}");
-                            c.Sim.Step(); if (inner % 4 != 0) continue;
+                            c.Sim.Step(); if (inner % 2 != 0) continue;
                             played++; int turns = 0; c.Sim.TurnStarted += _ => turns++; bool tb = c.Sim.Mode == TimeMode.TurnBased; if (tb) inTurns++; bool nobody = tb && c.Sim.ActiveAgent == null;
                             var who = c.Sim.ActiveAgent; for (int i = 0; i < (tb ? 700 : 120); i++) { if (c.Sim.Mode == TimeMode.TurnBased && c.Sim.ActiveAgent is { } x && !c.Sim.ActionInProgress && (x.Team == 0 || c.Npcs.BrainOf(x) is null or { Control: BrainControl.External })) c.Sim.EndTurn(); c.Sim.Step(); }
                             // Saved inside ModeChanged, before the first round has begun, the simulation's file has nobody active: that is turn mode's own state, counted here and not failed.

@@ -97,7 +97,7 @@ public partial class Main
     private bool PlaceAir()
     {
         if (!_heatTool && !GasBrush) return false;
-        if (_hover is not { } hit || _view.IsHidden(hit.OpenCell)) return true;
+        if (_pointer.Hit is not { } hit || _view.IsHidden(hit.OpenCell)) return true;
         if (_heatTool) AddHeat(hit.OpenCell, _heatTarget);
         else
         {
@@ -117,7 +117,7 @@ public partial class Main
     private bool RemoveAir()
     {
         if (!_heatTool && !GasBrush) return false;
-        if (_hover is not { } hit) return true;
+        if (_pointer.Hit is not { } hit) return true;
         var at = hit.OpenCell;
         if (!_heatTool)
         {
@@ -148,8 +148,8 @@ public partial class Main
 
     private float DistanceToRay(Vector3 point)
     {
-        var to = point - _rayOrigin;
-        return (to - _rayDir * to.Dot(_rayDir)).Length();
+        var to = point - _pointer.From;
+        return (to - _pointer.Along * to.Dot(_pointer.Along)).Length();
     }
 
     private void AddHeat(Int3 cell, int targetC)
@@ -186,7 +186,7 @@ public partial class Main
 
         // Holding the button keeps the gas coming.
         _puffing &= _mode == Mode.Edit && GasBrush;
-        if (_puffing && (_nextPuff -= delta) <= 0 && _hover is { } hit && !_view.IsHidden(hit.OpenCell))
+        if (_puffing && (_nextPuff -= delta) <= 0 && _pointer.Hit is { } hit && !_view.IsHidden(hit.OpenCell))
         {
             _nextPuff += GasPuffInterval;
             _world.AddGas(hit.OpenCell, _material, GasPuff);

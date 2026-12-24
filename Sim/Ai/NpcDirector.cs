@@ -56,11 +56,13 @@ public sealed partial class NpcDirector
             _ => _turnSerial++,
             (agent, target, verb) =>
             {
+                Resolve(must: false); // as in WorkListOf: an order may end before the director's first step after a load
                 foreach (var brain in _brains)
                     if (brain.Agent == agent) brain.NoteInteracted(target, verb);
             },
             (agent, _) =>
             {
+                Resolve(must: false);
                 foreach (var brain in _brains)
                     if (brain.Agent == agent) brain.NoteScoop();
             });
@@ -252,6 +254,12 @@ public sealed partial class NpcDirector
             if (b.Agent == agent) return b;
         return null;
     }
+
+    /// <summary>The list of cells this agent's brain is working through at the moment, if it is.</summary>
+    internal WorkCells? WorkListOf(Agent agent) =>
+        // Through BrainOf: the agents' work is stepped before the director is, so after a load
+        // this may be the first thing to ask, and the brains of the file must be there for it.
+        BrainOf(agent)?.Current as WorkCells;
 
     /// <summary>An NPC calls out about an enemy: allies who hear it learn of the enemy and where it was.</summary>
     public void Shout(Agent from, double loudness, Agent? subject, Int3 about) =>
