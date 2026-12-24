@@ -150,7 +150,7 @@ public partial class WorldView : Node3D
             view.Structure = Show(view.Structure, ChunkMesher.BuildStructure(_world, cc, Cut), cc, "Structure");
         if ((view.Pending & DirtyKind.Fill) != 0)
         {
-            view.Fill = Show(view.Fill, ChunkMesher.BuildFill(_world, cc, Cut), cc, "Fill");
+            view.Fill = Show(view.Fill, ChunkMesher.BuildFill(_world, cc, Cut, skirts: true), cc, "Fill");
             view.FillBuilt = _time;
         }
         view.Pending = default;
