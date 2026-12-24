@@ -188,6 +188,85 @@ public class SnowDayTests
         Assert.Equal(game.MaxEnergy, game.Energy);
     }
 
+    /// <summary>Plays days until there is money for something, buys it and goes to bed.</summary>
+    private static SnowDayGame GameWith(Upgrade upgrade)
+    {
+        var game = new SnowDayGame();
+        while (true)
+        {
+            PlayWithBot(game);
+            bool bought = game.Buy(upgrade);
+            game.Sleep();
+            if (bought) return game;
+        }
+    }
+
+    [Fact]
+    public void SaltMeltsAPatchOverTimeAndNothingElse()
+    {
+        var game = GameWith(Upgrade.Salt);
+        Assert.Equal(1, game.Salt);
+        var spot = new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0 - 2);
+        Assert.False(game.ThrowSalt(spot.X, spot.Z)); // too far from the bed
+        game.Sim.Teleport(game.Dad, new Int3(SnowLevel.DoorX, 1, SnowLevel.HouseZ0));
+        Assert.False(game.ThrowSalt(SnowLevel.DoorX - 1, SnowLevel.HouseZ0 + 1)); // indoors
+        Assert.Equal(1, game.Salt);
+
+        long Snow() => Enumerable.Range(1, 4).Sum(y => (long)game.World.GetFill(new Int3(spot.X, y, spot.Z)).Amt);
+        var far = new Int3(5, 1, 20);
+        long before = Snow(), farBefore = game.World.GetFill(far).Amt;
+        double energy = game.Energy;
+        Assert.True(game.ThrowSalt(spot.X, spot.Z));
+        Assert.Equal(0, game.Salt);
+        Assert.False(game.ThrowSalt(spot.X, spot.Z)); // none left
+        Assert.Equal(before, Snow()); // it takes time
+
+        double start = game.Clock;
+        while (game.Clock < start + SnowDayGame.SaltMinutes + 1) game.Step();
+        Assert.True(Snow() < before - 60, $"{before} -> {Snow()}");
+        Assert.Equal(farBefore, (long)game.World.GetFill(far).Amt);
+        Assert.Equal(energy, game.Energy);
+        Assert.Empty(game.Salted);
+    }
+
+    [Fact]
+    public void TheSnowBlowerIsFastButBurnsFuel()
+    {
+        var game = GameWith(Upgrade.Blower);
+        Assert.Equal(SnowDayGame.FuelTank, game.Fuel);
+        Assert.False(game.UsingBlower);
+        while (game.Clock < SnowDayGame.QuietUntil) game.Step();
+        Assert.True(game.UseBlower(true));
+
+        int scoops = 0;
+        game.Sim.Scooped += (_, _) => scoops++;
+        PlayWithBot(game);
+        Assert.InRange(scoops, 1, 20);
+        Assert.Equal(SnowDayGame.FuelTank - scoops, game.Fuel);
+        Assert.Equal(0, game.Fine);
+        Assert.True(game.Summary!.Value.ArrivalClock < 7 * 60 + 30); // half an hour after switching it on
+
+        Assert.True(game.Buy(Upgrade.Fuel));
+        Assert.Equal(SnowDayGame.FuelTank, game.Fuel);
+        Assert.False(game.Buy(Upgrade.Fuel));
+        Assert.False(game.Buy(Upgrade.Blower));
+    }
+
+    [Fact]
+    public void BlowingSnowTooEarlyCostsOneFine()
+    {
+        var game = GameWith(Upgrade.Blower);
+        int money = game.Money;
+        Assert.True(game.UseBlower(true));
+        PlayWithBot(game);
+        Assert.Equal(SnowDayGame.NoiseFine, game.Fine);
+        Assert.Equal(money + game.Summary!.Value.Wage - SnowDayGame.Upkeep - SnowDayGame.NoiseFine, game.Money);
+        game.Sleep();
+        Assert.Equal(0, game.Fine);
+        Assert.False(game.UsingBlower);
+        Assert.Equal(SnowDayGame.ShovelSizes[0], game.Dad.ShovelSize);
+    }
+
     [Fact]
     public void EachNightBuriesTheClearedPathAgain()
     {
