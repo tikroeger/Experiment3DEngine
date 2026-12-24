@@ -133,7 +133,8 @@ public sealed class ScenarioClock
     /// the day's play is over. Simulated time (<see cref="Ticks"/>) does not move. Clock timers
     /// that were passed over do not fire: repeating and daily ones go on at their next
     /// time, single ones stop (<see cref="TimerSet.Skipped"/> counts both). A new day
-    /// raises the day event once.
+    /// raises the day event once. A time before the present one is refused. What still waited to
+    /// be told is told first; if that carries the calendar past the target, the jump does nothing.
     /// </summary>
     public void JumpTo(int day, long timeOfDaySeconds)
     {
@@ -152,9 +153,11 @@ public sealed class ScenarioClock
         _s.CatchUp();
         // What waited since a load may have loaded another file (the jump belonged to the game before), or moved the calendar on itself.
         if (epoch != _s.Epoch) return;
+        // What waited (somebody newly spawned whose rule lets time pass, say) has taken the calendar
+        // past the target: it is where the caller wanted it at least, and the jump does nothing.
+        if (target < ClockTicks) return;
         // (A jump inside what jumps set off, beyond the limit: no time passes.)
         if (_s.NoTimeLeft(0, target - ClockTicks, _s.JumpIsFree)) return;
-        if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
         int oldDay = Day;
         bool own = _s.Begin();
         _s.Outside(true);
@@ -162,6 +165,7 @@ public sealed class ScenarioClock
         {
             ClockTicks = target;
             Frac = 0;
+            _s.TimePassed();
             Recalculate();
             _s.Timers.AfterJump();
             if (Day != oldDay) _s.Post(new ScenarioEvent(ScenarioEventKind.Day, "", Value: Day, Old: oldDay));
@@ -233,6 +237,7 @@ public sealed class ScenarioClock
     private void Pass(long k)
     {
         Ticks = Math.Min(Never, Ticks + k);
+        if (k > 0) _s.TimePassed();
         if (RateNum == 0 || ClockTicks >= Never) return;
         Int128 parts = Frac + (Int128)k * RateNum;
         Int128 whole = parts / RateDen;

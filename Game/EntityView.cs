@@ -102,6 +102,10 @@ public partial class EntityView : Node3D
     public Func<Entity, bool>? Shows { get; set; }
 
     public int Count => _list.Count;
+
+    /// <summary>The node that shows an entity now, for effects on it, or null. Do not keep it: it may be another one after a load or a change.</summary>
+    public Node3D? NodeOf(int id) => _shown.TryGetValue(id, out var s) ? s.Root : null;
+
     /// <summary>Time spent here in the last frame, and the most in any frame so far.</summary>
     public double LastFrameMs { get; private set; }
     public double WorstFrameMs { get; private set; }
