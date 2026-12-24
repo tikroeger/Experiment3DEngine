@@ -22,15 +22,15 @@ public static class BrigadeDefs
     public const string FlatDoor = "flat_door", RoomDoor = "room_door", FrontDoor = "front_door", Window = "house_window", Skylight = "skylight";
 
     /// <summary>Old boards on beams: slow to catch, two minutes from the first flame to a hole.</summary>
-    private static readonly Flammability Boards = new(640) { OutC = -50, BurnRate = 1, CatchSteps = 900, HeatStepC = 2, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 24)] };
+    private static readonly Flammability Boards = new(640) { OutC = -50, BurnRate = 1, CatchSteps = 900, HeatStepC = 2, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 44)] };
     /// <summary>Lath and plaster: holds longest.</summary>
-    private static readonly Flammability Lath = new(600) { OutC = -50, BurnRate = 1, CatchSteps = 700, HeatStepC = 2, FlameC = 600, Gives = [new("smoke", 18)] };
+    private static readonly Flammability Lath = new(600) { OutC = -50, BurnRate = 1, CatchSteps = 700, HeatStepC = 2, FlameC = 600, Gives = [new("smoke", 36)] };
     /// <summary>Stairs worn dry by a hundred years of boots.</summary>
-    private static readonly Flammability Treads = new(420) { OutC = -50, BurnRate = 3, CatchSteps = 250, HeatStepC = 12, FlameC = 700, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 12)] };
-    private static readonly Flammability Rafters = new(460) { OutC = -50, BurnRate = 1, CatchSteps = 200, HeatStepC = 6, FlameC = 700, Gives = [new("smoke", 16)] };
+    private static readonly Flammability Treads = new(420) { OutC = -50, BurnRate = 3, CatchSteps = 250, HeatStepC = 12, FlameC = 700, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 20)] };
+    private static readonly Flammability Rafters = new(460) { OutC = -50, BurnRate = 1, CatchSteps = 200, HeatStepC = 6, FlameC = 700, Gives = [new("smoke", 24)] };
     /// <summary>Beds, sofas, wardrobes: what a room fire lives on.</summary>
-    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 2, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 34)] };
-    private static readonly Flammability DoorWood = new(380) { OutC = -50, BurnRate = 2, CatchSteps = 250, HeatStepC = 12, FlameC = 650, Gives = [new("smoke", 10)] };
+    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 2, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 80)] };
+    private static readonly Flammability DoorWood = new(380) { OutC = -50, BurnRate = 2, CatchSteps = 250, HeatStepC = 12, FlameC = 650, Gives = [new("smoke", 24)] };
 
     public static MaterialTable Materials()
     {
@@ -75,6 +75,10 @@ public static class BrigadeDefs
         Piece("cupboard", 220);
         Piece("parlour_table", 140);
         Piece("stove", 240); // what stands on it and beside it: iron does not burn
+
+        t.Add(new EntityDef("fire_engine") { Size = new(2, 2, 4), BlocksMovement = true, LightRadius = 6, LightIntensity = 170 });
+        t.Add(new EntityDef("hydrant") { BlocksMovement = true });
+        t.Add(new EntityDef("street_lamp") { BlocksMovement = true, LightRadius = 9, LightIntensity = 200 });
         return t;
     }
 }
