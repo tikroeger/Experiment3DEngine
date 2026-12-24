@@ -58,6 +58,8 @@ public sealed partial class BeltSim
         public Piece? Into;
         /// <summary>The run it goes on into without a branch.</summary>
         public Run? Next;
+        /// <summary>Runs that lead round to one another, this one among them, or null.</summary>
+        public List<Run>? Circle;
         public readonly Items Items = new();
         /// <summary>Items at the front that stand close together at the end.</summary>
         public int Still;
@@ -294,6 +296,7 @@ public sealed partial class BeltSim
 
     private static bool PutAt(Run run, int at, int good)
     {
+        if (!HasRoom(run.Circle)) return false;
         if (at > run.Length) at = run.Length;
         var items = run.Items;
         int i = 0, ahead = run.Length + Spacing; // where the one before it is

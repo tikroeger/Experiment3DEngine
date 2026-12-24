@@ -9,7 +9,8 @@ namespace Sim;
 //
 // The step goes through the runs so that whoever takes goods in has moved before whoever hands them on,
 // and a row of goods moves as one. In a circle somebody has to begin: what comes into a run that has not
-// moved yet waits beside it (Coming) and is put on when it has, so nothing moves twice.
+// moved yet waits beside it (Coming) and is put on when it has, so nothing moves twice. A circle without
+// any free space would stand for ever; so nothing gets onto one unless a place is still free on it afterwards.
 public sealed partial class BeltSim
 {
     /// <summary>Takes the runs apart into items by piece, before an edit.</summary>
@@ -94,6 +95,7 @@ public sealed partial class BeltSim
             p.OutTurn %= Math.Max(1, p.OutRuns.Count);
             if (p.Let >= p.InRuns.Count || p.InRuns.Count < 2) p.Let = -1;
         }
+        FindCircles();
         PutInOrder();
         PutBack(pieces, loose);
 
@@ -144,6 +146,65 @@ public sealed partial class BeltSim
             return (at + Cell, p.Outs.Count > 0 ? p.Outs[0].To : null);
         }
     }
+
+    private static IReadOnlyList<Run> After(Run run) => run.Next != null ? new[] { run.Next } : run.Into != null ? run.Into.OutRuns : Array.Empty<Run>();
+
+    /// <summary>Finds the runs from which one gets back to where one was (strongly connected parts, after Tarjan, without recursion).</summary>
+    private void FindCircles()
+    {
+        var number = new Dictionary<Run, int>();
+        var low = new Dictionary<Run, int>();
+        var open = new Stack<Run>();
+        var isOpen = new HashSet<Run>();
+        var path = new Stack<(Run Run, IReadOnlyList<Run> After, int Next)>();
+        foreach (var start in _runs)
+        {
+            if (!number.ContainsKey(start)) Enter(start);
+            while (path.Count > 0)
+            {
+                var (run, after, next) = path.Pop();
+                if (next < after.Count)
+                {
+                    path.Push((run, after, next + 1));
+                    if (!number.TryGetValue(after[next], out int other)) Enter(after[next]);
+                    else if (isOpen.Contains(after[next])) low[run] = Math.Min(low[run], other);
+                    continue;
+                }
+                if (path.Count > 0) low[path.Peek().Run] = Math.Min(low[path.Peek().Run], low[run]);
+                if (low[run] != number[run]) continue;
+                var part = new List<Run>();
+                Run last;
+                do
+                {
+                    part.Add(last = open.Pop());
+                    isOpen.Remove(last);
+                }
+                while (last != run);
+                if (part.Count > 1 || after.Contains(run)) foreach (var r in part) r.Circle = part;
+            }
+        }
+
+        void Enter(Run run)
+        {
+            number[run] = low[run] = number.Count;
+            open.Push(run);
+            isOpen.Add(run);
+            path.Push((run, After(run), 0));
+        }
+    }
+
+    /// <summary>Would there still be a place free on a circle with one item more? Yes for what is no circle.</summary>
+    private static bool HasRoom(List<Run>? circle)
+    {
+        if (circle == null) return true;
+        long free = 0;
+        foreach (var run in circle) free += run.Length - (run.Items.Count + (run.Coming != null ? 1 : 0)) * Spacing;
+        return free >= 2 * Spacing;
+    }
+
+    /// <summary>May goods go from one run into another beyond a node: does the filter let them, and are they on that circle already or is there room on it?</summary>
+    private static bool MayGo(Piece node, Run from, Run to, int good) =>
+        Allowed(node, to, good) && (to.Circle == null || to.Circle == from.Circle || HasRoom(to.Circle));
 
     private void PutInOrder()
     {
@@ -257,7 +318,7 @@ public sealed partial class BeltSim
         if (run.Into is { } node)
         {
             if (node.InRuns.Count > 1 && !LetIn(node, run)) limit = Math.Max(0, gap - Spacing); // waits before the middle, clear of the others
-            else to = ChooseOut(node, good, out turn);
+            else to = ChooseOut(node, run, good, out turn);
         }
         int moved, first = 0;
         if (to != null && to.Room is var room && gap < run.Speed && room >= 0)
@@ -309,14 +370,20 @@ public sealed partial class BeltSim
     /// <summary>Has the first item of a run the way to the middle of a merger? Whoever comes near while nobody has gets it, by turns.</summary>
     private static bool LetIn(Piece node, Run run)
     {
-        if (node.Let < 0)
-            for (int k = 0; k < node.InRuns.Count && node.Let < 0; k++)
-            {
-                int i = (node.InTurn + k) % node.InRuns.Count;
-                var other = node.InRuns[i];
-                if (other.Items.Count > 0 && other.Items[0].Gap - Spacing < Math.Max(1, other.Speed) && node.OutRuns.Exists(o => Allowed(node, o, other.Items[0].Good))) node.Let = i;
-            }
+        if (node.Let >= 0 && !Ready(node, node.InRuns[node.Let])) node.Let = -1;
+        for (int k = 0; k < node.InRuns.Count && node.Let < 0; k++)
+        {
+            int i = (node.InTurn + k) % node.InRuns.Count;
+            if (Ready(node, node.InRuns[i])) node.Let = i;
+        }
         return node.Let >= 0 && node.InRuns[node.Let] == run;
+
+        static bool Ready(Piece node, Run run)
+        {
+            if (run.Items.Count == 0 || run.Items[0].Gap - Spacing >= Math.Max(1, run.Speed)) return false;
+            foreach (var to in node.OutRuns) if (MayGo(node, run, to, run.Items[0].Good)) return true;
+            return false;
+        }
     }
 
     /// <summary>
@@ -324,7 +391,7 @@ public sealed partial class BeltSim
     /// <paramref name="next"/> is whose turn it is afterwards. That changes only if there was a choice: with three ways out filters leave
     /// a choice to one group of goods at most, and the others must not upset its turns.
     /// </summary>
-    private static Run? ChooseOut(Piece node, int good, out int next)
+    private static Run? ChooseOut(Piece node, Run from, int good, out int next)
     {
         int turn = -1, choices = 0;
         foreach (var run in node.OutRuns) if (Allowed(node, run, good)) choices++;
@@ -332,7 +399,7 @@ public sealed partial class BeltSim
         {
             int i = (node.OutTurn + k) % node.OutRuns.Count;
             var run = node.OutRuns[i];
-            if (!Allowed(node, run, good)) continue;
+            if (!MayGo(node, from, run, good)) continue;
             if (turn < 0) turn = i;
             if (run.Room < 0) continue;
             turn = i;

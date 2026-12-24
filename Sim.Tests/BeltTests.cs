@@ -171,6 +171,39 @@ public class BeltTests
     }
 
     [Fact]
+    public void A_circle_keeps_going_however_much_is_fed_to_it()
+    {
+        var sim = New();
+        Lay(sim, new(5, 1, 5), 1, 4);
+        Lay(sim, new(9, 1, 5), 2, 4);
+        Lay(sim, new(9, 1, 9), 3, 4);
+        Lay(sim, new(5, 1, 9), 0, 4);
+        Lay(sim, new(7, 1, 1), 2, 4); // from the north into the first side
+        Assert.True(sim.Belts.Put(new(5, 1, 7), sim.Good("gear")));
+        for (int i = 0; i < 1500; i++)
+        {
+            sim.Belts.Put(new(7, 1, 1), sim.Good("ore"));
+            sim.Steps(1);
+        }
+        int round = Items(sim).Count(i => i.Cell.Z >= 5), moving = Items(sim).Count(i => i.Cell.Z >= 5 && i.Moved > 0);
+        Assert.InRange(round, 60, 65); // of 64, with two that wait to get in
+        Assert.True(moving > 0);
+        // Everything comes by, so what is wanted can be picked out even now.
+        Assert.True(Later(() => sim.Belts.On(new(9, 1, 7)).Any(g => g.Name == "gear")));
+        Assert.True(Later(() => sim.Belts.On(new(5, 1, 7)).Any(g => g.Name == "gear")));
+
+        bool Later(Func<bool> what)
+        {
+            for (int i = 0; i < 3000; i++)
+            {
+                if (what()) return true;
+                sim.Steps(1);
+            }
+            return false;
+        }
+    }
+
+    [Fact]
     public void What_loses_its_belt_lies_there()
     {
         var sim = New();
