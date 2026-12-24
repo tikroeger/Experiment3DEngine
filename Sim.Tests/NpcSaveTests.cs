@@ -135,19 +135,15 @@ public class NpcSaveTests
     /// Stands in for the entities save, which is a separate piece of work: agents are not in
     /// the world file yet, so the test puts each one back by hand, field for field.
     /// </summary>
+    /// <summary>
+    /// The agents come back with the save itself now (the block "simulation.agents"). This
+    /// used to put them back by hand; what is left is the check that they are there. (Called
+    /// before the load, as some tests do to have agents first, there is nothing to check yet.)
+    /// </summary>
     private static void RestoreAgents(Simulation from, Simulation to)
     {
-        foreach (var a in from.Agents)
-        {
-            var b = to.Spawn(a.Name, a.Cell);
-            Assert.Equal(a.Id, b.Id);
-            b.Cell = a.Cell; b.X = a.X; b.Y = a.Y; b.Z = a.Z; b.Facing = a.Facing;
-            b.Goal = a.Goal;
-            b.Path = a.Path == null ? null : new List<Int3>(a.Path);
-            b.Next = a.Next;
-            b.Speed = a.Speed; b.Team = a.Team; b.FootstepLoudness = a.FootstepLoudness; b.WadeBonus = a.WadeBonus;
-            b.ActionPoints = a.ActionPoints;
-        }
+        if (to.Agents.Count == 0) return;
+        Assert.Equal(from.Agents.Select(a => a.Name), to.Agents.Select(a => a.Name));
     }
 
     private static readonly Int3 Machine = new(44, 1, 42);
@@ -217,6 +213,121 @@ public class NpcSaveTests
         Assert.Equal(Saved(straight.World), Saved(resumed.World)); // the NPC block included, byte for byte
     }
 
+    /// <summary>
+    /// The same level played in turns from tick 200 on: the thief walks a little or passes
+    /// whenever its turn comes round, the guards and strollers take theirs by themselves.
+    /// </summary>
+    private static void RunTurns(Scene s, int from, int to, StringBuilder? log)
+    {
+        var sim = s.Sim;
+        var thief = sim.Agents[0];
+        for (int tick = from; tick < to; tick++)
+        {
+            if (tick == 0) sim.OrderMove(thief, Route[0]);
+            if (tick == 200) sim.EnterTurnMode();
+            if (tick == 1500) sim.EmitNoise(new Vec3d(34.5, 1.5, 22.5), 14);
+            if (tick > 200 && tick % 25 == 0 && sim.ActiveAgent == thief && !thief.Moving)
+            {
+                if (tick % 50 == 0 && thief.ActionPoints >= 6) sim.OrderMove(thief, Route[tick / 400 % Route.Length]);
+                else sim.EndTurn();
+            }
+            sim.Step();
+            if (log == null) continue;
+            foreach (var a in sim.Agents)
+            {
+                var b = s.Npcs.BrainOf(a);
+                log.Append(CultureInfo.InvariantCulture, $"{a.Id}:{a.X:R},{a.Z:R},{a.Facing:R},{a.ActionPoints},{b?.Alert},{b?.Current?.Name};");
+            }
+            log.Append(CultureInfo.InvariantCulture, $"{sim.Round}/{sim.ActiveAgent?.Name}/{s.Npcs.RandomState}\n");
+        }
+    }
+
+    private const int TurnsEnd = 3200;
+
+    [Fact]
+    public void InTurnModeASaveTakenInTheMiddleOfAnNpcsTurnContinuesExactly()
+    {
+        // Find moments worth saving at: an NPC in the middle of walking on its own turn,
+        // an NPC just become active, and the thief's turn.
+        var probe = Build(populate: true);
+        var points = new List<int>();
+        bool walking = false, fresh = false, players = false;
+        Agent? last = null;
+        for (int tick = 0; tick < TurnsEnd - 400; tick++)
+        {
+            RunTurns(probe, tick, tick + 1, null);
+            var active = probe.Sim.ActiveAgent;
+            if (active == null) continue;
+            bool npc = active.Team != Factions.Player;
+            if (npc && active.Moving && !walking && tick > 600) { walking = true; points.Add(tick + 1); }
+            else if (npc && active != last && !fresh && tick > 900) { fresh = true; points.Add(tick + 1); }
+            else if (!npc && !players && tick > 300) { players = true; points.Add(tick + 1); }
+            last = active;
+        }
+        Assert.True(walking && fresh && players, $"the scenario should offer all three kinds of moment: {walking} {fresh} {players} round {probe.Sim.Round} {probe.Sim.Mode} active {probe.Sim.ActiveAgent?.Name} ap {probe.Sim.Agents[0].ActionPoints}");
+        Assert.True(probe.Sim.Round > 2);
+
+        var straight = Build(populate: true);
+        var whole = new StringBuilder();
+        Listen(straight, whole);
+        var marks = new Dictionary<int, int>();
+        for (int tick = 0; tick < TurnsEnd; tick++)
+        {
+            if (points.Contains(tick)) marks[tick] = whole.Length;
+            RunTurns(straight, tick, tick + 1, whole);
+        }
+
+        foreach (int before in points)
+        {
+            var first = Build(populate: true);
+            RunTurns(first, 0, before, null);
+            byte[] save = Saved(first.World);
+
+            var resumed = Build(populate: false, seed: 999);
+            WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+            resumed.Npcs.Light!.InvalidateAll();
+            Assert.Equal(TimeMode.TurnBased, resumed.Sim.Mode);
+            Assert.Equal(first.Sim.ActiveAgent!.Name, resumed.Sim.ActiveAgent!.Name);
+            Assert.Equal(save, Saved(resumed.World));
+            var actual = new StringBuilder();
+            Listen(resumed, actual);
+            RunTurns(resumed, before, TurnsEnd, actual);
+
+            // The events of the straight run are in its log from the moment listening began,
+            // so compare from the save point on, events left aside on both sides.
+            Assert.Equal(Lines(whole.ToString(marks[before], whole.Length - marks[before])), Lines(actual.ToString()));
+            Assert.Equal(Saved(straight.World), Saved(resumed.World));
+        }
+
+        static string Lines(string log) => System.Text.RegularExpressions.Regex.Replace(log, @"\[[^\]]*\]", "");
+    }
+
+    [Fact]
+    public void FactionsAndTeamsAreSavedWithoutAnyNpcs()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        int cult = sim.Factions.Define("cult"), town = sim.Factions.Define("town");
+        sim.Factions.Set(cult, town, Relation.Hostile);
+        sim.Factions.Set(town, Factions.Player, Relation.Ally, mutual: false);
+        sim.Factions.Default = Relation.Hostile;
+        var monk = sim.Spawn("monk", new(2, 1, 2));
+        monk.Team = cult;
+        monk.FootstepLoudness = 1.5;
+        Assert.Null(sim.Npcs);
+
+        var other = new Simulation(new World(MaterialTable.CreateDefault()));
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Saved(w)));
+        Assert.Equal(cult, other.Agents[0].Team);
+        Assert.Equal(1.5, other.Agents[0].FootstepLoudness);
+        Assert.Equal("cult", other.Factions.NameOf(cult));
+        Assert.Equal(3, other.Factions.Count);
+        Assert.True(other.Factions.AreHostile(cult, town));
+        Assert.Equal(Relation.Ally, other.Factions.Get(town, Factions.Player));
+        Assert.Equal(Relation.Hostile, other.Factions.Get(Factions.Player, town)); // the default
+    }
+
     [Fact]
     public void TheScenarioBehindTheReplayTestExercisesPatrolInvestigateAndPursue()
     {
@@ -238,10 +349,10 @@ public class NpcSaveTests
         var resumed = Build(populate: false);
         WorldSerializer.LoadInto(resumed.World, new MemoryStream(Saved(first.World)));
 
-        // Factions come back at once; brains wait for their agents.
+        // Factions come back at once; so do the agents (the simulation saves them), and the
+        // brains are put together at the first look at them.
         Assert.Equal(first.Guards, resumed.Sim.Factions.Define("guards"));
         Assert.True(resumed.Sim.Factions.AreHostile(first.Guards, Factions.Player));
-        Assert.Empty(resumed.Npcs.Brains);
         Assert.True(resumed.Npcs.LoadPending);
         // Saving again before anything was restored loses nothing.
         Assert.Equal(Saved(first.World), Saved(resumed.World));

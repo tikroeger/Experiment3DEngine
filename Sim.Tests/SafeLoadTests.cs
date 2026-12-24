@@ -171,9 +171,10 @@ public class SafeLoadTests
     [Fact]
     public void AGoodBlockAfterABadOneIsNotAppliedEither()
     {
-        // "thermal" is the last block: the three before it are fine and prepared, and still nothing of them is applied.
+        // "thermal" is the last block: the blocks before it are fine and prepared, and still nothing of them is applied.
         var donor = Scene(20, seed: 3);
-        Assert.True(donor.World.CollectState().Select(b => b.Key).SequenceEqual(new[] { "gas", "materials", "simulation", "thermal" }));
+        // (The entity layer adds "entities" and "simulation.agents"; both sort before "thermal".)
+        Assert.True(donor.World.CollectState().Select(b => b.Key).SequenceEqual(new[] { "entities", "gas", "materials", "simulation", "simulation.agents", "thermal" }));
         AssertLoadFailsAndChangesNothing(FileWithBlock("thermal", 2, new byte[] { 1, 2, 3 }));
     }
 

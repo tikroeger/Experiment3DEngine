@@ -36,6 +36,9 @@ public sealed class LightMap : IDisposable
         _world = world;
         Ambient = ambient;
         _world.Changed += OnWorldChanged;
+        // A door opening or closing changes what a light reaches just as a wall does.
+        _world.Entities.BlockingChanged += OnWorldChanged;
+        _world.Entities.Reset += InvalidateAll;
     }
 
     /// <summary>Light present everywhere, including inside closed rooms (0–255).</summary>
@@ -109,7 +112,12 @@ public sealed class LightMap : IDisposable
         return (byte)Math.Min(total, 255);
     }
 
-    public void Dispose() => _world.Changed -= OnWorldChanged;
+    public void Dispose()
+    {
+        _world.Changed -= OnWorldChanged;
+        _world.Entities.BlockingChanged -= OnWorldChanged;
+        _world.Entities.Reset -= InvalidateAll;
+    }
 
     private void OnWorldChanged(Int3 p)
     {

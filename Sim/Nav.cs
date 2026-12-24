@@ -19,7 +19,8 @@ public static class Nav
     private static bool IsSlab(World w, Int3 c) => w.GetSolid(c) != MaterialTable.Air && w.GetShape(c) == CellShape.Slab;
 
     /// <summary>Nothing in the cell that a body cannot pass through.</summary>
-    private static bool BodyFits(World w, Int3 c) => w.GetSolid(c) == MaterialTable.Air && !HasFloorFace(w, c);
+    private static bool BodyFits(World w, Int3 c) =>
+        w.GetSolid(c) == MaterialTable.Air && !HasFloorFace(w, c) && !(w.Blockers is { } blockers && blockers.BlocksCellMovement(c));
 
     /// <summary>
     /// Can a character stand with its feet in this cell? With <paramref name="ignoreFill"/>
@@ -31,6 +32,7 @@ public static class Nav
     public static bool IsStandable(World w, Int3 c, bool ignoreFill = false, int wadeBonus = 0)
     {
         if (w.IsFullSolid(c)) return false;
+        if (w.Blockers is { } blockers && blockers.BlocksCellMovement(c)) return false;
 
         var (fillMat, fillAmt) = w.GetFill(c);
         if (fillAmt > 0 && !ignoreFill)
@@ -68,8 +70,12 @@ public static class Nav
     /// With <paramref name="ignoreFill"/> snow and water are treated as if they were not there,
     /// which gives the route one would take after digging. <paramref name="wadeBonus"/> is as
     /// for <see cref="IsStandable"/>.
+    ///
+    /// Entities count too (see <see cref="World.Blockers"/>): a closed door that
+    /// <paramref name="mover"/> can open is passable, a locked one only for a mover with the
+    /// key (so for nobody when no mover is given), a window never.
     /// </summary>
-    public static bool CanStep(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0)
+    public static bool CanStep(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
         if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0)) return false;
@@ -83,14 +89,16 @@ public static class Nav
             if (dy != 0) return false;
             var viaX = new Int3(a.X + dx, a.Y, a.Z);
             var viaZ = new Int3(a.X, a.Y, a.Z + dz);
-            return CanStep(w, a, viaX, ignoreFill, wadeBonus) && CanStep(w, viaX, b, ignoreFill, wadeBonus)
-                && CanStep(w, a, viaZ, ignoreFill, wadeBonus) && CanStep(w, viaZ, b, ignoreFill, wadeBonus);
+            return CanStep(w, a, viaX, ignoreFill, wadeBonus, mover) && CanStep(w, viaX, b, ignoreFill, wadeBonus, mover)
+                && CanStep(w, a, viaZ, ignoreFill, wadeBonus, mover) && CanStep(w, viaZ, b, ignoreFill, wadeBonus, mover)
+                && (w.Blockers == null || Portal(w, a, b, mover, out _, out _));
         }
 
         // No thin wall in the way anywhere along the body.
         int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
         for (int y = yLow; y <= yHigh; y++)
             if (w.WallBetween(new Int3(a.X, y, a.Z), new Int3(b.X, y, b.Z))) return false;
+        if (w.Blockers != null && !Portal(w, a, b, mover, out _, out _)) return false;
 
         // Changing level: the head must clear whatever is above the lower cell.
         if (dy != 0)
@@ -107,6 +115,65 @@ public static class Nav
     /// </summary>
     public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
 
+    /// <summary>
+    /// What entities on the faces between two neighbouring cells mean for a step from one
+    /// to the other: false if something there cannot be passed by <paramref name="mover"/>;
+    /// otherwise the extra path cost and action points for opening what is closed (0 if
+    /// nothing is). Diagonal steps are only allowed where nothing at all has to be opened,
+    /// so doors are always walked through squarely.
+    /// </summary>
+    internal static bool Portal(World w, Int3 a, Int3 b, Agent? mover, out float cost, out int points)
+    {
+        cost = 0;
+        points = 0;
+        if (w.Blockers is not { } blockers) return true;
+
+        if (a.X != b.X && a.Z != b.Z)
+        {
+            var viaX = new Int3(b.X, a.Y, a.Z);
+            var viaZ = new Int3(a.X, a.Y, b.Z);
+            return Free(w, a, viaX, mover) && Free(w, viaX, b, mover) && Free(w, a, viaZ, mover) && Free(w, viaZ, b, mover);
+        }
+
+        var axis = a.X != b.X ? Axis.X : Axis.Z;
+        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        for (int y = yLow; y <= yHigh; y++)
+        {
+            var cell = new Int3(Math.Max(a.X, b.X), y, Math.Max(a.Z, b.Z));
+            if (!blockers.FacePassage(cell, axis, mover, out float c, out int p)) return false;
+            // A door two cells high is met twice on the way; it is opened once.
+            cost = Math.Max(cost, c);
+            points = Math.Max(points, p);
+        }
+        return true;
+
+        // Not "costs nothing to open" but "nothing shut there at all": a curtain that is free
+        // to push aside is still in the way of a body cutting the corner.
+        static bool Free(World w, Int3 a, Int3 b, Agent? mover) => Unobstructed(w, a, b);
+    }
+
+    /// <summary>
+    /// True if no entity at all stands between two neighbouring cells: nothing that would
+    /// have to be opened first. For reaching and touching, where a closed door is in the way
+    /// even though one could walk through it.
+    /// </summary>
+    internal static bool Unobstructed(World w, Int3 a, Int3 b)
+    {
+        if (w.Blockers == null) return true;
+        if (a.X != b.X && a.Z != b.Z)
+        {
+            // Diagonal neighbours: both ways round the corner.
+            var viaX = new Int3(b.X, a.Y, a.Z);
+            var viaZ = new Int3(a.X, a.Y, b.Z);
+            return Unobstructed(w, a, viaX) && Unobstructed(w, viaX, b) && Unobstructed(w, a, viaZ) && Unobstructed(w, viaZ, b);
+        }
+        var axis = a.X != b.X ? Axis.X : Axis.Z;
+        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        for (int y = yLow; y <= yHigh; y++)
+            if (w.Entities.FaceBlocksMovement(new Int3(Math.Max(a.X, b.X), y, Math.Max(a.Z, b.Z)), axis)) return false;
+        return true;
+    }
+
     /// <summary>Action points for an orthogonal step onto clear ground in turn-based mode.</summary>
     public const int OrthogonalStepPoints = 2;
     /// <summary>Action points for a diagonal step onto clear ground: one and a half orthogonal steps.</summary>
@@ -118,25 +185,32 @@ public static class Nav
     /// <see cref="MoveCost"/> of the cell entered, rounded to nearest (halves up).
     /// So snow filling 100/255 of a cell doubles the price, and a shallow dusting costs nothing extra.
     /// </summary>
-    public static int StepPoints(World w, Int3 from, Int3 to)
+    public static int StepPoints(World w, Int3 from, Int3 to, Agent? mover = null)
     {
         int basePoints = from.X != to.X && from.Z != to.Z ? DiagonalStepPoints : OrthogonalStepPoints;
-        return Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
+        int points = Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
+        // Opening a closed door on the way costs what its "open" (and "unlock") verbs cost.
+        if (w.Blockers != null && Portal(w, from, to, mover, out _, out int extra)) points += extra;
+        return points;
     }
 
-    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false, int wadeBonus = 0)
+    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
+        bool portals = w.Blockers != null;
         result.Clear();
         foreach (var (dx, dz) in Orthogonal)
         for (int dy = -1; dy <= 1; dy++)
         {
             var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
-            if (CanStep(w, a, b, ignoreFill, wadeBonus)) result.Add((b, MoveCost(w, b)));
+            if (!CanStep(w, a, b, ignoreFill, wadeBonus, mover)) continue;
+            float cost = MoveCost(w, b);
+            if (portals && Portal(w, a, b, mover, out float extra, out _)) cost += extra;
+            result.Add((b, cost));
         }
         foreach (var (dx, dz) in Diagonal)
         {
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
-            if (CanStep(w, a, b, ignoreFill, wadeBonus)) result.Add((b, Sqrt2 * MoveCost(w, b)));
+            if (CanStep(w, a, b, ignoreFill, wadeBonus, mover)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
     }
 
@@ -144,13 +218,13 @@ public static class Nav
     /// A* from start to goal. Returns the cells to walk through, including both ends,
     /// or null if there is no route within the search budget.
     /// </summary>
-    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false, int wadeBonus = 0)
+    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
         if (!IsStandable(w, start, ignoreFill: true)) return null;
         // Staying put is always possible, even snowed in deeper than one could wade into.
         if (start == goal) return new List<Int3> { start };
         if (!IsStandable(w, goal, ignoreFill, wadeBonus)) return null;
-        if (GoalIsPenned(w, start, goal, ignoreFill, wadeBonus)) return null;
+        if (GoalIsPenned(w, start, goal, ignoreFill, wadeBonus, mover)) return null;
 
         var open = new PriorityQueue<Int3, float>();
         var cameFrom = new Dictionary<Int3, Int3>();
@@ -177,7 +251,7 @@ public static class Nav
             if (priority > g + Heuristic(current, goal) + 0.0001f) continue; // stale queue entry
             if (++expanded > maxExpanded) return null;
 
-            Neighbours(w, current, neighbours, ignoreFill, wadeBonus);
+            Neighbours(w, current, neighbours, ignoreFill, wadeBonus, mover);
             foreach (var (next, cost) in neighbours)
             {
                 float ng = g + cost;
@@ -198,7 +272,7 @@ public static class Nav
     /// a quick walk backwards from the goal runs out of cells. Without this, an order to
     /// somewhere unreachable makes the main search visit the whole map before giving up.
     /// </summary>
-    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill, int wadeBonus)
+    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill, int wadeBonus, Agent? mover)
     {
         var seen = new HashSet<Int3> { goal };
         var queue = new Queue<Int3>();
@@ -214,7 +288,7 @@ public static class Nav
                 if (dx == 0 && dz == 0) continue;
                 if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
                 var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill, wadeBonus)) continue;
+                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill, wadeBonus, mover)) continue;
                 if (n == start || seen.Count >= PenCheckCells) return false;
                 seen.Add(n);
                 queue.Enqueue(n);
@@ -233,7 +307,7 @@ public static class Nav
     /// The standable cells closest to <paramref name="around"/> by walking distance,
     /// nearest first, starting with the cell itself. Used to spread a group around a destination.
     /// </summary>
-    public static List<Int3> NearbyStandable(World w, Int3 around, int count, int wadeBonus = 0)
+    public static List<Int3> NearbyStandable(World w, Int3 around, int count, int wadeBonus = 0, Agent? mover = null)
     {
         var result = new List<Int3>(count);
         if (count <= 0 || !IsStandable(w, around, wadeBonus: wadeBonus)) return result;
@@ -246,7 +320,7 @@ public static class Nav
         {
             var c = queue.Dequeue();
             result.Add(c);
-            Neighbours(w, c, neighbours, wadeBonus: wadeBonus);
+            Neighbours(w, c, neighbours, wadeBonus: wadeBonus, mover: mover);
             foreach (var (n, _) in neighbours)
                 if (seen.Add(n)) queue.Enqueue(n);
         }

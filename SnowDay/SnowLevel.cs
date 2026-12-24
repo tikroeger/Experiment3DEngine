@@ -40,6 +40,8 @@ public abstract class SnowLevel
     public Int3 BusStopSign => BusStop + new Int3(0, 0, 1);
     /// <summary>Position of the letterbox, for display.</summary>
     public abstract Int3 Letterbox { get; }
+    /// <summary>The cells just inside the front wall of a kiosk facing the main road, for display. The outermost ones have a wall or a door, the others a counter.</summary>
+    public virtual Area? KioskFront => null;
     /// <summary>What a camera should look at first.</summary>
     public abstract Int3 Centre { get; }
 

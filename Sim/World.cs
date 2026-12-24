@@ -9,12 +9,28 @@ public sealed partial class World
     private readonly Dictionary<Int3, Chunk> _chunks = new();
     private readonly Dictionary<Int3, DirtyKind> _dirty = new();
 
-    public World(MaterialTable materials)
+    public World(MaterialTable materials, EntityDefTable? entityDefs = null)
     {
         Materials = materials;
+        EntityDefs = entityDefs ?? EntityDefTable.CreateDefault();
+        Entities = new EntityStore(this);
+        // A loaded file replaces the entities too: none, unless it brings an entity block.
+        Reloaded += Entities.Clear;
+        // Entities are a state block of the world's own (a few bytes while there are none).
+        AttachState(EntityStore.StateKey, EntityStore.StateVersion, Entities.SaveState, Entities.PrepareState);
     }
 
     public MaterialTable Materials { get; }
+
+    /// <summary>The entity types of this world; games add their own.</summary>
+    public EntityDefTable EntityDefs { get; }
+    /// <summary>Everything in the world that is neither terrain nor a character: doors, items, machines.</summary>
+    public EntityStore Entities { get; }
+    /// <summary>
+    /// What entities put in the way of movement, sight and sound. Null as long as no
+    /// blocking entity is placed, so that such a world costs nothing extra to query.
+    /// </summary>
+    public IWorldBlockers? Blockers { get; internal set; }
 
     /// <summary>Raised for every cell whose content was changed through the Set* methods.</summary>
     public event Action<Int3>? Changed;

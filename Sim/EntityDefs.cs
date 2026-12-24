@@ -1,0 +1,243 @@
+using System.Globalization;
+
+namespace Sim;
+
+public enum EntityValueKind : byte { None, Bool, Number, Text }
+
+/// <summary>
+/// One value in an entity's property bag: a flag, a number or a text. The default value
+/// (kind None) stands for "not set" and reads as false, 0 and "".
+/// </summary>
+public readonly record struct EntityValue
+{
+    private readonly double _number;
+    private readonly string? _text;
+
+    private EntityValue(EntityValueKind kind, double number, string? text)
+    {
+        Kind = kind;
+        _number = number;
+        _text = text;
+    }
+
+    public EntityValueKind Kind { get; }
+
+    public bool AsBool => Kind switch
+    {
+        EntityValueKind.Bool or EntityValueKind.Number => _number != 0,
+        EntityValueKind.Text => !string.IsNullOrEmpty(_text),
+        _ => false,
+    };
+
+    public double AsNumber => Kind is EntityValueKind.Bool or EntityValueKind.Number ? _number : 0;
+
+    public string AsText => Kind switch
+    {
+        EntityValueKind.Text => _text ?? "",
+        EntityValueKind.Bool => _number != 0 ? "true" : "false",
+        EntityValueKind.Number => _number.ToString("R", CultureInfo.InvariantCulture),
+        _ => "",
+    };
+
+    public static EntityValue Of(bool value) => new(EntityValueKind.Bool, value ? 1 : 0, null);
+    public static EntityValue Of(double value) => new(EntityValueKind.Number, value, null);
+    public static EntityValue Of(string value) => new(EntityValueKind.Text, 0, value);
+
+    public static implicit operator EntityValue(bool value) => Of(value);
+    public static implicit operator EntityValue(int value) => Of(value);
+    public static implicit operator EntityValue(double value) => Of(value);
+    public static implicit operator EntityValue(string value) => Of(value);
+
+    public override string ToString() => AsText;
+}
+
+/// <summary>The verbs the foundation knows how to carry out. Games add their own names freely.</summary>
+public static class VerbNames
+{
+    public const string Open = "open";
+    public const string Close = "close";
+    public const string Lock = "lock";
+    public const string Unlock = "unlock";
+    /// <summary>Pick the target up, from the world or out of a container.</summary>
+    public const string Take = "take";
+    /// <summary>Put a carried item (the "with" of the interaction) into the target container.</summary>
+    public const string Put = "put";
+    /// <summary>No built-in effect: a game registers what using a type of thing does.</summary>
+    public const string Use = "use";
+    /// <summary>Flip the "on" flag.</summary>
+    public const string Toggle = "toggle";
+}
+
+/// <summary>Names of the state values the foundation itself reads.</summary>
+public static class StateKeys
+{
+    public const string Open = "open";
+    public const string Locked = "locked";
+    public const string On = "on";
+    /// <summary>Text naming the key that fits a lock; on a key item, the lock it fits.</summary>
+    public const string Key = "key";
+}
+
+/// <summary>Something that can be done to an entity of a type, and what it costs the one doing it.</summary>
+public sealed record VerbDef(string Name, double Seconds = 0.5, int ActionPoints = 2);
+
+/// <summary>
+/// A type of entity, as data. Sizes are in cells. Blocking flags describe the entity
+/// as it normally is; one that is <see cref="PassableWhenOpen"/> blocks nothing while open.
+/// </summary>
+public sealed record EntityDef(string Name)
+{
+    private static readonly IReadOnlyDictionary<string, EntityValue> NoValues = new Dictionary<string, EntityValue>();
+
+    /// <summary>
+    /// Extent at rotation 0. In cells: X by Y (height) by Z. On a wall face: X is the width
+    /// along the wall and Y the height; on a floor face: X by Z.
+    /// </summary>
+    public Int3 Size { get; init; } = new(1, 1, 1);
+
+    /// <summary>Sits on a face between cells (door, window, switch, painting, vent) instead of occupying cells.</summary>
+    public bool FaceMounted { get; init; }
+
+    public bool BlocksMovement { get; init; }
+    public bool BlocksSight { get; init; }
+    /// <summary>
+    /// What sound loses passing it, in metres of reach (see <see cref="Sound"/>); 0 for no
+    /// effect, <see cref="double.PositiveInfinity"/> to stop it altogether.
+    /// </summary>
+    public double SoundLoss { get; init; }
+
+    /// <summary>
+    /// On a face: the share of the usual flow of gas, in 1/256, that gets past it while it is
+    /// in the way (a door that is shut). 256 lets gas through freely, 0 seals; a few units
+    /// make a door that leaks under its edge. See <see cref="GasSim"/>.
+    /// </summary>
+    public int GasPassage { get; init; } = 256;
+    /// <summary>
+    /// On a face: the most heat that crosses it while it is in the way, as the share of a
+    /// temperature difference per step in 1/256, like <see cref="MaterialDef.Conductivity"/>
+    /// of a thin wall (open air is <see cref="ThermalSim.AirConductivity"/>). Null leaves heat alone.
+    /// </summary>
+    public int? HeatConductivity { get; init; }
+
+    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world (and switched on, if it has an "on" state); 0 for none. See <see cref="Simulation.Lights"/>.</summary>
+    public int LightRadius { get; init; }
+    /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>
+    public byte LightIntensity { get; init; } = 255;
+
+    /// <summary>Has an open/closed state.</summary>
+    public bool Openable { get; init; }
+    /// <summary>While open it blocks neither movement nor sight nor sound: doors, gates, shutters.</summary>
+    public bool PassableWhenOpen { get; init; }
+    /// <summary>Extra path cost, in cells of walking, of a route that has to open this on the way.</summary>
+    public float PassCost { get; init; } = 1f;
+
+    public bool Carriable { get; init; }
+    public double Weight { get; init; }
+
+    /// <summary>How many items it holds; 0 means it is not a container.</summary>
+    public int Slots { get; init; }
+    /// <summary>Total weight it holds.</summary>
+    public double Capacity { get; init; } = double.PositiveInfinity;
+
+    /// <summary>
+    /// Keeps its cell at this temperature (°C) while placed in the world — and switched on, if
+    /// it has an "on" state: a fireplace, a boiler. See <see cref="ThermalSim.SetSource"/>.
+    /// </summary>
+    public int? HeatSource { get; init; }
+    /// <summary>Name of a gas it gives off under the same conditions, <see cref="GasPerStep"/> per gas step.</summary>
+    public string? EmitsGas { get; init; }
+    public int GasPerStep { get; init; }
+
+    public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
+
+    /// <summary>Free-form values shared by every entity of the type. Read through <see cref="Entity.Get"/>.</summary>
+    public IReadOnlyDictionary<string, EntityValue> Properties { get; init; } = NoValues;
+    /// <summary>The state a new entity of the type starts with.</summary>
+    public IReadOnlyDictionary<string, EntityValue> InitialState { get; init; } = NoValues;
+
+    public bool IsContainer => Slots > 0;
+    /// <summary>Can get in the way of anything at all.</summary>
+    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0 || GasPassage < 256 || HeatConductivity != null;
+
+    public VerbDef? Verb(string name)
+    {
+        foreach (var v in Verbs)
+            if (v.Name == name) return v;
+        return null;
+    }
+}
+
+/// <summary>Entity type registry, the counterpart of <see cref="MaterialTable"/>. Saves refer to types by name.</summary>
+public sealed class EntityDefTable
+{
+    private readonly List<EntityDef> _defs = new();
+    private readonly Dictionary<string, EntityDef> _byName = new();
+
+    public int Count => _defs.Count;
+    /// <summary>All types in the order they were added.</summary>
+    public IReadOnlyList<EntityDef> All => _defs;
+    public EntityDef this[string name] => _byName[name];
+
+    public EntityDef Add(EntityDef def)
+    {
+        if (_byName.ContainsKey(def.Name))
+            throw new ArgumentException($"Entity type '{def.Name}' already exists");
+        if (def.Size.X < 1 || def.Size.Y < 1 || def.Size.Z < 1)
+            throw new ArgumentException($"Entity type '{def.Name}' has an empty size");
+        _defs.Add(def);
+        _byName[def.Name] = def;
+        return def;
+    }
+
+    public bool TryGet(string name, out EntityDef def) => _byName.TryGetValue(name, out def!);
+
+    /// <summary>A few generic types that every game can use or copy: door, window, key, chest, switch.</summary>
+    public static EntityDefTable CreateDefault()
+    {
+        var t = new EntityDefTable();
+        t.Add(new EntityDef("door")
+        {
+            FaceMounted = true, Size = new(1, 2, 1),
+            BlocksMovement = true, BlocksSight = true, SoundLoss = 6,
+            GasPassage = 4, HeatConductivity = 3,
+            Openable = true, PassableWhenOpen = true, PassCost = 1f,
+            Verbs = new VerbDef[]
+            {
+                new(VerbNames.Open, 0.4, 1), new(VerbNames.Close, 0.4, 1),
+                new(VerbNames.Lock, 0.8, 2), new(VerbNames.Unlock, 0.8, 2),
+            },
+        });
+        t.Add(new EntityDef("window")
+        {
+            FaceMounted = true, BlocksMovement = true, SoundLoss = 4,
+            GasPassage = 0, HeatConductivity = 4,
+        });
+        t.Add(new EntityDef("key")
+        {
+            Carriable = true, Weight = 0.1,
+            Verbs = new VerbDef[] { new(VerbNames.Take, 0.3, 1) },
+        });
+        t.Add(new EntityDef("chest")
+        {
+            BlocksMovement = true, Openable = true, Slots = 8, Capacity = 40,
+            Verbs = new VerbDef[]
+            {
+                new(VerbNames.Open, 0.4, 1), new(VerbNames.Close, 0.4, 1),
+                new(VerbNames.Lock, 0.8, 2), new(VerbNames.Unlock, 0.8, 2),
+                new(VerbNames.Put, 0.3, 1),
+            },
+        });
+        t.Add(new EntityDef("lamp")
+        {
+            FaceMounted = true, LightRadius = 8, LightIntensity = 230,
+            InitialState = new Dictionary<string, EntityValue> { [StateKeys.On] = true },
+            Verbs = new VerbDef[] { new(VerbNames.Toggle, 0.2, 1) },
+        });
+        t.Add(new EntityDef("switch")
+        {
+            FaceMounted = true,
+            Verbs = new VerbDef[] { new(VerbNames.Toggle, 0.2, 1) },
+        });
+        return t;
+    }
+}
