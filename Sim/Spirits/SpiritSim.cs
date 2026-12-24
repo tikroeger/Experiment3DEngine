@@ -68,6 +68,9 @@ public sealed class SpiritSim
         if (_sim.AgentById(agent.Id) != agent) throw new ArgumentException("The agent is not in this simulation", nameof(agent));
         bool hidden = agent.Spirit?.Hidden ?? false;
         agent.Spirit = body == null ? null : new Spirit(this, agent, Copy(body)) { Hidden = hidden };
+        if (!agent.OffTheGround) return;
+        _sim.MoversIfAny?.Leave(agent);
+        _sim.FallingIfAny?.Forget(agent);
     }
 
     /// <summary>With lists of its own: what was checked is what stays.</summary>
@@ -281,7 +284,7 @@ public sealed class SpiritSim
         if (spirit.Hidden || !viewer.Present) return 0;
         double visibility = _sim.VisibilityOf(other);
         double share = ShareSeen(viewer, spirit.Body, other.Cell);
-        double n = share > 0 ? _sim.NoticeabilityAt(viewer, cfg, other.X, other.Y, other.Z) * share : 0;
+        double n = share > 0 ? _sim.NoticeabilityAt(viewer, cfg, _sim.FeetOf(other)) * share : 0;
         if (spirit.Body.Seen is { } when)
             for (int i = 0; i < when.Count; i++)
                 if (when[i].InMirror && Holds(viewer, when[i], other.Cell))
@@ -306,14 +309,14 @@ public sealed class SpiritSim
     {
         bool alongX = mirror.Axis == Axis.X;
         double plane = alongX ? mirror.Cell.X : mirror.Cell.Z;
-        double mine = (alongX ? viewer.X : viewer.Z) - plane, its = (alongX ? other.X : other.Z) - plane;
+        var (eye, feet) = (_sim.EyesOf(viewer), _sim.FeetOf(other));
+        double mine = (alongX ? eye.X : eye.Z) - plane, its = (alongX ? feet.X : feet.Z) - plane;
         if (mine * its <= 0 || mirror.Side == FaceSide.Positive && mine < 0 || mirror.Side == FaceSide.Negative && mine > 0) return 0;
-        var eye = Perception.EyePosition(viewer);
         _faces.Clear();
         EntityStore.Faces(mirror.Def, mirror.Cell, mirror.Axis, _faces);
         foreach (double height in (ReadOnlySpan<double>)[Perception.EyeHeight, 0.8])
         {
-            var point = new Vec3d(other.X, other.Y + height, other.Z);
+            var point = feet with { Y = feet.Y + height };
             var image = alongX ? point with { X = plane - its } : point with { Z = plane - its };
             double far = eye.DistanceTo(image);
             if (far >= cfg.ViewRange || far > within) continue;

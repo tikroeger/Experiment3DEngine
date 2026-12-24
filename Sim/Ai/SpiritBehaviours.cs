@@ -256,11 +256,11 @@ public sealed partial class NpcBrain
         double y = Nav.FeetHeight(World, cell);
         foreach (var a in Sim.AgentList)
             if (a != Agent && a.Present && Sim.HasTag(a, tag) && Sim.SeenShare(a, Agent, cell) > 0
-                && Sim.NoticeabilityAt(a, Sim.SensesOf(a), cell.X + 0.5, y, cell.Z + 0.5, Agent, cell) > 0) return true;
+                && Sim.NoticeabilityAt(a, Sim.SensesOf(a), new Vec3d(cell.X + 0.5, y, cell.Z + 0.5), Agent, cell) > 0) return true;
         return false;
     }
 
     /// <summary>Has somebody a clear view of whoever stood there, light and all?</summary>
     internal bool CellInViewOf(Agent viewer, Int3 cell) =>
-        Sim.NoticeabilityAt(viewer, Sim.SensesOf(viewer), cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5) > 0;
+        Sim.NoticeabilityAt(viewer, Sim.SensesOf(viewer), new Vec3d(cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5)) > 0;
 }

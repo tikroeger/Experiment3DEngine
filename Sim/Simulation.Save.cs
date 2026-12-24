@@ -254,6 +254,8 @@ public sealed partial class Simulation
     private void CancelOrdersFor(Entity removed)
     {
         var taken = TakeOrdersFor(removed);
+        if (_endedJobs.Count > 0)
+            foreach (var (agent, job) in TakeEndedJobs((_, job) => job.Concerns(removed))) taken.Add((agent, job, Reason.Cancelled));
         if (taken.Count > 0) _cancelled[removed] = taken;
     }
 

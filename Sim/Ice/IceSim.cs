@@ -354,8 +354,12 @@ public sealed partial class IceSim
 
     // ---- the books ----
 
+    /// <summary>Told of a cell whose lid no longer carries anything. Only to take note: the world may be in the middle of a change.</summary>
+    internal Action<Int3>? LidGone;
+
     private void SetLid(long key, ushort liquid, int units)
     {
+        if (units < CarriesGrains && LidGone != null) LidGone(CellKey.Unpack(key));
         if (units <= 0) _lids.Remove(key);
         else _lids[key] = (liquid, (byte)units);
         BooksChanged(key);

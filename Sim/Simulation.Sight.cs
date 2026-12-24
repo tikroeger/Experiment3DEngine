@@ -57,7 +57,7 @@ public sealed partial class Simulation
     {
         if (!other.Present) return 0; // nobody sees one who is not there
         if (other.Spirit is { } spirit && (spirit.Hidden || spirit.Body.Seen != null)) return SpiritNoticeability(viewer, cfg, other, spirit);
-        double n = NoticeabilityAt(viewer, cfg, other.X, other.Y, other.Z);
+        double n = NoticeabilityAt(viewer, cfg, FeetOf(other));
         return n > 0 ? Seen(n, VisibilityOf(other)) : 0;
     }
 
@@ -66,11 +66,12 @@ public sealed partial class Simulation
 
     /// <summary>Of anybody whose feet are at a point: by the head, or by the body if that is hidden.</summary>
     /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
-    internal double NoticeabilityAt(Agent viewer, SenseConfig cfg, double x, double y, double z, Agent? who = null, Int3 standing = default)
+    internal double NoticeabilityAt(Agent viewer, SenseConfig cfg, Vec3d feet, Agent? who = null, Int3 standing = default)
     {
         if (!viewer.Present) return 0; // taken out or gone: it watches nothing
-        var eye = Perception.EyePosition(viewer);
-        double dx = x - viewer.X, dy = y - viewer.Y, dz = z - viewer.Z;
+        var (x, y, z) = feet;
+        var (from, eye) = (FeetOf(viewer), EyesOf(viewer));
+        double dx = x - from.X, dy = y - from.Y, dz = z - from.Z;
         double d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
         double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;
@@ -92,7 +93,7 @@ public sealed partial class Simulation
     /// <param name="inDark">Whether the place shows however dark it is: as if it lay in full light.</param>
     internal double NoticeabilityOf(Agent viewer, SenseConfig cfg, Int3 cell, bool inDark)
     {
-        var eye = Perception.EyePosition(viewer);
+        var eye = EyesOf(viewer);
         var point = Vec3d.CentreOf(cell);
         double dx = point.X - eye.X, dy = point.Y - eye.Y, dz = point.Z - eye.Z;
         double d2 = dx * dx + dy * dy + dz * dz;

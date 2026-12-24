@@ -173,7 +173,7 @@ public sealed partial class NpcDirector
             foreach (var mate in _brains)
             {
                 if (!CanBeTold(brain, mate) || !mate.Driven || brain.DistanceTo(mate.Agent) > by.MeetingRange) continue;
-                if (!Perception.HasLineOfSight(Sim.World, Perception.EyePosition(brain.Agent), Perception.EyePosition(mate.Agent))) continue;
+                if (!Perception.HasLineOfSight(Sim.World, Sim.EyesOf(brain.Agent), Sim.EyesOf(mate.Agent))) continue;
                 Merge(mate, brain, ref news);
                 Merge(brain, mate, ref news);
             }

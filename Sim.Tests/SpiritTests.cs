@@ -260,6 +260,30 @@ public class SpiritTests
     }
 
     [Fact]
+    public void WhoFloatsNeitherFallsNorRides_AndHoldsUpNoLift()
+    {
+        var (sim, lift) = MoverTestWorld.Lift();
+        var g = sim.Spawn("g", new(6, 1, 5));
+        sim.Spirits.SetBody(g, Ghost);
+        var ann = sim.Spawn("Ann", new(7, 1, 6));
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        for (int i = 0; i < 900 && !(lift.InGrid && lift.CurrentStop == "up"); i++) sim.Step();
+        Assert.Equal("up", lift.CurrentStop);
+        Assert.Equal(6, ann.Cell.Y);
+        Assert.Equal(new Int3(6, 1, 5), g.Cell);
+        Assert.Null(sim.Movers.MoverUnder(g));
+        Walk(sim, g, new(3, 3, 5)); // in mid air, and it stays there
+        Steps(sim, 60);
+        Assert.Equal(new Int3(3, 3, 5), g.Cell);
+        Walk(sim, g, new(9, 6, 5)); // up by itself, not by the lift
+        Assert.Equal("up", lift.CurrentStop);
+        sim.Teleport(g, new(3, 3, 5));
+        sim.Spirits.SetBody(g, null);
+        Steps(sim, 120);
+        Assert.Equal(new Int3(3, 1, 5), g.Cell); // solid again, it falls
+    }
+
+    [Fact]
     public void ABodyIsInTheSave_AndDamagedOnesAreRefused()
     {
         var (sim, g) = Haunted(Ghost with { StoppedBy = ["salt", "holy"], MaxLight = 99, Seen = [new SeenIf { By = "medium", Within = 5 }, new SeenIf { InMirror = true }], Tie = new Tie { Zone = "z", Raises = "x" } });

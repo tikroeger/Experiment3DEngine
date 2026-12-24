@@ -240,7 +240,7 @@ public sealed partial class StructureSim
             int required = r.ReadInt32(), progress = r.ReadInt32();
             byte blocked = r.ReadByte();
             if (required < 1 || progress < 0 || progress > required) throw Bad("blueprint progress out of range");
-            if (blocked > (byte)BuildResult.EntityInTheWay || (blocked != 0) != (progress == required)) throw Bad("a blueprint in an impossible state");
+            if (blocked > (byte)BuildResult.MoverInTheWay || (blocked != 0) != (progress == required)) throw Bad("a blueprint in an impossible state");
             blueprints.Add(new Blueprint(id, piece, mat, shape, required) { Progress = progress, Blocked = (BuildResult)blocked });
         }
 
