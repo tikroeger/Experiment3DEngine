@@ -38,6 +38,8 @@ public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Poi
 /// It says what held when it searched. Make a new one (<see cref="Simulation.SearchTurnRoutes"/>)
 /// after the agent has moved or the world, a door or what the agent carries has changed. Who
 /// stands where and how many points the agent has left are looked up anew each time.
+///
+/// Past traps the agent knows of (<see cref="TrapDef.Avoid"/>) a longer way is taken, as in real time; the points told are those of that way.
 /// </summary>
 public sealed class TurnRoutes
 {
@@ -47,6 +49,9 @@ public sealed class TurnRoutes
     private readonly Simulation _sim;
     private readonly int _wadeBonus;
     private readonly Dictionary<Int3, int> _cost = new();
+    /// <summary>What the search goes by: the points and, where the agent knows of traps, what it is worth not to walk into them. Without any the points themselves.</summary>
+    private readonly Dictionary<Int3, int> _rank;
+    private readonly Func<Agent, Int3, int>? _danger;
     private readonly Dictionary<Int3, Int3> _from = new();
     private readonly HashSet<Int3> _settled = new();
     private readonly PriorityQueue<Int3, int> _open = new();
@@ -55,8 +60,10 @@ public sealed class TurnRoutes
     internal TurnRoutes(Simulation sim, Int3 start, int wadeBonus, Agent? mover)
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
+        _danger = mover == null ? null : sim.World.DangerFor;
+        _rank = _danger == null ? _cost : new();
         if (mover?.Spirit == null && !Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
-        _cost[start] = 0;
+        _cost[start] = _rank[start] = 0;
         _open.Enqueue(start, 0);
     }
 
@@ -133,19 +140,30 @@ public sealed class TurnRoutes
     {
         while (cells > 0 && _settled.Count < maxCells && _open.TryDequeue(out var current, out int priority))
         {
-            if (priority > _cost[current] || !_settled.Add(current)) continue; // stale queue entry
+            if (priority > _rank[current] || !_settled.Add(current)) continue; // stale queue entry
             cells--;
             try
             {
-                Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
+                // Who is sent into what they never enter goes there, but nobody goes on through it.
+                if (_danger != null && current != Start && _danger(Agent!, current) == TrapDef.Never) _neighbours.Clear();
+                else Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
                 foreach (var (next, _) in _neighbours)
                 {
-                    long total = (long)priority + Nav.StepPoints(_sim.World, current, next, Agent);
+                    int step = Nav.StepPoints(_sim.World, current, next, Agent);
+                    long total = (long)_cost[current] + step;
                     if (total > budget) continue;
-                    if (_cost.TryGetValue(next, out int old) && old <= total) continue;
+                    long rank = total;
+                    if (_danger != null)
+                    {
+                        long worth = _danger(Agent!, next);
+                        rank = (long)priority + step + (worth == TrapDef.Never ? 0 : worth * Nav.OrthogonalStepPoints);
+                        if (rank > int.MaxValue) continue;
+                    }
+                    if (_rank.TryGetValue(next, out int old) && old <= rank) continue;
                     _cost[next] = (int)total;
+                    _rank[next] = (int)rank;
                     _from[next] = current;
-                    _open.Enqueue(next, (int)total);
+                    _open.Enqueue(next, (int)rank);
                 }
             }
             catch

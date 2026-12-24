@@ -371,6 +371,7 @@ public sealed partial class Simulation
             },
             (sim, _, t, with) => sim.Entities.PutInto(t, with!));
         verbs.BuiltIn(VerbNames.Push, (sim, agent, t, _) => sim.WhyNotPush(agent, t), (sim, agent, t, _) => sim.PushAway(agent, t));
+        verbs.BuiltIn(VerbNames.Disarm, (sim, agent, t, _) => sim._traps?.WhyNotDisarm(agent, t) ?? Reason.Refused, (sim, agent, t, _) => sim._traps?.DisarmAt(agent, t));
         return verbs;
     }
 }

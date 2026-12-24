@@ -12,14 +12,21 @@ public sealed partial class Simulation
 
     private FlightSim CreateFlights()
     {
-        var flights = new FlightSim(this) { Entered = (flight, _) => RefreshFlying(flight.Thing) };
+        var flights = new FlightSim(this)
+        {
+            Entered = (flight, cell) =>
+            {
+                RefreshFlying(flight.Thing);
+                _traps?.FlewInto(cell, flight.ById);
+            },
+        };
         AddEngineSystem(FlightSim.SystemName, StepPhase.AfterAgents, FlightSim.SystemOrder, rank: 0, flights.Step);
         flights.Attach();
         return flights;
     }
 
-    /// <summary>Somebody has been hit by a thing. Only takes note.</summary>
-    internal void StruckBy(Agent agent, int strength, Int3 from, Entity thing, Agent? by, string? cause) =>
+    /// <summary>Somebody has been hit, by a thing or by a blade that is part of the building (null). Only takes note.</summary>
+    internal void StruckBy(Agent agent, int strength, Int3 from, Entity? thing, Agent? by, string? cause) =>
         _hazards?.Struck(agent, strength, from, thing, by, cause);
 
     internal bool IsBodyIn(Int3 cell) => BodyIn(cell);

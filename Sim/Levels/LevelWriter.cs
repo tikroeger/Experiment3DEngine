@@ -588,7 +588,7 @@ public static class LevelWriter
         }
     }
 
-    private static string Pair(string key, string value)
+    internal static string Pair(string key, string value)
     {
         if (!LevelReader.IsKey(key)) throw new ArgumentException($"'{key}' cannot be written as a key in a level file: use letters, digits and _ - . : /");
         return key + "=" + Quoted(value, "a value", alwaysIfEmpty: true);
@@ -597,7 +597,7 @@ public static class LevelWriter
     private static string Checked(string name, string what) =>
         LevelReader.IsName(name) ? name : throw new ArgumentException($"'{name}' cannot be written as {what} in a level file: it must not be empty, contain a comma or start with @");
 
-    private static string Word(string text, string what, bool reference = false)
+    internal static string Word(string text, string what, bool reference = false)
     {
         if (!reference) Checked(text, what);
         // A bare word with = in it would read as key=value.

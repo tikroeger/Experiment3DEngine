@@ -68,6 +68,8 @@ public static class VerbNames
     public const string Toggle = "toggle";
     /// <summary>Set something rolling, away from oneself (<see cref="EntityDef.Rolls"/>). See <see cref="Simulation.PushSpeed"/>.</summary>
     public const string Push = "push";
+    /// <summary>Make the traps that hang on a thing harmless, if one knows of them. See <see cref="TrapSim.Disarming"/>.</summary>
+    public const string Disarm = "disarm";
 }
 
 /// <summary>Names of the state values the foundation itself reads.</summary>
@@ -202,6 +204,8 @@ public sealed record EntityDef(string Name)
     public bool? StopsThrown { get; init; }
     /// <summary>It can roll, and how (see <see cref="RollSim"/>): a boulder, a barrel, a log. Null, the default: it cannot.</summary>
     public RollRules? Rolls { get; init; }
+    /// <summary>It feels something and shows it by its state "on" (see <see cref="SenseRules"/>): a pressure plate, a tripwire. Null, the default: it does not.</summary>
+    public SenseRules? Senses { get; init; }
 
     public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
 
@@ -235,6 +239,8 @@ public sealed class EntityDefTable
     internal bool AnyFeelsBlast { get; private set; }
     /// <summary>Is there a type with <see cref="EntityDef.Rolls"/>?</summary>
     internal bool AnyRolls { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.Senses"/>?</summary>
+    internal bool AnySenses { get; private set; }
     public EntityDef this[string name] => _byName[name];
 
     public EntityDef Add(EntityDef def)
@@ -245,8 +251,13 @@ public sealed class EntityDefTable
             throw new ArgumentException($"Entity type '{def.Name}' has an empty size");
         if (def.Rolls is { Log: false } && (def.Size.X != def.Size.Z || def.Size.X != def.Size.Y) || def.Rolls != null && (def.FaceMounted || def.Size.Y != def.Size.Z || def.Size.X > 3 || def.Size.Y > 3))
             throw new ArgumentException($"Entity type '{def.Name}' rolls: a ball is as long as it is wide and high, a log as wide as it is high, neither more than 3 cells nor mounted on a face");
+        if (def.Senses is { } senses && senses is { Weight: null, Crossed: false, Light: null })
+            throw new ArgumentException($"Entity type '{def.Name}' senses nothing: give a weight, crossing or light");
+        if (def.Senses is { Weight: not > 0 and not null })
+            throw new ArgumentException($"Entity type '{def.Name}' senses a weight, which has to be more than 0");
         _defs.Add(def);
         AnyRolls |= def.Rolls != null;
+        AnySenses |= def.Senses != null;
         AnyFeelsBlast |= def.FeelsBlast != null;
         _byName[def.Name] = def;
         return def;

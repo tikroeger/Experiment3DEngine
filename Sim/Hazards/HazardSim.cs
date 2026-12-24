@@ -337,14 +337,14 @@ public sealed partial class HazardSim
         }
     }
 
-    /// <summary>Something that flies or rolls has hit an agent. Only takes note.</summary>
-    internal void Struck(Agent agent, int strength, Int3 from, Entity thing, Agent? by, string? cause)
+    /// <summary>Something that flies or rolls has hit an agent, or a trap has. Only takes note.</summary>
+    internal void Struck(Agent agent, int strength, Int3 from, Entity? thing, Agent? by, string? cause)
     {
         if (!agent.Present || LimitsOf(agent)?.Impact is not { } least || strength < Math.Max(least, 1)) return;
         _due.Enqueue(new Due
         {
             Id = agent.Id, Kind = HazardKind.Impact, Phase = HazardPhase.Struck, Strength = strength, Source = from,
-            Thing = thing.Id, Type = thing.Def.Name, By = by?.Id ?? -1, Cause = cause ?? "",
+            Thing = thing?.Id ?? 0, Type = thing?.Def.Name ?? "", By = by?.Id ?? -1, Cause = cause ?? "",
         });
     }
 
@@ -400,7 +400,7 @@ public sealed partial class HazardSim
                     if (_sim.AgentById(due.Id) is not { } agent || (agent.TakenOut && due.Phase != HazardPhase.Ended)) continue;
                     var news = new HazardEvent(agent, due.Kind, due.Phase, due.Strength, due.Source, due.Gas, due.Steps);
                     if (due.Kind == HazardKind.Impact)
-                        news = news with { Thing = _world.Entities.Get(due.Thing), ThingType = due.Type, By = _sim.AgentById(due.By), Cause = due.Cause.Length > 0 ? due.Cause : null };
+                        news = news with { Thing = _world.Entities.Get(due.Thing), ThingType = due.Type.Length > 0 ? due.Type : null, By = _sim.AgentById(due.By), Cause = due.Cause.Length > 0 ? due.Cause : null };
                     foreach (var handler in Delegate.EnumerateInvocationList(Exposed))
                     {
                         try { handler(news); }

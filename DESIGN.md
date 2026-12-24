@@ -1122,7 +1122,7 @@ A play begins again when the lamp is switched on. That a play has ended with the
 
 **Seen when.** `Seen` is a list of circumstances (`SeenIf`), of which one has to hold: `By` a tag of the viewer, `Through` a thing in the viewer's hand with that value `reveals`, `InMirror`, `MinLight`, `MaxLight`, `Within`, with a `Strength`. No list: as anybody. An empty one: never. A mirror is a thing on a wall with `mirror`: the look is reflected exactly, and must meet the glass. `Spirits.Hide` makes it vanish for everybody while it goes on doing what it does. NPCs, views and rules get the same answer.
 
-**Traces.** A `Traceless` one makes no footsteps, does not weigh on ice, and `Agent.LeavesTraces` is false: whatever notices steps (plates, prints, traps) is to ask that. Rules ask `agent.traceless`.
+**Traces.** A `Traceless` one makes no footsteps, does not weigh on ice, and sets off no plates and wires (section 28); `Agent.LeavesTraces` is false, for whatever else notices steps, such as prints. Rules ask `agent.traceless`.
 
 **Bound.** `Tie` holds it to a thing, wherever that is carried, or to a zone. If the thing is taken away, it can only come nearer. `RestsWithoutIt` and `RestsIn` lay it to rest when the thing is destroyed or brought to a zone: it leaves the simulation, `Spirits.Rested` and the scenario event `Raises` are raised. `Spirits.LayToRest` does it for any other reason.
 
