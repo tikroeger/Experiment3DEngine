@@ -132,15 +132,19 @@ What was built for gas and temperature (`ThermalSim`, `GasSim`, joined in `Atmos
 - **Sparse.** Both keep a list of cells to look at: those that changed last step and the neighbours that share a pair with them, in a fixed order. No source, no gas and nothing away from ambient means no work at all.
 - **Exact.** Gas only moves between cells in integer amounts (stored with eight extra bits so it can even out over long distances); it disappears only by the rules above.
 - **Not a mesh change.** Neither layer marks chunks dirty or raises `Changed`. A view polls `World.GasVersion` / `TemperatureVersion` and reads `World.GasCells()` to draw gas as particles or volumes.
-- Heat sources and gas emitters are saved with the world, like temperatures and gas.
+- Heat sources and gas emitters are saved with the world, like temperatures and gas. A view reads them from `ThermalSim.Sources` and `GasSim.Emitters`.
 
 ### Where two fill materials meet
 
-A cell holds one fill material. Three rules cover what happens at the boundary, all exact:
+A cell holds one fill material, lying on the bottom of the cell. A liquid and a granular material therefore cannot interleave within a cell: water over a thin layer of sand, or under a thin layer of snow, would have to hang in the air above it. One principle covers what happens where they meet, all of it exact: **each ends up lying on something** (the ground, a full cell, or liquid it floats on), and nothing is ever swapped into a place where it hangs.
 
-- **Landing.** Weather and thrown material land on a surface of another material as on ground: rain comes to lie in the cell above snow, snow in the cell above a pond.
-- **Granular sinks through liquid** by swapping with the cell below, so snow and sand end up on the bottom with the water above.
-- **Liquid lies on granular** however deep the granular layer is, and levels out and runs off its edges like water on the ground. A granular material may name a liquid it **soaks up** while it is cold (`MaterialDef.Soak`): 1 water on snow below 0 °C becomes 4 snow, the exact reverse of melting, so rain on a frozen snowfield and meltwater reaching cold snow freeze into it, while on thawing snow the water stays and runs downhill.
+- **Landing.** Weather and thrown material land on a surface of another material as on ground: rain comes to lie in the cell above snow, snow or sand in the cell above a pond.
+- **Liquid on granular runs through it.** Liquid too shallow to flow (less than 8 units) that lies on snow or sand moves at once to the nearest place lower down where it comes out of the grains, underneath them or beside them: meltwater appears on the ground at the edge of a snowfield, rain at the foot of a sand heap, condensation on the bare floor beside the snow. The search goes through the grains nearest first (64 cells) and then along the layer under the liquid in the four directions (64 cells each). It always ends lower than it began, so it comes to rest. A deeper body of liquid flows over the grains as over ground, runs off their edges, and the film it leaves runs through. Only where there is no way out (a hollow filled with snow from wall to wall) does shallow liquid stay on top.
+- **Cold snow takes water up first.** A granular material may name a liquid it soaks up while it is cold (`MaterialDef.Soak`): 1 water on snow below 0 °C becomes 4 snow, the exact reverse of melting, so rain on a frozen snowfield freezes into it.
+- **Snow floats** (`MaterialDef.Floats`). It lies on a pond without moving the water, which keeps its level. If the liquid is what the material melts into and is above the melting point, whole quanta melt into it on contact, at the melt ratio (4 snow to 1 water), so the pond rises by exactly the meltwater.
+- **Sand sinks, once there is enough of it.** Granular material that does not float goes down through a cell of liquid when there is at least as much of it as of the liquid: it then stands on the bottom of that cell at least as high as the liquid stood, and the liquid is pushed out, sideways through the grains into the water around it, or on top if there is no room. So in shallow water a heap grows from the bottom and the water around it rises by exactly the water it replaced; in deep water sand goes down a full cell at a time and the surface rises by exactly its volume. Less than that waits on the surface without spreading. The price of one material per cell is that a thin layer of sand under water cannot exist: sand is either still on the surface or has taken the water's place.
+
+What this does not do: liquid does not pass sideways through grains at its own level (a puddle beside a snowbank stays beside it), and a deep pool standing on snow in a hollow of the snow's surface stays there until the snow under it has gone.
 
 ### Continuing from a save
 
@@ -320,6 +324,8 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), removing agents,
 - A run of half-metre steps is drawn as a staircase with four treads per cell, and characters follow the treads. Free edges of blocks are rounded.
 - Characters are figures of about 1.7 m built from soft low-poly shapes (`Game/CharacterModel.cs`), dressed by data (`Outfit`) and carrying a tool chosen by data (`HeldTool`). They are animated in code: hands and feet are placed and the joints follow, so steps keep pace with the actual movement, feet find the treads of stairs and hands stay on tools.
 - **Props** are built in code: `ModelBuilder` (`Game/ModelKit.cs`) collects rounded boxes, discs, lofts and letters and merges them into one mesh with one surface per material. A model is a function that returns a `Node3D` with its origin on the ground, facing +Z, and takes its colours as parameters. Those of game B are in `Game/SnowProps.cs`.
+- **Entities** (`Game/EntityView.cs`) get one node each, in step with the store, the cutaway and loading. `EntityModels` maps a type name to an `EntityModel`: a function that builds the shape, and moving parts (`Motion`) that each read a goal from the state and glide there, so a movement can be turned round half-way and stands right at once after a load. Types without a model show as a plain box with their name. Equal shapes share their meshes. Doors, windows, chests, keys, switches and lamps are in `Game/EntityProps.cs`, with colours and forms as data (`Furnishing`: cosy, museum, boiler); an entity's own `style` and `tint` values override them, and `hinge` and `swing` (`low` or `high`) say how a door hangs, otherwise it follows from the walls around it.
+- **Entities in a cut building:** what is in a hidden cell is hidden. Doors and windows in a lowered thin wall are cut at the same height, with the same dark cap; in walls of solid blocks they stay whole, as the blocks do. What hangs on a lowered wall goes with it, unless it has verbs: then a narrow piece of the wall stays behind it, so that it can be found and clicked.
 - **Ground markers** (`Game/GroundMarker.cs`) show a place in any game. A shader paints a bright outline between two dark ones onto whatever lies inside the marker's volume, so it follows snow and steps, and stays readable on snow, grass and dark floors in every look. It is painted by position alone, so level tops of things standing in it are painted too; `Reach` limits its height.
 - Still to come: walls in front of the party that fade or drop, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
@@ -329,6 +335,7 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), removing agents,
 ## 12. Assets
 
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
+- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`. The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
 - **Audio:** ElevenLabs for voices and effects, Epidemic Sound for music.

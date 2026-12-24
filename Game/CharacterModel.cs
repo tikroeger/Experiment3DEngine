@@ -107,6 +107,17 @@ public partial class CharacterModel : Node3D
         set => ((StandardMaterial3D)_load.Mesh.SurfaceGetMaterial(0)).AlbedoColor = value;
     }
 
+    /// <summary>The left hand, which no tool needs while walking: for other things that are carried. Its -Y runs on along the forearm.</summary>
+    public Node3D FreeHand => _armL.End;
+    /// <summary>
+    /// Something to work on with the free hand, in the space of the figure, or null. The figure leans or bends down to
+    /// it as far as needed.
+    /// </summary>
+    public Vector3? ReachTo { get; set; }
+    private Vector3 _reachAt;
+    private float _reach;
+    private bool _reaching;
+
     /// <summary>What is in the hands; may be changed at any time.</summary>
     public HeldTool? Tool
     {
@@ -178,6 +189,7 @@ public partial class CharacterModel : Node3D
             pose.Hips.Z += _work * 0.02f * Mathf.Sin(_clock * 7);
         }
         ShowTools(job);
+        ReachOut(ref pose, dt);
 
         FollowGround(ref pose, ground, risen, dt);
         Apply(pose, job);
@@ -288,6 +300,26 @@ public partial class CharacterModel : Node3D
                 pose.Lean += 0.06f;
                 break;
         }
+    }
+
+    /// <summary>Stretches the free hand out to <see cref="ReachTo"/>. Even the shortest job shows the whole movement.</summary>
+    private void ReachOut(ref Pose pose, float dt)
+    {
+        if (ReachTo is { } at) (_reachAt, _reaching) = (at, true);
+        else if (_reach >= 1) _reaching = false;
+        _reach = Mathf.MoveToward(_reach, _reaching ? 1 : 0, dt / (_reaching ? 0.18f : 0.32f));
+        if (_reach <= 0) return;
+
+        float t = Mathf.SmoothStep(0, 1, _reach), low = Mathf.Clamp((0.95f - _reachAt.Y) / 0.85f, 0, 1);
+        pose.Lean += t * (0.10f + 0.85f * low);
+        pose.Hips += t * new Vector3(0, -0.24f * low, -0.10f * low);
+        pose.Turn += t * -0.20f; // the left shoulder comes forward
+        pose.Look *= 1 - t;
+        pose.Nod += t * 0.15f * low;
+        // A small turn of the hand at the end, as if working a handle.
+        var hand = _reachAt + new Vector3(0.02f * Mathf.Sin(_clock * 9), 0.02f * Mathf.Cos(_clock * 9), 0) * t;
+        pose.HandL = pose.HandL.Lerp(hand, t);
+        pose.BothHands *= 1 - t;
     }
 
     /// <summary>
