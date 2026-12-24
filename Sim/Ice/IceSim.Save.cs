@@ -9,9 +9,9 @@ namespace Sim;
 //   int count, sheets: the same
 //   int count, active cells: long
 //   int count, cracks: long cell, int steps held
-//   int count, broken ice still to be told of: long cell, byte units
+//   int count, still to be told: long cell, byte units that broke (0: it cracks), int agent on it (-1 for broken ice)
 //
-// Cells are packed and in strictly ascending order. Preparing checks all of this. Whether a
+// Cells are packed and in strictly ascending order, except in the last list. Preparing checks all of this. Whether a
 // lid fits the liquid in its cell can only be seen once the cells of the file are in place:
 // then a lid without its liquid is dropped and one that is too thick is cut down.
 public sealed partial class IceSim
@@ -26,7 +26,7 @@ public sealed partial class IceSim
         _sheets.Clear();
         _active.Clear();
         _cracks.Clear();
-        _broken.Clear();
+        _due.Clear();
         _tick = 0;
         _seen = null;
         UnitsFrozen = UnitsThawed = UnitsDestroyed = 0;
@@ -66,11 +66,12 @@ public sealed partial class IceSim
             w.Write(key);
             w.Write(held);
         }
-        w.Write(_broken.Count);
-        foreach (var (key, units) in _broken)
+        w.Write(_due.Count);
+        foreach (var (key, units, agent, _) in _due)
         {
             w.Write(key);
             w.Write((byte)units);
+            w.Write(agent);
         }
 
         void Write(Dictionary<long, (ushort Liquid, byte Units)> cells)
@@ -110,13 +111,13 @@ public sealed partial class IceSim
             Require(Valid(key) && (cracks.Count == 0 || key > cracks[^1].Item1) && held is > 0 and < CrackSteps);
             cracks.Add((key, held));
         }
-        var broken = new List<(long, int)>();
-        for (int n = Count(9); n > 0; n--)
+        var due = new List<(long, int, int, int)>();
+        for (int n = Count(13); n > 0; n--)
         {
             long key = r.ReadInt64();
-            int units = r.ReadByte();
-            Require(Valid(key) && units > 0);
-            broken.Add((key, units));
+            int units = r.ReadByte(), agent = r.ReadInt32();
+            Require(Valid(key) && (units > 0 ? agent == -1 : agent >= 0));
+            due.Add((key, units, agent, 1));
         }
         for (ushort id = 1; id < _iceOf.Length; id++)
             if (_iceOf[id] != 0 && !names.Contains(_world.Materials[id].Name)) seen = null; // did not freeze when this was saved
@@ -139,7 +140,7 @@ public sealed partial class IceSim
             if (!_any) return; // nothing here freezes
             foreach (long key in active) _active.Add(key);
             foreach (var (key, held) in cracks) _cracks[key] = held;
-            _broken.AddRange(broken);
+            foreach (var d in due) _due.Enqueue(d);
         };
 
         List<(long Key, ushort Liquid, byte Units)> Read(int most)

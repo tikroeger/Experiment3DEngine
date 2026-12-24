@@ -143,9 +143,7 @@ public class FillRaycastTests
                 if (GridRaycast.Cast(w, 0.5, 3, 0.5, 1, -0.15, 0.6, 100) != null) hits++;
         }
         Run();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Equal(2000, hits);
+        Assert.Equal(1000, hits);
+        Assert.Equal(0, Allocations.Of(Run));
     }
 }

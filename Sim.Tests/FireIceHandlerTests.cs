@@ -38,7 +38,7 @@ public class FireIceHandlerTests(ITestOutputHelper output)
 
     public static TheoryData<string> Events => new() { "ignited", "burnt out", "extinguished", "cracking", "broke", "changed", "temperature", "gas" };
 
-    /// <summary>A handler loads a file in the middle of the step of fire or ice; when that system is done, the state is the file.</summary>
+    /// <summary>A handler loads a file in the middle of the step of fire or ice: the step of the simulation ends there, and the state is the file.</summary>
     [Theory]
     [MemberData(nameof(Events))]
     public void AfterALoadInAHandlerTheStateIsTheFile(string which)
@@ -88,33 +88,19 @@ public class FireIceHandlerTests(ITestOutputHelper output)
             foreach (int order in new[] { Simulation.FireOrder, Simulation.IceOrder })
             {
                 sim.AddSystem($"before {order}", StepPhase.AfterWorld, order - 1, _ => inside = true);
-                sim.AddSystem($"after {order}", StepPhase.AfterWorld, order + 1, _ =>
-                {
-                    inside = false;
-                    if (!loaded) return;
-                    Assert.True(file.AsSpan().SequenceEqual(Save(sim)), $"{which} {nth}: something went on after the load");
-                    throw new DoneException();
-                });
+                sim.AddSystem($"after {order}", StepPhase.AfterWorld, order + 1, _ => inside = false);
             }
-            try
+            for (int i = 0; i < 400 * Simulation.MaterialInterval && !loaded; i++)
             {
-                for (int i = 0; i < 400; i++)
-                {
-                    if (i == 30) // rain on the posts
-                        for (int x = 2; x <= 6; x += 2) sim.World.SetFill(new(x, 2, 2), sim.World.Materials.Id("water"), 100);
-                    if (i == 60) sim.Fire.Ignite(new Int3(12, 2, 2));
-                    if (i == 100) sim.World.AmbientTemperature = 8;
-                    for (int k = 0; k < Simulation.MaterialInterval; k++)
-                    {
-                        sim.Step();
-                        // A file loaded in a handler ends the step: no later system runs in it, so it is checked here.
-                        if (!loaded) continue;
-                        Assert.True(file.AsSpan().SequenceEqual(Save(sim)), $"{which} {nth}: something went on after the load");
-                        throw new DoneException();
-                    }
-                }
+                if (i == 30 * Simulation.MaterialInterval) // rain on the posts
+                    for (int x = 2; x <= 6; x += 2) sim.World.SetFill(new(x, 2, 2), sim.World.Materials.Id("water"), 100);
+                if (i == 60 * Simulation.MaterialInterval) sim.Fire.Ignite(new Int3(12, 2, 2));
+                if (i == 100 * Simulation.MaterialInterval) sim.World.AmbientTemperature = 8;
+                sim.Step();
             }
-            catch (DoneException) { loads++; }
+            if (!loaded) continue;
+            loads++;
+            Assert.True(file.AsSpan().SequenceEqual(Save(sim)), $"{which} {nth}: something went on after the load");
         }
         output.WriteLine($"{which}: {loads} loads");
         Assert.True(loads > 0);
