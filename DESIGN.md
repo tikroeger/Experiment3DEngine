@@ -488,7 +488,7 @@ size 7 4 6                  // cells along x, y (up), z
 origin 0,0,0                // the lowest cell; default 0,0,0
 ambient -5                  // °C
 set look=night music="low strings"
-material glass kind=solid color=0.7,0.85,0.9
+material frosted kind=solid color=0.7,0.85,0.9   // a material of the level's own
 
 legend
 # = solid stone
@@ -498,7 +498,7 @@ f = floor wood              // a thin floor on the bottom face of the cell
 r = floor roof
 ~ = fill snow 120           // fill: material and amount 1..255
 - | = wall brick            // a wall takes two symbols: running along x, and between two cells of a row
-^ ; = wall glass
+^ ; = wall frosted
 end
 
 box # 0,0,0..6,0,5          // the ground: one symbol into every cell of a box
