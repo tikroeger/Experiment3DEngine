@@ -76,7 +76,7 @@ public class StructurePerfTests
 
         Assert.Equal(0, allocated);
         Assert.Equal(0, s.PiecesExamined);
-        Assert.True(ms < 50, $"100 000 idle steps took {ms:0.0} ms"); // measured: about 0.2 ms
+        Assert.True(ms < 50, $"100 000 idle steps took {ms:0.0} ms"); // measured: about 1 ms in a debug build
 
         // Snow falling and settling all over the town is no structural edit either.
         sim.WeatherArea = (0, 0, Size - 1, Size - 1, 31);
@@ -95,7 +95,7 @@ public class StructurePerfTests
         Assert.True(s.Break(Piece.Face(new(8, Ground + 1, 14), Axis.X)));
         s.Step();
         long afterOne = s.PiecesExamined;
-        Assert.InRange(afterOne, 1, 6000); // measured: 2 925; the town has 30 000 pieces
+        Assert.InRange(afterOne, 1, 4000); // measured: 1 765, about one house; the town has 30 000 pieces
         for (int i = 0; i < 50; i++) s.Step();
         Assert.Equal(afterOne, s.PiecesExamined);
         Assert.Equal(1, s.BrokenCount);
@@ -129,8 +129,8 @@ public class StructurePerfTests
         Assert.Equal(50, fallen);
         Assert.Equal(s.MaxCollapsesPerStep, most);             // 24 a step: 24, 24, 2
         Assert.Equal(s.CollapseDelay + 4, steps);              // the delay, three steps of falling, one to find nothing left
-        Assert.InRange(s.PiecesExamined, 1, 1500);             // measured: 500
-        Assert.True(worst < 20 && total < 40, $"worst step {worst:0.00} ms, all {total:0.00} ms"); // measured: 0.1 and 0.3 ms
+        Assert.InRange(s.PiecesExamined, 1, 800);              // measured: 256
+        Assert.True(worst < 20 && total < 40, $"worst step {worst:0.00} ms, all {total:0.00} ms"); // measured: 1.3 and 3 ms in a debug build, run cold
         for (int i = 0; i < 20; i++) s.Step();
         Assert.Equal(50, fallen);
     }
