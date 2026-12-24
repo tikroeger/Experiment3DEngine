@@ -198,7 +198,9 @@ public sealed partial class MachineSim
             SetStatus(m, MachineStatus.Runs);
             if (m.ArmSteps > 0 || m.ArmHas == 0) return;
         }
+        int had = m.ArmHas;
         m.ArmHas -= PutAt(m.Cell + Turning.Cell(arm.To, type.Entity.Size, m.Rotation), m.ArmGood, m.ArmHas);
+        if (m.ArmHas > 0 && had > m.ArmHas) { SetStatus(m, MachineStatus.Runs); return; } // one after the other onto a belt
         if (m.ArmHas > 0) { SetStatus(m, MachineStatus.Blocked, _world.EntityDefs.All[m.ArmGood].Name); return; }
         m.ArmGood = -1;
         m.ArmSteps = type.ArmBack;
@@ -221,6 +223,7 @@ public sealed partial class MachineSim
             }
             return false;
         }
+        if (_belts() is { } belts && belts.Has(from)) return GrabOffBelt(arm, belts, from, to);
         var lying = _world.Entities.At(from);
         for (int i = 0; i < lying.Count; i++)
         {
@@ -235,10 +238,19 @@ public sealed partial class MachineSim
         return false;
     }
 
-    private int Wanted(Machine arm, Int3 to, int good) =>
-        arm.Filter != -1 && arm.Filter != good ? 0 : MachineAt(to) is { } m ? RoomFor(m, good) : 0;
+    private bool GrabOffBelt(Machine arm, BeltSim belts, Int3 from, Int3 to)
+    {
+        int good = belts.Take(from, g => Wanted(arm, to, g) > 0);
+        if (good >= 0) (arm.ArmGood, arm.ArmHas) = (good, 1);
+        return good >= 0;
+    }
 
-    private int PutAt(Int3 to, int good, int count) => MachineAt(to) is { } m ? Put(m, good, count) : 0;
+    private int Wanted(Machine arm, Int3 to, int good) =>
+        arm.Filter != -1 && arm.Filter != good ? 0 : MachineAt(to) is { } m ? RoomFor(m, good)
+        : _belts()?.Has(to) == true ? int.MaxValue : 0;
+
+    private int PutAt(Int3 to, int good, int count) => MachineAt(to) is { } m ? Put(m, good, count)
+        : _belts()?.Put(to, good) == true ? 1 : 0;
 
     private Machine? MachineAt(Int3 cell)
     {

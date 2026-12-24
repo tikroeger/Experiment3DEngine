@@ -13,6 +13,8 @@ public enum BuildForm : byte
     InFloor,
     /// <summary>A piece of a kind of the networks: pipe, shaft, wire.</summary>
     Pipe,
+    /// <summary>A piece of a kind of belt, running the way the turn says.</summary>
+    Belt,
     /// <summary>A full block of a material.</summary>
     Block,
     /// <summary>A half block of a material.</summary>
@@ -29,7 +31,7 @@ public enum BuildForm : byte
 /// </summary>
 /// <param name="Name">What orders and files call it.</param>
 /// <param name="Form">What it is made as.</param>
-/// <param name="Thing">The entity type, the kind of the networks or the material.</param>
+/// <param name="Thing">The entity type, the kind of the networks or of belt, or the material.</param>
 public sealed record BuildDef(string Name, BuildForm Form, string Thing)
 {
     /// <summary>
@@ -51,6 +53,9 @@ public sealed record BuildDef(string Name, BuildForm Form, string Thing)
     public bool NeedsConnection { get; init; }
     /// <summary>For pipes: the sides it joins on when not turned.</summary>
     public NetworkSides Sides { get; init; } = NetworkSides.All;
+    /// <summary>For belts: where the piece hands on, and whether it splits.</summary>
+    public BeltWay Way { get; init; }
+    public bool Splits { get; init; }
     /// <summary>The state values of an entity that are copied along with it (<see cref="Builder.Copy"/>), and come back when taking it down is undone.</summary>
     public IReadOnlyList<string> Keeps { get; init; } = new[] { StateKeys.Recipe, StateKeys.On };
 

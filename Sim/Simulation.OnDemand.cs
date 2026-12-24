@@ -24,6 +24,7 @@ public sealed partial class Simulation
         OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
             (reader, version) => StructureSim.CheckState(World, reader, version));
         OnDemand(MachineSim.StateKey, MachineSim.StateVersion, () => _machines != null, () => _ = Machines, (reader, version) => MachineSim.Check(World, reader, version));
+        OnDemand(BeltSim.StateKey, BeltSim.StateVersion, () => _belts != null, () => _ = Belts, (reader, version) => BeltSim.Check(World, reader, version));
         OnDemand(Builder.StateKey, Builder.StateVersion, () => _building != null, () => _ = Building, (reader, version) => Builder.Check(World, reader, version));
         OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
         // NPCs: the file's block holds the director's random state, so the seed given here never shows.

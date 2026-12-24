@@ -9,6 +9,9 @@ namespace Sim.Levels;
 /// <item>an object whose type is a kind of the networks (<c>object pipe 3,1,4 facing=e length=6</c>) is a run of that
 /// kind: from the object's cell on, <c>length</c> pieces (1) the way it faces, or with <c>up=4</c> so many upwards. <c>sides=line</c> makes
 /// the pieces of a run join only one another and what is at its ends; <c>closed=true</c> shuts the first one, a valve;</item>
+/// <item>an object whose type is a kind of belt (<c>object belt 3,1,4 facing=e length=6</c>) is a run of it, the way it faces; <c>way=up</c> or
+/// <c>down</c> makes slopes, <c>lift</c> or <c>drop</c> goes straight up or down; <c>splits=true</c> a splitter, with <c>filter=ore</c>, <c>filter.right=</c> and
+/// <c>filter.left=</c>; <c>stock=plate:3</c> lies on the first pieces;</item>
 /// <item><c>object site 3,1,4 facing=e what=press</c> is a plan people have to carry out, for the thing the <see cref="Builder"/> knows by that name,
 /// with <c>player=2</c>, <c>priority=5</c>, what has been <c>brought=plate:3</c>, and <c>recipe=</c>, <c>on=</c> for the machine it will be.</item>
 /// </list>
@@ -33,6 +36,7 @@ public static class LevelPlant
                 if (entity.Alive) made?.Invoke(obj, entity);
             }
             else if (sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
+            else if (sim.BeltsIfAny is { } belts && belts.KindOf(obj.Type) != null) LayBelt(belts, obj, level.World);
             else if (obj.Type == "site" && sim.BuildingIfAny is { } building) Plan(building, obj, level.World);
             else rest.Add(obj);
         }
@@ -100,6 +104,40 @@ public static class LevelPlant
 
         int Number(string key) => obj.Data.Text(key) is not { } text ? 0
             : int.TryParse(text, out int n) ? n : throw new InvalidOperationException($"{obj}: {key}={text} should be a whole number");
+    }
+
+    private static void LayBelt(BeltSim belts, LevelObject obj, World world)
+    {
+        if (obj.Facing is not (0 or 90 or 180 or 270)) throw new InvalidOperationException($"{obj}: a belt needs facing=n, e, s or w");
+        int rotation = obj.Facing.Value / 90, length = 1;
+        if (obj.Data.Text("length") is { } text && (!int.TryParse(text, out length) || length is < 1 or > 1024)) throw new InvalidOperationException($"{obj}: length={text} should be a number from 1 to 1024");
+        var way = obj.Data.Text("way") switch
+        {
+            null => BeltWay.Ahead, "up" => BeltWay.Up, "down" => BeltWay.Down, "lift" => BeltWay.Lift, "drop" => BeltWay.Drop,
+            var other => throw new InvalidOperationException($"{obj}: way={other} should be up, down, lift or drop, or be left out"),
+        };
+        bool splits = obj.Data.Flag("splits");
+        if (splits && way != BeltWay.Ahead) throw new InvalidOperationException($"{obj}: only a flat belt can split");
+        var step = (way is BeltWay.Lift or BeltWay.Drop ? default : Turning.Ahead(rotation)) + (way is BeltWay.Up or BeltWay.Lift ? Int3.Up : way is BeltWay.Down or BeltWay.Drop ? Int3.Down : default);
+        var cells = new List<Int3>();
+        for (var cell = obj.Cell; cells.Count < length; cell += step)
+        {
+            if (!belts.Add(cell, obj.Type, rotation, way, splits)) throw new InvalidOperationException($"{obj}: a piece of it does not fit at {CellText.Of(cell)}; the cell is solid or has one already");
+            cells.Add(cell);
+        }
+        foreach (var (key, turn) in new[] { ("filter", 0), ("filter.right", 1), ("filter.left", 3) })
+            if (obj.Data.Text(key) is { } filter)
+            {
+                if (!splits || !world.EntityDefs.TryGet(filter, out var good)) throw new InvalidOperationException($"{obj}: {key}={filter} should name goods, on a belt with splits=true");
+                foreach (var cell in cells) belts.SetFilter(cell, turn, good);
+            }
+        int at = 0;
+        foreach (string stock in obj.Data.List(Stock))
+        {
+            if (!GoodsAmount.TryParse(stock, out var amount) || !world.EntityDefs.TryGet(amount.Good, out var good)) throw new InvalidOperationException($"{obj}: '{stock}' in stock= should be goods and a number, like ore:2");
+            for (int i = 0; i < amount.Count; i++)
+                if (at >= cells.Count || !belts.Put(cells[at++], good)) throw new InvalidOperationException($"{obj}: stock= can have one thing for each piece of belt");
+        }
     }
 
     private static void Lay(NetworkSim nets, ushort kind, LevelObject obj)

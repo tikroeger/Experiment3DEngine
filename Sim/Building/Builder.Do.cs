@@ -48,6 +48,13 @@ public sealed partial class Builder
         {
             if (!_sim.Networks.AddSegment(item.Cell, k.Id, Turning.Sides(def.Sides, item.Rotation))) return null;
         }
+        else if (def.Form == BuildForm.Belt)
+        {
+            if (!_sim.Belts.Add(item.Cell, def.Thing, item.Rotation, def.Way, def.Splits)) return null;
+            foreach (var (key, value) in item.State)
+                foreach (var (name, turn) in FilterKeys)
+                    if (key == name && _world.EntityDefs.TryGet(value.AsText, out var good)) _sim.Belts.SetFilter(item.Cell, turn, good);
+        }
         else
         {
             var store = _world.Entities;
@@ -83,11 +90,17 @@ public sealed partial class Builder
             var spot = thing.Item.Cell;
             // What is inside does not go with it.
             foreach (var inside in store.ContentsOf(e).ToArray())
-                if (!store.PlaceInCells(inside, spot)) store.PlaceInCells(inside, FreeCell(inside.Def, spot));
+                if (!store.PlaceInCells(inside, spot)) store.PlaceInCells(inside, store.FreeCell(inside.Def, spot));
             store.Remove(e);
             foreach (var c in cells) _sim.Structure.SettleQuietly(c, news.Unseated);
         }
         else if (def.Form == BuildForm.Pipe) _sim.Networks.RemoveSegment(thing.Item.Cell, _known[def.Name].Id);
+        else if (def.Form == BuildForm.Belt)
+        {
+            _sim.Belts.TakeOut(thing.Item.Cell);
+            _sim.Belts.LayDown();
+            _sim.Structure.SettleQuietly(thing.Item.Cell, news.Unseated);
+        }
         else
         {
             var gone = _sim.Structure.RemoveQuietly(PieceOf(def.Form, thing.Item), news.Unseated);
@@ -116,23 +129,9 @@ public sealed partial class Builder
     /// <summary>Lays goods down at a cell or as near it as there is room, so that none are lost.</summary>
     private void LayDown(EntityDef good, int count, Int3 at, News news)
     {
-        while (count > 0)
-        {
-            var cell = FreeCell(good, at);
-            count -= _world.Entities.SpawnGoods(good, cell, count);
-            _sim.Structure.SettleQuietly(cell, news.Unseated);
-        }
-    }
-
-    private Int3 FreeCell(EntityDef what, Int3 at)
-    {
-        for (int up = 0; ; up++) // above everything there is room
-            for (int z = 0; z < 3; z++)
-                for (int x = 0; x < 3; x++)
-                {
-                    var cell = at + new Int3(x == 2 ? -1 : x, up, z == 2 ? -1 : z);
-                    if (_world.Entities.CanPlaceInCells(what, cell)) return cell;
-                }
+        var cells = new List<Int3>();
+        _world.Entities.LayDown(good, count, at, cells);
+        foreach (var cell in cells) _sim.Structure.SettleQuietly(cell, news.Unseated);
     }
 
     private static List<GoodsAmount> Part(IEnumerable<GoodsAmount> cost, int percent) =>

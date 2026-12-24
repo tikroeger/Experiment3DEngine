@@ -22,7 +22,7 @@ public sealed partial class Simulation
 
     private MachineSim CreateMachines()
     {
-        var machines = _machines = new MachineSim(World, Materials, () => Networks)
+        var machines = _machines = new MachineSim(World, Materials, () => Networks, () => _belts)
         {
             StatusNoted = m => MachineStatusNoted?.Invoke(m),
             MadeNoted = (good, ever) => GoodsMadeNoted?.Invoke(good, ever),

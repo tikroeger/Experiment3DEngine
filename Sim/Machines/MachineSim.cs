@@ -123,6 +123,7 @@ public sealed partial class MachineSim
     private readonly World _world;
     private readonly MaterialSim _materials;
     private readonly Func<NetworkSim> _networks;
+    private readonly Func<BeltSim?> _belts;
     private readonly Dictionary<string, MachineType> _types = new(StringComparer.Ordinal);
     private readonly List<MachineDef> _defs = new();
     private readonly List<Machine> _all = new(); // ascending id
@@ -137,9 +138,9 @@ public sealed partial class MachineSim
     /// <summary>After a load, or a new definition: records and entities have to be brought together again.</summary>
     private bool _unbound = true;
 
-    internal MachineSim(World world, MaterialSim materials, Func<NetworkSim> networks)
+    internal MachineSim(World world, MaterialSim materials, Func<NetworkSim> networks, Func<BeltSim?> belts)
     {
-        (_world, _materials, _networks) = (world, materials, networks);
+        (_world, _materials, _networks, _belts) = (world, materials, networks, belts);
         world.Reloaded += Clear;
         world.AttachOptionalState(StateKey, StateVersion, Save, Prepare);
         var store = world.Entities;

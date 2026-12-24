@@ -290,6 +290,10 @@ public static class JobNames
     public const string Unload = "unload";
     /// <summary>Mending a damaged machine until it is whole.</summary>
     public const string Repair = "repair";
+    /// <summary>Taking one item off a piece of belt, the order's target cell. The data is the kind, or nothing for any.</summary>
+    public const string TakeOff = "take off";
+    /// <summary>Putting a stack one carries (the order's "with") on a piece of belt, one after the other.</summary>
+    public const string PutOn = "put on";
     /// <summary>Bringing a stack one carries (the order's "with") to a planned building, whose number is the order's data. See <see cref="Simulation.OrderSupply"/>.</summary>
     public const string Supply = "supply";
     /// <summary>Working at a planned building until it stands, or at one that is to be taken down until it is gone. See <see cref="Simulation.OrderBuild"/>.</summary>
