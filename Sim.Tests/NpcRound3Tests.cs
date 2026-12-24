@@ -1246,4 +1246,118 @@ public class NpcRound3Tests
         Assert.Null(late.ShovelTarget);
         Assert.Equal(12, s.Npcs.PathSearches);
     }
+
+    // ---- starting afresh ----
+
+    [Fact]
+    public void ResetMakesABrainAsNew()
+    {
+        var s = Flat();
+        var guard = s.Guard("guard", new(4, 1, 4), GuardKind with { Name = "resettable", ReactionSeconds = 0 },
+            new NpcParameters { Waypoints = Square(4, 4, 6) });
+        var brain = s.Npcs.BrainOf(guard)!;
+        bool lampOff = true;
+        brain.Expect("lamp", new(8, 1, 4), () => lampOff);
+        Assert.True(s.RunUntil(() => brain.Behaviour<Patrol>()!.Index == 2, 30));
+        lampOff = false;
+        var thief = s.Sim.Spawn("thief", guard.Cell + new Int3(3, 0, 0));
+        brain.Reveal(thief, thief.Cell);
+        s.Npcs.SetGaitProfile(guard, GaitProfile.Around(3.2f, 5));
+        Assert.True(s.RunUntil(() => brain.Current is Pursue && guard.Moving, 5));
+        brain.SetGait(Gait.Run);
+        var patrolBefore = brain.Behaviour<Patrol>()!;
+
+        var log = new List<string>();
+        s.Npcs.AlertChanged += (_, _, now) => log.Add($"alert {now}");
+        s.Npcs.BehaviourChanged += (_, old, now) => log.Add($"{old?.Name} -> {now?.Name}");
+        s.Npcs.GaveUp += (_, _) => log.Add("gave up");
+        brain.Reset();
+
+        Assert.Equal(new[] { "Pursue -> ", "alert Calm" }, log);
+        Assert.Empty(brain.Percepts);
+        Assert.Null(brain.Threat);
+        Assert.Null(brain.Interest);
+        Assert.Null(brain.Current);
+        Assert.Null(brain.WorkTarget);
+        Assert.Equal(AlertLevel.Calm, brain.Alert);
+        Assert.Equal(Gait.Walk, brain.Gait);
+        Assert.NotSame(patrolBefore, brain.Behaviour<Patrol>());
+        Assert.Equal(0, brain.Behaviour<Patrol>()!.Index);
+        Assert.Equal(Square(4, 4, 6), brain.Parameters.Waypoints); // what it was given stays
+        Assert.Single(brain.Expectations);
+        Assert.False(brain.Expectations[0].Noticed);
+        s.Run(0.05);
+        Assert.False(guard.Moving && guard.Goal == thief.Cell);
+
+        // It is a working brain still: it takes up its route from the start.
+        s.Sim.Teleport(thief, new(38, 1, 38));
+        Assert.True(s.RunUntil(() => brain.Current is Patrol && guard.Cell == new Int3(4, 1, 4), 30));
+        byte[] save = Saved(s.World);
+        WorldSerializer.LoadInto(s.World, new MemoryStream(save));
+        Assert.Equal(save, Saved(s.World));
+    }
+
+    [Fact]
+    public void ResetDropsAJobAndARequestStillWaiting()
+    {
+        var (s, digger, brain, _) = Yard();
+        Assert.True(s.RunUntil(() => digger.Shovelling, 10));
+        brain.Reset();
+        Assert.Null(digger.ShovelTarget);
+        Assert.Null(brain.WorkTarget);
+
+        s.Npcs.MaxPathsPerTick = 0;
+        s.Run(0.2);
+        Assert.Equal(WorkStatus.Pending, brain.Behaviour<Dig>()!.Last);
+        Assert.True(brain.WorkPending);
+        brain.Reset();
+        Assert.False(brain.WorkPending || brain.MovePending); // the request it had made is gone
+        Assert.Null(brain.WorkTarget);
+    }
+
+    [Fact]
+    public void ATeleportedNpcForgetsWhatBelongedToTheOldPlace()
+    {
+        // Shut in: its one stop cannot be reached, and it rests five seconds between tries.
+        var s = Flat();
+        ushort brick = s.World.Materials.Id("brick");
+        for (int y = 1; y <= 3; y++)
+        {
+            s.World.SetFace(new(5, y, 5), Axis.X, brick); s.World.SetFace(new(6, y, 5), Axis.X, brick);
+            s.World.SetFace(new(5, y, 5), Axis.Z, brick); s.World.SetFace(new(5, y, 6), Axis.Z, brick);
+        }
+        var stop = new Int3(20, 1, 20);
+        var guard = s.Guard("guard", new(5, 1, 5), GuardKind, new NpcParameters { Waypoints = new[] { new Waypoint(stop) } });
+        var brain = s.Npcs.BrainOf(guard)!;
+        s.Run(1);
+        Assert.False(guard.Moving);
+        long searches = s.Npcs.PathSearches;
+        Assert.True(searches >= 1);
+        s.Run(1);
+        Assert.Equal(searches, s.Npcs.PathSearches); // resting
+
+        s.Sim.Teleport(guard, new(12, 1, 20));
+        s.Run(0.2);
+        Assert.True(guard.Moving, "still resting from the failure in the place it was taken out of");
+        Assert.True(s.RunUntil(() => guard.Cell == stop, 10));
+    }
+
+    [Fact]
+    public void ATeleportedNpcDropsTheWalkItHadAskedForAndKeepsWhatItKnows()
+    {
+        var s = Flat();
+        var guard = s.Guard("guard", new(4, 1, 4), GuardKind with { Name = "hunter2" });
+        var brain = s.Npcs.BrainOf(guard)!;
+        var thief = s.Sim.Spawn("thief", new(30, 1, 30));
+        brain.Reveal(thief, thief.Cell);
+        s.Npcs.MaxPathsPerTick = 0;
+        s.Run(1);
+        Assert.True(brain.MovePending);
+        s.Sim.Teleport(guard, new(20, 1, 4));
+        s.Sim.Step();
+        Assert.Same(thief, brain.Threat?.Target); // knowledge is not a matter of place
+        Assert.IsType<Pursue>(brain.Current);
+        s.Npcs.MaxPathsPerTick = 2;
+        Assert.True(s.RunUntil(() => guard.Moving, 1)); // asked again from where it now stands
+    }
 }

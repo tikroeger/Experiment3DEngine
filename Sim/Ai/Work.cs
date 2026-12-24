@@ -176,6 +176,53 @@ public sealed partial class NpcBrain
         if (Agent.Moving || Agent.ShovelTarget != null) Sim.Stop(Agent);
     }
 
+    /// <summary>
+    /// Makes the NPC as it was when it was added: nothing perceived, no interest, calm, no
+    /// behaviour running and every behaviour's own state fresh (so <see cref="Behaviour{T}"/>
+    /// returns new objects afterwards), whatever it had ordered or asked for stopped and
+    /// dropped, walking again if a behaviour had it in another gait, and nothing noticed about
+    /// its expectations. What it was given stays: archetype, <see cref="Parameters"/>,
+    /// <see cref="Control"/>, the expectations themselves. <see cref="NpcDirector.BehaviourChanged"/>
+    /// and <see cref="NpcDirector.AlertChanged"/> are raised if those change; enemies are dropped
+    /// without <see cref="NpcDirector.GaveUp"/>. For a new day, a respawn, the end of a scene.
+    /// </summary>
+    public void Reset()
+    {
+        var old = Current;
+        old?.Exit(this);
+        Stop();
+        RestoreGait();
+        Current = null;
+        for (int i = 0; i < _behaviours.Count; i++) _behaviours[i] = Archetype.Behaviours[i].Instantiate();
+
+        _percepts.Clear();
+        Threat = null;
+        Interest = null;
+        _besideRejected = 0;
+        _besideRetryAt = 0;
+        _noticedBefore.Clear();
+        foreach (var e in _expectations) e.Noticed = false;
+
+        if (old != null) Director.RaiseBehaviourChanged(Agent, old, null);
+        if (!Removed) Director.RefreshAlert(this);
+    }
+
+    /// <summary>
+    /// The agent was put somewhere else at once. Requests and memories that were about getting
+    /// from where it stood are dropped — a walk or job asked for, the sides of a target that
+    /// proved closed — and every behaviour is told (<see cref="Behaviour.Relocated"/>). What
+    /// it perceives is brought up to date at its next look.
+    /// </summary>
+    internal void Teleported()
+    {
+        CancelMove();
+        CancelWork();
+        _besideTarget = null;
+        _besideRejected = 0;
+        _besideRetryAt = 0;
+        foreach (var b in _behaviours) b.Relocated(this);
+    }
+
     /// <summary>Stops working and forgets the job, if this brain had ordered one. A walk that is not part of a job goes on.</summary>
     public void StopWorking()
     {

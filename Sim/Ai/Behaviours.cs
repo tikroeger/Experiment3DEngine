@@ -45,6 +45,14 @@ public abstract class Behaviour
     public virtual void Exit(NpcBrain brain) { }
 
     /// <summary>
+    /// The NPC was put somewhere else at once (<see cref="Simulation.Teleport"/>). Called on
+    /// every behaviour of the brain, running or not: forget whatever was worked out for the
+    /// place it stood before — a spot being headed for, ways that proved closed, a rest after
+    /// failing. What the NPC knows and where it is in its routine stay.
+    /// </summary>
+    public virtual void Relocated(NpcBrain brain) { }
+
+    /// <summary>
     /// Writes this behaviour's running state into a save. The default writes every non-public
     /// field of a simple type (numbers, bool, enums, strings, <see cref="Int3"/>, an
     /// <see cref="Agent"/> by id, and nullable versions of those) by name, which covers a
@@ -104,6 +112,13 @@ public sealed class Patrol : Behaviour
     public override double Score(NpcBrain brain) => RouteOf(brain).Count > 0 ? Priority : 0;
 
     public override void Enter(NpcBrain brain) => _there = false;
+
+    public override void Relocated(NpcBrain brain)
+    {
+        _there = false;
+        _failures = 0;
+        _rest = 0;
+    }
 
     public override void Update(NpcBrain brain, double dt)
     {
@@ -181,6 +196,8 @@ public sealed class Wander : Behaviour
 
     public override void Enter(NpcBrain brain) => _target = null;
 
+    public override void Relocated(NpcBrain brain) => _target = null;
+
     public override void Update(NpcBrain brain, double dt)
     {
         if (_target == null)
@@ -223,6 +240,8 @@ public sealed class Investigate : Behaviour
     public override double Score(NpcBrain brain) => brain.Interest != null ? Priority : 0;
 
     public override void Enter(NpcBrain brain) => _serial = -1;
+
+    public override void Relocated(NpcBrain brain) => _serial = -1; // works out again how to get there, and whether it has
 
     public override void Update(NpcBrain brain, double dt)
     {
@@ -302,6 +321,12 @@ public sealed class Pursue : Behaviour
     public override double Score(NpcBrain brain) => brain.Threat != null ? Priority : 0;
 
     public override void Enter(NpcBrain brain) => _target = null;
+
+    public override void Relocated(NpcBrain brain)
+    {
+        _spot = null;
+        _repath = 0;
+    }
 
     public override void Update(NpcBrain brain, double dt)
     {
@@ -404,6 +429,12 @@ public sealed class Flee : Behaviour
     {
         _destination = _dead = null;
         _repick = _calm = 0;
+    }
+
+    public override void Relocated(NpcBrain brain)
+    {
+        _destination = _dead = null;
+        _repick = 0;
     }
 
     public override void Update(NpcBrain brain, double dt)

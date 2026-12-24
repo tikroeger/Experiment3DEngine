@@ -315,7 +315,7 @@ public sealed partial class NpcDirector
         _turnSeen = -1;
     }
 
-    private void RefreshAlert(NpcBrain brain)
+    internal void RefreshAlert(NpcBrain brain)
     {
         var now = brain.ComputeAlert();
         if (now == brain.Alert) return;
@@ -411,7 +411,11 @@ public sealed partial class NpcDirector
         _noises.Add((noise, Clock));
     }
 
-    /// <summary>Every agent that entered a new cell on foot makes a footstep noise there.</summary>
+    /// <summary>
+    /// Every agent that entered a new cell on foot makes a footstep noise there. An agent found
+    /// more than one cell from where it was a tick ago was teleported, which costs nothing to
+    /// notice here; a teleport to a neighbouring cell cannot be told from a step and counts as one.
+    /// </summary>
     private void TrackFootsteps()
     {
         var agents = Sim.Agents;
@@ -426,8 +430,14 @@ public sealed partial class NpcDirector
             var prev = _lastCell[i];
             if (c == prev) continue;
             _lastCell[i] = c;
+            if (Math.Abs(c.X - prev.X) > 1 || Math.Abs(c.Y - prev.Y) > 1 || Math.Abs(c.Z - prev.Z) > 1)
+            {
+                // Teleported: no footstep, and its brain lets go of what belonged to the old place.
+                foreach (var brain in _brains)
+                    if (brain.Agent == a) brain.Teleported();
+                continue;
+            }
             if (a.FootstepLoudness <= 0 || !anyone) continue;
-            if (Math.Abs(c.X - prev.X) > 1 || Math.Abs(c.Y - prev.Y) > 1 || Math.Abs(c.Z - prev.Z) > 1) continue; // teleported
             Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), a.FootstepLoudness, NoiseKind.Footstep, a));
         }
     }
