@@ -344,7 +344,7 @@ public class ScenarioSaveTests
             case "cut in half": bad = good[..(good.Length / 2)]; break;
             case "one byte short": bad = good[..^1]; break;
             case "three bytes too long": bad = [.. good, 1, 2, 3]; break;
-            case "newer version": version = 2; break;
+            case "newer version": version = Scenario.StateVersion + 1; break;
             case "version zero": version = 0; break;
             case "clock rate over zero": BitConverter.GetBytes(0).CopyTo(bad, 28); break;
             case "negative time": BitConverter.GetBytes(-5L).CopyTo(bad, 0); break;
@@ -363,7 +363,7 @@ public class ScenarioSaveTests
         AssertUntouched(target, before, log);
 
         // The same file with the block intact loads, so it was the block that failed it.
-        WorldSerializer.LoadInto(target.World, new MemoryStream(FileWithBlock(donor, 1, good)));
+        WorldSerializer.LoadInto(target.World, new MemoryStream(FileWithBlock(donor, Scenario.StateVersion, good)));
         Assert.Equal(donor.Scenario.Clock.Ticks, target.Scenario.Clock.Ticks);
     }
 
@@ -382,7 +382,7 @@ public class ScenarioSaveTests
                 bad[at] = value;
                 try
                 {
-                    WorldSerializer.LoadInto(target.World, new MemoryStream(FileWithBlock(donor, 1, bad)));
+                    WorldSerializer.LoadInto(target.World, new MemoryStream(FileWithBlock(donor, Scenario.StateVersion, bad)));
                 }
                 catch (InvalidDataException)
                 {

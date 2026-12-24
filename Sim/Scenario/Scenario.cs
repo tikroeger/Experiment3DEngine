@@ -124,7 +124,29 @@ public sealed partial class Scenario : INames
     private readonly List<int> _roots = new();
     // For each: how deep it stands in time passed by rules (0: it simply happened).
     private readonly List<byte> _rootDepth = new();
+    // For each: the outside event it goes back to, and (for that one) what time passed inside time may still set off.
+    private readonly List<int> _rootOrigin = new(), _rootTime = new();
     private int _rootGeneration;
+
+    /// <summary>
+    /// Asked by the clock before it lets time pass: is this a wait inside what a wait set off,
+    /// with nothing left to spend? Then no time passes at all; that is counted, once.
+    /// </summary>
+    internal bool NoTimeLeft()
+    {
+        if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return false;
+        int depth = _rootDepth[_now.Root] + 1;
+        if (depth <= 1 || (depth <= MaxTimeDepth && _rootTime[_rootOrigin[_now.Root]] > 0)) return false;
+        TimeOverflow();
+        return true;
+    }
+
+    private void TimeOverflow()
+    {
+        Overflows++;
+        string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+        LastOverflow = $"{who} let time pass inside what passed time had set off, beyond {MaxTimeDepth} deep or {MaxEventsPerStep} events for one cause; that time did not pass";
+    }
     /// <summary>How deep time passed by a rule may set off rules that let time pass.</summary>
     public const int MaxTimeDepth = 2;
     private Waiting _now;
@@ -345,7 +367,7 @@ public sealed partial class Scenario : INames
         finally
         {
             _busy = false;
-            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); _rootGeneration++; if (!_loadPending) Zones.ForgetGone(); }
+            if (_queue.Count == 0) { _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear(); _rootGeneration++; if (!_loadPending) Zones.ForgetGone(); }
         }
         if (_holding == 0) Rethrow();
     }
@@ -403,17 +425,23 @@ public sealed partial class Scenario : INames
         {
             // Time that a rule or a listener lets pass: what comes due is time's doing and has its
             // own allowance. But time set off by what time set off, and so on, has to end.
-            int depth = _rootDepth[_now.Root] + 1;
-            if (depth > MaxTimeDepth)
+            // The first such wait fires everything on its way. What those events set off by letting
+            // time pass again all draws on one allowance, that of the outside event it began with.
+            int depth = _rootDepth[_now.Root] + 1, origin = _rootOrigin[_now.Root];
+            if (depth > 1)
             {
-                Overflows++;
-                string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
-                LastOverflow = $"{who} let time pass inside what time passed by a rule had set off, more than {MaxTimeDepth} deep; dropped {e.Kind} '{e.Name}'";
-                return;
+                if (depth > MaxTimeDepth || _rootTime[origin] <= 0)
+                {
+                    TimeOverflow();
+                    return;
+                }
+                _rootTime[origin]--;
             }
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
             _rootDepth.Add((byte)depth);
+            _rootOrigin.Add(origin);
+            _rootTime.Add(0);
         }
         else if (caused)
         {
@@ -444,6 +472,8 @@ public sealed partial class Scenario : INames
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
             _rootDepth.Add(0);
+            _rootOrigin.Add(root);
+            _rootTime.Add(MaxEventsPerStep);
         }
         _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
         // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)

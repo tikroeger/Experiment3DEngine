@@ -199,6 +199,8 @@ public sealed class ScenarioClock
     {
         while (ticks > 0)
         {
+            // (A rule set off by passed time that lets time pass, and so on: when its cause has nothing left, it ends here.)
+            if (_s.NoTimeLeft()) return;
             long k = Math.Min(ticks, TicksToNextMoment());
             ticks -= k;
             bool own = _s.Begin();

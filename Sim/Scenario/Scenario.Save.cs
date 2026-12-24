@@ -13,7 +13,7 @@ namespace Sim.Scenarios;
 public sealed partial class Scenario
 {
     public const string StateKey = "scenario";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
     private const int MaxNameBytes = 4096;
 
     private sealed class Saved
@@ -35,6 +35,7 @@ public sealed partial class Scenario
         public readonly List<Waiting> Queue = new();
         public readonly List<int> Roots = new();
         public readonly List<byte> RootDepth = new();
+        public readonly List<int> RootOrigin = new(), RootTime = new();
     }
 
     private Saved? _pending;
@@ -131,6 +132,8 @@ public sealed partial class Scenario
         w.Write(_roots.Count);
         foreach (int left in _roots) w.Write(left);
         foreach (byte depth in _rootDepth) w.Write(depth);
+        foreach (int origin in _rootOrigin) w.Write(origin);
+        foreach (int time in _rootTime) w.Write(time);
     }
 
     private static void Write(BinaryWriter w, in Waiting q)
@@ -177,12 +180,12 @@ public sealed partial class Scenario
 
     private Action Prepare(BinaryReader r, int version)
     {
-        var s = Read(r);
+        var s = Read(r, version);
         return () => Commit(s);
     }
 
     /// <summary>Reads a block as a load would and throws if it is damaged: for a file that arrives before anybody has used the scenario.</summary>
-    internal static void CheckState(BinaryReader r, int version) => Read(r);
+    internal static void CheckState(BinaryReader r, int version) => Read(r, version);
 
     private static void ReadZones(BinaryReader r, List<ZoneWatch.Seen> into)
     {
@@ -203,7 +206,7 @@ public sealed partial class Scenario
         }
     }
 
-    private static Saved Read(BinaryReader r)
+    private static Saved Read(BinaryReader r, int version)
     {
         var s = new Saved
         {
@@ -317,7 +320,7 @@ public sealed partial class Scenario
         // changed since (just before the save, or between the load and the first step) is noticed.
         ReadZones(r, s.Zones);
         // And zones that were removed while an event about them still waited: its listeners are told with them.
-        ReadZones(r, s.Gone);
+        if (version >= 2) ReadZones(r, s.Gone);
 
         n = ReadCount(r, 28, "waiting events");
         for (int i = 0; i < n; i++)
@@ -359,6 +362,19 @@ public sealed partial class Scenario
             if (depth > MaxTimeDepth) throw Bad("an allowance");
             s.RootDepth.Add(depth);
         }
+        // (Version 1 did not have these: each allowance then stands for itself.)
+        for (int i = 0; i < n; i++)
+        {
+            int origin = version >= 2 ? r.ReadInt32() : i;
+            if (origin < 0 || origin >= n) throw Bad("an allowance");
+            s.RootOrigin.Add(origin);
+        }
+        for (int i = 0; i < n; i++)
+        {
+            int time = version >= 2 ? r.ReadInt32() : int.MaxValue;
+            if (time < 0) throw Bad("an allowance");
+            s.RootTime.Add(time);
+        }
 
         return s;
     }
@@ -393,7 +409,7 @@ public sealed partial class Scenario
         Objectives.Reset();
         Zones.Reset();
         Probes.Reset();
-        _roots.Clear();
+        _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear();
         // Quiet until the file is in place (World.Loaded).
         _loading = true;
     }
@@ -426,6 +442,10 @@ public sealed partial class Scenario
         foreach (int left in s.Roots) _roots.Add(Math.Min(left, MaxEventsPerStep));
         _rootDepth.Clear();
         _rootDepth.AddRange(s.RootDepth);
+        _rootOrigin.Clear();
+        _rootOrigin.AddRange(s.RootOrigin);
+        _rootTime.Clear();
+        foreach (int time in s.RootTime) _rootTime.Add(Math.Min(time, MaxEventsPerStep));
         // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;

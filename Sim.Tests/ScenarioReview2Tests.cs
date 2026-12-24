@@ -393,7 +393,7 @@ public class ScenarioReview2Tests
         const string J = """{ "triggers":[{"name":"l","on":{"event":"x"},"do":[{"raise":"x"}]}] }""";
         var a = ScenarioKit.Flat(); a.Scenario.LoadJson(J); byte[]? f = null; a.Scenario.EventRaised += e => f ??= a.World.CollectState().First(b => b.Key == Scenario.StateKey).Bytes; a.Scenario.Raise("x");
         var bytes = f!; bytes[^1] = 0; bytes[^2] = 0x7f; // about 8 million instead of 1000
-        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, 1, x => x.Write(bytes), (r, _) => () => { });
+        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { });
         var c = ScenarioKit.Flat(); c.Scenario.LoadJson(J); try { Load(c.World, Saved(w)); } catch (InvalidDataException) { return; }
         var t = System.Diagnostics.Stopwatch.StartNew(); c.Step(); Assert.True(t.Elapsed.TotalSeconds < 0.2, $"{t.Elapsed.TotalSeconds:0.0} s for one step");
     }
@@ -403,7 +403,7 @@ public class ScenarioReview2Tests
     public void ADamagedBlockFailsTheLoadAlsoBeforeTheScenarioIsUsed()
     {
         var a = ScenarioKit.Flat(); a.Scenario.State.SetFlag("f", true); a.Step(); var bytes = a.World.CollectState().First(b => b.Key == Scenario.StateKey).Bytes; bytes[0] = 0xff; bytes[7] = 0xff;
-        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, 1, x => x.Write(bytes), (r, _) => () => { });
+        var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { });
         var c = ScenarioKit.Flat(); Assert.Throws<InvalidDataException>(() => Load(c.World, Saved(w)));
     }
     // a gate of two leaves, data only: another agent on its way in the tick in which the rule opens the gate
