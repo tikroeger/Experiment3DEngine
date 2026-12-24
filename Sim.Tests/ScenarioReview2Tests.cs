@@ -151,7 +151,7 @@ public class ScenarioReview2Tests
     }
 
     // R6: who is named when a bystander posts the event that goes over
-    [Theory(Skip = "Left for a small branch after the merge: LastOverflow can name a bystander")] [InlineData(0)] [InlineData(5)] [InlineData(-5)]
+    [Theory] [InlineData(0)] [InlineData(5)] [InlineData(-5)]
     public void TheRuleThatLoopsIsNamed(int priority)
     {
         var sc = ScenarioKit.Flat().Scenario; sc.LoadJson($$"""{ "counters":{"n":0}, "triggers":[{"name":"bystander","priority":{{priority}},"on":{"event":"x"},"do":[{"add":"n"}]},{"name":"loop","on":{"event":"x"},"do":[{"raise":"x"}]}] }""");
@@ -217,7 +217,7 @@ public class ScenarioReview2Tests
     }
 
     // R11: a wrong zone in a condition of rules set up after a load
-    [Fact(Skip = "Left for a small branch after the merge: a misspelt zone in a condition of rules read after a load")]
+    [Fact]
     public void AMisspeltZoneInAConditionIsReportedAfterALoadToo()
     {
         var a = ScenarioKit.Flat(); a.Zone("hall", new(1, 1, 1), new(3, 1, 3)); _ = a.Scenario; a.Step();
@@ -237,7 +237,7 @@ public class ScenarioReview2Tests
     }
 
     // R13: leaving a zone that is gone, told to a listener from a save made while it waited
-    [Fact(Skip = "Left for a small branch after the merge: Zones.Left for a waiting event of a zone removed before the save")]
+    [Fact]
     public void TheListenerHearsOfLeavingARemovedZoneAfterALoad()
     {
         Simulation Make() { var s = ScenarioKit.Flat(); s.Zone("a", new(2, 1, 2), new(5, 1, 5)); s.Zone("b", new(2, 1, 2), new(5, 1, 5)); s.Scenario.LoadJson("""{ "counters":{"n":0} }"""); return s; }

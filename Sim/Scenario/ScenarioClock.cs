@@ -148,7 +148,11 @@ public sealed class ScenarioClock
 
     private void JumpNow(long target)
     {
+        int epoch = _s.Epoch;
         _s.CatchUp();
+        // What waited since a load may have loaded another file (the jump belonged to the game before), or moved the calendar on itself.
+        if (epoch != _s.Epoch) return;
+        if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
         int oldDay = Day;
         bool own = _s.Begin();
         _s.Outside(true);
@@ -183,8 +187,10 @@ public sealed class ScenarioClock
         try
         {
             // Right after a load: first what waited, then time.
+            int epoch = _s.Epoch;
             _s.CatchUp();
-            PassAll(ticks, _s.Epoch);
+            // (If what waited loaded another file, the time asked for belonged to the game before.)
+            if (epoch == _s.Epoch) PassAll(ticks, epoch);
         }
         finally { _s.Release(); }
     }
@@ -335,7 +341,12 @@ public sealed class ScenarioTimer
 
     public string Name { get; }
     /// <summary>Counts calendar time instead of simulated time. Always true for a timer with <see cref="At"/>.</summary>
-    public bool OnClock { get; set; }
+    public bool OnClock
+    {
+        get => _onClock;
+        set => _onClock = value || _at < 0 ? value : throw new ArgumentException("A timer with a time of day runs on the clock", nameof(OnClock));
+    }
+    private bool _onClock;
     /// <summary>How long after starting it fires, in its unit. Not used with <see cref="At"/>.</summary>
     public long Delay { get => _delay; set => _delay = Length(value, nameof(Delay)); }
     private long _delay, _every, _at = -1, _until = -1;
@@ -344,7 +355,15 @@ public sealed class ScenarioTimer
     private static long TimeOfDay(long ticks, string what) =>
         ticks >= -1 && ticks < ScenarioClock.Never ? ticks : throw new ArgumentOutOfRangeException(what, ticks, "A time of day is -1 for none, or 0 and more");
     /// <summary>The time of day it fires at, in 1/60 clock seconds since midnight; -1 for none.</summary>
-    public long At { get => _at; set => _at = TimeOfDay(value, nameof(At)); }
+    public long At
+    {
+        get => _at;
+        set
+        {
+            _at = TimeOfDay(value, nameof(At));
+            if (value >= 0) _onClock = true;
+        }
+    }
     /// <summary>After firing, fire again this much later; 0 for once only.</summary>
     public long Every { get => _every; set => _every = Length(value, nameof(Every)); }
     /// <summary>With <see cref="At"/> and <see cref="Every"/>: the last time of day it may fire at; -1 for no end.</summary>
@@ -412,7 +431,8 @@ public sealed class ScenarioTimer
 
     internal void TakeDefinition(ScenarioTimer from)
     {
-        OnClock = from.OnClock; Delay = from.Delay; At = from.At; Every = from.Every; Until = from.Until; Daily = from.Daily;
+        _at = from._at; _onClock = from._onClock || _at >= 0;
+        Delay = from.Delay; Every = from.Every; Until = from.Until; Daily = from.Daily;
     }
 }
 

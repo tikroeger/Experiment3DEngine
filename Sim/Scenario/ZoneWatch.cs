@@ -92,7 +92,12 @@ public sealed class ZoneWatch
     {
         // The agent may be gone by the time its event is handled; so may the zone (after a load it is looked up).
         if (_s.AgentById(e.Agent) is not { } agent) return;
-        if (zone == null && !_world.Zones.TryGet(e.Name, out zone)) return;
+        if (zone == null && !_world.Zones.TryGet(e.Name, out zone))
+        {
+            // From a save: an event about a zone that was removed while the event waited.
+            if (!_gone.TryGetValue(e.Name, out var gone)) return;
+            zone = gone.AsZone;
+        }
         int epoch = _s.Epoch;
         if (e.Kind == ScenarioEventKind.RegionEnter)
             foreach (var hear in Delegate.EnumerateInvocationList(Entered))
@@ -114,6 +119,7 @@ public sealed class ZoneWatch
     internal void Reset()
     {
         Array.Clear(_known);
+        _gone.Clear();
         _seen = new();
         _seenList = null;
     }
@@ -254,8 +260,35 @@ public sealed class ZoneWatch
         }
     }
 
-    internal void Restore(bool[] known, Int3[] last, List<Seen> seen)
+    // Zones removed while an event about them waited, from a save; kept until those events are told.
+    private readonly SortedDictionary<string, Seen> _gone = new(StringComparer.Ordinal);
+    internal void ForgetGone() { if (_gone.Count > 0) _gone.Clear(); }
+
+    internal void WriteGone(BinaryWriter w, Zone? current, Queue<Scenario.Waiting> waiting)
     {
+        var gone = new SortedDictionary<string, Seen>(_gone, StringComparer.Ordinal);
+        void Note(Zone? z) { if (z != null && !_world.Zones.Has(z.Name)) gone[z.Name] = new Seen(z.Name, z.Boxes, z); }
+        Note(current);
+        foreach (var q in waiting) Note(q.Subject as Zone);
+        w.Write(gone.Count);
+        foreach (var zone in gone.Values) Write(w, zone);
+    }
+
+    private static void Write(BinaryWriter w, Seen zone)
+    {
+        w.Write(zone.Name);
+        w.Write(zone.Boxes.Count);
+        foreach (var box in zone.Boxes)
+        {
+            w.Write(box.Min.X); w.Write(box.Min.Y); w.Write(box.Min.Z);
+            w.Write(box.Max.X); w.Write(box.Max.Y); w.Write(box.Max.Z);
+        }
+    }
+
+    internal void Restore(bool[] known, Int3[] last, List<Seen> seen, List<Seen> gone)
+    {
+        _gone.Clear();
+        foreach (var zone in gone) _gone[zone.Name] = zone;
         _known = known;
         _last = last;
         _seen = seen;

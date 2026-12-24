@@ -31,7 +31,7 @@ public sealed partial class Scenario
         public readonly Dictionary<string, (long Reported, long Total)> Probes = new(StringComparer.Ordinal);
         public bool[] Known = [];
         public Int3[] Last = [];
-        public readonly List<ZoneWatch.Seen> Zones = new();
+        public readonly List<ZoneWatch.Seen> Zones = new(), Gone = new();
         public readonly List<Waiting> Queue = new();
         public readonly List<int> Roots = new();
         public readonly List<byte> RootDepth = new();
@@ -105,6 +105,7 @@ public sealed partial class Scenario
         foreach (var (name, (reported, total)) in probes) { w.Write(name); w.Write(reported); w.Write(total); }
 
         Zones.Write(w);
+        Zones.WriteGone(w, _handling ? _now.Subject as Zone : null, _queue);
 
         // Events that wait, the one being handled first, with how far its handling has got:
         // a save made inside a listener or an action goes on from there.
@@ -183,6 +184,25 @@ public sealed partial class Scenario
     /// <summary>Reads a block as a load would and throws if it is damaged: for a file that arrives before anybody has used the scenario.</summary>
     internal static void CheckState(BinaryReader r, int version) => Read(r);
 
+    private static void ReadZones(BinaryReader r, List<ZoneWatch.Seen> into)
+    {
+        int n = ReadCount(r, 6, "zones");
+        string before = "";
+        for (int i = 0; i < n; i++)
+        {
+            string name = ReadName(r, "a zone");
+            if (i > 0 && StringComparer.Ordinal.Compare(before, name) >= 0) throw Bad("the order of the zones");
+            before = name;
+            var boxes = new Box3[ReadCount(r, 24, "boxes of a zone")];
+            for (int b = 0; b < boxes.Length; b++)
+            {
+                boxes[b] = new Box3(new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()));
+                if (!boxes[b].IsValid) throw Bad($"zone '{name}'");
+            }
+            into.Add(new ZoneWatch.Seen(name, boxes, null));
+        }
+    }
+
     private static Saved Read(BinaryReader r)
     {
         var s = new Saved
@@ -249,7 +269,9 @@ public sealed partial class Scenario
                 Due = r.ReadInt64(), LeftWhenPaused = r.ReadInt64(), Fired = r.ReadInt64(), CycleStart = r.ReadInt64(),
             };
             // (Its time of day may lie beyond the day as it is now; then it does not come due.)
-            if (t.Problem() != null || t.At < -1 || t.Until < -1 || !Sane(t.At + 1) || !Sane(t.Until + 1) || !Sane(t.Delay) || !Sane(t.Every) || !Sane(t.Due) || !Sane(t.LeftWhenPaused)
+            // (What does not fit together — "daily" without a time of day, say — code can set on a timer after
+            // adding it; such a timer does nothing odd and must not make a save that does not load.)
+            if (t.At < -1 || t.Until < -1 || !Sane(t.At + 1) || !Sane(t.Until + 1) || !Sane(t.Delay) || !Sane(t.Every) || !Sane(t.Due) || !Sane(t.LeftWhenPaused)
                 || t.Fired < 0 || !Sane(t.CycleStart) || (t.Paused && !t.Running))
                 throw Bad($"timer '{name}'");
             s.Timers.Add(t);
@@ -293,21 +315,9 @@ public sealed partial class Scenario
         }
         // The zones as they were when agents were last looked at, with their cells: one that has
         // changed since (just before the save, or between the load and the first step) is noticed.
-        n = ReadCount(r, 6, "zones");
-        string before = "";
-        for (int i = 0; i < n; i++)
-        {
-            string name = ReadName(r, "a zone");
-            if (i > 0 && StringComparer.Ordinal.Compare(before, name) >= 0) throw Bad("the order of the zones");
-            before = name;
-            var boxes = new Box3[ReadCount(r, 24, "boxes of a zone")];
-            for (int b = 0; b < boxes.Length; b++)
-            {
-                boxes[b] = new Box3(new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()));
-                if (!boxes[b].IsValid) throw Bad($"zone '{name}'");
-            }
-            s.Zones.Add(new ZoneWatch.Seen(name, boxes, null));
-        }
+        ReadZones(r, s.Zones);
+        // And zones that were removed while an event about them still waited: its listeners are told with them.
+        ReadZones(r, s.Gone);
 
         n = ReadCount(r, 28, "waiting events");
         for (int i = 0; i < n; i++)
@@ -425,7 +435,7 @@ public sealed partial class Scenario
         Overflows = s.Overflows;
         State.Restore(s.Values, s.Tags, _mismatches);
         Timers.Restore(s.Timers, s.Skipped, _mismatches);
-        Zones.Restore(s.Known, s.Last, s.Zones);
+        Zones.Restore(s.Known, s.Last, s.Zones, s.Gone);
         Probes.RebuildAll();
 
         _pending = s;
@@ -534,6 +544,10 @@ public sealed partial class Scenario
                 _mismatches.Add($"trigger '{t.Name}' waits for zone '{t.On.Name}', which the loaded world does not have");
         foreach (var p in Probes.All)
             if (!zones.Has(p.Zone)) _mismatches.Add($"probe '{p.Name}' looks at zone '{p.Zone}', which the loaded world does not have");
+        foreach (string name in _zonesNamedWhilePending)
+            if (!zones.Has(name) && !_mismatches.Exists(m => m.Contains($"zone '{name}'")))
+                _mismatches.Add($"the rules name zone '{name}', which the loaded world does not have");
+        _zonesNamedWhilePending.Clear();
         _pending = null;
         _stagePending = false;
     }
