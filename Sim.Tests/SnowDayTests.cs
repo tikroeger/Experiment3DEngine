@@ -539,6 +539,35 @@ public class SnowWeatherTests
     }
 
     [Fact]
+    public void ThePloughKeepsTheRoadOpenInABlizzard()
+    {
+        var game = OnDay(4);
+        for (int i = 0; i < 9; i++)
+        {
+            Wait(game, 10);
+            for (int x = 0; x < SnowLevel.SizeX; x++)
+                Assert.True(Nav.IsStandable(game.World, new Int3(x, 1, 2)), $"road blocked at {x}, {SnowDayGame.FormatClock(game.Clock)}");
+        }
+    }
+
+    [Fact]
+    public void AnExhaustedDadCatchesALittleBreathOutdoors()
+    {
+        var game = new SnowDayGame();
+        while (game.Energy >= SnowDayGame.ScoopEnergy && game.Phase == Phase.Morning)
+        {
+            SnowBot.Act(game);
+            game.Step();
+        }
+        game.Sim.Teleport(game.Dad, new Int3(10, 1, 2)); // on the road, far from the fire
+        double before = game.Energy;
+        Wait(game, 20);
+        Assert.Equal(before + 20 * SnowDayGame.BreathPerMinute, game.Energy, 0.2);
+        Wait(game, 60);
+        Assert.Equal(SnowDayGame.BreathLimit, game.Energy, 3);
+    }
+
+    [Fact]
     public void AWeekendHasNoBusAndBothJobs()
     {
         var game = OnDay(5);
