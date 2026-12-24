@@ -28,6 +28,15 @@ public sealed partial class Simulation
     private readonly List<Agent> _order = new();
     private int _turnIndex;
 
+    // Event handlers may call back in. Each stay in turn-based mode gets a session number so a
+    // method can tell, after raising an event, that the mode was left (or left and re-entered)
+    // under it. EndTurn() from inside a handler is queued and carried out once the method that
+    // raised the event is done, so handlers that pass at once cannot recurse.
+    private int _session;
+    private bool _dispatching;
+    private int _queuedEndTurns;
+    private Agent? _ending;
+
     public TimeMode Mode { get; private set; } = TimeMode.RealTime;
 
     /// <summary>Counts rounds since turn-based mode was entered, starting at 1; 0 in real time.</summary>
@@ -77,6 +86,8 @@ public sealed partial class Simulation
     {
         if (Mode == TimeMode.TurnBased) return;
         Mode = TimeMode.TurnBased;
+        int session = ++_session;
+        _queuedEndTurns = 0;
         ActionTicks = 0;
 
         var claimed = new HashSet<Int3>();
@@ -104,9 +115,40 @@ public sealed partial class Simulation
         }
 
         Round = 0;
-        ModeChanged?.Invoke(Mode);
-        StartRound();
-        if (ActiveAgent is { } first) TurnStarted?.Invoke(first);
+        Dispatch(() =>
+        {
+            ModeChanged?.Invoke(Mode);
+            if (session != _session) return;
+            StartRound();
+            if (session != _session) return;
+            if (ActiveAgent is { } first) TurnStarted?.Invoke(first);
+        });
+    }
+
+    /// <summary>Runs something that raises events, then any EndTurn() calls its handlers made.</summary>
+    private void Dispatch(Action body)
+    {
+        if (_dispatching)
+        {
+            body(); // already inside an event: whoever is outermost drains the queue
+            return;
+        }
+        _dispatching = true;
+        try
+        {
+            body();
+            while (_queuedEndTurns > 0 && Mode == TimeMode.TurnBased)
+            {
+                _queuedEndTurns--;
+                EndTurnNow();
+            }
+        }
+        finally
+        {
+            _dispatching = false;
+            _queuedEndTurns = 0;
+            _ending = null;
+        }
     }
 
     /// <summary>
@@ -117,6 +159,8 @@ public sealed partial class Simulation
         if (Mode != TimeMode.TurnBased) return;
         var active = ActiveAgent;
         Mode = TimeMode.RealTime;
+        int session = ++_session;
+        _queuedEndTurns = 0;
         _order.Clear();
         _turnIndex = 0;
         Round = 0;
@@ -125,7 +169,9 @@ public sealed partial class Simulation
             agent.StepCosts = null;
             agent.FreeMove = false;
         }
-        if (active != null) TurnEnded?.Invoke(active);
+        // Not twice for an agent whose TurnEnded handler is what called this.
+        if (active != null && active != _ending) TurnEnded?.Invoke(active);
+        if (session != _session) return; // a handler went straight back in
         ModeChanged?.Invoke(Mode);
     }
 
@@ -133,15 +179,32 @@ public sealed partial class Simulation
     /// Ends the current agent's turn and starts the next one. If the agent is still acting it
     /// stops at the next free cell on its way. After the last agent of a round the world
     /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
+    /// Called from a handler of one of the turn events it is carried out after the event has
+    /// been dealt with, not inside it. (A handler that ends every turn the moment it starts
+    /// keeps the rounds going for as long as it does so.)
     /// </summary>
     public void EndTurn()
     {
         if (Mode != TimeMode.TurnBased) return;
+        if (_dispatching)
+        {
+            _queuedEndTurns++;
+            return;
+        }
+        Dispatch(EndTurnNow);
+    }
+
+    private void EndTurnNow()
+    {
+        int session = _session;
         if (ActiveAgent is { } agent)
         {
             Stop(agent);
             agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
+            _ending = agent;
             TurnEnded?.Invoke(agent);
+            _ending = null;
+            if (session != _session) return; // a handler left turn-based mode
         }
 
         _turnIndex++;
@@ -149,6 +212,7 @@ public sealed partial class Simulation
         {
             for (int i = 0; i < RoundSettleSteps; i++) StepMaterials();
             StartRound();
+            if (session != _session) return;
         }
         if (ActiveAgent is { } next) TurnStarted?.Invoke(next);
     }
@@ -285,24 +349,30 @@ public sealed partial class Simulation
         return true;
     }
 
+    /// <summary>
+    /// Shovelling in turn-based mode: the agent must be able to get beside the cell with the
+    /// points it has left, or the order is refused. Scoops then go on while points last.
+    /// </summary>
     private bool OrderShovelTurn(Agent agent, Int3 target)
     {
         if (agent != ActiveAgent || !agent.CanWork) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
 
+        // One search from the agent, no further than its points reach, covers every spot.
         var start = RouteStart(agent);
+        var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null);
         Int3? best = null;
         int bestCost = int.MaxValue;
         foreach (var (dx, dz) in Around)
         for (int dy = -1; dy <= 1; dy++)
         {
             var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
+            if (!reach.TryGetValue(spot, out int cost) || cost >= bestCost) continue;
             if (!Nav.IsStandable(World, spot, ignoreFill: spot == start)) continue;
             if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
             if (IsOccupied(spot, agent)) continue;
-            var (cost, _, reached) = TurnSearch(start, int.MaxValue, spot);
-            if (reached && cost[spot] < bestCost) (best, bestCost) = (spot, cost[spot]);
+            (best, bestCost) = (spot, cost);
         }
         if (best is not { } chosen) return false;
 
@@ -313,8 +383,7 @@ public sealed partial class Simulation
         }
         else
         {
-            // Walks as far as the points allow; if that is not all the way, the job ends there.
-            if (PlanTurn(agent, start, chosen, agent.ActionPoints) is not { } plan) return false;
+            if (PlanTurn(agent, start, chosen, agent.ActionPoints) is not { } plan || plan.Path[^1] != chosen) return false;
             FollowTurn(agent, plan.Path, plan.Costs);
         }
         agent.ShovelTarget = target;

@@ -176,9 +176,10 @@ public sealed partial class Simulation
     private void StepShovel(Agent agent, Int3 target)
     {
         int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
-        if (Math.Abs(dx) + Math.Abs(dz) != 1)
+        if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(target.Y - agent.Cell.Y) > 1
+            || World.WallBetween(new Int3(agent.Cell.X, target.Y, agent.Cell.Z), target))
         {
-            agent.ShovelTarget = null; // ended up somewhere else, e.g. the route was cut
+            agent.ShovelTarget = null; // ended up somewhere it cannot dig from, e.g. the route was cut
             return;
         }
         agent.Facing = Math.Atan2(dx, dz);

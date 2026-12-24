@@ -446,6 +446,203 @@ public class TurnTests
         Assert.Equal(afterMove + sim.RoundSettleSteps * sim.Snowfall * sim.SnowPerHit, TotalFill(sim));
     }
 
+    [Fact]
+    public void NoShovellingThroughAWallWhenPointsRunOut()
+    {
+        var sim = Flat();
+        var w = sim.World;
+        ushort brick = w.Materials.Id("brick"), sand = w.Materials.Id("sand"), snow = w.Materials.Id("snow");
+        for (int z = 0; z <= 3; z++)
+        for (int y = 1; y <= 2; y++)
+            w.SetFace(new(5, y, z), Axis.X, brick);
+        for (int x = 0; x <= 4; x++) w.SetFill(new(x, 1, 2), sand, 130);
+        w.SetFill(new(5, 1, 1), snow, 160);
+        Assert.True(w.WallBetween(new(4, 1, 1), new(5, 1, 1)));
+
+        var a = sim.Spawn("a", new(4, 1, 0));
+        a.MaxActionPoints = 6;
+        int scoops = 0;
+        sim.Scooped += (_, _) => scoops++;
+        sim.EnterTurnMode();
+
+        // No spot beside the snow on its own side of the wall is within reach: refused outright.
+        Assert.False(sim.OrderShovel(a, new(5, 1, 1)));
+        Settle(sim);
+        Assert.Equal(new Int3(4, 1, 0), a.Cell);
+        Assert.Equal(6, a.ActionPoints);
+        Assert.Null(a.ShovelTarget);
+        Assert.Equal(0, scoops);
+    }
+
+    [Fact]
+    public void RealTimeShovellingStopsIfAWallGoesUpInBetween()
+    {
+        var sim = Flat();
+        var w = sim.World;
+        w.SetFill(new(5, 1, 1), w.Materials.Id("snow"), 160);
+        var a = sim.Spawn("a", new(1, 1, 1));
+        int scoops = 0;
+        sim.Scooped += (_, _) => scoops++;
+
+        Assert.True(sim.OrderShovel(a, new(5, 1, 1)));
+        Assert.Equal(new Int3(4, 1, 1), a.Goal);
+        for (int y = 1; y <= 2; y++) w.SetFace(new(5, y, 1), Axis.X, w.Materials.Id("brick"));
+        Assert.True(w.WallBetween(new(4, 1, 1), new(5, 1, 1)));
+        for (int i = 0; i < 300; i++) sim.Step();
+
+        Assert.Equal(new Int3(4, 1, 1), a.Cell); // the walk itself was not in the way
+        Assert.Null(a.ShovelTarget);
+        Assert.Equal(0, scoops);
+    }
+
+    [Fact]
+    public void LeavingFromATurnEndedHandlerStaysLeft()
+    {
+        var sim = Flat();
+        sim.Snowfall = 3;
+        sim.Spawn("a", new(1, 1, 1));
+        sim.Spawn("b", new(3, 1, 1));
+        var log = new List<string>();
+        sim.RoundStarted += r => log.Add($"round {r}");
+        sim.TurnStarted += x => log.Add($"start {x.Name}");
+        sim.ModeChanged += m => log.Add($"mode {m}");
+        sim.TurnEnded += x =>
+        {
+            log.Add($"end {x.Name}");
+            sim.LeaveTurnMode();
+        };
+
+        sim.EnterTurnMode();
+        sim.EndTurn();
+
+        Assert.Equal(TimeMode.RealTime, sim.Mode);
+        Assert.Equal(0, sim.Round);
+        Assert.Empty(sim.TurnOrder);
+        Assert.Null(sim.ActiveAgent);
+        Assert.Equal(0, TotalFill(sim)); // no round settle either
+        Assert.Equal(new[] { "mode TurnBased", "round 1", "start a", "end a", "mode RealTime" }, log);
+    }
+
+    [Fact]
+    public void LeavingFromOtherHandlersStopsTheSequence()
+    {
+        var sim = Flat();
+        sim.Spawn("a", new(1, 1, 1));
+        var log = new List<string>();
+        sim.TurnStarted += x => log.Add($"start {x.Name}");
+        sim.RoundStarted += r =>
+        {
+            log.Add($"round {r}");
+            if (r == 2) sim.LeaveTurnMode();
+        };
+        sim.EnterTurnMode();
+        sim.EndTurn();
+        Assert.Equal(TimeMode.RealTime, sim.Mode);
+        Assert.Equal(0, sim.Round);
+        Assert.Equal(new[] { "round 1", "start a", "round 2" }, log);
+
+        // And straight out again from ModeChanged on the way in: no round begins.
+        var sim2 = Flat();
+        sim2.Spawn("a", new(1, 1, 1));
+        int rounds = 0;
+        sim2.RoundStarted += _ => rounds++;
+        sim2.ModeChanged += m => { if (m == TimeMode.TurnBased) sim2.LeaveTurnMode(); };
+        sim2.EnterTurnMode();
+        Assert.Equal(TimeMode.RealTime, sim2.Mode);
+        Assert.Equal(0, sim2.Round);
+        Assert.Equal(0, rounds);
+    }
+
+    [Fact]
+    public void EndingTheTurnFromTurnStartedIsQueuedNotNested()
+    {
+        var sim = Flat();
+        var a = sim.Spawn("a", new(1, 1, 1));
+        sim.Spawn("b", new(3, 1, 1));
+        sim.Spawn("c", new(5, 1, 1));
+        var log = new List<string>();
+        int depth = 0, deepest = 0, passes = 0;
+        sim.TurnEnded += x => log.Add($"end {x.Name}");
+        sim.RoundStarted += r => log.Add($"round {r}");
+        sim.TurnStarted += x =>
+        {
+            depth++;
+            deepest = Math.Max(deepest, depth);
+            log.Add($"start {x.Name}");
+            // b and c always pass at once; so does a, for a thousand rounds.
+            if (x != a || passes++ < 1000) sim.EndTurn();
+            log.Add($"started {x.Name}");
+            depth--;
+        };
+
+        sim.EnterTurnMode();
+
+        Assert.Equal(1, deepest);
+        Assert.Same(a, sim.ActiveAgent);
+        Assert.Equal(1001, sim.Round);
+        Assert.Equal(new[] { "round 1", "start a", "started a", "end a", "start b", "started b", "end b", "start c", "started c", "end c", "round 2" },
+            log.Take(11));
+
+        // The same from a plain EndTurn(): b and c pass, it is a's turn again.
+        sim.EndTurn();
+        Assert.Same(a, sim.ActiveAgent);
+        Assert.Equal(1002, sim.Round);
+        Assert.Equal(1, deepest);
+    }
+
+    [Fact]
+    public void EnteringWithNowhereToSpreadLeavesTheOverlap()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolid(new(5, 0, 5), w.Materials.Id("stone")); // a pillar with room for one
+        var sim = new Simulation(w);
+        var a = sim.Spawn("a", new(5, 1, 5));
+        var b = sim.Spawn("b", new(5, 1, 5));
+
+        sim.EnterTurnMode();
+        Settle(sim);
+        Assert.Equal(a.Cell, b.Cell);
+        AssertAtRest(b);
+        Assert.Same(a, sim.ActiveAgent);
+        Assert.Empty(sim.ReachableCells(a)); // not even its own cell is its alone
+        sim.EndTurn();
+        Assert.Same(b, sim.ActiveAgent);
+    }
+
+    [Fact]
+    public void AWayThatClosesMidMoveIsWalkedRoundAsFarAsPointsAllow()
+    {
+        var sim = Flat();
+        var a = sim.Spawn("a", new(1, 1, 1));
+        sim.EnterTurnMode();
+        Assert.True(sim.OrderMove(a, new(6, 1, 1))); // 10 of 12 points
+        for (int i = 0; i < 10; i++) sim.Step();
+        sim.World.SetSolidBox(new(4, 1, 1), new(4, 2, 1), sim.World.Materials.Id("stone"));
+        Settle(sim);
+
+        // Two steps done (4), then round the block: three orthogonal steps (6); the last
+        // diagonal (3) is out of reach, so it stops one short of the goal.
+        Assert.Equal((5, 1), (a.Cell.X, Math.Abs(a.Cell.Z - 1))); // either side will do
+        AssertAtRest(a);
+        Assert.Equal(2, a.ActionPoints);
+    }
+
+    [Fact]
+    public void AWayThatClosesForGoodStopsTheMove()
+    {
+        var sim = Flat();
+        var a = sim.Spawn("a", new(1, 1, 1));
+        sim.EnterTurnMode();
+        Assert.True(sim.OrderMove(a, new(6, 1, 1)));
+        for (int i = 0; i < 10; i++) sim.Step();
+        sim.World.SetSolidBox(new(4, 1, 0), new(4, 2, Size - 1), sim.World.Materials.Id("stone"));
+        Settle(sim);
+
+        Assert.Equal(new Int3(3, 1, 1), a.Cell);
+        AssertAtRest(a);
+        Assert.Equal(8, a.ActionPoints); // only the steps taken were paid for
+    }
+
     /// <summary>A few rounds of moving and digging in falling snow; <paramref name="idle"/> adds thinking time.</summary>
     private static string Script(int idle)
     {
