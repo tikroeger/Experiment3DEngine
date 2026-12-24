@@ -418,16 +418,15 @@ public sealed partial class NpcBrain
 
     /// <summary>
     /// Keeps the interest in mind for another <see cref="SenseConfig.MemorySeconds"/> from now.
-    /// For a behaviour that is busy with it without walking nearer (<see cref="Investigate"/>
-    /// looking around at the place); the walk there does it by itself.
+    /// For a behaviour that is busy with it, called at every think for as long as it is
+    /// (<see cref="Investigate"/> does, on the way there and while it looks around): a walk
+    /// longer than the memory then does not end halfway. Nothing else renews it — an NPC that
+    /// happens to walk that way for another reason forgets all the same.
     /// </summary>
     public void KeepInterest()
     {
         if (Interest is { } i && i.Since != Director.Clock) Interest = i with { Since = Director.Clock };
     }
-
-    private static long Far(Int3 a, Int3 b) =>
-        Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y) + Math.Abs((long)a.Z - b.Z);
 
     /// <summary>As <see cref="SetInterest"/>, but something new at the place of its present interest counts as new.</summary>
     internal bool TakeInterest(Int3 cell, InterestKind kind, Agent? source)
@@ -902,13 +901,8 @@ public sealed partial class NpcBrain
         if (!_workAsked && !Removed && _epoch == epoch) DropFinishedWork();
         if (Removed || _epoch != epoch) return;
         // After the behaviours have had their say, so that one busy with it can keep it.
-        if (Interest is { } mind)
-        {
-            // Forgotten like an enemy not seen again, counted from the last time it got nearer:
-            // an NPC on its way there keeps it in mind however long the way is.
-            if (Agent.Moving && Agent.Goal is { } towards && Far(towards, mind.Cell) < Far(Agent.Cell, mind.Cell)) KeepInterest();
-            else if ((Director.Clock - mind.Since) * Simulation.TickSeconds > Senses.MemorySeconds) Interest = null;
-        }
+        // Forgotten like an enemy not seen again, unless a behaviour busy with it has kept it at this think.
+        if (Interest is { } mind && (Director.Clock - mind.Since) * Simulation.TickSeconds > Senses.MemorySeconds) Interest = null;
     }
 
     private void ThinkOn(double dt)

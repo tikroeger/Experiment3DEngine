@@ -7,6 +7,9 @@ internal static class FireIceYard
 {
     internal sealed class Boom : Exception;
 
+    /// <summary>One or several of them: the world tells of all its cells even if handlers fail, and then says so.</summary>
+    public static bool IsBoom(Exception e) => e is Boom || e is AggregateException all && all.InnerExceptions.All(IsBoom);
+
     public static World Empty() => new(IceTests.Table(), FireScenes.Defs());
 
     /// <summary>Stone up to y = 0 with a rim one high around it, under the open sky.</summary>
@@ -66,7 +69,7 @@ public class FireDueTests
     {
         for (int i = 0; i < 12000 && !done(); i++)
             try { sim.Step(); }
-            catch (FireIceYard.Boom) { }
+            catch (Exception e) when (FireIceYard.IsBoom(e)) { }
         Assert.True(done());
     }
 
@@ -242,7 +245,7 @@ public class FireDueTests
         OnEveryEvent(sim, () => { if (++events % every == 0) throw new FireIceYard.Boom(); });
         for (int i = 0; i < 60000 && sim.Fire.AwakeCount > 0; i++)
             try { sim.Step(); }
-            catch (FireIceYard.Boom) { }
+            catch (Exception e) when (FireIceYard.IsBoom(e)) { }
         Assert.Equal(0, sim.Fire.AwakeCount);
         Assert.Equal(2, outs);
         Assert.Equal((calm.Fire.UnitsBurnt, calm.Fire.GasMade, calm.Fire.AshMade), (sim.Fire.UnitsBurnt, sim.Fire.GasMade, sim.Fire.AshMade));
@@ -277,6 +280,23 @@ public class FireDueTests
         store = sim.World.Entities;
         store.PlaceInCells(store.Get(chair.Id)!, new(9, 1, 9));
         Assert.Equal(burnt, sim.Fire.BurntOf(target));
+    }
+
+    [Fact]
+    public void ASaveWhileAshIsPutDownSavesTheSameAgain()
+    {
+        var sim = FireIceYard.Ground(10, 10);
+        var w = sim.World;
+        ushort ash = w.Materials.Id("ash");
+        w.SetSolid(Foot, w.Materials.Id("wood"));
+        Assert.True(sim.Fire.Ignite(FireTarget.Block(Foot)));
+        byte[]? file = null;
+        w.Changed += p =>
+        {
+            if (file == null && w.GetFill(p).Mat == ash) file = FireIceYard.Saved(sim);
+        };
+        RunUntil(sim, () => file != null);
+        Assert.Equal(file, FireIceYard.Saved(FireIceYard.Loaded(file!)));
     }
 
     [Fact]

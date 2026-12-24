@@ -412,7 +412,7 @@ public sealed class ProbeSet
         if (!_listening)
         {
             _listening = true;
-            _world.Changed += OnCellChanged;
+            _world.ChangedNow += OnCellChanged; // only takes note
             _world.Reloaded += RebuildAll;
             _world.Zones.Changed += OnZoneChanged;
         }

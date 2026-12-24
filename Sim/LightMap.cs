@@ -43,9 +43,9 @@ public sealed class LightMap : IDisposable
     {
         _world = world;
         _ambient = ambient;
-        _world.Changed += OnWorldChanged;
+        _world.ChangedNow += OnWorldChanged;
         // A door opening or closing changes what a light reaches just as a wall does.
-        _world.Entities.BlockingChanged += OnWorldChanged;
+        _world.Entities.BlockingChangedNow += OnWorldChanged;
         _world.Entities.Reset += InvalidateAll;
     }
 
@@ -199,8 +199,8 @@ public sealed class LightMap : IDisposable
 
     public void Dispose()
     {
-        _world.Changed -= OnWorldChanged;
-        _world.Entities.BlockingChanged -= OnWorldChanged;
+        _world.ChangedNow -= OnWorldChanged;
+        _world.Entities.BlockingChangedNow -= OnWorldChanged;
         _world.Entities.Reset -= InvalidateAll;
     }
 

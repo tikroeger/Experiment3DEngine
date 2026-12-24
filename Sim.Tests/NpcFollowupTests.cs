@@ -14,7 +14,7 @@ public class NpcFollowupTests(ITestOutputHelper o)
     sealed class SavesNothing : Behaviour { private int _n; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) => _n++; protected internal override void SaveState(BinaryWriter w) { } }
     sealed class SavesMore : Behaviour { private int _n; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) => _n++; protected internal override void SaveState(BinaryWriter w) { base.SaveState(w); w.Write(_n); } }
     sealed class Generic<T> : Behaviour { private int _n; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) => _n++; }
-    sealed class Plain : Behaviour { private int _n; private string? _s = "x"; private Int3? _c; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) { _n++; _c = _n % 2 == 0 ? null : new(1, 1, 1); } }
+    sealed class Plain : Behaviour { private int _n; private string? _s = "x"; private Int3? _c; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) { _n++; _c = _n % 2 == 0 ? null : new(1, 1, 1); _s = _s == null ? "x" : null; } }
     [Theory] [InlineData("plain")] [InlineData("saves nothing")] [InlineData("saves more")] [InlineData("generic")] [InlineData("generic of its own")]
     public void ASaveWithAGamesOwnBehaviourLoads(string what)
     {
@@ -288,5 +288,43 @@ public class NpcFollowupTests(ITestOutputHelper o)
         var brain = npcs.Add(Put(sim, g, new(8, 1, 5)), new NpcArchetype { Behaviours = new Behaviour[] { new WorkCells { Cells = cells }, new Idle() } }); long before = npcs.PathSearches;
         Run(sim, 6000); Say($"snow cells walkable {Nav.IsStandable(w, new(12, 1, 5))} {Nav.IsStandable(w, new(14, 1, 5))}; walled-in one holds {w.GetFill(new(30, 1, 30)).Amt}; {npcs.PathSearches - before} searches in 100 s; now {brain.Current?.Name}");
         Assert.True(Nav.IsStandable(w, new(12, 1, 5)) && Nav.IsStandable(w, new(14, 1, 5))); Assert.True(npcs.PathSearches - before < 200); Assert.Null(brain.Agent.ShovelTarget);
+    }
+
+    // saved in the middle of the work, scoops over the shoulder included: the loaded game aims as the unbroken one does,
+    // though after a load the agents' work is stepped before the director has put its brains back
+    [Theory] [InlineData(1, false)] [InlineData(4, false)] [InlineData(4, true)] [InlineData(2, true)] public void AGameSavedWhileWorkersDigGoesOnTheSame(int workers, bool turns)
+    {
+        var cells = Enumerable.Range(0, 60).Select(i => new Int3(10 + i % 10, 1, 5 + i / 10)).ToArray(); var kind = new NpcArchetype { Name = "k", Behaviours = new Behaviour[] { new WorkCells { Cells = cells }, new Idle() } };
+        var (a, na, g) = Flat(); foreach (var c in cells) a.World.SetFill(c, a.World.Materials.Id("snow"), 200); for (int i = 0; i < workers; i++) na.Add(Put(a, g, new(7, 1, 5 + 2 * i)), kind);
+        if (turns) a.EnterTurnMode(); int saves = 0, differ = 0, midScoop = 0, over = 0; string first = "";
+        for (int t = 0; t < 1500; t++)
+        {
+            a.Step(); if (t % 25 != 7) continue;
+            foreach (var x in a.Agents) if (x.EffectCell is { } e) { midScoop++; var j = x.ShovelTarget!.Value; if ((e.X - j.X) * (j.X - x.Cell.X) + (e.Z - j.Z) * (j.Z - x.Cell.Z) < 0) over++; }
+            saves++; var (b, nb, _) = Flat(); nb.Register(kind); Load(b.World, Saved(a.World)); // (nothing asks the loaded director for its brains before the first step)
+            for (int i = 0; i < 25; i++) { a.Step(); b.Step(); } t += 25;
+            if (!LoadFixTests.Unzip(Saved(a.World)).AsSpan().SequenceEqual(LoadFixTests.Unzip(Saved(b.World)))) { differ++; if (first == "") first = $"first at tick {t - 25}"; }
+        }
+        Say($"{workers} workers, turns {turns}: {saves} saves, {differ} go on differently {first}; diggers mid-scoop at a save {midScoop}, {over} of them throwing over the shoulder"); Assert.Equal(0, differ); Assert.True(midScoop > 0);
+        if (workers > 1 && !turns) Assert.True(over > 0, "no save caught a scoop over the shoulder");
+    }
+
+    // an interest nobody takes up is forgotten after MemorySeconds, also by an NPC that happens to walk that way
+    [Fact] public void APatrolWithoutInvestigateForgetsWhatItHeardThoughItWalksThatWay()
+    {
+        var (sim, npcs, g) = Flat(); var brain = npcs.Add(Put(sim, g, new(3, 1, 5)), new NpcArchetype { Senses = new SenseConfig { MemorySeconds = 30 }, Behaviours = new Behaviour[] { new Patrol { Waypoints = new Waypoint[] { new(new(4, 1, 5)), new(new(30, 1, 5)) } } } });
+        Run(sim, 5); sim.EmitNoise(new Vec3d(17.5, 1.5, 6.5), 30); Run(sim, 60); Assert.NotNull(brain.Interest); Assert.Equal(AlertLevel.Suspicious, brain.Alert);
+        int forgot = -1; for (int i = 0; i < 36000 && forgot < 0; i++) { sim.Step(); if (brain.Interest == null) forgot = i + 60; }
+        Say($"forgotten {forgot} ticks after it was heard; alert {brain.Alert}"); Assert.InRange(forgot, 1800, 1830); Run(sim, 10); Assert.Equal(AlertLevel.Calm, brain.Alert);
+    }
+
+    // the list of cells is the behaviour's own from the moment it is made
+    [Fact] public void CellsAddedToTheGamesListAfterwardsChangeNothing()
+    {
+        var list = new List<Int3> { new(10, 1, 5) }; var work = new WorkCells { Cells = list }; list.Add(new(12, 1, 5)); list[0] = new(20, 1, 20);
+        Assert.Equal(new[] { new Int3(10, 1, 5) }, work.Cells); Assert.Throws<ArgumentNullException>(() => new WorkCells { Cells = null! });
+        var (sim, npcs, g) = Flat(); var w = sim.World; foreach (var c in new Int3[] { new(10, 1, 5), new(12, 1, 5) }) w.SetFill(c, w.Materials.Id("snow"), 220);
+        var brain = npcs.Add(Put(sim, g, new(8, 1, 5)), new NpcArchetype { Behaviours = new Behaviour[] { work, new Idle() } }); var dug = new HashSet<Int3>(); sim.ScoopLanded += x => dug.Add(x.From); Run(sim, 1500);
+        Assert.True(Nav.IsStandable(w, new(10, 1, 5))); Assert.Equal(new[] { new Int3(10, 1, 5) }, dug); Assert.IsType<Idle>(brain.Current);
     }
 }

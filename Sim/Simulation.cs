@@ -198,8 +198,11 @@ public sealed partial class Simulation
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
-        // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
-        world.Entities.Removed += CancelOrdersFor;
+        // An order that names an entity dies with the entity, as part of the same change; its agent's
+        // failure is told with the entity's end (see CancelOrdersFor).
+        world.Entities.Now += (what, e, _) => { if (what == World.Event.Removed) CancelOrdersFor(e); };
+        world.Entities.Removed += TellCancelled;
+        world.Reloaded += _cancelled.Clear;
         // The clock and the random source, so weather after loading falls as it would have.
         world.AttachState("simulation", 3,
             w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time); },
@@ -674,9 +677,13 @@ public sealed partial class Simulation
         RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 
-    /// <summary>One step of weather and of snow, sand and water settling. Ends where it is if a handler loads a file.</summary>
-    private void StepMaterials() => World.RunUntilLoaded(_stepMaterials ??= StepMaterialsNow);
-    private Action? _stepMaterials; // kept, so that a step allocates nothing
+    /// <summary>One step of weather and of snow, sand and water settling. Its cell events are raised when it is complete.</summary>
+    private void StepMaterials()
+    {
+        World.BeginChange();
+        try { StepMaterialsNow(); }
+        finally { World.EndChange(); }
+    }
 
     private void StepMaterialsNow()
     {
