@@ -3,7 +3,7 @@ namespace Sim;
 /// <summary>
 /// Why an order was refused, a job failed or a verb did nothing. The foundation's own reasons
 /// are listed here; a game makes its own with a name of its choosing (<c>new Reason("alarm")</c>).
-/// Reasons are equal if their names are, whatever their <see cref="Text"/>. The default value is
+/// Reasons are equal if their names are, whatever their <see cref="Text"/> and whether they are <see cref="Hidden"/>. The default value is
 /// <see cref="None"/>: nothing is wrong.
 /// </summary>
 public readonly record struct Reason(string? Name)
@@ -18,6 +18,12 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason CannotWork = new("cannot work");
     /// <summary>Turn-based mode, and it is somebody else's turn (or the agent takes none).</summary>
     public static readonly Reason NotYourTurn = new("not your turn");
+    /// <summary>It has lost its footing and is on its way down.</summary>
+    public static readonly Reason Falling = new("falling");
+    /// <summary>What it was waiting for did not come: a lift that is held up.</summary>
+    public static readonly Reason WaitedTooLong = new("waited too long");
+    /// <summary>What it works does not run: the lift this button calls is stopped, or there is none.</summary>
+    public static readonly Reason OutOfService = new("out of service");
     public static readonly Reason NotEnoughPoints = new("not enough points");
     /// <summary>There is no way there.</summary>
     public static readonly Reason Unreachable = new("unreachable");
@@ -66,6 +72,11 @@ public readonly record struct Reason(string? Name)
     public string? Text { get; private init; }
     /// <summary>The same reason in the game's own words: <c>Reason.TooHeavy.Saying("too heavy for her")</c>. Saying something about nothing makes it a refusal.</summary>
     public Reason Saying(string text) => (IsNone ? Refused : this) with { Text = text };
+
+    /// <summary>Not to be shown to the player either: <see cref="Simulation.ActionsOn"/> leaves out what is refused for it. Not saved.</summary>
+    public bool Hidden { get; private init; }
+    /// <summary>The same reason, for something this agent is not even to be offered: <c>new Reason("no medic").Hiding()</c>. Like <see cref="Saying"/> it makes a refusal of <see cref="None"/>.</summary>
+    public Reason Hiding() => (IsNone ? Refused : this) with { Hidden = true };
 
     public bool Equals(Reason other) => IsNone ? other.IsNone : Name == other.Name;
     public override int GetHashCode() => IsNone ? 0 : Name!.GetHashCode();

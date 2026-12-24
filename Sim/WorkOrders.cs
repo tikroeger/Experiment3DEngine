@@ -99,7 +99,7 @@ public sealed partial class Simulation
     }
 
     private Reason NotWorking(Agent agent) =>
-        !agent.Present ? Reason.AgentAway : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
+        !agent.Present ? Reason.AgentAway : _falling?.IsFalling(agent) == true ? Reason.Falling : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
 
     private OrderResult StartWork(Agent agent, WorkOrder job)
     {
@@ -133,17 +133,20 @@ public sealed partial class Simulation
         }
         else
         {
-            var start = RouteStart(agent);
-            why = InTurns(agent) ? WalkToWorkInTurn(agent, job, points, start, spots) : WalkToWork(agent, start, spots);
+            var standing = StandingOf(agent);
+            List<int>? costs = null;
+            why = standing.InTurns ? WayToWorkInTurn(agent, job, points, standing.Start, spots, out var path, out costs)
+                : WayToWork(agent, standing.Start, spots, out path);
+            // The game's terms for doors on the way may have come with changes too.
+            var changed = NotWorking(agent);
+            if (changed.IsNone) changed = SomethingMissing(agent, job, def);
+            why = changed.IsNone ? After(agent, standing, why) : changed;
             if (!why.IsNone) return why;
-            why = SomethingMissing(agent, job, def); // removed by the game's terms for a door on the way
-            if (!why.IsNone)
-            {
-                StopWalking(agent);
-                return why;
-            }
+            if (standing.InTurns) FollowTurn(agent, path!, costs!);
+            else Follow(agent, path!);
         }
 
+        _movers?.Forget(agent);
         var before = TakeWork(agent, Reason.Replaced);
         agent.Work = job;
         agent.WorkTimer = 0;
@@ -151,9 +154,9 @@ public sealed partial class Simulation
         return OrderResult.Ok;
     }
 
-    private Reason WalkToWork(Agent agent, Int3 start, List<Int3> spots)
+    private Reason WayToWork(Agent agent, Int3 start, List<Int3> spots, out List<Int3>? best)
     {
-        List<Int3>? best = null;
+        best = null;
         foreach (var spot in spots)
         {
             // The cell the agent is already in will do even if snow has slid into it since.
@@ -161,13 +164,13 @@ public sealed partial class Simulation
             var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
             if (path != null && (best == null || path.Count < best.Count)) best = path;
         }
-        if (best == null) return Reason.Unreachable;
-        Follow(agent, best);
-        return Reason.None;
+        return best == null ? Reason.Unreachable : Reason.None;
     }
 
-    private Reason WalkToWorkInTurn(Agent agent, WorkOrder job, int points, Int3 start, List<Int3> spots)
+    private Reason WayToWorkInTurn(Agent agent, WorkOrder job, int points, Int3 start, List<Int3> spots, out List<Int3>? path, out List<int>? costs)
     {
+        path = null;
+        costs = null;
         // One search from the agent, no further than its points reach, covers every spot.
         var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
         Int3? cheapest = null;
@@ -190,12 +193,12 @@ public sealed partial class Simulation
         if (chosen == start)
         {
             if (agent.ActionPoints < points) return Reason.NotEnoughPoints;
-            FollowTurn(agent, new List<Int3> { start }, new List<int> { 0 });
+            (path, costs) = (new List<Int3> { start }, new List<int> { 0 });
             return Reason.None;
         }
         if (PlanTurn(agent, start, chosen, agent.ActionPoints, out var why) is not { } plan) return why;
         job.Short = plan.Path[^1] != chosen;
-        FollowTurn(agent, plan.Path, plan.Costs);
+        (path, costs) = plan;
         return Reason.None;
     }
 
@@ -320,7 +323,14 @@ public sealed partial class Simulation
             var spots = new List<Int3>(12);
             SpotsFor(agent, job, def, spots);
             if (Over()) return;
-            var why = InTurns(agent) ? Reason.NotEnoughPoints : WalkToWork(agent, agent.Cell, spots);
+            var why = Reason.NotEnoughPoints;
+            if (!InTurns(agent))
+            {
+                var standing = StandingOf(agent);
+                why = After(agent, standing, WayToWork(agent, agent.Cell, spots, out var path));
+                if (Over()) return;
+                if (why.IsNone) Follow(agent, path!);
+            }
             if (!why.IsNone) FailWork(agent, why);
             if (!why.IsNone || agent.Path != null) return;
         }

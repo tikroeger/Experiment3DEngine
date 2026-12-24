@@ -20,7 +20,7 @@ public sealed partial class Simulation
 
     private StructureSim CreateStructure()
     {
-        var structure = new StructureSim(World) { CellOccupied = BodyIn };
+        var structure = new StructureSim(World) { CellOccupied = BodyIn, CellSwept = c => _movers?.Sweeps(c) == true };
         structure.BlastSpread = centre =>
         {
             _hazards?.Blast(structure, centre);

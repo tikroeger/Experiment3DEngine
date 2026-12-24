@@ -348,7 +348,7 @@ public partial class HeistHud : Control
 
             string doing = who.Agent.InteractVerb switch
             {
-                HeistVerbs.Pick when !who.Agent.Moving => "picking the lock ...",
+                _ when Game.IsPicking(who) => "picking the lock ...",
                 HeistVerbs.Wire when !who.Agent.Moving => "at the fuses ...",
                 _ => who.Sneaking ? "sneaking" : who.Agent.Moving ? "walking" : "waiting",
             };

@@ -26,12 +26,12 @@ public sealed class Agent
     public required string Name { get => _name; init => _name = value; }
     internal string _name = "";
 
-    /// <summary>Walking speed on clear ground, metres per second.</summary>
+    /// <summary>Walking speed on clear ground, metres per second; 0 stands still.</summary>
     public float Speed
     {
         get => _speed;
-        // What is not a number would make a save that does not load.
-        set => _speed = float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Speed must be a finite number");
+        // What is not a number would make a save that does not load, and so would walking backwards away from the path.
+        set => _speed = float.IsFinite(value) && value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Speed must be a finite number, 0 or more");
     }
     private float _speed = 3.2f;
 
@@ -61,6 +61,14 @@ public sealed class Agent
     public bool Waiting => Held > 0;
     /// <summary>For how many ticks it has been waiting so. While more than 0 it stands in the middle of <see cref="Cell"/>, and the step to the next cell of its path has not begun.</summary>
     internal int Held;
+    /// <summary>
+    /// Set while the game is asked whether the agent may go through a door that is still shut, if it
+    /// stands in the middle of <see cref="Cell"/>: as with <see cref="Held"/> the step has not
+    /// begun. An order given then starts from this cell and not from behind the door. Not saved.
+    /// </summary>
+    internal bool AtDoor;
+    /// <summary>Is it about to go from one cell to another, whoever told it to?</summary>
+    internal bool SetsOut(Int3 from, Int3 to) => Present && Cell == from && Path is { } path && path[Next] == to;
 
     /// <summary>How much one scoop of the shovel moves, in 1/255 of a cell.</summary>
     public int ShovelSize { get; set; } = 90;
@@ -223,6 +231,7 @@ public sealed partial class Simulation
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
+            _endedJobs.Clear();
             _owed = null;
             // If the file holds agents, its block replaces those here once everybody has been told.
             if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
@@ -232,6 +241,7 @@ public sealed partial class Simulation
         WatchRolling();
         WatchTraps();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
+        AttachEndedJobs();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -382,6 +392,8 @@ public sealed partial class Simulation
         agent.Walk(null);
         agent.Held = 0;
         agent.Goal = null;
+        _movers?.Forget(agent);
+        _falling?.Forget(agent);
         Place(agent, cell);
         FailWork(agent, Reason.Cancelled);
     }
@@ -411,22 +423,32 @@ public sealed partial class Simulation
     {
         before = null;
         if (!agent.Present) return Reason.AgentAway;
+        if (_falling?.IsFalling(agent) == true) return Reason.Falling;
         if (InTurns(agent)) return OrderMoveTurn(agent, goal, out before);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
-        if (path == null) return Reason.Unreachable;
-        Follow(agent, path);
+        // Where there are lifts to ride, the way may lead through them (Sim/Movers/MoverSim.Trips.cs).
+        if (_movers?.Order(agent, goal, maxExpanded) is { } ordered)
+        {
+            if (ordered) before = TakeWork(agent, Reason.Replaced);
+            return ordered;
+        }
+        var standing = StandingOf(agent);
+        var path = Nav.FindPath(World, standing.Start, goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
+        var why = After(agent, standing, path == null ? Reason.Unreachable : Reason.None);
+        if (!why.IsNone) return why;
+        _movers?.Forget(agent);
+        Follow(agent, path!);
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
 
     /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
-    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting ? agent.Path[agent.Next] : agent.Cell;
+    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting && !agent.AtDoor ? agent.Path[agent.Next] : agent.Cell;
 
     private static void Follow(Agent agent, List<Int3> path)
     {
         agent.Goal = path[^1];
         // One that is waiting stands in a cell. It goes on counting, or an order repeated often would keep it there.
-        bool inStep = agent.Path != null && !agent.Waiting;
+        bool inStep = agent.Path != null && !agent.Waiting && !agent.AtDoor;
         if (path.Count < 2) agent.Held = 0;
         if (inStep) agent.Walk(path, 0);
         else if (path.Count > 1) agent.Walk(path, 1);
@@ -465,10 +487,10 @@ public sealed partial class Simulation
 
         if (chosen is { } kept)
         {
-            int r = Math.Abs(kept.X - from.X) + Math.Abs(kept.Z - from.Z);
+            long r = Math.Abs((long)kept.X - from.X) + Math.Abs((long)kept.Z - from.Z); // (it may come from a damaged file)
             foreach (var (sx, sz) in stackalloc[] { (dz, dx), (-dz, -dx), (dx, dz) })
                 if (r >= 1 && r <= reach && kept.X == from.X + sx * r && kept.Z == from.Z + sz * r
-                    && Landing(from, sx, sz, r) is { } column && In(column) is { } still)
+                    && Landing(from, sx, sz, (int)r) is { } column && In(column) is { } still)
                     return still;
         }
 
@@ -661,6 +683,7 @@ public sealed partial class Simulation
 
     private void StopWalking(Agent agent)
     {
+        _movers?.Forget(agent);
         EndWait(agent);
         if (agent.Path == null) return;
         if (InTurns(agent))
@@ -788,23 +811,50 @@ public sealed partial class Simulation
         return (int)(_random % (ulong)bound);
     }
 
+    /// <summary>How often in a row an agent may be about to do something in one tick without getting anywhere.</summary>
+    private const int MostIdle = 12;
+    /// <summary>How often its route may change in one tick.</summary>
+    private const int MostRoutes = 64;
+
     private void StepAgent(Agent agent)
     {
         double budget = TickSeconds; // time left to spend this tick
+        // The game's terms for a door and handlers may send the agent elsewhere each time they are
+        // called, and no time passes with that. A walk does not get near these limits by itself.
+        int idle = 0, routes = 0;
+        var last = agent.Path;
         while (agent.Path != null && budget > 1e-9)
         {
+            if (agent.Path != last) routes++;
+            last = agent.Path;
+            if (++idle > MostIdle || routes > MostRoutes)
+            {
+                // It cannot be told where to go: it stops here, and its job, if it has one, ends.
+                TurnBack(agent);
+                FailWork(agent, Reason.Cancelled);
+                return;
+            }
             var target = agent.Path[agent.Next];
             if (agent.Waiting)
             {
                 if (AllySpacing && HoldsBack(agent, target)) return;
                 agent.Held = 0;
                 // What was open when it arrived here may have been closed while it stood.
-                if (!Nav.CanStep(World, agent.Cell, target, wadeBonus: agent.WadeBonus, mover: agent))
+                bool replanned = false;
+                var from = agent.Cell;
+                agent.AtDoor = true;
+                try
                 {
-                    Replan(agent);
-                    continue;
+                    bool free = Nav.CanStep(World, from, target, wadeBonus: agent.WadeBonus, mover: agent);
+                    if (!agent.SetsOut(from, target)) continue; // sent elsewhere by the game's terms for a door
+                    if (!free)
+                    {
+                        Replan(agent);
+                        replanned = true;
+                    }
                 }
-                if (agent.Path is not { } still || still[agent.Next] != target) continue; // sent elsewhere by the game's terms for a door
+                finally { agent.AtDoor = false; }
+                if (replanned) continue;
             }
             else if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
@@ -812,10 +862,16 @@ public sealed partial class Simulation
             {
                 var path = agent.Path;
                 int next = agent.Next, loads = World.LoadCount;
-                bool open = World.Entities.OpenForPassage(agent, agent.Cell, target);
+                var from = agent.Cell;
+                bool open;
+                agent.AtDoor = InMiddleOfCell(agent);
+                try { open = World.Entities.OpenForPassage(agent, from, target); }
+                finally { agent.AtDoor = false; }
                 if (World.LoadCount != loads) return;
-                // A handler of the door's events may have sent the agent elsewhere: start over from what holds now.
-                if (!ReferenceEquals(agent.Path, path) || agent.Next != next) continue;
+                // A handler of the door's events or the game's terms may have sent the agent elsewhere:
+                // start over from what holds now. If it is to go through this door all the same, a no still counts.
+                bool changed = !ReferenceEquals(agent.Path, path) || agent.Next != next;
+                if (changed && (open || !agent.SetsOut(from, target))) continue;
                 if (!open)
                 {
                     TurnBack(agent);
@@ -838,6 +894,7 @@ public sealed partial class Simulation
             }
 
             budget -= dist / speed;
+            if (dist > 0) idle = 0;
             agent.X = tx; agent.Y = ty; agent.Z = tz;
             agent.Cell = target;
             Advance(agent);
@@ -861,9 +918,12 @@ public sealed partial class Simulation
             return;
         }
 
+        var (here, step) = (path[agent.Next], path[agent.Next + 1]);
         // (Or it has just learnt of a trap on its way.)
-        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent);
-        if (agent.Path != path) return; // sent elsewhere by the game's terms for a door
+        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
+        // next step is the same all the same, the answer is about that.
+        if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;
         if (open)
         {
             agent.Next++;
@@ -878,8 +938,10 @@ public sealed partial class Simulation
     /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
     private void Replan(Agent agent)
     {
+        var standing = StandingOf(agent);
         var path = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
-        if (path is { Count: > 1 }) agent.Walk(path, 1);
+        if (agent.Path != standing.Path) return; // the game's terms for a door have other plans for it
+        if (path is { Count: > 1 } && StandingOf(agent) == standing) agent.Walk(path, 1);
         else agent.Walk(null);
     }
 }

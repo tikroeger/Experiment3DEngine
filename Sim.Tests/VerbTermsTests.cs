@@ -676,9 +676,7 @@ public class VerbTermsTests
         Trap(sim, "", 0, () => { });
         sim.Entities.Changed += _ => { };
         Run(sim, 200);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Run(sim, 600);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.Of(() => Run(sim, 600)));
     }
 
     [Fact]
@@ -720,5 +718,45 @@ public class VerbTermsTests
             if (shown.Possible) done++; else refused++;
         }
         Assert.True(refused > 50 && done > 50, $"{refused} {done}");
+    }
+
+    // ---- verbs that are not even offered ----
+
+    [Fact]
+    public void AVerbCanBeHiddenFromAnAgentAndIsRefusedToItThen()
+    {
+        var sim = NewSim(Floor());
+        Agent layman = sim.Spawn("layman", new(5, 1, 5)), priest = sim.Spawn("priest", new(4, 1, 6));
+        priest.Initiative = 1;
+        var altar = sim.Entities.Spawn("altar", new(5, 1, 6))!;
+        var noPriest = new Reason("no priest");
+        sim.Verbs.SetTerms("pray", new VerbTerms { Refusal = (_, use) => use.Agent.Initiative == 0 ? noPriest.Saying("only a priest may").Hiding() : Reason.None });
+        sim.Verbs.SetTerms("inspect", new VerbTerms { Refusal = (_, _) => noPriest });
+        string[] Offered(Agent agent) => sim.ActionsOn(agent, altar).Select(a => a.Verb).ToArray();
+        Assert.Equal(new[] { "inspect", VerbNames.Use }, Offered(layman)); // refused only: shown
+        Assert.Equal(new[] { "pray", "inspect", VerbNames.Use }, Offered(priest));
+        layman.CanWork = false; // nor for another reason
+        Assert.Equal(new[] { "inspect", VerbNames.Use }, Offered(layman));
+        layman.CanWork = true;
+
+        var about = sim.ActionOn(layman, altar, "pray");
+        Assert.False(about.Possible);
+        Assert.True(about.Refusal.Hidden);
+        var order = sim.OrderInteract(layman, altar, "pray");
+        Assert.Equal(noPriest, order.Why);
+        Assert.Equal("only a priest may", order.Why.Text);
+        Assert.Equal(InteractResult.Refused, sim.Interact(layman, altar, "pray", null, out var why));
+        Assert.Equal(noPriest, why);
+
+        // Also one that is hidden only when the work is under way.
+        Reason told = default;
+        sim.WorkFailed += (_, _, reason) => told = reason;
+        Assert.True(sim.OrderInteract(priest, altar, "pray"));
+        Run(sim, 5);
+        priest.Initiative = 0;
+        Run(sim, 100);
+        Assert.Equal(noPriest, told);
+
+        Assert.False(Reason.None.Hiding().IsNone); // hidden is always refused
     }
 }
