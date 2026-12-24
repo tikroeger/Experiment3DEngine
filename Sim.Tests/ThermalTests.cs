@@ -354,20 +354,26 @@ public class ThermalTests
 
         for (int i = 0; i < 400; i++) { sim.Materials.Step(); sim.Air.Step(); } // let it reach a steady state
 
-        const int Steps = 500;
+        // Timed in batches, and the quietest batch counts: other tests run at the same time
+        // and would otherwise make this a measure of how busy the machine is.
+        const int Batches = 10, Steps = 50;
         int thermalCells = 0, gasCells = 0;
-        var clock = new Stopwatch();
-        for (int i = 0; i < Steps; i++)
+        double ms = double.MaxValue;
+        for (int batch = 0; batch < Batches; batch++)
         {
-            thermalCells += sim.Air.Thermal.ActiveCount;
-            gasCells += sim.Air.Gas.ActiveCount;
-            clock.Start();
-            sim.Air.Step();
-            clock.Stop();
-            sim.Materials.Step();
+            var clock = new Stopwatch();
+            for (int i = 0; i < Steps; i++)
+            {
+                thermalCells += sim.Air.Thermal.ActiveCount;
+                gasCells += sim.Air.Gas.ActiveCount;
+                clock.Start();
+                sim.Air.Step();
+                clock.Stop();
+                sim.Materials.Step();
+            }
+            ms = Math.Min(ms, clock.Elapsed.TotalMilliseconds / Steps);
         }
-        double ms = clock.Elapsed.TotalMilliseconds / Steps;
-        _output.WriteLine($"atmosphere step: {ms:F4} ms on average; {thermalCells / Steps} thermal and {gasCells / Steps} gas cells active");
+        _output.WriteLine($"atmosphere step: {ms:F4} ms on average in the quietest batch; {thermalCells / (Batches * Steps)} thermal and {gasCells / (Batches * Steps)} gas cells active");
         Assert.True(thermalCells > 0 && gasCells > 0);
 #if DEBUG
         const double Limit = 10.0; // unoptimised build; the real budget is checked in Release

@@ -29,6 +29,14 @@ public enum MaterialKind : byte
 /// </param>
 public sealed record PhaseChange(int Point, string Into, int Units = 1, int Yield = 1, int Rate = 2);
 
+/// <summary>
+/// A granular material taking up a liquid that lies on top of it, the way cold snow freezes
+/// rain and meltwater into itself: <see cref="Units"/> of the liquid become
+/// <see cref="Yield"/> of the granular material, while the granular cell is colder than
+/// <see cref="BelowC"/> °C. Warmer than that, the liquid stays liquid and runs off over it.
+/// </summary>
+public sealed record Soak(string Liquid, int Units = 1, int Yield = 1, int BelowC = 0);
+
 public sealed record MaterialDef(
     string Name,
     MaterialKind Kind,
@@ -64,6 +72,14 @@ public sealed record MaterialDef(
     public PhaseChange? Boil { get; init; }
     /// <summary>Gas: which fill it turns into below a temperature (steam to water).</summary>
     public PhaseChange? Condense { get; init; }
+    /// <summary>
+    /// Fill: what the surface of it turns into under the open sky above a temperature, applied
+    /// by the weather only (puddles drying up). <see cref="PhaseChange.Into"/> may name a gas,
+    /// or be empty to let it vanish. Off by default.
+    /// </summary>
+    public PhaseChange? Evaporate { get; init; }
+    /// <summary>Granular: a liquid it takes up when cold (snow freezing water into itself).</summary>
+    public Soak? Soak { get; init; }
 
     /// <summary>
     /// Gas: tendency to rise (positive) or sink (negative), -120…120. At rest each level holds
@@ -72,6 +88,11 @@ public sealed record MaterialDef(
     public sbyte Buoyancy { get; init; }
     /// <summary>Gas: share (in 1/256) lost per material step in a cell open to the sky.</summary>
     public byte Dissipation { get; init; } = 16;
+    /// <summary>
+    /// Gas: share (in 1/256) lost per material step everywhere, indoors too, so that smoke
+    /// clears from a closed room. 0 (the default) keeps gas indoors for good.
+    /// </summary>
+    public byte Decay { get; init; }
 }
 
 /// <summary>Material registry. Id 0 is always "air" (nothing).</summary>
@@ -111,10 +132,11 @@ public sealed class MaterialTable
         t.Add(new("wood", MaterialKind.Solid, 0.62f, 0.44f, 0.27f) { Conductivity = 1 });
         t.Add(new("brick", MaterialKind.Solid, 0.66f, 0.33f, 0.27f) { Conductivity = 2 });
         t.Add(new("roof", MaterialKind.Solid, 0.30f, 0.32f, 0.40f) { Conductivity = 1 });
-        // 4 units of snow melt into 1 unit of water.
+        // 4 units of snow melt into 1 unit of water; water on cold snow freezes back at the same ratio.
         t.Add(new("snow", MaterialKind.Granular, 0.96f, 0.97f, 1.00f, Repose: 170)
         {
             WadeLimit = 100, Shallow = (0.58f, 0.70f, 0.90f), Melt = new(0, "water", Units: 4, Yield: 1, Rate: 2),
+            Soak = new("water", Units: 1, Yield: 4, BelowC: 0),
         });
         t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f) });
         // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.

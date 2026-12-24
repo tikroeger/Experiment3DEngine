@@ -119,6 +119,34 @@ internal sealed class ActiveFront
         return _current;
     }
 
+    /// <summary>The queued cells in a fixed order, for saving.</summary>
+    public long[] Snapshot()
+    {
+        var keys = _pending.ToArray();
+        Array.Sort(keys);
+        return keys;
+    }
+
+    /// <summary>Replaces the queue with a saved one.</summary>
+    public void Restore(long[] keys)
+    {
+        Reset();
+        foreach (long key in keys) Activate(CellKey.Unpack(key));
+    }
+
+    public static void Write(BinaryWriter w, long[] keys)
+    {
+        w.Write(keys.Length);
+        foreach (long key in keys) w.Write(key);
+    }
+
+    public static long[] Read(BinaryReader r)
+    {
+        var keys = new long[r.ReadInt32()];
+        for (int i = 0; i < keys.Length; i++) keys[i] = r.ReadInt64();
+        return keys;
+    }
+
     /// <summary>Empties the queue, e.g. after the world was replaced.</summary>
     public void Reset()
     {
