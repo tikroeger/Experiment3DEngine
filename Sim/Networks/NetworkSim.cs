@@ -717,7 +717,8 @@ public sealed partial class NetworkSim
     {
         if (_crushable == 0) return;
         if (!_world!.IsFullSolid(cell)) return;
-        for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
+        int loads = _world.LoadCount;
+        for (ushort kind = 0; kind < Catalog.Kinds.Count && _world.LoadCount == loads; kind++)
             if (!Catalog.Kinds[kind].Embedded && _byCell.ContainsKey((cell, kind)))
                 Remove(cell, kind, destroyed: true);
     }

@@ -186,7 +186,7 @@ public sealed class Acknowledge : Behaviour
 
     public override double Score(NpcBrain brain)
     {
-        if (WhoOf(brain) is not { } who || who == brain.Agent) return 0;
+        if (WhoOf(brain) is not { Present: true } who || who == brain.Agent) return 0;
         long now = brain.Director.Clock;
         if (now < _until) return Priority;
         if (now < _notBefore || !(brain.DistanceTo(who) <= Range)) return 0;

@@ -409,10 +409,16 @@ public class EntityTests
         Assert.Equal(InteractResult.Refused, sim.Interact(a, chest, VerbNames.Close));
         Assert.Equal(6, a.ActionPoints);
 
-        // Out of reach for this turn: refused, nothing spent.
-        Assert.False(sim.OrderInteract(a, far, VerbNames.Open));
-        Assert.Equal(6, a.ActionPoints);
-        Assert.False(a.Moving);
+        // Too far for this turn: as far as the points go, and no further.
+        var why = Reason.None;
+        sim.WorkFailed += (_, _, reason) => why = reason;
+        Assert.True(sim.OrderInteract(a, far, VerbNames.Open));
+        Settle(sim);
+        Assert.InRange(a.ActionPoints, 0, 2); // the next step would be a diagonal one
+        Assert.Null(a.InteractTarget);
+        Assert.False(far.IsOpen);
+        Assert.Equal(Reason.NotEnoughPoints, why);
+        sim.Teleport(a, new(4, 1, 5));
 
         // Too dear: praying costs 3.
         sim.EndTurn();

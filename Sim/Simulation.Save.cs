@@ -8,9 +8,9 @@ namespace Sim;
 // The key sorts after "entities" and blocks are delivered in order of key, so the
 // entities an agent's order refers to are there when the agents are read.
 //
-// Loading keeps the Agent objects a game already holds: agents are matched by id (their
-// position in the list) and take on everything in the file, the name included; missing ones
-// are created and surplus ones dropped. A file that holds no agents (one from before they
+// Loading keeps the Agent objects a game already holds: agents are matched by id and take on
+// everything in the file, the name included; missing ones are created, and those the file does
+// not know are dropped (Agent.Gone). A file that holds no agents (one from before they
 // were saved, or one written by a simulation without any) leaves none: a file says completely
 // what state the world is in. Per-game settings of the simulation itself (weather
 // area, action point prices) are not saved.
@@ -18,7 +18,8 @@ namespace Sim;
 // Loading is in two phases (World.AttachState): ReadAgents reads and checks the whole
 // block and changes nothing; the action it returns puts it in place and cannot fail.
 //
-// Orders and entities: an interaction order names its target and, perhaps, an item to use.
+// Orders and entities: a job is saved by the name of its definition (JobDef), which the game
+// registers again; it may name an entity as its target and another as the item to use.
 // When either is removed from the world the order is cancelled at that moment
 // (CancelOrdersFor), so a save never holds an order for something that is gone, and a
 // loaded game cannot differ from the one that went on. Should a file name an entity that
@@ -26,7 +27,12 @@ namespace Sim;
 public sealed partial class Simulation
 {
     internal const string AgentStateKey = "simulation.agents";
-    private const int AgentStateVersion = 1;
+    /// <summary>
+    /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
+    /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
+    /// what the others do meanwhile, what of a turn or round is still to come, how long one has waited for an ally; jobs by name in place of the two kinds there were.
+    /// </summary>
+    internal const int AgentStateVersion = 2;
 
     /// <summary>
     /// Raised after agents and turn state were replaced by loading a save, also when the save
@@ -34,11 +40,21 @@ public sealed partial class Simulation
     /// </summary>
     public event Action? AgentsRestored;
 
-    /// <summary>Is there anything for the agent block to hold: an agent, a team relation, a turn?</summary>
+    /// <summary>Is there anything for the agent block to hold: an agent (or an id once used by one), a team relation, a turn, a rule for turns?</summary>
     private bool AgentStateUsed =>
-        _agents.Count > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
+        _nextAgentId > 0 || _bystanders != BystanderRule.StandStill || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
 
-    private void SaveAgents(BinaryWriter w)
+    private void SaveAgents(BinaryWriter w) => WriteAgents(w, AgentStateVersion);
+
+    /// <summary>The block as an earlier layout wrote it, for tests of loading old saves. Only for what that layout could say.</summary>
+    internal byte[] AgentBlockInLayout(int version)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) WriteAgents(w, version);
+        return ms.ToArray();
+    }
+
+    private void WriteAgents(BinaryWriter w, int version)
     {
         // Nothing to hold: the block says so in its first byte and ends there. Loading it
         // clears the agents, teams and turns, as loading a file without the block does.
@@ -46,7 +62,20 @@ public sealed partial class Simulation
         if (!AgentStateUsed) return;
         w.Write((byte)Mode);
         w.Write(Round);
-        w.Write(_turnIndex);
+        // Inside a handler of a turn ending: what is still to come of that is told by the same
+        // fields as at any other time, for Step to go on with (PassOn).
+        bool ending = _ending != null && ActiveAgent == _ending;
+        bool over = ending && !_endingUntold;
+        w.Write(over ? _turnIndex + 1 : _turnIndex);
+        if (version >= 2)
+        {
+            w.Write(_vacant || over);
+            w.Write(_turnOpen && !over);
+            w.Write(_queuedEndTurns + (ending && !over ? 1 : 0));
+            w.Write(_settleLeft);
+            w.Write((byte)_bystanders);
+            w.Write(_nextAgentId);
+        }
         w.Write(_order.Count);
         foreach (var a in _order) w.Write(a.Id);
 
@@ -58,6 +87,14 @@ public sealed partial class Simulation
         w.Write(_agents.Count);
         foreach (var a in _agents)
         {
+            if (version >= 2)
+            {
+                w.Write(a.Id);
+                w.Write(a.TakenOut);
+                w.Write(a.TakesTurns);
+                w.Write(a.LastTurnRound);
+                w.Write(a.Held);
+            }
             w.Write(a.Name);
             w.Write(a.Team);
             w.Write(a.FootstepLoudness);
@@ -91,40 +128,144 @@ public sealed partial class Simulation
             w.Write(a.CarryCapacity);
 
             w.Write(a.WorkTimer);
-            switch (a.Work)
+            if (version >= 2) WriteJob(w, a.Work is { Completing: true } ? null : a.Work); // see JobDef.Complete
+            else if (a.Work is { Name: JobNames.Shovel } shovel)
             {
-                case ShovelWork shovel:
-                    w.Write((byte)1);
-                    Write(w, shovel.Target);
-                    break;
-                case InteractWork interact:
-                    w.Write((byte)2);
-                    w.Write(interact.Target.Id);
-                    w.Write(interact.Verb);
-                    w.Write(interact.With?.Id ?? 0);
-                    break;
-                default:
-                    w.Write((byte)0);
-                    break;
+                w.Write((byte)1);
+                Write(w, shovel.Target.Cell);
             }
+            else if (a.Work is { Name: JobNames.Interact } interact)
+            {
+                w.Write((byte)2);
+                w.Write(interact.Target.Entity!.Id);
+                w.Write(interact.Data.AsText);
+                w.Write(interact.With?.Id ?? 0);
+            }
+            else w.Write((byte)0);
         }
+    }
+
+    private static void WriteJob(BinaryWriter w, WorkOrder? job)
+    {
+        w.Write(job != null);
+        if (job == null) return;
+        w.Write(job.Name);
+        w.Write((byte)job.Target.Kind);
+        Write(w, job.Target.Cell);
+        w.Write((byte)job.Target.Axis);
+        w.Write(job.Target.Entity?.Id ?? 0);
+        w.Write(job.With?.Id ?? 0);
+        w.Write((byte)job.Data.Kind);
+        if (job.Data.Kind == EntityValueKind.Text) w.Write(job.Data.AsText);
+        else w.Write(job.Data.AsNumber);
+        w.Write(job.Started);
+        w.Write(job.UnitsDone);
+        w.Write(job.Short);
+        w.Write(job.EffectCell.HasValue);
+        if (job.EffectCell is { } effect) Write(w, effect);
+    }
+
+    /// <summary>A job as read: everything but the entities, which are looked up when it is put in place.</summary>
+    private sealed class SavedJob
+    {
+        public string Name = "";
+        public JobTargetKind Kind;
+        public Int3 Cell;
+        public Axis Axis;
+        public int EntityId, WithId, UnitsDone;
+        public EntityValue Data;
+        public bool Started, Short;
+        public Int3? EffectCell;
+
+        /// <summary>The job itself, or null if an entity it is about is not there: it is dropped whole then, as when the thing is removed in play.</summary>
+        public WorkOrder? Restore(EntityStore entities)
+        {
+            JobTarget target = Cell;
+            if (Kind == JobTargetKind.Face) target = new FaceRef(Cell, Axis);
+            if (Kind == JobTargetKind.Entity)
+            {
+                if (entities.Get(EntityId) is not { } entity) return null;
+                target = entity;
+            }
+            var with = WithId == 0 ? null : entities.Get(WithId);
+            if (WithId != 0 && with == null) return null;
+            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone, Short = Short, EffectCell = EffectCell };
+        }
+    }
+
+    private static SavedJob? ReadJob(BinaryReader r, int version)
+    {
+        if (version < 2)
+            switch (r.ReadByte())
+            {
+                case 0: return null;
+                // Begun or not was not written; taken as not, the start is told (again).
+                case 1: return new SavedJob { Name = JobNames.Shovel, Cell = ReadInt3(r) };
+                case 2: return new SavedJob { Name = JobNames.Interact, Kind = JobTargetKind.Entity, EntityId = r.ReadInt32(), Data = r.ReadString(), WithId = r.ReadInt32() };
+                default: throw Damaged("order of an unknown kind");
+            }
+        if (!ReadFlag(r, "whether there is a job")) return null;
+        var job = new SavedJob { Name = r.ReadString() };
+        byte kind = r.ReadByte();
+        if (job.Name.Length == 0 || kind > (byte)JobTargetKind.Entity) throw Damaged("a job of an unknown kind");
+        job.Kind = (JobTargetKind)kind;
+        job.Cell = ReadInt3(r);
+        byte axis = r.ReadByte();
+        if (axis > (byte)Axis.Z) throw Damaged("the face of a job");
+        job.Axis = (Axis)axis;
+        job.EntityId = r.ReadInt32();
+        job.WithId = r.ReadInt32();
+        job.Data = (EntityValueKind)r.ReadByte() switch
+        {
+            EntityValueKind.None => r.ReadDouble() == 0 ? default : throw Damaged("a job's data"),
+            EntityValueKind.Bool => r.ReadDouble() != 0,
+            EntityValueKind.Number => r.ReadDouble(),
+            EntityValueKind.Text => r.ReadString(),
+            _ => throw Damaged("a job's data"),
+        };
+        job.Started = ReadFlag(r, "whether a job has begun");
+        job.UnitsDone = r.ReadInt32();
+        job.Short = ReadFlag(r, "how far a job's way goes");
+        if (ReadFlag(r, "where a job takes effect")) job.EffectCell = ReadInt3(r);
+        return job;
     }
 
     /// <summary>
     /// An order for an entity ends when the entity (its target, or the item to use on it)
     /// is removed from the world: the agent drops the job and stops after the step it is on.
     /// </summary>
-    private void CancelOrdersFor(Entity removed)
+    private void CancelOrdersFor(Entity removed) => TellFailed(TakeOrdersFor(removed));
+
+    /// <summary>Takes the jobs that name an entity from all agents that have one, without telling anybody yet.</summary>
+    private List<(Agent Agent, WorkOrder Job, Reason Why)> TakeOrdersFor(Entity removed)
     {
-        for (int i = 0; i < _agents.Count; i++)
+        var taken = new List<(Agent, WorkOrder, Reason)>();
+        foreach (var agent in _agents)
         {
-            var agent = _agents[i];
-            if (agent.Work is InteractWork order && (order.Target == removed || order.With == removed)) Stop(agent);
+            if (agent.Work is not { } job || !job.Concerns(removed)) continue;
+            var why = job.Target.Entity == removed ? Reason.TargetGone : Reason.MissingItem;
+            var told = TakeWork(agent, why);
+            StopWalking(agent);
+            if (told != null) taken.Add((agent, told, why));
+        }
+        return taken;
+    }
+
+    private void TellFailed(List<(Agent Agent, WorkOrder Job, Reason Why)> taken)
+    {
+        int loads = World.LoadCount;
+        foreach (var (agent, job, why) in taken)
+        {
+            if (World.LoadCount != loads) return;
+            TellFailed(agent, job, why);
         }
     }
 
     private sealed class SavedAgent
     {
+        public int Id;
+        public bool TakenOut, TakesTurns = true;
+        public int LastTurnRound, Held;
         public string Name = "";
         public int Team;
         public double FootstepLoudness;
@@ -138,10 +279,7 @@ public sealed partial class Simulation
         public bool FreeMove, CanWork;
         public int ShovelSize, ThrowReach, MaxActionPoints, ActionPoints, Initiative, WadeBonus, CarrySlots;
         public double ShovelSeconds, CarryCapacity, WorkTimer;
-        public byte WorkKind;
-        public Int3 ShovelTarget;
-        public int TargetId, WithId;
-        public string Verb = "";
+        public SavedJob? Job;
     }
 
     private static int ReadCount(BinaryReader r, int min = 0)
@@ -161,10 +299,16 @@ public sealed partial class Simulation
         Mode = TimeMode.RealTime;
         Round = 0;
         _turnIndex = 0;
+        _turnOpen = _vacant = false;
+        _settleLeft = 0;
+        (_ending, _endingUntold) = (null, false);
         _order.Clear();
         _session++;
         _queuedEndTurns = 0;
         _agents.Clear();
+        _nextAgentId = 0;
+        _bystanders = BystanderRule.StandStill;
+        foreach (var agent in gone) agent.Gone = true;
         Factions.Restore(new Ai.Factions().Capture());
         foreach (var agent in gone) _npcs?.Remove(agent);
 
@@ -183,6 +327,14 @@ public sealed partial class Simulation
         if (mode > (byte)TimeMode.TurnBased) throw Damaged("time mode");
         int round = r.ReadInt32();
         int turnIndex = r.ReadInt32();
+        bool vacant = version >= 2 && ReadFlag(r, "whose turn it is");
+        // In a file from before this was kept, a turn that is somebody's has begun, and after the last one a round is due.
+        bool open = version >= 2 ? ReadFlag(r, "whether the turn has begun") : true;
+        int queued = version >= 2 ? r.ReadInt32() : 0, settle = version >= 2 ? r.ReadInt32() : 0;
+        if (queued < 0 || settle < 0 || settle > MaxRoundSettleSteps + 1) throw Damaged("what is left of a round");
+        byte bystanders = version >= 2 ? r.ReadByte() : (byte)0;
+        if (bystanders > (byte)BystanderRule.CarryOn) throw Damaged("what bystanders do");
+        int nextId = version >= 2 ? r.ReadInt32() : 0;
         var orderIds = new int[ReadCount(r)];
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
         if (round < 0 || turnIndex < 0 || turnIndex > orderIds.Length) throw Damaged("turn out of range");
@@ -192,7 +344,18 @@ public sealed partial class Simulation
         var saved = new List<SavedAgent>();
         for (int n = ReadCount(r); n > 0; n--)
         {
-            var a = new SavedAgent { Name = r.ReadString() };
+            // Before ids were written they were the positions in the list.
+            var a = new SavedAgent { Id = version >= 2 ? r.ReadInt32() : saved.Count };
+            if (a.Id <= (saved.Count > 0 ? saved[^1].Id : -1)) throw Damaged("agents are not in order of id");
+            if (version >= 2)
+            {
+                a.TakenOut = ReadFlag(r, "taken out");
+                a.TakesTurns = ReadFlag(r, "takes turns");
+                a.LastTurnRound = r.ReadInt32();
+                a.Held = r.ReadInt32();
+                if (a.Held < 0) throw Damaged("how long an agent has waited");
+            }
+            a.Name = r.ReadString();
             a.Team = r.ReadInt32();
             a.FootstepLoudness = r.ReadDouble();
             a.Speed = r.ReadSingle();
@@ -233,27 +396,19 @@ public sealed partial class Simulation
             a.CarryCapacity = r.ReadDouble();
 
             a.WorkTimer = r.ReadDouble();
-            a.WorkKind = r.ReadByte();
-            switch (a.WorkKind)
-            {
-                case 0:
-                    break;
-                case 1:
-                    a.ShovelTarget = ReadInt3(r);
-                    break;
-                case 2:
-                    a.TargetId = r.ReadInt32();
-                    a.Verb = r.ReadString();
-                    a.WithId = r.ReadInt32();
-                    break;
-                default:
-                    throw Damaged("order of an unknown kind");
-            }
+            a.Job = ReadJob(r, version);
             saved.Add(a);
         }
-        var seen = new HashSet<int>();
-        foreach (int id in orderIds)
-            if (id < 0 || id >= saved.Count || !seen.Add(id)) throw Damaged("turn order names an agent that is not there");
+        // See EndTurn: one for each agent in the order, or that will be in that of the first round.
+        int most = mode != (byte)TimeMode.TurnBased ? 0 : round == 0 ? saved.Count(a => a.TakesTurns && !a.TakenOut) : orderIds.Length;
+        if (queued > most) throw Damaged("more ended turns than agents");
+        if (settle > 0 && mode != (byte)TimeMode.TurnBased) throw Damaged("a round in real time");
+        if (version < 2) nextId = saved.Count;
+        if (nextId < 0 || (saved.Count > 0 && nextId <= saved[^1].Id)) throw Damaged("the next free id is taken");
+        var ids = new HashSet<int>();
+        foreach (var a in saved) ids.Add(a.Id);
+        foreach (int id in orderIds) // each once, and only those there are
+            if (!ids.Remove(id)) throw Damaged("turn order names an agent that is not there");
 
         return () =>
         {
@@ -261,16 +416,26 @@ public sealed partial class Simulation
             Mode = (TimeMode)mode;
             Round = round;
             _turnIndex = turnIndex;
+            _vacant = vacant;
+            _bystanders = (BystanderRule)bystanders;
+            _turnOpen = version >= 2 ? open : turnIndex < orderIds.Length;
+            _settleLeft = version >= 2 ? settle : turnIndex > 0 && turnIndex == orderIds.Length ? 1 : 0;
+            _nextAgentId = nextId;
             Factions.Restore(factions);
 
-            if (_agents.Count > saved.Count) _agents.RemoveRange(saved.Count, _agents.Count - saved.Count);
-            for (int id = 0; id < saved.Count; id++)
+            // An agent the game already holds stays the same object.
+            var held = new Dictionary<int, Agent>();
+            foreach (var a in _agents) held[a.Id] = a;
+            _agents.Clear();
+            foreach (var from in saved)
             {
-                var from = saved[id];
-                // An agent the game already holds stays the same object.
-                if (id == _agents.Count) _agents.Add(new Agent { Id = id, Name = from.Name });
-                var a = _agents[id];
+                if (!held.Remove(from.Id, out var a)) a = new Agent { Id = from.Id, Name = from.Name };
+                _agents.Add(a);
                 a._name = from.Name;
+                a.TakenOut = from.TakenOut;
+                a.TakesTurns = from.TakesTurns;
+                a.LastTurnRound = from.LastTurnRound;
+                a.Held = from.Held;
                 a.Team = from.Team;
                 a.FootstepLoudness = from.FootstepLoudness;
                 a.Speed = from.Speed;
@@ -278,9 +443,7 @@ public sealed partial class Simulation
                 a.X = from.X; a.Y = from.Y; a.Z = from.Z;
                 a.Facing = from.Facing;
                 a.Goal = from.Goal;
-                a.Path = from.Path;
-                a.Next = from.Next;
-                a.StepCosts = from.StepCosts;
+                a.Walk(from.Path, from.Next, from.StepCosts);
                 a.FreeMove = from.FreeMove;
                 a.ShovelSize = from.ShovelSize;
                 a.ShovelSeconds = from.ShovelSeconds;
@@ -293,26 +456,30 @@ public sealed partial class Simulation
                 a.CarrySlots = from.CarrySlots;
                 a.CarryCapacity = from.CarryCapacity;
                 a.WorkTimer = from.WorkTimer;
-                a.Work = null;
-                if (from.WorkKind == 1) a.Work = new ShovelWork(from.ShovelTarget);
-                else if (from.WorkKind == 2 && World.Entities.Get(from.TargetId) is { } target)
-                {
-                    // An order for something that is not there is dropped whole, as it is when
-                    // the thing is removed in play: never carried out without its item.
-                    var with = from.WithId == 0 ? null : World.Entities.Get(from.WithId);
-                    if (from.WithId == 0 || with != null) a.Work = new InteractWork(target, from.Verb, with);
-                }
+                a.Work = from.Job?.Restore(World.Entities);
             }
 
+            foreach (var gone in held.Values) gone.Gone = true;
+            foreach (var gone in held.Values) _npcs?.AgentDropped(gone);
+
             _order.Clear();
-            foreach (int id in orderIds)
-                if (id >= 0 && id < _agents.Count) _order.Add(_agents[id]);
+            foreach (int id in orderIds) _order.Add(AgentById(id)!);
+            // Not written then: whoever stands before the present turn in the order has had one.
+            if (version < 2)
+                for (int i = 0; i < _order.Count && i <= turnIndex; i++) _order[i].LastTurnRound = round;
             _session++; // whatever was going on in turn-based mode before the load is over
-            _queuedEndTurns = 0;
+            _queuedEndTurns = queued;
+            (_ending, _endingUntold) = (null, false); // a load inside its TurnEnded handler
 
             if (Mode != before) ModeChanged?.Invoke(Mode);
             AgentsRestored?.Invoke();
         };
+    }
+
+    private static bool ReadFlag(BinaryReader r, string what)
+    {
+        byte b = r.ReadByte();
+        return b <= 1 ? b == 1 : throw Damaged(what);
     }
 
     private static void Write(BinaryWriter w, Int3 c)
