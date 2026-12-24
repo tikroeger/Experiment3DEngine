@@ -70,8 +70,7 @@ public sealed partial class NpcBrain
 
         if (agent.ShovelTarget == cell) return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
 
-        var (material, amount) = World.GetFill(cell);
-        if (amount == 0 || World.Materials[material].Kind != MaterialKind.Granular)
+        if (!HoldsLooseFill(cell))
         {
             CancelWork();
             return WorkStatus.Done;
@@ -118,6 +117,13 @@ public sealed partial class NpcBrain
             Director.QueueMove(this);
         }
         return WorkStatus.Pending;
+    }
+
+    /// <summary>Does a cell hold snow, sand or the like — something <see cref="Shovel"/> could move?</summary>
+    public bool HoldsLooseFill(Int3 cell)
+    {
+        var (material, amount) = World.GetFill(cell);
+        return amount != 0 && World.Materials[material].Kind == MaterialKind.Granular;
     }
 
     /// <summary>Carries out the work asked for; called by the director within its path budget.</summary>

@@ -132,6 +132,8 @@ public sealed partial class NpcDirector
     public event Action<Agent, Noise, double>? NoiseHeard;
     /// <summary>An NPC switched behaviour: agent, old, new (either may be null).</summary>
     public event Action<Agent, Behaviour?, Behaviour?>? BehaviourChanged;
+    /// <summary>An NPC turned to somebody who came near (<see cref="Acknowledge"/>): NPC, the other.</summary>
+    public event Action<Agent, Agent>? Acknowledged;
     /// <summary>A patrolling NPC reached a waypoint: agent, index.</summary>
     public event Action<Agent, int>? WaypointReached;
 
@@ -525,5 +527,6 @@ public sealed partial class NpcDirector
     internal void RaiseCaught(Agent npc, Agent target) => Caught?.Invoke(npc, target);
     internal void RaiseHeard(Agent npc, in Noise noise, double loudness) => NoiseHeard?.Invoke(npc, noise, loudness);
     internal void RaiseBehaviourChanged(Agent npc, Behaviour? old, Behaviour? now) => BehaviourChanged?.Invoke(npc, old, now);
+    internal void RaiseAcknowledged(Agent npc, Agent who) => Acknowledged?.Invoke(npc, who);
     internal void RaiseWaypoint(Agent npc, int index) => WaypointReached?.Invoke(npc, index);
 }

@@ -1346,4 +1346,210 @@ public class NpcRound3Tests
         s.Npcs.MaxPathsPerTick = 2;
         Assert.True(s.RunUntil(() => guard.Moving, 1)); // asked again from where it now stands
     }
+
+    // ---- everyday routines ----
+
+    private static readonly Int3[] Path = { new(10, 1, 10), new(11, 1, 10), new(12, 1, 10), new(13, 1, 10) };
+
+    private static (Scene, Agent Worker, NpcBrain Brain) Street(Func<bool>? allowed = null, bool populate = true, bool own = false)
+    {
+        var s = Flat();
+        ushort snow = s.World.Materials.Id("snow");
+        if (populate)
+            foreach (var cell in Path)
+            {
+                s.World.SetFill(cell, snow, 255);
+                s.World.SetFill(cell + Int3.Up, snow, 60);
+            }
+        var kind = s.Npcs.Register(new NpcArchetype
+        {
+            Name = "neighbour",
+            Behaviours = new Behaviour[]
+            {
+                new Idle(),
+                new WorkCells { Cells = own ? Array.Empty<Int3>() : Path, Allowed = allowed == null ? null : _ => allowed() },
+            },
+        });
+        if (!populate) return (s, null!, null!);
+        var worker = s.Guard("worker", new(5, 1, 10), kind, own ? new NpcParameters { Cells = Path } : null);
+        worker.ShovelSize = 120;
+        worker.ShovelSeconds = 0.25;
+        return (s, worker, s.Npcs.BrainOf(worker)!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the cells are the NPC's own, the archetype lists none
+    public void WorkCellsClearsEveryCellNearestFirstAndThenRests(bool own)
+    {
+        var (s, worker, brain) = Street(own: own);
+        var order = new List<Int3>();
+        s.Run(90, () =>
+        {
+            if (brain.Behaviour<WorkCells>()!.Target is { } t && (order.Count == 0 || order[^1] != new Int3(t.X, 1, t.Z))) order.Add(new Int3(t.X, 1, t.Z));
+        });
+        foreach (var cell in Path) Assert.True(Nav.IsStandable(s.World, cell), $"{cell} is not clear");
+        Assert.Equal(Path[0], order[0]);
+        Assert.Equal(Path, order.Distinct());
+        Assert.IsType<Idle>(brain.Current);
+        Assert.Null(worker.ShovelTarget);
+        Assert.Null(brain.WorkTarget);
+    }
+
+    [Fact]
+    public void WorkCellsWorksOnlyWhileAllowedAndPutsTheShovelDownAtOnce()
+    {
+        bool allowed = false;
+        var (s, worker, brain) = Street(() => allowed);
+        s.Run(2);
+        Assert.IsType<Idle>(brain.Current);
+        Assert.Equal(new Int3(5, 1, 10), worker.Cell);
+        allowed = true;
+        Assert.True(s.RunUntil(() => worker.Shovelling, 10));
+        allowed = false;
+        s.Run(0.2);
+        Assert.Null(worker.ShovelTarget);
+        Assert.IsType<Idle>(brain.Current);
+        Assert.False(Nav.IsStandable(s.World, Path[^1]));
+    }
+
+    [Fact]
+    public void WorkCellsLeavesACellItCannotGetAtAndGoesOnWithTheNext()
+    {
+        var (s, worker, brain) = Street();
+        // The nearest cell is boxed in by walls: no side to shovel it from.
+        ushort brick = s.World.Materials.Id("brick");
+        var shut = new Int3(7, 1, 14);
+        s.World.SetFill(shut, s.World.Materials.Id("snow"), 255);
+        for (int y = 1; y <= 3; y++)
+        {
+            s.World.SetFace(new(7, y, 14), Axis.X, brick); s.World.SetFace(new(8, y, 14), Axis.X, brick);
+            s.World.SetFace(new(7, y, 14), Axis.Z, brick); s.World.SetFace(new(7, y, 15), Axis.Z, brick);
+        }
+        brain.Parameters = new NpcParameters { Cells = new[] { shut }.Concat(Path).ToArray() };
+        s.Run(90);
+        foreach (var cell in Path) Assert.True(Nav.IsStandable(s.World, cell), $"{cell} is not clear");
+        Assert.False(Nav.IsStandable(s.World, shut));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(500)]
+    public void WorkCellsCarriesOnExactlyAfterASave(int before)
+    {
+        var (straight, _, _) = Street();
+        for (int i = 0; i < before; i++) straight.Sim.Step();
+        byte[] save = Saved(straight.World);
+        var (resumed, _, _) = Street(populate: false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+        Assert.Equal(straight.Npcs.Brains[0].Behaviour<WorkCells>()!.Target, resumed.Npcs.Brains[0].Behaviour<WorkCells>()!.Target);
+        for (int i = 0; i < 1500; i++)
+        {
+            straight.Sim.Step();
+            resumed.Sim.Step();
+            Assert.Equal(Where(straight.Sim), Where(resumed.Sim));
+        }
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+    }
+
+    [Fact]
+    public void StayWhileGoesToItsPlaceAndStaysWhileThereIsAReason()
+    {
+        bool storm = false;
+        var s = Flat();
+        var kind = s.Npcs.Register(new NpcArchetype
+        {
+            Name = "stroller",
+            Behaviours = new Behaviour[]
+            {
+                new Patrol(), new StayWhile { Place = new Int3(30, 1, 30), Facing = West, Needed = _ => storm },
+            },
+        });
+        var a = s.Guard("a", new(4, 1, 4), kind, new NpcParameters { Waypoints = Square(4, 4, 6) });
+        var b = s.Guard("b", new(20, 1, 4), kind, new NpcParameters { Waypoints = Square(20, 4, 6), Post = new Int3(34, 1, 12) }); // a shelter of its own
+        var (brainA, brainB) = (s.Npcs.BrainOf(a)!, s.Npcs.BrainOf(b)!);
+        s.Run(3);
+        Assert.IsType<Patrol>(brainA.Current);
+
+        storm = true;
+        Assert.True(s.RunUntil(() => brainA.Behaviour<StayWhile>()!.There && brainB.Behaviour<StayWhile>()!.There, 30));
+        Assert.Equal((new Int3(30, 1, 30), new Int3(34, 1, 12)), (a.Cell, b.Cell));
+        s.Run(5);
+        Assert.Equal((new Int3(30, 1, 30), new Int3(34, 1, 12)), (a.Cell, b.Cell));
+        Assert.Equal(West, a.Facing, 6);
+
+        // Saved while sheltering: it is still sheltering after the load, and leaves when the storm is over.
+        byte[] save = Saved(s.World);
+        WorldSerializer.LoadInto(s.World, new MemoryStream(save));
+        Assert.Equal(save, Saved(s.World));
+        brainA = s.Npcs.BrainOf(a)!;
+        Assert.True(brainA.Behaviour<StayWhile>()!.There);
+        Assert.IsType<StayWhile>(brainA.Current);
+
+        storm = false;
+        Assert.True(s.RunUntil(() => brainA.Current is Patrol && a.Moving, 2));
+        Assert.False(brainA.Behaviour<StayWhile>()!.There);
+    }
+
+    [Fact]
+    public void AcknowledgeTurnsToSomebodyWhoComesNearOnceInAWhile()
+    {
+        var s = Flat();
+        WallX(s.World, 20, 0, 39);
+        var hero = s.Sim.Spawn("hero", new(30, 1, 10));
+        int said = 0;
+        bool inTheMood = true;
+        var kind = s.Npcs.Register(new NpcArchetype
+        {
+            Name = "neighbour",
+            Behaviours = new Behaviour[]
+            {
+                new Patrol(),
+                new Acknowledge { Who = hero, Range = 5, Seconds = 2, CooldownSeconds = 10, When = (_, _) => inTheMood, OnAcknowledge = (_, _) => said++ },
+            },
+        });
+        var npc = s.Sim.Spawn("npc", new(10, 1, 10));
+        npc.Team = s.Sim.Factions.Define("street");
+        var brain = s.Npcs.Add(npc, kind, new NpcParameters { Waypoints = new[] { new Waypoint(new(10, 1, 10)), new Waypoint(new(10, 1, 16)) } });
+        var events = new List<string>();
+        s.Npcs.Acknowledged += (a, who) => events.Add($"{a.Name} to {who.Name}");
+
+        s.Run(3);
+        Assert.Equal(0, said); // far away
+
+        s.Sim.Teleport(hero, new(22, 1, 12));
+        s.Run(1);
+        Assert.Equal(0, said); // near enough, but behind the wall
+
+        s.Sim.Teleport(hero, new(13, 1, 13));
+        Assert.True(s.RunUntil(() => brain.Current is Acknowledge, 1));
+        Assert.Equal(1, said);
+        Assert.Equal(new[] { "npc to hero" }, events);
+        s.Run(1);
+        Assert.False(npc.Moving);
+        Assert.Equal(Math.Atan2(hero.X - npc.X, hero.Z - npc.Z), npc.Facing, 6);
+
+        // Saved in the middle of it: the moment and the pause after it are in the save.
+        byte[] save = Saved(s.World);
+        WorldSerializer.LoadInto(s.World, new MemoryStream(save));
+        Assert.Equal(save, Saved(s.World));
+        brain = s.Npcs.BrainOf(npc)!;
+        Assert.IsType<Acknowledge>(brain.Current);
+
+        Assert.True(s.RunUntil(() => brain.Current is Patrol, 2));
+        s.Run(6);
+        Assert.Equal(1, said); // the hero is still standing there; once was enough for now
+        inTheMood = false;
+        s.Run(6);
+        Assert.Equal(1, said); // the pause is over, but the game says no
+        inTheMood = true;
+        Assert.True(s.RunUntil(() => said == 2, 1));
+
+        // The same archetype, greeting whoever each NPC is given.
+        var other = s.Sim.Spawn("other", new(30, 1, 30));
+        var second = s.Sim.Spawn("second", new(32, 1, 30));
+        second.Team = npc.Team;
+        s.Npcs.Add(second, kind, new NpcParameters { Subject = other });
+        Assert.True(s.RunUntil(() => events.Contains("second to other"), 1));
+    }
 }
