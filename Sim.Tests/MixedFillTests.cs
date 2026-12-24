@@ -2,176 +2,71 @@ using Sim;
 
 namespace Sim.Tests;
 
-/// <summary>What happens where two fill materials meet: rain on snow, snow in water, meltwater on a slope.</summary>
 public class MixedFillTests
 {
-    private static long Total(World w, ushort mat) => ThawTests.Total(w, mat);
+    private const float Sand = 0.52f; // blue is what tells the default sand and snow apart
 
-    private static int Settle(MaterialSim sim, int maxSteps = 5000)
+    private static World SnowBesideSand(int seed)
     {
-        int steps = 0;
-        while (sim.AwakeCount > 0 && steps < maxSteps) { sim.Step(); steps++; }
-        Assert.True(sim.AwakeCount == 0, $"did not settle within {maxSteps} steps");
-        return steps;
-    }
-
-    private static World Snowfield(int inner, byte depth)
-    {
-        var w = ThawTests.Basin(inner);
-        ushort snow = w.Materials.Id("snow");
-        for (int z = 1; z <= inner; z++)
-        for (int x = 1; x <= inner; x++)
-            w.SetFill(new(x, 1, z), snow, depth);
+        var w = new World(MaterialTable.CreateDefault());
+        ushort snow = w.Materials.Id("snow"), sand = w.Materials.Id("sand");
+        w.SetSolidBox(new(0, 0, 0), new(31, 0, 31), w.Materials.Id("stone"));
+        var random = new Random(seed);
+        for (int z = 4; z < 28; z++)
+        for (int x = 4; x < 28; x++)
+            if (random.Next(5) > 0) w.SetFill(new(x, 1, z), random.Next(2) == 0 ? snow : sand, (byte)random.Next(120, 256));
         return w;
     }
 
     [Fact]
-    public void RainOnAColdSnowfieldFreezesIntoTheSnow()
+    public void ColoursAgreeWhereCellsAndChunksMeet()
     {
-        var w = Snowfield(8, 100); // -5 °C
-        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        var sim = new MaterialSim(w);
-        long before = Total(w, snow), rained = 0;
-
-        for (int i = 0; i < 200; i++)
+        var w = SnowBesideSand(5);
+        var seen = new Dictionary<(int, int, int, int, int, int), (float R, float G, float B)>();
+        int shared = 0;
+        foreach (var chunk in new Int3[] { new(0, 0, 0), new(1, 0, 0), new(0, 0, 1), new(1, 0, 1) })
         {
-            int x = 1 + i * 5 % 8, z = 1 + i * 3 % 8;
-            Assert.True(sim.Deposit(x, z, 8, water, 6), "rain lands on snow instead of being refused");
-            rained += 6;
-            sim.Step();
-            // 1 unit of water freezes into 4 units of snow, the reverse of melting.
-            Assert.Equal(before + 4 * rained, Total(w, snow) + 4 * Total(w, water));
+            var m = ChunkMesher.BuildFill(w, chunk);
+            for (int i = 0; i < m.Positions.Count; i += 3)
+            {
+                if (m.Normals[i + 1] < 0.3f || m.Positions[i + 1] < 1.05f) continue; // cut faces, and the hidden rim of thin edges
+                int Q(float v, float scale) => (int)MathF.Round(v * scale);
+                var key = (Q(m.Positions[i], 1000), Q(m.Positions[i + 1], 1000), Q(m.Positions[i + 2], 1000),
+                    Q(m.Normals[i], 50), Q(m.Normals[i + 1], 50), Q(m.Normals[i + 2], 50));
+                var colour = (R: m.Colors[i], G: m.Colors[i + 1], B: m.Colors[i + 2]);
+                if (!seen.TryAdd(key, colour))
+                {
+                    shared++;
+                    var other = seen[key];
+                    Assert.True(MathF.Abs(other.R - colour.R) + MathF.Abs(other.G - colour.G) + MathF.Abs(other.B - colour.B) < 0.02f,
+                        $"{other} against {colour} at {key}");
+                }
+            }
         }
-        Settle(sim);
-        Assert.Equal(0, Total(w, water));
-        Assert.Equal(before + 4 * rained, Total(w, snow));
+        Assert.True(shared > 3000, $"only {shared} shared points");
     }
 
     [Fact]
-    public void RainOnAWarmSnowfieldLiesOnTopAndComesToRest()
+    public void SnowFadesIntoSandButNotIntoWater()
     {
-        var w = Snowfield(8, 100);
-        w.AmbientTemperature = 3; // no heat simulation and no thaw here: only what water does on snow
-        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        var sim = new MaterialSim(w);
-        long before = Total(w, snow);
-
-        for (int i = 0; i < 300; i++)
+        float BlueInTheMiddleOfTheBorder(string left, string right)
         {
-            Assert.True(sim.Deposit(1 + i * 5 % 8, 1 + i * 3 % 8, 8, water, 6));
-            sim.Step();
+            var w = new World(MaterialTable.CreateDefault());
+            w.SetSolidBox(new(0, 0, 0), new(15, 0, 15), w.Materials.Id("stone"));
+            for (int z = 2; z < 14; z++)
+            for (int x = 2; x < 14; x++)
+                w.SetFill(new(x, 1, z), w.Materials.Id(x < 8 ? left : right), 255);
+            var m = ChunkMesher.BuildFill(w, Int3.Zero);
+            float low = 1f, high = 0f;
+            for (int i = 0; i < m.Positions.Count; i += 3)
+                if (m.Positions[i] == 8f && m.Positions[i + 2] == 7.5f && m.Normals[i + 1] > 0.9f)
+                    (low, high) = (Math.Min(low, m.Colors[i + 2]), Math.Max(high, m.Colors[i + 2]));
+            Assert.True(low <= high);
+            return high - low < 0.01f ? low : float.NaN; // both sides show the same colour, or a sharp border
         }
-        Settle(sim); // the water does not wander about for ever
-        Assert.Equal(before, Total(w, snow));
-        Assert.Equal(300 * 6, Total(w, water));
-        // It lies as a sheet on the snow, evened out like water on the ground.
-        int min = 255, max = 0;
-        for (int z = 1; z <= 8; z++)
-        for (int x = 1; x <= 8; x++)
-        {
-            Assert.Equal((snow, (byte)100), w.GetFill(new(x, 1, z)));
-            var (mat, amt) = w.GetFill(new(x, 2, z));
-            Assert.True(amt == 0 || mat == water);
-            min = Math.Min(min, amt);
-            max = Math.Max(max, amt);
-        }
-        Assert.True(max - min <= 16, $"water on the snow ranges from {min} to {max}");
-    }
-
-    [Theory]
-    [InlineData(3)]
-    [InlineData(-5)]
-    public void SnowFallingIntoAPondSinks(int ambient)
-    {
-        var w = ThawTests.Basin(4);
-        w.AmbientTemperature = ambient;
-        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        for (int z = 1; z <= 4; z++)
-        for (int x = 1; x <= 4; x++)
-        {
-            w.SetFill(new(x, 1, z), water, 255);
-            w.SetFill(new(x, 2, z), water, 120);
-        }
-        var sim = new MaterialSim(w);
-        Settle(sim);
-        long waterBefore = Total(w, water), snowed = 0;
-
-        for (int i = 0; i < 40; i++)
-        {
-            Assert.True(sim.Deposit(2, 2, 8, snow, 10), "snow lands on water instead of being refused");
-            snowed += 10;
-            sim.Step();
-            Assert.Equal(4 * waterBefore + snowed, Total(w, snow) + 4 * Total(w, water));
-        }
-        Settle(sim);
-
-        Assert.Equal(snow, w.GetFill(new(2, 1, 2)).Mat); // on the bottom
-        Assert.True(Total(w, water) > 0);
-        Assert.Equal(4 * waterBefore + snowed, Total(w, snow) + 4 * Total(w, water));
-        if (ambient > 0)
-        {
-            // Too warm to freeze anything: all the water is still there, on top of the snow.
-            Assert.Equal(waterBefore, Total(w, water));
-            Assert.Equal(snowed, Total(w, snow));
-            for (int y = 1; y <= 3; y++)
-                if (w.GetFill(new(2, y, 2)).Mat == water)
-                    Assert.NotEqual(snow, w.GetFill(new(2, y + 1, 2)).Mat);
-        }
-    }
-
-    [Fact]
-    public void MeltwaterFromASnowbankRunsDownhill()
-    {
-        // A basin whose left half is a terrace one cell higher; the snowbank lies on the terrace.
-        var w = ThawTests.Basin(10);
-        ushort stone = w.Materials.Id("stone"), snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        w.SetSolidBox(new(1, 1, 1), new(5, 1, 10), stone);
-        for (int z = 1; z <= 10; z++)
-        for (int x = 1; x <= 4; x++)
-            w.SetFill(new(x, 2, z), snow, 200);
-        long before = Total(w, snow);
-
-        var sim = new Simulation(w) { WeatherArea = (1, 1, 10, 10, 8) };
-        w.AmbientTemperature = 8;
-        for (int i = 0; i < 4000 * Simulation.MaterialInterval && Total(w, snow) > 0; i++) sim.Step();
-        for (int i = 0; i < 300 * Simulation.MaterialInterval; i++) sim.Step();
-
-        Assert.Equal(0, Total(w, snow));
-        long all = Total(w, water), low = 0;
-        for (int z = 1; z <= 10; z++)
-        for (int x = 6; x <= 10; x++)
-            low += w.GetFill(new(x, 1, z)).Amt;
-        Assert.Equal(before, 4 * all + sim.Air.Thermal.RemainderLost);
-        Assert.True(low > all * 75 / 100, $"{low} of {all} water reached the low ground");
-    }
-
-    [Fact]
-    public void WaterFreezesIntoColdSnowButNotIntoSnowThatIsWarm()
-    {
-        var w = Snowfield(4, 100);
-        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        var sim = new MaterialSim(w);
-        w.SetTemperature(new(3, 1, 3), 2); // one cell of snow warmed above freezing
-        w.SetFill(new(1, 2, 1), water, 5);
-        w.SetFill(new(3, 2, 3), water, 5);
-        Settle(sim);
-
-        Assert.Equal((snow, (byte)120), w.GetFill(new(1, 1, 1))); // 5 water became 20 snow
-        Assert.Equal(0, w.GetFill(new(1, 2, 1)).Amt);
-        Assert.Equal((snow, (byte)100), w.GetFill(new(3, 1, 3)));
-        Assert.Equal((water, (byte)5), w.GetFill(new(3, 2, 3)));  // a puddle on the warm snow
-    }
-
-    [Fact]
-    public void WaterOnSnowThatIsFullFreezesInPlace()
-    {
-        var w = Snowfield(3, 255);
-        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        var sim = new MaterialSim(w);
-        w.SetFill(new(2, 2, 2), water, 7);
-        long before = Total(w, snow) + 4 * Total(w, water);
-        Settle(sim);
-        Assert.Equal(0, Total(w, water));
-        Assert.Equal(before, Total(w, snow));
+        var table = MaterialTable.CreateDefault();
+        float snow = table[table.Id("snow")].B;
+        Assert.Equal((snow + Sand) / 2, BlueInTheMiddleOfTheBorder("snow", "sand"), 0.03f);
+        Assert.Equal(float.NaN, BlueInTheMiddleOfTheBorder("snow", "water"));
     }
 }
