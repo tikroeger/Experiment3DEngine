@@ -142,7 +142,7 @@ public class ScenarioReview5Tests
     {
         const string J = """{ "triggers":[{"name":"l","on":{"event":"x"},"do":[{"raise":"x"}]}] }""";
         var a = ScenarioKit.Flat(); a.Scenario.LoadJson(J); byte[]? f = null; a.Scenario.EventRaised += _ => f ??= a.World.CollectState().First(b => b.Key == Scenario.StateKey).Bytes; a.Scenario.Raise("x");
-        // (One allowance at the end of the block: 4 bytes left, 1 depth, 4 origin, 4 time, 4 moments; the high bytes of moments, time and left.)
-        foreach (int at in new[] { 1, 5, 14 }) { var bytes = (byte[])f!.Clone(); bytes[^at] = 0; bytes[^(at + 1)] = 0x7f; var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { }); var c = ScenarioKit.Flat(); c.Scenario.LoadJson(J); Load(c.World, Saved(w)); long n = 0; c.Scenario.EventRaised += _ => n++; c.Step(); Note($"allowance at {at}: {n} events"); Assert.InRange(n, 0, 1100); }
+        // (One allowance at the end of the block: 4 bytes left, 1 depth, 4 origin, 4 time, 4 moments, 4 for what the stages follow; the high bytes of moments, time and left.)
+        foreach (int at in new[] { 5, 9, 18 }) { var bytes = (byte[])f!.Clone(); bytes[^at] = 0; bytes[^(at + 1)] = 0x7f; var w = new World(MaterialTable.CreateDefault()); w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(bytes), (r, _) => () => { }); var c = ScenarioKit.Flat(); c.Scenario.LoadJson(J); Load(c.World, Saved(w)); long n = 0; c.Scenario.EventRaised += _ => n++; c.Step(); Note($"allowance at {at}: {n} events"); Assert.InRange(n, 0, 1100); }
     }
 }

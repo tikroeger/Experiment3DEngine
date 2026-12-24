@@ -153,7 +153,7 @@ public sealed class ScenarioClock
         // What waited since a load may have loaded another file (the jump belonged to the game before), or moved the calendar on itself.
         if (epoch != _s.Epoch) return;
         // (A jump inside what jumps set off, beyond the limit: no time passes.)
-        if (_s.NoTimeLeft(0, target - ClockTicks)) return;
+        if (_s.NoTimeLeft(0, target - ClockTicks, _s.JumpIsFree)) return;
         if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
         int oldDay = Day;
         bool own = _s.Begin();
@@ -202,21 +202,21 @@ public sealed class ScenarioClock
     private long PassAll(long ticks, int epoch)
     {
         long asked = ticks;
+        bool free = _s.BeginWait();
         while (ticks > 0)
         {
             // (A rule set off by passed time that lets time pass, and so on: when its cause has nothing
             // left, it ends here, between two moments: whatever has fired is also told.)
-            if (_s.NoTimeLeft(asked - ticks, asked)) return asked - ticks;
+            if (_s.NoTimeLeft(asked - ticks, asked, free)) return asked - ticks;
             long k = Math.Min(ticks, TicksToNextMoment());
             ticks -= k;
-            _s.MomentPassed();
             bool own = _s.Begin();
             // (Also when a rule lets time pass: what comes due is time's doing, not the rule's.)
             _s.Outside(true);
             try
             {
                 Pass(k);
-                _s.Timers.FireDue();
+                _s.MomentPassed(free, _s.Timers.FireDue());
             }
             finally
             {
@@ -660,9 +660,11 @@ public sealed class TimerSet
         }
     }
 
-    internal void FireDue()
+    /// <summary>Fires what is due; returns how many timers that were.</summary>
+    internal int FireDue()
     {
-        if (_s.Clock.Ticks < NextSim && _s.Clock.ClockTicks < NextClock) return;
+        if (_s.Clock.Ticks < NextSim && _s.Clock.ClockTicks < NextClock) return 0;
+        int fired = 0;
         // Nobody is told from inside this loop (Fired is raised from the queue), so a timer that is
         // started again by whoever hears of it waits for the next look.
         for (int i = 0; i < _timers.Count; i++)
@@ -672,10 +674,12 @@ public sealed class TimerSet
             long now = Now(t);
             if (now < t.Due) continue;
             t.Fired++;
+            fired++;
             Reschedule(t, now);
             _s.Post(new ScenarioEvent(ScenarioEventKind.Timer, t.Name, Value: t.Fired), t);
         }
         Recalculate();
+        return fired;
     }
 
     internal void Tell(ScenarioTimer timer)

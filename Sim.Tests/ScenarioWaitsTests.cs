@@ -184,7 +184,7 @@ public class ScenarioWaitsTests
         a.Scenario.EventRaised += _ => block ??= a.World.CollectState().First(b => b.Key == Scenario.StateKey).Bytes;
         a.Scenario.Raise("x");
         Assert.Equal(4, Scenario.StateVersion);
-        byte[] old = block![..^4]; // one waiting event, one allowance: its moments are the last four bytes
+        byte[] old = block![..^8]; // one waiting event, one allowance: its moments and what the stages follow are the last eight bytes
 
         var w = new World(MaterialTable.CreateDefault());
         w.AttachState(Scenario.StateKey, 3, x => x.Write(old), (_, _) => () => { });
