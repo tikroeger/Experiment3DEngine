@@ -21,6 +21,7 @@ public static class WorldSerializer
 
     public static void Save(World world, Stream output)
     {
+        world.RequireWhole();
         // The state first: an owner may still have to settle something in the world before
         // it can say what its state is, and the cells written below must include that.
         var state = world.CollectState();
@@ -134,6 +135,7 @@ public static class WorldSerializer
             throw new InvalidOperationException("Another file is still being put in place. Load from World.Loaded instead, or after LoadInto has returned.");
         if (world.LookingForWay > 0)
             throw new InvalidOperationException("The terms for a door are being asked while somebody looks for a way. Load after that, or from the terms' other uses.");
+        world.RequireWhole();
         using var gz = new GZipStream(input, CompressionMode.Decompress, leaveOpen: true);
         using var r = new BinaryReader(gz, Encoding.UTF8, leaveOpen: true);
 

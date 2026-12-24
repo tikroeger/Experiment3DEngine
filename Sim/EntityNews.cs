@@ -32,8 +32,8 @@ public readonly record struct EntityChange(EntityChangeKind Kind, Entity Entity,
 public sealed partial class World
 {
     private Agent? _acting;
-    /// <summary>For the engine's own handlers of the older entity events: who is behind the news being told right now.</summary>
-    internal Agent? NewsBy { get; private set; }
+    /// <summary>For the engine's own handlers that take note of a change when it is made (<see cref="EntityStore.Noted"/>): who is making it.</summary>
+    internal Agent? Acting => _acting;
 
     /// <summary>
     /// Makes changes in the name of an agent, or of nobody (null): what entities undergo in
@@ -57,42 +57,5 @@ public sealed partial class World
     internal readonly struct ActingScope(World world, Agent? before) : IDisposable
     {
         public void Dispose() => world._acting = before;
-    }
-
-    /// <summary>What can be told about an entity.</summary>
-    internal enum Event : byte { Added, Moved, State, Removed }
-
-    /// <summary>
-    /// Raises an event about an entity: first those with a name of their own, then
-    /// <see cref="EntityStore.Changed"/>. If a handler loads a file, those after it are not called:
-    /// the entity they would hear about is not there any more. False in that case.
-    /// </summary>
-    internal bool Tell(Event what, Entity e, string? key = null)
-    {
-        var named = Entities.Handlers(what);
-        var all = Entities.ChangeHandlers;
-        if (named == null && all == null) return true;
-
-        var news = new EntityChange((EntityChangeKind)what, e, key, _acting);
-        int loads = LoadCount;
-        var before = NewsBy;
-        using var nobody = As(null);
-        NewsBy = news.By;
-        try
-        {
-            foreach (var handler in Delegate.EnumerateInvocationList(named))
-            {
-                if (handler is Action<Entity, string> state) state(e, key!);
-                else ((Action<Entity>)handler)(e);
-                if (LoadCount != loads) return false;
-            }
-            foreach (var handler in Delegate.EnumerateInvocationList(all))
-            {
-                handler(news);
-                if (LoadCount != loads) return false;
-            }
-            return true;
-        }
-        finally { NewsBy = before; }
     }
 }

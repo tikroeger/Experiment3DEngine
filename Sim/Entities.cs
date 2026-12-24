@@ -176,6 +176,15 @@ public sealed partial class EntityStore : IWorldBlockers
     public event Action<Entity, string>? StateChanged;
     /// <summary>Raised for each cell around which what blocks movement, sight or sound may have changed.</summary>
     public event Action<Int3>? BlockingChanged;
+
+    // As World.ChangedNow: at once, for the engine's own bookkeeping, which may only take note.
+    internal Action<Int3>? BlockingChangedNow;
+    internal Action<World.Event, Entity, string?>? Now;
+    /// <summary>As <see cref="Now"/>, but exactly once for each event that is going to be raised (Now may come more often).</summary>
+    internal Action<World.Event, Entity, string?>? Noted;
+
+    internal Action<Int3>? BlockingHandlers => BlockingChanged;
+
     /// <summary>
     /// Raised for everything <see cref="Added"/>, <see cref="Moved"/>, <see cref="StateChanged"/> and
     /// <see cref="Removed"/> are raised for, right after them, and says who did it: <see cref="EntityChange.By"/>.
@@ -225,8 +234,13 @@ public sealed partial class EntityStore : IWorldBlockers
     public Entity? Spawn(string defName, Int3 origin, int rotation = 0)
     {
         var e = CreateQuietly(Defs[defName]);
-        if (!PlaceInCells(e, origin, rotation, quiet: true)) return Discard(e);
-        _world.Tell(World.Event.Added, e);
+        _world.BeginChange();
+        try
+        {
+            if (!PlaceInCells(e, origin, rotation, quiet: true)) return Discard(e);
+            _world.Tell(World.Event.Added, e);
+        }
+        finally { _world.EndChange(); }
         return e;
     }
 
@@ -234,8 +248,13 @@ public sealed partial class EntityStore : IWorldBlockers
     public Entity? SpawnOnFace(string defName, Int3 cell, Axis axis, FaceSide side = FaceSide.Both)
     {
         var e = CreateQuietly(Defs[defName]);
-        if (!PlaceOnFace(e, cell, axis, side, quiet: true)) return Discard(e);
-        _world.Tell(World.Event.Added, e);
+        _world.BeginChange();
+        try
+        {
+            if (!PlaceOnFace(e, cell, axis, side, quiet: true)) return Discard(e);
+            _world.Tell(World.Event.Added, e);
+        }
+        finally { _world.EndChange(); }
         return e;
     }
 
@@ -254,17 +273,18 @@ public sealed partial class EntityStore : IWorldBlockers
         return null;
     }
 
-    /// <summary>Removes an entity for good, and with it everything it contains.</summary>
+    /// <summary>Removes an entity for good, and with it everything it contains. <see cref="Removed"/> is raised once all of it is gone, for the contents first.</summary>
     public bool Remove(Entity e)
     {
         if (e.Store != this || e.Removing) return false;
-        // From here on nothing can be put into it, whatever a handler of Removed tries.
-        e.Removing = true;
-        while (_inside.TryGetValue(e.Id, out var contents) && contents.Count > 0) Remove(contents[^1]);
-        Detach(e);
-        _all.Remove(e.Id);
-        e.Store = null;
-        _world.Tell(World.Event.Removed, e);
+        _world.BeginChange();
+        try
+        {
+            var removed = new List<Entity>();
+            RemoveQuietly(e, removed);
+            foreach (var gone in removed) _world.Tell(World.Event.Removed, gone);
+        }
+        finally { _world.EndChange(); }
         return true;
     }
 
@@ -349,12 +369,17 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         rotation &= 3;
         if (e.Store != this || !CanPlaceInCells(e.Def, origin, rotation, e)) return false;
-        Detach(e);
-        e.Placement = EntityPlacement.Cells;
-        e.Cell = origin;
-        e.Rotation = rotation;
-        Attach(e);
-        if (!quiet) _world.Tell(World.Event.Moved, e);
+        _world.BeginChange(); // nobody hears of it while it is nowhere
+        try
+        {
+            Detach(e);
+            e.Placement = EntityPlacement.Cells;
+            e.Cell = origin;
+            e.Rotation = rotation;
+            Attach(e);
+            if (!quiet) _world.Tell(World.Event.Moved, e);
+        }
+        finally { _world.EndChange(); }
         return true;
     }
 
@@ -365,14 +390,19 @@ public sealed partial class EntityStore : IWorldBlockers
     private bool PlaceOnFace(Entity e, Int3 cell, Axis axis, FaceSide side, bool quiet)
     {
         if (e.Store != this || !CanPlaceOnFace(e.Def, cell, axis, side, e)) return false;
-        Detach(e);
-        e.Placement = EntityPlacement.Face;
-        e.Cell = cell;
-        e.Axis = axis;
-        e.Side = side;
-        e.Rotation = 0;
-        Attach(e);
-        if (!quiet) _world.Tell(World.Event.Moved, e);
+        _world.BeginChange();
+        try
+        {
+            Detach(e);
+            e.Placement = EntityPlacement.Face;
+            e.Cell = cell;
+            e.Axis = axis;
+            e.Side = side;
+            e.Rotation = 0;
+            Attach(e);
+            if (!quiet) _world.Tell(World.Event.Moved, e);
+        }
+        finally { _world.EndChange(); }
         return true;
     }
 
@@ -382,8 +412,13 @@ public sealed partial class EntityStore : IWorldBlockers
     internal void Unplace(Entity e, bool quiet)
     {
         if (e.Store != this || e.Placement == EntityPlacement.None) return;
-        Detach(e);
-        if (!quiet) _world.Tell(World.Event.Moved, e);
+        _world.BeginChange();
+        try
+        {
+            Detach(e);
+            if (!quiet) _world.Tell(World.Event.Moved, e);
+        }
+        finally { _world.EndChange(); }
     }
 
     internal void RaiseMoved(Entity e) => _world.Tell(World.Event.Moved, e);
@@ -432,10 +467,15 @@ public sealed partial class EntityStore : IWorldBlockers
         bool had = e.StateBag.TryGetValue(key, out var old);
         if (had ? old == value : value.Kind == EntityValueKind.None) return;
         bool was = e.Blocking;
-        if (value.Kind == EntityValueKind.None) e.StateBag.Remove(key);
-        else e.StateBag[key] = value;
-        if (was != e.Blocking && InWorld(e) && e.Def.CanBlock) RaiseBlockingChanged(e);
-        _world.Tell(World.Event.State, e, key);
+        _world.BeginChange();
+        try
+        {
+            if (value.Kind == EntityValueKind.None) e.StateBag.Remove(key);
+            else e.StateBag[key] = value;
+            if (was != e.Blocking && InWorld(e) && e.Def.CanBlock) RaiseBlockingChanged(e);
+            _world.Tell(World.Event.State, e, key);
+        }
+        finally { _world.EndChange(); }
     }
 
     // ---- index ----
@@ -515,16 +555,13 @@ public sealed partial class EntityStore : IWorldBlockers
         }
         e.Placement = EntityPlacement.None;
         e.HolderId = -1;
-        if (touched != null && BlockingChanged is { } changed)
-            using (_world.As(null))
-                foreach (var c in touched) changed(c);
+        if (touched != null)
+            foreach (var c in touched) _world.Tell(World.Event.Blocking, c);
     }
 
     private void RaiseBlockingChanged(Entity e)
     {
-        if (BlockingChanged is not { } changed) return;
-        using var nobody = _world.As(null); // whatever a handler does is not the agent's doing
-        foreach (var c in CellsOf(e)) changed(c);
+        foreach (var c in CellsOf(e)) _world.Tell(World.Event.Blocking, c);
     }
 
     // ---- what is in the way (IWorldBlockers) ----

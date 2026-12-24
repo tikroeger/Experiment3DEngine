@@ -447,13 +447,16 @@ public sealed partial class Simulation
             var target = job.Target.Cell;
             var (mat, amt) = sim.World.GetFill(target);
             int moved = Math.Min(amt, agent.ShovelSize);
-            int loads = sim.World.LoadCount;
-            if (sim.AimScoop(agent, job) is not { } landing
-                || !sim.Materials.Deposit(landing.X, landing.Z, sim.ThrowTop(target, agent.Cell, landing), mat, moved))
-                return JobResult.Failed(Reason.NoRoom);
-            if (sim.World.LoadCount != loads) return JobResult.Finished;
-            sim.World.SetFill(target, mat, (byte)(amt - moved));
-            job.Scoop = new Scoop(agent, target, landing, mat, moved);
+            if (sim.AimScoop(agent, job) is not { } landing) return JobResult.Failed(Reason.NoRoom);
+            bool thrown = false;
+            sim.World.InOneGo(() =>
+            {
+                if (!sim.Materials.Deposit(landing.X, landing.Z, sim.ThrowTop(target, agent.Cell, landing), mat, moved)) return;
+                thrown = true;
+                sim.World.SetFill(target, mat, (byte)(amt - moved));
+                job.Scoop = new Scoop(agent, target, landing, mat, moved);
+            });
+            if (!thrown) return JobResult.Failed(Reason.NoRoom);
             return amt == moved ? JobResult.Finished : JobResult.Continue;
         },
         Effect = (sim, agent, job) => sim.AimScoop(agent, job),

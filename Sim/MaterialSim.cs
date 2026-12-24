@@ -53,9 +53,9 @@ public sealed class MaterialSim
     public MaterialSim(World world)
     {
         _world = world;
-        _world.Changed += Wake;
+        _world.ChangedNow += Wake;
         // A door or window opened, shut, put in or taken out: what was held back may move now.
-        _world.Entities.BlockingChanged += Wake;
+        _world.Entities.BlockingChangedNow += Wake;
         _world.Reloaded += OnReloaded;
         _world.AttachState("materials", 2, SaveState, PrepareState);
     }
@@ -148,6 +148,13 @@ public sealed class MaterialSim
     }
 
     public void Step()
+    {
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+    }
+
+    private void StepAll()
     {
         _tick++;
         (_processing, _awake) = (_awake, _processing);
@@ -555,14 +562,19 @@ public sealed class MaterialSim
     {
         if (amount <= 0) return true;
         if (LandingOf(x, z, fromY, maxY, mat, amount) is not { } landing) return false;
-        int left = amount, loads = _world.LoadCount;
-        for (var t = landing; left > 0 && _world.LoadCount == loads; t += Int3.Up)
+        int landAmt = _world.GetFill(landing).Amt;
+        if (amount <= Full - landAmt) _world.SetFill(landing, mat, (byte)(landAmt + amount));
+        else _world.InOneGo(() =>
         {
-            int tAmt = _world.GetFill(t).Amt;
-            int fits = Math.Min(left, Full - tAmt);
-            if (fits > 0) _world.SetFill(t, mat, (byte)(tAmt + fits));
-            left -= fits;
-        }
+            int left = amount;
+            for (var t = landing; left > 0; t += Int3.Up)
+            {
+                int tAmt = _world.GetFill(t).Amt;
+                int fits = Math.Min(left, Full - tAmt);
+                if (fits > 0) _world.SetFill(t, mat, (byte)(tAmt + fits));
+                left -= fits;
+            }
+        });
         return true;
     }
 

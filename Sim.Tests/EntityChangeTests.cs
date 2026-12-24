@@ -239,4 +239,34 @@ public class EntityChangeTests
         Run(sim, 2);
         Assert.Equal("lever.on -1", told[0]);
     }
+
+    [Fact]
+    public void NewsToldLaterStillNamesWhoeverMadeTheChange()
+    {
+        var sim = NewSim(Floor());
+        Agent a = sim.Spawn("a", new(5, 1, 5)), b = sim.Spawn("b", new(6, 1, 5));
+        var stove = sim.Entities.Spawn("stove", new(5, 1, 6))!;
+        var coin = sim.Entities.Spawn("coin", new(7, 1, 7))!;
+        var key = sim.Entities.Spawn("key", new(8, 1, 7))!;
+        foreach (var e in new[] { stove, coin, key }) e.Set(Scenario.EntityNameKey, e.Def.Name);
+        var events = new List<string>();
+        sim.Scenario.EventRaised += e => { if (e.Kind == ScenarioEventKind.Entity) events.Add($"{e.Name} {e.Agent}"); };
+        sim.Entities.StateChanged += (e, k) => { if (k == "x") e.Set("h", 1); };
+        var log = Log(sim);
+        // Held back until the outermost change is whole, when b is the one acting.
+        sim.World.DoAs(b, () => sim.World.InOneGo(() =>
+        {
+            sim.World.DoAs(a, () =>
+            {
+                stove.Set("x", 1);
+                Assert.True(sim.Entities.PlaceInCells(coin, new(9, 1, 9)));
+            });
+            sim.Entities.Remove(key);
+            sim.World.DoAs(null, () => stove.Set("z", 1));
+            Assert.Empty(log);
+            Assert.Empty(events);
+        }));
+        AssertSame(new[] { "stove x by a", "stove h by nobody", "coin moved by a", "key removed by b", "stove z by nobody" }, log);
+        AssertSame(new[] { $"stove.x {a.Id}", "stove.h -1", $"coin.placement {a.Id}", $"key.removed {b.Id}", "stove.z -1" }, events);
+    }
 }

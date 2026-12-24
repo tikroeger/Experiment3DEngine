@@ -34,17 +34,26 @@ public sealed partial class Scenario
     private void AttachEntities()
     {
         var entities = Sim.World.Entities;
-        entities.StateChanged += OnEntityState;
-        entities.Moved += OnEntityMoved;
-        entities.Removed += e => PostEntity(e, "removed", NewsBy ?? -1, 1, null);
+        // Noted when it is done: who set it off, and whose allowance it draws on, is known only
+        // then. Entity events are told once the whole change is made, when the rule that made it
+        // may have ended. Rules run when it is told.
+        entities.Noted += (what, e, key) =>
+        {
+            if (what == World.Event.State) OnEntityState(e, key!);
+            else if (what == World.Event.Moved) OnEntityMoved(e);
+            else if (what == World.Event.Removed) PostEntity(e, "removed", Acting ?? -1, 1, null);
+        };
+        entities.StateChanged += (_, _) => HandleNoted();
+        entities.Moved += _ => HandleNoted();
+        entities.Removed += _ => HandleNoted();
         Sim.Interacted += (agent, e, verb) =>
         {
             if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
         };
     }
 
-    /// <summary>Id of the agent whose doing the news about an entity is that is being told right now; null for nobody.</summary>
-    private int? NewsBy => Sim.World.NewsBy?.Id;
+    /// <summary>Id of the agent whose doing it is what is being done to an entity right now; null for nobody.</summary>
+    private int? Acting => Sim.World.Acting?.Id;
 
     // Also when a condition reads entities: stages and objectives are looked at again when something has happened.
     private bool EntityEventsWanted => !_loading && (EventRaised != null || _entityConditions || Triggers.ListensFor(ScenarioEventKind.Entity));
@@ -52,7 +61,7 @@ public sealed partial class Scenario
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
         if (!EntityEventsWanted) return;
-        PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
+        Note(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
     }
 
     private void OnEntityState(Entity e, string key)
@@ -60,11 +69,11 @@ public sealed partial class Scenario
         if (!EntityEventsWanted) return;
         var v = e.Get(key);
         bool text = v.Kind == EntityValueKind.Text;
-        PostEntity(e, key, NewsBy ?? Current.Agent, text ? 0 : (long)Math.Round(v.AsNumber), text ? v.AsText : null);
+        PostEntity(e, key, Acting ?? Current.Agent, text ? 0 : (long)Math.Round(v.AsNumber), text ? v.AsText : null);
     }
 
     private void OnEntityMoved(Entity e) =>
-        PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : NewsBy ?? -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
+        PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : Acting ?? -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
 
     /// <summary>The first entity (by id) with the handle, or null.</summary>
     public Entity? FindEntity(string handle)

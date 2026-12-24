@@ -65,14 +65,19 @@ public sealed partial class StructureSim
 
     private void DoPlace(Piece piece, ushort material, CellShape shape)
     {
-        _damage.Remove(piece);
-        if (piece.IsFace) _world.SetFace(piece.Cell, piece.Axis, material);
-        else
+        int resets = _resets;
+        _world.InOneGo(() =>
         {
-            if (shape == CellShape.Full) FillDestroyed += _world.GetFill(piece.Cell).Amt;
-            _world.SetSolid(piece.Cell, material, shape);
-        }
-        Touched(piece);
+            _damage.Remove(piece);
+            if (piece.IsFace) _world.SetFace(piece.Cell, piece.Axis, material);
+            else
+            {
+                if (shape == CellShape.Full) FillDestroyed += _world.GetFill(piece.Cell).Amt;
+                _world.SetSolid(piece.Cell, material, shape);
+            }
+            Touched(piece);
+        });
+        if (_resets != resets) return; // a handler loaded a file
         Placed?.Invoke(new BuiltEvent(piece, material, shape));
     }
 
@@ -104,11 +109,17 @@ public sealed partial class StructureSim
         var result = CanRemove(piece, flags);
         if (result != BuildResult.Ok) return result;
         var (mat, shape) = Read(piece);
-        _damage.Remove(piece);
-        _unstable.Remove(piece);
-        Clear(piece);
-        Touched(piece);
-        SettleEntitiesAfter(piece);
+        var unseated = new List<EntityUnseatedEvent>();
+        int resets = _resets;
+        _world.InOneGo(() =>
+        {
+            _damage.Remove(piece);
+            _unstable.Remove(piece);
+            Clear(piece);
+            Touched(piece);
+            SettleEntitiesAfter(piece, unseated);
+        });
+        if (!Announce(unseated, resets)) return BuildResult.Ok; // a handler loaded a file
         Removed?.Invoke(new BuiltEvent(piece, mat, shape));
         return BuildResult.Ok;
     }

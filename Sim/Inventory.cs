@@ -137,11 +137,16 @@ public sealed partial class EntityStore
     {
         if (!CanCarry(agent, e)) return false;
         if (e.Placement == EntityPlacement.Held && e.HolderId == agent.Id) return true;
-        Detach(e);
-        e.Placement = EntityPlacement.Held;
-        e.HolderId = agent.Id;
-        Attach(e);
-        _world.Tell(World.Event.Moved, e);
+        _world.BeginChange();
+        try
+        {
+            Detach(e);
+            e.Placement = EntityPlacement.Held;
+            e.HolderId = agent.Id;
+            Attach(e);
+            _world.Tell(World.Event.Moved, e);
+        }
+        finally { _world.EndChange(); }
         return true;
     }
 
@@ -150,11 +155,16 @@ public sealed partial class EntityStore
     {
         if (!Fits(container, e)) return false;
         if (e.Placement == EntityPlacement.Contained && e.HolderId == container.Id) return true;
-        Detach(e);
-        e.Placement = EntityPlacement.Contained;
-        e.HolderId = container.Id;
-        Attach(e);
-        _world.Tell(World.Event.Moved, e);
+        _world.BeginChange();
+        try
+        {
+            Detach(e);
+            e.Placement = EntityPlacement.Contained;
+            e.HolderId = container.Id;
+            Attach(e);
+            _world.Tell(World.Event.Moved, e);
+        }
+        finally { _world.EndChange(); }
         return true;
     }
 }
