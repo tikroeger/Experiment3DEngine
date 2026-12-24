@@ -145,24 +145,41 @@ public sealed partial class MoverSim
         var o = m.Origin;
         var agents = _sim.Agents;
         for (int i = 0; i < agents.Count; i++)
-            if (agents[i].Path is { } path && (m.DeckSet.Contains(agents[i].Cell - o) || m.DeckSet.Contains(path[agents[i].Next] - o) || Reaches(agents[i], m.DeckSet, o, 0, 1))) return true;
+            if (agents[i].Path != null && Sweep.Of(agents[i]).Meets(m.DeckSet, o, up: 1)) return true;
         return false;
     }
 
     /// <summary>
-    /// Is any part of an agent's body in one of the cells? An agent counts as being in the cell
-    /// it is walking to from half way on, when some of it is still where it came from.
+    /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
+    /// agent counts as being in the cell it walks to from half way on, when some of it is still
+    /// where it came from; and a diagonal step brushes the two cells beside it.
     /// </summary>
-    private static bool Reaches(Agent a, HashSet<Int3> cells, Int3 origin, int low, int high)
+    private readonly record struct Sweep(int X0, int Y0, int Z0, int X1, int Y1, int Z1)
     {
-        const double r = 0.3;
-        int x0 = (int)Math.Floor(a.X - r), x1 = (int)Math.Floor(a.X + r), z0 = (int)Math.Floor(a.Z - r), z1 = (int)Math.Floor(a.Z + r);
-        int y = (int)Math.Floor(a.Y);
-        for (int k = low; k <= high; k++)
-        for (int x = x0; x <= x1; x++)
-        for (int z = z0; z <= z1; z++)
-            if (cells.Contains(new Int3(x, y + k, z) - origin)) return true;
-        return false;
+        public static Sweep Of(Agent a)
+        {
+            var c = a.Cell;
+            if (a.Path is not { } path) return new Sweep(c.X, c.Y, c.Z, c.X, c.Y + 1, c.Z);
+            const double r = 0.3;
+            var to = path[a.Next];
+            double tx = to.X + 0.5, tz = to.Z + 0.5;
+            return new Sweep(
+                Math.Min(c.X, Down(Math.Min(a.X, tx) - r)), Math.Min(Math.Min(c.Y, to.Y), Down(a.Y)), Math.Min(c.Z, Down(Math.Min(a.Z, tz) - r)),
+                Math.Max(c.X, Down(Math.Max(a.X, tx) + r)), Math.Max(Math.Max(c.Y, to.Y) + 1, Down(a.Y + 1.8)), Math.Max(c.Z, Down(Math.Max(a.Z, tz) + r)));
+            static int Down(double v) => (int)Math.Floor(v);
+        }
+
+        public bool Contains(Int3 c) => c.X >= X0 && c.X <= X1 && c.Y >= Y0 && c.Y <= Y1 && c.Z >= Z0 && c.Z <= Z1;
+
+        /// <param name="up">How far up from the feet to look; the whole body if left out.</param>
+        public bool Meets(HashSet<Int3> cells, Int3 origin, int up = int.MaxValue)
+        {
+            for (int y = Y0; y <= Y1 && y - Y0 <= up; y++)
+            for (int z = Z0; z <= Z1; z++)
+            for (int x = X0; x <= X1; x++)
+                if (cells.Contains(new Int3(x, y, z) - origin)) return true;
+            return false;
+        }
     }
 
     /// <summary>
@@ -494,7 +511,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             if (_agentOn.TryGetValue(a.Id, out int on) && on == m.Id && m.Agents.Exists(t => t.Id == a.Id)) continue;
-            bool inFront = InFront(a.Cell) || (a.Path is { } path && (InFront(path[a.Next]) || Reaches(a, _front, Int3.Zero, 0, 2)));
+            bool inFront = Sweep.Of(a).Meets(_front, Int3.Zero);
             var pinched = inFront ? default(FaceRef?) : Pinched(a);
             if (!inFront && pinched == null) continue;
             if (_sim.FallingIfAny?.IsFalling(a) == true) return StepResult.Wait; // it will be past in a moment
@@ -532,25 +549,10 @@ public sealed partial class MoverSim
     /// <summary>A wall or floor sliding along its own plane that would cut through the agent: standing through it, or walking through it.</summary>
     private FaceRef? Pinched(Agent a)
     {
+        if (_sliding.Count == 0) return null;
+        var body = Sweep.Of(a);
         foreach (var f in _sliding)
-        {
-            if (f.Axis == Axis.Y)
-            {
-                if (a.Cell + Int3.Up == f.Cell) return f;
-                continue;
-            }
-            if (a.Path is not { } path) continue;
-            var from = a.Cell;
-            var to = path[a.Next];
-            // Between the two cells of a step, whichever of them it counts as being in.
-            if (from == to && a.Next > 0) from = path[a.Next - 1];
-            for (int k = 0; k < 2; k++)
-            {
-                var c = f.Cell with { Y = f.Cell.Y - k };
-                var other = f.Opposite with { Y = f.Cell.Y - k };
-                if ((from == c && to == other) || (from == other && to == c)) return f;
-            }
-        }
+            if (body.Contains(f.Cell) && body.Contains(f.Opposite)) return f;
         return null;
     }
 

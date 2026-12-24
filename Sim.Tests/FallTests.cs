@@ -174,4 +174,70 @@ public class FallTests
         Assert.Equal(3, a.Cell.Y);
         Assert.InRange(a.Cell.X, 17, 22);
     }
+
+    /// <summary>A brick floor on one brick pillar breaks its hold when the pillar goes: whoever is on it comes down, some way later.</summary>
+    [Fact]
+    public void AFloorThatCollapsesTakesItsPeopleDown()
+    {
+        var w = Floor();
+        ushort brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(8, 1, 8), new(8, 4, 8), brick);
+        w.SetSolidBox(new(7, 5, 7), new(9, 5, 9), brick);
+        var sim = new Simulation(w) { Falls = { Enabled = true } };
+        sim.Structure.Enabled = true;
+        var people = new[] { sim.Spawn("a", new(7, 6, 7)), sim.Spawn("b", new(8, 6, 8)), sim.Spawn("c", new(9, 6, 8)) };
+        var landed = new List<Fall>();
+        sim.Falls.Landed += landed.Add;
+        Run(sim, 120);
+        Assert.Empty(landed);
+        for (int y = 1; y <= 4; y++) sim.Structure.Break(Piece.Block(new(8, y, 8)));
+        bool saved = false;
+        Until(sim, () =>
+        {
+            foreach (var a in people) Assert.False(w.IsFullSolid(a.Cell) || w.IsFullSolid(a.Cell + Int3.Up));
+            if (people.Any(sim.Falls.IsFalling) && !saved) { saved = true; Assert.Equal(Save(sim), Save(Load(Save(sim)))); }
+            return landed.Count >= 3 && !people.Any(sim.Falls.IsFalling);
+        });
+        Assert.True(saved);
+        Assert.All(people, a => Assert.InRange(a.Cell.Y, 1, 5)); // on the ground or on the rubble
+        Assert.All(landed, f => Assert.InRange(f.Millimetres, 1, 5000));
+        Run(sim, 300);
+        Assert.All(people, a => Assert.False(sim.Falls.IsFalling(a)));
+    }
+
+    [Fact]
+    public void AnExplosionUnderSomebodysFeetMakesThemFall()
+    {
+        var sim = TwoFloors();
+        var a = sim.Spawn("a", new(5, 6, 5));
+        var landed = new List<Fall>();
+        sim.Falls.Landed += landed.Add;
+        sim.Structure.Break(Piece.Block(new(5, 5, 5)));
+        Until(sim, () => landed.Count == 1);
+        Assert.Same(a, landed[0].Agent);
+        Assert.InRange(a.Cell.Y, 1, 2);
+    }
+
+    /// <summary>With structural support on, a body of rigid material hangs in its rails; one of wood is held like any wood, or not.</summary>
+    [Fact]
+    public void AMoverOfRigidMaterialNeedsNoSupport()
+    {
+        foreach (string material in new[] { "stone", "wood" })
+        {
+            var sim = new Simulation(Floor());
+            sim.Structure.Enabled = true;
+            var stage = sim.Movers.Add(new MoverSpec("stage", MoverBody.Platform(2, 2, sim.World.Materials.Id(material)),
+                new MoverPoint[] { new(new(5, 1, 5), "a", 0), new(new(5, 6, 5), "b") }))!;
+            var a = sim.Spawn("a", new(5, 1, 5));
+            sim.Movers.GoTo(stage, "b");
+            Until(sim, () => stage.CurrentStop == "b");
+            sim.Structure.RecheckBox(new(4, 5, 4), new(8, 7, 8)); // as after building or breaking something there
+            Run(sim, 600);
+            Assert.Equal(material == "stone" ? 6 : 1, a.Cell.Y);
+            sim.Movers.GoTo(stage, "a");
+            Run(sim, 600);
+            Assert.Equal(material == "wood", stage.FaceBroken(0)); // what has come down is not part of it any more
+            Assert.Equal(material == "wood" ? "b" : "a", stage.CurrentStop);
+        }
+    }
 }
