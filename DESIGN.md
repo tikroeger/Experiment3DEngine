@@ -206,6 +206,7 @@ Behaviour starts as state machines per creature type (patrol, investigate, chase
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
 Sim.Tests/    unit tests for the foundation and for game rules
+Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
 Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox
 DESIGN.md     this document
 ```
