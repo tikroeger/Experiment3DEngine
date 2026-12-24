@@ -29,6 +29,10 @@ public sealed class VerbTerms
     /// can only add to them. It is asked when an order is given, when the agent has got there, and when
     /// its time is over and it would happen, and whatever it refuses is not done, by anybody.
     ///
+    /// A verb that is not even to be offered to this agent is refused with <see cref="Reason.Hiding"/>:
+    /// <c>new Reason("no medic").Hiding()</c>. <see cref="Simulation.ActionsOn"/> leaves it out; in
+    /// everything else it is a refusal like any other.
+    ///
     /// For <see cref="VerbNames.Open"/> and <see cref="VerbNames.Unlock"/> it also holds for agents
     /// that walk through a door: one that may not open it finds no way there. Of a locked door only
     /// <see cref="VerbNames.Unlock"/> is asked in advance, and opening it once it is unlocked.
@@ -129,7 +133,7 @@ public sealed partial class Simulation
 
     /// <summary>
     /// What an agent could do to an entity: one entry for each verb of its type, in that order,
-    /// those that are refused included. What is in a container is asked about one by one.
+    /// those that are refused included, except where the terms hide them (<see cref="Reason.Hiding"/>). What is in a container is asked about one by one.
     /// Whose turn it is and whether there is a way there are not looked at.
     /// </summary>
     public List<VerbAction> ActionsOn(Agent agent, Entity target, Entity? with = null)
@@ -139,7 +143,8 @@ public sealed partial class Simulation
         int loads = World.LoadCount;
         foreach (var verb in target.Def.Verbs)
         {
-            actions.Add(ActionOn(agent, target, verb.Name, with));
+            var action = ActionOn(agent, target, verb.Name, with);
+            if (!action.Refusal.Hidden) actions.Add(action);
             if (World.LoadCount == loads) continue;
             actions.Clear(); // a function of the game loaded a file: these things are gone
             break;
@@ -163,15 +168,36 @@ public sealed partial class Simulation
         string label = Verbs.Term(use, static t => t.Label)?.Invoke(this, use) ?? verb;
         string note = StillThere() ? Verbs.Term(use, static t => t.Note)?.Invoke(this, use) ?? "" : "";
         var cost = StillThere() ? CostOf(use) : default;
-        var why = !agent.Present ? Reason.AgentAway : !agent.CanWork ? Reason.CannotWork : with is { Alive: false } ? Reason.MissingItem : Reason.None;
-        if (why.IsNone && StillThere()) why = RefusalOf(use);
+        var refusal = StillThere() && !agent.Gone && with is not { Alive: false } ? RefusalOf(use) : Reason.None;
+        // (After the game's functions, which may have come with changes.)
+        var why = !agent.Present ? Reason.AgentAway : !agent.CanWork ? Reason.CannotWork : with is { Alive: false } ? Reason.MissingItem : refusal;
+        if (refusal.Hidden) why = why.Hiding(); // whatever else there is to say
         if (why.IsNone && StillThere() && with != null && World.Entities.CarrierOf(with) != agent.Id) why = Reason.MissingItem;
         if (why.IsNone && StillThere()) why = Verbs.Condition(this, use);
         if (!StillThere()) why = Reason.TargetGone;
+        else if (!agent.Present && why != Reason.AgentAway) why = Reason.AgentAway; // (as it is, it may be hidden)
         return new VerbAction(target, verb, with, label, note, cost, why);
 
         bool StillThere() => World.LoadCount == loads && target.Alive;
     }
+
+    // While a way is looked for the game is asked about the doors on it, and its functions may do
+    // what handlers may: send the agent elsewhere or away, end its turn, take its points. The way
+    // found is then one for an agent that is no more. So whoever looks for one notes how the
+    // agent stands before, and does not go on if that has changed: what the game did holds.
+
+    /// <summary>All about an agent that a way found for it, and its price, depend on.</summary>
+    private readonly record struct Standing(
+        bool Present, Int3 Start, List<Int3>? Path, int Next, Int3? Goal, WorkOrder? Work, int WadeBonus,
+        bool InTurns, bool Active, int Session, int Round, int Points);
+
+    private Standing StandingOf(Agent agent) => new(
+        agent.Present, RouteStart(agent), agent.Path, agent.Next, agent.Goal, agent.Work, agent.WadeBonus,
+        InTurns(agent), agent == ActiveAgent, _session, Round, agent.ActionPoints);
+
+    /// <summary>What an order comes to for which a way has been looked for: <paramref name="why"/>, unless the agent does not stand as before.</summary>
+    private Reason After(Agent agent, in Standing before, Reason why) =>
+        !agent.Present ? Reason.AgentAway : StandingOf(agent) != before ? Reason.Cancelled : why;
 
     /// <summary>One of the game's functions failed while an agent was looking for its way, or about to open a door on it.</summary>
     private bool _doorTermsFailed;

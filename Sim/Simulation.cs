@@ -378,9 +378,11 @@ public sealed partial class Simulation
         before = null;
         if (!agent.Present) return Reason.AgentAway;
         if (InTurns(agent)) return OrderMoveTurn(agent, goal, out before);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
-        if (path == null) return Reason.Unreachable;
-        Follow(agent, path);
+        var standing = StandingOf(agent);
+        var path = Nav.FindPath(World, standing.Start, goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
+        var why = After(agent, standing, path == null ? Reason.Unreachable : Reason.None);
+        if (!why.IsNone) return why;
+        Follow(agent, path!);
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
@@ -771,12 +773,14 @@ public sealed partial class Simulation
                 if (AllySpacing && HoldsBack(agent, target)) return;
                 agent.Held = 0;
                 // What was open when it arrived here may have been closed while it stood.
-                if (!Nav.CanStep(World, agent.Cell, target, wadeBonus: agent.WadeBonus, mover: agent))
+                var (waiting, at) = (agent.Path, agent.Next);
+                bool free = Nav.CanStep(World, agent.Cell, target, wadeBonus: agent.WadeBonus, mover: agent);
+                if (agent.Path != waiting || agent.Next != at) continue; // sent elsewhere by the game's terms for a door
+                if (!free)
                 {
                     Replan(agent);
                     continue;
                 }
-                if (agent.Path is not { } still || still[agent.Next] != target) continue; // sent elsewhere by the game's terms for a door
             }
             else if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
@@ -835,6 +839,7 @@ public sealed partial class Simulation
 
         bool open = Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent);
         if (agent.Path != path) return; // sent elsewhere by the game's terms for a door
+        if (agent.Next + 1 >= path.Count) return; // or told to stop here
         if (open)
         {
             agent.Next++;
@@ -849,8 +854,10 @@ public sealed partial class Simulation
     /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
     private void Replan(Agent agent)
     {
+        var standing = StandingOf(agent);
         var path = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
-        if (path is { Count: > 1 }) agent.Walk(path, 1);
+        if (agent.Path != standing.Path) return; // the game's terms for a door have other plans for it
+        if (path is { Count: > 1 } && StandingOf(agent) == standing) agent.Walk(path, 1);
         else agent.Walk(null);
     }
 }
