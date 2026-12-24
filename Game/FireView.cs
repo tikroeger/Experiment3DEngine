@@ -84,7 +84,7 @@ public sealed partial class FireView : Node3D
     /// fire is drawn if one of the open cells around it is in view.
     /// </summary>
     public Func<Int3, bool>? Shows { get; set; }
-    /// <summary>The node that shows an entity, so that it is charred; without this, entities burn but do not turn black.</summary>
+    /// <summary>The node that shows an entity, so that it is charred: <c>fire.NodeOf = e => things.NodeOf(e.Id)</c>. Without this, entities burn but do not turn black.</summary>
     public Func<Entity, Node3D?>? NodeOf { get; set; }
 
     /// <summary>Things drawn with flames or embers now, and the single tongues, scraps and sparks.</summary>
@@ -262,7 +262,7 @@ public sealed partial class FireView : Node3D
             if (!blaze.Burning && blaze.Size + blaze.Before + blaze.Glow <= 0) _gone.Add(target);
 
             if (target.Part == FirePart.Entity) _charredThings.Add(target.EntityId);
-            else Char(target, blaze.Glow);
+            else Char(target, Embers(target));
             if (!blaze.Shown) continue;
             if (blaze.Size + blaze.Before > 0) Place(blaze);
             if (blaze.Burning && blaze.Info.Choked) Smoulder(blaze);
@@ -745,11 +745,20 @@ public sealed partial class FireView : Node3D
 
     private readonly Dictionary<Int3, uint> _burnt = new(), _glow = new();
 
+    /// <summary>How much something glows on screen: not at all out of view, or one could tell that it burns there.</summary>
+    private float Embers(FireTarget t) => _blazes.TryGetValue(t, out var blaze) && blaze.Shown ? blaze.Glow : 0;
+
     /// <summary>Paints one block, wall, floor or fill as far as it has burnt and glows.</summary>
     private void Char(FireTarget t, float glow)
     {
         // A block and the fill of its cell have one place between them; on a half block the wood counts.
-        if (t.Part == FirePart.Fill && _world.GetSolid(t.Cell) != MaterialTable.Air) return;
+        if (t.Part == FirePart.Fill && _world.GetSolid(t.Cell) != MaterialTable.Air)
+        {
+            // If that one shows nothing of its own, what is left there is the glow of the fill it was built onto.
+            var block = FireTarget.Block(t.Cell);
+            if (_charred.Contains(block) || _blazes.ContainsKey(block)) return;
+            glow = 0;
+        }
         int gone = t.Part == FirePart.Fill ? 0 : _sim.Fire.BurntOf(t);
         int units = t.Part != FirePart.Block ? 63 : _world.GetShape(t.Cell) == CellShape.Slab ? 128 : 255;
         // It shows early and grows slowly after that.
@@ -784,7 +793,7 @@ public sealed partial class FireView : Node3D
 
         void Again(FireTarget t)
         {
-            if (_charred.Contains(t)) Char(t, _blazes.TryGetValue(t, out var blaze) ? blaze.Glow : 0);
+            if (_charred.Contains(t)) Char(t, Embers(t));
         }
     }
 
@@ -808,7 +817,7 @@ public sealed partial class FireView : Node3D
             var e = _world.Entities.Get(id);
             if (e == null) { _clean.Add(id); continue; }
             var t = FireTarget.Of(e);
-            Scorch(e, _sim.Fire.BurntOf(t) / (float)Math.Max(e.Def.FuelUnits, 1), _blazes.TryGetValue(t, out var blaze) ? blaze.Glow : 0);
+            Scorch(e, _sim.Fire.BurntOf(t) / (float)Math.Max(e.Def.FuelUnits, 1), Embers(t));
         }
         foreach (int id in _clean) _charredThings.Remove(id);
     }
