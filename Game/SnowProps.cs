@@ -189,7 +189,7 @@ public static class SnowProps
         if (festive)
         {
             b.Add(ModelKit.Box(b.Paint(Snow, 0.9f), new(2.86f, 0.18f, 0.84f), 0.14f, 0.09f), new(0, 2.52f, -0.01f), new(4, 0, 0));
-            LightString(b, new(-1.45f, 2.30f, 0.50f), new(1.45f, 2.30f, 0.50f), 9);
+            LightString(b, new(-1.45f, 2.27f, 0.54f), new(1.45f, 2.27f, 0.54f), 9);
         }
         return b.Build("BusShelter");
     }
@@ -197,7 +197,7 @@ public static class SnowProps
     /// <summary>
     /// What turns a plain wall with an opening into a kiosk: striped awning, name board, counter with goods, lanterns and
     /// wreaths. The origin is on the ground at the outside of the wall, below the middle of the opening, which should reach
-    /// from 1.0 to 2.0 above the ground. Up to 1.9 nothing sticks out more than 0.3, so people can stand in front.
+    /// from 1.0 to 2.0 above the ground; the wall above it should be 3 high. Up to 1.9 nothing sticks out more than 0.25, so people can stand in front.
     /// </summary>
     /// <param name="opening">Width of the opening.</param>
     public static Node3D KioskFront(float opening = 4f, string name = "KIOSK", Color? stripe = null, Color? board = null)
@@ -211,7 +211,7 @@ public static class SnowProps
     /// A free-standing kiosk with a <see cref="KioskFront"/> facing +Z. It is as wide and deep as given, plus the awning
     /// which reaches 0.7 further to the front, and 3.35 high.
     /// </summary>
-    public static Node3D Kiosk(float width = 3f, float depth = 2f, string name = "KIOSK", Color? walls = null, Color? stripe = null, Color? board = null)
+    public static Node3D Kiosk(float width = 3.2f, float depth = 2f, string name = "KIOSK", Color? walls = null, Color? stripe = null, Color? board = null)
     {
         var b = new ModelBuilder();
         var wood = b.Paint(walls ?? new Color(0.80f, 0.55f, 0.28f), 0.8f);
@@ -236,8 +236,8 @@ public static class SnowProps
         var green = b.Paint(board, 0.6f);
         float half = opening / 2;
 
-        b.Add(ModelKit.Box(wood, new(opening + 0.2f, 0.08f, 0.40f), 0.03f), new(0, 1.0f, wall + 0.10f));
-        foreach (float x in new[] { -half + 0.2f, half - 0.2f }) b.Rod(wood, new(x, 0.72f, wall), new(x, 0.97f, wall + 0.24f), 0.025f, 6);
+        b.Add(ModelKit.Box(wood, new(opening + 0.2f, 0.08f, 0.40f), 0.03f), new(0, 1.0f, wall + 0.05f));
+        foreach (float x in new[] { -half + 0.2f, half - 0.2f }) b.Rod(wood, new(x, 0.72f, wall), new(x, 0.97f, wall + 0.19f), 0.025f, 6);
 
         // Goods along the counter: papers, jars of sweets, oranges, and round again.
         var paper = b.Paint(new Color(0.90f, 0.89f, 0.84f), 0.9f);
@@ -250,21 +250,21 @@ public static class SnowProps
             switch (i % 3)
             {
                 case 0:
-                    b.Add(ModelKit.Box(paper, new(0.26f, 0.12f, 0.20f), 0.01f), new(x, 1.10f, wall + 0.12f), new(0, 8, 0));
-                    b.Add(ModelKit.Box(b.Paint(Dark), new(0.20f, 0.13f, 0.04f), 0.01f), new(x, 1.10f, wall + 0.08f), new(0, 8, 0));
+                    b.Add(ModelKit.Box(paper, new(0.26f, 0.12f, 0.20f), 0.01f), new(x, 1.10f, wall + 0.07f), new(0, 8, 0));
+                    b.Add(ModelKit.Box(b.Paint(Dark), new(0.20f, 0.13f, 0.04f), 0.01f), new(x, 1.10f, wall + 0.03f), new(0, 8, 0));
                     break;
                 case 1:
                     for (int k = 0; k < 2; k++)
                     {
                         float jar = x - 0.09f + k * 0.18f;
-                        b.Add(ModelKit.Disc(b.Paint(sweets[(i + k) % sweets.Length], 0.3f), 0.075f, 0.20f, 0.03f, 10), new(jar, 1.14f, wall + 0.12f));
-                        b.Add(ModelKit.Disc(b.Paint(Gold, 0.4f), 0.06f, 0.04f, 0.01f, 10), new(jar, 1.26f, wall + 0.12f));
+                        b.Add(ModelKit.Disc(b.Paint(sweets[(i + k) % sweets.Length], 0.3f), 0.075f, 0.20f, 0.03f, 10), new(jar, 1.14f, wall + 0.07f));
+                        b.Add(ModelKit.Disc(b.Paint(Gold, 0.4f), 0.06f, 0.04f, 0.01f, 10), new(jar, 1.26f, wall + 0.07f));
                     }
                     break;
                 default:
-                    b.Add(ModelKit.Box(wood, new(0.32f, 0.09f, 0.24f), 0.01f, taper: 1.1f), new(x, 1.085f, wall + 0.12f));
+                    b.Add(ModelKit.Box(wood, new(0.32f, 0.09f, 0.24f), 0.01f, taper: 1.1f), new(x, 1.085f, wall + 0.07f));
                     for (int k = 0; k < 6; k++)
-                        b.Add(SoftMesh.Ball(orange, 0.05f, 0.05f, 0.05f, 8), new(x - 0.10f + k % 3 * 0.10f, 1.15f, wall + 0.07f + k / 3 * 0.10f));
+                        b.Add(SoftMesh.Ball(orange, 0.05f, 0.05f, 0.05f, 8), new(x - 0.10f + k % 3 * 0.10f, 1.15f, wall + 0.02f + k / 3 * 0.10f));
                     break;
             }
         }
@@ -286,14 +286,16 @@ public static class SnowProps
         b.Add(ModelKit.Box(green, new(boardWidth, 0.36f, 0.12f), 0.02f), new(0, 2.70f, wall + 0.05f));
         b.Add(ModelKit.Text(b.Paint(new Color(1f, 0.90f, 0.62f), 0.6f, 0.4f), name, 0.24f), new(0, 2.70f, wall + 0.115f));
 
+        // A lantern and a wreath on either side of the name, clear of any door beside the opening.
+        var iron = b.Paint(Dark);
         var glow = b.Paint(new Color(1f, 0.78f, 0.40f), 0.4f, 1.6f);
-        foreach (float x in new[] { -half - 0.45f, half + 0.45f })
+        foreach (float side in new[] { -1f, 1f })
         {
-            b.Rod(b.Paint(Dark), new(x, 2.10f, wall), new(x, 2.10f, wall + 0.20f), 0.018f, 6);
-            b.Add(ModelKit.Box(b.Paint(Dark), new(0.18f, 0.05f, 0.18f), 0.02f), new(x, 2.04f, wall + 0.18f));
-            b.Add(ModelKit.Disc(glow, 0.07f, 0.20f, 0.03f, 10), new(x, 1.92f, wall + 0.18f));
-            b.Add(ModelKit.Box(b.Paint(Dark), new(0.16f, 0.04f, 0.16f), 0.02f), new(x, 1.81f, wall + 0.18f));
-            Wreath(b, new(x, 1.40f, wall + 0.05f), 0, 0.17f);
+            float x = side * (boardWidth / 2 + 0.24f);
+            b.Add(ModelKit.Box(iron, new(0.18f, 0.05f, 0.18f), 0.02f), new(x, 2.84f, wall + 0.10f));
+            b.Add(ModelKit.Disc(glow, 0.07f, 0.22f, 0.03f, 10), new(x, 2.71f, wall + 0.10f));
+            b.Add(ModelKit.Box(iron, new(0.16f, 0.04f, 0.16f), 0.02f), new(x, 2.58f, wall + 0.10f));
+            Wreath(b, new(x + side * 0.32f, 2.72f, wall + 0.05f), 0, 0.15f);
         }
     }
 
@@ -325,7 +327,7 @@ public static class SnowProps
         {
             float t = i / (lamps + 1f);
             var at = from.Lerp(to, t) + Vector3.Down * (0.05f * Mathf.Sin(t * Mathf.Pi) + (i % 2 == 0 ? 0.03f : 0));
-            b.Rod(wire, before, at, 0.008f, 4);
+            b.Rod(wire, before, at, 0.012f, 4);
             if (i <= lamps) b.Add(SoftMesh.Ball(b.Paint(colours[i % colours.Length], 0.4f, 0.8f), 0.045f, 0.06f, 0.045f, 8), at + Vector3.Down * 0.05f);
             before = at;
         }
@@ -334,8 +336,8 @@ public static class SnowProps
 
 /// <summary>
 /// A walk-behind snow blower for somebody holding <see cref="HeldTools.PushBar"/>: a child of the person's node,
-/// with its origin at their feet and its front towards +Z. It takes up 0.65 to 1.75 in front of them and is 0.8 wide;
-/// on bare ground the engine is 0.95 high and the chute 1.5.
+/// with its origin at their feet and its front towards +Z. It takes up 0.65 to 1.7 in front of them and is 0.8 wide;
+/// on bare ground the engine is 0.9 high and the chute 1.55.
 /// Call <see cref="Ride"/> every frame to let it climb onto the snow ahead; the handles keep to the hands.
 /// </summary>
 public partial class SnowBlower : Node3D
@@ -343,7 +345,7 @@ public partial class SnowBlower : Node3D
     /// <summary>Where to measure the snow: this far in front of the person.</summary>
     public const float Ahead = 1.15f;
     /// <summary>How deep it eats into the snow before it starts to climb, and how high it can climb.</summary>
-    private const float Bite = 0.40f, MaxLift = 0.75f;
+    private const float Bite = 0.45f, MaxLift = 0.75f;
     /// <summary>Ends of the push bar, in the space of the person.</summary>
     private static readonly Vector3 Grip = new(0, 0.86f, 0.37f);
     /// <summary>Where the handles meet the machine, in its own space.</summary>
@@ -374,8 +376,8 @@ public partial class SnowBlower : Node3D
 
     private void Place()
     {
-        // Nose up while it climbs.
-        _machine.Transform = new Transform3D(new Basis(Vector3.Right, -0.22f * _lift / MaxLift), Axle + new Vector3(0, _lift, 0));
+        // Nose up a little while it climbs.
+        _machine.Transform = new Transform3D(new Basis(Vector3.Right, -0.10f * _lift / MaxLift), Axle + new Vector3(0, _lift, 0));
         var along = _machine.Transform * Bracket - Grip;
         _handles.Transform = new Transform3D(
             new Basis(new Quaternion(Vector3.Up, along.Normalized())) * Basis.FromScale(new Vector3(1, along.Length(), 1)), Grip);

@@ -51,13 +51,14 @@ public partial class GroundMarker : Node3D
             float ripple = line(edge + 0.1 + wave * (inner * 0.7), core * 0.7, pixel) * (1.0 - wave) * pulse;
             float glow = fill * (0.55 + 0.45 * exp(3.0 * edge / inner)) * (1.0 + 0.25 * pulse * sin(TIME * 2.8)) * step(edge, 0.0);
 
-            // Fill and ripple stay off upright surfaces, so that they hardly touch whoever stands in the place.
+            // Nothing on walls, and fill and ripple only where it is fairly level, so that they
+            // hardly touch whoever stands in the place.
             vec3 normal = normalize(cross(dFdx(at), dFdy(at)));
-            float level = smoothstep(0.35, 0.75, abs(normal.y));
+            float ground = smoothstep(0.15, 0.35, abs(normal.y)), level = smoothstep(0.35, 0.75, abs(normal.y));
             glow *= level;
             ripple *= level;
 
-            float strength = max(line(edge, dark, pixel) * 0.95, max(bright, ripple));
+            float strength = max(line(edge, dark, pixel) * 0.95 * ground, max(bright * ground, ripple));
             ALPHA = max(strength, glow);
             ALBEDO = mix(mix(colour, rim, line(edge, dark, pixel)), colour * 1.15, max(bright, ripple * step(edge, -dark)));
         }
@@ -87,6 +88,7 @@ public partial class GroundMarker : Node3D
     private readonly ShaderMaterial _arrowPaint = new() { Shader = _arrowCode ??= new Shader { Code = ArrowShader } };
     private readonly ShaderMaterial _rimPaint = new() { Shader = _rimCode ??= new Shader { Code = RimShader } };
     private readonly BoxMesh _volume = new();
+    private readonly MeshInstance3D _box = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     private MeshInstance3D? _arrow;
     private Color _color;
     private Vector2 _size;
@@ -95,28 +97,24 @@ public partial class GroundMarker : Node3D
 
     /// <summary>How far below and above its origin the marker looks for ground.</summary>
     private const float Below = 0.3f;
-    private float _above;
+    private float _reach;
 
     /// <param name="size">Width (X) and depth (Z) in metres.</param>
     /// <param name="corner">Radius of the corners; half the size or more gives a circle or an oval with straight sides.</param>
     /// <param name="fill">Strength of the colour inside the outline, 0 to 1.</param>
     /// <param name="arrowHeight">Height of the tip of the arrow above the origin; 0 for no arrow.</param>
-    /// <param name="reach">How high above the origin the ground may be, e.g. under deep snow.</param>
-    public static GroundMarker Create(Color color, Vector2 size, float corner = 0.3f, float fill = 0.22f, float arrowHeight = 0, float reach = 2.5f)
+    /// <param name="reach">See <see cref="Reach"/>.</param>
+    public static GroundMarker Create(Color color, Vector2 size, float corner = 0.3f, float fill = 0.32f, float arrowHeight = 0, float reach = 0.6f)
     {
-        var marker = new GroundMarker { Name = "GroundMarker", _above = reach };
+        var marker = new GroundMarker { Name = "GroundMarker" };
         marker._volume.Material = marker._paint;
-        marker.AddChild(new MeshInstance3D
-        {
-            Mesh = marker._volume,
-            Position = new Vector3(0, (reach - Below) / 2, 0),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        });
+        marker._box.Mesh = marker._volume;
+        marker.AddChild(marker._box);
         marker._paint.SetShaderParameter("below", Below);
-        marker._paint.SetShaderParameter("above", reach);
         marker._paint.SetShaderParameter("fill", fill);
         marker._paint.SetShaderParameter("corner", Mathf.Min(corner, Mathf.Min(size.X, size.Y) / 2));
         marker.Size = size;
+        marker.Reach = reach;
         marker.Color = color;
         marker.Animated = true;
         marker.ArrowHeight = arrowHeight;
@@ -145,8 +143,24 @@ public partial class GroundMarker : Node3D
         set
         {
             _size = value;
-            _volume.Size = new Vector3(value.X, _above + Below, value.Y);
+            _volume.Size = new Vector3(value.X, _reach + Below, value.Y);
             _paint.SetShaderParameter("half_size", value / 2);
+        }
+    }
+
+    /// <summary>
+    /// How high above the origin the ground may be. Everything roughly level below that is painted, so keep it just above
+    /// the snow where shelves, awnings or low roofs hang over the place.
+    /// </summary>
+    public float Reach
+    {
+        get => _reach;
+        set
+        {
+            _reach = value;
+            Size = _size;
+            _box.Position = new Vector3(0, (value - Below) / 2, 0);
+            _paint.SetShaderParameter("above", value);
         }
     }
 
