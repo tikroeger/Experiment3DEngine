@@ -28,7 +28,8 @@ public sealed partial class Simulation
     internal const string AgentStateKey = "simulation.agents";
     /// <summary>
     /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
-    /// list and is not written. 2: ids, the next free id, and who is taken out.
+    /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
+    /// what the others do meanwhile.
     /// </summary>
     internal const int AgentStateVersion = 2;
 
@@ -64,6 +65,7 @@ public sealed partial class Simulation
         if (version >= 2)
         {
             w.Write(_vacant);
+            w.Write((byte)_bystanders);
             w.Write(_nextAgentId);
         }
         w.Write(_order.Count);
@@ -81,6 +83,8 @@ public sealed partial class Simulation
             {
                 w.Write(a.Id);
                 w.Write(a.TakenOut);
+                w.Write(a.TakesTurns);
+                w.Write(a.LastTurnRound);
             }
             w.Write(a.Name);
             w.Write(a.Team);
@@ -150,7 +154,8 @@ public sealed partial class Simulation
     private sealed class SavedAgent
     {
         public int Id;
-        public bool TakenOut;
+        public bool TakenOut, TakesTurns = true;
+        public int LastTurnRound;
         public string Name = "";
         public int Team;
         public double FootstepLoudness;
@@ -193,6 +198,7 @@ public sealed partial class Simulation
         _queuedEndTurns = 0;
         _agents.Clear();
         _nextAgentId = 0;
+        _bystanders = BystanderRule.StandStill;
         foreach (var agent in gone) agent.Gone = true;
         Factions.Restore(new Ai.Factions().Capture());
         foreach (var agent in gone) _npcs?.Remove(agent);
@@ -213,6 +219,8 @@ public sealed partial class Simulation
         int round = r.ReadInt32();
         int turnIndex = r.ReadInt32();
         bool vacant = version >= 2 && ReadFlag(r, "whose turn it is");
+        byte bystanders = version >= 2 ? r.ReadByte() : (byte)0;
+        if (bystanders > (byte)BystanderRule.CarryOn) throw Damaged("what bystanders do");
         int nextId = version >= 2 ? r.ReadInt32() : 0;
         var orderIds = new int[ReadCount(r)];
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
@@ -226,7 +234,12 @@ public sealed partial class Simulation
             // Before ids were written they were the positions in the list.
             var a = new SavedAgent { Id = version >= 2 ? r.ReadInt32() : saved.Count };
             if (a.Id <= (saved.Count > 0 ? saved[^1].Id : -1)) throw Damaged("agents are not in order of id");
-            a.TakenOut = version >= 2 && ReadFlag(r, "taken out");
+            if (version >= 2)
+            {
+                a.TakenOut = ReadFlag(r, "taken out");
+                a.TakesTurns = ReadFlag(r, "takes turns");
+                a.LastTurnRound = r.ReadInt32();
+            }
             a.Name = r.ReadString();
             a.Team = r.ReadInt32();
             a.FootstepLoudness = r.ReadDouble();
@@ -300,6 +313,7 @@ public sealed partial class Simulation
             Round = round;
             _turnIndex = turnIndex;
             _vacant = vacant;
+            _bystanders = (BystanderRule)bystanders;
             _turnOpen = !vacant;
             _nextAgentId = nextId;
             Factions.Restore(factions);
@@ -314,6 +328,8 @@ public sealed partial class Simulation
                 _agents.Add(a);
                 a._name = from.Name;
                 a.TakenOut = from.TakenOut;
+                a.TakesTurns = from.TakesTurns;
+                a.LastTurnRound = from.LastTurnRound;
                 a.Team = from.Team;
                 a.FootstepLoudness = from.FootstepLoudness;
                 a.Speed = from.Speed;
@@ -352,6 +368,9 @@ public sealed partial class Simulation
 
             _order.Clear();
             foreach (int id in orderIds) _order.Add(AgentById(id)!);
+            // Not written then: whoever stands before the present turn in the order has had one.
+            if (version < 2)
+                for (int i = 0; i < _order.Count && i <= turnIndex; i++) _order[i].LastTurnRound = round;
             _session++; // whatever was going on in turn-based mode before the load is over
             _queuedEndTurns = 0;
 

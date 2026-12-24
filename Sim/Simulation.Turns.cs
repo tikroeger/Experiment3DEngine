@@ -9,11 +9,22 @@ public enum TimeMode
     TurnBased,
 }
 
+/// <summary>What agents that take no turns (<see cref="Agent.TakesTurns"/>) do while the others act one at a time.</summary>
+public enum BystanderRule : byte
+{
+    /// <summary>They finish the step they are on and stand still; they take no orders.</summary>
+    StandStill,
+    /// <summary>They live on as in real time, orders included and without action points, but only while time passes: that is, while somebody whose turn it is acts.</summary>
+    CarryOn,
+}
+
 // Turn-based mode. The rules, in short:
 //
-// - A round gives every agent one turn, in order of Initiative (highest first), then of creation.
+// - A round gives every agent that takes turns (Agent.TakesTurns) one turn, in order of Initiative (highest first), then of creation.
 //   Agents spawned during a round join from the next one. One that leaves, or is taken out,
 //   drops out of the round there and then; if it was its turn, the turn passes on.
+//   JoinTurns and LeaveTurns do the same for agents that stay.
+// - Those that take no turns stand still, or carry on while time passes, as Bystanders says.
 // - At the start of a round every agent's ActionPoints are refilled to MaxActionPoints.
 // - Only the agent whose turn it is accepts orders. A step costs Nav.StepPoints (2 orthogonal,
 //   3 diagonal, times the wading cost of the cell entered); a scoop costs ShovelActionPoints.
@@ -69,7 +80,7 @@ public sealed partial class Simulation
         get
         {
             foreach (var a in _agents)
-                if (!a.TakenOut && (a.Path != null || a.Work != null)) return true;
+                if (!a.TakenOut && !IsFreeBystander(a) && (a.Path != null || a.Work != null)) return true;
             return false;
         }
     }
@@ -83,10 +94,106 @@ public sealed partial class Simulation
     /// <summary>Raised when an agent's turn is over, also when leaving turn-based mode ends it.</summary>
     public event Action<Agent>? TurnEnded;
 
+    private BystanderRule _bystanders;
+
+    /// <summary>What agents without turns do in turn-based mode. Saved with the turn state.</summary>
+    public BystanderRule Bystanders
+    {
+        get => _bystanders;
+        set
+        {
+            if (value > BystanderRule.CarryOn) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == _bystanders) return;
+            var free = _agents.FindAll(IsFreeBystander);
+            _bystanders = value;
+            foreach (var agent in free) Halt(agent);
+        }
+    }
+
+    /// <summary>Goes by the rules of turn-based mode: everybody while it lasts, except bystanders who carry on.</summary>
+    private bool InTurns(Agent agent) => Mode == TimeMode.TurnBased && (agent.TakesTurns || _bystanders == BystanderRule.StandStill);
+
+    /// <summary>Lives on as in real time while others take turns.</summary>
+    private bool IsFreeBystander(Agent agent) => Mode == TimeMode.TurnBased && !InTurns(agent);
+
+    /// <summary>Drops the orders of an agent and lets it finish its step, on to the next cell nobody holds, free of charge.</summary>
+    private void Halt(Agent agent)
+    {
+        agent.Work = null;
+        agent.FreeMove = true;
+        if (agent.Path != null) StopTurn(agent);
+    }
+
+    /// <summary>
+    /// As <see cref="EnterTurnMode()"/>, choosing first who takes turns: the agents the
+    /// function says yes to, and nobody else. The choice (<see cref="Agent.TakesTurns"/>) stays
+    /// with the agents until it is changed; agents spawned later take turns.
+    /// Does nothing if turn-based mode is on already.
+    /// </summary>
+    public void EnterTurnMode(Func<Agent, bool> takesPart)
+    {
+        ArgumentNullException.ThrowIfNull(takesPart);
+        if (Mode == TimeMode.TurnBased) return;
+        foreach (var agent in _agents) agent.TakesTurns = takesPart(agent);
+        EnterTurnMode();
+    }
+
+    /// <summary>As <see cref="EnterTurnMode(Func{Agent, bool})"/>, for a given list of participants.</summary>
+    public void EnterTurnMode(IEnumerable<Agent> participants)
+    {
+        var chosen = new HashSet<Agent>(participants);
+        EnterTurnMode(chosen.Contains);
+    }
+
+    /// <summary>
+    /// Has an agent take turns. In a running round it gets its turn after the present one,
+    /// where its initiative puts it among those still to come, with full action points; but if
+    /// it has had a turn in this round already, from the next round. Returns true if it is part of the running round.
+    /// </summary>
+    public bool JoinTurns(Agent agent)
+    {
+        if (agent.Gone || AgentById(agent.Id) != agent) return false;
+        bool wasFree = IsFreeBystander(agent);
+        agent.TakesTurns = true;
+        if (Mode != TimeMode.TurnBased || agent.TakenOut) return false;
+        if (wasFree) Halt(agent);
+        if (_order.Contains(agent)) return true;
+        if (Round == 0 || agent.LastTurnRound == Round) return false; // the next round takes everybody
+
+        int at = Math.Min(_turnOpen ? _turnIndex + 1 : _turnIndex, _order.Count);
+        while (at < _order.Count && (_order[at].Initiative, -_order[at].Id).CompareTo((agent.Initiative, -agent.Id)) > 0) at++;
+        _order.Insert(at, agent);
+        agent.ActionPoints = agent.MaxActionPoints;
+        // Nobody was left: it is its turn at once.
+        if (!_turnOpen && !_vacant && !_dispatching) Dispatch(BeginTurn);
+        return true;
+    }
+
+    /// <summary>
+    /// Has an agent take no more turns, from now on: it stops as at the end of a turn, and if it
+    /// was its turn that ends and passes on. What it does then is up to <see cref="Bystanders"/>. False if it took none.
+    /// </summary>
+    public bool LeaveTurns(Agent agent)
+    {
+        if (agent.Gone || !agent.TakesTurns || AgentById(agent.Id) != agent) return false;
+        if (Mode != TimeMode.TurnBased)
+        {
+            agent.TakesTurns = false;
+            return true;
+        }
+        Halt(agent);
+        agent.TakesTurns = false;
+        bool itsTurn = TakeFromRound(agent);
+        if (itsTurn) TurnEnded?.Invoke(agent);
+        PassOn();
+        return true;
+    }
+
     /// <summary>
     /// Switches to turn-based mode and starts round 1. Standing orders are dropped: agents on
     /// the move finish the step they are on, and agents sharing a cell walk apart to cells of
-    /// their own (lowest id keeps the cell). These adjustments cost no action points.
+    /// their own (lowest id keeps the cell). These adjustments cost no action points. Agents
+    /// that take no turns and may carry on (<see cref="Bystanders"/>) are left to what they are doing.
     /// </summary>
     public void EnterTurnMode()
     {
@@ -102,7 +209,13 @@ public sealed partial class Simulation
         for (int i = 0; i < _agents.Count; i++) // by index: finishing a step may run a handler that spawns
         {
             var agent = _agents[i];
+            agent.LastTurnRound = 0;
             if (agent.TakenOut) continue;
+            if (IsFreeBystander(agent))
+            {
+                claimed.Add(OccupiedCell(agent));
+                continue;
+            }
             agent.Work = null;
             agent.StepCosts = null;
             agent.FreeMove = true;
@@ -178,6 +291,7 @@ public sealed partial class Simulation
         {
             agent.StepCosts = null;
             agent.FreeMove = false;
+            agent.LastTurnRound = 0;
         }
         // Not twice for an agent whose TurnEnded handler is what called this.
         if (active != null && active != _ending) TurnEnded?.Invoke(active);
@@ -234,6 +348,7 @@ public sealed partial class Simulation
     {
         if (ActiveAgent is not { } next) return;
         _turnOpen = true;
+        next.LastTurnRound = Round;
         TurnStarted?.Invoke(next);
     }
 
@@ -267,7 +382,7 @@ public sealed partial class Simulation
     {
         Round++;
         _order.Clear();
-        _order.AddRange(_agents.Where(a => !a.TakenOut).OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
+        _order.AddRange(_agents.Where(a => a.TakesTurns && !a.TakenOut).OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
         foreach (var agent in _order) agent.ActionPoints = agent.MaxActionPoints;
         _turnIndex = 0;
         RoundStarted?.Invoke(Round);

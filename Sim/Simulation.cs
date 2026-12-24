@@ -78,6 +78,14 @@ public sealed class Agent
     public int ActionPoints { get; internal set; } = 12;
     /// <summary>Turn order: higher acts earlier in a round; ties go to the agent created first.</summary>
     public int Initiative { get; set; }
+    /// <summary>
+    /// Whether the agent gets turns in turn-based mode. Everybody does unless the game says
+    /// otherwise: see <see cref="Simulation.EnterTurnMode(Func{Agent, bool})"/>,
+    /// <see cref="Simulation.JoinTurns"/> and <see cref="Simulation.LeaveTurns"/>.
+    /// </summary>
+    public bool TakesTurns { get; internal set; } = true;
+    /// <summary>The last round in which it had a turn; 0 for none since turn-based mode began.</summary>
+    internal int LastTurnRound;
 
     /// <summary>
     /// Added to a fill material's wade limit for this agent, in 1/255 of a cell (boots).
@@ -292,7 +300,7 @@ public sealed partial class Simulation
     public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
         if (!agent.Present) return false;
-        if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
+        if (InTurns(agent)) return OrderMoveTurn(agent, goal);
         var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return false;
         agent.Work = null;
@@ -327,7 +335,7 @@ public sealed partial class Simulation
     /// </summary>
     public bool OrderShovel(Agent agent, Int3 target)
     {
-        if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
+        if (InTurns(agent) && agent != ActiveAgent) return false;
         if (!agent.CanWork || !agent.Present) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
@@ -427,7 +435,7 @@ public sealed partial class Simulation
     public int OrderGroupMove(IReadOnlyList<Agent> group, Int3 goal)
     {
         // In turn-based mode each member acts individually: only the one whose turn it is goes.
-        if (Mode == TimeMode.TurnBased)
+        if (Mode == TimeMode.TurnBased && !group.All(IsFreeBystander))
             return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
         var ordered = group.Where(a => a.Present).OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
         if (ordered.Count == 0) return 0;
@@ -472,7 +480,7 @@ public sealed partial class Simulation
     {
         agent.Work = null;
         if (agent.Path == null) return;
-        if (Mode == TimeMode.TurnBased)
+        if (InTurns(agent))
         {
             StopTurn(agent);
             return;
@@ -498,7 +506,7 @@ public sealed partial class Simulation
         for (int i = 0; i < _agents.Count; i++)
         {
             var agent = _agents[i];
-            if (agent.TakenOut) continue;
+            if (agent.TakenOut || (!timeAdvances && IsFreeBystander(agent))) continue;
             StepAgent(agent);
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
             if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
@@ -626,11 +634,11 @@ public sealed partial class Simulation
         if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent))
         {
             agent.Next++;
-            if (Mode == TimeMode.TurnBased) ChargeStep(agent);
+            if (InTurns(agent)) ChargeStep(agent);
             return;
         }
 
-        if (Mode == TimeMode.TurnBased)
+        if (InTurns(agent))
         {
             ReplanTurn(agent);
             return;

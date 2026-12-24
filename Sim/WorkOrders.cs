@@ -54,7 +54,7 @@ public sealed partial class Simulation
         var spots = new List<Int3>(12);
         work.Spots(this, agent, spots);
 
-        if (Mode == TimeMode.TurnBased)
+        if (InTurns(agent))
         {
             if (agent != ActiveAgent) return false;
             // One search from the agent, no further than its points reach, covers every spot.
@@ -127,7 +127,7 @@ public sealed partial class Simulation
             return;
         }
 
-        int points = Mode == TimeMode.TurnBased ? work.Points(this, agent) : 0;
+        int points = InTurns(agent) ? work.Points(this, agent) : 0;
         if (agent.ActionPoints < points)
         {
             agent.Work = null; // cannot afford another unit this turn

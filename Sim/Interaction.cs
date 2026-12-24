@@ -144,7 +144,7 @@ public sealed partial class Simulation
     public InteractResult Interact(Agent agent, Entity target, string verb, Entity? with = null)
     {
         if (!target.Alive || target.Def.Verb(verb) is not { } def) return InteractResult.UnknownVerb;
-        bool turnBased = Mode == TimeMode.TurnBased;
+        bool turnBased = InTurns(agent);
         if (turnBased && agent != ActiveAgent) return InteractResult.NotYourTurn;
         if (!agent.CanWork || !agent.Present) return InteractResult.CannotWork;
         if (!CanReach(agent, target)) return InteractResult.OutOfReach;
@@ -170,13 +170,13 @@ public sealed partial class Simulation
     public bool OrderInteract(Agent agent, Entity target, string verb, Entity? with = null)
     {
         if (!target.Alive || target.Def.Verb(verb) == null || !agent.CanWork || !agent.Present) return false;
-        if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
+        if (InTurns(agent) && agent != ActiveAgent) return false;
         var work = new InteractWork(target, verb, with);
         if (World.Entities.Outermost(target).Placement == EntityPlacement.Held)
         {
             // Something the agent holds: no walking, it just takes the time.
             if (!CanReach(agent, target)) return false;
-            if (Mode == TimeMode.TurnBased && agent.ActionPoints < work.Points(this, agent)) return false;
+            if (InTurns(agent) && agent.ActionPoints < work.Points(this, agent)) return false;
             Stop(agent);
             agent.Work = work;
             agent.WorkTimer = 0;
@@ -257,11 +257,11 @@ public sealed partial class Simulation
     }
 
     private bool PayForHandling(Agent agent) =>
-        Mode != TimeMode.TurnBased || (agent == ActiveAgent && agent.ActionPoints >= HandlingActionPoints);
+        !InTurns(agent) || (agent == ActiveAgent && agent.ActionPoints >= HandlingActionPoints);
 
     private void ChargeHandling(Agent agent)
     {
-        if (Mode == TimeMode.TurnBased) agent.ActionPoints -= HandlingActionPoints;
+        if (InTurns(agent)) agent.ActionPoints -= HandlingActionPoints;
     }
 
     /// <summary>An interaction as a work order: one unit, done from any spot in reach of the entity.</summary>
