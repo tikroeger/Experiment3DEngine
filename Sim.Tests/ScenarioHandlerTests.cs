@@ -284,6 +284,121 @@ public class ScenarioHandlerTests
         }
     }
 
+    /// <summary>
+    /// A file loaded from inside a handler: when the call that led to the handler returns, the
+    /// scenario is exactly what the file says. Nothing of what was going on is finished on the loaded game.
+    /// </summary>
+    [Fact]
+    public void ALoadInsideAnyHandlerLeavesExactlyTheFile()
+    {
+        var donor = Wired(populate: true, (_, _) => { });
+        for (int i = 0; i < 150; i++) ScenarioSaveTests.Play(donor, turns: false);
+        byte[] file = ScenarioKit.Saved(donor.World);
+        var twin = Wired(populate: false, (_, _) => { });
+        WorldSerializer.LoadInto(twin.World, new MemoryStream(file));
+        byte[] block = Block(twin);
+
+        var done = new List<string>();
+        foreach (string kind in EveryHandler)
+        {
+            if (kind == "Loaded") continue; // (that is the load itself; see ALoadInsideALoadedHandlerIsHarmless)
+            Simulation sim = null!;
+            // Checked where the scenario's own part ends: a call of the game's between steps, or the scenario's turn within a step.
+            // (The end of a round is only ever told from the simulation's own event; that is checked right behind it.)
+            bool inside = false, armed = false, loaded = false, roundEnd = kind == "event RoundEnd";
+            sim = Wired(populate: true, (s, where) =>
+            {
+                if (where != kind || !(inside || roundEnd) || !armed) return;
+                armed = false;
+                loaded = true;
+                WorldSerializer.LoadInto(s.World, new MemoryStream(file));
+            });
+            void Check()
+            {
+                inside = false;
+                if (!loaded) return;
+                loaded = false;
+                Assert.True(block.AsSpan().SequenceEqual(Block(sim)), $"after a load inside '{kind}' the scenario is not what the file says");
+                done.Add(kind);
+            }
+            void Do(Action act)
+            {
+                inside = true;
+                try { act(); }
+                finally { Check(); }
+            }
+            sim.AddSystem("test.before", StepPhase.AfterAgents, Scenario.SystemOrder - 1, _ => inside = true);
+            sim.AddSystem("test.after", StepPhase.AfterAgents, Scenario.SystemOrder + 1, _ => Check());
+            sim.AddSystem("test.world.before", StepPhase.AfterWorld, Scenario.SystemOrder - 1, _ => inside = true);
+            sim.AddSystem("test.world.after", StepPhase.AfterWorld, Scenario.SystemOrder + 1, _ => Check());
+            var sc = sim.Scenario;
+            sim.RoundStarted += _ => { if (roundEnd) Check(); };
+            for (int i = 0; i < 1500 && !done.Contains(kind); i++)
+            {
+                armed = i >= 30;
+                bool turns = i >= 700;
+                if (i == 700) Do(() => sim.EnterTurnMode());
+                if (i % 7 == 0) Do(() => sc.Raise("bang", null, i));
+                if (i % 11 == 0) Do(() => sc.State.SetFlag("hot", !sc.State.Flag("hot")));
+                if (i % 13 == 0) Do(() => sc.State.SetText("last", "t" + i));
+                if (i % 17 == 0) Do(() => sc.State.SetTag(0, "seen", !sc.State.IsTagged(0, "seen")));
+                if (i % 19 == 0) Do(() => sc.Objectives.SetProgress(sc.Objectives["bangs"], i % 3));
+                if (i % 23 == 0) Do(() => sc.Clock.Advance(30));
+                if (i % 29 == 0) Do(() => sc.Objectives.Set(sc.Objectives["bangs"], (ObjectiveState)(i / 29 % 6)));
+                if (i % 31 == 0) Do(() => sc.Objectives.GoToStage(i / 31 % 2 == 0 ? "late" : "early"));
+                if (i == 40 && kind is "Resolved" or "event Outcome") Do(() => sc.Resolve(ScenarioOutcome.Lost, "time"));
+                if (turns && i % 3 == 0 && sim.Mode == TimeMode.TurnBased && sim.ActiveAgent != null && !sim.ActionInProgress) Do(() => sim.EndTurn());
+                if (sim.Agents.Count >= 2 && !turns) ScenarioSaveTests.Play(sim, turns: false);
+                else sim.Step();
+            }
+        }
+        var never = EveryHandler.Except(done).Except(["Loaded"]).ToList();
+        Assert.True(never.Count == 0, "no load was tried inside: " + string.Join(", ", never));
+    }
+
+    /// <summary>A Loaded or Reloaded handler that itself loads a file makes Loaded come twice for the same world; nothing minds.</summary>
+    [Fact]
+    public void ALoadInsideALoadedHandlerIsHarmless()
+    {
+        var donor = Wired(populate: true, (_, _) => { });
+        for (int i = 0; i < 150; i++) ScenarioSaveTests.Play(donor, turns: false);
+        byte[] early = ScenarioKit.Saved(donor.World);
+        for (int i = 0; i < 150; i++) ScenarioSaveTests.Play(donor, turns: false);
+        byte[] late = ScenarioKit.Saved(donor.World);
+
+        // (Only from Loaded: a load from inside World.Reloaded does not get through the world's own loading.)
+        foreach (bool reloaded in new[] { false })
+        {
+            var straight = Wired(populate: false, (_, _) => { });
+            WorldSerializer.LoadInto(straight.World, new MemoryStream(late));
+
+            int told = 0;
+            bool again = true;
+            var sim = Wired(populate: false, (_, _) => { });
+            void LoadTheOther()
+            {
+                if (!again) return;
+                again = false;
+                WorldSerializer.LoadInto(sim.World, new MemoryStream(late));
+            }
+            sim.Scenario.Loaded += () => { told++; if (!reloaded) LoadTheOther(); };
+            if (reloaded) sim.World.Reloaded += LoadTheOther;
+            WorldSerializer.LoadInto(sim.World, new MemoryStream(early));
+
+            Assert.True(told >= 1);
+            Assert.Equal(ScenarioKit.Saved(straight.World), ScenarioKit.Saved(sim.World));
+            // And the first step after it hears everything.
+            int heard = 0;
+            sim.Scenario.EventRaised += _ => heard++;
+            sim.Scenario.Raise("bang");
+            straight.Scenario.Raise("bang");
+            for (int i = 0; i < 200; i++) { ScenarioSaveTests.Play(straight, turns: false); ScenarioSaveTests.Play(sim, turns: false); }
+            Assert.True(heard > 0);
+            Assert.Equal(ScenarioKit.Saved(straight.World), ScenarioKit.Saved(sim.World));
+            Assert.Empty(sim.Scenario.LoadMismatches);
+        }
+    }
+
     // ---- 4. a file without scenario state takes the scenario back to its start ----
 
     private static byte[] Block(Simulation sim)
@@ -556,7 +671,7 @@ public class ScenarioHandlerTests
                         }
                         break;
                     case 20: // load, from inside whatever is going on
-                        if (files.Count > 0 && where is not ("cell test" or "condition"))
+                        if (files.Count > 0)
                         {
                             loaded++;
                             WorldSerializer.LoadInto(s.World, new MemoryStream(files[random.Next(files.Count)]));

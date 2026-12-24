@@ -404,6 +404,8 @@ public sealed class ProbeSet
     /// <summary>Brings a probe's count up to date with the world.</summary>
     internal void Flush(Probe p)
     {
+        // (A cell test is the game's code; if it loads a file, the count starts over with what was loaded.)
+        int epoch = _s.Epoch;
         if (p.Rebuild)
         {
             // Rebuild stays set until the count is whole: a cell test that throws leaves nothing half counted.
@@ -427,6 +429,7 @@ public sealed class ProbeSet
                 var cell = new Int3(x, y, z);
                 if (p.Ok.ContainsKey(cell)) continue; // boxes may overlap
                 bool ok = test(_world, cell, p);
+                if (epoch != _s.Epoch) return;
                 p.Ok[cell] = ok;
                 if (!ok) p.LeftNow++;
             }
@@ -440,6 +443,7 @@ public sealed class ProbeSet
         {
             var cell = p.Dirty[i];
             bool ok = again(_world, cell, p);
+            if (epoch != _s.Epoch) return;
             if (p.Ok[cell] == ok) continue;
             p.Ok[cell] = ok;
             p.LeftNow += ok ? -1 : 1;

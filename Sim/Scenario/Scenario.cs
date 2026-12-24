@@ -477,10 +477,14 @@ public sealed partial class Scenario : INames
     {
         if (_loadPending) FinishLoad();
         // What waited for the rules after a load (events from the save, and what has happened since) comes first.
+        // (A listener that loads a file ends this step's part: the rest would be done to the loaded game.)
+        int epoch = Epoch;
         if (_queue.Count > 0) End(Begin());
+        if (epoch != Epoch) return;
         // While the world settles between rounds several ticks pass at once: each moment at
         // which a timer is due is handled by itself, as it would be tick by tick.
         if (elapsed > 1 && !Clock.Paused) Clock.Advance(elapsed);
+        if (epoch != Epoch) return;
         bool own = Begin();
         try
         {
