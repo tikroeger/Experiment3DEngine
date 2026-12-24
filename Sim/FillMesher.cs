@@ -32,6 +32,8 @@ internal sealed class FillMesher
     /// What lies on the highest cell of that search counts too, so the mesh depends on one cell more upwards.
     /// </summary>
     public const int ReachUp = 2, ReachDown = 6;
+    /// <summary>Fill from which on a cell holds up more of the same material above it.</summary>
+    private const int EnoughToCarry = 192;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
@@ -124,7 +126,7 @@ internal sealed class FillMesher
     /// <summary>Draws the surface of a cell holding fill, unless more fill lies on top of it.</summary>
     public void EmitFill(Int3 p)
     {
-        if (ContinuesInto(p + Int3.Up)) return;
+        if (ContinuesInto(p + Int3.Up) || IsFalling(p)) return;
         EmitPatch(p, apron: false);
     }
 
@@ -492,7 +494,32 @@ internal sealed class FillMesher
 
     /// <summary>Is there fill in this cell that rests on fill in the cell below, with no floor or slab between them?</summary>
     private bool ContinuesInto(Int3 above) =>
-        !cut.IsHidden(above) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above);
+        !cut.IsHidden(above) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above) && Carries(above + Int3.Down, above);
+
+    /// <summary>
+    /// Does the fill in a cell hold up what is in the next cell? A well filled cell does (it need not
+    /// be quite full: snow sags and melts, and what is above follows a moment later), and so does another
+    /// material. Little of the same material does not: what is above is still falling through.
+    /// </summary>
+    private bool Carries(Int3 below, Int3 above)
+    {
+        int amount = FillOf(below);
+        return amount >= EnoughToCarry || (amount > 0 && MaterialOf(below) != MaterialOf(above));
+    }
+
+    /// <summary>
+    /// Is this fill on its way down, with nothing underneath that carries it? It is not drawn until it
+    /// lands: joined to the ground it would look like a pillar, on its own like a floating sheet.
+    /// </summary>
+    private bool IsFalling(Int3 p)
+    {
+        for (int lowest = _y - ReachDown; p.Y > lowest; p += Int3.Down) // no further than a change is reported
+        {
+            if (FloorOf(p) != MaterialTable.Air || IsSlab(p) || IsFullSolid(p + Int3.Down)) return false;
+            if (!Carries(p + Int3.Down, p)) return true;
+        }
+        return false;
+    }
 
     private ref Column At(int x, int z)
     {
@@ -522,7 +549,7 @@ internal sealed class FillMesher
         {
             if (p.Y >= cutY) continue;
             if (IsFullSolid(p)) return Column.Bare(p.Y + 1) with { Sliced = p.Y + 1 == cutY };
-            if (FillOf(p) > 0) return FillColumn(p);
+            if (FillOf(p) > 0 && !IsFalling(p)) return FillColumn(p);
             if (IsSlab(p)) return Column.Bare(p.Y + 0.5f);
             if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
         }
@@ -554,6 +581,7 @@ internal sealed class FillMesher
     }
 
     private byte FillOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FillAmt[i] : (byte)0;
+    private ushort MaterialOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FillMat[i] : (ushort)0;
     private ushort FloorOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FaceY[i] : MaterialTable.Air;
     private bool IsFullSolid(Int3 p) =>
         ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full;
