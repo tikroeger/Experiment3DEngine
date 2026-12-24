@@ -79,7 +79,8 @@
     { "name": "drive_off_short", "on": { "event": "drive_off" }, "if": "count(van, 'crew') < 3", "do": [ { "win": "The van pulls out into Lantern Street, not every seat taken." } ] },
     { "name": "police", "on": { "timer": "police" }, "do": [ { "call": "deadline", "arg": "The police have surrounded the museum." } ] },
     { "name": "dawn", "on": { "timer": "dawn" }, "do": [ { "call": "deadline", "arg": "The sun is up, and so is the street." } ] },
-    { "name": "deadline_with", "on": { "event": "deadline" }, "if": "aboard('crown')", "priority": 1, "do": [ { "objective": "get_out", "state": "done" }, { "win": "The van had to leave, crown and all." } ] },
+    { "name": "deadline_with", "on": { "event": "deadline" }, "if": "aboard('crown') and count(van, 'crew') > 0", "priority": 1, "do": [ { "objective": "get_out", "state": "done" }, { "win": "The van had to leave, crown and all." } ] },
+    { "name": "deadline_nobody", "on": { "event": "deadline" }, "if": "aboard('crown') and count(van, 'crew') == 0", "do": [ { "lose": "The crown is in the van, but nobody is there to drive it." } ] },
     { "name": "deadline_without", "on": { "event": "deadline" }, "if": "not aboard('crown')", "do": [ { "call": "too_late" } ] }
   ]
 }

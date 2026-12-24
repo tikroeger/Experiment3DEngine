@@ -561,4 +561,19 @@ public class HeistTests
         Run(game, 15 * 60 + 1);
         Assert.Equal(aboard, game.Result!.Won);
     }
+
+    /// <summary>The crown in the van is no use with the whole crew still in the hall.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AtTheDeadlineSomebodyMustBeThereToDrive(bool there)
+    {
+        var game = Empty();
+        game.World.Entities.PutInto(game.Find("van"), game.Find("crown"));
+        for (int i = there ? 1 : 0; i < 3; i++) Put(game, game.Crew[i], 24, 1, 12 + i);
+        for (int i = 0; i < 6; i++) game.Story.Raise("theft", Wren(game).Agent);
+        Run(game, 125);
+        Assert.Equal(there, game.Result!.Won);
+        Assert.Equal(there ? ["Wren"] : [], game.Result.Escaped);
+    }
 }
