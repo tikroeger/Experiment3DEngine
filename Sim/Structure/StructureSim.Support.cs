@@ -11,7 +11,7 @@ namespace Sim;
 // protected cells and everything at or below GroundY. The DISTANCE of a piece is the cheapest
 // way from it to something firm, and it is SUPPORTED if that is no more than its material's
 // Span. So a column carries any height, a beam reaches Span cells out from its column, a
-// floor between two walls may be 2 × Span + 1 cells wide, and what is cut off from firm
+// beam between two columns may be 2 × Span cells long, and what is cut off from firm
 // ground altogether falls whatever it is made of.
 //
 // Only the piece's own Span counts, not that of the pieces on the way: no stresses, no weight.
@@ -81,6 +81,11 @@ public sealed partial class StructureSim
     public int PendingChecks => _pending.Count;
     /// <summary>Pieces the last support pass looked at; 0 if none has run. For measuring.</summary>
     public int LastPassPieces { get; private set; }
+    /// <summary>
+    /// Pieces looked at by support searches since this object was made: a measure of work that
+    /// does not depend on the machine. It does not move while nothing is edited. Not saved.
+    /// </summary>
+    public long PiecesExamined { get; private set; }
     /// <summary>True if the next step has nothing to do.</summary>
     public bool Idle => _blocked.Count == 0 && (!_enabled || (_pending.Count == 0 && _unstable.Count == 0));
 
@@ -351,6 +356,7 @@ public sealed partial class StructureSim
                 var cur = bucket[at];
                 if (cost[cur] != k) continue;
                 var (curMat, curFull) = Info(s, cur);
+                PiecesExamined++;
                 if (cur != source && IsFirm(cur, curMat)) return k;
                 Neighbours(s, cur, !cur.IsFace && !curFull);
                 foreach (var near in s.Near)
@@ -381,6 +387,7 @@ public sealed partial class StructureSim
                 var cur = bucket[at];
                 if (cost[cur] != k) continue;
                 var (_, curFull) = Info(s, cur);
+                PiecesExamined++;
                 Neighbours(s, cur, !cur.IsFace && !curFull);
                 foreach (var near in s.Near)
                 {
