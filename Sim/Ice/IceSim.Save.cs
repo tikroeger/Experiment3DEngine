@@ -30,7 +30,7 @@ public sealed partial class IceSim
         _tick = 0;
         _seen = null;
         UnitsFrozen = UnitsThawed = UnitsDestroyed = 0;
-        BooksChanged();
+        AllBooksChanged();
         FindLiquids();
         _lookedWith = _knownTable;
     }
@@ -136,7 +136,7 @@ public sealed partial class IceSim
             }
             foreach (var (key, liquid, units) in sheets)
                 if (!_world.IsFullSolid(CellKey.Unpack(key))) _sheets[key] = (liquid, units);
-            BooksChanged();
+            AllBooksChanged();
             if (!_any) return; // nothing here freezes
             foreach (long key in active) _active.Add(key);
             foreach (var (key, held) in cracks) _cracks[key] = held;
