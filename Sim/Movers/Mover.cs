@@ -132,7 +132,25 @@ public sealed class Mover
     /// <summary>Per body face: written into the grid by the mover (<see cref="Owned"/>), not written because the world or another mover has a face there (<see cref="Whole"/>), or broken.</summary>
     internal readonly byte[] FaceState;
 
-    /// <summary>Has the part of the body been destroyed? Something that is dug or knocked out of the body while it is at a stop is gone for good; noticed when it is about to leave.</summary>
+    /// <summary>
+    /// Goes up whenever <see cref="CellBroken"/>, <see cref="FaceBroken"/> or <see cref="CarriedFill"/>
+    /// has changed: a view that draws the body on its way builds its mesh anew then, and not before.
+    /// Broken parts change only at a stop, where the chunks show the body. Fill is taken up when it
+    /// leaves and put down when it arrives, but on the way too: a platform that goes up into snow or
+    /// water takes that onto its deck. Not saved: a load makes new movers, which count anew.
+    /// </summary>
+    public int Version { get; internal set; }
+
+    /// <summary>
+    /// How far the body is, in metres, from the cells that it and what goes with it count as being
+    /// in: from <see cref="Origin"/>. Zero at a stop. See <see cref="MoverSim.ListDisplaced"/>.
+    /// </summary>
+    public (double X, double Y, double Z) Displacement => InGrid ? default : (X - Origin.X, Y - Origin.Y, Z - Origin.Z);
+
+    /// <summary>
+    /// Has the part of the body been destroyed? Something that is dug or knocked out of the body while it is at a stop is gone for good;
+    /// noticed when it is about to leave. Never changes on the way.
+    /// </summary>
     public bool CellBroken(int index) => CellState[index] == Broken;
     public bool FaceBroken(int index) => FaceState[index] == Broken;
 
@@ -194,9 +212,9 @@ public sealed class Mover
 
     /// <summary>Ids of the agents on it, at a stop or on the way.</summary>
     public IEnumerable<int> Riders => Agents.Where(a => !a.Pushed).Select(a => a.Id);
-    /// <summary>Ids of the entities it is carrying at the moment, those fixed to it included; empty at a stop.</summary>
+    /// <summary>Ids of the entities it is carrying at the moment, those fixed to it included; empty at a stop. Those it pushes are not in it: see <see cref="MoverSim.ListDisplaced"/>.</summary>
     public IEnumerable<int> CarriedEntities => Entities.Where(e => !e.Pushed).Select(e => e.Id);
-    /// <summary>Loose fill it is carrying at the moment, by offset from the origin; at a stop it lies in the grid.</summary>
+    /// <summary>Loose fill it is carrying at the moment, by offset from the origin; at a stop it lies in the grid. Can change on the way: see <see cref="Version"/>.</summary>
     public IReadOnlyList<(Int3 Offset, ushort Material, byte Amount)> CarriedFill => Fill;
 
     // ---- what it is up to ----

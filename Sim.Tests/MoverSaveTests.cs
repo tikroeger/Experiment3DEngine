@@ -707,6 +707,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         sim.Fire.Ignited += _ => Count("lit");
         sim.Fire.BurntOut += _ => Count("burnt out");
         sim.Ice.Broke += (_, _) => Count("ice broke");
+        var view = new MoverViewTests.View();
         while (sim.Tick < end)
         {
             foreach (var a in sim.Agents) if (sim.Movers.TripOf(a) is { } t) Count("trip " + t.Stage);
@@ -716,8 +717,9 @@ public class MoverSaveTests(ITestOutputHelper output)
             Turn(sim);
             if (!blasts && !elements) Assert.Equal(fill, TotalFill(sim)); // rubble is new, and blocks fall into holes with what lay on them
             AssertNobodyInside(sim);
+            view.Look(sim);
         }
-        output.WriteLine($"seed {seed}: " + string.Join(", ", seen.Select(k => $"{k.Key} {k.Value}")) + $"; {sim.Movers.Count} movers left");
+        output.WriteLine($"seed {seed}: " + string.Join(", ", seen.Select(k => $"{k.Key} {k.Value}")) + $"; {sim.Movers.Count} movers left; fill changed on the way {view.FillOnTheWay}, displaced {view.MostDisplaced}, falling {view.MostFalling}");
         byte[] expected = Save(sim);
         foreach (var (tick, file) in saves)
         {

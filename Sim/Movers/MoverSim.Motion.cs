@@ -753,6 +753,7 @@ public sealed partial class MoverSim
             var there = m.Fill[at];
             if (there.Material != mat || there.Amount + amt > 255) return false;
             m.Fill[at] = (offset, mat, (byte)(there.Amount + amt));
+            m.Version++;
         }
         else InsertFill(m, offset, mat, amt);
         World.SetFill(cell, MaterialTable.Air, 0);
@@ -764,6 +765,7 @@ public sealed partial class MoverSim
         int at = m.Fill.Count;
         while (at > 0 && Compare(m.Fill[at - 1].Offset, offset) > 0) at--;
         m.Fill.Insert(at, (offset, mat, amt));
+        m.Version++;
     }
 
     internal static int Compare(Int3 a, Int3 b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X);
@@ -1084,6 +1086,7 @@ public sealed partial class MoverSim
             changed = true;
         }
         if (!changed) return;
+        m.Version++;
         SetDeck(m, false);
         m.RefreshShape();
         SetDeck(m, true);
@@ -1198,6 +1201,7 @@ public sealed partial class MoverSim
         m.InGrid = true;
         SetDeck(m, true);
         foreach (var (offset, mat, amt) in m.Fill) PutFill(o + offset, mat, amt);
+        if (m.Fill.Count > 0) m.Version++;
         m.Fill.Clear();
         if (displaced != null)
             foreach (var (at, mat, amt) in displaced)

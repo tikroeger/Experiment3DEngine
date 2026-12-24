@@ -168,6 +168,7 @@ public sealed partial class MoverSim
             SetClaims(m, claimed: false);
             var o = m.Origin;
             foreach (var (offset, mat, amt) in m.Fill) PutFill(o + offset, mat, amt);
+            if (m.Fill.Count > 0) m.Version++;
             m.Fill.Clear();
         }
         foreach (var rider in m.Agents.ToArray()) DropAgent(m, rider.Id);
@@ -408,13 +409,28 @@ public sealed partial class MoverSim
         {
             if (m.InGrid) continue;
             foreach (var t in m.Entities)
-                if (t.Id == e.Id && e.Cell == m.Origin + t.Offset)
-                {
-                    var o = m.Origin;
-                    return (m.X - o.X, m.Y - o.Y, m.Z - o.Z);
-                }
+                if (t.Id == e.Id && e.Cell == m.Origin + t.Offset) return m.Displacement;
         }
         return default;
+    }
+
+    /// <summary>
+    /// Every entity that is not to be drawn in its cells because a mover on its way carries it, has it
+    /// fixed to it or pushes it along, with that mover: <see cref="EntityOffset"/> is the mover's
+    /// <see cref="Mover.Displacement"/>. For a view, once a frame: the list is emptied first, and
+    /// nothing is allocated once it is long enough. In order of the movers' ids, then the entities'.
+    /// What falls is not in it: see <see cref="FallSim.ListFalling"/>.
+    /// </summary>
+    public void ListDisplaced(List<(int EntityId, Mover Mover)> into)
+    {
+        into.Clear();
+        foreach (int id in _ids)
+        {
+            var m = _movers[id];
+            if (m.InGrid) continue;
+            foreach (var t in m.Entities)
+                if (World.Entities.Get(t.Id) is { } e && e.Cell == m.Origin + t.Offset) into.Add((t.Id, m));
+        }
     }
 
     /// <summary>The mover whose body on the way claims a cell, or null.</summary>

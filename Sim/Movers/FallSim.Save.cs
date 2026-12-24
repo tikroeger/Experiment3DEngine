@@ -113,6 +113,7 @@ public sealed partial class FallSim
         _enabled = state.Enabled;
         foreach (var f in state.Agents) _agents.Add(f.Id, f);
         foreach (var f in state.Entities) _entities.Add(f.Id, f);
+        _entityIdsStale = true;
         foreach (var c in state.Look) _look.Add(c);
         foreach (var e in state.Events) _events.Enqueue(e);
     }

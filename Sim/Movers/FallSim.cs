@@ -55,6 +55,8 @@ public sealed partial class FallSim
     private readonly Simulation _sim;
     private readonly SortedDictionary<int, Faller> _agents = new();
     private readonly SortedDictionary<int, Faller> _entities = new();
+    private readonly List<int> _entityIds = new(); // of those, for ListFalling
+    private bool _entityIdsStale;
     /// <summary>Cells where something changed that may have held an entity up; looked at on the next tick.</summary>
     private readonly SortedSet<Int3> _look = new(Comparer<Int3>.Create(MoverSim.Compare));
     private bool _enabled;
@@ -94,6 +96,7 @@ public sealed partial class FallSim
             if (value) return;
             _agents.Clear();
             _entities.Clear();
+            _entityIdsStale = true;
             _look.Clear();
         }
     }
@@ -116,6 +119,28 @@ public sealed partial class FallSim
     /// <summary>For drawing a falling entity: how far, in metres, it is above the cells it counts as being in (never below).</summary>
     public double HeightAbove(Entity entity) =>
         _entities.TryGetValue(entity.Id, out var f) && f.Cell == entity.Cell ? (f.Y - f.Cell.Y * Unit) / (double)Unit : 0;
+
+    /// <summary>
+    /// The ids of the entities that are falling now, in order: those for which <see cref="HeightAbove"/> may be more than
+    /// zero. For a view, once a frame: the list is emptied first, and nothing is allocated once it is long enough.
+    /// </summary>
+    public void ListFalling(List<int> into)
+    {
+        if (_entityIdsStale)
+        {
+            _entityIds.Clear();
+            _entityIds.AddRange(_entities.Keys);
+            _entityIdsStale = false;
+        }
+        into.Clear();
+        into.AddRange(_entityIds);
+    }
+
+    private void StopEntity(int id)
+    {
+        _entities.Remove(id);
+        _entityIdsStale = true;
+    }
 
     internal bool Used => _enabled || _events.Count > 0;
 
@@ -159,7 +184,7 @@ public sealed partial class FallSim
         {
             if (loads != World.LoadCount) return;
             if (!_entities.TryGetValue(id, out var f) || !f.Lost) continue;
-            _entities.Remove(id);
+            StopEntity(id);
             if (World.Entities.Get(id) is { Placement: EntityPlacement.Cells } e && e.Cell == f.Cell) World.Entities.Remove(e);
         }
         if (!_enabled || loads != World.LoadCount) return;
@@ -272,6 +297,7 @@ public sealed partial class FallSim
                 {
                     if (e.Placement != EntityPlacement.Cells || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
                     long y = e.Cell.Y * Unit;
+                    _entityIdsStale = true;
                     _entities[e.Id] = new Faller { Id = e.Id, From = e.Cell, Cell = e.Cell, FromY = y, Y = y };
                     Note(Kind.Started, null, e, e.Cell, e.Cell);
                 }
@@ -455,7 +481,7 @@ public sealed partial class FallSim
     private void StepEntity(Faller f)
     {
         var store = World.Entities;
-        if (store.Get(f.Id) is not { Placement: EntityPlacement.Cells } e || e.Cell != f.Cell) { _entities.Remove(f.Id); return; }
+        if (store.Get(f.Id) is not { Placement: EntityPlacement.Cells } e || e.Cell != f.Cell) { StopEntity(f.Id); return; }
         if (f.Lost) return; // goes at the beginning of the next step
         f.Speed = Math.Min(f.Speed + Gravity, TopSpeed);
         f.Y -= f.Speed;
@@ -472,7 +498,7 @@ public sealed partial class FallSim
             if (f.Y > level) break;
             if (Holds(e))
             {
-                _entities.Remove(e.Id);
+                StopEntity(e.Id);
                 Note(Kind.Landed, null, e, f.From, e.Cell, f.FromY - level, Soft(e.Cell), _sim.MoversIfAny?.MoverIn(e.Cell + Int3.Down));
                 return;
             }
