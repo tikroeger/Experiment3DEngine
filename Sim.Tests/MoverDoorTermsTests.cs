@@ -180,6 +180,7 @@ public class MoverDoorTermsTests
     [MemberData(nameof(Always))]
     public void AStepAtTheDoorOfALiftEndsWhateverTheTermsDoAtEveryQuestion(string what, bool refuses, string from) => WithinAMinute(() =>
     {
+        int asked = 0;
         void Prepare(Simulation sim)
         {
             bool busy = false;
@@ -189,6 +190,7 @@ public class MoverDoorTermsTests
             {
                 if (busy || !s.Entities.All.Any(e => e.Get("armed").AsBool)) return Reason.None;
                 if (step != s.Tick) (step, inStep) = (s.Tick, 0);
+                asked++;
                 Assert.True(++inStep < 5000, "asked without end in one step");
                 busy = true;
                 try { Do(s, use.Agent, what); }
@@ -235,6 +237,8 @@ public class MoverDoorTermsTests
             Assert.False(a.Moving);
             Assert.Null(sim.Movers.TripOf(a));
         }
+        // Nor is it asked again and again for as long as it goes on. (Who has changed only itself waits at the door that is refused, and tries it.)
+        if (!(refuses && what is ("wade" or "spend" or "change mode"))) Assert.InRange(asked, 0, 2000);
         // Nobody else is held up.
         stove.Set("armed", false);
         if (sim.Mode == TimeMode.TurnBased) sim.LeaveTurnMode();
