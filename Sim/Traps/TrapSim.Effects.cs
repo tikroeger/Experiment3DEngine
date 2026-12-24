@@ -91,6 +91,8 @@ public sealed partial class TrapSim
             case TrapEffectKind.Ignite: Each(effect, c => _sim.Fire.Ignite(c)); break;
             case TrapEffectKind.Break: Each(effect, c => Break(effect, c)); break;
             case TrapEffectKind.Explode: Each(effect, c => _sim.Structure.QueueExplosion(c, effect.Radius, effect.Amount)); break;
+            case TrapEffectKind.Slide: Slide(effect); break;
+            case TrapEffectKind.Move: Move(effect); break;
             case TrapEffectKind.Noise: Each(effect, c => _sim.EmitNoise(Vec3d.CentreOf(c), effect.Amount)); break;
             case TrapEffectKind.Trap:
                 if (Find(effect.Name) is not { } other) break;

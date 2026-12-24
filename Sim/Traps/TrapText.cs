@@ -53,6 +53,8 @@ internal static class TrapText
         ("ignite", TrapEffectKind.Ignite, "ignite <cells>"),
         ("break", TrapEffectKind.Break, "break <cells> [side=n|e|s|w|up|down] [damage=<n>]"),
         ("explode", TrapEffectKind.Explode, "explode <cells> radius=<n> power=<n>"),
+        ("slide", TrapEffectKind.Slide, "slide <name> <cells> by=<x>,<y>,<z> [side=n|e|s|w|up|down] [speed=<m/s>] [drops=true]"),
+        ("move", TrapEffectKind.Move, "move <mover> home|out|<stop>|start|stop|reverse"),
         ("noise", TrapEffectKind.Noise, "noise <cells> loudness=<n>"),
         ("trap", TrapEffectKind.Trap, "trap <name> setoff|arm|disarm|jam"),
         ("wait", TrapEffectKind.Wait, "wait <time>"),
@@ -164,7 +166,7 @@ internal static class TrapText
         var (_, kind, usage) = Effects[index];
         int next = 1;
         var effect = new TrapEffect(kind);
-        if (kind is TrapEffectKind.Shoot or TrapEffectKind.Drop or TrapEffectKind.Roll or TrapEffectKind.Set or TrapEffectKind.Toggle or TrapEffectKind.Pour or TrapEffectKind.Gas or TrapEffectKind.Trap)
+        if (kind is TrapEffectKind.Shoot or TrapEffectKind.Drop or TrapEffectKind.Roll or TrapEffectKind.Set or TrapEffectKind.Toggle or TrapEffectKind.Pour or TrapEffectKind.Gas or TrapEffectKind.Trap or TrapEffectKind.Slide or TrapEffectKind.Move)
         {
             var name = Word();
             if (!LevelReader.IsName(name.Text)) throw new TrapTextException(name.Col, $"'{name.Text}' cannot be a name here; the line should read '{usage}'");
@@ -172,7 +174,7 @@ internal static class TrapText
             Check(name);
         }
         if (kind is TrapEffectKind.Shoot or TrapEffectKind.Drop or TrapEffectKind.Strike or TrapEffectKind.Pour or TrapEffectKind.Gas or TrapEffectKind.Ignite
-            or TrapEffectKind.Break or TrapEffectKind.Explode or TrapEffectKind.Noise)
+            or TrapEffectKind.Break or TrapEffectKind.Explode or TrapEffectKind.Noise or TrapEffectKind.Slide)
         {
             var cells = Word();
             effect = effect with { Cells = Cells(cells, cells.Text, places) };
@@ -187,6 +189,12 @@ internal static class TrapText
         {
             var order = Word();
             if (order.Text is not ("setoff" or "arm" or "disarm" or "jam")) throw new TrapTextException(order.Col, $"expected setoff, arm, disarm or jam, found '{order.Text}'");
+            effect = effect with { Order = order.Text };
+        }
+        if (kind == TrapEffectKind.Move)
+        {
+            var order = Word();
+            if (!LevelReader.IsName(order.Text)) throw new TrapTextException(order.Col, $"expected home, out, another stop of the mover, start, stop or reverse, found '{order.Text}'");
             effect = effect with { Order = order.Text };
         }
         if (kind == TrapEffectKind.Wait)
@@ -212,8 +220,16 @@ internal static class TrapText
                     if (target.Length != 1 || target[0].Min != target[0].Max) throw new TrapTextException(w.Col, $"expected one cell to aim at, found '{value}'");
                     effect = effect with { To = target[0].Min };
                     break;
-                case "speed" when kind is TrapEffectKind.Shoot or TrapEffectKind.Roll:
+                case "by" when kind == TrapEffectKind.Slide:
+                    if (!TryCell(value, out var way) || (way.X != 0 ? 1 : 0) + (way.Y != 0 ? 1 : 0) + (way.Z != 0 ? 1 : 0) != 1 || way.X + way.Y + way.Z is < -MostSlide or > MostSlide)
+                        throw new TrapTextException(w.Col, $"expected how far it slides, straight along one axis and {MostSlide} cells at most, such as by=0,-3,0, found '{value}'");
+                    effect = effect with { By = way };
+                    break;
+                case "drops" when kind == TrapEffectKind.Slide: effect = effect with { Drops = Flag(w, value) }; break;
+                case "speed" when kind is TrapEffectKind.Shoot or TrapEffectKind.Roll or TrapEffectKind.Slide:
                     speed = true;
+                    if (kind == TrapEffectKind.Slide && decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal fast) && fast > MoverSpec.MaxSpeed / 1000)
+                        throw new TrapTextException(w.Col, $"nothing slides faster than {MoverSpec.MaxSpeed / 1000} metres a second, found '{value}'");
                     if (!decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal metres) || metres < 0.001m || metres > FlightSim.MaxSpeed / 1000)
                         throw new TrapTextException(w.Col, $"expected a speed in metres a second, up to {FlightSim.MaxSpeed / 1000}, found '{value}'");
                     effect = effect with { Speed = (int)(metres * 1000) };
@@ -222,7 +238,7 @@ internal static class TrapText
                 case "strength" when kind == TrapEffectKind.Strike: effect = effect with { Amount = Whole(w, value, key, 1, int.MaxValue) }; break;
                 case "amount" when kind is TrapEffectKind.Pour or TrapEffectKind.Gas: effect = effect with { Amount = Whole(w, value, key, 1, 255) }; break;
                 case "damage" when kind == TrapEffectKind.Break: effect = effect with { Amount = Whole(w, value, key, 1, int.MaxValue) }; break;
-                case "side" when kind == TrapEffectKind.Break:
+                case "side" when kind is TrapEffectKind.Break or TrapEffectKind.Slide:
                     effect = effect with { Side = Sides.TryParse(value, out var side) ? side : throw new TrapTextException(w.Col, $"expected side=n, e, s, w, up or down, found '{value}'") };
                     break;
                 case "radius" when kind == TrapEffectKind.Explode: effect = effect with { Radius = Whole(w, value, key, 1, StructureSim.MaxBlastRadius) }; break;
@@ -241,6 +257,14 @@ internal static class TrapText
             if (effect.Facing == null == (effect.To == null)) throw Missing("either dir= or to=");
             if (!speed) effect = effect with { Speed = 20_000 };
         }
+        if (kind == TrapEffectKind.Slide)
+        {
+            if (effect.By == Int3.Zero) throw Missing("by=");
+            if (!speed) effect = effect with { Speed = 4000 };
+            long parts = effect.Cells.Sum(b => (b.Max.X - b.Min.X + 1L) * (b.Max.Y - b.Min.Y + 1L) * (b.Max.Z - b.Min.Z + 1L));
+            if (parts > MoverBody.MaxParts || effect.Cells.Any(b => Far(b.Min - effect.Cells[0].Min) || Far(b.Max - effect.Cells[0].Min)))
+                throw new TrapTextException(words[2].Col, $"what slides can have {MoverBody.MaxParts} cells at most, none further than {MoverBody.MaxOffset - 1} from the first");
+        }
         if (kind == TrapEffectKind.Roll)
         {
             if (speed && effect.Facing == null) throw Missing("dir= to go with speed=");
@@ -250,6 +274,8 @@ internal static class TrapText
             throw Missing(kind switch { TrapEffectKind.Strike => "strength=", TrapEffectKind.Noise => "loudness=", TrapEffectKind.Explode => "power=", _ => "amount=" });
         if (kind == TrapEffectKind.Explode && effect.Radius == 0) throw Missing("radius=");
         return effect;
+
+        static bool Far(Int3 o) => Math.Max(Math.Abs(o.X), Math.Max(Math.Abs(o.Y), Math.Abs(o.Z))) >= MoverBody.MaxOffset;
 
         TrapWord Word()
         {
@@ -356,6 +382,8 @@ internal static class TrapText
 
     /// <summary>The most cells one list of boxes can have.</summary>
     internal const int MostCells = 10_000;
+    /// <summary>The furthest a trap slides something.</summary>
+    internal const int MostSlide = 100;
 
     private static bool TryCell(string text, out Int3 cell)
     {
@@ -465,6 +493,13 @@ internal static class TrapText
                 if (e.Side is { } side) sb.Append(" side=").Append(side.Text());
                 if (e.Amount > 0) sb.Append(" damage=").Append(Text(e.Amount));
                 break;
+            case TrapEffectKind.Slide:
+                sb.Append(" by=").Append(CellText.Of(e.By));
+                if (e.Side is { } low) sb.Append(" side=").Append(low.Text());
+                sb.Append(" speed=").Append((e.Speed / 1000m).ToString("0.###", CultureInfo.InvariantCulture));
+                if (e.Drops) sb.Append(" drops=true");
+                break;
+            case TrapEffectKind.Move: sb.Append(' ').Append(LevelWriter.Word(e.Order, "a stop")); break;
             case TrapEffectKind.Explode: sb.Append(" radius=").Append(Text(e.Radius)).Append(" power=").Append(Text(e.Amount)); break;
             case TrapEffectKind.Noise: sb.Append(" loudness=").Append(Text(e.Amount)); break;
             case TrapEffectKind.Trap: sb.Append(' ').Append(e.Order); break;
@@ -480,15 +515,16 @@ internal static class TrapText
     // ---- in a prefab ----
 
     /// <summary>The same trap turned and put somewhere, with the names of its fragment changed.</summary>
-    public static TrapDef Moved(TrapDef def, string name, Func<Box3, Box3> move, Func<int, int> turn, Func<Side, Side> side, Func<string, string> entity, Func<string, string> trap)
+    public static TrapDef Moved(TrapDef def, string name, Func<Box3, Box3> move, Func<int, int> turn, Func<Side, Side> side, Func<string, string> entity, Func<string, string> trap, Func<string, string> mover)
     {
         Box3[] All(IReadOnlyList<Box3> boxes) => boxes.Select(move).ToArray();
         TrapEffect One(TrapEffect e) => e with
         {
-            Name = e.Kind switch { TrapEffectKind.Roll or TrapEffectKind.Set or TrapEffectKind.Toggle => entity(e.Name), TrapEffectKind.Trap => trap(e.Name), _ => e.Name },
+            Name = e.Kind switch { TrapEffectKind.Roll or TrapEffectKind.Set or TrapEffectKind.Toggle => entity(e.Name), TrapEffectKind.Trap => trap(e.Name), TrapEffectKind.Slide or TrapEffectKind.Move => mover(e.Name), _ => e.Name },
             Cells = All(e.Cells),
             To = e.To is { } to ? move(new Box3(to, to)).Min : null,
             Facing = e.Facing is { } facing ? turn(facing) : null,
+            By = move(new Box3(e.By, e.By)).Min - move(new Box3(Int3.Zero, Int3.Zero)).Min,
             Side = e.Side is { } wall ? side(wall) : null,
         };
         return def with
@@ -501,6 +537,9 @@ internal static class TrapText
             Back = def.Back.Select(One).ToArray(),
         };
     }
+
+    /// <summary>The names of what a trap slides.</summary>
+    public static IEnumerable<string> Slides(TrapDef def) => def.Do.Concat(def.Back).Where(e => e.Kind == TrapEffectKind.Slide).Select(e => e.Name);
 
     /// <summary>The names of entities a trap speaks of.</summary>
     public static IEnumerable<string> Entities(TrapDef def) =>
