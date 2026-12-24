@@ -44,7 +44,7 @@ public sealed partial class TideGame
     {
         _water = World.Materials.Id("water");
         var house = World.Zones["house"].Boxes[0];
-        (_low, _high) = (house.Min, house.Max);
+        (_low, _high) = (house.Min, house.Max with { Y = house.Max.Y + 2 }); // and what stands on the roof
         for (int x = 0; x <= 41; x++)
         for (int z = -6; z <= 34; z++)
         {

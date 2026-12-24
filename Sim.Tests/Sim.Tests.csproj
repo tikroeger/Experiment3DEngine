@@ -26,6 +26,7 @@
     <ProjectReference Include="..\Sim\Sim.csproj" />
     <ProjectReference Include="..\SnowDay\SnowDay.csproj" />
     <ProjectReference Include="..\Heist\Heist.csproj" />
+    <ProjectReference Include="..\Tide\Tide.csproj" />
   </ItemGroup>
 
 </Project>

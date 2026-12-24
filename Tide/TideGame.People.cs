@@ -109,7 +109,7 @@ public sealed partial class TideGame
     }
 
     /// <summary>Somebody is hurt.</summary>
-    internal void Wound(Member who, int points, string how)
+    public void Wound(Member who, int points, string how)
     {
         if (who.State is not (MemberState.Well or MemberState.Frightened)) return;
         Say(how);

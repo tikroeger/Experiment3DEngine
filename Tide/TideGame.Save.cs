@@ -109,7 +109,7 @@ public sealed partial class TideGame
     public void Save(Stream stream) => WorldSerializer.Save(World, stream);
 
     /// <summary>
-    /// Goes on from a save. If it is no good this throws an <see cref="InvalidDataException"/> or another
+    /// Goes on from a save. If it is no good this throws an <see cref="InvalidDataException"/> or an
     /// <see cref="IOException"/>, whatever is wrong with it, and the game goes on as it was.
     /// </summary>
     public void Load(Stream stream)
