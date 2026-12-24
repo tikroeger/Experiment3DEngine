@@ -153,10 +153,10 @@ public sealed class ScenarioClock
         _s.CatchUp();
         // What waited since a load may have loaded another file (the jump belonged to the game before), or moved the calendar on itself.
         if (epoch != _s.Epoch) return;
-        // (A jump inside what jumps set off, beyond the limit: no time passes.)
         // What waited (somebody newly spawned whose rule lets time pass, say) has taken the calendar
         // past the target: it is where the caller wanted it at least, and the jump does nothing.
         if (target < ClockTicks) return;
+        // (A jump inside what jumps set off, beyond the limit: no time passes.)
         if (_s.NoTimeLeft(0, target - ClockTicks, _s.JumpIsFree)) return;
         int oldDay = Day;
         bool own = _s.Begin();
