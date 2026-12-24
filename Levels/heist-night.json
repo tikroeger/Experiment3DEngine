@@ -52,7 +52,7 @@
       "do": [ { "set": "seen", "to": true }, { "add": "sightings" }, { "call": "alarm", "arg": "18" } ] },
     { "name": "slipped", "on": { "event": "slipped" }, "do": [ { "call": "alarm", "arg": "8" } ] },
     { "name": "caught", "on": { "event": "caught" }, "priority": 10,
-      "do": [ { "untag": "crew" }, { "tag": "caught" }, { "call": "alarm", "arg": "10" } ] },
+      "do": [ { "untag": "crew" }, { "tag": "caught" }, { "call": "alarm", "arg": "10" }, { "raise": "regroup" } ] },
     { "name": "all_caught", "on": { "event": "caught" }, "if": "agents('crew') == 0", "do": [ { "lose": "The whole crew was caught." } ] },
 
     // ---- real time until seen, then turn by turn until lost ----

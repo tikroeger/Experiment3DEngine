@@ -602,4 +602,17 @@ public class HeistTests
         Put(game, Bram(game), 12, 1, 20);
         Assert.Equal("LEAVES Bram BEHIND", Note());
     }
+
+    /// <summary>Nobody else is coming: then everybody is back.</summary>
+    [Fact]
+    public void WhenTheLastOneMissingIsCaughtThoseInTheVanMayGo()
+    {
+        var game = new HeistGame();
+        game.World.Entities.PutInto(game.Find("van"), game.Find("crown"));
+        Assert.Equal(ObjectiveState.Active, game.Story.Objectives["get_out"].State);
+        Catch(game, Bram(game));
+        Run(game, 0.1);
+        Assert.Equal(2, game.Free.Count(game.AtVan));
+        Assert.Equal(ObjectiveState.Done, game.Story.Objectives["get_out"].State);
+    }
 }
