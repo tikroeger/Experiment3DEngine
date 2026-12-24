@@ -185,6 +185,12 @@ public sealed partial class FlightSim
         }
         foreach (var e in _world.Entities.At(next))
             if (Stops(e, ghosts)) return new Contact { With = Meets.Thing, Thing = e };
+        // A body on its way is as hard as when it stands. It takes no damage.
+        if (_world.Claims is { } claims)
+        {
+            if (claims.Face(face)) return new Contact { With = Meets.Wall, Piece = Piece.Face(face.Cell, face.Axis) };
+            if (claims.Opaque(next) && !claims.Opaque(cell)) return new Contact { With = Meets.Wall, Piece = Piece.Block(next) };
+        }
         return default;
     }
 
@@ -381,7 +387,8 @@ public sealed partial class FlightSim
     }
 
     private bool Has(Piece piece) =>
-        (piece.IsFace ? _world.GetFace(piece.Cell, piece.Axis) : _world.GetSolid(piece.Cell)) != MaterialTable.Air;
+        (piece.IsFace ? _world.GetFace(piece.Cell, piece.Axis) : _world.GetSolid(piece.Cell)) != MaterialTable.Air
+        || _world.Claims is { } claims && (piece.IsFace ? claims.Face(new FaceRef(piece.Cell, piece.Axis)) : claims.Opaque(piece.Cell));
 
     private void Land(Flight flight, int strength, double noise = 0)
     {

@@ -337,7 +337,7 @@ public sealed partial class RollSim
     /// <summary>Does something at rest begin to move by itself: is nothing under it, or is it on a slope with nothing before it?</summary>
     private void LookAt(Entity e)
     {
-        if (e.Get(HeldKey).AsBool) return;
+        if (e.Get(HeldKey).AsBool || Rides(e)) return;
         var rules = e.Def.Rolls!;
         var (by, cause) = _releasedBy.TryGetValue(e.Id, out var who) ? who : (-1, null);
         int level = LevelOf(e);
@@ -348,6 +348,19 @@ public sealed partial class RollSim
         }
         if (Downhill(e, rules, e.Cell, level) is { } way) Start(e, way, FirstSpeed, by, cause);
         else _releasedBy.Remove(e.Id);
+    }
+
+    /// <summary>Is it on something that is moving? Then it stays there until that has arrived, which is a change of its own.</summary>
+    private bool Rides(Entity e)
+    {
+        if (_world.Claims == null) return false;
+        for (int x = 0; x < e.Size.X; x++)
+        for (int z = 0; z < e.Size.Z; z++)
+        {
+            var c = e.Cell + new Int3(x, 0, z);
+            if (_world.ClaimedByMover(c) || _world.ClaimedByMover(c + Int3.Down)) return true;
+        }
+        return false;
     }
 
     private Int3? Downhill(Entity e, RollRules rules, Int3 at, int level)

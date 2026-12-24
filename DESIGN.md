@@ -1086,6 +1086,8 @@ Decisions:
 - *What nothing can hold is left nowhere*, as with things put down where there is no room. What falls out of the world is removed.
 - Things that burn in the hand burn on in the air, and lamps shine on their way.
 
+**On movers** (section 24). A body on its way stops what flies as it does at a stop; it takes no damage itself.
+
 Not covered: two things do not meet in the air; a thrown thing does not lead a moving target; what a wall leaves as rubble is not in the preview.
 
 ### 28.2 Rolling (`Sim/Rolling`, `Simulation.Rolling`)
@@ -1101,6 +1103,8 @@ Decisions:
 - *Top speed 6 m/s* by default, between running (5.1) and hopeless: a chase that can be designed. `TopSpeed` changes it.
 - *In turn mode* it moves only while somebody acts: the boulder is a countdown, not an action that has to end before the next turn.
 - *Its noise is nobody's*, that of a throw is the thrower's: guards look for whoever threw the stone, not for the owner of a boulder.
+
+**On movers** (section 24). What rolls lies still on a lift until that has arrived, and a body on its way is a wall to it. If a mover pushes it on, its own way is over. Where things fall (`Falls`), those that roll are left out: they fall by themselves, are told of in `Rolling.Happened` only, and one that is `held` stays where it is even over a hole, as if it hung on a rope.
 
 Not covered: balls do not push each other in a row like billiard balls beyond the first; a log does not turn.
 
@@ -1170,7 +1174,7 @@ Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone
 
 **In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
 
-**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot and on the way to a lift, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
 
 **Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
 
@@ -1185,4 +1189,4 @@ Decisions:
 - *What a save holds counts*: traps are saved with their definition (optional block `traps`, version 1). A scenario adds only those a save does not know. Hooks are the game's and set at every start.
 - *There is no removing* a trap: a disarmed one is out of the way.
 
-Not covered: a sense of its own for sound (a rule hears noise), traps that move with a machine, and NPCs who set or repair traps by themselves (the orders are there for a game's jobs).
+Not covered: lines of their own for slabs that fall, walls that close and trapdoors (a game sends a mover from `Traps.Happened` until then), a sense of its own for sound (a rule hears noise), traps that move with a machine, and NPCs who set or repair traps by themselves (the orders are there for a game's jobs).

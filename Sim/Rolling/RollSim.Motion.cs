@@ -387,6 +387,11 @@ public sealed partial class RollSim
                 return 2 * y;
             }
             var below = c + Int3.Down;
+            if (_world.Claims != null) // it rests on what is moving there, or is carried by it
+            {
+                if (_world.ClaimedByMover(c)) return Math.Min(limit, 2 * y + 1);
+                if (_world.ClaimedByMover(below)) return 2 * y;
+            }
             if (_world.IsFullSolid(below))
             {
                 pieces?.Add(Piece.Block(below));
@@ -443,6 +448,7 @@ public sealed partial class RollSim
         {
             var c = new Int3(first.X + across.X * i, y, first.Z + across.Z * i);
             if (_world.GetSolid(c) != MaterialTable.Air && (_world.GetShape(c) == CellShape.Full || 2 * y + 1 > top)) Bar(Piece.Block(c));
+            if (_world.ClaimedByMover(c)) Bar(Piece.Block(c));
             Through(FaceRef.Between(c - way, c));
             if (y > low && _world.GetFace(c, Axis.Y) != MaterialTable.Air) Bar(Piece.Face(c, Axis.Y));
             if (i > 0) Through(FaceRef.Between(c - across, c));
