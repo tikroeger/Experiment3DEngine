@@ -469,8 +469,8 @@ public sealed class ForceSim
     }
 
     private ForceSource? Source(ForceHold hold) =>
-        hold.ByAgent >= 0 ? _sim.AgentById(hold.ByAgent) is { } a ? a : null
-        : hold.ByThing >= 0 ? World.Entities.Get(hold.ByThing) is { } t ? t : null
+        hold.ByAgent >= 0 ? _sim.AgentById(hold.ByAgent) is { } a ? (ForceSource?)a : null
+        : hold.ByThing >= 0 ? World.Entities.Get(hold.ByThing) is { } t ? (ForceSource?)t : null
         : hold.Place;
 
     private void LetFall(ForceHold hold, ForceNewsKind kind)

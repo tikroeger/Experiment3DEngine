@@ -37,6 +37,7 @@ public sealed partial class Simulation
         WatchLightPlays();
         WatchSpirits();
         WatchForces();
+        WatchRooms();
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
         World.Reloaded += CreateSystemsWithWaitingState;

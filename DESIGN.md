@@ -1146,6 +1146,16 @@ What moves things without hands: `Forces.Register(new Force("unrest") { Lifts = 
 
 **It lets go** when where it comes from is gone or too far away, when the thing gets too heavy, or when somebody takes it. While a player thinks everything hangs still. Forces are rules of the game; what they hold is in the save (block `forces`).
 
+### Rooms that change (`Simulation.Rooms`)
+
+A room is a box of the level with several variants, each a level fragment of the size of that box: `Rooms.Define("corridor", at, first: "short", [new("short", a), new("long", b)])`, where the first is stamped into the level under the same name (`stamp corridor_short 4,1,2 as=corridor`). `Rooms.Exchange("corridor", "long")` puts the other one there. A corridor that has got longer is a box in which the wall stands further back.
+
+**Nothing in it is lost.** Things in the box, also what people left there, are put away with the variant that goes, and stand where they stood when it comes back. So do its cells, with every hole dug into them and the snow on the floor. What somebody carries stays with them.
+
+**Safe for people.** Normally nobody may be in the box. With `withPeople` they may, if everybody can stand in the new variant where they stand now and finish the step they are taking; this is tried in a copy of the place first, so a refusal has changed nothing. Lifts, and things that fly or roll through, are in the way as well, and so is a thing that stands half in the box. `unseenBy: Viewers.Team(0)` refuses while one of them sees into it.
+
+**One change.** Cells, things, zones, markers and routes are exchanged together, and nobody is told before all of it is there; structure, networks, light and ways follow from it as from any other change. Zones and markers of a variant are there only while it is. In the save: which variant is there and what is put away (block `rooms`, materials by name).
+
 ### What a view reads
 
 After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes`; `Nerves.FearOf` and `ReactionsOf`; `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
@@ -1154,4 +1164,4 @@ After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes
 
 A dark cell is not seen by people although NPCs, by default, still make out a tenth: a doll that moves when the light fails is what this is for. Zones are looked at cell by cell from the nearest box on, up to the range of sight, which is dear for big ones that nobody sees; watch the doorway instead. Reflections are not counted by `NpcBrain.WatchedCells` and `NoticeabilityAt(cell, who)`. Ambient light and lights a game adds itself do not play. Views do not draw any of it yet.
 
-Next: exchanging parts of a level while playing.
+Forces and rooms have no actions of their own in scenario files; a game registers one (`Scenario.RegisterAction`). Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them.

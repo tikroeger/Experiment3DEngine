@@ -118,6 +118,15 @@ public class ForceTests
         Steps(sim, 120);
         Assert.Equal(1, chair.Cell.Y);
         Assert.Null(sim.Forces.Of(chair));
+        // And from a thing, that is burnt.
+        var urn = sim.World.Entities.Spawn("coin", new(5, 1, 6))!;
+        sim.Forces.Lift("unrest", urn, chair, 2);
+        Steps(sim, 120);
+        Assert.Equal(3, chair.Cell.Y);
+        sim.World.Entities.Remove(urn);
+        sim.Despawn(g);
+        Steps(sim, 120);
+        Assert.Equal(1, chair.Cell.Y);
     }
 
     [Fact]
