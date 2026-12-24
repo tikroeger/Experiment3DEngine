@@ -7,21 +7,21 @@ public sealed partial class Simulation
     /// <summary>
     /// Damage, construction and structural support of the world's blocks, walls and floors.
     /// Created on first use, so a game that never touches it pays nothing. From then on it is
-    /// a system of the step (<see cref="AddSystem"/>): "structure", in
-    /// <see cref="StepPhase.AfterWorld"/> at order 0. So collapses happen on the world's clock,
-    /// ten times a second, right after snow, water and gas have moved, and in turn-based mode
+    /// a system of the step: "structure", in <see cref="StepPhase.AfterWorld"/> at order 0,
+    /// ahead of any system a game adds there. So collapses happen on the world's clock, ten
+    /// times a second, right after snow, water and gas have moved, and in turn-based mode
     /// never while the player thinks. Debris that falls starts moving on the next world step.
     ///
-    /// Its state is saved with the world. After loading a save that used it, touch this
-    /// property before the first step (as for any system), or blueprints stay blocked and
-    /// collapses do not go on.
+    /// Its state is saved with the world, and a file that holds it brings the system back by
+    /// itself: loading such a file, or making a simulation on a world loaded from one, creates
+    /// it, at the same place in the step. A game need not mention it after a load.
     /// </summary>
     public StructureSim Structure => _structure ??= CreateStructure();
 
     private StructureSim CreateStructure()
     {
         var structure = new StructureSim(World) { CellOccupied = BodyIn };
-        AddSystem(StructureSim.StateKey, StepPhase.AfterWorld, 0, _ => structure.Step());
+        AddEngineSystem(StructureSim.StateKey, StepPhase.AfterWorld, 0, rank: 0, _ => structure.Step());
         return structure;
     }
 

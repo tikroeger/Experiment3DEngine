@@ -39,9 +39,19 @@ public sealed partial class StructureSim
     public StructureSim(World world)
     {
         _world = world;
-        world.Reloaded += Reset;
+        // First the block: if one is waiting and is bad, this throws and nothing has been hooked up.
         world.AttachState(StateKey, StateVersion, SaveState, PrepareState);
+        world.Reloaded += Reset;
     }
+
+    private StructureSim(World world, bool detached)
+    {
+        _world = world;
+    }
+
+    /// <summary>Reads and checks a saved block against a world's materials without anything taking it in; throws if it is bad.</summary>
+    internal static void CheckState(World world, BinaryReader reader, int version) =>
+        new StructureSim(world, detached: true).PrepareState(reader, version);
 
     public World World => _world;
 
