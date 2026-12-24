@@ -416,6 +416,34 @@ public class MachineTests
         Assert.Equal(Bytes(sim), Bytes(late));
     }
 
+    /// <summary>The words other readers of the networks use for their objects are left to them, even if a kind is called like one.</summary>
+    [Fact]
+    public void Objects_of_another_reader_are_left_to_it()
+    {
+        const string text = """
+            level 1
+            size 32 6 32
+            object pipe 3,1,4 facing=e length=3
+            object pipe 3,1,8 kind=shaft to=9;1;8
+            object machine 5,1,12 type=motor name=e1 facing=e
+            object gauge 3,1,4 name=p1 kind=shaft shows=pressure
+            object control 0,0,0 gauge=p1 sets=e1 target=310
+            object box 8,1,8 stock=ore:3
+            """;
+        var level = LevelReader.Read(text, new LevelReadOptions { Materials = Hall().Materials, NewWorld = m => new World(m, Defs()) });
+        var sim = New(level.World);
+        ushort pipe = sim.Networks.Catalog.AddKind(new NetworkKindDef("pipe", "steam"));
+        var theirs = new List<string>();
+        var factories = new LevelObjectFactories();
+        foreach (string word in new[] { "pipe", "machine", "gauge", "control" }) factories.Register(word, (_, o) => theirs.Add(o.Type));
+
+        Assert.Empty(LevelPlant.Spawn(sim, level, others: factories));
+        Assert.Equal(new[] { "pipe", "machine", "gauge", "control" }, theirs);
+        Assert.True(sim.Networks.TryGetSegment(new(5, 1, 4), pipe, out _));
+        Assert.False(sim.Networks.TryGetSegment(new(3, 1, 8), pipe, out _));
+        Assert.Equal(3, All(sim, "ore"));
+    }
+
     [Fact]
     public void Damaged_blocks_are_refused_and_change_nothing()
     {

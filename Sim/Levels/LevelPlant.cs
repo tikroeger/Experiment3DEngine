@@ -18,14 +18,15 @@ namespace Sim.Levels;
 /// <c>count=20</c> once, or <c>keep=10</c> so that there are always ten (0: as many as fit). <c>from</c> and <c>to</c> name a machine or box as rules do; without
 /// <c>from</c> it is fetched wherever there is some, without <c>to</c> it is brought to the object's cell.</item>
 /// </list>
-/// All of it turns with a prefab.
+/// All of it turns with a prefab. An object of another reader goes to the factories given to <see cref="Spawn"/>, also one that is
+/// called like a kind of the networks but says its kind itself: <c>object pipe 3,1,4 kind=steam_pipe</c> is not a run of the kind "pipe".
 /// </summary>
 public static class LevelPlant
 {
     private const string Stock = "stock", Damage = "damage";
 
-    /// <summary>Builds what it knows of the objects of a level, in the order they are listed, and returns the others. Throws <see cref="InvalidOperationException"/>, naming the object, if one is impossible.</summary>
-    public static List<LevelObject> Spawn(Simulation sim, Level level, Action<LevelObject, Entity>? made = null)
+    /// <summary>Builds what it knows of the objects of a level, in the order they are listed, hands the others to <paramref name="others"/> in their turn, and returns those nobody knows. Throws <see cref="InvalidOperationException"/>, naming the object, if one is impossible.</summary>
+    public static List<LevelObject> Spawn(Simulation sim, Level level, Action<LevelObject, Entity>? made = null, LevelObjectFactories? others = null)
     {
         if (sim.World != level.World) throw new ArgumentException("The simulation is not one of the level's world", nameof(sim));
         var rest = new List<LevelObject>();
@@ -39,11 +40,11 @@ public static class LevelPlant
                 var entity = SpawnOne(sim, obj);
                 if (entity.Alive) made?.Invoke(obj, entity);
             }
-            else if (sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
+            else if (!obj.Data.ContainsKey("kind") && sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
             else if (sim.BeltsIfAny is { } belts && belts.KindOf(obj.Type) != null) LayBelt(belts, obj, level.World);
             else if (obj.Type == "site" && sim.BuildingIfAny is { } building) Plan(building, obj, level.World);
             else if (obj.Type == "haul" && sim.MachinesIfAny != null) hauls.Add(obj);
-            else rest.Add(obj);
+            else if (others?.TryBuild(level, obj) != true) rest.Add(obj);
         }
         if (level.World.LoadCount == loads) foreach (var obj in hauls) Haul(sim, obj);
         return rest;
