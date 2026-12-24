@@ -1,0 +1,416 @@
+namespace Sim;
+
+/// <summary>How time passes in a <see cref="Simulation"/>.</summary>
+public enum TimeMode
+{
+    /// <summary>Everybody acts at once and the world runs continuously.</summary>
+    RealTime,
+    /// <summary>Agents act one at a time, paying for what they do with action points.</summary>
+    TurnBased,
+}
+
+// Turn-based mode. The rules, in short:
+//
+// - A round gives every agent one turn, in order of Initiative (highest first), then of creation.
+//   Agents spawned during a round join from the next one.
+// - At the start of a round every agent's ActionPoints are refilled to MaxActionPoints.
+// - Only the agent whose turn it is accepts orders. A step costs Nav.StepPoints (2 orthogonal,
+//   3 diagonal, times the wading cost of the cell entered); a scoop costs ShovelActionPoints.
+// - An order is priced when it is given. A move that costs too much is cut down to the part
+//   that can be paid for, and never ends on a cell another agent holds (walking through one is fine).
+//   Points are taken off step by step as the agent sets out for each cell.
+// - Step() still runs every frame, so motion plays out as in real time. Snow, sand, water and
+//   weather advance only on ticks during which somebody is moving or shovelling, plus
+//   RoundSettleSteps material steps between rounds. Idle ticks change nothing at all, so the
+//   outcome depends on the orders given and not on how long the player thought about them.
+public sealed partial class Simulation
+{
+    private readonly List<Agent> _order = new();
+    private int _turnIndex;
+
+    public TimeMode Mode { get; private set; } = TimeMode.RealTime;
+
+    /// <summary>Counts rounds since turn-based mode was entered, starting at 1.</summary>
+    public int Round { get; private set; }
+
+    /// <summary>The agents of this round in the order they act.</summary>
+    public IReadOnlyList<Agent> TurnOrder => _order;
+
+    /// <summary>The agent whose turn it is, or null in real time.</summary>
+    public Agent? ActiveAgent => Mode == TimeMode.TurnBased && _turnIndex < _order.Count ? _order[_turnIndex] : null;
+
+    /// <summary>Action points one scoop of a shovel costs in turn-based mode.</summary>
+    public int ShovelActionPoints { get; set; } = 4;
+
+    /// <summary>Material steps (a tenth of a second each, weather included) the world runs between two rounds.</summary>
+    public int RoundSettleSteps { get; set; } = 10;
+
+    /// <summary>Ticks of turn-based mode during which somebody was acting; the clock the material simulation runs on there.</summary>
+    public long ActionTicks { get; private set; }
+
+    /// <summary>Is anybody moving or shovelling right now? In turn-based mode the world only advances while this is true.</summary>
+    public bool ActionInProgress
+    {
+        get
+        {
+            foreach (var a in _agents)
+                if (a.Path != null || a.ShovelTarget != null) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Raised after the mode has changed, with the new mode.</summary>
+    public event Action<TimeMode>? ModeChanged;
+    /// <summary>Raised when a round begins, after action points were refilled, with the round number.</summary>
+    public event Action<int>? RoundStarted;
+    /// <summary>Raised when an agent's turn begins.</summary>
+    public event Action<Agent>? TurnStarted;
+    /// <summary>Raised when an agent's turn is over, also when leaving turn-based mode ends it.</summary>
+    public event Action<Agent>? TurnEnded;
+
+    /// <summary>
+    /// Switches to turn-based mode and starts round 1. Standing orders are dropped: agents on
+    /// the move finish the step they are on, and agents sharing a cell walk apart to cells of
+    /// their own (lowest id keeps the cell). These adjustments cost no action points.
+    /// </summary>
+    public void EnterTurnMode()
+    {
+        if (Mode == TimeMode.TurnBased) return;
+        Mode = TimeMode.TurnBased;
+        ActionTicks = 0;
+
+        var claimed = new HashSet<Int3>();
+        var displaced = new List<Agent>();
+        foreach (var agent in _agents)
+        {
+            agent.ShovelTarget = null;
+            agent.StepCosts = null;
+            agent.FreeMove = true;
+            if (claimed.Add(RouteStart(agent))) FinishStep(agent);
+            else displaced.Add(agent);
+        }
+        foreach (var agent in displaced)
+        {
+            var at = RouteStart(agent);
+            var spot = FreeSpotNear(at, c => !claimed.Contains(c));
+            var path = spot is { } s ? Nav.FindPath(World, at, s) : null;
+            if (path == null)
+            {
+                FinishStep(agent); // nowhere to go: the overlap stays
+                continue;
+            }
+            claimed.Add(path[^1]);
+            Follow(agent, path);
+        }
+
+        Round = 0;
+        ModeChanged?.Invoke(Mode);
+        StartRound();
+        if (ActiveAgent is { } first) TurnStarted?.Invoke(first);
+    }
+
+    /// <summary>
+    /// Returns to real time. A move or shovelling job in progress simply carries on.
+    /// </summary>
+    public void LeaveTurnMode()
+    {
+        if (Mode != TimeMode.TurnBased) return;
+        var active = ActiveAgent;
+        Mode = TimeMode.RealTime;
+        _order.Clear();
+        _turnIndex = 0;
+        foreach (var agent in _agents)
+        {
+            agent.StepCosts = null;
+            agent.FreeMove = false;
+        }
+        if (active != null) TurnEnded?.Invoke(active);
+        ModeChanged?.Invoke(Mode);
+    }
+
+    /// <summary>
+    /// Ends the current agent's turn and starts the next one. If the agent is still acting it
+    /// stops at the next free cell on its way. After the last agent of a round the world
+    /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
+    /// </summary>
+    public void EndTurn()
+    {
+        if (Mode != TimeMode.TurnBased) return;
+        if (ActiveAgent is { } agent)
+        {
+            Stop(agent);
+            agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
+            TurnEnded?.Invoke(agent);
+        }
+
+        _turnIndex++;
+        if (_turnIndex >= _order.Count)
+        {
+            for (int i = 0; i < RoundSettleSteps; i++) StepMaterials();
+            StartRound();
+        }
+        if (ActiveAgent is { } next) TurnStarted?.Invoke(next);
+    }
+
+    private void StartRound()
+    {
+        Round++;
+        _order.Clear();
+        _order.AddRange(_agents.OrderByDescending(a => a.Initiative).ThenBy(a => a.Id));
+        foreach (var agent in _order) agent.ActionPoints = agent.MaxActionPoints;
+        _turnIndex = 0;
+        RoundStarted?.Invoke(Round);
+    }
+
+    /// <summary>The cell an agent holds: where it stands, or where it is going to stop.</summary>
+    public static Int3 OccupiedCell(Agent agent) => agent.Path != null ? agent.Path[^1] : agent.Cell;
+
+    /// <summary>The agent holding a cell (see <see cref="OccupiedCell"/>), or null. With several, the one created first.</summary>
+    public Agent? OccupantOf(Int3 cell)
+    {
+        foreach (var a in _agents)
+            if (OccupiedCell(a) == cell) return a;
+        return null;
+    }
+
+    private bool IsOccupied(Int3 cell, Agent except)
+    {
+        foreach (var a in _agents)
+            if (a != except && OccupiedCell(a) == cell) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The cells an agent can end a move on with the action points it has left, and what each
+    /// costs to reach. Includes the cell it is on (0); leaves out cells held by other agents,
+    /// though routes may lead through them.
+    /// </summary>
+    public Dictionary<Int3, int> ReachableCells(Agent agent) => ReachableCells(agent, agent.ActionPoints);
+
+    /// <summary>As <see cref="ReachableCells(Agent)"/>, for a given number of action points.</summary>
+    public Dictionary<Int3, int> ReachableCells(Agent agent, int actionPoints)
+    {
+        var (cost, _, _) = TurnSearch(RouteStart(agent), actionPoints, null);
+        foreach (var other in _agents)
+            if (other != agent) cost.Remove(OccupiedCell(other));
+        return cost;
+    }
+
+    /// <summary>
+    /// Action points the cheapest route from an agent to a cell costs, however many the agent
+    /// has. Null if there is no route or another agent holds the cell.
+    /// </summary>
+    public int? PathCost(Agent agent, Int3 goal)
+    {
+        if (IsOccupied(goal, agent)) return null;
+        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, goal);
+        return reached ? cost[goal] : null;
+    }
+
+    /// <summary>
+    /// Cheapest routes by action points from a cell: to everything within the budget, or
+    /// until the goal is reached if one is given. Other agents do not block the way.
+    /// </summary>
+    private (Dictionary<Int3, int> Cost, Dictionary<Int3, Int3> From, bool Reached) TurnSearch(
+        Int3 start, int budget, Int3? goal, int maxExpanded = 20000)
+    {
+        var cost = new Dictionary<Int3, int>();
+        var from = new Dictionary<Int3, Int3>();
+        if (budget < 0 || !Nav.IsStandable(World, start, ignoreFill: true)) return (cost, from, false);
+        cost[start] = 0;
+
+        var open = new PriorityQueue<Int3, int>();
+        var neighbours = new List<(Int3, float)>(12);
+        open.Enqueue(start, 0);
+        int expanded = 0;
+        while (open.TryDequeue(out var current, out int priority))
+        {
+            if (priority > cost[current]) continue; // stale queue entry
+            if (current == goal) return (cost, from, true);
+            if (++expanded > maxExpanded) break;
+
+            Nav.Neighbours(World, current, neighbours);
+            foreach (var (next, _) in neighbours)
+            {
+                long total = (long)priority + Nav.StepPoints(World, current, next);
+                if (total > budget) continue;
+                if (cost.TryGetValue(next, out int old) && old <= total) continue;
+                cost[next] = (int)total;
+                from[next] = current;
+                open.Enqueue(next, (int)total);
+            }
+        }
+        return (cost, from, false);
+    }
+
+    /// <summary>
+    /// The route towards a goal an agent can pay for: the cheapest route, cut back to the
+    /// last cell that is within the budget and not held by somebody else. Null if the goal is
+    /// held or unreachable, or if not even one step can be made.
+    /// </summary>
+    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget)
+    {
+        if (IsOccupied(goal, agent)) return null;
+        var (_, from, reached) = TurnSearch(start, int.MaxValue, goal);
+        if (!reached) return null;
+
+        var path = new List<Int3> { goal };
+        for (var c = goal; from.TryGetValue(c, out var prev); c = prev) path.Add(prev);
+        path.Reverse();
+
+        var costs = new List<int>(path.Count) { 0 };
+        int spent = 0, last = 0;
+        for (int i = 1; i < path.Count; i++)
+        {
+            int step = Nav.StepPoints(World, path[i - 1], path[i]);
+            spent += step;
+            if (spent > budget) break;
+            costs.Add(step);
+            if (!IsOccupied(path[i], agent)) last = i;
+        }
+        if (last == 0 && path.Count > 1) return null;
+
+        path.RemoveRange(last + 1, path.Count - last - 1);
+        costs.RemoveRange(last + 1, costs.Count - last - 1);
+        return (path, costs);
+    }
+
+    private bool OrderMoveTurn(Agent agent, Int3 goal)
+    {
+        if (agent != ActiveAgent) return false;
+        if (PlanTurn(agent, RouteStart(agent), goal, agent.ActionPoints) is not { } plan) return false;
+        agent.ShovelTarget = null;
+        FollowTurn(agent, plan.Path, plan.Costs);
+        return true;
+    }
+
+    private bool OrderShovelTurn(Agent agent, Int3 target)
+    {
+        if (agent != ActiveAgent || !agent.CanWork) return false;
+        var (mat, amt) = World.GetFill(target);
+        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
+
+        var start = RouteStart(agent);
+        Int3? best = null;
+        int bestCost = int.MaxValue;
+        foreach (var (dx, dz) in Around)
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start)) continue;
+            if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
+            if (IsOccupied(spot, agent)) continue;
+            var (cost, _, reached) = TurnSearch(start, int.MaxValue, spot);
+            if (reached && cost[spot] < bestCost) (best, bestCost) = (spot, cost[spot]);
+        }
+        if (best is not { } chosen) return false;
+
+        if (chosen == start)
+        {
+            if (agent.ActionPoints < ShovelActionPoints) return false;
+            FollowTurn(agent, new List<Int3> { start }, new List<int> { 0 });
+        }
+        else
+        {
+            // Walks as far as the points allow; if that is not all the way, the job ends there.
+            if (PlanTurn(agent, start, chosen, agent.ActionPoints) is not { } plan) return false;
+            FollowTurn(agent, plan.Path, plan.Costs);
+        }
+        agent.ShovelTarget = target;
+        agent.WorkTimer = 0;
+        return true;
+    }
+
+    private void FollowTurn(Agent agent, List<Int3> path, List<int> costs)
+    {
+        agent.Goal = path[^1];
+        agent.FreeMove = false;
+        if (agent.Path != null)
+        {
+            // Between two cells: the step in progress is paid for and becomes the start of the route.
+            agent.Path = path;
+            agent.StepCosts = costs;
+            agent.Next = 0;
+        }
+        else if (path.Count > 1)
+        {
+            agent.Path = path;
+            agent.StepCosts = costs;
+            agent.Next = 1;
+            ChargeStep(agent);
+        }
+    }
+
+    /// <summary>Takes the price of the step the agent is setting out on off its action points.</summary>
+    private static void ChargeStep(Agent agent)
+    {
+        if (agent.FreeMove || agent.StepCosts == null) return;
+        agent.ActionPoints = Math.Max(0, agent.ActionPoints - agent.StepCosts[agent.Next]);
+    }
+
+    /// <summary>Cuts a route short after the step in progress, or after the first later cell nobody else holds.</summary>
+    private void StopTurn(Agent agent)
+    {
+        var path = agent.Path!;
+        int end = agent.Next;
+        while (end < path.Count - 1 && IsOccupied(path[end], agent)) end++;
+        path.RemoveRange(end + 1, path.Count - end - 1);
+        agent.StepCosts?.RemoveRange(end + 1, agent.StepCosts.Count - end - 1);
+        agent.Goal = path[^1];
+    }
+
+    /// <summary>Drops everything after the step in progress, whoever else may be on that cell.</summary>
+    private static void FinishStep(Agent agent)
+    {
+        if (agent.Path == null) return;
+        agent.Path = new List<Int3> { agent.Path[agent.Next] };
+        agent.Next = 0;
+        agent.Goal = agent.Path[0];
+    }
+
+    /// <summary>The way ahead closed while walking in turn-based mode: go round if the points allow, else stop.</summary>
+    private void ReplanTurn(Agent agent)
+    {
+        List<Int3>? path = null;
+        List<int>? costs = null;
+        if (agent.Goal is { } goal)
+        {
+            if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal);
+            else if (PlanTurn(agent, agent.Cell, goal, agent.ActionPoints) is { } plan) (path, costs) = plan;
+        }
+
+        if (path is { Count: > 1 })
+        {
+            agent.Path = path;
+            agent.StepCosts = costs;
+            agent.Next = 1;
+            agent.Goal = path[^1];
+            ChargeStep(agent);
+            return;
+        }
+
+        agent.Path = null;
+        agent.StepCosts = null;
+        if (!IsOccupied(agent.Cell, agent)) return;
+
+        // Stranded on somebody else's cell: step aside for free.
+        var spot = FreeSpotNear(agent.Cell, c => !IsOccupied(c, agent));
+        if (spot is { } s && Nav.FindPath(World, agent.Cell, s) is { Count: > 1 } aside)
+        {
+            agent.Path = aside;
+            agent.Next = 1;
+            agent.Goal = s;
+            agent.FreeMove = true;
+        }
+    }
+
+    /// <summary>The nearest standable cell to a cell, by walking, that passes the test.</summary>
+    private Int3? FreeSpotNear(Int3 around, Func<Int3, bool> free)
+    {
+        var origin = Nav.IsStandable(World, around) ? around : Nav.SnapToStandable(World, around);
+        if (origin is not { } o) return null;
+        foreach (var c in Nav.NearbyStandable(World, o, 2 * _agents.Count + 1))
+            if (free(c)) return c;
+        return null;
+    }
+}
