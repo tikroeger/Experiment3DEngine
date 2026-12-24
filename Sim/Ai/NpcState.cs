@@ -11,26 +11,43 @@ namespace Sim.Ai;
 // What it does not hold: the agents (position, path, team, footstep loudness — saved with the
 // entities), the archetypes (they contain the game's functions), lights and settings.
 //
+// Loading is in two phases, as World.AttachState asks. Prepare reads and checks the WHOLE
+// block into a Snapshot — plain numbers, agents and archetypes only as ids and names — and
+// touches nothing; a block that is cut short, too long, from a newer program or inconsistent
+// in itself throws there and the load changes nothing. Commit then cannot fail: it puts the
+// factions and everything the director itself keeps (clock, random state, counters, waiting
+// noises) in place at once, so the director is consistent straight after the load.
+//
+// Only two lookups wait until first use after the load (the next Step(), or looking at
+// Brains/BrainOf): agents by id and archetypes by name, because the agents may be loaded by
+// another block after this one and the archetypes are registered by the game. Until then the
+// brains stay in the snapshot. Step() throws if agents or archetypes are still missing.
+//
 // Order when loading:
 //   1. new Simulation(world); EnableNpcs(seed); Register(...) every archetype NPCs may use.
 //   2. Load the world, which brings back this block and the agents, in either order.
 //      (Loading first and enabling afterwards works too: the block waits to be claimed.)
-//   3. Nothing else. The brains are put back together at the first use after loading — the
-//      next Step(), or looking at Brains/BrainOf — by which time the agents with the saved ids
-//      and the archetypes with the saved names must exist; Step() throws if they do not.
+//
+// Layouts. The block's version (the one World.AttachState carries) says how it is laid out:
+//   block version 1: starts with a byte, 1 or 2, naming the layout (as written before the
+//                    two-phase form existed). Layout 2 added when each waiting noise was
+//                    made and each brain's walk-up-beside memory.
+//   block version 2: layout 3 — the content of layout 2, without that leading byte.
+// A new layout means: raise BlockVersion, write the new fields in Write(), read them in
+// Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
+// a fixture test. NOTE for whoever merges the entities branch: it changes this block too
+// (agent and mover references); give the merged result the next free block version rather
+// than reusing one that either branch has already written.
 public sealed partial class NpcDirector
 {
     /// <summary>The name of the block NPC state is saved under.</summary>
     public const string StateKey = "npcs";
-    // Layout 2 adds: when each waiting noise was made, and each brain's walk-up-beside memory.
-    private const byte StateVersion = 2;
-    /// <summary>The layout written; tests set it to an older one to check that old saves still load.</summary>
-    internal byte WriteVersion = StateVersion;
-    private byte _loadedVersion;
+    internal const int BlockVersion = 2;
+    private const int CurrentLayout = BlockVersion + 1;
 
     private readonly Dictionary<string, NpcArchetype> _archetypes = new(StringComparer.Ordinal);
-    /// <summary>Everything but the factions from a loaded save, waiting for agents and archetypes to be there.</summary>
-    private byte[]? _loaded;
+    /// <summary>The brains (and what refers to agents) of a loaded save, waiting for agents and archetypes to be there.</summary>
+    private Snapshot? _loaded;
 
     /// <summary>
     /// Makes an archetype known by its <see cref="NpcArchetype.Name"/> so that saved NPCs can
@@ -46,32 +63,112 @@ public sealed partial class NpcDirector
 
     public NpcArchetype? ArchetypeNamed(string name) => _archetypes.GetValueOrDefault(name);
 
-    /// <summary>True between loading a save and the brains being put back together.</summary>
+    /// <summary>
+    /// True between loading a save and the brains being put back together. The director's own
+    /// state (clock, random state, waiting noises, factions) is in place even while this is true.
+    /// </summary>
     public bool LoadPending => _loaded != null;
 
-    private void SaveState(BinaryWriter w)
+    // ---- the saved form ----
+
+    internal readonly record struct NoiseData(
+        long Stamp, double X, double Y, double Z, double Loudness, byte Kind, int Source, int Subject, Int3? About);
+
+    internal readonly record struct InterestData(Int3 Cell, byte Kind, int Source, int Serial);
+
+    internal readonly record struct PerceptData(
+        int Target, double Awareness, bool Visible, bool Detected, Int3 LastKnownCell, long LastSeen);
+
+    internal sealed class BrainData
     {
-        w.Write(_loaded != null ? _loadedVersion : WriteVersion);
-        Sim.Factions.Save(w);
-        byte[] body = _loaded ?? Body(WriteVersion);
-        w.Write(body.Length);
-        w.Write(body);
+        public int Agent;
+        public string Archetype = "";
+        public bool Enabled;
+        public byte Alert;
+        public int InterestSerial;
+        public InterestData? Interest;
+        public List<PerceptData> Percepts = new();
+        public int Threat = -1;
+        public Int3? MoveGoal;
+        public bool MovePending, MoveFailed;
+        public long MoveFailedAt;
+        public Int3? BesideTarget;
+        public int BesideRejected;
+        public long BesideRetryAt;
+        public int Current = -1;
+        public List<(string Type, byte[] State)> Behaviours = new();
     }
 
-    private void LoadState(BinaryReader r)
+    private sealed class Snapshot
     {
-        byte version = r.ReadByte();
-        if (version is < 1 or > StateVersion) throw new InvalidDataException($"NPC state version {version} is not supported");
-        _loadedVersion = version;
-        Sim.Factions.Load(r);
-        _loaded = r.ReadBytes(r.ReadInt32());
-        // Whatever was going on belongs to the game that was replaced.
-        _brains.Clear();
-        _moves.Clear();
-        _noises.Clear();
-        _lastCell.Clear();
-        _turnSeen = -1;
+        public Factions.Data Factions = null!;
+        public int AgentsNeeded;
+        public long Clock;
+        public ulong Random;
+        public long PathSearches, SoundSearches;
+        public byte Mode;
+        public int TurnThinks;
+        public bool TurnEnded;
+        public List<Int3> LastCell = new();
+        public List<NoiseData> Noises = new();
+        public List<BrainData> Brains = new();
+        public List<int> Moves = new();
     }
+
+    private static NoiseData Pack(in Noise n, long stamp) => new(
+        stamp, n.Position.X, n.Position.Y, n.Position.Z, n.Loudness, (byte)n.Kind, n.Source?.Id ?? -1, n.Subject?.Id ?? -1, n.About);
+
+    /// <summary>Everything as it stands now, in the saved form. With a load still pending, its brains are passed on as they came.</summary>
+    private Snapshot Capture()
+    {
+        var s = new Snapshot
+        {
+            Factions = Sim.Factions.Capture(),
+            Clock = Clock,
+            Random = _random,
+            PathSearches = PathSearches,
+            SoundSearches = SoundSearches,
+            Mode = (byte)_mode,
+            TurnThinks = _turnThinks,
+            TurnEnded = _turnEnded,
+        };
+        s.LastCell.AddRange(_lastCell);
+        if (_loaded != null) s.Noises.AddRange(_loaded.Noises); // older than anything made since
+        foreach (var (noise, stamp) in _noises) s.Noises.Add(Pack(noise, stamp));
+
+        if (_loaded != null)
+        {
+            s.Brains.AddRange(_loaded.Brains);
+            s.Moves.AddRange(_loaded.Moves);
+            s.AgentsNeeded = _loaded.AgentsNeeded;
+            return s;
+        }
+        foreach (var brain in _brains)
+        {
+            string name = brain.Archetype.Name;
+            if (!ReferenceEquals(_archetypes.GetValueOrDefault(name), brain.Archetype))
+                throw new InvalidOperationException(
+                    $"Cannot save NPC '{brain.Agent.Name}': its archetype '{name}' is not the one registered under that name. " +
+                    "Give every archetype in use a name of its own.");
+            s.Brains.Add(brain.Capture());
+            s.AgentsNeeded = Math.Max(s.AgentsNeeded, brain.Agent.Id + 1);
+        }
+        s.AgentsNeeded = Math.Max(s.AgentsNeeded, _lastCell.Count);
+        foreach (var brain in _moves) s.Moves.Add(brain.Agent.Id);
+        return s;
+    }
+
+    private void SaveState(BinaryWriter w) => Write(w, Capture(), CurrentLayout);
+
+    /// <summary>The block as an earlier layout wrote it (with that layout's block version); for tests of loading old saves.</summary>
+    internal (int BlockVersion, byte[] Bytes) BlockInLayout(int layout)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) Write(w, Capture(), layout);
+        return (layout <= 2 ? 1 : layout - 1, ms.ToArray());
+    }
+
+    // ---- writing ----
 
     private static void Write(BinaryWriter w, Int3 c)
     {
@@ -80,74 +177,304 @@ public sealed partial class NpcDirector
         w.Write(c.Z);
     }
 
+    private static void Write(BinaryWriter w, Int3? c)
+    {
+        w.Write(c.HasValue);
+        if (c is { } cell) Write(w, cell);
+    }
+
+    private static void Write(BinaryWriter w, Snapshot s, int layout)
+    {
+        if (layout <= 2) w.Write((byte)layout);
+        s.Factions.Write(w);
+
+        // Layouts 1 to 3 wrap everything after the factions in a length; kept, so they stay readable.
+        using var ms = new MemoryStream();
+        using (var b = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) WriteBody(b, s, layout);
+        w.Write((int)ms.Length);
+        w.Write(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+
+    private static void WriteBody(BinaryWriter w, Snapshot s, int layout)
+    {
+        w.Write(s.AgentsNeeded);
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var brain in s.Brains) names.Add(brain.Archetype);
+        w.Write(names.Count);
+        foreach (var name in names) w.Write(name);
+
+        w.Write(s.Clock);
+        w.Write(s.Random);
+        w.Write(s.PathSearches);
+        w.Write(s.SoundSearches);
+        w.Write(s.Mode);
+        // Turn-based mode itself is not saved by the simulation; the first two keep their place in the layout.
+        w.Write(-1);
+        w.Write(0);
+        w.Write(s.TurnThinks);
+        w.Write(s.TurnEnded);
+
+        w.Write(s.LastCell.Count);
+        foreach (var c in s.LastCell) Write(w, c);
+
+        w.Write(s.Noises.Count);
+        foreach (var n in s.Noises)
+        {
+            if (layout >= 2) w.Write(n.Stamp);
+            w.Write(n.X); w.Write(n.Y); w.Write(n.Z);
+            w.Write(n.Loudness);
+            w.Write(n.Kind);
+            w.Write(n.Source);
+            w.Write(n.Subject);
+            Write(w, n.About);
+        }
+
+        w.Write(s.Brains.Count);
+        foreach (var b in s.Brains)
+        {
+            w.Write(b.Agent);
+            w.Write(b.Archetype);
+            w.Write(b.Enabled);
+            w.Write(b.Alert);
+            w.Write(b.InterestSerial);
+            w.Write(b.Interest.HasValue);
+            if (b.Interest is { } interest)
+            {
+                Write(w, interest.Cell);
+                w.Write(interest.Kind);
+                w.Write(interest.Source);
+                w.Write(interest.Serial);
+            }
+
+            w.Write(b.Percepts.Count);
+            foreach (var p in b.Percepts)
+            {
+                w.Write(p.Target);
+                w.Write(p.Awareness);
+                w.Write(p.Visible);
+                w.Write(p.Detected);
+                Write(w, p.LastKnownCell);
+                w.Write(p.LastSeen);
+            }
+            w.Write(b.Threat);
+
+            Write(w, b.MoveGoal);
+            w.Write(b.MovePending);
+            w.Write(b.MoveFailed);
+            w.Write(b.MoveFailedAt);
+            if (layout >= 2)
+            {
+                Write(w, b.BesideTarget);
+                w.Write(b.BesideRejected);
+                w.Write(b.BesideRetryAt);
+            }
+
+            w.Write(b.Current);
+            w.Write(b.Behaviours.Count);
+            foreach (var (type, state) in b.Behaviours)
+            {
+                // Each behaviour's state is a block of its own, so one that reads too little or
+                // too much, or is gone from the archetype, cannot upset the rest.
+                w.Write(type);
+                w.Write(state.Length);
+                w.Write(state);
+            }
+        }
+
+        w.Write(s.Moves.Count);
+        foreach (int id in s.Moves) w.Write(id);
+    }
+
+    // ---- reading: checks everything, changes nothing ----
+
+    private static InvalidDataException Bad(string what) => new($"NPC state is damaged: {what}");
+
+    /// <summary>A count of items of at least <paramref name="size"/> bytes each: not negative, and not more than the rest of the block could hold.</summary>
+    private static int ReadCount(BinaryReader r, int size, string what)
+    {
+        int n = r.ReadInt32();
+        if (n < 0 || n > (r.BaseStream.Length - r.BaseStream.Position) / size) throw Bad($"it lists {n} {what}");
+        return n;
+    }
+
+    private static bool ReadFlag(BinaryReader r, string what)
+    {
+        byte b = r.ReadByte();
+        if (b > 1) throw Bad($"{what} is neither yes nor no");
+        return b == 1;
+    }
+
     private static Int3 ReadCell(BinaryReader r)
     {
         int x = r.ReadInt32(), y = r.ReadInt32(), z = r.ReadInt32();
         return new Int3(x, y, z);
     }
 
-    private byte[] Body(byte version)
+    private static Int3? ReadCellOrNone(BinaryReader r, string what) => ReadFlag(r, what) ? ReadCell(r) : null;
+
+    private static int ReadAgent(BinaryReader r, bool orNone, string what)
     {
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms, System.Text.Encoding.UTF8);
+        int id = r.ReadInt32();
+        if (id < (orNone ? -1 : 0)) throw Bad($"{what} refers to agent {id}");
+        return id;
+    }
 
-        // First what loading needs to exist, so it can tell whether it is time yet.
-        int agentsNeeded = 0;
-        var names = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var brain in _brains)
+    private static double ReadNumber(BinaryReader r, string what)
+    {
+        double d = r.ReadDouble();
+        if (!double.IsFinite(d)) throw Bad($"{what} is not a number");
+        return d;
+    }
+
+    private static Snapshot Read(BinaryReader r, int blockVersion)
+    {
+        int layout = blockVersion + 1;
+        if (blockVersion == 1)
         {
-            string name = brain.Archetype.Name;
-            if (!ReferenceEquals(_archetypes.GetValueOrDefault(name), brain.Archetype))
-                throw new InvalidOperationException(
-                    $"Cannot save NPC '{brain.Agent.Name}': its archetype '{name}' is not the one registered under that name. " +
-                    "Give every archetype in use a name of its own.");
-            names.Add(name);
-            agentsNeeded = Math.Max(agentsNeeded, brain.Agent.Id + 1);
+            layout = r.ReadByte();
+            if (layout is < 1 or > 2) throw Bad($"layout {layout} was never written with block version 1");
         }
-        agentsNeeded = Math.Max(agentsNeeded, _lastCell.Count);
-        w.Write(agentsNeeded);
-        w.Write(names.Count);
-        foreach (var name in names) w.Write(name);
+        var s = new Snapshot { Factions = Factions.Data.Read(r) };
 
-        w.Write(Clock);
-        w.Write(_random);
-        w.Write(PathSearches);
-        w.Write(SoundSearches);
-        w.Write((byte)_mode);
-        // Turn-based mode itself is not saved by the simulation; these four keep their place in the layout.
-        w.Write(-1);
-        w.Write(0);
-        w.Write(_turnThinks);
-        w.Write(_turnEnded);
+        int length = r.ReadInt32();
+        if (length != r.BaseStream.Length - r.BaseStream.Position) throw Bad("its length does not match its content");
 
-        w.Write(_lastCell.Count);
-        foreach (var c in _lastCell) Write(w, c);
+        s.AgentsNeeded = r.ReadInt32();
+        if (s.AgentsNeeded < 0) throw Bad("it needs a negative number of agents");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (int n = ReadCount(r, 1, "archetype names"); n > 0; n--) names.Add(r.ReadString());
 
-        w.Write(_noises.Count);
-        foreach (var (n, stamp) in _noises)
+        s.Clock = r.ReadInt64();
+        if (s.Clock < 0) throw Bad("its clock is negative");
+        s.Random = r.ReadUInt64();
+        if (s.Random == 0) throw Bad("its random state is zero");
+        s.PathSearches = r.ReadInt64();
+        s.SoundSearches = r.ReadInt64();
+        s.Mode = r.ReadByte();
+        if (s.Mode > (byte)TimeMode.TurnBased) throw Bad($"time mode {s.Mode}");
+        r.ReadInt32();
+        r.ReadInt32();
+        s.TurnThinks = r.ReadInt32();
+        if (s.TurnThinks < 0) throw Bad("a negative number of thinks");
+        s.TurnEnded = ReadFlag(r, "turn ended");
+
+        for (int n = ReadCount(r, 12, "agent cells"); n > 0; n--) s.LastCell.Add(ReadCell(r));
+        if (s.LastCell.Count > s.AgentsNeeded) throw Bad("it tracks more agents than it says it needs");
+
+        for (int n = ReadCount(r, 42, "noises"); n > 0; n--)
         {
-            if (version >= 2) w.Write(stamp);
-            w.Write(n.Position.X); w.Write(n.Position.Y); w.Write(n.Position.Z);
-            w.Write(n.Loudness);
-            w.Write((byte)n.Kind);
-            w.Write(n.Source?.Id ?? -1);
-            w.Write(n.Subject?.Id ?? -1);
-            w.Write(n.About.HasValue);
-            if (n.About is { } about) Write(w, about);
+            long stamp = layout >= 2 ? r.ReadInt64() : s.Clock;
+            if (stamp < 0 || stamp > s.Clock) throw Bad("a noise from the future");
+            double x = ReadNumber(r, "a noise's place"), y = ReadNumber(r, "a noise's place"), z = ReadNumber(r, "a noise's place");
+            double loudness = ReadNumber(r, "a noise's loudness");
+            byte kind = r.ReadByte();
+            if (kind > (byte)NoiseKind.Alarm) throw Bad($"noise kind {kind}");
+            int source = ReadAgent(r, true, "a noise"), subject = ReadAgent(r, true, "a noise");
+            s.Noises.Add(new NoiseData(stamp, x, y, z, loudness, kind, source, subject, ReadCellOrNone(r, "a noise's subject place")));
         }
 
-        w.Write(_brains.Count);
-        foreach (var brain in _brains)
+        int last = -1;
+        for (int n = ReadCount(r, 39, "brains"); n > 0; n--)
         {
-            w.Write(brain.Agent.Id);
-            w.Write(brain.Archetype.Name);
-            brain.Save(w, version);
+            var b = new BrainData { Agent = ReadAgent(r, false, "a brain") };
+            if (b.Agent <= last) throw Bad("brains are not in order of agent, one each");
+            if (b.Agent >= s.AgentsNeeded) throw Bad("a brain for an agent beyond those it says it needs");
+            last = b.Agent;
+            b.Archetype = r.ReadString();
+            if (!names.Contains(b.Archetype)) throw Bad($"archetype '{b.Archetype}' is not among those it lists");
+            b.Enabled = ReadFlag(r, "enabled");
+            b.Alert = r.ReadByte();
+            if (b.Alert > (byte)AlertLevel.Alert) throw Bad($"alert level {b.Alert}");
+            b.InterestSerial = r.ReadInt32();
+            if (ReadFlag(r, "interest"))
+            {
+                var cell = ReadCell(r);
+                byte kind = r.ReadByte();
+                if (kind > (byte)InterestKind.Glimpse) throw Bad($"interest kind {kind}");
+                int source = ReadAgent(r, true, "an interest");
+                b.Interest = new InterestData(cell, kind, source, r.ReadInt32());
+            }
+
+            var seen = new HashSet<int>();
+            for (int k = ReadCount(r, 34, "percepts"); k > 0; k--)
+            {
+                int target = ReadAgent(r, false, "a percept");
+                if (target == b.Agent || !seen.Add(target)) throw Bad("a brain perceives itself or one agent twice");
+                double awareness = ReadNumber(r, "awareness");
+                if (awareness is < 0 or > 1) throw Bad($"awareness {awareness}");
+                bool visible = ReadFlag(r, "visible"), detected = ReadFlag(r, "detected");
+                var cell = ReadCell(r);
+                long lastSeen = r.ReadInt64();
+                if (lastSeen < 0 || lastSeen > s.Clock) throw Bad("an enemy last seen in the future");
+                b.Percepts.Add(new PerceptData(target, awareness, visible, detected, cell, lastSeen));
+            }
+            b.Threat = r.ReadInt32();
+            if (b.Threat < -1 || b.Threat >= b.Percepts.Count) throw Bad("a threat that is not among the brain's percepts");
+            if (b.Threat >= 0 && !b.Percepts[b.Threat].Detected) throw Bad("a threat that was never detected");
+
+            b.MoveGoal = ReadCellOrNone(r, "move goal");
+            b.MovePending = ReadFlag(r, "move pending");
+            b.MoveFailed = ReadFlag(r, "move failed");
+            b.MoveFailedAt = r.ReadInt64();
+            if (b.MovePending && b.MoveGoal == null) throw Bad("a walk asked for to nowhere");
+            if (layout >= 2)
+            {
+                b.BesideTarget = ReadCellOrNone(r, "beside target");
+                b.BesideRejected = r.ReadInt32();
+                if ((b.BesideRejected & ~((1 << 27) - 1)) != 0) throw Bad("sides of a target that do not exist");
+                b.BesideRetryAt = r.ReadInt64();
+            }
+
+            b.Current = r.ReadInt32();
+            int count = ReadCount(r, 5, "behaviours");
+            if (b.Current < -1 || b.Current >= count) throw Bad("a running behaviour that is not among the brain's behaviours");
+            for (int k = 0; k < count; k++)
+            {
+                string type = r.ReadString();
+                int size = ReadCount(r, 1, "bytes of behaviour state");
+                b.Behaviours.Add((type, r.ReadBytes(size)));
+            }
+            s.Brains.Add(b);
         }
 
-        w.Write(_moves.Count);
-        foreach (var brain in _moves) w.Write(brain.Agent.Id);
-        w.Flush();
-        return ms.ToArray();
+        var queued = new HashSet<int>();
+        for (int n = ReadCount(r, 4, "queued walks"); n > 0; n--)
+        {
+            int id = r.ReadInt32();
+            if (!queued.Add(id) || !s.Brains.Exists(b => b.Agent == id)) throw Bad("a queued walk for a brain it does not hold, or twice");
+            s.Moves.Add(id);
+        }
+        return s;
+    }
+
+    /// <summary>First phase of a load: read and check the whole block; nothing is changed until the returned action runs.</summary>
+    private Action PrepareState(BinaryReader r, int blockVersion)
+    {
+        var loaded = Read(r, blockVersion);
+        return () => Commit(loaded);
+    }
+
+    /// <summary>Second phase; cannot fail. Everything the director itself keeps is in place when this returns.</summary>
+    private void Commit(Snapshot s)
+    {
+        Sim.Factions.Restore(s.Factions);
+        Clock = s.Clock;
+        _random = s.Random;
+        PathSearches = s.PathSearches;
+        SoundSearches = s.SoundSearches;
+        _mode = (TimeMode)s.Mode;
+        _turnThinks = s.TurnThinks;
+        _turnEnded = s.TurnEnded;
+        _turnSeen = -1;
+        _lastCell.Clear();
+        _lastCell.AddRange(s.LastCell);
+
+        // Whatever was going on belongs to the game that was replaced.
+        foreach (var brain in _brains) brain.Removed = true;
+        _brains.Clear();
+        _moves.Clear();
+        _noises.Clear();
+        _loaded = s; // its noises, brains and queued walks refer to agents: see Resolve
     }
 
     /// <summary>
@@ -156,203 +483,148 @@ public sealed partial class NpcDirector
     /// </summary>
     private bool Resolve(bool must)
     {
-        if (_loaded == null) return true;
-        using var r = new BinaryReader(new MemoryStream(_loaded), System.Text.Encoding.UTF8);
+        if (_loaded is not { } s) return true;
         var agents = Sim.Agents;
 
-        int agentsNeeded = r.ReadInt32();
-        string? missing = agents.Count < agentsNeeded
-            ? $"the save refers to {agentsNeeded} agents but the simulation has {agents.Count}" : null;
-        for (int n = r.ReadInt32(); n > 0; n--)
-        {
-            string name = r.ReadString();
-            if (!_archetypes.ContainsKey(name)) missing ??= $"no archetype named '{name}' is registered";
-        }
+        string? missing = agents.Count < s.AgentsNeeded
+            ? $"the save refers to {s.AgentsNeeded} agents but the simulation has {agents.Count}" : null;
+        foreach (var b in s.Brains)
+            if (!_archetypes.ContainsKey(b.Archetype)) missing ??= $"no archetype named '{b.Archetype}' is registered";
         if (missing != null)
         {
             if (must) throw new InvalidOperationException($"Loaded NPC state cannot be restored: {missing}. Register archetypes and restore agents before stepping.");
             return false;
         }
         _loaded = null;
-        byte version = _loadedVersion;
-        Agent? AgentOf(int id) => id < 0 ? null : agents[id];
+        Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
 
-        Clock = r.ReadInt64();
-        _random = r.ReadUInt64();
-        PathSearches = r.ReadInt64();
-        SoundSearches = r.ReadInt64();
-        _mode = (TimeMode)r.ReadByte();
-        r.ReadInt32();
-        r.ReadInt32();
-        _turnThinks = r.ReadInt32();
-        _turnEnded = r.ReadBoolean();
-
-        _lastCell.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--) _lastCell.Add(ReadCell(r));
-
+        // The saved noises are older than any made since the load. They go in first, and those
+        // made since are queued again behind them, exactly as if they had been made with the
+        // saved ones already waiting (one footstep per walker, the limit on the queue). The
+        // clock has not moved since the load — nothing steps while a load is pending — so
+        // their time stamps are unchanged.
+        var since = _noises.ToArray();
         _noises.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--)
+        foreach (var n in s.Noises)
+            _noises.Add((new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp));
+        foreach (var (noise, _) in since) Enqueue(noise);
+
+        foreach (var data in s.Brains)
         {
-            long stamp = version >= 2 ? r.ReadInt64() : Clock;
-            double x = r.ReadDouble(), y = r.ReadDouble(), z = r.ReadDouble();
-            double loudness = r.ReadDouble();
-            var kind = (NoiseKind)r.ReadByte();
-            var source = AgentOf(r.ReadInt32());
-            var subject = AgentOf(r.ReadInt32());
-            Int3? about = r.ReadBoolean() ? ReadCell(r) : null;
-            _noises.Add((new Noise(new Vec3d(x, y, z), loudness, kind, source, subject, about), stamp));
+            var agent = agents[data.Agent];
+            Remove(agent); // a brain given since the load gives way to the saved one
+            var brain = new NpcBrain(this, agent, _archetypes[data.Archetype]);
+            brain.Restore(data);
+            int at = _brains.Count;
+            while (at > 0 && _brains[at - 1].Agent.Id > agent.Id) at--;
+            _brains.Insert(at, brain);
         }
 
-        _brains.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--)
-        {
-            var agent = agents[r.ReadInt32()];
-            var brain = new NpcBrain(this, agent, _archetypes[r.ReadString()]);
-            brain.Load(r, version);
-            _brains.Add(brain); // saved in order of agent id
-        }
-
-        _moves.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--)
-        {
-            int id = r.ReadInt32();
+        foreach (int id in s.Moves)
             foreach (var brain in _brains)
             {
-                if (brain.Agent.Id != id) continue;
+                if (brain.Agent.Id != id || brain.MoveQueued) continue;
                 brain.MoveQueued = true;
                 _moves.Enqueue(brain);
                 break;
             }
-        }
         return true;
     }
 }
 
 public sealed partial class NpcBrain
 {
-    internal void Save(BinaryWriter w, byte version)
+    internal NpcDirector.BrainData Capture()
     {
-        w.Write(Enabled);
-        w.Write((byte)Alert);
-        w.Write(_interestSerial);
-        w.Write(Interest != null);
-        if (Interest is { } interest)
+        var d = new NpcDirector.BrainData
         {
-            WriteCell(w, interest.Cell);
-            w.Write((byte)interest.Kind);
-            w.Write(interest.Source?.Id ?? -1);
-            w.Write(interest.Serial);
-        }
-
-        w.Write(_percepts.Count);
+            Agent = Agent.Id,
+            Archetype = Archetype.Name,
+            Enabled = Enabled,
+            Alert = (byte)Alert,
+            InterestSerial = _interestSerial,
+            Interest = Interest is { } i ? new NpcDirector.InterestData(i.Cell, (byte)i.Kind, i.Source?.Id ?? -1, i.Serial) : null,
+            Threat = Threat == null ? -1 : _percepts.IndexOf(Threat),
+            MoveGoal = _moveGoal,
+            MovePending = MovePending,
+            MoveFailed = _moveFailed,
+            MoveFailedAt = _moveFailedAt,
+            BesideTarget = _besideTarget,
+            BesideRejected = _besideRejected,
+            BesideRetryAt = _besideRetryAt,
+            Current = Current == null ? -1 : _behaviours.IndexOf(Current),
+        };
         foreach (var p in _percepts)
-        {
-            w.Write(p.Target.Id);
-            w.Write(p.Awareness);
-            w.Write(p.Visible);
-            w.Write(p.Detected);
-            WriteCell(w, p.LastKnownCell);
-            w.Write(p.LastSeen);
-        }
-        w.Write(Threat == null ? -1 : _percepts.IndexOf(Threat));
-
-        w.Write(_moveGoal.HasValue);
-        if (_moveGoal is { } goal) WriteCell(w, goal);
-        w.Write(MovePending);
-        w.Write(_moveFailed);
-        w.Write(_moveFailedAt);
-        if (version >= 2)
-        {
-            w.Write(_besideTarget.HasValue);
-            if (_besideTarget is { } beside) WriteCell(w, beside);
-            w.Write(_besideRejected);
-            w.Write(_besideRetryAt);
-        }
-
-        w.Write(Current == null ? -1 : _behaviours.IndexOf(Current));
-        w.Write(_behaviours.Count);
+            d.Percepts.Add(new NpcDirector.PerceptData(p.Target.Id, p.Awareness, p.Visible, p.Detected, p.LastKnownCell, p.LastSeen));
         foreach (var b in _behaviours)
         {
-            // Each behaviour's state is a block of its own, so one that reads too little or
-            // too much, or is gone from the archetype, cannot upset the rest.
             using var ms = new MemoryStream();
             using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) b.SaveState(bw);
-            w.Write(b.GetType().FullName ?? b.GetType().Name);
-            w.Write((int)ms.Length);
-            w.Write(ms.GetBuffer(), 0, (int)ms.Length);
+            d.Behaviours.Add((b.GetType().FullName ?? b.GetType().Name, ms.ToArray()));
         }
+        return d;
     }
 
-    internal void Load(BinaryReader r, byte version)
+    /// <summary>Takes over saved state. The data was checked when it was read; what refers to agents that are not there is dropped.</summary>
+    internal void Restore(NpcDirector.BrainData d)
     {
         var agents = Sim.Agents;
-        _enabled = r.ReadBoolean();
-        Alert = (AlertLevel)r.ReadByte();
-        _interestSerial = r.ReadInt32();
-        Interest = null;
-        if (r.ReadBoolean())
-        {
-            var cell = ReadCell(r);
-            var kind = (InterestKind)r.ReadByte();
-            int source = r.ReadInt32();
-            Interest = new Interest(cell, kind, source < 0 ? null : agents[source], r.ReadInt32());
-        }
+        Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
+
+        _enabled = d.Enabled;
+        Alert = (AlertLevel)d.Alert;
+        _interestSerial = d.InterestSerial;
+        Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial) : null;
 
         _percepts.Clear();
-        for (int n = r.ReadInt32(); n > 0; n--)
+        Threat = null;
+        for (int k = 0; k < d.Percepts.Count; k++)
         {
-            var p = new Percept(agents[r.ReadInt32()]);
-            p.Awareness = r.ReadDouble();
-            p.Visible = r.ReadBoolean();
-            p.Detected = r.ReadBoolean();
-            p.LastKnownCell = ReadCell(r);
-            p.LastSeen = r.ReadInt64();
+            var saved = d.Percepts[k];
+            if (AgentOf(saved.Target) is not { } target) continue;
+            var p = new Percept(target)
+            {
+                Awareness = saved.Awareness,
+                Visible = saved.Visible,
+                Detected = saved.Detected,
+                LastKnownCell = saved.LastKnownCell,
+                LastSeen = saved.LastSeen,
+            };
             _percepts.Add(p);
-        }
-        int threat = r.ReadInt32();
-        Threat = threat >= 0 && threat < _percepts.Count ? _percepts[threat] : null;
-
-        _moveGoal = r.ReadBoolean() ? ReadCell(r) : null;
-        MovePending = r.ReadBoolean();
-        _moveFailed = r.ReadBoolean();
-        _moveFailedAt = r.ReadInt64();
-        if (version >= 2)
-        {
-            _besideTarget = r.ReadBoolean() ? ReadCell(r) : null;
-            _besideRejected = r.ReadInt32();
-            _besideRetryAt = r.ReadInt64();
+            if (k == d.Threat) Threat = p;
         }
 
-        int current = r.ReadInt32();
-        int count = r.ReadInt32();
-        bool same = count == _behaviours.Count;
-        for (int i = 0; i < count; i++)
+        _moveGoal = d.MoveGoal;
+        MovePending = d.MovePending;
+        _moveFailed = d.MoveFailed;
+        _moveFailedAt = d.MoveFailedAt;
+        _besideTarget = d.BesideTarget;
+        _besideRejected = d.BesideRejected;
+        _besideRetryAt = d.BesideRetryAt;
+
+        bool same = d.Behaviours.Count == _behaviours.Count;
+        for (int k = 0; k < d.Behaviours.Count; k++)
         {
-            string type = r.ReadString();
-            byte[] state = r.ReadBytes(r.ReadInt32());
-            if (i >= _behaviours.Count || (_behaviours[i].GetType().FullName ?? _behaviours[i].GetType().Name) != type)
+            var (type, state) = d.Behaviours[k];
+            if (k >= _behaviours.Count || (_behaviours[k].GetType().FullName ?? _behaviours[k].GetType().Name) != type)
             {
                 same = false; // the archetype was changed since: that behaviour starts afresh
                 continue;
             }
-            using var br = new BinaryReader(new MemoryStream(state), System.Text.Encoding.UTF8);
-            _behaviours[i].LoadState(br, this);
+            try
+            {
+                using var br = new BinaryReader(new MemoryStream(state), System.Text.Encoding.UTF8);
+                _behaviours[k].LoadState(br, this);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or InvalidCastException)
+            {
+                // State this behaviour cannot read (its own format changed): it starts afresh rather than stopping the game.
+                _behaviours[k] = Archetype.Behaviours[k].Instantiate();
+                same = false;
+            }
         }
         // With a changed list the brain simply chooses again at its next think.
-        Current = same && current >= 0 && current < _behaviours.Count ? _behaviours[current] : null;
-    }
-
-    private static void WriteCell(BinaryWriter w, Int3 c)
-    {
-        w.Write(c.X);
-        w.Write(c.Y);
-        w.Write(c.Z);
-    }
-
-    private static Int3 ReadCell(BinaryReader r)
-    {
-        int x = r.ReadInt32(), y = r.ReadInt32(), z = r.ReadInt32();
-        return new Int3(x, y, z);
+        Current = same && d.Current >= 0 && d.Current < _behaviours.Count ? _behaviours[d.Current] : null;
     }
 }
 
