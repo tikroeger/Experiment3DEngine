@@ -295,4 +295,58 @@ public class MoverRuleTests
         Assert.NotNull(sim.Movers.Add(ok));
         Assert.Throws<ArgumentException>(() => sim.Movers.Add(ok));
     }
+
+    [Fact]
+    public void ReversingTwiceInTheMiddleOfACellPutsNobodyInsideWhatPushesThem()
+    {
+        var sim = new Simulation(Floor());
+        ushort stone = sim.World.Materials.Id("stone");
+        var block = sim.Movers.Add(new MoverSpec("block", MoverBody.Block(new(1, 2, 2), stone),
+            new MoverPoint[] { new(new(2, 1, 5), "a", 0), new(new(15, 1, 5), "b", 0) }) { OnAgent = MoverRule.Push, OnEntity = MoverRule.Push, Speed = 1000, Acceleration = 0 })!;
+        var a = sim.Spawn("a", new(5, 1, 5));
+        var crate = sim.World.Entities.Spawn("crate", new(5, 1, 6))!;
+        sim.Movers.GoTo(block, "b");
+        foreach (double at in new[] { 5.2, 6.7 }) // before and after the middle, where what is pushed changes cells
+        {
+            Until(sim, () => block.X > at);
+            sim.Movers.Reverse(block);
+            Run(sim, 3);
+            sim.Movers.Reverse(block);
+            for (int i = 0; i < 90; i++)
+            {
+                sim.Step();
+                Assert.True(a.X - 0.2 >= block.X + 1, $"the agent at {a.X} is in the block at {block.X}");
+                Assert.True(crate.Cell.X + sim.Movers.EntityOffset(crate).X >= block.X + 1 - 1e-9, $"the crate at {crate.Cell.X} is in the block at {block.X}");
+            }
+            sim.Movers.GoTo(block, "b");
+        }
+        Until(sim, () => block.CurrentStop == "b");
+        Assert.Equal(new Int3(16, 1, 5), a.Cell);
+        Assert.Equal(new Int3(16, 1, 6), crate.Cell);
+    }
+
+    [Fact]
+    public void ReversingExactlyHalfWayBetweenTwoCellsKeepsWhatRides()
+    {
+        var (sim, lift) = Lift(with: s => s with { Speed = 3000, Acceleration = 0 });
+        var a = sim.Spawn("a", new(6, 1, 5));
+        var chest = sim.World.Entities.Spawn("crate", new(7, 1, 6))!;
+        int off = 0;
+        sim.Movers.RiderOff += (_, _) => off++;
+        sim.Movers.GoTo(lift, "up");
+        Until(sim, () => !lift.InGrid && lift.Position.Y % Mover.UnitsPerCell == Mover.UnitsPerCell / 2);
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.True(sim.Movers.Reverse(lift));
+            Assert.Equal(new[] { a.Id }, lift.Riders);
+            Assert.Equal(lift.Origin.Y, a.Cell.Y);
+            Assert.Equal(lift.Origin.Y, chest.Cell.Y);
+        }
+        sim.Movers.Reverse(lift);
+        Until(sim, () => lift.CurrentStop == "down");
+        Assert.Equal(new Int3(6, 1, 5), a.Cell);
+        Assert.Equal(new Int3(7, 1, 6), chest.Cell);
+        Assert.Equal(0, off);
+        Assert.False(sim.Falls.IsFalling(a));
+    }
 }

@@ -836,7 +836,7 @@ public sealed partial class MoverSim
             m.Agents.RemoveAt(i);
             _agentOn.Remove(id);
             if (_sim.MoverAgent(id) is not { } a) continue;
-            // Turned round half way: it walks to the middle of its cell by itself.
+            // The mover was taken away half way: it walks to the middle of its cell by itself.
             if (m.BetweenCells) _sim.ForceStep(a, a.Cell);
             else _sim.Centre(a);
         }

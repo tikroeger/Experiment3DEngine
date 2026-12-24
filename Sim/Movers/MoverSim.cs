@@ -256,7 +256,9 @@ public sealed partial class MoverSim
         if (!Holds(m)) return false;
         bool onDemand = m.Spec.Schedule == MoverSchedule.OnDemand;
         if (m.InGrid && onDemand) return false;
-        LetGoOfPushed(m);
+        // In the middle of a cell what it pushes stays with it until it is on whole cells again:
+        // it may be turned round once more before that, and does not look ahead in between.
+        if (!m.BetweenCells) LetGoOfPushed(m);
         m.Heading = -m.Heading;
         m.Running = true;
         m.Velocity = 0;
@@ -271,9 +273,12 @@ public sealed partial class MoverSim
             {
                 long length = m.SegmentLength;
                 bool aligned = !m.BetweenCells;
+                var before = m.Origin;
                 (m.At, m.Toward) = (m.Toward, m.At);
                 m.Offset = length - m.Offset;
-                if (!aligned) Reclaim(m);
+                // Exactly half way the nearest cell is the one ahead, which is now the other one.
+                if (m.Origin != before) Hop(m, m.Origin - before);
+                else if (!aligned) Reclaim(m);
             }
             if (onDemand)
             {
