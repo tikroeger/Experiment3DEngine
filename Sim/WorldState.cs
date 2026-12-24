@@ -129,6 +129,12 @@ public sealed partial class World
     }
 
     /// <summary>
+    /// For a <see cref="Reloaded"/> handler: does the file being put in place hold a block for
+    /// this key? An owner that has events to raise can then leave its reset to the block.
+    /// </summary>
+    internal bool IsLoadingState(string key) => _loadingState != null && _loadingState.ContainsKey(key);
+
+    /// <summary>
     /// Second phase, part two, after <see cref="Reloaded"/>: put the prepared state in place.
     /// Every block gets its turn even if one fails; failures are added to the list.
     /// </summary>
