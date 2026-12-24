@@ -504,7 +504,9 @@ public sealed partial class MoverSim
     private static bool Touches(Agent a, Int3 cell)
     {
         if (Body(a.Cell, cell)) return true;
-        return a.Path is { } path && Body(path[a.Next], cell);
+        if (a.Path is not { } path) return false;
+        const double r = 0.3;
+        return Body(path[a.Next], cell) || (a.X + r > cell.X && a.X - r < cell.X + 1 && a.Z + r > cell.Z && a.Z - r < cell.Z + 1 && a.Y + 2 > cell.Y && a.Y < cell.Y + 1);
         static bool Body(Int3 feet, Int3 cell) => feet.X == cell.X && feet.Z == cell.Z && (feet.Y == cell.Y || feet.Y + 1 == cell.Y);
     }
 }

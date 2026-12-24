@@ -125,7 +125,7 @@ public sealed class Mover
     /// <summary>Per body face: written into the grid by the mover (<see cref="Owned"/>), not written because the world has a face there (<see cref="Whole"/>), or broken.</summary>
     internal readonly byte[] FaceState;
 
-    /// <summary>Has the part of the body been destroyed? Something that is dug or knocked out of the body while it is at a stop is gone for good.</summary>
+    /// <summary>Has the part of the body been destroyed? Something that is dug or knocked out of the body while it is at a stop is gone for good; noticed when it is about to leave.</summary>
     public bool CellBroken(int index) => CellState[index] == Broken;
     public bool FaceBroken(int index) => FaceState[index] == Broken;
 

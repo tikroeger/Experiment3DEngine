@@ -145,7 +145,23 @@ public sealed partial class MoverSim
         var o = m.Origin;
         var agents = _sim.Agents;
         for (int i = 0; i < agents.Count; i++)
-            if (agents[i].Path is { } path && (m.DeckSet.Contains(agents[i].Cell - o) || m.DeckSet.Contains(path[agents[i].Next] - o))) return true;
+            if (agents[i].Path is { } path && (m.DeckSet.Contains(agents[i].Cell - o) || m.DeckSet.Contains(path[agents[i].Next] - o) || Reaches(agents[i], m.DeckSet, o, 0, 1))) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Is any part of an agent's body in one of the cells? An agent counts as being in the cell
+    /// it is walking to from half way on, when some of it is still where it came from.
+    /// </summary>
+    private static bool Reaches(Agent a, HashSet<Int3> cells, Int3 origin, int low, int high)
+    {
+        const double r = 0.3;
+        int x0 = (int)Math.Floor(a.X - r), x1 = (int)Math.Floor(a.X + r), z0 = (int)Math.Floor(a.Z - r), z1 = (int)Math.Floor(a.Z + r);
+        int y = (int)Math.Floor(a.Y);
+        for (int k = low; k <= high; k++)
+        for (int x = x0; x <= x1; x++)
+        for (int z = z0; z <= z1; z++)
+            if (cells.Contains(new Int3(x, y + k, z) - origin)) return true;
         return false;
     }
 
@@ -344,6 +360,10 @@ public sealed partial class MoverSim
         }
         if (!m.Spec.Carries) return;
 
+        // Who has got off since it was last looked at stays behind.
+        for (int i = m.InGrid ? m.Agents.Count - 1 : -1; i >= 0; i--)
+            if (_sim.MoverAgent(m.Agents[i].Id) is not { Path: null } on1 || !m.DeckSet.Contains(on1.Cell - o)) DropAgent(m, m.Agents[i].Id);
+
         var agents = _sim.Agents;
         for (int i = 0; i < agents.Count; i++)
         {
@@ -474,7 +494,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             if (_agentOn.TryGetValue(a.Id, out int on) && on == m.Id && m.Agents.Exists(t => t.Id == a.Id)) continue;
-            bool inFront = InFront(a.Cell) || (a.Path is { } path && InFront(path[a.Next]));
+            bool inFront = InFront(a.Cell) || (a.Path is { } path && (InFront(path[a.Next]) || Reaches(a, _front, Int3.Zero, 0, 2)));
             var pinched = inFront ? default(FaceRef?) : Pinched(a);
             if (!inFront && pinched == null) continue;
             if (_sim.FallingIfAny?.IsFalling(a) == true) return StepResult.Wait; // it will be past in a moment

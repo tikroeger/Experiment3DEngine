@@ -53,6 +53,9 @@ public sealed partial class MoverSim
     /// <summary>Goes up when stops or decks change, which the route search keeps a table of.</summary>
     private int _layout;
 
+    /// <summary>For tests: how much the last order that considered movers had to look at.</summary>
+    internal int LastSearch => _routes?.Expanded ?? 0;
+
     /// <summary>The trip an agent is on, or null.</summary>
     public TripInfo? TripOf(Agent agent)
     {
