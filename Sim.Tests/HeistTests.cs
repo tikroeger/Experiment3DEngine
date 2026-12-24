@@ -576,4 +576,18 @@ public class HeistTests
         Assert.Equal(there, game.Result!.Won);
         Assert.Equal(there ? ["Wren"] : [], game.Result.Escaped);
     }
+
+    [Fact]
+    public void TheClockShowsWhicheverEndComesFirst()
+    {
+        var game = Empty();
+        Run(game, 14 * 60 + 30);
+        for (int i = 0; i < 6; i++) game.Story.Raise("theft", Wren(game).Agent);
+        Run(game, 0.1);
+        Assert.True(game.PoliceComing);
+        Assert.False(game.PoliceFirst);
+        double left = game.SecondsLeft, now = game.Seconds;
+        Assert.True(RunUntil(game, () => game.Over, 200));
+        Assert.InRange(game.Seconds - now, left - 1, left + 1);
+    }
 }

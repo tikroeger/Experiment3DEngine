@@ -43,8 +43,10 @@ public sealed partial class HeistGame
     public double Seconds => Sim.Time * Simulation.TickSeconds;
     public int Stage => (int)Story.State.Counter("alarm_stage");
     /// <summary>Seconds until there is no more night, or the police are there.</summary>
-    public double SecondsLeft => Story.Timers.SecondsLeft(PoliceComing ? "police" : "dawn");
+    public double SecondsLeft => Story.Timers.SecondsLeft(PoliceFirst ? "police" : "dawn");
     public bool PoliceComing => Story.Timers["police"].Running;
+    /// <summary>Do the police get there before the sun is up? Then theirs is the time that counts.</summary>
+    public bool PoliceFirst => PoliceComing && Story.Timers.SecondsLeft("police") <= Story.Timers.SecondsLeft("dawn");
     /// <summary>Set once the game is over.</summary>
     public HeistResult? Result => Over ? Summarise() : null;
 

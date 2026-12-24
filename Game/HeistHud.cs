@@ -288,7 +288,7 @@ public partial class HeistHud : Control
             DrawString(font, new Vector2(14, 24), "ALARM", fontSize: 14, modulate: Dim);
             DrawString(font, new Vector2(70, 25), HeistGame.StageNames[stage].ToUpperInvariant(), fontSize: 18, modulate: color);
             int left = (int)Math.Max(0, Game.SecondsLeft);
-            string time = $"{Game.Story.Clock.TimeText}   {(Game.PoliceComing ? "police" : "dawn")} in {left / 60}:{left % 60:00}";
+            string time = $"{Game.Story.Clock.TimeText}   {(Game.PoliceFirst ? "police" : "dawn")} in {left / 60}:{left % 60:00}";
             DrawString(font, new Vector2(0, 25), time, HorizontalAlignment.Right, Size.X - 14, 17, left < 60 || Game.PoliceComing ? Bad : Paper);
 
             const float x0 = 14, y = 36, h = 14;
