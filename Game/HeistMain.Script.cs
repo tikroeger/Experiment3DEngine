@@ -18,6 +18,14 @@ public partial class HeistMain
     private string? _shotPath, _shots;
     private HeistBot? _bot;
 
+    /// <summary>`--seed=n` plays that evening; runs without a hand on the mouse always play the same one unless told otherwise.</summary>
+    private static ulong? SeedAsked()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        if (args.LastOrDefault(a => a.StartsWith("--seed=", StringComparison.Ordinal)) is { } asked) return ulong.Parse(asked["--seed=".Length..]);
+        return args.Any(a => a.StartsWith("--play=", StringComparison.Ordinal) || a.StartsWith("--shot=", StringComparison.Ordinal) || a == "--bot") ? new HeistOptions().Seed : null;
+    }
+
     /// <summary>
     /// `-- --play=win|caught|tour [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.

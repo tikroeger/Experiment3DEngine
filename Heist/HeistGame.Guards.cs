@@ -77,8 +77,8 @@ public sealed partial class HeistGame
 
         if (_options.Guards)
         {
-            AddGuard("Hask", "ground_rounds");
-            AddGuard("Pell", "upper_rounds");
+            AddGuard("Hask", "ground_rounds", FirstStop(1));
+            AddGuard("Pell", "upper_rounds", FirstStop(2));
         }
 
         Npcs.TargetSpotted += (guard, target) => Story.Raise("spotted", target, guard.Id);
@@ -110,11 +110,24 @@ public sealed partial class HeistGame
         StateExpectations();
     }
 
-    private Agent AddGuard(string name, string route)
+    /// <summary>Where on the round a guard begins this evening.</summary>
+    private int FirstStop(ulong guard)
+    {
+        // SplitMix64: seeds next to each other must not give evenings like each other.
+        ulong x = _options.Seed + guard * 0x9E3779B97F4A7C15;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EB;
+        return (int)((x ^ (x >> 31)) % 1000);
+    }
+
+    /// <param name="first">The stop on the route to begin at; it goes round.</param>
+    private Agent AddGuard(string name, string route, int first = 0)
     {
         var walk = World.Routes[route];
         double[] waits = walk.Data.List("wait").Select(w => double.Parse(w, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         var points = walk.Points.Select((p, i) => new Waypoint(p.Cell, i < waits.Length ? waits[i] : 0, p.FacingRadians)).ToArray();
+        first %= points.Length;
+        points = [.. points[first..], .. points[..first]];
         var guard = Sim.Spawn(name, points[0].Cell);
         guard.Team = GuardTeam;
         guard.MaxActionPoints = 10;

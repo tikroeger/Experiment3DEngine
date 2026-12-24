@@ -67,15 +67,19 @@ public partial class HeistMain : Node3D
         _menu = new PopupMenu();
         AddChild(_menu);
         _menu.IndexPressed += index => Chosen((int)index);
+        _seed = SeedAsked();
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
     }
 
+    /// <summary>The evening asked for with --seed, played again and again; else every evening is another.</summary>
+    private ulong? _seed;
+
     /// <summary>A new evening, in place of the one on show.</summary>
     private void Begin()
     {
-        _game = new HeistGame();
+        _game = new HeistGame(new HeistOptions { Seed = _seed ?? (ulong)Random.Shared.Next(1, 10000) });
         _world = _game.World;
         _stage?.QueueFree();
         foreach (var child in _layer.GetChildren()) child.QueueFree();

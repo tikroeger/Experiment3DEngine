@@ -9,6 +9,7 @@ namespace Heist;
 /// <summary>How to set up a game; the defaults are the game as it is played.</summary>
 public sealed record HeistOptions
 {
+    /// <summary>What makes one evening different from the next: where on their rounds the guards begin, and every chance after that.</summary>
     public ulong Seed { get; init; } = 7;
     /// <summary>Tests of single things are easier without anybody walking about.</summary>
     public bool Guards { get; init; } = true;
@@ -74,6 +75,8 @@ public sealed partial class HeistGame
     public World World => Sim.World;
     public NpcDirector Npcs { get; }
     public RulesKit Rules { get; }
+    /// <summary>The seed of this evening; that of the save after loading one.</summary>
+    public ulong Seed => Rules.Seed;
     public Scenario Story => Sim.Scenario;
     public int GuardTeam { get; }
     /// <summary>The team of those who were caught: nobody's enemy.</summary>

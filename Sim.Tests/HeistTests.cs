@@ -137,6 +137,20 @@ public class HeistTests
         Assert.Equal(Saved(Play(Bot())), Saved(Play(Bot())));
     }
 
+    [Fact]
+    public void EveryEveningTheGuardsBeginElsewhereAndASaveKnowsItsEvening()
+    {
+        static (Int3, Int3) Starts(HeistGame g) => (g.Guards.First().Cell, g.Guards.Last().Cell);
+        var games = Enumerable.Range(1, 40).Select(s => new HeistGame(new HeistOptions { Seed = (ulong)s })).ToList();
+        Assert.True(games.Select(Starts).Distinct().Count() > 20);
+        Assert.Equal(9, games.Select(g => Starts(g).Item1).Distinct().Count());
+        Assert.Equal(Starts(games[11]), Starts(new HeistGame(new HeistOptions { Seed = 12 })));
+
+        games[0].Load(new MemoryStream(Saved(games[11])));
+        Assert.Equal(12ul, games[0].Seed);
+        Assert.Equal(Starts(games[11]), Starts(games[0]));
+    }
+
     // ---- saving ----
 
     /// <summary>Plays until something is the case, saves, and lets the game that was saved and one that loads it go on side by side.</summary>

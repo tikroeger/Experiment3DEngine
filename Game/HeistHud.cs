@@ -198,7 +198,7 @@ public partial class HeistHud : Control
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
         + "Doors stay open behind you: shut them, guards look. Locked doors and cases: Odile picks them quietly, Bram breaks them loudly, a key opens them. "
         + "The crown's case is wired to a bell; without power it stays silent. Loot goes into the van when its carrier gets there. With the crown in it, click the van to drive off.\n\n"
-        + $"[center]{Tint(Good, "Click to go on")}[/center]");
+        + $"[center]{Tint(Dim, $"Evening {_game.Seed}: the guards begin their rounds elsewhere every time")}\n{Tint(Good, "Click to go on")}[/center]");
 
     public void ShowPause() => Sheet(Title("Paused") + $"[center]{Tint(Good, "Click to go on")}[/center]");
 
