@@ -124,6 +124,10 @@ Performance approach:
 - Only cells that changed recently, and their neighbours, are processed. Settled regions cost nothing.
 - Amounts are integers, so the result is exact and deterministic and mass is conserved.
 
+### Weather
+
+`Simulation.Weather` is a list of fill materials falling onto the weather area, each with a rate and an amount per hit: snow, rain (water), ash, sand. `Snowfall` and `SnowPerHit` are shorthands for the snow entry.
+
 ### Networks (game D, later)
 
 Pipes, shafts and wires are **not** simulated as cell fluids; that would be slow and hard to make behave. They are a separate graph:
@@ -174,6 +178,7 @@ The grid is the source of truth for movement. Godot's navigation mesh is not use
 - Updates are local: an edit only recomputes walkability near the changed cell.
 - The same search answers the turn-based question "which cells can I reach with the time I have left".
 - If a game ends up with many agents heading to the same places, add shared flow fields then.
+- Built: `Agent.WadeBonus` raises the fill depth one agent can wade through (boots). Every route, reachable set and step check for an agent uses its own limit. It makes deep fill passable, not faster — `Nav.MoveCost` is the same for everybody — and never opens a cell that is full or has fill above it.
 
 ## 10. Perception and AI
 
@@ -205,8 +210,8 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
-- Fill surfaces (snow, sand, water) are drawn as one sloped surface: each corner is the average of the columns meeting there, so neighbouring cells blend instead of stepping.
-- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, smooth shading, and per-game modular meshes and materials in place of flat colours.
+- Fill surfaces (snow, sand, water) are drawn as one smooth spline surface through the column heights, with the same height and normal on both sides of every cell and chunk border. Drops steeper than settled snow can hold (such as roof edges), and walls, split it into an upper and a lower edge with a cut face between them. Hollows are shaded and crests brightened, so a dug path stands out.
+- Still to come: walls in front of the party that fade or drop, ramps and proper stairs instead of stepped blocks, and per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
 
 ## 12. Assets
@@ -248,7 +253,7 @@ Each milestone ends in something that runs.
 1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
 2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
 3. **Materials** — partly done. Snow and sand fall, pile up and slide; water falls and levels; snowfall; indoor walls drop to knee height around the party. Gas and temperature are still to come.
-4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before 08:00; every scoop costs energy, resting indoors restores it, arriving late costs wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Still to come: gadgets, neighbours and other jobs, more levels, the festive look, sound.
+4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Still to come: gadgets, neighbours and other jobs, more levels, the festive look, sound.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
 6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E.
 
@@ -271,4 +276,4 @@ Taken on 2026-12-24:
 1. **Occluding walls.** Indoors, the thin walls of the building the leader is in drop to knee height (key V switches back to full walls); other buildings and fences keep their walls. Open point: whether only the walls facing the camera should drop.
 2. **Characters blocking each other.** At present party members walk through one another and only their destinations are distinct. Real-time games usually allow this for allies; turn-based play will need one character per cell.
 3. **Level content.** Decided: fixed levels, written as scripts (`SnowDay/SnowLevel.cs`).
-4. **Game B balance.** With the current numbers the bot always reaches the bus about 25 minutes after getting up, so there is no pressure yet. To be tuned by playtesting: snowfall per night, energy per scoop, how fast the clock runs.
+4. **Game B balance.** Tuned with the bot: day 1 reaches the bus around 07:30; without upgrades most of days 4–7 are late, with them there is always at least 20 minutes to spare. The `SnowBalance` tests print and check the curve. Open point: how much slower a human is than the bot, to be found by playtesting.
