@@ -32,6 +32,12 @@ public partial class GasView : Node3D
     /// <summary>Speed of the drifting motion; 0 freezes it.</summary>
     public float Drift { get; set; } = 1.0f;
 
+    /// <summary>
+    /// Colour of the ambient light on the gas; its energy is always the scene's. If null, it is
+    /// the scene's own colour, or a neutral one where that comes from a sky.
+    /// </summary>
+    public Color? Ambient { get; set; }
+
     /// <summary>Number of chunk volumes being drawn.</summary>
     public int VolumeCount => _views.Count;
 
@@ -489,9 +495,12 @@ public partial class GasView : Node3D
             ? (DirectionalLight3D)found[0]
             : null;
         var sun = _sun is { Visible: true } ? _sun.LightColor.SrgbToLinear() * _sun.LightEnergy : Colors.Black;
-        var ambient = GetViewport().World3D.Environment is { } env
-            ? env.AmbientLightColor.SrgbToLinear() * env.AmbientLightEnergy
-            : new Color(0.4f, 0.4f, 0.4f);
+        var env = GetViewport().World3D.Environment;
+        // Ambient light that comes from a sky has no single colour to read; a neutral one stands in.
+        var ambientColor = Ambient ?? (env is { AmbientLightSource: Godot.Environment.AmbientSource.Color }
+            ? env.AmbientLightColor
+            : new Color(0.64f, 0.68f, 0.76f));
+        var ambient = ambientColor.SrgbToLinear() * (env?.AmbientLightEnergy ?? 0.5f);
         var look = (_sun?.GlobalBasis.Z ?? Vector3.Up, sun, ambient, Thickness, Drift);
         if (look == _look) return;
         _look = look;
