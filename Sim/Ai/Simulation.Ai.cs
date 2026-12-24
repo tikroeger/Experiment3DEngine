@@ -50,7 +50,8 @@ public sealed partial class Simulation
         if (noise.Kind > NoiseKind.Alarm)
             throw new ArgumentOutOfRangeException(nameof(noise), noise.Kind, "Unknown kind of noise");
         if (!(noise.Loudness > 0)) return;
-        NoiseEmitted?.Invoke(noise);
+        // Queued before anybody is told: a handler that loads a file then leaves nothing of the old game behind in the new one.
         _npcs?.Enqueue(noise);
+        NoiseEmitted?.Invoke(noise);
     }
 }

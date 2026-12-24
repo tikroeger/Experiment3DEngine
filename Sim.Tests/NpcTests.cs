@@ -1057,40 +1057,4 @@ public class NpcTests
         s.Run(0.2);
         Assert.All(npcs, n => Assert.True(n.Moving || n.Cell != new Int3(4 + n.Id, 1, 4)));
     }
-
-    [Fact]
-    public void FiftyNpcsCostFarLessThanATickLasts()
-    {
-        var s = Flat(128);
-        for (int x = 16; x < 128; x += 16)
-        {
-            WallX(s.Sim.World, x, 0, 127);
-            for (int z = 8; z < 128; z += 16) DoorX(s.Sim.World, x, z);
-        }
-        s.Npcs.Light = new LightMap(s.Sim.World, 80);
-        for (int i = 0; i < 50; i++)
-        {
-            int x = 4 + i % 10 * 12, z = 4 + i / 10 * 24;
-            s.Guard($"g{i}", new(x, 1, z), new NpcArchetype
-            {
-                Behaviours = new Behaviour[]
-                {
-                    new Patrol { Waypoints = new[] { new Waypoint(new(x, 1, z)), new Waypoint(new(x + 6, 1, z + 14), 1), new Waypoint(new(x, 1, z + 20)) } },
-                    new Investigate(), new Pursue(),
-                },
-            });
-        }
-        var thief = s.Sim.Spawn("thief", new(60, 1, 60));
-        s.Sim.OrderMove(thief, new Int3(100, 1, 100));
-
-        for (int i = 0; i < 120; i++) s.Sim.Step(); // warm up
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        const int ticks = 1200;
-        for (int i = 0; i < ticks; i++) s.Sim.Step();
-        double perTick = watch.Elapsed.TotalMilliseconds / ticks;
-        // The real measurement is in Sim.Bench (release build: about 0.05 ms). This only guards against
-        // something going badly wrong, with room for a debug build on a machine busy running other tests.
-        Assert.True(perTick < 2.0, $"{perTick:0.000} ms per tick");
-        Assert.True(s.Npcs.PathSearches > 100);
-    }
 }

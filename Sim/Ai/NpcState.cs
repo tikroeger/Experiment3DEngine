@@ -33,12 +33,14 @@ namespace Sim.Ai;
 //                    two-phase form existed). Layout 2 added when each waiting noise was
 //                    made and each brain's walk-up-beside memory.
 //   block version 2: layout 3 — the content of layout 2, without that leading byte.
-//   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
+//   block version 3: layout 4 — uses two numbers earlier layouts left unused for the state
+//                    of the turn under way (begun? heard?); adds, per percept, the reaction
+//                    time left, the tick it began in and whether the
 //                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
 //                    own parameters (none in earlier layouts) and whether it holds its agent in
 //                    a gait, the job it has its agent doing, and the expectations it has seen
 //                    broken; who controls it, in place of the yes or no of "enabled"; at the
-//                    end, the gaits and gait profiles of agents.
+//                    end, the gaits and gait profiles of agents and whose each profile is.
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
