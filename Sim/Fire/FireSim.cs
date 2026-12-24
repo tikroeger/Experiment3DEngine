@@ -90,6 +90,7 @@ public sealed partial class FireSim
         _lightMap = lightMap;
         _cursor = new ChunkCursor(world);
         FindFuels();
+        _noticedFrom = thermal.HotUnits; // a new simulation looks at every warm cell anyway
         thermal.Hot = c => _hot.Add(CellKey.Pack(c));
         world.Changed += OnChanged;
         world.TemperatureChanged += OnTemperatureChanged;
@@ -157,6 +158,8 @@ public sealed partial class FireSim
     private Flammability?[] _fuels = Array.Empty<Flammability?>();
     private int _knownEntityDefs = -1;
     private bool _anyFuel, _entityFuel;
+    /// <summary>The heat from which cells have been noticed up to now.</summary>
+    private int _noticedFrom;
 
     /// <summary>Reads the material and entity tables again if something was added to them.</summary>
     private void FindFuels()
@@ -180,14 +183,10 @@ public sealed partial class FireSim
             _entityFuel = any = true;
             lowest = Math.Min(lowest, Units(def.Burn.IgniteC));
         }
-        bool first = _knownEntityDefs < 0;
         _fuels = fuels;
         _knownEntityDefs = defs;
         _anyFuel = any;
-        int before = _thermal.HotUnits;
         _thermal.HotUnits = lowest;
-        // Cells that were not hot enough for anything may be now. (A new simulation looks at every warm cell anyway.)
-        if (!first && lowest < before) QueueHotCells();
     }
 
     /// <summary>°C as 1/32 °C, kept clear of overflow and of the value that stands for "never".</summary>
@@ -530,6 +529,12 @@ public sealed partial class FireSim
     internal void Step()
     {
         FindFuels();
+        if (_noticedFrom != _thermal.HotUnits)
+        {
+            // Something was added to the tables: cells that were not hot enough for anything may be now.
+            if (_thermal.HotUnits < _noticedFrom) QueueHotCells();
+            _noticedFrom = _thermal.HotUnits;
+        }
         if (AwakeCount == 0) return;
         _stepping = true;
         try { StepAll(); }

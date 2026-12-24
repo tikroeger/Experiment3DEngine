@@ -168,15 +168,17 @@ public sealed class MaterialSim
         }
 
         var def = _world.Materials[mat];
-        if (TryFall(c, mat, amount, def)) return;
-        if (def.Kind == MaterialKind.Liquid) Spread(c, mat, amount);
+        // The part of a liquid that is frozen, the lid on a pond, stays where it is.
+        int frozen = _world.Ice is { } ice ? ice.LidIn(c) : 0;
+        if (TryFall(c, mat, amount, def, frozen)) return;
+        if (def.Kind == MaterialKind.Liquid) Spread(c, mat, amount, frozen);
         else Slide(c, mat, amount, def);
     }
 
     /// <summary>Does fill in the cell rest on a thin floor or a half block in it? Then it neither falls out nor is fallen through.</summary>
     private bool HasFloor(Int3 c) => _world.HasFloorIn(c);
 
-    private bool TryFall(Int3 c, ushort mat, int amount, MaterialDef def)
+    private bool TryFall(Int3 c, ushort mat, int amount, MaterialDef def, int frozen)
     {
         if (HasFloor(c)) return false;
         var below = c + Int3.Down;
@@ -185,8 +187,8 @@ public sealed class MaterialSim
         var (belowMat, belowAmt) = _world.GetFill(below);
         if (belowAmt == 0 || belowMat == mat)
         {
-            int moved = Math.Min(amount, Full - belowAmt);
-            if (moved == 0) return false;
+            int moved = Math.Min(amount - frozen, Full - belowAmt);
+            if (moved <= 0) return false;
             Move(c, below, mat, amount, belowAmt, moved);
             return true;
         }
@@ -194,6 +196,8 @@ public sealed class MaterialSim
         // Two materials, one above the other. A cell holds only one, so they cannot mix; what
         // happens is what leaves each of them lying on something (see the class remarks).
         var belowDef = _world.Materials[belowMat];
+        // Ice carries what lies on it, liquid too, and what is itself frozen does not run through anything.
+        if (belowDef.Rigid || frozen > 0 || _world.Ice is { } ice && ice.LidIn(below) >= IceSim.CarriesGrains) return false;
         if (def.Kind == MaterialKind.Granular && belowDef.Kind == MaterialKind.Liquid)
             return def.Floats ? MeltInto(c, below, mat, amount, def, belowMat, belowAmt, belowDef) : Sink(c, below, mat, amount, belowMat, belowAmt);
 
@@ -285,7 +289,7 @@ public sealed class MaterialSim
     private bool IsGrains(Int3 p)
     {
         var (mat, amt) = _world.GetFill(p);
-        return amt > 0 && _world.Materials[mat].Kind == MaterialKind.Granular;
+        return amt > 0 && _world.Materials[mat] is { Kind: MaterialKind.Granular, Rigid: false };
     }
 
     private Int3? FindOutlet(Int3 c, Int3 start, ushort liquid)
@@ -360,15 +364,16 @@ public sealed class MaterialSim
         return true;
     }
 
-    /// <summary>Is there something under the cell that fill could rest on?</summary>
-    private bool Supported(Int3 c)
+    /// <summary>Is there something under the cell that a liquid could rest on?</summary>
+    private bool Supported(Int3 c, ushort liquid)
     {
         if (HasFloor(c)) return true;
         var below = c + Int3.Down;
         if (_world.IsFullSolid(below)) return true;
-        // Liquid lies on snow or sand however deep it is, as it lies on the ground.
+        // Liquid lies on snow or sand however deep it is, as it lies on the ground; and on
+        // another liquid (oil on a pond) likewise, for it cannot fall into that either.
         var (belowMat, belowAmt) = _world.GetFill(below);
-        return belowAmt == Full || (belowAmt > 0 && _world.Materials[belowMat].Kind == MaterialKind.Granular);
+        return belowAmt == Full || (belowAmt > 0 && belowMat != liquid);
     }
 
     /// <summary>Can material pass sideways from one cell to a neighbour (orthogonal or diagonal)?</summary>
@@ -429,11 +434,11 @@ public sealed class MaterialSim
         if (moved > 0) Move(c, best, mat, amount, bestAmt, moved);
     }
 
-    /// <summary>Liquid: even out with each orthogonal neighbour.</summary>
-    private void Spread(Int3 c, ushort mat, int amount)
+    /// <summary>Liquid: even out with each orthogonal neighbour. The <paramref name="frozen"/> part of it stays.</summary>
+    private void Spread(Int3 c, ushort mat, int amount, int frozen)
     {
         int rotation = Rotation(c);
-        for (int k = 0; k < 4 && amount > 0; k++)
+        for (int k = 0; k < 4 && amount > frozen; k++)
         {
             var (dx, dz) = Sides[(k + rotation) & 3];
             var n = new Int3(c.X + dx, c.Y, c.Z + dz);
@@ -444,14 +449,14 @@ public sealed class MaterialSim
 
             int diff = amount - nAmt;
             int moved;
-            if (nAmt == 0 && !Supported(n))
+            if (nAmt == 0 && !Supported(n, mat))
             {
-                moved = amount; // over an edge: all of it runs off
+                moved = amount - frozen; // over an edge: all of it runs off
             }
             else
             {
                 if (nAmt == 0 ? amount < LiquidMinSpread : diff < LiquidMinDiff) continue;
-                moved = diff / 2;
+                moved = Math.Min(diff / 2, amount - frozen);
             }
             Move(c, n, mat, amount, nAmt, moved);
             amount -= moved;

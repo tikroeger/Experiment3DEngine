@@ -27,7 +27,15 @@ public enum MaterialKind : byte
 /// Speed: <c>Rate / 32</c> quanta per material step for every °C beyond the point.
 /// Fractions are spread over steps, so slow changes still progress.
 /// </param>
-public sealed record PhaseChange(int Point, string Into, int Units = 1, int Yield = 1, int Rate = 2);
+public sealed record PhaseChange(int Point, string Into, int Units = 1, int Yield = 1, int Rate = 2)
+{
+    /// <summary>
+    /// Fill turning into gas by heat: how far each quantum cools its cell, in °C, down to
+    /// <see cref="Point"/> at most. It is what keeps a fire over a pond from boiling the pond
+    /// away. 0, the default, costs no heat.
+    /// </summary>
+    public int LatentC { get; init; }
+}
 
 /// <summary>
 /// A granular material taking up a liquid that lies on top of it, the way cold snow freezes
@@ -36,6 +44,17 @@ public sealed record PhaseChange(int Point, string Into, int Units = 1, int Yiel
 /// <see cref="BelowC"/> °C. Warmer than that, the liquid stays liquid and runs off over it.
 /// </summary>
 public sealed record Soak(string Liquid, int Units = 1, int Yield = 1, int BelowC = 0);
+
+/// <summary>
+/// How a liquid freezes: one unit of it becomes one unit of <paramref name="Into"/> (a granular
+/// material that is <see cref="MaterialDef.Rigid"/>), and back again above the same temperature.
+/// The heat this takes is stated as a speed: <c>Rate / 32</c> units per step for every °C
+/// beyond the point, either way. At −5 °C and the default rate, a full cell takes 163 s.
+/// </summary>
+public sealed record Freezing(string Into, int PointC = 0, int Rate = 1)
+{
+    public int Rate { get; init; } = Rate is >= 1 and <= 10_000 ? Rate : throw new ArgumentOutOfRangeException(nameof(Rate));
+}
 
 public sealed record MaterialDef(
     string Name,
@@ -101,6 +120,20 @@ public sealed record MaterialDef(
     /// </summary>
     public byte Decay { get; init; }
 
+    // ---- ice (see IceSim) ----
+
+    /// <summary>Liquid: what it freezes into and when. Null, the default for every material, never freezes.</summary>
+    public Freezing? Freeze { get; init; }
+    /// <summary>Granular: one solid piece rather than loose grains. Liquid lies on it and does not run through.</summary>
+    public bool Rigid { get; init; }
+    /// <summary>Fill: how slippery it is to walk on, 0–100 (see <see cref="World.SlipperyAt"/>).</summary>
+    public byte Slippery { get; init; }
+    /// <summary>
+    /// What a liquid freezes into: how thick it must be, in 1/255 of a cell, to carry one
+    /// person over the liquid for good. From half of that it can be walked on, but gives way.
+    /// </summary>
+    public byte Bears { get; init; }
+
     // ---- fire (see FireSim) ----
 
     /// <summary>Solid or fill: how it catches fire and burns. Null, the default for every material, does not burn.</summary>
@@ -125,6 +158,10 @@ public sealed class MaterialTable
     }
 
     public int Count => _defs.Count;
+    /// <summary>Is there a liquid in the table that freezes? If not, nothing asks about ice.</summary>
+    public bool CanFreeze { get; private set; }
+    /// <summary>Is any material slippery?</summary>
+    public bool AnySlippery { get; private set; }
     public MaterialDef this[ushort id] => _defs[id];
 
     public ushort Add(MaterialDef def)
@@ -133,6 +170,8 @@ public sealed class MaterialTable
             throw new ArgumentException($"Material '{def.Name}' already exists");
         var id = (ushort)_defs.Count;
         _defs.Add(def);
+        CanFreeze |= def.Freeze != null;
+        AnySlippery |= def.Slippery > 0;
         _byName[def.Name] = id;
         return id;
     }

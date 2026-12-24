@@ -175,6 +175,8 @@ public sealed class ThermalSim
     /// <summary>Called for every cell looked at that is at least as hot as <see cref="HotUnits"/> (in 1/32 °C); lets things catch fire. The default never is.</summary>
     internal Action<Int3>? Hot;
     internal int HotUnits = int.MaxValue;
+    /// <summary>Called for every cell looked at, if set; lets things freeze and thaw.</summary>
+    internal Action<Int3>? Looked;
 
     /// <summary>Largest denominator <see cref="WeatherColumn(int, int, int, long, long)"/> takes, so that the carry it keeps fits its 64 bits.</summary>
     public const long MaxStepsDen = long.MaxValue / 1024;
@@ -328,6 +330,7 @@ public sealed class ThermalSim
             int next = (int)Math.Clamp(target, current - maxStep, current + maxStep);
             _world.TempOf(_cursor.Require(cell))[World.LocalIndex(cell)] = (short)next;
             _front.MarkChanged(cell);
+            if (HotUnits != int.MaxValue && ambient + next >= HotUnits) Hot?.Invoke(cell);
         }
     }
 
@@ -380,6 +383,7 @@ public sealed class ThermalSim
             var def = _world.Materials[chunk.FillMat[i]];
             if ((def.Melt != null || def.Boil != null) && ApplyPhaseChange(c)) _front.MarkChanged(c);
         }
+        Looked?.Invoke(c);
     }
 
     /// <summary>Moves heat between a cell and its neighbour one step up an axis.</summary>
@@ -484,6 +488,14 @@ public sealed class ThermalSim
         {
             quanta = Math.Min(quanta, (World.GasMax - _world.GetGasFine(c, into)) / (change.Yield * World.GasScale));
             if (quanta == 0) return true; // no room for more gas yet
+            if (change.LatentC > 0 && !openSky)
+            {
+                // The heat for it comes out of the cell: no more turns than there is heat for (or one, for the last of it).
+                long each = (long)change.LatentC * World.TemperatureScale;
+                quanta = (int)Math.Min(quanta, 1 + excess / each);
+                _world.TempOf(_cursor.Require(c))[World.LocalIndex(c)] -= (short)Math.Min(excess, quanta * each);
+                _front.MarkChanged(c);
+            }
             _world.AddGas(c, into, quanta * change.Yield);
             _world.SetFill(c, mat, (byte)(amt - quanta * change.Units));
             return true;

@@ -12,7 +12,7 @@ public sealed record GasYield(string Gas, int PerUnit);
 /// <param name="IgniteC">It catches fire when the air at its surface is at least this hot, in °C.</param>
 public sealed record Flammability(int IgniteC)
 {
-    private readonly int _burnRate = 4, _heatStep = 200, _catch = 20, _unitsPerAsh = 10, _chokeAt = 128, _lightRadius = 6;
+    private readonly int _burnRate = 4, _heatStep = 200, _catch = 20, _unitsPerAsh = 10, _chokeAt = 192, _lightRadius = 6;
 
     /// <summary>Units burnt per step, in 1/16: the default 4 lets a full block burn for 102 s and a thin wall for 25 s. 0 burns without being used up.</summary>
     public int BurnRate { get => _burnRate; init => _burnRate = Within(value, 0, 1_000_000); }
@@ -54,7 +54,7 @@ public sealed record Flammability(int IgniteC)
     /// <summary>Beams, boards, furniture.</summary>
     public static readonly Flammability Wood = new(300) { Ash = "ash", UnitsPerAsh = 12 };
     /// <summary>Curtains, carpets, paper: catches at once and is soon gone.</summary>
-    public static readonly Flammability Cloth = new(230) { BurnRate = 10, CatchSteps = 4, FlameC = 600, Gives = new[] { new GasYield("smoke", 20) } };
+    public static readonly Flammability Cloth = new(230) { BurnRate = 10, CatchSteps = 4, FlameC = 600, Gives = new[] { new GasYield("smoke", 12) } };
     /// <summary>Lamp oil: spreads over its whole surface within a second, and water does not put it out.</summary>
     public static readonly Flammability Oil = new(220) { BurnRate = 8, CatchSteps = 1, FlameC = 800, PutOutByWater = false };
     /// <summary>Hard to light, slow and hot.</summary>

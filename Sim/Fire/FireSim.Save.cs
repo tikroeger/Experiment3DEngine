@@ -106,7 +106,8 @@ public sealed partial class FireSim
     private static void Write(BinaryWriter w, FireTarget t)
     {
         w.Write((byte)t.Part);
-        w.Write(t.Part == FirePart.Entity ? t.EntityId : CellKey.Pack(t.Cell));
+        if (t.Part == FirePart.Entity) w.Write(t.EntityId);
+        else w.Write(CellKey.Pack(t.Cell));
     }
 
     private Action PrepareState(BinaryReader r, int version)
@@ -131,7 +132,7 @@ public sealed partial class FireSim
 
         var flames = new List<(FireTarget, Flame)>();
         FireTarget? last = null;
-        for (int n = Count(39); n > 0; n--)
+        for (int n = Count(28); n > 0; n--)
         {
             var t = Target();
             bool known = Fuel(t, r.ReadInt32(), out ushort mat);
