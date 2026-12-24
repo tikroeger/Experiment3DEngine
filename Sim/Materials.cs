@@ -93,7 +93,55 @@ public sealed record MaterialDef(
     /// clears from a closed room. 0 (the default) keeps gas indoors for good.
     /// </summary>
     public byte Decay { get; init; }
+
+    // ---- structure: damage, debris and support (see StructureSim) ----
+
+    /// <summary>
+    /// Solid: damage a full block of this material takes before it breaks. A half block has
+    /// half of it and a thin wall or floor a quarter (rounded up). 0, the default, means the
+    /// material cannot be damaged at all; so does <see cref="Destructible"/> = false.
+    /// </summary>
+    public int HitPoints { get; init; }
+    /// <summary>Solid: how much of each kind of damage gets through, in percent. Null is <see cref="Sim.Vulnerability.Default"/>.</summary>
+    public Vulnerability? Vulnerability { get; init; }
+    /// <summary>Solid: what is left when a piece breaks or collapses. Null leaves nothing.</summary>
+    public Debris? Debris { get; init; }
+    /// <summary>
+    /// Solid: how far, in cells, a piece of this material may be from something that carries
+    /// it down to firm ground before it collapses (see <see cref="StructureSim"/>). 0, the
+    /// default, is rigid: it never collapses and counts as firm ground for everything else.
+    /// Only looked at in worlds whose <see cref="StructureSim.Enabled"/> is set.
+    /// </summary>
+    public byte Span { get; init; }
 }
+
+/// <summary>
+/// Share of incoming damage a material takes, per <see cref="DamageKind"/>, in percent:
+/// 100 takes it as it comes, 0 is immune, 300 takes three times as much. The damage that
+/// counts is <c>amount × percent / 100</c>, rounded down.
+/// </summary>
+public sealed record Vulnerability(int Blunt = 100, int Dig = 100, int Blast = 100, int Heat = 0)
+{
+    /// <summary>Full blunt, dig and blast damage; none from heat.</summary>
+    public static readonly Vulnerability Default = new();
+
+    public int Of(DamageKind kind) => kind switch
+    {
+        DamageKind.Blunt => Blunt,
+        DamageKind.Dig => Dig,
+        DamageKind.Blast => Blast,
+        DamageKind.Heat => Heat,
+        _ => 100,
+    };
+}
+
+/// <summary>
+/// What a solid leaves behind when it breaks: <see cref="PerBlock"/> units of the material
+/// <see cref="Into"/> from a full block, <c>PerBlock / 2</c> from a half block and
+/// <c>PerBlock / 4</c> from a thin wall or floor (both rounded down). For a granular or liquid
+/// material the units are 1/255 of a cell of fill, for a gas units of concentration.
+/// </summary>
+public sealed record Debris(string Into, int PerBlock = 255);
 
 /// <summary>Material registry. Id 0 is always "air" (nothing).</summary>
 public sealed class MaterialTable
@@ -127,11 +175,25 @@ public sealed class MaterialTable
     public static MaterialTable CreateDefault()
     {
         var t = new MaterialTable();
-        t.Add(new("stone", MaterialKind.Solid, 0.52f, 0.53f, 0.56f) { Conductivity = 3 });
-        t.Add(new("grass", MaterialKind.Solid, 0.36f, 0.58f, 0.30f) { Conductivity = 2 });
-        t.Add(new("wood", MaterialKind.Solid, 0.62f, 0.44f, 0.27f) { Conductivity = 1 });
-        t.Add(new("brick", MaterialKind.Solid, 0.66f, 0.33f, 0.27f) { Conductivity = 2 });
-        t.Add(new("roof", MaterialKind.Solid, 0.30f, 0.32f, 0.40f) { Conductivity = 1 });
+        // Durability only matters to code that calls StructureSim.Damage, and Span only in a
+        // world that turns structural support on. Stone and grass are rigid: ground never collapses.
+        t.Add(new("stone", MaterialKind.Solid, 0.52f, 0.53f, 0.56f)
+        {
+            Conductivity = 3, HitPoints = 200, Vulnerability = new(Blunt: 50), Debris = new("rubble"),
+        });
+        t.Add(new("grass", MaterialKind.Solid, 0.36f, 0.58f, 0.30f)
+        {
+            Conductivity = 2, HitPoints = 60, Vulnerability = new(Dig: 200),
+        });
+        t.Add(new("wood", MaterialKind.Solid, 0.62f, 0.44f, 0.27f)
+        {
+            Conductivity = 1, HitPoints = 60, Vulnerability = new(Heat: 100), Span = 6,
+        });
+        t.Add(new("brick", MaterialKind.Solid, 0.66f, 0.33f, 0.27f)
+        {
+            Conductivity = 2, HitPoints = 120, Debris = new("rubble"), Span = 4,
+        });
+        t.Add(new("roof", MaterialKind.Solid, 0.30f, 0.32f, 0.40f) { Conductivity = 1, HitPoints = 40, Span = 6 });
         // 4 units of snow melt into 1 unit of water; water on cold snow freezes back at the same ratio.
         t.Add(new("snow", MaterialKind.Granular, 0.96f, 0.97f, 1.00f, Repose: 170)
         {
@@ -149,6 +211,13 @@ public sealed class MaterialTable
             Buoyancy = 60, Dissipation = 24, Condense = new(60, "water", Units: 8, Yield: 1, Rate: 1),
         });
         t.Add(new("smoke", MaterialKind.Gas, 0.22f, 0.22f, 0.24f) { Buoyancy = 80, Dissipation = 12 });
+        // What broken stone and brick leave behind: a coarse granular fill that piles steeply.
+        t.Add(new("rubble", MaterialKind.Granular, 0.47f, 0.45f, 0.44f, Repose: 200) { Shallow = (0.40f, 0.38f, 0.37f) });
+        // Brittle: for windows as thin walls. Breaks at a tap and leaves nothing.
+        t.Add(new("glass", MaterialKind.Solid, 0.70f, 0.85f, 0.90f)
+        {
+            Conductivity = 4, HitPoints = 8, Vulnerability = new(Blunt: 400, Blast: 400), Span = 2,
+        });
         return t;
     }
 }
