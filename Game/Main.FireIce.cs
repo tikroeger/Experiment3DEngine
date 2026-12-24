@@ -120,7 +120,7 @@ public partial class Main
                 break;
             case "--steps":
                 for (int i = int.Parse(value) * Simulation.MaterialInterval; i > 0; i--) _sim.Step();
-                GD.Print($"{arg}: {_sim.Fire.BurningCount} fires, {_sim.Ice.Cells.Count} cells of lid or sheet");
+                GD.Print($"{arg}: {_sim.Fire.BurningCount} fires ({_sim.Fire.Fires.Count(f => f.Choked)} without air), {_sim.Ice.Cells.Count} cells of lid or sheet");
                 break;
             case "--fill":
                 foreach (var c in Box(2)) _world.SetFill(c, _world.Materials.Id(parts[0]), byte.Parse(parts[1]));

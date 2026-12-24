@@ -49,6 +49,8 @@ public sealed record FireStyle
     public float LightReach { get; init; } = 1.5f;
     /// <summary>How much the light flickers, 0 to 1.</summary>
     public float Flicker { get; init; } = 0.22f;
+    /// <summary>Lights that would be closer to each other than this become one.</summary>
+    public float LightSpacing { get; init; } = 4;
     /// <summary>
     /// How many of the lights, the strongest first, cast shadows, and so do not shine through walls. Each costs up to two
     /// more passes over what stands around it.

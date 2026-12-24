@@ -41,7 +41,7 @@ public sealed partial class FireView : Node3D
         public required OmniLight3D Light;
         public required MeshInstance3D Halo;
         public required ShaderMaterial HaloPaint;
-        public Vector3 At;
+        public Vector3 At, Goal;
         public float Energy, EnergyGoal, Reach, ReachGoal, Seed;
         public bool Wanted;
     }
@@ -410,15 +410,24 @@ public sealed partial class FireView : Node3D
                 break;
             }
             case FirePart.FaceY:
-                Spread(corner + new Vector3(0, ChunkMesher.FloorThickness, 0), Vector3.Right, Vector3.Back, 3, 1);
+                Level(ChunkMesher.FloorThickness);
                 break;
             case FirePart.Fill:
-                Spread(corner + new Vector3(0, FillHeight(c), 0), Vector3.Right, Vector3.Back, 3, 1);
+                Level(FillHeight(c));
                 break;
             default:
                 if (_world.Entities.Get(info.Target.EntityId) is { } e) PlaceOn(e);
                 break;
         }
+
+        // Tongues over the whole cell, but not through the walls around it.
+        void Level(float height)
+        {
+            float left = Edge(new(-1, 0, 0)), right = Edge(new(1, 0, 0)), back = Edge(new(0, 0, -1)), front = Edge(new(0, 0, 1));
+            Spread(corner + new Vector3(left, height, back), Vector3.Right * (1 - left - right), Vector3.Back * (1 - back - front), 3, 1);
+        }
+
+        float Edge(Int3 side) => _world.WallBetween(c, c + side) || _world.IsFullSolid(c + side) ? 0.32f : 0;
 
         // Tongues spread over a level place, a little beyond its edges.
         void Spread(Vector3 from, Vector3 a, Vector3 b, int count, float scale)
@@ -547,7 +556,7 @@ public sealed partial class FireView : Node3D
     private static Int3 BlockOf(Int3 c) => new(c.X >> 2, c.Y >> 2, c.Z >> 2);
 
     /// <summary>
-    /// One lamp for each light of the simulation, in the middle of the fires it stands for, so that it moves with them
+    /// One lamp for each light of the simulation, or for several that are close together, in the middle of the fires it stands for, so that it moves with them
     /// instead of jumping from one to the next.
     /// </summary>
     private void Lights(IReadOnlyList<FireInfo> fires)
@@ -555,36 +564,74 @@ public sealed partial class FireView : Node3D
         foreach (var lamp in _lamps.Values) lamp.Wanted = false;
         if (fires.Count > 0)
         {
-            var middles = new Dictionary<Int3, (Vector3 Sum, int Count, int Shown)>();
+            _middles.Clear();
             foreach (var info in fires)
             {
                 var key = BlockOf(info.Cell);
-                var m = middles.GetValueOrDefault(key);
+                var m = _middles.GetValueOrDefault(key);
                 bool burns = !info.Choked && _blazes[info.Target].Shown;
-                middles[key] = (m.Sum + new Vector3(info.Cell.X + 0.5f, info.Cell.Y + 0.9f, info.Cell.Z + 0.5f), m.Count + 1, m.Shown + (burns ? 1 : 0));
+                _middles[key] = (m.Sum + new Vector3(info.Cell.X + 0.5f, info.Cell.Y + 0.9f, info.Cell.Z + 0.5f), m.Count + 1, m.Shown + (burns ? 1 : 0));
             }
-            int rank = 0;
-            foreach (var light in _sim.Fire.Lights)
+            // Lights close to each other are taken together: one that throws shadows looks better than three that shine through walls.
+            // A lamp that is lit already stays the one that the others join, so that nothing flips to and fro.
+            var lights = _sim.Fire.Lights;
+            for (int pass = 0; pass < 2; pass++)
+                foreach (var light in lights)
+                {
+                    var key = BlockOf(light.Cell);
+                    if (_lamps.TryGetValue(key, out var lamp) && lamp.Wanted) continue;
+                    // Light of what is not to be seen would give it away; smouldering gives next to none.
+                    if (!_middles.TryGetValue(key, out var m) || m.Shown == 0) continue;
+                    var at = m.Sum / m.Count;
+                    float energy = _style.LightEnergy * light.Intensity / 255f * (0.35f + 0.65f * m.Shown / m.Count), reach = light.Radius + _style.LightReach;
+                    if (pass == 0 && (lamp == null || lamp.EnergyGoal <= 0)) continue;
+                    if (Near(at) is { } other)
+                    {
+                        float apart = other.Goal.DistanceTo(at), share = energy / (other.EnergyGoal + energy);
+                        other.Goal = other.Goal.Lerp(at, share);
+                        other.EnergyGoal = Math.Min(Math.Max(other.EnergyGoal, energy) + 0.3f * Math.Min(other.EnergyGoal, energy), 1.4f * _style.LightEnergy);
+                        other.ReachGoal = Math.Max(other.ReachGoal, reach + apart * 0.5f);
+                        continue;
+                    }
+                    if (lamp == null) { _lamps[key] = lamp = NewLamp(key); lamp.At = at; lamp.Reach = reach; }
+                    (lamp.Wanted, lamp.Goal, lamp.EnergyGoal, lamp.ReachGoal) = (true, at, energy, reach);
+                }
+            _byStrength.Clear();
+            foreach (var lamp in _lamps.Values)
+                if (lamp.Wanted) _byStrength.Add(lamp);
+            _byStrength.Sort(static (a, b) => b.EnergyGoal.CompareTo(a.EnergyGoal));
+            for (int i = 0; i < _byStrength.Count; i++)
             {
-                var key = BlockOf(light.Cell);
-                // Light of what is not to be seen would give it away; smouldering gives next to none.
-                if (!middles.TryGetValue(key, out var m) || m.Shown == 0) continue;
-                bool fresh = !_lamps.TryGetValue(key, out var lamp);
-                if (fresh) _lamps[key] = lamp = NewLamp(key);
-                lamp!.Wanted = true;
-                var at = m.Sum / m.Count;
-                lamp.At = fresh ? at : lamp.At.Lerp(at, 0.25f);
-                lamp.EnergyGoal = _style.LightEnergy * light.Intensity / 255f * (0.35f + 0.65f * m.Shown / m.Count);
-                lamp.ReachGoal = light.Radius + _style.LightReach;
-                if (fresh) lamp.Reach = lamp.ReachGoal;
-                if (_instant) lamp.Energy = lamp.EnergyGoal;
-                bool shadows = rank++ < _style.ShadowLights;
+                var lamp = _byStrength[i];
+                lamp.At = _instant ? Free(lamp.Goal) : lamp.At.Lerp(Free(lamp.Goal), 0.25f);
+                if (_instant) (lamp.Energy, lamp.Reach) = (lamp.EnergyGoal, lamp.ReachGoal);
+                bool shadows = i < _style.ShadowLights;
                 if (lamp.Light.ShadowEnabled != shadows) lamp.Light.ShadowEnabled = shadows;
             }
         }
         foreach (var lamp in _lamps.Values)
             if (!lamp.Wanted) lamp.EnergyGoal = 0;
+
+        Lamp? Near(Vector3 at)
+        {
+            Lamp? best = null;
+            float distance = _style.LightSpacing;
+            foreach (var lamp in _lamps.Values)
+                if (lamp.Wanted && lamp.Goal.DistanceTo(at) is var d && d < distance) (best, distance) = (lamp, d);
+            return best;
+        }
+
+        // Not inside the block that burns: there it would light nothing.
+        Vector3 Free(Vector3 at)
+        {
+            for (int i = 0; i < 4; i++, at.Y += 1)
+                if (!_world.IsFullSolid(new Int3(Mathf.FloorToInt(at.X), Mathf.FloorToInt(at.Y), Mathf.FloorToInt(at.Z)))) break;
+            return at;
+        }
     }
+
+    private readonly Dictionary<Int3, (Vector3 Sum, int Count, int Shown)> _middles = new();
+    private readonly List<Lamp> _byStrength = new();
 
     private Lamp NewLamp(Int3 key)
     {
@@ -648,15 +695,31 @@ public sealed partial class FireView : Node3D
         render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
         uniform vec3 colour : source_color;
         uniform float strength;
+        uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
         varying vec2 disc;
+        varying float middle;
+        float in_front(vec2 uv, mat4 unproject) { // metres by which what is seen there is nearer than the fire
+            vec4 seen = unproject * vec4(uv * 2.0 - 1.0, textureLod(depth_texture, uv, 0.0).r, 1.0);
+            return seen.z / seen.w - middle;
+        }
         void vertex() {
             disc = VERTEX.xy;
             VERTEX = (VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).xyz + vec3(VERTEX.xy * length(MODEL_MATRIX[0].xyz), 0.0);
+            middle = VERTEX.z;
         }
         void fragment() {
             float r = min(length(disc), 1.0);
+            // Not in front of a wall that the fire is behind, and not at all if the whole fire is.
+            vec4 clip = PROJECTION_MATRIX * vec4(NODE_POSITION_VIEW, 1.0);
+            vec2 centre = clip.xy / clip.w * 0.5 + 0.5, step = vec2(0.5 * PROJECTION_MATRIX[0][0], 0.5 * abs(PROJECTION_MATRIX[1][1]));
+            float open = 0.0;
+            for (int i = 0; i < 5; i++) {
+                vec2 off = i == 4 ? vec2(0.0) : vec2(cos(float(i) * 1.5708), sin(float(i) * 1.5708)) * 0.7;
+                open += 0.2 * (1.0 - smoothstep(1.3, 2.0, in_front(centre + off * step, INV_PROJECTION_MATRIX)));
+            }
+            float cover = open * (1.0 - smoothstep(1.0, 2.1, in_front(SCREEN_UV, INV_PROJECTION_MATRIX)));
             ALBEDO = colour;
-            ALPHA = strength * (1.0 - r) * (1.0 - r) * (1.0 + r);
+            ALPHA = strength * (1.0 - r) * (1.0 - r) * (1.0 + r) * cover;
         }
         """;
 

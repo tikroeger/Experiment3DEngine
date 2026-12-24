@@ -41,9 +41,9 @@ void vertex() {
 	vec2 own = vec2(wave(t * 4.3 + seed * 50.0), wave(t * 3.9 + seed * 70.0));
 	vec3 at, n = NORMAL;
 	if (kind < 0.5) {
-		float h = height * size * (0.84 + 0.30 * wave(t * 3.4 + seed * 60.0));
+		float h = height * size * (0.84 + 0.38 * wave(t * 3.4 + seed * 60.0));
 		float w = width * (0.35 + 0.65 * size) * smoothstep(0.0, 0.3, size) * (1.0 + 0.10 * wave(t * 5.1 + seed * 31.0));
-		float waist = 1.0 + 0.24 * y * sin(y * 7.0 - t * 9.0 + seed * 40.0);
+		float waist = 1.0 + 0.34 * y * sin(y * 7.0 - t * 9.0 + seed * 40.0);
 		vec2 bend = (draught * 0.65 + own * 0.45) * sway * y * y * h;
 		at = base + vec3(VERTEX.x * w * waist + bend.x, y * h, VERTEX.z * w * waist + bend.y);
 		n.y *= w / max(h, 0.05);
