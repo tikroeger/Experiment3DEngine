@@ -97,7 +97,7 @@ public partial class Main
     private bool PlaceAir()
     {
         if (!_heatTool && !GasBrush) return false;
-        if (_hover is not { } hit || hit.OpenCell.Y >= _view.CutY) return true;
+        if (_hover is not { } hit || _view.IsHidden(hit.OpenCell)) return true;
         if (_heatTool) AddHeat(hit.OpenCell, _heatTarget);
         else
         {
@@ -126,7 +126,7 @@ public partial class Main
             for (int x = -1; x <= 1; x++)
             {
                 var c = new Int3(at.X + x, at.Y + y, at.Z + z);
-                if (c.Y < _view.CutY) _world.SetGas(c, _material, 0);
+                if (!_view.IsHidden(c)) _world.SetGas(c, _material, 0);
             }
             return true;
         }
@@ -138,7 +138,7 @@ public partial class Main
             return true;
         }
         var near = _heat.Keys.Select(k => new Int3(k.X, k.Y, k.Z))
-            .Where(c => c.Y < _view.CutY)
+            .Where(c => !_view.IsHidden(c))
             .Select(c => (Cell: c, Off: DistanceToRay(new Vector3(c.X + 0.5f, c.Y + 0.4f, c.Z + 0.5f))))
             .Where(m => m.Off < 0.6f)
             .OrderBy(m => m.Off).ToList();
@@ -186,7 +186,7 @@ public partial class Main
 
         // Holding the button keeps the gas coming.
         _puffing &= _mode == Mode.Edit && GasBrush;
-        if (_puffing && (_nextPuff -= delta) <= 0 && _hover is { } hit && hit.OpenCell.Y < _view.CutY)
+        if (_puffing && (_nextPuff -= delta) <= 0 && _hover is { } hit && !_view.IsHidden(hit.OpenCell))
         {
             _nextPuff += GasPuffInterval;
             _world.AddGas(hit.OpenCell, _material, GasPuff);

@@ -290,19 +290,28 @@ public class NpcSaveTests
         Assert.True(s.Used > 0, "never got to the machine");
     }
 
-    [Fact]
-    public void ASaveInThePreviousLayoutStillLoads()
+    /// <summary>The scene's save as a program that wrote an earlier layout of the "npcs" block left it.</summary>
+    private static byte[] InLayout(Scene s, int layout)
+    {
+        var (version, bytes) = s.Npcs.BlockInLayout(layout);
+        var blocks = s.World.CollectState().Where(b => b.Key != NpcDirector.StateKey).Append((NpcDirector.StateKey, version, bytes))
+            .OrderBy(b => b.Item1, StringComparer.Ordinal).ToArray();
+        return OldFormats.Write(s.World, 5, blocks);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ASaveInAnEarlierLayoutStillLoads(int layout)
     {
         var first = Build(populate: true);
         Run(first, 0, 705, null);
-        first.Npcs.WriteVersion = 1;
-        byte[] old = Saved(first.World);
-        first.Npcs.WriteVersion = 2;
+        byte[] old = InLayout(first, layout);
         Assert.NotEqual(old.Length, Saved(first.World).Length);
 
         var resumed = Build(populate: false);
         WorldSerializer.LoadInto(resumed.World, new MemoryStream(old));
-        Assert.Equal(old, Saved(resumed.World)); // passed on untouched while nothing has claimed it
+        Assert.Equal(first.Npcs.Clock, resumed.Npcs.Clock); // in place at once
         RestoreAgents(first.Sim, resumed.Sim);
 
         Assert.Equal(first.Npcs.Brains.Count, resumed.Npcs.Brains.Count);
@@ -316,6 +325,236 @@ public class NpcSaveTests
         Run(resumed, 705, 1300, null);
         Assert.True(resumed.Used > 0);
         Assert.NotEqual(old.Length, Saved(resumed.World).Length); // and written in the current layout from now on
+    }
+
+    [Fact]
+    public void AnEarlierLayoutLoadedBeforeNpcsAreEnabledIsPassedOnUntouched()
+    {
+        var first = Build(populate: true);
+        Run(first, 0, 705, null);
+        byte[] old = InLayout(first, 2);
+        var world = new World(MaterialTable.CreateDefault());
+        WorldSerializer.LoadInto(world, new MemoryStream(old));
+        var (_, version, bytes) = world.CollectState().Single(b => b.Key == NpcDirector.StateKey);
+        Assert.Equal(1, version);
+        Assert.Equal(first.Npcs.BlockInLayout(2).Bytes, bytes);
+    }
+
+    // ---- consistent straight after a load ----
+
+    [Theory]
+    [InlineData(300, false)]
+    [InlineData(702, false)] // with noises of the save still waiting
+    [InlineData(702, true)]
+    [InlineData(1000, true)]
+    public void ANoiseMadeBetweenLoadingAndTheFirstStepIsHeardAsInAnUnbrokenGame(int before, bool agentsFirst)
+    {
+        const int after = 400;
+        void Bang(Scene s)
+        {
+            s.Sim.EmitNoise(new Vec3d(10.5, 1.5, 10.5), 16);
+            s.Sim.EmitNoise(new Noise(new Vec3d(30.5, 1.5, 28.5), 12, NoiseKind.Footstep, s.Sim.Agents.Count > 0 ? s.Sim.Agents[0] : null));
+        }
+
+        var straight = Build(populate: true);
+        Run(straight, 0, before, null);
+        var expected = new StringBuilder();
+        Listen(straight, expected);
+        Bang(straight);
+        Run(straight, before, before + after, expected);
+        // The noise is heard at the very first step: that is the one that used to be lost.
+        Assert.Contains("hears Other", expected.ToString()[..expected.ToString().IndexOf('\n')]);
+
+        var first = Build(populate: true);
+        Run(first, 0, before, null);
+        byte[] save = Saved(first.World);
+
+        var resumed = Build(populate: false, seed: 999);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+        resumed.Npcs.Light!.InvalidateAll();
+        Assert.Equal(first.Npcs.Clock, resumed.Npcs.Clock); // not 0 until the first step
+        Assert.Equal(first.Npcs.RandomState, resumed.Npcs.RandomState);
+        if (agentsFirst) RestoreAgents(first.Sim, resumed.Sim);
+        var actual = new StringBuilder();
+        Listen(resumed, actual);
+        // Without its agents the footstep has nobody to be the footstep of; leave it out on both sides then.
+        if (agentsFirst) Bang(resumed);
+        else
+        {
+            resumed.Sim.EmitNoise(new Vec3d(10.5, 1.5, 10.5), 16);
+            RestoreAgents(first.Sim, resumed.Sim);
+            resumed.Sim.EmitNoise(new Noise(new Vec3d(30.5, 1.5, 28.5), 12, NoiseKind.Footstep, resumed.Sim.Agents[0]));
+        }
+        Assert.True(resumed.Npcs.LoadPending);
+        Run(resumed, before, before + after, actual);
+
+        Assert.Equal(expected.ToString(), actual.ToString());
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+    }
+
+    [Fact]
+    public void SavingAgainWithALoadStillPendingKeepsNoisesMadeSince()
+    {
+        var first = Build(populate: true);
+        Run(first, 0, 702, null);
+        byte[] save = Saved(first.World);
+        first.Sim.EmitNoise(new Vec3d(10.5, 1.5, 10.5), 16);
+        byte[] withNoise = Saved(first.World);
+        Assert.NotEqual(save, withNoise);
+
+        var resumed = Build(populate: false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+        resumed.Sim.EmitNoise(new Vec3d(10.5, 1.5, 10.5), 16);
+        Assert.True(resumed.Npcs.LoadPending);
+        Assert.Equal(withNoise, Saved(resumed.World));
+    }
+
+    // ---- a bad block changes nothing ----
+
+    private static byte[] FileWithNpcBlock(Scene donor, int version, byte[] bytes)
+    {
+        var blocks = donor.World.CollectState().Where(b => b.Key != NpcDirector.StateKey).Append((NpcDirector.StateKey, version, bytes))
+            .OrderBy(b => b.Item1, StringComparer.Ordinal).ToArray();
+        return OldFormats.Write(donor.World, 5, blocks);
+    }
+
+    /// <summary>Where a brain's own fields start in the block: just after the second mention of its archetype's name.</summary>
+    private static int AfterBrainName(byte[] block, string archetype)
+    {
+        byte[] name = Encoding.UTF8.GetBytes(archetype);
+        int found = 0;
+        for (int i = 1; i + name.Length <= block.Length; i++)
+        {
+            if (block[i - 1] != name.Length || !block.AsSpan(i, name.Length).SequenceEqual(name)) continue;
+            if (++found == 2) return i + name.Length;
+        }
+        throw new InvalidOperationException("no brain of that archetype in the block");
+    }
+
+    public static IEnumerable<object[]> BadBlocks() => new[]
+    {
+        "empty", "cut in half", "one byte short", "three bytes too long", "newer version", "version zero",
+        "relation out of range", "far too many teams", "negative count of teams", "alert level out of range",
+        "enabled neither yes nor no", "inner length wrong", "far too many brains", "layout byte unknown", "old layout cut", "old layout cut to three bytes",
+    }.Select(how => new object[] { how });
+
+    [Theory]
+    [MemberData(nameof(BadBlocks))]
+    public void ABadNpcBlockFailsTheLoadAndChangesNothing(string how)
+    {
+        var donor = Build(populate: true, seed: 5);
+        Run(donor, 0, 705, null);
+        var (_, version, good) = donor.World.CollectState().Single(b => b.Key == NpcDirector.StateKey);
+        Assert.Equal(NpcDirector.BlockVersion, version);
+        byte[] bytes = (byte[])good.Clone();
+        int brain = AfterBrainName(good, "rounds");
+        // After the factions (default relation, team count, names, relation count, relations) comes the length of the rest.
+        switch (how)
+        {
+            case "empty": bytes = Array.Empty<byte>(); break;
+            case "cut in half": bytes = good[..(good.Length / 2)]; break;
+            case "one byte short": bytes = good[..^1]; break;
+            case "three bytes too long": bytes = good.Concat(new byte[3]).ToArray(); break;
+            case "newer version": version++; break;
+            case "version zero": version = 0; break;
+            case "relation out of range": bytes[0] = 3; break;
+            case "far too many teams": BitConverter.GetBytes(int.MaxValue).CopyTo(bytes, 1); break;
+            case "negative count of teams": BitConverter.GetBytes(-2).CopyTo(bytes, 1); break;
+            case "enabled neither yes nor no": bytes[brain] = 2; break;
+            case "alert level out of range": bytes[brain + 1] = 3; break;
+            case "inner length wrong":
+            {
+                // The last four bytes are the count of queued walks; adding one entry leaves the length before it wrong.
+                bytes = good.Concat(new byte[4]).ToArray();
+                break;
+            }
+            case "far too many brains":
+            {
+                // The count of brains sits just before the first brain: its agent id (4 bytes), then its archetype's name.
+                int first = AfterBrainName(good, "rounds") - "rounds".Length - 1 - 4 - 4;
+                BitConverter.GetBytes(int.MaxValue / 2).CopyTo(bytes, first);
+                break;
+            }
+            case "layout byte unknown": (version, bytes) = donor.Npcs.BlockInLayout(2); bytes[0] = 3; break;
+            case "old layout cut": (version, bytes) = donor.Npcs.BlockInLayout(1); bytes = bytes[..(bytes.Length - 7)]; break;
+            case "old layout cut to three bytes": (version, bytes) = donor.Npcs.BlockInLayout(2); bytes = bytes[..3]; break;
+            default: throw new ArgumentException(how);
+        }
+        byte[] file = FileWithNpcBlock(donor, version, bytes);
+
+        var victim = Build(populate: true);
+        var twin = Build(populate: true);
+        Run(victim, 0, 702, null);
+        Run(twin, 0, 702, null);
+        byte[] before = Saved(victim.World);
+        var brains = victim.Npcs.Brains.ToArray();
+        var agents = victim.Sim.Agents.Select(a => (a.X, a.Y, a.Z, a.Facing, a.Goal, a.Moving, a.Team)).ToArray();
+        int teams = victim.Sim.Factions.Count;
+
+        var error = Record.Exception(() => WorldSerializer.LoadInto(victim.World, new MemoryStream(file)));
+        Assert.IsType<InvalidDataException>(error);
+
+        Assert.Equal(before, Saved(victim.World)); // cells and every block, the NPCs' included
+        Assert.False(victim.Npcs.LoadPending);
+        Assert.Equal(brains, victim.Npcs.Brains.ToArray()); // the very same brains
+        Assert.Equal(agents, victim.Sim.Agents.Select(a => (a.X, a.Y, a.Z, a.Facing, a.Goal, a.Moving, a.Team)).ToArray());
+        Assert.Equal(teams, victim.Sim.Factions.Count);
+        Assert.Equal(twin.Npcs.Clock, victim.Npcs.Clock);
+        Assert.Equal(twin.Npcs.RandomState, victim.Npcs.RandomState);
+
+        StringBuilder expected = new(), actual = new();
+        Listen(twin, expected);
+        Listen(victim, actual);
+        Run(twin, 702, 1100, expected);
+        Run(victim, 702, 1100, actual);
+        Assert.Equal(expected.ToString(), actual.ToString()); // and it carries on as if nothing had been tried
+        Assert.Equal(Saved(twin.World), Saved(victim.World));
+    }
+
+    [Fact]
+    public void TheUndamagedFixtureOfTheBadBlockTestLoads()
+    {
+        var donor = Build(populate: true, seed: 5);
+        Run(donor, 0, 705, null);
+        var (_, version, good) = donor.World.CollectState().Single(b => b.Key == NpcDirector.StateKey);
+        var victim = Build(populate: true);
+        WorldSerializer.LoadInto(victim.World, new MemoryStream(FileWithNpcBlock(donor, version, good)));
+        Assert.Equal(donor.Npcs.Clock, victim.Npcs.Clock);
+        Assert.Equal(Saved(donor.World), Saved(victim.World));
+    }
+
+    [Fact]
+    public void ABlockDamagedAnywhereEitherLoadsOrChangesNothing()
+    {
+        var donor = Build(populate: true, seed: 5);
+        Run(donor, 0, 705, null);
+        var (_, version, good) = donor.World.CollectState().Single(b => b.Key == NpcDirector.StateKey);
+        var victim = Build(populate: true);
+        Run(victim, 0, 60, null);
+        byte[] before = Saved(victim.World);
+        var random = new Random(7);
+        int failed = 0;
+        for (int i = 0; i < 400; i++)
+        {
+            byte[] bytes = (byte[])good.Clone();
+            int at = random.Next(bytes.Length);
+            bytes[at] = (byte)(i % 3 == 0 ? 0xFF : i % 3 == 1 ? bytes[at] ^ (1 << random.Next(8)) : random.Next(256));
+            var error = Record.Exception(() => WorldSerializer.LoadInto(victim.World, new MemoryStream(FileWithNpcBlock(donor, version, bytes))));
+            if (error == null)
+            {
+                // Damage the checks cannot tell from a real save: start again from a clean game.
+                victim = Build(populate: true);
+                Run(victim, 0, 60, null);
+                Assert.Equal(before, Saved(victim.World));
+                continue;
+            }
+            failed++;
+            Assert.IsType<InvalidDataException>(error);
+            Assert.Equal(before, Saved(victim.World));
+            Assert.False(victim.Npcs.LoadPending);
+        }
+        Assert.True(failed > 40, $"only {failed} of 400 damaged blocks were refused");
+        Run(victim, 60, 200, null);
     }
 
     [Fact]

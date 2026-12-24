@@ -32,7 +32,9 @@ public static class ChunkMesher
     /// <summary>A changed block, wall or floor affects the structure mesh up to this many cells away in any direction.</summary>
     public const int StructureReach = 3;
     /// <summary>A changed cell affects the fill mesh this many cells to each side, below and above it.</summary>
-    public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp, ReachDown = FillMesher.ReachDown;
+    public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp + 1, ReachDown = FillMesher.ReachDown;
+    /// <summary>Hiding a cell or wall affects the structure mesh this many cells to each side, and one level up and down.</summary>
+    public const int CutReachSide = StructureReach, CutReachY = 1;
 
     /// <summary>Size of the rounding along the free edges of blocks.</summary>
     public const float Bevel = 0.14f;
@@ -52,62 +54,78 @@ public static class ChunkMesher
     private static readonly int[] SideFaces = { PosX, NegX, PosZ, NegZ };
 
     /// <summary>
-    /// Builds all visible surfaces of one chunk. Cells at or above <paramref name="cutY"/>
-    /// are left out, and whatever was sliced gets a dark cap. Thin walls covered by
-    /// <paramref name="wallCut"/> are lowered or left out.
+    /// Builds all visible surfaces of one chunk. What <paramref name="cut"/> hides is left
+    /// out, and whatever was sliced gets a dark cap.
     /// </summary>
-    public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null)
+    public static MeshData Build(World world, Int3 chunkCoord, Cutaway cut)
     {
         var mesh = new MeshData();
-        AddStructure(mesh, world, chunkCoord, cutY, wallCut ?? WallCut.None);
-        AddFill(mesh, world, chunkCoord, cutY);
+        AddStructure(mesh, world, chunkCoord, cut);
+        AddFill(mesh, world, chunkCoord, cut);
         return mesh;
     }
 
     /// <summary>Only blocks, walls and floors. Does not depend on fill.</summary>
-    public static MeshData BuildStructure(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null)
+    public static MeshData BuildStructure(World world, Int3 chunkCoord, Cutaway cut)
     {
         var mesh = new MeshData();
-        AddStructure(mesh, world, chunkCoord, cutY, wallCut ?? WallCut.None);
+        AddStructure(mesh, world, chunkCoord, cut);
         return mesh;
     }
 
     /// <summary>Only snow, sand and water. Depends on the structure around it, but not on lowered walls.</summary>
-    public static MeshData BuildFill(World world, Int3 chunkCoord, int cutY = int.MaxValue)
+    public static MeshData BuildFill(World world, Int3 chunkCoord, Cutaway cut)
     {
         var mesh = new MeshData();
-        AddFill(mesh, world, chunkCoord, cutY);
+        AddFill(mesh, world, chunkCoord, cut);
         return mesh;
     }
 
-    private static void AddStructure(MeshData mesh, World world, Int3 chunkCoord, int cutY, WallCut wallCut)
+    // The same with the cut given as a level and a box of lowered walls, see Cutaway.From.
+
+    public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null) =>
+        Build(world, chunkCoord, Cutaway.From(cutY, wallCut));
+    public static MeshData BuildStructure(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null) =>
+        BuildStructure(world, chunkCoord, Cutaway.From(cutY, wallCut));
+    public static MeshData BuildFill(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null) =>
+        BuildFill(world, chunkCoord, Cutaway.From(cutY, wallCut));
+
+    private static void AddStructure(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut)
     {
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
-        var ctx = new Context(world, mesh, cutY, wallCut);
+        const int margin = StructureReach;
+        cut = cut.Within(baseX - margin, baseZ - margin, baseX + Chunk.Mask + margin, baseZ + Chunk.Mask + margin);
+        var ctx = new Context(world, mesh, cut);
+        int end = cut.Area == null ? cut.Y : int.MaxValue;
 
-        for (int ly = 0; ly < Chunk.Size && baseY + ly < cutY; ly++)
+        for (int ly = 0; ly < Chunk.Size && baseY + ly < end; ly++)
         for (int lz = 0; lz < Chunk.Size; lz++)
         for (int lx = 0; lx < Chunk.Size; lx++)
         {
             int i = Chunk.Index(lx, ly, lz);
             var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
+            // Walls and posts may be cut with the columns next to them, so they decide for themselves.
+            bool hidden = cut.IsHidden(p);
             ushort solid = chunk.Solid[i];
-            if (solid != MaterialTable.Air) ctx.EmitSolid(p, world.Materials[solid], chunk.Shape[i] == (byte)CellShape.Slab);
+            if (solid != MaterialTable.Air && !hidden) ctx.EmitSolid(p, world.Materials[solid], chunk.Shape[i] == (byte)CellShape.Slab);
             if (chunk.FaceX[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.X, world.Materials[chunk.FaceX[i]]);
             if (chunk.FaceZ[i] != MaterialTable.Air) ctx.EmitWall(p, Axis.Z, world.Materials[chunk.FaceZ[i]]);
-            if (chunk.FaceY[i] != MaterialTable.Air) ctx.EmitFloor(p, world.Materials[chunk.FaceY[i]]);
+            if (chunk.FaceY[i] != MaterialTable.Air && !hidden) ctx.EmitFloor(p, world.Materials[chunk.FaceY[i]]);
             ctx.EmitPost(p);
         }
     }
 
-    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, int cutY)
+    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut)
     {
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
-        var fill = new FillMesher(world, mesh, cutY, chunkCoord);
+        const int margin = FillMesher.Margin;
+        cut = cut.Within(baseX - margin, baseZ - margin, baseX + Chunk.Mask + margin, baseZ + Chunk.Mask + margin);
+        var fill = new FillMesher(world, mesh, cut, chunkCoord);
+        int end = cut.Area == null ? cut.Y : int.MaxValue;
 
-        for (int ly = 0; ly < Chunk.Size && baseY + ly < cutY; ly++)
+        for (int ly = 0; ly < Chunk.Size && baseY + ly < end; ly++)
         {
             fill.BeginLayer(baseY + ly);
             for (int lz = 0; lz < Chunk.Size; lz++)
@@ -115,6 +133,7 @@ public static class ChunkMesher
             {
                 int i = Chunk.Index(lx, ly, lz);
                 var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
+                if (cut.IsHidden(p)) continue;
                 if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
                 else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
             }
@@ -192,10 +211,22 @@ public static class ChunkMesher
         return null;
     }
 
-    private sealed class Context(World world, MeshData mesh, int cutY, WallCut wallCut)
+    /// <summary>
+    /// Does a block touch another one at its side that is hidden by the cut? Such blocks keep
+    /// square edges, so that the slice is flat and closed.
+    /// </summary>
+    internal static bool SlicedBeside(World w, in Cutaway cut, Int3 p)
     {
-        private bool Visible(Int3 p) => p.Y < cutY;
-        private bool Occludes(Int3 p) => p.Y < cutY && world.IsFullSolid(p);
+        if (cut.Area == null || p.Y < cut.Y) return false;
+        foreach (int f in SideFaces)
+            if (cut.IsHidden(p + Dirs[f]) && w.IsFullSolid(p + Dirs[f])) return true;
+        return false;
+    }
+
+    private sealed class Context(World world, MeshData mesh, Cutaway cut)
+    {
+        private bool Visible(Int3 p) => !cut.IsHidden(p);
+        private bool Occludes(Int3 p) => !cut.IsHidden(p) && world.IsFullSolid(p);
 
         // ---- blocks ----
 
@@ -216,7 +247,8 @@ public static class ChunkMesher
             bool open = !slab && !Occludes(above);
             float cap = open && !Visible(above) && world.GetSolid(above) != MaterialTable.Air ? CutCapShade : 1f;
             bool px = false, nx = false, pz = false, nz = false;
-            if (open && cap == 1f && world.GetSolid(above) == MaterialTable.Air && world.GetFace(above, Axis.Y) == MaterialTable.Air)
+            if (open && cap == 1f && world.GetSolid(above) == MaterialTable.Air && world.GetFace(above, Axis.Y) == MaterialTable.Air
+                && !SlicedBeside(world, cut, p))
             {
                 px = FreeEdge(p, PosX); nx = FreeEdge(p, NegX); pz = FreeEdge(p, PosZ); nz = FreeEdge(p, NegZ);
             }
@@ -225,7 +257,9 @@ public static class ChunkMesher
             {
                 if (Occludes(p + Dirs[f])) continue;
                 bool rounded = f switch { PosX => px, NegX => nx, PosZ => pz, _ => nz };
-                BoxFace(f, p.X, p.Y, p.Z, p.X + 1, rounded ? top - Bevel : top, p.Z + 1, mat.R, mat.G, mat.B);
+                // Where the block next to it was cut away, this side is a slice like the caps on top.
+                float side = world.IsFullSolid(p + Dirs[f]) ? CutCapShade : 1f;
+                BoxFace(f, p.X, p.Y, p.Z, p.X + 1, rounded ? top - Bevel : top, p.Z + 1, mat.R * side, mat.G * side, mat.B * side);
             }
             if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
             if (!slab && !open) return;
@@ -271,7 +305,8 @@ public static class ChunkMesher
         {
             var above = p + Int3.Up;
             return world.IsFullSolid(p) && Visible(p) && world.GetSolid(above) == MaterialTable.Air
-                && world.GetFace(above, Axis.Y) == MaterialTable.Air && StairDirection(world, p) < 0;
+                && world.GetFace(above, Axis.Y) == MaterialTable.Air && StairDirection(world, p) < 0
+                && !SlicedBeside(world, cut, p);
         }
 
         /// <summary>
@@ -406,8 +441,8 @@ public static class ChunkMesher
         /// <summary>Wall segment between its two corner posts.</summary>
         public void EmitWall(Int3 p, Axis axis, MaterialDef mat)
         {
-            if (wallCut.IsHidden(p)) return;
-            bool low = wallCut.IsLow(p);
+            if (cut.IsWallHidden(p, axis)) return;
+            bool low = cut.IsWallLow(p, axis);
             float top = p.Y + (low ? LowWallHeight : 1f);
             float x0, x1, z0, z1;
             int sideA, sideB;
@@ -425,45 +460,63 @@ public static class ChunkMesher
             BoxFace(sideB, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
             bool continues = HasWall(p + Int3.Up, axis);
-            if (continues && !low && WallShownAbove(p)) return;
+            if (continues && !low && !cut.IsWallHidden(p + Int3.Up, axis)) return;
             float k = continues || low ? CutCapShade : 1f;
             BoxFace(PosY, x0, p.Y, z0, x1, top - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
         }
 
-        /// <summary>Is the wall cell above this one drawn, so that this one needs no top?</summary>
-        private bool WallShownAbove(Int3 p) => p.Y + 1 < cutY && !wallCut.IsHidden(p + Int3.Up);
+        /// <summary>How tall the wall segment on a face is drawn: 0 if there is none or it is hidden.</summary>
+        private float WallHeight(Int3 p, Axis axis) =>
+            !HasWall(p, axis) || cut.IsWallHidden(p, axis) ? 0f : cut.IsWallLow(p, axis) ? LowWallHeight : 1f;
 
-        /// <summary>Material of the corner post at the low-X, low-Z vertical edge of a cell, or 0.</summary>
-        private ushort PostMaterial(Int3 p)
+        /// <summary>
+        /// Material of the corner post at the low-X, low-Z vertical edge of a cell, or 0. Only
+        /// walls drawn at least <paramref name="height"/> tall count.
+        /// </summary>
+        private ushort PostMaterial(Int3 p, float height)
         {
-            ushort xa = world.GetFace(p, Axis.X), xb = world.GetFace(new Int3(p.X, p.Y, p.Z - 1), Axis.X);
-            ushort za = world.GetFace(p, Axis.Z), zb = world.GetFace(new Int3(p.X - 1, p.Y, p.Z), Axis.Z);
+            ushort xa = Material(p, Axis.X), xb = Material(new Int3(p.X, p.Y, p.Z - 1), Axis.X);
+            ushort za = Material(p, Axis.Z), zb = Material(new Int3(p.X - 1, p.Y, p.Z), Axis.Z);
             // A wall running straight through wins over one that merely butts into it.
             if (xa != MaterialTable.Air && xb != MaterialTable.Air) return xa;
             if (za != MaterialTable.Air && zb != MaterialTable.Air) return za;
             return xa != MaterialTable.Air ? xa : za != MaterialTable.Air ? za : xb != MaterialTable.Air ? xb : zb;
+
+            ushort Material(Int3 q, Axis axis) => WallHeight(q, axis) >= height ? world.GetFace(q, axis) : MaterialTable.Air;
         }
 
-        /// <summary>Square post where walls meet or end; it fills the corner the wall segments leave open.</summary>
+        /// <summary>
+        /// Square post where walls meet or end; it fills the corner the wall segments leave open.
+        /// It is as tall as the tallest of them, so that a fence running up to a cut house stays closed.
+        /// </summary>
         public void EmitPost(Int3 p)
         {
-            if (wallCut.IsHidden(p)) return;
-            bool low = wallCut.IsLow(p);
-            ushort id = PostMaterial(p);
-            if (id == MaterialTable.Air) return;
-            var mat = world.Materials[id];
+            Int3 west = new(p.X - 1, p.Y, p.Z), north = new(p.X, p.Y, p.Z - 1);
+            float xa = WallHeight(p, Axis.X), xb = WallHeight(north, Axis.X);
+            float za = WallHeight(p, Axis.Z), zb = WallHeight(west, Axis.Z);
+            float height = Math.Max(Math.Max(xa, xb), Math.Max(za, zb));
+            if (height == 0f) return;
+            var mat = world.Materials[PostMaterial(p, height)];
             float x0 = p.X - WallHalf, x1 = p.X + WallHalf, z0 = p.Z - WallHalf, z1 = p.Z + WallHalf;
-            float top = p.Y + (low ? LowWallHeight : 1f);
+            float top = p.Y + height;
 
-            // A side is hidden where a wall segment runs off in that direction.
-            if (!HasWall(p, Axis.Z)) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
-            if (!HasWall(new Int3(p.X - 1, p.Y, p.Z), Axis.Z)) BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
-            if (!HasWall(p, Axis.X)) BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
-            if (!HasWall(new Int3(p.X, p.Y, p.Z - 1), Axis.X)) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            // A side is hidden where a wall segment of the same height runs off in that direction.
+            if (za < height) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (zb < height) BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (xa < height) BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (xb < height) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
-            bool continues = PostMaterial(p + Int3.Up) != MaterialTable.Air;
-            if (continues && !low && WallShownAbove(p)) return;
-            float k = continues || low ? CutCapShade : 1f;
+            bool low = height < 1f;
+            Int3 up = p + Int3.Up, westUp = west + Int3.Up, northUp = north + Int3.Up;
+            bool shownAbove = WallHeight(up, Axis.X) > 0f || WallHeight(northUp, Axis.X) > 0f
+                || WallHeight(up, Axis.Z) > 0f || WallHeight(westUp, Axis.Z) > 0f;
+            if (shownAbove && !low) return;
+            // Dark if the walls it belongs to were sliced here, not if they merely end at a building that was.
+            bool sliced = low
+                || (HasWall(up, Axis.X) || HasWall(northUp, Axis.X) || HasWall(up, Axis.Z) || HasWall(westUp, Axis.Z))
+                && (xa == height && cut.BelongsToWall(p, Axis.X) || xb == height && cut.BelongsToWall(north, Axis.X)
+                    || za == height && cut.BelongsToWall(p, Axis.Z) || zb == height && cut.BelongsToWall(west, Axis.Z));
+            float k = sliced ? CutCapShade : 1f;
             BoxFace(PosY, x0, p.Y, z0, x1, top - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
         }
 
@@ -474,8 +527,10 @@ public static class ChunkMesher
             BoxFace(PosY, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R, mat.G, mat.B);
             foreach (int f in SideFaces)
             {
-                if (world.GetFace(p + Dirs[f], Axis.Y) != MaterialTable.Air) continue;
-                BoxFace(f, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R * 0.8f, mat.G * 0.8f, mat.B * 0.8f);
+                bool continues = world.GetFace(p + Dirs[f], Axis.Y) != MaterialTable.Air;
+                if (continues && Visible(p + Dirs[f])) continue;
+                float k = continues ? CutCapShade : 0.8f;
+                BoxFace(f, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R * k, mat.G * k, mat.B * k);
             }
         }
 

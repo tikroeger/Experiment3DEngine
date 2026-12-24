@@ -21,13 +21,13 @@ public partial class HeatView : Node3D
     private MultiMeshInstance3D _cubesNode = null!;
     private float[] _buffer = Array.Empty<float>();
     private Mesh _core = null!, _halo = null!;
-    private (long Version, int Cut) _seen = (-1, 0);
+    private (long Version, Cutaway Cut) _seen = (-1, Cutaway.None);
     private double _wait;
 
     /// <summary>Whether the debug overlay is shown.</summary>
     public bool Overlay { get; set; }
 
-    /// <param name="cutFrom">Heat at or above this view's <see cref="WorldView.CutY"/> is hidden; null shows everything.</param>
+    /// <param name="cutFrom">Heat that this view's <see cref="WorldView.Cut"/> hides is not drawn; null shows everything.</param>
     public void Init(World world, WorldView? cutFrom = null)
     {
         _world = world;
@@ -123,8 +123,8 @@ public partial class HeatView : Node3D
 
     public override void _Process(double delta)
     {
-        int cut = _cutFrom?.CutY ?? int.MaxValue;
-        foreach (var (cell, marker) in _markers) marker.Visible = cell.Y < cut;
+        var cut = _cutFrom?.Cut ?? Cutaway.None;
+        foreach (var (cell, marker) in _markers) marker.Visible = !cut.IsHidden(cell);
 
         _cubesNode.Visible = Overlay;
         _wait -= delta;
@@ -134,14 +134,14 @@ public partial class HeatView : Node3D
         Rebuild(cut);
     }
 
-    private void Rebuild(int cut)
+    private void Rebuild(in Cutaway cut)
     {
         int count = 0;
         float ambient = _world.AmbientTemperature;
         foreach (var (cell, celsius) in _world.TemperatureCells())
         {
             float difference = celsius - ambient;
-            if (cell.Y >= cut || Math.Abs(difference) < Threshold || _world.IsFullSolid(cell)) continue;
+            if (cut.IsHidden(cell) || Math.Abs(difference) < Threshold || _world.IsFullSolid(cell)) continue;
             if ((count + 1) * FloatsPerCube > _buffer.Length)
                 Array.Resize(ref _buffer, Math.Max(256 * FloatsPerCube, _buffer.Length * 2));
 
