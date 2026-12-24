@@ -45,7 +45,7 @@ public partial class HeistMain : Node3D
     private PopupMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
-    private bool _peopleStale, _otherFloor, _endShown;
+    private bool _peopleStale, _otherFloor, _leaderUp, _endShown;
     private Agent? _lastActive;
     /// <summary>The round in which the rest of the crew passes.</summary>
     private int _passRound = -1;
@@ -229,6 +229,7 @@ public partial class HeistMain : Node3D
 
         var focus = Leader?.Agent.Cell ?? GroundFloor;
         bool up = _world.Zones.Contains("museum", focus) && focus.Y >= 3;
+        if (up != _leaderUp) (_leaderUp, _otherFloor) = (up, false); // the view goes along when the chosen one takes the stairs
         _shownFloor = up != _otherFloor ? UpperFloor : GroundFloor;
         _look.Indoors = _view.OpenBuildingAround(_shownFloor);
         foreach (var view in _people)
