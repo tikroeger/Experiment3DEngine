@@ -38,7 +38,7 @@ public sealed partial class NetworkSim
     /// <summary>Advances every network and node by one step. Meant to run at the material cadence, 10 times a second.</summary>
     public void Step()
     {
-        if (_pendingState != null) LoadPendingState();
+        if (_pending != null) LoadPendingState();
         Tick++;
         if (_segCount == 0 && _nodes.Count == 0) return;
         if (_orderDirty) RebuildOrder();

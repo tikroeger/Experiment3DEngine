@@ -54,49 +54,78 @@ public sealed class Factions
 
     public bool AreHostile(int a, int b) => Get(a, b) == Relation.Hostile;
 
-    internal void Save(BinaryWriter w)
+    /// <summary>The table in the form it is saved in; reading one checks it and changes nothing.</summary>
+    internal sealed class Data
     {
-        w.Write((byte)Default);
-        w.Write(_names.Count);
-        foreach (var name in _names) w.Write(name);
-        w.Write(_relations.Count);
-        foreach (var (key, relation) in _relations.OrderBy(p => p.Key))
+        public Relation Default;
+        public List<string> Names = new();
+        public List<(long Key, Relation Relation)> Relations = new();
+
+        public void Write(BinaryWriter w)
         {
-            w.Write(key);
-            w.Write((byte)relation);
+            w.Write((byte)Default);
+            w.Write(Names.Count);
+            foreach (var name in Names) w.Write(name);
+            w.Write(Relations.Count);
+            foreach (var (key, relation) in Relations)
+            {
+                w.Write(key);
+                w.Write((byte)relation);
+            }
+        }
+
+        public static Data Read(BinaryReader r)
+        {
+            static InvalidDataException Bad(string what) => new($"NPC state is damaged: {what}");
+            long Left() => r.BaseStream.Length - r.BaseStream.Position;
+
+            var d = new Data();
+            byte standard = r.ReadByte();
+            if (standard > (byte)Relation.Hostile) throw Bad($"relation {standard}");
+            d.Default = (Relation)standard;
+
+            int names = r.ReadInt32();
+            if (names < 1 || names > Left()) throw Bad($"it lists {names} teams");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < names; i++)
+            {
+                string name = r.ReadString();
+                if (!seen.Add(name)) throw Bad($"two teams are called '{name}'");
+                d.Names.Add(name);
+            }
+
+            int relations = r.ReadInt32();
+            if (relations < 0 || relations > Left() / 9) throw Bad($"it lists {relations} relations");
+            long last = long.MinValue;
+            for (int i = 0; i < relations; i++)
+            {
+                long key = r.ReadInt64();
+                byte relation = r.ReadByte();
+                if (relation > (byte)Relation.Hostile) throw Bad($"relation {relation}");
+                if (i > 0 && key <= last) throw Bad("relations are not in order");
+                if ((int)(key >> 32) == (int)key) throw Bad("a team's relation to itself");
+                last = key;
+                d.Relations.Add((key, (Relation)relation));
+            }
+            return d;
         }
     }
 
-    internal void Load(BinaryReader r) => Read(r)();
-
-    /// <summary>Reads saved factions without changing anything; the action returned puts them in place.</summary>
-    internal Action Read(BinaryReader r)
+    internal Data Capture()
     {
-        byte regard = r.ReadByte();
-        if (regard > (byte)Relation.Hostile) throw new InvalidDataException("World file has corrupt factions");
-        var names = new List<string>();
-        for (int n = Count(r); n > 0; n--) names.Add(r.ReadString());
-        var relations = new Dictionary<long, Relation>();
-        for (int n = Count(r); n > 0; n--)
-        {
-            long key = r.ReadInt64();
-            relations[key] = (Relation)r.ReadByte();
-        }
-        return () =>
-        {
-            Default = (Relation)regard;
-            _names.Clear();
-            _names.AddRange(names);
-            _relations.Clear();
-            foreach (var (key, relation) in relations) _relations[key] = relation;
-        };
+        var d = new Data { Default = Default };
+        d.Names.AddRange(_names);
+        foreach (var (key, relation) in _relations.OrderBy(p => p.Key)) d.Relations.Add((key, relation));
+        return d;
+    }
 
-        static int Count(BinaryReader r)
-        {
-            int n = r.ReadInt32();
-            if (n < 0 || n > r.BaseStream.Length - r.BaseStream.Position) throw new InvalidDataException("World file has corrupt factions");
-            return n;
-        }
+    internal void Restore(Data d)
+    {
+        Default = d.Default;
+        _names.Clear();
+        _names.AddRange(d.Names);
+        _relations.Clear();
+        foreach (var (key, relation) in d.Relations) _relations[key] = relation;
     }
 
     private static long Key(int a, int b) => ((long)a << 32) | (uint)b;

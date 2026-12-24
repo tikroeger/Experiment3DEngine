@@ -46,7 +46,10 @@ public sealed partial class Simulation
         w.Write(_order.Count);
         foreach (var a in _order) w.Write(a.Id);
 
-        Factions.Save(w);
+        // The factions are here so that a game with teams but no NPCs keeps them. The "npcs"
+        // block (Sim/Ai/NpcState.cs) holds them too, as it did before agents were saved; in a
+        // file with both, this block is put in place second and says the same.
+        Factions.Capture().Write(w);
 
         w.Write(_agents.Count);
         foreach (var a in _agents)
@@ -161,7 +164,7 @@ public sealed partial class Simulation
         for (int i = 0; i < orderIds.Length; i++) orderIds[i] = r.ReadInt32();
         if (round < 0 || turnIndex < 0 || turnIndex > orderIds.Length) throw Damaged("turn out of range");
 
-        Action factions = Factions.Read(r);
+        var factions = Ai.Factions.Data.Read(r);
 
         var saved = new List<SavedAgent>();
         for (int n = ReadCount(r); n > 0; n--)
@@ -235,7 +238,7 @@ public sealed partial class Simulation
             Mode = (TimeMode)mode;
             Round = round;
             _turnIndex = turnIndex;
-            factions();
+            Factions.Restore(factions);
 
             if (_agents.Count > saved.Count) _agents.RemoveRange(saved.Count, _agents.Count - saved.Count);
             for (int id = 0; id < saved.Count; id++)

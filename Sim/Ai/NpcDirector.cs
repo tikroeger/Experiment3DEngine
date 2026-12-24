@@ -42,7 +42,7 @@ public sealed partial class NpcDirector
         _random = seed * 0x9E3779B97F4A7C15 + 0x2545F4914F6CDD1D;
         if (_random == 0) _random = 0x9E3779B97F4A7C15;
         _mode = sim.Mode;
-        sim.World.AttachState(StateKey, SaveState, LoadState);
+        sim.World.AttachState(StateKey, BlockVersion, SaveState, PrepareState);
         sim.TurnStarted += _ => _turnSerial++;
     }
 
