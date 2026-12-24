@@ -45,7 +45,6 @@ public sealed partial class HeistGame
         });
         World.Loaded += () =>
         {
-            Sim.Lights.Ambient = NightLight;
             _alarm = Rules.Stats.Get(RuleOwner.Game, "alarm");
             StateExpectations();
         };

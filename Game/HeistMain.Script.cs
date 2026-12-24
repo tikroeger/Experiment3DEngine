@@ -204,6 +204,10 @@ public partial class HeistMain
         await Press(Key.Tab);
         await ClickThing("strongroom_door", VerbNames.Unlock);
         await Until("the strongroom door", () => !_game.Find("strongroom_door").IsLocked && Idle(0));
+        await ClickGround(19, 4, 24);
+        await Until("Wren in the strongroom", () => _game.Crew[0].Agent.Cell == new Int3(19, 4, 24));
+        await ClickThing("strongroom_door", VerbNames.Close);
+        await Until("the door shut behind", () => !_game.Find("strongroom_door").IsOpen && Idle(0));
         await ClickThing("crown_case", VerbNames.Unlock);
         await Until("the case", () => !_game.Find("crown_case").IsLocked && Idle(0));
         await Shot("strongroom");
@@ -212,7 +216,7 @@ public partial class HeistMain
         await ClickThing("crown_case", VerbNames.Take);
         await Until("the crown", () => _game.Find("crown").Placement == EntityPlacement.Held);
         await Shot("crown");
-        await Until("a quiet moment", () => GuardIn(1, "portraits", "office") && !GuardIn(0, "hall", "workshop"));
+        await Until("a quiet moment", () => GuardIn(1, "portraits", "office") && !GuardIn(0, "hall", "workshop"), 120);
         await Press(Key.Tab);
         await ClickGround(12, 1, 12);
         await Until("Wren back in the workshop", () => _game.Crew[0].Agent.Cell == new Int3(12, 1, 12));

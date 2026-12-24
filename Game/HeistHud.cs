@@ -81,7 +81,7 @@ public partial class HeistHud : Control
             int index = i;
             var card = new CrewCard { Game = _game, Index = i, Hud = this };
             card.SetAnchorsPreset(LayoutPreset.BottomLeft);
-            card.Position = new Vector2(14 + i * 206, -138);
+            card.Position = new Vector2(14, -14 - 130 * (_game.Crew.Count - i));
             card.Size = new Vector2(196, 124);
             card.Clicked += () => Picked?.Invoke(index);
             AddChild(card);
@@ -183,7 +183,8 @@ public partial class HeistHud : Control
         + $"{Key("C")}  sneak or walk: sneaking is slow and nearly silent\n"
         + $"{Key("T")}  throw a coin: then click where it should land, or {Key("Esc")}\n"
         + $"{Key("Tab")}  look at the other floor      {Key("Space")}  back to whoever is chosen\n"
-        + $"{Key("V")}  what guards see: the guard pointed at and the nearest, all, or none\n\n"
+        + $"{Key("V")}  what guards see: the guard pointed at and the nearest, all, or none\n"
+        + $"{Key("G")}  mark everything on this floor that can be used, not only what is near      {Key("B")}  walls up or down\n\n"
         + $"{Key("Enter")}  turn by turn: end this turn      {Key("Shift+Enter")}  end the turns of the whole crew\n\n"
         + $"{Key("W A S D")}  move the view      {Key("Q  E")}  turn it      {Key("Z  X")}  tilt it      {Key("Mouse wheel")}  nearer or farther\n"
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
@@ -321,7 +322,7 @@ public partial class HeistHud : Control
             {
                 HeistVerbs.Pick when !who.Agent.Moving => "picking the lock ...",
                 HeistVerbs.Wire when !who.Agent.Moving => "at the fuses ...",
-                _ => who.Sneaking ? "sneaking" : "walking",
+                _ => who.Sneaking ? "sneaking" : who.Agent.Moving ? "walking" : "waiting",
             };
             DrawString(font, new Vector2(14, 87), $"{doing}  -  {Game.CoinsOf(who).Count()} coins", fontSize: 13, modulate: ink);
             var things = Game.World.Entities.HeldBy(who.Agent).Where(e => e.Def.Name != HeistDefs.Coin).Select(HeistGame.Label).ToList();

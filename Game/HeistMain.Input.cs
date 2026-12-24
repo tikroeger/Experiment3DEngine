@@ -332,6 +332,13 @@ public partial class HeistMain
                 _sight.Cones = _coneMode switch { 0 => ConeMode.Hovered, 1 => ConeMode.All, _ => ConeMode.None };
                 _hud.Say(_coneMode switch { 0 => "Showing what the nearest guard sees.", 1 => "Showing what every guard sees.", _ => "Not showing what guards see." });
                 break;
+            case Key.B:
+                _highWalls = !_highWalls;
+                break;
+            case Key.G:
+                _allMarks = !_allMarks;
+                _marksIn = 0;
+                break;
             case Key.Enter or Key.KpEnter:
                 if (_turns.Waiting == null) break;
                 if (key.ShiftPressed) _passRound = _game.Sim.Round;

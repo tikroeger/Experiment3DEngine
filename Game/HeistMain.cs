@@ -21,7 +21,7 @@ public partial class HeistMain : Node3D
     private static readonly Look NightLook = Look.Night with
     {
         Name = "heist",
-        AmbientEnergy = 0.34f, Saturation = 0.92f, Contrast = 1.14f, Weather = null,
+        AmbientEnergy = 0.42f, Saturation = 0.92f, Contrast = 1.14f, Weather = null,
         Fog = new FogLook(new Color(0.05f, 0.07f, 0.12f), Strength: 0.6f, Near: 8, Far: 45),
     };
 
@@ -40,12 +40,13 @@ public partial class HeistMain : Node3D
     private IsoCamera _camera = null!;
     private CanvasLayer _layer = null!;
     private HeistHud _hud = null!;
+    private HeistMarks _marks = null!;
     private MeshInstance3D _cursor = null!;
     private StandardMaterial3D _cursorPaint = null!;
     private PopupMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
-    private bool _peopleStale, _otherFloor, _leaderUp, _endShown;
+    private bool _peopleStale, _otherFloor, _leaderUp, _endShown, _highWalls;
     private Agent? _lastActive;
     /// <summary>The round in which the rest of the crew passes.</summary>
     private int _passRound = -1;
@@ -56,7 +57,7 @@ public partial class HeistMain : Node3D
     public override void _Ready()
     {
         _look = LookRig.AddTo(this, NightLook);
-        _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 25 };
+        _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 22 };
         AddChild(_camera);
         (_cursor, _cursorPaint) = SceneKit.Cursor();
         AddChild(_cursor);
@@ -94,7 +95,7 @@ public partial class HeistMain : Node3D
         var sim = _game.Sim;
         _turns = TurnView.Create(sim, _view);
         _stage.AddChild(_turns);
-        _dark = FogView.Create(sim, new FogStyle { DarkCover = 0.66f, Dark = new Color(0.012f, 0.020f, 0.060f) });
+        _dark = FogView.Create(sim, new FogStyle { DarkCover = 0.56f, Dark = new Color(0.012f, 0.020f, 0.060f) });
         _stage.AddChild(_dark);
         _dark.Darkness = true;
         _sight = SightView.Create(sim, _view);
@@ -119,6 +120,9 @@ public partial class HeistMain : Node3D
         strip.Conceals = a => _game.MemberOf(a) is { Caught: true };
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 1);
+        _marks = new HeistMarks { Name = "Marks" };
+        _layer.AddChild(_marks);
+        _layer.MoveChild(_marks, 0);
 
         _game.Said += _hud.Say;
         sim.NoiseEmitted += ShowNoise;
@@ -153,7 +157,7 @@ public partial class HeistMain : Node3D
         {
             if (crew && noise.Loudness > 2) _noise.Show(noise.Position, noise.Loudness, new Color(0.65f, 0.85f, 1f), 0.28);
         }
-        else if (noise.Kind == NoiseKind.Alarm) _noise.Show(noise.Position, noise.Loudness, new Color(1f, 0.35f, 0.28f), 0.7);
+        else if (noise.Kind == NoiseKind.Alarm) _noise.Show(noise.Position, noise.Loudness, new Color(1f, 0.35f, 0.28f), 0.45);
         else _noise.Show(noise.Position, noise.Loudness, noise.Loudness > 12 ? new Color(1f, 0.55f, 0.25f) : new Color(1f, 0.92f, 0.60f));
     }
 
@@ -231,7 +235,7 @@ public partial class HeistMain : Node3D
         bool up = _world.Zones.Contains("museum", focus) && focus.Y >= 3;
         if (up != _leaderUp) (_leaderUp, _otherFloor) = (up, false); // the view goes along when the chosen one takes the stairs
         _shownFloor = up != _otherFloor ? UpperFloor : GroundFloor;
-        _look.Indoors = _view.OpenBuildingAround(_shownFloor);
+        _look.Indoors = _view.OpenBuildingAround(_shownFloor, !_highWalls);
         foreach (var view in _people)
         {
             view.Visible = IsShown(view.Agent) && !_view.IsHidden(view.Agent.Cell);
@@ -239,10 +243,11 @@ public partial class HeistMain : Node3D
         }
 
         UpdateHover();
+        UpdateMarks();
         _sight.Hovered = _coneMode == 0 ? GuardToShow() : null;
         _hud.KeyLine = _game.Sim.Mode == TimeMode.TurnBased
             ? "TURN BY TURN\nEnter: end turn   Shift+Enter: end all turns\nH: help"
-            : $"Showing: {(Upstairs ? "upper floor" : "ground floor")} (Tab)\nC: {(Leader?.Sneaking == true ? "walk" : "sneak")}   T: throw a coin   V: guards' view\nF5 save   F9 load   H: help";
+            : $"Showing: {(Upstairs ? "upper floor" : "ground floor")} (Tab)\nC: {(Leader?.Sneaking == true ? "walk" : "sneak")}   T: throw a coin   V: guards' view   G: all things\nF5 save   F9 load   H: help";
 
         if (_game.Over && !_endShown)
         {
@@ -266,6 +271,28 @@ public partial class HeistMain : Node3D
         var screen = GetViewport().GetVisibleRect().Size;
         if (at.X < screen.X * 0.2f || at.X > screen.X * 0.8f || at.Y < screen.Y * 0.2f || at.Y > screen.Y * 0.75f) _camera.CenterOn(FeetOf(who.Agent));
     }
+
+    /// <summary>Small signs over the things near the chosen one that something can be done with.</summary>
+    private void UpdateMarks()
+    {
+        if (_marksIn-- > 0) return;
+        _marksIn = 10;
+        _marks.Marks.Clear();
+        if (_hud.SheetShown || Leader is not { } leader) return;
+        foreach (var e in _world.Entities.All)
+        {
+            if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || e.Cell.Y >= 3 != Upstairs) continue;
+            double far = Math.Max(Math.Abs(e.Cell.X - leader.Agent.X), Math.Abs(e.Cell.Z - leader.Agent.Z));
+            if (far > (_allMarks ? 100 : 9) || Offer(e) is not { } offer) continue;
+            var at = new Vector3(e.Cell.X, e.Cell.Y, e.Cell.Z) + (e.Placement != EntityPlacement.Face ? new Vector3(e.Size.X / 2f, 0, e.Size.Z / 2f)
+                : e.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
+            float up = e.Placement == EntityPlacement.Face ? 0.9f : Math.Min(e.Size.Y, 2) + 0.35f;
+            _marks.Marks.Add((_camera, at + new Vector3(0, up, 0), e.IsLocked, offer.Action.Possible, HeistGame.IsLoot(e) || e.Get(HeistKeys.Shows).AsText.Length > 0));
+        }
+    }
+
+    private int _marksIn;
+    private bool _allMarks;
 
     private static Vector3 FeetOf(Agent a) => new((float)a.X, (float)a.Y, (float)a.Z);
 
