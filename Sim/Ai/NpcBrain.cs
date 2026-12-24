@@ -43,6 +43,8 @@ public enum InterestKind : byte
 {
     Noise,
     Glimpse,
+    /// <summary>Something that is not as it should be: a stimulus the game raised, or an expectation that did not hold.</summary>
+    Oddity,
 }
 
 internal static class Numbers
@@ -85,6 +87,12 @@ public sealed record SenseConfig
     public double AwarenessDecay { get; init; } = 0.25;
     /// <summary>Awareness at which the NPC becomes suspicious and goes to look.</summary>
     public double SuspiciousAt { get; init; } = 0.4;
+    /// <summary>
+    /// How noticeable (0 to 1, conspicuousness × <see cref="NpcBrain.NoticeabilityOf(Int3)"/>) something out of
+    /// place must be to catch this NPC's eye: stimuli and broken expectations. 0.2 sees a
+    /// plain thing in full light to about nine tenths of the view range, and in the dark not at all.
+    /// </summary>
+    public double StimulusThreshold { get; init; } = 0.2;
     /// <summary>A noise must arrive louder than this to be heard.</summary>
     public double HearingThreshold { get; init; }
     /// <summary>Seconds after which a known enemy that was not seen again is forgotten, if no behaviour gave up earlier.</summary>
@@ -286,7 +294,7 @@ public sealed partial class NpcBrain
     public bool Reacting => Threat is { ReactionLeft: > 0 };
     /// <summary>The place the NPC wants to look at, if any.</summary>
     public Interest? Interest { get; private set; }
-    internal const InterestKind LastInterestKind = InterestKind.Glimpse;
+    internal const InterestKind LastInterestKind = InterestKind.Oddity;
 
     public T? Behaviour<T>() where T : Behaviour
     {
@@ -615,6 +623,7 @@ public sealed partial class NpcBrain
             else if (p.Detected && (Director.Clock - p.LastSeen) * Simulation.TickSeconds > cfg.MemorySeconds) Forget(p.Target);
         }
         PickThreat();
+        if (_expectations.Count > 0 && !Removed) CheckExpectations();
     }
 
     /// <summary>Awareness stays between 0 and 1 whatever a game's settings make of the sum.</summary>

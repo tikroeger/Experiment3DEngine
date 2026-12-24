@@ -841,4 +841,173 @@ public class NpcRound3Tests
         foreach (var (from, to, _) in f.Relations) f.Set(from, to, Relation.Neutral);
         Assert.All(f.Relations, r => Assert.Equal(Relation.Neutral, r.Relation));
     }
+
+    // ---- stimuli and expectations ----
+
+    private static readonly NpcArchetype Watchman = new()
+    {
+        Name = "watchman",
+        Behaviours = new Behaviour[] { new Idle(), new Investigate { LookSeconds = 1 } },
+    };
+
+    /// <summary>A thing at (20, 10); one guard looking at it, one behind a wall, one with its back to it.</summary>
+    private static (Scene, Agent Sees, Agent Walled, Agent Turned) Gallery(bool populate = true)
+    {
+        var s = Flat();
+        WallX(s.World, 24, 0, 39);
+        s.Npcs.Register(Watchman);
+        if (!populate) return (s, null!, null!, null!);
+        var sees = s.Guard("sees", new(14, 1, 10), Watchman, East);
+        var walled = s.Guard("walled", new(27, 1, 10), Watchman, West);
+        var turned = s.Guard("turned", new(14, 1, 16), Watchman, West);
+        return (s, sees, walled, turned);
+    }
+
+    private static readonly Int3 Thing = new(20, 1, 10);
+
+    [Fact]
+    public void AStimulusIsInvestigatedByAGuardWithLineOfSightAndNotByOneWithout()
+    {
+        var (s, sees, walled, turned) = Gallery();
+        var noticed = new List<string>();
+        s.Npcs.StimulusNoticed += (a, cell, kind) => noticed.Add($"{a.Name} {cell.X},{cell.Z} {kind}");
+        s.Run(0.2);
+
+        Assert.Equal(1, s.Npcs.RaiseStimulus(Thing, InterestKind.Oddity, 1, sightRequired: true));
+        Assert.Equal(new[] { "sees 20,10 Oddity" }, noticed);
+        var brain = s.Npcs.BrainOf(sees)!;
+        Assert.Equal((Thing, InterestKind.Oddity), (brain.Interest!.Cell, brain.Interest.Kind));
+        Assert.Equal(AlertLevel.Suspicious, brain.Alert);
+        Assert.Null(s.Npcs.BrainOf(walled)!.Interest);
+        Assert.Null(s.Npcs.BrainOf(turned)!.Interest);
+
+        Assert.True(s.RunUntil(() => sees.Cell == Thing, 10));
+        Assert.IsType<Investigate>(brain.Current);
+        Assert.Equal(new Int3(27, 1, 10), walled.Cell);
+        Assert.Equal(new Int3(14, 1, 16), turned.Cell);
+        Assert.True(s.RunUntil(() => brain.Interest == null, 5));
+    }
+
+    [Fact]
+    public void AStimulusThatMayBeHeardReachesThoseWhoCannotSeeIt()
+    {
+        var (s, sees, walled, turned) = Gallery();
+        s.Run(0.2);
+        long searches = s.Npcs.SoundSearches;
+        Assert.Equal(3, s.Npcs.RaiseStimulus(Thing, InterestKind.Noise, 12, sightRequired: false));
+        Assert.Equal(2, s.Npcs.SoundSearches - searches); // the one who saw it needed no ear
+        foreach (var a in new[] { sees, walled, turned }) Assert.Equal(Thing, s.Npcs.BrainOf(a)!.Interest!.Cell);
+
+        // Too faint to carry through the wall and round the corner, and nothing to look at either.
+        var (quiet, _, walledQuiet, turnedQuiet) = Gallery();
+        quiet.Run(0.2);
+        Assert.Equal(1, quiet.Npcs.RaiseStimulus(Thing, InterestKind.Noise, 3, sightRequired: false));
+        Assert.Null(quiet.Npcs.BrainOf(walledQuiet)!.Interest);
+        Assert.Null(quiet.Npcs.BrainOf(turnedQuiet)!.Interest);
+    }
+
+    [Fact]
+    public void WhoNoticesAStimulusDependsOnLightStrengthAndWhoMadeIt()
+    {
+        int Noticed(byte ambient, double strength, Action<Scene, Agent>? prepare = null, Func<Scene, Agent?>? source = null)
+        {
+            var (s, sees, _, _) = Gallery();
+            s.Npcs.Light = new LightMap(s.World, ambient);
+            prepare?.Invoke(s, sees);
+            s.Run(0.2);
+            return s.Npcs.RaiseStimulus(Thing, InterestKind.Oddity, strength, sightRequired: true, source?.Invoke(s));
+        }
+        Assert.Equal(1, Noticed(255, 1));
+        Assert.Equal(0, Noticed(0, 1));        // too dark to see across the room
+        Assert.Equal(1, Noticed(255, 0.4));
+        Assert.Equal(0, Noticed(255, 0.1));    // too slight a thing
+        Assert.Equal(0, Noticed(255, 0));
+        Assert.Equal(0, Noticed(255, -1));
+        Assert.Equal(1, Noticed(255, 50));     // no more than plain to see
+        Assert.Equal(0, Noticed(255, 1, (s, g) => s.Npcs.BrainOf(g)!.Enabled = false));
+        Assert.Equal(0, Noticed(255, 1, source: s => s.Sim.Agents[1])); // a fellow guard's doing
+        Assert.Equal(1, Noticed(255, 1, source: s => s.Sim.Spawn("stranger", new(30, 1, 30))));
+        Assert.Equal(0, Noticed(255, 1, (s, g) => s.Npcs.BrainOf(g)!.Reveal(s.Sim.Spawn("thief", new(2, 1, 30)), new(2, 1, 30)))); // it has an enemy to think of
+
+        var (scene, _, _, _) = Gallery();
+        Assert.Throws<ArgumentOutOfRangeException>(() => scene.Npcs.RaiseStimulus(Thing, InterestKind.Oddity, double.NaN, true));
+        Assert.Throws<ArgumentOutOfRangeException>(() => scene.Npcs.RaiseStimulus(Thing, InterestKind.Oddity, double.PositiveInfinity, false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => scene.Npcs.RaiseStimulus(Thing, (InterestKind)9, 1, true));
+        AssertSavesAndLoads(scene.World);
+    }
+
+    [Fact]
+    public void AnNpcThatSeesSomethingOtherThanItExpectsGoesToLook()
+    {
+        var (s, sees, walled, turned) = Gallery();
+        bool doorShut = true;
+        var broken = new List<string>();
+        s.Npcs.ExpectationBroken += (a, e) => broken.Add($"{a.Name}: {e.Name}");
+        foreach (var a in new[] { sees, walled, turned }) s.Npcs.BrainOf(a)!.Expect("door", Thing, () => doorShut);
+        var brain = s.Npcs.BrainOf(sees)!;
+
+        s.Run(2);
+        Assert.Empty(broken);
+        Assert.Equal(AlertLevel.Calm, brain.Alert);
+
+        doorShut = false; // nobody is told; the one who can see the door finds out at its next look
+        s.Run(0.2);
+        Assert.Equal(new[] { "sees: door" }, broken);
+        Assert.True(brain.Expectations[0].Noticed);
+        Assert.Equal((Thing, InterestKind.Oddity), (brain.Interest!.Cell, brain.Interest.Kind));
+        Assert.True(s.RunUntil(() => sees.Cell == Thing, 10));
+
+        // It has had its look; the door still being open is no news.
+        s.Run(6);
+        Assert.Single(broken);
+        Assert.Null(brain.Interest);
+
+        // The guard with its back to the door finds out when it turns round.
+        s.Npcs.BrainOf(turned)!.Face(Math.Atan2(Thing.X - 14, Thing.Z - 16));
+        s.Run(0.2);
+        Assert.Equal(new[] { "sees: door", "turned: door" }, broken);
+
+        // Seen shut again, the next opening is news again.
+        doorShut = true;
+        s.Run(0.5);
+        Assert.False(brain.Expectations[0].Noticed);
+        doorShut = false;
+        s.Run(0.5);
+        Assert.Equal(new[] { "sees: door", "sees: door", "turned: door", "turned: door" }, broken.Order()); // both who can see it
+        Assert.DoesNotContain("walled: door", broken);
+
+        Assert.True(brain.StopExpecting("door"));
+        Assert.False(brain.StopExpecting("door"));
+        Assert.Empty(brain.Expectations);
+    }
+
+    [Fact]
+    public void WhatAnNpcHasNoticedAboutItsExpectationsIsSaved()
+    {
+        var (a, sees, _, _) = Gallery();
+        bool lit = false;
+        var first = a.Npcs.BrainOf(sees)!;
+        first.Expect("lamp", Thing, () => !lit);
+        first.Expect("vase", new(18, 1, 10), () => true);
+        lit = true;
+        a.Run(10); // noticed, looked at, done with
+        Assert.True(first.Expectations[0].Noticed);
+        Assert.Null(first.Interest);
+        byte[] save = Saved(a.World);
+
+        var (b, _, _, _) = Gallery(populate: false);
+        WorldSerializer.LoadInto(b.World, new MemoryStream(save));
+        RestoreAgents(a.Sim, b.Sim);
+        Assert.Equal(save, Saved(b.World)); // kept until the game states its expectations again
+        int news = 0;
+        b.Npcs.ExpectationBroken += (_, _) => news++;
+        var second = b.Npcs.BrainOf(b.Sim.Agents[sees.Id])!;
+        Assert.True(second.Expect("lamp", Thing, () => !lit).Noticed);
+        Assert.False(second.Expect("vase", new(18, 1, 10), () => true).Noticed);
+        Assert.Equal(save, Saved(b.World));
+        b.Run(3);
+        Assert.Equal(0, news); // old news
+        Assert.Null(second.Interest);
+        Assert.Equal(sees.Cell, b.Sim.Agents[sees.Id].Cell);
+    }
 }

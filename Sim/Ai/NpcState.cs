@@ -36,7 +36,7 @@ namespace Sim.Ai;
 //   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
 //                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
 //                    own parameters (none in earlier layouts) and whether it holds its agent in
-//                    a gait; who controls it, in place of the yes or no of "enabled"; at the
+//                    a gait, and the expectations it has seen broken; who controls it, in place of the yes or no of "enabled"; at the
 //                    end, the gaits and gait profiles of agents.
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
@@ -159,6 +159,7 @@ public sealed partial class NpcDirector
     {
         public ParameterData Parameters = new();
         public bool GaitSet;
+        public List<string> Noticed = new();
         public int Agent;
         public string Archetype = "";
         public byte Control;
@@ -363,6 +364,8 @@ public sealed partial class NpcDirector
             {
                 b.Parameters.Write(w);
                 w.Write(b.GaitSet);
+                w.Write(b.Noticed.Count);
+                foreach (string name in b.Noticed) w.Write(name);
             }
 
             w.Write(b.Current);
@@ -502,7 +505,7 @@ public sealed partial class NpcDirector
             {
                 var cell = ReadCell(r);
                 byte kind = r.ReadByte();
-                if (kind > (byte)InterestKind.Glimpse) throw Bad($"interest kind {kind}");
+                if (kind > (byte)NpcBrain.LastInterestKind) throw Bad($"interest kind {kind}");
                 int source = ReadAgent(r, true, "an interest");
                 b.Interest = new InterestData(cell, kind, source, r.ReadInt32());
             }
@@ -550,6 +553,12 @@ public sealed partial class NpcDirector
             {
                 b.Parameters = ParameterData.Read(r);
                 b.GaitSet = ReadFlag(r, "gait set");
+                for (int k = ReadCount(r, 1, "noticed expectations"); k > 0; k--)
+                {
+                    string name = r.ReadString();
+                    if (b.Noticed.Count > 0 && string.CompareOrdinal(b.Noticed[^1], name) >= 0) throw Bad("noticed expectations are not in order, one each");
+                    b.Noticed.Add(name);
+                }
             }
 
             b.Current = r.ReadInt32();
@@ -700,6 +709,7 @@ public sealed partial class NpcBrain
             BesideRetryAt = _besideRetryAt,
             Current = Current == null ? -1 : _behaviours.IndexOf(Current),
             GaitSet = _gaitSet,
+            Noticed = NoticedNames(),
         };
         var own = _parameters;
         d.Parameters = new NpcDirector.ParameterData
@@ -732,6 +742,7 @@ public sealed partial class NpcBrain
 
         _control = (BrainControl)d.Control;
         _gaitSet = d.GaitSet;
+        RestoreNoticed(d.Noticed);
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
         Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial) : null;
