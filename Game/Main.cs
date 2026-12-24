@@ -32,6 +32,8 @@ public partial class Main : Node3D
     private Label _hud = null!;
     private MeshInstance3D _cursor = null!;
     private StandardMaterial3D _cursorMaterial = null!;
+    /// <summary>In play mode: where a click sends the selected characters.</summary>
+    private GroundMarker _goalMark = null!;
     private readonly List<AgentView> _agentViews = new();
 
     private Mode _mode = Mode.Play;
@@ -39,8 +41,7 @@ public partial class Main : Node3D
     private ushort _material;
     private int _manualCut = DemoWorld.TopY; // TopY means "show everything"
     private bool _lowWalls = true;
-    private RayHit? _hover;
-    private Vector3 _rayOrigin, _rayDir;
+    private Pointer _pointer = null!;
     private string _status = "";
 
     // Automation: `-- --shot=/path.png [--frames=N] [--goto=x,y,z] [--edit] [--cut=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z] [--look-preset=name]`
@@ -66,6 +67,8 @@ public partial class Main : Node3D
 
         (_cursor, _cursorMaterial) = SceneKit.Cursor();
         AddChild(_cursor);
+        _goalMark = GroundMarker.Create(new Color(0.45f, 1f, 0.65f), new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.5f);
+        AddChild(_goalMark);
 
         SpawnParty();
         _sim.AgentsRestored += ShowParty;
@@ -160,7 +163,7 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         UpdateCut();
-        UpdateHover();
+        UpdatePointer();
         UpdateAir(delta);
         UpdateEntities();
         UpdateTurns();
@@ -183,6 +186,7 @@ public partial class Main : Node3D
             if (button.AltPressed) return; // Alt-drag orbits the camera
             if (button.ButtonIndex != MouseButton.Left && button.ButtonIndex != MouseButton.Right) return;
             bool left = button.ButtonIndex == MouseButton.Left;
+            UpdatePointer(); // for exactly where the click was, not where the mouse was a frame ago
             if (_mode == Mode.Play) PlayClick(left, button.ShiftPressed);
             else if (left) Place();
             else Remove();
@@ -223,7 +227,7 @@ public partial class Main : Node3D
     private void PlayClick(bool left, bool shift)
     {
         if (TurnClick(left)) return;
-        if (left && PickAgent() is { } picked && IsOurs(picked.Agent))
+        if (left && _pointer.Person is { } picked && IsOurs(picked.Agent))
         {
             if (shift) picked.Selected = !picked.Selected;
             else SelectOnly(picked);
@@ -236,7 +240,7 @@ public partial class Main : Node3D
         if (group.Count == 0) return;
 
         // Right-click on snow or sand: the nearest selected character shovels it away.
-        if (!left && _hover is { IsFace: false } hit && IsShovellable(hit.Cell))
+        if (!left && _pointer.Hit is { IsFace: false } hit && IsShovellable(hit.Cell))
         {
             var centre = new Vector3(hit.Cell.X + 0.5f, hit.Cell.Y, hit.Cell.Z + 0.5f);
             bool ordered = SelectedViews.OrderBy(v => v.Position.DistanceSquaredTo(centre))
@@ -245,7 +249,7 @@ public partial class Main : Node3D
             return;
         }
 
-        if (MoveTarget() is not { } goal) return;
+        if (_pointer.Standing() is not { } goal) return;
         int moved = _sim.OrderGroupMove(group, goal);
         _status = moved == group.Count ? "" : moved == 0 ? "No way there" : $"Only {moved} of {group.Count} can get there";
     }
@@ -261,45 +265,12 @@ public partial class Main : Node3D
         return amt > 0 && _world.Materials[mat].Kind == MaterialKind.Granular;
     }
 
-    /// <summary>The standable cell an order at the mouse position would go to.</summary>
-    private Int3? MoveTarget()
-    {
-        if (_hover is not { } hit) return null;
-        // Shallow snow or water is waded into; anything else is stood upon or in front of.
-        var cell = !hit.IsFace && _world.GetSolid(hit.Cell) == MaterialTable.Air ? hit.Cell : hit.OpenCell;
-        return Nav.SnapToStandable(_world, cell);
-    }
-
-    /// <summary>The agent under the mouse, if it is not hidden behind the world.</summary>
-    private AgentView? PickAgent()
-    {
-        double limit = _hover?.Distance + 0.6 ?? double.MaxValue;
-        AgentView? best = null;
-        double bestAlong = double.MaxValue;
-        foreach (var view in _agentViews)
-        {
-            if (!view.Visible) continue;
-            for (float h = 0.25f; h < AgentView.Height; h += 0.3f)
-            {
-                var toPoint = view.Position + new Vector3(0, h, 0) - _rayOrigin;
-                float along = toPoint.Dot(_rayDir);
-                float off = (toPoint - _rayDir * along).Length();
-                if (off < AgentView.Radius + 0.15f && along < limit && along < bestAlong)
-                {
-                    best = view;
-                    bestAlong = along;
-                }
-            }
-        }
-        return best;
-    }
-
     // ---- edit mode ----
 
     private void Place()
     {
         if (PlaceEntity() || PlaceAir()) return;
-        if (_hover is not { } hit) return;
+        if (_pointer.Hit is not { } hit) return;
         var def = _world.Materials[_material];
         var target = hit.OpenCell;
         if (_view.IsHidden(target)) return; // would be invisible
@@ -334,7 +305,7 @@ public partial class Main : Node3D
                 }
                 else
                 {
-                    var (cell, axis) = NearestEdge(target, _rayOrigin + _rayDir * (float)hit.Distance);
+                    var (cell, axis) = NearestEdge(target, _pointer.Point!.Value);
                     _world.SetFace(cell, axis, _material);
                 }
                 break;
@@ -355,7 +326,7 @@ public partial class Main : Node3D
     private void Remove()
     {
         if (RemoveEntity() || RemoveAir()) return;
-        if (_hover is not { } hit) return;
+        if (_pointer.Hit is not { } hit) return;
         if (hit.IsFace)
         {
             _world.SetFace(hit.FaceCell, hit.FaceAxis, MaterialTable.Air);
@@ -422,40 +393,42 @@ public partial class Main : Node3D
         }
     }
 
-    private void UpdateHover()
+    private void UpdatePointer()
     {
-        var mouse = _mouseAt ?? GetViewport().GetMousePosition();
-        _rayOrigin = _camera.ProjectRayOrigin(mouse);
-        _rayDir = _camera.ProjectRayNormal(mouse);
-        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.Cut);
-
-        _cursor.Visible = false;
-        if (_shotPath != null || _hover is not { } hit) return;
-
-        if (_mode == Mode.Play)
+        _cursor.Visible = _goalMark.Visible = false;
+        // For pictures there is no mouse, unless one is given.
+        if (_verbMenu.Visible || _shotPath != null && _mouseAt == null)
         {
-            if (MoveTarget() is not { } goal) return;
-            _cursor.Visible = true;
-            _cursor.Scale = new Vector3(0.9f, 0.06f, 0.9f);
-            _cursor.Position = new Vector3(goal.X + 0.5f, Nav.FeetHeight(_world, goal) + 0.05f, goal.Z + 0.5f);
-            _cursorMaterial.AlbedoColor = new Color(0.4f, 1f, 0.5f, 0.55f);
+            _pointer.Clear();
+            return;
         }
-        else
+        bool play = _mode == Mode.Play;
+        _pointer.Update(_camera, _mouseAt ?? GetViewport().GetMousePosition(), people: play, things: play || _entityTool);
+        _entityView.Highlight = _pointer.Thing?.Id;
+
+        if (play)
         {
-            var cell = hit.IsFace ? hit.FaceCell : hit.Cell;
-            _cursor.Visible = true;
-            _cursor.Scale = Vector3.One * 1.04f;
-            _cursor.Position = new Vector3(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f);
-            if (hit.IsFace)
-            {
-                // Flatten the highlight onto the wall or floor that was hit.
-                const float thin = 0.3f;
-                if (hit.FaceAxis == Axis.X) { _cursor.Scale = new Vector3(thin, 1.04f, 1.04f); _cursor.Position -= new Vector3(0.5f, 0, 0); }
-                else if (hit.FaceAxis == Axis.Z) { _cursor.Scale = new Vector3(1.04f, 1.04f, thin); _cursor.Position -= new Vector3(0, 0, 0.5f); }
-                else { _cursor.Scale = new Vector3(1.04f, thin, 1.04f); _cursor.Position -= new Vector3(0, 0.5f, 0); }
-            }
-            _cursorMaterial.AlbedoColor = new Color(1f, 0.9f, 0.3f, 0.35f);
+            // In turn mode the route shows where the click goes.
+            if (!_pointer.OnGround || _sim.Mode == TimeMode.TurnBased || _pointer.Standing() is not { } goal) return;
+            _goalMark.Visible = true;
+            // On top of the snow they would stand in.
+            _goalMark.Position = new Vector3(goal.X + 0.5f, Nav.FeetHeight(_world, goal) + _world.GetFill(goal).Amt / 255f, goal.Z + 0.5f);
+            return;
         }
+        if (_pointer.Thing != null || _pointer.Hit is not { } hit) return;
+        var cell = hit.IsFace ? hit.FaceCell : hit.Cell;
+        _cursor.Visible = true;
+        _cursor.Scale = Vector3.One * 1.04f;
+        _cursor.Position = new Vector3(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f);
+        if (hit.IsFace)
+        {
+            // Flatten the highlight onto the wall or floor that was hit.
+            const float thin = 0.3f;
+            if (hit.FaceAxis == Axis.X) { _cursor.Scale = new Vector3(thin, 1.04f, 1.04f); _cursor.Position -= new Vector3(0.5f, 0, 0); }
+            else if (hit.FaceAxis == Axis.Z) { _cursor.Scale = new Vector3(1.04f, 1.04f, thin); _cursor.Position -= new Vector3(0, 0, 0.5f); }
+            else { _cursor.Scale = new Vector3(1.04f, thin, 1.04f); _cursor.Position -= new Vector3(0, 0.5f, 0); }
+        }
+        _cursorMaterial.AlbedoColor = new Color(1f, 0.9f, 0.3f, 0.35f);
     }
 
     private void UpdateHud()
@@ -485,14 +458,14 @@ public partial class Main : Node3D
         var def = _world.Materials[_material];
         string brush = def.Kind == MaterialKind.Solid ? _tool.ToString().ToLowerInvariant() : def.Kind == MaterialKind.Gas ? "gas" : "fill";
         string level = _manualCut >= DemoWorld.TopY ? "all" : $"below {_manualCut}";
-        string cell = _hover is { } hit ? $"{hit.Cell.X}, {hit.Cell.Y}, {hit.Cell.Z}" : "–";
+        string cell = _pointer.Hit is { } hit ? $"{hit.Cell.X}, {hit.Cell.Y}, {hit.Cell.Z}" : "–";
         string materials = "";
         for (ushort id = 1; id < _world.Materials.Count && id <= 10; id++)
             materials += id == _material ? $"[{id % 10} {_world.Materials[id].Name}] " : $"{id % 10} {_world.Materials[id].Name}  ";
 
         _hud.Text =
             $"EDIT   {materials}\n" +
-            $"Brush: {(_heatTool ? $"heat source, {_heatTarget} °C" : $"{def.Name} ({brush})")}   Visible levels: {level}   Cell: {cell}{AirHud(_hover?.OpenCell)}   {_status}\n" +
+            $"Brush: {(_heatTool ? $"heat source, {_heatTarget} °C" : $"{def.Name} ({brush})")}   Visible levels: {level}   Cell: {cell}{AirHud(_pointer.Hit?.OpenCell)}   {_status}\n" +
             "Left click place (hold for gas) · Right click remove · 1–9, 0 material · T tool (block, slab, wall, floor) · [ ] cut level · F5 save · F9 load\n" +
             "H heat source tool · , . its temperature · O heat overlay on/off\n" +
             $"{EditEntityHud()}\n" +
