@@ -470,6 +470,8 @@ public sealed partial class Simulation
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
+        bool timeAdvances = !turnBased || acting;
+        RunSystems(StepPhase.BeforeAgents, timeAdvances, turnBased);
         // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
         // may spawn agents. Those join at the end of the list and take this step too.
         for (int i = 0; i < _agents.Count; i++)
@@ -478,7 +480,8 @@ public sealed partial class Simulation
             StepAgent(agent);
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
         }
-        _npcs?.Step(!turnBased || acting);
+        _npcs?.Step(timeAdvances);
+        RunSystems(StepPhase.AfterAgents, timeAdvances, turnBased);
 
         if (turnBased)
         {
@@ -491,6 +494,7 @@ public sealed partial class Simulation
         else if (Tick % MaterialInterval != 0) return;
 
         StepMaterials();
+        RunSystems(StepPhase.AfterWorld, true, turnBased);
     }
 
     /// <summary>One step of weather and of snow, sand and water settling.</summary>
