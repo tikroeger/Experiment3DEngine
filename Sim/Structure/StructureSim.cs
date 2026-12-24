@@ -294,6 +294,7 @@ public sealed partial class StructureSim
         var def = _world.Materials[mat];
         int yield = 0, placed = 0, resets = _resets;
         ushort debris = MaterialTable.Air;
+        var unseated = new List<EntityUnseatedEvent>();
         _world.InOneGo(() => // so that nobody saves the hole without its debris and what it leaves unsupported
         {
             _damage.Remove(piece);
@@ -312,9 +313,9 @@ public sealed partial class StructureSim
             DebrisLost += yield - placed;
             BrokenCount++;
             Touched(piece);
+            SettleEntitiesAfter(piece, unseated);
         });
-        if (_resets != resets) return; // a handler loaded a file
-        SettleEntitiesAfter(piece);
+        if (!Announce(unseated, resets)) return; // a handler loaded a file
         Broken?.Invoke(new BrokenEvent(piece, mat, shape, cause, kind, debris, placed, yield - placed));
     }
 
