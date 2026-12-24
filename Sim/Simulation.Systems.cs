@@ -13,13 +13,20 @@ public enum StepPhase
 
 /// <summary>What a system is told about the tick it runs in.</summary>
 /// <param name="Tick">The tick number, counting every call of <see cref="Simulation.Step"/>.</param>
-/// <param name="TimeAdvances">
-/// Whether simulated time passes in this tick: always in real time, and in turn-based mode only
-/// while somebody acts. A system that counts time must count only these ticks, so that the time
+/// <param name="Elapsed">
+/// How much simulated time, in ticks, has passed since this phase last ran. Before and after the
+/// agents it is 1 in real time and while somebody acts in turn-based mode, 0 while a player
+/// thinks, and <see cref="Simulation.MaterialInterval"/> for each step the world settles between
+/// two rounds. After the world it is always <see cref="Simulation.MaterialInterval"/>.
+/// A system that counts time adds this up and nothing else; then all of them agree, and the time
 /// a player spends thinking makes no difference to the outcome.
 /// </param>
 /// <param name="TurnBased">Whether the simulation is in turn-based mode.</param>
-public readonly record struct StepInfo(long Tick, bool TimeAdvances, bool TurnBased);
+public readonly record struct StepInfo(long Tick, int Elapsed, bool TurnBased)
+{
+    /// <summary>Does simulated time pass at all in this run?</summary>
+    public bool TimeAdvances => Elapsed > 0;
+}
 
 // The order of one tick, which replays depend on:
 //   1. Tick advances.
@@ -29,6 +36,8 @@ public readonly record struct StepInfo(long Tick, bool TimeAdvances, bool TurnBa
 //   5. Systems in AfterAgents.
 //   6. On a world step only (every MaterialInterval ticks of advancing time):
 //      weather, thaw, networks, materials, air; then systems in AfterWorld.
+// Between two rounds of turn-based mode the world settles for RoundSettleSteps world steps in
+// one go. Each of them is 2, 5 and 6 above, without a new tick number, agents or NPCs.
 // Within a phase systems run by ascending order number, and by the order they were added
 // where the numbers are equal. This is the one place for a subsystem or a game to hook into
 // the step; nothing else should add its own call to Step.
@@ -38,6 +47,7 @@ public sealed partial class Simulation
 
     private readonly List<SystemEntry>[] _systems = { new(), new(), new() };
     private readonly List<SystemEntry> _running = new();
+    private bool _runningSystems;
     private long _systemSequence;
 
     /// <summary>
@@ -45,7 +55,9 @@ public sealed partial class Simulation
     /// at the top of this file. Lower <paramref name="order"/> runs first, equal numbers in the
     /// order they were added. Systems are not saved: whoever adds one adds it again after
     /// creating the simulation, before the first step, in the same order. A system added or
-    /// removed while a phase is running takes effect from the next phase.
+    /// removed while a phase is running takes effect from the next phase. A system may not
+    /// call <see cref="Step"/>, and a turn it ends with <see cref="EndTurn"/> ends when the
+    /// phase is over, so systems are never run inside one another.
     /// </summary>
     public void AddSystem(string name, StepPhase phase, int order, Action<StepInfo> run)
     {
@@ -77,15 +89,26 @@ public sealed partial class Simulation
         foreach (var s in _systems[(int)phase]) yield return s.Name;
     }
 
-    private void RunSystems(StepPhase phase, bool timeAdvances, bool turnBased)
+    private void RunSystems(StepPhase phase, int elapsed)
     {
         var list = _systems[(int)phase];
         if (list.Count == 0) return;
-        var info = new StepInfo(Tick, timeAdvances, turnBased);
+        var info = new StepInfo(Tick, elapsed, Mode == TimeMode.TurnBased);
         // A copy, so that a system may add or remove systems; it then holds from the next phase.
-        _running.Clear();
         _running.AddRange(list);
-        for (int i = 0; i < _running.Count; i++) _running[i].Run(info);
-        _running.Clear();
+        _runningSystems = true;
+        int endTurns = 0;
+        try
+        {
+            for (int i = 0; i < _running.Count; i++) _running[i].Run(info);
+        }
+        finally
+        {
+            _runningSystems = false;
+            _running.Clear();
+            if (!_dispatching) (endTurns, _queuedEndTurns) = (_queuedEndTurns, 0);
+        }
+        // Turns that systems ended. (Inside an event of turn-based mode its own queue is worked off there.)
+        for (; endTurns > 0; endTurns--) EndTurn();
     }
 }

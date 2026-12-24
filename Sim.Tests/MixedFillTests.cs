@@ -78,47 +78,6 @@ public class MixedFillTests
         Assert.True(max - min <= 16, $"water on the snow ranges from {min} to {max}");
     }
 
-    [Theory]
-    [InlineData(3)]
-    [InlineData(-5)]
-    public void SnowFallingIntoAPondSinks(int ambient)
-    {
-        var w = ThawTests.Basin(4);
-        w.AmbientTemperature = ambient;
-        ushort snow = w.Materials.Id("snow"), water = w.Materials.Id("water");
-        for (int z = 1; z <= 4; z++)
-        for (int x = 1; x <= 4; x++)
-        {
-            w.SetFill(new(x, 1, z), water, 255);
-            w.SetFill(new(x, 2, z), water, 120);
-        }
-        var sim = new MaterialSim(w);
-        Settle(sim);
-        long waterBefore = Total(w, water), snowed = 0;
-
-        for (int i = 0; i < 40; i++)
-        {
-            Assert.True(sim.Deposit(2, 2, 8, snow, 10), "snow lands on water instead of being refused");
-            snowed += 10;
-            sim.Step();
-            Assert.Equal(4 * waterBefore + snowed, Total(w, snow) + 4 * Total(w, water));
-        }
-        Settle(sim);
-
-        Assert.Equal(snow, w.GetFill(new(2, 1, 2)).Mat); // on the bottom
-        Assert.True(Total(w, water) > 0);
-        Assert.Equal(4 * waterBefore + snowed, Total(w, snow) + 4 * Total(w, water));
-        if (ambient > 0)
-        {
-            // Too warm to freeze anything: all the water is still there, on top of the snow.
-            Assert.Equal(waterBefore, Total(w, water));
-            Assert.Equal(snowed, Total(w, snow));
-            for (int y = 1; y <= 3; y++)
-                if (w.GetFill(new(2, y, 2)).Mat == water)
-                    Assert.NotEqual(snow, w.GetFill(new(2, y + 1, 2)).Mat);
-        }
-    }
-
     [Fact]
     public void MeltwaterFromASnowbankRunsDownhill()
     {

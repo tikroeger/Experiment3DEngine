@@ -118,7 +118,7 @@ public class EntitySafeLoadTests
     }
 
     [Fact]
-    public void AFileFromASimulationWithoutAgentsLeavesTheAgentsOfTheGameAlone()
+    public void AFileFromASimulationWithoutAgentsLeavesNone()
     {
         // A level saved without characters, teams or turns: its agent block is one byte saying so.
         var level = NewSim(Walled());
@@ -127,17 +127,51 @@ public class EntitySafeLoadTests
         Assert.Equal(new byte[] { 0 }, Block(level.World, "simulation.agents"));
 
         var sim = Game();
-        var agents = sim.Agents.ToArray();
-        var cells = agents.Select(a => a.Cell).ToArray();
-        WorldSerializer.LoadInto(sim.World, new MemoryStream(Saved(level.World)));
-        Assert.Equal(agents, sim.Agents);
-        Assert.Equal(cells, sim.Agents.Select(a => a.Cell));
-        Assert.Equal(TimeMode.TurnBased, sim.Mode);
+        int restored = 0;
+        var modes = new List<TimeMode>();
+        sim.AgentsRestored += () => restored++;
+        sim.ModeChanged += modes.Add;
+        byte[] file = Saved(level.World);
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(file));
+        Assert.Empty(sim.Agents);
+        Assert.Empty(sim.TurnOrder);
+        Assert.Null(sim.ActiveAgent);
+        Assert.Equal(TimeMode.RealTime, sim.Mode);
+        Assert.Equal(1, sim.Factions.Count);
+        Assert.Equal(1, restored);
+        Assert.Equal(new[] { TimeMode.RealTime }, modes);
+        Assert.Equal(file, Saved(sim.World)); // the saved state came back whole
         Assert.Equal(1, sim.World.Entities.Count); // the entities are the file's: its door and nothing else
 
         // The first byte is 0 or 1 and nothing follows a 0.
         AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, new byte[] { 2 }));
         AssertRefusedAndNothingChanged(FileWith("simulation.agents", 1, new byte[] { 0, 0 }));
+    }
+
+    [Fact]
+    public void AFileWithoutAnAgentBlockLeavesNoAgentsAndNoBrains()
+    {
+        var level = NewSim(Walled());
+        byte[] file = OldFormats.Write(level.World, 5,
+            level.World.CollectState().Where(b => b.Key != "simulation.agents").ToArray());
+        var sim = Game();
+        sim.EnableNpcs(1);
+        sim.Npcs!.Add(sim.Agents[1], new NpcArchetype { Name = "guard", Behaviours = [new Idle()] });
+        Run(sim, 10); // so that the director follows everybody's footsteps
+        int restored = 0;
+        sim.AgentsRestored += () => restored++;
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(file));
+        Assert.Empty(sim.Agents);
+        Assert.Empty(sim.Npcs.Brains);
+        Assert.Equal(TimeMode.RealTime, sim.Mode);
+        Assert.Equal(1, sim.Factions.Count);
+        Assert.Equal(1, restored);
+        Run(sim, 30);
+        var party = sim.Spawn("new", new(3, 1, 3)); // a party is spawned again after loading
+        Assert.Equal(0, party.Id);
+        Assert.True(sim.OrderMove(party, new(6, 1, 3)));
+        Run(sim, 120);
+        Assert.Equal(new Int3(6, 1, 3), party.Cell);
     }
 
     [Theory]

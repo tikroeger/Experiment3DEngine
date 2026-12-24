@@ -10,7 +10,9 @@ namespace Sim;
 //
 // Loading keeps the Agent objects a game already holds: agents are matched by id (their
 // position in the list) and take on everything in the file, the name included; missing ones
-// are created and surplus ones dropped. Per-game settings of the simulation itself (weather
+// are created and surplus ones dropped. A file that holds no agents (one from before they
+// were saved, or one written by a simulation without any) leaves none: a file says completely
+// what state the world is in. Per-game settings of the simulation itself (weather
 // area, action point prices) are not saved.
 //
 // Loading is in two phases (World.AttachState): ReadAgents reads and checks the whole
@@ -26,7 +28,10 @@ public sealed partial class Simulation
     internal const string AgentStateKey = "simulation.agents";
     private const int AgentStateVersion = 1;
 
-    /// <summary>Raised after agents and turn state were replaced by loading a save.</summary>
+    /// <summary>
+    /// Raised after agents and turn state were replaced by loading a save, also when the save
+    /// holds no agents and <see cref="Agents"/> is now empty.
+    /// </summary>
     public event Action? AgentsRestored;
 
     /// <summary>Is there anything for the agent block to hold: an agent, a team relation, a turn?</summary>
@@ -35,9 +40,8 @@ public sealed partial class Simulation
 
     private void SaveAgents(BinaryWriter w)
     {
-        // Nothing to hold: the block says so in its first byte and ends there, and such a block
-        // leaves the agents of the game it is loaded into alone, as a file from before agents
-        // were saved does. (A level made without characters can be loaded under a running party.)
+        // Nothing to hold: the block says so in its first byte and ends there. Loading it
+        // clears the agents, teams and turns, as loading a file without the block does.
         w.Write(AgentStateUsed);
         if (!AgentStateUsed) return;
         w.Write((byte)Mode);
@@ -149,13 +153,32 @@ public sealed partial class Simulation
         return n;
     }
 
+    /// <summary>No agents, no teams but the player's, real time: how a simulation starts out.</summary>
+    private void ClearAgents()
+    {
+        var before = Mode;
+        var gone = _agents.ToArray();
+        Mode = TimeMode.RealTime;
+        Round = 0;
+        _turnIndex = 0;
+        _order.Clear();
+        _session++;
+        _queuedEndTurns = 0;
+        _agents.Clear();
+        Factions.Restore(new Ai.Factions().Capture());
+        foreach (var agent in gone) _npcs?.Remove(agent);
+
+        if (Mode != before) ModeChanged?.Invoke(Mode);
+        AgentsRestored?.Invoke();
+    }
+
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged agent block: {what}");
 
     private Action ReadAgents(BinaryReader r, int version)
     {
         byte used = r.ReadByte();
         if (used > 1) throw Damaged("first byte");
-        if (used == 0) return () => { }; // written by a simulation with nothing to save, see SaveAgents
+        if (used == 0) return ClearAgents; // written by a simulation with nothing to save, see SaveAgents
         byte mode = r.ReadByte();
         if (mode > (byte)TimeMode.TurnBased) throw Damaged("time mode");
         int round = r.ReadInt32();
