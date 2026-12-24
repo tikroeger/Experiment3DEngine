@@ -14,9 +14,9 @@ public class MoverSaveTests(ITestOutputHelper output)
     /// Everything at once: a lift with people on their way with it, a bus in the snow, a stage going round
     /// with a chest and somebody, a trapdoor, a block that pushes in a corridor.
     /// </summary>
-    internal static Simulation Busy(Action<Simulation>? listen = null)
+    internal static Simulation Busy(Action<Simulation>? listen = null, World? on = null)
     {
-        var w = Floor(40);
+        var w = on ?? Floor(40);
         ushort stone = w.Materials.Id("stone"), wood = w.Materials.Id("wood"), snow = w.Materials.Id("snow");
         w.SetSolidBox(new(8, 5, 0), new(20, 5, 14), stone);
         w.SetSolidBox(new(12, 5, 2), new(13, 5, 3), MaterialTable.Air);
@@ -491,6 +491,73 @@ public class MoverSaveTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A cold world with a pond at (28..35, 8..14), two cells deep, and a guard who goes up and down with the lift.</summary>
+    private static Simulation BusyWithFireAndIce(Action<Simulation>? listen)
+    {
+        var w = FloorOfFireAndIce(40);
+        ushort water = w.Materials.Id("water");
+        w.AmbientTemperature = -30;
+        w.SetSolidBox(new(27, -2, 7), new(36, -1, 15), w.Materials.Id("stone"));
+        for (int x = 28; x <= 35; x++)
+        for (int z = 8; z <= 14; z++)
+        for (int y = 0; y >= -1; y--)
+        {
+            w.SetSolid(new(x, y, z), MaterialTable.Air);
+            w.SetFill(new(x, y, z), water, y == 0 ? (byte)200 : (byte)255);
+        }
+        var sim = Busy(listen, w);
+        w.Entities.Spawn("crate", new Int3(30, 1, 6));
+        SetUp(sim);
+        var guard = sim.Spawn("guard", new(3, 1, 8));
+        guard.Team = 1; // team 0 is the player's: nobody thinks for them
+        sim.Npcs!.Add(guard, Guard);
+        return sim;
+    }
+
+    private static readonly Sim.Ai.NpcArchetype Guard = new()
+    {
+        Name = "guard",
+        Behaviours = [new Sim.Ai.Patrol { Waypoints = new Sim.Ai.Waypoint[] { new(new(3, 1, 8)), new(new(12, 6, 8)), new(new(31, 1, 11)) } }],
+    };
+
+    /// <summary>What a game does itself after a load: these are not in the file.</summary>
+    private static void SetUp(Simulation sim)
+    {
+        sim.Materials.Bounds = (0, 0, 39, 39);
+        sim.EnableNpcs(3).Register(Guard);
+    }
+
+    /// <summary>What a game may do with fire and ice, on movers, on what they carry and around them.</summary>
+    private static void Kindle(Simulation sim, Random r)
+    {
+        var w = sim.World;
+        var m = sim.Movers.Find(Names[r.Next(Names.Length)]);
+        var pond = new Int3(r.Next(28, 36), 0, r.Next(8, 15));
+        switch (r.Next(10))
+        {
+            case 0: case 1: case 2:
+                if (m == null) break;
+                var at = m.Origin + (m.Deck.Count > 0 ? m.Deck[r.Next(m.Deck.Count)] : Int3.Zero);
+                sim.Fire.Ignite(r.Next(3) switch { 0 => FireTarget.Block(at), 1 => FireTarget.Block(at + Int3.Down), _ => FireTarget.Face(at, (Axis)r.Next(3)) });
+                break;
+            case 3: // fuel on a deck, or somewhere
+                var c = m != null && m.InGrid && m.Deck.Count > 0 ? m.Origin + m.Deck[r.Next(m.Deck.Count)] : new Int3(r.Next(1, 36), 1, r.Next(1, 34));
+                if (w.IsFullSolid(c) || w.GetFill(c).Amt > 0) break;
+                w.SetFill(c, w.Materials.Id(r.Next(2) == 0 ? "coal" : "oil"), (byte)r.Next(20, 120));
+                sim.Fire.Ignite(FireTarget.Fill(c));
+                break;
+            case 4: // water, which freezes on the deck, or fill that goes down on the ice
+                var d = m != null && m.InGrid && m.Deck.Count > 0 ? m.Origin + m.Deck[r.Next(m.Deck.Count)] : pond + Int3.Up;
+                if (!w.IsFullSolid(d) && w.GetFill(d).Amt == 0) w.SetFill(d, w.Materials.Id(r.Next(3) == 0 ? "snow" : "water"), (byte)r.Next(10, 200));
+                break;
+            case 5: sim.Ice.Break(pond); break;
+            case 6: if (sim.Ice.LidIn(pond) > 10 && Free(sim, pond + Int3.Up)) w.Entities.Spawn("crate", pond + Int3.Up); break;
+            case 7: if (Free(sim, pond + Int3.Up)) sim.Teleport(sim.Agents[r.Next(sim.Agents.Count)], pond + Int3.Up); break;
+            case 8: w.AmbientTemperature = r.Next(3) == 0 ? 25 : -30; break;
+            default: w.SetTemperature(m?.Origin ?? pond, r.Next(2) == 0 ? 300 : -40); break;
+        }
+    }
+
     private static bool Free(Simulation sim, Int3 c)
     {
         var w = sim.World;
@@ -538,7 +605,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             switch (r.Next(20))
             {
                 case < 4: Act(sim, r); break;
-                case 4: Assert.Equal(Save(sim), Save(Load(Save(sim)))); break;
+                case 4: Assert.Equal(Save(sim), Save(Load(Save(sim), Empty(sim)))); break;
                 case 5: WorldSerializer.LoadInto(sim.World, new MemoryStream(Save(sim))); break;
                 case 6: throw new NotSupportedException("handler");
             }
@@ -548,7 +615,16 @@ public class MoverSaveTests(ITestOutputHelper output)
         sim.Falls.Landed += f => Maybe(2);
         sim.Falls.Struck += (f, a) => Maybe(3);
         sim.Movers.TripFailed += (_, _, _) => Maybe(4);
+        if (!sim.World.Materials.CanFreeze) return;
+        sim.Fire.Ignited += _ => Maybe(5);
+        sim.Fire.BurntOut += _ => Maybe(6);
+        sim.Fire.Extinguished += (_, _) => Maybe(7);
+        sim.Ice.Cracking += (_, _) => Maybe(8);
+        sim.Ice.Broke += (_, _) => Maybe(9);
+        sim.World.Entities.Moved += e => { if (e.Id % 4 == 0) Maybe(10); };
     }
+
+    private static Func<World> Empty(Simulation sim) => sim.World.Materials.CanFreeze ? () => FloorOfFireAndIce() : () => Floor(1);
 
     private static int HashCode(int a, long b, int c) => unchecked((int)((a * 73856093L) ^ (b * 19349663L) ^ (c * 83492791L)));
 
@@ -561,7 +637,11 @@ public class MoverSaveTests(ITestOutputHelper output)
     [InlineData(6, true, true)]
     [InlineData(7, true, false, true)]
     [InlineData(8, false, true, true)]
-    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere, bool blasts = false, bool turns = false) => RandomPlay(seed, interfere, 600, blasts, turns);
+    [InlineData(9, false, false, false, true)]
+    [InlineData(10, true, false, false, true)]
+    [InlineData(11, true, true, false, true)]
+    [InlineData(12, true, false, true, true)]
+    public void RandomPlayHoldsTogetherAndReplays(int seed, bool interfere, bool blasts = false, bool turns = false, bool elements = false) => RandomPlay(seed, interfere, 600, blasts, turns, elements);
 
     /// <summary>Blocks of version 1 held news about entities as well, which the world tells now.</summary>
     [Fact]
@@ -592,13 +672,13 @@ public class MoverSaveTests(ITestOutputHelper output)
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.For(ends[0], ends[1] + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
         {
-            try { RandomPlay(seed, seed % 3 != 0, 900, blasts: seed % 4 == 1, turns: seed % 5 == 2); }
+            try { RandomPlay(seed, seed % 3 != 0, 900, blasts: seed % 4 == 1, turns: seed % 5 == 2, elements: seed % 2 == 1); }
             catch (Exception ex) { failures.Add($"seed {seed}: {ex}"); }
         });
         Assert.True(failures.IsEmpty, $"{failures.Count} failed\n" + string.Join("\n\n", failures.OrderBy(f => f).Take(6)));
     }
 
-    private void RandomPlay(int seed, bool interfere, int end, bool blasts = false, bool turns = false)
+    private void RandomPlay(int seed, bool interfere, int end, bool blasts = false, bool turns = false, bool elements = false)
     {
         void Turn(Simulation s)
         {
@@ -606,6 +686,7 @@ public class MoverSaveTests(ITestOutputHelper output)
             try
             {
                 if (r.Next(5) == 0) Act(s, r);
+                if (elements && r.Next(6) == 0) Kindle(s, r);
                 if (blasts && r.Next(40) == 0) s.Structure.QueueExplosion(new(r.Next(1, 30), r.Next(1, 7), r.Next(1, 34)), 3, 150);
                 if (turns && r.Next(60) == 0) { if (s.Mode == TimeMode.RealTime) s.EnterTurnMode(); else s.LeaveTurnMode(); }
                 if (turns && s.Mode == TimeMode.TurnBased && r.Next(9) == 0) s.EndTurn();
@@ -613,7 +694,9 @@ public class MoverSaveTests(ITestOutputHelper output)
             }
             catch (NotSupportedException) { }
         }
-        var sim = Busy(interfere ? s => Interfere(s, seed) : null);
+        Action<Simulation>? listen = interfere ? s => Interfere(s, seed) : null;
+        var sim = elements ? BusyWithFireAndIce(listen) : Busy(listen);
+        var empty = Empty(sim);
         if (blasts) sim.Structure.Enabled = true;
         var saves = new List<(long, byte[])>();
         var seen = new SortedDictionary<string, int>();
@@ -621,26 +704,51 @@ public class MoverSaveTests(ITestOutputHelper output)
         sim.Movers.Happened += e => Count(e.Kind == MoverEventKind.Blocked ? "Blocked by " + e.Block!.Value.Kind : e.Kind.ToString());
         sim.Falls.Landed += f => Count(f.Agent != null ? "agent landed" : "entity landed");
         sim.Falls.Struck += (_, _) => Count("struck");
+        sim.Fire.Ignited += _ => Count("lit");
+        sim.Fire.BurntOut += _ => Count("burnt out");
+        sim.Ice.Broke += (_, _) => Count("ice broke");
         while (sim.Tick < end)
         {
             foreach (var a in sim.Agents) if (sim.Movers.TripOf(a) is { } t) Count("trip " + t.Stage);
             if (sim.Tick % 60 == seed % 60) saves.Add((sim.Tick, Save(sim)));
-            else if (sim.Tick % 7 == 0) Load(Save(sim));
+            else if (sim.Tick % 7 == 0) Load(Save(sim), empty);
             int fill = TotalFill(sim);
             Turn(sim);
-            if (!blasts) Assert.Equal(fill, TotalFill(sim)); // rubble is new, and blocks fall into holes with what lay on them
+            if (!blasts && !elements) Assert.Equal(fill, TotalFill(sim)); // rubble is new, and blocks fall into holes with what lay on them
             AssertNobodyInside(sim);
         }
         output.WriteLine($"seed {seed}: " + string.Join(", ", seen.Select(k => $"{k.Key} {k.Value}")) + $"; {sim.Movers.Count} movers left");
         byte[] expected = Save(sim);
         foreach (var (tick, file) in saves)
         {
-            var again = new Simulation(Floor(1));
+            var again = new Simulation(empty());
+            if (elements) SetUp(again);
             WorldSerializer.LoadInto(again.World, new MemoryStream(file));
             if (interfere) Interfere(again, seed);
             Assert.True(file.AsSpan().SequenceEqual(Save(again)), $"seed {seed}: the save of tick {tick} is not what was loaded");
             while (again.Tick < end) Turn(again);
-            Assert.True(expected.AsSpan().SequenceEqual(Save(again)), $"seed {seed}: the save of tick {tick} went another way");
+            if (!expected.AsSpan().SequenceEqual(Save(again))) Assert.Fail($"seed {seed}: the save of tick {tick} went another way, {Parting(file)}");
+        }
+
+        // Where the two part: both once more, side by side.
+        string Parting(byte[] file)
+        {
+            var one = elements ? BusyWithFireAndIce(listen) : Busy(listen);
+            if (blasts) one.Structure.Enabled = true;
+            var two = new Simulation(empty());
+            if (elements) SetUp(two);
+            WorldSerializer.LoadInto(two.World, new MemoryStream(file));
+            if (interfere) Interfere(two, seed);
+            while (one.Tick < two.Tick) Turn(one);
+            for (; one.Tick < end; Turn(one), Turn(two))
+            {
+                if (one.Tick == two.Tick && Save(one).AsSpan().SequenceEqual(Save(two))) continue;
+                var (a, b) = (one.World.CollectState(), two.World.CollectState());
+                var blocks = a.Concat(b).Select(k => k.Key).Distinct().Where(k =>
+                    !a.Where(x => x.Key == k).SelectMany(x => x.Bytes).SequenceEqual(b.Where(x => x.Key == k).SelectMany(x => x.Bytes)));
+                return $"first seen before tick {one.Tick}/{two.Tick}, in {string.Join(", ", blocks)}; cells: {LevelSupport.FirstDifference(one.World, two.World) ?? "same"}";
+            }
+            return "but not when nothing else is saved on the way";
         }
     }
 }

@@ -12,8 +12,12 @@ namespace Sim;
 /// </summary>
 internal sealed class MoverClaims
 {
+    // Two cabins side by side have the wall between them in common, so a place may be held more than
+    // once, and is free only when nobody holds it any more. The cells go by the lowest id, which
+    // like all of this depends on where the movers are and not on who came first.
     private readonly Dictionary<Int3, int> _cells = new();
-    private readonly Dictionary<Int3, int> _opaque = new();
+    private readonly List<(Int3 Cell, int Mover)> _alsoIn = new();
+    private readonly Dictionary<Int3, int> _opaque = new(); // how many hold it
     private readonly Dictionary<FaceRef, int> _faces = new();
 
     public bool Empty => _cells.Count == 0 && _opaque.Count == 0 && _faces.Count == 0;
@@ -25,16 +29,37 @@ internal sealed class MoverClaims
 
     public void Take(Mover m)
     {
-        foreach (var c in m.ClaimedCells) _cells.TryAdd(c, m.Id);
-        foreach (var c in m.ClaimedOpaque) _opaque.TryAdd(c, m.Id);
-        foreach (var f in m.ClaimedFaces) _faces.TryAdd(f, m.Id);
+        foreach (var c in m.ClaimedCells)
+        {
+            if (_cells.TryAdd(c, m.Id)) continue;
+            int other = _cells[c];
+            _cells[c] = Math.Min(other, m.Id);
+            _alsoIn.Add((c, Math.Max(other, m.Id)));
+        }
+        foreach (var c in m.ClaimedOpaque) _opaque[c] = _opaque.GetValueOrDefault(c) + 1;
+        foreach (var f in m.ClaimedFaces) _faces[f] = _faces.GetValueOrDefault(f) + 1;
     }
 
+    /// <summary>Undoes <see cref="Take"/>, with the lists as they were then.</summary>
     public void Release(Mover m)
     {
-        foreach (var c in m.ClaimedCells) if (_cells.TryGetValue(c, out int id) && id == m.Id) _cells.Remove(c);
-        foreach (var c in m.ClaimedOpaque) if (_opaque.TryGetValue(c, out int id) && id == m.Id) _opaque.Remove(c);
-        foreach (var f in m.ClaimedFaces) if (_faces.TryGetValue(f, out int id) && id == m.Id) _faces.Remove(f);
+        foreach (var c in m.ClaimedCells)
+        {
+            if (_alsoIn.Remove((c, m.Id)) || !_cells.Remove(c)) continue;
+            int next = int.MaxValue;
+            foreach (var (cell, id) in _alsoIn) if (cell == c) next = Math.Min(next, id);
+            if (next == int.MaxValue) continue;
+            _alsoIn.Remove((c, next));
+            _cells[c] = next;
+        }
+        foreach (var c in m.ClaimedOpaque) Less(_opaque, c);
+        foreach (var f in m.ClaimedFaces) Less(_faces, f);
+
+        static void Less<T>(Dictionary<T, int> held, T key) where T : notnull
+        {
+            if (held.GetValueOrDefault(key) is var n && n > 1) held[key] = n - 1;
+            else held.Remove(key);
+        }
     }
 }
 

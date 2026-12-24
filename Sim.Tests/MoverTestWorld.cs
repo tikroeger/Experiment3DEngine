@@ -6,12 +6,17 @@ namespace Sim.Tests;
 internal static class MoverTestWorld
 {
     /// <summary>A stone floor at y = 0 to walk on at y = 1, with the entity types of <see cref="EntityTestWorld"/> and a crate.</summary>
-    public static World Floor(int size = 24)
+    public static World Floor(int size = 24) => Floor(size, MaterialTable.CreateDefault());
+
+    /// <summary>The same with materials that burn and freeze.</summary>
+    public static World FloorOfFireAndIce(int size = 1) => Floor(size, MaterialTables.Freezing(MaterialTables.CreateFlammable()));
+
+    private static World Floor(int size, MaterialTable materials)
     {
         var defs = EntityTestWorld.Defs();
         defs.Add(new EntityDef("crate") { BlocksMovement = true });
         defs.Add(new EntityDef("lever") { FaceMounted = true, Verbs = new VerbDef[] { new(MoverSim.CallVerb, 0.2, 1) } });
-        var w = new World(MaterialTable.CreateDefault(), defs);
+        var w = new World(materials, defs);
         w.SetSolidBox(new(0, 0, 0), new(size - 1, 0, size - 1), w.Materials.Id("stone"));
         return w;
     }
