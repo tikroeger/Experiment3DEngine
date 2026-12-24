@@ -53,7 +53,12 @@ public sealed partial class Scenario
     /// </summary>
     public IReadOnlyList<string> LoadMismatches => _mismatches;
 
-    /// <summary>Raised when a save has been put in place, for a UI to read everything anew. No change events are raised for a load.</summary>
+    /// <summary>
+    /// Raised when a load has replaced the scenario's state, for a UI to read everything
+    /// anew and a game to tag its agents again: at once when the file holds scenario state,
+    /// otherwise (the state went back to its start) with the next step or event. No change
+    /// events are raised for a load.
+    /// </summary>
     public event Action? Loaded;
 
     private void AttachSave() => Sim.World.AttachState(StateKey, StateVersion, Write, Prepare);
@@ -239,8 +244,46 @@ public sealed partial class Scenario
 
     // ---- putting it in place: cannot fail ----
 
+    /// <summary>
+    /// A file is being loaded (World.Reloaded, before any block is put in place): all
+    /// run-time state goes back to its start. The file's scenario block, if it has one, then
+    /// replaces that; a file without one (from before there was a scenario, or from a level
+    /// without rules) leaves the scenario as freshly set up, whatever was played before.
+    /// Tags are run-time state without a declared start: they are cleared, and a game that
+    /// tags its agents when it sets up does so again on <see cref="Loaded"/>.
+    /// </summary>
+    private void ResetRun()
+    {
+        Epoch++;
+        _mismatches.Clear();
+        _queue.Clear();
+        _pending = null;
+        _loadPending = _stagePending = false;
+        Clock.Reset();
+        Outcome = ScenarioOutcome.None;
+        OutcomeReason = "";
+        Overflows = 0;
+        State.Reset();
+        Timers.Reset();
+        Triggers.Reset();
+        Objectives.Reset();
+        Zones.Reset();
+        Probes.Reset();
+        _reloaded = true;
+    }
+
+    private bool _reloaded;
+
+    private void TellReloaded()
+    {
+        _reloaded = false;
+        Loaded?.Invoke();
+    }
+
     private void Commit(Saved s)
     {
+        Epoch++;
+        _reloaded = false;
         _mismatches.Clear();
         _queue.Clear();
         // The clock is state: where it stands, its rate and the length of its day are the save's.

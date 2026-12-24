@@ -56,14 +56,28 @@ public sealed class ZoneWatch
 
     private void Enter(Zone zone, Agent agent)
     {
-        Entered?.Invoke(zone, agent);
-        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionEnter, zone.Name, agent.Id));
+        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionEnter, zone.Name, agent.Id), zone);
     }
 
     private void Leave(Zone zone, Agent agent)
     {
-        Left?.Invoke(zone, agent);
-        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionLeave, zone.Name, agent.Id));
+        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionLeave, zone.Name, agent.Id), zone);
+    }
+
+    internal void Tell(in ScenarioEvent e, Zone zone)
+    {
+        // The agent may be gone by the time its event is handled.
+        if (_s.AgentById(e.Agent) is not { } agent) return;
+        if (e.Kind == ScenarioEventKind.RegionEnter) Entered?.Invoke(zone, agent);
+        else Left?.Invoke(zone, agent);
+    }
+
+    /// <summary>Forgets every agent and zone it has seen, as before the first step.</summary>
+    internal void Reset()
+    {
+        Array.Clear(_known);
+        _seen = [];
+        _seenInSave = null;
     }
 
     internal void Track()
@@ -336,6 +350,12 @@ public sealed class ProbeSet
             if (p.Zone == zone) p.Rebuild = true;
     }
 
+    /// <summary>Every probe as before its first report.</summary>
+    internal void Reset()
+    {
+        foreach (var p in _probes) { p.Rebuild = true; p.Reported = -1; }
+    }
+
     internal void RebuildAll()
     {
         foreach (var p in _probes) p.Rebuild = true;
@@ -346,13 +366,17 @@ public sealed class ProbeSet
     {
         if (p.Rebuild)
         {
-            p.Rebuild = false;
+            // Rebuild stays set until the count is whole: a cell test that throws leaves nothing half counted.
             p.Ok.Clear();
             p.Dirty.Clear();
             p.LeftNow = 0;
             p.Bounds = default;
             p.MaterialId = p.Material != null && _world.Materials.TryId(p.Material, out ushort id) ? id : null;
-            if (!_world.Zones.TryGet(p.Zone, out var zone) || !_tests.TryGetValue(p.Test, out var test)) return;
+            if (!_world.Zones.TryGet(p.Zone, out var zone) || !_tests.TryGetValue(p.Test, out var test))
+            {
+                p.Rebuild = false;
+                return;
+            }
             p.Bounds = zone.Bounds;
             foreach (var box in zone.Boxes)
             for (int y = box.Min.Y; y <= box.Max.Y; y++)
@@ -365,6 +389,7 @@ public sealed class ProbeSet
                 p.Ok[cell] = ok;
                 if (!ok) p.LeftNow++;
             }
+            p.Rebuild = false;
             return;
         }
         if (p.Dirty.Count == 0) return;

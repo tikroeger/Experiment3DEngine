@@ -71,15 +71,32 @@ public sealed class ScenarioClock
     public void SetRate(int clockSeconds, int simulatedSeconds = 1)
     {
         if (clockSeconds < 0 || simulatedSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(clockSeconds));
-        RateNum = clockSeconds;
-        RateDen = simulatedSeconds;
+        RateNum = _setRateNum = clockSeconds;
+        RateDen = _setRateDen = simulatedSeconds;
         Frac = 0;
+    }
+
+    // What the game set, to go back to when a file without scenario state is loaded.
+    private int _setRateNum = 1, _setRateDen = 1;
+    private long _setDaySeconds = 86400;
+
+    /// <summary>Back to the start: no time has passed, the calendar shows what <see cref="SetTime"/> set, at the rate and day length the game set.</summary>
+    internal void Reset()
+    {
+        Ticks = 0;
+        Frac = 0;
+        RateNum = _setRateNum;
+        RateDen = _setRateDen;
+        DaySeconds = _setDaySeconds;
+        ClockTicks = StartClockTicks;
+        Paused = false;
+        Recalculate();
     }
 
     public void SetDayLength(long clockSeconds)
     {
         if (clockSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(clockSeconds));
-        DaySeconds = clockSeconds;
+        DaySeconds = _setDaySeconds = clockSeconds;
         Recalculate();
     }
 
@@ -350,7 +367,7 @@ public sealed class TimerSet
     /// <summary>Occurrences of clock timers passed over by <see cref="ScenarioClock.JumpTo"/> or missed because a repeat was shorter than a step.</summary>
     public long Skipped { get; internal set; }
 
-    /// <summary>Raised when a timer fires, before the triggers that listen for it run.</summary>
+    /// <summary>Raised when a timer has fired, before the triggers that listen for it run. The timer is already set for its next time (or stopped) and may be started again.</summary>
     public event Action<ScenarioTimer>? Fired;
 
     /// <summary>
@@ -473,7 +490,8 @@ public sealed class TimerSet
     internal void FireDue()
     {
         if (_s.Clock.Ticks < NextSim && _s.Clock.ClockTicks < NextClock) return;
-        // By index: a handler of Fired may add a timer.
+        // Nobody is told from inside this loop (Fired is raised from the queue), so a timer that is
+        // started again by whoever hears of it waits for the next look.
         for (int i = 0; i < _timers.Count; i++)
         {
             var t = _timers[i];
@@ -482,9 +500,29 @@ public sealed class TimerSet
             if (now < t.Due) continue;
             t.Fired++;
             Reschedule(t, now);
-            Fired?.Invoke(t);
-            _s.Post(new ScenarioEvent(ScenarioEventKind.Timer, t.Name, Value: t.Fired));
+            _s.Post(new ScenarioEvent(ScenarioEventKind.Timer, t.Name, Value: t.Fired), t);
         }
+        Recalculate();
+    }
+
+    internal void Tell(ScenarioTimer timer) => Fired?.Invoke(timer);
+
+    /// <summary>Every timer as it was defined: those that start by themselves started at the present time, the others stopped; none has fired.</summary>
+    internal void Reset()
+    {
+        for (int i = _timers.Count - 1; i >= 0; i--)
+        {
+            if (!_timers[i].FromSave) continue;
+            _byName.Remove(_timers[i].Name);
+            _timers.RemoveAt(i);
+        }
+        foreach (var t in _timers)
+        {
+            t.Running = t.Paused = false;
+            t.Fired = t.Due = t.CycleStart = t.LeftWhenPaused = 0;
+            if (t.AutoStart) Start(t);
+        }
+        Skipped = 0;
         Recalculate();
     }
 

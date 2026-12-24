@@ -81,12 +81,15 @@ public sealed partial class Scenario
         foreach (var e in Sim.World.Entities.All)
             if (HandleOf(e) == handle) _entityScratch.Add(e);
         int count = _entityScratch.Count - start;
-        for (int i = start; i < start + count; i++)
+        try
         {
-            var e = _entityScratch[i];
-            if (e.Alive) e.Set(key, toggle ? !e.Get(key).AsBool : value);
+            for (int i = start; i < start + count; i++)
+            {
+                var e = _entityScratch[i];
+                if (e.Alive) e.Set(key, toggle ? !e.Get(key).AsBool : value);
+            }
         }
-        _entityScratch.RemoveRange(start, count);
+        finally { _entityScratch.RemoveRange(start, Math.Min(count, _entityScratch.Count - start)); }
         return count;
     }
 }

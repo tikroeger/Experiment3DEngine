@@ -34,6 +34,8 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     public static TriggerSource Day => new(ScenarioEventKind.Day);
     public static TriggerSource Objective(string? objective = null) => new(ScenarioEventKind.Objective, objective);
     public static TriggerSource ObjectiveBecomes(string objective, ObjectiveState state) => new(ScenarioEventKind.Objective, objective, ValueTest.Becomes, (long)state);
+    /// <summary>The progress of an objective changed (Value is the progress).</summary>
+    public static TriggerSource Progress(string? objective = null) => new(ScenarioEventKind.Progress, objective);
     public static TriggerSource Stage(string? stage = null) => new(ScenarioEventKind.Stage, stage);
     public static TriggerSource Probe(string? probe = null) => new(ScenarioEventKind.Probe, probe);
     public static TriggerSource Outcome(string? outcome = null) => new(ScenarioEventKind.Outcome, outcome);
@@ -61,7 +63,7 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
         ScenarioEventKind.Flag => NameKind.Flag,
         ScenarioEventKind.Counter => NameKind.Counter,
         ScenarioEventKind.Text => NameKind.Text,
-        ScenarioEventKind.Objective => NameKind.Objective,
+        ScenarioEventKind.Objective or ScenarioEventKind.Progress => NameKind.Objective,
         ScenarioEventKind.Stage => NameKind.Stage,
         ScenarioEventKind.Probe => NameKind.Probe,
         _ => null,
@@ -319,8 +321,15 @@ public sealed class TriggerSet
         }
     }
 
+    /// <summary>Every trigger as it was defined: enabled or not, never fired.</summary>
+    internal void Reset()
+    {
+        foreach (var t in _all) (t.Enabled, t.Fired, t.ReadyAt) = (t.StartEnabled, 0, 0);
+    }
+
     internal void Dispatch(in ScenarioEvent e)
     {
+        int epoch = _s.Epoch;
         if (_indexStale) Reindex();
         var any = _any[(int)e.Kind];
         List<Trigger>? named = null;
@@ -338,6 +347,7 @@ public sealed class TriggerSet
                 else { t = b; j++; }
             }
             Try(t, e);
+            if (epoch != _s.Epoch) return; // an action loaded a save: this event belongs to what was replaced
         }
     }
 
@@ -350,7 +360,8 @@ public sealed class TriggerSet
         t.Fired++;
         t.ReadyAt = now + t.Cooldown;
         var actions = t.Do;
-        for (int a = 0; a < actions.Count; a++) actions[a].Run(_s);
-        Fired?.Invoke(t, e);
+        int epoch = _s.Epoch;
+        for (int a = 0; a < actions.Count && epoch == _s.Epoch; a++) actions[a].Run(_s);
+        if (epoch == _s.Epoch) Fired?.Invoke(t, e);
     }
 }

@@ -22,6 +22,34 @@ public sealed class StateStore
 
     internal StateStore(Scenario s) => _s = s;
 
+    internal void Tell(in ScenarioEvent e)
+    {
+        if (e.Kind == ScenarioEventKind.Flag) FlagChanged?.Invoke(e.Name, e.Value != 0);
+        else if (e.Kind == ScenarioEventKind.Counter) CounterChanged?.Invoke(e.Name, e.Value, e.Old);
+        else TextChanged?.Invoke(e.Name, e.Text ?? "");
+    }
+
+    /// <summary>Every declared value back to its starting value, no tags, and nothing a load brought. Raises nothing.</summary>
+    internal void Reset()
+    {
+        foreach (var name in _fromSave)
+        {
+            _initial.Remove(name);
+            _flags.Remove(name);
+            _counters.Remove(name);
+            _texts.Remove(name);
+        }
+        _fromSave.Clear();
+        foreach (var (name, kind) in _declared)
+        {
+            var d = _initial[name];
+            if (kind == StateKind.Flag) _flags[name] = d.Number != 0;
+            else if (kind == StateKind.Counter) _counters[name] = d.Number;
+            else _texts[name] = d.Text;
+        }
+        _tags.Clear();
+    }
+
     public event Action<string, bool>? FlagChanged;
     /// <summary>Name, new value, old value.</summary>
     public event Action<string, long, long>? CounterChanged;
@@ -78,7 +106,6 @@ public sealed class StateStore
         if (!_flags.TryGetValue(name, out bool old)) { DefineFlag(name); old = false; }
         if (old == value) return false;
         _flags[name] = value;
-        FlagChanged?.Invoke(name, value);
         _s.Post(new ScenarioEvent(ScenarioEventKind.Flag, name, _s.Current.Agent, value ? 1 : 0, old ? 1 : 0));
         return true;
     }
@@ -88,7 +115,6 @@ public sealed class StateStore
         if (!_counters.TryGetValue(name, out long old)) { DefineCounter(name); old = 0; }
         if (old == value) return false;
         _counters[name] = value;
-        CounterChanged?.Invoke(name, value, old);
         _s.Post(new ScenarioEvent(ScenarioEventKind.Counter, name, _s.Current.Agent, value, old));
         return true;
     }
@@ -106,7 +132,6 @@ public sealed class StateStore
         if (!_texts.TryGetValue(name, out var old)) { DefineText(name); old = ""; }
         if (old == value) return false;
         _texts[name] = value;
-        TextChanged?.Invoke(name, value);
         _s.Post(new ScenarioEvent(ScenarioEventKind.Text, name, _s.Current.Agent, Text: value));
         return true;
     }

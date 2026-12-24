@@ -37,6 +37,8 @@ public enum ScenarioEventKind : byte
     Outcome,
     /// <summary>An entity changed: Name is "handle.what" (see Scenario.Entities.cs).</summary>
     Entity,
+    /// <summary>The progress of an objective changed. Name is the objective, Value the progress, Old what it was.</summary>
+    Progress,
 }
 
 /// <summary>Something that happened, with a small payload. Agent is an agent id, or -1.</summary>
@@ -72,10 +74,20 @@ internal sealed class NameScope(INames parent) : INames
 /// once when something happens between steps. A trigger whose action sets off another
 /// trigger therefore queues it. At most <see cref="MaxEventsPerStep"/> events are handled
 /// per step; the rest are dropped and counted in <see cref="Overflows"/>.
+///
+/// The same holds for everything the scenario tells a game: every event of its parts
+/// (<see cref="StateStore.FlagChanged"/>, <see cref="TimerSet.Fired"/>,
+/// <see cref="ZoneWatch.Entered"/>, <see cref="ObjectiveSet.Changed"/> and the rest) is
+/// raised from the queue, in the order things happened, when all state is in place. A
+/// handler may therefore do anything — change what it is told about, start the timer
+/// that just fired, reopen the objective, add rules, remove zones, save, load — and what
+/// that causes waits its turn in the queue and counts against the same limit. If a
+/// handler throws, the exception reaches the caller (of the step, or of whatever was
+/// called between steps); the events still waiting are handled the next time.
 /// </summary>
 public sealed partial class Scenario : INames
 {
-    private readonly Queue<ScenarioEvent> _queue = new();
+    private readonly Queue<(ScenarioEvent Event, object? Subject)> _queue = new();
     private readonly Dictionary<string, Action<Scenario, ScenarioEvent, string?>> _actions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<Scenario, ScenarioEvent, string?, bool>> _conditions = new(StringComparer.Ordinal);
     private bool _busy;
@@ -98,6 +110,7 @@ public sealed partial class Scenario : INames
         sim.ModeChanged += m => Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
         AttachSave();
         AttachEntities();
+        sim.World.Reloaded += ResetRun;
         sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.TimeAdvances));
         sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
     }
@@ -142,6 +155,8 @@ public sealed partial class Scenario : INames
     public Agent? EventAgent => AgentById(Current.Agent);
 
     internal long Version { get; private set; }
+    /// <summary>Counts loads: what is being handled when the run-time state is replaced is abandoned.</summary>
+    internal int Epoch { get; private set; }
     internal int QueueCount => _queue.Count;
 
     internal Agent? AgentById(int id) => id >= 0 && id < Sim.Agents.Count ? Sim.Agents[id] : null;
@@ -160,7 +175,6 @@ public sealed partial class Scenario : INames
         if (outcome == ScenarioOutcome.None || Outcome != ScenarioOutcome.None) return;
         Outcome = outcome;
         OutcomeReason = reason;
-        Resolved?.Invoke(outcome, reason);
         Post(new ScenarioEvent(ScenarioEventKind.Outcome, outcome == ScenarioOutcome.Won ? "won" : "lost", Text: reason));
     }
 
@@ -215,6 +229,7 @@ public sealed partial class Scenario : INames
     internal bool Begin()
     {
         if (_busy) return false;
+        if (_reloaded) TellReloaded();
         _busy = true;
         _budget = MaxEventsPerStep;
         return true;
@@ -227,36 +242,57 @@ public sealed partial class Scenario : INames
         finally { _busy = false; }
     }
 
-    internal void Post(in ScenarioEvent e)
+    internal void Post(in ScenarioEvent e, object? subject = null)
     {
-        _queue.Enqueue(e);
+        _queue.Enqueue((e, subject));
         if (_busy) return;
         End(Begin());
     }
 
     private void Drain()
     {
-        do
+        try
         {
-            while (_queue.Count > 0)
+            do
             {
-                if (_budget <= 0)
+                while (_queue.Count > 0)
                 {
-                    Overflows += _queue.Count;
-                    _queue.Clear();
-                    return;
+                    if (_budget <= 0)
+                    {
+                        Overflows += _queue.Count;
+                        _queue.Clear();
+                        return;
+                    }
+                    _budget--;
+                    var (e, subject) = _queue.Dequeue();
+                    Current = e;
+                    Version++;
+                    // A handler that loads a save replaces what this event was about: the rest of it is dropped.
+                    int epoch = Epoch;
+                    EventRaised?.Invoke(e);
+                    if (epoch == Epoch) Tell(e, subject);
+                    if (epoch != Epoch) continue;
+                    Objectives.OnEvent(e);
+                    Triggers.Dispatch(e);
                 }
-                _budget--;
-                var e = _queue.Dequeue();
-                Current = e;
-                Version++;
-                EventRaised?.Invoke(e);
-                Objectives.OnEvent(e);
-                Triggers.Dispatch(e);
+                Current = NoEvent;
             }
-            Current = NoEvent;
+            while (Objectives.Settle());
         }
-        while (Objectives.Settle());
+        finally { Current = NoEvent; }
+    }
+
+    /// <summary>Raises the event of the part an event belongs to.</summary>
+    private void Tell(in ScenarioEvent e, object? subject)
+    {
+        switch (e.Kind)
+        {
+            case ScenarioEventKind.Flag: case ScenarioEventKind.Counter: case ScenarioEventKind.Text: State.Tell(e); break;
+            case ScenarioEventKind.Timer: Timers.Tell((ScenarioTimer)subject!); break;
+            case ScenarioEventKind.RegionEnter: case ScenarioEventKind.RegionLeave: Zones.Tell(e, (Zone)subject!); break;
+            case ScenarioEventKind.Objective: case ScenarioEventKind.Progress: case ScenarioEventKind.Stage: Objectives.Tell(e, subject); break;
+            case ScenarioEventKind.Outcome: Resolved?.Invoke(Outcome, OutcomeReason); break;
+        }
     }
 
     /// <summary>
@@ -266,6 +302,7 @@ public sealed partial class Scenario : INames
     internal void Step(bool timePasses)
     {
         if (_loadPending) FinishLoad();
+        if (_reloaded) TellReloaded();
         bool own = Begin();
         try
         {

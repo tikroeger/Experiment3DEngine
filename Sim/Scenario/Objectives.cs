@@ -95,7 +95,7 @@ public sealed class ObjectiveSet
     /// </summary>
     public bool AutoResolve { get; set; }
 
-    /// <summary>Objective, state before, state now.</summary>
+    /// <summary>Objective, state before, state now. Like every event here it is raised from the scenario's queue: the objective may have moved on since, and may be changed again.</summary>
     public event Action<Objective, ObjectiveState, ObjectiveState>? Changed;
     public event Action<Objective>? ProgressChanged;
     /// <summary>Stage left (or null), stage entered (or null when the last one is complete).</summary>
@@ -159,8 +159,7 @@ public sealed class ObjectiveSet
         if (o.State == state) return false;
         var old = o.State;
         o.State = state;
-        Changed?.Invoke(o, old, state);
-        _s.Post(new ScenarioEvent(ScenarioEventKind.Objective, o.Name, _s.Current.Agent, (long)state, (long)old, StateName(state)));
+        _s.Post(new ScenarioEvent(ScenarioEventKind.Objective, o.Name, _s.Current.Agent, (long)state, (long)old, StateName(state)), o);
         if (state == ObjectiveState.Active) CheckDone(o);
         return true;
     }
@@ -189,9 +188,35 @@ public sealed class ObjectiveSet
     public void SetProgress(Objective o, long progress)
     {
         if (o.Progress == progress) return;
-        o.Progress = progress;
-        ProgressChanged?.Invoke(o);
+        TellProgress(o, progress);
         CheckDone(o);
+    }
+
+    private void TellProgress(Objective o, long progress)
+    {
+        long old = o.Progress;
+        o.Progress = progress;
+        _s.Post(new ScenarioEvent(ScenarioEventKind.Progress, o.Name, _s.Current.Agent, progress, old), o);
+    }
+
+    internal void Tell(in ScenarioEvent e, object? subject)
+    {
+        if (e.Kind == ScenarioEventKind.Objective) Changed?.Invoke((Objective)subject!, (ObjectiveState)e.Old, (ObjectiveState)e.Value);
+        else if (e.Kind == ScenarioEventKind.Progress) ProgressChanged?.Invoke((Objective)subject!);
+        else if (StageChanged != null)
+            StageChanged(e.Old >= 0 && e.Old < _stages.Count ? _stages[(int)e.Old] : null, e.Value >= 0 && e.Value < _stages.Count ? _stages[(int)e.Value] : null);
+    }
+
+    /// <summary>Every objective as it was defined, and no stage entered yet.</summary>
+    internal void Reset()
+    {
+        foreach (var o in _all)
+        {
+            o.State = o.StartState;
+            o.Progress = o.Counter != null ? _s.State.Counter(o.Counter) : 0;
+        }
+        StageIndex = -1;
+        _settled = -1;
     }
 
     private void CheckDone(Objective o)
@@ -201,11 +226,7 @@ public sealed class ObjectiveSet
         {
             if (_s.Probes.Find(o.Probe) is not { } probe) return;
             o.Target = probe.Total;
-            if (o.Progress != probe.Done)
-            {
-                o.Progress = probe.Done;
-                ProgressChanged?.Invoke(o);
-            }
+            if (o.Progress != probe.Done) TellProgress(o, probe.Done);
             if (probe.Met) Set(o, ObjectiveState.Done);
         }
         else if (o.Target > 0 && o.Progress >= o.Target) Set(o, ObjectiveState.Done);
@@ -262,7 +283,6 @@ public sealed class ObjectiveSet
         int oldIndex = StageIndex;
         StageIndex = index;
         var now = CurrentStage;
-        StageChanged?.Invoke(old, now);
         _s.Post(new ScenarioEvent(ScenarioEventKind.Stage, now?.Name ?? "", Value: index, Old: oldIndex, Text: old?.Name));
         if (now != null)
         {

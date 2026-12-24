@@ -423,7 +423,7 @@ internal sealed class ScenarioReader(Scenario s)
         ("enter", ScenarioEventKind.RegionEnter), ("leave", ScenarioEventKind.RegionLeave), ("timer", ScenarioEventKind.Timer),
         ("event", ScenarioEventKind.Game), ("flag", ScenarioEventKind.Flag), ("counter", ScenarioEventKind.Counter),
         ("text", ScenarioEventKind.Text), ("tag", ScenarioEventKind.Tag), ("mode", ScenarioEventKind.Mode),
-        ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe),
+        ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe), ("progress", ScenarioEventKind.Progress),
         ("outcome", ScenarioEventKind.Outcome), ("turn", ScenarioEventKind.TurnStart), ("round", ScenarioEventKind.RoundStart),
         ("day", ScenarioEventKind.Day), ("entity", ScenarioEventKind.Entity),
     };
@@ -506,7 +506,7 @@ internal sealed class ScenarioReader(Scenario s)
             tests++;
             test = ValueTest.Becomes;
             if (kind == ScenarioEventKind.Flag && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
-            else if (kind is ScenarioEventKind.Counter or ScenarioEventKind.Probe && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long n)) number = n;
+            else if (kind is ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long n)) number = n;
             else if (kind == ScenarioEventKind.Objective && becomes.ValueKind == JsonValueKind.String && ParseState(becomes.GetString()!) is { } state) number = (long)state;
             else if (kind == ScenarioEventKind.Entity && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
             else if (kind == ScenarioEventKind.Entity && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long amount)) number = amount;
@@ -517,7 +517,7 @@ internal sealed class ScenarioReader(Scenario s)
                 Err(where, kind switch
                 {
                     ScenarioEventKind.Flag => "'becomes' of a flag is true or false",
-                    ScenarioEventKind.Counter or ScenarioEventKind.Probe => "'becomes' of a counter or probe is a whole number",
+                    ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress => "'becomes' of a counter or probe is a whole number",
                     ScenarioEventKind.Objective => "'becomes' of an objective is one of hidden, offered, active, done, failed, withdrawn",
                     ScenarioEventKind.Entity => "'becomes' of an entity's state is true, false or a whole number; of its placement one of none, cells, face, held, contained",
                     _ => $"'becomes' goes with flag, counter, probe or objective, not with '{f.Key}'",
@@ -530,7 +530,7 @@ internal sealed class ScenarioReader(Scenario s)
             if (!e.TryGetProperty(key, out _)) continue;
             tests++;
             test = which;
-            if (kind is not (ScenarioEventKind.Counter or ScenarioEventKind.Probe)) { Err(where, $"'{key}' goes with counter or probe, not with '{f.Key}'"); return null; }
+            if (kind is not (ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress)) { Err(where, $"'{key}' goes with counter or probe, not with '{f.Key}'"); return null; }
             if (Int(e, key, where) is not { } n) return null;
             number = n;
         }
