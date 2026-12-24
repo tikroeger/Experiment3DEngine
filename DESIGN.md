@@ -491,7 +491,7 @@ Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damag
 
 **Wiring.** `new RulesKit(simulation, seed)` adds the kit as a system (section 18) in `AfterAgents` with order 50, so that it has run before scenario logic at 100, and attaches one state block, `"rules"`, to the world. Each time it runs it advances by `StepInfo.Elapsed`, so the rules clock is the simulation's own time (`kit.Ticks` equals `Simulation.Time`): one tick on an ordinary tick, nothing while a player thinks, a whole world step while the world settles between rounds. Ten seconds mean the same to an effect as to scenario logic. `Simulation.cs` is not touched. A game with a clock of its own (the snow game counts game minutes) makes the kit with just the world and calls `Advance(ticks)`. Within a tick, effects go first (pulses, then expiries, in the order the effects were applied), then pool rates (in the order the stats were defined).
 
-**Events come after the change.** No handler runs in the middle of anything. Every operation puts all of its state in place and notes what happened; the notes are delivered, oldest first, when the outermost operation is complete — for the clock, when the tick is complete; `kit.Batch(...)` makes several changes one operation. This holds for the events of decks too. A handler therefore always finds a consistent kit: it may save, load, apply and remove effects, define and remove stats. What it causes is delivered after what was already noted, and an effect it applies is first counted in the next tick or turn. The numbers an event carries are those of the moment it happened; the stat itself may have moved on, or be gone. Events noted but not yet delivered are state and are **saved**: a save made in the handler of the first of two deaths still holds the second, and after loading it is delivered at the start of the next operation or tick (never inside the load), so N + M holds there too. If a handler loads a file, nothing more is delivered from before, a running `Advance` ends, and the kit is exactly the file. If a handler throws, the kit is unharmed and the events not yet delivered come with the next operation. Handlers that set each other off without end are stopped with an `InvalidOperationException` after 64 waves (`RulesKit.MaxCascade`) or 100 000 events caused by handlers (`MaxCascadeEvents`; the events of the operation itself, however many, do not count); the state stays sound. The kit throws here where scenario logic drops and counts, because the kit's handlers are code and scenario rules are data: a programmer's endless loop should be loud, while a level author's mistake should not end the game.
+**Events come after the change.** No handler runs in the middle of anything. Every operation puts all of its state in place and notes what happened; the notes are delivered, oldest first, when the outermost operation is complete — for the clock, when the tick is complete; `kit.Batch(...)` makes several changes one operation. This holds for the events of decks too. A handler therefore always finds a consistent kit: it may save, load, apply and remove effects, define and remove stats. What it causes is delivered after what was already noted, and an effect it applies is first counted in the next tick or turn. The numbers an event carries are those of the moment it happened; the stat itself may have moved on, or be gone. Events noted but not yet delivered are state and are **saved**: a save made in the handler of the first of two deaths still holds the second, and after loading it is delivered at the start of the next operation or tick (never inside the load), so N + M holds there too. If a handler loads a file, nothing more is delivered from before, a running `Advance` ends, and the kit is exactly the file. If a handler throws, the kit is unharmed and the events not yet delivered come with the next operation. Handlers that set each other off without end are stopped with an `InvalidOperationException` after 64 waves (`RulesKit.MaxCascade`) or 100 000 events caused by handlers (`MaxCascadeEvents`; the events of the operation itself, however many, do not count); the state stays sound. The kit throws here where scenario logic drops and counts, because the kit's handlers are code and scenario rules are data: a programmer's endless loop should be loud, while a level author's mistake should not end the game. Time that a rule or listener lets pass (`Clock.Advance`, `JumpTo` in an action) is time's doing: what comes due has its own allowance, so a wait of half an hour fires every timer on the way. But a rule on a timer that lets time pass in which that timer comes due again would never end, so such time may nest at most `MaxTimeDepth` (2) deep; beyond that what comes due is dropped, counted and named the same way.
 
 **Numbers.** Everything is a whole number of thousandths (`Fixed.One` = 1000 = one point = the factor 1). No floating point, so results and saves are identical everywhere. Products round down. A game that wants plain whole numbers can simply use them; only factors (`Multiply`, `Increase`) and rates per second assume thousandths.
 
@@ -658,6 +658,121 @@ Cost: a full 128 × 32 × 128 level (eight storeys of rooms, snow everywhere) is
 5. Put anything used twice into a prefab and `stamp` it.
 6. Name what the game needs — places as markers, areas as zones, paths as routes — and let objects refer to them with `@name` instead of repeating coordinates; coordinates inside free data are not turned when a prefab is.
 7. Run the tests; a mistake names its line and column.
+
+## 22. Scenario logic: state, clock, triggers, objectives
+
+The layer between what the simulation reports and what a game's rules make of it (`Sim/Scenario/`, reached as `Simulation.Scenario`, created on first use). It is written so that the rules of a level are **data**: a JSON description that is easy to write and to review, checked as a whole when it is read. Code can build the same objects, and what code built can be written out as the same JSON (`Scenario.ToJson`).
+
+**Where it runs.** The scenario is a system of the step (section 18): `"scenario"` in `AfterAgents`, order 100, so it sees where agents and NPCs stand at the end of the tick; and `"scenario.world"` in `AfterWorld`, order 100, only so that probes see what the world step changed. A third, `"scenario.begin"`, the very first system of `BeforeAgents`, does something only in the first step after a load. It adds nothing else to the step. A game should use `sim.Scenario` before it subscribes to `TurnStarted` and the like, or autosave from `Scenario.EventRaised`: a listener of the simulation's that runs before the scenario's saves before the scenario has heard of the event. For the same reason, what a game does to entities or to the time mode in a `World.Loaded` listener is missed by the rules if the game subscribed before it first used `sim.Scenario`: the scenario then still takes it for the load's doing.
+
+**State** (`Scenario.State`): named flags, counters (whole numbers) and texts, plus tags on agents (`"party"`, `"caught"`; `"team:1"` is a tag every agent of team 1 has). A name belongs to one kind. Every change raises an event.
+
+**The clock** (`Scenario.Clock`) is the one scenario time, with two faces:
+
+- *Simulated time* in ticks of 1/60 s. The clock adds up `StepInfo.Elapsed` and nothing else: one per step in real time; **in turn-based mode one per step in which somebody acts, nothing while a player thinks, and the time the world settles between two rounds** (section 18). Unless a game pauses it or lets time pass with `Clock.Advance`, it equals `Simulation.Time`: a timer and the snow agree on how much time has passed, and a deadline depends on what was done, never on how long the decision took.
+- *The calendar*: day number and time of day, running off simulated time at a rate the game chooses (`"rate": 48` is 48 clock seconds per second, 0.8 game minutes a second), with a configurable day length. It is kept in sixtieths of a clock second with an exact remainder; no rate drifts.
+- `Clock.Advance(ticks)` lets time pass without stepping the simulation and fires everything on the way in order, each at its own moment. `Clock.JumpTo(day, time)` moves only the calendar (the night after the bus has left): what lies between does not happen; schedules that repeat go on at their next time on the calendar, single ones that were passed stop; a new day raises the day event. Both times stop at 2^59 ticks, far beyond any game; a day is at most 10^9 clock seconds, the day number at most a million, a delay, repeat or cooldown at most 2^45 ticks.
+- `Clock.Paused` stops it (menus, a shop between days).
+
+**Timers and scheduled events** (`Scenario.Timers`) are one thing. A timer counts simulated time (`"after": "30s"`, `"every": "5s"`); a scheduled event is on the calendar (`"at": "07:30"`). They can be started (over), stopped, paused and resumed, by name. Those due at the same moment fire in order of name. A scheduled event's times follow from the calendar and its definition alone, never from when it last happened to fire:
+
+- `at` alone: once, the next time the clock shows that time. With `daily`: every day at that time.
+- `at` + `every`: a run of beats from that time on, every so often, across midnight, without end; with `until`, the run ends at that time and the timer stops.
+- `at` + `every` + `daily`: the run starts over at its time each day and lasts until `until`, or without it until the day ends.
+- Paused and resumed, or started by hand with a delay, it fires late that once and is back on its times afterwards. Beats that a long step or a jump went past are not made up for (`Timers.Skipped` counts them). A time of day beyond the length of the day never comes.
+
+What a timer *is* comes from the game's definition; a save holds only how far it has run. A save whose timer of the same name was defined differently is noted in `LoadMismatches`, and the definition here stands.
+
+**Zones** are the world's (`World.Zones`, section 18). `Scenario.Zones` notices agents entering and leaving them: each step it looks only at agents whose cell changed (in order of id), and only at zones near the old and the new cell; for one agent leaving comes before entering, each in order of zone name. It keeps the zones as they were at its last look, with their cells, and compares: a zone that is added, replaced or removed is noticed without anybody moving — also when that happened just before a save or between a load and the first step, because what it last saw is part of the save.
+
+**Probes** (`Scenario.Probes`) are standing questions about the cells of a zone: how many of them are not as they should be? A probe names a zone and a registered cell test; built in are `fill_below` and `fill_at_least` (fill amount, of one material if named, against a limit), `empty` and `solid`. A probe is kept up to date from the world's change notices, cell by cell: asking is free and a step in which nothing in the zone changed looks at nothing. It reports when its count or the number of its cells changes. A probe whose zone does not exist reports nothing and is not fulfilled; it starts over when the zone is there. "Every cell of the neighbour's path has less than 40 snow" is a probe; an objective that follows a probe is a job.
+
+**Entities** (section 7) take part by name: the text in an entity's `"name"` value, or else the name of its type (so `"lamp"` is every lamp nobody named). A state value changing (`"open"`, `"on"`), an entity being put elsewhere (`"placement"`, `"held"` when taken), being removed, and an agent doing something to one (`"used": "toggle"`) are events; an action sets or flips a state value. A lever, a plate, a door and a lamp are wired together in data.
+
+**Events and triggers.** Everything above raises events; a game adds its own with `Scenario.Raise(name, agent, value, text)` — which is how anything the simulation tells a game (spotted, caught, a machine ran dry) gets into its rules. A **trigger** is: *on* a kind of event (optionally one name, optionally only when its value becomes, rises to or falls to something), *if* a condition holds, *do* a list of actions; with `once` / `max`, a `cooldown` in scenario time, a `priority`, and `enabled`.
+
+- *Conditions* are text: `alert >= 3 and not lockdown`, `time < 07:30 and count(bus_stop, 'dad') > 0`, `agents('party', 'caught') == agents('party')`. Values are whole numbers, times of day (`07:30`) and lengths (`30s`) in seconds, texts, flags, counters, the clock (`time day seconds ticks round turn_based`), the event being handled (`event.name event.value event.old event.text agent.id agent.team agent.name`), and functions over zones, tags, timers, triggers, objectives, probes and entities (listed on `Condition`). A game registers its own tests and calls them as `name()` or `name('argument')`.
+- *Actions*: set a flag, counter or text; add to a counter; start, stop, pause, resume a timer; raise a named event; enable or disable a trigger; set an objective's state or add to its progress; go to the next or a named stage; tag or untag the event's agent; set or toggle an entity's state; win or lose; and `call` an action the game registered by name.
+- *Telling the game.* Everything the scenario tells a game — a flag changed, a timer fired, an agent entered a zone, an objective or stage changed, the outcome — is raised from the same queue, in the order things happened and after all state is in place. A handler may do anything: start the timer that just fired, reopen the objective, add rules, remove the zone, save, load. What that causes waits its turn. **Rules run whatever listeners do**: if a listener, a registered action, condition or cell test throws, the other listeners of that event, the trigger's remaining actions and all later triggers and events are still handled, and the first such exception then reaches the caller (of the step, or of the call between steps). A condition that throws counts as not holding. A step, and a span of time passed with `Clock.Advance`, are done whole before the exception comes; what a listener throws about something the simulation tells (a turn starting, an entity changing) is not thrown into the simulation's own telling but comes with the scenario's part of the step.
+- *Order.* For one event, triggers run by priority (highest first), then in the order they were added; each sees what the ones before it changed. **Nothing recurses**: whatever an action causes is queued behind the events already waiting, and the queue is emptied at the end of the scenario's part of the step (or at once, when something happens between steps).
+- *The limit.* What happens outside the rules — an agent enters a zone, a timer comes due, a turn ends, the game raises an event — is always handled, however much of it comes at once (400 agents appearing in three zones are 1 200 events, and all are told). What rules and listeners set off in turn is limited: one such outside event may cause at most `MaxEventsPerStep` (1 000) further events, all its consequences together. Beyond that they are dropped and counted in `Overflows`, and `LastOverflow` names the trigger (or the listener) that ran over. This drops where the rules toolkit (section 20) throws, on purpose: its handlers are code, and code that loops is a bug to be found at once; scenario rules are data, and a level author's mistake — two rules that set each other off — should cost one bounded step and leave a name to look at, not end the game.
+
+**Objectives** (`Scenario.Objectives`) are named goals with a state — hidden, offered, active, done, failed, withdrawn — required or optional, with progress counted by hand, following a counter, or following a probe. Offered → accepted (active) → done, failed or withdrawn is a job board; an objective keeps its state across days unless it is `daily`, in which case the start of a new day withdraws an open offer and fails an unkept promise. **Stages** (acts) group objectives: entering a stage activates its hidden objectives; it is left when its `advanceWhen` holds, by default when all its required objectives are done; `failWhen`, or a required objective failing, fails it. With `autoResolve` the scenario is lost when a stage fails and won when the last is complete; without stages, by the required objectives. These tests are looked at when something has happened, not every tick: one that depends on time alone needs a timer. `Scenario.Resolve` / `Outcome` hold the result; all of it raises events for a UI.
+
+**Saving.** Rules are definitions, set up again by the game like archetypes; the save block `"scenario"` holds what changed while playing — clock, state values and tags whole; per timer how far it has run; per trigger enabled, fired and cooldown end; per objective state and progress; the stage; what each probe last reported; where each agent was last seen and the zones as they were then; and the events still waiting, with how far the handling of the current one has got — everything by name. So a save made inside a listener or an action (an autosave when the boss dies) continues exactly there after loading: the event is not told a second time (of several listeners to the same C# event, those behind the one that saved do not hear it in the loaded game), the trigger goes on with its next action (a rule's action about several entities with exactly those it had still to do, by id; a registered action is never run twice), the rules still to run do run.
+
+Loading is in the two phases of `World.AttachState`: the whole block is read and checked first and a damaged one fails the load with nothing changed. Every load first takes all run-time state back to its start (on `World.Reloaded`): a file without the block leaves the scenario as freshly set up, whatever was played before; tags have no declared start and are cleared. Putting the block in place cannot fail, runs no code of the game and raises no change events; what happens while a file is put in place (entities appearing, the time mode being restored) sets off no rules. That quiet time ends with `World.Loaded`, when every part of the file is in place: `Scenario.Loaded` is raised then, for a UI to read anew, and from then on everything counts, the first step after the load included. (A file loaded from inside a `Loaded` handler makes `Loaded` come twice for the same world; nothing minds.)
+
+State that belongs to a definition goes to the definition of that name, whether the game set its rules up before the load or sets them up after it, until the first thing that happens: the first step, time passed with `Clock.Advance` or `JumpTo`, or `FinishLoading`. Until then events only wait — those from the save and whatever the game raises in between — and they are handled at the very start of that step, before anybody moves, or before the time passes; so rules that arrive after the load miss nothing, and the first step after a load is a step like any other. What the game itself raises or sets in a `World.Loaded` listener counts. What then matches nothing — a rule the save knows and the game no longer has, or the other way round, or a rule about a zone the loaded world does not have — is listed in `Scenario.LoadMismatches` and play goes on. Rules read after a load are not refused for naming a zone that was removed in play. A file loaded from inside a handler ends whatever was going on: nothing of it is finished on the loaded game, which is byte for byte the file. Nothing is ever thrown inside `Simulation.Step` by the scenario's own code. N steps, save, load, M steps equals N + M steps byte for byte, in real time and in turns, replays included.
+
+**Cost** (debug build, in the tests, on a machine busy with other work): with 1 000 triggers, 200 zones and 20 agents, a step in which nothing happens takes about 1 µs and allocates nothing; a step in which all 20 agents change cell, cross zones and fire six triggers takes 15 to 35 µs and allocates nothing; reading 1 000 triggers from 190 KiB of JSON takes about 25 ms. The budget the tests hold it to is 0.01 ms and 0.1 ms.
+
+### The data form
+
+One JSON object; every part is optional, comments and trailing commas are allowed. Reading is all or nothing: every name is checked (zones against the world, cell tests, actions and conditions against what is registered, the rest against the file and what the scenario already has), and a `ScenarioDataException` lists every fault with its place, such as `triggers[2] 'dart_trap'.do[1]: unknown counter 'alrt'` or `stages[0] 'way_in'.advanceWhen: unknown name 'gate' … (column 1 of "gate and alert < 3")`. Several files may be read one after another; a later one may refer to what an earlier one defined. Nothing the reader accepts can make a save that does not load: names have 1 to 200 characters of proper text, an entry written twice is an error, conditions nest at most 64 deep and have at most 4 000 characters, and times stay within the clock's limits.
+
+A complete small example — a tomb with a lever-operated gate that falls shut again, a dart trap that re-arms, an optional flooded pit, guards' bells through the night and a dawn deadline:
+
+```json
+{
+  "clock": { "rate": 60, "day": 1, "time": "23:00" },
+  "flags": { "gate_open": false },
+  "counters": { "alert": 0, "bells": 0 },
+  "probes": [
+    { "name": "pit_flooded", "zone": "pit", "test": "fill_at_least", "material": "water", "limit": 200 }
+  ],
+  "timers": [
+    { "name": "dawn", "at": "06:00" },
+    { "name": "patrol_bell", "at": "23:30", "every": "00:30", "until": "23:59" },
+    { "name": "gate_falls", "after": "20s" }
+  ],
+  "stages": [
+    { "name": "way_in", "title": "Through the gate" },
+    { "name": "way_out", "title": "Out with the idol", "failWhen": "alert >= 3" }
+  ],
+  "objectives": [
+    { "name": "open_gate", "title": "Find a way through the gate", "stage": "way_in" },
+    { "name": "take_idol", "title": "Take the idol", "stage": "way_out" },
+    { "name": "flood_pit", "title": "Flood the pit to swim across", "stage": "way_out", "probe": "pit_flooded", "required": false }
+  ],
+  "autoResolve": true,
+  "triggers": [
+    { "name": "lever_pulled", "on": { "entity": "gate_lever", "state": "on", "becomes": true },
+      "do": [ { "entity": "gate", "state": "open", "to": true }, { "set": "gate_open", "to": true },
+              { "objective": "open_gate", "state": "done" }, { "start": "gate_falls" } ] },
+    { "name": "gate_falls", "on": { "timer": "gate_falls" },
+      "do": [ { "entity": "gate", "state": "open", "to": false }, { "entity": "gate_lever", "state": "on", "to": false },
+              { "set": "gate_open", "to": false } ] },
+    { "name": "dart_trap", "on": { "enter": "corridor" }, "if": "tagged('party')", "cooldown": "5s",
+      "do": [ { "raise": "darts" }, { "add": "alert" } ] },
+    { "name": "bell", "on": { "timer": "patrol_bell" }, "do": [ { "add": "bells" } ] },
+    { "name": "idol_taken", "on": { "entity": "idol", "state": "placement", "becomes": "held" }, "once": true,
+      "do": [ { "objective": "take_idol", "state": "done" } ] },
+    { "name": "dawn", "on": { "timer": "dawn" }, "do": [ { "lose": "the sun is up" } ] }
+  ]
+}
+```
+
+The parts:
+
+| Part | Entries |
+|---|---|
+| `clock` | `rate` (clock seconds per simulated second: a whole number, or `"4/3"`), `dayLength`, `day`, `time` |
+| `flags`, `counters`, `texts` | name → starting value |
+| `probes` | `name`, `zone`, `test`, `limit`, `material` |
+| `timers` | `name`; `after` (delay) or `at` (time of day); `every`; `until`; `daily`; `clock` (count calendar time without an `at`); `start` (default: scheduled events start, timers wait) |
+| `stages` | `name`, `title`, `advanceWhen`, `failWhen` |
+| `objectives` | `name`, `title`, `required`, `stage`, `target`, `counter`, `probe`, `daily`, `state` (default: hidden in a stage, otherwise active) |
+| `autoResolve` | true or false |
+| `triggers` | `name`, `on`, `if`, `do`, `once` or `max`, `cooldown`, `priority`, `enabled` |
+| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`. Optionally `becomes`, or for counters, probes and progress `risesTo` / `fallsTo` |
+| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `call`+`arg`, `win`, `lose` |
+
+Lengths of time are a number of seconds or a text: `"30s"`, `"0.5s"`, `"5m"`, `"2h"`, `"90t"` (ticks), `"00:20"`.
+
+**Shown without touching the games** (`Sim.Tests/ScenarioGamesTests.cs`): a morning with a bus at 07:30, later buses every 20 minutes until 09:00, a neighbour who stops waiting at 07:20, jobs that are objectives over the cells of a zone, and the next day; a heist with a pressure plate that raises the alarm once, an alert counter crossing thresholds, real time until spotted, lost when the whole party is caught, and a dawn timer that thinking in turn-based mode does not bring closer; an adventure in three acts; a trap that re-arms.
+
+Not yet: `risesTo` / `fallsTo` for entity values (the entity layer does not report the old value); who caused an entity's state to change when it was not a verb (`used` knows, `state` does not); conditions that are re-evaluated by time alone; arithmetic in conditions; several independent stage tracks; zone names are checked when rules are added, so a level sets its zones first (after a load they are not, see Saving); a rule whose trigger was removed or reordered between a save made inside its actions and the load starts that event's remaining triggers from the next one in order.
 
 ## 25. Fire and ice
 
