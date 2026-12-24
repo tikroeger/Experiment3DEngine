@@ -16,12 +16,14 @@ public class NpcRound3Tests
         public int Guards;
         public World World => Sim.World;
 
-        public Agent Guard(string name, Int3 cell, NpcArchetype archetype, double facing = East)
+        public Agent Guard(string name, Int3 cell, NpcArchetype archetype, double facing = East) => Guard(name, cell, archetype, null, facing);
+
+        public Agent Guard(string name, Int3 cell, NpcArchetype archetype, NpcParameters? parameters, double facing = East)
         {
             var a = Sim.Spawn(name, cell);
             a.Team = Guards;
             a.Facing = facing;
-            Npcs.Add(a, archetype);
+            Npcs.Add(a, archetype, parameters);
             return a;
         }
 
@@ -72,6 +74,27 @@ public class NpcRound3Tests
         WorldSerializer.Save(w, ms);
         return ms.ToArray();
     }
+
+    /// <summary>Stands in for the entities save: puts every agent of one simulation into another, field for field.</summary>
+    private static void RestoreAgents(Simulation from, Simulation to)
+    {
+        foreach (var a in from.Agents)
+        {
+            var b = to.Spawn(a.Name, a.Cell);
+            Assert.Equal(a.Id, b.Id);
+            b.Cell = a.Cell; b.X = a.X; b.Y = a.Y; b.Z = a.Z; b.Facing = a.Facing;
+            b.Goal = a.Goal;
+            b.Path = a.Path == null ? null : new List<Int3>(a.Path);
+            b.Next = a.Next;
+            b.Speed = a.Speed; b.Team = a.Team; b.FootstepLoudness = a.FootstepLoudness; b.WadeBonus = a.WadeBonus;
+            b.ActionPoints = a.ActionPoints;
+            b.ShovelTarget = a.ShovelTarget; b.WorkTimer = a.WorkTimer;
+            b.ShovelSize = a.ShovelSize; b.ShovelSeconds = a.ShovelSeconds; b.ThrowReach = a.ThrowReach;
+        }
+    }
+
+    private static string Where(Simulation sim) =>
+        string.Join(";", sim.Agents.Select(a => FormattableString.Invariant($"{a.Id}:{a.X:R},{a.Y:R},{a.Z:R},{a.Facing:R},{a.Speed:R},{a.FootstepLoudness:R}")));
 
     private static NpcArchetype Hunter(double reaction, string name = "hunter") => new()
     {
@@ -296,5 +319,126 @@ public class NpcRound3Tests
         WorldSerializer.LoadInto(b.World, new MemoryStream(Saved(a.World)));
         Assert.Equal(left, b.Npcs.BrainOf(guardB)!.Threat!.ReactionLeft);
         Assert.Equal(Saved(a.World), Saved(b.World));
+    }
+
+    // ---- per-NPC parameters ----
+
+    private static readonly NpcArchetype GuardKind = new()
+    {
+        Name = "guard",
+        Behaviours = new Behaviour[] { new Idle(), new Patrol(), new Investigate(), new Pursue() },
+    };
+
+    private static Waypoint[] Square(int x, int z, int side) => new[]
+    {
+        new Waypoint(new(x, 1, z), 0.3), new Waypoint(new(x + side, 1, z)), new Waypoint(new(x + side, 1, z + side), 0.2, 0), new Waypoint(new(x, 1, z + side)),
+    };
+
+    private static Scene TwoGuards(bool populate)
+    {
+        var s = Flat();
+        s.Npcs.Register(GuardKind);
+        if (!populate) return s;
+        s.Guard("north", new(4, 1, 4), GuardKind, new NpcParameters { Waypoints = Square(4, 4, 6) });
+        s.Guard("south", new(20, 1, 24), GuardKind, new NpcParameters { Waypoints = Square(20, 24, 9) });
+        s.Guard("post", new(30, 1, 5), GuardKind, new NpcParameters { Post = new Int3(33, 1, 8), PostFacing = West });
+        return s;
+    }
+
+    [Fact]
+    public void OneArchetypeServesGuardsOnDifferentRoutes()
+    {
+        var s = TwoGuards(true);
+        var reached = new List<string>();
+        s.Npcs.WaypointReached += (a, i) => reached.Add($"{a.Name}{i}");
+        var (north, south, post) = (s.Sim.Agents[0], s.Sim.Agents[1], s.Sim.Agents[2]);
+        Assert.Same(s.Npcs.BrainOf(north)!.Archetype, s.Npcs.BrainOf(south)!.Archetype);
+        bool northOut = false, southOut = false;
+        s.Run(30, () =>
+        {
+            northOut |= north.Cell.X is < 4 or > 10 || north.Cell.Z is < 4 or > 10;
+            southOut |= south.Cell.X is < 20 or > 29 || south.Cell.Z is < 24 or > 33;
+        });
+        Assert.False(northOut || southOut);
+        foreach (string stop in new[] { "north0", "north1", "north2", "north3", "south0", "south1", "south2", "south3" })
+            Assert.Contains(stop, reached);
+        Assert.Equal(new Int3(33, 1, 8), post.Cell);
+        Assert.Equal(West, post.Facing, 6);
+        Assert.IsType<Idle>(s.Npcs.BrainOf(post)!.Current); // no route of its own: the patrol has nothing to do
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(200)]
+    [InlineData(777)]
+    public void TwoGuardsOfOneArchetypeKeepTheirOwnRoutesThroughASave(int before)
+    {
+        var straight = TwoGuards(true);
+        for (int i = 0; i < before; i++) straight.Sim.Step();
+        byte[] save = Saved(straight.World);
+
+        var resumed = TwoGuards(false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+        RestoreAgents(straight.Sim, resumed.Sim);
+        var a = resumed.Npcs.BrainOf(resumed.Sim.Agents[0])!;
+        var b = resumed.Npcs.BrainOf(resumed.Sim.Agents[1])!;
+        Assert.Equal(Square(4, 4, 6), a.Parameters.Waypoints);
+        Assert.Equal(Square(20, 24, 9), b.Parameters.Waypoints);
+        Assert.Null(a.Parameters.Post);
+        var c = resumed.Npcs.BrainOf(resumed.Sim.Agents[2])!.Parameters;
+        Assert.Equal((new Int3(33, 1, 8), West), (c.Post!.Value, c.PostFacing!.Value));
+        Assert.Null(c.Waypoints);
+        Assert.Equal(save, Saved(resumed.World));
+
+        for (int i = 0; i < 900; i++)
+        {
+            straight.Sim.Step();
+            resumed.Sim.Step();
+            Assert.Equal(Where(straight.Sim), Where(resumed.Sim));
+        }
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+    }
+
+    [Fact]
+    public void ParametersCanBeReplacedWhileTheNpcRuns()
+    {
+        var s = Flat();
+        var leader = s.Sim.Spawn("leader", new(30, 1, 30));
+        var kind = new NpcArchetype { Behaviours = new Behaviour[] { new Idle(), new Wander { Centre = new(5, 1, 5), Radius = 2, PauseMin = 0.1, PauseMax = 0.3 }, new Follow() } };
+        var npc = s.Sim.Spawn("npc", new(5, 1, 5));
+        npc.Team = s.Sim.Factions.Define("friends");
+        var brain = s.Npcs.Add(npc, kind);
+        s.Run(10, () => Assert.True(npc.Cell.X <= 7 && npc.Cell.Z <= 7));
+        Assert.IsType<Wander>(brain.Current);
+
+        brain.Parameters = new NpcParameters { Centre = new Int3(20, 1, 10), Radius = 1 };
+        s.Run(15);
+        Assert.InRange(npc.Cell.X, 19, 21);
+        Assert.InRange(npc.Cell.Z, 9, 11);
+
+        brain.Parameters = brain.Parameters with { Leader = leader };
+        Assert.True(s.RunUntil(() => brain.Current is Follow && !npc.Moving && brain.DistanceTo(leader) < 3.5, 20));
+
+        // A leader is saved by id, like every agent a brain refers to.
+        var other = Flat();
+        other.Npcs.Register(kind);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Saved(s.World)));
+        RestoreAgents(s.Sim, other.Sim);
+        Assert.Same(other.Sim.Agents[leader.Id], other.Npcs.BrainOf(other.Sim.Agents[npc.Id])!.Parameters.Leader);
+
+        brain.Parameters = null!;
+        Assert.Same(NpcParameters.None, brain.Parameters);
+    }
+
+    [Fact]
+    public void ARouteReplacedByAShorterOneStartsAtItsFirstStop()
+    {
+        var s = Flat();
+        var guard = s.Guard("guard", new(4, 1, 4), GuardKind, new NpcParameters { Waypoints = Square(4, 4, 6) });
+        var brain = s.Npcs.BrainOf(guard)!;
+        Assert.True(s.RunUntil(() => brain.Behaviour<Patrol>()!.Index == 3, 30));
+        brain.Parameters = new NpcParameters { Waypoints = new[] { new Waypoint(new(15, 1, 15)), new Waypoint(new(18, 1, 15)) } };
+        Assert.True(s.RunUntil(() => guard.Cell == new Int3(15, 1, 15), 20));
+        Assert.Equal(0, brain.Behaviour<Patrol>()!.Index);
     }
 }

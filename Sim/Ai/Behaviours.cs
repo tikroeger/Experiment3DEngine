@@ -62,8 +62,8 @@ public sealed class Idle : Behaviour
 
     public override void Update(NpcBrain brain, double dt)
     {
-        if (Post is { } post && brain.MoveTo(post) != MoveStatus.Arrived) return;
-        if (Facing is { } f) brain.Face(f);
+        if ((brain.Parameters.Post ?? Post) is { } post && brain.MoveTo(post) != MoveStatus.Arrived) return;
+        if ((brain.Parameters.PostFacing ?? Facing) is { } f) brain.Face(f);
     }
 }
 
@@ -88,12 +88,22 @@ public sealed class Patrol : Behaviour
     /// <summary>The waypoint the NPC is heading for or waiting at.</summary>
     public int Index => _index;
 
-    public override double Score(NpcBrain brain) => Waypoints.Count > 0 ? Priority : 0;
+    /// <summary>The route this NPC walks: its own (<see cref="NpcParameters.Waypoints"/>) if it has one.</summary>
+    public IReadOnlyList<Waypoint> RouteOf(NpcBrain brain) => brain.Parameters.Waypoints ?? Waypoints;
+
+    public override double Score(NpcBrain brain) => RouteOf(brain).Count > 0 ? Priority : 0;
 
     public override void Enter(NpcBrain brain) => _there = false;
 
     public override void Update(NpcBrain brain, double dt)
     {
+        var Waypoints = RouteOf(brain);
+        if (Waypoints.Count == 0) return;
+        if (_index >= Waypoints.Count)
+        {
+            _index = 0; // the route was replaced by a shorter one
+            _there = false;
+        }
         if (_rest > 0)
         {
             _rest -= dt;
@@ -106,7 +116,7 @@ public sealed class Patrol : Behaviour
             var status = brain.MoveTo(wp.Cell);
             if (status == MoveStatus.Failed)
             {
-                Advance();
+                Advance(Waypoints.Count);
                 if (++_failures >= Waypoints.Count)
                 {
                     _failures = 0; // nowhere to go at present: do not keep searching
@@ -126,14 +136,13 @@ public sealed class Patrol : Behaviour
             else _wait -= dt;
             if (wp.Facing is { } f) brain.Face(f);
             if (_wait > 0 || Waypoints.Count == 1) return;
-            Advance();
+            Advance(Waypoints.Count);
         }
     }
 
-    private void Advance()
+    private void Advance(int n)
     {
         _there = false;
-        int n = Waypoints.Count;
         if (n <= 1) return;
         if (Loop) _index = (_index + 1) % n;
         else
@@ -168,7 +177,7 @@ public sealed class Wander : Behaviour
         {
             _pause -= dt;
             if (_pause > 0) return;
-            _target = brain.RandomCellNear(Centre, Radius);
+            _target = brain.RandomCellNear(brain.Parameters.Centre ?? Centre, brain.Parameters.Radius ?? Radius);
             if (_target == null) return;
         }
         var status = brain.MoveTo(_target.Value);
@@ -473,13 +482,13 @@ public sealed class Follow : Behaviour
     public int Distance { get; init; } = 2;
     public double RepathSeconds { get; init; } = 0.5;
 
-    public override double Score(NpcBrain brain) => Leader != null ? Priority : 0;
+    public override double Score(NpcBrain brain) => (brain.Parameters.Leader ?? Leader) != null ? Priority : 0;
 
     public override void Enter(NpcBrain brain) => _repath = 0;
 
     public override void Update(NpcBrain brain, double dt)
     {
-        var leader = Leader!;
+        if ((brain.Parameters.Leader ?? Leader) is not { } leader) return;
         Int3 a = brain.Agent.Cell, b = leader.Cell;
         int apart = Math.Max(Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Z - b.Z)), Math.Abs(a.Y - b.Y));
         _repath -= dt;

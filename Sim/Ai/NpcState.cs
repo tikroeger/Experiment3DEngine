@@ -34,7 +34,8 @@ namespace Sim.Ai;
 //                    made and each brain's walk-up-beside memory.
 //   block version 2: layout 3 — the content of layout 2, without that leading byte.
 //   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
-//                    enemy was ever seen (taken as seen in earlier layouts).
+//                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
+//                    own parameters (none in earlier layouts).
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -85,8 +86,76 @@ public sealed partial class NpcDirector
         public bool Sighted { get; init; } = Detected;
     }
 
+    internal sealed class ParameterData
+    {
+        public List<(Int3 Cell, double Wait, double? Facing)>? Waypoints;
+        public Int3? Post, Centre;
+        public double? PostFacing;
+        public int? Radius, Leader, Subject;
+        public List<Int3>? Cells;
+
+        public void Write(BinaryWriter w)
+        {
+            int has = (Waypoints != null ? 1 : 0) | (Post != null ? 2 : 0) | (PostFacing != null ? 4 : 0) | (Centre != null ? 8 : 0)
+                | (Radius != null ? 16 : 0) | (Leader != null ? 32 : 0) | (Cells != null ? 64 : 0) | (Subject != null ? 128 : 0);
+            w.Write((byte)has);
+            if (Waypoints != null)
+            {
+                w.Write(Waypoints.Count);
+                foreach (var (cell, wait, facing) in Waypoints)
+                {
+                    NpcDirector.Write(w, cell);
+                    w.Write(wait);
+                    w.Write(facing.HasValue);
+                    if (facing is { } f) w.Write(f);
+                }
+            }
+            if (Post is { } post) NpcDirector.Write(w, post);
+            if (PostFacing is { } pf) w.Write(pf);
+            if (Centre is { } centre) NpcDirector.Write(w, centre);
+            if (Radius is { } radius) w.Write(radius);
+            if (Leader is { } leader) w.Write(leader);
+            if (Cells != null)
+            {
+                w.Write(Cells.Count);
+                foreach (var cell in Cells) NpcDirector.Write(w, cell);
+            }
+            if (Subject is { } subject) w.Write(subject);
+        }
+
+        public static ParameterData Read(BinaryReader r)
+        {
+            var d = new ParameterData();
+            byte has = r.ReadByte();
+            if ((has & 1) != 0)
+            {
+                d.Waypoints = new();
+                for (int n = ReadCount(r, 21, "waypoints"); n > 0; n--)
+                {
+                    var cell = ReadCell(r);
+                    double wait = ReadNumber(r, "a waypoint's wait");
+                    d.Waypoints.Add((cell, wait, ReadFlag(r, "a waypoint's facing") ? ReadNumber(r, "a waypoint's facing") : null));
+                }
+            }
+            if ((has & 2) != 0) d.Post = ReadCell(r);
+            if ((has & 4) != 0) d.PostFacing = ReadNumber(r, "a post's facing");
+            if ((has & 8) != 0) d.Centre = ReadCell(r);
+            if ((has & 16) != 0) d.Radius = r.ReadInt32();
+            if (d.Radius < 0) throw Bad("a negative radius");
+            if ((has & 32) != 0) d.Leader = ReadAgent(r, false, "a leader");
+            if ((has & 64) != 0)
+            {
+                d.Cells = new();
+                for (int n = ReadCount(r, 12, "cells to work on"); n > 0; n--) d.Cells.Add(ReadCell(r));
+            }
+            if ((has & 128) != 0) d.Subject = ReadAgent(r, false, "a subject");
+            return d;
+        }
+    }
+
     internal sealed class BrainData
     {
+        public ParameterData Parameters = new();
         public int Agent;
         public string Archetype = "";
         public bool Enabled;
@@ -176,7 +245,7 @@ public sealed partial class NpcDirector
 
     // ---- writing ----
 
-    private static void Write(BinaryWriter w, Int3 c)
+    internal static void Write(BinaryWriter w, Int3 c)
     {
         w.Write(c.X);
         w.Write(c.Y);
@@ -279,6 +348,8 @@ public sealed partial class NpcDirector
                 w.Write(b.BesideRejected);
                 w.Write(b.BesideRetryAt);
             }
+
+            if (layout >= 4) b.Parameters.Write(w);
 
             w.Write(b.Current);
             w.Write(b.Behaviours.Count);
@@ -445,6 +516,8 @@ public sealed partial class NpcDirector
                 b.BesideRetryAt = r.ReadInt64();
             }
 
+            if (layout >= 4) b.Parameters = ParameterData.Read(r);
+
             b.Current = r.ReadInt32();
             int count = ReadCount(r, 5, "behaviours");
             if (b.Current < -1 || b.Current >= count) throw Bad("a running behaviour that is not among the brain's behaviours");
@@ -574,6 +647,18 @@ public sealed partial class NpcBrain
             BesideRetryAt = _besideRetryAt,
             Current = Current == null ? -1 : _behaviours.IndexOf(Current),
         };
+        var own = _parameters;
+        d.Parameters = new NpcDirector.ParameterData
+        {
+            Waypoints = own.Waypoints?.Select(wp => (wp.Cell, wp.Wait, wp.Facing)).ToList(),
+            Post = own.Post,
+            PostFacing = own.PostFacing,
+            Centre = own.Centre,
+            Radius = own.Radius,
+            Leader = own.Leader?.Id,
+            Cells = own.Cells?.ToList(),
+            Subject = own.Subject?.Id,
+        };
         foreach (var p in _percepts)
             d.Percepts.Add(new NpcDirector.PerceptData(p.Target.Id, p.Awareness, p.Visible, p.Detected, p.LastKnownCell, p.LastSeen) { ReactionLeft = p.ReactionLeft, Sighted = p.Sighted });
         foreach (var b in _behaviours)
@@ -595,6 +680,19 @@ public sealed partial class NpcBrain
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
         Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial) : null;
+
+        var own = d.Parameters;
+        _parameters = new NpcParameters
+        {
+            Waypoints = own.Waypoints?.Select(wp => new Waypoint(wp.Cell, wp.Wait, wp.Facing)).ToArray(),
+            Post = own.Post,
+            PostFacing = own.PostFacing,
+            Centre = own.Centre,
+            Radius = own.Radius,
+            Leader = own.Leader is { } leader ? AgentOf(leader) : null,
+            Cells = own.Cells?.ToArray(),
+            Subject = own.Subject is { } subject ? AgentOf(subject) : null,
+        };
 
         _percepts.Clear();
         Threat = null;

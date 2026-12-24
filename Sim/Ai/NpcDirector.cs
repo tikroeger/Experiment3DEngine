@@ -123,13 +123,15 @@ public sealed partial class NpcDirector
 
     /// <summary>
     /// Gives an agent a brain of the given kind (replacing any it had). An agent on the
-    /// player's team keeps the brain but is not driven by it.
+    /// player's team keeps the brain but is not driven by it. <paramref name="parameters"/>
+    /// are this one NPC's own settings — its route, post, region, leader — used in place of
+    /// those the archetype's behaviours carry, so one archetype serves many NPCs.
     /// </summary>
-    public NpcBrain Add(Agent agent, NpcArchetype archetype)
+    public NpcBrain Add(Agent agent, NpcArchetype archetype, NpcParameters? parameters = null)
     {
         Remove(agent);
         _archetypes.TryAdd(archetype.Name, archetype);
-        var brain = new NpcBrain(this, agent, archetype);
+        var brain = new NpcBrain(this, agent, archetype, parameters);
         int at = _brains.Count;
         while (at > 0 && _brains[at - 1].Agent.Id > agent.Id) at--;
         _brains.Insert(at, brain);

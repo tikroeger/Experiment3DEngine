@@ -115,6 +115,35 @@ public sealed record NpcArchetype
 }
 
 /// <summary>
+/// What one NPC has of its own where its archetype leaves a choice: its route, its post, the
+/// area it strolls in, whom it follows. Whatever is set here is used by that NPC's behaviours
+/// in place of the value in the behaviour's own configuration; whatever is left null is not.
+/// So one "guard" archetype serves any number of guards, each given its route when it is
+/// added (<see cref="NpcDirector.Add"/>) or later (<see cref="NpcBrain.Parameters"/>). Saved with the brain.
+/// </summary>
+public sealed record NpcParameters
+{
+    public static readonly NpcParameters None = new();
+
+    /// <summary>The route of <see cref="Patrol"/>.</summary>
+    public IReadOnlyList<Waypoint>? Waypoints { get; init; }
+    /// <summary>The post of <see cref="Idle"/>.</summary>
+    public Int3? Post { get; init; }
+    /// <summary>The heading held at the post (radians, 0 faces +Z).</summary>
+    public double? PostFacing { get; init; }
+    /// <summary>The middle of the region of <see cref="Wander"/>.</summary>
+    public Int3? Centre { get; init; }
+    /// <summary>Half the side of that region, in cells.</summary>
+    public int? Radius { get; init; }
+    /// <summary>The agent <see cref="Follow"/> stays near.</summary>
+    public Agent? Leader { get; init; }
+    /// <summary>Cells to work on, for behaviours that take a list of them.</summary>
+    public IReadOnlyList<Int3>? Cells { get; init; }
+    /// <summary>The agent a behaviour is about (whom to watch for, whom to greet), where it takes one.</summary>
+    public Agent? Subject { get; init; }
+}
+
+/// <summary>
 /// One NPC's mind: what it perceives, how alert it is and which behaviour is running.
 /// Behaviours act through it (<see cref="MoveTo"/>, <see cref="Face"/>, …) and never order the agent directly.
 /// </summary>
@@ -129,11 +158,24 @@ public sealed partial class NpcBrain
     private bool _moveFailed;
     private long _moveFailedAt;
 
-    internal NpcBrain(NpcDirector director, Agent agent, NpcArchetype archetype)
+    private NpcParameters _parameters = NpcParameters.None;
+
+    /// <summary>
+    /// This NPC's own settings, taking the place of what its archetype's behaviours are
+    /// configured with. May be replaced at any time; behaviours read it at every think.
+    /// </summary>
+    public NpcParameters Parameters
+    {
+        get => _parameters;
+        set => _parameters = value ?? NpcParameters.None;
+    }
+
+    internal NpcBrain(NpcDirector director, Agent agent, NpcArchetype archetype, NpcParameters? parameters = null)
     {
         Director = director;
         Agent = agent;
         Archetype = archetype;
+        _parameters = parameters ?? NpcParameters.None;
         foreach (var b in archetype.Behaviours) _behaviours.Add(b.Instantiate());
     }
 
