@@ -168,7 +168,7 @@ public sealed record BuiltThing(BuildDef Def, BuildItem Item, Entity? Entity);
 
 /// <summary>A connection of a machine as it would stand.</summary>
 /// <param name="Cell">The cell of the machine it is in.</param>
-/// <param name="Side">The side it opens to.</param>
+/// <param name="Side">The side it opens to; the pipe has to be in the cell beyond. None if it has to be in <paramref name="Cell"/> itself.</param>
 /// <param name="Joined">Something of its kind meets it there.</param>
 public readonly record struct BuildConnection(string Kind, Int3 Cell, NetworkSides Side, bool Joined);
 

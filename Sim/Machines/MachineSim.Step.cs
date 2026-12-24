@@ -20,7 +20,15 @@ public sealed partial class MachineSim
         _world.BeginChange();
         try
         {
-            for (int i = 0; i < _all.Count; i++) StepOne(_all[i]);
+            // Only after something was laid, taken away or burst has anybody to see whether its own pieces are there.
+            bool relaid = false;
+            if (_all.Exists(static m => m.Own.Length > 0) && _networks() is { HasPendingState: false } nets && nets.TopologyRevision != _topology)
+                (relaid, _topology) = (true, nets.TopologyRevision);
+            for (int i = 0; i < _all.Count; i++)
+            {
+                if (relaid && _all[i].Joined && _all[i].Type != null) LookForLost(_all[i]);
+                StepOne(_all[i]);
+            }
             for (int i = _homeless.Count - 1; i >= 0; i--)
                 if (Spill(_homeless[i])) Forget(_homeless[i]);
         }
@@ -161,11 +169,15 @@ public sealed partial class MachineSim
     }
 
     /// <summary>How a machine does whose node has a recipe of its own.</summary>
+    private int _topology = -1;
+
     private void ReadNode(Machine m)
     {
         var node = m.NodeFound!;
-        if (node.LastCycles > 0) { SetStatus(m, MachineStatus.Runs); return; }
-        if (node.Def.MaxCycles == 0 || node.Throttle == 0) { SetStatus(m, MachineStatus.Idle); return; }
+        // A fire has a cycle now and then, and a turbine runs down slowly: as long as they do they run.
+        if (node.LastCycles > 0 || (node.Speed > 0 && (node.Def.Period > 1 || node.Def.Falls > 0))) { SetStatus(m, MachineStatus.Runs); return; }
+        if (node.Def.Link != null) { SetStatus(m, node.Flow(0) != 0 || node.Flow(1) != 0 ? MachineStatus.Runs : MachineStatus.Idle); return; }
+        if (node.Def.MaxCycles == 0 || node.Throttle == 0 || node.Opening == 0) { SetStatus(m, MachineStatus.Idle); return; }
         if (node.TooCold) { SetStatus(m, MachineStatus.Waits, "heat"); return; }
         var ports = node.Def.Ports;
         for (int p = 0; p < ports.Count; p++)

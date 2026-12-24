@@ -305,6 +305,23 @@ public sealed partial class Builder
                 list.Add(new BuildConnection(c.Kind, cell, side, joined));
             }
         }
+        if (machine.Node == null) return list;
+        // Ports of its own node that are not laid by a connection reach out of it, into pipes and vessels alike.
+        for (int p = 0; p < machine.Node.Ports.Count; p++)
+        {
+            var port = machine.Node.Ports[p];
+            if (port.World || machine.Connections.Any(c => c.Port == p)) continue;
+            var size = k.Entity.Size;
+            var inside = new Int3(Math.Clamp(port.Offset.X, 0, size.X - 1), Math.Clamp(port.Offset.Y, 0, size.Y - 1), Math.Clamp(port.Offset.Z, 0, size.Z - 1));
+            var way = port.Offset - inside;
+            var side = NetworkSides.None;
+            foreach (var w in Ways) if (w.Way == way) side = Turning.Sides(w.Side, item.Rotation);
+            var there = item.Cell + Turning.Cell(port.Offset, size, item.Rotation);
+            bool joined = false;
+            for (ushort kind = 0; kind < _sim.Networks.Catalog.Kinds.Count && !joined; kind++)
+                joined = _sim.Networks.Plugs(port, kind) && (_sim.Networks.TryGetSegment(there, kind, out _) || along.Pipes.ContainsKey((there, kind)));
+            list.Add(new BuildConnection(port.Kind ?? port.Medium, item.Cell + Turning.Cell(inside, size, item.Rotation), side, joined));
+        }
         return list;
     }
 }

@@ -91,6 +91,8 @@ internal sealed class MachineType
     public required EntityDef Entity;
     public ResolvedRecipe[] Recipes = null!;
     public ushort[] Kinds = null!;
+    /// <summary>What it lays when it is put down, for rotation 0: its connections in their order, then a vessel.</summary>
+    public (Int3 Cell, ushort Kind, NetworkSides Sides)[] Parts = null!;
     /// <summary>By rotation; null if it has neither connections nor a node of its own.</summary>
     public NetworkNodeDef[]? Nodes;
     public HashSet<int>? Accepts;
@@ -196,6 +198,17 @@ public sealed partial class MachineSim
             for (int k = 0; k < i; k++)
                 if (def.Connections[k].Kind == c.Kind && def.Connections[k].Cell == c.Cell)
                     throw new ArgumentException($"Machine '{def.Name}' has two connections for '{c.Kind}' in one cell; one with several sides does that");
+        }
+        type.Parts = def.Connections.Select((c, i) => (c.Cell, type.Kinds[i], c.Sides)).ToArray();
+        if (def.Vessel != null)
+        {
+            if (!_networks().Catalog.TryKindId(def.Vessel, out ushort vessel)) throw new ArgumentException($"Machine '{def.Name}': the networks know no kind '{def.Vessel}'");
+            var cells = new List<(Int3, ushort, NetworkSides)>();
+            for (int y = 0; y < entity.Size.Y; y++)
+                for (int z = 0; z < entity.Size.Z; z++)
+                    for (int x = 0; x < entity.Size.X; x++) cells.Add((new(x, y, z), vessel, NetworkSides.All));
+            if (type.Kinds.Contains(vessel)) throw new ArgumentException($"Machine '{def.Name}' is filled with '{def.Vessel}' and has a connection of that kind too");
+            type.Parts = type.Parts.Concat(cells).ToArray();
         }
         var ports = PortsOf(def, type);
         type.Recipes = def.Recipes.Select(r => Resolve(def, r, ports)).ToArray();
@@ -468,6 +481,11 @@ public sealed partial class MachineSim
         m.Damage -= mended;
         if (m.Damage > 0 || !m.Broken) return mended;
         m.Broken = false;
+        if (m.Joined && m.Own.Length > 0)
+        {
+            _networks().LoadPendingState();
+            LayParts(m);
+        }
         Enable(m);
         Tell(m);
         return mended;
@@ -525,7 +543,7 @@ public sealed partial class MachineSim
             ReadState(m);
             if (m.Run == null && m.RunName.Length > 0 && (m.Run = Array.Find(m.Type.Recipes, r => r.Def.Name == m.RunName)) == null) Abort(m); // not made here any more
             bool stands = e.Placement == EntityPlacement.Cells;
-            if (stands != m.Joined || (stands && (e.Cell != m.Cell || e.Rotation != m.Rotation || m.Own.Length != m.Type.Kinds.Length))) _stale.Add(m.Id);
+            if (stands != m.Joined || (stands && (e.Cell != m.Cell || e.Rotation != m.Rotation || m.Own.Length != m.Type.Parts.Length))) _stale.Add(m.Id);
         }
         if (_types.Count == 0) return;
         foreach (var e in store.All)
@@ -561,12 +579,13 @@ public sealed partial class MachineSim
         if (m.Type == null) return;
         ReadState(m);
         bool stands = e.Placement == EntityPlacement.Cells;
-        if (m.Joined && stands && m.Cell == e.Cell && m.Rotation == e.Rotation && m.Own.Length == m.Type.Kinds.Length)
+        if (m.Joined && stands && m.Cell == e.Cell && m.Rotation == e.Rotation && m.Own.Length == m.Type.Parts.Length)
         {
             Enable(m);
+            NameNode(m);
             return;
         }
-        // (A node keeps its priority and throttle when it is only shifted.)
+        // (A node keeps how it is set when it is only shifted.)
         var before = m.NodeFound;
         if (m.Joined) Leave(m, gone: false);
         if (!stands)
@@ -579,8 +598,16 @@ public sealed partial class MachineSim
         {
             _networks().SetPriority(node, before.Priority);
             node.Throttle = before.Throttle;
+            node.Opening = before.Opening;
+            node.Name ??= before.Name;
         }
         if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
+    }
+
+    /// <summary>Levers, gauges' controls and levels find the node by the name the entity has for rules.</summary>
+    private static void NameNode(Machine m)
+    {
+        if (m.NodeFound is { } node && m.Entity!.Get(Scenarios.Scenario.EntityNameKey).AsText is { Length: > 0 } name && node.Name != name) node.Name = name;
     }
 
     private void Forget(Machine m)
@@ -608,8 +635,33 @@ public sealed partial class MachineSim
         foreach (var e in _world.Entities.At(cell))
             if (_byId.TryGetValue(e.Id, out var m) && m.Entity == e && m.Type != null)
                 for (int i = 0; i < m.Own.Length; i++)
-                    if (m.Own[i] && m.Type.Kinds[i] == kind && m.Cell + Turning.Cell(m.Type.Def.Connections[i].Cell, m.Type.Entity.Size, m.Rotation) == cell) return true;
+                    if (m.Own[i] && m.Type.Parts[i].Kind == kind && PartCell(m, i) == cell) return true;
         return false;
+    }
+
+    private static Int3 PartCell(Machine m, int part) => m.Cell + Turning.Cell(m.Type!.Parts[part].Cell, m.Type.Entity.Size, m.Rotation);
+
+    /// <summary>Lays those of its own pieces that are not there.</summary>
+    private void LayParts(Machine m)
+    {
+        for (int i = 0; i < m.Own.Length; i++)
+            if (!m.Own[i]) m.Own[i] = _networks().AddSegment(PartCell(m, i), m.Type!.Parts[i].Kind, Turning.Sides(m.Type.Parts[i].Sides, m.Rotation));
+    }
+
+    /// <summary>Has a piece of its own burst or been broken? Then it is out of order.</summary>
+    private void LookForLost(Machine m)
+    {
+        bool lost = false;
+        for (int i = 0; i < m.Own.Length; i++)
+            if (m.Own[i] && !_networks().TryGetSegment(PartCell(m, i), m.Type!.Parts[i].Kind, out _))
+            {
+                m.Own[i] = false;
+                lost = true;
+            }
+        if (!lost || m.Broken || m.Def!.HitPoints == 0) return;
+        m.Damage = m.Def.HitPoints;
+        m.Broken = true;
+        Enable(m);
     }
 
     private void Join(Machine m, Entity e)
@@ -618,15 +670,12 @@ public sealed partial class MachineSim
         m.Joined = true;
         m.Cell = e.Cell;
         m.Rotation = e.Rotation;
-        m.Own = new bool[type.Kinds.Length];
-        if (type.Nodes == null) return;
+        m.Own = new bool[type.Parts.Length];
+        if (type.Nodes == null && type.Parts.Length == 0) return;
         var nets = _networks();
         nets.LoadPendingState();
-        for (int i = 0; i < type.Kinds.Length; i++)
-        {
-            var c = type.Def.Connections[i];
-            m.Own[i] = nets.AddSegment(e.Cell + Turning.Cell(c.Cell, type.Entity.Size, e.Rotation), type.Kinds[i], Turning.Sides(c.Sides, e.Rotation));
-        }
+        LayParts(m);
+        if (type.Nodes == null) return;
         var node = m.NodeFound = nets.AddNode(type.Nodes[e.Rotation], e.Cell);
         m.NodeId = node.Id;
         foreach (var (medium, units) in m.Kept)
@@ -634,12 +683,13 @@ public sealed partial class MachineSim
                 if (node.Def.Ports[p].Medium == medium) left -= node.Add(p, left);
         m.Kept.Clear();
         Enable(m);
+        NameNode(m);
     }
 
     private void Leave(Machine m, bool gone)
     {
         m.Joined = false;
-        if (m.Type?.Nodes == null) return;
+        if (m.Type == null || (m.Type.Nodes == null && m.Own.Length == 0)) return;
         var nets = _networks();
         nets.LoadPendingState();
         FindNode(m);
@@ -652,12 +702,12 @@ public sealed partial class MachineSim
         }
         m.NodeFound = null;
         m.NodeId = -1;
-        for (int i = 0; i < m.Own.Length && i < m.Type.Kinds.Length; i++)
+        for (int i = 0; i < m.Own.Length && i < m.Type.Parts.Length; i++)
         {
             if (!m.Own[i]) continue;
-            var cell = m.Cell + Turning.Cell(m.Type.Def.Connections[i].Cell, m.Type.Entity.Size, m.Rotation);
-            if (!m.Wrecked) nets.RemoveSegment(cell, m.Type.Kinds[i]);
-            else if (nets.TearOut(cell, m.Type.Kinds[i], out var torn)) _torn.Add(torn);
+            var cell = PartCell(m, i);
+            if (!m.Wrecked) nets.RemoveSegment(cell, m.Type.Parts[i].Kind);
+            else if (nets.TearOut(cell, m.Type.Parts[i].Kind, out var torn)) _torn.Add(torn);
         }
         m.Own = Array.Empty<bool>();
     }

@@ -89,9 +89,16 @@ public sealed record MachineDef(string Name)
     /// <summary>
     /// A network node with a recipe of its own (a boiler, an engine, a pump), which then has the
     /// machine's place, switch and damage. The <see cref="MachineConnection.Port"/> of the connections
-    /// says which of its ports is where; the others, and its heat cell, keep their offsets and turn with it.
+    /// says which of its ports is where; the others, and its heat cell, keep their offsets and turn with it. A port
+    /// outside the footprint plugs into whatever pipe, boiler or tank is in that cell.
     /// </summary>
     public NetworkNodeDef? Node { get; init; }
+
+    /// <summary>
+    /// A kind of the networks that fills every cell of its footprint: a boiler, a tank. It is open to all sides, so
+    /// ports of machines beside it plug straight in, and two side by side are one. Moved, it is emptied; bursts it, it is <see cref="MachineStatus.Broken"/>, and mending it closes it again.
+    /// </summary>
+    public string? Vessel { get; init; }
 
     /// <summary>Takes loose material in: a hopper.</summary>
     public BulkPort? Intake { get; init; }

@@ -210,6 +210,16 @@ public sealed partial class NetworkSim
             && !(port.Role == NetworkPortRole.Storage && (Catalog.SubstanceOf(kind) != null || Catalog.Kinds[kind].RatedSpeed > 0));
     }
 
+    /// <summary>Would a port take a segment of a kind, if there is one in its cell? For whoever wants to know before a machine is there.</summary>
+    internal bool Plugs(NetworkPortDef port, ushort kind)
+    {
+        if (port.World || (port.Kind != null && Catalog.Kinds[kind].Name != port.Kind) || !Catalog.HasMedium(port.Medium)) return false;
+        ushort medium = Catalog.MediumId(port.Medium);
+        if (Catalog.MediumOfKind(kind) == medium) return true;
+        return Catalog.PartOf(medium) is { Part: not FluidPart.None } part && Catalog.SubstanceOf(kind) is { } holds
+            && (holds == part.Of || (part.Part == FluidPart.Heat && holds.Def.Heat == port.Medium));
+    }
+
     // ---- moving the substance about ----
 
     private static long PerUnit(NetworkNode node, int p) => node.Parts![p].Part == FluidPart.Liquid ? node.Parts[p].Of!.PerLiquid : 1;
