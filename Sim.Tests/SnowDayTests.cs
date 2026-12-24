@@ -8,7 +8,7 @@ public class SnowDayTests
 {
     private static void PlayWithBot(SnowDayGame game, int maxTicks = 60 * 60 * 7)
     {
-        for (int i = 0; i < maxTicks && game.Phase == Phase.Morning; i++)
+        for (int i = 0; i < maxTicks && game.Phase != Phase.DayEnd; i++)
         {
             SnowBot.Act(game);
             game.Step();
@@ -114,6 +114,59 @@ public class SnowDayTests
     }
 
     [Fact]
+    public void TheTimetableSaysWhichBusCanStillBeCaught()
+    {
+        Assert.Equal(480, BusService.Next(400));
+        Assert.Equal(480, BusService.Next(480));
+        Assert.Equal(480, BusService.Next(481)); // still standing there
+        Assert.Equal(500, BusService.Next(481.1));
+        Assert.Equal(520, BusService.Next(501.5));
+
+        Assert.Null(BusService.Position(470));
+        Assert.InRange(BusService.Position(478)!.Value, -1, -0.01);
+        Assert.Equal(0, BusService.Position(480)!.Value, 6);
+        Assert.InRange(BusService.Position(482)!.Value, 0.01, 1);
+        Assert.Null(BusService.Position(490));
+        Assert.InRange(BusService.Position(499)!.Value, -1, -0.01);
+    }
+
+    [Fact]
+    public void AnEarlyDadWaitsForTheBusWithoutMuchDelay()
+    {
+        var game = new SnowDayGame();
+        while (game.Phase == Phase.Morning) { SnowBot.Act(game); game.Step(); }
+        Assert.Equal(Phase.Waiting, game.Phase);
+        Assert.Equal(480, game.NextBus);
+        Assert.False(game.Late);
+
+        int ticks = 0;
+        while (game.Phase == Phase.Waiting) { game.Step(); ticks++; }
+        Assert.Equal(Phase.Riding, game.Phase);
+        Assert.InRange(game.Clock, 480, 481);
+        while (game.Phase == Phase.Riding) { game.Step(); ticks++; }
+        Assert.InRange(ticks, 60, 60 * 12); // seconds, not the half hour on the clock
+        Assert.Equal(480, game.Summary!.Value.Bus);
+    }
+
+    [Fact]
+    public void MissingTheBusCostsWagesUntilTheNextOne()
+    {
+        var game = new SnowDayGame();
+        while (game.Clock < 480) game.Step();
+        Assert.False(game.Late);
+        while (game.Clock < 482) game.Step();
+        Assert.True(game.Late);
+        Assert.Equal(500, game.NextBus);
+        Assert.Equal(3, game.WagesLost);
+
+        PlayWithBot(game);
+        var summary = game.Summary!.Value;
+        Assert.True(summary.Bus >= summary.ArrivalClock - BusService.Dwell);
+        Assert.Equal(SnowDayGame.Wage(summary.Bus!.Value), summary.Wage);
+        Assert.Equal(90 - game.WagesLost, summary.Wage);
+    }
+
+    [Fact]
     public void UpgradesAreBoughtBetweenDaysAndTakeEffect()
     {
         var game = new SnowDayGame();
@@ -196,7 +249,7 @@ public abstract class SnowBalance(ITestOutputHelper output)
         {
             scoops = 0;
             double lowest = game.Energy;
-            while (game.Phase == Phase.Morning)
+            while (game.Phase != Phase.DayEnd)
             {
                 SnowBot.Act(game);
                 game.Step();
