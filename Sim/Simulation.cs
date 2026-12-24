@@ -302,12 +302,30 @@ public sealed partial class Simulation
 
             for (int i = 0; i < count; i++)
             {
-                // A scoop can be heaved onto a bank up to two cells above where it was dug.
+                // A scoop can be heaved onto a bank up to two cells above where it was dug,
+                // but never through a ceiling onto the floor above.
                 var c = spots[i].Cell;
-                if (Materials.Deposit(c.X, c.Z, from.Y + 2, mat, amount)) return true;
+                if (Materials.Deposit(c.X, c.Z, ThrowTop(c), mat, amount)) return true;
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// The highest cell of a landing column a scoop can come down from: up to two above the
+    /// level of the dig, and below anything that covers the column there — a full block, a
+    /// half block or a thin floor (<see cref="World.CoverAt"/>).
+    /// (To be replaced by the world's own helper for this question once that is on main.)
+    /// </summary>
+    private int ThrowTop(Int3 landing)
+    {
+        int y = landing.Y;
+        for (int up = 0; up < 2; up++)
+        {
+            if (World.CoverAt(new Int3(landing.X, y + 1, landing.Z)) != ColumnCover.None) break;
+            y++;
+        }
+        return y;
     }
 
     private void Consider(Span<(Int3 Cell, int Score)> spots, ref int count, Int3 from, int dx, int dz, int reach)

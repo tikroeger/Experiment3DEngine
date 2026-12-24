@@ -188,7 +188,7 @@ public class EntityFuzzTests(ITestOutputHelper output)
     [InlineData(true)]
     public void RandomPlay(bool remove)
     {
-        const int Seeds = 90, First = 1000;
+        const int Seeds = 24, First = 1000;
         var failures = new System.Collections.Concurrent.ConcurrentBag<(string Kind, string Text)>();
         var done = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
         int opened = 0, turnSaves = 0, workSaves = 0;

@@ -462,3 +462,203 @@ public class EntityReviewTests(ITestOutputHelper output)
         Assert.Null(Record.Exception(() => Settle(sim)));
     }
 }
+
+/// <summary>More cases from review, written here rather than taken over.</summary>
+public class EntityReviewMoreTests
+{
+    private static long Fill(World w, ushort mat)
+    {
+        long sum = 0;
+        foreach (var chunk in w.Chunks.Values)
+            for (int i = 0; i < Chunk.Volume; i++)
+                if (chunk.FillMat[i] == mat) sum += chunk.FillAmt[i];
+        return sum;
+    }
+
+    /// <summary>A room two cells high (y 1 and 2) over x, z 2..8, with the given ceiling at y = 3.</summary>
+    private static World Room(string ceiling)
+    {
+        var w = Floor();
+        ushort stone = w.Materials.Id("stone"), wood = w.Materials.Id("wood");
+        for (int x = 2; x <= 8; x++)
+        for (int z = 2; z <= 8; z++)
+        {
+            if (ceiling == "slab") w.SetSolid(new(x, 3, z), stone, CellShape.Slab);
+            else if (ceiling == "floor") w.SetFace(new(x, 3, z), Axis.Y, wood);
+            else if (ceiling == "block") w.SetSolid(new(x, 3, z), stone);
+        }
+        return w;
+    }
+
+    [Theory]
+    [InlineData("slab")]
+    [InlineData("floor")]
+    [InlineData("block")]
+    [InlineData("sky")]
+    public void SnowShovelledIndoorsStaysUnderTheCeiling(string ceiling)
+    {
+        var w = Room(ceiling);
+        ushort snow = w.Materials.Id("snow");
+        var target = new Int3(5, 1, 5);
+        w.SetFill(target, snow, 255);
+        // Banks beside it, so that scoops are heaved up as high as they will go.
+        w.SetFill(new(5, 1, 4), snow, 255);
+        w.SetFill(new(5, 1, 6), snow, 255);
+        w.SetFill(new(5, 2, 4), snow, 200);
+        w.SetFill(new(5, 2, 6), snow, 200);
+        var sim = NewSim(w);
+        sim.Materials.Bounds = (0, 0, Size - 1, Size - 1);
+        var a = sim.Spawn("a", new(4, 1, 5));
+        long before = Fill(w, snow);
+        int scoops = 0;
+        sim.Scooped += (_, _) => scoops++;
+
+        Assert.True(sim.OrderShovel(a, target));
+        for (int i = 0; i < 3000 && sim.ActionInProgress; i++)
+        {
+            sim.Step();
+            Assert.Equal(before, Fill(w, snow)); // every scoop lands somewhere, whole
+        }
+        Assert.True(scoops > 0);
+
+        long above = 0;
+        for (int x = 0; x < Size; x++)
+        for (int z = 0; z < Size; z++)
+        for (int y = 3; y <= 6; y++)
+        {
+            var (mat, amt) = w.GetFill(new(x, y, z));
+            if (mat == snow) above += amt;
+        }
+        if (ceiling == "sky") return; // nothing to stay under
+        Assert.Equal(0, above);
+    }
+
+    [Fact]
+    public void WaterHeldByADoorPoursThroughWhenItOpensAndNoneIsLost()
+    {
+        var w = Walled();
+        var door = Door(w);
+        ushort water = w.Materials.Id("water"), stone = w.Materials.Id("stone");
+        // A basin against the door, so the water has nowhere else to go.
+        for (int y = 1; y <= 2; y++)
+        {
+            w.SetSolid(new(WallX - 1, y, DoorZ - 1), stone);
+            w.SetSolid(new(WallX - 1, y, DoorZ + 1), stone);
+            w.SetSolid(new(WallX - 2, y, DoorZ), stone);
+            // And a walled yard beyond the door, so that none runs off the edge of the world.
+            for (int z = 2; z <= 8; z++) w.SetSolid(new(WallX + 4, y, z), stone);
+            for (int x = WallX; x <= WallX + 4; x++)
+            {
+                w.SetSolid(new(x, y, 2), stone);
+                w.SetSolid(new(x, y, 8), stone);
+            }
+        }
+        var sim = NewSim(w);
+        sim.Materials.Bounds = (0, 0, Size - 1, Size - 1);
+        sim.ThawColumns = 0; // no weather drying it up meanwhile
+        w.SetFill(new(WallX - 1, 1, DoorZ), water, 255);
+        w.SetFill(new(WallX - 1, 2, DoorZ), water, 255);
+        long total = Fill(w, water);
+
+        long Beyond()
+        {
+            long sum = 0;
+            for (int x = WallX; x < Size; x++)
+            for (int z = 0; z < Size; z++) sum += w.GetFill(new(x, 1, z)).Amt;
+            return sum;
+        }
+        for (int i = 0; i < 600; i++) sim.Step();
+        Assert.Equal(0, Beyond());
+        Assert.Equal(total, Fill(w, water));
+        Assert.Equal(0, sim.Materials.AwakeCount); // at rest behind the door
+
+        door.Set(StateKeys.Open, true);
+        Assert.True(sim.Materials.AwakeCount > 0, "opening the door should wake the water behind it");
+        for (int i = 0; i < 600; i++)
+        {
+            sim.Step();
+            Assert.Equal(total, Fill(w, water));
+        }
+        Assert.True(Beyond() > total / 2, $"only {Beyond()} of {total} came through");
+    }
+
+    [Fact]
+    public void SeveralEmittersOfOneGasInACellAddUpAndStopOneByOne()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("censer") { Carriable = true, EmitsGas = "smoke", GasPerStep = 30, HeatSource = 40 });
+        defs.Add(new EntityDef("brazier") { Carriable = true, HeatSource = 90 });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        var sim = NewSim(w);
+        var cell = new Int3(4, 1, 4);
+        var one = w.Entities.Spawn("censer", cell)!;
+        var two = w.Entities.Spawn("censer", cell)!;
+        var hot = w.Entities.Spawn("brazier", cell)!;
+        Assert.Equal((1, 1), (sim.Air.Thermal.SourceCount, sim.Air.Gas.EmitterCount));
+
+        int Target()
+        {
+            for (int i = 0; i < 3 * Simulation.MaterialInterval; i++) sim.Step();
+            return (int)Math.Round(w.GetTemperature(cell));
+        }
+        Assert.Equal(90, Target()); // the hottest counts
+        w.Entities.Remove(hot);
+        Assert.Equal((1, 1), (sim.Air.Thermal.SourceCount, sim.Air.Gas.EmitterCount));
+        for (int i = 0; i < 200 * Simulation.MaterialInterval; i++) sim.Step();
+        Assert.InRange(w.GetTemperature(cell), 39.5, 40.5); // down to the censers'
+        w.Entities.Remove(one);
+        Assert.Equal((1, 1), (sim.Air.Thermal.SourceCount, sim.Air.Gas.EmitterCount));
+        w.Entities.Remove(two);
+        Assert.Equal((0, 0), (sim.Air.Thermal.SourceCount, sim.Air.Gas.EmitterCount));
+    }
+
+    [Fact]
+    public void WhatGoesIntoABagCountsAgainstEveryContainerAroundIt()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("sack") { Carriable = true, Weight = 0, Slots = 3 });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        var chest = w.Entities.Create("chest"); // holds 40
+        var sack = w.Entities.Create("sack");
+        Assert.True(w.Entities.PutInto(chest, sack));
+        Assert.True(w.Entities.PutInto(sack, w.Entities.Create("anvil"))); // 25
+        Assert.False(w.Entities.PutInto(sack, w.Entities.Create("anvil"))); // 50 in the chest
+        Assert.True(w.Entities.PutInto(sack, w.Entities.Create("coin")));
+        Assert.Equal(26, w.Entities.ContentWeight(chest));
+    }
+
+    [Fact]
+    public void ABulkyThingIsDroppedBesideTheAgentOrNotAtAll()
+    {
+        var defs = Defs();
+        defs.Add(new EntityDef("crate") { Carriable = true, BlocksMovement = true, Weight = 5, Verbs = new VerbDef[] { new(VerbNames.Take) } });
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 9), w.Materials.Id("stone"));
+        var sim = NewSim(w);
+        var a = sim.Spawn("a", new(3, 1, 3));
+        var other = sim.Spawn("b", new(4, 1, 3)); // in the way to the east
+        var crate = w.Entities.Create("crate");
+        w.Entities.GiveTo(a, crate);
+        Assert.True(sim.Drop(a, crate));
+        Assert.Equal(new Int3(2, 1, 3), crate.Cell); // west, the next in order
+        Assert.True(sim.OrderMove(a, new(3, 1, 6)));
+        Assert.Equal(InteractResult.Done, sim.Interact(a, crate, VerbNames.Take));
+
+        // Walled in on all four sides: refused, and still in hand.
+        ushort brick = w.Materials.Id("brick");
+        var pit = sim.Spawn("c", new(7, 1, 7));
+        w.Entities.GiveTo(pit, w.Entities.Create("crate"));
+        for (int y = 1; y <= 2; y++)
+        {
+            w.SetFace(new(7, y, 7), Axis.X, brick);
+            w.SetFace(new(8, y, 7), Axis.X, brick);
+            w.SetFace(new(7, y, 7), Axis.Z, brick);
+            w.SetFace(new(7, y, 8), Axis.Z, brick);
+        }
+        var held = w.Entities.HeldBy(pit)[0];
+        Assert.False(sim.Drop(pit, held));
+        Assert.Equal(EntityPlacement.Held, held.Placement);
+        Assert.NotNull(other);
+    }
+}
