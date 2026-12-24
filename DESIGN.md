@@ -84,7 +84,7 @@ The Sim runs at a fixed tick; Godot renders at display rate and interpolates bet
 - **Shapes** of a solid: full block, half-height slab, ramp, stair. Slabs give half-metre steps.
 - **Partial fill** covers "half-covered in snow" without needing non-cubic cells. A cell holding a slab can still hold fill above the slab.
 - **Thin walls and floors** sit on the faces between cells rather than filling a cell. A wall is drawn about a quarter of a metre thick with posts at corners, so it looks solid without costing floor space. Each cell stores the faces on its low X, low Y and low Z side, so every face has exactly one owner.
-- A window is a wall with the face missing at chest height; a doorway is a gap two cells high. Doors, glass and railings will be entities attached to a face (see section 7).
+- A window is a wall with the face missing at chest height; a doorway is a gap two cells high. Doors, windows, switches, paintings and vents are **face entities**: entities placed on a cell face with the same addressing as thin walls (the low X, Y or Z face of a cell), either in the opening itself or on one side of it (see section 7). A door goes into a doorway gap; the wall around it stays ordinary face material.
 - Blocks remain for ground, rock, stairs and anything genuinely massive.
 
 ### Materials
@@ -143,7 +143,7 @@ A cell holds one fill material. Three rules cover what happens at the boundary, 
 
 ### Continuing from a save
 
-Which resting cells a step looks at decides the order things move in, so a save holds, besides the cells, the clock and the work list of each simulation and the simulation's tick and random source. They are stored as named state blocks (`World.AttachState`), which a game can use for its own records too. N steps, save, load, M steps gives the same world, byte for byte, as N + M steps.
+Which resting cells a step looks at decides the order things move in, so a save holds, besides the cells, the clock and the work list of each simulation and the simulation's tick and random source. They are stored as named state blocks (`World.AttachState`), which a game can use for its own records too. N steps, save, load, M steps gives the same world, byte for byte, as N + M steps. Entities, agents and the turn-based state are saved the same way (section 7).
 
 Performance approach:
 
@@ -170,6 +170,22 @@ Everything that is not terrain: characters, creatures, machines, items, doors, t
 - Characters move continuously between cells in real time, but always belong to one cell for rules purposes.
 - Static entities (machines, furniture, doors) register the cells or faces they block, so navigation and line of sight see them.
 - Reference size: a person is 1 cell wide and 2 cells tall.
+
+### What is built
+
+Characters are still `Agent`s in the `Simulation`; everything else that is not terrain is an `Entity` in `World.Entities` (`Sim/Entities.cs`, `EntityDefs.cs`, `Inventory.cs`, `Interaction.cs`, `WorkOrders.cs`). There are no components yet: a type is a record of data, an instance is a placement plus a small state bag.
+
+- **Types as data.** `EntityDefTable` (per world, like the material table) holds `EntityDef`s: size in cells, whether it is face-mounted, what it blocks (movement, sight, sound loss in metres), whether it opens and is passable when open, whether it can be carried and what it weighs, container slots and capacity, its verbs with duration and action-point price, free-form properties, an initial state, and optionally a heat source or gas emitter it keeps registered while placed (and switched on). The default table has door, window, key, chest and switch; games add their own.
+- **Instances.** A stable id (never reused), a placement and a state bag of named values (flag, number or text; `open`, `locked`, `on` and `key` are the names the foundation reads). `Get` falls back to the type's properties. Placement is one of: in cells (lowest corner plus quarter-turn rotation, which swaps the X and Z extent), on a face (cell, axis, and side: in the opening, or on the lower or higher side of a wall), held by an agent, inside a container, or nowhere.
+- **Index and events.** Lookups by cell and by face are one dictionary probe; every list comes in order of id. `Added`, `Removed`, `Moved`, `StateChanged`, `BlockingChanged` and `Reset` let a view follow.
+- **In the way.** Navigation, sight, light and sound ask `World.Blockers`, which is null until a blocking entity is placed, so a world without entities runs the old code paths unchanged. A cell entity that blocks movement makes its cells unstandable; one that blocks sight makes them opaque. On faces: a closed door stops sight, takes its sound loss off a sound (instead of the wall's) and counts for navigation as passable at an extra path cost; a locked door is passable only for a mover the lock rule accepts; a window stops bodies and some sound but not sight. Doors are never passed diagonally. The check for walled-in goals uses the same step test as the search, so a room behind a closed door is reachable and one behind a locked door is refused at once.
+- **Doors in motion.** An agent opens (and, with the key, unlocks) a door at the moment it sets out through it; in turn-based mode the step costs the door's `open` (and `unlock`) action points on top, priced when the order is given. Doors stay open. The lock rule is a hook (`EntityStore.UnlockRule`); the default is "carries something whose `key` value equals the lock's".
+- **Inventory.** Carriable entities lie in a cell, hang on a face, or are held or contained. Limits are slots and weight (contents included) on agents (`CarrySlots`, `CarryCapacity`) and container types. `Simulation.Drop` and `Give` add reach and turn rules to the bare moves of the store.
+- **Interaction.** `Interact(agent, entity, verb, with)` acts on the spot if the entity is in reach; `OrderInteract` walks to the nearest spot in reach and spends the verb's duration first. Reach is: beside it with nothing solid between (no wall, closed door or window), on it if it does not block, beside its face on the side it is mounted on, or holding it (or its container). Built-in verbs: open, close, lock, unlock, take, put, toggle. A game registers handlers for its own verbs, or for one type, in `Simulation.Verbs`; a verb a type lists that has no handler just raises `Interacted`.
+- **Work orders.** Walking to a spot and then working in timed units is one mechanism (`Work`): choosing the nearest valid standing spot, timing, action points, stopping when the agent can no longer work. Shovelling and interacting are the two jobs built on it.
+- **Saving.** Entities with state and inventories are the state block `entities`, written only once a world has had an entity. Agents (position, route, order under way, action points, settings) and the turn-based state are the block `simulation.agents`. A save taken mid-walk or mid-interaction continues exactly. Loading matches agents by id and keeps the objects a game already holds.
+
+Not yet: components (health, AI), entities that move by themselves, pushing, doors that close again, floor hatches as something to walk on or fall through, closed doors holding back gas and heat, lights owned by entities, stacking of identical items, teams.
 
 ## 8. Time: real-time and turn-based
 
@@ -228,7 +244,9 @@ Sight, light and sound are pure functions and small services over the world (`Si
 - **Sound** (`Sound.EmitSound`, `HearingAt`, `Hearers`): loudness is measured in metres of reach. Sound takes the cheapest path from cell to cell: 1 per metre, plus 8 for each thin wall and 10 for each thin floor it goes through; full solids stop it. So a noise is heard round corners and through doorways, faintly through a wall, and not at all through rock. The search is bounded by the loudness and a radius cap.
 - All of it is deterministic: no randomness, fixed iteration orders, and whole-number costs for sound.
 
-Not yet: gas reducing sight, doors and glass as face entities (a closed door will need to block sight and muffle sound; glass to block sound only), crouching, and saving lights with the world.
+Doors and windows are face entities (section 7): a closed door blocks sight and light and muffles sound by its own amount, a window only stops some sound. A light goes stale when a door within its reach opens or closes.
+
+Not yet: gas reducing sight, crouching, and saving lights with the world.
 
 ## 11. Rendering and camera
 
