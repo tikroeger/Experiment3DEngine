@@ -2,6 +2,18 @@ namespace Sim;
 
 public enum Axis : byte { X, Y, Z }
 
+/// <summary>What changed in a chunk since its mesh was last built.</summary>
+[Flags]
+public enum DirtyKind : byte
+{
+    None = 0,
+    /// <summary>Solids, shapes, thin walls or floors.</summary>
+    Structure = 1,
+    /// <summary>Snow, sand, water: amounts or materials.</summary>
+    Fill = 2,
+    All = Structure | Fill,
+}
+
 public enum CellShape : byte
 {
     Full = 0,

@@ -302,4 +302,32 @@ public class WorldTests
         var through = GridRaycast.Cast(w, 5.5, 1.5, 10.5, 1, 0, 0, 100, DemoWorld.UpperY, cut);
         Assert.True(through == null || through.Value.Distance > 6);
     }
+
+    [Fact]
+    public void DirtyKindsTellFillChangesFromStructureChanges()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        ushort stone = w.Materials.Id("stone"), snow = w.Materials.Id("snow");
+        w.SetSolid(new Int3(5, 0, 5), stone);
+        w.SetSolid(new Int3(40, 0, 5), stone);
+        w.TakeDirty();
+
+        w.SetFill(new Int3(5, 1, 5), snow, 100);
+        var kinds = w.TakeDirtyKinds();
+        Assert.Equal((new Int3(0, 0, 0), DirtyKind.Fill), Assert.Single(kinds));
+        Assert.Empty(w.TakeDirtyKinds());
+
+        // Structure and fill changes in one chunk add up; another chunk keeps its own kind.
+        w.SetFill(new Int3(5, 1, 5), snow, 120);
+        w.SetFace(new Int3(5, 1, 5), Axis.X, stone);
+        w.SetFill(new Int3(40, 1, 5), snow, 50);
+        var byChunk = w.TakeDirtyKinds().ToDictionary(k => k.Chunk, k => k.Kind);
+        Assert.Equal(DirtyKind.All, byChunk[new Int3(0, 0, 0)]);
+        Assert.Equal(DirtyKind.Fill, byChunk[new Int3(2, 0, 0)]);
+
+        // A fill change on a chunk border marks the neighbour as fill-only too.
+        w.SetFill(new Int3(32, 1, 5), snow, 50);
+        byChunk = w.TakeDirtyKinds().ToDictionary(k => k.Chunk, k => k.Kind);
+        Assert.Equal(DirtyKind.Fill, byChunk[new Int3(2, 0, 0)]);
+    }
 }
