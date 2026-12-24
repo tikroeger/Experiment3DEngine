@@ -379,11 +379,11 @@ public partial class SnowMain : Node3D
         UpdateJobs();
         foreach (var (view, speech) in _neighbours)
         {
-            view.Visible = view.Agent.Cell.Y < _view.CutY;
+            view.Visible = !_view.IsHidden(view.Agent.Cell);
             speech.Text = _game.SaidBy(view.Agent) ?? "";
         }
         UpdateWeather();
-        _dad.Visible = _game.Dad.Cell.Y < _view.CutY && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
+        _dad.Visible = !_view.IsHidden(_game.Dad.Cell) && !(_game.Phase == Phase.Riding || _game.Summary?.Bus != null);
 
         if (_shotPath != null && ++_frames == _shotFrame)
         {
@@ -668,10 +668,8 @@ public partial class SnowMain : Node3D
     private void UpdateCut()
     {
         var cell = _game.Dad.Cell;
-        int cut = WallCut.CeilingAbove(_world, cell) ?? int.MaxValue;
-        var walls = _lowWalls ? WallCut.Around(_world, cell) : WallCut.None;
-        _view.SetCut(cut, walls);
-        _look.Indoors = walls;
+        _view.SetCut(Cutaway.Around(_world, cell, _lowWalls));
+        _look.Indoors = WallCut.Around(_world, cell); // with full walls too: no flakes in the house
     }
 
     private void UpdateHover()
@@ -679,7 +677,7 @@ public partial class SnowMain : Node3D
         var mouse = GetViewport().GetMousePosition();
         var origin = _camera.ProjectRayOrigin(mouse);
         var dir = _camera.ProjectRayNormal(mouse);
-        _hover = GridRaycast.Cast(_world, origin.X, origin.Y, origin.Z, dir.X, dir.Y, dir.Z, 600, _view.CutY, _view.WallCut);
+        _hover = GridRaycast.Cast(_world, origin.X, origin.Y, origin.Z, dir.X, dir.Y, dir.Z, 600, _view.Cut);
 
         _cursor.Visible = false;
         if (_shotPath != null || _game.Phase != Phase.Morning || _hover is not { } hit) return;
