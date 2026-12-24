@@ -365,7 +365,7 @@ public class ScenarioReviewTests
         Simulation Make() { var s = ScenarioKit.Flat(); s.Scenario.LoadJson("""{ "timers":[{"name":"d","at":"06:00","daily":true}] }"""); return s; }
         var a = Make(); a.Step(); var w = new World(MaterialTable.CreateDefault()); Load(w, Saved(a.World));
         byte[] b = a.World.CollectState().First(x => x.Key == Scenario.StateKey).Bytes; b[14] = 16; // ClockTicks |= 2^52
-        w.AttachState(Scenario.StateKey, 1, x => x.Write(b), (r, _) => { r.ReadBytes(b.Length); return () => { }; });
+        w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(b), (r, _) => { r.ReadBytes(b.Length); return () => { }; });
         var c = Make(); try { Load(c.World, Saved(w)); } catch (InvalidDataException) { return; }
         var t = System.Diagnostics.Stopwatch.StartNew(); c.Step();
         Assert.True(t.Elapsed.TotalSeconds < 1, $"one step took {t.Elapsed.TotalSeconds:0.0} s");

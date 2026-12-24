@@ -106,6 +106,35 @@ public sealed class Agent
 
     /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
     internal List<int>? StepCosts;
+
+    /// <summary>
+    /// Puts the agent on a path, at a position in it, or on none. The only way the simulation
+    /// changes these three: what the steps cost belongs to one path and must not outlive it (a
+    /// save in which they do not match is refused).
+    /// </summary>
+    internal void Walk(List<Int3>? path, int next = 0, List<int>? costs = null)
+    {
+        Path = path;
+        Next = path == null ? 0 : next;
+        StepCosts = path == null ? null : costs;
+    }
+
+    /// <summary>Shortens the path: the position <paramref name="end"/> is the last.</summary>
+    internal void CutAfter(int end)
+    {
+        Path!.RemoveRange(end + 1, Path.Count - end - 1);
+        StepCosts?.RemoveRange(end + 1, StepCosts.Count - end - 1);
+        Goal = Path[^1];
+    }
+
+    /// <summary>Drops everything after the step in progress, at no cost.</summary>
+    internal void FinishStep()
+    {
+        if (Path == null) return;
+        Walk(new List<Int3> { Path[Next] });
+        Goal = Path[0];
+    }
+
     /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
     internal bool FreeMove;
 
@@ -167,6 +196,7 @@ public sealed partial class Simulation
         };
         WatchEntityEffects();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
+        WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
         world.Entities.Removed += CancelOrdersFor;
@@ -304,7 +334,7 @@ public sealed partial class Simulation
     public void Teleport(Agent agent, Int3 cell)
     {
         if (agent.Gone) return;
-        agent.Path = null;
+        agent.Walk(null);
         agent.Held = 0;
         agent.Goal = null;
         Place(agent, cell);
@@ -350,20 +380,12 @@ public sealed partial class Simulation
     private static void Follow(Agent agent, List<Int3> path)
     {
         agent.Goal = path[^1];
-        agent.StepCosts = null; // left over if it walked by the rules of turns until now
         // One that is waiting stands in a cell. It goes on counting, or an order repeated often would keep it there.
-        if (agent.Waiting) agent.Path = null;
+        bool inStep = agent.Path != null && !agent.Waiting;
         if (path.Count < 2) agent.Held = 0;
-        if (agent.Path != null)
-        {
-            agent.Path = path;
-            agent.Next = 0;
-        }
-        else if (path.Count > 1)
-        {
-            agent.Path = path;
-            agent.Next = 1;
-        }
+        if (inStep) agent.Walk(path, 0);
+        else if (path.Count > 1) agent.Walk(path, 1);
+        else agent.Walk(null);
     }
 
     private static readonly (int Dx, int Dz)[] Around = { (1, 0), (-1, 0), (0, 1), (0, -1) };
@@ -471,7 +493,7 @@ public sealed partial class Simulation
         {
             bool others = false;
             foreach (var a in _agents)
-                if (a != agent && a.Work is { Name: JobNames.Shovel }) { others = true; break; }
+                if (a != agent && a.Present && a.Work is { Name: JobNames.Shovel }) { others = true; break; }
             if (!others) return null;
         }
         _digger = agent;
@@ -479,7 +501,7 @@ public sealed partial class Simulation
         {
             if (_diggersList is { } list && list.Lists(_npcs!.BrainOf(_digger!)!, column)) return true;
             foreach (var a in _agents)
-                if (a != _digger && a.Work is { Name: JobNames.Shovel } work && work.Target.Cell.X == column.X && work.Target.Cell.Z == column.Z) return true;
+                if (a != _digger && a.Present && a.Work is { Name: JobNames.Shovel } work && work.Target.Cell.X == column.X && work.Target.Cell.Z == column.Z) return true;
             return false;
         };
     }
@@ -601,10 +623,7 @@ public sealed partial class Simulation
             StopTurn(agent);
             return;
         }
-        // Finish the step in progress so the agent ends on a cell centre.
-        agent.Path = new List<Int3> { agent.Path[agent.Next] };
-        agent.Next = 0;
-        agent.Goal = agent.Path[0];
+        agent.FinishStep(); // so that it ends on a cell centre
     }
 
     public void Step()
@@ -706,7 +725,18 @@ public sealed partial class Simulation
         while (agent.Path != null && budget > 1e-9)
         {
             var target = agent.Path[agent.Next];
-            if (AllySpacing && HoldsBack(agent, target)) return;
+            if (agent.Waiting)
+            {
+                if (AllySpacing && HoldsBack(agent, target)) return;
+                agent.Held = 0;
+                // What was open when it arrived here may have been closed while it stood.
+                if (!Nav.CanStep(World, agent.Cell, target, wadeBonus: agent.WadeBonus, mover: agent))
+                {
+                    Replan(agent);
+                    continue;
+                }
+            }
+            else if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
             if (World.Blockers != null && agent.Cell != target)
             {
@@ -747,9 +777,7 @@ public sealed partial class Simulation
     /// <summary>The door ahead was shut in the agent's face: back to the middle of its cell, and stop there.</summary>
     private static void TurnBack(Agent agent)
     {
-        agent.Path = new List<Int3> { agent.Cell };
-        agent.StepCosts = null;
-        agent.Next = 0;
+        agent.Walk(new List<Int3> { agent.Cell });
         agent.Goal = agent.Cell;
     }
 
@@ -759,7 +787,7 @@ public sealed partial class Simulation
         var path = agent.Path!;
         if (agent.Next + 1 >= path.Count)
         {
-            agent.Path = null;
+            agent.Walk(null);
             return;
         }
 
@@ -770,23 +798,15 @@ public sealed partial class Simulation
             return;
         }
 
-        if (InTurns(agent))
-        {
-            ReplanTurn(agent);
-            return;
-        }
+        if (InTurns(agent)) ReplanTurn(agent);
+        else Replan(agent);
+    }
 
-        // The way ahead is no longer passable: try another route, or give up here.
-        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
-        if (replanned is { Count: > 1 })
-        {
-            agent.Path = replanned;
-            agent.StepCosts = null;
-            agent.Next = 1;
-        }
-        else
-        {
-            agent.Path = null;
-        }
+    /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
+    private void Replan(Agent agent)
+    {
+        var path = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
+        if (path is { Count: > 1 }) agent.Walk(path, 1);
+        else agent.Walk(null);
     }
 }

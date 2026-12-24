@@ -261,9 +261,18 @@ public sealed record NpcParameters
         // Agents are saved by id; one that was never spawned by a simulation has none to save.
         if (Leader is { Id: < 0 }) throw new ArgumentException("The leader is not an agent of a simulation", nameof(Leader));
         if (Subject is { Id: < 0 }) throw new ArgumentException("The subject is not an agent of a simulation", nameof(Subject));
-        if (Waypoints == null && Cells == null) return this;
-        return this with { Waypoints = Waypoints?.ToArray(), Cells = Cells?.ToArray() };
+        var kept = WithoutGone();
+        if (Waypoints == null && Cells == null) return kept;
+        return kept with { Waypoints = Waypoints?.ToArray(), Cells = Cells?.ToArray() };
     }
+
+    /// <summary>
+    /// Without agents that have left for good, as a save would bring it back: the behaviour
+    /// then goes by what its archetype says, as if none had been given.
+    /// </summary>
+    internal NpcParameters WithoutGone() =>
+        Leader is not { Gone: true } && Subject is not { Gone: true } ? this
+        : this with { Leader = Leader is { Gone: true } ? null : Leader, Subject = Subject is { Gone: true } ? null : Subject };
 }
 
 /// <summary>
@@ -403,6 +412,7 @@ public sealed partial class NpcBrain
         if (kind > LastInterestKind) throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of interest");
         if (Threat != null) return;
         if (Interest is { } i && i.Cell == cell && i.Kind == kind) return;
+        if (source is { Gone: true }) source = null; // the place stays a place to look at
         Interest = new Interest(cell, kind, source, ++_interestSerial, Director.Clock);
     }
 
@@ -423,6 +433,7 @@ public sealed partial class NpcBrain
     internal bool TakeInterest(Int3 cell, InterestKind kind, Agent? source)
     {
         if (Threat != null) return false;
+        if (source is { Gone: true }) source = null;
         Interest = new Interest(cell, kind, source, ++_interestSerial, Director.Clock);
         return true;
     }
@@ -639,7 +650,7 @@ public sealed partial class NpcBrain
     /// How noticeable another agent is to this NPC right now, 0 to 1: inside the view wedge (or
     /// very close), with a clear line to its head or body, scaled by distance and by the light it stands in.
     /// </summary>
-    public double NoticeabilityOf(Agent other) => NoticeabilityAt(other.X, other.Y, other.Z);
+    public double NoticeabilityOf(Agent other) => other.Present ? NoticeabilityAt(other.X, other.Y, other.Z) : 0; // nobody sees one who is not there
 
     /// <summary>
     /// How noticeable somebody standing in the middle of a cell would be to this NPC right
@@ -669,7 +680,7 @@ public sealed partial class NpcBrain
         var cfg = Senses;
         var me = Agent;
         double range = cfg.ViewRange;
-        if (!(range > 0)) return;
+        if (!(range > 0) || !me.Present) return;
         double near = cfg.ProximityRange * cfg.ProximityRange;
         // The ground plan of the rule in NoticeabilityAt, a shade generous: what it lets through is asked properly.
         double alongX = Math.Sin(me.Facing), alongZ = Math.Cos(me.Facing);
@@ -730,6 +741,7 @@ public sealed partial class NpcBrain
     {
         var cfg = Senses;
         var me = Agent;
+        if (!me.Present) return 0; // taken out or gone: it watches nothing
         var eye = Perception.EyePosition(me);
         double dx = x - me.X, dy = y - me.Y, dz = z - me.Z;
         double d2 = dx * dx + dy * dy + dz * dz;
@@ -800,9 +812,10 @@ public sealed partial class NpcBrain
                         p.Sighted = true;
                         Director.RaiseSpotted(me, other);
                         if (Removed || _epoch != epoch) return;
-                        Director.RaiseSighted(me, other, told: false);
+                        // (A handler may have had the enemy leave: then there is nobody to see or to shout about.)
+                        if (other.Present) Director.RaiseSighted(me, other, told: false);
                         if (Interrupted(epoch)) return; // taken over, reset or gone: it does not shout
-                        if (Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
+                        if (other.Present && Archetype.ShoutLoudness > 0) Director.Shout(me, Archetype.ShoutLoudness, other, p.LastKnownCell);
                     }
                     else if (p.Awareness >= cfg.SuspiciousAt) SetInterest(other.Cell, InterestKind.Glimpse, other);
                 }
@@ -863,11 +876,13 @@ public sealed partial class NpcBrain
         Threat = best;
     }
 
-    internal void Hear(in Noise noise, double loudness)
+    internal void Hear(in Noise heard, double loudness)
     {
         int epoch = _epoch;
-        Director.RaiseHeard(Agent, noise, loudness);
+        Director.RaiseHeard(Agent, heard, loudness);
         if (Interrupted(epoch)) return; // a handler took the NPC over, reset or removed it: what it heard is no longer its business
+        // Or had whoever made the noise leave: treated like a noise still waiting then.
+        if (NpcDirector.WithoutGone(heard) is not { } noise) return;
         var cell = noise.About ?? noise.Position.Cell;
         // An alarm about somebody this NPC has no quarrel with is not its business.
         if (noise.Kind == NoiseKind.Alarm && noise.Subject is { } subject) Reveal(subject, cell);

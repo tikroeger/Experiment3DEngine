@@ -129,16 +129,26 @@ public sealed partial class World
     }
 
     /// <summary>First phase of loading: every owner checks its block. Changes nothing; throws if any block is bad.</summary>
+    /// <summary>
+    /// Raised before the blocks of a file are read and checked, and after all of them were:
+    /// for owners of blocks that refer to each other. A handler of the second throws
+    /// <see cref="InvalidDataException"/> if they do not agree, which fails the load like a bad block.
+    /// </summary>
+    internal event Action? StatePreparing, StatePrepared;
+
     internal Dictionary<string, (int Version, byte[] Bytes, Action Commit)> PrepareState(List<(string Key, int Version, byte[] Bytes)> blocks)
     {
         var prepared = new Dictionary<string, (int, byte[], Action)>();
         var seen = new HashSet<string>();
+        StatePreparing?.Invoke();
         foreach (var (key, version, bytes) in blocks)
         {
             if (!seen.Add(key)) throw new InvalidDataException($"World file holds state block '{key}' twice");
             if (_state.TryGetValue(key, out var owner)) prepared[key] = (version, bytes, Prepare(key, owner, version, bytes));
             else if (_stateChecks.TryGetValue(key, out var check)) Prepare(key, check, version, bytes);
         }
+        // What one block says about another (ids it refers to) can only be checked when both were read.
+        StatePrepared?.Invoke();
         return prepared;
     }
 

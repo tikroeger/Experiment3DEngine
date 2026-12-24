@@ -373,6 +373,7 @@ public sealed partial class NpcDirector
         // how long a player thinks must not decide what an NPC knows on its turn.
         bool turns = _mode == TimeMode.TurnBased;
         if (timePasses) DeliverNoises(MaxSoundsPerTick);
+        if (world != _world) return;
         if (turns && _turnHeard != _turnSerial)
         {
             _turnHeard = _turnSerial;
@@ -615,7 +616,10 @@ public sealed partial class NpcDirector
             for (int i = 0; i < _listeners.Count; i++)
             {
                 var brain = _listeners[i];
-                if (brain.Removed) continue;
+                if (brain.Removed || !brain.Driven) continue;
+                // Or have whoever made the noise leave, and the others then hear it as nobody's, or not at all.
+                if (WithoutGone(noise) is not { } still) break;
+                noise = still;
                 var ear = brain.Agent.Cell + Int3.Up;
                 double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
                 if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud);

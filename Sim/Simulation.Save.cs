@@ -40,9 +40,9 @@ public sealed partial class Simulation
     /// </summary>
     public event Action? AgentsRestored;
 
-    /// <summary>Is there anything for the agent block to hold: an agent (or an id once used by one), a team relation, a turn?</summary>
+    /// <summary>Is there anything for the agent block to hold: an agent (or an id once used by one), a team relation, a turn, a rule for turns?</summary>
     private bool AgentStateUsed =>
-        _nextAgentId > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
+        _nextAgentId > 0 || _bystanders != BystanderRule.StandStill || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
 
     private void SaveAgents(BinaryWriter w) => WriteAgents(w, AgentStateVersion);
 
@@ -301,7 +301,7 @@ public sealed partial class Simulation
         _turnIndex = 0;
         _turnOpen = _vacant = false;
         _settleLeft = 0;
-        _ending = null;
+        (_ending, _endingUntold) = (null, false);
         _order.Clear();
         _session++;
         _queuedEndTurns = 0;
@@ -317,6 +317,27 @@ public sealed partial class Simulation
     }
 
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged agent block: {what}");
+
+    // What the file being checked says, for the one check that needs two blocks: the NPC
+    // state names agents by id, and they are in the agent block. Null where a block is absent.
+    private int? _fileNextAgentId, _fileNpcAgents;
+
+    internal void NoteNpcAgentsInFile(int needed) => _fileNpcAgents = needed;
+
+    private void WatchBlocksThatReferToEachOther()
+    {
+        World.StatePreparing += () => (_fileNextAgentId, _fileNpcAgents) = (null, null);
+        World.StatePrepared += () =>
+        {
+            // Only where the file brings its own agents. One from before agents were saved leaves
+            // them to the game, which may add them after the load; the NPC state waits for that.
+            if (_fileNextAgentId is { } next && _fileNpcAgents is { } needed && needed > next)
+                throw new InvalidDataException($"NPC state is damaged: it refers to {needed} agents but the file has ids below {next} only");
+        };
+    }
+
+    private static bool Beside(Int3 a, Int3 b) =>
+        Math.Abs((long)a.X - b.X) <= 1 && Math.Abs((long)a.Y - b.Y) <= 1 && Math.Abs((long)a.Z - b.Z) <= 1;
 
     private Action ReadAgents(BinaryReader r, int version)
     {
@@ -382,6 +403,16 @@ public sealed partial class Simulation
             if (a.Path != null && a.StepCosts != null && a.StepCosts.Count != a.Path.Count) throw Damaged("path and its costs differ in length");
             if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing) && float.IsFinite(a.Speed)))
                 throw Damaged("position");
+            // An agent is in its cell or on the step into or out of it, and a route goes from cell to
+            // neighbouring cell: nothing the simulation does leaves it otherwise (StepAgent, Teleport).
+            if (Math.Abs(a.X - (a.Cell.X + 0.5)) > 1.01 || Math.Abs(a.Z - (a.Cell.Z + 0.5)) > 1.01 || a.Y < a.Cell.Y - 1.01 || a.Y > a.Cell.Y + 1.51)
+                throw Damaged("an agent away from its cell");
+            if (a.Path != null)
+            {
+                if (!Beside(a.Cell, a.Path[a.Next])) throw Damaged("a route that does not start where the agent is");
+                for (int i = 1; i < a.Path.Count; i++)
+                    if (!Beside(a.Path[i - 1], a.Path[i])) throw Damaged("a route that jumps");
+            }
             a.FreeMove = r.ReadBoolean();
 
             a.ShovelSize = r.ReadInt32();
@@ -405,6 +436,7 @@ public sealed partial class Simulation
         if (settle > 0 && mode != (byte)TimeMode.TurnBased) throw Damaged("a round in real time");
         if (version < 2) nextId = saved.Count;
         if (nextId < 0 || (saved.Count > 0 && nextId <= saved[^1].Id)) throw Damaged("the next free id is taken");
+        _fileNextAgentId = nextId;
         var ids = new HashSet<int>();
         foreach (var a in saved) ids.Add(a.Id);
         foreach (int id in orderIds) // each once, and only those there are
@@ -443,9 +475,7 @@ public sealed partial class Simulation
                 a.X = from.X; a.Y = from.Y; a.Z = from.Z;
                 a.Facing = from.Facing;
                 a.Goal = from.Goal;
-                a.Path = from.Path;
-                a.Next = from.Next;
-                a.StepCosts = from.StepCosts;
+                a.Walk(from.Path, from.Next, from.StepCosts);
                 a.FreeMove = from.FreeMove;
                 a.ShovelSize = from.ShovelSize;
                 a.ShovelSeconds = from.ShovelSeconds;
@@ -471,7 +501,7 @@ public sealed partial class Simulation
                 for (int i = 0; i < _order.Count && i <= turnIndex; i++) _order[i].LastTurnRound = round;
             _session++; // whatever was going on in turn-based mode before the load is over
             _queuedEndTurns = queued;
-            _ending = null; // a load inside its TurnEnded handler
+            (_ending, _endingUntold) = (null, false); // a load inside its TurnEnded handler
 
             if (Mode != before) ModeChanged?.Invoke(Mode);
             AgentsRestored?.Invoke();

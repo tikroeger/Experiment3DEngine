@@ -231,7 +231,9 @@ public sealed partial class NpcDirector
         bool over = _turnSeen == _turnSerial && _turnEnded;
         s.TurnSeen = _turnSeen == _turnSerial && !over;
         s.TurnHeard = _turnHeard == _turnSerial; // what was heard in it stays heard: that is the same either way
-        if (over) (s.TurnThinks, s.TurnEnded) = (0, false);
+        // Thinks and "ended" belong to a turn that has begun. Of one that has not — ended, or left
+        // behind when a handler left turn mode — nothing is kept: the next turn starts them at nought.
+        if (!s.TurnSeen) (s.TurnThinks, s.TurnEnded) = (0, false);
         s.LastCell.AddRange(_lastCell);
         foreach (var (id, entry) in _gaits)
         {
@@ -671,6 +673,7 @@ public sealed partial class NpcDirector
     private Action PrepareState(BinaryReader r, int blockVersion)
     {
         var loaded = ReadChecked(r, blockVersion);
+        Sim.NoteNpcAgentsInFile(loaded.AgentsNeeded); // checked against the file's agents when all blocks were read
         return () => Commit(loaded);
     }
 
@@ -679,7 +682,7 @@ public sealed partial class NpcDirector
     /// state to a simulation that has not enabled NPCs yet (Simulation.OnDemand.cs), so that
     /// a damaged block fails the load before anything is touched or the director made.
     /// </summary>
-    internal static void CheckState(BinaryReader r, int blockVersion) => ReadChecked(r, blockVersion);
+    internal static int CheckState(BinaryReader r, int blockVersion) => ReadChecked(r, blockVersion).AgentsNeeded;
 
     private static Snapshot ReadChecked(BinaryReader r, int blockVersion)
     {

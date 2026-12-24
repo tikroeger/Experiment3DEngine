@@ -574,6 +574,7 @@ public sealed partial class IceSim
         _load.Clear();
         for (int i = 0; i < agents.Count; i++)
         {
+            if (agents[i].TakenOut) continue; // holds no cell, as for navigation and construction
             if (!_world.IceUnder(agents[i].Cell, out var cell, out int thickness, out _) || thickness is < CarriesGrains or int.MaxValue) continue;
             long key = CellKey.Pack(cell);
             _load[key] = _load.TryGetValue(key, out var l) ? (l.Count + 1, l.First) : (1, agents[i]);
@@ -584,6 +585,7 @@ public sealed partial class IceSim
             if (!_load.ContainsKey(key)) _cracks.Remove(key);
         foreach (var (key, load) in _load.ToArray())
         {
+            if (!load.First.Present) continue; // a handler had it leave: who is still there is counted at the next step
             var cell = CellKey.Unpack(key);
             // Looked at afresh: a handler may have changed the ice, or moved who stood on it.
             if (!_world.IceUnder(load.First.Cell, out var now, out int thickness, out int bears) || now != cell || thickness >= (long)bears * load.Count)
