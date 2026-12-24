@@ -147,8 +147,8 @@ public sealed class HeistBot
         return false;
     };
 
-    public static Step Pick(string name) => Do(name, HeistVerbs.Pick, (_, e) => !e.IsLocked);
-    public static Step Force(string name) => Do(name, HeistVerbs.Force, (_, e) => !e.IsLocked);
+    /// <summary>Picks the lock or breaks it, as this one does.</summary>
+    public static Step BreakIn(string name) => Do(name, HeistVerbs.BreakIn, (_, e) => !e.IsLocked);
     public static Step Close(string name) => Do(name, VerbNames.Close, (_, e) => !e.IsOpen);
     public static Step Unlock(string name) => Do(name, VerbNames.Unlock, (_, e) => !e.IsLocked);
     public static Step Open(string name) => Do(name, VerbNames.Open, (_, e) => e.IsOpen);
@@ -189,7 +189,7 @@ public sealed class HeistBot
             Wait(g => UpperGuardIn(g, "portraits", "office") && !GroundGuardIn(g, "hall")), Go(23, 1, 13), Go(12, 1, 12), Home,
         ],
         [Home],
-        [Pick("service_door"), Go(8, 1, 12), Home]);
+        [BreakIn("service_door"), Go(8, 1, 12), Home]);
 
     /// <summary>
     /// A greedy evening: when the crown is in the van, Bram fetches the bronze and Odile the opal while the guard sits in
@@ -208,9 +208,9 @@ public sealed class HeistBot
                 Go(14, 1, 12), Home,
             ],
             [
-                Pick("service_door"), Go(8, 1, 12), Wait(CrownAboard), Go(17, 1, 12), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))),
-                Go(22, 1, 14), Close("workshop_door"), Pick("opal_case"), Take("opal"), Go(14, 1, 12),
-                Wait(g => UpperGuardIn(g, "office") && !GroundGuardIn(g, "hall", "antiquities")), Pick("idol_case"), Take("idol"),
+                BreakIn("service_door"), Go(8, 1, 12), Wait(CrownAboard), Go(17, 1, 12), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))),
+                Go(22, 1, 14), Close("workshop_door"), BreakIn("opal_case"), Take("opal"), Go(14, 1, 12),
+                Wait(g => UpperGuardIn(g, "office") && !GroundGuardIn(g, "hall", "antiquities")), BreakIn("idol_case"), Take("idol"),
                 Go(12, 1, 12), Home,
             ]);
     }
@@ -222,7 +222,7 @@ public sealed class HeistBot
             Unlock("crown_case"), Open("crown_case"), Take("crown"), Go(12, 1, 12), Home,
         ],
         [Home],
-        [Pick("service_door"), Go(8, 1, 12), Home]);
+        [BreakIn("service_door"), Go(8, 1, 12), Home]);
 
     /// <summary>For an evening taken over in the middle, with the crown in somebody's hands: everybody to the van, and off.</summary>
     public static HeistBot HomeAndAway() => new([Home], [Home], [Home]);
@@ -230,7 +230,7 @@ public sealed class HeistBot
     /// <summary>How not to do it: all three through the lit hall, whatever the guards say.</summary>
     public static HeistBot Reckless() => new(
         [Wait(g => !g.Find("service_door").IsLocked), Go(24, 1, 20), Go(24, 1, 12), Go(24, 1, 20), Go(24, 1, 12), Go(24, 1, 18)],
-        [Force("service_door"), Go(23, 1, 18), Go(25, 1, 12), Go(23, 1, 18), Go(25, 1, 12), Go(23, 1, 16)],
+        [BreakIn("service_door"), Go(23, 1, 18), Go(25, 1, 12), Go(23, 1, 18), Go(25, 1, 12), Go(23, 1, 16)],
         [Wait(g => !g.Find("service_door").IsLocked), Go(25, 1, 18), Go(23, 1, 12), Go(25, 1, 18), Go(23, 1, 12), Go(25, 1, 16)])
     {
         Careful = false,

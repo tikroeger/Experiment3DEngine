@@ -201,7 +201,7 @@ public class HeistTests
 
     [Fact]
     public void ASaveWhilePickingALockGoesOnTheSame() =>
-        SaveAndGoOn(HeistBot.Quiet(), g => Odile(g).Agent is { InteractVerb: HeistVerbs.Pick, Moving: false, InteractTarget: not null } && g.Sim.Tick % 60 == 30);
+        SaveAndGoOn(HeistBot.Quiet(), g => Odile(g).Agent is { InteractVerb: HeistVerbs.BreakIn, Moving: false, InteractTarget: not null } && g.Sim.Tick % 60 == 30);
 
     [Fact]
     public void ASaveInTurnModeGoesOnTheSame() =>
@@ -354,8 +354,8 @@ public class HeistTests
         {
             Assert.True(game.Find(door).IsLocked);
             Assert.DoesNotContain(game.ActionsFor(Wren(game), game.Find(door)), a => a.Possible);
-            Assert.Contains(game.ActionsFor(Bram(game), game.Find(door)), a => a is { Possible: true, Verb: HeistVerbs.Force });
-            Assert.Contains(game.ActionsFor(Odile(game), game.Find(door)), a => a is { Possible: true, Verb: HeistVerbs.Pick });
+            Assert.Contains(game.ActionsFor(Bram(game), game.Find(door)), a => a is { Possible: true, Verb: HeistVerbs.BreakIn });
+            Assert.Contains(game.ActionsFor(Odile(game), game.Find(door)), a => a is { Possible: true, Verb: HeistVerbs.BreakIn });
         }
         Assert.All(game.Crew, c => Assert.DoesNotContain(game.ActionsFor(c, game.Find("strongroom_door")), a => a.Possible));
     }
@@ -368,7 +368,7 @@ public class HeistTests
     public void EveryWayInCanBePickedAndLeadsInside(string door)
     {
         var game = Empty();
-        Do(game, Odile(game), door, HeistVerbs.Pick);
+        Do(game, Odile(game), door, HeistVerbs.BreakIn);
         Assert.True(game.Sim.OrderMove(Odile(game).Agent, new Int3(24, 1, 14)));
         Assert.True(RunUntil(game, () => game.Story.Objectives["get_in"].State == ObjectiveState.Done));
     }
@@ -378,23 +378,79 @@ public class HeistTests
     [Fact]
     public void PickingIsSlowAndQuietForcingIsQuickAndLoud()
     {
-        (double Loudest, double Seconds) Open(int who, string verb)
+        (double Loudest, double Seconds, WorkCost Cost) Open(int who)
         {
             var game = Empty();
             double loudest = 0;
             game.Sim.NoiseEmitted += n => { if (n.Kind != NoiseKind.Footstep) loudest = Math.Max(loudest, n.Loudness); };
             Put(game, game.Crew[who], 9, 1, 12);
             double before = game.Seconds;
-            Do(game, game.Crew[who], "service_door", verb);
+            var cost = game.ActionsFor(game.Crew[who], game.Find("service_door")).Single().Cost;
+            Do(game, game.Crew[who], "service_door", HeistVerbs.BreakIn);
             Assert.False(game.Find("service_door").IsLocked);
-            Assert.Equal(verb == HeistVerbs.Force, game.Find("service_door").Get(HeistKeys.Broken).AsBool);
-            return (loudest, game.Seconds - before);
+            Assert.Equal(who == 1, game.Find("service_door").Get(HeistKeys.Broken).AsBool);
+            return (loudest, game.Seconds - before, cost);
         }
-        var picked = Open(2, HeistVerbs.Pick);
-        var forced = Open(1, HeistVerbs.Force);
+        var picked = Open(2);
+        var forced = Open(1);
         Assert.Equal(HeistGame.PickLoudness, picked.Loudest);
         Assert.Equal(HeistGame.BangLoudness, forced.Loudest);
         Assert.True(picked.Seconds > 2 * forced.Seconds);
+        // One verb, and what it costs whom is known before the order.
+        Assert.Equal((new WorkCost(4, 6), new WorkCost(1.2, 4)), (picked.Cost, forced.Cost));
+    }
+
+    /// <summary>What somebody may not do is refused by the engine, whoever gives the order, and in the game's words where there are any.</summary>
+    [Fact]
+    public void WhoeverHasNotLearntItIsRefusedWithTheReason()
+    {
+        var game = Empty();
+        string? Why(CrewMember who, string thing, string verb)
+        {
+            var refused = game.Sim.OrderInteract(who.Agent, game.Find(thing), verb);
+            Assert.False(refused);
+            return refused.Why.Text;
+        }
+        Assert.Null(Why(Wren(game), "service_door", HeistVerbs.BreakIn));
+        Assert.Equal("locked: Odile can pick it, Bram can break it", Why(Wren(game), "service_door", VerbNames.Open));
+        Assert.Equal("locked, and too strong to break: find the key", Why(Bram(game), "strongroom_door", VerbNames.Open));
+        Assert.Equal("that is a job for Odile", Why(Bram(game), "fuse_box", HeistVerbs.Wire));
+        Assert.Equal("too heavy for Odile: 16 kg, Bram can", Why(Odile(game), "bust", VerbNames.Take));
+        Assert.Equal("not without the Comet Crown", Why(Wren(game), "van", HeistVerbs.DriveOff));
+        // Not up for discussion, so not in the menu.
+        Assert.Equal([VerbNames.Open], game.ActionsFor(Wren(game), game.Find("service_door")).Select(a => a.Verb));
+        Assert.Equal([HeistVerbs.BreakIn], game.ActionsFor(Odile(game), game.Find("service_door")).Select(a => a.Verb));
+    }
+
+    /// <summary>Whose doing an open door is does not depend on who happens to stand beside it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ItIsKnownWhoOpenedADoor(bool guardOpens)
+    {
+        var game = new HeistGame();
+        var guard = game.Guards.First();
+        var door = game.Find("workshop_door");
+        game.Npcs.BrainOf(guard)!.Enabled = false;
+        var spots = game.Sim.InteractionSpots(door);
+        var (near, far) = guardOpens ? (Wren(game).Agent, guard) : (guard, Wren(game).Agent);
+        game.Sim.Teleport(near, door.Cell);
+        game.Sim.Teleport(far, spots.First(c => c != door.Cell && c.Y == door.Cell.Y));
+        Assert.Equal(InteractResult.Done, game.Sim.Interact(far, door, VerbNames.Open));
+        Assert.Equal(guardOpens, door.Get("guarded").AsBool);
+    }
+
+    /// <summary>In 17cb0d1 picking a lock was a verb of its own; whoever was at it when the game was saved finishes it.</summary>
+    [Fact]
+    public void ALockBeingPickedInAnEarlierVersionIsPicked()
+    {
+        var game = new HeistGame();
+        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream("heist-17cb0d1-picking.save")!) game.Load(save);
+        var door = game.Find("service_door");
+        Assert.True(door.IsLocked && game.IsPicking(Odile(game)));
+        Assert.True(RunUntil(game, () => !door.IsLocked, 4));
+        Assert.False(door.Get(HeistKeys.Broken).AsBool);
+        Assert.Contains(game.ActionsFor(Wren(game), door), a => a is { Verb: VerbNames.Open, Possible: true });
     }
 
     [Fact]
@@ -444,7 +500,7 @@ public class HeistTests
         Put(game, Odile(game), 16, 1, 13);
         if (!power) Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
         Put(game, Odile(game), 14, 4, 21);
-        Do(game, Odile(game), "crown_case", HeistVerbs.Pick);
+        Do(game, Odile(game), "crown_case", HeistVerbs.BreakIn);
         double before = game.Alarm;
         Do(game, Odile(game), "crown", VerbNames.Take);
         Assert.Equal(power, loudest >= HeistGame.BellLoudness);
@@ -461,7 +517,7 @@ public class HeistTests
         var odile = Odile(game);
         game.Find("fuse_box").Set(StateKeys.On, false);
         Put(game, odile, 14, 4, 21);
-        Do(game, odile, "crown_case", HeistVerbs.Pick);
+        Do(game, odile, "crown_case", HeistVerbs.BreakIn);
         Do(game, odile, "crown", VerbNames.Take);
         Catch(game, odile);
         Assert.Equal(EntityPlacement.Cells, game.Find("crown").Placement);

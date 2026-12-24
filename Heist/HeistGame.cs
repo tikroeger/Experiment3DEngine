@@ -47,6 +47,7 @@ public sealed partial class HeistGame
         RefreshShown();
         World.Entities.Moved += _ => RefreshShown();
         RegisterVerbs();
+        SetTerms();
 
         Npcs = Sim.EnableNpcs(_options.Seed);
         Rules = new RulesKit(Sim, _options.Seed);
@@ -191,7 +192,11 @@ public sealed partial class HeistGame
             if (key == StateKeys.On && (e.Id == _fuseBox || e.Def.Name == "switch")) RefreshLamps();
             // Put right: the next time is news again. (An empty case is not put right by shutting it.)
             if (e.Get(HeistKeys.Noted).AsBool && e.Def.Name != HeistDefs.Case && (key == StateKeys.On ? e.IsOn : key == StateKeys.Open && !e.IsOpen)) e.Set(HeistKeys.Noted, false);
-            if (key == StateKeys.Open && e.IsOpen && e.Def.PassableWhenOpen) NoteWhoOpened(e);
+        };
+        // A door a guard went through is no reason for the others to worry.
+        World.Entities.Changed += change =>
+        {
+            if (change is { Kind: EntityChangeKind.State, Key: StateKeys.Open, Entity: { IsOpen: true, Def.PassableWhenOpen: true } door }) door.Set(OpenedByGuard, change.By?.Team == GuardTeam);
         };
     }
 

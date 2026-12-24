@@ -181,13 +181,6 @@ public sealed partial class HeistGame
     /// <summary>Is a place in a room whose light burns when nobody has touched it?</summary>
     private bool UsuallyLit(Int3 cell) => _circuits.Any(c => c.UsuallyOn && c.Room.Contains(cell));
 
-    /// <summary>A door a guard went through is no reason for the others to worry.</summary>
-    private void NoteWhoOpened(Entity door)
-    {
-        double Off(Agent a) => Math.Abs(a.X - door.Cell.X - 0.5) + Math.Abs(a.Z - door.Cell.Z - 0.5) + 2 * Math.Abs(a.Y - door.Cell.Y);
-        door.Set(OpenedByGuard, Sim.Agents.MinBy(Off) is { } nearest && nearest.Team == GuardTeam);
-    }
-
     /// <summary>A guard found something amiss. What one of them has found is no news when another does, until it is put right.</summary>
     internal void Notice(Agent guard, string what, Entity thing)
     {
