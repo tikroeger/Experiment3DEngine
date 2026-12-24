@@ -37,6 +37,9 @@ public partial class SightView : Node3D
         public required CellOverlay Overlay;
         public (double X, double Y, double Z, double Facing) Pose = (double.NaN, 0, 0, 0);
         public bool Stale = true, Shown;
+        /// <summary>The state of the ground it was painted on, and when.</summary>
+        public int Ground;
+        public double GroundTime;
         public AlertLevel Level = (AlertLevel)(-1);
     }
 
@@ -48,7 +51,12 @@ public partial class SightView : Node3D
     private readonly List<Agent> _gone = new();
     private readonly Dictionary<Int3, float> _watched = new();
     private readonly List<(GroundMarker Marker, Int3 Cell, Color Color)> _places = new();
-    private int _next, _lightSeen = -1;
+    private int _next;
+    private (LightMap? Map, long Version) _lightSeen;
+    private double _time, _lightTime = double.NegativeInfinity;
+    /// <summary>Counts changes of the world; snow that falls does not change what is seen for a while, but the ground to paint on.</summary>
+    private int _ground;
+    private const double LightInterval = 0.2, GroundInterval = 0.4;
 
     public SightStyle Style => _style;
     public ConeMode Cones { get; set; } = ConeMode.All;
@@ -74,6 +82,7 @@ public partial class SightView : Node3D
         sight._changes = SightChanges.Of(sim);
         sight._changes.Changed += sight.OnChanged;
         sight._changes.Reset += sight.OnReset;
+        sim.World.Changed += sight.OnCell;
         return sight;
     }
 
@@ -81,7 +90,10 @@ public partial class SightView : Node3D
     {
         _changes.Changed -= OnChanged;
         _changes.Reset -= OnReset;
+        _sim.World.Changed -= OnCell;
     }
+
+    private void OnCell(Int3 cell) => _ground++;
 
     /// <summary>The cells shown for a character at the moment, or null.</summary>
     public IReadOnlyDictionary<Int3, byte>? ConeOf(Agent agent) => _cones.TryGetValue(agent, out var cone) && cone.Shown ? cone.Overlay.Cells : null;
@@ -105,7 +117,9 @@ public partial class SightView : Node3D
     public override void _Process(double delta)
     {
         long start = Stopwatch.GetTimestamp();
+        _time += delta;
         UpdateCones(start);
+        UpdateGround();
         UpdatePlaces();
         LastFrameMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
@@ -133,9 +147,10 @@ public partial class SightView : Node3D
             }
         }
 
-        _changes.Poll();
-        bool relit = _lightSeen != _changes.LightVersion;
-        _lightSeen = _changes.LightVersion;
+        var light = _sim.Npcs?.Light;
+        // Snow falling around a lamp changes the levels all the time; a few looks a second will do.
+        bool relit = _lightSeen != (light, light?.Version ?? 0) && (_lightSeen.Map != light || _time - _lightTime >= LightInterval);
+        if (relit) (_lightSeen, _lightTime) = ((light, light?.Version ?? 0), _time);
 
         foreach (var brain in brains)
         {
@@ -172,10 +187,27 @@ public partial class SightView : Node3D
             cone.Pose = (a.X, a.Y, a.Z, a.Facing);
             Watched(brain, _watched, WadeBonus);
             cone.Overlay.Show(_watched);
+            Repaint(cone);
             Computed++;
             if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= BudgetMs) break;
         }
-        _changes.LightsRead();
+    }
+
+    /// <summary>Snow under a cone that keeps its cells: one cone per frame at most is painted anew.</summary>
+    private void UpdateGround()
+    {
+        foreach (var cone in _cones.Values)
+            if (cone.Shown && cone.Ground != _ground && _time - cone.GroundTime >= GroundInterval)
+            {
+                Repaint(cone);
+                return;
+            }
+    }
+
+    private void Repaint(Cone cone)
+    {
+        cone.Overlay.Refresh();
+        (cone.Ground, cone.GroundTime) = (_ground, _time);
     }
 
     /// <summary>While walking every half metre and every few degrees will do; at rest it is exact.</summary>
