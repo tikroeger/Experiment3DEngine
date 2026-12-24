@@ -14,7 +14,7 @@ public class NpcFollowupTests(ITestOutputHelper o)
     sealed class SavesNothing : Behaviour { private int _n; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) => _n++; protected internal override void SaveState(BinaryWriter w) { } }
     sealed class SavesMore : Behaviour { private int _n; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) => _n++; protected internal override void SaveState(BinaryWriter w) { base.SaveState(w); w.Write(_n); } }
     sealed class Generic<T> : Behaviour { private int _n; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) => _n++; }
-    sealed class Plain : Behaviour { private int _n; private string? _s = "x"; private Int3? _c; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) { _n++; _c = _n % 2 == 0 ? null : new(1, 1, 1); } }
+    sealed class Plain : Behaviour { private int _n; private string? _s = "x"; private Int3? _c; public override double Score(NpcBrain b) => 5; public override void Update(NpcBrain b, double dt) { _n++; _c = _n % 2 == 0 ? null : new(1, 1, 1); _s = _s == null ? "x" : null; } }
     [Theory] [InlineData("plain")] [InlineData("saves nothing")] [InlineData("saves more")] [InlineData("generic")] [InlineData("generic of its own")]
     public void ASaveWithAGamesOwnBehaviourLoads(string what)
     {
