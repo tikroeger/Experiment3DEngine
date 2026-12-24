@@ -53,6 +53,11 @@ public readonly record struct Reason(string? Name)
     /// <summary>The container is full, or nowhere is left to put it.</summary>
     public static readonly Reason NoRoom = new("no room");
 
+    /// <summary>The machine or box does not take goods of that kind.</summary>
+    public static readonly Reason WrongGoods = new("wrong goods");
+    /// <summary>The entity is no machine, as far as the game has said.</summary>
+    public static readonly Reason NoMachine = new("no machine");
+
     /// <summary>The agent was told to stop, put somewhere else, or its turn-based round began.</summary>
     public static readonly Reason Cancelled = new("cancelled");
     /// <summary>The agent was given another order.</summary>
@@ -279,6 +284,12 @@ public static class JobNames
     public const string Shovel = "shovel";
     /// <summary>Doing a verb to an entity; the job's data is the verb. See <see cref="Simulation.OrderInteract"/>.</summary>
     public const string Interact = "interact";
+    /// <summary>Putting a stack one carries (the order's "with") into a machine or box of counted goods, as much as there is room for.</summary>
+    public const string Load = "load";
+    /// <summary>Taking goods out of a machine or box into one's hands. The order's data is what, as "plate:5", "plate" for as many as one can carry, or nothing for the first there is.</summary>
+    public const string Unload = "unload";
+    /// <summary>Mending a damaged machine until it is whole.</summary>
+    public const string Repair = "repair";
 }
 
 /// <summary>The kinds of work a simulation knows, by name.</summary>

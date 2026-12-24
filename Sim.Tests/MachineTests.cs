@@ -1,0 +1,403 @@
+using Sim;
+using Sim.Levels;
+using static Sim.Tests.PlantWorld;
+
+namespace Sim.Tests;
+
+public class MachineTests
+{
+    private static void Motor(Simulation sim, Int3 shaftFrom, int length)
+    {
+        ushort shaft = sim.Networks.Catalog.KindId("shaft");
+        for (int i = 0; i < length; i++) Assert.True(sim.Networks.AddSegment(shaftFrom + new Int3(i, 0, 0), shaft, NetworkSides.AlongX));
+        sim.Networks.AddNode(MotorNode, shaftFrom);
+    }
+
+    private static Entity Press(Simulation sim, Int3? at = null, string recipe = "plates")
+    {
+        var press = sim.Entities.Spawn("press", at ?? new(10, 1, 10))!;
+        sim.Machines.Choose(press, recipe);
+        return press;
+    }
+
+    [Fact]
+    public void A_machine_works_by_its_recipe_and_says_what_it_waits_for()
+    {
+        var sim = New();
+        var press = Press(sim);
+        var m = sim.Machines.Of(press)!;
+        sim.Steps(1);
+        Assert.Equal((MachineStatus.Waits, "ore"), (m.Status, m.For));
+
+        Assert.Equal(4, sim.Machines.Put(press, sim.Good("ore"), 100)); // enough for two runs
+        sim.Steps(1);
+        Assert.Equal((MachineStatus.Waits, "rotation"), (m.Status, m.For));
+        Assert.Equal("plates", m.Running!.Name);
+
+        Motor(sim, new(6, 1, 11), 4); // up to the middle of its west side
+        sim.Steps(2);
+        Assert.True(m.Runs);
+        Assert.True(m.Node!.Connected(0));
+        int from = m.Progress;
+        sim.Steps(3);
+        Assert.Equal(from + 3, m.Progress);
+        sim.Steps(20);
+        Assert.Equal(2, m.RunsDone);
+        Assert.Equal(2, sim.Machines.CountOf(press, sim.Good("plate")));
+        Assert.Equal((MachineStatus.Blocked, "plate"), (m.Status, m.For));
+        Assert.Equal(new GoodsLedger(2, 0, 0, 0), sim.Machines.Ledger(sim.Good("plate")));
+        Assert.Equal(4, sim.Machines.Ledger(sim.Good("ore")).Used);
+    }
+
+    [Fact]
+    public void A_by_product_comes_with_every_third_run()
+    {
+        var sim = New();
+        var press = Press(sim);
+        Motor(sim, new(6, 1, 11), 4);
+        for (int i = 0; i < 100; i++)
+        {
+            sim.Machines.Put(press, sim.Good("ore"), 2);
+            sim.Machines.Take(press, sim.Good("plate"), 5);
+            sim.Steps(2);
+        }
+        var runs = sim.Machines.Of(press)!.RunsDone;
+        Assert.True(runs >= 6);
+        // Nobody takes the slag away: after two of them it is blocked.
+        Assert.Equal(6, runs);
+        Assert.Equal("slag", sim.Machines.Of(press)!.For);
+        sim.Machines.Take(press, sim.Good("slag"), 1);
+        sim.Steps(2);
+        Assert.True(sim.Machines.Of(press)!.Runs);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Connections_turn_with_the_machine(int rotation)
+    {
+        var sim = New();
+        var engine = sim.Entities.Spawn("engine", new(10, 1, 10), rotation)!;
+        var size = engine.Def.Size;
+        var steam = engine.Cell + Turning.Cell(new(0, 0, -1), size, rotation);
+        var shaftCell = engine.Cell + Turning.Cell(new(3, 0, 1), size, rotation);
+        ushort pipe = sim.Networks.Catalog.KindId("steam pipe"), shaft = sim.Networks.Catalog.KindId("shaft");
+        Assert.True(sim.Networks.AddSegment(steam, pipe));
+        Assert.True(sim.Networks.AddSegment(shaftCell, shaft));
+        sim.Networks.AddNode(BoilerNode, steam);
+        sim.Networks.AddNode(new NetworkNodeDef("load", 30, NetworkPortDef.In("rotation", 1)), shaftCell);
+        sim.Steps(10);
+        var m = sim.Machines.Of(engine)!;
+        Assert.True(m.Runs, m.ToString());
+        Assert.True(m.Node!.Connected(0) && m.Node.Connected(1));
+        Assert.Equal(2, sim.Networks.NetworkStatsAt(steam, pipe).Segments);
+
+        // Nothing joins it from another side than the one it has.
+        Assert.True(sim.Networks.AddSegment(engine.Cell + Turning.Cell(new(-1, 0, 0), size, rotation), pipe));
+        Assert.Equal(2, sim.Networks.NetworkCount - 1);
+    }
+
+    [Fact]
+    public void Moving_takes_the_pipes_off_and_keeps_what_is_inside()
+    {
+        var sim = New();
+        var press = Press(sim);
+        Motor(sim, new(6, 1, 11), 4);
+        sim.Machines.Put(press, sim.Good("ore"), 4);
+        sim.Steps(5);
+        var m = sim.Machines.Of(press)!;
+        int progress = m.Progress, segments = sim.Networks.SegmentCount;
+        Assert.True(sim.Entities.PlaceInCells(press, new(10, 1, 20), 1));
+        Assert.Same(m, sim.Machines.Of(press));
+        Assert.Equal(segments, sim.Networks.SegmentCount); // its own piece went along
+        Assert.Equal(0, sim.Networks.LeakCount);
+        Assert.Equal(progress, m.Progress);
+        sim.Steps(5);
+        Assert.Equal("rotation", m.For);
+        Assert.Equal(4, All(sim, "ore"));
+        Assert.True(sim.Entities.PlaceInCells(press, new(10, 1, 10)));
+        sim.Steps(30);
+        Assert.Equal(2, m.RunsDone);
+    }
+
+    [Fact]
+    public void A_machine_that_is_gone_leaves_its_goods_and_no_pipe()
+    {
+        var sim = New();
+        var press = Press(sim);
+        Motor(sim, new(6, 1, 11), 4);
+        sim.Machines.Put(press, sim.Good("ore"), 4);
+        sim.Steps(5);
+        sim.Entities.Remove(press);
+        Assert.Empty(sim.Machines.All);
+        Assert.Equal(4, sim.Networks.SegmentCount);
+        var ore = Assert.Single(sim.Entities.At(new(10, 1, 10)));
+        Assert.Equal(("ore", 4), (ore.Def.Name, sim.Entities.CountOf(ore))); // those of the run under way as well
+    }
+
+    [Fact]
+    public void A_destroyed_machine_leaves_open_pipes_and_tells()
+    {
+        var sim = New();
+        ushort pipe = sim.Networks.Catalog.KindId("steam pipe");
+        var engine = sim.Entities.Spawn("engine", new(10, 1, 10))!;
+        for (int z = 9; z > 5; z--) sim.Networks.AddSegment(new(10, 1, z), pipe);
+        var torn = new List<Int3>();
+        sim.Networks.SegmentDestroyed += s => { torn.Add(s.Cell); Bytes(sim); };
+        Assert.False(sim.Machines.Hit(engine, 99));
+        Assert.True(sim.Machines.Hit(engine, 1));
+        Assert.Equal(MachineStatus.Broken, sim.Machines.Of(engine)!.Status);
+        sim.Machines.Destroy(engine);
+        Assert.Contains(new Int3(10, 1, 10), torn);
+        Assert.Equal(1, sim.Networks.LeakCount);
+        Assert.Equal(4, sim.Networks.SegmentCount);
+    }
+
+    [Fact]
+    public void Off_broken_and_mended()
+    {
+        var sim = New();
+        var press = Press(sim);
+        var m = sim.Machines.Of(press)!;
+        var told = new List<string>();
+        sim.Machines.StatusChanged += x => told.Add($"{x.Status} {x.For}".Trim());
+        sim.Machines.Switch(press, false);
+        sim.Steps(1);
+        sim.Machines.Switch(press, true);
+        sim.Steps(1);
+        Assert.True(sim.Machines.Hit(press, 1000));
+        Assert.Equal(40, m.Damage);
+        sim.Steps(2);
+        Assert.Equal(new[] { "Off", "Waits ore", "Broken" }, told);
+
+        var smith = sim.Spawn("smith", new(9, 1, 9));
+        Assert.True(sim.OrderWork(smith, JobNames.Repair, press));
+        for (int i = 0; i < 600 && smith.Job != null; i++) sim.Step();
+        Assert.Equal((0, false), (m.Damage, m.Broken));
+        sim.Steps(1);
+        Assert.Equal("ore", m.For);
+        Assert.Equal(Reason.NothingToDo, sim.OrderWork(smith, JobNames.Repair, press).Why);
+    }
+
+    [Fact]
+    public void People_feed_it_and_empty_it_by_hand()
+    {
+        var sim = New();
+        var smelter = sim.Entities.Spawn("smelter", new(10, 1, 10))!;
+        var hand = sim.Spawn("hand", new(5, 1, 5));
+        sim.Entities.SpawnStack(sim.Good("ore"), new(5, 1, 6), 20);
+        sim.Entities.SpawnStack(sim.Good("coal"), new(6, 1, 5), 5);
+        foreach (string good in new[] { "ore", "coal" })
+        {
+            var stack = sim.Entities.All.First(e => e.Def.Name == good);
+            Do(sim.OrderInteract(hand, stack, VerbNames.Take));
+            Do(sim.OrderWork(hand, JobNames.Load, smelter, stack));
+        }
+        Assert.Equal(18, sim.Entities.CountOf(sim.Entities.HeldBy(hand).First(e => e.Def.Name == "ore")));
+        sim.Steps(20);
+        Do(sim.OrderWork(hand, JobNames.Unload, smelter, data: "plate:1"));
+        Do(sim.OrderInteract(hand, smelter, VerbNames.Unload));
+        var plates = sim.Entities.HeldBy(hand).Single(e => e.Def.Name == "plate"); // on top of the first
+        Assert.Equal(2, sim.Entities.CountOf(plates));
+        Assert.Equal(Reason.WrongGoods, sim.OrderWork(hand, JobNames.Load, smelter, plates).Why);
+        Assert.Equal((18L, 3L, 2L), (All(sim, "ore"), All(sim, "coal"), All(sim, "plate")));
+
+        void Do(OrderResult order)
+        {
+            Assert.True(order, order.ToString());
+            for (int i = 0; i < 2000 && hand.Job != null; i++) sim.Step();
+            Assert.Null(hand.Job);
+        }
+    }
+
+    [Fact]
+    public void Nobody_carries_more_than_he_can()
+    {
+        var sim = New();
+        var box = sim.Entities.Spawn("box", new(10, 1, 10))!;
+        sim.Machines.Put(box, sim.Good("gear"), 40);
+        var hand = sim.Spawn("hand", new(9, 1, 10));
+        hand.CarryCapacity = 25;
+        for (int trip = 0; trip < 3; trip++)
+        {
+            sim.OrderWork(hand, JobNames.Unload, box, data: "gear");
+            for (int i = 0; i < 200 && hand.Job != null; i++) sim.Step();
+        }
+        Assert.Equal(12, sim.Entities.HeldBy(hand).Sum(sim.Entities.CountOf)); // ten to a stack, two kilos each
+        Assert.Equal(40, All(sim, "gear"));
+    }
+
+    [Fact]
+    public void A_hopper_and_a_chute_turn_coal_to_goods_and_back_without_loss()
+    {
+        var sim = New();
+        ushort coal = sim.World.Materials.Id("coal");
+        var hopper = sim.Entities.Spawn("hopper", new(5, 1, 5))!;
+        foreach (var (dx, dz) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }) sim.World.SetSolidBox(new(5 + dx, 1, 5 + dz), new(5 + dx, 4, 5 + dz), sim.World.Materials.Id("stone"));
+        sim.World.SetFill(new(5, 2, 5), coal, 255);
+        sim.World.SetFill(new(5, 3, 5), coal, 200);
+        sim.Steps(40);
+        Assert.Equal(455 / 51, sim.Machines.CountOf(hopper, sim.Good("coal")));
+        Assert.Equal(455, Loose(sim) + 8 * 51 + sim.Machines.Of(hopper)!.LooseIn);
+
+        var chute = sim.Entities.Spawn("chute", new(15, 1, 15), 1)!; // pours to the east
+        sim.Machines.Take(hopper, sim.Good("coal"), 8);
+        Assert.Equal(8, sim.Machines.Put(chute, sim.Good("coal"), 8));
+        sim.Steps(60);
+        Assert.Equal(455, Loose(sim) + sim.Machines.Of(hopper)!.LooseIn);
+        Assert.True(sim.World.GetFill(new(16, 1, 15)).Amt > 0);
+
+        long Loose(Simulation s) => s.World.Chunks.Values.Sum(c => Enumerable.Range(0, Chunk.Volume).Sum(i => c.FillMat[i] == coal ? (long)c.FillAmt[i] : 0));
+    }
+
+    [Fact]
+    public void Stacks_split_and_join()
+    {
+        var sim = New();
+        var store = sim.Entities;
+        Assert.Equal(45, store.SpawnGoods(sim.Good("plate"), new(5, 1, 5), 45));
+        Assert.Equal(new[] { 20, 20, 5 }, store.At(new(5, 1, 5)).Select(store.CountOf));
+        Assert.Equal(3, store.SpawnGoods(sim.Good("plate"), new(5, 1, 5), 3));
+        var last = store.At(new(5, 1, 5))[^1];
+        Assert.Equal(8, store.CountOf(last));
+        Assert.Equal(8, store.WeightOf(last));
+        var part = store.Split(last, 7);
+        Assert.Empty(last.State); // one is just one
+        Assert.Equal(7, store.CountOf(part));
+        part.Set("name", "marked");
+        Assert.Equal(0, store.Merge(last, part)); // it is not like the others
+    }
+
+    [Fact]
+    public void In_level_text()
+    {
+        const string text = """
+            level 1
+            size 32 6 32
+            legend
+            # = solid stone
+            end
+            box # 0,0,0..31,0,31
+            prefab works
+            size 12 3 4
+            object press 6,0,0 recipe=plates stock=ore:4 name=first
+            object shaft 0,0,1 facing=e length=6 sides=line
+            object box 11,0,3 stock=plate:30,ore:5
+            end prefab
+            stamp works 2,1,2
+            stamp works 20,1,10 rot=90 as=b
+            object press 2,1,20 facing=s on=false damage=12 recipe=gears
+            object lantern 9,1,20
+            """;
+        var level = LevelReader.Read(text, new LevelReadOptions { Materials = Hall().Materials, NewWorld = m => new World(m, Defs()) });
+        var sim = New(level.World);
+        var rest = LevelPlant.Spawn(sim, level);
+        Assert.Equal("lantern", Assert.Single(rest).Type);
+        var presses = sim.Machines.All.Where(m => m.Def!.Name == "press").ToList();
+        Assert.Equal(3, presses.Count);
+        foreach (var start in sim.Networks.Segments.GroupBy(s => s.Network).Where(g => g.Count() == 7).Select(g => g.First()).ToList())
+            sim.Networks.AddNode(MotorNode, start.Cell);
+        sim.Steps(5);
+        Assert.True(presses[0].Runs && presses[1].Runs, string.Join("; ", presses));
+        Assert.Equal((MachineStatus.Off, 12), (presses[2].Status, presses[2].Damage));
+
+        var bad = LevelReader.Read(text.Replace("ore:4", "ore:9"), new LevelReadOptions { Materials = Hall().Materials, NewWorld = m => new World(m, Defs()) });
+        Assert.Contains("room for 4", Assert.Throws<InvalidOperationException>(() => { LevelPlant.Spawn(New(bad.World), bad); }).Message);
+    }
+
+    [Fact]
+    public void Rules_of_a_scenario_read_machines()
+    {
+        var sim = New();
+        var press = Press(sim);
+        press.Set("name", "old_press");
+        Motor(sim, new(6, 1, 11), 4);
+        var s = sim.Scenario;
+        s.LoadJson("""
+            {
+              "counters": { "starts": 0, "stops": 0, "told": 0 },
+              "triggers": [
+                { "name": "starts", "on": { "entity": "old_press", "state": "status", "becomes": true }, "do": [ { "add": "starts" } ] },
+                { "name": "stops", "on": { "entity": "old_press", "state": "status" }, "if": "event.text == 'blocked'", "do": [ { "add": "stops" } ] },
+                { "name": "two", "on": { "event": "made:plate" }, "if": "event.value >= 2 and made(plate) == 2", "do": [ { "add": "told" } ] }
+              ]
+            }
+            """);
+        Assert.False(s.Condition("runs(old_press)").Holds(s));
+        sim.Machines.Put(press, sim.Good("ore"), 4);
+        sim.Steps(8);
+        Assert.True(s.Condition("runs(old_press) and status(old_press) == 'runs'").Holds(s));
+        sim.Steps(30);
+        Assert.True(s.Condition("made(plate) == 2 and used(ore) == 4 and stored(old_press, plate) == 2").Holds(s));
+        Assert.Equal((1L, 1L, 1L), (s.State.Counter("starts"), s.State.Counter("stops"), s.State.Counter("told")));
+        Assert.Throws<FormatException>(() => s.Condition("made(plates) > 1"));
+    }
+
+    [Fact]
+    public void A_game_without_machines_has_nothing_of_them_in_its_file()
+    {
+        var plain = new Simulation(Hall());
+        plain.Steps(3);
+        byte[] before = Bytes(plain);
+        _ = plain.Machines;
+        Assert.Equal(before, Bytes(plain));
+        Assert.Null(new Simulation(Hall()).MachinesIfAny);
+    }
+
+    [Fact]
+    public void A_file_brings_machines_back_before_the_game_has_defined_them()
+    {
+        var sim = New();
+        var press = Press(sim);
+        Motor(sim, new(6, 1, 11), 4);
+        sim.Machines.Put(press, sim.Good("ore"), 4);
+        sim.Steps(7);
+        byte[] file = Bytes(sim);
+
+        var late = new Simulation(Hall());
+        WorldSerializer.LoadInto(late.World, new MemoryStream(file));
+        Assert.NotNull(late.MachinesIfAny);
+        var m = Assert.Single(late.Machines.All);
+        Assert.Null(m.Def);
+        Assert.Equal(file, Bytes(late));
+        Define(late);
+        Assert.Same(m, late.Machines.All[0]);
+        Assert.Equal("press", m.Def!.Name);
+        sim.Steps(40);
+        late.Steps(40);
+        Assert.Equal(2, m.RunsDone);
+        Assert.Equal(Bytes(sim), Bytes(late));
+    }
+
+    [Fact]
+    public void Damaged_blocks_are_refused_and_change_nothing()
+    {
+        var sim = New();
+        var press = Press(sim);
+        sim.Machines.Put(press, sim.Good("ore"), 3);
+        sim.Machines.Put(sim.Entities.Spawn("box", new(20, 1, 20))!, sim.Good("gear"), 13);
+        sim.Steps(3);
+        byte[] block = sim.World.CollectState().Single(b => b.Key == "machines").Bytes;
+        for (int cut = 0; cut < block.Length; cut++) Try(block[..cut], mustFail: true);
+        var random = new Random(5);
+        for (int i = 0; i < 3000; i++)
+        {
+            var bad = (byte[])block.Clone();
+            bad[random.Next(bad.Length)] ^= (byte)(1 << random.Next(8));
+            Try(bad, mustFail: false);
+        }
+
+        void Try(byte[] bytes, bool mustFail)
+        {
+            using var r = new BinaryReader(new MemoryStream(bytes));
+            try
+            {
+                MachineSim.Check(sim.World, r, 1);
+                Assert.False(mustFail && r.BaseStream.Position == bytes.Length);
+            }
+            catch (Exception e) { Assert.True(e is InvalidDataException or EndOfStreamException or ArgumentException or FormatException, e.ToString()); }
+        }
+    }
+}

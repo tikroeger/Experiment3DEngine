@@ -18,7 +18,9 @@ namespace Sim.Scenarios;
 /// enabled(trigger)</c>; <c>state(objective) progress(objective)</c> and
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
-/// <c>entity_value(entity, key)</c> read a state value of an entity; and any test a game registered, as <c>name()</c>
+/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>runs(machine)</c>,
+/// <c>status(machine)</c> (a text: 'runs', 'waits', 'blocked', 'broken', 'off', 'idle', 'away'),
+/// <c>stored(machine, good)</c>, and <c>made(good) used(good)</c> since the world began; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
 /// </summary>
@@ -384,6 +386,24 @@ internal sealed class ConditionParser
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }
             case "cells": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Total ?? 0)); }
+        }
+        // Of machines. Not reserved names: a game that has a condition or flag called like one keeps it.
+        if (!_names.Has(NameKind.Condition, name) && name is ("runs" or "status" or "stored" or "made" or "used"))
+        {
+            bool ofGood = name is "made" or "used";
+            if (args.Count != (name == "stored" ? 2 : 1)) throw Fail($"{name}() takes {(ofGood ? "a kind of goods" : name == "stored" ? "a machine's name and a kind of goods" : "a machine's name")}", at);
+            var (last, lastAt) = args[^1];
+            if ((ofGood || name == "stored") && !_names.Has(NameKind.Good, last)) throw Fail($"unknown kind of goods '{last}'", lastAt);
+            string subject = args[0].Text;
+            if (!ofGood) _names.UsesEntities();
+            switch (name)
+            {
+                case "runs": return new Val(s => s.FindMachine(subject)?.Runs ?? false);
+                case "status": return new Val(s => s.FindMachine(subject) is { } m ? Scenario.StatusName(m.Status) : "");
+                case "stored": return new Val(s => s.FindEntity(subject) is { } e && s.Sim.MachinesIfAny is { } all ? all.CountOf(e, s.Sim.World.EntityDefs[last]) : 0L);
+                case "made": return new Val(s => s.Sim.MachinesIfAny?.Ledger(s.Sim.World.EntityDefs[last]).Made ?? 0L);
+                default: return new Val(s => s.Sim.MachinesIfAny?.Ledger(s.Sim.World.EntityDefs[last]).Used ?? 0L);
+            }
         }
         if (!_names.Has(NameKind.Condition, name)) throw Fail($"unknown function '{name}': it is not built in and no condition of that name is registered", at);
         if (args.Count > 1) throw Fail($"{name}() takes at most one argument", at);

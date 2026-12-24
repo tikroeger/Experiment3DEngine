@@ -13,10 +13,14 @@ namespace Sim.Scenarios;
 //   "<handle>.placement"   it was put somewhere else; Value is the EntityPlacement, Text its
 //                          name in lower case ("held" for an item taken), Agent who holds it
 //                          or, if nobody does, who put it there
+//   "<handle>.status"      it is a machine and does something else than before; Value is 1 if it
+//                          runs now, Text the status ("runs", "waits", "blocked", "broken", "off")
 //   "<handle>.removed"     it is gone for good; Agent who did it
 //   "<handle>:<verb>"      an agent did something to it (Simulation.Interacted: a lever used,
 //                          a chest opened by hand); Agent is who did it
 // They are only raised while a trigger or an EventRaised handler could be listening.
+// What machines make is told as an event of the game's kind, "made:<good>", once in a world step
+// for each kind of goods, with the number made since the world began as its value.
 public sealed partial class Scenario
 {
     /// <summary>The state or property value that gives an entity the name rules know it by.</summary>
@@ -63,6 +67,20 @@ public sealed partial class Scenario
         // And who comes into being gains it. That is noted and told with the next thing that happens,
         // not from inside Spawn: the game has not set the newcomer's team or tags yet.
         Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
+        Sim.MachineStatusNoted += m => PostEntity(m.Entity!, "status", -1, m.Runs ? 1 : 0, StatusName(m.Status));
+        Sim.GoodsMadeNoted += (good, ever) =>
+        {
+            if (_loading) return;
+            bool heard = Triggers.ListensFor(ScenarioEventKind.Game);
+            if (!heard && EventRaised == null) return;
+            var e = new ScenarioEvent(ScenarioEventKind.Game, "made:" + good.Name, -1, ever);
+            if (!Triggers.AnyoneListensFor(e))
+            {
+                if (EventRaised == null) return;
+                _quietNext = true;
+            }
+            PostFromSim(e);
+        };
         Sim.Interacted += (agent, e, verb) =>
         {
             // (With or without anybody who wants to hear of the verb: what was noted before it is told now.)
@@ -103,6 +121,15 @@ public sealed partial class Scenario
 
     private void OnEntityMoved(Entity e) =>
         PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : Acting ?? -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
+
+    /// <summary>The machine that the first entity with the handle is, or null.</summary>
+    internal Machine? FindMachine(string handle) => FindEntity(handle) is { } e ? Sim.MachinesIfAny?.Of(e) : null;
+
+    internal static string StatusName(MachineStatus status) => status switch
+    {
+        MachineStatus.Runs => "runs", MachineStatus.Waits => "waits", MachineStatus.Blocked => "blocked", MachineStatus.Off => "off",
+        MachineStatus.Broken => "broken", MachineStatus.Away => "away", _ => "idle",
+    };
 
     /// <summary>The first entity (by id) with the handle, or null.</summary>
     public Entity? FindEntity(string handle)

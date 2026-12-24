@@ -686,6 +686,15 @@ public sealed partial class NetworkSim
         return true;
     }
 
+    /// <summary>As <see cref="DestroySegment"/>, for one that goes with a larger change: whoever makes that tells of it afterwards (<see cref="TellDestroyed"/>).</summary>
+    internal bool TearOut(Int3 cell, ushort kind, out NetworkSegment gone)
+    {
+        RequireLoaded();
+        return Take(cell, kind, destroyed: true, out gone);
+    }
+
+    internal void TellDestroyed(NetworkSegment gone) => SegmentDestroyed?.Invoke(gone);
+
     /// <summary><see cref="Remove(Int3, ushort, bool)"/> without telling anybody.</summary>
     private bool Take(Int3 cell, ushort kind, bool destroyed, out NetworkSegment gone)
     {
