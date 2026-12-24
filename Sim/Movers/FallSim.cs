@@ -329,10 +329,15 @@ public sealed partial class FallSim
                 Note(Kind.Lost, a, null, f.From, c, f.FromY - f.Y);
                 return;
             }
-            if (_sim.MoversIfAny is { } movers && movers.DeckUnder(c) is { } deck)
+            if (_sim.MoversIfAny is { } movers && movers.DeckUnder(c, before) is { } deck)
             {
                 // Down to the deck of something on the move, which takes it along from there.
-                if (f.Y > deck.Top || before < deck.Top - Unit / 2) break;
+                if (f.Y > deck.Top)
+                {
+                    if (f.Y >= c.Y * Unit || c.Y <= deck.Mover.Origin.Y + deck.Offset.Y) break;
+                    f.Cell = c + Int3.Down; // between the walls of a cabin
+                    continue;
+                }
                 _agents.Remove(a.Id);
                 a.Cell = deck.Mover.Origin + deck.Offset;
                 movers.Catch(deck.Mover, a, deck.Offset);
@@ -534,12 +539,14 @@ public sealed partial class FallSim
 public sealed partial class MoverSim
 {
     /// <summary>
-    /// The deck of a mover on the way that is right under a cell, or that the cell is in, with
-    /// the exact height of its top.
+    /// The deck of a mover on the way that somebody in a cell comes down on from an exact height,
+    /// with that of its top. Of several one above the other, as the roof and the floor of a
+    /// cabin, the highest that is not above them already.
     /// </summary>
-    internal (Mover Mover, Int3 Offset, long Top)? DeckUnder(Int3 cell)
+    internal (Mover Mover, Int3 Offset, long Top)? DeckUnder(Int3 cell, long from)
     {
         if (World.Claims is not { } claims) return null;
+        (Mover Mover, Int3 Offset, long Top)? best = null;
         for (int k = 0; k <= 1; k++)
         {
             var c = cell with { Y = cell.Y - k };
@@ -549,10 +556,10 @@ public sealed partial class MoverSim
             {
                 if (o.X + deck.X != c.X || o.Z + deck.Z != c.Z) continue;
                 long top = m.Position.Y + deck.Y * Unit + (m.SlabDeck.Contains(deck) ? Unit / 2 : 0);
-                if (Math.Abs(top - c.Y * Unit) <= 2 * Unit) return (m, deck, top);
+                if (top <= from + Unit / 2 && (best is not { } b || top > b.Top)) best = (m, deck, top);
             }
         }
-        return null;
+        return best;
     }
 
     /// <summary>An agent has come down on a mover on the way.</summary>

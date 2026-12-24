@@ -241,6 +241,40 @@ public class MoverPlaceTests
         Assert.Equal(Save(sim), Save(again));
     }
 
+    /// <summary>
+    /// Whoever falls onto a cabin on its way lands on the roof, and without one on the floor
+    /// between the walls. They fell through the roof, and the save of it was refused (random play, seed 551).
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void FallingOntoACabinOnItsWay(bool roof, bool up)
+    {
+        var w = Floor();
+        w.SetSolid(new(4, 19, 4), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        const int height = 4;
+        var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Cabin(new(1, height, 1), Wood(sim), Stone(sim), roof: roof), new[] { P(4, 1, 4, "a"), P(4, 12, 4, "b") }) { Start = up ? 0 : 1 })!;
+        sim.Movers.GoTo(m, up ? "b" : "a");
+        var a = sim.Spawn("a", new(4, 20, 4));
+        Run(sim, 60);
+        w.SetSolid(new(4, 19, 4), 0);
+        Fall? landed = null;
+        sim.Falls.Landed += f => landed ??= f;
+        Until(sim, () =>
+        {
+            Assert.InRange(a.Y, a.Cell.Y - 1.0, a.Cell.Y + 2.0);
+            Load(Save(sim));
+            return landed != null;
+        });
+        Assert.Equal(m, landed!.Value.Mover);
+        Run(sim, 30);
+        Assert.False(m.InGrid);
+        Assert.Equal(m.Y + (roof ? height : 0), a.Y, 6);
+    }
+
     [Fact]
     public void AFinishedBlueprintWaitsUntilTheMoverHasPassed()
     {
