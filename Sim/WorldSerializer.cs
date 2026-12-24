@@ -11,7 +11,11 @@ namespace Sim;
 public static class WorldSerializer
 {
     private const uint Magic = 0x57443345; // "E3DW"
-    private const int Version = 3; // 2 adds the thin face layers; 3 adds temperature and gas
+    // One constant per addition to the format, so a new one is a new line and a renumbering
+    // touches only this block.
+    private const int VersionFaces = 2; // thin face layers
+    private const int VersionAir = 3; // ambient, temperature and gas
+    private const int Version = VersionAir;
 
     public static void Save(World world, Stream output)
     {
@@ -135,7 +139,7 @@ public static class WorldSerializer
             ReadExactly(r, chunk.Shape);
             ReadExactly(r, MemoryMarshal.AsBytes(chunk.FillMat.AsSpan()));
             ReadExactly(r, chunk.FillAmt);
-            if (version >= 2)
+            if (version >= VersionFaces)
             {
                 ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceX.AsSpan()));
                 ReadExactly(r, MemoryMarshal.AsBytes(chunk.FaceY.AsSpan()));
@@ -155,7 +159,7 @@ public static class WorldSerializer
         int ambient = world.AmbientTemperature;
         var temps = new List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)>();
         var gases = temps;
-        if (version >= 3)
+        if (version >= VersionAir)
         {
             ambient = r.ReadInt32();
             temps = ReadSparse(r, remap, names, gas: false);

@@ -286,17 +286,22 @@ public class ThermalTests
         Assert.Equal((byte)77, b.GetGas(new(2, 1, 2), table.Id("smoke")));
     }
 
-    [Fact]
-    public void WorldFilesFromBeforeTemperatureAndGasStillLoad()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void WorldFilesFromBeforeTemperatureAndGasStillLoad(int version)
     {
-        // Version 2 layout, written by hand: header, material names, then the chunk layers.
+        // The old layouts, written by hand: header, material names, then the chunk layers.
+        // Version 1 has no thin faces; version 2 has them; neither has temperature or gas.
         var source = Floor();
+        source.SetFill(new(4, 1, 4), source.Materials.Id("snow"), 90);
+        source.SetFace(new(6, 1, 6), Axis.X, source.Materials.Id("wood"));
         using var ms = new MemoryStream();
         using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
         using (var bw = new BinaryWriter(gz, Encoding.UTF8))
         {
             bw.Write(0x57443345u);
-            bw.Write(2);
+            bw.Write(version);
             bw.Write(source.Materials.Count);
             for (ushort id = 0; id < source.Materials.Count; id++) bw.Write(source.Materials[id].Name);
             bw.Write(source.Chunks.Count);
@@ -307,6 +312,7 @@ public class ThermalTests
                 bw.Write(chunk.Shape);
                 foreach (ushort v in chunk.FillMat) bw.Write(v);
                 bw.Write(chunk.FillAmt);
+                if (version < 2) continue;
                 foreach (ushort v in chunk.FaceX) bw.Write(v);
                 foreach (ushort v in chunk.FaceY) bw.Write(v);
                 foreach (ushort v in chunk.FaceZ) bw.Write(v);
@@ -318,6 +324,8 @@ public class ThermalTests
         w.SetTemperature(new(40, 1, 40), 90);
         WorldSerializer.LoadInto(w, ms);
         Assert.Equal(w.Materials.Id("stone"), w.GetSolid(new(3, 0, 3)));
+        Assert.Equal((w.Materials.Id("snow"), (byte)90), w.GetFill(new(4, 1, 4)));
+        Assert.Equal(version >= 2 ? w.Materials.Id("wood") : MaterialTable.Air, w.GetFace(new(6, 1, 6), Axis.X));
         Assert.Equal(18, w.AmbientTemperature);
         Assert.Empty(w.TemperatureCells());
         Assert.Empty(w.GasCells());
