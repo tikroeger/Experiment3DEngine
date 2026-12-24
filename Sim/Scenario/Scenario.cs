@@ -488,6 +488,7 @@ public sealed partial class Scenario : INames
     private void Drain()
     {
         int epoch = Epoch;
+        using var nobody = Sim.World.As(null); // what a rule does is not the doing of whoever set it off
         try
         {
             bool more;

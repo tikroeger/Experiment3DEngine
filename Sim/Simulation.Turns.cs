@@ -230,6 +230,7 @@ public sealed partial class Simulation
         bool itsTurn = TakeFromRound(agent);
         int loads = World.LoadCount;
         TellFailed(agent, job, Reason.TurnOver);
+        using var nobody = World.As(null);
         if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
         if (World.LoadCount == loads) PassOn();
         return true;
@@ -298,6 +299,7 @@ public sealed partial class Simulation
     /// <summary>Runs something that raises events, then any EndTurn() calls its handlers made.</summary>
     private void Dispatch(Action body)
     {
+        using var nobody = World.As(null);
         if (_dispatching)
         {
             body(); // already inside an event: whoever is outermost drains the queue
@@ -346,6 +348,7 @@ public sealed partial class Simulation
     public void LeaveTurnMode()
     {
         if (Mode != TimeMode.TurnBased) return;
+        using var nobody = World.As(null);
         // Not twice for an agent whose TurnEnded handler is what called this.
         var active = ActiveAgent == _ending && !_endingUntold ? null : ActiveAgent;
         (_ending, _endingUntold) = (null, false);

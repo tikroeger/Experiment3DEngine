@@ -158,6 +158,9 @@ public sealed partial class World
     /// <summary>From the moment a load empties the world until all of the file is in place: no other file may be loaded meanwhile.</summary>
     internal bool BeingLoaded { get; set; }
 
+    /// <summary>More than 0 while a game's function is asked about a door in the middle of a search for a way: no file may be loaded meanwhile either.</summary>
+    internal int LookingForWay { get; set; }
+
     /// <summary>
     /// Goes up with every file put in place. Any handler of any event may load one: code that
     /// raised the event compares this and, if it has changed, stops, because what it was
@@ -178,6 +181,7 @@ public sealed partial class World
     {
         if (handlers == null) return true;
         int loads = LoadCount;
+        using var nobody = As(null); // see EntityNews.cs
         _telling++;
         try
         {

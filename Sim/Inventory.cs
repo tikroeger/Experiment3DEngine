@@ -141,7 +141,7 @@ public sealed partial class EntityStore
         e.Placement = EntityPlacement.Held;
         e.HolderId = agent.Id;
         Attach(e);
-        Moved?.Invoke(e);
+        _world.Tell(World.Event.Moved, e);
         return true;
     }
 
@@ -154,7 +154,7 @@ public sealed partial class EntityStore
         e.Placement = EntityPlacement.Contained;
         e.HolderId = container.Id;
         Attach(e);
-        Moved?.Invoke(e);
+        _world.Tell(World.Event.Moved, e);
         return true;
     }
 }

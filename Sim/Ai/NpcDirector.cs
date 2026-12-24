@@ -447,7 +447,12 @@ public sealed partial class NpcDirector
             if (Taken()) return;
             if (brain.Enabled)
             {
-                brain.Think(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0);
+                try { brain.Think(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0); }
+                catch when (world == _world)
+                {
+                    _turnThinks++; // or one whose thinking always fails would keep its turn for ever
+                    throw;
+                }
                 if (world != _world) return;
                 _turnThinks++;
                 if (!brain.Removed) RefreshAlert(brain);

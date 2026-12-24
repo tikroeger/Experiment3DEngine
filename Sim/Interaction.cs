@@ -13,8 +13,9 @@ public delegate bool VerbHandler(Simulation sim, Agent agent, Entity target, Ent
 /// toggle; a game registers its own verbs, or replaces one for a single entity type,
 /// without the foundation knowing the game. A verb an entity type lists but nobody has
 /// registered simply succeeds: the game then acts on <see cref="Simulation.Interacted"/>.
+/// What a verb is called, costs and who may do it is said apart from that: <see cref="VerbTerms"/>.
 /// </summary>
-public sealed class VerbRegistry
+public sealed partial class VerbRegistry
 {
     private readonly Dictionary<string, VerbHandler> _byVerb = new();
     private readonly Dictionary<(string Def, string Verb), VerbHandler> _byDef = new();
@@ -146,6 +147,7 @@ public sealed partial class Simulation
     /// <summary>
     /// Has the agent do something to an entity right now, without walking and without
     /// spending the verb's duration. In turn-based mode it costs the verb's action points.
+    /// What the game's <see cref="VerbTerms"/> refuse is refused here too.
     /// </summary>
     public InteractResult Interact(Agent agent, Entity target, string verb, Entity? with = null) =>
         Interact(agent, target, verb, with, out _);
@@ -156,7 +158,7 @@ public sealed partial class Simulation
         int loads = World.LoadCount;
         var result = InteractNow(agent, target, verb, with, out why);
         if (World.LoadCount != loads) return result;
-        if (result == InteractResult.Done) Interacted?.Invoke(agent, target, verb);
+        if (result == InteractResult.Done) RaiseInteracted(agent, target, verb);
         else if (why.IsNone)
             why = result switch
             {
@@ -170,28 +172,51 @@ public sealed partial class Simulation
         return result;
     }
 
+    private void RaiseInteracted(Agent agent, Entity target, string verb)
+    {
+        using (World.As(null)) Interacted?.Invoke(agent, target, verb);
+    }
+
     private InteractResult InteractNow(Agent agent, Entity target, string verb, Entity? with, out Reason why)
     {
         why = Reason.None;
-        if (!target.Alive || target.Def.Verb(verb) is not { } def) return InteractResult.UnknownVerb;
-        bool turnBased = InTurns(agent);
-        if (turnBased && agent != ActiveAgent) return InteractResult.NotYourTurn;
-        if (!agent.CanWork || !agent.Present) return InteractResult.CannotWork;
-        if (!CanReach(agent, target)) return InteractResult.OutOfReach;
-        if (turnBased && agent.ActionPoints < def.ActionPoints) return InteractResult.NotEnoughPoints;
+        if (NotNow(agent, target, verb) is { } not) return not;
+        int points = 0;
+        if (InTurns(agent) || Verbs.HasTerms(target.Def, verb))
+        {
+            int loads = World.LoadCount;
+            var use = new VerbUse(agent, target, verb, with);
+            why = with is { Alive: false } ? Reason.MissingItem : RefusalOf(use);
+            if (why.IsNone && World.LoadCount == loads && InTurns(agent)) points = CostOf(use).ActionPoints;
+            if (World.LoadCount != loads) why = Reason.Cancelled; // by the game's own function: nothing here is about the loaded world
+            if (!why.IsNone) return InteractResult.Refused;
+            if (NotNow(agent, target, verb) is { } anyMore) return anyMore;
+        }
+        if (agent.ActionPoints < points) return InteractResult.NotEnoughPoints;
         // Paid first: a verb may end the turn, and the bill must not land in the next round.
-        var bill = Charge(agent, turnBased ? def.ActionPoints : 0);
+        var bill = Charge(agent, points);
         why = PerformVerb(agent, target, verb, with);
         if (why.IsNone) return InteractResult.Done;
         Refund(agent, bill);
         return InteractResult.Refused;
     }
 
+    /// <summary>What keeps an agent from doing anything of the kind at this moment; null if nothing does.</summary>
+    private InteractResult? NotNow(Agent agent, Entity target, string verb)
+    {
+        if (!target.Alive || target.Def.Verb(verb) == null) return InteractResult.UnknownVerb;
+        if (InTurns(agent) && agent != ActiveAgent) return InteractResult.NotYourTurn;
+        if (!agent.CanWork || !agent.Present) return InteractResult.CannotWork;
+        return CanReach(agent, target) ? null : InteractResult.OutOfReach;
+    }
+
     /// <summary>
     /// Tells an agent to go and do something to an entity: walk to the nearest spot within
     /// reach of it, then spend the verb's duration and do it. Refused if the entity's
-    /// type does not offer the verb or there is no way to such a spot. In turn-based mode the
-    /// agent goes as far as its action points allow, see <see cref="OrderWork"/>. Whether the verb can be done is only seen when it is tried:
+    /// type does not offer the verb, the game's <see cref="VerbTerms"/> refuse it, or there is no
+    /// way to such a spot. In turn-based mode the
+    /// agent goes as far as its action points allow, see <see cref="OrderWork"/>. What it costs is
+    /// settled now (<see cref="WorkOrder.Cost"/>). Whether the verb's handler can do it is only seen when it is tried:
     /// then <see cref="Interacted"/> is raised, or <see cref="WorkFailed"/> with the reason.
     /// </summary>
     public OrderResult OrderInteract(Agent agent, Entity target, string verb, Entity? with = null) =>
@@ -216,7 +241,8 @@ public sealed partial class Simulation
         if (Verbs.Find(target.Def, verb) is not { } handler) return Reason.None;
         var outer = _refusal; // a handler may have the agent do something else first
         _refusal = Reason.None;
-        bool done = handler(this, agent, target, with);
+        bool done;
+        using (World.As(agent)) done = handler(this, agent, target, with);
         var why = done ? Reason.None : _refusal.IsNone ? Reason.Refused : _refusal;
         _refusal = outer;
         return why;
@@ -239,7 +265,8 @@ public sealed partial class Simulation
             where = beside;
         }
         var bill = ChargeHandling(agent);
-        if (World.Entities.PlaceInCells(item, where)) return true;
+        using (World.As(agent))
+            if (World.Entities.PlaceInCells(item, where)) return true;
         Refund(agent, bill);
         return false;
     }
@@ -277,7 +304,8 @@ public sealed partial class Simulation
         }
         if (!PayForHandling(from)) return false;
         var bill = ChargeHandling(from);
-        if (World.Entities.GiveTo(to, item)) return true;
+        using (World.As(from))
+            if (World.Entities.GiveTo(to, item)) return true;
         Refund(from, bill);
         return false;
     }
@@ -291,74 +319,57 @@ public sealed partial class Simulation
     private static readonly JobDef InteractJob = new(JobNames.Interact)
     {
         OwnItemRules = true,
-        Seconds = (_, _, job) => VerbOf(job)?.Seconds ?? 0,
-        ActionPoints = (_, _, job) => VerbOf(job)?.ActionPoints ?? 0,
-        Check = (_, _, job, phase) => phase != JobPhase.Order || VerbOf(job) != null ? Reason.None : Reason.UnknownVerb,
+        Cost = (sim, agent, job) => sim.CostOf(UseOf(agent, job)),
+        // The game's terms hold at every phase, so also for an order given before they came to forbid it.
+        Check = (sim, agent, job, phase) =>
+            phase == JobPhase.Order && job.Target.Entity!.Def.Verb(job.Data.AsText) == null ? Reason.UnknownVerb : sim.RefusalOf(UseOf(agent, job)),
         Complete = (sim, agent, job) =>
             sim.PerformVerb(agent, job.Target.Entity!, job.Data.AsText, job.With) is { IsNone: false } why ? JobResult.Failed(why) : JobResult.Finished,
-        Done = (sim, agent, job) => sim.Interacted?.Invoke(agent, job.Target.Entity!, job.Data.AsText),
+        Done = (sim, agent, job) => sim.RaiseInteracted(agent, job.Target.Entity!, job.Data.AsText),
     };
 
-    private static VerbDef? VerbOf(WorkOrder job) => job.Target.Entity?.Def.Verb(job.Data.AsText);
+    private static VerbUse UseOf(Agent agent, WorkOrder job) => new(agent, job.Target.Entity!, job.Data.AsText, job.With);
 
     // ---- the built-in verbs ----
 
     private static VerbRegistry BuiltInVerbs()
     {
         var verbs = new VerbRegistry();
-        verbs.Register(VerbNames.Open, (sim, _, t, _) =>
-        {
-            if (!t.Def.Openable) return false;
-            if (t.IsOpen) return sim.Refuse(Reason.AlreadyDone);
-            if (t.IsLocked) return sim.Refuse(Reason.Locked);
-            t.Set(StateKeys.Open, true);
-            return true;
-        });
-        verbs.Register(VerbNames.Close, (sim, _, t, _) =>
-        {
-            if (!t.Def.Openable) return false;
-            if (!t.IsOpen) return sim.Refuse(Reason.AlreadyDone);
-            t.Set(StateKeys.Open, false);
-            return true;
-        });
-        verbs.Register(VerbNames.Lock, (sim, agent, t, _) =>
-        {
-            if (!t.Def.Openable) return false;
-            if (t.IsOpen) return sim.Refuse(Reason.StandsOpen);
-            if (t.IsLocked) return sim.Refuse(Reason.AlreadyDone);
-            if (!sim.Entities.CanUnlock(agent, t)) return sim.Refuse(Reason.NoKey);
-            t.Set(StateKeys.Locked, true);
-            return true;
-        });
-        verbs.Register(VerbNames.Unlock, (sim, agent, t, _) =>
-        {
-            if (!t.IsLocked) return sim.Refuse(Reason.AlreadyDone);
-            if (!sim.Entities.CanUnlock(agent, t)) return sim.Refuse(Reason.NoKey);
-            t.Set(StateKeys.Locked, false);
-            return true;
-        });
-        verbs.Register(VerbNames.Toggle, (_, _, t, _) =>
-        {
-            t.Set(StateKeys.On, !t.IsOn);
-            return true;
-        });
-        verbs.Register(VerbNames.Take, (sim, agent, t, _) =>
-        {
-            var store = sim.Entities;
-            // Not out of somebody's hands, and not out of a closed box.
-            if (t.Placement == EntityPlacement.Held) return sim.Refuse(Reason.HeldBySomebody);
-            if (t.Placement == EntityPlacement.None) return false;
-            if (!store.ContentsAccessible(t)) return sim.Refuse(store.ShutAround(t));
-            return sim.Refuse(store.WhyNotCarry(agent, t)) || store.GiveTo(agent, t);
-        });
-        verbs.Register(VerbNames.Put, (sim, _, t, with) =>
-        {
-            var store = sim.Entities;
-            if (with == null) return sim.Refuse(Reason.MissingItem);
-            if (t.Def.Openable && !t.IsOpen) return sim.Refuse(t.IsLocked ? Reason.Locked : Reason.Shut);
-            if (!store.ContentsAccessible(t)) return sim.Refuse(store.ShutAround(t));
-            return store.PutInto(t, with) || sim.Refuse(t.Def.IsContainer && !store.IsInside(t, with) && t != with ? Reason.NoRoom : Reason.Refused);
-        });
+        verbs.BuiltIn(VerbNames.Open,
+            (_, _, t, _) => !t.Def.Openable ? Reason.Refused : t.IsOpen ? Reason.AlreadyDone : t.IsLocked ? Reason.Locked : Reason.None,
+            (_, _, t, _) => t.Set(StateKeys.Open, true));
+        verbs.BuiltIn(VerbNames.Close,
+            (_, _, t, _) => !t.Def.Openable ? Reason.Refused : !t.IsOpen ? Reason.AlreadyDone : Reason.None,
+            (_, _, t, _) => t.Set(StateKeys.Open, false));
+        verbs.BuiltIn(VerbNames.Lock,
+            (sim, agent, t, _) => !t.Def.Openable ? Reason.Refused : t.IsOpen ? Reason.StandsOpen : t.IsLocked ? Reason.AlreadyDone
+                : !sim.Entities.CanUnlock(agent, t) ? Reason.NoKey : Reason.None,
+            (_, _, t, _) => t.Set(StateKeys.Locked, true));
+        verbs.BuiltIn(VerbNames.Unlock,
+            (sim, agent, t, _) => !t.IsLocked ? Reason.AlreadyDone : !sim.Entities.CanUnlock(agent, t) ? Reason.NoKey : Reason.None,
+            (_, _, t, _) => t.Set(StateKeys.Locked, false));
+        verbs.BuiltIn(VerbNames.Toggle, (_, _, _, _) => Reason.None, (_, _, t, _) => t.Set(StateKeys.On, !t.IsOn));
+        verbs.BuiltIn(VerbNames.Take,
+            (sim, agent, t, _) =>
+            {
+                var store = sim.Entities;
+                // Not out of somebody's hands, and not out of a closed box.
+                if (t.Placement == EntityPlacement.Held) return Reason.HeldBySomebody;
+                if (t.Placement == EntityPlacement.None) return Reason.Refused;
+                return store.ContentsAccessible(t) ? store.WhyNotCarry(agent, t) : store.ShutAround(t);
+            },
+            (sim, agent, t, _) => sim.Entities.GiveTo(agent, t));
+        verbs.BuiltIn(VerbNames.Put,
+            (sim, _, t, with) =>
+            {
+                var store = sim.Entities;
+                if (with == null) return Reason.MissingItem;
+                if (t.Def.Openable && !t.IsOpen) return t.IsLocked ? Reason.Locked : Reason.Shut;
+                if (!store.ContentsAccessible(t)) return store.ShutAround(t);
+                if (store.Fits(t, with)) return Reason.None;
+                return t.Def.IsContainer && !store.IsInside(t, with) && t != with ? Reason.NoRoom : Reason.Refused;
+            },
+            (sim, _, t, with) => sim.Entities.PutInto(t, with!));
         return verbs;
     }
 }

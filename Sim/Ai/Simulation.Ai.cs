@@ -65,6 +65,6 @@ public sealed partial class Simulation
         if (!(noise.Loudness > 0)) return;
         // Queued before anybody is told: a handler that loads a file then leaves nothing of the old game behind in the new one.
         _npcs?.Enqueue(noise);
-        NoiseEmitted?.Invoke(noise);
+        using (World.As(null)) NoiseEmitted?.Invoke(noise);
     }
 }

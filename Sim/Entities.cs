@@ -177,6 +177,20 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>Raised for each cell around which what blocks movement, sight or sound may have changed.</summary>
     public event Action<Int3>? BlockingChanged;
     /// <summary>
+    /// Raised for everything <see cref="Added"/>, <see cref="Moved"/>, <see cref="StateChanged"/> and
+    /// <see cref="Removed"/> are raised for, right after them, and says who did it: <see cref="EntityChange.By"/>.
+    /// </summary>
+    public event Action<EntityChange>? Changed;
+
+    internal Action<EntityChange>? ChangeHandlers => Changed;
+    internal Delegate? Handlers(World.Event what) => what switch
+    {
+        World.Event.Added => Added,
+        World.Event.Moved => Moved,
+        World.Event.State => StateChanged,
+        _ => Removed,
+    };
+    /// <summary>
     /// Raised after all entities were replaced at once by loading a save. (A load raises it
     /// twice: once when the old ones are gone, once more when those of the file are in place.)
     /// </summary>
@@ -203,7 +217,7 @@ public sealed partial class EntityStore : IWorldBlockers
     public Entity Create(EntityDef def)
     {
         var e = CreateQuietly(def);
-        Added?.Invoke(e);
+        _world.Tell(World.Event.Added, e);
         return e;
     }
 
@@ -212,7 +226,7 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         var e = CreateQuietly(Defs[defName]);
         if (!PlaceInCells(e, origin, rotation, quiet: true)) return Discard(e);
-        Added?.Invoke(e);
+        _world.Tell(World.Event.Added, e);
         return e;
     }
 
@@ -221,7 +235,7 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         var e = CreateQuietly(Defs[defName]);
         if (!PlaceOnFace(e, cell, axis, side, quiet: true)) return Discard(e);
-        Added?.Invoke(e);
+        _world.Tell(World.Event.Added, e);
         return e;
     }
 
@@ -250,7 +264,7 @@ public sealed partial class EntityStore : IWorldBlockers
         Detach(e);
         _all.Remove(e.Id);
         e.Store = null;
-        Removed?.Invoke(e);
+        _world.Tell(World.Event.Removed, e);
         return true;
     }
 
@@ -340,7 +354,7 @@ public sealed partial class EntityStore : IWorldBlockers
         e.Cell = origin;
         e.Rotation = rotation;
         Attach(e);
-        if (!quiet) Moved?.Invoke(e);
+        if (!quiet) _world.Tell(World.Event.Moved, e);
         return true;
     }
 
@@ -358,7 +372,7 @@ public sealed partial class EntityStore : IWorldBlockers
         e.Side = side;
         e.Rotation = 0;
         Attach(e);
-        if (!quiet) Moved?.Invoke(e);
+        if (!quiet) _world.Tell(World.Event.Moved, e);
         return true;
     }
 
@@ -369,11 +383,11 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         if (e.Store != this || e.Placement == EntityPlacement.None) return;
         Detach(e);
-        if (!quiet) Moved?.Invoke(e);
+        if (!quiet) _world.Tell(World.Event.Moved, e);
     }
 
-    internal void RaiseMoved(Entity e) => Moved?.Invoke(e);
-    internal void RaiseRemoved(Entity e) => Removed?.Invoke(e);
+    internal void RaiseMoved(Entity e) => _world.Tell(World.Event.Moved, e);
+    internal void RaiseRemoved(Entity e) => _world.Tell(World.Event.Removed, e);
 
     /// <summary>As <see cref="Remove"/>, but only adds what was removed to a list, contents before their container; the caller raises the events.</summary>
     internal void RemoveQuietly(Entity e, List<Entity> removed)
@@ -421,7 +435,7 @@ public sealed partial class EntityStore : IWorldBlockers
         if (value.Kind == EntityValueKind.None) e.StateBag.Remove(key);
         else e.StateBag[key] = value;
         if (was != e.Blocking && InWorld(e) && e.Def.CanBlock) RaiseBlockingChanged(e);
-        StateChanged?.Invoke(e, key);
+        _world.Tell(World.Event.State, e, key);
     }
 
     // ---- index ----
@@ -502,12 +516,14 @@ public sealed partial class EntityStore : IWorldBlockers
         e.Placement = EntityPlacement.None;
         e.HolderId = -1;
         if (touched != null && BlockingChanged is { } changed)
-            foreach (var c in touched) changed(c);
+            using (_world.As(null))
+                foreach (var c in touched) changed(c);
     }
 
     private void RaiseBlockingChanged(Entity e)
     {
         if (BlockingChanged is not { } changed) return;
+        using var nobody = _world.As(null); // whatever a handler does is not the agent's doing
         foreach (var c in CellsOf(e)) changed(c);
     }
 
@@ -543,20 +559,28 @@ public sealed partial class EntityStore : IWorldBlockers
         cost = 0;
         points = 0;
         if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return true;
-        foreach (var e in list)
+        for (int i = 0; i < list.Count; i++) // the game's own rules are asked, and may change the list
         {
+            var e = list[i];
             if (!e.Def.BlocksMovement || !e.Blocking) continue;
             if (!e.Def.PassableWhenOpen) return false; // a window, bars: never walked through
             if (e.IsLocked)
             {
-                if (mover == null || !CanUnlock(mover, e)) return false;
-                points += e.Def.Verb(VerbNames.Unlock)?.ActionPoints ?? 0;
+                if (mover == null || !CanUnlock(mover, e) || PassagePoints(mover, e, VerbNames.Unlock) is not { } unlock) return false;
+                points += unlock;
             }
+            if (PassagePoints(mover, e, VerbNames.Open) is not { } open) return false;
             cost += e.Def.PassCost;
-            points += e.Def.Verb(VerbNames.Open)?.ActionPoints ?? 0;
+            points += open;
         }
         return true;
     }
+
+    /// <summary>Action points an agent pays for a verb it carries out in walking through a door; null if it may not. Set once a game has terms for these verbs (<see cref="VerbTerms"/>).</summary>
+    internal Func<Agent, Entity, string, int?>? PassageTerms;
+
+    private int? PassagePoints(Agent? mover, Entity e, string verb) =>
+        mover != null && PassageTerms != null ? PassageTerms(mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
 
     /// <summary>True if something on the face stops a body (or a reaching arm) right now, openable or not.</summary>
     public bool FaceBlocksMovement(Int3 cell, Axis axis) => FaceBlocksMovement(new FaceRef(cell, axis));
@@ -643,6 +667,7 @@ public sealed partial class EntityStore : IWorldBlockers
         if (alongX == (from.Z != to.Z)) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
         int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
         int loads = _world.LoadCount;
+        using var acting = _world.As(agent);
         for (int y = yLow; y <= yHigh; y++)
         {
             var face = FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
@@ -653,10 +678,11 @@ public sealed partial class EntityStore : IWorldBlockers
                 if (!e.Def.PassableWhenOpen) return false;
                 if (e.IsLocked)
                 {
-                    if (!CanUnlock(agent, e)) return false;
+                    if (!CanUnlock(agent, e) || PassagePoints(agent, e, VerbNames.Unlock) == null) return false;
                     e.Set(StateKeys.Locked, false);
                     if (_world.LoadCount != loads) return false;
                 }
+                if (PassagePoints(agent, e, VerbNames.Open) == null) return false;
                 e.Set(StateKeys.Open, true);
                 if (_world.LoadCount != loads) return false; // a handler loaded a file: these are not its doors
             }
