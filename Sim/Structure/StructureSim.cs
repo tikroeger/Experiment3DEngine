@@ -299,6 +299,7 @@ public sealed partial class StructureSim
         DebrisLost += yield - placed;
         BrokenCount++;
         Touched(piece);
+        SettleEntitiesAfter(piece);
         Broken?.Invoke(new BrokenEvent(piece, mat, shape, cause, kind, debris, placed, yield - placed));
     }
 
@@ -488,6 +489,6 @@ public sealed partial class StructureSim
         _blocked.Clear();
         _nextBlueprint = 1;
         _step = 0;
-        DebrisPlaced = DebrisLost = FillDestroyed = BrokenCount = 0;
+        DebrisPlaced = DebrisLost = FillDestroyed = BrokenCount = EntitiesUnseated = 0;
     }
 }

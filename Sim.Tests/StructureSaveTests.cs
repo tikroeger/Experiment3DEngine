@@ -39,6 +39,12 @@ public class StructureSaveTests
             w.SetFill(new(x, 1, z), w.Materials.Id("snow"), (byte)(40 + (x * 7 + z * 13 + seed) % 100));
         w.SetFill(new(6, 1, 6), w.Materials.Id("water"), 220);
         sim.Materials.WakeAll();
+        // Things that go down with the roof: a lamp under it, a chest and a key on it.
+        w.Entities.SpawnOnFace("lamp", new(7, 4, 7), Axis.Y, FaceSide.Negative);
+        w.Entities.SpawnOnFace("lamp", new(12, 4, 12), Axis.Y, FaceSide.Negative);
+        w.Entities.Spawn("chest", new(8, 4, 6));
+        w.Entities.Spawn("key", new(8, 5, 6));
+        w.Entities.SpawnOnFace("door", new(4, 1, 9), Axis.X);
 
         s.Enabled = true;
         s.CollapseDelay = 7;
@@ -140,6 +146,8 @@ public class StructureSaveTests
         Assert.True(stepsWithCollapses.Count >= 10);
         Assert.Single(s.Blueprints);
         Assert.True(s.Idle);
+        Assert.True(s.EntitiesUnseated >= 4, $"{s.EntitiesUnseated} entities unseated");
+        Assert.All(sim.World.Entities.All, e => Assert.NotEqual(EntityPlacement.Face, e.Placement));
     }
 
     [Fact]
@@ -299,7 +307,7 @@ public class StructureSaveTests
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms, System.Text.Encoding.UTF8);
         w.Write(f.Flags); w.Write(f.Ground); w.Write(f.Delay); w.Write(f.Budget); w.Write(f.Step);
-        w.Write(f.Placed); w.Write(0L); w.Write(0L); w.Write(f.Broken);
+        w.Write(f.Placed); w.Write(0L); w.Write(0L); w.Write(f.Broken); w.Write(0L);
         w.Write(f.Names.Length);
         foreach (string name in f.Names) w.Write(name);
         w.Write(f.Chunks.Length);

@@ -128,6 +128,8 @@ public enum BuildResult : byte
     OutOfBounds,
     /// <summary>Planning: the piece already has a blueprint.</summary>
     AlreadyPlanned,
+    /// <summary>An entity is in the cell a block would fill, or in the opening a wall or floor would close (a door, a window).</summary>
+    EntityInTheWay,
 }
 
 /// <summary>Checks a construction call may skip. Level scripts usually pass <see cref="Force"/>.</summary>

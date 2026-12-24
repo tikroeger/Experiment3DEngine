@@ -19,10 +19,14 @@ public sealed partial class StructureSim
     /// a solid; only blocks may be half blocks; the cell must lie in <see cref="Bounds"/>; the
     /// place must be free; the cell not protected; nobody may stand there (a block or half
     /// block in a cell somebody's feet or head is in, a thin floor through somebody's middle;
-    /// thin walls are never refused for this); a block's cell must hold no fill; and, where
+    /// thin walls are never refused for this); no entity may be in the cell of a block or in
+    /// the opening a wall or floor would close; a block's cell must hold no fill; and, where
     /// support is on, the piece must have something to hold it up.
     /// </summary>
-    public BuildResult CanPlace(Piece piece, ushort material, CellShape shape = CellShape.Full, BuildFlags flags = BuildFlags.None)
+    public BuildResult CanPlace(Piece piece, ushort material, CellShape shape = CellShape.Full, BuildFlags flags = BuildFlags.None) =>
+        CanPlace(piece, material, shape, flags, planning: false);
+
+    private BuildResult CanPlace(Piece piece, ushort material, CellShape shape, BuildFlags flags, bool planning)
     {
         if (material == MaterialTable.Air || material >= _world.Materials.Count || _world.Materials[material].Kind != MaterialKind.Solid)
             return BuildResult.InvalidMaterial;
@@ -38,6 +42,8 @@ public sealed partial class StructureSim
             if (!piece.IsFace ? occupied(c) : piece.Part == PiecePart.FaceY && occupied(c) && occupied(c + Int3.Down))
                 return BuildResult.AgentInTheWay;
         }
+        // No flag builds through an entity: it would end up inside a block or cut by a wall.
+        if (!planning && EntityInTheWay(piece)) return BuildResult.EntityInTheWay;
         if (!piece.IsFace && !Has(flags, BuildFlags.IgnoreFill) && _world.GetFill(c).Amt > 0) return BuildResult.FillInTheWay;
         if (Enabled && !Has(flags, BuildFlags.IgnoreSupport) && !WouldBeSupported(piece, material, shape))
             return BuildResult.Unsupported;
@@ -102,6 +108,7 @@ public sealed partial class StructureSim
         _unstable.Remove(piece);
         Clear(piece);
         Touched(piece);
+        SettleEntitiesAfter(piece);
         Removed?.Invoke(new BuiltEvent(piece, mat, shape));
         return BuildResult.Ok;
     }
@@ -135,7 +142,7 @@ public sealed partial class StructureSim
     /// Plans a piece: a blueprint that asks for <paramref name="required"/> units of material
     /// (0 takes <see cref="DefaultCost"/>) and is built when they have been brought. Refused
     /// if the piece could never be placed there (wrong material or shape, out of bounds,
-    /// occupied, protected) or is planned already. Agents, fill and support are only checked
+    /// occupied, protected) or is planned already. Agents, entities, fill and support are only checked
     /// when it comes to placing.
     ///
     /// A blueprint is data only. Nothing in the engine works on it: whatever carries material
@@ -145,7 +152,7 @@ public sealed partial class StructureSim
     {
         blueprint = null;
         if (required < 0) throw new ArgumentOutOfRangeException(nameof(required));
-        var result = CanPlace(piece, material, shape, BuildFlags.IgnoreAgents | BuildFlags.IgnoreFill | BuildFlags.IgnoreSupport);
+        var result = CanPlace(piece, material, shape, BuildFlags.IgnoreAgents | BuildFlags.IgnoreFill | BuildFlags.IgnoreSupport, planning: true);
         if (result != BuildResult.Ok) return result;
         if (_planned.ContainsKey(piece)) return BuildResult.AlreadyPlanned;
         blueprint = new Blueprint(_nextBlueprint++, piece, material, shape, required == 0 ? DefaultCost(piece, shape) : required);

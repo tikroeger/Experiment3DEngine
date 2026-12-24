@@ -45,6 +45,7 @@ public sealed partial class StructureSim
         w.Write(DebrisLost);
         w.Write(FillDestroyed);
         w.Write(BrokenCount);
+        w.Write(EntitiesUnseated);
 
         w.Write(names.Count);
         foreach (string name in names) w.Write(name);
@@ -134,8 +135,8 @@ public sealed partial class StructureSim
         byte flags = r.ReadByte();
         if (flags > 3) throw Bad("unknown flags");
         int ground = r.ReadInt32(), delay = r.ReadInt32(), budget = r.ReadInt32();
-        long step = r.ReadInt64(), placed = r.ReadInt64(), lost = r.ReadInt64(), fillDestroyed = r.ReadInt64(), brokenCount = r.ReadInt64();
-        if (delay < 0 || budget < 1 || step < 0 || placed < 0 || lost < 0 || fillDestroyed < 0 || brokenCount < 0) throw Bad("a setting or counter out of range");
+        long step = r.ReadInt64(), placed = r.ReadInt64(), lost = r.ReadInt64(), fillDestroyed = r.ReadInt64(), brokenCount = r.ReadInt64(), unseated = r.ReadInt64();
+        if (delay < 0 || budget < 1 || step < 0 || placed < 0 || lost < 0 || fillDestroyed < 0 || brokenCount < 0 || unseated < 0) throw Bad("a setting or counter out of range");
         if ((flags & 2) == 0 && ground != 0) throw Bad("a ground level that is not in use");
 
         int nameCount = Count(r, 1);
@@ -228,7 +229,7 @@ public sealed partial class StructureSim
             int required = r.ReadInt32(), progress = r.ReadInt32();
             byte blocked = r.ReadByte();
             if (required < 1 || progress < 0 || progress > required) throw Bad("blueprint progress out of range");
-            if (blocked > (byte)BuildResult.AlreadyPlanned || (blocked != 0) != (progress == required)) throw Bad("a blueprint in an impossible state");
+            if (blocked > (byte)BuildResult.EntityInTheWay || (blocked != 0) != (progress == required)) throw Bad("a blueprint in an impossible state");
             blueprints.Add(new Blueprint(id, piece, mat, shape, required) { Progress = progress, Blocked = (BuildResult)blocked });
         }
 
@@ -244,6 +245,7 @@ public sealed partial class StructureSim
             DebrisLost = lost;
             FillDestroyed = fillDestroyed;
             BrokenCount = brokenCount;
+            EntitiesUnseated = unseated;
             foreach (var (cc, chunk) in protection) _protected[cc] = chunk;
             _protectedCount = protectedCells;
             foreach (var (piece, mat, shape, amount) in damage)
