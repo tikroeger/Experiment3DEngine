@@ -47,7 +47,7 @@ void vertex() {
 		vec2 bend = (draught * 0.65 + own * 0.45) * sway * y * y * h;
 		at = base + vec3(VERTEX.x * w * waist + bend.x, y * h, VERTEX.z * w * waist + bend.y);
 		n.y *= w / max(h, 0.05);
-		heat = 1.0 - y * mix(1.0, 0.30, COLOR.a);
+		heat = 1.0 - y * mix(1.0, 0.45, COLOR.a);
 	} else if (kind < 1.5) {
 		float life = fract(t * (0.75 + 0.5 * seed) + seed * 17.0);
 		float grown = sin(PI * pow(life, 0.6)) * smoothstep(0.0, 0.3, size);
@@ -72,8 +72,8 @@ void fragment() {
 	vec2 p = on_screen;
 	p.x += 0.10 * sin(p.y * 4.0 - t * 5.0);
 	float stream = 0.65 * noise(p * vec2(3.1, 1.25) - vec2(0.0, t * 2.3)) + 0.35 * noise(p * vec2(6.5, 2.8) - vec2(9.0, t * 4.1));
-	float k = heat * 0.95 + 1.5 * (stream - 0.5) + 0.22 * (facing - 0.75);
-	vec3 c = mix(tip, COLOR.rgb, smoothstep(0.02, 0.42, k));
-	c = mix(c, core, smoothstep(0.52, 1.02, k));
+	float k = heat * 0.82 + 1.7 * (stream - 0.5) + 0.16 * (facing - 0.75);
+	vec3 c = mix(tip, COLOR.rgb, smoothstep(0.05, 0.55, k));
+	c = mix(c, core, smoothstep(0.60, 1.15, k));
 	ALBEDO = c * brightness;
 }

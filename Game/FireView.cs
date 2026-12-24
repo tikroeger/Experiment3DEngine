@@ -150,11 +150,14 @@ public sealed partial class FireView : Node3D
         }
     }
 
-    /// <summary>A rounded drop of height 1 and width 1, standing on the origin.</summary>
+    /// <summary>The part of a flame's height that is below the ground it stands on, so that it is broad where it comes out.</summary>
+    private const float Foot = 0.2f;
+
+    /// <summary>A rounded flame of height 1 and width 1, slender at both ends; what stands on the ground is sunk by <see cref="Foot"/>.</summary>
     private static ArrayMesh Drop(Material material) => SoftMesh.Loft(material, new Ring[]
     {
-        new(-0.10f, 0.10f, 0.10f), new(0.00f, 0.30f, 0.30f), new(0.14f, 0.46f, 0.46f), new(0.30f, 0.48f, 0.48f),
-        new(0.48f, 0.36f, 0.36f), new(0.68f, 0.19f, 0.19f), new(0.86f, 0.07f, 0.07f), new(1.0f, 0.005f, 0.005f),
+        new(-0.12f, 0.01f, 0.01f), new(0.00f, 0.17f, 0.17f), new(0.13f, 0.36f, 0.36f), new(0.28f, 0.47f, 0.47f),
+        new(0.44f, 0.40f, 0.40f), new(0.62f, 0.24f, 0.24f), new(0.82f, 0.09f, 0.09f), new(1.0f, 0.005f, 0.005f),
     }, sides: 9, smoothing: 1);
 
     // ---- what happens ----
@@ -425,7 +428,7 @@ public sealed partial class FireView : Node3D
             {
                 // Evenly, but not in rows.
                 float u = (i + 0.15f + 0.7f * Random(seed, n)) / count, v = Random(seed, n + 1);
-                Add(Tongue, from + a * (u * 1.1f - 0.05f) + b * (v * 1.1f - 0.05f), 0.75f + 0.5f * Random(seed, n + 2), scale);
+                Add(Tongue, from + a * (u * 1.1f - 0.05f) + b * (v * 1.1f - 0.05f), 0.8f + 0.5f * Random(seed, n + 2), scale, sunk: Foot);
                 n += 3;
             }
             Loose(from + (a + b) * 0.5f, (a + b) * 0.42f, scale);
@@ -435,7 +438,7 @@ public sealed partial class FireView : Node3D
         void Row(Vector3 middle, Vector3 along, int count, float scale)
         {
             for (int i = 0; i < count; i++, n += 3)
-                Add(Tongue, middle + along * ((i + 0.2f + 0.6f * Random(seed, n)) / count - 0.5f), 0.8f + 0.5f * Random(seed, n + 1), scale);
+                Add(Tongue, middle + along * ((i + 0.2f + 0.6f * Random(seed, n)) / count - 0.5f), 0.85f + 0.5f * Random(seed, n + 1), scale, sunk: Foot);
             Loose(middle, along * 0.4f, scale);
         }
 
@@ -494,7 +497,7 @@ public sealed partial class FireView : Node3D
             }
         }
 
-        void Add(int kind, Vector3 at, float height, float width, float goesOn = 0)
+        void Add(int kind, Vector3 at, float height, float width, float goesOn = 0, float sunk = 0)
         {
             if (_buffer.Length < (_count + 1) * Floats) Array.Resize(ref _buffer, Math.Max(256 * Floats, _buffer.Length * 2));
             float w = kind == Spark ? 0.075f : look.Width * width, h = kind == Spark ? 2.6f : look.Height * height * Swell(at);
@@ -502,7 +505,7 @@ public sealed partial class FireView : Node3D
             into.Clear();
             into[0] = into[10] = w;
             into[5] = h;
-            (into[3], into[7], into[11]) = (at.X, at.Y, at.Z);
+            (into[3], into[7], into[11]) = (at.X, at.Y - sunk * h * Math.Min(blaze.Size, 1), at.Z);
             var color = look.Color.SrgbToLinear();
             (into[12], into[13], into[14], into[15]) = (color.R, color.G, color.B, goesOn);
             (into[16], into[17]) = (Random(seed, 5000 + n + kind), kind);
