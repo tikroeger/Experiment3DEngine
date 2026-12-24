@@ -145,6 +145,7 @@ public sealed partial class NpcDirector
         {
             if (_brains[i].Agent != agent) continue;
             _brains[i].CancelMove();
+            _brains[i].RestoreGait();
             _brains[i].Removed = true;
             _brains.RemoveAt(i);
             return true;

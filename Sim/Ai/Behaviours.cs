@@ -19,6 +19,13 @@ public abstract class Behaviour
 
     public virtual string Name => GetType().Name;
 
+    /// <summary>
+    /// The gait the NPC is put into while this behaviour runs (a patrol that walks, a pursuit
+    /// that runs, a search that sneaks); it walks again when the behaviour ends. Null leaves
+    /// the gait alone, and the behaviour may still call <see cref="NpcBrain.SetGait"/> itself.
+    /// </summary>
+    public Gait? UseGait { get; init; }
+
     /// <summary>How much the NPC wants to do this now; 0 or less means not at all.</summary>
     public abstract double Score(NpcBrain brain);
 

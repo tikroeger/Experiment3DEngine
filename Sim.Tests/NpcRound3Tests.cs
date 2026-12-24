@@ -521,4 +521,162 @@ public class NpcRound3Tests
         Assert.True(s.Npcs.BrainOf(infinite)!.Reacting);
         AssertSavesAndLoads(s.World);
     }
+
+    // ---- gaits ----
+
+    [Fact]
+    public void AGaitSetsSpeedAndFootstepLoudnessForAnyAgent()
+    {
+        var s = Flat();
+        var hero = s.Sim.Spawn("hero", new(5, 1, 5)); // the player's own
+        Assert.Equal(Gait.Walk, s.Npcs.GaitOf(hero));
+        Assert.Equal(GaitProfile.Around(3.2f, 5), s.Npcs.GaitProfileOf(hero));
+
+        s.Npcs.SetGait(hero, Gait.Run);
+        Assert.Equal(((float)(3.2f * 1.6), 8.0), (hero.Speed, hero.FootstepLoudness));
+        s.Npcs.SetGait(hero, Gait.Sneak);
+        Assert.Equal((1.6f, 1.5), (hero.Speed, hero.FootstepLoudness));
+        s.Npcs.SetGait(hero, Gait.Walk);
+        Assert.Equal((3.2f, 5.0), (hero.Speed, hero.FootstepLoudness));
+
+        s.Npcs.SetGaitProfile(hero, new GaitProfile(3, 4, 7, 9, 1, 0));
+        Assert.Equal((3f, 4.0), (hero.Speed, hero.FootstepLoudness));
+        s.Npcs.SetGait(hero, Gait.Sneak);
+        Assert.Equal((1f, 0.0), (hero.Speed, hero.FootstepLoudness));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Npcs.SetGait(hero, (Gait)3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Npcs.SetGaitProfile(hero, new GaitProfile(0, 4, 7, 9, 1, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Npcs.SetGaitProfile(hero, new GaitProfile(3, double.NaN, 7, 9, 1, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Npcs.SetGaitProfile(hero, new GaitProfile(3, 4, float.PositiveInfinity, 9, 1, 0)));
+        Assert.Equal(Gait.Sneak, s.Npcs.GaitOf(hero));
+    }
+
+    [Fact]
+    public void RunningCoversMoreGroundAndIsHeardFurtherThanSneaking()
+    {
+        double Distance(Gait gait, out double loudest)
+        {
+            var s = Flat();
+            s.Guard("listener", new(30, 1, 30), GuardKind); // somebody has to be there for footsteps to be made
+            var hero = s.Sim.Spawn("hero", new(2, 1, 5));
+            s.Npcs.SetGait(hero, gait);
+            double loud = 0;
+            s.Sim.NoiseEmitted += n => { if (n.Source == hero) loud = Math.Max(loud, n.Loudness); };
+            s.Sim.OrderMove(hero, new(38, 1, 5));
+            s.Run(3);
+            loudest = loud;
+            return hero.X - 2.5;
+        }
+        double walk = Distance(Gait.Walk, out double walkLoud), run = Distance(Gait.Run, out double runLoud), sneak = Distance(Gait.Sneak, out double sneakLoud);
+        Assert.Equal(3.2 * 3, walk, 1);
+        Assert.Equal(walk * 1.6, run, 1);
+        Assert.Equal(walk * 0.5, sneak, 1);
+        Assert.Equal((5.0, 8.0, 1.5), (walkLoud, runLoud, sneakLoud));
+    }
+
+    private static readonly NpcArchetype Runner = new()
+    {
+        Name = "runner",
+        ReactionSeconds = 0.2,
+        Senses = new SenseConfig { ViewRange = 12 },
+        Behaviours = new Behaviour[] { new Patrol { UseGait = Gait.Sneak }, new Pursue { UseGait = Gait.Run, SearchSeconds = 2 } },
+    };
+
+    private static Scene Chase(bool populate)
+    {
+        var s = Flat();
+        WallX(s.World, 20, 0, 30);
+        s.Npcs.Register(Runner);
+        if (!populate) return s;
+        s.Guard("runner", new(4, 1, 10), Runner, new NpcParameters { Waypoints = new[] { new Waypoint(new(4, 1, 10)), new Waypoint(new(14, 1, 10)) } });
+        s.Sim.Spawn("thief", new(18, 1, 10)).FootstepLoudness = 0;
+        return s;
+    }
+
+    [Fact]
+    public void ABehavioursGaitLastsWhileItRunsAndIsUndoneAfter()
+    {
+        var s = Chase(true);
+        var (guard, thief) = (s.Sim.Agents[0], s.Sim.Agents[1]);
+        var brain = s.Npcs.BrainOf(guard)!;
+        s.Run(0.5);
+        Assert.IsType<Patrol>(brain.Current);
+        Assert.Equal(Gait.Sneak, brain.Gait);
+        Assert.Equal(1.6f, guard.Speed);
+
+        Assert.True(s.RunUntil(() => brain.Current is Pursue, 10));
+        Assert.Equal(Gait.Run, s.Npcs.GaitOf(guard));
+        Assert.Equal(((float)(3.2f * 1.6), 8.0), (guard.Speed, guard.FootstepLoudness));
+
+        // The thief is gone: once the guard gives up it patrols again, sneaking as before.
+        s.Sim.Teleport(thief, new(35, 1, 35));
+        Assert.True(s.RunUntil(() => brain.Current is Patrol, 30));
+        Assert.Equal((Gait.Sneak, 1.6f, 1.5), (brain.Gait, guard.Speed, guard.FootstepLoudness));
+
+        // Taking the brain away gives the agent its walk back.
+        s.Npcs.Remove(guard);
+        Assert.Equal((Gait.Walk, 3.2f, 5.0), (s.Npcs.GaitOf(guard), guard.Speed, guard.FootstepLoudness));
+    }
+
+    [Fact]
+    public void ABehaviourMayChooseItsGaitAsItGoes()
+    {
+        var s = Flat();
+        var sprinter = new Sprinter();
+        var guard = s.Guard("guard", new(5, 1, 5), new NpcArchetype { Behaviours = new Behaviour[] { new Idle(), sprinter } });
+        var brain = s.Npcs.BrainOf(guard)!;
+        Sprinter.On = true;
+        s.Run(0.5);
+        Assert.Equal(Gait.Run, brain.Gait);
+        Sprinter.On = false;
+        s.Run(0.5);
+        Assert.IsType<Idle>(brain.Current);
+        Assert.Equal((Gait.Walk, 3.2f), (brain.Gait, guard.Speed));
+    }
+
+    private sealed class Sprinter : Behaviour
+    {
+        [ThreadStatic] public static bool On;
+        public override double Score(NpcBrain brain) => On ? 5 : 0;
+        public override void Update(NpcBrain brain, double dt) => brain.SetGait(Gait.Run);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(130)]
+    [InlineData(400)]
+    public void GaitsAreSavedExactly(int before)
+    {
+        bool ran = false;
+        void Play(Scene s, int tick)
+        {
+            var hero = s.Sim.Agents[1];
+            if (tick == 5) s.Npcs.SetGaitProfile(hero, new GaitProfile(2.5f, 3, 6.25f, 7.5, 0.7f, 0.1));
+            if (tick == 150) { s.Npcs.SetGait(hero, Gait.Run); s.Sim.OrderMove(hero, new(18, 1, 25)); }
+            if (tick == 300) s.Npcs.SetGait(hero, Gait.Sneak);
+            s.Sim.Step();
+            ran |= s.Npcs.GaitOf(s.Sim.Agents[0]) == Gait.Run;
+        }
+        var straight = Chase(true);
+        for (int i = 0; i < before; i++) Play(straight, i);
+        byte[] save = Saved(straight.World);
+
+        var resumed = Chase(false);
+        WorldSerializer.LoadInto(resumed.World, new MemoryStream(save));
+        RestoreAgents(straight.Sim, resumed.Sim);
+        for (int id = 0; id < 2; id++)
+        {
+            Assert.Equal(straight.Npcs.GaitOf(straight.Sim.Agents[id]), resumed.Npcs.GaitOf(resumed.Sim.Agents[id]));
+            Assert.Equal(straight.Npcs.GaitProfileOf(straight.Sim.Agents[id]), resumed.Npcs.GaitProfileOf(resumed.Sim.Agents[id]));
+        }
+        Assert.Equal(save, Saved(resumed.World));
+        for (int i = before; i < before + 900; i++)
+        {
+            Play(straight, i);
+            Play(resumed, i);
+            Assert.Equal(Where(straight.Sim), Where(resumed.Sim));
+        }
+        Assert.True(ran, "the guard never ran");
+        Assert.Equal(Saved(straight.World), Saved(resumed.World));
+    }
 }

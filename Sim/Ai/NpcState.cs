@@ -35,7 +35,8 @@ namespace Sim.Ai;
 //   block version 2: layout 3 — the content of layout 2, without that leading byte.
 //   block version 3: layout 4 — adds, per percept, the reaction time left and whether the
 //                    enemy was ever seen (taken as seen in earlier layouts); per brain, its
-//                    own parameters (none in earlier layouts).
+//                    own parameters (none in earlier layouts) and whether it holds its agent in
+//                    a gait; at the end, the gaits and gait profiles of agents.
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -156,6 +157,7 @@ public sealed partial class NpcDirector
     internal sealed class BrainData
     {
         public ParameterData Parameters = new();
+        public bool GaitSet;
         public int Agent;
         public string Archetype = "";
         public bool Enabled;
@@ -188,6 +190,7 @@ public sealed partial class NpcDirector
         public List<NoiseData> Noises = new();
         public List<BrainData> Brains = new();
         public List<int> Moves = new();
+        public List<(int Agent, Gait Gait, GaitProfile Profile)> Gaits = new();
     }
 
     private static NoiseData Pack(in Noise n, long stamp) => new(
@@ -208,6 +211,11 @@ public sealed partial class NpcDirector
             TurnEnded = _turnEnded,
         };
         s.LastCell.AddRange(_lastCell);
+        foreach (var (id, entry) in _gaits)
+        {
+            s.Gaits.Add((id, entry.Gait, entry.Profile));
+            s.AgentsNeeded = Math.Max(s.AgentsNeeded, id + 1);
+        }
         if (_loaded != null) s.Noises.AddRange(_loaded.Noises); // older than anything made since
         foreach (var (noise, stamp) in _noises) s.Noises.Add(Pack(noise, stamp));
 
@@ -215,7 +223,7 @@ public sealed partial class NpcDirector
         {
             s.Brains.AddRange(_loaded.Brains);
             s.Moves.AddRange(_loaded.Moves);
-            s.AgentsNeeded = _loaded.AgentsNeeded;
+            s.AgentsNeeded = Math.Max(s.AgentsNeeded, _loaded.AgentsNeeded);
             return s;
         }
         foreach (var brain in _brains)
@@ -349,7 +357,11 @@ public sealed partial class NpcDirector
                 w.Write(b.BesideRetryAt);
             }
 
-            if (layout >= 4) b.Parameters.Write(w);
+            if (layout >= 4)
+            {
+                b.Parameters.Write(w);
+                w.Write(b.GaitSet);
+            }
 
             w.Write(b.Current);
             w.Write(b.Behaviours.Count);
@@ -365,6 +377,17 @@ public sealed partial class NpcDirector
 
         w.Write(s.Moves.Count);
         foreach (int id in s.Moves) w.Write(id);
+        if (layout < 4) return;
+
+        w.Write(s.Gaits.Count);
+        foreach (var (id, gait, p) in s.Gaits)
+        {
+            w.Write(id);
+            w.Write((byte)gait);
+            w.Write(p.WalkSpeed); w.Write(p.WalkLoudness);
+            w.Write(p.RunSpeed); w.Write(p.RunLoudness);
+            w.Write(p.SneakSpeed); w.Write(p.SneakLoudness);
+        }
     }
 
     // ---- reading: checks everything, changes nothing ----
@@ -516,7 +539,11 @@ public sealed partial class NpcDirector
                 b.BesideRetryAt = r.ReadInt64();
             }
 
-            if (layout >= 4) b.Parameters = ParameterData.Read(r);
+            if (layout >= 4)
+            {
+                b.Parameters = ParameterData.Read(r);
+                b.GaitSet = ReadFlag(r, "gait set");
+            }
 
             b.Current = r.ReadInt32();
             int count = ReadCount(r, 5, "behaviours");
@@ -536,6 +563,23 @@ public sealed partial class NpcDirector
             int id = r.ReadInt32();
             if (!queued.Add(id) || !s.Brains.Exists(b => b.Agent == id)) throw Bad("a queued walk for a brain it does not hold, or twice");
             s.Moves.Add(id);
+        }
+        if (layout < 4) return s;
+
+        int lastGait = -1;
+        for (int n = ReadCount(r, 41, "gaits"); n > 0; n--)
+        {
+            int id = ReadAgent(r, false, "a gait");
+            if (id <= lastGait || id >= s.AgentsNeeded) throw Bad("gaits are not in order of agent, or for an agent beyond those it needs");
+            lastGait = id;
+            byte gait = r.ReadByte();
+            if (gait > (byte)Gait.Sneak) throw Bad($"gait {gait}");
+            float walk = r.ReadSingle(); double walkLoud = r.ReadDouble();
+            float run = r.ReadSingle(); double runLoud = r.ReadDouble();
+            float sneak = r.ReadSingle(); double sneakLoud = r.ReadDouble();
+            var profile = new GaitProfile(walk, walkLoud, run, runLoud, sneak, sneakLoud);
+            if (!profile.Valid) throw Bad("a gait with a speed or loudness that cannot be");
+            s.Gaits.Add((id, (Gait)gait, profile));
         }
         return s;
     }
@@ -561,6 +605,8 @@ public sealed partial class NpcDirector
         _turnSeen = -1;
         _lastCell.Clear();
         _lastCell.AddRange(s.LastCell);
+        _gaits.Clear();
+        foreach (var (id, gait, profile) in s.Gaits) _gaits[id] = (gait, profile);
 
         // Whatever was going on belongs to the game that was replaced.
         foreach (var brain in _brains) brain.Removed = true;
@@ -646,6 +692,7 @@ public sealed partial class NpcBrain
             BesideRejected = _besideRejected,
             BesideRetryAt = _besideRetryAt,
             Current = Current == null ? -1 : _behaviours.IndexOf(Current),
+            GaitSet = _gaitSet,
         };
         var own = _parameters;
         d.Parameters = new NpcDirector.ParameterData
@@ -677,6 +724,7 @@ public sealed partial class NpcBrain
         Agent? AgentOf(int id) => id >= 0 && id < agents.Count ? agents[id] : null;
 
         _enabled = d.Enabled;
+        _gaitSet = d.GaitSet;
         Alert = (AlertLevel)d.Alert;
         _interestSerial = d.InterestSerial;
         Interest = d.Interest is { } i ? new Interest(i.Cell, (InterestKind)i.Kind, AgentOf(i.Source), i.Serial) : null;

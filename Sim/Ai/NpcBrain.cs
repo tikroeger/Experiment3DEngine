@@ -628,7 +628,9 @@ public sealed partial class NpcBrain
             var old = Current;
             old?.Exit(this);
             StopMoving();
+            RestoreGait();
             Current = best;
+            if (best?.UseGait is { } gait) SetGait(gait);
             best?.Enter(this);
             Director.RaiseBehaviourChanged(Agent, old, best);
             if (Removed) return;
