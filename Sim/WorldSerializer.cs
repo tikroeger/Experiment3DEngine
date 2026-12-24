@@ -122,9 +122,16 @@ public static class WorldSerializer
         return blocks;
     }
 
-    /// <summary>Replaces the contents of <paramref name="world"/> with the saved world.</summary>
+    /// <summary>
+    /// Replaces the contents of <paramref name="world"/> with the saved world. A handler of
+    /// something raised while a file is being put in place (<see cref="World.Reloaded"/>, say)
+    /// cannot load another: that throws and changes nothing. <see cref="World.Loaded"/> is the
+    /// first moment for it.
+    /// </summary>
     public static void LoadInto(World world, Stream input)
     {
+        if (world.BeingLoaded)
+            throw new InvalidOperationException("Another file is still being put in place. Load from World.Loaded instead, or after LoadInto has returned.");
         using var gz = new GZipStream(input, CompressionMode.Decompress, leaveOpen: true);
         using var r = new BinaryReader(gz, Encoding.UTF8, leaveOpen: true);
 
@@ -204,41 +211,46 @@ public static class WorldSerializer
         // Every owner of a state block checks its block. Up to here nothing has been changed.
         var prepared = world.PrepareState(state);
 
-        world.Clear();
-        foreach (var (cc, chunk) in loaded)
-        {
-            var target = world.GetOrCreateChunk(cc);
-            chunk.Solid.CopyTo(target.Solid, 0);
-            chunk.Shape.CopyTo(target.Shape, 0);
-            chunk.FillMat.CopyTo(target.FillMat, 0);
-            chunk.FillAmt.CopyTo(target.FillAmt, 0);
-            chunk.FaceX.CopyTo(target.FaceX, 0);
-            chunk.FaceY.CopyTo(target.FaceY, 0);
-            chunk.FaceZ.CopyTo(target.FaceZ, 0);
-            world.MarkChunkDirty(cc);
-        }
-
-        world.AmbientTemperatureUnits = ambient;
-        foreach (var (cc, _, cells) in temps)
-        {
-            var temp = world.TempOf(world.GetOrCreateChunk(cc));
-            foreach (var (index, value) in cells) temp[index] = value;
-        }
-        foreach (var (cc, mat, cells) in gases)
-        {
-            var layer = world.GasLayerOf(world.GetOrCreateChunk(cc), mat);
-            foreach (var (index, value) in cells) World.WriteGas(layer, index, (ushort)value);
-        }
-        world.TemperatureVersion++;
-        world.GasVersion++;
-        // The simulations first queue everything that could move, which is all an older file
-        // allows; then a file that carries their exact state puts them back where they were.
-        // An owner attached from here on (by a Reloaded handler, say) gets this file's block.
-        // Everyone gets their turn, whoever fails: the world must not be left half restored.
         var errors = new List<Exception>();
-        world.BeginCommitState(state, prepared);
-        world.RaiseReloaded(errors);
-        world.FinishCommitState(errors);
+        world.BeingLoaded = true;
+        try
+        {
+            world.Clear();
+            foreach (var (cc, chunk) in loaded)
+            {
+                var target = world.GetOrCreateChunk(cc);
+                chunk.Solid.CopyTo(target.Solid, 0);
+                chunk.Shape.CopyTo(target.Shape, 0);
+                chunk.FillMat.CopyTo(target.FillMat, 0);
+                chunk.FillAmt.CopyTo(target.FillAmt, 0);
+                chunk.FaceX.CopyTo(target.FaceX, 0);
+                chunk.FaceY.CopyTo(target.FaceY, 0);
+                chunk.FaceZ.CopyTo(target.FaceZ, 0);
+                world.MarkChunkDirty(cc);
+            }
+
+            world.AmbientTemperatureUnits = ambient;
+            foreach (var (cc, _, cells) in temps)
+            {
+                var temp = world.TempOf(world.GetOrCreateChunk(cc));
+                foreach (var (index, value) in cells) temp[index] = value;
+            }
+            foreach (var (cc, mat, cells) in gases)
+            {
+                var layer = world.GasLayerOf(world.GetOrCreateChunk(cc), mat);
+                foreach (var (index, value) in cells) World.WriteGas(layer, index, (ushort)value);
+            }
+            world.TemperatureVersion++;
+            world.GasVersion++;
+            // The simulations first queue everything that could move, which is all an older file
+            // allows; then a file that carries their exact state puts them back where they were.
+            // An owner attached from here on (by a Reloaded handler, say) gets this file's block.
+            // Everyone gets their turn, whoever fails: the world must not be left half restored.
+            world.BeginCommitState(state, prepared);
+            world.RaiseReloaded(errors);
+            world.FinishCommitState(errors);
+        }
+        finally { world.BeingLoaded = false; }
         world.RaiseLoaded(errors);
         if (errors.Count > 0)
             throw new AggregateException("The world was loaded, but not everything that listens or keeps state with it could follow", errors);
