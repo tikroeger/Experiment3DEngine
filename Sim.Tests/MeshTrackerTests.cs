@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Sim;
 
@@ -75,5 +76,44 @@ public class MeshTrackerTests
         Assert.NotEmpty(reported);
         Assert.All(reported, r => Assert.Equal(DirtyKind.Fill, r.Kind));
         Assert.Empty(tracker.Take());
+    }
+
+    [Fact]
+    public void AWorldHasOnlyOneTrackerAtATime()
+    {
+        var w = DemoWorld.Create();
+        var first = new MeshTracker(w);
+        Assert.Throws<InvalidOperationException>(() => new MeshTracker(w));
+        using var elsewhere = new MeshTracker(DemoWorld.Create()); // another world is no conflict
+        Assert.NotEmpty(first.Take()); // the refused one took nothing away
+
+        first.Dispose();
+        using var second = new MeshTracker(w);
+        first.Dispose(); // a second time: must not free the place of the new one
+        Assert.Throws<InvalidOperationException>(() => new MeshTracker(w));
+        Assert.Throws<ObjectDisposedException>(() => first.Take());
+
+        w.SetSolid(new(3, 3, 3), w.Materials.Id("stone"));
+        Assert.NotEmpty(second.Take());
+    }
+
+    [Fact]
+    public void AForgottenTrackerDoesNotKeepItsWorldAlive()
+    {
+        var world = Forget();
+        for (int i = 0; i < 10 && world.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(world.IsAlive);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Forget()
+        {
+            var w = new World(MaterialTable.CreateDefault());
+            _ = new MeshTracker(w);
+            return new WeakReference(w);
+        }
     }
 }
