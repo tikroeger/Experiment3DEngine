@@ -196,6 +196,7 @@ public sealed partial class Simulation
             // If the file holds agents, its block replaces those here once everybody has been told.
             if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
         };
+        Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         AttachEndedJobs();
@@ -653,6 +654,7 @@ public sealed partial class Simulation
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
         int loads = World.LoadCount;
+        using var nobody = World.As(null);
         // Something of the last world step or of the course of turns is still open here only
         // after an exception, or after loading a save made inside a handler.
         RunOwedSystems();
@@ -673,7 +675,13 @@ public sealed partial class Simulation
         {
             var agent = _agents[i];
             if (agent.TakenOut || (!timeAdvances && IsFreeBystander(agent))) continue;
-            StepAgent(agent);
+            _doorTermsFailed = false;
+            try { StepAgent(agent); }
+            catch when (_doorTermsFailed && World.LoadCount == loads)
+            {
+                TurnBack(agent); // or it would fail again in every step, and nobody after it would ever act
+                throw;
+            }
             if (World.LoadCount != loads) return;
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
             if (World.LoadCount != loads) return;
@@ -781,6 +789,7 @@ public sealed partial class Simulation
                     Replan(agent);
                     continue;
                 }
+                if (agent.Path is not { } still || still[agent.Next] != target) continue; // sent elsewhere by the game's terms for a door
             }
             else if (AllySpacing && HoldsBack(agent, target)) return;
             // Doors on the way are opened as the agent sets out through them.
@@ -837,7 +846,9 @@ public sealed partial class Simulation
             return;
         }
 
-        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent))
+        bool open = Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent);
+        if (agent.Path != path) return; // sent elsewhere by the game's terms for a door
+        if (open)
         {
             agent.Next++;
             if (InTurns(agent)) ChargeStep(agent);

@@ -50,7 +50,7 @@ public sealed partial class Simulation
         var agent = new Agent { Id = checked(_nextAgentId++), Name = name };
         Place(agent, cell);
         _agents.Add(agent);
-        AgentSpawned?.Invoke(agent);
+        using (World.As(null)) AgentSpawned?.Invoke(agent);
         return agent;
     }
 
@@ -137,6 +137,7 @@ public sealed partial class Simulation
         _npcs?.AgentTakenOut(agent);
         int loads = World.LoadCount;
         TellFailed(agent, job, Reason.AgentAway);
+        using var nobody = World.As(null);
         if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
         if (World.LoadCount == loads) AgentTakenOut?.Invoke(agent, true);
         if (World.LoadCount == loads) PassOn();
@@ -160,7 +161,7 @@ public sealed partial class Simulation
             agent.Goal = agent.Cell;
             agent.FreeMove = true;
         }
-        AgentTakenOut?.Invoke(agent, false);
+        using (World.As(null)) AgentTakenOut?.Invoke(agent, false);
         return true;
     }
 

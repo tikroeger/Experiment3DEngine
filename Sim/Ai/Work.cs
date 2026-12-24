@@ -267,7 +267,17 @@ public sealed partial class NpcBrain
             case WorkKind.Interact:
                 // Never carried out without the item it was asked with.
                 var item = _workWith >= 0 ? World.Entities.Get(_workWith) : null;
-                if (World.Entities.Get(_workEntity) is { } entity && (_workWith < 0 || item != null) && Sim.OrderInteract(Agent, entity, _workVerb, item))
+                int loads = World.LoadCount;
+                bool accepted;
+                try { accepted = World.Entities.Get(_workEntity) is { } entity && (_workWith < 0 || item != null) && Sim.OrderInteract(Agent, entity, _workVerb, item); }
+                catch when (World.LoadCount == loads) // the game's own terms for the verb
+                {
+                    _workFailed = true;
+                    _workFailedAt = Director.Clock;
+                    throw;
+                }
+                if (World.LoadCount != loads) break;
+                if (accepted)
                 {
                     _workStarted = true;
                     _workProgress = false;

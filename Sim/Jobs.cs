@@ -3,7 +3,8 @@ namespace Sim;
 /// <summary>
 /// Why an order was refused, a job failed or a verb did nothing. The foundation's own reasons
 /// are listed here; a game makes its own with a name of its choosing (<c>new Reason("alarm")</c>).
-/// Reasons are equal if their names are. The default value is <see cref="None"/>: nothing is wrong.
+/// Reasons are equal if their names are, whatever their <see cref="Text"/>. The default value is
+/// <see cref="None"/>: nothing is wrong.
 /// </summary>
 public readonly record struct Reason(string? Name)
 {
@@ -64,6 +65,14 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason TurnOver = new("turn over");
 
     public bool IsNone => string.IsNullOrEmpty(Name);
+
+    /// <summary>The game's own words for it, to be shown to the player ("too heavy for her, but he can carry it"); null if nobody has found any. Not saved.</summary>
+    public string? Text { get; private init; }
+    /// <summary>The same reason in the game's own words: <c>Reason.TooHeavy.Saying("too heavy for her")</c>. Saying something about nothing makes it a refusal.</summary>
+    public Reason Saying(string text) => (IsNone ? Refused : this) with { Text = text };
+
+    public bool Equals(Reason other) => IsNone ? other.IsNone : Name == other.Name;
+    public override int GetHashCode() => IsNone ? 0 : Name!.GetHashCode();
     public override string ToString() => IsNone ? "none" : Name!;
 }
 
@@ -145,14 +154,29 @@ public readonly record struct JobResult
 }
 
 /// <summary>
+/// What something costs the one doing it: seconds, and action points in turn-based mode. Less
+/// than 0, or not a number, counts as 0; more than <see cref="MostPoints"/> as that many.
+/// </summary>
+public readonly record struct WorkCost(double Seconds, int ActionPoints)
+{
+    /// <summary>More action points than anybody has.</summary>
+    public const int MostPoints = 1_000_000;
+
+    /// <summary>Within these limits, so that it can be reckoned with and saved.</summary>
+    internal WorkCost Bounded => new(Seconds > 0 ? Seconds : 0, Math.Clamp(ActionPoints, 0, MostPoints));
+}
+
+/// <summary>
 /// A kind of timed work, as data and functions: go to where it can be done, spend the time,
 /// pay the action points, and then something happens. Registered by name in
 /// <see cref="Simulation.Jobs"/> and ordered with <see cref="Simulation.OrderWork"/>; a save
 /// names the job, so a game registers the same ones when it is started again, before the first step.
 ///
 /// Every function is given the simulation, the agent and the job at hand, so that time and
-/// price can depend on who does it. They are asked at every tick of the work and must depend
-/// on the state of the game only. All but <see cref="Complete"/> and <see cref="Done"/> must change nothing.
+/// price can depend on who does it. They are asked at every tick of the work (except
+/// <see cref="Cost"/>, once) and must depend on the state of the game only. All but
+/// <see cref="Complete"/> and <see cref="Done"/> should change nothing. If one of them throws while
+/// the agent is at work, the job is dropped and whoever called <see cref="Simulation.Step"/> gets the exception.
 /// </summary>
 public sealed class JobDef(string name)
 {
@@ -162,6 +186,13 @@ public sealed class JobDef(string name)
     public Func<Simulation, Agent, WorkOrder, double> Seconds { get; init; } = (_, _, _) => 1;
     /// <summary>Action points one unit costs this agent in turn-based mode. Less than 0 counts as 0.</summary>
     public Func<Simulation, Agent, WorkOrder, int> ActionPoints { get; init; } = (_, _, _) => 1;
+
+    /// <summary>
+    /// Seconds and action points of one unit in one, in place of <see cref="Seconds"/> and
+    /// <see cref="ActionPoints"/>, and settled in advance: asked once, when the order is accepted, and
+    /// kept with it (<see cref="WorkOrder.Cost"/>) and in the save, whatever changes before it is done.
+    /// </summary>
+    public Func<Simulation, Agent, WorkOrder, WorkCost>? Cost { get; init; }
 
     public JobStance Stance { get; init; } = JobStance.Beside;
     /// <summary>Lists the cells it can be done from in place of <see cref="Stance"/>. They need not be walkable; the nearest that is gets chosen, the first listed of equally near ones.</summary>
@@ -174,7 +205,7 @@ public sealed class JobDef(string name)
     public Func<Simulation, Agent, WorkOrder, JobPhase, Reason>? Check { get; init; }
 
     /// <summary>
-    /// Does one unit: the effect. A save made while this runs (by a handler of something it
+    /// Does one unit: the effect. What it changes is told as the agent's doing (<see cref="EntityChange.By"/>). A save made while this runs (by a handler of something it
     /// changes) takes the unit for done and the job for finished; events of one's own that
     /// somebody might save in belong into <see cref="Done"/>.
     /// </summary>
@@ -210,6 +241,9 @@ public sealed class WorkOrder
     public Entity? With { get; }
     /// <summary>Anything else the job needs to know, as given with the order.</summary>
     public EntityValue Data { get; }
+
+    /// <summary>What one unit of it costs, settled when the order was accepted. Null if its <see cref="JobDef"/> has no <see cref="JobDef.Cost"/>, and until the first step of a job from an old save.</summary>
+    public WorkCost? Cost { get; internal set; }
 
     /// <summary>The agent has got there and begun.</summary>
     public bool Started { get; internal set; }

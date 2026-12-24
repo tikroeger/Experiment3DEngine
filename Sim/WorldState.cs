@@ -170,6 +170,9 @@ public sealed partial class World
     /// <summary>From the moment a load empties the world until all of the file is in place: no other file may be loaded meanwhile.</summary>
     internal bool BeingLoaded { get; set; }
 
+    /// <summary>More than 0 while a game's function is asked about a door in the middle of a search for a way: no file may be loaded meanwhile either.</summary>
+    internal int LookingForWay { get; set; }
+
     /// <summary>
     /// Goes up with every file put in place. Any handler of any event may load one: code that
     /// raised the event compares this and, if it has changed, stops, because what it was
@@ -181,7 +184,8 @@ public sealed partial class World
     internal enum Event : byte { Changed, Temperature, Gas, Blocking, Added, Moved, State, Removed }
 
     /// <param name="Depth">0 for what was done from outside; one more than the event whose handler did it otherwise.</param>
-    private readonly record struct News(Event What, Int3 Cell, Entity? Entity, string? Key, int Depth);
+    /// <param name="By">Whose doing it is; see EntityNews.cs. (Not known for cells.)</param>
+    private readonly record struct News(Event What, Int3 Cell, Entity? Entity, string? Key, int Depth, Agent? By = null);
 
     private int _holding;
     private bool _raisingHeld;
@@ -238,6 +242,7 @@ public sealed partial class World
         catch (Exception e) { Note(e, ref errors); }
         try { EndChange(); }
         catch (Exception e) { Note(e, ref errors); }
+        using var nobody = As(null); // as while any news is told
         if (done)
             foreach (var one in say)
             {
@@ -330,7 +335,8 @@ public sealed partial class World
     {
         Entities.Now?.Invoke(what, e, key);
         Entities.Noted?.Invoke(what, e, key);
-        return Entities.Handlers(what) == null || GivenUp(what, default, e, key) || Enqueue(new News(what, default, e, key, NextDepth));
+        if (Entities.Handlers(what) == null && Entities.ChangeHandlers == null || GivenUp(what, default, e, key)) return true;
+        return Enqueue(new News(what, default, e, key, NextDepth, _acting)); // who it is matters now and not when it is told
     }
 
     private int NextDepth => _raisingHeld ? _depth + 1 : 0;
@@ -369,10 +375,12 @@ public sealed partial class World
     /// <summary>
     /// Raises an event, to every listener even if one before it fails. If a handler loads a file,
     /// those after it are not called: the cell or entity they would hear about is not there any more.
+    /// News about an entity goes to the event with a name of its own first, then to <see cref="EntityStore.Changed"/>.
     /// </summary>
     private void Raise(in News news, ref List<Exception>? errors)
     {
         int loads = LoadCount;
+        using var nobody = As(null); // see EntityNews.cs
         if (news.Entity == null)
         {
             if (CellHandlers(news.What) is not { } handlers) return;
@@ -384,14 +392,28 @@ public sealed partial class World
             }
             return;
         }
-        if (Entities.Handlers(news.What) is not { } others) return;
-        foreach (var handler in Delegate.EnumerateInvocationList(others))
+        foreach (var handler in Delegate.EnumerateInvocationList(Entities.Handlers(news.What)))
         {
             try
             {
                 if (handler is Action<Entity, string> state) state(news.Entity, news.Key!);
                 else ((Action<Entity>)handler)(news.Entity);
             }
+            catch (Exception e) { Note(e, ref errors); }
+            if (LoadCount != loads) return;
+        }
+        if (Entities.ChangeHandlers is not { } all) return;
+        var kind = news.What switch
+        {
+            Event.Added => EntityChangeKind.Added,
+            Event.Moved => EntityChangeKind.Moved,
+            Event.State => EntityChangeKind.State,
+            _ => EntityChangeKind.Removed,
+        };
+        var change = new EntityChange(kind, news.Entity, news.Key, news.By);
+        foreach (var handler in Delegate.EnumerateInvocationList(all))
+        {
+            try { handler(change); }
             catch (Exception e) { Note(e, ref errors); }
             if (LoadCount != loads) return;
         }

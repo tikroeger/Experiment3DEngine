@@ -112,20 +112,20 @@ public sealed partial class Simulation
 
     private const string EndedJobsKey = "simulation.endedjobs";
 
-    private void AttachEndedJobs() => World.AttachOptionalState(EndedJobsKey, 1,
+    private void AttachEndedJobs() => World.AttachOptionalState(EndedJobsKey, AgentStateVersion, // jobs are written as the agents' block writes them
         w =>
         {
             if (_endedJobs.Count == 0) return;
             w.Write(_endedJobs.Count);
-            foreach (var (agent, job) in _endedJobs) { w.Write(agent.Id); WriteJob(w, job); }
+            foreach (var (agent, job) in _endedJobs) { w.Write(agent.Id); WriteJob(w, job, AgentStateVersion); }
         },
-        (r, _) =>
+        (r, version) =>
         {
             var jobs = new List<(int Agent, SavedJob Job)>();
             for (int n = ReadCount(r, 1); n > 0; n--)
             {
                 int id = r.ReadInt32();
-                if (id < 0 || ReadJob(r, AgentStateVersion) is not { } job) throw Damaged("a job that has ended");
+                if (id < 0 || ReadJob(r, version) is not { } job) throw Damaged("a job that has ended");
                 jobs.Add((id, job));
             }
             // The agents and entities are in place by now: their keys come first.
