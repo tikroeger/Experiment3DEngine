@@ -38,6 +38,7 @@ public sealed partial class Simulation
 
     private readonly List<SystemEntry>[] _systems = { new(), new(), new() };
     private readonly List<SystemEntry> _running = new();
+    private bool _runningSystems;
     private long _systemSequence;
 
     /// <summary>
@@ -45,7 +46,8 @@ public sealed partial class Simulation
     /// at the top of this file. Lower <paramref name="order"/> runs first, equal numbers in the
     /// order they were added. Systems are not saved: whoever adds one adds it again after
     /// creating the simulation, before the first step, in the same order. A system added or
-    /// removed while a phase is running takes effect from the next phase.
+    /// removed while a phase is running takes effect from the next phase. A system may not
+    /// call <see cref="Step"/>.
     /// </summary>
     public void AddSystem(string name, StepPhase phase, int order, Action<StepInfo> run)
     {
@@ -83,9 +85,16 @@ public sealed partial class Simulation
         if (list.Count == 0) return;
         var info = new StepInfo(Tick, timeAdvances, turnBased);
         // A copy, so that a system may add or remove systems; it then holds from the next phase.
-        _running.Clear();
         _running.AddRange(list);
-        for (int i = 0; i < _running.Count; i++) _running[i].Run(info);
-        _running.Clear();
+        _runningSystems = true;
+        try
+        {
+            for (int i = 0; i < _running.Count; i++) _running[i].Run(info);
+        }
+        finally
+        {
+            _runningSystems = false;
+            _running.Clear();
+        }
     }
 }
