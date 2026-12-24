@@ -1,0 +1,72 @@
+level 1
+name "One storey of the tenement"
+size 15 3 10
+
+// A stairwell between two flats. The stairwell is walled in brick, the flats are lath and boards:
+// a fire gets out of a flat through its door, through its window, or through the floor above it.
+// North (low z) is the yard, south the street.
+//
+//   x  0..2      3..5      6      7..8      9..11     12..14
+//   bedroom    kitchen   stairs  landing   kitchen   bedroom     z 0..4
+//   front room           stairs  landing   front room            z 5..9
+//
+// The flight of stairs in the lane at x 6 is stamped separately, as the top storey has none.
+
+legend
+b = floor boards
+end
+
+box b 0,0,0..14,0,9
+
+wall masonry 0,0,0..14,2,9 around
+wall masonry 6,0,0..6,2,9 w
+wall masonry 8,0,0..8,2,9 e
+wall lath 0,0,4..5,2,4 s
+wall lath 2,0,0..2,2,4 e
+wall lath 9,0,4..14,2,4 s
+wall lath 11,0,0..11,2,4 e
+
+object flat_door 6,0,8 face=w cut=true name=left_door label="left flat"
+object flat_door 8,0,8 face=e cut=true name=right_door label="right flat"
+object room_door 4,0,4 face=s cut=true name=left_kitchen_door label="kitchen"
+object room_door 1,0,4 face=s cut=true name=left_bedroom_door label="bedroom"
+object room_door 10,0,4 face=s cut=true name=right_kitchen_door label="kitchen"
+object room_door 13,0,4 face=s cut=true name=right_bedroom_door label="bedroom"
+
+object house_window 1,1,9 face=s cut=true
+object house_window 4,1,9 face=s cut=true
+object house_window 10,1,9 face=s cut=true
+object house_window 13,1,9 face=s cut=true
+object house_window 1,1,0 face=n cut=true
+object house_window 4,1,0 face=n cut=true
+object house_window 10,1,0 face=n cut=true
+object house_window 13,1,0 face=n cut=true
+
+object stove 5,0,1 facing=w name=left_stove
+object kitchen_table 3,0,2
+object cupboard 5,0,2
+object bed 0,0,1 facing=s name=left_bed
+object cot 2,0,1 facing=s
+object wardrobe 0,0,4 facing=e name=left_wardrobe
+object sofa 1,0,6 facing=s
+object dresser 0,0,8 facing=e
+object parlour_table 3,0,7
+object stove 9,0,1 facing=e name=right_stove
+object kitchen_table 11,0,2
+object cupboard 9,0,2
+object bed 14,0,1 facing=s name=right_bed
+object cot 12,0,1 facing=s
+object wardrobe 14,0,4 facing=w name=right_wardrobe
+object sofa 13,0,6 facing=s
+object dresser 14,0,8 facing=w
+object parlour_table 11,0,7
+
+zone left 0,0,0..5,2,9 tags=flat side=left
+zone right 9,0,0..14,2,9 tags=flat side=right
+zone stairwell 6,0,0..8,2,9 tags=stairwell
+zone left_front 0,0,5..5,2,9 tags=room label="front room"
+zone left_kitchen 3,0,0..5,2,4 tags=room label=kitchen
+zone left_bedroom 0,0,0..2,2,4 tags=room label=bedroom
+zone right_front 9,0,5..14,2,9 tags=room label="front room"
+zone right_kitchen 9,0,0..11,2,4 tags=room label=kitchen
+zone right_bedroom 12,0,0..14,2,4 tags=room label=bedroom
