@@ -44,7 +44,10 @@ public sealed partial class World
             AmbientChanged?.Invoke();
         }
     }
-    private int _ambientUnits = -5 * TemperatureScale;
+    private int _ambientUnits = DefaultAmbientUnits;
+
+    /// <summary>The ambient temperature of a new world, and of one loaded from a file too old to hold one: −5 °C.</summary>
+    public const int DefaultAmbientUnits = -5 * TemperatureScale;
 
     /// <summary>The ambient temperature in °C, fractions included.</summary>
     public float AmbientCelsius
@@ -71,7 +74,16 @@ public sealed partial class World
     internal bool AnyTemperature => _thermalChunks > 0;
     internal bool AnyGas => _gasLayers > 0;
 
-    internal void RaiseReloaded() => Reloaded?.Invoke();
+    /// <summary>Tells every subscriber, even if one of them fails; failures are added to the list.</summary>
+    internal void RaiseReloaded(List<Exception> errors)
+    {
+        if (Reloaded == null) return;
+        foreach (Action handler in Reloaded.GetInvocationList())
+        {
+            try { handler(); }
+            catch (Exception ex) { errors.Add(ex); }
+        }
+    }
 
     private int _extentChunks = -1;
     private Int3 _extentMin, _extentMax;
@@ -294,6 +306,24 @@ public sealed partial class World
         if (c.Solid[i] != MaterialTable.Air)
             return c.Shape[i] == (byte)CellShape.Full ? ColumnCover.Block : ColumnCover.Floor;
         return c.FaceY[i] != MaterialTable.Air ? ColumnCover.Floor : ColumnCover.None;
+    }
+
+    /// <summary>
+    /// How high something thrown up from a cell can get in that cell's column: the height of
+    /// the highest cell it can enter without passing through cover (see <see cref="CoverAt"/>),
+    /// at most <paramref name="rise"/> cells above <paramref name="from"/>. A full block, a
+    /// half block or a thin floor in the cell above stops it, since each closes that cell's
+    /// underside; under the open sky the answer is <c>from.Y + rise</c>. What is in
+    /// <paramref name="from"/> itself does not count: the throw starts there.
+    /// A throw into a neighbouring column passes over at this height, so
+    /// <see cref="MaterialSim.Deposit"/> from it lands nothing on a roof from underneath.
+    /// </summary>
+    public int HighestOpenAbove(Int3 from, int rise)
+    {
+        int y = from.Y;
+        for (int top = from.Y + Math.Max(rise, 0); y < top; y++)
+            if (CoverAt(new Int3(from.X, y + 1, from.Z)) != ColumnCover.None) break;
+        return y;
     }
 
     /// <summary>True if fill in the cell rests on something in the cell itself: a half block or a thin floor.</summary>

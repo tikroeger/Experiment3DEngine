@@ -356,10 +356,9 @@ public class NetworkSafeLoadTests
         Assert.True(failed > 0);
     }
 
-    // Not a matter of the networks: World.AttachState, called while a load is being committed,
-    // hands over the block of the file before. Passes with the fix to Sim/WorldState.cs that is
-    // being made on foundation/load-fixes; remove the Skip once that is on main.
-    [Fact(Skip = "Needs the World.AttachState fix from foundation/load-fixes")]
+    // Not a matter of the networks: World.AttachState, called while a load is being put in
+    // place, must hand over the block of the file being loaded, not of the one before.
+    [Fact]
     public void NetworksFirstUsedInAReloadedHandlerAreTheNewFiles()
     {
         var one = Scene(1, 10);
