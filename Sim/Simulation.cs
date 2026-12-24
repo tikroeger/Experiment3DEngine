@@ -105,6 +105,7 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         WatchEntityEffects();
+        world.AttachState(AgentStateKey, SaveAgents, LoadAgents);
         // The clock and the random source, so weather after loading falls as it would have.
         world.AttachState("simulation",
             w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); },

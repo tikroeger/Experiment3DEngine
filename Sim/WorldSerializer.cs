@@ -190,6 +190,7 @@ public static class WorldSerializer
                 state.Add((key, bytes));
             }
         }
+        world.CheckEntityState(state);
 
         world.Clear();
         foreach (var (cc, chunk) in loaded)

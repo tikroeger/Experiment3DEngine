@@ -170,7 +170,10 @@ public sealed partial class EntityStore : IWorldBlockers
     public event Action<Entity, string>? StateChanged;
     /// <summary>Raised for each cell around which what blocks movement, sight or sound may have changed.</summary>
     public event Action<Int3>? BlockingChanged;
-    /// <summary>Raised after all entities were replaced at once by loading a save.</summary>
+    /// <summary>
+    /// Raised after all entities were replaced at once by loading a save. (A load raises it
+    /// twice: once when the old ones are gone, once more when those of the file are in place.)
+    /// </summary>
     public event Action? Reset;
 
     public Entity? Get(int id) => _all.GetValueOrDefault(id);
@@ -218,6 +221,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     private Entity CreateQuietly(EntityDef def)
     {
+        _world.AttachEntityState();
         var e = new Entity(_nextId++, def) { Store = this };
         foreach (var (key, value) in def.InitialState) e.StateBag[key] = value;
         _all.Add(e.Id, e);
@@ -616,6 +620,11 @@ public sealed partial class EntityStore : IWorldBlockers
     // ---- save and load ----
 
     internal int NextId => _nextId;
+
+    internal void Clear()
+    {
+        if (_all.Count > 0 || _nextId != 1) Restore(new List<Entity>(), 1);
+    }
 
     /// <summary>Replaces every entity with the given ones, as read from a save. Their placement is taken as it is.</summary>
     internal void Restore(List<Entity> entities, int nextId)
