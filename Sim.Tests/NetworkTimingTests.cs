@@ -4,15 +4,8 @@ using Xunit.Abstractions;
 
 namespace Sim.Tests;
 
-/// <summary>
-/// Timing and allocation are only worth measuring while nothing else runs, so this collection
-/// is not run in parallel with the others. (It can be folded into a shared timing collection
-/// once there is one.)
-/// </summary>
-[CollectionDefinition("NetworkTiming", DisableParallelization = true)]
-public class NetworkTimingCollection { }
-
-[Collection("NetworkTiming")]
+/// <summary>Timing and allocation of the networks, measured while nothing else runs (see <see cref="TimingCollection"/>).</summary>
+[Collection("Timing")]
 public class NetworkTimingTests(ITestOutputHelper output)
 {
     private static double Ms(long from) => (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
