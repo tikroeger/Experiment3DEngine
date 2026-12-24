@@ -10,11 +10,6 @@ public partial class Main
 {
     /// <summary>Light left in the sandbox when it is switched to dark; lamps come on top.</summary>
     private const byte DarkAmbient = 26;
-    /// <summary>
-    /// Agents cannot leave the simulation yet, so a guard that is taken away waits below the world, switched off, and is the
-    /// next one to be placed again.
-    /// </summary>
-    private const int AwayY = -40;
 
     private static readonly Outfit GuardOutfit = Outfits.Watchman with
     {
@@ -36,12 +31,14 @@ public partial class Main
     private readonly SortedDictionary<string, (double Sum, double Worst)> _turnCosts = new();
     private int _turnMeasured;
 
+    /// <summary>For arguments: the party are 0 to 2, guards go on from there.</summary>
+    private Agent AgentNumbered(string id) => _sim.AgentById(int.Parse(id)) ?? throw new ArgumentException($"There is no character {id}");
     private static bool IsOurs(Agent agent) => agent.Team == Factions.Player;
-    private static bool IsAway(Agent agent) => agent.Cell.Y <= AwayY;
-    private bool IsShown(Agent agent) => !IsAway(agent) && _fogView.Shows(agent);
+    private bool IsShown(Agent agent) => !agent.TakenOut && _fogView.Shows(agent);
 
     private void InitTurns(CanvasLayer layer)
     {
+        _sim.AgentLeft += agent => _rounds.Remove(GuardKindName(agent));
         _sim.EnableNpcs(seed: 7).TargetSpotted += (guard, target) => _status = $"{guard.Name} has spotted {target.Name}";
 
         _turnView = TurnView.Create(_sim, _view);
@@ -104,13 +101,14 @@ public partial class Main
     /// `--turns` enters turn mode, `--endturn` ends a turn, `--point=x,y,z` points at a cell and `--go` sends the active
     /// character there. `--guard=x,y,z[,x,y,z...][,face=degrees]` places a guard who walks from cell to cell, `--many-guards=n`
     /// a crowd of them. `--cones=all|hovered|none`, `--fog`, `--dark[=ambient]`. `--teleport=agent,x,y,z`, `--points=agent,n`,
-    /// `--reveal=guard,agent` has a guard know of somebody. `--press=name` presses one of the keys of this part.
+    /// `--reveal=guard,agent` has a guard know of somebody. `--leave=agent` removes a character for good, `--takeout=agent` and
+    /// `--bringback=agent` for a while. `--press=name` presses one of the keys of this part.
     /// All of them also work with `--at=frame,argument`.
     /// </summary>
     private bool ApplyTurnArgument(string arg, string value)
     {
         var parts = value.Split(',');
-        Agent Who(int part) => _sim.Agents[int.Parse(parts[part])];
+        Agent Who(int part) => AgentNumbered(parts[part]);
         Int3 Cell(int part) => new(int.Parse(parts[part]), int.Parse(parts[part + 1]), int.Parse(parts[part + 2]));
         switch (arg.Split('=')[0])
         {
@@ -151,6 +149,15 @@ public partial class Main
             case "--teleport":
                 _sim.Teleport(Who(0), Cell(1));
                 return true;
+            case "--leave":
+                GD.Print($"{arg}: {_sim.Despawn(Who(0))}");
+                return true;
+            case "--takeout":
+                GD.Print($"{arg}: {_sim.TakeOut(Who(0))}");
+                return true;
+            case "--bringback":
+                GD.Print($"{arg}: {_sim.BringBack(Who(0))}");
+                return true;
             case "--points":
                 Who(0).MaxActionPoints = int.Parse(parts[1]);
                 return true;
@@ -182,8 +189,8 @@ public partial class Main
                 if (_turnView.Waiting != null) _sim.EndTurn();
                 return true;
             case Key.U:
-                if (PickAgent() is { } picked && !IsOurs(picked.Agent)) TakeAway(picked.Agent);
-                else if (MoveTarget() is { } cell && _sim.OccupantOf(cell) == null) PlaceGuard(RoundFrom(cell));
+                if (_pointer.Person is { } picked && !IsOurs(picked.Agent)) _sim.Despawn(picked.Agent);
+                else if (_pointer.Standing() is { } cell && _sim.OccupantOf(cell) == null) PlaceGuard(RoundFrom(cell));
                 else _status = "No room for a guard there";
                 return true;
             case Key.C:
@@ -205,7 +212,7 @@ public partial class Main
         if (!left || _sim.Mode != TimeMode.TurnBased) return false;
         if (UseEntity()) return true;
         if (_turnView.Waiting is not { } agent) _status = "Wait for your turn";
-        else if (_turnView.Route == null) _status = (_pointAt ?? MoveTarget()) is { } cell && !_fogView.Knows(cell) ? "Nobody has seen that place yet" : "No way there";
+        else if (_turnView.Route == null) _status = (_pointAt ?? _pointer.Standing()) is { } cell && !_fogView.Knows(cell) ? "Nobody has seen that place yet" : "No way there";
         else _status = _turnView.GoThere() ? "" : $"{agent.Name} has too few points left (Enter ends the turn)";
         return true;
     }
@@ -217,6 +224,8 @@ public partial class Main
     }
 
     // ---- guards ----
+
+    private static string GuardKindName(Agent guard) => $"sandbox guard {guard.Id}";
 
     private NpcArchetype GuardKind(string name, Waypoint[] round)
     {
@@ -234,20 +243,14 @@ public partial class Main
         int guards = _sim.Factions.Define("guards");
         _sim.Factions.Set(guards, Factions.Player, Relation.Hostile);
         var start = round[0].Cell;
-        var guard = _sim.Agents.FirstOrDefault(IsAway);
-        if (guard != null) _sim.Teleport(guard, start);
-        else guard = _sim.Spawn($"Guard {_sim.Agents.Count(a => !IsOurs(a)) + 1}", start);
+        int number = 1;
+        while (_sim.Agents.Any(a => a.Name == $"Guard {number}")) number++;
+        var guard = _sim.Spawn($"Guard {number}", start);
         guard.Team = guards;
         guard.Speed = 1.8f;
-        _sim.Npcs!.Add(guard, GuardKind($"sandbox guard {guard.Id}", round));
+        _sim.Npcs!.Add(guard, GuardKind(GuardKindName(guard), round));
         ShowParty();
         return guard;
-    }
-
-    private void TakeAway(Agent guard)
-    {
-        _sim.Npcs!.BrainOf(guard)!.Enabled = false; // in turn mode it passes its turns
-        _sim.Teleport(guard, new Int3(guard.Id, AwayY, 0));
     }
 
     /// <summary>A round of up to four corners, each the farthest place within a few steps in its direction.</summary>
@@ -275,10 +278,8 @@ public partial class Main
         var fog = _look.Look.Name == Look.Night.Name ? NightFog : DayFog;
         if (_fogView.Style != fog) _fogView.Style = fog;
 
-        bool pointing = _mode == Mode.Play && (_shotPath == null || _mouseAt != null) && _pointed == null && !_verbMenu.Visible;
-        _turnView.PointAt(_pointAt ?? (pointing ? MoveTarget() : null));
-        if (_sim.Mode == TimeMode.TurnBased && _mode == Mode.Play) _cursor.Visible = false; // the route shows it
-        _sightView.Hovered = _sightView.Cones == ConeMode.Hovered && PickAgent() is { } picked ? picked.Agent : null;
+        _turnView.PointAt(_pointAt ?? (_mode == Mode.Play && _pointer.OnGround ? _pointer.Standing() : null));
+        _sightView.Hovered = _sightView.Cones == ConeMode.Hovered && _pointer.Person is { } picked ? picked.Agent : null;
 
         if (!_measure || _frames < 60) return;
         Measure("turn view", _turnView.LastFrameMs);

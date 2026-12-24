@@ -18,18 +18,6 @@ public sealed record TurnStyle
     public Color TooFar { get; init; } = new(1.0f, 0.36f, 0.26f);
 }
 
-/// <summary>The way to the cell pointed at.</summary>
-/// <param name="Cells">From the character's cell to the goal, both included.</param>
-/// <param name="Cost">Action points for all of it.</param>
-/// <param name="Within">The number of the cell an order would end at: the last one that can be paid for and is free.</param>
-/// <param name="WithinCost">Action points up to there.</param>
-public sealed record TurnRoute(IReadOnlyList<Int3> Cells, int Cost, int Within, int WithinCost)
-{
-    public Int3 Goal => Cells[^1];
-    /// <summary>Does this turn suffice for all of it?</summary>
-    public bool Affordable => Within == Cells.Count - 1;
-}
-
 /// <summary>
 /// Shows turn-based mode in the world, for any game: the cells the active character can reach, and the way to the cell the
 /// game says is pointed at (<see cref="PointAt"/>), with its price. <see cref="TurnHud"/> shows the rest on the screen.
@@ -39,8 +27,8 @@ public sealed record TurnRoute(IReadOnlyList<Int3> Cells, int Cost, int Within, 
 /// </summary>
 public partial class TurnView : Node3D
 {
-    /// <summary>How many cells the search for a route looks at before it counts as too far away.</summary>
-    private const int MaxSearched = 20000;
+    /// <summary>How many cells the search for a way looks at before it looks at the clock.</summary>
+    private const int Portion = 16;
 
     private WorldView? _view;
     private TurnStyle _style = new();
@@ -50,7 +38,8 @@ public partial class TurnView : Node3D
     private (int Agent, int Points, Int3 Cell, bool Acting) _seen;
     private Int3? _pointed;
     private Dictionary<Int3, int> _costs = new();
-    private RouteSearch? _search;
+    /// <summary>All ways from where the character stands, as far as they were asked for until now.</summary>
+    private TurnRoutes? _search;
 
     public Simulation Sim { get; private set; } = null!;
 
@@ -74,7 +63,7 @@ public partial class TurnView : Node3D
     public IReadOnlyDictionary<Int3, int> Reachable => _costs;
 
     /// <summary>The way to the cell pointed at, or null if there is none or nobody to walk it.</summary>
-    public TurnRoute? Route { get; private set; }
+    public MoveRoute? Route { get; private set; }
 
     /// <summary>Raised when anything here has changed, for whoever draws it.</summary>
     public event Action? Changed;
@@ -101,6 +90,8 @@ public partial class TurnView : Node3D
         sim.TurnStarted += turns.OnTurn;
         sim.TurnEnded += turns.OnTurn;
         sim.AgentsRestored += turns.OnAny;
+        sim.AgentLeft += turns.OnTurn;
+        sim.AgentTakenOut += turns.OnTakenOut;
         sim.World.Changed += turns.OnCell;
         sim.World.Reloaded += turns.OnAny;
         // Doors, and keys that change hands.
@@ -116,6 +107,8 @@ public partial class TurnView : Node3D
         Sim.TurnStarted -= OnTurn;
         Sim.TurnEnded -= OnTurn;
         Sim.AgentsRestored -= OnAny;
+        Sim.AgentLeft -= OnTurn;
+        Sim.AgentTakenOut -= OnTakenOut;
         Sim.World.Changed -= OnCell;
         Sim.World.Reloaded -= OnAny;
         Sim.World.Entities.BlockingChanged -= OnCell;
@@ -126,6 +119,7 @@ public partial class TurnView : Node3D
     // The events only take note; the work is done once per frame, when nobody is acting.
     private void OnMode(TimeMode mode) => _stale = _tell = true;
     private void OnTurn(Agent agent) => _stale = _tell = true;
+    private void OnTakenOut(Agent agent, bool taken) => _stale = _tell = true;
     private void OnAny() => _stale = _tell = true;
     private void OnCell(Int3 cell) => _stale = true;
     private void OnState(Entity e, string key) => _stale = true;
@@ -140,7 +134,7 @@ public partial class TurnView : Node3D
     }
 
     /// <summary>Sends the active character towards the cell pointed at, as far as its points go. False if nobody can go there.</summary>
-    public bool GoThere() => Waiting is { } agent && Route is { } route && Sim.OrderMove(agent, route.Goal);
+    public bool GoThere() => Waiting is { } agent && Route is { } route && Sim.OrderMove(agent, route.Cells[^1]);
 
     public override void _Process(double delta)
     {
@@ -213,79 +207,21 @@ public partial class TurnView : Node3D
     }
 
     /// <summary>The way an order to a cell would take, if there is one. Null as well while the search is not that far yet.</summary>
-    private TurnRoute? FindRoute(Agent agent, Int3 goal, out bool later)
+    private MoveRoute? FindRoute(Agent agent, Int3 goal, out bool later)
     {
         later = false;
-        var world = Sim.World;
         if (goal == agent.Cell || Conceals?.Invoke(goal) == true || Sim.OccupantOf(goal) is { } holder && holder != agent) return null;
-        if (!Nav.IsStandable(world, goal, wadeBonus: agent.WadeBonus)) return null;
-        _search ??= new RouteSearch(world, agent);
-        if (!_search.Reach(goal, BudgetMs, out later)) return null;
-        RouteSearches++;
-
-        var cells = _search.WayTo(goal);
-        int within = 0;
-        for (int i = 1; i < cells.Count && _search.Cost(cells[i]) <= agent.ActionPoints; i++)
-            if (Sim.OccupantOf(cells[i]) is not { } other || other == agent) within = i;
-        return new TurnRoute(cells, _search.Cost(goal), within, _search.Cost(cells[within]));
-    }
-
-    /// <summary>
-    /// The simulation only tells the price of a way (<see cref="Simulation.PathCost"/>), so this repeats its search step by
-    /// step, with the same order of neighbours and the same queue, to arrive at the same one of several equally cheap ways.
-    /// Where it stops does not change what it has found by then. So one search serves all cells pointed at until something
-    /// changes, and is carried on when one farther away is asked for. To be replaced when the simulation can tell the way itself.
-    /// </summary>
-    private sealed class RouteSearch
-    {
-        private readonly World _world;
-        private readonly Agent _agent;
-        private readonly Dictionary<Int3, int> _cost = new();
-        private readonly Dictionary<Int3, Int3> _from = new();
-        private readonly HashSet<Int3> _settled = new();
-        private readonly PriorityQueue<Int3, int> _open = new();
-        private readonly List<(Int3 Cell, float)> _neighbours = new(12);
-
-        public RouteSearch(World world, Agent agent)
-        {
-            (_world, _agent) = (world, agent);
-            if (!Nav.IsStandable(world, agent.Cell, ignoreFill: true)) return;
-            _cost[agent.Cell] = 0;
-            _open.Enqueue(agent.Cell, 0);
-        }
-
-        public int Cost(Int3 cell) => _cost[cell];
-
-        /// <summary>True once the cheapest way to the goal is known. If the time runs out first, <paramref name="later"/> is set.</summary>
-        public bool Reach(Int3 goal, double budgetMs, out bool later)
-        {
-            later = false;
-            long start = Stopwatch.GetTimestamp();
-            for (int n = 1; !_settled.Contains(goal); n++)
+        // To find that there is no way would take a search of everything within reach.
+        if (!Nav.IsStandable(Sim.World, goal, wadeBonus: agent.WadeBonus)) return null;
+        _search ??= Sim.SearchTurnRoutes(agent);
+        long start = Stopwatch.GetTimestamp();
+        while (!_search.Search(goal, Portion))
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds > BudgetMs)
             {
-                if (_settled.Count > MaxSearched || !_open.TryDequeue(out var current, out int priority)) return false;
-                if (priority > _cost[current]) continue;
-                _settled.Add(current);
-                Nav.Neighbours(_world, current, _neighbours, wadeBonus: _agent.WadeBonus, mover: _agent);
-                foreach (var (next, _) in _neighbours)
-                {
-                    int total = priority + Nav.StepPoints(_world, current, next, _agent);
-                    if (_cost.TryGetValue(next, out int old) && old <= total) continue;
-                    _cost[next] = total;
-                    _from[next] = current;
-                    _open.Enqueue(next, total);
-                }
-                if (n % 16 == 0 && !_settled.Contains(goal) && Stopwatch.GetElapsedTime(start).TotalMilliseconds > budgetMs) return !(later = true);
+                later = true;
+                return null;
             }
-            return true;
-        }
-
-        public List<Int3> WayTo(Int3 goal)
-        {
-            var cells = new List<Int3> { goal };
-            for (var c = goal; _from.TryGetValue(c, out var previous); c = previous) cells.Add(previous);
-            cells.Reverse();
-            return cells;
-        }
+        RouteSearches++;
+        return _search.To(goal);
     }
 }

@@ -359,6 +359,7 @@ public class CutawayTests
                 3 => new Cutaway(random.Next(1, 20)),
                 _ => RandomBox(),
             };
+            next = next with { Side = (ViewSide)random.Next(5) };
             tracker.Recut(cut, next);
             cut = next;
             var kinds = tracker.Take().ToDictionary(r => r.Chunk, r => r.Kind);
@@ -397,8 +398,12 @@ public class CutawayTests
         Assert.False(tracker.Recut(cut, Cutaway.Around(w, InBlockHouse)));
         Assert.Empty(tracker.Take());
 
-        // Raising the walls leaves the snow alone.
-        Assert.True(tracker.Recut(cut, Cutaway.Around(w, InBlockHouse, lowWalls: false)));
-        Assert.All(tracker.Take(), t => Assert.Equal(DirtyKind.Structure, t.Kind));
+        // Raising the walls does nothing where all are made of blocks, and leaves the snow alone where they are thin.
+        Assert.False(tracker.Recut(cut, Cutaway.Around(w, InBlockHouse, lowWalls: false)));
+        Assert.Empty(tracker.Take());
+        Assert.True(tracker.Recut(Cutaway.Around(w, InHouse), Cutaway.Around(w, InHouse, lowWalls: false)));
+        var raised = tracker.Take();
+        Assert.NotEmpty(raised);
+        Assert.All(raised, t => Assert.Equal(DirtyKind.Structure, t.Kind));
     }
 }
