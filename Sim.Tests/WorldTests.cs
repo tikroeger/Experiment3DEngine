@@ -125,28 +125,179 @@ public class WorldTests
         var w = NewWorld();
         ushort stone = w.Materials.Id("stone"), snow = w.Materials.Id("snow");
         w.SetSolidBox(new(0, 0, 0), new(4, 0, 4), stone);
-        int groundTriangles = ChunkMesher.Build(w, Int3.Zero).TriangleCount;
         w.SetFill(new(2, 1, 2), snow, 51); // a fifth of a cell
 
         var mesh = ChunkMesher.Build(w, Int3.Zero);
-        // Four triangles on the cell itself; around it the surface tapers out over two
-        // triangles on each side and a single corner-cutting one on each diagonal. No vertical sides.
-        Assert.Equal(groundTriangles + 4 + 4 * 2 + 4 * 1, mesh.TriangleCount);
-
-        // A lone patch (true height 1.2) is pulled down towards the ground at y = 1 on all sides,
-        // and reaches the ground exactly at the outer corners of the surrounding cells.
-        float max = 0;
-        bool touchesGroundAtOuterEdge = false;
+        // A lone patch (true height 1.2) is pulled down towards the ground at y = 1 on all sides
+        // and dips below it within the surrounding cells. There are no vertical sides.
+        float max = 0, reach = 0;
         for (int i = 0; i < mesh.Positions.Count; i += 3)
         {
             float x = mesh.Positions[i], y = mesh.Positions[i + 1], z = mesh.Positions[i + 2];
             bool onSlope = mesh.Normals[i + 1] is > 0.5f and < 1f;
             if (!onSlope) continue;
             max = MathF.Max(max, y);
-            if (x == 1f && z == 2f && y == 1f) touchesGroundAtOuterEdge = true;
+            if (y > 1.001f) reach = MathF.Max(reach, MathF.Max(MathF.Abs(x - 2.5f), MathF.Abs(z - 2.5f)));
         }
-        Assert.Equal(1.05f, max, 3);
-        Assert.True(touchesGroundAtOuterEdge);
+        Assert.InRange(max, 1.08f, 1.2f);
+        Assert.InRange(reach, 0.6f, 1.5f);
+    }
+
+    /// <summary>Ground with a wall and a fence, uneven snow, a dug trench and a roof, across four chunks.</summary>
+    private static World SnowyWorld()
+    {
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone"), snow = w.Materials.Id("snow"), brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(0, 0, 0), new(31, 0, 31), stone);
+        for (int z = 0; z < 32; z++)
+        for (int x = 0; x < 32; x++)
+        {
+            bool indoors = x is >= 12 and <= 19 && z is >= 14 and <= 19;
+            bool trench = z == 9 || x == z + 3;
+            int amount = indoors ? 0 : trench ? 40 : 330 + (int)(60 * Math.Sin(x * 0.8) * Math.Cos(z * 0.6));
+            for (int y = 1; amount > 0; y++, amount -= 255) w.SetFill(new(x, y, z), snow, (byte)Math.Min(255, amount));
+        }
+        for (int y = 1; y <= 3; y++)
+        {
+            for (int x = 12; x <= 19; x++)
+            {
+                // A window at y = 2 in the front wall.
+                if (x != 15 || y != 2) w.SetFace(new(x, y, 14), Axis.Z, brick);
+                w.SetFace(new(x, y, 20), Axis.Z, brick);
+            }
+            for (int z = 14; z <= 19; z++)
+            {
+                w.SetFace(new(12, y, z), Axis.X, brick);
+                w.SetFace(new(20, y, z), Axis.X, brick);
+            }
+        }
+        return w;
+    }
+
+    [Fact]
+    public void StructureAndFillMeshesAddUpToTheWholeChunk()
+    {
+        var w = SnowyWorld();
+        var cut = new WallCut(1, 12, 14, 20, 20);
+        foreach (var cc in w.Chunks.Keys)
+        foreach (int cutY in new[] { 2, int.MaxValue })
+        {
+            var whole = ChunkMesher.Build(w, cc, cutY, cut);
+            var structure = ChunkMesher.BuildStructure(w, cc, cutY, cut);
+            var fill = ChunkMesher.BuildFill(w, cc, cutY);
+            Assert.Equal(whole.Positions, structure.Positions.Concat(fill.Positions));
+            Assert.Equal(whole.TriangleCount, structure.TriangleCount + fill.TriangleCount);
+        }
+
+        // Structure does not depend on fill, so a viewer may skip it when only snow changed.
+        var before = ChunkMesher.BuildStructure(w, Int3.Zero).Positions;
+        w.SetFill(new(5, 2, 5), 0, 0);
+        Assert.Equal(before, ChunkMesher.BuildStructure(w, Int3.Zero).Positions);
+    }
+
+    [Fact]
+    public void FillChangesAffectOnlyMeshesWithinReach()
+    {
+        // The viewer rebuilds only the chunks within the mesher's reach of a changed cell.
+        var w = SnowyWorld();
+        ushort snow = w.Materials.Id("snow");
+        foreach (int x in new[] { 16 + ChunkMesher.ReachSide, 16 + ChunkMesher.ReachSide - 1 })
+        {
+            var before = ChunkMesher.BuildFill(w, Int3.Zero);
+            w.SetFill(new(x, 3, 4), snow, 200);
+            var after = ChunkMesher.BuildFill(w, Int3.Zero);
+            bool same = before.Positions.SequenceEqual(after.Positions) && before.Colors.SequenceEqual(after.Colors);
+            Assert.Equal(x - 15 > ChunkMesher.ReachSide, same);
+        }
+    }
+
+    [Fact]
+    public void FillSurfaceHasNoCracks()
+    {
+        // Every edge of the surface is shared by two triangles, except along the border of
+        // the world and where the surface ends at or below the ground.
+        var w = SnowyWorld();
+        var edges = new Dictionary<((int, int, int), (int, int, int)), int>();
+        var vertical = new Dictionary<(int, int, int), int>();
+        for (int cz = 0; cz < 2; cz++)
+        for (int cx = 0; cx < 2; cx++)
+        {
+            var mesh = ChunkMesher.BuildFill(w, new Int3(cx, 0, cz));
+            for (int t = 0; t < mesh.Indices.Count; t += 3)
+            {
+                var a = Key(mesh, mesh.Indices[t]);
+                var b = Key(mesh, mesh.Indices[t + 1]);
+                var c = Key(mesh, mesh.Indices[t + 2]);
+                if (a == b || b == c || c == a) continue;
+                foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
+                {
+                    if (from.Item1 == to.Item1 && from.Item3 == to.Item3)
+                    {
+                        // Cut faces meeting in a vertical line may divide it differently: count by the millimetre.
+                        int sign = Math.Sign(to.Item2 - from.Item2);
+                        for (int y = Math.Min(from.Item2, to.Item2); y < Math.Max(from.Item2, to.Item2); y++)
+                        {
+                            var at = (from.Item1, y, from.Item3);
+                            vertical[at] = vertical.GetValueOrDefault(at) + sign;
+                        }
+                        continue;
+                    }
+                    edges[(from, to)] = edges.GetValueOrDefault((from, to)) + 1;
+                    edges[(to, from)] = edges.GetValueOrDefault((to, from)) - 1;
+                }
+            }
+        }
+        var open = edges.Where(e => e.Value > 0).Select(e => e.Key)
+            .Where(e => !AtRest(e.Item1) || !AtRest(e.Item2)).ToList();
+        Assert.True(open.Count == 0, $"{open.Count} open edges, e.g. {string.Join(" ", open.Take(4))}");
+        var gaps = vertical.Where(e => e.Value != 0 && !AtRest(e.Key)).Select(e => e.Key).ToList();
+        Assert.True(gaps.Count == 0, $"{gaps.Count} mm of open vertical edges, e.g. {string.Join(" ", gaps.Take(4))}");
+
+        static (int, int, int) Key(MeshData m, int v) =>
+            ((int)MathF.Round(m.Positions[v * 3] * 1000), (int)MathF.Round(m.Positions[v * 3 + 1] * 1000), (int)MathF.Round(m.Positions[v * 3 + 2] * 1000));
+        static bool AtRest((int X, int Y, int Z) p) => p.Y <= 1001 || p.X is <= 0 or >= 32000 || p.Z is <= 0 or >= 32000;
+    }
+
+    [Fact]
+    public void FillSurfaceIsSeamlessAcrossChunks()
+    {
+        var w = SnowyWorld();
+        // Upward-facing vertices on the border x = 16, by position: one normal each side.
+        Dictionary<(float, float), List<float>> Border(int cx)
+        {
+            var mesh = ChunkMesher.BuildFill(w, new Int3(cx, 0, 0));
+            var result = new Dictionary<(float, float), List<float>>();
+            for (int i = 0; i < mesh.Positions.Count; i += 3)
+            {
+                // Away from the trench and the house the snow is one smooth slope.
+                if (mesh.Positions[i] != 16f || mesh.Positions[i + 2] is < 1f or > 7f) continue;
+                result[(mesh.Positions[i + 1], mesh.Positions[i + 2])] = new() { mesh.Normals[i], mesh.Normals[i + 1], mesh.Normals[i + 2] };
+            }
+            return result;
+        }
+        var left = Border(0);
+        var right = Border(1);
+        Assert.NotEmpty(left);
+        Assert.Equal(left.Count, right.Count);
+        foreach (var (at, normal) in left)
+            for (int k = 0; k < 3; k++) Assert.Equal(normal[k], right[at][k], 3);
+    }
+
+    [Fact]
+    public void SnowAgainstAWallKeepsItsHeight()
+    {
+        // The floor indoors is far lower; neither the wall nor the window may drag the snow down to it.
+        var w = SnowyWorld();
+        var mesh = ChunkMesher.BuildFill(w, new Int3(0, 0, 0));
+        int seen = 0;
+        for (int i = 0; i < mesh.Positions.Count; i += 3)
+        {
+            float x = mesh.Positions[i], y = mesh.Positions[i + 1], z = mesh.Positions[i + 2];
+            if (mesh.Normals[i + 1] < 0.9f || z is < 13.2f or > 14f || x is < 13f or > 16f) continue;
+            seen++;
+            Assert.InRange(y, 1.9f, 2.7f);
+        }
+        Assert.True(seen > 20);
     }
 
     [Fact]
@@ -169,6 +320,34 @@ public class WorldTests
             bool inBasin = mesh.Positions[i] is > 0.99f and < 3.01f && mesh.Positions[i + 2] is > 0.99f and < 3.01f;
             if (inBasin && y > 1.001f && y < 1.999f) Assert.Equal(level, y, 3);
         }
+    }
+
+    [Fact]
+    public void WaterStaysLevelBetweenSnowyBanks()
+    {
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone"), water = w.Materials.Id("water"), snow = w.Materials.Id("snow");
+        w.SetSolidBox(new(0, 0, 0), new(7, 1, 7), stone);
+        for (int z = 0; z <= 7; z++)
+        for (int x = 0; x <= 7; x++)
+        {
+            bool pond = x is >= 2 and <= 5 && z is >= 2 and <= 5;
+            if (!pond) { w.SetFill(new(x, 2, z), snow, 60); continue; }
+            w.SetSolid(new(x, 1, z), 0);
+            w.SetFill(new(x, 1, z), water, 200);
+        }
+
+        var mesh = ChunkMesher.BuildFill(w, Int3.Zero);
+        int seen = 0;
+        for (int i = 0; i < mesh.Positions.Count; i += 3)
+        {
+            // Upward faces over the pond, away from its rim.
+            if (mesh.Normals[i + 1] < 0.9f || mesh.Positions[i] is <= 2f or >= 6f || mesh.Positions[i + 2] is <= 2f or >= 6f) continue;
+            if (mesh.Positions[i + 1] > 2f) continue; // snow leaning over the pond's corners
+            seen++;
+            Assert.Equal(1 + 200 / 255f, mesh.Positions[i + 1], 3);
+        }
+        Assert.True(seen > 50);
     }
 
     [Fact]

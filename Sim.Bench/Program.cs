@@ -80,24 +80,29 @@ sim.Materials.Bounds = (0, 0, Size - 1, Size - 1);
 sim.WeatherArea = (0, 0, Size - 1, Size - 1, Height - 1);
 sim.Snowfall = 400;
 var tickTimes = new List<double>();
-int remeshed = 0;
+int remeshed = 0, fillOnly = 0;
 double remeshMs = 0;
 double snowing = Ms(() =>
 {
     for (int i = 0; i < 60 * 30; i++)
     {
         tickTimes.Add(Ms(sim.Step));
-        // What the viewer does every frame: rebuild the chunks that changed.
+        // What the viewer has to do: rebuild what changed. It spreads this over frames; here it is all done at once.
         remeshMs += Ms(() =>
         {
-            foreach (var cc in world.TakeDirty())
-                if (world.Chunks.ContainsKey(cc)) { ChunkMesher.Build(world, cc); remeshed++; }
+            foreach (var (cc, kind) in world.TakeDirtyKinds())
+            {
+                if (!world.Chunks.ContainsKey(cc)) continue;
+                remeshed++;
+                if (kind == DirtyKind.Fill) { ChunkMesher.BuildFill(world, cc); fillOnly++; }
+                else ChunkMesher.Build(world, cc);
+            }
         });
     }
 });
 tickTimes.Sort();
 Report("30 s of heavy snowfall, sim only", tickTimes.Sum(), $"per tick: mean {tickTimes.Average():0.000}, p99 {tickTimes[(int)(tickTimes.Count * 0.99)]:0.00}, worst {tickTimes[^1]:0.00} ms");
-Report("  remeshing changed chunks during it", remeshMs, $"{remeshed} chunk rebuilds, {remeshMs / 1800:0.00} ms per frame (budget 16.7)");
+Report("  remeshing changed chunks during it", remeshMs, $"{remeshed} chunk rebuilds, {fillOnly} of them fill only, {remeshMs / 1800:0.00} ms per frame without a budget");
 
 sim.Snowfall = 0;
 int settleTicks = 0;

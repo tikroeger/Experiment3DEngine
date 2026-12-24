@@ -43,6 +43,13 @@ public sealed class Agent
     /// <summary>Turn order: higher acts earlier in a round; ties go to the agent created first.</summary>
     public int Initiative { get; set; }
 
+    /// <summary>
+    /// Added to a fill material's wade limit for this agent, in 1/255 of a cell (boots).
+    /// Lets it walk through snow or water too deep for others; it is no faster there, and
+    /// a cell that is full to the top stays closed. See <see cref="Nav.IsStandable"/>.
+    /// </summary>
+    public int WadeBonus { get; set; }
+
     /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
     internal List<int>? StepCosts;
     /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
@@ -55,6 +62,17 @@ public sealed class Agent
     public int Team { get; set; }
     /// <summary>How far the agent's footsteps carry, in metres of sound reach; 0 walks silently. Only heard where NPCs are enabled.</summary>
     public double FootstepLoudness { get; set; } = 5;
+}
+
+/// <summary>One fill material falling from the sky.</summary>
+public sealed class Precipitation(string material)
+{
+    /// <summary>Name of the fill material, as in the world's material table.</summary>
+    public string Material { get; } = material;
+    /// <summary>How many columns of the weather area are hit on each material step. 0 turns it off.</summary>
+    public int Rate { get; set; }
+    /// <summary>Amount added to a column per hit, in 1/255 of a cell.</summary>
+    public int PerHit { get; set; } = 8;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
@@ -76,19 +94,54 @@ public sealed partial class Simulation
     {
         World = world;
         Materials = new MaterialSim(world);
-        Materials.WakeAll();
+        if (!Materials.RestoredFromSave) Materials.WakeAll();
+        Air = new Atmosphere(world, Materials);
+        // The clock and the random source, so weather after loading falls as it would have.
+        world.AttachState("simulation",
+            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); },
+            r => { Tick = r.ReadInt64(); ActionTicks = r.ReadInt64(); _random = r.ReadUInt64(); });
     }
 
     public World World { get; }
     public MaterialSim Materials { get; }
+    /// <summary>Temperature and gas; stepped together with <see cref="Materials"/>.</summary>
+    public Atmosphere Air { get; }
 
     /// <summary>
-    /// Snowfall: how many columns of <see cref="WeatherArea"/> receive snow on each
-    /// material step. 0 turns it off.
+    /// What is falling from the sky onto <see cref="WeatherArea"/>: any number of fill
+    /// materials at once (snow, rain, ash, sand), in the order they were added.
     /// </summary>
-    public int Snowfall { get; set; }
-    /// <summary>Amount of snow added to a column per hit, in 1/255 of a cell.</summary>
-    public int SnowPerHit { get; set; } = 8;
+    public List<Precipitation> Weather { get; } = new();
+
+    /// <summary>The entry of <see cref="Weather"/> for a material, added on first use.</summary>
+    public Precipitation Falling(string material)
+    {
+        foreach (var p in Weather)
+            if (p.Material == material) return p;
+        var added = new Precipitation(material);
+        Weather.Add(added);
+        return added;
+    }
+
+    /// <summary>Shorthand for <c>Falling("snow").Rate</c>.</summary>
+    public int Snowfall
+    {
+        get => Falling("snow").Rate;
+        set => Falling("snow").Rate = value;
+    }
+    /// <summary>Shorthand for <c>Falling("snow").PerHit</c>.</summary>
+    public int SnowPerHit
+    {
+        get => Falling("snow").PerHit;
+        set => Falling("snow").PerHit = value;
+    }
+    /// <summary>
+    /// How many columns of <see cref="WeatherArea"/> the ambient temperature acts on per material
+    /// step when it is warm enough to melt (or evaporate) a fill material: snow under the open
+    /// sky thaws by itself. Each hit melts as much as the whole area's share of time, so the
+    /// number sets how fine-grained the thaw is, not how fast. 0 turns it off.
+    /// </summary>
+    public int ThawColumns { get; set; } = 32;
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
@@ -126,7 +179,7 @@ public sealed partial class Simulation
     public bool OrderMove(Agent agent, Int3 goal)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, wadeBonus: agent.WadeBonus);
         if (path == null) return false;
         agent.ShovelTarget = null;
         Follow(agent, path);
@@ -172,9 +225,9 @@ public sealed partial class Simulation
         {
             var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
             // The cell the agent is already in will do even if snow has slid into it since.
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start)) continue;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
             if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
-            var path = Nav.FindPath(World, start, spot);
+            var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus);
             if (path != null && (best == null || path.Count < best.Count)) best = path;
         }
         if (best == null) return false;
@@ -303,11 +356,35 @@ public sealed partial class Simulation
         // In turn-based mode each member acts individually: only the one whose turn it is goes.
         if (Mode == TimeMode.TurnBased)
             return ActiveAgent is { } active && group.Contains(active) && OrderMoveTurn(active, goal) ? 1 : 0;
-        var spots = Nav.NearbyStandable(World, goal, group.Count);
         var ordered = group.OrderBy(a => DistanceSquared(a, goal)).ThenBy(a => a.Id).ToList();
+        if (ordered.Count == 0) return 0;
+
+        // Each member picks from the spots it can stand on itself, nearest to the goal first.
+        // Where only some can stand on the clicked cell (boots), the others gather around
+        // the nearest cell they can stand on.
+        int most = ordered.Max(a => a.WadeBonus);
+        bool anyoneCan = Nav.IsStandable(World, goal, wadeBonus: most);
+        var spotsFor = new Dictionary<int, List<Int3>>();
+        var taken = new HashSet<Int3>();
         int moved = 0;
-        for (int i = 0; i < ordered.Count && i < spots.Count; i++)
-            if (OrderMove(ordered[i], spots[i])) moved++;
+        foreach (var agent in ordered)
+        {
+            if (!spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            {
+                Int3? around = goal;
+                if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
+                    around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
+                // Enough for everybody, in case the others took the nearer ones.
+                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus) : new List<Int3>();
+                spotsFor[agent.WadeBonus] = spots;
+            }
+            foreach (var spot in spots)
+            {
+                if (!taken.Add(spot)) continue;
+                if (OrderMove(agent, spot)) moved++;
+                break;
+            }
+        }
         return moved;
     }
 
@@ -360,17 +437,32 @@ public sealed partial class Simulation
     /// <summary>One step of weather and of snow, sand and water settling.</summary>
     private void StepMaterials()
     {
-        if (Snowfall > 0 && World.Materials.TryId("snow", out ushort snow))
+        var area = WeatherArea;
+        foreach (var falling in Weather)
         {
-            var area = WeatherArea;
-            for (int i = 0; i < Snowfall; i++)
+            if (falling.Rate <= 0 || !World.Materials.TryId(falling.Material, out ushort mat)) continue;
+            for (int i = 0; i < falling.Rate; i++)
             {
                 int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
                 int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
-                Materials.Deposit(x, z, area.TopY, snow, SnowPerHit);
+                Materials.Deposit(x, z, area.TopY, mat, falling.PerHit);
+            }
+        }
+        // A thaw: the same few random columns a step that precipitation uses, so the cost does
+        // not grow with the world. Nothing is drawn from the random source unless it is warm enough.
+        if (ThawColumns > 0 && Air.Thermal.AmbientChangesFill)
+        {
+            long columns = (long)(area.MaxX - area.MinX + 1) * (area.MaxZ - area.MinZ + 1);
+            int standsFor = (int)Math.Max(1, columns / ThawColumns);
+            for (int i = 0; i < ThawColumns; i++)
+            {
+                int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
+                int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
+                Air.Thermal.WeatherColumn(x, z, area.TopY, standsFor);
             }
         }
         Materials.Step();
+        Air.Step();
     }
 
     /// <summary>Deterministic random number in [0, bound).</summary>
@@ -420,7 +512,7 @@ public sealed partial class Simulation
             return;
         }
 
-        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1]))
+        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus))
         {
             agent.Next++;
             if (Mode == TimeMode.TurnBased) ChargeStep(agent);
@@ -434,7 +526,7 @@ public sealed partial class Simulation
         }
 
         // The way ahead is no longer passable: try another route, or give up here.
-        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal) : null;
+        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus) : null;
         if (replanned is { Count: > 1 })
         {
             agent.Path = replanned;

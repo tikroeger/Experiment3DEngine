@@ -1,0 +1,333 @@
+namespace Sim;
+
+// Temperature and gas layers of the world. Neither marks chunks dirty nor raises Changed:
+// they do not alter the mesh. Views poll TemperatureVersion / GasVersion and read
+// GasCells() or TemperatureCells() instead.
+public sealed partial class World
+{
+    /// <summary>Temperature is stored in steps of 1/32 °C.</summary>
+    public const int TemperatureScale = 32;
+    /// <summary>Largest difference from ambient a cell can hold, in °C.</summary>
+    public const int MaxTemperatureDelta = 1000;
+
+    /// <summary>Gas is stored in steps of 1/256 of a concentration unit; see <see cref="GasLayer"/>.</summary>
+    public const int GasScale = 256;
+    /// <summary>Most gas a cell can hold, in 1/<see cref="GasScale"/> units (just under 256 units).</summary>
+    public const int GasMax = ushort.MaxValue;
+
+    private int _thermalChunks;
+    private int _gasLayers;
+    private SkyCover? _sky;
+
+    /// <summary>
+    /// Temperature in °C of every cell that nothing has heated or cooled. Cells store their
+    /// difference from it, so changing it shifts the whole world at once.
+    /// </summary>
+    public int AmbientTemperature
+    {
+        get => _ambient;
+        set
+        {
+            if (_ambient == value) return;
+            _ambient = value;
+            TemperatureVersion++;
+            AmbientChanged?.Invoke();
+        }
+    }
+    private int _ambient = -5;
+
+    /// <summary>Raised when <see cref="AmbientTemperature"/> changes.</summary>
+    public event Action? AmbientChanged;
+
+    /// <summary>Goes up whenever any temperature changes; lets a view know when to look again.</summary>
+    public long TemperatureVersion { get; internal set; }
+    /// <summary>Goes up whenever any gas changes; lets a view know when to redraw gas.</summary>
+    public long GasVersion { get; internal set; }
+
+    /// <summary>Raised when temperature is set from outside the simulation (not for every diffusion step).</summary>
+    public event Action<Int3>? TemperatureChanged;
+    /// <summary>Raised when gas is set or added from outside the gas simulation (not for every flow).</summary>
+    public event Action<Int3>? GasChanged;
+    /// <summary>Raised after the whole content was replaced by loading a save.</summary>
+    public event Action? Reloaded;
+
+    internal bool AnyTemperature => _thermalChunks > 0;
+    internal bool AnyGas => _gasLayers > 0;
+
+    internal void RaiseReloaded() => Reloaded?.Invoke();
+
+    private int _extentChunks = -1;
+    private Int3 _extentMin, _extentMax;
+
+    /// <summary>
+    /// True if the cell lies inside the box around all existing chunks. Heat and gas spread
+    /// into empty chunks of that box, creating them; beyond it they are lost, which keeps a
+    /// chimney from building chunks into the sky.
+    /// </summary>
+    internal bool InExtent(Int3 p)
+    {
+        if (_extentChunks != _chunks.Count) FindExtent();
+        var cc = ChunkOf(p);
+        return cc.X >= _extentMin.X && cc.X <= _extentMax.X
+            && cc.Y >= _extentMin.Y && cc.Y <= _extentMax.Y
+            && cc.Z >= _extentMin.Z && cc.Z <= _extentMax.Z;
+    }
+
+    private void FindExtent()
+    {
+        _extentChunks = _chunks.Count;
+        var min = new Int3(int.MaxValue, int.MaxValue, int.MaxValue);
+        var max = new Int3(int.MinValue, int.MinValue, int.MinValue);
+        foreach (var cc in _chunks.Keys)
+        {
+            min = new Int3(Math.Min(min.X, cc.X), Math.Min(min.Y, cc.Y), Math.Min(min.Z, cc.Z));
+            max = new Int3(Math.Max(max.X, cc.X), Math.Max(max.Y, cc.Y), Math.Max(max.Z, cc.Z));
+        }
+        _extentMin = min;
+        _extentMax = max;
+    }
+
+    // ---- temperature ----
+
+    /// <summary>Temperature of a cell in 1/<see cref="TemperatureScale"/> °C.</summary>
+    public int GetTemperatureUnits(Int3 p)
+    {
+        int ambient = AmbientTemperature * TemperatureScale;
+        if (_thermalChunks == 0 || !_chunks.TryGetValue(ChunkOf(p), out var c) || c.Temp == null) return ambient;
+        return ambient + c.Temp[LocalIndex(p)];
+    }
+
+    /// <summary>Temperature of a cell in °C.</summary>
+    public float GetTemperature(Int3 p) => GetTemperatureUnits(p) / (float)TemperatureScale;
+
+    /// <summary>Sets the temperature of a cell in 1/<see cref="TemperatureScale"/> °C; it then spreads and decays.</summary>
+    public void SetTemperatureUnits(Int3 p, int units)
+    {
+        int limit = MaxTemperatureDelta * TemperatureScale;
+        int delta = Math.Clamp(units - AmbientTemperature * TemperatureScale, -limit, limit);
+        if (delta == 0 && (!_chunks.TryGetValue(ChunkOf(p), out var existing) || existing.Temp == null)) return;
+        var c = GetOrCreateChunk(ChunkOf(p));
+        var temp = TempOf(c);
+        int i = LocalIndex(p);
+        if (temp[i] == delta) return;
+        temp[i] = (short)delta;
+        TemperatureVersion++;
+        TemperatureChanged?.Invoke(p);
+    }
+
+    /// <summary>Sets the temperature of a cell in °C.</summary>
+    public void SetTemperature(Int3 p, float celsius) =>
+        SetTemperatureUnits(p, (int)MathF.Round(celsius * TemperatureScale));
+
+    /// <summary>Every cell whose temperature differs from ambient, in °C.</summary>
+    public IEnumerable<(Int3 Cell, float Celsius)> TemperatureCells()
+    {
+        float ambient = AmbientTemperature;
+        foreach (var (cc, chunk) in _chunks)
+        {
+            var temp = chunk.Temp;
+            if (temp == null) continue;
+            for (int i = 0; i < Chunk.Volume; i++)
+                if (temp[i] != 0) yield return (CellAt(cc, i), ambient + temp[i] / (float)TemperatureScale);
+        }
+    }
+
+    internal short[] TempOf(Chunk c)
+    {
+        if (c.Temp == null)
+        {
+            c.Temp = new short[Chunk.Volume];
+            _thermalChunks++;
+        }
+        return c.Temp;
+    }
+
+    // ---- gas ----
+
+    /// <summary>Concentration of one gas in a cell, 0–255 (rounded down).</summary>
+    public byte GetGas(Int3 p, ushort mat) => (byte)(GetGasFine(p, mat) / GasScale);
+
+    /// <summary>Concentration of one gas in a cell in 1/<see cref="GasScale"/> units, 0–65535.</summary>
+    public int GetGasFine(Int3 p, ushort mat)
+    {
+        if (_gasLayers == 0 || !_chunks.TryGetValue(ChunkOf(p), out var c)) return 0;
+        return c.GasFor(mat)?.Amt[LocalIndex(p)] ?? 0;
+    }
+
+    /// <summary>Sets the concentration of one gas in a cell. Ignored if the cell is a full solid.</summary>
+    public void SetGas(Int3 p, ushort mat, byte amt)
+    {
+        RequireGas(mat);
+        if (amt == 0 && GetGasFine(p, mat) == 0) return;
+        var c = GetOrCreateChunk(ChunkOf(p));
+        int i = LocalIndex(p);
+        if (c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full) return;
+        var layer = GasLayerOf(c, mat);
+        if (layer.Amt[i] == amt * GasScale) return;
+        WriteGas(layer, i, amt * GasScale);
+        GasVersion++;
+        GasChanged?.Invoke(p);
+    }
+
+    /// <summary>
+    /// Emits gas into a cell, in whole units. Returns how much was added: a cell holds at
+    /// most 255 of each gas, and a full solid holds none.
+    /// </summary>
+    public int AddGas(Int3 p, ushort mat, int amount)
+    {
+        RequireGas(mat);
+        if (amount <= 0) return 0;
+        var c = GetOrCreateChunk(ChunkOf(p));
+        int i = LocalIndex(p);
+        if (c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full) return 0;
+        var layer = GasLayerOf(c, mat);
+        int added = Math.Min(amount, (GasMax - layer.Amt[i]) / GasScale);
+        if (added == 0) return 0;
+        WriteGas(layer, i, layer.Amt[i] + added * GasScale);
+        GasVersion++;
+        GasChanged?.Invoke(p);
+        return added;
+    }
+
+    /// <summary>
+    /// Every cell holding at least one unit of a gas, one entry per gas in it, with the
+    /// concentration 1–255. For drawing gas as particles or volumes.
+    /// </summary>
+    public IEnumerable<(Int3 Cell, ushort Mat, byte Amt)> GasCells()
+    {
+        if (_gasLayers == 0) yield break;
+        foreach (var (cc, chunk) in _chunks)
+        {
+            if (chunk.Gas == null) continue;
+            foreach (var layer in chunk.Gas)
+            {
+                if (layer.Count == 0) continue;
+                var amt = layer.Amt;
+                for (int i = 0; i < Chunk.Volume; i++)
+                    if (amt[i] >= GasScale) yield return (CellAt(cc, i), layer.Mat, (byte)(amt[i] / GasScale));
+            }
+        }
+    }
+
+    /// <summary>Exact sum of one gas over the whole world, in 1/<see cref="GasScale"/> units.</summary>
+    public long TotalGasFine(ushort mat)
+    {
+        long sum = 0;
+        if (_gasLayers == 0) return 0;
+        foreach (var chunk in _chunks.Values)
+        {
+            if (chunk.GasFor(mat) is not { Count: > 0 } layer) continue;
+            foreach (ushort a in layer.Amt) sum += a;
+        }
+        return sum;
+    }
+
+    internal GasLayer GasLayerOf(Chunk c, ushort mat)
+    {
+        if (c.GasFor(mat) is { } layer) return layer;
+        _gasLayers++;
+        return c.GasForOrCreate(mat);
+    }
+
+    internal static void WriteGas(GasLayer layer, int i, int amt)
+    {
+        int old = layer.Amt[i];
+        if (old == amt) return;
+        if (old == 0) layer.Count++;
+        else if (amt == 0) layer.Count--;
+        layer.Amt[i] = (ushort)amt;
+    }
+
+    private void ClearGas(Chunk c, int i)
+    {
+        bool any = false;
+        foreach (var layer in c.Gas!)
+        {
+            if (layer.Amt[i] == 0) continue;
+            WriteGas(layer, i, 0);
+            any = true;
+        }
+        if (any) GasVersion++;
+    }
+
+    private void RequireGas(ushort mat)
+    {
+        if (Materials[mat].Kind != MaterialKind.Gas)
+            throw new ArgumentException($"Material '{Materials[mat].Name}' is not a gas");
+    }
+
+    internal static Int3 CellAt(Int3 cc, int i) => new(
+        (cc.X << Chunk.Bits) + (i & Chunk.Mask),
+        (cc.Y << Chunk.Bits) + (i >> (2 * Chunk.Bits)),
+        (cc.Z << Chunk.Bits) + ((i >> Chunk.Bits) & Chunk.Mask));
+
+    // ---- sky ----
+
+    /// <summary>
+    /// True if nothing solid and no thin floor lies above the cell, so it is outdoors: heat
+    /// there is lost to the air and gas blows away. Cached per column.
+    /// </summary>
+    public bool IsExposedToSky(Int3 p) => (_sky ??= new SkyCover(this)).Exposed(p);
+
+    /// <summary>
+    /// For each column that was asked about, the height below which cells are under cover.
+    /// Kept up to date from world changes; columns nobody asked about cost nothing.
+    /// </summary>
+    private sealed class SkyCover
+    {
+        private readonly World _world;
+        private readonly Dictionary<long, int> _cover = new();
+
+        public SkyCover(World world)
+        {
+            _world = world;
+            world.Changed += OnChanged;
+            world.Reloaded += _cover.Clear;
+        }
+
+        private static long Key(int x, int z) => ((long)z << 32) | (uint)x;
+
+        public bool Exposed(Int3 p)
+        {
+            long key = Key(p.X, p.Z);
+            if (!_cover.TryGetValue(key, out int cover))
+            {
+                cover = Scan(p.X, p.Z);
+                _cover[key] = cover;
+            }
+            return p.Y >= cover;
+        }
+
+        /// <summary>What a single cell contributes: a solid covers itself and below, a thin floor everything below it.</summary>
+        private int CoverOf(Int3 p)
+        {
+            if (_world.GetSolid(p) != MaterialTable.Air) return p.Y + 1;
+            if (_world.GetFace(p, Axis.Y) != MaterialTable.Air) return p.Y;
+            return int.MinValue;
+        }
+
+        private int Scan(int x, int z)
+        {
+            if (_world._chunks.Count == 0) return int.MinValue;
+            if (_world._extentChunks != _world._chunks.Count) _world.FindExtent();
+            int top = (_world._extentMax.Y << Chunk.Bits) + Chunk.Mask, bottom = _world._extentMin.Y << Chunk.Bits;
+            for (int y = top; y >= bottom; y--)
+            {
+                int cover = CoverOf(new Int3(x, y, z));
+                if (cover != int.MinValue) return cover;
+            }
+            return int.MinValue;
+        }
+
+        private void OnChanged(Int3 p)
+        {
+            if (_cover.Count == 0) return;
+            long key = Key(p.X, p.Z);
+            if (!_cover.TryGetValue(key, out int cover)) return;
+            if (p.Y + 1 < cover) return; // below the cover: cannot change it
+            int here = CoverOf(p);
+            if (here > cover) _cover[key] = here;
+            else if (here < cover && (cover == p.Y || cover == p.Y + 1)) _cover.Remove(key); // the cover itself went; rescan on demand
+        }
+    }
+}

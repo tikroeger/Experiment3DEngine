@@ -1,0 +1,595 @@
+namespace Sim;
+
+/// <summary>
+/// Draws snow, sand and water as one soft surface. Every column of fill or bare
+/// ground is a height sample; the surface is the smooth spline through the
+/// samples, so it has the same height and the same normal on both sides of every
+/// cell and chunk border. Where two neighbouring columns differ too much to be one
+/// slope, or a wall stands between them, the surface splits into an upper and a
+/// lower edge joined by a cut face, and the corners of the cut are rounded off.
+/// All values at a corner or edge depend only on the columns meeting there, never
+/// on which cell is being drawn: that is what keeps the surface free of cracks.
+/// </summary>
+internal sealed class FillMesher
+{
+    /// <summary>Quads per cell side.</summary>
+    public const int Steps = 4;
+
+    /// <summary>
+    /// Height differences up to the first value are one slope, from the second on a cut.
+    /// Settled snow drops by at most 1.33 m between neighbouring columns (its repose in
+    /// each of two cells), so on open ground it always stays one surface.
+    /// </summary>
+    private const float SlopeLimit = 1.4f, CutLimit = 1.9f;
+    /// <summary>How far the corner of a cut moves to round it; 0.25 turns a diagonal staircase into a straight line.</summary>
+    private const float CornerRounding = 0.25f;
+    /// <summary>Tapered edges dip this far below the ground, so the outline is where the two surfaces cross.</summary>
+    private const float Sink = 0.03f;
+    /// <summary>How far up and down from a cell its neighbouring columns are searched for a surface.</summary>
+    public const int ReachUp = 2, ReachDown = 6;
+    /// <summary>Horizontal distance over which a cell influences the surface.</summary>
+    public const int ReachSide = 3;
+
+    private const int Margin = 4, Span = Chunk.Size + 2 * Margin, Corners = Chunk.Size + 1;
+
+    /// <summary>The surface one column offers near the current level.</summary>
+    private struct Column
+    {
+        public float Height, Base, Cavity;
+        public ushort Mat;
+        /// <summary>False if there is no ground within reach.</summary>
+        public bool Valid;
+        public bool HasFill, Liquid;
+        public bool Known, CavityKnown;
+        public readonly float Depth => HasFill ? Height - Base : 0f;
+
+        public static Column Bare(float height) => new() { Valid = true, Height = height, Base = height };
+    }
+
+    /// <summary>A spline control point.</summary>
+    private struct Node
+    {
+        public float X, Y, Z, Depth, Cavity;
+        /// <summary>Share of fill, as opposed to bare ground, that went into this point.</summary>
+        public float Fill;
+    }
+
+    /// <summary>A grid corner as seen from each of the four columns around it, in the order of <see cref="Around"/>.</summary>
+    private struct Corner
+    {
+        public Node N0, N1, N2, N3;
+        public bool Known;
+        public readonly Node this[int q] => q switch { 0 => N0, 1 => N1, 2 => N2, _ => N3 };
+    }
+
+    /// <summary>The columns around a grid corner, going round it.</summary>
+    private static readonly (int X, int Z)[] Around = { (-1, -1), (0, -1), (0, 0), (-1, 0) };
+
+    private readonly World world;
+    private readonly MeshData mesh;
+    private readonly int cutY, baseX, baseZ;
+    /// <summary>The chunk being drawn and all its neighbours: every cell the surface depends on is in one of them.</summary>
+    private readonly Chunk?[] _near = new Chunk?[27];
+    private readonly Int3 _nearMin;
+
+    public FillMesher(World world, MeshData mesh, int cutY, Int3 chunk)
+    {
+        this.world = world;
+        this.mesh = mesh;
+        this.cutY = cutY;
+        baseX = chunk.X << Chunk.Bits;
+        baseZ = chunk.Z << Chunk.Bits;
+        _nearMin = new Int3(chunk.X - 1, chunk.Y - 1, chunk.Z - 1);
+        for (int i = 0; i < 27; i++)
+            _near[i] = world.Chunks.GetValueOrDefault(new Int3(_nearMin.X + i % 3, _nearMin.Y + i / 9, _nearMin.Z + i / 3 % 3));
+    }
+
+    private readonly Column[] _columns = new Column[Span * Span];
+    private readonly Corner[] _corners = new Corner[Corners * Corners];
+    private readonly Node[] _net = new Node[9];
+    private readonly int[] _grid = new int[(Steps + 1) * (Steps + 1)];
+    private readonly float[] _gridY = new float[(Steps + 1) * (Steps + 1)];
+    private int _y;
+    private bool _used;
+
+    /// <summary>Starts a new level of cells.</summary>
+    public void BeginLayer(int y)
+    {
+        _y = y;
+        if (!_used) return;
+        Array.Clear(_columns);
+        Array.Clear(_corners);
+        _used = false;
+    }
+
+    // ---- cells ----
+
+    /// <summary>Draws the surface of a cell holding fill, unless more fill lies on top of it.</summary>
+    public void EmitFill(Int3 p)
+    {
+        if (ContinuesInto(p + Int3.Up)) return;
+        EmitPatch(p, apron: false);
+    }
+
+    /// <summary>
+    /// For a cell without fill: the thin edge of a neighbouring surface, tapering out
+    /// across this cell. It keeps the outline of a snow field from following the cell borders.
+    /// </summary>
+    public void EmitApron(Int3 p)
+    {
+        // Only where the ground is in this very cell; otherwise a lower cell takes care of it.
+        if (!IsSlab(p) && FloorOf(p) == MaterialTable.Air && !IsFullSolid(p + Int3.Down)) return;
+
+        bool near = false;
+        for (int dz = -1; dz <= 1 && !near; dz++)
+        for (int dx = -1; dx <= 1 && !near; dx++)
+            near = (dx != 0 || dz != 0) && At(p.X + dx, p.Z + dz).HasFill;
+        if (!near) return;
+
+        EmitPatch(p, apron: true);
+    }
+
+    private void EmitPatch(Int3 p, bool apron)
+    {
+        var own = At(p.X, p.Z);
+        float cavity = CavityAt(p.X, p.Z);
+        ushort matId = own.Mat;
+
+        // Control points: corners shared by four columns, edge middles by two, and the column itself.
+        _net[0] = CornerAt(p.X, p.Z)[2];
+        _net[2] = CornerAt(p.X + 1, p.Z)[3];
+        _net[6] = CornerAt(p.X, p.Z + 1)[1];
+        _net[8] = CornerAt(p.X + 1, p.Z + 1)[0];
+        _net[1] = Middle(p.X, p.Z, 0, -1);
+        _net[7] = Middle(p.X, p.Z, 0, 1);
+        _net[3] = Middle(p.X, p.Z, -1, 0);
+        _net[5] = Middle(p.X, p.Z, 1, 0);
+        _net[4] = new Node
+        {
+            X = p.X + 0.5f, Z = p.Z + 0.5f, Cavity = cavity, Depth = own.Depth,
+            Y = apron ? own.Height - Sink : own.Height, Fill = apron ? 0f : 1f,
+        };
+
+        if (apron)
+        {
+            float share = 0f;
+            foreach (var node in _net) share = Math.Max(share, node.Fill);
+            if (share < 0.01f) return;
+            matId = NeighbourMaterial(p);
+        }
+        var mat = world.Materials[matId];
+
+        const int n = Steps + 1;
+        for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++)
+        {
+            float u = i / (float)Steps, v = j / (float)Steps;
+            Evaluate(u, v, out var at, out float nx, out float ny, out float nz);
+            var (r, g, b) = SurfaceColour(mat, at.Depth, at.Cavity, ny);
+            _gridY[i + j * n] = at.Y;
+            _grid[i + j * n] = Vertex(at.X, at.Y, at.Z, nx, ny, nz, r, g, b);
+        }
+
+        for (int j = 0; j < Steps; j++)
+        for (int i = 0; i < Steps; i++)
+        {
+            int a = i + j * n, b = a + n, c = b + 1, d = a + 1;
+            // Split each quad along the flatter diagonal.
+            if (MathF.Abs(_gridY[a] - _gridY[c]) <= MathF.Abs(_gridY[b] - _gridY[d]))
+            {
+                Face(a, b, c);
+                Face(a, c, d);
+            }
+            else
+            {
+                Face(a, b, d);
+                Face(b, c, d);
+            }
+        }
+
+        CutFace(p, own, mat, 1, 0, _net[8], _net[5], _net[2]);
+        CutFace(p, own, mat, -1, 0, _net[0], _net[3], _net[6]);
+        CutFace(p, own, mat, 0, 1, _net[6], _net[7], _net[8]);
+        CutFace(p, own, mat, 0, -1, _net[2], _net[1], _net[0]);
+
+        void Face(int a, int b, int c)
+        {
+            // The part of a tapered edge that is below the ground.
+            if (apron && _gridY[a] < own.Height && _gridY[b] < own.Height && _gridY[c] < own.Height) return;
+            // Corners are counter-clockwise from above; front faces are clockwise.
+            mesh.Indices.Add(_grid[a]); mesh.Indices.Add(_grid[c]); mesh.Indices.Add(_grid[b]);
+        }
+    }
+
+    /// <summary>
+    /// The face between this cell's edge and the lower edge of the neighbouring surface,
+    /// given the edge's control points from left to right as seen from outside.
+    /// </summary>
+    private void CutFace(Int3 p, in Column own, MaterialDef mat, int dx, int dz, in Node a, in Node m, in Node b)
+    {
+        int nx = p.X + dx, nz = p.Z + dz;
+        var other = At(nx, nz);
+        Node oa, om, ob;
+        if (other.Valid)
+        {
+            (oa, ob) = (dx, dz) switch
+            {
+                (1, 0) => (CornerAt(p.X + 1, p.Z + 1)[1], CornerAt(p.X + 1, p.Z)[2]),
+                (-1, 0) => (CornerAt(p.X, p.Z)[3], CornerAt(p.X, p.Z + 1)[0]),
+                (0, 1) => (CornerAt(p.X, p.Z + 1)[2], CornerAt(p.X + 1, p.Z + 1)[3]),
+                _ => (CornerAt(p.X + 1, p.Z)[0], CornerAt(p.X, p.Z)[1]),
+            };
+            om = Middle(nx, nz, -dx, -dz);
+        }
+        else
+        {
+            oa = om = ob = new Node { Y = float.NegativeInfinity };
+        }
+        if (a.Y - oa.Y < 1e-5f && m.Y - om.Y < 1e-5f && b.Y - ob.Y < 1e-5f) return;
+
+        var deep = CutColour(mat);
+        int previous = -1;
+        for (int i = 0; i <= Steps; i++)
+        {
+            float t = i / (float)Steps, s = 1 - t;
+            float wa = s * s, wm = 2 * s * t, wb = t * t;
+            float x = wa * a.X + wm * m.X + wb * b.X, z = wa * a.Z + wm * m.Z + wb * b.Z;
+            float top = wa * a.Y + wm * m.Y + wb * b.Y;
+            float low = other.Valid ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
+            low = Math.Min(top, Math.Max(low, own.Base));
+
+            // Outward normal: across the direction of the edge.
+            float tx = s * (m.X - a.X) + t * (b.X - m.X), tz = s * (m.Z - a.Z) + t * (b.Z - m.Z);
+            float len = MathF.Max(1e-6f, MathF.Sqrt(tx * tx + tz * tz));
+            float ox = -tz / len, oz = tx / len;
+
+            // The upper rim is lit partly from above, which makes the edge look soft. A cut
+            // that is only just opening looks like the surface around it.
+            float open = Math.Clamp((top - low) / 0.4f, 0f, 1f);
+            float lift = 0.8f + (1f - open) * 4f, scale = 1f / MathF.Sqrt(1f + lift * lift);
+            float footLift = (1f - open) * 4f, footScale = 1f / MathF.Sqrt(1f + footLift * footLift);
+            float depth = wa * a.Depth + wm * m.Depth + wb * b.Depth, cavity = wa * a.Cavity + wm * m.Cavity + wb * b.Cavity;
+            var rim = Mix(SurfaceColour(mat, depth, cavity, 1f), deep, 0.35f * open);
+            var foot = Mix(rim, deep, open);
+            int v = Vertex(x, top, z, ox * scale, lift * scale, oz * scale, rim.R, rim.G, rim.B);
+            Vertex(x, low, z, ox * footScale, footLift * footScale, oz * footScale, foot.R, foot.G, foot.B);
+            if (previous >= 0)
+            {
+                mesh.Indices.Add(previous); mesh.Indices.Add(v); mesh.Indices.Add(v + 1);
+                mesh.Indices.Add(previous); mesh.Indices.Add(v + 1); mesh.Indices.Add(previous + 1);
+            }
+            previous = v;
+        }
+    }
+
+    /// <summary>The material tapering out onto an empty cell: that of the thickest layer beside it.</summary>
+    private ushort NeighbourMaterial(Int3 p)
+    {
+        ushort best = 0;
+        float bestDepth = -1f;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            ref var c = ref At(p.X + dx, p.Z + dz);
+            // Corner neighbours only count if nothing touches along an edge.
+            float depth = c.Depth - (dx != 0 && dz != 0 ? 100f : 0f);
+            if (!c.HasFill || (best != 0 && depth <= bestDepth)) continue;
+            best = c.Mat;
+            bestDepth = depth;
+        }
+        return best;
+    }
+
+    // ---- control points ----
+
+    /// <summary>How far two columns blend into one slope: 1 fully, 0 not at all.</summary>
+    private static float Blend(in Column a, in Column b)
+    {
+        if (!a.Valid || !b.Valid) return 0f;
+        float d = MathF.Abs(a.Height - b.Height);
+        // Water stays level against snow or sand on its banks.
+        if (a.HasFill && b.HasFill && a.Mat != b.Mat && (a.Liquid || b.Liquid)) return 0f;
+        if (!a.HasFill && !b.HasFill) return d < 0.01f ? 1f : 0f;
+        // Fill lies flat against a bank of bare ground rather than climbing it.
+        if (!a.HasFill && a.Height > b.Height + 1e-3f) return 0f;
+        if (!b.HasFill && b.Height > a.Height + 1e-3f) return 0f;
+        float t = Math.Clamp((d - SlopeLimit) / (CutLimit - SlopeLimit), 0f, 1f);
+        return 1f - t * t * (3f - 2f * t);
+    }
+
+    /// <summary>
+    /// Does a thin wall part the surfaces of two adjacent columns? A wall counts if it
+    /// stands anywhere between the two heights; snow deeper than a fence closes over it.
+    /// </summary>
+    private bool Walled(in Column a, in Column b, int ax, int az, int bx, int bz)
+    {
+        if (!a.Valid || !b.Valid) return false;
+        int from = (int)MathF.Floor(Math.Min(a.Height, b.Height) + 1e-3f);
+        int to = Math.Max(from, (int)MathF.Floor(Math.Max(a.Height, b.Height) - 1e-3f));
+        for (int y = from; y <= to; y++)
+            if (world.WallBetween(new Int3(ax, y, az), new Int3(bx, y, bz))) return true;
+        return false;
+    }
+
+    /// <summary>The middle of a column's edge towards a neighbour.</summary>
+    private Node Middle(int x, int z, int dx, int dz)
+    {
+        var own = At(x, z);
+        var other = At(x + dx, z + dz);
+        float w = Walled(own, other, x, z, x + dx, z + dz) ? 0f : Blend(own, other);
+        float total = 1f + w;
+        var node = new Node
+        {
+            X = x + 0.5f + dx * 0.5f,
+            Z = z + 0.5f + dz * 0.5f,
+            Y = (own.Height + w * other.Height) / total,
+            Depth = (own.Depth + w * other.Depth) / total,
+            Cavity = (CavityAt(x, z) + w * (w > 0 ? CavityAt(x + dx, z + dz) : 0f)) / total,
+            Fill = (own.HasFill ? 1f : 0f) + (other.HasFill ? w : 0f),
+        };
+        return Finish(node, own);
+    }
+
+    private static Node Finish(Node node, in Column own)
+    {
+        if (own.HasFill) node.Y = Math.Max(node.Y, own.Base);
+        else node.Y -= Sink * (1f - Math.Min(1f, node.Fill));
+        return node;
+    }
+
+    private ref Corner CornerAt(int x, int z)
+    {
+        ref var corner = ref _corners[x - baseX + (z - baseZ) * Corners];
+        if (corner.Known) return ref corner;
+
+        Span<Column> c = stackalloc Column[4];
+        Span<float> cavity = stackalloc float[4];
+        for (int q = 0; q < 4; q++)
+        {
+            c[q] = At(x + Around[q].X, z + Around[q].Z);
+            cavity[q] = CavityAt(x + Around[q].X, z + Around[q].Z);
+        }
+
+        // Which columns can be reached from which, going round the corner past any walls.
+        Span<bool> open = stackalloc bool[4];
+        bool wall = false;
+        for (int q = 0; q < 4; q++)
+        {
+            int next = (q + 1) & 3;
+            open[q] = !Walled(c[q], c[next],
+                x + Around[q].X, z + Around[q].Z, x + Around[next].X, z + Around[next].Z);
+            wall |= !open[q];
+        }
+
+        Span<float> w = stackalloc float[16];
+        for (int a = 0; a < 4; a++)
+        for (int b = 0; b < 4; b++)
+        {
+            bool linked = a == b || Linked(open, a, b);
+            w[a * 4 + b] = a == b ? 1f : linked ? Blend(c[a], c[b]) : 0f;
+        }
+
+        var (ox, oz) = wall ? (0f, 0f) : Rounding(c, w);
+        for (int q = 0; q < 4; q++)
+        {
+            var node = new Node { X = x + ox, Z = z + oz };
+            float total = 0f;
+            for (int k = 0; k < 4; k++)
+            {
+                float weight = w[q * 4 + k];
+                if (weight <= 0f) continue;
+                total += weight;
+                node.Y += weight * c[k].Height;
+                node.Depth += weight * c[k].Depth;
+                node.Cavity += weight * cavity[k];
+                if (c[k].HasFill) node.Fill += weight;
+            }
+            node.Y /= total;
+            node.Depth /= total;
+            node.Cavity /= total;
+            node = Finish(node, c[q]);
+            switch (q)
+            {
+                case 0: corner.N0 = node; break;
+                case 1: corner.N1 = node; break;
+                case 2: corner.N2 = node; break;
+                default: corner.N3 = node; break;
+            }
+        }
+        corner.Known = true;
+        return ref corner;
+
+        static bool Linked(Span<bool> open, int a, int b)
+        {
+            bool forward = true, backward = true;
+            for (int q = a; q != b; q = (q + 1) & 3) forward &= open[q];
+            for (int q = b; q != a; q = (q + 1) & 3) backward &= open[q];
+            return forward || backward;
+        }
+    }
+
+    /// <summary>
+    /// Where one column is cut off from the other three, the corner moves into it. This
+    /// rounds the ends of a trench and straightens one that runs diagonally.
+    /// </summary>
+    private static (float X, float Z) Rounding(Span<Column> c, Span<float> w)
+    {
+        // Not against a bank of bare ground: that has square edges, and a gap would open.
+        for (int a = 0; a < 4; a++)
+        for (int b = 0; b < 4; b++)
+            if (c[a].Valid && !c[a].HasFill && c[b].HasFill && c[a].Height > c[b].Height + 1e-3f) return (0f, 0f);
+
+        float x = 0f, z = 0f;
+        for (int q = 0; q < 4; q++)
+        {
+            int l = (q + 1) & 3, o = (q + 2) & 3, r = (q + 3) & 3;
+            float apart = 1f - Math.Max(w[q * 4 + l], w[q * 4 + r]);
+            float rest = Math.Min(Joined(c[o], c[l], w[o * 4 + l]), Joined(c[o], c[r], w[o * 4 + r]));
+            float amount = CornerRounding * apart * rest;
+            x += amount * (Around[q].X * 2 + 1);
+            z += amount * (Around[q].Z * 2 + 1);
+        }
+        return (x, z);
+
+        static float Joined(in Column a, in Column b, float w) => !a.Valid && !b.Valid ? 1f : w;
+    }
+
+    // ---- columns ----
+
+    private bool Visible(int y) => y < cutY;
+
+    /// <summary>Is there fill in this cell that rests on fill in the cell below?</summary>
+    private bool ContinuesInto(Int3 above) =>
+        Visible(above.Y) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air;
+
+    private ref Column At(int x, int z)
+    {
+        ref var c = ref _columns[x - baseX + Margin + (z - baseZ + Margin) * Span];
+        if (c.Known) return ref c;
+        _used = true;
+        c = FindColumn(x, z);
+        c.Known = true;
+        return ref c;
+    }
+
+    private Column FindColumn(int x, int z)
+    {
+        var p = new Int3(x, _y, z);
+        if (Visible(p.Y) && IsFullSolid(p))
+        {
+            // Inside a block: its top, if that is near.
+            int limit = p.Y + ReachUp;
+            while (p.Y <= limit && Visible(p.Y) && IsFullSolid(p)) p += Int3.Up;
+            if (!Visible(p.Y) || FillOf(p) == 0)
+                return Column.Bare(p.Y + (Visible(p.Y) && IsSlab(p) ? 0.5f : 0f));
+        }
+
+        for (int lowest = _y - ReachDown; p.Y >= lowest; p += Int3.Down)
+        {
+            if (!Visible(p.Y)) continue;
+            if (IsFullSolid(p)) return Column.Bare(p.Y + 1);
+            if (FillOf(p) > 0) return FillColumn(p);
+            if (IsSlab(p)) return Column.Bare(p.Y + 0.5f);
+            if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
+        }
+        return default;
+    }
+
+    private Column FillColumn(Int3 p)
+    {
+        var top = p;
+        while (top.Y <= _y + ReachUp && ContinuesInto(top + Int3.Up)) top += Int3.Up;
+        var foot = p;
+        while (foot.Y > _y - 2 * ReachDown && ContinuesInto(foot) && FillOf(foot + Int3.Down) > 0) foot += Int3.Down;
+        var (mat, amt) = world.GetFill(top);
+        return new Column
+        {
+            Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
+            Height = top.Y + ChunkMesher.FillTop(amt, IsSlab(top)),
+            Base = foot.Y + (IsSlab(foot) ? 0.5f : 0f),
+        };
+    }
+
+    // ---- cells: the same answers as the world gives, without looking the chunk up each time ----
+
+    private Chunk? ChunkAt(Int3 p, out int index)
+    {
+        index = Chunk.Index(p.X & Chunk.Mask, p.Y & Chunk.Mask, p.Z & Chunk.Mask);
+        int x = (p.X >> Chunk.Bits) - _nearMin.X, y = (p.Y >> Chunk.Bits) - _nearMin.Y, z = (p.Z >> Chunk.Bits) - _nearMin.Z;
+        return _near[x + z * 3 + y * 9];
+    }
+
+    private byte FillOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FillAmt[i] : (byte)0;
+    private ushort FloorOf(Int3 p) => ChunkAt(p, out int i) is { } c ? c.FaceY[i] : MaterialTable.Air;
+    private bool IsFullSolid(Int3 p) =>
+        ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Full;
+    private bool IsSlab(Int3 p) =>
+        ChunkAt(p, out int i) is { } c && c.Solid[i] != MaterialTable.Air && c.Shape[i] == (byte)CellShape.Slab;
+
+    /// <summary>
+    /// How much higher (positive) or lower the fill around a column stands, in metres on
+    /// average over two cells in every direction. Hollows are shaded and crests brightened,
+    /// which makes a dug path stand out from any angle.
+    /// </summary>
+    private float CavityAt(int x, int z)
+    {
+        ref var own = ref At(x, z);
+        if (own.CavityKnown) return own.Cavity;
+        float sum = 0f;
+        if (own.Valid)
+        {
+            for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                ref var c = ref At(x + dx, z + dz);
+                if (c.HasFill) sum += Math.Clamp(c.Height - own.Height, -1f, 1f);
+            }
+        }
+        own.Cavity = sum / 24f;
+        own.CavityKnown = true;
+        return own.Cavity;
+    }
+
+    // ---- colour ----
+
+    private static (float R, float G, float B) Mix((float R, float G, float B) a, (float R, float G, float B) b, float t) =>
+        (a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t);
+
+    private static (float R, float G, float B) Shallow(MaterialDef mat) =>
+        mat.Shallow ?? (mat.R * 0.86f, mat.G * 0.86f, mat.B * 0.86f);
+
+    /// <summary>Colour of the foot of a cut: the shade of a thin layer, darker.</summary>
+    private static (float R, float G, float B) CutColour(MaterialDef mat)
+    {
+        var s = Shallow(mat);
+        return (s.R * 0.8f, s.G * 0.82f, s.B * 0.88f);
+    }
+
+    private static (float R, float G, float B) SurfaceColour(MaterialDef mat, float depth, float cavity, float ny)
+    {
+        var colour = Mix(Shallow(mat), (mat.R, mat.G, mat.B), Math.Clamp(depth / 0.6f, 0f, 1f));
+        if (mat.Kind == MaterialKind.Liquid) return colour;
+        // Hollows and steep slopes take on the shade colour.
+        float shade = Math.Clamp(cavity * 1.3f, 0f, 0.7f) + Math.Clamp((0.9f - ny) * 0.8f, 0f, 0.3f);
+        return Mix(colour, CutColour(mat), Math.Min(shade, 0.85f));
+    }
+
+    // ---- geometry ----
+
+    /// <summary>Point and normal of the biquadratic patch given by the nine control points.</summary>
+    private void Evaluate(float u, float v, out Node at, out float nx, out float ny, out float nz)
+    {
+        Span<float> bu = stackalloc float[] { (1 - u) * (1 - u), 2 * u * (1 - u), u * u };
+        Span<float> bv = stackalloc float[] { (1 - v) * (1 - v), 2 * v * (1 - v), v * v };
+        Span<float> du = stackalloc float[] { -2 * (1 - u), 2 - 4 * u, 2 * u };
+        Span<float> dv = stackalloc float[] { -2 * (1 - v), 2 - 4 * v, 2 * v };
+        at = default;
+        float ux = 0, uy = 0, uz = 0, vx = 0, vy = 0, vz = 0;
+        for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+        {
+            ref var c = ref _net[i + j * 3];
+            float w = bu[i] * bv[j];
+            at.X += w * c.X; at.Y += w * c.Y; at.Z += w * c.Z;
+            at.Depth += w * c.Depth; at.Cavity += w * c.Cavity;
+            float a = du[i] * bv[j], b = bu[i] * dv[j];
+            ux += a * c.X; uy += a * c.Y; uz += a * c.Z;
+            vx += b * c.X; vy += b * c.Y; vz += b * c.Z;
+        }
+        nx = vy * uz - vz * uy;
+        ny = vz * ux - vx * uz;
+        nz = vx * uy - vy * ux;
+        float len = MathF.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (len < 1e-6f) { nx = 0; ny = 1; nz = 0; return; }
+        nx /= len; ny /= len; nz /= len;
+    }
+
+    private int Vertex(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b)
+    {
+        int index = mesh.VertexCount;
+        mesh.Positions.Add(x); mesh.Positions.Add(y); mesh.Positions.Add(z);
+        mesh.Normals.Add(nx); mesh.Normals.Add(ny); mesh.Normals.Add(nz);
+        mesh.Colors.Add(r); mesh.Colors.Add(g); mesh.Colors.Add(b);
+        return index;
+    }
+}
