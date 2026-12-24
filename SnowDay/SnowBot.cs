@@ -41,7 +41,7 @@ public static class SnowBot
     private static double ScoopsToFinish(SnowDayGame game, Job? job)
     {
         var cells = new HashSet<Int3>(job?.Place ?? []);
-        if (Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop, ignoreFill: true) is { } route) cells.UnionWith(route);
+        if (Nav.FindPath(game.World, game.Level.Bed, game.Level.BusStop, ignoreFill: true) is { } route) cells.UnionWith(route);
         double scoops = 0;
         foreach (var cell in cells)
         {
@@ -87,7 +87,7 @@ public static class SnowBot
         if (tired || (game.Resting && game.Energy < EnergyToFinish(game, job)))
         {
             // Out of breath: go back in and wait by the fire.
-            if (!SnowLevel.IsIndoors(dad.Cell)) game.Sim.OrderMove(dad, SnowLevel.Bed);
+            if (!game.Level.IsIndoors(dad.Cell)) game.Sim.OrderMove(dad, game.Level.Bed);
             return;
         }
 
@@ -103,7 +103,7 @@ public static class SnowBot
         }
 
         if (game.Weekend) game.CallItADay();
-        else if (!game.Sim.OrderMove(dad, SnowLevel.BusStop)) DigTowards(game, SnowLevel.BusStop);
+        else if (!game.Sim.OrderMove(dad, game.Level.BusStop)) DigTowards(game, game.Level.BusStop);
     }
 
     /// <summary>
@@ -146,7 +146,7 @@ public static class SnowBot
         if (!game.UsingBlower && game.Fuel > 0 && game.Clock >= SnowDayGame.QuietUntil) game.UseBlower(true);
         if (game.Salt == 0 || game.Salted.Count > 0) return;
         var dad = game.Dad.Cell;
-        if (dad.X != SnowLevel.DoorX || dad.Z > SnowLevel.HouseZ0) return;
+        if (dad.X != game.Level.FrontDoor.X || dad.Z > game.Level.FrontDoor.Z) return;
         game.ThrowSalt(dad.X, dad.Z - SnowDayGame.SaltReach);
     }
 }
