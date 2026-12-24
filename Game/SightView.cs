@@ -124,7 +124,7 @@ public partial class SightView : Node3D
         LastFrameMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
-    private bool Wants(NpcBrain brain) => brain.Driven && Conceals?.Invoke(brain.Agent) != true && Cones switch
+    private bool Wants(NpcBrain brain) => brain.Driven && !brain.Agent.TakenOut && Conceals?.Invoke(brain.Agent) != true && Cones switch
     {
         ConeMode.All => true,
         ConeMode.Hovered => brain.Agent == Hovered,

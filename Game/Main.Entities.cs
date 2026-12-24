@@ -88,7 +88,7 @@ public partial class Main
                 SetValue(Thing(0), parts[1]);
                 return true;
             case "--hold":
-                GD.Print($"{arg}: {_world.Entities.GiveTo(_sim.Agents[int.Parse(parts[0])], Thing(1))}");
+                GD.Print($"{arg}: {_world.Entities.GiveTo(AgentNumbered(parts[0]), Thing(1))}");
                 return true;
             case "--put":
                 GD.Print($"{arg}: {_world.Entities.PutInto(Thing(0), Thing(1))}");
