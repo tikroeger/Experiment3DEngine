@@ -113,6 +113,15 @@ public sealed class Stat
 
     public override string ToString() => IsPool ? $"{Name} {Fixed.Format(Current)}/{Fixed.Format(Value)}" : $"{Name} {Fixed.Format(Value)}";
 
+    /// <summary>Dropped by a load: gone, and holding nothing.</summary>
+    internal void Drop()
+    {
+        Gone = true;
+        Base = Min = Max = Value = Current = Floor = BaseRate = Rate = Carry = 0;
+        Mods.Clear();
+        Levels.Clear();
+    }
+
     internal void CopyFrom(Stat o)
     {
         Owner = o.Owner; Name = o.Name; IsPool = o.IsPool; Base = o.Base; Min = o.Min; Max = o.Max;
@@ -144,7 +153,8 @@ public sealed class Stats
     private readonly RulesKit _kit;
     private List<Stat> _all = new();
     private readonly Dictionary<(RuleOwner, string), Stat> _byKey = new();
-    private bool _stepping, _holes;
+    /// <summary>The stats there were before the last load emptied the kit, so that the block can give them back to those who hold them.</summary>
+    private readonly Dictionary<(RuleOwner, string), Stat> _beforeLoad = new();
 
     internal Stats(RulesKit kit) => _kit = kit;
 
@@ -230,8 +240,7 @@ public sealed class Stats
     {
         if (stat.Gone || !_byKey.Remove((stat.Owner, stat.Name))) return;
         stat.Gone = true;
-        if (_stepping) _holes = true;
-        else _all.Remove(stat);
+        _all.Remove(stat);
     }
 
     /// <summary>Removes every stat of an owner.</summary>
@@ -243,12 +252,14 @@ public sealed class Stats
 
     public void SetBase(Stat stat, long baseValue)
     {
+        using var _ = _kit.Begin();
         Live(stat).Base = Fixed.Checked(baseValue, nameof(baseValue));
         Recompute(stat);
     }
 
     public void SetBaseRate(Stat stat, long ratePerSecond)
     {
+        using var _ = _kit.Begin();
         Pool(stat).BaseRate = Fixed.Checked(ratePerSecond, nameof(ratePerSecond));
         Recompute(stat);
     }
@@ -257,11 +268,16 @@ public sealed class Stats
     public long Change(Stat pool, long delta)
     {
         Fixed.Checked(delta, nameof(delta));
+        using var _ = _kit.Begin();
         return SetCurrent(Pool(pool), Fixed.Clamp((Int128)pool.Current + delta));
     }
 
     /// <summary>Sets what a pool holds, within its floor and capacity. Returns the change.</summary>
-    public long Set(Stat pool, long current) => SetCurrent(Pool(pool), Fixed.Checked(current, nameof(current)));
+    public long Set(Stat pool, long current)
+    {
+        using var _ = _kit.Begin();
+        return SetCurrent(Pool(pool), Fixed.Checked(current, nameof(current)));
+    }
 
     /// <summary>Can the pool pay this much without going below its floor?</summary>
     public bool CanSpend(Stat pool, long amount) => amount >= 0 && Pool(pool).Current - pool.Floor >= amount;
@@ -270,6 +286,7 @@ public sealed class Stats
     public bool TrySpend(Stat pool, long amount)
     {
         if (!CanSpend(pool, amount)) return false;
+        using var _ = _kit.Begin();
         SetCurrent(pool, pool.Current - amount);
         return true;
     }
@@ -282,6 +299,7 @@ public sealed class Stats
 
     internal StatModifier AddModifier(Stat stat, string source, Modifier modifier, long effectId, int scale, bool quiet)
     {
+        using var _ = _kit.Begin();
         Live(stat);
         if (string.IsNullOrEmpty(source)) throw new ArgumentException("A modifier needs a source", nameof(source));
         if (!modifier.Valid) throw new ArgumentException("Bad modifier (unknown operation, amount out of range or negative factor)", nameof(modifier));
@@ -294,6 +312,7 @@ public sealed class Stats
 
     public bool RemoveModifier(Stat stat, StatModifier modifier)
     {
+        using var _ = _kit.Begin();
         if (!stat.Mods.Remove(modifier)) return false;
         Recompute(stat);
         return true;
@@ -302,6 +321,7 @@ public sealed class Stats
     /// <summary>Removes every modifier a source put on a stat (not those of effects). Returns how many.</summary>
     public int RemoveModifiers(Stat stat, string source)
     {
+        using var _ = _kit.Begin();
         int n = stat.Mods.RemoveAll(m => m.EffectId == 0 && m.Source == source);
         if (n > 0) Recompute(stat);
         return n;
@@ -310,6 +330,7 @@ public sealed class Stats
     /// <summary>Removes every modifier a source put on any stat of an owner. Returns how many.</summary>
     public int RemoveModifiers(RuleOwner owner, string source)
     {
+        using var _ = _kit.Begin();
         int n = 0;
         for (int i = 0; i < _all.Count; i++)
             if (_all[i].Owner == owner && !_all[i].Gone) n += RemoveModifiers(_all[i], source);
@@ -476,7 +497,7 @@ public sealed class Stats
         if (!s.IsPool)
         {
             s.Current = now;
-            if (!quiet) ValueChanged?.Invoke(s, old, now);
+            if (!quiet && ValueChanged != null) _kit.Post(new(RulesKit.Ev.ValueChanged, s, null, old, now, 0));
             return;
         }
         long content = s.Current;
@@ -495,8 +516,9 @@ public sealed class Stats
             s.Current = Math.Clamp(content, s.Floor, now);
             return;
         }
-        ValueChanged?.Invoke(s, old, now);
-        if (!s.Gone) SetCurrent(s, content);
+        // Capacity and content change together; only then is anybody told.
+        if (ValueChanged != null) _kit.Post(new(RulesKit.Ev.ValueChanged, s, null, old, now, 0));
+        SetCurrent(s, content);
     }
 
     private long SetCurrent(Stat s, long now)
@@ -505,31 +527,44 @@ public sealed class Stats
         long old = s.Current;
         if (old == now) return 0;
         s.Current = now;
-        Changed?.Invoke(s, old, now);
+        if (Changed != null) _kit.Post(new(RulesKit.Ev.Changed, s, null, old, now, 0));
         var levels = s.Levels;
         if (levels.Count > 0 && ThresholdCrossed != null)
         {
             if (now > old)
             {
                 for (int i = 0; i < levels.Count; i++)
-                    if (old < levels[i] && levels[i] <= now) ThresholdCrossed?.Invoke(s, levels[i], true);
+                    if (old < levels[i] && levels[i] <= now) _kit.Post(new(RulesKit.Ev.Threshold, s, null, levels[i], 0, 1));
             }
             else
             {
                 for (int i = levels.Count - 1; i >= 0; i--)
-                    if (i < levels.Count && now < levels[i] && levels[i] <= old) ThresholdCrossed?.Invoke(s, levels[i], false);
+                    if (now < levels[i] && levels[i] <= old) _kit.Post(new(RulesKit.Ev.Threshold, s, null, levels[i], 0, 0));
             }
         }
-        if (now == s.Floor) Depleted?.Invoke(s);
-        else if (old == s.Floor) Restored?.Invoke(s);
-        if (now == s.Value && now > old) Filled?.Invoke(s);
+        if (now == s.Floor) { if (Depleted != null) _kit.Post(new(RulesKit.Ev.Depleted, s, null, 0, 0, 0)); }
+        else if (old == s.Floor && Restored != null) _kit.Post(new(RulesKit.Ev.Restored, s, null, 0, 0, 0));
+        if (now == s.Value && now > old && Filled != null) _kit.Post(new(RulesKit.Ev.Filled, s, null, 0, 0, 0));
         return now - old;
     }
 
-    /// <summary>One tick of the rules clock: every pool with a rate gains or loses its sixtieth.</summary>
+    internal void Raise(in RulesKit.Pending e)
+    {
+        var s = e.Stat!;
+        switch (e.Kind)
+        {
+            case RulesKit.Ev.Changed: Changed?.Invoke(s, e.A, e.B); break;
+            case RulesKit.Ev.ValueChanged: ValueChanged?.Invoke(s, e.A, e.B); break;
+            case RulesKit.Ev.Depleted: Depleted?.Invoke(s); break;
+            case RulesKit.Ev.Restored: Restored?.Invoke(s); break;
+            case RulesKit.Ev.Filled: Filled?.Invoke(s); break;
+            case RulesKit.Ev.Threshold: ThresholdCrossed?.Invoke(s, e.A, e.Flag == 1); break;
+        }
+    }
+
+    /// <summary>One tick of the rules clock: every pool with a rate gains or loses its sixtieth. No handler runs in here.</summary>
     internal void Tick()
     {
-        _stepping = true;
         var all = _all;
         for (int i = 0; i < all.Count; i++)
         {
@@ -544,12 +579,6 @@ public sealed class Stats
             long carry = s.Carry + rate, whole = carry / RulesKit.TicksPerSecond;
             s.Carry = carry - whole * RulesKit.TicksPerSecond;
             if (whole != 0) SetCurrent(s, Fixed.Clamp((Int128)s.Current + whole));
-        }
-        _stepping = false;
-        if (_holes)
-        {
-            _holes = false;
-            all.RemoveAll(s => s.Gone);
         }
     }
 
@@ -635,17 +664,30 @@ public sealed class Stats
         return list;
     }
 
+    /// <summary>A load begins: no stats. Those there were are remembered until the file's block, if it has one, is put in place.</summary>
+    internal void Reset()
+    {
+        _beforeLoad.Clear();
+        foreach (var s in _all)
+        {
+            _beforeLoad[(s.Owner, s.Name)] = s;
+            s.Drop();
+        }
+        _all = new List<Stat>();
+        _byKey.Clear();
+    }
+
     /// <summary>Puts read stats in place. Objects a game already holds for the same owner and name stay valid.</summary>
     internal void Commit(List<Stat> read)
     {
         var fresh = new List<Stat>(read.Count);
-        var old = new Dictionary<(RuleOwner, string), Stat>(_byKey);
+        foreach (var (key, stat) in _byKey) _beforeLoad[key] = stat;
         _byKey.Clear();
         foreach (var s in read)
         {
             var key = (s.Owner, s.Name);
             var keep = s;
-            if (old.Remove(key, out var existing))
+            if (_beforeLoad.Remove(key, out var existing))
             {
                 existing.CopyFrom(s);
                 keep = existing;
@@ -653,8 +695,8 @@ public sealed class Stats
             fresh.Add(keep);
             _byKey[key] = keep;
         }
-        foreach (var gone in old.Values) gone.Gone = true;
+        foreach (var gone in _beforeLoad.Values) gone.Drop();
+        _beforeLoad.Clear();
         _all = fresh;
-        _stepping = _holes = false;
     }
 }

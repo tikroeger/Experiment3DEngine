@@ -113,7 +113,8 @@ public sealed class Effects
     private Dictionary<string, EffectDef> _defByName = new();
     private List<EffectInstance> _active = new();
     private Dictionary<(RuleOwner, string), EffectInstance> _byKey = new();
-    private int _stepping;
+    /// <summary>A counting pass is running: ended effects are taken out of the list when it is done. No handler runs during a pass.</summary>
+    private bool _inPass;
     private bool _holes;
 
     internal Effects(RulesKit kit) => _kit = kit;
@@ -151,6 +152,7 @@ public sealed class Effects
     {
         if (def.Problem() is { } problem) throw new ArgumentException(problem, nameof(def));
         if (!_defByName.TryGetValue(def.Name, out var old)) return Define(def);
+        using var _ = _kit.Begin();
         _defs[_defs.IndexOf(old)] = def;
         _defByName[def.Name] = def;
         foreach (var inst in _active.ToArray())
@@ -175,6 +177,7 @@ public sealed class Effects
     public EffectInstance Apply(RuleOwner owner, string name, out ApplyOutcome outcome)
     {
         if (!_defByName.TryGetValue(name, out var def)) throw new KeyNotFoundException($"No effect '{name}' is defined");
+        using var _ = _kit.Begin();
         if (_byKey.TryGetValue((owner, name), out var inst))
         {
             if (def.Stacking == Stacking.Ignore)
@@ -190,7 +193,7 @@ public sealed class Effects
                 outcome = ApplyOutcome.Stacked;
                 foreach (var stat in StatsOf(inst)) _kit.Stats.ScaleEffectModifiers(stat, inst.Id, inst.Stacks);
             }
-            Applied?.Invoke(inst, outcome);
+            Post(RulesKit.Ev.Applied, inst, (byte)outcome);
             return inst;
         }
         inst = new EffectInstance { Id = _kit.NextId(), Owner = owner, Def = def, Stacks = 1, Remaining = def.Duration.Amount, Active = true };
@@ -198,7 +201,7 @@ public sealed class Effects
         _byKey[(owner, name)] = inst;
         AttachAll(inst);
         outcome = ApplyOutcome.New;
-        Applied?.Invoke(inst, outcome);
+        Post(RulesKit.Ev.Applied, inst, (byte)outcome);
         return inst;
     }
 
@@ -219,6 +222,7 @@ public sealed class Effects
     public bool Remove(RuleOwner owner, string name)
     {
         if (!_byKey.TryGetValue((owner, name), out var inst)) return false;
+        using var _ = _kit.Begin();
         End(inst, ExpireReason.Removed);
         return true;
     }
@@ -226,8 +230,9 @@ public sealed class Effects
     /// <summary>Ends every effect on an owner.</summary>
     public void RemoveOwner(RuleOwner owner)
     {
+        using var _ = _kit.Begin();
         for (int i = _active.Count - 1; i >= 0; i--)
-            if (i < _active.Count && _active[i].Owner == owner && _active[i].Active) End(_active[i], ExpireReason.Removed);
+            if (_active[i].Owner == owner && _active[i].Active) End(_active[i], ExpireReason.Removed);
     }
 
     /// <summary>
@@ -236,8 +241,9 @@ public sealed class Effects
     /// </summary>
     public void EndTurn(RuleOwner owner)
     {
-        _stepping++;
-        for (int i = 0; i < _active.Count; i++)
+        using var _ = _kit.Begin();
+        _inPass = true;
+        for (int i = 0, count = _active.Count; i < count; i++)
         {
             var inst = _active[i];
             if (!inst.Active || inst.Owner != owner || !inst.Def.UsesTurns) continue;
@@ -245,7 +251,7 @@ public sealed class Effects
             CountTurn(inst);
             Resolve(inst);
         }
-        Leave();
+        EndPass();
     }
 
     /// <summary>
@@ -254,8 +260,9 @@ public sealed class Effects
     /// </summary>
     public void EndRound()
     {
-        _stepping++;
-        for (int i = 0; i < _active.Count; i++)
+        using var _ = _kit.Begin();
+        _inPass = true;
+        for (int i = 0, count = _active.Count; i < count; i++)
         {
             var inst = _active[i];
             if (!inst.Active || inst.Owner.Kind == OwnerKind.Agent || !inst.Def.UsesTurns) continue;
@@ -263,14 +270,14 @@ public sealed class Effects
             CountTurn(inst);
             Resolve(inst);
         }
-        Leave();
+        EndPass();
     }
 
     internal void Tick(bool turnMode, int turnTicks)
     {
-        _stepping++;
+        _inPass = true;
         var active = _active;
-        for (int i = 0; i < active.Count; i++)
+        for (int i = 0, count = active.Count; i < count; i++)
         {
             var inst = active[i];
             if (!inst.Active) continue;
@@ -285,7 +292,7 @@ public sealed class Effects
             }
             Resolve(inst);
         }
-        Leave();
+        EndPass();
     }
 
     private static void CountTurn(EffectInstance inst)
@@ -302,27 +309,42 @@ public sealed class Effects
             inst.PeriodProgress = 0;
             if (def.TickStat != null && _kit.Stats.Find(inst.Owner, def.TickStat) is { IsPool: true } pool)
                 _kit.Stats.Change(pool, Fixed.Clamp((Int128)def.TickAmount * inst.Stacks));
-            if (inst.Active) Ticked?.Invoke(inst);
+            Post(RulesKit.Ev.Ticked, inst, 0);
         }
         if (inst.Active && def.Duration.Kind != DurationKind.Permanent && inst.Remaining <= 0) End(inst, ExpireReason.TimedOut);
     }
 
-    private void Leave()
+    private void EndPass()
     {
-        if (--_stepping > 0 || !_holes) return;
+        _inPass = false;
+        if (!_holes) return;
         _holes = false;
         _active.RemoveAll(e => !e.Active);
     }
 
+    /// <summary>Ends an effect completely (list, modifiers) and notes the event for later.</summary>
     private void End(EffectInstance inst, ExpireReason reason)
     {
         if (!inst.Active) return;
         inst.Active = false;
         _byKey.Remove((inst.Owner, inst.Name));
-        if (_stepping > 0) _holes = true;
+        if (_inPass) _holes = true;
         else _active.Remove(inst);
         Detach(inst);
-        Expired?.Invoke(inst, reason);
+        Post(RulesKit.Ev.Expired, inst, (byte)reason);
+    }
+
+    private void Post(RulesKit.Ev kind, EffectInstance inst, byte flag) => _kit.Post(new(kind, null, inst, 0, 0, flag));
+
+    internal void Raise(in RulesKit.Pending e)
+    {
+        var inst = e.Effect!;
+        switch (e.Kind)
+        {
+            case RulesKit.Ev.Applied: Applied?.Invoke(inst, (ApplyOutcome)e.Flag); break;
+            case RulesKit.Ev.Expired: Expired?.Invoke(inst, (ExpireReason)e.Flag); break;
+            case RulesKit.Ev.Ticked: Ticked?.Invoke(inst); break;
+        }
     }
 
     private IEnumerable<Stat> StatsOf(EffectInstance inst)
@@ -459,6 +481,16 @@ public sealed class Effects
             active.Add(e);
         }
         return new Loaded(defs, byName, active);
+    }
+
+    internal void Reset()
+    {
+        foreach (var old in _active) old.Active = false;
+        _defs = new List<EffectDef>();
+        _defByName = new Dictionary<string, EffectDef>();
+        _active = new List<EffectInstance>();
+        _byKey = new Dictionary<(RuleOwner, string), EffectInstance>();
+        _holes = _inPass = false;
     }
 
     internal void Commit(Loaded loaded)

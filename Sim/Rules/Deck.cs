@@ -129,13 +129,18 @@ public sealed class Deck
 
     private RandomStream Stream => _chance.Stream(StreamName);
 
-    /// <summary>Makes a new piece and puts it in a pile (for the draw pile, at <paramref name="place"/>).</summary>
-    public Piece Add(string kind, long value = 0, Pile pile = Pile.Draw, Place place = Place.Top)
+    /// <summary>
+    /// Makes a new piece and puts it in a pile. In the draw pile of a deck it goes on top unless
+    /// <paramref name="place"/> says otherwise. A bag has no order: the piece simply goes in,
+    /// and only an explicit <see cref="Place.Top"/> makes it the one known to come next.
+    /// </summary>
+    public Piece Add(string kind, long value = 0, Pile pile = Pile.Draw, Place? place = null)
     {
+        if (place > Place.Random) throw new ArgumentOutOfRangeException(nameof(place));
         if (string.IsNullOrEmpty(kind)) throw new ArgumentException("A piece needs a kind", nameof(kind));
         if (pile > Pile.Discard) throw new ArgumentOutOfRangeException(nameof(pile));
         var piece = new Piece { Id = _nextId++, Kind = kind, Value = value, InDeck = true };
-        Put(piece, pile, place);
+        Put(piece, pile, place ?? (Order == DrawOrder.Random ? Place.Random : Place.Top));
         return piece;
     }
 
@@ -339,6 +344,19 @@ public sealed class Deck
         if (deck._nextId < 1 || deck._known < 0 || deck._known > deck._draw.Count || (deck.Order == DrawOrder.Top && deck._known != 0))
             throw new InvalidDataException($"Deck '{deck.Name}' is damaged");
         return deck;
+    }
+
+    /// <summary>Dropped by a load: no longer a deck of the kit, and empty.</summary>
+    internal void Drop()
+    {
+        Exists = false;
+        foreach (var pile in new[] { _draw, _held, _discard })
+        {
+            foreach (var p in pile) p.InDeck = false;
+            pile.Clear();
+        }
+        _known = 0;
+        _nextId = 1;
     }
 
     internal void CopyFrom(Deck o)

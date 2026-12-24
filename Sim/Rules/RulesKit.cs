@@ -16,9 +16,17 @@ namespace Sim.Rules;
 /// Within a tick, effects go first (pulses, then expiries, in the order the effects were
 /// applied), then the rates of pools (in the order the stats were defined).
 ///
-/// After a load, stats, streams and decks a game holds stay valid where the save has one
-/// for the same owner and name; effect instances and pieces are new objects (find them again
-/// by name or id). Event subscriptions are on the kit and its decks and are untouched.
+/// Events are delivered when the operation that caused them is complete (for the clock: when
+/// the tick is complete), in the order they happened, so a handler always finds the kit in a
+/// consistent state, may save it, and may call anything. The numbers an event carries are
+/// those of the moment it happened.
+///
+/// Every load of the world first empties the kit. A file with a block for the kit then fills
+/// it: stats, streams and decks a game holds stay valid where the save has one for the same
+/// owner and name; effect instances and pieces are new objects (find them again by name or
+/// id). After loading a file without such a block the kit is as newly made, and the game
+/// defines its stats, effects and decks again as for a new game. Event subscriptions are on
+/// the kit and its decks and are untouched.
 /// </summary>
 public sealed class RulesKit
 {
@@ -27,18 +35,76 @@ public sealed class RulesKit
     public const int DefaultOrder = 50;
 
     private readonly Simulation? _sim;
+    private readonly ulong _firstSeed;
     private long _nextId = 1;
     private bool _manualTurns;
     private int _turnTicks = 2 * TicksPerSecond;
 
+    // Events are never raised in the middle of a change. Every operation first puts all of its
+    // state in place and only notes what happened; when the outermost operation is done the
+    // notes are delivered, oldest first. So a handler always sees a consistent kit (it may save
+    // it), may call anything, and what it causes is delivered after what was already noted.
+    private readonly Queue<Pending> _pending = new();
+    private int _depth;
+    private bool _delivering;
+
+    internal enum Ev : byte { Changed, ValueChanged, Depleted, Restored, Filled, Threshold, Applied, Expired, Ticked }
+    internal readonly record struct Pending(Ev Kind, Stat? Stat, EffectInstance? Effect, long A, long B, byte Flag);
+
+    internal readonly struct Operation(RulesKit kit) : IDisposable
+    {
+        public void Dispose() => kit.End();
+    }
+
+    /// <summary>Every public change is wrapped in one: <c>using var _ = kit.Begin();</c></summary>
+    internal Operation Begin()
+    {
+        _depth++;
+        return new Operation(this);
+    }
+
+    internal void Post(in Pending e) => _pending.Enqueue(e);
+
+    private void End()
+    {
+        if (--_depth > 0 || _delivering) return;
+        _delivering = true;
+        try
+        {
+            // If a handler throws, what was not yet delivered stays noted for the next operation.
+            while (_pending.TryDequeue(out var e))
+            {
+                if (e.Kind >= Ev.Applied) Effects.Raise(e);
+                else Stats.Raise(e);
+            }
+        }
+        finally
+        {
+            _delivering = false;
+        }
+    }
+
     /// <summary>A kit that the game steps itself with <see cref="Advance"/>, saved with <paramref name="world"/> under <paramref name="key"/>.</summary>
     public RulesKit(World world, ulong seed = 0, string key = DefaultKey)
     {
-        Seed = seed;
+        Seed = _firstSeed = seed;
         Stats = new Stats(this);
         Effects = new Effects(this);
         Chance = new Chance(this);
         world.AttachState(key, 1, Save, Prepare);
+        // Every load starts from an empty kit; a file that has a block for the kit then fills it.
+        world.Reloaded += Reset;
+    }
+
+    /// <summary>Back to how the kit was made: no stats, effects, definitions, streams or decks, the clock at 0.</summary>
+    private void Reset()
+    {
+        Ticks = 0; Seed = _firstSeed; _turnTicks = 2 * TicksPerSecond; _manualTurns = false; _nextId = 1;
+        _pending.Clear();
+        Stats.Reset();
+        Effects.Reset();
+        Chance.Reset();
+        Loads++;
     }
 
     /// <summary>
@@ -68,7 +134,7 @@ public sealed class RulesKit
     public ulong Seed { get; private set; }
     /// <summary>The rules clock: ticks counted so far.</summary>
     public long Ticks { get; private set; }
-    /// <summary>How often a save has been loaded into this kit; a game holding effect instances or pieces looks them up again when it changes.</summary>
+    /// <summary>How often a file has been loaded into this kit's world; a game holding effect instances or pieces looks them up again when it changes.</summary>
     public int Loads { get; private set; }
 
     /// <summary>In real time, how many ticks stand for one turn of a duration given in turns. 120 (2 s) by default. Saved.</summary>
@@ -98,6 +164,7 @@ public sealed class RulesKit
     {
         for (int i = 0; i < ticks; i++)
         {
+            using var _ = Begin(); // events of a tick are delivered when the whole tick is done
             Ticks++;
             Effects.Tick(TurnBased, _turnTicks);
             Stats.Tick();
@@ -159,7 +226,6 @@ public sealed class RulesKit
             Stats.Commit(stats);
             Effects.Commit(effects);
             Chance.Commit(chance);
-            Loads++;
         };
     }
 

@@ -265,6 +265,9 @@ public sealed class Chance
     private readonly Dictionary<string, RandomStream> _streamByName = new();
     private List<Deck> _decks = new();
     private readonly Dictionary<string, Deck> _deckByName = new();
+    /// <summary>The streams and decks there were before the last load emptied the kit; the file's block gives them back to those who hold them.</summary>
+    private readonly Dictionary<string, RandomStream> _streamsBeforeLoad = new();
+    private readonly Dictionary<string, Deck> _decksBeforeLoad = new();
 
     internal Chance(RulesKit kit) => _kit = kit;
 
@@ -360,37 +363,60 @@ public sealed class Chance
         return new Loaded(streams, decks);
     }
 
+    /// <summary>A load begins: no streams, no decks.</summary>
+    internal void Reset()
+    {
+        _streamsBeforeLoad.Clear();
+        foreach (var s in _streams) _streamsBeforeLoad[s.Name] = s;
+        _streams = new List<RandomStream>();
+        _streamByName.Clear();
+        _decksBeforeLoad.Clear();
+        foreach (var d in _decks)
+        {
+            _decksBeforeLoad[d.Name] = d;
+            d.Drop();
+        }
+        _decks = new List<Deck>();
+        _deckByName.Clear();
+    }
+
     /// <summary>Streams and decks a game already holds stay valid: same name, saved state.</summary>
     internal void Commit(Loaded loaded)
     {
+        foreach (var s in _streams) _streamsBeforeLoad[s.Name] = s;
+        foreach (var d in _decks) _decksBeforeLoad[d.Name] = d;
         var streams = new List<RandomStream>(loaded.Streams.Count);
+        _streamByName.Clear();
         foreach (var s in loaded.Streams)
         {
-            if (_streamByName.TryGetValue(s.Name, out var have))
+            var keep = s;
+            if (_streamsBeforeLoad.TryGetValue(s.Name, out var have))
             {
                 have.State = s.State;
                 have.Draws = s.Draws;
-                streams.Add(have);
+                keep = have;
             }
-            else streams.Add(s);
+            streams.Add(keep);
+            _streamByName[keep.Name] = keep;
         }
-        _streamByName.Clear();
-        foreach (var s in streams) _streamByName[s.Name] = s;
+        _streamsBeforeLoad.Clear();
         _streams = streams;
 
         var decks = new List<Deck>(loaded.Decks.Count);
+        _deckByName.Clear();
         foreach (var d in loaded.Decks)
         {
-            if (_deckByName.Remove(d.Name, out var have))
+            var keep = d;
+            if (_decksBeforeLoad.Remove(d.Name, out var have))
             {
                 have.CopyFrom(d);
-                decks.Add(have);
+                keep = have;
             }
-            else decks.Add(d);
+            decks.Add(keep);
+            _deckByName[keep.Name] = keep;
         }
-        foreach (var gone in _deckByName.Values) gone.Exists = false;
-        _deckByName.Clear();
-        foreach (var d in decks) _deckByName[d.Name] = d;
+        foreach (var gone in _decksBeforeLoad.Values) gone.Drop();
+        _decksBeforeLoad.Clear();
         _decks = decks;
     }
 }
