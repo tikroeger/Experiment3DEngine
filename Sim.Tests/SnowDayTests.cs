@@ -540,6 +540,25 @@ public class SnowWeatherTests
         Assert.InRange((before - OpenSnow(thaw)) / columns, 45, 65);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AThawFloodsNothingAndDadStillGetsToWork(bool cornerHouse)
+    {
+        var game = cornerHouse ? SnowDayGame.StartAtCornerHouse() : new SnowDayGame();
+        while (game.Weather != Weather.Thaw) { SnowDayTests.PlayWithBot(game); game.Sleep(); }
+        SnowDayTests.PlayWithBot(game);
+
+        Assert.True(game.Summary!.Value.Arrived);
+        var world = game.World;
+        long water = 0;
+        for (int x = 0; x < game.Level.SizeX; x++)
+        for (int z = 0; z < game.Level.SizeZ; z++)
+        for (int y = 0; y < 12; y++)
+            if (world.GetFill(new(x, y, z)) is { Amt: > 0 } fill && world.Materials[fill.Mat].Kind == MaterialKind.Liquid) water += fill.Amt;
+        Assert.Equal(0, water);
+    }
+
     [Fact]
     public void ThePloughKeepsTheRoadOpenInABlizzard()
     {
