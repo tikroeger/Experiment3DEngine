@@ -71,8 +71,7 @@ public sealed partial class Simulation
     {
         if (!agent.Waiting) return;
         agent.Held = 0;
-        agent.Path = null;
-        agent.StepCosts = null;
+        agent.Walk(null);
         agent.Goal = agent.Cell;
     }
 }

@@ -40,9 +40,9 @@ public sealed partial class Simulation
     /// </summary>
     public event Action? AgentsRestored;
 
-    /// <summary>Is there anything for the agent block to hold: an agent (or an id once used by one), a team relation, a turn?</summary>
+    /// <summary>Is there anything for the agent block to hold: an agent (or an id once used by one), a team relation, a turn, a rule for turns?</summary>
     private bool AgentStateUsed =>
-        _nextAgentId > 0 || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
+        _nextAgentId > 0 || _bystanders != BystanderRule.StandStill || Mode != TimeMode.RealTime || Factions.Count > 1 || Factions.Default != Ai.Relation.Neutral;
 
     private void SaveAgents(BinaryWriter w) => WriteAgents(w, AgentStateVersion);
 
@@ -301,7 +301,7 @@ public sealed partial class Simulation
         _turnIndex = 0;
         _turnOpen = _vacant = false;
         _settleLeft = 0;
-        _ending = null;
+        (_ending, _endingUntold) = (null, false);
         _order.Clear();
         _session++;
         _queuedEndTurns = 0;
@@ -443,9 +443,7 @@ public sealed partial class Simulation
                 a.X = from.X; a.Y = from.Y; a.Z = from.Z;
                 a.Facing = from.Facing;
                 a.Goal = from.Goal;
-                a.Path = from.Path;
-                a.Next = from.Next;
-                a.StepCosts = from.StepCosts;
+                a.Walk(from.Path, from.Next, from.StepCosts);
                 a.FreeMove = from.FreeMove;
                 a.ShovelSize = from.ShovelSize;
                 a.ShovelSeconds = from.ShovelSeconds;
@@ -471,7 +469,7 @@ public sealed partial class Simulation
                 for (int i = 0; i < _order.Count && i <= turnIndex; i++) _order[i].LastTurnRound = round;
             _session++; // whatever was going on in turn-based mode before the load is over
             _queuedEndTurns = queued;
-            _ending = null; // a load inside its TurnEnded handler
+            (_ending, _endingUntold) = (null, false); // a load inside its TurnEnded handler
 
             if (Mode != before) ModeChanged?.Invoke(Mode);
             AgentsRestored?.Invoke();

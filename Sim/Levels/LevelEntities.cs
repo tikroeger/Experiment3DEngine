@@ -32,17 +32,20 @@ public static class LevelEntities
     /// Spawns an entity for every object whose type the world's entity table knows, in the
     /// order they are listed, and returns the objects of other types. Throws
     /// <see cref="InvalidOperationException"/>, naming the object, if one cannot be placed.
+    /// Ends early if a handler loads a file.
     /// </summary>
     public static List<LevelObject> Spawn(Level level, Action<LevelObject, Entity>? made = null)
     {
         var rest = new List<LevelObject>();
+        int loads = level.World.LoadCount;
         foreach (var obj in level.ObjectsToBuild())
         {
+            if (level.World.LoadCount != loads) break;
             if (!level.World.EntityDefs.TryGet(obj.Type, out _)) rest.Add(obj);
             else
             {
                 var entity = SpawnOne(level.World, obj);
-                made?.Invoke(obj, entity);
+                if (entity.Alive) made?.Invoke(obj, entity);
             }
         }
         return rest;
@@ -55,12 +58,16 @@ public static class LevelEntities
             factories.Register(def.Name, (level, obj) =>
             {
                 var entity = SpawnOne(level.World, obj);
-                made?.Invoke(obj, entity);
+                if (entity.Alive) made?.Invoke(obj, entity);
             });
         return factories;
     }
 
-    /// <summary>Spawns the entity one object describes. The object's type must be an entity type of the world.</summary>
+    /// <summary>
+    /// Spawns the entity one object describes, with its state and contents, before anybody hears
+    /// of any of it. The object's type must be an entity type of the world. If a handler of that
+    /// news loads a file, the entity returned is not <see cref="Entity.Alive"/>.
+    /// </summary>
     public static Entity SpawnOne(World world, LevelObject obj)
     {
         if (!world.EntityDefs.TryGet(obj.Type, out var def))
@@ -85,68 +92,72 @@ public static class LevelEntities
         // A doorway cut for an entity that is then refused is closed again.
         var cut = new List<(FaceRef Face, ushort Was)>();
         int firstNew = store.NextId;
+        int loads = world.LoadCount;
         Entity? entity = null;
-        var made = new List<Entity>();
         try
         {
-            if (def.FaceMounted && obj.Face is { } side)
+            world.BeginChange(); // the doorway, the door and what it holds are one change
+            try
             {
-                var (cell, axis) = Sides.FaceOf(obj.Cell, side);
-                FaceSide mount = obj.Data.Text(Mount) switch
+                if (def.FaceMounted && obj.Face is { } side)
                 {
-                    null => def.BlocksMovement ? FaceSide.Both : cell == obj.Cell ? FaceSide.Positive : FaceSide.Negative,
-                    "both" => FaceSide.Both,
-                    "side" => cell == obj.Cell ? FaceSide.Positive : FaceSide.Negative,
-                    var other => throw new InvalidOperationException($"{obj}: mount={other} should be mount=both or mount=side"),
-                };
-                if (!store.CanPlaceOnFace(def, cell, axis, mount))
-                    throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit on the {side.Text()} side of that cell; something is on that face already");
-                if (obj.Data.Flag(Cut))
-                {
-                    var faces = new List<FaceRef>();
-                    EntityStore.Faces(def, cell, axis, faces);
-                    foreach (var f in faces)
+                    var (cell, axis) = Sides.FaceOf(obj.Cell, side);
+                    FaceSide mount = obj.Data.Text(Mount) switch
                     {
-                        ushort was = world.GetFace(f.Cell, f.Axis);
-                        if (was == MaterialTable.Air) continue;
-                        cut.Add((f, was));
-                        world.SetFace(f.Cell, f.Axis, MaterialTable.Air);
+                        null => def.BlocksMovement ? FaceSide.Both : cell == obj.Cell ? FaceSide.Positive : FaceSide.Negative,
+                        "both" => FaceSide.Both,
+                        "side" => cell == obj.Cell ? FaceSide.Positive : FaceSide.Negative,
+                        var other => throw new InvalidOperationException($"{obj}: mount={other} should be mount=both or mount=side"),
+                    };
+                    if (!store.CanPlaceOnFace(def, cell, axis, mount))
+                        throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit on the {side.Text()} side of that cell; something is on that face already");
+                    if (obj.Data.Flag(Cut))
+                    {
+                        var faces = new List<FaceRef>();
+                        EntityStore.Faces(def, cell, axis, faces);
+                        foreach (var f in faces)
+                        {
+                            ushort was = world.GetFace(f.Cell, f.Axis);
+                            if (was == MaterialTable.Air) continue;
+                            cut.Add((f, was));
+                            world.SetFace(f.Cell, f.Axis, MaterialTable.Air);
+                        }
                     }
+                    entity = store.SpawnOnFace(def.Name, cell, axis, mount);
                 }
-                entity = store.SpawnOnFace(def.Name, cell, axis, mount);
-            }
-            else if (def.FaceMounted && !def.Carriable)
-                throw new InvalidOperationException($"{obj}: a '{def.Name}' is mounted on a face, so it needs face=n, e, s, w, up or down");
-            else
-            {
-                if (obj.Face != null) throw new InvalidOperationException($"{obj}: a '{def.Name}' is not mounted on a face; drop face=");
-                int facing = obj.Facing ?? 0;
-                if (facing % 90 != 0) throw new InvalidOperationException($"{obj}: an entity turns by quarter turns only, not to {facing} degrees");
-                int rotation = facing / 90;
-                if (!store.CanPlaceInCells(def, obj.Cell, rotation))
-                    throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; the cell is solid or something stands in it");
-                entity = store.Spawn(def.Name, obj.Cell, rotation);
-            }
-            if (entity == null) throw new InvalidOperationException($"{obj}: the '{def.Name}' could not be placed");
+                else if (def.FaceMounted && !def.Carriable)
+                    throw new InvalidOperationException($"{obj}: a '{def.Name}' is mounted on a face, so it needs face=n, e, s, w, up or down");
+                else
+                {
+                    if (obj.Face != null) throw new InvalidOperationException($"{obj}: a '{def.Name}' is not mounted on a face; drop face=");
+                    int facing = obj.Facing ?? 0;
+                    if (facing % 90 != 0) throw new InvalidOperationException($"{obj}: an entity turns by quarter turns only, not to {facing} degrees");
+                    int rotation = facing / 90;
+                    if (!store.CanPlaceInCells(def, obj.Cell, rotation))
+                        throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; the cell is solid or something stands in it");
+                    entity = store.Spawn(def.Name, obj.Cell, rotation);
+                }
+                if (entity == null) throw new InvalidOperationException($"{obj}: the '{def.Name}' could not be placed");
 
-            foreach (var (key, value) in obj.Data)
-            {
-                if (key is Holds or Cut or Mount || key.StartsWith(Holds + ".", StringComparison.Ordinal)) continue;
-                entity.Set(key, ValueOf(value));
-            }
-
-            for (int i = 0; i < contents.Count; i++)
-            {
-                var inner = store.Create(contents[i]);
-                made.Add(inner);
                 foreach (var (key, value) in obj.Data)
-                    if (TrySplitHolds(key, out int index, out string state) && index == i + 1) inner.Set(state, ValueOf(value));
-                if (!store.PutInto(entity, inner))
-                    throw new InvalidOperationException($"{obj}: a '{contents[i].Name}' does not go into a '{def.Name}' (it must be carriable, and the container must have a free slot and the capacity)");
+                {
+                    if (key is Holds or Cut or Mount || key.StartsWith(Holds + ".", StringComparison.Ordinal)) continue;
+                    entity.Set(key, ValueOf(value));
+                }
+
+                for (int i = 0; i < contents.Count; i++)
+                {
+                    var inner = store.Create(contents[i]);
+                    foreach (var (key, value) in obj.Data)
+                        if (TrySplitHolds(key, out int index, out string state) && index == i + 1) inner.Set(state, ValueOf(value));
+                    if (!store.PutInto(entity, inner))
+                        throw new InvalidOperationException($"{obj}: a '{contents[i].Name}' does not go into a '{def.Name}' (it must be carriable, and the container must have a free slot and the capacity)");
+                }
             }
+            finally { world.EndChange(); }
             return entity;
         }
-        catch
+        catch when (world.LoadCount == loads) // if a handler loaded a file, nothing of this is left to undo
         {
             // Whatever was made on the way goes, also what a listener that then failed had already been told of.
             for (int id = store.NextId - 1; id >= firstNew; id--)

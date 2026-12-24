@@ -57,7 +57,8 @@ public static class Nav
         if (!supported)
         {
             var (belowMat, belowAmt) = w.GetFill(below);
-            supported = belowAmt == 255 && w.Materials[belowMat].Kind == MaterialKind.Granular;
+            supported = belowAmt == 255 && w.Materials[belowMat].Kind == MaterialKind.Granular
+                || w.Materials.CanFreeze && w.IceCarries(c);
         }
         return supported && BodyFits(w, up1);
     }
@@ -111,9 +112,16 @@ public static class Nav
 
     /// <summary>
     /// Cost multiplier for walking into a cell: wading through fill is slow. The same for
-    /// everybody: a wade bonus makes deeper fill passable, not faster.
+    /// everybody: a wade bonus makes deeper fill passable, not faster. Slippery ground
+    /// (<see cref="World.SlipperyAt"/>) costs up to half a cell more, and ice is walked on, not waded through.
     /// </summary>
-    public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
+    public static float MoveCost(World w, Int3 c)
+    {
+        var (mat, amt) = w.GetFill(c);
+        if (!w.Materials.AnySlippery || w.SlipperyAt(c) is not (> 0 and var slippery)) return 1f + amt / 100f;
+        bool onTop = w.Materials[mat].Slippery > 0 || w.Ice?.LidIn(c) > 0;
+        return 1f + (onTop ? 0 : amt / 100f) + slippery / 200f;
+    }
 
     /// <summary>
     /// What entities on the faces between two neighbouring cells mean for a step from one

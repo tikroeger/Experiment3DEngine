@@ -30,6 +30,7 @@ public sealed partial class Simulation
             {
                 CreateLights();
                 foreach (var e in World.Entities.All) RefreshEffects(e);
+                Fire.SyncLights();
             }
             return _lights!;
         }
@@ -56,12 +57,9 @@ public sealed partial class Simulation
     private void WatchEntityEffects()
     {
         var store = World.Entities;
-        store.Added += RefreshEffects;
-        store.Moved += RefreshEffects;
-        store.Removed += RefreshEffects;
-        store.StateChanged += (e, key) =>
+        store.Now += (what, e, key) =>
         {
-            if (key == StateKeys.On) RefreshEffects(e);
+            if (what != World.Event.State || key == StateKeys.On) RefreshEffects(e);
         };
         store.Reset += () =>
         {
@@ -89,7 +87,11 @@ public sealed partial class Simulation
 
         if (!e.Alive || e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face)) return;
         // A lamp in the world, lit or not, is what brings the light map into being.
-        if (e.Def.LightRadius > 0 && _lights == null) CreateLights();
+        if (e.Def.LightRadius > 0 && _lights == null)
+        {
+            CreateLights();
+            Fire.SyncLights();
+        }
         if (e.Get(StateKeys.On).Kind != EntityValueKind.None && !e.IsOn) return;
 
         var cell = e.Placement == EntityPlacement.Face && e.Side == FaceSide.Negative ? new FaceRef(e.Cell, e.Axis).Opposite : e.Cell;

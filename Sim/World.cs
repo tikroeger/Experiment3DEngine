@@ -105,7 +105,7 @@ public sealed partial class World
             if (c.Gas != null) ClearGas(c, i);
         }
         MarkDirty(p);
-        Tell(CellEvent.Changed, p);
+        Tell(Event.Changed, p);
     }
 
     /// <summary>Sets the fill of a cell. Ignored if the cell is a full solid.</summary>
@@ -124,7 +124,7 @@ public sealed partial class World
         c.FillMat[i] = mat;
         c.FillAmt[i] = amt;
         MarkDirty(p, DirtyKind.Fill);
-        Tell(CellEvent.Changed, p);
+        Tell(Event.Changed, p);
     }
 
     /// <summary>Sets or removes (material 0) the thin wall or floor on a cell's low face.</summary>
@@ -132,7 +132,7 @@ public sealed partial class World
     {
         GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)] = mat;
         MarkDirty(p);
-        if (!Tell(CellEvent.Changed, p)) return;
+        if (!Tell(Event.Changed, p)) return;
         // A wall's far-end corner post is meshed by the next cell along the wall,
         // so that cell's chunk has to exist and be rebuilt too.
         if (axis == Axis.X) Touch(new Int3(p.X, p.Y, p.Z + 1));
@@ -145,13 +145,18 @@ public sealed partial class World
         MarkDirty(p);
     }
 
-    /// <summary>Fills an inclusive box with a full solid (or clears it with material 0).</summary>
+    /// <summary>Fills an inclusive box with a full solid (or clears it with material 0). <see cref="Changed"/> is raised once all of it is done.</summary>
     public void SetSolidBox(Int3 min, Int3 max, ushort mat)
     {
-        for (int y = min.Y; y <= max.Y; y++)
-        for (int z = min.Z; z <= max.Z; z++)
-        for (int x = min.X; x <= max.X; x++)
-            SetSolid(new Int3(x, y, z), mat);
+        BeginChange();
+        try
+        {
+            for (int y = min.Y; y <= max.Y; y++)
+            for (int z = min.Z; z <= max.Z; z++)
+            for (int x = min.X; x <= max.X; x++)
+                SetSolid(new Int3(x, y, z), mat);
+        }
+        finally { EndChange(); }
     }
 
     // ---- dirty tracking ----
