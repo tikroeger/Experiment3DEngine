@@ -152,6 +152,8 @@ public sealed class ScenarioClock
         _s.CatchUp();
         // What waited since a load may have loaded another file (the jump belonged to the game before), or moved the calendar on itself.
         if (epoch != _s.Epoch) return;
+        // (A jump inside what jumps set off, beyond the limit: no time passes.)
+        if (_s.NoTimeLeft(0, target - ClockTicks, _s.JumpIsFree)) return;
         if (target < ClockTicks) throw new ArgumentException("The calendar cannot go back");
         int oldDay = Day;
         bool own = _s.Begin();
@@ -178,10 +180,11 @@ public sealed class ScenarioClock
     /// Lets simulated time pass without stepping the simulation (waiting, travelling).
     /// Timers and day changes on the way fire in order, each at its own moment.
     /// </summary>
-    public void Advance(long ticks)
+    public long Advance(long ticks)
     {
         if (ticks < 0) throw new ArgumentOutOfRangeException(nameof(ticks));
         ticks = Math.Min(ticks, Never);
+        long passed = 0;
         // (If a listener throws on the way, the time still passes whole; the exception comes at the end.)
         _s.Hold();
         try
@@ -190,17 +193,21 @@ public sealed class ScenarioClock
             int epoch = _s.Epoch;
             _s.CatchUp();
             // (If what waited loaded another file, the time asked for belonged to the game before.)
-            if (epoch == _s.Epoch) PassAll(ticks, epoch);
+            if (epoch == _s.Epoch) passed = PassAll(ticks, epoch);
         }
         finally { _s.Release(); }
+        return passed;
     }
 
-    private void PassAll(long ticks, int epoch)
+    private long PassAll(long ticks, int epoch)
     {
+        long asked = ticks;
+        bool free = _s.BeginWait();
         while (ticks > 0)
         {
-            // (A rule set off by passed time that lets time pass, and so on: when its cause has nothing left, it ends here.)
-            if (_s.NoTimeLeft()) return;
+            // (A rule set off by passed time that lets time pass, and so on: when its cause has nothing
+            // left, it ends here, between two moments: whatever has fired is also told.)
+            if (_s.NoTimeLeft(asked - ticks, asked, free)) return asked - ticks;
             long k = Math.Min(ticks, TicksToNextMoment());
             ticks -= k;
             bool own = _s.Begin();
@@ -209,7 +216,7 @@ public sealed class ScenarioClock
             try
             {
                 Pass(k);
-                _s.Timers.FireDue();
+                _s.MomentPassed(free, _s.Timers.FireDue());
             }
             finally
             {
@@ -217,8 +224,9 @@ public sealed class ScenarioClock
                 _s.End(own);
             }
             // A listener loaded a file: the time left to pass belonged to the game that is gone.
-            if (epoch != _s.Epoch) return;
+            if (epoch != _s.Epoch) return asked - ticks;
         }
+        return asked;
     }
 
     /// <summary>Moves both times on by so many ticks of simulated time. They stop at <see cref="Never"/>.</summary>
@@ -346,7 +354,13 @@ public sealed class ScenarioTimer
     public bool OnClock
     {
         get => _onClock;
-        set => _onClock = value || _at < 0 ? value : throw new ArgumentException("A timer with a time of day runs on the clock", nameof(OnClock));
+        set
+        {
+            bool was = _onClock;
+            _onClock = value || _at < 0 ? value : throw new ArgumentException("A timer with a time of day runs on the clock", nameof(OnClock));
+            if (was != value) Owner?.Moved(this, was);
+            Owner?.Recalculate();
+        }
     }
     private bool _onClock;
     /// <summary>How long after starting it fires, in its unit. Not used with <see cref="At"/>.</summary>
@@ -364,6 +378,8 @@ public sealed class ScenarioTimer
         {
             _at = TimeOfDay(value, nameof(At));
             if (value >= 0) _onClock = true;
+            Owner?.Replaced(this);
+            Owner?.Recalculate();
         }
     }
     /// <summary>After firing, fire again this much later; 0 for once only.</summary>
@@ -371,7 +387,10 @@ public sealed class ScenarioTimer
     /// <summary>With <see cref="At"/> and <see cref="Every"/>: the last time of day it may fire at; -1 for no end.</summary>
     public long Until { get => _until; set => _until = TimeOfDay(value, nameof(Until)); }
     /// <summary>With <see cref="At"/>: start over at that time every day.</summary>
-    public bool Daily { get; set; }
+    public bool Daily { get => _daily; set { _daily = value; Owner?.Recalculate(); } }
+    private bool _daily;
+    // The set it was added to: what is due next is worked out again when its definition is changed in code.
+    internal TimerSet? Owner;
     /// <summary>Start as soon as it is added.</summary>
     public bool AutoStart { get; set; }
 
@@ -492,9 +511,30 @@ public sealed class TimerSet
         while (at > 0 && StringComparer.Ordinal.Compare(_timers[at - 1].Name, timer.Name) > 0) at--;
         _timers.Insert(at, timer);
         _byName[timer.Name] = timer;
+        timer.Owner = this;
     }
 
     private long Now(ScenarioTimer t) => t.OnClock ? _s.Clock.ClockTicks : _s.Clock.Ticks;
+
+    internal bool Heard => Fired != null;
+
+    /// <summary>A running timer was given another time of day in code: it is due at that time, not at the old one.</summary>
+    internal void Replaced(ScenarioTimer t)
+    {
+        if (t.At >= 0 && t.Running && !t.Paused) Schedule(t, Now(t));
+    }
+
+    /// <summary>A running timer was moved between simulated time and the clock in code: what it had left, it still has.</summary>
+    internal void Moved(ScenarioTimer t, bool wasOnClock)
+    {
+        if (!t.Running || t.Paused || t.Due >= ScenarioClock.Never) return;
+        long shift = Now(t) - (wasOnClock ? _s.Clock.ClockTicks : _s.Clock.Ticks);
+        t.Due = Math.Clamp(t.Due + shift, 0, ScenarioClock.Never);
+        // (Where its beats are counted from moves with it; if that would lie before all time, a whole number of beats later.)
+        long start = t.CycleStart + shift;
+        if (start < 0) start = t.Every > 0 ? start + (-start + t.Every - 1) / t.Every * t.Every : 0;
+        t.CycleStart = Math.Min(start, ScenarioClock.Never);
+    }
 
     /// <summary>Starts a timer, or starts it over. <paramref name="delay"/> (in its unit) replaces what it was defined with for this run.</summary>
     public void Start(string name, long delay = -1) => Start(this[name], delay);
@@ -620,9 +660,11 @@ public sealed class TimerSet
         }
     }
 
-    internal void FireDue()
+    /// <summary>Fires what is due; returns how many timers that were.</summary>
+    internal int FireDue()
     {
-        if (_s.Clock.Ticks < NextSim && _s.Clock.ClockTicks < NextClock) return;
+        if (_s.Clock.Ticks < NextSim && _s.Clock.ClockTicks < NextClock) return 0;
+        int fired = 0;
         // Nobody is told from inside this loop (Fired is raised from the queue), so a timer that is
         // started again by whoever hears of it waits for the next look.
         for (int i = 0; i < _timers.Count; i++)
@@ -632,10 +674,12 @@ public sealed class TimerSet
             long now = Now(t);
             if (now < t.Due) continue;
             t.Fired++;
+            fired++;
             Reschedule(t, now);
             _s.Post(new ScenarioEvent(ScenarioEventKind.Timer, t.Name, Value: t.Fired), t);
         }
         Recalculate();
+        return fired;
     }
 
     internal void Tell(ScenarioTimer timer)

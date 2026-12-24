@@ -46,9 +46,22 @@ public sealed partial class Scenario
         entities.StateChanged += (_, _) => HandleNoted();
         entities.Moved += _ => HandleNoted();
         entities.Removed += _ => HandleNoted();
+        // Taken out or brought back: the built-in tag "present" changes, told like any tag (lost: value 0).
+        Sim.AgentTakenOut += (agent, taken) =>
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, taken ? 0 : 1, taken ? 1 : 0));
+        // Leaving for good while present is losing the tag as well; who was taken out had lost it already.
+        Sim.AgentLeft += agent =>
+        {
+            if (!agent.TakenOut) PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 0, 1));
+        };
+        // And who comes into being gains it. That is noted and told with the next thing that happens,
+        // not from inside Spawn: the game has not set the newcomer's team or tags yet.
+        Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
         Sim.Interacted += (agent, e, verb) =>
         {
-            if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
+            if (!EntityEventsWanted) return;
+            _quietNext = EntityEventsForListenersOnly;
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
         };
     }
 
@@ -58,9 +71,14 @@ public sealed partial class Scenario
     // Also when a condition reads entities: stages and objectives are looked at again when something has happened.
     private bool EntityEventsWanted => !_loading && (EventRaised != null || _entityConditions || Triggers.ListensFor(ScenarioEventKind.Entity));
 
+    // No rule and no condition follows entities: their events are made for whoever listens, and for nothing else.
+    private bool EntityEventsForListenersOnly => !_entityConditions && !Triggers.ListensFor(ScenarioEventKind.Entity);
+
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
         if (!EntityEventsWanted) return;
+        // Decided now, when the change is noted: it is told later, and must not reach another event in between.
+        _quietNext = EntityEventsForListenersOnly;
         Note(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
     }
 
