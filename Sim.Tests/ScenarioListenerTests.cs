@@ -43,7 +43,7 @@ public class ScenarioListenerTests
     }
     static string RulesOld(int seed)
     {
-        var r = new Random(seed); var sb = new StringBuilder();
+        Random r = new(seed); var sb = new StringBuilder();
         string[] c = ["c0", "c1", "c2"], f = ["f0", "f1"], z = ["z0", "z1", "z2", "z3"], t = ["t0", "t1", "t2", "t3", "t4", "t5"], o = ["o0", "o1", "o2", "o3", "o4"];
         string Cond() => T(r, $"{T(r, c)} {T(r, "<", ">=", "==", "!=")} {r.Next(6)}", T(r, f), $"not {T(r, f)}", $"count({T(r, z)}) > {r.Next(3)}", $"count({T(r, z)}, tag) == 0", "tagged(tag)",
             $"time < {r.Next(24):00}:30", $"running({T(r, t)})", $"left({T(r, t)}) > 1", $"fired(r{r.Next(20)}) < 5", $"done({T(r, o)})", "met(p0)", $"cells_left(p1) > {r.Next(9)}", $"entity_is(lamp, on)", "turn_based", $"day > {r.Next(3)}", "stage == 's1'", "event.value > event.old", $"({T(r, f)} or ticks > {r.Next(500)}) and x == 'a'", $"progress({T(r, o)}) >= 2");
