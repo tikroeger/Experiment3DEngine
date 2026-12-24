@@ -79,7 +79,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, MoveEntity,
+    SetEntity, ToggleEntity, MoveEntity, PlayLights,
 }
 
 /// <summary>
@@ -137,6 +137,12 @@ public sealed class TriggerAction
     /// from wherever it is. Nothing happens if there is no room. For things that stand in cells.
     /// </summary>
     public static TriggerAction MoveEntity(string handle, string marker) => new(ActionKind.MoveEntity, handle) { Text = marker };
+    /// <summary>
+    /// Lets every lamp of a name follow a play (<see cref="LightPlays.PlayRow"/>), one after the other if they are to begin
+    /// <paramref name="apart"/> ticks apart: the nearest to a marker first, if one is named.
+    /// </summary>
+    public static TriggerAction PlayLights(string lamps, string play, string? from = null, long apart = 0) =>
+        new(ActionKind.PlayLights, lamps) { Text = play, Key = from, Value = apart };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -169,6 +175,9 @@ public sealed class TriggerAction
                 break;
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
             case ActionKind.MoveEntity: s.MoveEntity(Target, Text!); break;
+            case ActionKind.PlayLights:
+                s.Sim.LightPlays.PlayRow(Target, Text!, Key != null && s.Sim.World.Markers.TryGet(Key, out var from) ? from.Cell : null, Value);
+                break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -199,6 +208,10 @@ public sealed class TriggerAction
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
             case ActionKind.MoveEntity:
                 return Target.Length == 0 ? "an entity needs a name" : names.Has(NameKind.Marker, Text ?? "") ? null : $"unknown marker '{Text}'";
+            case ActionKind.PlayLights:
+                return Target.Length == 0 ? "the lamps need a name"
+                    : Key != null && !names.Has(NameKind.Marker, Key) ? $"unknown marker '{Key}'"
+                    : Value is < 0 or > ScenarioClock.MaxDuration ? "'apart' must be a length of time" : null;
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;

@@ -29,6 +29,7 @@ public sealed partial class Simulation
         OnDemand(Ai.NpcDirector.StateKey, Ai.NpcDirector.BlockVersion, () => _npcs != null, () => EnableNpcs(),
             (reader, version) => NoteNpcAgentsInFile(Ai.NpcDirector.CheckState(reader, version)));
         WatchSight();
+        WatchLightPlays();
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
         World.Reloaded += CreateSystemsWithWaitingState;

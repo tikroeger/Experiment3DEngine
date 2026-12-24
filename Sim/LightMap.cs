@@ -29,6 +29,8 @@ public sealed class LightMap : IDisposable
         public bool Stale = true;
         /// <summary>Who carries it; null for one that stands where it was put.</summary>
         public Agent? Bearer;
+        /// <summary>How it lives, if it does: the field is that of its full strength.</summary>
+        public LightPlays.Playing? Play;
         /// <summary>While <see cref="Stale"/>: how many cells were looked at one by one since it was here.</summary>
         public int Asked;
     }
@@ -107,6 +109,14 @@ public sealed class LightMap : IDisposable
         Version++;
         return id;
     }
+
+    /// <summary>Lets a lamp's light follow a play (null: burn steadily). No change of the map: a share is taken off when somebody asks.</summary>
+    internal void Follow(int id, LightPlays.Playing? play)
+    {
+        if (_lights.TryGetValue(id, out var light)) light.Play = play;
+    }
+
+    private static int Now(Light light, int level) => light.Play == null || level == 0 ? level : level * light.Play.Share >> 8;
 
     public bool RemoveLight(int id)
     {
@@ -205,7 +215,7 @@ public sealed class LightMap : IDisposable
         if (who.Lamps is not { Ids.Count: > 0 } lamps || lamps.Map != this) return LightAt(cell);
         int total = Ambient + FromLights(cell, carried: true, who);
         var reader = new CellReader(_world);
-        foreach (int id in lamps.Ids) total += Level(ref reader, _lights[id], CarriedLamps.PlaceOf(standing), cell);
+        foreach (int id in lamps.Ids) total += Now(_lights[id], Level(ref reader, _lights[id], CarriedLamps.PlaceOf(standing), cell));
         return (byte)Math.Min(total, 255);
     }
 
@@ -227,12 +237,12 @@ public sealed class LightMap : IDisposable
                 {
                     light.Asked++;
                     var reader = new CellReader(_world);
-                    total += Level(ref reader, light, light.Cell, cell);
+                    total += Now(light, Level(ref reader, light, light.Cell, cell));
                     continue;
                 }
                 Compute(light);
             }
-            total += light.Field![(dx + r) + (dz + r) * side + (dy + r) * side * side];
+            total += Now(light, light.Field![(dx + r) + (dz + r) * side + (dy + r) * side * side]);
         }
         return total;
     }

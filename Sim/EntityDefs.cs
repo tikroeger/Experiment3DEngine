@@ -76,6 +76,8 @@ public static class StateKeys
     public const string On = "on";
     /// <summary>Text naming the key that fits a lock; on a key item, the lock it fits.</summary>
     public const string Key = "key";
+    /// <summary>Text naming how a lamp's light lives (<see cref="LightPlay"/>): "flicker", say.</summary>
+    public const string Play = "play";
 }
 
 /// <summary>Something that can be done to an entity of a type, and what it costs the one doing it.</summary>

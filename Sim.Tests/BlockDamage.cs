@@ -12,8 +12,8 @@ internal static class BlockDamage
         var key = System.Text.Encoding.UTF8.GetBytes(block);
         int at = good.AsSpan().LastIndexOf(key);
         Assert.True(at > 0 && good[at - 1] == key.Length, $"there is no block '{block}' in the save");
-        at += key.Length;
-        int end = Math.Min(good.Length, at + 8 + 600), refused = 0;
+        at += key.Length + 8; // its version and its length are the file's business
+        int end = at + Math.Min(BitConverter.ToInt32(good, at - 4), 600), refused = 0;
         LoadFixTests.Load(world, LoadFixTests.Zip(good));
         var before = LoadFixTests.Unzip(LoadFixTests.Saved(world));
         Assert.Equal(good, before);

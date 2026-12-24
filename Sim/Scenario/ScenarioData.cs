@@ -641,7 +641,7 @@ internal sealed class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "move" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "move", "lamps" };
 
     private TriggerAction? ReadAction(JsonElement e, string where)
     {
@@ -657,7 +657,7 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "move" => ["to"], _ => [],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "move" => ["to"], "lamps" => ["play", "from", "apart"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -719,6 +719,10 @@ internal sealed class ScenarioReader(Scenario s)
                 // {"move": "doll", "to": "nursery"}
                 if (Str(e, "to", where, required: true) is not { } marker) return null;
                 return TriggerAction.MoveEntity(target, marker);
+            case "lamps":
+                // {"lamps": "corridor_lamp", "play": "dying", "from": "stairs", "apart": "0.4s"}
+                if (Str(e, "play", where, required: true) is not { } play) return null;
+                return TriggerAction.PlayLights(target, play, Str(e, "from", where), Duration(e, "apart", where) ?? 0);
             case "win": return TriggerAction.Win(target);
             default: return TriggerAction.Lose(target);
         }
@@ -965,6 +969,12 @@ internal static class ScenarioWriter
             case ActionKind.MoveEntity:
                 w.WriteString("move", a.Target);
                 w.WriteString("to", a.Text);
+                break;
+            case ActionKind.PlayLights:
+                w.WriteString("lamps", a.Target);
+                w.WriteString("play", a.Text);
+                if (a.Key != null) w.WriteString("from", a.Key);
+                if (a.Value > 0) w.WriteString("apart", ScenarioClock.FormatDuration(a.Value));
                 break;
             case ActionKind.Win: w.WriteString("win", a.Text ?? ""); break;
             case ActionKind.Lose: w.WriteString("lose", a.Text ?? ""); break;
