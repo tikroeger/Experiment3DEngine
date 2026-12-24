@@ -131,7 +131,7 @@ public sealed partial class HeistGame
         var aboard = World.Entities.All.Where(e => IsLoot(e) && Aboard(e)).ToList();
         bool won = Story.Outcome == ScenarioOutcome.Won;
         // Whoever is not at the van when it leaves stays behind.
-        var escaped = Free.Where(c => won && World.Zones.Contains("van", c.Agent.Cell)).Select(c => c.Name).ToList();
+        var escaped = Free.Where(c => won && AtVan(c)).Select(c => c.Name).ToList();
         var caught = _crew.Where(c => !escaped.Contains(c.Name)).Select(c => c.Name).ToList();
         int sightings = (int)Story.State.Counter("sightings"), seconds = (int)Seconds;
         var lines = new List<(string, int)>();

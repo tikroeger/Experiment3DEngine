@@ -222,7 +222,10 @@ public partial class HeistMain
         await Until("Wren back in the workshop", () => _game.Crew[0].Agent.Cell == new Int3(12, 1, 12));
         await Press(Key.Key4);
         await ClickGround(7, 1, 6);
-        double end = _game.Seconds + 60;
+        await Until("everybody at the van", () => _game.Crew.All(c => _game.AtVan(c) && Idle(c.Index)) && _game.Aboard(_game.Find("crown")));
+        await Shot("van");
+        await ClickThing("van", HeistVerbs.DriveOff);
+        double end = _game.Seconds + 10;
         while (!_game.Over && _game.Seconds < end) await Frames(1);
         await Frames(10);
         await Shot("won");

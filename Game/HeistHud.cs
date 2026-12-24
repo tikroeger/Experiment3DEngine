@@ -166,7 +166,7 @@ public partial class HeistHud : Control
         string crew = string.Join("\n", _game.Crew.Select(c => $"   {Tint(HeistProps.CrewColors[c.Index], $"{c.Name}, {c.Profile.Role}.")} {c.Profile.Good}"));
         Sheet(Title("The Lantern Street Museum")
             + "Half past two at night. Upstairs in the strongroom lies the [b]Comet Crown[/b]. The key to the strongroom is in the guards' desk "
-            + "on the ground floor. Get in, take the crown, and bring everybody back to the van before dawn.\n\n"
+            + "on the ground floor. Get in, take the crown, and bring everybody back to the van and drive off before dawn.\n\n"
             + crew + "\n\n"
             + $"{Tint(Gold, "Stay in the dark.")} Where it is dark a guard only sees you from two steps away. The coloured floor is what a guard sees.\n"
             + $"{Tint(Gold, "Listen.")} Guards hear steps and noises. Sneak past them ({Key("C")}), or throw a coin ({Key("T")}) to send them somewhere else.\n"
@@ -189,7 +189,7 @@ public partial class HeistHud : Control
         + $"{Key("W A S D")}  move the view      {Key("Q  E")}  turn it      {Key("Z  X")}  tilt it      {Key("Mouse wheel")}  nearer or farther\n"
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
         + "Doors stay open behind you: shut them, guards look. Locked doors and cases: Odile picks them quietly, Bram breaks them loudly, a key opens them. "
-        + "The crown's case is wired to a bell; without power it stays silent. Loot goes into the van when its carrier gets there.\n\n"
+        + "The crown's case is wired to a bell; without power it stays silent. Loot goes into the van when its carrier gets there. With the crown in it, click the van to drive off.\n\n"
         + $"[center]{Tint(Good, "Click to go on")}[/center]");
 
     public void ShowPause() => Sheet(Title("Paused") + $"[center]{Tint(Good, "Click to go on")}[/center]");

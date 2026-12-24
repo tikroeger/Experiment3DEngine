@@ -51,6 +51,9 @@ public sealed class HeistBot
             if (sim.ActiveAgent is { } active && game.MemberOf(active) is { Caught: false } mine && !Busy(active)) TakeTurn(game, mine);
             return;
         }
+        // All plans at their end, all at the van, the crown in it: off.
+        if (game.Free.All(c => game.AtVan(c) && _at[c.Index] >= _plans[c.Index].Count - 1) && game.Aboard(game.Find("crown"))
+            && game.Free.FirstOrDefault(c => !Busy(c.Agent)) is { } driver && game.Sim.OrderInteract(driver.Agent, game.Find("van"), HeistVerbs.DriveOff)) return;
         foreach (var who in game.Free)
         {
             if (Busy(who.Agent) || sim.Tick < _notBefore[who.Index]) continue;
@@ -169,7 +172,7 @@ public sealed class HeistBot
     /// <summary>Back to the van, and stays there: the last step of every plan.</summary>
     private static Step Home => (game, who) =>
     {
-        if (!game.World.Zones.Contains("van", who.Agent.Cell)) GoTowards(game, who.Agent, new Int3(8, 1, 4 + who.Index));
+        if (!game.AtVan(who)) GoTowards(game, who.Agent, new Int3(8, 1, 4 + who.Index));
         return false;
     };
 
@@ -187,4 +190,46 @@ public sealed class HeistBot
         ],
         [Home],
         [Pick("service_door"), Go(8, 1, 12), Home]);
+
+    /// <summary>
+    /// A greedy evening: when the crown is in the van, Bram fetches the bronze and Odile the opal while the guard sits in
+    /// the guard room, and Odile the idol while the other one is in the office. Nothing is left behind.
+    /// </summary>
+    public static HeistBot Everything()
+    {
+        static bool CrownAboard(HeistGame g) => g.Aboard(g.Find("crown"));
+        var wren = Quiet()._plans[0];
+        return new(
+            wren,
+            [
+                Wait(CrownAboard), Go(18, 1, 13), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))), Take("bust"),
+                Go(14, 1, 12), Home,
+            ],
+            [
+                Pick("service_door"), Go(8, 1, 12), Wait(CrownAboard), Go(17, 1, 12), Wait(g => GroundGuardIn(g, "guardroom") && Settled(Guard(g, 0))),
+                Pick("opal_case"), Take("opal"), Go(14, 1, 12),
+                Wait(g => UpperGuardIn(g, "office") && !GroundGuardIn(g, "hall", "antiquities")), Pick("idol_case"), Take("idol"),
+                Go(12, 1, 12), Home,
+            ]);
+    }
+
+    /// <summary>A newcomer: knows the way and runs when seen, but neither watches the guards nor shuts a door.</summary>
+    public static HeistBot Hasty() => new(
+        [
+            Wait(g => !g.Find("service_door").IsLocked), Take("strongroom_key"), Unlock("strongroom_door"),
+            Unlock("crown_case"), Open("crown_case"), Take("crown"), Go(12, 1, 12), Home,
+        ],
+        [Home],
+        [Pick("service_door"), Go(8, 1, 12), Home]);
+
+    /// <summary>How not to do it: all three through the lit hall, whatever the guards say.</summary>
+    public static HeistBot Reckless() => new(
+        [Wait(g => !g.Find("service_door").IsLocked), Go(24, 1, 20), Go(24, 1, 12), Go(24, 1, 20), Go(24, 1, 12), Go(24, 1, 18)],
+        [Force("service_door"), Go(23, 1, 18), Go(25, 1, 12), Go(23, 1, 18), Go(25, 1, 12), Go(23, 1, 16)],
+        [Wait(g => !g.Find("service_door").IsLocked), Go(25, 1, 18), Go(23, 1, 12), Go(25, 1, 18), Go(23, 1, 12), Go(25, 1, 16)])
+    {
+        Careful = false,
+    };
+
+    private static bool Settled(Agent guard) => !guard.Moving;
 }

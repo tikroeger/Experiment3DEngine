@@ -12,7 +12,7 @@
     { "name": "get_in", "title": "Get into the museum" },
     { "name": "get_key", "title": "Strongroom key: guards' desk, ground floor" },
     { "name": "get_crown", "title": "The Comet Crown: strongroom, upstairs" },
-    { "name": "get_out", "title": "Everybody back to the van" },
+    { "name": "get_out", "title": "Everybody back to the van, and drive off" },
     { "name": "opal", "title": "Tide Opal: Antiquities, downstairs", "required": false },
     { "name": "idol", "title": "Heron Idol: Portraits, upstairs", "required": false },
     { "name": "bust", "title": "Bronze Harbourmaster: Sculptures (heavy)", "required": false }
@@ -25,7 +25,7 @@
       "do": [ { "objective": "get_key", "state": "done" }, { "call": "say", "arg": "That is the strongroom key. The strongroom is upstairs, to the west." } ] },
     { "name": "crown_taken", "on": { "entity": "crown", "state": "placement", "becomes": "held" }, "once": true,
       "do": [ { "objective": "get_crown", "state": "done" }, { "objective": "get_key", "state": "done" },
-              { "call": "say", "arg": "The Comet Crown! Now everybody back to the van." } ] },
+              { "call": "say", "arg": "The Comet Crown! Now back to the van with it." } ] },
     { "name": "crown_alarm", "on": { "entity": "crown", "state": "placement", "becomes": "held" }, "if": "power", "once": true, "priority": 5,
       "do": [ { "call": "ring", "arg": "crown_case" }, { "call": "alarm", "arg": "20" },
               { "call": "say", "arg": "A bell! The case was wired. Cutting the power first would have kept it quiet." } ] },
@@ -68,9 +68,9 @@
 
     // ---- how it ends ----
     { "name": "home", "on": { "enter": "van" }, "if": "aboard('crown') and count(van, 'crew') == agents('crew')", "priority": -10,
-      "do": [ { "objective": "get_out", "state": "done" }, { "win": "The van pulls out into Lantern Street." } ] },
-    { "name": "home_without", "on": { "event": "caught" }, "if": "aboard('crown') and agents('crew') > 0 and count(van, 'crew') == agents('crew')", "priority": -10,
-      "do": [ { "objective": "get_out", "state": "done" }, { "win": "The van pulls out, one seat empty." } ] },
+      "do": [ { "objective": "get_out", "state": "done" }, { "call": "say", "arg": "Everybody is here. Click the van to drive off, or go back for more." } ] },
+    { "name": "drive_off", "on": { "event": "drive_off" }, "if": "count(van, 'crew') == 3", "do": [ { "win": "The van pulls out into Lantern Street." } ] },
+    { "name": "drive_off_short", "on": { "event": "drive_off" }, "if": "count(van, 'crew') < 3", "do": [ { "win": "The van pulls out into Lantern Street, not every seat taken." } ] },
     { "name": "police", "on": { "timer": "police" }, "do": [ { "call": "deadline", "arg": "The police have surrounded the museum." } ] },
     { "name": "dawn", "on": { "timer": "dawn" }, "do": [ { "call": "deadline", "arg": "The sun is up, and so is the street." } ] },
     { "name": "deadline_with", "on": { "event": "deadline" }, "if": "aboard('crown')", "priority": 1, "do": [ { "objective": "get_out", "state": "done" }, { "win": "The van had to leave, crown and all." } ] },

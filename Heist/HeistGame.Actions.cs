@@ -55,6 +55,12 @@ public sealed partial class HeistGame
             e.Set(StateKeys.On, !e.IsOn);
             return true;
         });
+        Sim.Verbs.Register(HeistVerbs.DriveOff, (_, agent, _, _) =>
+        {
+            if (MemberOf(agent) is not { Caught: false } || !Aboard(Find("crown"))) return false;
+            Story.Raise("drive_off", agent);
+            return true;
+        });
         Sim.Verbs.Register(HeistVerbs.Throw, (_, agent, coin, _) =>
         {
             if (MemberOf(agent) is not { CoinTarget: { } target } who) return false;
@@ -138,6 +144,12 @@ public sealed partial class HeistGame
         if (e.Id == _fuseBox)
             list.Add(new(e.IsOn ? "Cut the power" : "Put the power back on", e, HeistVerbs.Wire,
                 Has(who, "locks") ? null : "that is a job for Odile", e.IsOn ? "the whole museum goes dark" : ""));
+        if (e.Def.Name == HeistDefs.Van)
+        {
+            string missing = string.Join(" and ", Free.Where(c => !AtVan(c)).Select(c => c.Name));
+            string? why = LootOf(who).Any(l => l.Def.Name == HeistDefs.Crown) || Aboard(Find("crown")) ? null : "not without the Comet Crown";
+            list.Add(new("Drive off", e, HeistVerbs.DriveOff, why, missing.Length > 0 && missing != who.Name ? $"LEAVES {missing} BEHIND" : "everybody is here"));
+        }
         return list;
 
         HeistAction Take(Entity item)
@@ -148,6 +160,9 @@ public sealed partial class HeistGame
             return new($"Take the {Label(item)}", item, VerbNames.Take, why, weight);
         }
     }
+
+    /// <summary>Is somebody back at the van?</summary>
+    public bool AtVan(CrewMember who) => World.Zones.Contains("van", who.Agent.Cell);
 
     /// <summary>Walks there and does it. False if that is not possible (now).</summary>
     public bool Order(CrewMember who, HeistAction action) => action.Possible && Sim.OrderInteract(who.Agent, action.Target, action.Verb);

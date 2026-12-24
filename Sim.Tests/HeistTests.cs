@@ -1,0 +1,451 @@
+using Heist;
+using Sim;
+using Sim.Ai;
+using Sim.Rules;
+using Sim.Scenarios;
+
+namespace Sim.Tests;
+
+/// <summary>The museum heist: its level, its rules one by one, and whole evenings played by bots.</summary>
+public class HeistTests
+{
+    private static HeistGame Empty() => new(new HeistOptions { Guards = false });
+
+    private static CrewMember Wren(HeistGame g) => g.Crew[0];
+    private static CrewMember Bram(HeistGame g) => g.Crew[1];
+    private static CrewMember Odile(HeistGame g) => g.Crew[2];
+
+    private static void Run(HeistGame game, double seconds)
+    {
+        for (int i = 0; i < seconds * 60; i++) game.Step();
+    }
+
+    private static bool RunUntil(HeistGame game, Func<bool> done, double seconds = 60)
+    {
+        for (int i = 0; i < seconds * 60 && !done(); i++) game.Step();
+        return done();
+    }
+
+    private static void Put(HeistGame game, CrewMember who, int x, int y, int z) => game.Sim.Teleport(who.Agent, new Int3(x, y, z));
+
+    /// <summary>Does something the way a click does it, and waits until it is done.</summary>
+    private static void Do(HeistGame game, CrewMember who, string thing, string verb)
+    {
+        var action = game.ActionsFor(who, game.World.Entities.Outermost(game.Find(thing))).FirstOrDefault(a => a.Verb == verb && (a.Target == game.Find(thing) || verb != VerbNames.Take));
+        Assert.True(action != null, $"{who.Name} is not offered to {verb} the {thing}");
+        Assert.True(action.Possible, action.WhyNot);
+        Assert.True(game.Order(who, action), $"{who.Name} cannot {verb} the {thing}");
+        Assert.True(RunUntil(game, () => who.Agent is { Moving: false, InteractTarget: null }), $"{who.Name} never got to {verb} the {thing}");
+    }
+
+    private static HeistGame Play(HeistBot bot, ulong seed = 7, int maxTicks = 60 * 60 * 20)
+    {
+        var game = new HeistGame(new HeistOptions { Seed = seed });
+        for (int i = 0; i < maxTicks && !game.Over; i++)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Over, $"the evening never ended; the bot is at {string.Join(",", bot.Progress)}");
+        return game;
+    }
+
+    private static byte[] Saved(HeistGame game)
+    {
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        return memory.ToArray();
+    }
+
+    // ---- whole evenings ----
+
+    [Theory]
+    [InlineData(1ul)]
+    [InlineData(7ul)]
+    [InlineData(23ul)]
+    public void AQuietEveningIsWonUnseen(ulong seed)
+    {
+        var result = Play(HeistBot.Quiet(), seed).Result!;
+        Assert.True(result.Won, result.ToString());
+        Assert.Equal(["Comet Crown"], result.Loot);
+        Assert.Equal(3, result.Escaped.Count);
+        Assert.Equal((0, 0), (result.Sightings, result.Stage));
+    }
+
+    [Theory]
+    [InlineData(1ul)]
+    [InlineData(4ul)]
+    [InlineData(7ul)]
+    public void ACarelessNewcomerIsSeenAndStillWins(ulong seed)
+    {
+        var result = Play(HeistBot.Hasty(), seed).Result!;
+        Assert.True(result.Won, result.ToString());
+        Assert.InRange(result.Sightings, 1, 5);
+        Assert.True(result.Score < Play(HeistBot.Quiet(), seed).Result!.Score);
+    }
+
+    [Theory]
+    [InlineData(1ul)]
+    [InlineData(7ul)]
+    [InlineData(23ul)]
+    public void WhoeverIgnoresTheGuardsIsCaught(ulong seed)
+    {
+        var game = Play(HeistBot.Reckless(), seed);
+        var result = game.Result!;
+        Assert.False(result.Won);
+        Assert.Equal(3, result.Caught.Count);
+        Assert.Equal(0, result.Score);
+        Assert.True(result.Stage >= 2, result.ToString());
+        Assert.Contains(game.Guards, g => g.Name == "Chief Dorn");
+    }
+
+    [Fact]
+    public void EverythingCanBeCarriedOffInOneEvening()
+    {
+        var game = Play(HeistBot.Everything(), seed: 8);
+        Assert.True(game.Result!.Won, game.Result.ToString());
+        Assert.Equal(4, game.Result.Loot.Count);
+        Assert.Equal(3, game.Result.Escaped.Count);
+        Assert.All(game.Story.Objectives.All, o => Assert.Equal(ObjectiveState.Done, o.State));
+    }
+
+    [Theory]
+    [InlineData("quiet")]
+    [InlineData("reckless")]
+    public void TwoEveningsAlikeAreTheSameToTheLastByte(string kind)
+    {
+        HeistBot Bot() => kind == "quiet" ? HeistBot.Quiet() : HeistBot.Reckless();
+        Assert.Equal(Saved(Play(Bot())), Saved(Play(Bot())));
+    }
+
+    // ---- saving ----
+
+    /// <summary>Plays until something is the case, saves, and lets the game that was saved and one that loads it go on side by side.</summary>
+    private static void SaveAndGoOn(HeistBot bot, Func<HeistGame, bool> when)
+    {
+        var game = new HeistGame();
+        for (int i = 0; i < 60 * 600 && !when(game); i++)
+        {
+            Assert.False(game.Over, "the moment to save never came");
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(when(game));
+        byte[] save = Saved(game);
+        var other = new HeistGame(new HeistOptions { Seed = 99 });
+        Run(other, 3);
+        other.Load(new MemoryStream(save));
+        Assert.Equal(save, Saved(other));
+
+        var twin = bot.Copy();
+        for (int i = 0; i < 60 * 600 && !game.Over; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            twin.Act(other);
+            other.Step();
+            if (i % 200 == 0) Assert.True(Saved(game).AsSpan().SequenceEqual(Saved(other)), $"apart after {i} ticks");
+        }
+        Assert.True(game.Over && other.Over);
+        Assert.Equal(game.Result!.ToString(), other.Result!.ToString());
+    }
+
+    [Fact]
+    public void ASaveInRealTimeGoesOnTheSame() => SaveAndGoOn(HeistBot.Quiet(), g => g.Seconds > 25);
+
+    [Fact]
+    public void ASaveWhilePickingALockGoesOnTheSame() =>
+        SaveAndGoOn(HeistBot.Quiet(), g => Odile(g).Agent is { InteractVerb: HeistVerbs.Pick, Moving: false, InteractTarget: not null } && g.Sim.Tick % 60 == 30);
+
+    [Fact]
+    public void ASaveInTurnModeGoesOnTheSame() =>
+        SaveAndGoOn(HeistBot.Hasty(), g => g.Sim.Mode == TimeMode.TurnBased && g.Sim.Round == 2);
+
+    [Fact]
+    public void ASaveWithSomebodyCaughtAndTheChiefInGoesOnTheSame() =>
+        SaveAndGoOn(HeistBot.Reckless(), g => g.Crew.Any(c => c.Caught) && g.Guards.Count() == 3);
+
+    [Fact]
+    public void ABrokenSaveChangesNothing()
+    {
+        var game = new HeistGame();
+        Run(game, 5);
+        byte[] before = Saved(game);
+        Assert.ThrowsAny<IOException>(() => game.Load(new MemoryStream(before[..(before.Length / 2)])));
+        Assert.Equal(before, Saved(game));
+    }
+
+    // ---- the level ----
+
+    [Fact]
+    public void EveryRoomAndEveryPrizeCanBeReached()
+    {
+        var game = Empty();
+        foreach (var door in game.World.Entities.All.Where(e => e.Def.PassableWhenOpen).ToArray())
+        {
+            door.Set(StateKeys.Locked, false);
+            door.Set(StateKeys.Open, true);
+        }
+        var start = Wren(game).Agent.Cell;
+        foreach (string name in new[] { "strongroom_key", "crown", "opal", "idol", "bust", "fuse_box", "hall_switch", "strongroom_switch", "office_switch", "archive_switch" })
+        {
+            var spots = game.Sim.InteractionSpots(game.World.Entities.Outermost(game.Find(name)));
+            Assert.True(spots.Any(s => Nav.IsStandable(game.World, s) && Nav.FindPath(game.World, start, s) != null), $"nobody gets to the {name}");
+        }
+        foreach (string route in new[] { "ground_rounds", "upper_rounds", "chief_rounds" })
+            Assert.All(game.World.Routes[route].Points, p => Assert.NotNull(Nav.FindPath(game.World, start, p.Cell)));
+    }
+
+    [Fact]
+    public void WithoutAKeyOrToolsNobodyGetsIn()
+    {
+        var game = Empty();
+        Assert.False(game.Sim.OrderMove(Wren(game).Agent, new Int3(24, 1, 14)));
+        foreach (string door in new[] { "front_door", "service_door", "garden_door", "stair_door" })
+        {
+            Assert.True(game.Find(door).IsLocked);
+            Assert.DoesNotContain(game.ActionsFor(Wren(game), game.Find(door)), a => a.Possible);
+            Assert.Contains(game.ActionsFor(Bram(game), game.Find(door)), a => a is { Possible: true, Verb: HeistVerbs.Force });
+            Assert.Contains(game.ActionsFor(Odile(game), game.Find(door)), a => a is { Possible: true, Verb: HeistVerbs.Pick });
+        }
+        Assert.All(game.Crew, c => Assert.DoesNotContain(game.ActionsFor(c, game.Find("strongroom_door")), a => a.Possible));
+    }
+
+    [Theory]
+    [InlineData("front_door")]
+    [InlineData("service_door")]
+    [InlineData("garden_door")]
+    [InlineData("stair_door")]
+    public void EveryWayInCanBePickedAndLeadsInside(string door)
+    {
+        var game = Empty();
+        Do(game, Odile(game), door, HeistVerbs.Pick);
+        Assert.True(game.Sim.OrderMove(Odile(game).Agent, new Int3(24, 1, 14)));
+        Assert.True(RunUntil(game, () => game.Story.Objectives["get_in"].State == ObjectiveState.Done));
+    }
+
+    // ---- skills, locks and loot ----
+
+    [Fact]
+    public void PickingIsSlowAndQuietForcingIsQuickAndLoud()
+    {
+        (double Loudest, double Seconds) Open(int who, string verb)
+        {
+            var game = Empty();
+            double loudest = 0;
+            game.Sim.NoiseEmitted += n => { if (n.Kind != NoiseKind.Footstep) loudest = Math.Max(loudest, n.Loudness); };
+            Put(game, game.Crew[who], 9, 1, 12);
+            double before = game.Seconds;
+            Do(game, game.Crew[who], "service_door", verb);
+            Assert.False(game.Find("service_door").IsLocked);
+            Assert.Equal(verb == HeistVerbs.Force, game.Find("service_door").Get(HeistKeys.Broken).AsBool);
+            return (loudest, game.Seconds - before);
+        }
+        var picked = Open(2, HeistVerbs.Pick);
+        var forced = Open(1, HeistVerbs.Force);
+        Assert.Equal(HeistGame.PickLoudness, picked.Loudest);
+        Assert.Equal(HeistGame.BangLoudness, forced.Loudest);
+        Assert.True(picked.Seconds > 2 * forced.Seconds);
+    }
+
+    [Fact]
+    public void OnlyBramCarriesTheBust()
+    {
+        var game = Empty();
+        var plinth = game.Find("bust_plinth");
+        Assert.Contains("too heavy", Assert.Single(game.ActionsFor(Wren(game), plinth)).WhyNot);
+        Assert.Contains("too heavy", Assert.Single(game.ActionsFor(Odile(game), plinth)).WhyNot);
+        Put(game, Bram(game), 34, 1, 22);
+        Do(game, Bram(game), "bust", VerbNames.Take);
+        Assert.Contains(game.Find("bust"), game.LootOf(Bram(game)));
+        Assert.Equal("", plinth.Get(HeistKeys.Shows).AsText);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCrownRingsUnlessThePowerIsCut(bool power)
+    {
+        var game = Empty();
+        double loudest = 0;
+        game.Sim.NoiseEmitted += n => loudest = Math.Max(loudest, n.Loudness);
+        Put(game, Odile(game), 16, 1, 13);
+        if (!power) Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
+        Put(game, Odile(game), 14, 4, 21);
+        Do(game, Odile(game), "crown_case", HeistVerbs.Pick);
+        Do(game, Odile(game), "crown", VerbNames.Take);
+        Assert.Equal(power, loudest >= HeistGame.BellLoudness);
+        Assert.Equal(power, game.Alarm > 10);
+        Assert.Equal(ObjectiveState.Done, game.Story.Objectives["get_crown"].State);
+    }
+
+    [Fact]
+    public void LootGoesIntoTheVanAndTheVanWaitsForTheCrown()
+    {
+        var game = Empty();
+        var van = game.Find("van");
+        Assert.False(Assert.Single(game.ActionsFor(Wren(game), van)).Possible);
+        Assert.True(game.World.Entities.GiveTo(Wren(game).Agent, game.Find("opal")));
+        Put(game, Wren(game), 12, 1, 6);
+        Run(game, 0.1);
+        game.Sim.OrderMove(Wren(game).Agent, new Int3(7, 1, 5));
+        Assert.True(RunUntil(game, () => game.Aboard(game.Find("opal"))));
+        Assert.Equal(ObjectiveState.Done, game.Story.Objectives["opal"].State);
+        Assert.False(game.Over);
+
+        // With the crown one may go; whoever is not there stays behind.
+        Put(game, Odile(game), 12, 1, 20);
+        Assert.True(game.World.Entities.PutInto(van, game.Find("crown")));
+        Assert.Contains("Odile", Assert.Single(game.ActionsFor(Wren(game), van)).Note);
+        Do(game, Wren(game), "van", HeistVerbs.DriveOff);
+        Assert.True(game.Result!.Won);
+        Assert.Equal(["Wren", "Bram"], game.Result.Escaped);
+        Assert.Equal(2, game.Result.Loot.Count);
+    }
+
+    // ---- light, noise and guards ----
+
+    [Fact]
+    public void SwitchesAndFusesMakeItDark()
+    {
+        var game = Empty();
+        Put(game, Wren(game), 27, 1, 14);
+        Assert.False(game.Hidden(Wren(game)));
+        Do(game, Wren(game), "hall_switch", VerbNames.Toggle);
+        Assert.True(game.Hidden(Wren(game)));
+        Do(game, Wren(game), "hall_switch", VerbNames.Toggle);
+        Assert.False(game.Hidden(Wren(game)));
+        Put(game, Odile(game), 16, 1, 13);
+        Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
+        Assert.True(game.Hidden(Wren(game)));
+        Do(game, Odile(game), "fuse_box", HeistVerbs.Wire);
+        Assert.False(game.Hidden(Wren(game)));
+    }
+
+    [Fact]
+    public void AGuardPutsTheFusesBackIn()
+    {
+        var game = new HeistGame();
+        game.Find("fuse_box").Set(StateKeys.On, false);
+        Assert.True(RunUntil(game, () => game.Find("fuse_box").IsOn, 90));
+        Assert.True(game.Alarm > 0 || game.Stage > 0);
+    }
+
+    [Fact]
+    public void AGuardShutsADoorLeftOpenAndWorries()
+    {
+        var game = new HeistGame();
+        var door = game.Find("garden_door");
+        door.Set(StateKeys.Locked, false);
+        Put(game, Wren(game), 14, 1, 27);
+        Do(game, Wren(game), "garden_door", VerbNames.Open);
+        Put(game, Wren(game), 7, 1, 5);
+        Assert.True(RunUntil(game, () => !door.IsOpen, 60));
+        Assert.True(game.Alarm > 0);
+    }
+
+    [Fact]
+    public void ACoinDrawsAGuardToWhereItLands()
+    {
+        var game = new HeistGame();
+        var guard = game.Guards.First();
+        Assert.True(RunUntil(game, () => game.World.Zones.Contains("guardroom", guard.Cell) && !guard.Moving, 120));
+        var target = new Int3(24, 1, 18);
+        Put(game, Odile(game), 24, 1, 24);
+        Assert.False(game.CanThrowTo(Odile(game), new Int3(15, 1, 12)), "through walls");
+        Assert.True(game.OrderThrow(Odile(game), target));
+        Assert.True(RunUntil(game, () => game.CoinsOf(Odile(game)).Count() == 1, 5));
+        Assert.True(RunUntil(game, () => game.Npcs.BrainOf(guard)!.Alert == AlertLevel.Suspicious, 2));
+        Put(game, Odile(game), 7, 1, 5);
+        Assert.True(RunUntil(game, () => (guard.Cell - target) is var off && Math.Abs(off.X) + Math.Abs(off.Z) <= 3, 30), $"the guard is at {guard.Cell}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LightDecidesWhetherAGuardSeesSomebodyAcrossTheHall(bool lit)
+    {
+        var game = new HeistGame();
+        var guard = game.Guards.First();
+        if (!lit)
+            foreach (var lamp in game.World.Entities.All.Where(e => e.Get(HeistKeys.Circuit).AsText.Length > 0 && e.Def.Verb(VerbNames.Toggle) != null).ToArray()) lamp.Set(StateKeys.On, false);
+        Put(game, Wren(game), 26, 1, 19); // the statue is not in between
+        double most = 0;
+        for (int i = 0; i < 90; i++) // the guard starts with a pause at the front of the hall
+        {
+            guard.Facing = 0;
+            game.Step();
+            most = Math.Max(most, game.Noticed(Wren(game)));
+        }
+        Assert.Equal(!lit, game.Hidden(Wren(game)));
+        Assert.Equal(lit, most > 0);
+    }
+
+    [Fact]
+    public void WrenSlipsFreeTwiceAndIsThenTakenAway()
+    {
+        var game = new HeistGame();
+        var wren = Wren(game);
+        var slips = new List<int>();
+        Assert.True(game.World.Entities.GiveTo(wren.Agent, game.Find("opal")));
+        for (int i = 0; i < 60 * 300 && !wren.Caught; i++)
+        {
+            // Always back into the nearest guard's arms, without ending the turns of the others by hand.
+            if (game.Sim.Mode == TimeMode.TurnBased && game.MemberOf(game.Sim.ActiveAgent) != null && !game.Sim.ActionInProgress) game.Sim.EndTurn();
+            if (i % 120 == 0) Put(game, wren, game.Guards.First().Cell.X + 1, 1, game.Guards.First().Cell.Z);
+            if (slips.Count == 0 || slips[^1] != game.SlipsLeft(wren)) slips.Add(game.SlipsLeft(wren));
+            game.Step();
+        }
+        Assert.True(wren.Caught);
+        Assert.Equal([2, 1, 0], slips);
+        Assert.Equal(EntityPlacement.Cells, game.Find("opal").Placement); // for the others to pick up
+        Assert.False(game.Over);
+        Assert.Equal(2, game.Free.Count());
+        Assert.Empty(game.ActionsFor(wren, game.Find("van")));
+    }
+
+    // ---- alarm and time ----
+
+    [Fact]
+    public void TheAlarmBringsTheChiefThenThePoliceThenTheEnd()
+    {
+        var game = new HeistGame();
+        for (int i = 0; i < 4; i++) game.Story.Raise("theft", game.Guards.First());
+        Run(game, 0.1);
+        Assert.Equal(2, game.Stage);
+        Assert.Equal(3, game.Guards.Count());
+        Assert.False(game.PoliceComing);
+        for (int i = 0; i < 2; i++) game.Story.Raise("theft", game.Guards.First());
+        Run(game, 0.1);
+        Assert.Equal(3, game.Stage);
+        Assert.True(game.PoliceComing);
+        Assert.InRange(game.SecondsLeft, 118, 120);
+        Run(game, 121);
+        Assert.False(game.Result!.Won);
+        Assert.Contains("police", game.Result.Reason);
+    }
+
+    [Fact]
+    public void TheAlarmFadesButTheStageStays()
+    {
+        var game = Empty();
+        game.Story.Raise("theft", Wren(game).Agent);
+        game.Story.Raise("theft", Wren(game).Agent);
+        Run(game, 0.1);
+        Assert.Equal(1, game.Stage);
+        Run(game, 60);
+        Assert.InRange(game.Alarm, 29, 31);
+        Assert.Equal(1, game.Stage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AtDawnOnlyTheCrownInTheVanCounts(bool aboard)
+    {
+        var game = Empty();
+        if (aboard) game.World.Entities.PutInto(game.Find("van"), game.Find("crown"));
+        Run(game, 15 * 60 + 1);
+        Assert.Equal(aboard, game.Result!.Won);
+    }
+}

@@ -13,6 +13,8 @@ public static class HeistVerbs
     public const string Wire = "wire";
     /// <summary>Done to a carried coin: throws it at the spot the game was told, see <see cref="HeistGame.OrderThrow"/>.</summary>
     public const string Throw = "throw";
+    /// <summary>Done to the van with the crown in it: the end of the evening, for better or worse.</summary>
+    public const string DriveOff = "drive_off";
 }
 
 /// <summary>State values of the game's own on entities.</summary>
@@ -55,7 +57,7 @@ public static class HeistDefs
         t.Add(new EntityDef(Case) { BlocksMovement = true, Openable = true, Slots = 1, Verbs = [.. openAndShut, .. breakIn] });
         t.Add(new EntityDef(Plinth) { BlocksMovement = true, Slots = 1 });
         t.Add(new EntityDef(Desk) { Size = new(2, 1, 1), BlocksMovement = true, Slots = 4 });
-        t.Add(new EntityDef(Van) { Size = new(2, 2, 4), BlocksMovement = true, BlocksSight = true, Slots = 8 });
+        t.Add(new EntityDef(Van) { Size = new(2, 2, 4), BlocksMovement = true, BlocksSight = true, Slots = 8, Verbs = [new(HeistVerbs.DriveOff, 1, 2)] });
 
         VerbDef[] take = [new(VerbNames.Take, 0.5, 2)];
         t.Add(new EntityDef(Crown) { Carriable = true, Weight = 4, Verbs = take, Properties = Is((HeistKeys.Worth, 1000)) });
