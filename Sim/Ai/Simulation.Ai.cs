@@ -30,10 +30,11 @@ public sealed partial class Simulation
 
     /// <summary>
     /// What it costs to walk from a cell to every cell within a budget, in action points
-    /// (<see cref="Nav.StepPoints"/>), whatever the time mode. Other agents are not in the way.
+    /// (<see cref="Nav.StepPoints"/>), whatever the time mode. Other agents are not in the way;
+    /// doors are, as they are for <paramref name="mover"/> (closed ones cost extra, locked ones need its key).
     /// </summary>
-    internal Dictionary<Int3, int> WalkCosts(Int3 start, int budget, int wadeBonus, int maxExpanded) =>
-        TurnSearch(start, budget, null, wadeBonus, maxExpanded).Cost;
+    internal Dictionary<Int3, int> WalkCosts(Int3 start, int budget, Agent mover, int maxExpanded) =>
+        TurnSearch(start, budget, null, mover.WadeBonus, mover, maxExpanded).Cost;
 
     /// <summary>
     /// As above, with everything a noise can carry. A loudness of 0 or less makes no noise.

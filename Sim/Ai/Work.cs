@@ -21,8 +21,9 @@ internal enum WorkKind : byte
     None,
     Shovel,
     // EXTENSION POINT (entities): Interact — "use this entity with this verb" (open a door,
-    // pull a lever, pick something up). It belongs here, next to Shovel: one more kind, the
-    // entity's id and the verb as its target, NpcBrain.Interact(entity, verb) returning a
+    // pull a lever, pick something up), wrapping Simulation.OrderInteract as Shovel wraps
+    // OrderShovel. It belongs here, next to Shovel: one more kind, the entity's id and the
+    // verb as its target (saved with the brain), NpcBrain.Interact(entity, verb) returning a
     // WorkStatus exactly as Shovel does, carried out in ExecuteWork and stopped in Stop.
 }
 
@@ -173,7 +174,7 @@ public sealed partial class NpcBrain
         CancelMove();
         _besideTarget = null;
         CancelWork();
-        if (Agent.Moving || Agent.ShovelTarget != null) Sim.Stop(Agent);
+        if (Agent.Moving || Agent.Work != null) Sim.Stop(Agent);
     }
 
     /// <summary>
@@ -228,6 +229,6 @@ public sealed partial class NpcBrain
     {
         bool mine = _work != WorkKind.None;
         CancelWork();
-        if (mine && Agent.ShovelTarget != null) Sim.Stop(Agent);
+        if (mine && Agent.Work != null) Sim.Stop(Agent);
     }
 }

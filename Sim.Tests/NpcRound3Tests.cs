@@ -75,23 +75,9 @@ public class NpcRound3Tests
         return ms.ToArray();
     }
 
-    /// <summary>Stands in for the entities save: puts every agent of one simulation into another, field for field.</summary>
-    private static void RestoreAgents(Simulation from, Simulation to)
-    {
-        foreach (var a in from.Agents)
-        {
-            var b = to.Spawn(a.Name, a.Cell);
-            Assert.Equal(a.Id, b.Id);
-            b.Cell = a.Cell; b.X = a.X; b.Y = a.Y; b.Z = a.Z; b.Facing = a.Facing;
-            b.Goal = a.Goal;
-            b.Path = a.Path == null ? null : new List<Int3>(a.Path);
-            b.Next = a.Next;
-            b.Speed = a.Speed; b.Team = a.Team; b.FootstepLoudness = a.FootstepLoudness; b.WadeBonus = a.WadeBonus;
-            b.ActionPoints = a.ActionPoints;
-            b.ShovelTarget = a.ShovelTarget; b.WorkTimer = a.WorkTimer;
-            b.ShovelSize = a.ShovelSize; b.ShovelSeconds = a.ShovelSeconds; b.ThrowReach = a.ThrowReach;
-        }
-    }
+    /// <summary>Agents come back with the world; this only checks that they did.</summary>
+    private static void RestoreAgents(Simulation from, Simulation to) =>
+        Assert.Equal(from.Agents.Select(a => (a.Name, a.Cell, a.Team)), to.Agents.Select(a => (a.Name, a.Cell, a.Team)));
 
     private static string Where(Simulation sim) =>
         string.Join(";", sim.Agents.Select(a => FormattableString.Invariant($"{a.Id}:{a.X:R},{a.Y:R},{a.Z:R},{a.Facing:R},{a.Speed:R},{a.FootstepLoudness:R}")));

@@ -53,8 +53,17 @@ public sealed partial class NpcDirector
 
     public Simulation Sim { get; }
 
-    /// <summary>Light levels for sight. Null means everything is fully lit.</summary>
-    public LightMap? Light { get; set; }
+    private LightMap? _light;
+
+    /// <summary>
+    /// Light levels for sight: the simulation's own (<see cref="Simulation.Lights"/>, once
+    /// that exists) unless another map is set here. Null means everything is fully lit.
+    /// </summary>
+    public LightMap? Light
+    {
+        get => _light ?? Sim.LightsIfAny;
+        set => _light = value;
+    }
     /// <summary>How sound travels for hearing.</summary>
     public SoundSettings SoundSettings { get; set; } = SoundSettings.Default;
 
@@ -176,7 +185,8 @@ public sealed partial class NpcDirector
         Int3 ca = a.Cell, cb = b.Cell;
         if (ca == cb) return true;
         if (Math.Abs(ca.X - cb.X) > 1 || Math.Abs(ca.Y - cb.Y) > 1 || Math.Abs(ca.Z - cb.Z) > 1) return false;
-        return Nav.CanStep(Sim.World, ca, cb, ignoreFill: true);
+        // A closed door between them counts as something between, though one could walk through it.
+        return Nav.CanStep(Sim.World, ca, cb, ignoreFill: true) && Nav.Unobstructed(Sim.World, ca, cb);
     }
 
     /// <summary>
@@ -209,9 +219,10 @@ public sealed partial class NpcDirector
                 if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell, wade)) continue;
                 if (walkIn)
                 {
-                    if (!Nav.CanStep(world, c, target, ignoreFill: true)) continue;
+                    if (!Nav.CanStep(world, c, target, ignoreFill: true, mover: mover) || !Nav.Unobstructed(world, c, target)) continue;
                 }
-                else if ((dx != 0 && dz != 0) || world.WallBetween(new Int3(c.X, target.Y, c.Z), target)) continue;
+                else if ((dx != 0 && dz != 0) || world.WallBetween(new Int3(c.X, target.Y, c.Z), target)
+                    || world.Entities.FaceBlocksMovement(FaceRef.Between(new Int3(c.X, target.Y, c.Z), target))) continue;
                 if (HeldByOther(c, mover)) continue;
                 double ex = c.X + 0.5 - mover.X, ey = c.Y - mover.Y, ez = c.Z + 0.5 - mover.Z;
                 double d = ex * ex + ey * ey + ez * ez;
@@ -339,7 +350,7 @@ public sealed partial class NpcDirector
         if (_turnEnded) return;
         if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
         if (brain.Control == BrainControl.External) return; // the game gives the orders and ends the turn
-        if (active.Moving || active.ShovelTarget != null) return; // let the order play out
+        if (active.Moving || active.Work != null) return; // let the order play out
 
         // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.
         if (brain.Enabled && _turnThinks < MaxThinksPerTurn)
@@ -352,7 +363,7 @@ public sealed partial class NpcDirector
             _turnThinks++;
             if (!brain.Removed) RefreshAlert(brain);
             if (Gone() || brain.Removed) return;
-            if (active.Moving || active.ShovelTarget != null) return;
+            if (active.Moving || active.Work != null) return;
         }
         _turnEnded = true;
         sim.EndTurn();
