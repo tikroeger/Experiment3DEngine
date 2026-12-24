@@ -177,6 +177,9 @@ public sealed class ThermalSim
     internal int HotUnits = int.MaxValue;
     /// <summary>Called for every cell looked at, if set; lets things freeze and thaw.</summary>
     internal Action<Int3>? Looked;
+    /// <summary>Called at the start of a step if the material table has changed since the last, also with nothing warm anywhere.</summary>
+    internal Action? TableChanged;
+    private int _table;
 
     /// <summary>Largest denominator <see cref="WeatherColumn(int, int, int, long, long)"/> takes, so that the carry it keeps fits its 64 bits.</summary>
     public const long MaxStepsDen = long.MaxValue / 1024;
@@ -306,6 +309,11 @@ public sealed class ThermalSim
 
     public void Step()
     {
+        if (_table != _world.Materials.Version)
+        {
+            _table = _world.Materials.Version;
+            TableChanged?.Invoke();
+        }
         WakeIfDue();
         _tick++;
         if (_sources.Count > 0) ApplySources();
@@ -493,7 +501,9 @@ public sealed class ThermalSim
                 // The heat for it comes out of the cell: no more turns than there is heat for (or one, for the last of it).
                 long each = (long)change.LatentC * World.TemperatureScale;
                 quanta = (int)Math.Min(quanta, 1 + excess / each);
-                _world.TempOf(_cursor.Require(c))[World.LocalIndex(c)] -= (short)Math.Min(excess, quanta * each);
+                // Not below the boiling point, nor below what a cell can hold in a hot climate.
+                ref short own = ref _world.TempOf(_cursor.Require(c))[World.LocalIndex(c)];
+                own = (short)Math.Max(own - Math.Min(excess, quanta * each), -MaxDelta);
                 _front.MarkChanged(c);
             }
             _world.AddGas(c, into, quanta * change.Yield);

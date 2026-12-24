@@ -102,6 +102,8 @@ public sealed partial class FireSim
         world.Changed += OnChanged;
         world.TemperatureChanged += OnTemperatureChanged;
         world.AmbientChanged += QueueHotCells;
+        world.Entities.BlockingChanged += DouseAround; // a door between sand and a fire
+        thermal.TableChanged += FindFuels;
         world.Entities.Added += OnEntityMoved;
         world.Entities.Moved += OnEntityMoved;
         world.Entities.Removed += e =>
@@ -153,7 +155,7 @@ public sealed partial class FireSim
     /// <summary>Number of fires. (Something burning that was just taken away counts until the next step.)</summary>
     public int BurningCount => _flames.Count;
     /// <summary>Fires, hot cells and wet things that the next step will look at; 0 means there is nothing to do.</summary>
-    public int AwakeCount => _flames.Count + _hot.Count + _damp.Count + _doused.Count;
+    public int AwakeCount => _flames.Count + _hot.Count + _damp.Count + _doused.Count + _due.Count;
     /// <summary>Goes up whenever a fire starts, burns on or ends; lets a view know when to look again.</summary>
     public long Version { get; private set; }
 
@@ -171,7 +173,7 @@ public sealed partial class FireSim
     // ---- what can burn ----
 
     private Flammability?[] _fuels = Array.Empty<Flammability?>();
-    private int _knownEntityDefs = -1;
+    private int _knownTable = -1, _knownEntityDefs = -1;
     private bool _anyFuel, _entityFuel;
     /// <summary>The heat from which cells have been noticed up to now.</summary>
     private int _noticedFrom;
@@ -180,7 +182,8 @@ public sealed partial class FireSim
     private void FindFuels()
     {
         int materials = _world.Materials.Count, defs = _world.EntityDefs.Count;
-        if (_fuels.Length == materials && _knownEntityDefs == defs) return;
+        if (_knownTable == _world.Materials.Version && _knownEntityDefs == defs) return;
+        _knownTable = _world.Materials.Version;
         var fuels = new Flammability?[materials];
         int lowest = int.MaxValue;
         for (ushort id = 1; id < materials; id++)
@@ -419,22 +422,17 @@ public sealed partial class FireSim
     {
         if (_flames.ContainsKey(t) || !Resolve(t, out var burn, out ushort mat, out int units, out var entity)) return Try.Never;
         if (IsFireproof(t, entity)) return Try.Never;
-        if (_nesting >= MaxNesting || _flames.Count >= _maxBurning || _damp.ContainsKey(t) || Quenched(t, burn, entity) || !HasAir(t, burn, entity)) return Try.NotNow;
+        if (_nesting >= MaxNesting || _flames.Count >= _maxBurning || _damp.ContainsKey(t) || IsBeingTaken(t) || Quenched(t, burn, entity) || !HasAir(t, burn, entity)) return Try.NotNow;
 
         var flame = new Flame { Mat = mat, Cell = PlaceOf(t, entity) };
         if (_scorched.Remove(t, out var before) && before.Mat == mat) flame.Burnt = before.Burnt;
         _flames[t] = flame;
         FlamesChanged();
-        Raise(Ignited, Info(t, flame, units, flame.Cell));
-        return Try.Lit;
-    }
-
-    private void Raise(Action<FireInfo>? handlers, FireInfo info)
-    {
-        if (handlers == null) return;
+        if (Ignited is not { } ignited) return Try.Lit;
         _nesting++;
-        try { handlers(info); }
+        try { ignited(Info(t, flame, units, flame.Cell)); }
         finally { _nesting--; }
+        return Try.Lit;
     }
 
     /// <summary>Counts on, up to a limit that is never reached in earnest, so that no yield can make a counter overflow.</summary>
@@ -480,86 +478,18 @@ public sealed partial class FireSim
     {
         if (!_flames.Remove(t, out var f)) return;
         _doused.Remove(t);
-        bool there = Resolve(t, out var burn, out ushort mat, out int units, out var entity) && mat == f.Mat;
-        var place = there ? PlaceOf(t, entity) : f.Cell;
-        if (there && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt);
+        bool there = Resolve(t, out _, out ushort mat, out int units, out var entity) && mat == f.Mat;
+        // A thing that somebody has picked up is not there to burn, but it is as charred as before.
+        bool kept = there || t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Removing: false };
+        if (kept && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt);
         bool cooled = there && why is FireEnd.Doused or FireEnd.Command;
         if (cooled) _damp[t] = DampSteps;
-        FlamesChanged();
-        var info = Info(t, f, there ? units : 0, place);
-        int generation = _generation;
-
-        if (cooled)
-        {
-            var air = Rent();
-            AirCells(t, entity, air);
-            foreach (var c in air)
-                if (generation == _generation && _world.GetTemperatureUnits(c) > Units(DousedC)) _world.SetTemperatureUnits(c, Units(DousedC));
-            Return(air);
-        }
-        if (generation != _generation) return;
+        var due = new Due { Info = Info(t, f, there ? units : 0, there ? PlaceOf(t, entity) : f.Cell), Why = why, Cool = cooled, Tell = true };
         // Fill that burnt in part leaves the ash of that part.
-        if (t.Part == FirePart.Fill && f.Mat < _fuels.Length && _fuels[f.Mat] is { } fuel) LeaveAsh(fuel, f.Burnt, place);
-        if (generation != _generation || Extinguished == null) return;
-        _nesting++;
-        try { Extinguished(info, why); }
-        finally { _nesting--; }
-    }
-
-    /// <summary>Nothing is left of the fuel: the thing goes, by the world's own setters, and its ash comes.</summary>
-    private void BurnOut(FireTarget t, Flame f, Flammability burn, Entity? entity)
-    {
-        var place = PlaceOf(t, entity);
-        var info = Info(t, f, 0, place) with { Fuel = 0 };
-        _flames.Remove(t);
-        _doused.Remove(t);
-        _scorched.Remove(t);
+        if (t.Part == FirePart.Fill && f.Mat < _fuels.Length && _fuels[f.Mat] is { } fuel) OweAsh(due, fuel, f.Burnt);
+        _due.Add(due);
         FlamesChanged();
-        int generation = _generation;
-        TakeAway(t, burn, entity);
-        if (generation == _generation) LeaveAsh(burn, f.Burnt, place);
-        if (generation != _generation) return; // a handler loaded another world
-        Raise(BurntOut, info);
-    }
-
-    /// <summary>
-    /// The one place where fire removes something from the world. Blocks and thin walls are
-    /// reported to <see cref="StructureGone"/>, so that what they carried comes down and what
-    /// hung on them falls. They do not leave debris as when broken; the ash is ours.
-    /// </summary>
-    private void TakeAway(FireTarget t, Flammability burn, Entity? entity)
-    {
-        int generation = _generation;
-        ushort becomes = MaterialTable.Air;
-        if (burn.Becomes is { } name && _world.Materials.TryId(name, out ushort id) && _world.Materials[id].Kind == MaterialKind.Solid)
-            becomes = id;
-        if (entity != null) _world.Entities.Remove(entity);
-        else if (t.Part == FirePart.Block) _world.SetSolid(t.Cell, becomes, _world.GetShape(t.Cell));
-        else if (t.IsFace) _world.SetFace(t.Cell, t.Axis, becomes);
-        if (entity == null && t.Part != FirePart.Fill && becomes == MaterialTable.Air && generation == _generation) StructureGone?.Invoke(t.Cell);
-        // Fill is taken away as it burns.
-    }
-
-    /// <summary>Puts down the ash of so many units burnt: in the cell, or in the first above it with room.</summary>
-    private void LeaveAsh(Flammability burn, int burnt, Int3 cell)
-    {
-        if (burn.Ash is not { } name || !_world.Materials.TryId(name, out ushort ash)) return;
-        if (_world.Materials[ash].Kind is not (MaterialKind.Granular or MaterialKind.Liquid)) return;
-        int left = burnt / burn.UnitsPerAsh, generation = _generation;
-        AshMade = Sum(AshMade, left);
-        for (int up = 0; up <= 3 && left > 0; up++)
-        {
-            var c = new Int3(cell.X, cell.Y + up, cell.Z);
-            if (_world.IsFullSolid(c) || (up > 0 && _world.HasFloorIn(c))) break;
-            var (mat, amt) = _world.GetFill(c);
-            if (amt != 0 && mat != ash) continue;
-            int fits = Math.Min(left, 255 - amt);
-            if (fits == 0) continue;
-            left -= fits;
-            _world.SetFill(c, ash, (byte)(amt + fits));
-            if (generation != _generation) return;
-        }
-        AshLost = Sum(AshLost, left);
+        Finish(due, null);
     }
 
     // ---- the step ----
@@ -587,6 +517,9 @@ public sealed partial class FireSim
     {
         int generation = _generation;
         _steps = (_steps + 1) & int.MaxValue;
+
+        if (_due.Count > 0) FinishAll();
+        if (generation != _generation) return;
 
         if (_damp.Count > 0)
             foreach (var t in _damp.Keys.ToArray())
@@ -659,7 +592,7 @@ public sealed partial class FireSim
             else f.Starved++;
             if (f.Choked) return;
 
-            // Fuel first, and with it all that is counted, so that whatever a handler sees adds up.
+            // The books first, and what comes of it as due; only then the world, whose events may run a handler.
             if (f.Age < MaxAge) f.Age++;
             int left = t.Part == FirePart.Fill ? units : units - f.Burnt;
             f.Sub += burn.BurnRate;
@@ -667,19 +600,30 @@ public sealed partial class FireSim
             f.Sub &= 15;
             f.Burnt = Math.Min(f.Burnt + used, MaxBurnt);
             UnitsBurnt = Sum(UnitsBurnt, used);
-            int generation = _generation;
             bool finished = used >= left;
+            int generation = _generation;
+            Due? due = null;
+            if (used > 0 || finished)
+            {
+                due = new Due { Info = Info(t, f, 0, f.Cell) with { Fuel = Math.Max(0, left - used) }, Gas = GasOf(burn, used) };
+                if (finished)
+                {
+                    due.Take = t.Part != FirePart.Fill;
+                    due.Tell = true;
+                    OweAsh(due, burn, f.Burnt);
+                    _flames.Remove(t);
+                    _doused.Remove(t);
+                    _scorched.Remove(t);
+                }
+                _due.Add(due);
+                if (finished) FlamesChanged();
+            }
             if (used > 0 && t.Part == FirePart.Fill) _world.SetFill(t.Cell, f.Mat, (byte)(units - used));
-            if (used > 0 && generation == _generation) GiveOff(burn, used, air);
             if (generation == _generation) Heat(burn, air);
+            if (generation == _generation && due != null) Finish(due, air);
 
             // Any of that may have run a handler that put this fire out or took the thing away.
-            if (!_flames.TryGetValue(t, out var still) || still != f) return;
-            if (finished)
-            {
-                if (t.Part == FirePart.Fill || (Resolve(t, out _, out ushort now, out _, out _) && now == f.Mat)) BurnOut(t, f, burn, entity);
-                return;
-            }
+            if (finished || !_flames.TryGetValue(t, out var still) || still != f) return;
             if (f.Age % LookInterval == 0) LightNeighbours(t, f, entity, air);
         }
         finally { Return(air); }
@@ -693,27 +637,6 @@ public sealed partial class FireSim
             if (generation != _generation) return;
             int now = _world.GetTemperatureUnits(c);
             if (now < flame) _world.SetTemperatureUnits(c, Math.Min(flame, now + step));
-        }
-    }
-
-    /// <summary>Smoke goes into the cells of air at the fire, the one highest up first, as far as there is room.</summary>
-    private void GiveOff(Flammability burn, int used, List<Int3> air)
-    {
-        int generation = _generation;
-        foreach (var gas in burn.Gives)
-        {
-            if (gas.PerUnit <= 0 || !_world.Materials.TryId(gas.Gas, out ushort id) || _world.Materials[id].Kind != MaterialKind.Gas) continue;
-            long made = (long)used * gas.PerUnit;
-            GasMade = Sum(GasMade, made);
-            int left = (int)Math.Min(made, int.MaxValue);
-            long lost = made - left;
-            foreach (var c in air)
-            {
-                if (left == 0) break;
-                left -= _world.AddGas(c, id, left);
-                if (generation != _generation) return;
-            }
-            GasLost = Sum(GasLost, lost + left);
         }
     }
 
@@ -803,12 +726,14 @@ public sealed partial class FireSim
         ReturnTargets(found);
     }
 
-    private void QueueHotCells()
+    private void QueueHotCells() => FindHotCells(_hot);
+
+    private void FindHotCells(HashSet<long> into)
     {
         if (!_anyFuel || !_world.AnyTemperature) return;
         float hot = _thermal.HotUnits / (float)World.TemperatureScale;
         foreach (var (cell, celsius) in _world.TemperatureCells())
-            if (celsius >= hot) _hot.Add(CellKey.Pack(cell));
+            if (celsius >= hot && InRange(cell)) into.Add(CellKey.Pack(cell));
     }
 
     // ---- what the world tells ----
@@ -820,7 +745,7 @@ public sealed partial class FireSim
 
     private void OnChanged(Int3 p)
     {
-        if (_fuels.Length != _world.Materials.Count) FindFuels(); // may be the first thing of a new material
+        if (_knownTable != _world.Materials.Version) FindFuels(); // may be the first thing of a new material
         if (!_anyFuel && _flames.Count == 0) return;
         if (_scorched.Count > 0) ForgetScorched(p);
         // Something may have been put where it is hot. The cell itself and its neighbours: a block shows its surface to those.
@@ -830,10 +755,22 @@ public sealed partial class FireSim
             for (int k = 0; k < 6; k++) OnTemperatureChanged(Neighbour(p, k));
         }
         if (_flames.Count == 0) return;
-        var (mat, amt) = _world.GetFill(p);
-        if (amt < DouseOnTop || !_world.Materials[mat].Quenches) return;
+        DouseAround(p);
+    }
+
+    /// <summary>
+    /// Something in or around a cell has changed: water, snow or sand may have come to a fire,
+    /// or what kept them from it may have gone.
+    /// </summary>
+    private void DouseAround(Int3 p)
+    {
+        if (_flames.Count == 0 || !InRange(p)) return;
         var found = RentTargets();
         Exposed(p, found, neighbours: true);
+        // The faces of a cell also part its neighbours from what is in it.
+        found.Add(FireTarget.Block(p));
+        for (int k = 0; k < 6; k++) found.Add(FireTarget.Block(Neighbour(p, k)));
+        found.Add(FireTarget.Fill(p + Int3.Down));
         foreach (var t in found)
             if (_flames.ContainsKey(t) && Resolve(t, out var burn, out _, out _, out var entity) && Quenched(t, burn, entity)) _doused.Add(t);
         ReturnTargets(found);

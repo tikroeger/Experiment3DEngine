@@ -74,9 +74,11 @@ public sealed partial class IceSim
         _ambientRate = ambientRate;
         _agents = agents;
         FindLiquids();
-        _lookedWith = _knownMaterials;
+        _lookedWith = _knownTable;
         world.Changed += OnChanged;
         world.TemperatureChanged += Wake;
+        world.Entities.BlockingChanged += OnBlockingChanged;
+        thermal.TableChanged += FindLiquids;
         world.Reloaded += OnReloaded;
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
@@ -93,7 +95,7 @@ public sealed partial class IceSim
     public event Action<Int3, int>? Broke;
 
     /// <summary>Cells the next step will look at; 0 means that nothing is freezing or thawing.</summary>
-    public int AwakeCount => _active.Count + _cracks.Count;
+    public int AwakeCount => _active.Count + _cracks.Count + _broken.Count;
     /// <summary>Goes up whenever ice changes; lets a view know when to look again.</summary>
     public long Version { get; private set; }
     /// <summary>Units of liquid that have frozen so far.</summary>
@@ -141,7 +143,9 @@ public sealed partial class IceSim
 
     // ---- which materials freeze ----
 
-    private int _knownMaterials, _lookedWith;
+    private int _knownTable = -1, _lookedWith;
+    /// <summary>Per material: how it freezes, or null.</summary>
+    private Freezing?[] _rules = Array.Empty<Freezing?>();
     /// <summary>Per material: the ice it freezes into, or 0.</summary>
     private ushort[] _iceOf = Array.Empty<ushort>();
     /// <summary>Per material: the liquid it thaws into, or 0.</summary>
@@ -158,8 +162,9 @@ public sealed partial class IceSim
     private void FindLiquids()
     {
         var materials = _world.Materials;
-        if (_knownMaterials == materials.Count) return;
-        _knownMaterials = materials.Count;
+        if (_knownTable == materials.Version) return;
+        _knownTable = materials.Version;
+        _rules = new Freezing?[materials.Count];
         bool any = false;
         _iceOf = new ushort[materials.Count];
         _liquidOf = new ushort[materials.Count];
@@ -170,6 +175,7 @@ public sealed partial class IceSim
             if (!materials.TryId(freeze.Into, out ushort ice) || materials[ice] is not { Kind: MaterialKind.Granular, Rigid: true }) continue;
             if (_liquidOf[ice] != 0) continue; // two liquids with one ice: it could not thaw back into both
             _iceOf[id] = ice;
+            _rules[id] = freeze;
             _liquidOf[ice] = id;
             any = true;
         }
@@ -179,10 +185,28 @@ public sealed partial class IceSim
         if (first) Needed?.Invoke();
     }
 
-    private Freezing Rule(ushort liquid) => _world.Materials[liquid].Freeze!;
+    /// <summary>What no longer freezes by the table has no ice: lids are liquid again, sheets are gone.</summary>
+    private void ForgetOldLiquids()
+    {
+        foreach (var (key, lid) in _lids.ToArray())
+            if (IceOf(lid.Liquid) == 0) SetLid(key, lid.Liquid, 0);
+        foreach (var (key, sheet) in _sheets.ToArray())
+        {
+            if (IceOf(sheet.Liquid) != 0) continue;
+            UnitsDestroyed += sheet.Units;
+            SetSheet(key, sheet.Liquid, 0);
+        }
+        if (_any) return;
+        _active.Clear();
+        _cracks.Clear();
+    }
+
+    private Freezing Rule(ushort liquid) => _rules[liquid]!;
 
     // ---- waking ----
 
+    /// <summary>How far below a new roof cells are looked at.</summary>
+    private const int MaxRoof = 1024;
     private const int CellLimit = 1 << 20;
     private static bool InRange(Int3 c) =>
         c.X is > -CellLimit and < CellLimit && c.Y is > -CellLimit and < CellLimit && c.Z is > -CellLimit and < CellLimit;
@@ -213,7 +237,7 @@ public sealed partial class IceSim
 
     private void OnChanged(Int3 p)
     {
-        if (_knownMaterials != _world.Materials.Count) FindLiquids(); // may be the first of a new material
+        if (_knownTable != _world.Materials.Version) FindLiquids(); // may be the first of a new material
         if (!_any || !InRange(p)) return;
         long key = CellKey.Pack(p);
         // What is kept here must fit the world at every moment, whoever changed it.
@@ -231,7 +255,33 @@ public sealed partial class IceSim
         Wake(p);
         Wake(p + Int3.Up);
         Wake(p + Int3.Down);
+        // Where the weather does nothing, what lay idle under the sky freezes or thaws once it has a roof.
+        if (_world.CoverAt(p) != ColumnCover.None && _ambientRate().Num == 0) WakeBelow(p);
+        if (_sheets.Count > 0) WakeBeside(p);
+    }
+
+    private void WakeBelow(Int3 roof)
+    {
+        for (var c = _world.CoverAt(roof) == ColumnCover.Block ? roof + Int3.Down : roof; c.Y >= Math.Max(MaterialSim.KillY, roof.Y - MaxRoof); c += Int3.Down)
+        {
+            var cover = _world.CoverAt(c);
+            if (cover == ColumnCover.Block) return;
+            Wake(c);
+            if (cover == ColumnCover.Floor && c != roof) return;
+        }
+    }
+
+    /// <summary>A door or hatch has opened or shut: the water of a sheet may get out now.</summary>
+    private void OnBlockingChanged(Int3 p)
+    {
         if (_sheets.Count == 0) return;
+        Wake(p);
+        Wake(p + Int3.Down);
+        WakeBeside(p);
+    }
+
+    private void WakeBeside(Int3 p)
+    {
         // A sheet shut in under sand waits for room beside it.
         Wake(new Int3(p.X + 1, p.Y, p.Z));
         Wake(new Int3(p.X - 1, p.Y, p.Z));
@@ -287,15 +337,21 @@ public sealed partial class IceSim
     internal void Step()
     {
         FindLiquids();
-        if (!_any) return;
-        if (_lookedWith != _knownMaterials)
+        int generation = _generation;
+        foreach (var (key, units) in _broken.ToArray())
+        {
+            Tell(key, units);
+            if (generation != _generation) return;
+        }
+        if (_lookedWith != _knownTable)
         {
             // New to the table since the last step, and may be lying about in the cold already.
-            _lookedWith = _knownMaterials;
+            _lookedWith = _knownTable;
             _seen = null;
+            ForgetOldLiquids();
         }
+        if (!_any) return;
         LookAtWeather();
-        int generation = _generation;
         if (_active.Count > 0)
         {
             _tick++;
@@ -317,7 +373,9 @@ public sealed partial class IceSim
 
     /// <summary>
     /// How far beyond a freezing point a cell is, as a fraction: below 0 it freezes. Under the
-    /// open sky the ambient part counts at the weather's rate; heat from a fire counts in full.
+    /// open sky what the weather does counts at its rate, and what a fire or a cooler does counts
+    /// in full. A little heat in the cold leaves less for the weather to do; it thaws nothing
+    /// before the cell itself is above the point.
     /// </summary>
     private long Excess(Int3 c, int point, out long den)
     {
@@ -327,7 +385,9 @@ public sealed partial class IceSim
         if (!_world.IsExposedToSky(c)) return (long)ambient - point + delta;
         var rate = _ambientRate();
         den = rate.Den;
-        return ((long)ambient - point) * rate.Num + (long)delta * den;
+        long weather = (long)ambient - point, both = weather + delta;
+        if (weather == 0 || delta == 0 || Math.Sign(weather) == Math.Sign(delta)) return weather * rate.Num + delta * den;
+        return Math.Sign(both) == Math.Sign(weather) ? both * rate.Num : both * den;
     }
 
     /// <summary>Whole units for this step; the fraction becomes one more on some steps, by a hash of cell and step, so that the average is right.</summary>
@@ -486,7 +546,9 @@ public sealed partial class IceSim
                 3 => new Int3(c.X - 1, c.Y, c.Z),
                 _ => new Int3(c.X, c.Y, c.Z - 1),
             };
-            if (k == 0 ? _world.IsFullSolid(to) || _world.HasFloorIn(to) : k > 0 && (_world.IsFullSolid(to) || _world.WallBetween(c, to))) continue;
+            if (k >= 0 && _world.IsFullSolid(to)) continue;
+            if (k == 0 && (_world.HasFloorIn(to) || _world.Blockers != null && _world.Entities.FaceBlocksMovement(to, Axis.Y))) continue;
+            if (k > 0 && _materials.Walled(c, to)) continue;
             var (toMat, toAmt) = _world.GetFill(to);
             if (toAmt != 0 && toMat != sheet.Liquid) continue;
             int fits = Math.Min(less, 255 - toAmt);
@@ -561,15 +623,25 @@ public sealed partial class IceSim
         long key = CellKey.Pack(cell);
         ushort liquid = LiquidOf(mat);
         int units;
-        if (amt > 0 && liquid != 0 && !OnGround(cell)) units = amt;
+        if (amt > 0 && liquid != 0 && !_world.OnFirmGround(cell)) units = amt;
         else if (_lids.TryGetValue(key, out var lid)) (liquid, units) = (lid.Liquid, lid.Units);
         else return 0;
         int generation = _generation;
+        // Written down before the world tells of it: a save or a throw in between must not lose it.
+        _broken.Add((key, units));
         Thaw(key, cell, liquid, mat, amt, 0, units);
-        if (generation != _generation || Broke is not { } broke) return units;
-        _nesting++;
-        try { broke(cell, units); }
-        finally { _nesting--; }
+        if (generation == _generation) Tell(key, units);
         return units;
+    }
+
+    /// <summary>Ice that has given way and of which <see cref="Broke"/> has not told yet.</summary>
+    private readonly List<(long Key, int Units)> _broken = new();
+
+    private void Tell(long key, int units)
+    {
+        if (!_broken.Remove((key, units)) || Broke is not { } broke) return;
+        _nesting++;
+        try { broke(CellKey.Unpack(key), units); }
+        finally { _nesting--; }
     }
 }

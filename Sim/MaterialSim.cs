@@ -446,7 +446,7 @@ public sealed class MaterialSim
 
     /// <summary>A direction to start with that varies by cell and tick, so piles do not lean one way.</summary>
     /// <summary>A thin wall between two neighbouring cells, or a shut door or a window in the opening: fill does not pass.</summary>
-    private bool Walled(Int3 a, Int3 b) =>
+    internal bool Walled(Int3 a, Int3 b) =>
         _world.WallBetween(a, b) || (_world.Blockers != null && _world.Entities.FaceBlocksMovement(FaceRef.Between(a, b)));
 
     private int Rotation(Int3 c) => (int)((_tick + c.X * 3L + c.Z * 5L) & 3);

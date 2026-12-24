@@ -4,11 +4,12 @@ namespace Sim;
 // nothing that freezes gets none.
 //
 //   long tick; bool seen, and if so int ambient, bool acts; long frozen, thawed, destroyed
-//   int count, names of the liquids used below
+//   int count, names of the liquids that freeze
 //   int count, lids:   long cell, int liquid (index), byte units
 //   int count, sheets: the same
 //   int count, active cells: long
 //   int count, cracks: long cell, int steps held
+//   int count, broken ice still to be told of: long cell, byte units
 //
 // Cells are packed and in strictly ascending order. Preparing checks all of this. Whether a
 // lid fits the liquid in its cell can only be seen once the cells of the file are in place:
@@ -25,20 +26,24 @@ public sealed partial class IceSim
         _sheets.Clear();
         _active.Clear();
         _cracks.Clear();
+        _broken.Clear();
         _tick = 0;
         _seen = null;
         UnitsFrozen = UnitsThawed = UnitsDestroyed = 0;
         BooksChanged();
         FindLiquids();
+        _lookedWith = _knownTable;
     }
 
     private void SaveState(BinaryWriter w)
     {
         // Without a look at the weather yet nothing has happened, and the first step takes it from there.
-        if (!_any || (_seen == null && AwakeCount == 0 && _lids.Count == 0 && _sheets.Count == 0 && (UnitsFrozen | UnitsThawed | UnitsDestroyed) == 0)) return;
+        // After a change of the table everything is to be looked at again, as after no look at all.
+        var seenNow = _lookedWith == _world.Materials.Version ? _seen : null;
+        if (!_any && AwakeCount == 0 || (seenNow == null && AwakeCount == 0 && _lids.Count == 0 && _sheets.Count == 0 && (UnitsFrozen | UnitsThawed | UnitsDestroyed) == 0)) return;
         w.Write(_tick);
-        w.Write(_seen != null);
-        if (_seen is { } seen)
+        w.Write(seenNow != null);
+        if (seenNow is { } seen)
         {
             w.Write(seen.Ambient);
             w.Write(seen.Acts);
@@ -47,7 +52,9 @@ public sealed partial class IceSim
         w.Write(UnitsThawed);
         w.Write(UnitsDestroyed);
 
-        var liquids = _lids.Values.Concat(_sheets.Values).Select(l => l.Liquid).Distinct().Order().ToList();
+        // All that freeze, so that a table with more of them is noticed; and those that did until now.
+        var liquids = Enumerable.Range(0, _iceOf.Length).Where(id => _iceOf[id] != 0).Select(id => (ushort)id)
+            .Concat(_lids.Values.Select(l => l.Liquid)).Concat(_sheets.Values.Select(l => l.Liquid)).Distinct().Order().ToList();
         w.Write(liquids.Count);
         foreach (ushort id in liquids) w.Write(_world.Materials[id].Name);
         Write(_lids);
@@ -58,6 +65,12 @@ public sealed partial class IceSim
         {
             w.Write(key);
             w.Write(held);
+        }
+        w.Write(_broken.Count);
+        foreach (var (key, units) in _broken)
+        {
+            w.Write(key);
+            w.Write((byte)units);
         }
 
         void Write(Dictionary<long, (ushort Liquid, byte Units)> cells)
@@ -97,6 +110,16 @@ public sealed partial class IceSim
             Require(Valid(key) && (cracks.Count == 0 || key > cracks[^1].Item1) && held is > 0 and < CrackSteps);
             cracks.Add((key, held));
         }
+        var broken = new List<(long, int)>();
+        for (int n = Count(9); n > 0; n--)
+        {
+            long key = r.ReadInt64();
+            int units = r.ReadByte();
+            Require(Valid(key) && units > 0);
+            broken.Add((key, units));
+        }
+        for (ushort id = 1; id < _iceOf.Length; id++)
+            if (_iceOf[id] != 0 && !names.Contains(_world.Materials[id].Name)) seen = null; // did not freeze when this was saved
 
         return () =>
         {
@@ -116,6 +139,7 @@ public sealed partial class IceSim
             if (!_any) return; // nothing here freezes
             foreach (long key in active) _active.Add(key);
             foreach (var (key, held) in cracks) _cracks[key] = held;
+            _broken.AddRange(broken);
         };
 
         List<(long Key, ushort Liquid, byte Units)> Read(int most)

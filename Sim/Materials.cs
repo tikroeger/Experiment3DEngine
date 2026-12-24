@@ -218,6 +218,8 @@ public sealed class MaterialTable
     }
 
     public int Count => _defs.Count;
+    /// <summary>Goes up with every change to the table.</summary>
+    internal int Version { get; private set; }
     /// <summary>Is there a liquid in the table that freezes? If not, nothing asks about ice.</summary>
     public bool CanFreeze { get; private set; }
     /// <summary>Is any material slippery?</summary>
@@ -252,6 +254,7 @@ public sealed class MaterialTable
 
     private void Summarise()
     {
+        Version++;
         CanFreeze = _defs.Exists(static d => d.Freeze != null);
         AnySlippery = _defs.Exists(static d => d.Slippery > 0);
     }

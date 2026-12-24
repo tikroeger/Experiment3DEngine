@@ -76,10 +76,23 @@ public sealed partial class World
         thickness = own;
         if (own < amount) return true;
         // Ice through and through: what is under it counts too.
-        var under = cell + Int3.Down;
-        if (HasFloorIn(cell) || IsFullSolid(under)) thickness = int.MaxValue;
-        else thickness += IceIn(under, out _, out _, out _);
+        if (OnFirmGround(cell)) thickness = int.MaxValue;
+        else thickness += IceIn(cell + Int3.Down, out _, out _, out _);
         return true;
+    }
+
+    /// <summary>Does what is in a cell lie on the ground: a floor, a full block, or sand and snow that reach down to one?</summary>
+    internal bool OnFirmGround(Int3 c)
+    {
+        for (int depth = 0; depth < 256; depth++)
+        {
+            if (HasFloorIn(c)) return true;
+            c += Int3.Down;
+            if (IsFullSolid(c)) return true;
+            var (mat, amt) = GetFill(c);
+            if (amt == 0 || Materials[mat] is not { Kind: MaterialKind.Granular, Rigid: false }) return false;
+        }
+        return false;
     }
 
     /// <summary>Units of ice in a cell that belong to its fill: all of a fill of ice, or the lid on a liquid.</summary>
