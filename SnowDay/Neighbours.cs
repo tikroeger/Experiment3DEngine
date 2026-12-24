@@ -6,8 +6,9 @@ namespace SnowDay;
 /// <summary>Somebody who lives in the street and can be seen there.</summary>
 /// <param name="Name">The same as the <see cref="JobSite.Client"/> of the job this neighbour offers.</param>
 /// <param name="Home">Where the day starts and where the neighbour waits.</param>
+/// <param name="Shelter">Where the neighbour sits out bad weather, away from the open door.</param>
 /// <param name="Stroll">Where the neighbour likes to go once the way is free.</param>
-public sealed record Neighbour(string Name, Int3 Home, IReadOnlyList<Waypoint> Stroll);
+public sealed record Neighbour(string Name, Int3 Home, Int3 Shelter, IReadOnlyList<Waypoint> Stroll);
 
 /// <summary>
 /// Shovels a set of cells clear, nearest first, one scoop at a time. Knows nothing about whose
@@ -44,6 +45,19 @@ public sealed class ClearCells : Behaviour
         }
         return best;
     }
+}
+
+/// <summary>Goes to a place and stays there for as long as there is a reason to.</summary>
+public sealed class TakeShelter : Behaviour
+{
+    public TakeShelter() { Priority = 15; }
+
+    public required Int3 Place { get; init; }
+    public required Func<bool> Needed { get; init; }
+
+    public override double Score(NpcBrain brain) => Needed() ? Priority : 0;
+
+    public override void Update(NpcBrain brain, double dt) => brain.MoveTo(Place);
 }
 
 /// <summary>Stops and turns to somebody who comes near, once a day, and then has something to say.</summary>
