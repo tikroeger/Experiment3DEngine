@@ -240,7 +240,7 @@ internal sealed class RandomPlay
             string name = names[_random.Next(names.Length)];
             return w.Materials.TryId(name, out ushort id) ? id : (ushort)0;
         }
-        switch (_random.Next(w.Materials.CanFreeze ? 21 : 18))
+        switch (_random.Next(w.Materials.CanFreeze ? 23 : 18))
         {
             case 0: case 1: case 2: _sim.Fire.Ignite(c); break;
             case 3: _sim.Fire.Extinguish(c); break;
@@ -274,6 +274,8 @@ internal sealed class RandomPlay
             case 20:
                 if (_sim.Agents.Count > 0) _sim.Teleport(_sim.Agents[_random.Next(_sim.Agents.Count)], c);
                 break;
+            case 21: _sim.Ice.Freeze(c, _random.Next(1, 300)); break;
+            case 22: _sim.Ice.Thaw(c, _random.Next(1, 300)); break;
             case 17: w.SetGas(c, Mat("smoke", "steam"), (byte)_random.Next(256)); break;
         }
     }

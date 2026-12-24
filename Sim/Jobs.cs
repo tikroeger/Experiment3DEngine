@@ -3,7 +3,7 @@ namespace Sim;
 /// <summary>
 /// Why an order was refused, a job failed or a verb did nothing. The foundation's own reasons
 /// are listed here; a game makes its own with a name of its choosing (<c>new Reason("alarm")</c>).
-/// Reasons are equal if their names are, whatever their <see cref="Text"/>. The default value is
+/// Reasons are equal if their names are, whatever their <see cref="Text"/> and whether they are <see cref="Hidden"/>. The default value is
 /// <see cref="None"/>: nothing is wrong.
 /// </summary>
 public readonly record struct Reason(string? Name)
@@ -66,6 +66,11 @@ public readonly record struct Reason(string? Name)
     public string? Text { get; private init; }
     /// <summary>The same reason in the game's own words: <c>Reason.TooHeavy.Saying("too heavy for her")</c>. Saying something about nothing makes it a refusal.</summary>
     public Reason Saying(string text) => (IsNone ? Refused : this) with { Text = text };
+
+    /// <summary>Not to be shown to the player either: <see cref="Simulation.ActionsOn"/> leaves out what is refused for it. Not saved.</summary>
+    public bool Hidden { get; private init; }
+    /// <summary>The same reason, for something this agent is not even to be offered: <c>new Reason("no medic").Hiding()</c>. Like <see cref="Saying"/> it makes a refusal of <see cref="None"/>.</summary>
+    public Reason Hiding() => (IsNone ? Refused : this) with { Hidden = true };
 
     public bool Equals(Reason other) => IsNone ? other.IsNone : Name == other.Name;
     public override int GetHashCode() => IsNone ? 0 : Name!.GetHashCode();

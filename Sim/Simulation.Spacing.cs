@@ -66,10 +66,13 @@ public sealed partial class Simulation
         return true;
     }
 
-    /// <summary>An agent that is waiting stands in a cell and has no step to finish: it is on its way no longer.</summary>
-    private static void EndWait(Agent agent)
+    /// <summary>
+    /// An agent that is waiting, or before a door that is still shut, stands in a cell and has no
+    /// step to finish: it is on its way no longer. (In turns it cannot stay in a cell somebody else holds, and goes on through the door.)
+    /// </summary>
+    private void EndWait(Agent agent)
     {
-        if (!agent.Waiting) return;
+        if (!agent.Waiting && !(agent.AtDoor && !(InTurns(agent) && IsOccupied(agent.Cell, agent)))) return;
         agent.Held = 0;
         agent.Walk(null);
         agent.Goal = agent.Cell;

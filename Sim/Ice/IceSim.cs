@@ -14,6 +14,11 @@ public enum IceForm : byte
 /// <param name="Material">The material it is of.</param>
 public readonly record struct IceCell(Int3 Cell, IceForm Form, int Units, ushort Material);
 
+/// <summary>Ice that is too thin for who stands on it, as <see cref="IceSim.Cracks"/> lists it.</summary>
+/// <param name="Steps">How long it has held, 1 to <see cref="IceSim.CrackSteps"/> - 1; at <see cref="IceSim.CrackSteps"/> it breaks.</param>
+/// <param name="On">Who stands on it; of several, the first in <see cref="Simulation.Agents"/>.</param>
+public readonly record struct IceCrack(Int3 Cell, int Steps, Agent On);
+
 /// <summary>
 /// Freezing and thawing. A cell holds one fill, so ice exists in three forms, between which
 /// units pass one for one; nothing is ever made or lost:
@@ -44,6 +49,8 @@ public sealed partial class IceSim
     public const int CrackSteps = 10;
     /// <summary>Events of ice that may be raised inside one another; deeper down, <see cref="Break"/> returns 0.</summary>
     public const int MaxNesting = 16;
+    /// <summary>So many changes back <see cref="ChangedSince"/> can tell.</summary>
+    public const int MaxChanges = 4096;
 
     private readonly World _world;
     private readonly MaterialSim _materials;
@@ -96,7 +103,7 @@ public sealed partial class IceSim
 
     /// <summary>Cells the next step will look at; 0 means that nothing is freezing or thawing.</summary>
     public int AwakeCount => _active.Count + _cracks.Count + _due.Count;
-    /// <summary>Goes up whenever ice changes; lets a view know when to look again.</summary>
+    /// <summary>Goes up whenever a lid or a sheet changes; lets a view know when to look again, and with <see cref="ChangedSince"/> where.</summary>
     public long Version { get; private set; }
     /// <summary>Units of liquid that have frozen so far.</summary>
     public long UnitsFrozen { get; private set; }
@@ -128,6 +135,37 @@ public sealed partial class IceSim
             var list = new List<IceCell>(_lids.Count + _sheets.Count);
             foreach (var (key, lid) in _lids.OrderBy(p => p.Key)) list.Add(new(CellKey.Unpack(key), IceForm.Lid, lid.Units, IceOf(lid.Liquid)));
             foreach (var (key, sheet) in _sheets.OrderBy(p => p.Key)) list.Add(new(CellKey.Unpack(key), IceForm.Sheet, sheet.Units, IceOf(sheet.Liquid)));
+            return list;
+        }
+    }
+
+    /// <summary>
+    /// Adds to a collection the cells whose lid or sheet has changed since the <see cref="Version"/> a view
+    /// has last seen; a cell can come several times, so a set suits best. <see cref="LidIn"/> and
+    /// <see cref="SheetIn(Int3)"/> say what is there now. False, with nothing added, if it is not known: after a load, for a
+    /// version that never was (-1 for a view that has seen nothing), and after more than <see cref="MaxChanges"/>
+    /// changes. Then everything counts as changed, see <see cref="Cells"/>. Cells that are ice through and
+    /// through are fill, and told of by <see cref="World.Changed"/>.
+    /// </summary>
+    public bool ChangedSince(long version, ICollection<Int3> cells)
+    {
+        if (version < _knownSince || version > Version || Version - version > MaxChanges) return false;
+        for (long v = version + 1; v <= Version; v++) cells.Add(CellKey.Unpack(_changes![v % MaxChanges]));
+        return true;
+    }
+
+    /// <summary>
+    /// The ice that is cracking now, in a fixed order (by height, then Z, then X), so that a view finds after a load
+    /// what <see cref="Cracking"/> told before it. Ice that everybody has just left is not listed. A new list on every call, unless it is empty.
+    /// </summary>
+    public IReadOnlyList<IceCrack> Cracks
+    {
+        get
+        {
+            if (_cracks.Count == 0) return Array.Empty<IceCrack>();
+            var list = new List<IceCrack>(_cracks.Count);
+            foreach (var (key, held) in _cracks)
+                if (OnCrack(key, -1) is { } agent) list.Add(new(CellKey.Unpack(key), held, agent));
             return list;
         }
     }
@@ -320,21 +358,36 @@ public sealed partial class IceSim
     {
         if (units <= 0) _lids.Remove(key);
         else _lids[key] = (liquid, (byte)units);
-        BooksChanged();
+        BooksChanged(key);
     }
 
     private void SetSheet(long key, ushort liquid, int units)
     {
         if (units <= 0) _sheets.Remove(key);
         else _sheets[key] = (liquid, (byte)units);
-        BooksChanged();
+        BooksChanged(key);
     }
 
-    private void BooksChanged()
+    /// <summary>The cell of each of the last changes, that of version v at v % <see cref="MaxChanges"/>. Only for views, so not saved.</summary>
+    private long[]? _changes;
+    /// <summary>The first version whose later changes are known: that of the last load.</summary>
+    private long _knownSince;
+
+    private void BooksChanged(long key)
     {
         Version++;
-        _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
+        (_changes ??= new long[MaxChanges])[Version % MaxChanges] = key;
+        ShowBooks();
     }
+
+    /// <summary>A load has replaced everything.</summary>
+    private void AllBooksChanged()
+    {
+        _knownSince = ++Version;
+        ShowBooks();
+    }
+
+    private void ShowBooks() => _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
 
     // ---- the step ----
 
@@ -425,7 +478,7 @@ public sealed partial class IceSim
         ushort ice = IceOf(liquid);
         int frozen = mat == ice ? amt : _lids.TryGetValue(key, out var lid) ? lid.Units : 0;
         long excess = Excess(c, Point(liquid), out long den);
-        var above = _world.HasFloorIn(c + Int3.Up) ? (Mat: (ushort)0, Amt: (byte)0) : _world.GetFill(c + Int3.Up);
+        var above = LyingOn(c);
 
         if (excess <= 0 && mat == liquid && frozen >= amt)
         {
@@ -438,14 +491,7 @@ public sealed partial class IceSim
             if (mat == ice) return Settle(c, liquid, ice, amt);
             // From the top down: only where no liquid lies on it.
             if (above.Amt > 0 && above.Mat == liquid) return false;
-            int more2 = Math.Min(Units(excess, den, Rule(liquid).Rate, c), amt - frozen);
-            UnitsFrozen += more2;
-            if (frozen + more2 < amt)
-            {
-                if (more2 > 0) SetLid(key, liquid, frozen + more2);
-                return true;
-            }
-            FreezeThrough(key, c, liquid, ice, amt);
+            FreezeOn(key, c, liquid, amt, frozen, Math.Min(Units(excess, den, Rule(liquid).Rate, c), amt - frozen));
             return true;
         }
 
@@ -456,6 +502,77 @@ public sealed partial class IceSim
         if (less == 0) return true;
         Thaw(key, c, liquid, mat, amt, frozen - less, less);
         return frozen > less;
+    }
+
+    /// <summary>The fill that lies directly on that of a cell, with no floor between them.</summary>
+    private (ushort Mat, byte Amt) LyingOn(Int3 c) => _world.HasFloorIn(c + Int3.Up) ? default : _world.GetFill(c + Int3.Up);
+
+    /// <summary>So many more units of a cell of liquid freeze.</summary>
+    private void FreezeOn(long key, Int3 c, ushort liquid, byte amt, int frozen, int units)
+    {
+        UnitsFrozen += units;
+        if (frozen + units >= amt) FreezeThrough(key, c, liquid, IceOf(liquid), amt);
+        else if (units > 0) SetLid(key, liquid, frozen + units);
+    }
+
+    /// <summary>
+    /// Freezes so many units of the liquid in a cell at once, whatever the temperature, for spells, tools and
+    /// tests. It does what frost does, from the top down and unit for unit: the lid grows, and when all of the cell is frozen
+    /// it is a cell of ice, or a sheet if it was a film on the ground. Returns how many units
+    /// froze: at most what is still liquid in this cell (what is too much does not go on to the next), and 0 where
+    /// there is no liquid that freezes or more of it lies on top. It makes no ice out of nothing; for that set the fill.
+    ///
+    /// It takes effect at once in turn mode as well, and does not last: from the next step of the world on, ice thaws where it
+    /// is warm. As with frost a lid changes nothing but <see cref="Version"/>, and what becomes ice or a sheet raises <see cref="World.Changed"/>.
+    /// </summary>
+    public int Freeze(Int3 cell, int units)
+    {
+        if (units <= 0 || !InRange(cell)) return 0;
+        FindLiquids();
+        var (mat, amt) = _world.GetFill(cell);
+        if (amt == 0 || IceOf(mat) == 0 || LyingOn(cell) is { Amt: > 0 } above && above.Mat == mat) return 0;
+        int frozen = LidIn(cell);
+        units = Math.Min(units, amt - frozen);
+        if (units == 0) return 0;
+        _world.BeginChange();
+        try
+        {
+            FreezeOn(CellKey.Pack(cell), cell, mat, amt, frozen, units);
+            Wake(cell);
+        }
+        finally { _world.EndChange(); }
+        return units;
+    }
+
+    /// <summary>
+    /// The opposite of <see cref="Freeze"/>: thaws so many units of the ice in a cell at once, the lid or the cell of ice first
+    /// and then the sheet on its ground. Returns how many units that were; fewer than asked for if there is no more ice, or if the
+    /// water of a sheet finds no room. Nothing gives way as in <see cref="Break"/>, so <see cref="Broke"/> is not raised.
+    /// </summary>
+    public int Thaw(Int3 cell, int units)
+    {
+        if (units <= 0 || !InRange(cell)) return 0;
+        FindLiquids();
+        long key = CellKey.Pack(cell);
+        int done = 0;
+        _world.BeginChange();
+        try
+        {
+            var (mat, amt) = _world.GetFill(cell);
+            ushort liquid = LiquidOf(mat);
+            int frozen = liquid != 0 ? amt : 0;
+            if (_lids.TryGetValue(key, out var lid)) (liquid, frozen) = (lid.Liquid, lid.Units);
+            if (frozen > 0)
+            {
+                done = Math.Min(units, frozen);
+                Thaw(key, cell, liquid, mat, amt, frozen - done, done);
+            }
+            while (done < units && _sheets.TryGetValue(key, out var sheet) && ThawSheet(key, cell, sheet, Math.Min(units - done, sheet.Units)) is > 0 and var more)
+                done += more;
+            Wake(cell);
+        }
+        finally { _world.EndChange(); }
+        return done;
     }
 
     private void Thaw(long key, Int3 c, ushort liquid, ushort mat, byte amt, int left, int units)
@@ -539,8 +656,17 @@ public sealed partial class IceSim
         int less = Math.Min(Units(excess, den, Rule(sheet.Liquid).Rate, c), sheet.Units);
         more = true;
         if (less == 0) return true;
+        int thawed = ThawSheet(key, c, sheet, less);
+        more = thawed > 0 && thawed < sheet.Units; // shut in: until something around it changes
+        return thawed > 0;
+    }
 
-        // The water stays in the cell, or gets out from under what lies on the ice.
+    /// <summary>
+    /// So many units of a sheet thaw, as far as the water finds room: it stays in the cell, or gets out from under
+    /// what lies on the ice. Returns how many went to the first place with room; 0 if it is shut in.
+    /// </summary>
+    private int ThawSheet(long key, Int3 c, (ushort Liquid, byte Units) sheet, int less)
+    {
         for (int k = -1; k < 5; k++)
         {
             var to = k switch
@@ -562,11 +688,9 @@ public sealed partial class IceSim
             UnitsThawed += fits;
             SetSheet(key, sheet.Liquid, sheet.Units - fits);
             SetFill(to, sheet.Liquid, (byte)(toAmt + fits));
-            more = sheet.Units > fits;
-            return true;
+            return fits;
         }
-        more = false; // shut in: until something around it changes
-        return false;
+        return 0;
     }
 
     // ---- weight ----

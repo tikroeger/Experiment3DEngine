@@ -705,6 +705,11 @@ public sealed partial class EntityStore : IWorldBlockers
         int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
         int loads = _world.LoadCount;
         using var acting = _world.As(agent);
+        // The game's terms and handlers may take the agent away or send it elsewhere: then it opens nothing more.
+        // (Told once more to go this way, it goes: asking again would only bring the same order again.)
+        var (path, next, cell, atDoor) = (agent.Path, agent.Next, agent.Cell, agent.AtDoor);
+        bool There() => _world.LoadCount == loads && agent.Present
+            && ((agent.Path == path && agent.Next == next && agent.Cell == cell) || agent.SetsOut(from, to));
         for (int y = yLow; y <= yHigh; y++)
         {
             var face = FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
@@ -715,13 +720,18 @@ public sealed partial class EntityStore : IWorldBlockers
                 if (!e.Def.PassableWhenOpen) return false;
                 if (e.IsLocked)
                 {
-                    if (!CanUnlock(agent, e) || PassagePoints(agent, e, VerbNames.Unlock) == null) return false;
+                    if (!CanUnlock(agent, e) || PassagePoints(agent, e, VerbNames.Unlock) == null || !There()) return false;
+                    if (!e.Alive) continue;
                     e.Set(StateKeys.Locked, false);
-                    if (_world.LoadCount != loads) return false;
+                    if (!There()) return false;
+                    if (!e.Alive) continue;
                 }
-                if (PassagePoints(agent, e, VerbNames.Open) == null) return false;
+                if (PassagePoints(agent, e, VerbNames.Open) == null || !There()) return false;
+                if (!e.Alive) continue;
+                agent.AtDoor = false; // whoever hears of it finds the agent on its way
                 e.Set(StateKeys.Open, true);
-                if (_world.LoadCount != loads) return false; // a handler loaded a file: these are not its doors
+                agent.AtDoor = atDoor;
+                if (!There()) return false; // (after a load these are not its doors either)
             }
         }
         return true;
