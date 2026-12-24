@@ -110,6 +110,12 @@ public sealed partial class Scenario : INames
         public int Root;
         /// <summary>0 for an event not begun. From a save made while it was being handled: 1 listeners to EventRaised have heard it, 2 its part's listeners too, 3 the triggers were under way.</summary>
         public byte Resume;
+        /// <summary>
+        /// For listeners of the game only (<see cref="EventRaised"/> and the event of its part): no
+        /// rule, objective or stage follows it. Such an event exists only because somebody listens,
+        /// and whoever only listens must not change what happens.
+        /// </summary>
+        public bool Quiet;
         public string? ResumeTrigger;
         public int ResumePriority, ResumeAction;
         /// <summary>For an action of a rule that was changing several entities: the ids of those still to do.</summary>
@@ -135,21 +141,46 @@ public sealed partial class Scenario : INames
     /// Asked by the clock before it lets time pass: is this a wait inside what a wait set off,
     /// with nothing left to spend? Then no time passes at all; that is counted, once.
     /// </summary>
-    internal bool NoTimeLeft(long passed, long asked)
+    internal bool NoTimeLeft(long passed, long asked, bool free)
     {
-        if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return false;
-        int depth = _rootDepth[_now.Root] + 1, origin = _rootOrigin[_now.Root];
-        if (depth <= 1 || (depth <= MaxTimeDepth && _rootTime[origin] > 0 && _rootMoments[origin] > 0)) return false;
+        if (free || !(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return false;
+        int depth = Depth(_now.Root) + 1, origin = _rootOrigin[_now.Root];
+        // (A wait about the outside event itself, after the first: it meets no limit of events, only that of moments.)
+        if (depth <= 1 ? _rootMoments[origin] > 0 : depth <= MaxTimeDepth && _rootTime[origin] > 0 && _rootMoments[origin] > 0) return false;
         TimeOverflow(passed, asked);
         return true;
     }
 
-    /// <summary>The clock passes one moment: inside what passed time set off, that counts against the cause.</summary>
-    internal void MomentPassed()
+    /// <summary>The clock passes one moment: unless the wait is free, that counts against the cause.</summary>
+    internal void MomentPassed(bool free, int fired)
     {
-        if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return;
-        if (_rootDepth[_now.Root] > 0) _rootMoments[_rootOrigin[_now.Root]]--;
+        if (free || !(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return;
+        // (Once for the moment, and once for each timer in it beyond the first: a hundred timers at once cost a hundred.)
+        int origin = _rootOrigin[_now.Root];
+        _rootMoments[origin] = Math.Max(0, _rootMoments[origin] - Math.Max(1, fired));
     }
+
+    /// <summary>
+    /// Asked by the clock when a wait begins: is it free of every limit? Time passed outside the
+    /// rules is, and the first wait made about an outside event itself. The waits about that
+    /// event after the first (a rule that waits and raises its own event again, and so on) count
+    /// their moments like the waits inside waits.
+    /// </summary>
+    internal bool BeginWait()
+    {
+        if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return true;
+        int root = _now.Root;
+        if (Depth(root) > 0 || (_rootDepth[root] & HasWaited) != 0) return false;
+        _rootDepth[root] |= HasWaited;
+        return true;
+    }
+
+    /// <summary>Is this a jump made about an outside event itself (or outside the rules)? Those are not limited.</summary>
+    internal bool JumpIsFree => !(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count || Depth(_now.Root) == 0;
+
+    // With the depth of an allowance: a first wait about that outside event has been made.
+    internal const byte HasWaited = 0x80;
+    private int Depth(int root) => _rootDepth[root] & 0x7f;
 
     // A rule waits in one of its actions (or conditions); whoever listens to Triggers.Fired is the game.
     private bool ARuleActs => _phase == 3 && _cursor != null && _cursorAction != ActionAfter;
@@ -224,13 +255,15 @@ public sealed partial class Scenario : INames
     /// consequences together. What goes beyond is dropped. Events from outside the rules
     /// are not limited.
     /// </summary>
-    public int MaxEventsPerStep { get; set; } = 1000;
+    public int MaxEventsPerStep { get => _maxEvents; set => _maxEvents = Math.Max(0, value); }
+    private int _maxEvents = 1000, _maxMoments = 100_000;
 
     /// <summary>
     /// How many moments (points in time at which something may come due) all the waits inside
-    /// waits about one outside event may pass together. Not saved: set it like the rules.
+    /// waits about one outside event may pass together, and the waits about that event itself
+    /// after the first. Not saved: set it like the rules. (Less than nothing counts as nothing, for both limits.)
     /// </summary>
-    public int MaxMomentsPerStep { get; set; } = 100_000;
+    public int MaxMomentsPerStep { get => _maxMoments; set => _maxMoments = Math.Max(0, value); }
     /// <summary>Events dropped because rules ran over <see cref="MaxEventsPerStep"/>: a sign of rules that set each other off without end.</summary>
     public long Overflows { get; internal set; }
     /// <summary>Who ran over the limit the last time, and with what; null if it never happened. Not saved.</summary>
@@ -454,9 +487,20 @@ public sealed partial class Scenario : INames
         finally { _holding--; }
     }
 
+    // The next event posted is for listeners only (see Waiting.Quiet); taken at once by Post.
+    private bool _quietNext;
+    // What the stages follow when they are next looked at: the allowance of the last event handled
+    // since then that was not for listeners only. NothingHandled if no event was handled at all
+    // (they are looked at with every step); OnlyQuiet if all were for listeners only: then they
+    // are not looked at, as they would not be without the listener.
+    private int _settleRoot = NothingHandled;
+    internal const int NothingHandled = -1, OnlyQuiet = -2;
+
     internal void Post(in ScenarioEvent e, object? subject = null)
     {
         int root;
+        bool quiet = _quietNext;
+        _quietNext = false;
         bool caused = (_handling || _settling) && _now.Root >= 0 && _now.Root < _roots.Count;
         if (caused && _outside > 0)
         {
@@ -464,7 +508,7 @@ public sealed partial class Scenario : INames
             // own allowance. But time set off by what time set off, and so on, has to end.
             // The first such wait fires everything on its way. What those events set off by letting
             // time pass again all draws on one allowance, that of the outside event it began with.
-            int depth = _rootDepth[_now.Root] + 1, origin = _rootOrigin[_now.Root];
+            int depth = Depth(_now.Root) + 1, origin = _rootOrigin[_now.Root];
             if (depth > MaxTimeDepth)
             {
                 // (Not reached through the clock, which asks before it lets time pass.)
@@ -477,12 +521,17 @@ public sealed partial class Scenario : INames
             // Never dropped here: the clock stops between two moments, so whatever has fired is also told.
             bool byRule = ARuleActs, heard = Triggers.AnyoneListensFor(e);
             if (depth > 1 && (!byRule || heard) && _rootTime[origin] > 0) _rootTime[origin]--;
-            // A beat that nobody would be told of — no rule for it, no listener of the game, and objectives
-            // do not follow timers — has happened and is counted, but needs no place in the queue.
-            if (!heard && e.Kind == ScenarioEventKind.Timer && EventRaised == null && !Timers.Heard)
+            // A beat that no rule hears (and objectives do not follow timers) has happened and is counted.
+            // It is for listeners of the game only: with none it needs no place in the queue, and with
+            // one it is told and nothing else, so that who listens never changes what happens.
+            if (!heard && e.Kind == ScenarioEventKind.Timer)
             {
-                Version++;
-                return;
+                if (EventRaised == null && !Timers.Heard)
+                {
+                    Version++;
+                    return;
+                }
+                quiet = true;
             }
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
@@ -490,6 +539,11 @@ public sealed partial class Scenario : INames
             _rootOrigin.Add(origin);
             _rootTime.Add(0);
             _rootMoments.Add(0);
+        }
+        else if (caused && quiet)
+        {
+            // For listeners only: it sets nothing off and costs its cause nothing.
+            root = _now.Root;
         }
         else if (caused)
         {
@@ -536,7 +590,7 @@ public sealed partial class Scenario : INames
             _rootTime.Add(MaxEventsPerStep);
             _rootMoments.Add(MaxMomentsPerStep);
         }
-        _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root });
+        _queue.Enqueue(new Waiting { Event = e, Subject = subject, Root = root, Quiet = quiet });
         // (While a file is put in place nothing runs: what the game sets then waits for the next thing that happens.)
         if (_busy || _loadPending || _loading) return;
         End(Begin());
@@ -553,12 +607,23 @@ public sealed partial class Scenario : INames
                 while (_queue.Count > 0)
                 {
                     _now = _queue.Dequeue();
+                    if (!_now.Quiet) _settleRoot = _now.Root;
+                    else if (_settleRoot == NothingHandled) _settleRoot = OnlyQuiet;
                     Handle(epoch);
                     // A load inside a listener: what was loaded waits for the next step, as after any load.
                     if (epoch != Epoch) return;
                 }
                 _handling = false;
                 Current = NoEvent;
+                // Only what was told to listeners alone: nothing has happened that the stages could follow.
+                if (_settleRoot == OnlyQuiet)
+                {
+                    _settleRoot = NothingHandled;
+                    break;
+                }
+                // What the stages set off follows from the last event that was more than that.
+                _now = new Waiting { Event = NoEvent, Root = _settleRoot };
+                _settleRoot = NothingHandled;
                 _settling = true;
                 try { more = Objectives.Settle(epoch); }
                 catch (Exception x)
@@ -609,12 +674,12 @@ public sealed partial class Scenario : INames
         {
             _phase = 2;
             // (An objective that follows a probe asks its cell test, which is the game's.)
-            try { Objectives.OnEvent(e); }
+            try { if (!_now.Quiet) Objectives.OnEvent(e); }
             catch (Exception x) { Caught(x); }
             if (epoch != Epoch) return;
         }
         _phase = 3;
-        Triggers.Dispatch(_now, epoch);
+        if (!_now.Quiet) Triggers.Dispatch(_now, epoch);
         if (epoch == Epoch) _handling = false;
     }
 

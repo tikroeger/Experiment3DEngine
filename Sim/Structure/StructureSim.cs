@@ -292,23 +292,28 @@ public sealed partial class StructureSim
     private void BreakPiece(Piece piece, ushort mat, CellShape shape, BreakCause cause, DamageKind kind)
     {
         var def = _world.Materials[mat];
-        _damage.Remove(piece);
-        _unstable.Remove(piece);
-        Clear(piece);
-
-        int yield = DebrisOf(def, piece, shape), placed = 0;
+        int yield = 0, placed = 0, resets = _resets;
         ushort debris = MaterialTable.Air;
-        if (yield > 0 && _world.Materials.TryId(def.Debris!.Into, out debris) && _world.Materials[debris].Kind != MaterialKind.Solid)
-            placed = PlaceDebris(piece, debris, yield);
-        else
+        _world.InOneGo(() => // so that nobody saves the hole without its debris and what it leaves unsupported
         {
-            yield = 0; // a rule naming no usable material yields nothing
-            debris = MaterialTable.Air;
-        }
-        DebrisPlaced += placed;
-        DebrisLost += yield - placed;
-        BrokenCount++;
-        Touched(piece);
+            _damage.Remove(piece);
+            _unstable.Remove(piece);
+            Clear(piece);
+
+            yield = DebrisOf(def, piece, shape);
+            if (yield > 0 && _world.Materials.TryId(def.Debris!.Into, out debris) && _world.Materials[debris].Kind != MaterialKind.Solid)
+                placed = PlaceDebris(piece, debris, yield);
+            else
+            {
+                yield = 0; // a rule naming no usable material yields nothing
+                debris = MaterialTable.Air;
+            }
+            DebrisPlaced += placed;
+            DebrisLost += yield - placed;
+            BrokenCount++;
+            Touched(piece);
+        });
+        if (_resets != resets) return; // a handler loaded a file
         SettleEntitiesAfter(piece);
         Broken?.Invoke(new BrokenEvent(piece, mat, shape, cause, kind, debris, placed, yield - placed));
     }

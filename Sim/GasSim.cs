@@ -48,10 +48,10 @@ public sealed class GasSim
         _materials = materials;
         _front = new ActiveFront(world, gas: true);
         _cursor = new ChunkCursor(world);
-        world.Changed += OnWorldChanged;
+        world.ChangedNow += OnWorldChanged;
         // A door or window opened, shut, put in or taken out: the same as a wall changing there.
         world.Entities.BlockingChanged += OnWorldChanged;
-        world.GasChanged += Wake;
+        world.GasChangedNow += Wake;
         world.Reloaded += OnReloaded;
         world.AmbientChanged += OnAmbientChanged;
         _wakeDue = true; // a world built or loaded before this existed; saved state, if any, then replaces the guess
@@ -263,6 +263,13 @@ public sealed class GasSim
     }
 
     public void Step()
+    {
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+    }
+
+    private void StepAll()
     {
         WakeIfDue();
         _tick++;

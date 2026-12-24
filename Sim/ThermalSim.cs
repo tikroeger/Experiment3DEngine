@@ -37,10 +37,10 @@ public sealed class ThermalSim
         _world = world;
         _front = new ActiveFront(world, gas: false);
         _cursor = new ChunkCursor(world);
-        world.Changed += OnWorldChanged;
+        world.ChangedNow += OnWorldChanged;
         // A door or window opened, shut, put in or taken out: the same as a wall changing there.
         world.Entities.BlockingChanged += OnWorldChanged;
-        world.TemperatureChanged += Wake;
+        world.TemperatureChangedNow += Wake;
         world.Reloaded += OnReloaded;
         _wakeDue = true; // a world built or loaded before this existed; saved state, if any, then replaces the guess
         world.AttachState("thermal", 2, SaveState, PrepareState);
@@ -247,7 +247,9 @@ public sealed class ThermalSim
                 bool passes = def.Kind == MaterialKind.Liquid && def.Evaporate == null && def.Melt == null;
                 if (!passes)
                 {
-                    Convert(c, stepsNum, stepsDen, openSky: true);
+                    _world.BeginChange();
+                    try { Convert(c, stepsNum, stepsDen, openSky: true); }
+                    finally { _world.EndChange(); }
                     return true;
                 }
             }
@@ -308,6 +310,13 @@ public sealed class ThermalSim
     private int Delta(Int3 p) => _cursor.Find(p)?.Temp is { } temp ? temp[World.LocalIndex(p)] : 0;
 
     public void Step()
+    {
+        _world.BeginChange();
+        try { StepAll(); }
+        finally { _world.EndChange(); }
+    }
+
+    private void StepAll()
     {
         if (_table != _world.Materials.Version)
         {
@@ -389,7 +398,7 @@ public sealed class ThermalSim
         if (chunk.FillAmt[i] != 0)
         {
             var def = _world.Materials[chunk.FillMat[i]];
-            if ((def.Melt != null || def.Boil != null) && ApplyPhaseChange(c)) _front.MarkChanged(c);
+            if ((def.Melt != null || def.Boil != null) && Convert(c, 1, 1, openSky: false)) _front.MarkChanged(c);
         }
         Looked?.Invoke(c);
     }
@@ -437,7 +446,12 @@ public sealed class ThermalSim
     /// snow everywhere when the ambient temperature is above freezing.
     /// Returns true while the fill is beyond a phase point, i.e. while there is more to do.
     /// </summary>
-    public bool ApplyPhaseChange(Int3 c) => Convert(c, 1, 1, openSky: false);
+    public bool ApplyPhaseChange(Int3 c)
+    {
+        _world.BeginChange();
+        try { return Convert(c, 1, 1, openSky: false); }
+        finally { _world.EndChange(); }
+    }
 
     private bool Convert(Int3 c, long stepsNum, long stepsDen, bool openSky)
     {

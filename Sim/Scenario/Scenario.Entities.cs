@@ -40,16 +40,22 @@ public sealed partial class Scenario
             PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, taken ? 0 : 1, taken ? 1 : 0));
         Sim.Interacted += (agent, e, verb) =>
         {
-            if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
+            if (!EntityEventsWanted) return;
+            _quietNext = EntityEventsForListenersOnly;
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
         };
     }
 
     // Also when a condition reads entities: stages and objectives are looked at again when something has happened.
     private bool EntityEventsWanted => !_loading && (EventRaised != null || _entityConditions || Triggers.ListensFor(ScenarioEventKind.Entity));
 
+    // No rule and no condition follows entities: their events are made for whoever listens, and for nothing else.
+    private bool EntityEventsForListenersOnly => !_entityConditions && !Triggers.ListensFor(ScenarioEventKind.Entity);
+
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
         if (!EntityEventsWanted) return;
+        _quietNext = EntityEventsForListenersOnly;
         PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
     }
 

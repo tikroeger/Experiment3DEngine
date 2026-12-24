@@ -777,6 +777,15 @@ public class NeighbourTests
         Assert.Equal(energy, game.Energy, 3); // it is not Dad who gets tired
     }
 
+    /// <summary>A week's snow lies deep, and slides into the cell being dug: she must not dig there for ever.</summary>
+    [Fact]
+    public void SheAlsoGetsThroughDeepSnow()
+    {
+        var game = OnDay(8);
+        WaitUntil(game, 9 * 60);
+        Assert.Equal(game.Level.Jobs[1].Place.Length, Cleared(game));
+    }
+
     [Fact]
     public void WithAnOfferSheWaitsButNotForever()
     {
