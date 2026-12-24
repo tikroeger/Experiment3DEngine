@@ -137,6 +137,8 @@ public sealed partial class World
     internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
         LoadCount++;
+        _held.Clear(); // about cells that are gone
+        _heldSet.Clear();
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
             if (!prepared.ContainsKey(key)) _unclaimedState[key] = (version, bytes);
@@ -158,13 +160,76 @@ public sealed partial class World
 
     private sealed class LoadedMeanwhileException : Exception { }
 
+    private enum CellEvent : byte { Changed, Temperature, Gas }
+
+    private int _holding;
+    private bool _raisingHeld;
+    private readonly Queue<(CellEvent Event, Int3 Cell)> _held = new();
+    private readonly HashSet<(CellEvent Event, Int3 Cell)> _heldSet = new();
+
+    /// <summary>
+    /// Makes several changes that belong together, such as taking snow from one cell and putting
+    /// it into another. Cell events are held back until all of it is done, and then raised in
+    /// order, each cell once: a handler that saves, throws or loads finds a whole world. Inside
+    /// another call, or a step of the world, they wait for the end of the outermost one. If
+    /// <paramref name="changes"/> throws, the events about what it did change are still raised.
+    /// Changes must not be made from <see cref="ChangedNow"/>.
+    /// </summary>
+    internal void InOneGo(Action changes)
+    {
+        _holding++;
+        try { changes(); }
+        finally
+        {
+            _holding--;
+            if (_holding == 0) RaiseHeld();
+        }
+    }
+
+    /// <summary>One at a time: if a handler throws, the rest are raised with the next ones; if it loads a file, they are void.</summary>
+    private void RaiseHeld()
+    {
+        if (_raisingHeld) return; // a handler made changes of its own: their events join the queue being worked off
+        _raisingHeld = true;
+        try
+        {
+            while (_held.TryDequeue(out var next))
+            {
+                _heldSet.Remove(next);
+                Raise(next.Event, next.Cell);
+            }
+        }
+        finally { _raisingHeld = false; }
+    }
+
+    /// <summary>Tells the engine about a changed cell, and the game too unless events are being held back. False if a handler loaded a file.</summary>
+    private bool Tell(CellEvent what, Int3 p)
+    {
+        (what switch
+        {
+            CellEvent.Changed => ChangedNow,
+            CellEvent.Temperature => TemperatureChangedNow,
+            _ => GasChangedNow,
+        })?.Invoke(p);
+        if (_holding == 0) return Raise(what, p);
+        if (Handlers(what) != null && _heldSet.Add((what, p))) _held.Enqueue((what, p));
+        return true;
+    }
+
+    private Action<Int3>? Handlers(CellEvent what) => what switch
+    {
+        CellEvent.Changed => Changed,
+        CellEvent.Temperature => TemperatureChanged,
+        _ => GasChanged,
+    };
+
     /// <summary>
     /// Raises an event about a cell. If a handler loads a file, those after it are not called:
     /// the cell they would hear about is not there any more. False in that case.
     /// </summary>
-    private bool Tell(Action<Int3>? handlers, Int3 p)
+    private bool Raise(CellEvent what, Int3 p)
     {
-        if (handlers == null) return true;
+        if (Handlers(what) is not { } handlers) return true;
         int loads = LoadCount;
         _telling++;
         try
@@ -181,19 +246,23 @@ public sealed partial class World
     }
 
     /// <summary>
-    /// Runs a step of the world that ends at once when a handler of a cell event loads a file.
-    /// Heat, gas, fill and networks change cells in the middle of their work, often several that
-    /// belong together, and none of it may go on in the loaded world: so the setter that
-    /// raised the event does not return to them. Handlers themselves are never cut short. False if a file was loaded.
+    /// Runs a step of the world that ends at once when a file is loaded in it. Cell events wait
+    /// for its end (<see cref="InOneGo"/>), but a game's own functions, such as those of a
+    /// <see cref="Networks.WorldNetworkEnvironment"/>, are called in the middle of the work, and
+    /// none of that may go on in the loaded world. False if a file was loaded, in the step or by a
+    /// handler of the events after it.
     /// </summary>
     internal bool RunUntilLoaded(Action step)
     {
         var before = (_telling, _stepLoads);
         int loads = LoadCount;
         (_telling, _stepLoads) = (0, loads);
-        try { step(); }
-        catch (LoadedMeanwhileException) { }
-        finally { (_telling, _stepLoads) = before; }
+        InOneGo(() =>
+        {
+            try { step(); }
+            catch (LoadedMeanwhileException) { }
+            finally { (_telling, _stepLoads) = before; }
+        });
         return LoadCount == loads;
     }
 
