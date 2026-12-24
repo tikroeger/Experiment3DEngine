@@ -143,6 +143,9 @@ public sealed partial class World
         _loadingState = prepared;
     }
 
+    /// <summary>From the moment a load empties the world until all of the file is in place: no other file may be loaded meanwhile.</summary>
+    internal bool BeingLoaded { get; set; }
+
     /// <summary>
     /// Goes up with every file put in place. Any handler of any event may load one: code that
     /// raised the event compares this and, if it has changed, stops, because what it was
