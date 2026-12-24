@@ -657,7 +657,7 @@ public sealed partial class FireView : Node3D
             lamp = new Lamp
             {
                 HaloPaint = paint,
-                Light = new OmniLight3D { OmniAttenuation = 1.1f, ShadowBias = 0.06f, ShadowNormalBias = 1.5f, ShadowBlur = 2, OmniShadowMode = OmniLight3D.ShadowMode.DualParaboloid },
+                Light = new OmniLight3D { OmniAttenuation = 1.1f, ShadowBias = 0.06f, ShadowNormalBias = 1.5f, ShadowBlur = 2, OmniShadowMode = OmniLight3D.ShadowMode.Cube },
                 Halo = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 2 }, MaterialOverride = paint, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off },
             };
             AddChild(lamp.Light);

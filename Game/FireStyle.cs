@@ -52,10 +52,10 @@ public sealed record FireStyle
     /// <summary>Lights that would be closer to each other than this become one.</summary>
     public float LightSpacing { get; init; } = 4;
     /// <summary>
-    /// How many of the lights, the strongest first, cast shadows, and so do not shine through walls. Each costs up to two
+    /// How many of the lights, the strongest first, cast shadows, and so do not shine through walls. Each costs up to six
     /// more passes over what stands around it.
     /// </summary>
-    public int ShadowLights { get; init; } = 2;
+    public int ShadowLights { get; init; } = 4;
     /// <summary>A soft glow in the air around each light, 0 to 1.</summary>
     public float Halo { get; init; } = 0.20f;
     public float HaloRadius { get; init; } = 2.6f;

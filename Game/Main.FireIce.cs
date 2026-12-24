@@ -93,13 +93,13 @@ public partial class Main
     /// `--fireice` lets wood burn and water freeze, as do all of the following. `--weather=celsius`, `--ignite=x,y,z` holds a flame
     /// into a cell, `--douse=x,y,z` or `--douse=all` puts out, `--chill=celsius,x,y,z[,x2,y2,z2]` sets the temperature of the air,
     /// `--breakice=x,y,z`, `--steps=n` runs the world n steps (ten a second) ahead at once. `--fill=material,amount,x,y,z[,x2,y2,z2]`
-    /// and `--wall=material,x|y|z,x,y,z[,x2,y2,z2]` build with any material, thin floors with y. All of them also work with `--at=frame,argument`.
+    /// and `--wall=material,x|y|z,x,y,z[,x2,y2,z2]` build with any material, thin floors with y. `--tap=key` presses one of the keys for fire and ice. All of them also work with `--at=frame,argument`.
     /// </summary>
     private bool ApplyFireIceArgument(string arg, string value)
     {
         string name = arg.Split('=')[0];
-        if (name is not ("--fireice" or "--weather" or "--ignite" or "--douse" or "--chill" or "--breakice" or "--steps" or "--fill" or "--wall")) return false;
-        SetFireIce(true);
+        if (name is not ("--fireice" or "--weather" or "--ignite" or "--douse" or "--chill" or "--breakice" or "--steps" or "--fill" or "--wall" or "--tap")) return false;
+        if (name != "--tap") SetFireIce(true);
         var parts = value.Split(',');
         switch (name)
         {
@@ -122,6 +122,13 @@ public partial class Main
                 for (int i = int.Parse(value) * Simulation.MaterialInterval; i > 0; i--) _sim.Step();
                 GD.Print($"{arg}: {_sim.Fire.BurningCount} fires ({_sim.Fire.Fires.Count(f => f.Choked)} without air), {_sim.Ice.Cells.Count} cells of lid or sheet");
                 break;
+            case "--tap":
+            {
+                var key = Enum.Parse<Key>(value);
+                bool used = FireIceKey(new InputEventKey { Keycode = key }, key is >= Key.Key1 and <= Key.Key9 ? (int)(key - Key.Key0) : 0);
+                GD.Print($"{arg}: {used}, tool {(_fireIceTool ? _fireIceKind : "off")}, {_sim.Fire.BurningCount} burning, weather {_world.AmbientTemperature}, brush {_world.Materials[_material].Name} {_status}");
+                break;
+            }
             case "--fill":
                 foreach (var c in Box(2)) _world.SetFill(c, _world.Materials.Id(parts[0]), byte.Parse(parts[1]));
                 break;
@@ -152,8 +159,8 @@ public partial class Main
             if (key.Keycode is not (Key.I or Key.K)) return false;
             if (_hover is not { } hit) return true;
             SetFireIce(true);
-            int count = key.Keycode == Key.I ? _sim.Fire.Ignite(hit.OpenCell) : _sim.Fire.Extinguish(hit.OpenCell);
-            _status = count > 0 ? "" : key.Keycode == Key.I ? "Nothing there catches fire" : "Nothing burns there";
+            if (key.Keycode == Key.I) Light(hit);
+            else Douse(hit);
             return true;
         }
         if (key.Keycode == Key.I)
@@ -182,14 +189,14 @@ public partial class Main
     /// <summary>Left click with the tool for fire and ice. Returns false if another tool is in use.</summary>
     private bool PlaceFireIce() => UseFireIce(at =>
     {
-        if (_fireIceKind == FireIceTool.Fire) _status = _sim.Fire.Ignite(at.OpenCell) > 0 ? "" : "Nothing there catches fire";
+        if (_fireIceKind == FireIceTool.Fire) Light(at);
         else Cool(at, FrostC);
     });
 
     /// <summary>Right click with it.</summary>
     private bool RemoveFireIce() => UseFireIce(at =>
     {
-        if (_fireIceKind == FireIceTool.Fire) _status = _sim.Fire.Extinguish(at.OpenCell) > 0 ? "" : "Nothing burns there";
+        if (_fireIceKind == FireIceTool.Fire) Douse(at);
         else if (at.IsFace || _sim.Ice.Break(at.Cell) == 0) Cool(at, -FrostC);
     });
 
@@ -199,6 +206,13 @@ public partial class Main
         if (_hover is { } hit && !_view.IsHidden(hit.OpenCell)) use(hit);
         return true;
     }
+
+    // The thing pointed at comes first: the ray for cells goes past it to the ground behind.
+    private void Light(RayHit at) =>
+        _status = _pointed is { Alive: true } e && _sim.Fire.Ignite(e) || _sim.Fire.Ignite(at.OpenCell) > 0 ? "" : "Nothing there catches fire";
+
+    private void Douse(RayHit at) =>
+        _status = _pointed is { Alive: true } e && _sim.Fire.Extinguish(e) || _sim.Fire.Extinguish(at.OpenCell) > 0 ? "" : "Nothing burns there";
 
     /// <summary>A breath of frost, or of warm air, over a few cells: a finger's breadth of ice with every click.</summary>
     private void Cool(RayHit hit, int celsius)
