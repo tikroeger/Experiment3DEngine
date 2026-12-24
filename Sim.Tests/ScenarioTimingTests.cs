@@ -10,6 +10,7 @@ namespace Sim.Tests;
 /// happens allocates nothing and costs well under 0.01 ms; a step in which every one of 20
 /// agents changes cell, enters and leaves zones and sets off rules stays under 0.1 ms on average.
 /// </summary>
+[Collection("Timing")]
 public class ScenarioTimingTests(ITestOutputHelper output)
 {
     private const int Zones = 200, Triggers = 1000, Agents = 20;

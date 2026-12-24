@@ -15,7 +15,7 @@ public sealed partial class Scenario
     public const string StateKey = "scenario";
     // 2: zones gone while an event about them waits, and what waits inside waits share.
     // 3: where agents were last seen goes by id. Before, there was one entry for every id from 0 on: agents could not leave.
-    internal const int StateVersion = 3;
+    internal const int StateVersion = 4;
     private const int MaxNameBytes = 4096;
 
     private sealed class Saved
@@ -36,7 +36,8 @@ public sealed partial class Scenario
         public readonly List<Waiting> Queue = new();
         public readonly List<int> Roots = new();
         public readonly List<byte> RootDepth = new();
-        public readonly List<int> RootOrigin = new(), RootTime = new();
+        public readonly List<int> RootOrigin = new(), RootTime = new(), RootMoments = new();
+        public int SettleRoot = NothingHandled;
     }
 
     private Saved? _pending;
@@ -135,7 +136,12 @@ public sealed partial class Scenario
         foreach (byte depth in _rootDepth) w.Write(depth);
         foreach (int origin in _rootOrigin) w.Write(origin);
         foreach (int time in _rootTime) w.Write(time);
+        foreach (int moments in _rootMoments) w.Write(moments);
+        w.Write(_settleRoot);
     }
+
+    // With how far an event's handling has got: it is for listeners only.
+    private const byte QuietBit = 0x80;
 
     private static void Write(BinaryWriter w, in Waiting q)
     {
@@ -143,7 +149,7 @@ public sealed partial class Scenario
         w.Write((byte)e.Kind); w.Write(e.Name ?? ""); w.Write(e.Agent); w.Write(e.Value); w.Write(e.Old);
         w.Write(e.Text != null);
         if (e.Text != null) w.Write(e.Text);
-        w.Write(q.Root); w.Write(q.Resume);
+        w.Write(q.Root); w.Write((byte)(q.Resume | (q.Quiet ? QuietBit : 0)));
         w.Write(q.ResumeTrigger != null);
         if (q.ResumeTrigger != null) { w.Write(q.ResumeTrigger); w.Write(q.ResumePriority); w.Write(q.ResumeSequence); w.Write(q.ResumeAction);
             w.Write(q.ResumeIds?.Length ?? -1);
@@ -334,6 +340,7 @@ public sealed partial class Scenario
             long value = r.ReadInt64(), old = r.ReadInt64();
             string? text = ReadBool(r) ? r.ReadString() : null;
             var q = new Waiting { Event = new ScenarioEvent((ScenarioEventKind)kind, name, agent, value, old, text), Root = r.ReadInt32(), Resume = r.ReadByte() };
+            if (version >= 4 && (q.Resume & QuietBit) != 0) { q.Quiet = true; q.Resume &= 0x7f; }
             if (agent < -1 || q.Resume > 3 || (q.Resume > 0 && i > 0)) throw Bad("a waiting event");
             if (ReadBool(r))
             {
@@ -361,6 +368,7 @@ public sealed partial class Scenario
         for (int i = 0; i < n; i++)
         {
             byte depth = r.ReadByte();
+            if (version >= 4 && depth == HasWaited) { s.RootDepth.Add(depth); continue; }
             if (depth > MaxTimeDepth) throw Bad("an allowance");
             s.RootDepth.Add(depth);
         }
@@ -377,6 +385,16 @@ public sealed partial class Scenario
             if (time < 0) throw Bad("an allowance");
             s.RootTime.Add(time);
         }
+        // (Before version 4 moments were not counted.)
+        for (int i = 0; i < n; i++)
+        {
+            int moments = version >= 4 ? r.ReadInt32() : int.MaxValue;
+            if (moments < 0 && s.RootDepth[i] == 0) throw Bad("an allowance");
+            s.RootMoments.Add(moments);
+        }
+        // The event the stages follow when they are next looked at; before version 4 always the last one handled.
+        s.SettleRoot = version >= 4 ? r.ReadInt32() : NothingHandled;
+        if (s.SettleRoot < OnlyQuiet || s.SettleRoot >= n) throw Bad("an allowance");
 
         return s;
     }
@@ -411,7 +429,8 @@ public sealed partial class Scenario
         Objectives.Reset();
         Zones.Reset();
         Probes.Reset();
-        _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear();
+        _roots.Clear(); _rootDepth.Clear(); _rootOrigin.Clear(); _rootTime.Clear(); _rootMoments.Clear();
+        _settleRoot = NothingHandled;
         // Quiet until the file is in place (World.Loaded).
         _loading = true;
     }
@@ -448,6 +467,9 @@ public sealed partial class Scenario
         _rootOrigin.AddRange(s.RootOrigin);
         _rootTime.Clear();
         foreach (int time in s.RootTime) _rootTime.Add(Math.Min(time, MaxEventsPerStep));
+        _rootMoments.Clear();
+        foreach (int moments in s.RootMoments) _rootMoments.Add(Math.Min(moments, MaxMomentsPerStep));
+        _settleRoot = s.SettleRoot;
         // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;

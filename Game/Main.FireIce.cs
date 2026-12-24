@@ -45,7 +45,7 @@ public partial class Main
         _fireView = FireView.Create(_sim, _view);
         AddChild(_fireView);
         _fireView.Shows = _fogView.InView;
-        _fireView.NodeOf = e => _entityView.GetNodeOrNull<Node3D>($"{e.Def.Name}_{e.Id}");
+        _fireView.NodeOf = e => _entityView.NodeOf(e.Id);
         _iceView = IceView.Create(_sim, _view);
         AddChild(_iceView);
         _iceView.Shows = _fogView.InView;

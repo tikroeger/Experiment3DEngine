@@ -31,8 +31,9 @@ public sealed partial class Simulation
     /// Layout of the block. 1: agents could not leave, so an agent's id was its position in the
     /// list and is not written. 2: ids, the next free id, who is taken out, who takes turns and
     /// what the others do meanwhile, what of a turn or round is still to come, how long one has waited for an ally; jobs by name in place of the two kinds there were.
+    /// 3: what a job costs, where that is settled with the order.
     /// </summary>
-    internal const int AgentStateVersion = 2;
+    internal const int AgentStateVersion = 3;
 
     /// <summary>
     /// Raised after agents and turn state were replaced by loading a save, also when the save
@@ -128,7 +129,7 @@ public sealed partial class Simulation
             w.Write(a.CarryCapacity);
 
             w.Write(a.WorkTimer);
-            if (version >= 2) WriteJob(w, a.Work is { Completing: true } ? null : a.Work); // see JobDef.Complete
+            if (version >= 2) WriteJob(w, a.Work is { Completing: true } ? null : a.Work, version); // see JobDef.Complete
             else if (a.Work is { Name: JobNames.Shovel } shovel)
             {
                 w.Write((byte)1);
@@ -145,7 +146,7 @@ public sealed partial class Simulation
         }
     }
 
-    private static void WriteJob(BinaryWriter w, WorkOrder? job)
+    private static void WriteJob(BinaryWriter w, WorkOrder? job, int version)
     {
         w.Write(job != null);
         if (job == null) return;
@@ -163,6 +164,11 @@ public sealed partial class Simulation
         w.Write(job.Short);
         w.Write(job.EffectCell.HasValue);
         if (job.EffectCell is { } effect) Write(w, effect);
+        if (version < 3) return;
+        w.Write(job.Cost.HasValue);
+        if (job.Cost is not { } cost) return;
+        w.Write(cost.Seconds);
+        w.Write(cost.ActionPoints);
     }
 
     /// <summary>A job as read: everything but the entities, which are looked up when it is put in place.</summary>
@@ -176,6 +182,7 @@ public sealed partial class Simulation
         public EntityValue Data;
         public bool Started, Short;
         public Int3? EffectCell;
+        public WorkCost? Cost;
 
         /// <summary>The job itself, or null if an entity it is about is not there: it is dropped whole then, as when the thing is removed in play.</summary>
         public WorkOrder? Restore(EntityStore entities)
@@ -189,7 +196,7 @@ public sealed partial class Simulation
             }
             var with = WithId == 0 ? null : entities.Get(WithId);
             if (WithId != 0 && with == null) return null;
-            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone, Short = Short, EffectCell = EffectCell };
+            return new WorkOrder(Name, target, with, Data) { Started = Started, UnitsDone = UnitsDone, Short = Short, EffectCell = EffectCell, Cost = Cost };
         }
     }
 
@@ -227,6 +234,13 @@ public sealed partial class Simulation
         job.UnitsDone = r.ReadInt32();
         job.Short = ReadFlag(r, "how far a job's way goes");
         if (ReadFlag(r, "where a job takes effect")) job.EffectCell = ReadInt3(r);
+        // Without one, as before version 3, it is settled at the next step of the job.
+        if (version >= 3 && ReadFlag(r, "whether a job's cost is settled"))
+        {
+            var cost = new WorkCost(r.ReadDouble(), r.ReadInt32());
+            if (!cost.Equals(cost.Bounded)) throw Damaged("a job's cost");
+            job.Cost = cost;
+        }
         return job;
     }
 
@@ -413,8 +427,9 @@ public sealed partial class Simulation
             // The agent is on its way to Path[Next], and pays StepCosts[Next] on arriving.
             if (a.Path != null && (a.Next < 0 || a.Next >= a.Path.Count)) throw Damaged("path position out of range");
             if (a.Path != null && a.StepCosts != null && a.StepCosts.Count != a.Path.Count) throw Damaged("path and its costs differ in length");
-            if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing) && float.IsFinite(a.Speed)))
+            if (!(double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z) && double.IsFinite(a.Facing)))
                 throw Damaged("position");
+            if (!(float.IsFinite(a.Speed) && a.Speed >= 0)) throw Damaged("a speed that cannot be");
             // An agent is in its cell or on the step into or out of it, and a route goes from cell to
             // neighbouring cell: nothing the simulation does leaves it otherwise (StepAgent, Teleport).
             if (Math.Abs(a.X - (a.Cell.X + 0.5)) > 1.01 || Math.Abs(a.Z - (a.Cell.Z + 0.5)) > 1.01 || a.Y < a.Cell.Y - 1.01 || a.Y > a.Cell.Y + 1.51)

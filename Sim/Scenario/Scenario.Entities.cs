@@ -8,10 +8,12 @@ namespace Sim.Scenarios;
 //
 // What entities do becomes events of kind Entity, named "<handle>.<what>":
 //   "<handle>.<key>"       a state value changed; Value is the new value as a number
-//                          (true is 1), Text the new value if it is a text
+//                          (true is 1), Text the new value if it is a text; Agent who did it, or
+//                          if a rule did, the agent of the event the rule answers to
 //   "<handle>.placement"   it was put somewhere else; Value is the EntityPlacement, Text its
 //                          name in lower case ("held" for an item taken), Agent who holds it
-//   "<handle>.removed"     it is gone for good
+//                          or, if nobody does, who put it there
+//   "<handle>.removed"     it is gone for good; Agent who did it
 //   "<handle>:<verb>"      an agent did something to it (Simulation.Interacted: a lever used,
 //                          a chest opened by hand); Agent is who did it
 // They are only raised while a trigger or an EventRaised handler could be listening.
@@ -35,27 +37,59 @@ public sealed partial class Scenario
         // Noted when it is done: who set it off, and whose allowance it draws on, is known only
         // then. Entity events are told once the whole change is made, when the rule that made it
         // may have ended. Rules run when it is told.
+        // Which entity a handle means: noted at the moment of the change, not when it is told.
+        entities.Noted += (what, _, key) =>
+        {
+            if (what is World.Event.Added or World.Event.Removed || (what == World.Event.State && key == EntityNameKey)) _entitiesStamp++;
+        };
+        entities.Reset += () => _entitiesStamp++;
         entities.Noted += (what, e, key) =>
         {
             if (what == World.Event.State) OnEntityState(e, key!);
             else if (what == World.Event.Moved) OnEntityMoved(e);
-            else if (what == World.Event.Removed) PostEntity(e, "removed", -1, 1, null);
+            else if (what == World.Event.Removed) PostEntity(e, "removed", Acting ?? -1, 1, null);
         };
         entities.StateChanged += (_, _) => HandleNoted();
         entities.Moved += _ => HandleNoted();
         entities.Removed += _ => HandleNoted();
+        // Taken out or brought back: the built-in tag "present" changes, told like any tag (lost: value 0).
+        Sim.AgentTakenOut += (agent, taken) =>
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, taken ? 0 : 1, taken ? 1 : 0));
+        // Leaving for good while present is losing the tag as well; who was taken out had lost it already.
+        Sim.AgentLeft += agent =>
+        {
+            if (!agent.TakenOut) PostFromSim(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 0, 1));
+        };
+        // And who comes into being gains it. That is noted and told with the next thing that happens,
+        // not from inside Spawn: the game has not set the newcomer's team or tags yet.
+        Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
         Sim.Interacted += (agent, e, verb) =>
         {
-            if (EntityEventsWanted) PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
+            // (With or without anybody who wants to hear of the verb: what was noted before it is told now.)
+            if (!EntityEventsWanted)
+            {
+                HandleNoted();
+                return;
+            }
+            _quietNext = EntityEventsForListenersOnly;
+            PostFromSim(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + ":" + verb, agent.Id));
         };
     }
+
+    /// <summary>Id of the agent whose doing it is what is being done to an entity right now; null for nobody.</summary>
+    private int? Acting => Sim.World.Acting?.Id;
 
     // Also when a condition reads entities: stages and objectives are looked at again when something has happened.
     private bool EntityEventsWanted => !_loading && (EventRaised != null || _entityConditions || Triggers.ListensFor(ScenarioEventKind.Entity));
 
+    // No rule and no condition follows entities: their events are made for whoever listens, and for nothing else.
+    private bool EntityEventsForListenersOnly => !_entityConditions && !Triggers.ListensFor(ScenarioEventKind.Entity);
+
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {
         if (!EntityEventsWanted) return;
+        // Decided now, when the change is noted: it is told later, and must not reach another event in between.
+        _quietNext = EntityEventsForListenersOnly;
         Note(new ScenarioEvent(ScenarioEventKind.Entity, HandleOf(e) + "." + what, agent, value, 0, text));
     }
 
@@ -64,19 +98,39 @@ public sealed partial class Scenario
         if (!EntityEventsWanted) return;
         var v = e.Get(key);
         bool text = v.Kind == EntityValueKind.Text;
-        PostEntity(e, key, Current.Agent, text ? 0 : (long)Math.Round(v.AsNumber), text ? v.AsText : null);
+        PostEntity(e, key, Acting ?? Current.Agent, text ? 0 : (long)Math.Round(v.AsNumber), text ? v.AsText : null);
     }
 
     private void OnEntityMoved(Entity e) =>
-        PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
+        PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : Acting ?? -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
 
     /// <summary>The first entity (by id) with the handle, or null.</summary>
     public Entity? FindEntity(string handle)
     {
+        // Asked by conditions, a stage's among them, with every step: the answer is kept per handle,
+        // also "nobody", for as long as no entity has come, gone or changed its name.
+        if (_foundEntities.TryGetValue(handle, out var known) && known.Stamp == _entitiesStamp)
+        {
+            if (known.Entity is not { } k) return null;
+            // (Taken away without a word yet, as what an agent carried when it left: look again.)
+            if (Sim.World.Entities.Get(k.Id) == k) return k;
+        }
+        Entity? found = null;
         foreach (var e in Sim.World.Entities.All)
-            if (HandleOf(e) == handle) return e;
-        return null;
+            if (HandleOf(e) == handle)
+            {
+                found = e;
+                break;
+            }
+        // (Handles come from rules and conditions, which are few; should a game ask for ever new ones, start over.)
+        if (_foundEntities.Count >= 4096) _foundEntities.Clear();
+        _foundEntities[handle] = (found, _entitiesStamp);
+        return found;
     }
+
+    private readonly Dictionary<string, (Entity? Entity, long Stamp)> _foundEntities = new(StringComparer.Ordinal);
+    // Counted up whenever which entity a handle means may have changed.
+    private long _entitiesStamp;
 
     /// <summary>Sets a state value on every entity with the handle. Returns how many there were.</summary>
     public int SetEntityState(string handle, string key, EntityValue value) => ChangeEntities(handle, key, value, toggle: false, ofRule: false);

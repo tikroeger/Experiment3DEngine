@@ -318,6 +318,28 @@ public sealed partial class FireSim
     }
 
     /// <summary>
+    /// Everything that has burnt in part and does not burn now, in the order of <see cref="FireTarget"/>, so
+    /// that a view finds after a load what is charred. A thing that somebody carries is among them, though <see cref="BurntOf"/>
+    /// gives 0 for it until it is put down. Fill is not: its amount says what is left. A new list on every call, unless it is empty.
+    /// </summary>
+    public IReadOnlyList<Charred> Charred
+    {
+        get
+        {
+            if (_scorched.Count == 0) return Array.Empty<Charred>();
+            var list = new List<Charred>(_scorched.Count);
+            foreach (var (t, s) in _scorched)
+            {
+                bool there = t.Part == FirePart.Entity
+                    ? _world.Entities.Get(t.EntityId) is { Removing: false }
+                    : Resolve(t, out _, out ushort mat, out _, out _) && mat == s.Mat;
+                if (there) list.Add(new(t, s.Burnt));
+            }
+            return list;
+        }
+    }
+
+    /// <summary>
     /// How hot it is in a cell, and how many burning things are in it or border on it. The
     /// engine hurts nobody: a game asks this for the cells of a body, as often as it likes.
     /// </summary>

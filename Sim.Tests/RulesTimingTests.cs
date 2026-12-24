@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Sim.Tests;
 
 /// <summary>What the rules toolkit costs per tick.</summary>
+[Collection("Timing")]
 public class RulesTimingTests(ITestOutputHelper output)
 {
     private const long One = Fixed.One;
