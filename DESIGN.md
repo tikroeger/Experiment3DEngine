@@ -685,3 +685,59 @@ Cost: a full 128 × 32 × 128 level (eight storeys of rooms, snow everywhere) is
 Known gap: a save made in the middle of an NPC's turn, when it has already thought once in it, does not continue exactly, because the block `npcs` does not say that the turn had begun.
 
 Not yet: shovel settings (`ShovelSize`, `ShovelSeconds`, `ThrowReach`) belong to the job or to a tool, not to every agent; NPCs that think while not taking turns; jobs that several agents share.
+
+## 25. Fire and ice
+
+Two systems of the step, `Simulation.Fire` (`Sim/Fire/`) and `Simulation.Ice` (`Sim/Ice/`), in `AfterWorld` at orders −20 and −10: after the air has moved, before the structure. **Both are opt-in per material**: nothing in the default table burns or freezes, and a world whose tables have nothing that does gets neither a system in its step nor a block in its saves. `MaterialTables.CreateFlammable()` is the default table with wood that burns and with cloth, oil, coal and ash; `MaterialTables.Freezing(table)` makes water freeze into a new material, ice; `MaterialTables.With(table, change)` changes any definition. Neither uses random numbers, and both do whole-number arithmetic only.
+
+### Fire
+
+**What burns** is data, `Flammability` on a material (`MaterialDef.Burn`: blocks, half blocks, thin walls and floors, fill) or on an entity (`EntityDef.Burn`, with `FuelUnits`): ignition temperature, units burnt per step, heat, smoke or other gases per unit, how fast it catches in a flame, what it leaves (`Ash`, or a solid it `Becomes`), whether water puts it out (oil: no), its light. A block is 255 units of fuel, a half block 128, a thin wall or floor 63, fill its amount.
+
+**A burning thing** heats the air at its surface through the temperature layer, uses its fuel, gives off gas in exact proportion (what finds no room is counted in `GasLost`), and goes from the world through the world's own setters when it is used up. It lights what its flame touches: above it four times as fast as level with it, and level with it three times as fast as below. Besides, anything flammable catches fire where the air at its surface is as hot as its ignition temperature, whatever heated it.
+
+**Air** is not simulated as a gas of its own. Gas in a cell displaces air (`MaterialDef.Smothers`, in percent), and from `ChokeAt` on a fire has none there and goes out after 20 steps. So a fire in a closed room chokes on its own smoke, an open door keeps it alive, and steam puts fire out, with nothing more to store or save. The price: a fuel that gives off no gas never runs out of air.
+
+**Putting out.** Water, snow, sand and ice on or against it (`MaterialDef.Quenches`), steam and smoke, cold, or `Extinguish`. The water is not used up by it, except what the heat boils away. A wall or door between them counts, and when it goes the fire goes out. What was put out by water or by command does not catch again for 100 steps. Boiling takes heat in the flammable table (`PhaseChange.LatentC`): without it a small oil fire boiled a pond away.
+
+**Limits.** At most `MaxBurning` (512) things burn at once. When that many do, nothing else catches fire; what waits is lit as others go out, in the fixed order of `FireTarget`. `Lights` stands for all fires with at most `MaxLights` (12) lights: one for each block of 4 × 4 × 4 cells with fires in it, those with the most fires first; they are in the simulation's light map too, as lamps, so its saved lights do not hold them. `SetFireproof(box or zone)` marks areas in which nothing burns. The settings and the areas are saved.
+
+**For games.** `Ignite`, `Extinguish`, `IsBurning`, `FireAt`, `Fires` (fixed order), and the events `Ignited`, `BurntOut`, `Extinguished` (with the reason). `ExposureAt(cell)` and `ExposureOf(agent)` say how hot it is and how many flames touch; the engine hurts nobody.
+
+**With the structure.** What burns away is removed in one place, `FireSim.TakeAway`, and reported to `StructureSim` (`Recheck`, `SettleEntities`) if the game uses one: with support on, what a burnt post carried comes down, and what hung on a burnt wall falls. It is not `StructureSim.Break`, because it leaves ash and not debris, and raises `BurntOut` and not `Broken`. Protection from damage and protection from fire are separate marks. A burning thing that is picked up goes out and stays as charred as it was.
+
+### Ice
+
+**One material per cell** leaves no room for ice on water. So ice has three forms, and units pass between them one for one:
+
+- A **lid** is the frozen part of a cell of water, counted from the top. The cell's fill stays water with its full amount; how much of it is frozen is kept by `IceSim` beside the world. The frozen units do not flow; the rest does, so water runs on under the ice.
+- When all of a cell is frozen its fill becomes **ice**, a rigid fill: it does not spread, no water runs through it, and it falls if nothing holds it. Then the water in the cell below starts to freeze.
+- A **sheet** is a frozen film of up to 32 units on the ground. It leaves the fill layer and lies on the ground of its cell, so that snow and sand come to lie in the same cell, on top of it, and not a metre above.
+
+The alternatives were an ice material alone (a pond would have to freeze a whole metre at a time, or the ice would lie a metre above the water) and a second fill per cell (everything that reads fill would have had to change).
+
+**Speed** is the latent heat: `Freezing.Rate / 32` units per step for every °C beyond the freezing point, both ways. At −5 °C ice that carries a person takes 38 s and a full cell 163 s of simulated time; a game with longer nights sets the temperature or the rate to match. Under the open sky the part that is the weather's is scaled by `AmbientRate`, so at rate 0 the sky freezes and thaws nothing, while a fire or a heater still does. Heat in a cell first makes up for the cold of the air: ice in a cell below its freezing point never thaws, whatever the rate. A pond that gets its roof at rate 0 is under cover from then on, and freezes or thaws like any room. Freezing gives off no heat into the temperature layer, and thawing takes none out of it.
+
+**What it carries.** From 8 units a lid carries snow and sand. From half of `MaterialDef.Bears` (30 of 60) navigation lets people walk on it; below `Bears` for each person on the cell it holds for 10 steps (`Cracking`) and then breaks (`Broke`): the lid is water again. So one can cross thin ice but not stay on it. The engine moves nobody; what falling in means is the game's rule. `Ice.Break(cell)` breaks it by hand. Ice on the ground carries anybody; ground is a floor, a full block, or sand and snow that fill their cells down to one.
+
+**Meltwater** of a sheet that lies under something goes up or to a neighbour cell, as water would: not through walls or shut doors. A sheet that is shut in waits until something around it changes.
+
+**Ground that takes up water** (`MaterialDef.Drain`) takes only what is liquid: nothing of a lid, and nothing through a sheet, which seals the ground until it thaws.
+
+**Slippery** is a property to ask for, `World.SlipperyAt(cell)`, 0 to 100, from `MaterialDef.Slippery`. Eight units of snow or sand on the ice bring it to 0. Navigation takes it as up to half a cell of extra cost; whether somebody slips is the game's rule.
+
+**Not covered.** Water in the pipes of networks does not freeze: networks have no temperature. What a burst pipe spills freezes like any water, and a heater on a wire thaws. An intake in a frozen pond takes ice as if it were water; no unit is lost by it. Drawing lids and sheets is left to the views (`Ice.Cells`, `Ice.Version`); a cell of ice is drawn like any fill. A block built onto a sheet destroys it as it destroys fill, counted in `UnitsDestroyed`.
+
+### Both
+
+**Conservation.** Fuel used, gas and ash made are counted, with what found no room, and gas and ash are the stated multiple of the fuel. Water, ice and sheets add up to the same number throughout a freeze and a thaw; the tests check that.
+
+**Two liquids.** Oil on water did not come to rest, because each took the other for an edge to run over. A liquid now rests on another as it does on the ground. There is no density: oil poured on water stays on top, and so does water poured on oil.
+
+**Handlers** of any event may save, load a file, throw, and change the world or the fires. After a load whatever was going on stops, and the state is that of the file. Work waiting for the step is crossed off one item at a time, so a save in between holds the rest and a handler that throws loses none of it. The same goes within one fire: before anything in the world is changed for it, the books are brought up to date and all that is still due goes into one record (`FireSim.Due`): gas, cooling, taking the thing away, what it held up, ash, the event. Each part is crossed off as it is done; the record is in the save, and what a throw left over is finished at the start of the next step. Handlers that answer one another with new fires, or new ice to break, are cut off after 16 events inside one another: `Ignite` then returns false and `Break` 0.
+
+**Saving.** Blocks `fire` and `ice`, version 1, in the validating form, by material name. Changes to the material table, also `Override` in a running world, are noticed at the next step, or by a save before it. They are optional (`World.AttachOptionalState`): an owner that writes nothing gets no block.
+
+**Cost.** Nothing where nothing burns, freezes or thaws. Measured at 128 × 128 × 32 (`Sim.Bench`, release build, on a busy machine): a two-storey wooden house of 612 pieces burns down in 556 world steps, median 3.1 ms per step with all the heat and smoke it causes, of which the fire itself 0.14 ms (means 5 to 12 ms and 0.4 to 0.8 ms, depending on what else the machine did); a pond of 20 × 20 × 2 freezes through at a median of 0.02 ms per step and thaws at 0.06 ms, 0.14 ms with the water moving.
+
+Not yet: gas that burns or explodes; fire harming things that do not burn; fire carried in somebody's hands (a burning thing that is picked up goes out); a climate hot enough to light things by itself.
