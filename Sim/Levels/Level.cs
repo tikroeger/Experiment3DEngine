@@ -169,8 +169,8 @@ public sealed class Level
         int fillLost = 0;
         Int3? firstLost = null;
         int loads = dst.LoadCount;
-        dst.BeginChange(); // nobody hears of it while half of it is there
-        try
+        var say = new List<Action>(); // cells first, then the names in them
+        dst.ChangeAndTell(() => // nobody hears of it while half of it is there
         {
             for (int y = 0; y < size.Y; y++)
             for (int z = 0; z <= size.Z; z++)
@@ -220,29 +220,39 @@ public sealed class Level
                 ushort mat = Mat(src.GetFace(origin + local, Axis.Y));
                 if (mat != MaterialTable.Air) LevelOps.SetFace(dst, transform.MapCell(local, size) + at, Axis.Y, mat);
             }
-        }
-        finally { dst.EndChange(); }
 
-        // The names after the cells they are about; a handler of any of these may load a file, and then the rest is void.
-        foreach (var z in prefab.Zones.All)
-        {
-            if (dst.LoadCount != loads) return new StampResult(fillLost, firstLost);
-            Zones.Set(new Zone(Rename(z.Name), z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, Rename)));
-        }
-        foreach (var m in prefab.Markers.All)
-        {
-            if (dst.LoadCount != loads) return new StampResult(fillLost, firstLost);
-            Markers.Set(new Marker(Rename(m.Name), Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, Rename)));
-        }
-        foreach (var r in prefab.Routes.All)
-        {
-            if (dst.LoadCount != loads) return new StampResult(fillLost, firstLost);
-            Routes.Set(new Route(Rename(r.Name),
-                r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
-                NamedData.Renamed(r.Data, Rename)));
-        }
-        if (dst.LoadCount == loads)
+            foreach (var z in prefab.Zones.All)
+            {
+                string name = Rename(z.Name);
+                Zones.Put(new Zone(name, z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, Rename)));
+                say.Add(() => Zones.Tell(name));
+            }
+            foreach (var m in prefab.Markers.All)
+            {
+                string name = Rename(m.Name);
+                Markers.Put(new Marker(name, Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, Rename)));
+                say.Add(() => Markers.Tell(name));
+            }
+            foreach (var r in prefab.Routes.All)
+            {
+                string name = Rename(r.Name);
+                Routes.Put(new Route(name,
+                    r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
+                    NamedData.Renamed(r.Data, Rename)));
+                say.Add(() => Routes.Tell(name));
+            }
             foreach (var o in objects) Add(o);
+        },
+        () => PlaceEvents.Finish(errors =>
+        {
+            // A handler of any of these may load a file, and then the rest is void.
+            foreach (var one in say)
+            {
+                if (dst.LoadCount != loads) return;
+                try { one(); }
+                catch (Exception e) { errors.Add(e); }
+            }
+        }));
         return new StampResult(fillLost, firstLost);
     }
 
@@ -314,13 +324,17 @@ public sealed class Level
     /// Hands every object to the factory registered for its type, in the order they are
     /// listed, and returns those no factory wanted, for the game to deal with or complain about.
     /// A factory may add and remove objects: one removed before its turn is skipped, and one
-    /// added on the way waits for the next call.
+    /// added on the way waits for the next call. If one loads a file into the world, the rest are left.
     /// </summary>
     public List<LevelObject> Build(LevelObjectFactories factories)
     {
         var unhandled = new List<LevelObject>();
+        int loads = World.LoadCount;
         foreach (var o in ObjectsToBuild())
+        {
+            if (World.LoadCount != loads) break;
             if (!factories.TryBuild(this, o)) unhandled.Add(o);
+        }
         return unhandled;
     }
 }

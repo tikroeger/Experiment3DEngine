@@ -12,11 +12,9 @@ public partial class Main
     private const string SandboxKey = "sandbox";
 
     private EntityView _entityView = null!;
-    private PopupMenu _verbMenu = null!;
-    private List<EntityAction> _offered = new();
+    private ChoiceMenu _verbMenu = null!;
     private bool _entityTool;
     private int _entityType, _entityTurn;
-    private Entity? _pointed;
 
     private readonly List<(int Frame, string Argument)> _later = new();
     /// <summary>Where the mouse is taken to be, for screenshots.</summary>
@@ -45,12 +43,9 @@ public partial class Main
         _entityView.Init(_world, _view, handOf: id => _agentViews.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         _entityView.Models.Register("gate", _entityView.Models.For(_world.EntityDefs["door"]));
 
-        _verbMenu = new PopupMenu();
+        _verbMenu = new ChoiceMenu();
         AddChild(_verbMenu);
-        _verbMenu.IndexPressed += index =>
-        {
-            if (index < _offered.Count) Order(_offered[(int)index]);
-        };
+        _pointer = new Pointer(_world, _view) { People = _agentViews, Things = _entityView };
         _sim.Interacted += (agent, e, verb) => _status = $"{agent.Name}: {verb} {EntityActions.Name(e)}";
     }
 
@@ -88,7 +83,7 @@ public partial class Main
                 SetValue(Thing(0), parts[1]);
                 return true;
             case "--hold":
-                GD.Print($"{arg}: {_world.Entities.GiveTo(_sim.Agents[int.Parse(parts[0])], Thing(1))}");
+                GD.Print($"{arg}: {_world.Entities.GiveTo(AgentNumbered(parts[0]), Thing(1))}");
                 return true;
             case "--put":
                 GD.Print($"{arg}: {_world.Entities.PutInto(Thing(0), Thing(1))}");
@@ -125,12 +120,12 @@ public partial class Main
                 if (_mode == Mode.Play) PlayClick(value != "right", false);
                 else if (value != "right") Place();
                 else Remove();
-                GD.Print($"clicked at {_hover?.Cell}, thing {_pointed?.ToString() ?? "none"}: {_status}");
+                GD.Print($"clicked at {_pointer.Hit?.Cell}, thing {_pointer.Thing?.ToString() ?? "none"}: {_status}");
                 return true;
             case "--key":
                 // Only the keys for things: nothing here can overwrite a saved game.
-                GD.Print($"{arg}: {EntityKey(new InputEventKey { Keycode = Enum.Parse<Key>(value) }, 0)}, pointing at {_pointed?.ToString() ?? "nothing"}, "
-                    + string.Join(" ", _pointed?.State.Select(v => $"{v.Key}={v.Value}") ?? Array.Empty<string>()));
+                GD.Print($"{arg}: {EntityKey(new InputEventKey { Keycode = Enum.Parse<Key>(value) }, 0)}, pointing at {_pointer.Thing?.ToString() ?? "nothing"}, "
+                    + string.Join(" ", _pointer.Thing?.State.Select(v => $"{v.Key}={v.Value}") ?? Array.Empty<string>()));
                 return true;
             case "--tool":
                 _entityType = _world.EntityDefs.All.ToList().FindIndex(d => d.Name == parts[0]);
@@ -212,14 +207,14 @@ public partial class Main
         switch (key.Keycode)
         {
             case Key.R:
-                if (_pointed is { } turned) Turn(turned);
+                if (_pointer.Thing is { } turned) Turn(turned);
                 else _entityTurn = (_entityTurn + 1) % 4;
                 return true;
             case Key.K:
-                if (_pointed is { } lockable && lockable.Def.Openable && !lockable.IsOpen) lockable.Set(StateKeys.Locked, !lockable.IsLocked);
+                if (_pointer.Thing is { } lockable && lockable.Def.Openable && !lockable.IsOpen) lockable.Set(StateKeys.Locked, !lockable.IsLocked);
                 return true;
             case Key.J:
-                if (_pointed is { } styled) styled.Set("style", NextStyle(_entityView.Models.StyleOf(styled)).Name);
+                if (_pointer.Thing is { } styled) styled.Set("style", NextStyle(_entityView.Models.StyleOf(styled)).Name);
                 else
                 {
                     _entityView.Models.Style = NextStyle(_entityView.Models.Style);
@@ -254,7 +249,7 @@ public partial class Main
     private bool PlaceEntity()
     {
         if (!_entityTool) return false;
-        if (_hover is not { } hit || _view.IsHidden(hit.OpenCell)) return true;
+        if (_pointer.Hit is not { } hit || _view.IsHidden(hit.OpenCell)) return true;
         var def = EntityType;
         Entity? e;
         if (def.FaceMounted)
@@ -275,7 +270,7 @@ public partial class Main
     private bool RemoveEntity()
     {
         if (!_entityTool) return false;
-        if (_pointed != null) _world.Entities.Remove(_pointed);
+        if (_pointer.Thing != null) _world.Entities.Remove(_pointer.Thing);
         return true;
     }
 
@@ -295,7 +290,7 @@ public partial class Main
         {
             if (!FillsOpening(def)) return (face, front == face.Cell ? FaceSide.Positive : FaceSide.Negative);
             // On the floor: across the nearest edge of the cell, which may be a gap in a wall.
-            var (cell, axis) = NearestEdge(front, _rayOrigin + _rayDir * (float)hit.Distance);
+            var (cell, axis) = NearestEdge(front, _pointer.Point!.Value);
             return (new(cell, axis), FaceSide.Both);
         }
 
@@ -365,24 +360,17 @@ public partial class Main
     /// </summary>
     private bool UseEntity()
     {
-        if (_pointed is not { Alive: true } e) return false;
-        if (SelectedViews.Any()) Offer(e, _mouseAt ?? GetViewport().GetMousePosition());
+        if (_pointer.Thing is not { Alive: true } e) return false;
+        if (SelectedViews.Any()) Offer(e, _pointer.At);
         return true;
     }
 
     private void Offer(Entity e, Vector2 at)
     {
-        _offered = Helpers(e).SelectMany(a => EntityActions.For(_sim, a, e)).DistinctBy(a => (a.Label, a.Target)).ToList();
-        if (_offered.Count == 0) _status = $"Nothing to be done with the {EntityActions.Describe(e)}";
-        else if (_offered.Count == 1) Order(_offered[0]);
-        else
-        {
-            _verbMenu.Clear();
-            foreach (var action in _offered) _verbMenu.AddItem(action.Label);
-            _verbMenu.ResetSize();
-            _verbMenu.Position = (Vector2I)at;
-            _verbMenu.Popup();
-        }
+        var offered = Helpers(e).SelectMany(a => EntityActions.For(_sim, a, e)).DistinctBy(a => (a.Label, a.Target)).ToList();
+        if (offered.Count == 0) _status = $"Nothing to be done with the {EntityActions.Describe(e)}";
+        else if (offered.Count == 1) Order(offered[0]);
+        else _verbMenu.Open(at, offered.Select<EntityAction, (string, Action?)>(a => (a.Label, () => Order(a))));
     }
 
     /// <summary>The selected characters, nearest first.</summary>
@@ -433,26 +421,20 @@ public partial class Main
                 GD.Print($"entity view: {_entityView.Count} things, cpu {_entityMs / _entityMeasured:0.000} ms mean, {_entityWorst:0.00} ms worst, {_entityView.WorstFrameMs:0.0} ms with the first second; "
                     + $"{RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls");
         }
-        if (_shotPath != null && _mouseAt == null) return;
-
-        bool look = _mode == Mode.Play ? PickAgent() == null : _entityTool;
-        _pointed = look && !_verbMenu.Visible ? _entityView.Pick(_rayOrigin, _rayDir) : null;
-        _entityView.Highlight = _pointed?.Id;
-        if (_pointed != null) _cursor.Visible = false;
     }
 
     private string PlayEntityHud()
     {
         string held = string.Join(", ", SelectedViews.SelectMany(v => _world.Entities.HeldBy(v.Agent)).Select(EntityActions.Name));
         return $"Click a door, chest, key or switch: use it · B: put down{(held.Length > 0 ? $" (carrying {held})" : "")}"
-            + (_pointed != null ? $"   ► {EntityActions.Describe(_pointed)}" : "");
+            + (_pointer.Thing != null ? $"   ► {EntityActions.Describe(_pointer.Thing)}" : "");
     }
 
     private string EditEntityHud()
     {
         if (!_entityTool) return "P: place doors, chests and other things";
         string types = string.Join("  ", _world.EntityDefs.All.Select((d, i) => i == _entityType ? $"[{i + 1} {d.Name}]" : $"{i + 1} {d.Name}"));
-        return $"THINGS   {types}   turned {_entityTurn}   {(_pointed != null ? $"► {EntityActions.Describe(_pointed)}" : "")}\n"
+        return $"THINGS   {types}   turned {_entityTurn}   {(_pointer.Thing != null ? $"► {EntityActions.Describe(_pointer.Thing)}" : "")}\n"
             + $"Left click place · Right click remove · 1–9 type · R turn (doors: hinge and side) · K lock or unlock · J style ({_entityView.Models.Style.Name}) · P back to materials";
     }
 }

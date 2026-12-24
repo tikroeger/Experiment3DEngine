@@ -157,7 +157,7 @@ public partial class Main
         if (_mode == Mode.Play)
         {
             if (key.Keycode is not (Key.I or Key.K)) return false;
-            if (_hover is not { } hit) return true;
+            if (_pointer.Hit is not { } hit) return true;
             SetFireIce(true);
             if (key.Keycode == Key.I) Light(hit);
             else Douse(hit);
@@ -203,16 +203,16 @@ public partial class Main
     private bool UseFireIce(Action<RayHit> use)
     {
         if (!_fireIceTool) return false;
-        if (_hover is { } hit && !_view.IsHidden(hit.OpenCell)) use(hit);
+        if (_pointer.Hit is { } hit && !_view.IsHidden(hit.OpenCell)) use(hit);
         return true;
     }
 
     // The thing pointed at comes first: the ray for cells goes past it to the ground behind.
     private void Light(RayHit at) =>
-        _status = _pointed is { Alive: true } e && _sim.Fire.Ignite(e) || _sim.Fire.Ignite(at.OpenCell) > 0 ? "" : "Nothing there catches fire";
+        _status = _pointer.Thing is { Alive: true } e && _sim.Fire.Ignite(e) || _sim.Fire.Ignite(at.OpenCell) > 0 ? "" : "Nothing there catches fire";
 
     private void Douse(RayHit at) =>
-        _status = _pointed is { Alive: true } e && _sim.Fire.Extinguish(e) || _sim.Fire.Extinguish(at.OpenCell) > 0 ? "" : "Nothing burns there";
+        _status = _pointer.Thing is { Alive: true } e && _sim.Fire.Extinguish(e) || _sim.Fire.Extinguish(at.OpenCell) > 0 ? "" : "Nothing burns there";
 
     /// <summary>A breath of frost, or of warm air, over a few cells: a finger's breadth of ice with every click.</summary>
     private void Cool(RayHit hit, int celsius)

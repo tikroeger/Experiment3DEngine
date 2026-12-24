@@ -132,10 +132,18 @@ public sealed class ZoneSet
     public void Set(Zone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
-        _byName[zone.Name] = zone;
-        Forget();
+        Put(zone);
         Changed?.Invoke(zone.Name);
     }
+
+    /// <summary><see cref="Set"/> without telling anybody; <see cref="Tell"/> is then owed.</summary>
+    internal void Put(Zone zone)
+    {
+        _byName[zone.Name] = zone;
+        Forget();
+    }
+
+    internal void Tell(string name) => Changed?.Invoke(name);
 
     public bool Remove(string name)
     {
@@ -340,10 +348,18 @@ public abstract class NamedSet<T> where T : class
     public void Set(T item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        _byName[NameOf(item)] = item;
-        _ordered = null;
+        Put(item);
         Changed?.Invoke(NameOf(item));
     }
+
+    /// <summary><see cref="Set"/> without telling anybody; <see cref="Tell(string)"/> is then owed.</summary>
+    internal void Put(T item)
+    {
+        _byName[NameOf(item)] = item;
+        _ordered = null;
+    }
+
+    internal void Tell(string name) => Changed?.Invoke(name);
 
     public bool Remove(string name)
     {

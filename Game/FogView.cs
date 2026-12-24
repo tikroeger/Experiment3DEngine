@@ -431,13 +431,13 @@ public partial class FogView : Node3D
         for (int i = _viewers.Count - 1; i >= 0; i--)
         {
             var v = _viewers[i];
-            if (Eyes(v.Agent) && Contains(_sim.Agents, v.Agent)) continue;
+            if (Sees(v.Agent) && Contains(_sim.Agents, v.Agent)) continue;
             Count(v.Seen, -1);
             _viewers.RemoveAt(i);
             _changed = true;
         }
         foreach (var agent in _sim.Agents)
-            if (Eyes(agent) && !_viewers.Exists(v => v.Agent == agent)) _viewers.Add(new Viewer { Agent = agent });
+            if (Sees(agent) && !_viewers.Exists(v => v.Agent == agent)) _viewers.Add(new Viewer { Agent = agent });
 
         long start = Stopwatch.GetTimestamp();
         bool pending = false;
@@ -454,6 +454,9 @@ public partial class FogView : Node3D
         }
         return pending;
     }
+
+    /// <summary>Those taken out of the game for a while see nothing.</summary>
+    private bool Sees(Agent agent) => !agent.TakenOut && Eyes(agent);
 
     private static bool Contains(IReadOnlyList<Agent> agents, Agent agent)
     {
@@ -602,7 +605,7 @@ public partial class FogView : Node3D
         var (l, h) = (low, high);
         var here = new Int3((l.X + h.X) / 2, (l.Y + h.Y) / 2, (l.Z + h.Z) / 2);
         foreach (var agent in _sim.Agents)
-            if (Eyes(agent) && World.ChunkOf(agent.Cell) is var cc && cc.X >= l.X && cc.X <= h.X && cc.Y >= l.Y && cc.Y <= h.Y && cc.Z >= l.Z && cc.Z <= h.Z)
+            if (Sees(agent) && World.ChunkOf(agent.Cell) is var cc && cc.X >= l.X && cc.X <= h.X && cc.Y >= l.Y && cc.Y <= h.Y && cc.Z >= l.Z && cc.Z <= h.Z)
             {
                 here = cc;
                 break;
@@ -646,7 +649,7 @@ public partial class FogView : Node3D
     private Int3? PartyCell()
     {
         foreach (var agent in _sim.Agents)
-            if (Eyes(agent)) return agent.Cell;
+            if (Sees(agent)) return agent.Cell;
         return null;
     }
 

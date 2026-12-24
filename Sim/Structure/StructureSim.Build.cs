@@ -63,10 +63,9 @@ public sealed partial class StructureSim
         return result;
     }
 
-    private void DoPlace(Piece piece, ushort material, CellShape shape)
+    private void DoPlace(Piece piece, ushort material, CellShape shape, Blueprint? plan = null)
     {
-        int resets = _resets;
-        _world.InOneGo(() =>
+        _world.ChangeAndTell(() =>
         {
             _damage.Remove(piece);
             if (piece.IsFace) _world.SetFace(piece.Cell, piece.Axis, material);
@@ -76,9 +75,9 @@ public sealed partial class StructureSim
                 _world.SetSolid(piece.Cell, material, shape);
             }
             Touched(piece);
-        });
-        if (_resets != resets) return; // a handler loaded a file
-        Placed?.Invoke(new BuiltEvent(piece, material, shape));
+        },
+        () => Placed?.Invoke(new BuiltEvent(piece, material, shape)),
+        () => { if (plan != null) BlueprintCompleted?.Invoke(plan); });
     }
 
     /// <summary>
@@ -109,17 +108,18 @@ public sealed partial class StructureSim
         var result = CanRemove(piece, flags);
         if (result != BuildResult.Ok) return result;
         var (mat, shape) = Read(piece);
+        var unseated = new List<EntityUnseatedEvent>();
         int resets = _resets;
-        _world.InOneGo(() =>
+        _world.ChangeAndTell(() =>
         {
             _damage.Remove(piece);
             _unstable.Remove(piece);
             Clear(piece);
             Touched(piece);
-        });
-        if (_resets != resets) return BuildResult.Ok; // a handler loaded a file
-        SettleEntitiesAfter(piece);
-        Removed?.Invoke(new BuiltEvent(piece, mat, shape));
+            SettleEntitiesAfter(piece, unseated);
+        },
+        () => Announce(unseated, resets),
+        () => Removed?.Invoke(new BuiltEvent(piece, mat, shape)));
         return BuildResult.Ok;
     }
 
@@ -215,8 +215,7 @@ public sealed partial class StructureSim
         _planned.Remove(bp.Piece);
         _blocked.Remove(bp.Id);
         bp.Blocked = BuildResult.Ok;
-        DoPlace(bp.Piece, bp.Material, bp.Shape);
-        BlueprintCompleted?.Invoke(bp);
+        DoPlace(bp.Piece, bp.Material, bp.Shape, bp);
     }
 
     private void RetryBlocked()

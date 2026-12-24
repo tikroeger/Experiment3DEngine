@@ -89,32 +89,29 @@ public sealed partial class Simulation
         _npcs?.BeforeLeaving();
         // First everything that has to agree with everything else, so that a handler of what
         // is raised below finds (and may even save) a simulation without the agent.
-        int index = IndexFrom(agent.Id);
-        _agents.RemoveAt(index);
-        agent.Gone = true;
-        var job = DropOrders(agent);
-        bool itsTurn = TakeFromRound(agent);
-        _npcs?.AgentLeft(agent, index);
-        _scenario?.AgentLeft(agent);
-        var moved = new List<Entity>();
-        var removed = new List<Entity>();
-        if (carried == CarriedThings.PutDown) PutDownQuietly(agent, moved);
-        else
-            foreach (var item in World.Entities.HeldBy(agent).ToArray()) World.Entities.RemoveQuietly(item, removed);
-        foreach (var item in removed) RefreshEffects(item);
-        var others = removed.ConvertAll(TakeOrdersFor);
-
-        int loads = World.LoadCount;
-        TellFailed(agent, job, Reason.AgentAway);
-        RaiseMoved(moved, loads);
-        for (int i = 0; i < removed.Count && World.LoadCount == loads; i++)
+        WorkOrder? job = null;
+        bool itsTurn = false;
+        World.ChangeAndTell(() =>
         {
-            World.Entities.RaiseRemoved(removed[i]);
-            if (World.LoadCount == loads) TellFailed(others[i]);
-        }
-        if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
-        if (World.LoadCount == loads) AgentLeft?.Invoke(agent);
-        if (World.LoadCount == loads) PassOn();
+            int index = IndexFrom(agent.Id);
+            _agents.RemoveAt(index);
+            agent.Gone = true;
+            job = DropOrders(agent);
+            itsTurn = TakeFromRound(agent);
+            _npcs?.AgentLeft(agent, index);
+            _scenario?.AgentLeft(agent);
+            if (carried == CarriedThings.PutDown) PutDownAll(agent);
+            else
+            {
+                var removed = new List<Entity>();
+                foreach (var item in World.Entities.HeldBy(agent).ToArray()) World.Entities.RemoveQuietly(item, removed);
+                foreach (var item in removed) World.Entities.RaiseRemoved(item); // orders of others for it end with it
+            }
+        },
+        () => TellFailed(agent, job, Reason.AgentAway),
+        () => { if (itsTurn) TurnEnded?.Invoke(agent); },
+        () => AgentLeft?.Invoke(agent),
+        PassOn);
         return true;
     }
 
@@ -178,25 +175,17 @@ public sealed partial class Simulation
     /// </summary>
     public void PutDownEverything(Agent agent)
     {
-        var moved = new List<Entity>();
-        PutDownQuietly(agent, moved);
-        RaiseMoved(moved, World.LoadCount);
+        World.InOneGo(() => PutDownAll(agent));
     }
 
-    private void PutDownQuietly(Agent agent, List<Entity> moved)
+    /// <summary>Part of a change: heard of when that is whole.</summary>
+    private void PutDownAll(Agent agent)
     {
         foreach (var item in World.Entities.HeldBy(agent).ToArray())
         {
             PutDownNear(agent, item);
-            RefreshEffects(item);
-            moved.Add(item);
+            World.Entities.RaiseMoved(item);
         }
-    }
-
-    private void RaiseMoved(List<Entity> moved, int loads)
-    {
-        foreach (var item in moved)
-            if (World.LoadCount == loads && item.Alive) World.Entities.RaiseMoved(item);
     }
 
     private void PutDownNear(Agent agent, Entity item)

@@ -191,29 +191,40 @@ public sealed partial class Simulation
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
+            _owed = null;
             // If the file holds agents, its block replaces those here once everybody has been told.
             if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
         };
         WatchEntityEffects();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
+        WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
-        // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
-        world.Entities.Removed += CancelOrdersFor;
+        // An order that names an entity dies with the entity, as part of the same change; its agent's
+        // failure is told with the entity's end (see CancelOrdersFor).
+        world.Entities.Now += (what, e, _) => { if (what == World.Event.Removed) CancelOrdersFor(e); };
+        world.Entities.Removed += TellCancelled;
+        world.Reloaded += _cancelled.Clear;
         // The clock and the random source, so weather after loading falls as it would have.
-        world.AttachState("simulation", 3,
-            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time); },
+        world.AttachState("simulation", 4,
+            w =>
+            {
+                w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time);
+                w.Write(_owed != null);
+                if (_owed is { } owed) { w.Write(owed.After); w.Write(owed.Order); }
+            },
             (r, version) =>
             {
                 long tick = r.ReadInt64(), actionTicks = r.ReadInt64();
                 ulong random = r.ReadUInt64();
                 var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
                 long time = version >= 3 ? r.ReadInt64() : Math.Max(0, tick); // before it was kept, the nearest there is
+                (string, int)? owed = version >= 4 && ReadFlag(r, "whether systems still have to run") ? (r.ReadString(), r.ReadInt32()) : null;
                 if (time < 0) throw new InvalidDataException("Simulation state is damaged");
                 if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
                 // A rate written before there were limits is kept as it is where it fits them,
                 // so that such a save carries on exactly; one beyond them is brought within.
                 if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
-                return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
+                return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; _owed = owed; };
             });
     }
 
@@ -403,8 +414,13 @@ public sealed partial class Simulation
     /// A column <paramref name="chosen"/> before is kept for as long as it can take the scoop,
     /// even if another has become better: the digger has turned that way. Its height follows
     /// the pile. Null if there is nowhere to put it.
+    ///
+    /// A column that <paramref name="unwelcome"/> names — one somebody else is clearing, or one
+    /// the digger itself still has to clear — is only thrown onto when there is no other
+    /// landing; and before it comes to that the scoop goes over the digger's shoulder, behind
+    /// it, which is the way out of a wide field where sideways and ahead is all work to do.
     /// </summary>
-    private Int3? AimScoop(Int3 from, Int3 thrower, ushort mat, int amount, int reach, Int3? chosen)
+    private Int3? AimScoop(Int3 from, Int3 thrower, ushort mat, int amount, int reach, Int3? chosen, Func<Int3, bool>? unwelcome = null)
     {
         int dx = from.X - thrower.X, dz = from.Z - thrower.Z;
         reach = Math.Clamp(reach, 1, MaxThrowReach);
@@ -421,30 +437,43 @@ public sealed partial class Simulation
                     return still;
         }
 
-        // Sideways first, then ahead; within each, lowest pile first.
-        for (int pass = 0; pass < 2; pass++)
+        // Sideways first, then ahead; within each, lowest pile first. Where some columns are
+        // unwelcome: first all that without them, then behind the digger, then as if none were.
+        bool refused = false;
+        for (int round = 0; round < 2; round++)
         {
-            int count = 0;
-            for (int r = 1; r <= reach; r++)
+            for (int pass = 0; pass < (round == 0 ? 3 : 2); pass++)
             {
-                if (pass == 0)
+                if (pass == 2 && !refused) break; // over the shoulder only when the usual ways are all unwelcome
+                int count = 0;
+                for (int r = 1; r <= reach; r++)
                 {
-                    Consider(spots, ref count, from, dz, dx, r);
-                    Consider(spots, ref count, from, -dz, -dx, r);
+                    if (pass == 0)
+                    {
+                        Consider(spots, ref count, from, dz, dx, r);
+                        Consider(spots, ref count, from, -dz, -dx, r);
+                    }
+                    else if (pass == 1) Consider(spots, ref count, from, dx, dz, r);
+                    else if (r >= 2) Consider(spots, ref count, from, -dx, -dz, r); // (one back is where the digger stands)
                 }
-                else Consider(spots, ref count, from, dx, dz, r);
-            }
-            // Insertion sort: tiny, and stable so equal spots keep a fixed order.
-            for (int i = 1; i < count; i++)
-                for (int j = i; j > 0 && spots[j].Score < spots[j - 1].Score; j--)
-                    (spots[j], spots[j - 1]) = (spots[j - 1], spots[j]);
+                // Insertion sort: tiny, and stable so equal spots keep a fixed order.
+                for (int i = 1; i < count; i++)
+                    for (int j = i; j > 0 && spots[j].Score < spots[j - 1].Score; j--)
+                        (spots[j], spots[j - 1]) = (spots[j - 1], spots[j]);
 
-            for (int i = 0; i < count; i++)
-            {
-                // A scoop can be heaved onto a bank up to two cells above where it was dug,
-                // but never through a ceiling onto the floor above.
-                if (In(spots[i].Cell) is { } landing) return landing;
+                for (int i = 0; i < count; i++)
+                {
+                    if (round == 0 && unwelcome != null && unwelcome(spots[i].Cell))
+                    {
+                        refused = true;
+                        continue;
+                    }
+                    // A scoop can be heaved onto a bank up to two cells above where it was dug,
+                    // but never through a ceiling onto the floor above.
+                    if (In(spots[i].Cell) is { } landing) return landing;
+                }
             }
+            if (!refused) break;
         }
         return null;
     }
@@ -455,7 +484,36 @@ public sealed partial class Simulation
         var from = job.Target.Cell;
         if (!HoldsGranular(from)) return null;
         var (mat, amt) = World.GetFill(from);
-        return AimScoop(from, agent.Cell, mat, Math.Min(amt, agent.ShovelSize), agent.ThrowReach, job.EffectCell);
+        return AimScoop(from, agent.Cell, mat, Math.Min(amt, agent.ShovelSize), agent.ThrowReach, job.EffectCell, UnwelcomeFor(agent));
+    }
+
+    private Func<Int3, bool>? _unwelcome;
+    private Agent? _digger;
+    private Ai.WorkCells? _diggersList;
+
+    /// <summary>
+    /// The columns this digger should not throw onto if it can help it: those another agent is
+    /// shovelling out, and those on the list of cells its own brain is working through
+    /// (<see cref="Ai.WorkCells"/>). Null when there are none, as for a lone digger.
+    /// </summary>
+    private Func<Int3, bool>? UnwelcomeFor(Agent agent)
+    {
+        _diggersList = _npcs?.WorkListOf(agent);
+        if (_diggersList == null)
+        {
+            bool others = false;
+            foreach (var a in _agents)
+                if (a != agent && a.Present && a.Work is { Name: JobNames.Shovel }) { others = true; break; }
+            if (!others) return null;
+        }
+        _digger = agent;
+        return _unwelcome ??= column =>
+        {
+            if (_diggersList is { } list && list.Lists(_npcs!.BrainOf(_digger!)!, column)) return true;
+            foreach (var a in _agents)
+                if (a != _digger && a.Present && a.Work is { Name: JobNames.Shovel } work && work.Target.Cell.X == column.X && work.Target.Cell.Z == column.Z) return true;
+            return false;
+        };
     }
 
     /// <summary>
@@ -582,8 +640,10 @@ public sealed partial class Simulation
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
         int loads = World.LoadCount;
-        // Something of the course of turns is still open here only after an exception, or after
-        // loading a save made inside a handler.
+        // Something of the last world step or of the course of turns is still open here only
+        // after an exception, or after loading a save made inside a handler.
+        RunOwedSystems();
+        if (World.LoadCount != loads) return;
         PassOn();
         if (World.LoadCount != loads) return; // see World.LoadCount; so at every turn below
         Tick++;
@@ -621,9 +681,26 @@ public sealed partial class Simulation
         }
         else if (Tick % MaterialInterval != 0) return;
 
-        StepMaterials();
+        StepWorld();
+    }
+
+    /// <summary>
+    /// One step of the world and of the systems that go with it. A handler of the world's events
+    /// that fails holds up neither: that comes out at the end.
+    /// </summary>
+    private void StepWorld()
+    {
+        int loads = World.LoadCount;
+        RunOwedSystems();
         if (World.LoadCount != loads) return;
-        RunSystems(StepPhase.AfterWorld, MaterialInterval);
+        List<Exception>? errors = null;
+        _owed = ("", 0);
+        try { StepMaterials(); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        if (World.LoadCount == loads)
+            try { RunSystems(StepPhase.AfterWorld, MaterialInterval); }
+            catch (Exception e) { World.Note(e, ref errors); }
+        World.Throw(errors);
     }
 
     /// <summary>One step of weather and of snow, sand and water settling. Its cell events are raised when it is complete.</summary>
