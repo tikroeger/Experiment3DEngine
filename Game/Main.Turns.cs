@@ -49,10 +49,14 @@ public partial class Main
         _fogView = FogView.Create(_sim);
         AddChild(_fogView);
         _fogView.SaveWith("sandbox.seen");
+        _turnView.Conceals = c => !_fogView.Knows(c);
+        _fogView.KnownChanged += _turnView.Refresh;
         _sightView = SightView.Create(_sim, _view);
         AddChild(_sightView);
         _sightView.Conceals = a => !IsShown(a) || _view.IsHidden(a.Cell);
         _entityView.Shows = _fogView.Shows;
+        // How dark it is comes with the save, since guards see by it; the picture has to agree.
+        _world.Loaded += () => _fogView.Darkness = _sim.LightsIfAny is { Ambient: < 255 };
 
         var sightHud = SightHud.Create(_sim, _sightView);
         sightHud.HeadOf = a => _agentViews.FirstOrDefault(v => v.Agent == a) is { } v ? v.Position + new Vector3(0, AgentView.Height + 0.1f, 0) : null;
@@ -201,7 +205,7 @@ public partial class Main
         if (!left || _sim.Mode != TimeMode.TurnBased) return false;
         if (UseEntity()) return true;
         if (_turnView.Waiting is not { } agent) _status = "Wait for your turn";
-        else if (_turnView.Route == null) _status = "No way there";
+        else if (_turnView.Route == null) _status = (_pointAt ?? MoveTarget()) is { } cell && !_fogView.Knows(cell) ? "Nobody has seen that place yet" : "No way there";
         else _status = _turnView.GoThere() ? "" : $"{agent.Name} has too few points left (Enter ends the turn)";
         return true;
     }

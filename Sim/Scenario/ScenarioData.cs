@@ -757,20 +757,23 @@ internal static class ScenarioWriter
 
     private static void WriteClock(Utf8JsonWriter w, ScenarioClock c)
     {
-        bool rate = c.Rate != (1, 1), length = c.DaySeconds != 86400, start = c.StartClockTicks != 0;
+        // What the game set up, which a new game starts with; a loaded save may be running on another clock.
+        var declared = c.Declared;
+        long daySeconds = c.DeclaredDaySeconds;
+        bool rate = declared != (1, 1), length = daySeconds != 86400, start = c.StartClockTicks != 0;
         if (!rate && !length && !start) return;
         w.WriteStartObject("clock");
         if (rate)
         {
-            if (c.Rate.Den == 1) w.WriteNumber("rate", c.Rate.Num);
-            else w.WriteString("rate", $"{c.Rate.Num}/{c.Rate.Den}");
+            if (declared.Den == 1) w.WriteNumber("rate", declared.Num);
+            else w.WriteString("rate", $"{declared.Num}/{declared.Den}");
         }
-        if (length) w.WriteString("dayLength", ScenarioClock.FormatDuration(c.DaySeconds * ScenarioClock.TicksPerSecond));
+        if (length) w.WriteString("dayLength", ScenarioClock.FormatDuration(daySeconds * ScenarioClock.TicksPerSecond));
         if (start)
         {
             long seconds = c.StartClockTicks / ScenarioClock.TicksPerSecond;
-            w.WriteNumber("day", seconds / c.DaySeconds + 1);
-            w.WriteString("time", ScenarioClock.FormatTime(seconds % c.DaySeconds));
+            w.WriteNumber("day", seconds / daySeconds + 1);
+            w.WriteString("time", ScenarioClock.FormatTime(seconds % daySeconds));
         }
         w.WriteEndObject();
     }

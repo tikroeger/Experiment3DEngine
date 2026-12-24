@@ -356,7 +356,12 @@ public sealed class TriggerSet
                 {
                     resuming = false;
                     if (waiting.ResumeAction == Scenario.ActionEvaluate) Try(t, e, epoch);
-                    else if (waiting.ResumeAction != Scenario.ActionAfter) Run(t, waiting.ResumeAction, e, epoch);
+                    else if (waiting.ResumeAction != Scenario.ActionAfter)
+                    {
+                        _s.ResumeAtPart(waiting.ResumePart);
+                        Run(t, waiting.ResumeAction, e, epoch);
+                        _s.ResumeAtPart(0);
+                    }
                 }
                 else if (t.Priority > waiting.ResumePriority || (t.Priority == waiting.ResumePriority && t.Sequence < waiting.ResumeSequence)) continue; // had its turn
                 else

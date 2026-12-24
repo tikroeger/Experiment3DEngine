@@ -13,7 +13,7 @@ namespace Sim.Scenarios;
 public sealed partial class Scenario
 {
     public const string StateKey = "scenario";
-    private const int StateVersion = 1;
+    internal const int StateVersion = 1;
     private const int MaxNameBytes = 4096;
 
     private sealed class Saved
@@ -79,7 +79,8 @@ public sealed partial class Scenario
         w.Write((byte)Outcome); w.Write(OutcomeReason); w.Write(Overflows);
         w.Write(_pending != null && _stagePending ? _pending.StageIndex : Objectives.StageIndex);
         w.Write(_pending != null && _stagePending ? _pending.StageName : Objectives.CurrentStage?.Name ?? "");
-        w.Write(_pending != null ? _pending.Settled : Objectives.IsSettled);
+        // (Saved while a stage's condition is being asked: it is asked again after loading.)
+        w.Write(_pending != null ? _pending.Settled : Objectives.IsSettled && !_settling);
         State.Write(w);
         Timers.Write(w);
 
@@ -116,7 +117,9 @@ public sealed partial class Scenario
                 now.ResumeTrigger = _cursor.Name;
                 now.ResumePriority = _cursor.Priority;
                 now.ResumeSequence = _cursor.Sequence;
-                now.ResumeAction = _cursorAction is ActionEvaluate or ActionAfter ? _cursorAction : _cursorAction + 1;
+                // In the middle of an action about several entities: that action again, from the next of them.
+                now.ResumeAction = _cursorAction is ActionEvaluate or ActionAfter ? _cursorAction : _cursorPart > 0 ? _cursorAction : _cursorAction + 1;
+                now.ResumePart = _cursorAction is ActionEvaluate or ActionAfter ? 0 : _cursorPart;
             }
             else if (_phase != 3) now.ResumeTrigger = null;
             Write(w, now);
@@ -134,7 +137,7 @@ public sealed partial class Scenario
         if (e.Text != null) w.Write(e.Text);
         w.Write(q.Root); w.Write(q.Resume);
         w.Write(q.ResumeTrigger != null);
-        if (q.ResumeTrigger != null) { w.Write(q.ResumeTrigger); w.Write(q.ResumePriority); w.Write(q.ResumeSequence); w.Write(q.ResumeAction); }
+        if (q.ResumeTrigger != null) { w.Write(q.ResumeTrigger); w.Write(q.ResumePriority); w.Write(q.ResumeSequence); w.Write(q.ResumeAction); w.Write(q.ResumePart); }
     }
 
     // ---- reading: check everything, touch nothing ----
@@ -166,6 +169,15 @@ public sealed partial class Scenario
     }
 
     private Action Prepare(BinaryReader r, int version)
+    {
+        var s = Read(r);
+        return () => Commit(s);
+    }
+
+    /// <summary>Reads a block as a load would and throws if it is damaged: for a file that arrives before anybody has used the scenario.</summary>
+    internal static void CheckState(BinaryReader r, int version) => Read(r);
+
+    private static Saved Read(BinaryReader r)
     {
         var s = new Saved
         {
@@ -305,8 +317,8 @@ public sealed partial class Scenario
             if (ReadBool(r))
             {
                 q.ResumeTrigger = r.ReadString();
-                q.ResumePriority = r.ReadInt32(); q.ResumeSequence = r.ReadInt64(); q.ResumeAction = r.ReadInt32();
-                if (q.Resume != 3 || q.ResumeAction < ActionEvaluate) throw Bad("a waiting event");
+                q.ResumePriority = r.ReadInt32(); q.ResumeSequence = r.ReadInt64(); q.ResumeAction = r.ReadInt32(); q.ResumePart = r.ReadInt32();
+                if (q.Resume != 3 || q.ResumeAction < ActionEvaluate || q.ResumePart < 0) throw Bad("a waiting event");
             }
             s.Queue.Add(q);
         }
@@ -320,7 +332,7 @@ public sealed partial class Scenario
         foreach (var q in s.Queue)
             if (q.Root < 0 || q.Root >= s.Roots.Count) throw Bad("a waiting event");
 
-        return () => Commit(s);
+        return s;
     }
 
     // ---- putting it in place: cannot fail ----
@@ -336,6 +348,7 @@ public sealed partial class Scenario
     private void ResetRun()
     {
         Epoch++;
+        _thrown = null; // what a listener of the game that is gone threw is gone with it
         _handling = _settling = false; // whatever was being handled belonged to the game that is gone
         _cursor = null;
         _mismatches.Clear();
@@ -361,19 +374,28 @@ public sealed partial class Scenario
     {
         // (A file loaded by a listener inside another load makes this come twice; that does no harm.)
         _loading = false;
-        Loaded?.Invoke();
+        // Every listener hears it, also when one before it throws; the first exception goes on to the load.
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? first = null;
+        foreach (var hear in Delegate.EnumerateInvocationList(Loaded))
+        {
+            try { hear(); }
+            catch (Exception x) { first ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(x); }
+        }
+        first?.Throw();
     }
 
     private void Commit(Saved s)
     {
         Epoch++;
+        _thrown = null; // what a listener of the game that is gone threw is gone with it
         _handling = _settling = false;
         _cursor = null;
         _mismatches.Clear();
         _queue.Clear();
         foreach (var q in s.Queue) _queue.Enqueue(q);
         _roots.Clear();
-        _roots.AddRange(s.Roots);
+        // (An allowance is never more than the limit, whatever a file says.)
+        foreach (int left in s.Roots) _roots.Add(Math.Min(left, MaxEventsPerStep));
         // The clock is state: where it stands, its rate and the length of its day are the save's.
         Clock.Ticks = s.Ticks; Clock.ClockTicks = s.ClockTicks; Clock.Frac = s.Frac;
         Clock.RateNum = s.RateNum; Clock.RateDen = s.RateDen; Clock.DaySeconds = s.DaySeconds; Clock.Paused = s.Paused;
