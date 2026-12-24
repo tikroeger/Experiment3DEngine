@@ -127,26 +127,28 @@ public sealed partial class Scenario : INames
     // For each: the outside event it goes back to, and (for that one) what time passed inside time may still set off.
     private readonly List<int> _rootOrigin = new(), _rootTime = new();
     private int _rootGeneration;
+    private long _listenersFedStamp = -1, _listenersFed;
 
     /// <summary>
     /// Asked by the clock before it lets time pass: is this a wait inside what a wait set off,
     /// with nothing left to spend? Then no time passes at all; that is counted, once.
     /// </summary>
-    internal bool NoTimeLeft()
+    internal bool NoTimeLeft(long passed, long asked)
     {
         if (!(_handling || _settling) || _now.Root < 0 || _now.Root >= _roots.Count) return false;
         int depth = _rootDepth[_now.Root] + 1;
         if (depth <= 1 || (depth <= MaxTimeDepth && _rootTime[_rootOrigin[_now.Root]] > 0)) return false;
-        TimeOverflow();
+        TimeOverflow(passed, asked);
         return true;
     }
 
-    private void TimeOverflow()
+    private void TimeOverflow(long passed, long asked)
     {
         Overflows++;
         string who = _phase == 3 && _cursor != null ? $"trigger '{_cursor.Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
-        LastOverflow = $"{who} let time pass inside what passed time had set off, beyond {MaxTimeDepth} deep or {MaxEventsPerStep} events for one cause; that time did not pass";
+        LastOverflow = $"{who} let time pass inside what passed time had set off, beyond {MaxTimeDepth} deep or {MaxEventsPerStep} events for one cause; {passed} of {asked} ticks passed";
     }
+
     /// <summary>How deep time passed by a rule may set off rules that let time pass.</summary>
     public const int MaxTimeDepth = 2;
     private Waiting _now;
@@ -428,15 +430,18 @@ public sealed partial class Scenario : INames
             // The first such wait fires everything on its way. What those events set off by letting
             // time pass again all draws on one allowance, that of the outside event it began with.
             int depth = _rootDepth[_now.Root] + 1, origin = _rootOrigin[_now.Root];
-            if (depth > 1)
+            if (depth > MaxTimeDepth)
             {
-                if (depth > MaxTimeDepth || _rootTime[origin] <= 0)
-                {
-                    TimeOverflow();
-                    return;
-                }
-                _rootTime[origin]--;
+                // (Not reached through the clock, which asks before it lets time pass.)
+                TimeOverflow(0, 0);
+                return;
             }
+            // What no rule listens to costs nothing when a rule waits: a level's ticking clock does not
+            // shorten a night's sleep. (By the rules alone, so that a game plays the same whoever else
+            // listens. A wait of the game's own listeners is charged for everything: they hear everything.)
+            // Never dropped here: the clock stops between two moments, so whatever has fired is also told.
+            bool byRule = _phase == 3 && _cursor != null;
+            if (depth > 1 && (!byRule || Triggers.AnyoneListensFor(e)) && _rootTime[origin] > 0) _rootTime[origin]--;
             root = _roots.Count;
             _roots.Add(MaxEventsPerStep);
             _rootDepth.Add((byte)depth);
@@ -446,11 +451,19 @@ public sealed partial class Scenario : INames
         else if (caused)
         {
             // Who feeds the rules: counted, so that what runs over can name the rule that loops and not a bystander.
-            if (_phase == 3 && _cursor != null && Triggers.AnyoneListensFor(e))
+            if (Triggers.AnyoneListensFor(e))
             {
                 long stamp = ((long)_rootGeneration << 32) | (uint)_now.Root;
-                if (_cursor.FedStamp != stamp) { _cursor.FedStamp = stamp; _cursor.Fed = 0; }
-                _cursor.Fed++;
+                if (_phase == 3 && _cursor != null)
+                {
+                    if (_cursor.FedStamp != stamp) { _cursor.FedStamp = stamp; _cursor.Fed = 0; }
+                    _cursor.Fed++;
+                }
+                else if (!_settling)
+                {
+                    if (_listenersFedStamp != stamp) { _listenersFedStamp = stamp; _listenersFed = 0; }
+                    _listenersFed++;
+                }
             }
             // Set off by a rule or a listener: it counts against what its cause may set off.
             root = _now.Root;
@@ -460,7 +473,11 @@ public sealed partial class Scenario : INames
                 if (_roots[root] == 0)
                 {
                     _roots[root] = -1;
-                    string who = _settling ? "the stages" : _phase == 3 && _cursor != null ? $"trigger '{Triggers.BusiestFor(((long)_rootGeneration << 32) | (uint)_now.Root, _cursor).Name}'" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
+                    long cause = ((long)_rootGeneration << 32) | (uint)_now.Root;
+                    var busiest = Triggers.BusiestFor(cause, _phase == 3 ? _cursor : null);
+                    // (Listeners of the game can keep a loop going as well as rules can.)
+                    bool listeners = _listenersFedStamp == cause && _listenersFed > (busiest?.FedStamp == cause ? busiest.Fed : 0);
+                    string who = _settling ? "the stages" : busiest != null && !listeners ? $"trigger '{busiest.Name}'" : listeners ? "a listener of the game" : $"a listener to {_now.Event.Kind} '{_now.Event.Name}'";
                     LastOverflow = $"{who} went over the limit of {MaxEventsPerStep} events that one cause may set off; dropped from {e.Kind} '{e.Name}' on";
                 }
                 return;

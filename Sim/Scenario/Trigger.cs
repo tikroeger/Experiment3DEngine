@@ -270,10 +270,10 @@ public sealed class TriggerSet
     }
 
     /// <summary>The trigger that has posted most of what rules listen for, for one cause; the given one if none has.</summary>
-    internal Trigger BusiestFor(long stamp, Trigger otherwise)
+    internal Trigger? BusiestFor(long stamp, Trigger? otherwise)
     {
         var best = otherwise;
-        long most = otherwise.FedStamp == stamp ? otherwise.Fed : 0;
+        long most = otherwise != null && otherwise.FedStamp == stamp ? otherwise.Fed : 0;
         foreach (var t in _all)
             if (t.FedStamp == stamp && t.Fed > most) { best = t; most = t.Fed; }
         return best;
