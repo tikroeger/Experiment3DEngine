@@ -12,8 +12,10 @@ namespace Sim;
 ///
 /// - Liquid on grains runs through them and comes out at the nearest place lower down,
 ///   under the grains or beside them (meltwater at the edge of a snowfield, rain at the
-///   foot of a sand heap). If cold snow takes it up first (<see cref="MaterialDef.Soak"/>),
-///   it freezes into the snow instead. Only where there is no way out does it stay on top.
+///   foot of a sand heap). That is for liquid too shallow to flow; a deeper body of it
+///   flows over the grains as over ground, and the film it leaves behind then runs through.
+///   If cold snow takes it up first (<see cref="MaterialDef.Soak"/>), it freezes into the
+///   snow instead. Only where there is no way out does shallow liquid stay on top.
 /// - Grains that float (<see cref="MaterialDef.Floats"/>: snow) lie on liquid, and melt
 ///   into it at their melt ratio if it is what they melt into and warm enough.
 /// - Grains that sink (sand) go down through a cell of liquid once there is as much of
@@ -199,8 +201,10 @@ public sealed class MaterialSim
                 && _world.GetTemperatureUnits(below) < soak.BelowC * World.TemperatureScale
                 && SoakInto(c, below, mat, amount, belowMat, belowAmt, soak))
                 return true;
-            // Otherwise it runs down through the grains to wherever it comes out.
-            return Seep(c, below, mat, amount);
+            // Otherwise, what is too shallow to flow runs down through the grains to wherever
+            // it comes out. Deeper liquid flows over them as over ground; what that leaves
+            // behind is shallow in its turn.
+            return amount < LiquidMinSpread && Seep(c, below, mat, amount);
         }
         return false;
     }

@@ -287,13 +287,15 @@ public class LiquidAndGrainsTests
         ushort sand = w.Materials.Id("sand"), water = w.Materials.Id("water");
         var sim = new MaterialSim(w);
         Settle(sim);
-        for (int i = 0; i < 1500; i++)
+        for (int i = 0; i < 800; i++) // 288 a cell: more than the water, and the basin does not overflow
         {
-            Assert.True(sim.Deposit(1 + i * 3 % 5, 1 + i * 7 / 5 % 5, 8, sand, 9) || Total(w, sand) > 10000);
+            Assert.True(sim.Deposit(1 + i * 3 % 5, 1 + i * 7 / 5 % 5, 8, sand, 9));
             sim.Step();
+            Assert.Equal(25 * 180, Total(w, water));
         }
         Settle(sim);
         Assert.Equal(25 * 180, Total(w, water));
+        Assert.Equal(800 * 9, Total(w, sand));
         // The pool has silted up: sand below, the water on top of it, level.
         for (int z = 1; z <= 5; z++)
         for (int x = 1; x <= 5; x++)
@@ -406,16 +408,15 @@ public class LiquidAndGrainsTests
         var sim = new MaterialSim(w);
         Settle(sim);
         Assert.Equal(1600, Total(w, water));
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 160; i++)
         {
-            w.SetFill(new(1 + i % 4, 3, 1 + i / 4), water, 70); // more than freezes in place on full snow
-            sim.Step();
-            sim.Step(); // a second step where the pond under that cell was nearly full and had to level first
+            w.SetFill(new(1 + i % 4, 3, 1 + i / 4 % 4), water, 7);
+            w.SetTemperature(new(1 + i % 4, 2, 1 + i / 4 % 4), 1); // this cell of snow is not cold, so it freezes nothing
             sim.Step();
             Assert.Equal(0, LiquidOnGrains(w));
         }
         Settle(sim);
-        Assert.Equal(1600 + 16 * 70, Total(w, water));
+        Assert.Equal(1600 + 160 * 7, Total(w, water));
         Assert.Equal(16 * 255, Total(w, snow));
         for (int z = 1; z <= 4; z++)
         for (int x = 1; x <= 4; x++)
