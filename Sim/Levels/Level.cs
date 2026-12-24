@@ -19,6 +19,9 @@ public sealed class Level
         if (!bounds.IsValid) throw new ArgumentException("The bounds of a level have their corners the wrong way round", nameof(bounds));
         if (!InRange(bounds))
             throw new ArgumentException($"The bounds of a level must stay within {-MaxCoordinate} to {MaxCoordinate} on every axis", nameof(bounds));
+        // Its size is counted in whole numbers, so it must be one.
+        if ((long)bounds.Max.X - bounds.Min.X >= int.MaxValue || (long)bounds.Max.Y - bounds.Min.Y >= int.MaxValue || (long)bounds.Max.Z - bounds.Min.Z >= int.MaxValue)
+            throw new ArgumentException("The bounds of a level are wider than the number range (2,147,483,647 cells) on an axis", nameof(bounds));
         World = world;
         Bounds = bounds;
     }
@@ -116,8 +119,8 @@ public sealed class Level
     /// than one cell keeps covering the turned cells; a type the world does not know is
     /// taken to stand in one cell.
     ///
-    /// Throws <see cref="ArgumentException"/> if it does not fit, a name is taken or a
-    /// material is missing here; in that case nothing has been changed. Fill that would land
+    /// Throws <see cref="ArgumentException"/> if it does not fit, a name is taken, a
+    /// material is missing here or an object would come to lie outside the level; in that case nothing has been changed. Fill that would land
     /// inside a full block cannot be placed; the result says how often that happened.
     /// </summary>
     public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null)
@@ -136,6 +139,22 @@ public sealed class Level
             if (Markers.Has(Rename(m.Name))) throw new ArgumentException($"marker '{Rename(m.Name)}' already exists; stamp under another name with as=<prefix>");
         foreach (var r in prefab.Routes.All)
             if (Routes.Has(Rename(r.Name))) throw new ArgumentException($"route '{Rename(r.Name)}' already exists; stamp under another name with as=<prefix>");
+
+        // Where its objects end up, before anything is changed: one that covers more than its
+        // cell can reach out of the fragment, and turned, out of the level.
+        var objects = new List<LevelObject>();
+        foreach (var o in prefab.Objects)
+        {
+            // The object's cell is the lowest corner of what it covers; turned, another corner is the lowest.
+            var (extent, turnsByDefault) = Extent(o);
+            var covered = Box3.Of(TurnedCell(o.Cell), TurnedCell(o.Cell + extent));
+            if (!Bounds.Contains(covered.Min))
+                throw new ArgumentException($"its {o.Type} would come to lie at {CellText.Of(covered.Min)}, outside the level ({CellText.Of(Bounds)}); what it covers reaches out of the fragment");
+            int? facing = o.Facing is { } given ? transform.MapFacing(given) : null;
+            if (facing == null && turnsByDefault && transform.MapFacing(0) is var f and not 0) facing = f;
+            objects.Add(new LevelObject(o.Type, covered.Min, facing, o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)) { Line = o.Line });
+        }
+        Int3 TurnedCell(Int3 world) => transform.MapCell(world - origin, size) + at;
 
         World src = prefab.World, dst = World;
         ushort[]? ids = ReferenceEquals(src.Materials, dst.Materials) ? null : MaterialsByName(prefab, dst.Materials);
@@ -204,15 +223,7 @@ public sealed class Level
             Routes.Set(new Route(Rename(r.Name),
                 r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
                 NamedData.Renamed(r.Data, Rename)));
-        foreach (var o in prefab.Objects.ToArray())
-        {
-            // The object's cell is the lowest corner of what it covers; turned, another corner is the lowest.
-            var (extent, turnsByDefault) = Extent(o);
-            var covered = Box3.Of(Cell(o.Cell), Cell(o.Cell + extent));
-            int? facing = Turn(o.Facing);
-            if (facing == null && turnsByDefault && transform.MapFacing(0) is var f and not 0) facing = f;
-            Add(new LevelObject(o.Type, covered.Min, facing, o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)) { Line = o.Line });
-        }
+        foreach (var o in objects) Add(o);
         return new StampResult(fillLost, firstLost);
     }
 
