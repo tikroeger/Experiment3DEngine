@@ -103,9 +103,38 @@ public class ScenarioLeavingTests
         Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(copy.World));
     }
 
-    /// <summary>The first version of the block had an entry for every id, with a mark for those not seen yet.</summary>
-    [Fact]
-    public void ASaveFromBeforeAgentsCouldLeaveStillLoads()
+    /// <summary>
+    /// The block of a simulation that has just stepped, as version 1 or 2 laid it out. For one
+    /// in which nobody has left and no event waits.
+    /// </summary>
+    internal static byte[] Older(Simulation sim, byte[] now, int version)
+    {
+        byte[] Seen(bool byId)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            w.Write(sim.Agents.Count);
+            foreach (var a in sim.Agents)
+            {
+                if (byId) w.Write(a.Id); else w.Write(true);
+                w.Write(a.Cell.X); w.Write(a.Cell.Y); w.Write(a.Cell.Z);
+            }
+            return ms.ToArray();
+        }
+        byte[] seen = Seen(byId: true);
+        int at = now.AsSpan().IndexOf(seen);
+        Assert.True(at > 0);
+        byte[] old = [.. now[..at], .. Seen(byId: false), .. now[(at + seen.Length)..]];
+        // It ends with three counts of 0: zones that are gone (not in version 1), waiting events, allowances.
+        Assert.Equal(new byte[12], old[^12..]);
+        return version == 1 ? old[..^4] : old;
+    }
+
+    /// <summary>Versions 1 and 2 of the block had an entry for every id, with a mark for those not seen yet.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ASaveFromBeforeAgentsCouldLeaveStillLoads(int version)
     {
         var sim = Set(populate: true);
         var cells = new Int3[] { new(6, 1, 6), new(15, 1, 6), new(1, 1, 1) };
@@ -113,24 +142,10 @@ public class ScenarioLeavingTests
         sim.Step();
         byte[] want = ScenarioKit.Saved(sim.World);
 
-        byte[] Part(bool old)
-        {
-            using var ms = new MemoryStream();
-            using var w = new BinaryWriter(ms);
-            w.Write(cells.Length);
-            for (int i = 0; i < cells.Length; i++)
-            {
-                if (old) w.Write(true); else w.Write(i);
-                w.Write(cells[i].X); w.Write(cells[i].Y); w.Write(cells[i].Z);
-            }
-            return ms.ToArray();
-        }
         var blocks = sim.World.CollectState();
         int at = blocks.FindIndex(b => b.Key == Scenario.StateKey);
         byte[] now = blocks[at].Bytes;
-        int part = now.AsSpan().IndexOf(Part(old: false));
-        Assert.True(part > 0);
-        blocks[at] = (Scenario.StateKey, 1, [.. now[..part], .. Part(old: true), .. now[(part + Part(false).Length)..]]);
+        blocks[at] = (Scenario.StateKey, version, Older(sim, now, version));
 
         var again = Load(want);
         for (int i = 0; i < 5; i++) again.Step();

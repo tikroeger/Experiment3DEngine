@@ -77,7 +77,7 @@ public class ScenarioReview3Tests
     }
 
     // C1: what waited since a load loads another file; the time asked for belonged to the game before
-    [Theory(Skip = "Left for the follow-up branch foundation/scenario-followup (B4)")] [InlineData("advance")] [InlineData("jump")]
+    [Theory] [InlineData("advance")] [InlineData("jump")]
     public void ALoadFromWhatWaitedEndsTheTimeToo(string how)
     {
         var s = ScenarioKit.Flat(); var sc = s.Scenario; s.Step(); var early = Saved(s.World); for (int i = 0; i < 9; i++) s.Step(); var late = Saved(s.World);
@@ -87,7 +87,7 @@ public class ScenarioReview3Tests
         Assert.Equal((1L, 1), (sc.Clock.Ticks, sc.Clock.Day));
     }
     // C2: what waited moves the calendar on; then the jump asked for lies behind
-    [Fact(Skip = "Left for the follow-up branch foundation/scenario-followup (B5)")]
+    [Fact]
     public void AJumpRightAfterALoadDoesNotGoBack()
     {
         Simulation Make() { var s = ScenarioKit.Flat(); s.Scenario.RegisterAction("skip", (c, _, _) => c.Clock.JumpTo(5, 0)); s.Scenario.LoadJson("""{ "triggers":[{"name":"k","on":{"event":"skip"},"do":[{"call":"skip"}]}] }"""); return s; }
@@ -131,7 +131,7 @@ public class ScenarioReview3Tests
         Assert.DoesNotContain(false, ran);
     }
     // E: fields of a timer that do not go together, set after it was added
-    [Theory(Skip = "Left for the follow-up branch foundation/scenario-followup (B6)")] [InlineData("daily")] [InlineData("at")] [InlineData("until")] [InlineData("clock")]
+    [Theory] [InlineData("daily")] [InlineData("at")] [InlineData("until")] [InlineData("clock")]
     public void WhatCodeMaySetOnATimerCanBeLoaded(string what)
     {
         var s = ScenarioKit.Flat(); var t = s.Scenario.Timers.Add(what == "clock" ? ScenarioTimer.AtTime("t", "07:00") : ScenarioTimer.After("t", 5));
