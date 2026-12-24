@@ -42,6 +42,7 @@ public sealed partial class MoverSim
     private int _nextId = 1;
     /// <summary>Goes up whenever a command, an added or removed mover or a load may have pulled the rug from under a loop.</summary>
     private int _changes;
+    private int _loads;
 
     // Which mover's deck a cell is, for movers at a stop, and which mover an agent is on.
     private readonly Dictionary<Int3, int> _deckAt = new();
@@ -260,6 +261,7 @@ public sealed partial class MoverSim
         m.Retry = 0;
         m.BlockedBy = null;
         m.CrushWait = 0;
+        bool jammed = m.Docking;
         m.Docking = false;
         if (!m.InGrid)
         {
@@ -275,6 +277,7 @@ public sealed partial class MoverSim
             {
                 m.Requests.Clear();
                 int k = m.Offset > 0 ? m.Toward : m.At;
+                if (jammed && m.Next(k, m.Heading) is var back and >= 0) k = back;
                 while (!m.Points[k].IsStop) k = m.Next(k, m.Heading);
                 m.Requests.Add(k);
             }
@@ -363,6 +366,7 @@ public sealed partial class MoverSim
     private void Step(StepInfo info)
     {
         if (_movers.Count == 0) return;
+        int loads = _loads;
         for (int i = 0; i < info.Elapsed; i++)
         {
             StepTrips(info.TurnBased);
@@ -373,9 +377,11 @@ public sealed partial class MoverSim
                 if (Resting(m)) continue;
                 StepMover(m);
                 Tell();
+                if (loads != _loads) return; // a handler has loaded a file: what is here now was not in this tick
             }
             TrackAgents();
             Tell();
+            if (loads != _loads) return;
         }
     }
 
@@ -456,6 +462,7 @@ public sealed partial class MoverSim
     /// </summary>
     internal void Tell()
     {
+        int loads = _loads;
         while (_changedCells.Count + _blockingCells.Count + _movedEntities.Count + _events.Count > 0)
         {
             var cells = _changedCells;
@@ -469,7 +476,11 @@ public sealed partial class MoverSim
             foreach (var c in cells) World.AnnounceChanged(c);
             foreach (var c in blocking) World.Entities.AnnounceBlocking(c);
             foreach (var e in moved) if (e.Alive) World.Entities.AnnounceMoved(e);
-            foreach (var e in events) Raise(e);
+            foreach (var e in events)
+            {
+                if (loads != _loads) return;
+                Raise(e);
+            }
         }
     }
 

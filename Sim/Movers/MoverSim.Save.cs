@@ -36,6 +36,7 @@ public sealed partial class MoverSim
         _movedEntities.Clear();
         _events.Clear();
         _nextId = 1;
+        _loads++;
         _changes++;
         _layout++;
         World.SetClaims(null);
@@ -88,8 +89,10 @@ public sealed partial class MoverSim
             if (m.BlockedBy is { } b) { w.Write((byte)b.Kind); Write(w, b.Cell); w.Write(b.AgentId); w.Write(b.EntityId); w.Write(b.Rider); }
             w.Write(m.Requests.Count);
             foreach (int k in m.Requests) w.Write(k);
-            Things(m.Agents);
-            Things(m.Entities);
+            // What it pushes is with it from one cell to the next only.
+            bool Kept(Mover.Thing t) => !t.Pushed || m.BetweenCells;
+            Things(m.Agents, Kept);
+            Things(m.Entities, Kept);
             w.Write(m.Attached.Count);
             foreach (int id in m.Attached) w.Write(id);
             w.Write(m.Fill.Count);
@@ -104,10 +107,10 @@ public sealed partial class MoverSim
             w.Write((byte)t.Stage); w.Write(t.Waited); w.Write(t.Replans);
         }
 
-        void Things(List<Mover.Thing> list)
+        void Things(List<Mover.Thing> list, Func<Mover.Thing, bool> Kept)
         {
-            w.Write(list.Count);
-            foreach (var t in list) { w.Write(t.Id); Write(w, t.Offset); w.Write(t.Pushed); }
+            w.Write(list.Count(Kept));
+            foreach (var t in list.Where(Kept)) { w.Write(t.Id); Write(w, t.Offset); w.Write(t.Pushed); }
         }
     }
 
@@ -243,6 +246,7 @@ public sealed partial class MoverSim
             if (k < 0 || k >= points.Length || !points[k].IsStop || m.Requests.Contains(k) || spec.Schedule != MoverSchedule.OnDemand) throw Damaged("call to no stop");
             m.Requests.Add(k);
         }
+        if (!m.InGrid && spec.Schedule == MoverSchedule.OnDemand && m.Requests.Count == 0) throw Damaged("under way to nowhere");
         Things(m.Agents, agents, 0);
         Things(m.Entities, entities, 1);
         for (int n = ReadCount(r); n > 0; n--)

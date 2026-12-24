@@ -58,7 +58,13 @@ public sealed partial class MoverSim
             {
                 int changes = _changes;
                 var result = BeginStep(m);
-                if (changes != _changes || !Holds(m)) return; // a handler of the world's events stepped in: look again next tick
+                if (changes != _changes || !Holds(m))
+                {
+                    // A handler of the world's events stepped in: look again next tick.
+                    if (m.InGrid || !m.Running) m.Velocity = 0;
+                    if (!m.InGrid && Holds(m)) Carry(m);
+                    return;
+                }
                 if (result != StepResult.Done)
                 {
                     m.Velocity = 0;
