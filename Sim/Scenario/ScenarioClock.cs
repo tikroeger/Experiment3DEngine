@@ -416,6 +416,7 @@ public sealed class TimerSet
             // A loaded save brought this timer whole: it runs on as saved and is now defined.
             known.FromSave = false;
             known.AutoStart = timer.AutoStart;
+            if (!known.SameDefinition(timer)) _s.NoteMismatch($"timer '{timer.Name}' is defined differently here than in the save; it runs on by the definition here");
             known.TakeDefinition(timer);
             return known;
         }

@@ -408,6 +408,55 @@ public class ScenarioHandlerTests
         throw new InvalidOperationException("no scenario block");
     }
 
+    /// <summary>What a timer is, the game says; a save only says how far it has run. So a save cannot change a definition for good.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASaveDoesNotReplaceWhatATimerIs(bool definedBeforeTheLoad)
+    {
+        var other = ScenarioKit.Flat();
+        other.Scenario.Timers.Add(ScenarioTimer.After("fuse", 60, everySeconds: 7, start: true));
+        other.Run(30);
+        byte[] file = ScenarioKit.Saved(other.World);
+        byte[] plain = ScenarioKit.Saved(ScenarioKit.Flat().World);
+
+        var sim = ScenarioKit.Flat();
+        var sc = sim.Scenario;
+        if (definedBeforeTheLoad) sc.Timers.Add(ScenarioTimer.After("fuse", 5));
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(file));
+        if (!definedBeforeTheLoad) sc.Timers.Add(ScenarioTimer.After("fuse", 5));
+        var fuse = sc.Timers["fuse"];
+        // It runs on as far as the save had it, and is what the game says it is.
+        Assert.Equal((5 * 60L, 0L, true, 60 * 60L - other.Scenario.Clock.Ticks), (fuse.Delay, fuse.Every, fuse.Running, sc.Timers.Left("fuse")));
+        Assert.Contains(sc.FinishLoading(), m => m.Contains("fuse") && m.Contains("differently"));
+
+        // And a file without scenario state brings back exactly the game's own timer.
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(plain));
+        Assert.Same(fuse, sc.Timers["fuse"]);
+        Assert.Equal((5 * 60L, 0L, false, 0L), (fuse.Delay, fuse.Every, fuse.Running, fuse.Fired));
+        sc.Timers.Start("fuse");
+        Assert.Equal(5 * 60L, sc.Timers.Left("fuse"));
+    }
+
+    /// <summary>What goes over the limit is not only counted: the rule that did it is named.</summary>
+    [Fact]
+    public void WhatIsDroppedNamesTheRule()
+    {
+        var sim = ScenarioKit.Flat();
+        var sc = sim.Scenario;
+        sc.LoadJson("""{ "counters": { "n": 0 }, "triggers": [ { "name": "echo", "on": { "event": "x" }, "do": [ { "add": "n" }, { "raise": "x" } ] }, { "name": "calm", "on": { "event": "y" }, "do": [ { "add": "n", "by": 1000000 } ] } ] }""");
+        Assert.Null(sc.LastOverflow);
+        sc.Raise("x");
+        long dropped = sc.Overflows, n = sc.State.Counter("n");
+        Assert.InRange(dropped, 1, 2);
+        Assert.Contains("trigger 'echo'", sc.LastOverflow);
+        // (Each round is two events, the counter's and the next "x".)
+        Assert.InRange(n, sc.MaxEventsPerStep / 2, sc.MaxEventsPerStep / 2 + 1);
+        // The next thing that happens has its own allowance.
+        sc.Raise("y");
+        Assert.Equal((dropped, n + 1000000L), (sc.Overflows, sc.State.Counter("n")));
+    }
+
     [Fact]
     public void AFileWithoutScenarioStateTakesEverythingBackToItsStart()
     {
