@@ -138,6 +138,8 @@ public partial class FogView : Node3D
     private const byte Earlier = 128, InSight = 255;
     /// <summary>Snow piling up or being cleared is looked at again no more often than this.</summary>
     private const double FillInterval = 0.5;
+    /// <summary>Light levels are looked at again no more often than this.</summary>
+    private const double LightInterval = 0.2;
 
     private sealed class Viewer
     {
@@ -174,7 +176,11 @@ public partial class FogView : Node3D
     private float _blend = 1;
     private bool _changed, _learned;
 
-    private int _lightSeen = -1, _lightAt = -1;
+    /// <summary>The levels shown are those of this map at this version.</summary>
+    private (LightMap? Map, long Version) _lightSeen;
+    private bool _lightStale = true;
+    private int _lightAt = -1;
+    private double _lightTime = double.NegativeInfinity;
     private bool _lightChanged;
 
     /// <summary>Whose eyes count; by default those of the player's team.</summary>
@@ -260,7 +266,7 @@ public partial class FogView : Node3D
             if (value == _darkness) return;
             _darkness = value;
             _instant = true;
-            _lightSeen = -1;
+            _lightStale = true;
         }
     }
 
@@ -362,7 +368,7 @@ public partial class FogView : Node3D
         Array.Clear(_count);
         _viewers.Clear();
         _instant = _learned = true;
-        _lightSeen = -1;
+        _lightStale = true;
     }
 
     private void OnChanged(Int3 cell, bool structure)
@@ -498,16 +504,19 @@ public partial class FogView : Node3D
 
     private bool Illuminate()
     {
-        _changes.Poll();
-        if (_lightSeen != _changes.LightVersion)
+        var map = _sim.LightsIfAny;
+        // A pass once begun is finished, and the next waits a moment: snow falling around a lamp changes the levels all the time.
+        bool news = _lightSeen != (map, map?.Version ?? 0);
+        if (_lightStale || news && _lightAt < 0 && (_instant || _time - _lightTime >= LightInterval))
         {
-            _lightSeen = _changes.LightVersion;
+            _lightStale = false;
+            _lightTime = _time;
+            _lightSeen = (map, map?.Version ?? 0);
             _lightAt = 0;
         }
-        if (_lightAt < 0) return false;
+        if (_lightAt < 0) return news;
 
         long start = Stopwatch.GetTimestamp();
-        var map = _sim.LightsIfAny;
         int row = _size.X;
         while (_lightAt < _light.Length)
         {
@@ -524,7 +533,6 @@ public partial class FogView : Node3D
             _lightAt += row;
             if (!_instant && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= BudgetMs) break;
         }
-        _changes.LightsRead();
         if (_lightAt < _light.Length) return true;
         _lightAt = -1;
         _changed |= _lightChanged;
@@ -545,6 +553,7 @@ public partial class FogView : Node3D
     {
         if (_world.Chunks.Count == 0 || _world.Chunks.Count == _chunksSeen && !(_limited && Outside())) return;
         _chunksSeen = _world.Chunks.Count;
+        _fittedFor = PartyCell() is { } party ? World.ChunkOf(party) : null;
         Int3 low = new(int.MaxValue, int.MaxValue, int.MaxValue), high = new(int.MinValue, int.MinValue, int.MinValue);
         foreach (var cc in _world.Chunks.Keys)
         {
@@ -583,7 +592,7 @@ public partial class FogView : Node3D
         _paint.SetShaderParameter("size", new Vector3I(size.X, size.Y, size.Z));
         _instant = true;
         _changed = true;
-        _lightSeen = -1;
+        _lightStale = true;
     }
 
     /// <summary>Cuts a box of chunks down to what <see cref="MaxCells"/> and textures can hold, always at the side farthest from the party.</summary>
@@ -628,12 +637,17 @@ public partial class FogView : Node3D
 
     private bool _limited, _limitTold;
 
+    /// <summary>Where the party was when the part to keep was chosen, so that it is chosen once only if the party is off the map.</summary>
+    private Int3? _fittedFor;
+
     /// <summary>In a world of which only a part is kept: has the party walked out of that part?</summary>
-    private bool Outside()
+    private bool Outside() => PartyCell() is { } cell && Index(cell) < 0 && World.ChunkOf(cell) != _fittedFor;
+
+    private Int3? PartyCell()
     {
         foreach (var agent in _sim.Agents)
-            if (Eyes(agent)) return Index(agent.Cell) < 0;
-        return false;
+            if (Eyes(agent)) return agent.Cell;
+        return null;
     }
 
     private Texture2DArray NewTexture(Image.Format format)

@@ -30,9 +30,19 @@ internal static class FillSurface
                 gaps += FillMesher.Gap(w.Materials[w.GetFill(q).Mat], ChunkMesher.FillTop(amount, IsSlab(w, q + Int3.Down)), height - q.Y);
         }
         double drawn = height - gaps - p.Y;
+        if (drawn < 1.5) drawn -= StairDrop(w, p, top, height - gaps, cut);
         if (drawn >= 1) return 1;
         if (drawn >= 0) cell = top;
         return drawn;
+    }
+
+    /// <summary>How much lower the pile is drawn because it lies on stairs. Not below the flat top of the step, which is what a ray meets there.</summary>
+    private static float StairDrop(World w, Int3 foot, Int3 top, float height, in Cutaway cut)
+    {
+        while (height - foot.Y < 1f && ContinuesInto(w, foot, cut) && w.GetFill(foot + Int3.Down).Amt > 0) foot += Int3.Down;
+        float ground = foot.Y + (IsSlab(w, foot) ? 0.5f : 0f), depth = height - ground;
+        if (depth >= 1f || w.Materials[w.GetFill(top).Mat].Kind == MaterialKind.Liquid || FillMesher.StairsUnder(w, foot) < 0) return 0f;
+        return Math.Min(FillMesher.StairDrop(depth), Math.Max(depth - 0.01f, 0f));
     }
 
     private static bool IsSlab(World w, Int3 p) => w.GetSolid(p) != MaterialTable.Air && w.GetShape(p) == CellShape.Slab;
