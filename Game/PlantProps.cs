@@ -167,11 +167,11 @@ public static class PlantProps
         return root;
     }
 
-    /// <summary>Turns a hand wheel one and a half times and raises it a little: 0 shut, 1 open.</summary>
+    /// <summary>Turns a hand wheel a good one and a half times and raises it a little: 0 shut, 1 open.</summary>
     public static void TurnValve(Node3D wheel, float open)
     {
         wheel.Position = new Vector3(0, 1.02f + 0.07f * open, 0);
-        wheel.Rotation = new Vector3(0, 3 * Mathf.Pi * open, 0);
+        wheel.Rotation = new Vector3(0, 3.25f * Mathf.Pi * open, 0); // ends between the spokes, so that one sees the difference
     }
 
     /// <summary>One cell of pipe along X.</summary>
