@@ -212,10 +212,31 @@ public sealed class ObjectiveSet
 
     internal void Tell(in ScenarioEvent e, Objective? subject)
     {
-        if (e.Kind == ScenarioEventKind.Objective) Changed?.Invoke(subject!, (ObjectiveState)e.Old, (ObjectiveState)e.Value);
-        else if (e.Kind == ScenarioEventKind.Progress) ProgressChanged?.Invoke(subject!);
-        else if (StageChanged != null)
-            StageChanged(e.Old >= 0 && e.Old < _stages.Count ? _stages[(int)e.Old] : null, e.Value >= 0 && e.Value < _stages.Count ? _stages[(int)e.Value] : null);
+        int epoch = _s.Epoch;
+        if (e.Kind == ScenarioEventKind.Objective)
+            foreach (var hear in Delegate.EnumerateInvocationList(Changed))
+            {
+                try { hear(subject!, (ObjectiveState)e.Old, (ObjectiveState)e.Value); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
+        else if (e.Kind == ScenarioEventKind.Progress)
+            foreach (var hear in Delegate.EnumerateInvocationList(ProgressChanged))
+            {
+                try { hear(subject!); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
+        else
+        {
+            Stage? old = e.Old >= 0 && e.Old < _stages.Count ? _stages[(int)e.Old] : null, now = e.Value >= 0 && e.Value < _stages.Count ? _stages[(int)e.Value] : null;
+            foreach (var hear in Delegate.EnumerateInvocationList(StageChanged))
+            {
+                try { hear(old, now); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
+        }
     }
 
     /// <summary>Every objective as it was defined, and no stage entered yet.</summary>

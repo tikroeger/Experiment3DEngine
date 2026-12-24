@@ -399,7 +399,11 @@ public sealed class TriggerSet
             if (epoch != _s.Epoch) return;
         }
         _s.Cursor(t, Scenario.ActionAfter);
-        try { Fired?.Invoke(t, e); }
-        catch (Exception x) { _s.Caught(x); }
+        foreach (var hear in Delegate.EnumerateInvocationList(Fired))
+        {
+            try { hear(t, e); }
+            catch (Exception x) { _s.Caught(x); }
+            if (epoch != _s.Epoch) return;
+        }
     }
 }

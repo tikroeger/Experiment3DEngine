@@ -416,9 +416,13 @@ public sealed partial class Scenario : INames
         if (from < 1)
         {
             _phase = 0;
-            try { EventRaised?.Invoke(e); }
-            catch (Exception x) { Caught(x); }
-            if (epoch != Epoch) return;
+            foreach (var hear in Delegate.EnumerateInvocationList(EventRaised))
+            {
+                // Every listener hears it, also when one before it throws; one that loads a file is the last to hear it.
+                try { hear(e); }
+                catch (Exception x) { Caught(x); }
+                if (epoch != Epoch) return;
+            }
         }
         if (from < 2)
         {
@@ -447,7 +451,17 @@ public sealed partial class Scenario : INames
             case ScenarioEventKind.RegionEnter: case ScenarioEventKind.RegionLeave: Zones.Tell(e, subject as Zone); break;
             case ScenarioEventKind.Objective: case ScenarioEventKind.Progress: if ((subject as Objective ?? Objectives.Find(e.Name)) is { } o) Objectives.Tell(e, o); break;
             case ScenarioEventKind.Stage: Objectives.Tell(e, null); break;
-            case ScenarioEventKind.Outcome: Resolved?.Invoke(Outcome, OutcomeReason); break;
+            case ScenarioEventKind.Outcome:
+            {
+                int epoch = Epoch;
+                foreach (var hear in Delegate.EnumerateInvocationList(Resolved))
+                {
+                    try { hear(Outcome, OutcomeReason); }
+                    catch (Exception x) { Caught(x); }
+                    if (epoch != Epoch) return;
+                }
+                break;
+            }
         }
     }
 

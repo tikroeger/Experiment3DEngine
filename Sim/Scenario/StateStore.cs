@@ -24,9 +24,29 @@ public sealed class StateStore
 
     internal void Tell(in ScenarioEvent e)
     {
-        if (e.Kind == ScenarioEventKind.Flag) FlagChanged?.Invoke(e.Name, e.Value != 0);
-        else if (e.Kind == ScenarioEventKind.Counter) CounterChanged?.Invoke(e.Name, e.Value, e.Old);
-        else TextChanged?.Invoke(e.Name, e.Text ?? "");
+        // Every listener hears it, also when one before it throws; one that loads a file is the last to hear it.
+        int epoch = _s.Epoch;
+        if (e.Kind == ScenarioEventKind.Flag)
+            foreach (var hear in Delegate.EnumerateInvocationList(FlagChanged))
+            {
+                try { hear(e.Name, e.Value != 0); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
+        else if (e.Kind == ScenarioEventKind.Counter)
+            foreach (var hear in Delegate.EnumerateInvocationList(CounterChanged))
+            {
+                try { hear(e.Name, e.Value, e.Old); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
+        else
+            foreach (var hear in Delegate.EnumerateInvocationList(TextChanged))
+            {
+                try { hear(e.Name, e.Text ?? ""); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
     }
 
     /// <summary>Every declared value back to its starting value, no tags, and nothing a load brought. Raises nothing.</summary>

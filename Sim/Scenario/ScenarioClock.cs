@@ -578,7 +578,16 @@ public sealed class TimerSet
         Recalculate();
     }
 
-    internal void Tell(ScenarioTimer timer) => Fired?.Invoke(timer);
+    internal void Tell(ScenarioTimer timer)
+    {
+        int epoch = _s.Epoch;
+        foreach (var hear in Delegate.EnumerateInvocationList(Fired))
+        {
+            try { hear(timer); }
+            catch (Exception x) { _s.Caught(x); }
+            if (epoch != _s.Epoch) return;
+        }
+    }
 
     /// <summary>Every timer as it was defined: those that start by themselves started at the present time, the others stopped; none has fired.</summary>
     internal void Reset()

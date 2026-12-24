@@ -485,6 +485,7 @@ public class ScenarioHandlerTests
         var files = new List<byte[]>();
         int made = 0, did = 0, threw = 0, saved = 0, loaded = 0, depth = 0;
         var inZone = new Dictionary<(string, int), bool>();
+        var wrong = new List<string>(); // (a failed assertion inside a listener could hide behind an interference thrown before it)
         Simulation sim = null!;
 
         void Interfere(Simulation s, string where)
@@ -501,6 +502,16 @@ public class ScenarioHandlerTests
                 string timer = sc.Timers.All[random.Next(sc.Timers.All.Count)].Name;
                 var trigger = sc.Triggers.All[random.Next(sc.Triggers.All.Count)];
                 var objective = sc.Objectives.All[random.Next(sc.Objectives.All.Count)];
+                void ChangeAZone()
+                {
+                    string zone = random.Next(3) switch { 0 => "strip", 1 => "yard", _ => "extra" };
+                    if (random.Next(2) == 0) s.World.Zones.Remove(zone);
+                    else
+                    {
+                        int x = random.Next(0, 20), z = random.Next(0, 20);
+                        s.Zone(zone, new(x, 1, z), new(x + random.Next(1, 10), 1, z + random.Next(1, 10)));
+                    }
+                }
                 switch (random.Next(24))
                 {
                     case 0: sc.State.SetFlag("hot", random.Next(2) == 0); break;
@@ -526,24 +537,18 @@ public class ScenarioHandlerTests
                         }
                         break;
                     case 12: // remove a zone, or put one (back) somewhere else
-                        string zone = random.Next(3) switch { 0 => "strip", 1 => "yard", _ => "extra" };
-                        if (random.Next(2) == 0) s.World.Zones.Remove(zone);
-                        else
-                        {
-                            int x = random.Next(0, 20), z = random.Next(0, 20);
-                            s.Zone(zone, new(x, 1, z), new(x + random.Next(1, 10), 1, z + random.Next(1, 10)));
-                        }
+                        ChangeAZone();
                         break;
                     case 13: if (s.Agents.Count > 0) s.Teleport(s.Agents[random.Next(s.Agents.Count)], new(random.Next(1, 30), 1, random.Next(1, 30))); break;
                     case 14: if (s.Agents.Count > 0) sc.State.SetTag(random.Next(s.Agents.Count), "stung", random.Next(2) == 0); break;
                     case 15: sc.Clock.Advance(random.Next(1, 200)); break;
                     case 16: sc.Clock.JumpTo(sc.Clock.Day + 1, random.Next(0, 3600)); break;
                     case 17: sc.Clock.Paused = random.Next(4) == 0; break;
-                    case 18: case 19: // save: it must load into a game set up afresh and save back the same
+                    case 18: case 19: // save, from inside whatever is going on: it must load into a game set up afresh and save back the same
+                        if (random.Next(3) == 0) ChangeAZone(); // a zone changed just before the save
                         byte[] file = ScenarioKit.Saved(s.World);
                         saved++;
                         if (files.Count < 12) files.Add(file); else files[random.Next(files.Count)] = file;
-                        if (saved % 5 == 0)
                         {
                             var copy = Wired(populate: false, (_, _) => { });
                             WorldSerializer.LoadInto(copy.World, new MemoryStream(file));
@@ -555,6 +560,7 @@ public class ScenarioHandlerTests
                         {
                             loaded++;
                             WorldSerializer.LoadInto(s.World, new MemoryStream(files[random.Next(files.Count)]));
+                            if (random.Next(3) == 0) ChangeAZone(); // and one changed between the load and the next step
                         }
                         break;
                     case 21: sc.MaxEventsPerStep = random.Next(2) == 0 ? 1000 : random.Next(1, 40); break;
@@ -570,12 +576,12 @@ public class ScenarioHandlerTests
         sc.State.DefineCounter("wild0"); sc.State.DefineCounter("wild1"); sc.State.DefineCounter("wild2");
         sc.Zones.Entered += (z, a) =>
         {
-            Assert.False(inZone.TryGetValue((z.Name, a.Id), out bool was) && was, $"seed {seed}: {a.Name} entered {z.Name} twice");
+            if (inZone.TryGetValue((z.Name, a.Id), out bool was) && was) wrong.Add($"seed {seed}: {a.Name} entered {z.Name} twice");
             inZone[(z.Name, a.Id)] = true;
         };
         sc.Zones.Left += (z, a) =>
         {
-            Assert.False(inZone.TryGetValue((z.Name, a.Id), out bool was) && !was, $"seed {seed}: {a.Name} left {z.Name} twice");
+            if (inZone.TryGetValue((z.Name, a.Id), out bool was) && !was) wrong.Add($"seed {seed}: {a.Name} left {z.Name} twice");
             inZone[(z.Name, a.Id)] = false;
         };
 
@@ -592,8 +598,10 @@ public class ScenarioHandlerTests
                 else sim.Step();
             }
             catch (Interference) { clean = false; }
+            Assert.Empty(wrong);
             Assert.Equal(-1, sc.Current.Agent);
-            if (clean) Assert.Equal(0, sc.QueueCount);
+            // Whatever threw, everything was handled; only after a load do events wait, for the next step.
+            if (clean || !sc.LoadPending) Assert.True(sc.QueueCount == 0 || sc.LoadPending, $"seed {seed}: {sc.QueueCount} events left waiting after step {step}");
             Assert.True(sc.Clock.Ticks >= 0 && sc.Clock.ClockTicks >= 0);
             if (step % 250 == 249)
             {

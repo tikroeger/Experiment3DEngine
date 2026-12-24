@@ -93,8 +93,21 @@ public sealed class ZoneWatch
         // The agent may be gone by the time its event is handled; so may the zone (after a load it is looked up).
         if (_s.AgentById(e.Agent) is not { } agent) return;
         if (zone == null && !_world.Zones.TryGet(e.Name, out zone)) return;
-        if (e.Kind == ScenarioEventKind.RegionEnter) Entered?.Invoke(zone, agent);
-        else Left?.Invoke(zone, agent);
+        int epoch = _s.Epoch;
+        if (e.Kind == ScenarioEventKind.RegionEnter)
+            foreach (var hear in Delegate.EnumerateInvocationList(Entered))
+            {
+                try { hear(zone, agent); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
+        else
+            foreach (var hear in Delegate.EnumerateInvocationList(Left))
+            {
+                try { hear(zone, agent); }
+                catch (Exception x) { _s.Caught(x); }
+                if (epoch != _s.Epoch) return;
+            }
     }
 
     /// <summary>Forgets every agent and zone it has seen, as before the first step.</summary>
