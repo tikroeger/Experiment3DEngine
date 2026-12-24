@@ -181,6 +181,7 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         Fire = CreateFire();
+        GasFire = CreateGasFire();
         Ice = CreateIce();
         // A file fully says what state the world is in: what it does not hold starts afresh,
         // rather than carrying on from whatever was running before the load.

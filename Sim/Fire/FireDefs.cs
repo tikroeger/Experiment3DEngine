@@ -42,6 +42,9 @@ public sealed record Flammability(int IgniteC)
     /// <summary>Blocks and thin walls: name of the solid that stands in its place once it has burnt out (charred beams), or null to leave a hole.</summary>
     public string? Becomes { get; init; }
 
+    /// <summary>Its flame lights gas that burns (<see cref="GasFireSim"/>). False for one behind a fine mesh; the heat it gives may still do it.</summary>
+    public bool LightsGas { get; init; } = true;
+
     /// <summary>How far one fire of it shines, in metres; 0 gives no light.</summary>
     public int LightRadius { get => _lightRadius; init => _lightRadius = Within(value, 0, LightMap.MaxRadius); }
     public byte LightIntensity { get; init; } = 200;

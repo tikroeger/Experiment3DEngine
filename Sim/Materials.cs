@@ -146,6 +146,9 @@ public sealed record MaterialDef(
     /// <summary>Gas: how much of its concentration displaces air, in percent. A fire in a cell with too little air goes out; 0 lets it burn on.</summary>
     public byte Smothers { get; init; } = 100;
 
+    /// <summary>Gas: how it burns and explodes (see <see cref="GasFireSim"/>). Null, the default for every gas, does not.</summary>
+    public GasFlammability? GasFire { get; init; }
+
     /// <summary>
     /// Solid: ground that takes up liquid. As a block, half block or thin floor of this
     /// material it takes <c>Drain / 32</c> units a material step (10 steps a second) out of

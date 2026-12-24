@@ -13,7 +13,7 @@ public sealed partial class FireSim
     private void ReturnTargets(List<FireTarget> list) { list.Clear(); _targetLists.Push(list); }
 
     /// <summary>The six neighbours: up, four sides, down.</summary>
-    private static Int3 Neighbour(Int3 c, int k) => k switch
+    internal static Int3 Neighbour(Int3 c, int k) => k switch
     {
         0 => new(c.X, c.Y + 1, c.Z),
         1 => new(c.X + 1, c.Y, c.Z),
@@ -52,7 +52,7 @@ public sealed partial class FireSim
     }
 
     /// <summary>Can a flame reach from one cell into its neighbour?</summary>
-    private bool Passage(Int3 from, Int3 to) => !IsFullSolid(to) && FaceOpen(from, to);
+    internal bool Passage(Int3 from, Int3 to) => !IsFullSolid(to) && FaceOpen(from, to);
 
     /// <summary>
     /// The cells of air at the surface of a thing, highest first: what it heats, and where it
@@ -218,13 +218,31 @@ public sealed partial class FireSim
         }
     }
 
+    /// <summary>The cells of air that flames reach which light gas (<see cref="Flammability.LightsGas"/>), in a fixed order, some perhaps twice.</summary>
+    internal void FlameCells(List<Int3> into)
+    {
+        if (_flames.Count == 0) return;
+        var air = Rent();
+        foreach (var (t, f) in _flames)
+        {
+            if (f.Choked || !Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || !burn.LightsGas) continue;
+            air.Clear();
+            AirCells(t, entity, air);
+            into.AddRange(air);
+        }
+        Return(air);
+    }
+
     // ---- light ----
+
+    /// <summary>Gas that burns shines too.</summary>
+    internal GasFireSim? Gas;
 
     private List<FireLight> _shown = new();
     private readonly List<int> _lightIds = new();
 
     /// <summary>
-    /// The fires as lights, for a light map or a view: fires in the same block of 4 × 4 × 4
+    /// The fires as lights, burning gas among them, for a light map or a view: fires in the same block of 4 × 4 × 4
     /// cells count as one light, stronger and wider the more there are, and of these the
     /// <see cref="MaxLights"/> with the most fires are given. It depends on nothing but what
     /// burns. <see cref="Simulation.Lights"/> takes them over by itself, if it is used.
@@ -234,14 +252,20 @@ public sealed partial class FireSim
         get
         {
             var clusters = new SortedDictionary<long, (int Count, Int3 Cell, int Radius, int Intensity)>();
+            void Add(Int3 cell, int radius, byte intensity)
+            {
+                long key = CellKey.Pack(new Int3(cell.X >> 2, cell.Y >> 2, cell.Z >> 2));
+                var c = clusters.TryGetValue(key, out var old) ? old : (Count: 0, Cell: cell, Radius: 0, Intensity: 0);
+                clusters[key] = (c.Count + 1, c.Cell, Math.Max(c.Radius, radius), Math.Max(c.Intensity, intensity));
+            }
             foreach (var (t, f) in _flames)
             {
                 if (!Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || burn.LightRadius == 0) continue;
-                var cell = PlaceOf(t, entity);
-                long key = CellKey.Pack(new Int3(cell.X >> 2, cell.Y >> 2, cell.Z >> 2));
-                var c = clusters.TryGetValue(key, out var old) ? old : (Count: 0, Cell: cell, Radius: 0, Intensity: 0);
-                clusters[key] = (c.Count + 1, c.Cell, Math.Max(c.Radius, burn.LightRadius), Math.Max(c.Intensity, burn.LightIntensity));
+                Add(PlaceOf(t, entity), burn.LightRadius, burn.LightIntensity);
             }
+            if (Gas is { BurningCount: > 0 } gas)
+                foreach (var flame in gas.Burning)
+                    if (_world.Materials[flame.Gas].GasFire is { LightRadius: > 0 } burn) Add(flame.Cell, burn.LightRadius, burn.LightIntensity);
             var lights = new List<FireLight>();
             foreach (var (_, c) in clusters.OrderByDescending(p => p.Value.Count).ThenBy(p => p.Key).Take(_maxLights))
             {
@@ -264,7 +288,7 @@ public sealed partial class FireSim
     {
         _lightsStale = false;
         if (_lightMap() is not { } map) return;
-        if (_flames.Count == 0 && _shown.Count == 0) return;
+        if (_flames.Count == 0 && _shown.Count == 0 && Gas is not { BurningCount: > 0 }) return;
         var wanted = (List<FireLight>)Lights;
         if (wanted.SequenceEqual(_shown)) return;
         // A light that stays keeps its field, which is dear to compute.

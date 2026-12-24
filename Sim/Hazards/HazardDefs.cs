@@ -3,7 +3,7 @@ namespace Sim;
 /// <summary>What somebody can be exposed to. The strength is counted differently for each.</summary>
 public enum HazardKind : byte
 {
-    /// <summary>In or beside a flame. Strength: how many things burn there.</summary>
+    /// <summary>In or beside a flame, or in burning gas. Strength: how many things burn there.</summary>
     Fire,
     /// <summary>Hot air. Strength: its temperature in °C.</summary>
     Heat,

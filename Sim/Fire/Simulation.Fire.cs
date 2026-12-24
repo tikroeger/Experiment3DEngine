@@ -35,4 +35,29 @@ public sealed partial class Simulation
             AddEngineSystem("fire", StepPhase.AfterWorld, FireOrder, rank: 0, _ => fire.Step());
         }
     }
+
+    /// <summary>
+    /// Gas that burns and explodes. Always there, and idle until there is such a gas; none of
+    /// <see cref="MaterialTable.CreateDefault"/> is. Where the table has one it steps as the system
+    /// "gas fire", right after the fire, and is saved with the world.
+    /// </summary>
+    public GasFireSim GasFire { get; }
+
+    private GasFireSim CreateGasFire()
+    {
+        var gas = new GasFireSim(World, Fire, Air.Thermal, (centre, radius, power) => Structure.QueueExplosion(centre, radius, power));
+        Fire.Gas = gas;
+        if (gas.IsNeeded) Join();
+        else gas.Needed = Join;
+        return gas;
+
+        void Join()
+        {
+            gas.Needed = null;
+            // It makes explosions. Were the structure created only for the first of them, that one would
+            // go off a step later than after a load, which finds the structure there already.
+            _ = Structure;
+            AddEngineSystem("gas fire", StepPhase.AfterWorld, FireOrder, rank: 1, _ => gas.Step());
+        }
+    }
 }

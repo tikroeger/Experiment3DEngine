@@ -145,10 +145,18 @@ public sealed partial class HazardSim
     {
         source = feet;
         var other = feet;
-        int low = _sim.Fire.FlamesAt(feet, ref source), high = _sim.Fire.FlamesAt(feet + Int3.Up, ref other);
+        int low = At(feet, ref source), high = At(feet + Int3.Up, ref other);
         if (high <= low) return low;
         source = other;
         return high;
+
+        int At(Int3 cell, ref Int3 from)
+        {
+            int flames = _sim.Fire.FlamesAt(cell, ref from);
+            if (!_sim.GasFire.IsBurning(cell)) return flames;
+            if (flames == 0) from = cell;
+            return flames + 1;
+        }
     }
 
     private int TemperatureAt(Int3 feet, bool hottest, out Int3 source)
@@ -201,7 +209,7 @@ public sealed partial class HazardSim
     private void Measure(Agent agent, HazardLimits limits, ref List<Running>? list)
     {
         var cell = agent.Cell;
-        if (limits.Flames is { } flames && _sim.Fire.BurningCount > 0)
+        if (limits.Flames is { } flames && (_sim.Fire.BurningCount > 0 || _sim.GasFire.BurningCount > 0))
         {
             int now = FlamesAt(cell, out var source);
             if (now >= Math.Max(flames, 1)) Reached(agent.Id, ref list, HazardKind.Fire, MaterialTable.Air, now, source);

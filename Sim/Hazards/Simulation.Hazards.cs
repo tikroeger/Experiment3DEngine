@@ -27,9 +27,13 @@ public sealed partial class Simulation
     /// </summary>
     private void TellRest()
     {
-        if (_hazards is not { HasRest: true } || _runningSystems) return;
+        if (_runningSystems || !(GasFire.HasRest || _hazards is { HasRest: true })) return;
         _runningSystems = true;
-        try { _hazards.TellRest(); }
+        try
+        {
+            if (GasFire.HasRest) GasFire.TellRest(); // (a save is made in one of the two, never in both)
+            else _hazards!.TellRest();
+        }
         finally { _runningSystems = false; }
     }
 }

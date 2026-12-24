@@ -117,7 +117,11 @@ public sealed partial class FireSim
             }
         };
         world.Reloaded += OnReloaded;
-        world.Loaded += () => _nearStale = true; // only now is every burning entity sure to be there
+        world.Loaded += () =>
+        {
+            _nearStale = true; // only now is every burning entity sure to be there
+            SyncLights(); // and gas that burns
+        };
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
 
@@ -219,7 +223,7 @@ public sealed partial class FireSim
     private static int Units(int celsius) => Math.Clamp(celsius, -10_000_000, 10_000_000) * World.TemperatureScale;
 
     private const int CellLimit = 1 << 20;
-    private static bool InRange(Int3 c) =>
+    internal static bool InRange(Int3 c) =>
         c.X is > -CellLimit and < CellLimit && c.Y is > -CellLimit and < CellLimit && c.Z is > -CellLimit and < CellLimit;
 
     /// <summary>What a target is right now; false if there is nothing there that can burn.</summary>
