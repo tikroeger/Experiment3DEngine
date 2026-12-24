@@ -148,7 +148,7 @@ public static class Nav
     {
         if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal, ignoreFill, wadeBonus)) return null;
         if (start == goal) return new List<Int3> { start };
-        if (GoalIsPenned(w, start, goal, ignoreFill)) return null;
+        if (GoalIsPenned(w, start, goal, ignoreFill, wadeBonus)) return null;
 
         var open = new PriorityQueue<Int3, float>();
         var cameFrom = new Dictionary<Int3, Int3>();
@@ -196,7 +196,7 @@ public static class Nav
     /// a quick walk backwards from the goal runs out of cells. Without this, an order to
     /// somewhere unreachable makes the main search visit the whole map before giving up.
     /// </summary>
-    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill)
+    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill, int wadeBonus)
     {
         var seen = new HashSet<Int3> { goal };
         var queue = new Queue<Int3>();
@@ -212,7 +212,7 @@ public static class Nav
                 if (dx == 0 && dz == 0) continue;
                 if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
                 var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill)) continue;
+                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill, wadeBonus)) continue;
                 if (n == start || seen.Count >= PenCheckCells) return false;
                 seen.Add(n);
                 queue.Enqueue(n);

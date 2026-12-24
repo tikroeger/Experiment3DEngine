@@ -43,7 +43,6 @@ public sealed class Agent
     /// <summary>Turn order: higher acts earlier in a round; ties go to the agent created first.</summary>
     public int Initiative { get; set; }
 
-    /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
     /// <summary>
     /// Added to a fill material's wade limit for this agent, in 1/255 of a cell (boots).
     /// Lets it walk through snow or water too deep for others; it is no faster there, and
@@ -51,12 +50,24 @@ public sealed class Agent
     /// </summary>
     public int WadeBonus { get; set; }
 
+    /// <summary>Action points to enter each cell of <see cref="Path"/>, fixed when a turn-based order was given.</summary>
     internal List<int>? StepCosts;
     /// <summary>The current path is a free adjustment (finishing a step, making room), not paid for with action points.</summary>
     internal bool FreeMove;
 
     /// <summary>How many cells away a scoop can be thrown, 1 to <see cref="Simulation.MaxThrowReach"/>.</summary>
     public int ThrowReach { get; set; } = 2;
+}
+
+/// <summary>One fill material falling from the sky.</summary>
+public sealed class Precipitation(string material)
+{
+    /// <summary>Name of the fill material, as in the world's material table.</summary>
+    public string Material { get; } = material;
+    /// <summary>How many columns of the weather area are hit on each material step. 0 turns it off.</summary>
+    public int Rate { get; set; }
+    /// <summary>Amount added to a column per hit, in 1/255 of a cell.</summary>
+    public int PerHit { get; set; } = 8;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
@@ -85,12 +96,33 @@ public sealed partial class Simulation
     public MaterialSim Materials { get; }
 
     /// <summary>
-    /// Snowfall: how many columns of <see cref="WeatherArea"/> receive snow on each
-    /// material step. 0 turns it off.
+    /// What is falling from the sky onto <see cref="WeatherArea"/>: any number of fill
+    /// materials at once (snow, rain, ash, sand), in the order they were added.
     /// </summary>
-    public int Snowfall { get; set; }
-    /// <summary>Amount of snow added to a column per hit, in 1/255 of a cell.</summary>
-    public int SnowPerHit { get; set; } = 8;
+    public List<Precipitation> Weather { get; } = new();
+
+    /// <summary>The entry of <see cref="Weather"/> for a material, added on first use.</summary>
+    public Precipitation Falling(string material)
+    {
+        foreach (var p in Weather)
+            if (p.Material == material) return p;
+        var added = new Precipitation(material);
+        Weather.Add(added);
+        return added;
+    }
+
+    /// <summary>Shorthand for <c>Falling("snow").Rate</c>.</summary>
+    public int Snowfall
+    {
+        get => Falling("snow").Rate;
+        set => Falling("snow").Rate = value;
+    }
+    /// <summary>Shorthand for <c>Falling("snow").PerHit</c>.</summary>
+    public int SnowPerHit
+    {
+        get => Falling("snow").PerHit;
+        set => Falling("snow").PerHit = value;
+    }
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
@@ -385,14 +417,15 @@ public sealed partial class Simulation
     /// <summary>One step of weather and of snow, sand and water settling.</summary>
     private void StepMaterials()
     {
-        if (Snowfall > 0 && World.Materials.TryId("snow", out ushort snow))
+        var area = WeatherArea;
+        foreach (var falling in Weather)
         {
-            var area = WeatherArea;
-            for (int i = 0; i < Snowfall; i++)
+            if (falling.Rate <= 0 || !World.Materials.TryId(falling.Material, out ushort mat)) continue;
+            for (int i = 0; i < falling.Rate; i++)
             {
                 int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
                 int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
-                Materials.Deposit(x, z, area.TopY, snow, SnowPerHit);
+                Materials.Deposit(x, z, area.TopY, mat, falling.PerHit);
             }
         }
         Materials.Step();

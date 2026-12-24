@@ -124,6 +124,10 @@ Performance approach:
 - Only cells that changed recently, and their neighbours, are processed. Settled regions cost nothing.
 - Amounts are integers, so the result is exact and deterministic and mass is conserved.
 
+### Weather
+
+`Simulation.Weather` is a list of fill materials falling onto the weather area, each with a rate and an amount per hit: snow, rain (water), ash, sand. `Snowfall` and `SnowPerHit` are shorthands for the snow entry.
+
 ### Networks (game D, later)
 
 Pipes, shafts and wires are **not** simulated as cell fluids; that would be slow and hard to make behave. They are a separate graph:
