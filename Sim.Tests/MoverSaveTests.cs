@@ -443,7 +443,7 @@ public class MoverSaveTests(ITestOutputHelper output)
 
     // ---- random play ----
 
-    private static readonly string[] Names = { "lift", "bus", "stage", "trap", "block" };
+    private static readonly string[] Names = { "lift", "bus", "stage", "trap", "block", "left", "right" };
     private static readonly string[] Stops = { "down", "up", "depot", "end", "a", "b", "shut", "open", "out", "in" };
 
     private static void Act(Simulation sim, Random r)
@@ -452,8 +452,25 @@ public class MoverSaveTests(ITestOutputHelper output)
         var m = sim.Movers.Find(Names[r.Next(Names.Length)]);
         var cell = new Int3(r.Next(1, 36), r.Next(3) == 0 ? 6 : 1, r.Next(1, 34));
         var w = sim.World;
-        switch (r.Next(16))
+        switch (r.Next(20))
         {
+            case 15: // builds with the engine's own call, right where a mover is or is going
+                if (m != null) sim.Structure.Place(Piece.Block(m.Origin + new Int3(r.Next(-2, 4), r.Next(-1, 3), r.Next(-2, 4))), w.Materials.Id("stone"));
+                break;
+            case 16:
+                if (!agent.TakenOut) sim.TakeOut(agent);
+                else if (Free(sim, cell)) sim.BringBack(agent, cell);
+                break;
+            case 17:
+                if (r.Next(3) == 0 && sim.Agents.Count > 3) sim.Despawn(agent);
+                else if (sim.Agents.Count < 8 && Free(sim, cell)) sim.Spawn("n" + sim.Tick, cell);
+                break;
+            case 18: // two cabins with a wall in common
+                int k = r.Next(2);
+                if (sim.Movers.Find(Names[5 + k]) != null) break;
+                sim.Movers.Add(new MoverSpec(Names[5 + k], MoverBody.Cabin(new(2, 2, 2), w.Materials.Id("wood"), w.Materials.Id("stone")),
+                    new MoverPoint[] { new(new(22 + 2 * k, 1, 28), "down", 20), new(new(22 + 2 * k, 5, 28), "up", 20) }) { Schedule = MoverSchedule.BackAndForth });
+                break;
             case 0: case 1: case 2: case 3: sim.OrderMove(agent, cell, 4000); break;
             case 4: case 5: case 6: if (m != null) sim.Movers.GoTo(m, Stops[r.Next(Stops.Length)]); break;
             case 7: if (m != null) sim.Movers.Stop(m); break;
@@ -491,6 +508,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         var w = sim.World;
         foreach (var a in sim.Agents)
         {
+            if (a.TakenOut) continue;
             Assert.False(w.IsFullSolid(a.Cell), $"{a.Name} at {a.Cell} is in a block at tick {sim.Tick}");
             Assert.False(w.IsFullSolid(a.Cell + Int3.Up), $"{a.Name}'s head at {a.Cell} is in a block at tick {sim.Tick}");
             foreach (var m in sim.Movers.All)

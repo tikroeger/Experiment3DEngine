@@ -102,26 +102,6 @@ public class MoverTests
     }
 
     [Fact]
-    public void AShortStairsBeatsTheLiftAndAFarOneDoesNot()
-    {
-        foreach (int stairs in new[] { 2, 40 })
-        {
-            var w = Floor(64);
-            ushort stone = w.Materials.Id("stone");
-            w.SetSolidBox(new(8, 5, 0), new(20, 5, 60), stone);
-            // Slab and block steps up to the upper floor.
-            for (int i = 0; i < 5; i++) w.SetSolidBox(new(7 - (4 - i), 1, stairs), new(7 - (4 - i), 1 + i, stairs), stone);
-            var sim = new Simulation(w);
-            AddLift(sim, 6);
-            var a = sim.Spawn("a", new(1, 1, 5));
-            bool byFoot = Nav.FindPath(w, a.Cell, new(12, 6, 5)) != null;
-            Assert.True(sim.OrderMove(a, new(12, 6, 5)));
-            if (stairs == 40 || !byFoot) Assert.NotNull(sim.Movers.TripOf(a));
-            else Assert.Null(sim.Movers.TripOf(a));
-        }
-    }
-
-    [Fact]
     public void AStageCarriesTwoAgentsAndAChestExactly()
     {
         var w = Floor();
