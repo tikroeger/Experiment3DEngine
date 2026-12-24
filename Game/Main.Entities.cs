@@ -38,9 +38,12 @@ public partial class Main
             Size = new(2, 2, 1), BlocksMovement = true, BlocksSight = true, Verbs = new VerbDef[] { new(VerbNames.Use, 1.2, 2) },
         });
 
+        _world.EntityDefs.Add(_world.EntityDefs["door"] with { Name = "gate", Size = new(2, 2, 1) });
+
         _entityView = new EntityView { Name = "EntityView" };
         AddChild(_entityView);
         _entityView.Init(_world, _view, handOf: id => _agentViews.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
+        _entityView.Models.Register("gate", _entityView.Models.For(_world.EntityDefs["door"]));
 
         _verbMenu = new PopupMenu();
         AddChild(_verbMenu);
@@ -58,7 +61,8 @@ public partial class Main
     /// there and do it, `--set=n,key=value` changes its state, `--hold=agent,n` and `--put=container,n` move it,
     /// `--hover=n` highlights it, `--menu=n` shows its menu, `--style=name` picks the style of all, `--reload` saves and loads
     /// in memory, `--many=n` fills the lawn. `--mouse=x,y` points at a pixel, `--click` and `--click=right` click there (at least a frame
-    /// later), `--tool=type[,turns]` takes the tool for things in edit mode. `--at=frame,argument` does any of these later.
+    /// later), `--tool=type[,turns]` takes the tool for things in edit mode,
+    /// `--block=material,x,y,z,x2,y2,z2` fills a box with blocks. `--at=frame,argument` does any of these later.
     /// </summary>
     private bool ApplyEntityArgument(string arg, string value)
     {
@@ -106,6 +110,12 @@ public partial class Main
                 file.Position = 0;
                 WorldSerializer.LoadInto(_world, file);
                 GD.Print($"reloaded {_world.Entities.Count} things in memory");
+                return true;
+            }
+            case "--block":
+            {
+                var n = parts.Skip(1).Select(int.Parse).ToArray();
+                _world.SetSolidBox(new(n[0], n[1], n[2]), new(n[3], n[4], n[5]), _world.Materials.Id(parts[0]));
                 return true;
             }
             case "--mouse":
@@ -418,7 +428,7 @@ public partial class Main
         if (_shotPath != null && _mouseAt == null) return;
 
         bool look = _mode == Mode.Play ? PickAgent() == null : _entityTool;
-        _pointed = look && !_verbMenu.Visible ? _entityView.Pick(_rayOrigin, _rayDir, (float)(_hover?.Distance ?? 600) + 0.05f) : null;
+        _pointed = look && !_verbMenu.Visible ? _entityView.Pick(_rayOrigin, _rayDir) : null;
         _entityView.Highlight = _pointed?.Id;
         if (_pointed != null) _cursor.Visible = false;
     }
