@@ -398,7 +398,7 @@ public static class LevelReader
 
         private void ParseMaterial(List<Token> toks)
         {
-            const string usage = "material <name> [kind=solid|granular|liquid|gas] [color=<r>,<g>,<b>] [destructible=true|false] [repose=0..255] [wade=0..255] [conductivity=0..127]";
+            const string usage = "material <name> [kind=solid|granular|liquid|gas] [color=<r>,<g>,<b>] [destructible=true|false] [repose=0..255] [wade=0..255] [conductivity=0..127] [drain=0..255]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             string name = toks[1].Text;
             if (name.Length == 0) throw Error(toks[1], "a material needs a name");
@@ -407,7 +407,7 @@ public static class LevelReader
             MaterialKind? kind = null;
             (float R, float G, float B)? color = null;
             bool? destructible = null;
-            byte? repose = null, wade = null, conductivity = null;
+            byte? repose = null, wade = null, conductivity = null, drain = null;
             foreach (var (key, value, t) in Pairs(null, toks, 2, usage))
             {
                 switch (key)
@@ -433,9 +433,10 @@ public static class LevelReader
                         break;
                     case "repose": repose = ByteOf(t, value, 255); break;
                     case "wade": wade = ByteOf(t, value, 255); break;
+                    case "drain": drain = ByteOf(t, value, 255); break;
                     case "conductivity": conductivity = ByteOf(t, value, MaxConductivity); break;
                     default:
-                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade or conductivity");
+                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity or drain");
                 }
             }
 
@@ -456,6 +457,7 @@ public static class LevelReader
             if (destructible is { } d) def = def with { Destructible = d };
             if (repose is { } r) def = def with { Repose = r };
             if (wade is { } wl) def = def with { WadeLimit = wl };
+            if (drain is { } dr) def = def with { Drain = dr };
             if (conductivity is { } cd) def = def with { Conductivity = cd };
             if (exists) _shared.Override(def);
             else _shared.Add(def);

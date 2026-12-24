@@ -481,6 +481,24 @@ public class LevelReviewTests
         Assert.Equal((count + 1, (byte)3), (t.Count, t[t.Id("sand")].Repose));
     }
 
+    [Fact]
+    public void HowFastGroundTakesUpLiquidIsReadAndWritten()
+    {
+        var level = LevelReader.Read("level 1\nsize 1 1 1\nmaterial stone drain=40\nmaterial peat kind=solid color=0.3,0.2,0.1 drain=255\nmaterial slate kind=solid color=0.3,0.3,0.3\n");
+        var m = level.World.Materials;
+        Assert.Equal((40, 255, 0), (m[m.Id("stone")].Drain, m[m.Id("peat")].Drain, m[m.Id("slate")].Drain));
+        string text = LevelWriter.Write(level);
+        Assert.Contains("material stone drain=40\n", text);
+        Assert.Contains("material peat kind=solid color=0.3,0.2,0.1 drain=255\n", text);
+        Assert.Contains("material slate kind=solid color=0.3,0.3,0.3\n", text);
+        var again = LevelReader.Read(text).World.Materials;
+        Assert.Equal((40, 255), (again[again.Id("stone")].Drain, again[again.Id("peat")].Drain));
+        // The standard soil keeps what the table gives it, and nothing is written for it.
+        Assert.DoesNotContain("material soil", text);
+        var e = Assert.Throws<LevelFormatException>(() => LevelReader.Read("level 1\nsize 1 1 1\nmaterial stone drain=256\n"));
+        Assert.Contains("drain=<whole number from 0 to 255>", e.Problem);
+    }
+
     // ---- entities out of prefabs ----
 
     private static Level Wide(string turn, string objects)
