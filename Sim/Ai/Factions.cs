@@ -22,7 +22,15 @@ public sealed class Factions
     private readonly Dictionary<long, Relation> _relations = new();
 
     /// <summary>How two different teams regard each other when nothing was set.</summary>
-    public Relation Default { get; set; } = Relation.Neutral;
+    public Relation Default
+    {
+        get => _default;
+        set => _default = Known(value);
+    }
+    private Relation _default = Relation.Neutral;
+
+    private static Relation Known(Relation relation) =>
+        relation <= Relation.Hostile ? relation : throw new ArgumentOutOfRangeException(nameof(relation), relation, "Unknown relation");
 
     public int Count => _names.Count;
 
@@ -47,6 +55,7 @@ public sealed class Factions
     /// <summary>Sets how <paramref name="a"/> regards <paramref name="b"/>, and by default the reverse as well.</summary>
     public void Set(int a, int b, Relation relation, bool mutual = true)
     {
+        Known(relation);
         if (a == b) return;
         _relations[Key(a, b)] = relation;
         if (mutual) _relations[Key(b, a)] = relation;
@@ -121,7 +130,7 @@ public sealed class Factions
 
     internal void Restore(Data d)
     {
-        Default = d.Default;
+        _default = d.Default;
         _names.Clear();
         _names.AddRange(d.Names);
         _relations.Clear();

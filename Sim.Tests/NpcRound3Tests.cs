@@ -441,4 +441,84 @@ public class NpcRound3Tests
         Assert.True(s.RunUntil(() => guard.Cell == new Int3(15, 1, 15), 20));
         Assert.Equal(0, brain.Behaviour<Patrol>()!.Index);
     }
+
+    // ---- whatever can be saved must load ----
+
+    private static void AssertSavesAndLoads(World w)
+    {
+        byte[] bytes = Saved(w);
+        WorldSerializer.LoadInto(w, new MemoryStream(bytes));
+        Assert.Equal(bytes, Saved(w));
+    }
+
+    [Theory]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(1e300)]
+    [InlineData(-5.0)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(double.NaN)]
+    public void ASaveWithAnOddNoiseLoadsAgain(double loudness)
+    {
+        var s = Flat(16);
+        try { s.Sim.EmitNoise(new Vec3d(5, 1, 5), loudness); }
+        catch (ArgumentException) { } // refused up front is fine too
+        AssertSavesAndLoads(s.World);
+    }
+
+    [Fact]
+    public void ANoiseThatCouldNotBeSavedIsRefused()
+    {
+        var s = Flat(16);
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.EmitNoise(new Vec3d(5, 1, 5), double.PositiveInfinity));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.EmitNoise(new Vec3d(5, 1, 5), double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.EmitNoise(new Vec3d(double.NaN, 1, 5), 5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.EmitNoise(new Vec3d(5, double.PositiveInfinity, 5), 5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.EmitNoise(new Noise(new Vec3d(5, 1, 5), 5, (NoiseKind)9)));
+        int heard = 0;
+        s.Sim.NoiseEmitted += _ => heard++;
+        s.Sim.EmitNoise(new Vec3d(5, 1, 5), -3); // no noise at all
+        s.Sim.EmitNoise(new Vec3d(5, 1, 5), 1e300);
+        Assert.Equal(1, heard);
+        AssertSavesAndLoads(s.World);
+    }
+
+    [Fact]
+    public void SettingsThatCouldNotBeSavedAreRefusedOrMadeHarmless()
+    {
+        var s = Flat(16);
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.Factions.Default = (Relation)7);
+        Assert.Throws<ArgumentOutOfRangeException>(() => s.Sim.Factions.Set(1, 2, (Relation)3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new NpcParameters { Waypoints = new[] { new Waypoint(default, double.NaN) } }.Checked());
+
+        // An archetype with numbers that make no sense: nothing of it reaches the save.
+        var odd = new NpcArchetype
+        {
+            Name = "odd", ReactionSeconds = double.NaN, TurnSeconds = double.PositiveInfinity,
+            Senses = new SenseConfig { AwarenessGain = double.PositiveInfinity, AwarenessDecay = double.NaN },
+            Behaviours = new Behaviour[] { new Idle(), new Investigate(), new Pursue() },
+        };
+        var guard = s.Guard("guard", new(5, 1, 5), odd);
+        var brain = s.Npcs.BrainOf(guard)!;
+        Assert.Throws<ArgumentOutOfRangeException>(() => brain.Parameters = new NpcParameters { PostFacing = double.NaN });
+        Assert.Throws<ArgumentOutOfRangeException>(() => brain.Parameters = new NpcParameters { Radius = -1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => brain.SetInterest(new(3, 1, 3), (InterestKind)40));
+        var thief = s.Sim.Spawn("thief", new(9, 1, 5));
+        s.Run(1);
+        Assert.True(brain.PerceptOf(thief)!.Detected);
+        s.Sim.Teleport(thief, new(5, 1, 14));
+        s.Sim.Teleport(guard, new(5, 1, 2));
+        s.Run(1);
+        Assert.InRange(brain.PerceptOf(thief)!.Awareness, 0, 1);
+        byte[] bytes = Saved(s.World);
+        var other = Flat(16);
+        other.Npcs.Register(odd);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(bytes));
+        Assert.Equal(bytes, Saved(other.World));
+
+        var infinite = s.Guard("forever", new(12, 1, 12), odd with { Name = "forever", ReactionSeconds = double.PositiveInfinity });
+        s.Sim.Teleport(thief, new(13, 1, 12));
+        s.Run(1);
+        Assert.True(s.Npcs.BrainOf(infinite)!.Reacting);
+        AssertSavesAndLoads(s.World);
+    }
 }

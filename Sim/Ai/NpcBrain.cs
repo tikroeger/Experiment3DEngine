@@ -30,6 +30,15 @@ public enum InterestKind : byte
     Glimpse,
 }
 
+internal static class Numbers
+{
+    /// <summary>A length of time as the AI counts with it: never negative, never not-a-number, never endless.</summary>
+    public static double Seconds(double value) => value > 0 ? Math.Min(value, 1e12) : 0;
+
+    public static double Finite(double value, string what) =>
+        double.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(what, value, "Must be a finite number");
+}
+
 /// <summary>A place an NPC wants to have a look at.</summary>
 public sealed record Interest(Int3 Cell, InterestKind Kind, Agent? Source, int Serial);
 
@@ -141,6 +150,20 @@ public sealed record NpcParameters
     public IReadOnlyList<Int3>? Cells { get; init; }
     /// <summary>The agent a behaviour is about (whom to watch for, whom to greet), where it takes one.</summary>
     public Agent? Subject { get; init; }
+
+    /// <summary>Throws for values that make no sense (and could not be saved): waits and headings that are not finite numbers, a negative radius.</summary>
+    internal NpcParameters Checked()
+    {
+        if (Waypoints != null)
+            foreach (var wp in Waypoints)
+            {
+                Numbers.Finite(wp.Wait, nameof(Waypoints));
+                if (wp.Facing is { } f) Numbers.Finite(f, nameof(Waypoints));
+            }
+        if (PostFacing is { } facing) Numbers.Finite(facing, nameof(PostFacing));
+        if (Radius < 0) throw new ArgumentOutOfRangeException(nameof(Radius), Radius, "Must not be negative");
+        return this;
+    }
 }
 
 /// <summary>
@@ -167,7 +190,7 @@ public sealed partial class NpcBrain
     public NpcParameters Parameters
     {
         get => _parameters;
-        set => _parameters = value ?? NpcParameters.None;
+        set => _parameters = (value ?? NpcParameters.None).Checked();
     }
 
     internal NpcBrain(NpcDirector director, Agent agent, NpcArchetype archetype, NpcParameters? parameters = null)
@@ -175,7 +198,7 @@ public sealed partial class NpcBrain
         Director = director;
         Agent = agent;
         Archetype = archetype;
-        _parameters = parameters ?? NpcParameters.None;
+        _parameters = (parameters ?? NpcParameters.None).Checked();
         foreach (var b in archetype.Behaviours) _behaviours.Add(b.Instantiate());
     }
 
@@ -224,6 +247,7 @@ public sealed partial class NpcBrain
     public bool Reacting => Threat is { ReactionLeft: > 0 };
     /// <summary>The place the NPC wants to look at, if any.</summary>
     public Interest? Interest { get; private set; }
+    internal const InterestKind LastInterestKind = InterestKind.Glimpse;
 
     public T? Behaviour<T>() where T : Behaviour
     {
@@ -244,6 +268,7 @@ public sealed partial class NpcBrain
     /// <summary>Gives the NPC somewhere to look. Has no effect while it knows of an enemy.</summary>
     public void SetInterest(Int3 cell, InterestKind kind, Agent? source = null)
     {
+        if (kind > LastInterestKind) throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of interest");
         if (Threat != null) return;
         if (Interest is { } i && i.Cell == cell && i.Kind == kind) return;
         Interest = new Interest(cell, kind, source, ++_interestSerial);
@@ -275,7 +300,7 @@ public sealed partial class NpcBrain
             p.LastKnownCell = lastKnownCell;
             p.LastSeen = Director.Clock;
         }
-        if (!p.Detected) p.ReactionLeft = Math.Max(0, Archetype.ReactionSeconds);
+        if (!p.Detected) p.ReactionLeft = Numbers.Seconds(Archetype.ReactionSeconds);
         p.Detected = true;
         Interest = null;
         PickThreat();
@@ -478,6 +503,7 @@ public sealed partial class NpcBrain
     /// <summary>Looks around: updates what is known about every enemy. <paramref name="dt"/> is the time since the last look.</summary>
     internal void Sense(double dt)
     {
+        dt = Numbers.Seconds(dt);
         var cfg = Senses;
         var me = Agent;
         var factions = Sim.Factions;
@@ -509,11 +535,11 @@ public sealed partial class NpcBrain
                 }
                 else
                 {
-                    p.Awareness = Math.Min(1, p.Awareness + n * cfg.AwarenessGain * dt);
+                    p.Awareness = Unit(p.Awareness + n * cfg.AwarenessGain * dt);
                     if (p.Awareness >= 1)
                     {
                         p.Detected = true;
-                        p.ReactionLeft = Math.Max(0, Archetype.ReactionSeconds);
+                        p.ReactionLeft = Numbers.Seconds(Archetype.ReactionSeconds);
                         Interest = null;
                         PickThreat();
                         p.Sighted = true;
@@ -531,7 +557,7 @@ public sealed partial class NpcBrain
                     p.Visible = false;
                     if (p.Detected) Director.RaiseLost(me, other);
                 }
-                p.Awareness = Math.Max(0, p.Awareness - cfg.AwarenessDecay * dt);
+                p.Awareness = Unit(p.Awareness - cfg.AwarenessDecay * dt);
             }
         }
 
@@ -550,6 +576,9 @@ public sealed partial class NpcBrain
         }
         PickThreat();
     }
+
+    /// <summary>Awareness stays between 0 and 1 whatever a game's settings make of the sum.</summary>
+    private static double Unit(double value) => value >= 1 ? 1 : value > 0 ? value : 0;
 
     /// <summary>Keeps the current threat unless it is gone or out of sight while another enemy is in view; then the nearest.</summary>
     private void PickThreat()

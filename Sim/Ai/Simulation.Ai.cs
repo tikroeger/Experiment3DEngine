@@ -35,8 +35,19 @@ public sealed partial class Simulation
     internal Dictionary<Int3, int> WalkCosts(Int3 start, int budget, int wadeBonus, int maxExpanded) =>
         TurnSearch(start, budget, null, wadeBonus, maxExpanded).Cost;
 
+    /// <summary>
+    /// As above, with everything a noise can carry. A loudness of 0 or less makes no noise.
+    /// Throws if the loudness or the position is not a finite number or the kind is not one
+    /// of <see cref="NoiseKind"/>: a waiting noise is saved, and what is saved must load.
+    /// </summary>
     public void EmitNoise(Noise noise)
     {
+        if (double.IsNaN(noise.Loudness) || double.IsPositiveInfinity(noise.Loudness))
+            throw new ArgumentOutOfRangeException(nameof(noise), noise.Loudness, "A noise's loudness must be a finite number");
+        if (!double.IsFinite(noise.Position.X) || !double.IsFinite(noise.Position.Y) || !double.IsFinite(noise.Position.Z))
+            throw new ArgumentOutOfRangeException(nameof(noise), noise.Position, "A noise's position must be finite");
+        if (noise.Kind > NoiseKind.Alarm)
+            throw new ArgumentOutOfRangeException(nameof(noise), noise.Kind, "Unknown kind of noise");
         if (!(noise.Loudness > 0)) return;
         NoiseEmitted?.Invoke(noise);
         _npcs?.Enqueue(noise);
