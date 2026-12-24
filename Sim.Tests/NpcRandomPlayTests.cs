@@ -55,7 +55,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
     sealed class Game
     {
         public Simulation Sim = null!; public NpcDirector Npcs = null!; public NpcArchetype[] Kinds = null!; public World W => Sim.World;
-        public StringBuilder Log = new(); public List<(string What, byte[] File)> Inner = new(); public bool Handlers, SaveInside, LoadInside, Workers, RealTimeOnly; public byte[]? Checkpoint; public int Depth, Events, NoReset; public Dictionary<string, int> Count = new();
+        public StringBuilder Log = new(); public List<(string What, byte[] File)> Inner = new(); public bool Handlers, SaveInside, LoadInside, Workers, RealTimeOnly; public byte[]? Checkpoint; public int Depth, Events; public Dictionary<string, int> Count = new();
 
         public void Expectations() { foreach (var b in Npcs.Brains.ToArray()) Expect(b); }
         void Expect(NpcBrain b) { for (int i = 0; i < 2; i++) { var c = new Int3(2 + (b.Agent.Id * 5 + i * 9) % (N - 4), 1, 2 + (b.Agent.Id * 3 + i * 4) % (N - 4)); var w = W; b.Expect("e" + i, c, () => w.GetFill(c).Amt < 40, .9); } }
@@ -112,7 +112,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
                 case 7: case 8: Npcs.RaiseStimulus(Any(), (InterestKind)r.Next(3), r.Next(3) == 0 ? r.Next(20) : r.NextDouble(), r.Next(2) == 0, r.Next(2) == 0 ? a : null); break;
                 case 9: b?.Reveal(Who(), Any()); break;
                 case 10: if (b is { Percepts.Count: > 0 }) b.Forget(b.Percepts[r.Next(b.Percepts.Count)].Target); break;
-                case 11: if (NoReset == 0) b?.Reset(); break;
+                case 11: b?.Reset(); break;
                 case 12: Sim.Teleport(a, Any()); break;
                 case 13: Sim.Factions.Set(r.Next(4), r.Next(4), (Relation)r.Next(3), r.Next(2) == 0); break;
                 case 14: if (r.Next(6) == 0) { if (Sim.Mode == TimeMode.RealTime) Sim.EnterTurnMode(); else Sim.LeaveTurnMode(); } break;
