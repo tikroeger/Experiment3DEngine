@@ -97,6 +97,18 @@ public sealed partial class EntityStore
         return true;
     }
 
+    /// <summary>
+    /// Can one get at an entity where it is: is every container around it, all the way out,
+    /// open (or of a kind that does not close)? A coin in a bag in a shut chest is out of reach.
+    /// </summary>
+    public bool ContentsAccessible(Entity e)
+    {
+        int depth = 0;
+        for (var box = ContainerOf(e); box != null && depth++ < MaxNesting; box = ContainerOf(box))
+            if (box.Def.Openable && !box.IsOpen) return false;
+        return true;
+    }
+
     /// <summary>Is an entity somewhere inside a container, however deep?</summary>
     public bool IsInside(Entity e, Entity container)
     {

@@ -147,8 +147,9 @@ public static class Nav
         }
         return true;
 
-        static bool Free(World w, Int3 a, Int3 b, Agent? mover) =>
-            Portal(w, a, b, mover, out float c, out int p) && c == 0 && p == 0;
+        // Not "costs nothing to open" but "nothing shut there at all": a curtain that is free
+        // to push aside is still in the way of a body cutting the corner.
+        static bool Free(World w, Int3 a, Int3 b, Agent? mover) => Unobstructed(w, a, b);
     }
 
     /// <summary>
@@ -156,8 +157,15 @@ public static class Nav
     /// have to be opened first. For reaching and touching, where a closed door is in the way
     /// even though one could walk through it.
     /// </summary>
-    internal static bool Unobstructed(World w, Int3 a, Int3 b) =>
-        w.Blockers == null || (Portal(w, a, b, null, out float cost, out int points) && cost == 0 && points == 0);
+    internal static bool Unobstructed(World w, Int3 a, Int3 b)
+    {
+        if (w.Blockers == null) return true;
+        var axis = a.X != b.X ? Axis.X : Axis.Z;
+        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        for (int y = yLow; y <= yHigh; y++)
+            if (w.Entities.FaceBlocksMovement(new Int3(Math.Max(a.X, b.X), y, Math.Max(a.Z, b.Z)), axis)) return false;
+        return true;
+    }
 
     /// <summary>Action points for an orthogonal step onto clear ground in turn-based mode.</summary>
     public const int OrthogonalStepPoints = 2;

@@ -93,6 +93,7 @@ public sealed partial class Simulation
                 for (int dy = -1; dy <= 1; dy++)
                 {
                     var spot = new Int3(beside.X, c.Y + dy, beside.Z);
+                    if (dy > 0 && World.HasFloorIn(spot)) continue; // not through the floor one stands on
                     if (!spots.Contains(spot)) spots.Add(spot);
                 }
             }
@@ -116,9 +117,11 @@ public sealed partial class Simulation
                 }
                 foreach (int dy in stackalloc[] { 0, -1, 1 })
                 {
-                    if (e.Side != FaceSide.Negative) spots.Add(new Int3(f.Cell.X, f.Cell.Y + dy, f.Cell.Z));
-                    var low = f.Opposite;
-                    if (e.Side != FaceSide.Positive) spots.Add(new Int3(low.X, low.Y + dy, low.Z));
+                    var high = new Int3(f.Cell.X, f.Cell.Y + dy, f.Cell.Z);
+                    var low = new Int3(f.Opposite.X, f.Opposite.Y + dy, f.Opposite.Z);
+                    // From one level up one reaches down, but not through the floor one stands on.
+                    if (e.Side != FaceSide.Negative && !(dy > 0 && World.HasFloorIn(high))) spots.Add(high);
+                    if (e.Side != FaceSide.Positive && !(dy > 0 && World.HasFloorIn(low))) spots.Add(low);
                 }
             }
         }
@@ -146,8 +149,13 @@ public sealed partial class Simulation
         if (!agent.CanWork) return InteractResult.CannotWork;
         if (!CanReach(agent, target)) return InteractResult.OutOfReach;
         if (turnBased && agent.ActionPoints < def.ActionPoints) return InteractResult.NotEnoughPoints;
-        if (!PerformVerb(agent, target, verb, with)) return InteractResult.Refused;
-        if (turnBased) agent.ActionPoints -= def.ActionPoints;
+        // Paid first: a verb may end the turn, and the bill must not land in the next round.
+        var bill = Charge(agent, turnBased ? def.ActionPoints : 0);
+        if (!PerformVerb(agent, target, verb, with))
+        {
+            Refund(agent, bill);
+            return InteractResult.Refused;
+        }
         Interacted?.Invoke(agent, target, verb);
         return InteractResult.Done;
     }
@@ -168,6 +176,7 @@ public sealed partial class Simulation
         {
             // Something the agent holds: no walking, it just takes the time.
             if (!CanReach(agent, target)) return false;
+            if (Mode == TimeMode.TurnBased && agent.ActionPoints < work.Points(this, agent)) return false;
             Stop(agent);
             agent.Work = work;
             agent.WorkTimer = 0;
@@ -184,13 +193,44 @@ public sealed partial class Simulation
     }
 
     /// <summary>Puts something the agent carries down on the cell it stands in.</summary>
+    /// <remarks>
+    /// Something that blocks movement once it stands (a crate) is not put down under the
+    /// agent's own feet, where it would wall the agent in, but into the first free cell beside
+    /// it (east, west, south, north); if there is none the drop is refused.
+    /// </remarks>
     public bool Drop(Agent agent, Entity item)
     {
         if (!item.Alive || World.Entities.CarrierOf(item) != agent.Id) return false;
         if (!PayForHandling(agent)) return false;
-        if (!World.Entities.PlaceInCells(item, agent.Cell)) return false;
+        Int3 where = agent.Cell;
+        if (item.Def.BlocksMovement && !item.Def.FaceMounted)
+        {
+            if (BulkySpot(agent, item) is not { } beside) return false;
+            where = beside;
+        }
+        if (!World.Entities.PlaceInCells(item, where)) return false;
         ChargeHandling(agent);
         return true;
+    }
+
+    private Int3? BulkySpot(Agent agent, Entity item)
+    {
+        var store = World.Entities;
+        var cells = new List<Int3>();
+        foreach (var (dx, dz) in Around)
+        {
+            var spot = new Int3(agent.Cell.X + dx, agent.Cell.Y, agent.Cell.Z + dz);
+            // Somewhere the agent could have stepped, so that the thing ends up within reach.
+            if (!Nav.CanStep(World, agent.Cell, spot, ignoreFill: true) || !Nav.Unobstructed(World, agent.Cell, spot)) continue;
+            if (!store.CanPlaceInCells(item.Def, spot, 0, item)) continue;
+            cells.Clear();
+            EntityStore.Footprint(item.Def, spot, 0, cells);
+            bool free = true;
+            foreach (var a in _agents)
+                free &= !cells.Contains(a.Cell) && !(a.Path != null && cells.Contains(a.Path[a.Next]));
+            if (free) return spot;
+        }
+        return null;
     }
 
     /// <summary>
@@ -307,12 +347,12 @@ public sealed partial class Simulation
             var store = sim.Entities;
             // Not out of somebody's hands, and not out of a closed box.
             if (t.Placement is EntityPlacement.Held or EntityPlacement.None) return false;
-            if (store.ContainerOf(t) is { } box && box.Def.Openable && !box.IsOpen) return false;
+            if (!store.ContentsAccessible(t)) return false;
             return store.GiveTo(agent, t);
         });
         verbs.Register(VerbNames.Put, (sim, _, t, with) =>
         {
-            if (with == null || (t.Def.Openable && !t.IsOpen)) return false;
+            if (with == null || (t.Def.Openable && !t.IsOpen) || !sim.Entities.ContentsAccessible(t)) return false;
             return sim.Entities.PutInto(t, with);
         });
         return verbs;

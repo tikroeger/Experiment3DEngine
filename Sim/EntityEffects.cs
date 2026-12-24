@@ -3,10 +3,13 @@ namespace Sim;
 // Entities that warm, smoke or shine: a type with EntityDef.HeatSource, EmitsGas or
 // LightRadius keeps a heat source, a gas emitter or a light registered for as long as an
 // entity of it is placed in the world (and switched on, if it has an "on" state). None of
-// these are saved; they follow from the entities, which are, and come back when a save is loaded.
+// these are saved for their own sake; they follow from the entities, which are, and come back
+// when a save is loaded. Where several entities act on one cell the hottest heat source
+// counts and emitters of the same gas add up. A heat source or emitter the game sets itself
+// on a cell that an entity also acts on is replaced by the entity's.
 public sealed partial class Simulation
 {
-    private readonly Dictionary<int, (Int3 Cell, bool Heat, ushort Gas, int Light)> _effects = new();
+    private readonly Dictionary<int, (Int3 Cell, int? Heat, ushort Gas, int GasPerStep, int Light)> _effects = new();
     private LightMap? _lights;
 
     /// <summary>
@@ -14,7 +17,8 @@ public sealed partial class Simulation
     /// the first lamp (an entity whose type has a <see cref="EntityDef.LightRadius"/>) placed
     /// in the world. Lamps keep their lights in it by themselves; a game can add its own
     /// (<see cref="LightMap.AddLight"/>), which like <see cref="LightMap.Ambient"/> are its
-    /// to set up again after loading. Ambient starts at 0, a dark world: set it for daylight.
+    /// to set up again after loading. Ambient starts at 255, full daylight everywhere, so
+    /// lamps make no difference until the game turns it down for night or for a cellar.
     /// NPCs see by this map unless <see cref="Ai.NpcDirector.Light"/> is given another.
     /// </summary>
     public LightMap Lights
@@ -23,7 +27,7 @@ public sealed partial class Simulation
         {
             if (_lights == null)
             {
-                _lights = new LightMap(World);
+                _lights = new LightMap(World, 255);
                 foreach (var e in World.Entities.All) RefreshEffects(e);
             }
             return _lights;
@@ -45,8 +49,13 @@ public sealed partial class Simulation
         };
         store.Reset += () =>
         {
-            foreach (var (_, old) in _effects) Unregister(old);
+            var before = _effects.Values.ToList();
             _effects.Clear();
+            foreach (var old in before)
+            {
+                if (old.Light != 0) _lights?.RemoveLight(old.Light);
+                Resolve(old.Cell, old.Heat, old.Gas);
+            }
             foreach (var e in store.All) RefreshEffects(e);
         };
         foreach (var e in store.All) RefreshEffects(e);
@@ -56,33 +65,56 @@ public sealed partial class Simulation
     {
         bool had = _effects.Remove(e.Id, out var old);
         if (e.Def.HeatSource == null && e.Def.EmitsGas == null && e.Def.LightRadius <= 0 && !had) return;
-        if (had) Unregister(old);
+        if (had)
+        {
+            if (old.Light != 0) _lights?.RemoveLight(old.Light);
+            Resolve(old.Cell, old.Heat, old.Gas);
+        }
 
         if (!e.Alive || e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face)) return;
-        // A lamp in the world, lit or not, is what makes light and dark matter.
-        if (e.Def.LightRadius > 0 && _lights == null) _lights = new LightMap(World);
+        // A lamp in the world, lit or not, is what brings the light map into being.
+        if (e.Def.LightRadius > 0 && _lights == null) _lights = new LightMap(World, 255);
         if (e.Get(StateKeys.On).Kind != EntityValueKind.None && !e.IsOn) return;
 
         var cell = e.Placement == EntityPlacement.Face && e.Side == FaceSide.Negative ? new FaceRef(e.Cell, e.Axis).Opposite : e.Cell;
-        bool heat = e.Def.HeatSource != null;
-        if (heat) Air.Thermal.SetSource(cell, e.Def.HeatSource!.Value);
+        int? heat = e.Def.HeatSource;
         ushort gas = MaterialTable.Air;
         if (e.Def.EmitsGas is { } name && e.Def.GasPerStep > 0 && World.Materials.TryId(name, out ushort mat)
             && World.Materials[mat].Kind == MaterialKind.Gas)
-        {
             gas = mat;
-            Air.Gas.SetEmitter(cell, mat, e.Def.GasPerStep);
-        }
         int light = 0;
         if (e.Def.LightRadius > 0)
             light = _lights!.AddLight(cell, Math.Min(e.Def.LightRadius, LightMap.MaxRadius), e.Def.LightIntensity);
-        if (heat || gas != MaterialTable.Air || light != 0) _effects[e.Id] = (cell, heat, gas, light);
+        if (heat == null && gas == MaterialTable.Air && light == 0) return;
+        _effects[e.Id] = (cell, heat, gas, gas == MaterialTable.Air ? 0 : e.Def.GasPerStep, light);
+        Resolve(cell, heat, gas);
     }
 
-    private void Unregister((Int3 Cell, bool Heat, ushort Gas, int Light) effect)
+    /// <summary>
+    /// Sets what a cell's heat source and gas emitter come to, given every entity acting
+    /// there now: the hottest of several heat sources, the sum of several emitters of one
+    /// gas, none where nobody is left. Two candles in a cell keep it warm when one is taken.
+    /// </summary>
+    private void Resolve(Int3 cell, int? heat, ushort gas)
     {
-        if (effect.Light != 0) _lights?.RemoveLight(effect.Light);
-        if (effect.Heat) Air.Thermal.RemoveSource(effect.Cell);
-        if (effect.Gas != MaterialTable.Air) Air.Gas.RemoveEmitter(effect.Cell, effect.Gas);
+        if (heat == null && gas == MaterialTable.Air) return;
+        int? hottest = null;
+        long emitted = 0;
+        foreach (var (_, effect) in _effects)
+        {
+            if (effect.Cell != cell) continue;
+            if (effect.Heat is { } target && (hottest == null || target > hottest)) hottest = target;
+            if (gas != MaterialTable.Air && effect.Gas == gas) emitted += effect.GasPerStep;
+        }
+        if (heat != null)
+        {
+            if (hottest is { } t) Air.Thermal.SetSource(cell, t);
+            else Air.Thermal.RemoveSource(cell);
+        }
+        if (gas != MaterialTable.Air)
+        {
+            if (emitted > 0) Air.Gas.SetEmitter(cell, gas, (int)Math.Min(emitted, int.MaxValue));
+            else Air.Gas.RemoveEmitter(cell, gas);
+        }
     }
 }

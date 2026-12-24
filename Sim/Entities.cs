@@ -620,7 +620,9 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         if (_byFace.Count == 0) return true;
         bool alongX = from.X != to.X;
-        if (alongX == (from.Z != to.Z)) return true; // diagonal steps never lead through anything closed
+        // Diagonal steps never lead through anything shut; if something was shut since the
+        // route was made, the agent does not squeeze past its edge.
+        if (alongX == (from.Z != to.Z)) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
         int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
         for (int y = yLow; y <= yHigh; y++)
         {

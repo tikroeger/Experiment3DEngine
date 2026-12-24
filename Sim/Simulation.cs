@@ -331,6 +331,8 @@ public sealed partial class Simulation
         {
             var n = new Int3(c.X + dx, c.Y, c.Z + dz);
             if (World.WallBetween(c, n) || World.IsFullSolid(n)) return null;
+            // A shut door or a window stops a scoop as a wall does.
+            if (World.Blockers != null && World.Entities.FaceBlocksMovement(FaceRef.Between(c, n))) return null;
             c = n;
         }
         return c;
@@ -404,8 +406,11 @@ public sealed partial class Simulation
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
-        foreach (var agent in _agents)
+        // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
+        // may spawn agents. Those join at the end of the list and take this step too.
+        for (int i = 0; i < _agents.Count; i++)
         {
+            var agent = _agents[i];
             StepAgent(agent);
             if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
         }
@@ -473,10 +478,18 @@ public sealed partial class Simulation
         {
             var target = agent.Path[agent.Next];
             // Doors on the way are opened as the agent sets out through them.
-            if (World.Blockers != null && agent.Cell != target && !World.Entities.OpenForPassage(agent, agent.Cell, target))
+            if (World.Blockers != null && agent.Cell != target)
             {
-                TurnBack(agent);
-                continue;
+                var path = agent.Path;
+                int next = agent.Next;
+                bool open = World.Entities.OpenForPassage(agent, agent.Cell, target);
+                // A handler of the door's events may have sent the agent elsewhere: start over from what holds now.
+                if (!ReferenceEquals(agent.Path, path) || agent.Next != next) continue;
+                if (!open)
+                {
+                    TurnBack(agent);
+                    continue;
+                }
             }
             double tx = target.X + 0.5, ty = Nav.FeetHeight(World, target), tz = target.Z + 0.5;
             double dx = tx - agent.X, dy = ty - agent.Y, dz = tz - agent.Z;

@@ -21,6 +21,10 @@ public class EntityLightTests
         Assert.NotNull(lights);
         Assert.Same(lights, sim.Lights);
         Assert.Equal(1, lights.Count);
+        // The map starts in full daylight, so that a first lamp does not plunge the world into darkness.
+        Assert.Equal(255, lights.Ambient);
+        Assert.Equal(255, lights.LightAt(new(WallX + 12, 1, 20)));
+        lights.Ambient = 0; // night
         Assert.True(lights.LightAt(new(WallX + 1, 1, 8)) > 150);
         Assert.Equal(0, lights.LightAt(new(WallX + 12, 1, 20)));
         Assert.Equal(0, lights.LightAt(new(WallX - 2, 2, 8))); // the wall it hangs on is in the way
@@ -40,6 +44,7 @@ public class EntityLightTests
         var w = Walled();
         var sim = NewSim(w);
         w.Entities.SpawnOnFace("lamp", new(WallX - 3, 2, DoorZ), Axis.Z);
+        sim.Lights.Ambient = 0;
         var beyond = new Int3(WallX + 1, 1, DoorZ);
         Assert.True(sim.Lights.LightAt(beyond) > 0);
         var door = Door(w);
@@ -71,6 +76,7 @@ public class EntityLightTests
         var sim = NewSim(w);
         w.Entities.SpawnOnFace("lamp", LampCell, Axis.X);
         w.Entities.SpawnOnFace("lamp", new(WallX, 2, 14), Axis.X)!.Set(StateKeys.On, false);
+        sim.Lights.Ambient = 0;
         byte lit = sim.Lights.LightAt(new(WallX + 2, 1, 8));
         Assert.True(lit > 0);
 
@@ -81,6 +87,7 @@ public class EntityLightTests
         foreach (var target in new[] { other, fresh })
         {
             SaveAndLoad(w, target.World);
+            target.Lights.Ambient = 0; // the game's setting, not the file's
             Assert.Equal(1, target.Lights.Count);
             Assert.Equal(lit, target.Lights.LightAt(new(WallX + 2, 1, 8)));
             target.World.Entities.Get(2)!.Set(StateKeys.On, true);
@@ -99,6 +106,7 @@ public class EntityLightTests
         var lamp = w.Entities.SpawnOnFace("lamp", LampCell, Axis.X)!;
         lamp.Set(StateKeys.On, false);
         Assert.Same(sim.Lights, npcs.Light); // NPCs see by the simulation's lights without being told
+        sim.Lights.Ambient = 0; // a dark night
 
         var thief = sim.Spawn("thief", new(WallX, 1, 8));
         var guard = sim.Spawn("guard", new(WallX + 7, 1, 8));

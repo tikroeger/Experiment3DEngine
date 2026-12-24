@@ -100,6 +100,19 @@ public sealed partial class Simulation
         return true;
     }
 
+    /// <summary>Takes action points for something about to be done; see <see cref="Refund"/>.</summary>
+    private (int Points, int Session, int Round) Charge(Agent agent, int points)
+    {
+        agent.ActionPoints -= points;
+        return (points, _session, Round);
+    }
+
+    /// <summary>Gives the points back if it came to nothing — unless the round has moved on meanwhile and they were refilled anyway.</summary>
+    private void Refund(Agent agent, (int Points, int Session, int Round) bill)
+    {
+        if (bill.Session == _session && bill.Round == Round) agent.ActionPoints += bill.Points;
+    }
+
     /// <summary>One tick of an agent that has arrived and is at its job.</summary>
     private void StepWork(Agent agent, Work work)
     {
@@ -125,10 +138,15 @@ public sealed partial class Simulation
         if (agent.WorkTimer < work.Seconds(this, agent)) return;
         agent.WorkTimer = 0;
 
+        // Paid first: what the unit does may end the turn, and the bill must not land in the next round.
+        var bill = Charge(agent, points);
         var result = work.Perform(this, agent);
         if (result != WorkResult.Continue && agent.Work == work) agent.Work = null;
-        if (result == WorkResult.Failed) return;
-        agent.ActionPoints -= points;
+        if (result == WorkResult.Failed)
+        {
+            Refund(agent, bill);
+            return;
+        }
         work.Done(this, agent);
     }
 
@@ -145,7 +163,7 @@ public sealed partial class Simulation
             for (int dy = -1; dy <= 1; dy++)
             {
                 var spot = new Int3(Target.X + dx, Target.Y + dy, Target.Z + dz);
-                if (!sim.World.WallBetween(new Int3(spot.X, Target.Y, spot.Z), Target)) into.Add(spot);
+                if (!Walled(sim.World, new Int3(spot.X, Target.Y, spot.Z), Target)) into.Add(spot);
             }
         }
 
@@ -153,11 +171,15 @@ public sealed partial class Simulation
         {
             int dx = Target.X - agent.Cell.X, dz = Target.Z - agent.Cell.Z;
             if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(Target.Y - agent.Cell.Y) > 1
-                || sim.World.WallBetween(new Int3(agent.Cell.X, Target.Y, agent.Cell.Z), Target))
+                || Walled(sim.World, new Int3(agent.Cell.X, Target.Y, agent.Cell.Z), Target))
                 return false;
             agent.Facing = Math.Atan2(dx, dz);
             return true;
         }
+
+        /// <summary>A thin wall, a shut door or a window between the digger's column and the cell: no reaching through.</summary>
+        private static bool Walled(World world, Int3 beside, Int3 target) =>
+            world.WallBetween(beside, target) || (world.Blockers != null && world.Entities.FaceBlocksMovement(FaceRef.Between(beside, target)));
 
         public override double Seconds(Simulation sim, Agent agent) => agent.ShovelSeconds;
 
