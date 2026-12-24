@@ -812,4 +812,33 @@ public class NpcRound3Tests
         RestoreAgents(a.Sim, c.Sim);
         Assert.Equal(control == BrainControl.Ai ? BrainControl.Ai : BrainControl.Passes, c.Npcs.BrainOf(c.Sim.Agents[0])!.Control);
     }
+
+    // ---- factions ----
+
+    [Fact]
+    public void TeamsCanBeLookedUpAndListedWithoutCreatingAny()
+    {
+        var f = new Simulation(new World(MaterialTable.CreateDefault())).Factions;
+        Assert.True(f.TryFind("player", out int player));
+        Assert.Equal(Factions.Player, player);
+        Assert.False(f.TryFind("guards", out int none));
+        Assert.Equal(-1, none);
+        Assert.Equal(1, f.Count); // asking created nothing
+
+        int guards = f.Define("guards"), cats = f.Define("cats");
+        Assert.True(f.TryFind("cats", out int found));
+        Assert.Equal(cats, found);
+        Assert.Equal(new[] { "player", "guards", "cats" }, f.Names);
+        Assert.Empty(f.Relations);
+
+        f.Set(guards, Factions.Player, Relation.Hostile);
+        f.Set(cats, guards, Relation.Ally, mutual: false);
+        Assert.Equal(new[]
+        {
+            (Factions.Player, guards, Relation.Hostile), (guards, Factions.Player, Relation.Hostile), (cats, guards, Relation.Ally),
+        }, f.Relations);
+        // The list is a copy: changing relations while going through it is allowed.
+        foreach (var (from, to, _) in f.Relations) f.Set(from, to, Relation.Neutral);
+        Assert.All(f.Relations, r => Assert.Equal(Relation.Neutral, r.Relation));
+    }
 }

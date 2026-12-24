@@ -43,6 +43,23 @@ public sealed class Factions
         return _names.Count - 1;
     }
 
+    /// <summary>Looks a team up by name without creating it. False (and -1) if there is none of that name.</summary>
+    public bool TryFind(string name, out int team)
+    {
+        team = _names.IndexOf(name);
+        return team >= 0;
+    }
+
+    /// <summary>The names of all teams; a team's id is its place in the list.</summary>
+    public IReadOnlyList<string> Names => _names;
+
+    /// <summary>
+    /// Every relation that was set (<see cref="Set"/>), as: team, the team it regards, how —
+    /// in order of the two ids. Pairs that were never set are <see cref="Default"/> and not listed.
+    /// </summary>
+    public IEnumerable<(int From, int To, Relation Relation)> Relations =>
+        _relations.OrderBy(p => p.Key).Select(p => ((int)(p.Key >> 32), (int)p.Key, p.Value)).ToList();
+
     public string NameOf(int team) => team >= 0 && team < _names.Count ? _names[team] : $"team{team}";
 
     /// <summary>How team <paramref name="a"/> regards team <paramref name="b"/>.</summary>
