@@ -53,10 +53,13 @@ public sealed class Simulation
         World = world;
         Materials = new MaterialSim(world);
         Materials.WakeAll();
+        Air = new Atmosphere(world, Materials);
     }
 
     public World World { get; }
     public MaterialSim Materials { get; }
+    /// <summary>Temperature and gas; stepped together with <see cref="Materials"/>.</summary>
+    public Atmosphere Air { get; }
 
     /// <summary>
     /// Snowfall: how many columns of <see cref="WeatherArea"/> receive snow on each
@@ -291,6 +294,7 @@ public sealed class Simulation
             }
         }
         Materials.Step();
+        Air.Step();
     }
 
     /// <summary>Deterministic random number in [0, bound).</summary>
