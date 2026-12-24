@@ -164,7 +164,7 @@ public sealed partial class NpcBrain
     public double NoticeabilityOf(Int3 cell)
     {
         var cfg = Senses;
-        var eye = Perception.EyePosition(Agent);
+        var eye = Sim.EyesOf(Agent);
         var point = Vec3d.CentreOf(cell);
         double dx = point.X - eye.X, dy = point.Y - eye.Y, dz = point.Z - eye.Z;
         double d2 = dx * dx + dy * dy + dz * dz;

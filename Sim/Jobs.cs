@@ -18,6 +18,12 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason CannotWork = new("cannot work");
     /// <summary>Turn-based mode, and it is somebody else's turn (or the agent takes none).</summary>
     public static readonly Reason NotYourTurn = new("not your turn");
+    /// <summary>It has lost its footing and is on its way down.</summary>
+    public static readonly Reason Falling = new("falling");
+    /// <summary>What it was waiting for did not come: a lift that is held up.</summary>
+    public static readonly Reason WaitedTooLong = new("waited too long");
+    /// <summary>What it works does not run: the lift this button calls is stopped, or there is none.</summary>
+    public static readonly Reason OutOfService = new("out of service");
     public static readonly Reason NotEnoughPoints = new("not enough points");
     /// <summary>There is no way there.</summary>
     public static readonly Reason Unreachable = new("unreachable");

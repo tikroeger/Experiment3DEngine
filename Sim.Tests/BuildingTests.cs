@@ -460,4 +460,30 @@ public class BuildingTests
             catch (Exception e) { Assert.True(e is InvalidDataException or EndOfStreamException or ArgumentException or FormatException, e.ToString()); }
         }
     }
+
+    [Fact]
+    public void Nothing_is_built_where_a_platform_passes_and_a_machine_on_it_rides_along()
+    {
+        var sim = New();
+        ushort wood = sim.World.Materials.Id("wood");
+        var lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 2, wood), new MoverPoint[] { new(new(6, 1, 5), "down"), new(new(6, 5, 5), "up") }))!;
+        var smelter = sim.Entities.Spawn("smelter", new(6, 1, 5))!;
+        sim.Machines.Put(smelter, sim.Good("ore"), 4);
+        sim.Machines.Put(smelter, sim.Good("coal"), 2);
+        Assert.Equal(BuildReason.NoSpace, sim.Building.Check("sofa", new(6, 1, 5)).First);
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        bool refused = false;
+        for (int i = 0; i < 1200 && lift.CurrentStop != "up"; i++)
+        {
+            sim.Step();
+            if (!lift.Moving) continue;
+            refused = true;
+            Assert.Equal(BuildReason.MoverInTheWay, sim.Building.Check("block", lift.Origin).First);
+            Assert.Equal(BuildReason.MoverInTheWay, sim.Building.Check("sofa", lift.Origin).First);
+        }
+        Assert.True(refused);
+        Assert.Equal(new Int3(6, 5, 5), smelter.Cell);
+        sim.Steps(200);
+        Assert.Equal((2, 0), (sim.Machines.CountOf(smelter, sim.Good("plate")), sim.Machines.CountOf(smelter, sim.Good("coal"))));
+    }
 }

@@ -94,14 +94,14 @@ public sealed partial class Simulation
     /// <summary>Ticks of turn-based mode during which somebody was acting; the clock the material simulation runs on there.</summary>
     public long ActionTicks { get; private set; }
 
-    /// <summary>Is anybody moving or shovelling right now? In turn-based mode the world only advances while this is true.</summary>
+    /// <summary>Is anybody moving or shovelling right now, or falling? In turn-based mode the world only advances while this is true.</summary>
     public bool ActionInProgress
     {
         get
         {
             foreach (var a in _agents)
                 if (!a.TakenOut && !IsFreeBystander(a) && (a.Path != null || a.Work != null)) return true;
-            return false;
+            return _falling is { Active: true };
         }
     }
 
@@ -155,6 +155,7 @@ public sealed partial class Simulation
     private WorkOrder? Halt(Agent agent)
     {
         var job = TakeWork(agent, Reason.Cancelled);
+        _movers?.Forget(agent);
         agent.FreeMove = true;
         EndWait(agent);
         if (agent.Path != null) StopTurn(agent);
@@ -422,7 +423,7 @@ public sealed partial class Simulation
 
         // If the agent left in its own turn the index already points at the next one.
         if (_vacant) _vacant = false;
-        else _turnIndex++;
+        else if (_turnIndex < _order.Count) _turnIndex++; // else there is nobody in the round
         _turnOpen = false;
         if (_turnIndex < _order.Count)
         {

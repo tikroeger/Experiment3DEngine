@@ -201,6 +201,7 @@ public sealed partial class Builder
             if (_sim.Networks.TryGetSegment(item.Cell, k.Id, out _)) return BuildReason.NoSpace;
             return !_sim.Networks.Catalog.Kinds[k.Id].Embedded && FullAt(item.Cell, along) ? BuildReason.NoSpace : Reason.None;
         }
+        if (def.Form == BuildForm.Stands && !order.AsPlan && _sim.MoversIfAny is { } movers && cells.Exists(movers.Sweeps)) return BuildReason.MoverInTheWay;
         return def.Form == BuildForm.Stands ? WhyNotStand(k, item, cells, order, along) : WhyNotHang(k, item, order, along);
     }
 

@@ -9,6 +9,9 @@ public sealed partial class StructureSim
     /// </summary>
     public Func<Int3, bool>? CellOccupied { get; set; }
 
+    /// <summary>Asked whether a mover on its way is in a cell or about to be, or what rides on it.</summary>
+    internal Func<Int3, bool>? CellSwept { get; set; }
+
     /// <summary>Cells outside this inclusive box cannot be built in. Null (the default) allows everywhere.</summary>
     public (Int3 Min, Int3 Max)? Bounds { get; set; }
 
@@ -17,7 +20,8 @@ public sealed partial class StructureSim
     /// <summary>
     /// Whether a piece could be placed, and if not, why. In this order: the material must be
     /// a solid; only blocks may be half blocks; the cell must lie in <see cref="Bounds"/>; the
-    /// place must be free; the cell not protected; nobody may stand there (a block or half
+    /// place must be free; the cell not protected; no mover may be on its way through it, nor what
+    /// it carries (no flag builds into one either); nobody may stand there (a block or half
     /// block in a cell somebody's feet or head is in, a thin floor through somebody's middle;
     /// thin walls are never refused for this); no entity may be in the cell of a block or in
     /// the opening a wall or floor would close; a block's cell must hold no fill; and, where
@@ -37,6 +41,9 @@ public sealed partial class StructureSim
             return BuildResult.OutOfBounds;
         if (Read(piece).Mat != MaterialTable.Air) return BuildResult.Occupied;
         if (!Has(flags, BuildFlags.IgnoreProtection) && IsProtected(piece)) return BuildResult.Protected;
+        // A wall is in a mover's way only if that is on both sides of it, going through.
+        if (!planning && CellSwept is { } swept && swept(c) && (!piece.IsFace || swept(new FaceRef(c, piece.Axis).Opposite)))
+            return BuildResult.MoverInTheWay;
         if (!Has(flags, BuildFlags.IgnoreAgents) && CellOccupied is { } occupied)
         {
             if (!piece.IsFace ? occupied(c) : piece.Part == PiecePart.FaceY && occupied(c) && occupied(c + Int3.Down))

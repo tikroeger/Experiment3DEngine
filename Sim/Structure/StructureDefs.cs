@@ -130,6 +130,8 @@ public enum BuildResult : byte
     AlreadyPlanned,
     /// <summary>An entity is in the cell a block would fill, or in the opening a wall or floor would close (a door, a window).</summary>
     EntityInTheWay,
+    /// <summary>A mover on its way is in the cell or about to be, or somebody or something riding on it is.</summary>
+    MoverInTheWay,
 }
 
 /// <summary>Checks a construction call may skip. Level scripts usually pass <see cref="Force"/>.</summary>
