@@ -142,7 +142,8 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Ends <see cref="TakeOut"/>, where the agent is or on another cell. In turn-based mode
-    /// it is in again from the next round. False if it was not taken out.
+    /// it is in again from the next round; if nobody was left in the present one, that begins
+    /// with the next <see cref="Step"/>. False if it was not taken out.
     /// </summary>
     public bool BringBack(Agent agent, Int3? cell = null)
     {
@@ -152,8 +153,7 @@ public sealed partial class Simulation
         else if (agent.X != agent.Cell.X + 0.5 || agent.Z != agent.Cell.Z + 0.5)
         {
             // Taken out between two cells: it goes to the middle of its own first.
-            agent.Path = new List<Int3> { agent.Cell };
-            agent.Next = 0;
+            agent.Walk(new List<Int3> { agent.Cell });
             agent.Goal = agent.Cell;
             agent.FreeMove = true;
         }
@@ -164,9 +164,8 @@ public sealed partial class Simulation
     /// <summary>Whatever the agent was doing is over, at once and in the middle of a step. Returns the job it had.</summary>
     private static WorkOrder? DropOrders(Agent agent)
     {
-        agent.Path = null;
+        agent.Walk(null);
         agent.Held = 0;
-        agent.StepCosts = null;
         agent.Goal = null;
         return TakeWork(agent, Reason.AgentAway);
     }

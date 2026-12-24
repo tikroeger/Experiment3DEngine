@@ -281,6 +281,12 @@ public sealed partial class Simulation
             WorkStarted?.Invoke(agent, job);
             if (World.LoadCount != before) return;
             if (agent.Work != job || agent.Path != null) return; // a handler had other plans
+            points = InTurns(agent) ? PointsFor(agent, job, def) : 0;
+            if (agent.ActionPoints < points) // or spent them on something else
+            {
+                FailWork(agent, Reason.NotEnoughPoints);
+                return;
+            }
         }
 
         agent.WorkTimer += TickSeconds;
