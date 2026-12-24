@@ -14,7 +14,9 @@ using Sim.Ai;
 /// </summary>
 public partial class HeistMain : Node3D
 {
-    private const string SavePath = "user://heist.save";
+    /// <summary>The player's quick save. Scripted runs must never touch it, see <see cref="ReadArguments"/>.</summary>
+    private const string PlayerSave = "user://heist.save", ScriptSave = "user://heist-script.save";
+    private string _savePath = PlayerSave;
     /// <summary>A place on each floor of the museum, to open the building at.</summary>
     private static readonly Int3 GroundFloor = new(24, 1, 14), UpperFloor = new(24, 4, 14);
 
@@ -168,7 +170,7 @@ public partial class HeistMain : Node3D
         if (_game.Over) return;
         using var memory = new MemoryStream();
         _game.Save(memory);
-        using var file = Godot.FileAccess.Open(SavePath, Godot.FileAccess.ModeFlags.Write);
+        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
         if (file == null)
         {
             _hud.Say("The game could not be saved.");
@@ -180,14 +182,14 @@ public partial class HeistMain : Node3D
 
     private void QuickLoad()
     {
-        if (!Godot.FileAccess.FileExists(SavePath))
+        if (!Godot.FileAccess.FileExists(_savePath))
         {
             _hud.Say("There is no quick save yet (F5).");
             return;
         }
         try
         {
-            using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(SavePath));
+            using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(_savePath));
             _game.Load(memory);
         }
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or IOException)

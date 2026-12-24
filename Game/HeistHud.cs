@@ -90,8 +90,8 @@ public partial class HeistHud : Control
 
         _message = SceneKit.HudLabel(21);
         _message.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _message.Position = new Vector2(-420, 98);
-        _message.Size = new Vector2(840, 34);
+        (_message.OffsetLeft, _message.OffsetRight, _message.OffsetTop, _message.OffsetBottom) = (-380, 380, 98, 132);
+        _message.CustomMinimumSize = new Vector2(760, 0); // a label that wraps has no width of its own
         _message.HorizontalAlignment = HorizontalAlignment.Center;
         _message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _message.AddThemeStyleboxOverride("normal", Panel(Ink, 9));

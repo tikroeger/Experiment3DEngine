@@ -20,18 +20,20 @@ public partial class HeistMain
 
     /// <summary>
     /// `-- --play=win|caught [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
+    /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.
     /// `--bot` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits. `--ahead=seconds` plays on before
     /// anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view; `--upstairs` shows the upper floor.
     /// </summary>
     private void ReadArguments()
     {
-        string play = "";
+        string play = "", save = "";
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
             switch (arg.Split('=')[0])
             {
                 case "--play": play = value; break;
+                case "--save": save = value; break;
                 case "--shots": _shots = value; break;
                 case "--fast": _speed = int.Parse(value); break;
                 case "--bot": _bot = HeistBot.Quiet(); break;
@@ -55,6 +57,8 @@ public partial class HeistMain
             }
         }
         _scripted = play != "" || _shotPath != null || _bot != null;
+        if (_scripted) _savePath = ScriptSave;
+        if (save != "") _savePath = save;
         if (play != "") _ = Run(play);
     }
 
