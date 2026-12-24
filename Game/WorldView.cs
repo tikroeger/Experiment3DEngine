@@ -38,11 +38,20 @@ public partial class WorldView : Node3D
     private double _time;
     private bool _first = true, _cutChanged;
 
-    /// <summary>Cells at or above this level are hidden.</summary>
-    public int CutY { get; private set; } = int.MaxValue;
+    /// <summary>What is hidden at the moment. Pass it to <see cref="GridRaycast"/> so that clicks hit what is drawn.</summary>
+    public Cutaway Cut { get; private set; } = Cutaway.None;
 
-    /// <summary>Which thin walls are lowered so they do not hide the party.</summary>
-    public WallCut WallCut { get; private set; } = WallCut.None;
+    /// <summary>
+    /// The level from which on things are hidden. This may hold for one building only: to find
+    /// out whether something is drawn, ask <see cref="IsHidden"/>.
+    /// </summary>
+    public int CutY => Cut.Y;
+
+    /// <summary>The box around the building that is cut and its lowered walls, for callers that keep it apart from <see cref="CutY"/>.</summary>
+    public WallCut WallCut => Cut.Walls;
+
+    /// <summary>Is this cell hidden by the cutaway, so that whoever stands in it should not be drawn either?</summary>
+    public bool IsHidden(Int3 cell) => Cut.IsHidden(cell);
 
     public void Init(World world)
     {
@@ -59,33 +68,18 @@ public partial class WorldView : Node3D
 
     public override void _ExitTree() => _tracker.Dispose();
 
-    public void SetCut(int cutY, WallCut? wallCut = null)
+    /// <summary>Changes what is hidden. Cheap to call every frame: only a different cut rebuilds anything.</summary>
+    public void SetCut(Cutaway cut)
     {
-        var cut = wallCut ?? WallCut.None;
-        if (cutY == CutY && cut == WallCut) return;
-
-        // Only what the old or the new cut touches: chunks reaching up to the lower of
-        // the two levels, and for the walls, chunks in either of the two boxes.
-        int lower = Math.Min(cutY, CutY), upper = Math.Max(cutY, CutY);
-        foreach (var cc in _world.Chunks.Keys)
-        {
-            int bottom = cc.Y << Chunk.Bits, top = bottom + Chunk.Size;
-            var kind = default(DirtyKind);
-            if (cutY != CutY && top >= lower && bottom < upper) kind = DirtyKind.All;
-            else if (cut != WallCut && (InCut(cc, cut) || InCut(cc, WallCut))) kind = DirtyKind.Structure;
-            if (kind == default) continue;
-            Request(cc, kind);
-            _cutChanged = true;
-        }
-        CutY = cutY;
-        WallCut = cut;
+        if (_tracker.Recut(Cut, cut)) _cutChanged = true;
+        Cut = cut;
     }
 
-    private static bool InCut(Int3 cc, WallCut cut)
-    {
-        int x = cc.X << Chunk.Bits, y = cc.Y << Chunk.Bits, z = cc.Z << Chunk.Bits;
-        return y + Chunk.Size > cut.Y && x <= cut.MaxX && x + Chunk.Size > cut.MinX && z <= cut.MaxZ && z + Chunk.Size > cut.MinZ;
-    }
+    /// <summary>
+    /// Hides everything at or above a level: within the box of <paramref name="wallCut"/>, whose
+    /// walls are lowered too, or in the whole world without one.
+    /// </summary>
+    public void SetCut(int cutY, WallCut? wallCut = null) => SetCut(Cutaway.From(cutY, wallCut));
 
     private void Request(Int3 cc, DirtyKind kind)
     {
@@ -134,10 +128,10 @@ public partial class WorldView : Node3D
     {
         var view = _chunks[cc];
         if ((view.Pending & DirtyKind.Structure) != 0)
-            view.Structure = Show(view.Structure, ChunkMesher.BuildStructure(_world, cc, CutY, WallCut), cc, "Structure");
+            view.Structure = Show(view.Structure, ChunkMesher.BuildStructure(_world, cc, Cut), cc, "Structure");
         if ((view.Pending & DirtyKind.Fill) != 0)
         {
-            view.Fill = Show(view.Fill, ChunkMesher.BuildFill(_world, cc, CutY), cc, "Fill");
+            view.Fill = Show(view.Fill, ChunkMesher.BuildFill(_world, cc, Cut), cc, "Fill");
             view.FillBuilt = _time;
         }
         view.Pending = default;

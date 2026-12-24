@@ -186,7 +186,7 @@ public class WorldTests
         {
             var whole = ChunkMesher.Build(w, cc, cutY, cut);
             var structure = ChunkMesher.BuildStructure(w, cc, cutY, cut);
-            var fill = ChunkMesher.BuildFill(w, cc, cutY);
+            var fill = ChunkMesher.BuildFill(w, cc, cutY, cut);
             Assert.Equal(whole.Positions, structure.Positions.Concat(fill.Positions));
             Assert.Equal(whole.TriangleCount, structure.TriangleCount + fill.TriangleCount);
         }
@@ -219,45 +219,8 @@ public class WorldTests
         // Every edge of the surface is shared by two triangles, except along the border of
         // the world and where the surface ends at or below the ground.
         var w = SnowyWorld();
-        var edges = new Dictionary<((int, int, int), (int, int, int)), int>();
-        var vertical = new Dictionary<(int, int, int), int>();
-        for (int cz = 0; cz < 2; cz++)
-        for (int cx = 0; cx < 2; cx++)
-        {
-            var mesh = ChunkMesher.BuildFill(w, new Int3(cx, 0, cz));
-            for (int t = 0; t < mesh.Indices.Count; t += 3)
-            {
-                var a = Key(mesh, mesh.Indices[t]);
-                var b = Key(mesh, mesh.Indices[t + 1]);
-                var c = Key(mesh, mesh.Indices[t + 2]);
-                if (a == b || b == c || c == a) continue;
-                foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
-                {
-                    if (from.Item1 == to.Item1 && from.Item3 == to.Item3)
-                    {
-                        // Cut faces meeting in a vertical line may divide it differently: count by the millimetre.
-                        int sign = Math.Sign(to.Item2 - from.Item2);
-                        for (int y = Math.Min(from.Item2, to.Item2); y < Math.Max(from.Item2, to.Item2); y++)
-                        {
-                            var at = (from.Item1, y, from.Item3);
-                            vertical[at] = vertical.GetValueOrDefault(at) + sign;
-                        }
-                        continue;
-                    }
-                    edges[(from, to)] = edges.GetValueOrDefault((from, to)) + 1;
-                    edges[(to, from)] = edges.GetValueOrDefault((to, from)) - 1;
-                }
-            }
-        }
-        var open = edges.Where(e => e.Value > 0).Select(e => e.Key)
-            .Where(e => !AtRest(e.Item1) || !AtRest(e.Item2)).ToList();
-        Assert.True(open.Count == 0, $"{open.Count} open edges, e.g. {string.Join(" ", open.Take(4))}");
-        var gaps = vertical.Where(e => e.Value != 0 && !AtRest(e.Key)).Select(e => e.Key).ToList();
-        Assert.True(gaps.Count == 0, $"{gaps.Count} mm of open vertical edges, e.g. {string.Join(" ", gaps.Take(4))}");
-
-        static (int, int, int) Key(MeshData m, int v) =>
-            ((int)MathF.Round(m.Positions[v * 3] * 1000), (int)MathF.Round(m.Positions[v * 3 + 1] * 1000), (int)MathF.Round(m.Positions[v * 3 + 2] * 1000));
-        static bool AtRest((int X, int Y, int Z) p) => p.Y <= 1001 || p.X is <= 0 or >= 32000 || p.Z is <= 0 or >= 32000;
+        var meshes = w.Chunks.Keys.Select(cc => ChunkMesher.BuildFill(w, cc));
+        SurfaceChecks.HasNoCracks(meshes, "snow", p => p.Y <= 1.001f || p.X is <= 0 or >= 32 || p.Z is <= 0 or >= 32);
     }
 
     [Fact]
