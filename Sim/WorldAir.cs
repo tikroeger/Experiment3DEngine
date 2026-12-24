@@ -71,7 +71,16 @@ public sealed partial class World
     internal bool AnyTemperature => _thermalChunks > 0;
     internal bool AnyGas => _gasLayers > 0;
 
-    internal void RaiseReloaded() => Reloaded?.Invoke();
+    /// <summary>Tells every subscriber, even if one of them fails; failures are added to the list.</summary>
+    internal void RaiseReloaded(List<Exception> errors)
+    {
+        if (Reloaded == null) return;
+        foreach (Action handler in Reloaded.GetInvocationList())
+        {
+            try { handler(); }
+            catch (Exception ex) { errors.Add(ex); }
+        }
+    }
 
     private int _extentChunks = -1;
     private Int3 _extentMin, _extentMax;

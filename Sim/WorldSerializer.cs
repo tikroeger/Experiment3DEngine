@@ -199,7 +199,7 @@ public static class WorldSerializer
         // anything after the last block means the file is not what it claims to be.
         if (r.Read(new byte[1], 0, 1) != 0) throw new InvalidDataException("World file has data after its end");
         // Every owner of a state block checks its block. Up to here nothing has been changed.
-        var commits = world.PrepareState(state);
+        var prepared = world.PrepareState(state);
 
         world.Clear();
         foreach (var (cc, chunk) in loaded)
@@ -230,8 +230,14 @@ public static class WorldSerializer
         world.GasVersion++;
         // The simulations first queue everything that could move, which is all an older file
         // allows; then a file that carries their exact state puts them back where they were.
-        world.RaiseReloaded();
-        world.CommitState(state, commits);
+        // An owner attached from here on (by a Reloaded handler, say) gets this file's block.
+        // Everyone gets their turn, whoever fails: the world must not be left half restored.
+        var errors = new List<Exception>();
+        world.BeginCommitState(state, prepared);
+        world.RaiseReloaded(errors);
+        world.FinishCommitState(errors);
+        if (errors.Count > 0)
+            throw new AggregateException("The world was loaded, but not everything that listens or keeps state with it could follow", errors);
     }
 
     private const ushort Unknown = ushort.MaxValue;

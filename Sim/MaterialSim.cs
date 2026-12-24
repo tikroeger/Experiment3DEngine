@@ -62,6 +62,7 @@ public sealed class MaterialSim
     private void OnReloaded()
     {
         RestoredFromSave = false;
+        _tick = 0;
         _awake.Clear();
         _received.Clear();
         WakeAll();
