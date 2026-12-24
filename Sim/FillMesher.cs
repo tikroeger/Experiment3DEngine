@@ -33,7 +33,7 @@ internal sealed class FillMesher
     /// </summary>
     public const int ReachUp = 2, ReachDown = 6;
     /// <summary>Fill from which on a cell holds up more of the same material above it.</summary>
-    private const int EnoughToCarry = 192;
+    public const int EnoughToCarry = 192;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
