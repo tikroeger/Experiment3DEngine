@@ -214,7 +214,10 @@ public sealed partial class NetworkSim
         _world = world;
         Catalog = catalog ?? new NetworkCatalog();
         Environment = world != null && materials != null ? new WorldNetworkEnvironment(world, materials) : new VentEnvironment();
-        if (world != null) world.Changed += OnWorldChanged;
+        if (world == null) return;
+        world.ChangedNow += CrushAt; // part of the change, so that nobody saves a pipe inside a rock
+        world.Changed += TellCrushed;
+        world.Reloaded += _crushed.Clear;
     }
 
     public NetworkCatalog Catalog { get; }
@@ -678,6 +681,15 @@ public sealed partial class NetworkSim
 
     private bool Remove(Int3 cell, ushort kind, bool destroyed)
     {
+        if (!Take(cell, kind, destroyed, out var gone)) return false;
+        if (destroyed) SegmentDestroyed?.Invoke(gone);
+        return true;
+    }
+
+    /// <summary><see cref="Remove(Int3, ushort, bool)"/> without telling anybody.</summary>
+    private bool Take(Int3 cell, ushort kind, bool destroyed, out NetworkSegment gone)
+    {
+        gone = default;
         if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         Unlink(seg, seg.Links, destroyed);
@@ -693,7 +705,7 @@ public sealed partial class NetworkSim
         _segCount--;
         if (!Catalog.Kinds[kind].Embedded) _crushable--;
         Touch();
-        if (destroyed) SegmentDestroyed?.Invoke(View(seg) with { Network = -1 });
+        gone = View(seg) with { Network = -1 };
         return true;
     }
 
@@ -713,13 +725,25 @@ public sealed partial class NetworkSim
     }
 
     /// <summary>A full solid placed on a segment breaks it, unless its kind may be embedded.</summary>
-    private void OnWorldChanged(Int3 cell)
+    private readonly List<NetworkSegment> _crushed = new(); // gone, but nobody has been told yet
+
+    private void CrushAt(Int3 cell)
     {
-        if (_crushable == 0) return;
-        if (!_world!.IsFullSolid(cell)) return;
-        int loads = _world.LoadCount;
-        for (ushort kind = 0; kind < Catalog.Kinds.Count && _world.LoadCount == loads; kind++)
-            if (!Catalog.Kinds[kind].Embedded && _byCell.ContainsKey((cell, kind)))
-                Remove(cell, kind, destroyed: true);
+        if (_crushable == 0 || !_world!.IsFullSolid(cell)) return;
+        for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
+            if (!Catalog.Kinds[kind].Embedded && Take(cell, kind, destroyed: true, out var gone)) _crushed.Add(gone);
+    }
+
+    private void TellCrushed(Int3 cell)
+    {
+        if (_crushed.Count == 0) return;
+        var here = _crushed.FindAll(s => s.Cell == cell);
+        _crushed.RemoveAll(s => s.Cell == cell);
+        int loads = _world!.LoadCount;
+        foreach (var gone in here)
+        {
+            if (_world.LoadCount != loads) return;
+            SegmentDestroyed?.Invoke(gone);
+        }
     }
 }
