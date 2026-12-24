@@ -172,6 +172,23 @@ internal static class SaveCheck
     }
 
     public static bool Flag(BinaryReader r) => r.ReadByte() switch { 0 => false, 1 => true, _ => throw new InvalidDataException("World file has a damaged flag") };
+
+    public static void Write(BinaryWriter w, EntityValue value)
+    {
+        w.Write((byte)value.Kind);
+        if (value.Kind == EntityValueKind.Bool) w.Write(value.AsBool);
+        else if (value.Kind == EntityValueKind.Number) w.Write(value.AsNumber);
+        else if (value.Kind == EntityValueKind.Text) w.Write(value.AsText);
+    }
+
+    public static EntityValue Value(BinaryReader r) => (EntityValueKind)r.ReadByte() switch
+    {
+        EntityValueKind.None => default,
+        EntityValueKind.Bool => Flag(r),
+        EntityValueKind.Number => r.ReadDouble(),
+        EntityValueKind.Text => r.ReadString(),
+        _ => throw new InvalidDataException("World file has a damaged value"),
+    };
 }
 
 /// <summary>The kinds of goods in a block, by name, in alphabetical order; everything after refers to their places.</summary>

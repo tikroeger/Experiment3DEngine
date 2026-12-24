@@ -20,7 +20,7 @@ namespace Sim.Scenarios;
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
 /// <c>entity_value(entity, key)</c> read a state value of an entity; <c>runs(machine)</c>,
 /// <c>status(machine)</c> (a text: 'runs', 'waits', 'blocked', 'broken', 'off', 'idle', 'away'),
-/// <c>stored(machine, good)</c>, and <c>made(good) used(good)</c> since the world began; and any test a game registered, as <c>name()</c>
+/// <c>stored(machine, good)</c>, and <c>made(good) used(good) built(building)</c> since the world began; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
 /// </summary>
@@ -387,10 +387,17 @@ internal sealed class ConditionParser
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }
             case "cells": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Total ?? 0)); }
         }
-        // Of machines. Not reserved names: a game that has a condition or flag called like one keeps it.
-        if (!_names.Has(NameKind.Condition, name) && name is ("runs" or "status" or "stored" or "made" or "used"))
+        // Of machines and building. Not reserved names: a game that has a condition or flag called like one keeps it.
+        if (!_names.Has(NameKind.Condition, name) && name is ("runs" or "status" or "stored" or "made" or "used" or "built"))
         {
             bool ofGood = name is "made" or "used";
+            if (name == "built")
+            {
+                if (args.Count != 1) throw Fail("built() takes the name of something one can build", at);
+                var (building, buildingAt) = args[0];
+                if (!_names.Has(NameKind.Building, building)) throw Fail($"unknown building '{building}'", buildingAt);
+                return new Val(s => s.Sim.BuildingIfAny?.BuiltEver(building) ?? 0L);
+            }
             if (args.Count != (name == "stored" ? 2 : 1)) throw Fail($"{name}() takes {(ofGood ? "a kind of goods" : name == "stored" ? "a machine's name and a kind of goods" : "a machine's name")}", at);
             var (last, lastAt) = args[^1];
             if ((ofGood || name == "stored") && !_names.Has(NameKind.Good, last)) throw Fail($"unknown kind of goods '{last}'", lastAt);

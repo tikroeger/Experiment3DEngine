@@ -566,6 +566,17 @@ public sealed partial class MachineSim
         m.Wanted = chosen.Length > 0 ? Array.Find(recipes, r => r.Def.Name == chosen) : recipes.Length == 1 ? recipes[0] : null;
     }
 
+    /// <summary>Is a piece of pipe the end of a machine's connection, laid with it and gone with it, and nobody else's to take away?</summary>
+    public bool IsConnection(Int3 cell, ushort kind)
+    {
+        Refresh();
+        foreach (var e in _world.Entities.At(cell))
+            if (_byId.TryGetValue(e.Id, out var m) && m.Entity == e && m.Type != null)
+                for (int i = 0; i < m.Own.Length; i++)
+                    if (m.Own[i] && m.Type.Kinds[i] == kind && m.Cell + Turning.Cell(m.Type.Def.Connections[i].Cell, m.Type.Entity.Size, m.Rotation) == cell) return true;
+        return false;
+    }
+
     private void Join(Machine m, Entity e)
     {
         var type = m.Type!;

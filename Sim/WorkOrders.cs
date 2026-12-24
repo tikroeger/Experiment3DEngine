@@ -434,6 +434,8 @@ public sealed partial class Simulation
         jobs.Register(LoadJob);
         jobs.Register(UnloadJob);
         jobs.Register(RepairJob);
+        jobs.Register(SupplyJob);
+        jobs.Register(BuildJob);
         return jobs;
     }
 

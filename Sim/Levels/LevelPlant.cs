@@ -8,7 +8,9 @@ namespace Sim.Levels;
 /// <item><c>count=20</c> on goods that lie about makes a stack;</item>
 /// <item>an object whose type is a kind of the networks (<c>object pipe 3,1,4 facing=e length=6</c>) is a run of that
 /// kind: from the object's cell on, <c>length</c> pieces (1) the way it faces, or with <c>up=4</c> so many upwards. <c>sides=line</c> makes
-/// the pieces of a run join only one another and what is at its ends; <c>closed=true</c> shuts the first one, a valve.</item>
+/// the pieces of a run join only one another and what is at its ends; <c>closed=true</c> shuts the first one, a valve;</item>
+/// <item><c>object site 3,1,4 facing=e what=press</c> is a plan people have to carry out, for the thing the <see cref="Builder"/> knows by that name,
+/// with <c>player=2</c>, <c>priority=5</c>, what has been <c>brought=plate:3</c>, and <c>recipe=</c>, <c>on=</c> for the machine it will be.</item>
 /// </list>
 /// All of it turns with a prefab.
 /// </summary>
@@ -31,6 +33,7 @@ public static class LevelPlant
                 if (entity.Alive) made?.Invoke(obj, entity);
             }
             else if (sim.NetworksIfAny is { } nets && nets.Catalog.TryKindId(obj.Type, out ushort kind)) Lay(nets, kind, obj);
+            else if (obj.Type == "site" && sim.BuildingIfAny is { } building) Plan(building, obj, level.World);
             else rest.Add(obj);
         }
         return rest;
@@ -73,6 +76,30 @@ public static class LevelPlant
         }
         if (hurt > 0) sim.Machines.Hit(made, hurt);
         return made;
+    }
+
+    private static void Plan(Builder building, LevelObject obj, World world)
+    {
+        string what = obj.Data.Text("what") ?? "";
+        if (building.DefOf(what) == null) throw new InvalidOperationException($"{obj}: what={what} should name something that can be built");
+        if (obj.Facing is not (null or 0 or 90 or 180 or 270)) throw new InvalidOperationException($"{obj}: it needs facing=n, e, s or w");
+        var state = new List<(string, EntityValue)>();
+        if (obj.Data.Text(StateKeys.Recipe) is { } recipe) state.Add((StateKeys.Recipe, recipe));
+        if (obj.Data.Text(StateKeys.On) != null) state.Add((StateKeys.On, obj.Data.Flag(StateKeys.On)));
+        var check = building.Build(new BuildOrder(new BuildItem(what, obj.Cell, (obj.Facing ?? 0) / 90) { State = state })
+        {
+            AsPlan = true, Player = Number("player"), Priority = Number("priority"), Quiet = true,
+        });
+        if (!check.Ok) throw new InvalidOperationException($"{obj}: {check.First}");
+        foreach (string text in obj.Data.List("brought"))
+            if (!GoodsAmount.TryParse(text, out var amount) || !world.EntityDefs.TryGet(amount.Good, out var good) || building.Bring(check.Sites[0], good, amount.Count) != amount.Count)
+            {
+                building.Cancel(check.Sites[0]);
+                throw new InvalidOperationException($"{obj}: '{text}' in brought= should be goods it needs, and no more than that, like plate:3");
+            }
+
+        int Number(string key) => obj.Data.Text(key) is not { } text ? 0
+            : int.TryParse(text, out int n) ? n : throw new InvalidOperationException($"{obj}: {key}={text} should be a whole number");
     }
 
     private static void Lay(NetworkSim nets, ushort kind, LevelObject obj)

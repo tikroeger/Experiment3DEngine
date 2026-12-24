@@ -27,6 +27,7 @@ internal static class PlantWorld
         defs.Add(new EntityDef("hopper") { BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("chute") { BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("sofa") { Size = new(2, 1, 1), BlocksMovement = true });
+        defs.Add(new EntityDef("picture") { FaceMounted = true });
         return defs;
     }
 
@@ -89,6 +90,25 @@ internal static class PlantWorld
         m.Add(new MachineDef("box") { Slots = 4 });
         m.Add(new MachineDef("hopper") { Slots = 2, Intake = new BulkPort("coal", new(0, 0, 0), 40), Accepts = new[] { "coal" } });
         m.Add(new MachineDef("chute") { Slots = 2, Outlet = new BulkPort("coal", new(0, 0, -1), 30), Accepts = new[] { "coal" } });
+        DefineBuildings(sim.Building);
+    }
+
+    /// <summary>What can be built in the works.</summary>
+    private static void DefineBuildings(Builder b)
+    {
+        var press = new BuildDef("press", BuildForm.Stands, "press") { Cost = new GoodsAmount[] { new("plate", 10), new("gear", 1) }, Refund = 50, Units = 3 };
+        b.Add(press);
+        b.Add(press with { Name = "wired press", NeedsConnection = true });
+        b.Add(new BuildDef("sofa", BuildForm.Stands, "sofa"));
+        b.Add(new BuildDef("box", BuildForm.Stands, "box"));
+        b.Add(new BuildDef("shaft", BuildForm.Pipe, "shaft"));
+        b.Add(new BuildDef("steam pipe", BuildForm.Pipe, "steam pipe"));
+        b.Add(new BuildDef("block", BuildForm.Block, "brick") { Cost = new GoodsAmount[] { new("ore", 4) } });
+        b.Add(new BuildDef("slab", BuildForm.Slab, "brick"));
+        b.Add(new BuildDef("wall", BuildForm.Wall, "brick"));
+        b.Add(new BuildDef("planks", BuildForm.Floor, "wood"));
+        b.Add(new BuildDef("door", BuildForm.InWall, "door"));
+        b.Add(new BuildDef("picture", BuildForm.OnWall, "picture"));
     }
 
     public static readonly NetworkNodeDef BoilerNode = new("steam source", 40, NetworkPortDef.Out("steam", 1));

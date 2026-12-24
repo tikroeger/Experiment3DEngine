@@ -20,7 +20,8 @@ namespace Sim.Scenarios;
 //                          a chest opened by hand); Agent is who did it
 // They are only raised while a trigger or an EventRaised handler could be listening.
 // What machines make is told as an event of the game's kind, "made:<good>", once in a world step
-// for each kind of goods, with the number made since the world began as its value.
+// for each kind of goods, with the number made since the world began as its value; what is
+// built with the builder likewise as "built:<name>", once for each.
 public sealed partial class Scenario
 {
     /// <summary>The state or property value that gives an entity the name rules know it by.</summary>
@@ -68,19 +69,8 @@ public sealed partial class Scenario
         // not from inside Spawn: the game has not set the newcomer's team or tags yet.
         Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
         Sim.MachineStatusNoted += m => PostEntity(m.Entity!, "status", -1, m.Runs ? 1 : 0, StatusName(m.Status));
-        Sim.GoodsMadeNoted += (good, ever) =>
-        {
-            if (_loading) return;
-            bool heard = Triggers.ListensFor(ScenarioEventKind.Game);
-            if (!heard && EventRaised == null) return;
-            var e = new ScenarioEvent(ScenarioEventKind.Game, "made:" + good.Name, -1, ever);
-            if (!Triggers.AnyoneListensFor(e))
-            {
-                if (EventRaised == null) return;
-                _quietNext = true;
-            }
-            PostFromSim(e);
-        };
+        Sim.GoodsMadeNoted += (good, ever) => PostCount("made:" + good.Name, ever);
+        Sim.BuiltNoted += (def, ever) => PostCount("built:" + def, ever);
         Sim.Interacted += (agent, e, verb) =>
         {
             // (With or without anybody who wants to hear of the verb: what was noted before it is told now.)
@@ -121,6 +111,19 @@ public sealed partial class Scenario
 
     private void OnEntityMoved(Entity e) =>
         PostEntity(e, "placement", e.Placement == EntityPlacement.Held ? e.HolderId : Acting ?? -1, (long)e.Placement, e.Placement.ToString().ToLowerInvariant());
+
+    /// <summary>Something of which there is one more, or several, as an event of the game's kind.</summary>
+    private void PostCount(string name, long ever)
+    {
+        if (_loading || (!Triggers.ListensFor(ScenarioEventKind.Game) && EventRaised == null)) return;
+        var e = new ScenarioEvent(ScenarioEventKind.Game, name, -1, ever);
+        if (!Triggers.AnyoneListensFor(e))
+        {
+            if (EventRaised == null) return;
+            _quietNext = true;
+        }
+        PostFromSim(e);
+    }
 
     /// <summary>The machine that the first entity with the handle is, or null.</summary>
     internal Machine? FindMachine(string handle) => FindEntity(handle) is { } e ? Sim.MachinesIfAny?.Of(e) : null;

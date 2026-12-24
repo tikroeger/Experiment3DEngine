@@ -177,6 +177,14 @@ public sealed partial class StructureSim
     public bool WouldBeSupported(Piece piece, ushort material, CellShape shape = CellShape.Full) =>
         Distance(piece, material, shape, hypothetical: true) >= 0;
 
+    /// <summary>As the public one, with other pieces that are to be placed along with it: a plan is held up by its own parts.</summary>
+    internal bool WouldBeSupported(Piece piece, ushort material, CellShape shape, Dictionary<Piece, (ushort Mat, bool Full)> along)
+    {
+        _query.Along = along.Count > 0 ? along : null;
+        try { return WouldBeSupported(piece, material, shape); }
+        finally { _query.Along = null; }
+    }
+
     private static bool RestsOn(Piece q, Piece n, bool nFull)
     {
         Int3 c = q.Cell, m = n.Cell;
@@ -226,6 +234,8 @@ public sealed partial class StructureSim
         public Piece Hypo;
         public ushort HypoMat;
         public bool HypoFull;
+        /// <summary>Pieces that are not there yet but count as if they were; null outside of a question about a plan.</summary>
+        public Dictionary<Piece, (ushort Mat, bool Full)>? Along;
 
         public Scratch()
         {
@@ -246,6 +256,7 @@ public sealed partial class StructureSim
     private static (ushort Mat, bool Full) Info(Scratch s, Piece p)
     {
         if (s.HasHypo && p == s.Hypo) return (s.HypoMat, s.HypoFull);
+        if (s.Along != null && s.Along.TryGetValue(p, out var planned)) return planned;
         var chunk = s.Cursor.Find(p.Cell);
         if (chunk == null) return (MaterialTable.Air, true);
         int i = World.LocalIndex(p.Cell);
@@ -314,12 +325,8 @@ public sealed partial class StructureSim
 
     private static void AddBlock(Scratch s, Int3 cell, Piece self, bool selfSlab)
     {
-        var chunk = s.Cursor.Find(cell);
-        if (chunk == null) return;
-        int i = World.LocalIndex(cell);
-        ushort mat = chunk.Solid[i];
+        var (mat, full) = Info(s, Piece.Block(cell));
         if (mat == MaterialTable.Air) return;
-        bool full = chunk.Shape[i] == (byte)CellShape.Full;
         if (!full && self.Cell.Y > cell.Y) return;
         if (selfSlab && cell.Y > self.Cell.Y) return;
         s.Near.Add(new Near(Piece.Block(cell), mat, full));
@@ -328,9 +335,7 @@ public sealed partial class StructureSim
     private static void AddFace(Scratch s, Int3 cell, int axis, Piece self, bool selfSlab)
     {
         if (selfSlab && cell.Y > self.Cell.Y) return;
-        var chunk = s.Cursor.Find(cell);
-        if (chunk == null) return;
-        ushort mat = chunk.Faces((Axis)axis)[World.LocalIndex(cell)];
+        ushort mat = Info(s, Piece.Face(cell, (Axis)axis)).Mat;
         if (mat != MaterialTable.Air) s.Near.Add(new Near(Piece.Face(cell, (Axis)axis), mat, true));
     }
 
