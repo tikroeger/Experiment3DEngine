@@ -33,6 +33,8 @@ public sealed partial class Simulation
     // under it. EndTurn() from inside a handler is queued and carried out once the method that
     // raised the event is done, so handlers that pass at once cannot recurse.
     private int _session;
+    /// <summary>The world is settling between two rounds.</summary>
+    private bool _settling;
     private bool _dispatching;
     private int _queuedEndTurns;
     private Agent? _ending;
@@ -181,13 +183,14 @@ public sealed partial class Simulation
     /// stops at the next free cell on its way. After the last agent of a round the world
     /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
     /// Called from a handler of one of the turn events it is carried out after the event has
-    /// been dealt with, not inside it. (A handler that ends every turn the moment it starts
+    /// been dealt with, not inside it; from a system, when its phase is over; while the world
+    /// settles between two rounds it does nothing. (A handler that ends every turn the moment it starts
     /// keeps the rounds going for as long as it does so.)
     /// </summary>
     public void EndTurn()
     {
-        if (Mode != TimeMode.TurnBased) return;
-        if (_dispatching)
+        if (Mode != TimeMode.TurnBased || _settling) return; // between two rounds it is nobody's turn
+        if (_dispatching || _runningSystems)
         {
             _queuedEndTurns++;
             return;
@@ -211,11 +214,36 @@ public sealed partial class Simulation
         _turnIndex++;
         if (_turnIndex >= _order.Count)
         {
-            for (int i = 0; i < RoundSettleSteps; i++) StepMaterials();
+            if (!Settle(session)) return;
             StartRound();
             if (session != _session) return;
         }
         if (ActiveAgent is { } next) TurnStarted?.Invoke(next);
+    }
+
+    /// <summary>
+    /// The world and the systems run on between two rounds, without agents. False if a system
+    /// left turn-based mode meanwhile.
+    /// </summary>
+    private bool Settle(int session)
+    {
+        _settling = true;
+        try
+        {
+            for (int i = 0; i < RoundSettleSteps; i++)
+            {
+                Time += MaterialInterval;
+                RunSystems(StepPhase.BeforeAgents, MaterialInterval);
+                if (session != _session) return false;
+                RunSystems(StepPhase.AfterAgents, MaterialInterval);
+                if (session != _session) return false;
+                StepMaterials();
+                RunSystems(StepPhase.AfterWorld, MaterialInterval);
+                if (session != _session) return false;
+            }
+        }
+        finally { _settling = false; }
+        return true;
     }
 
     private void StartRound()
