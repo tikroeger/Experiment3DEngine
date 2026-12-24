@@ -97,16 +97,21 @@ public sealed class SnowDayGame
     public const int BlizzardSnowfall = 20;
     /// <summary>Blizzard: minutes between two rounds of the plough.</summary>
     public const int PloughEvery = 10;
-    /// <summary>Thaw: how much every column melts per game minute, and how much heavier wet snow is.</summary>
-    public const double ThawMelt = 1, WetSnowFactor = 1.5;
+    /// <summary>Outdoor temperature in °C on ordinary and on thaw days.</summary>
+    public const int Frost = -5, ThawTemperature = 1;
+    /// <summary>
+    /// How fast the thaw is, as a share of the engine's own rate: in the short mornings of this
+    /// game, about one unit per column and game minute.
+    /// </summary>
+    private static readonly (int, int) ThawRate = (8, 25);
+    /// <summary>How much heavier wet snow is to shovel.</summary>
+    public const double WetSnowFactor = 1.5;
     /// <summary>On weekends the jobs pay this many percent.</summary>
     public const int WeekendPay = 150;
 
     /// <summary>For <see cref="SnowBot"/>: the tick at which it plans again after finding nothing to do.</summary>
     internal long BotLooksAgainAt;
 
-    private double _thawed;
-    private int _thawRow;
     private readonly List<SaltSpot> _salted = new();
     private readonly ushort _snow;
     private int? _bus;
@@ -141,6 +146,7 @@ public sealed class SnowDayGame
         };
         Sim.Materials.Bounds = (0, 0, Level.SizeX - 1, Level.SizeZ - 1);
         Dad = Sim.Spawn("Dad", Level.Bed);
+        Sim.AmbientRate = ThawRate;
         Board.Completed += job =>
         {
             Speak(job.Client, "Thank you! Have some cocoa.");
@@ -218,7 +224,6 @@ public sealed class SnowDayGame
         else if (CatchingBreath) Energy = Math.Min(BreathLimit, Energy + BreathPerMinute * minutes);
         Dad.CanWork = Energy >= ScoopCost;
         MeltSalted(minutes);
-        if (Weather == Weather.Thaw) Thaw(minutes);
         // In a blizzard the plough keeps the road open for the buses.
         bool round = Weather == Weather.Blizzard && (int)(Clock / PloughEvery) != (int)((Clock + minutes) / PloughEvery);
         foreach (var street in Level.Streets)
@@ -388,21 +393,6 @@ public sealed class SnowDayGame
         _salted.RemoveAll(s => s.MinutesLeft <= 0);
     }
 
-    /// <summary>
-    /// Melts the open snow a little, one row of the level after the other, so that only a
-    /// small part of the world changes at a time.
-    /// </summary>
-    private void Thaw(double minutes)
-    {
-        const int portion = 4;
-        _thawed += ThawMelt * minutes * Level.SizeZ / portion; // rows due
-        for (; _thawed >= 1; _thawed--)
-        {
-            for (int x = 0; x < Level.SizeX; x++) Melt(new Int3(x, 1, _thawRow), portion);
-            _thawRow = (_thawRow + 1) % Level.SizeZ;
-        }
-    }
-
     /// <summary>Takes snow off the top of a column.</summary>
     private void Melt(Int3 cell, int amount)
     {
@@ -498,13 +488,13 @@ public sealed class SnowDayGame
         Energy = MaxEnergy;
         Clock = MorningStart;
         _bus = null;
-        _thawed = 0;
-        _thawRow = 0;
         Summary = null;
         Sim.Snowfall = Weather == Weather.Blizzard ? BlizzardSnowfall : 0;
 
         WakeNeighbours();
+        World.AmbientTemperature = Frost;
         Overnight();
+        if (Weather == Weather.Thaw) World.AmbientTemperature = ThawTemperature;
         OfferJobs();
         Phase = Phase.Morning;
     }
