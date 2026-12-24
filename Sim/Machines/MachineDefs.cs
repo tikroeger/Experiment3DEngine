@@ -48,7 +48,11 @@ public sealed record MachineConnection(string Kind, Int3 Cell, NetworkSides Side
 /// <param name="Good">The kind of goods.</param>
 /// <param name="Cell">The cell as the machine stands at rotation 0; it may lie outside its footprint, as in front of a chute. Things hold no material up, so what is poured onto a hopper lies in the hopper's own cell, and that is the one to name.</param>
 /// <param name="UnitsPerStep">The most it moves in a world step; a cell holds 255.</param>
-public sealed record BulkPort(string Good, Int3 Cell, int UnitsPerStep = 32);
+public sealed record BulkPort(string Good, Int3 Cell, int UnitsPerStep = 32)
+{
+    /// <summary>For a chute: it pours only as long as less than this lies in the cell, so that a grate is not buried. 0: until nothing more fits.</summary>
+    public int UpTo { get; init; }
+}
 
 /// <summary>
 /// Takes goods from one cell and puts them into another: out of a machine (what it has made), a box, a belt or a stack that lies there,
@@ -79,6 +83,8 @@ public sealed record MachineDef(string Name)
     public int Slots { get; init; }
     /// <summary>What a box accepts; empty for anything.</summary>
     public IReadOnlyList<string> Accepts { get; init; } = Array.Empty<string>();
+    /// <summary>What comes to the end of a belt that runs against it, or drops onto it from above, goes in by itself if there is room: a hopper. Others need an arm.</summary>
+    public bool FromBelts { get; init; }
 
     /// <summary>Of every ingredient it takes in enough for so many runs.</summary>
     public int HoldsRuns { get; init; } = 2;
@@ -93,6 +99,9 @@ public sealed record MachineDef(string Name)
     /// outside the footprint plugs into whatever pipe, boiler or tank is in that cell.
     /// </summary>
     public NetworkNodeDef? Node { get; init; }
+
+    /// <summary>How far its node is open when it is newly built, 0 to 1000 (<see cref="NetworkNode.Opening"/>).</summary>
+    public int Opening { get; init; } = 1000;
 
     /// <summary>
     /// A kind of the networks that fills every cell of its footprint: a boiler, a tank. It is open to all sides, so

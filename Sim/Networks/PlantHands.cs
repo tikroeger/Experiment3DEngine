@@ -56,12 +56,14 @@ public static class PlantHands
         });
     }
 
-    private static int StepOf(Entity wheel) => wheel.Get(Turn).AsNumber is >= 1 and var step ? (int)Math.Min(step, NetworkNode.Wide) : 250;
+    internal static int StepOf(Entity wheel) => wheel.Get(Turn).AsNumber is >= 1 and var step ? (int)Math.Min(step, NetworkNode.Wide) : 250;
     private static NetworkNode? Machine(Simulation sim, Entity control) => sim.Networks.FindNode(control.Get(Sets).AsText);
 
-    private static bool Set(Simulation sim, Entity wheel, int by)
+    private static bool Set(Simulation sim, Entity wheel, int by) => Open(sim, Machine(sim, wheel), by);
+
+    internal static bool Open(Simulation sim, NetworkNode? node, int by)
     {
-        if (Machine(sim, wheel) is not { } node) return sim.Refuse(NoMachine);
+        if (node == null) return sim.Refuse(NoMachine);
         int before = node.Opening;
         node.Opening = before + by;
         return node.Opening != before || sim.Refuse(Reason.AlreadyDone);

@@ -138,7 +138,7 @@ public sealed partial class MachineSim
             goods.Read(r, m.In);
             goods.Read(r, m.Out);
             goods.Read(r, m.Taken);
-            Require(m.Progress >= 0 && m.RunsDone is >= 0 and <= MaxLedger && (m.RunName.Length > 0 || (m.Progress == 0 && m.Taken.Kinds == 0)), "a run");
+            Require(m.Progress >= 0 && m.RunsDone is >= 0 and <= MaxLedger && (m.RunName.Length > 0 || (m.Progress <= Machine.Rests && m.Taken.Kinds == 0)), "a run");
             m.LooseIn = r.ReadInt32();
             m.LooseOut = r.ReadInt32();
             Require(m.LooseIn >= 0 && m.LooseOut >= 0, "loose material");

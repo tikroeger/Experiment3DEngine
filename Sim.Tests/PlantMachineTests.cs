@@ -1,204 +1,154 @@
 using Sim;
-using Xunit.Abstractions;
+using static Sim.Tests.PlantWorld;
 
 namespace Sim.Tests;
 
-/// <summary>What the machines of <see cref="PlantKit"/> achieve, one at a time.</summary>
-public class PlantMachineTests(ITestOutputHelper output)
+/// <summary>The machines of the plant kit with footprints: placed, turned, joined, moved, taken down, burst and mended.</summary>
+public class PlantMachineTests
 {
-    /// <summary>A closed room of stone, 1 to 8 along x and z, 1 to 4 high.</summary>
-    private static Simulation Room(int ambient = 15)
+    internal static EntityDefTable Goods()
     {
-        var w = new World(PlantTests.Materials()) { AmbientTemperature = ambient };
-        w.SetSolidBox(new(0, 0, 0), new(9, 5, 9), w.Materials.Id("stone"));
-        w.SetSolidBox(new(1, 1, 1), new(8, 4, 8), 0);
-        var sim = new Simulation(w);
-        PlantKit.AddTo(sim.Networks.Catalog);
+        var defs = EntityDefTable.CreateDefault();
+        VerbDef[] take = { new(VerbNames.Take, 0.2, 1) }, box = { new(VerbNames.Load, 0.5, 1), new(VerbNames.Unload, 0.5, 1) };
+        defs.Add(new EntityDef("coal") { Carriable = true, Weight = 1, Stack = 50, Bulk = "coal", BulkUnits = 51, Verbs = take });
+        defs.Add(new EntityDef("ash") { Carriable = true, Weight = 1, Stack = 50, Bulk = "ash", BulkUnits = 51, Verbs = take });
+        foreach (string good in new[] { "iron", "part" }) defs.Add(new EntityDef(good) { Carriable = true, Weight = 1, Stack = 100, Verbs = take });
+        defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = box });
+        defs.Add(new EntityDef("arm") { BlocksMovement = true });
+        defs.Add(new EntityDef("lathe") { Size = new(2, 1, 1), BlocksMovement = true, Verbs = box });
+        return defs;
+    }
+
+    internal static Simulation Yard(int size = 24, bool costs = false)
+    {
+        var w = new World(MaterialTables.CreateFlammable(), Goods());
+        w.SetSolidBox(new(0, -1, 0), new(size - 1, 0, size - 1), w.Materials.Id("stone"));
+        return Define(new Simulation(w) { WeatherArea = (0, 0, size - 1, size - 1, 8) }, costs);
+    }
+
+    internal static Simulation Define(Simulation sim, bool costs)
+    {
+        int Price(string name) => sim.Networks.Catalog.TryKindId(name, out _) && name is not ("boiler" or "tank") ? 1 : name is "boiler" or "engine" or "generator" ? 20 : 8;
+        BuildDef Priced(BuildDef d) => costs ? d with { Cost = new GoodsAmount[] { new("iron", Price(d.Name)) } } : d;
+        PlantMachines.AddTo(sim, build: Priced);
+        PlantHands.AddTo(sim);
+        sim.Machines.Add(new MachineDef("box") { Slots = 6 });
+        sim.Machines.Add(new MachineDef("arm") { Arm = new ArmDef(new(0, 0, 1), new(0, 0, -1)) });
+        sim.Machines.Add(new MachineDef("lathe")
+        {
+            Connections = new MachineConnection[] { new("wire", default, NetworkSides.All) },
+            Recipes = new Recipe[] { new("part") { In = new GoodsAmount[] { new("iron", 1) }, Out = new GoodsYield[] { new("part", 1) }, Drive = new MediumAmount[] { new("power", 8) }, Seconds = 3 } },
+        });
+        sim.Belts.AddKind(new BeltDef("belt"));
+        foreach (string s in new[] { "box", "arm", "lathe" }) sim.Building.Add(Priced(new BuildDef(s, BuildForm.Stands, s)));
+        sim.Building.Add(Priced(new BuildDef("belt", BuildForm.Belt, "belt")));
         return sim;
     }
 
-    private static NetworkNode Set(NetworkSim net, string machine, Int3 at, int opening = 1000)
+    internal static Entity Put(Simulation sim, string what, Int3 cell, int rotation = 0)
     {
-        Assert.True(net.Catalog.TryNode(machine, out var def));
-        var node = net.AddNode(def!, at);
-        node.Opening = opening;
-        return node;
+        var check = sim.Building.Build(new BuildOrder(new BuildItem(what, cell, rotation)));
+        Assert.True(check.Ok, $"{what} at {cell}: {check.First}");
+        return sim.Entities.All.Last(e => e.Def.Name == what);
     }
 
-    private static ushort Lay(NetworkSim net, string kind, params Int3[] cells)
+    private static readonly (NetworkSides Side, Int3 Way)[] Ways =
     {
-        ushort id = net.Catalog.KindId(kind);
-        foreach (var cell in cells) Assert.True(net.AddSegment(cell, id));
-        return id;
-    }
-
-    private static void Steps(Simulation sim, int n) => PlantTests.Steps(sim, n);
-
-    /// <summary>An engine or turbine between dry steam kept at a pressure, an exhaust kept empty, and a load on its shaft.</summary>
-    private static (NetworkSim Net, NetworkNode Machine, ushort Shaft) Bench(string machine, int pressure)
-    {
-        var net = new NetworkSim();
-        PlantKit.AddTo(net.Catalog);
-        Lay(net, "wrapped_steam_pipe", new(0, 0, 0), new(-1, 0, 0), new(-2, 0, 0));
-        ushort shaft = Lay(net, "shaft", new(2, 0, 0), new(3, 0, 0));
-        Lay(net, "steam_pipe", new(1, 1, 0), new(1, 2, 0), new(1, 3, 0), new(1, 4, 0));
-        net.AddNode(new NetworkNodeDef("steam", 200, NetworkPortDef.Out("steam", 1) with { UpTo = pressure }), new(-2, 0, 0));
-        net.AddNode(new NetworkNodeDef("drain", 200, NetworkPortDef.In("water", 1)), new(0, 0, 0));
-        net.AddNode(new NetworkNodeDef("away", 200, NetworkPortDef.In("steam", 1)), new(1, 3, 0));
-        net.AddNode(new NetworkNodeDef("away_water", 200, NetworkPortDef.In("water", 1)), new(1, 4, 0));
-        net.AddNode(new NetworkNodeDef("load", 200, NetworkPortDef.In("rotation", 1) with { From = 200, Full = 300 }), new(3, 0, 0));
-        return (net, Set(net, machine, new(1, 0, 0)), shaft);
-    }
+        (NetworkSides.None, default), (NetworkSides.XNeg, new(-1, 0, 0)), (NetworkSides.XPos, new(1, 0, 0)), (NetworkSides.YNeg, new(0, -1, 0)),
+        (NetworkSides.YPos, new(0, 1, 0)), (NetworkSides.ZNeg, new(0, 0, -1)), (NetworkSides.ZPos, new(0, 0, 1)),
+    };
 
     [Fact]
-    public void ATurbineGivesMoreForItsSteamThanAnEngineButOnlyAtHighPressureAndSlowly()
+    public void Every_machine_can_be_built_turned_joined_moved_and_taken_down()
     {
-        (long PerSteam, int Half, long Work) Try(string machine, int pressure)
-        {
-            var (net, node, shaft) = Bench(machine, pressure);
-            int half = -1;
-            for (int i = 0; i < 600; i++)
+        foreach (var node in PlantKit.Machines)
+            for (int turn = 0; turn < 4; turn++)
             {
-                net.Step();
-                if (half < 0 && net.StateAt(new(2, 0, 0), shaft).Speed >= 150) half = i;
+                var sim = Yard();
+                string name = node.Name;
+                var at = new Int3(10, sim.Building.DefOf(name)!.Floats ? 3 : 1, 10);
+                var ahead = sim.Building.Connections(name, at, turn);
+                Assert.True(ahead.Count > 0 && ahead.All(c => !c.Joined), name);
+                foreach (var c in ahead)
+                {
+                    var cell = c.Cell + Ways.Single(w => w.Side == c.Side).Way;
+                    string kind = sim.Networks.Catalog.TryKindId(c.Kind, out _) ? c.Kind : c.Kind switch { "water" => "water_pipe", "rotation" => "shaft", _ => "steam_pipe" };
+                    sim.Networks.AddSegment(cell, sim.Networks.Catalog.KindId(kind));
+                }
+                var joined = sim.Building.Connections(name, at, turn);
+                Assert.True(joined.All(c => c.Joined), $"{name} turned {turn}: {string.Join(", ", joined.Where(c => !c.Joined))}");
+                int pipes = sim.Networks.SegmentCount;
+                var e = Put(sim, name, at, turn);
+                sim.Steps(1);
+                void Plugged(Entity m)
+                {
+                    var n = sim.Machines.Of(m)!.Node!;
+                    for (int p = 0; p < n.PortCount; p++) Assert.True(n.Def.Ports[p].World || n.Connected(p), $"{name} turned {turn}: port {p}");
+                }
+                Plugged(e);
+                Assert.True(sim.Building.Move(e, at + new Int3(-6, 0, -6), turn).Ok, name);
+                Assert.True(sim.Building.Move(e, at, turn).Ok, name);
+                sim.Steps(1);
+                Plugged(e);
+                Assert.True(sim.Building.TakeDown(new[] { sim.Building.ThingOf(e)! }).Ok, name);
+                Assert.Equal((pipes, 0), (sim.Networks.SegmentCount, sim.Networks.Nodes.Count));
+                Assert.True(sim.Building.Undo().IsNone, name);
+                sim.Steps(1);
+                Plugged(sim.Entities.All.Single(x => x.Def.Name == name));
             }
-            long work = node.TotalCycles * node.Def.Ports[1].Amount;
-            return (node.TotalCycles == 0 ? 0 : 100 * work / (node.TotalCycles * node.Def.Ports[0].Amount), half, work);
-        }
-        var engine = Try("engine", 900);
-        var turbine = Try("turbine", 900);
-        var low = (Engine: Try("engine", 300), Turbine: Try("turbine", 300));
-        output.WriteLine($"9 bar: engine {engine}, turbine {turbine}; 3 bar: {low}");
-        Assert.Equal((250, 400), (engine.PerSteam, turbine.PerSteam));
-        Assert.True(turbine.Work > engine.Work);
-        Assert.True(2 * turbine.Half > 3 * engine.Half && turbine.Half < 300);
-        Assert.True(low.Engine.Work > 1000 && low.Turbine.Work == 0);
     }
 
     [Fact]
-    public void ARadiatorWarmsARoomInAMinuteAndMuchMoreThanTheBarePipeItReplaces()
+    public void Numbers_are_those_of_the_kit()
     {
-        float Warmth(string? kind)
+        foreach (var node in PlantKit.Machines)
         {
-            var sim = Room(5);
-            var net = sim.Networks;
-            if (kind != null)
-            {
-                Lay(net, "wrapped_steam_pipe", new(2, 1, 1), new(3, 1, 1), new(4, 1, 1));
-                net.AddNode(new NetworkNodeDef("steam", 60, NetworkPortDef.Out("steam", 1) with { UpTo = 200 }), new(2, 1, 1));
-                net.Catalog.AddNode(PlantKit.Fitting("in", "steam", "wrapped_steam_pipe", kind, 20));
-                Lay(net, kind, new(4, 1, 1), new(5, 1, 1), new(6, 1, 1));
-                Set(net, "in", new(4, 1, 1));
-                Set(net, "steam_trap", new(7, 1, 1));
-            }
-            Steps(sim, 600);
-            return sim.World.GetTemperatureUnits(new(4, 2, 5)) / (float)World.TemperatureScale;
+            var mine = PlantMachines.Around(node, node.Name, new(3, 2, 2)).Node!;
+            Assert.Equal(node.Ports.Select(p => p with { Offset = default }), mine.Ports.Select(p => p with { Offset = default }));
+            Assert.Equal((node.MaxCycles, node.Period, node.Rises, node.Falls, node.UsesHeat, node.Cools, node.Link), (mine.MaxCycles, mine.Period, mine.Rises, mine.Falls, mine.UsesHeat, mine.Cools, mine.Link));
         }
-        float none = Warmth(null), pipe = Warmth("steam_pipe"), radiator = Warmth("radiator");
-        output.WriteLine($"after 60 s: {none:0.0}° without, {pipe:0.0}° bare pipe, {radiator:0.0}° radiator");
-        Assert.InRange(radiator, 15, 35);
-        Assert.True(radiator - none > 2 * (pipe - none));
     }
 
     [Fact]
-    public void ASteamTrapKeepsARadiatorWorking()
+    public void A_boiler_that_burst_is_broken_until_it_is_mended()
     {
-        (int Level, float Celsius) After(bool trap)
+        var sim = Yard();
+        var a = Put(sim, "boiler", new(4, 1, 4));
+        Put(sim, "boiler", new(6, 1, 4));
+        ushort kind = sim.Networks.Catalog.KindId("boiler");
+        Assert.Equal(sim.Networks.NetworkAt(new(4, 1, 4), kind), sim.Networks.NetworkAt(new(7, 1, 5), kind)); // side by side they are one
+        sim.Networks.DestroySegment(new(4, 1, 5), kind);
+        sim.Steps(1);
+        var m = sim.Machines.Of(a)!;
+        Assert.Equal((MachineStatus.Broken, 7), (m.Status, sim.Networks.SegmentCount));
+        var twin = Define(new Simulation(new World(MaterialTables.CreateFlammable(), Goods())) { WeatherArea = sim.WeatherArea }, false);
+        WorldSerializer.LoadInto(twin.World, new MemoryStream(Bytes(sim)));
+        foreach (var s in new[] { sim, twin })
         {
-            var sim = Room(5);
-            var net = sim.Networks;
-            ushort radiator = Lay(net, "radiator", new(4, 1, 1), new(5, 1, 1), new(6, 1, 1));
-            net.AddNode(new NetworkNodeDef("steam", 20, NetworkPortDef.Out("steam", 1) with { UpTo = 200 }), new(4, 1, 1));
-            if (trap) Set(net, "steam_trap", new(7, 1, 1));
-            Steps(sim, 900);
-            var state = net.StateAt(new(4, 1, 1), radiator);
-            return (state.Level, state.Celsius);
+            s.Machines.Mend(s.Entities.Get(a.Id)!, 100);
+            s.Steps(2);
+            Assert.Equal(8, s.Networks.SegmentCount);
         }
-        var (with, without) = (After(true), After(false));
-        output.WriteLine($"after 90 s with trap {with}, without {without}");
-        Assert.True(with.Level < 150 && with.Celsius > 90);
-        Assert.True(without.Level > 900 && without.Celsius < with.Celsius - 20);
+        Same(sim, twin);
     }
 
     [Fact]
-    public void AWellLiftsWaterOutOfTheWorldAsHighAsItReachesAndNotMoreThanThereIs()
+    public void Coal_brought_to_the_firebox_burns_and_the_pan_takes_the_ash()
     {
-        var sim = Room();
-        var (w, net) = (sim.World, sim.Networks);
-        ushort water = w.Materials.Id("water");
-        w.SetSolid(new(4, 0, 4), 0);
-        w.SetSolid(new(4, -1, 4), w.Materials.Id("stone"));
-        foreach (var side in new[] { new Int3(3, 0, 4), new(5, 0, 4), new(4, 0, 3), new(4, 0, 5) }) Assert.True(w.IsFullSolid(side));
-        w.SetFill(new(4, 0, 4), water, 200);
-        ushort pipe = Lay(net, "water_pipe", new(4, 1, 4), new(4, 2, 4), new(4, 3, 4), new(4, 4, 4), new(5, 4, 4), new(6, 4, 4));
-        var well = Set(net, "well", new(4, 1, 4));
-        Steps(sim, 20);
-        long early = well.TotalCycles;
-        Steps(sim, 200);
-        var state = net.StateAt(new(4, 1, 4), pipe);
-        output.WriteLine($"{early} in 2 s, {well.TotalCycles} in 22 s; {state}");
-        Assert.InRange(early, 120, 160); // 8 a step
-        Assert.InRange(state.Pressure, 170, 215); // what it reaches: 2 bar
-        Assert.Equal(200, w.GetFill(new(4, 0, 4)).Item2 + state.Liquid + well.Level(0) + well.Level(1));
-
-        // With somebody drawing on it, it runs dry and stops, and no unit is made.
-        net.AddNode(new NetworkNodeDef("draw", 5, NetworkPortDef.In("water", 1)), new(6, 4, 4));
-        Steps(sim, 200);
-        Assert.Equal(0, w.GetFill(new(4, 0, 4)).Item2);
-        Assert.InRange(well.TotalCycles, 192, 200);
-    }
-
-    [Fact]
-    public void ATapFillsABasinInFrontOfItUntilItIsShut()
-    {
-        var sim = Room();
-        var (w, net) = (sim.World, sim.Networks);
-        ushort pipe = Lay(net, "water_pipe", new(4, 1, 4), new(5, 1, 4), new(6, 1, 4));
-        net.Put(new(4, 1, 4), pipe, "water", 110);
-        var tap = Set(net, "tap", new(4, 1, 4), 0);
-        Steps(sim, 20);
-        Assert.Equal(0, net.Ledger("water").Emitted);
-        tap.Opening = 500;
-        Steps(sim, 10);
-        long half = net.Ledger("water").Emitted;
-        tap.Opening = 1000;
-        Steps(sim, 5);
-        long full = net.Ledger("water").Emitted - half;
-        tap.Opening = 0;
-        Steps(sim, 2);
-        long shut = net.Ledger("water").Emitted;
-        Steps(sim, 20);
-        output.WriteLine($"half open {half} in 1 s, open {full} in half a second");
-        Assert.InRange(half, 32, 44);
-        Assert.InRange(full, 32, 44);
-        Assert.Equal(shut, net.Ledger("water").Emitted);
-        Assert.Equal(110, shut + net.StateAt(new(4, 1, 4), pipe).Liquid + tap.Level(0) + tap.Level(1));
-    }
-
-    [Fact]
-    public void AWhistleSoundsWhileItIsOpenAndCostsTheBoilerLittle()
-    {
-        var sim = Room();
-        var net = sim.Networks;
-        ushort boiler = Lay(net, "boiler", new(3, 1, 4), new(4, 1, 4), new(5, 1, 4));
-        net.Put(new(3, 1, 4), boiler, "water", 700, 250);
-        var whistle = Set(net, "whistle", new(4, 1, 4), 0);
-        Steps(sim, 5);
-        int before = net.StateAt(new(3, 1, 4), boiler).Pressure;
-        Assert.InRange(before, 300, 1100);
-        Assert.Equal(0, whistle.Flow(0));
-        whistle.Opening = 1000;
-        for (int i = 0; i < 30; i++)
-        {
-            Steps(sim, 1);
-            Assert.Equal(6, whistle.Flow(0));
-        }
-        whistle.Opening = 0;
-        Steps(sim, 1);
-        Assert.Equal(0, whistle.Flow(0));
-        int after = net.StateAt(new(3, 1, 4), boiler).Pressure;
-        output.WriteLine($"3 s of whistle: {before} to {after}");
-        Assert.InRange(after, before * 85 / 100, before);
-        Assert.Equal(180, net.Ledger("steam").Leaked);
+        var sim = Yard();
+        var fire = Put(sim, "firebox", new(10, 1, 10), 1);
+        Put(sim, "boiler", new(10, 2, 10), 1);
+        Put(sim, "safety_valve", new(10, 3, 10));
+        // Turned to the east its first cell is the one at the back on that side.
+        var pan = Put(sim, "ash_pan", new(12, 1, 10));
+        ushort kind = sim.Networks.Catalog.KindId("boiler");
+        Assert.Equal(1000, sim.Networks.Put(new(10, 2, 10), kind, "water", 1000));
+        sim.Machines.Put(fire, sim.Good("coal"), 5);
+        sim.Steps(1500);
+        Assert.True(sim.Networks.StateAt(new(10, 2, 10), kind).Celsius > 100, $"{sim.Networks.StateAt(new(10, 2, 10), kind)}");
+        Assert.Equal(1, sim.Machines.CountOf(pan, sim.Good("ash")));
+        var agent = sim.Spawn("a", new Int3(9, 1, 10));
+        Assert.Equal(InteractResult.Done, sim.Interact(agent, fire, PlantHands.OpenLess));
+        Assert.Equal(750, sim.Machines.Of(fire)!.Node!.Opening);
     }
 }

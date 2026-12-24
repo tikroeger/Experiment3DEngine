@@ -46,6 +46,8 @@ public sealed class Machine
     public Recipe? Chosen => Wanted?.Def;
     /// <summary>World steps (tenths of a second) the present run has done, of <see cref="Length"/>.</summary>
     public int Progress { get; internal set; }
+    /// <summary>Without recipes <see cref="Progress"/> counts the steps it has stood still; after so many it no longer runs.</summary>
+    internal const int Rests = 50;
     public int Length => Run?.Steps ?? 0;
     /// <summary>Runs completed since it was made.</summary>
     public long RunsDone { get; internal set; }
@@ -678,6 +680,7 @@ public sealed partial class MachineSim
         if (type.Nodes == null) return;
         var node = m.NodeFound = nets.AddNode(type.Nodes[e.Rotation], e.Cell);
         m.NodeId = node.Id;
+        node.Opening = type.Def.Opening;
         foreach (var (medium, units) in m.Kept)
             for (int p = 0, left = units; p < node.PortCount && left > 0; p++)
                 if (node.Def.Ports[p].Medium == medium) left -= node.Add(p, left);

@@ -77,12 +77,13 @@ public sealed partial class MachineSim
 
         if (type.ArmThere > 0) { StepArm(m, type); return; }
         bool moved = false;
+        if (type.Def.FromBelts) moved |= TakeFromBelts(m, type);
         if (type.IntakeGood >= 0) moved |= TakeIn(m, type);
         if (type.OutletGood >= 0) moved |= PourOut(m, type);
         if (type.OwnCycle) { ReadNode(m); return; }
         if (type.Recipes.Length == 0)
         {
-            SetStatus(m, moved ? MachineStatus.Runs : MachineStatus.Idle);
+            SetStatus(m, StillRuns(m, moved) ? MachineStatus.Runs : MachineStatus.Idle);
             return;
         }
 
@@ -171,12 +172,25 @@ public sealed partial class MachineSim
     /// <summary>How a machine does whose node has a recipe of its own.</summary>
     private int _topology = -1;
 
+    /// <summary>What works in fits and starts, like a pump behind a condenser or an ash pan, runs until it has stood still for a while; otherwise it would tell of itself several times a second.</summary>
+    private static bool StillRuns(Machine m, bool ran)
+    {
+        if (!ran && m.Status == MachineStatus.Runs && m.Progress + 1 < Machine.Rests)
+        {
+            m.Progress++;
+            return true;
+        }
+        m.Progress = 0;
+        return ran;
+    }
+
     private void ReadNode(Machine m)
     {
         var node = m.NodeFound!;
         // A fire has a cycle now and then, and a turbine runs down slowly: as long as they do they run.
-        if (node.LastCycles > 0 || (node.Speed > 0 && (node.Def.Period > 1 || node.Def.Falls > 0))) { SetStatus(m, MachineStatus.Runs); return; }
-        if (node.Def.Link != null) { SetStatus(m, node.Flow(0) != 0 || node.Flow(1) != 0 ? MachineStatus.Runs : MachineStatus.Idle); return; }
+        bool ran = node.LastCycles > 0 || (node.Speed > 0 && (node.Def.Period > 1 || node.Def.Falls > 0)) || (node.Def.Link != null && (node.Flow(0) != 0 || node.Flow(1) != 0));
+        if (StillRuns(m, ran)) { SetStatus(m, MachineStatus.Runs); return; }
+        if (node.Def.Link != null) { SetStatus(m, MachineStatus.Idle); return; }
         if (node.Def.MaxCycles == 0 || node.Throttle == 0 || node.Opening == 0) { SetStatus(m, MachineStatus.Idle); return; }
         if (node.TooCold) { SetStatus(m, MachineStatus.Waits, "heat"); return; }
         var ports = node.Def.Ports;
@@ -272,6 +286,33 @@ public sealed partial class MachineSim
         return null;
     }
 
+    /// <summary>At most one from each belt in a step.</summary>
+    private bool TakeFromBelts(Machine m, MachineType type)
+    {
+        if (_belts() is not { } belts) return false;
+        bool any = false;
+        var size = EntityStore.Turned(type.Entity, m.Rotation);
+        for (int y = 0; y < size.Y; y++)
+            for (int z = -1; z <= size.Z; z++)
+                for (int x = -1; x <= size.X; x++)
+                    if ((x < 0 || x == size.X) != (z < 0 || z == size.Z)) any |= From(m.Cell + new Int3(x, y, z), BeltWay.Ahead);
+        for (int z = 0; z < size.Z; z++)
+            for (int x = 0; x < size.X; x++) any |= From(m.Cell + new Int3(x, size.Y, z), BeltWay.Drop);
+        return any;
+
+        bool From(Int3 cell, BeltWay way)
+        {
+            if (!belts.TryGet(cell, out var piece) || piece.Splits || piece.Way != way) return false;
+            if (way == BeltWay.Ahead)
+            {
+                var into = cell + Turning.Ahead(piece.Rotation) - m.Cell;
+                if (into.X < 0 || into.Z < 0 || into.X >= size.X || into.Z >= size.Z) return false;
+            }
+            int good = belts.Take(cell, g => RoomFor(m, g) > 0);
+            return good >= 0 && Put(m, good, 1) == 1;
+        }
+    }
+
     private bool TakeIn(Machine m, MachineType type)
     {
         int good = type.IntakeGood;
@@ -297,6 +338,12 @@ public sealed partial class MachineSim
         int good = type.OutletGood;
         var def = _world.EntityDefs.All[good];
         int most = type.Def.Outlet!.UnitsPerStep;
+        var cell = m.Cell + Turning.Cell(type.Def.Outlet.Cell, type.Entity.Size, m.Rotation);
+        if (type.Def.Outlet.UpTo is > 0 and var full)
+        {
+            most = Math.Min(most, full - _world.GetFill(cell).Amt);
+            if (most <= 0) return false;
+        }
         if (m.LooseOut < most && m.Out.Of(good) > 0)
         {
             int open = Math.Min(m.Out.Of(good), (most - m.LooseOut + def.BulkUnits - 1) / def.BulkUnits);
@@ -305,7 +352,6 @@ public sealed partial class MachineSim
             Book(good, 3, open);
         }
         if (m.LooseOut == 0) return false;
-        var cell = m.Cell + Turning.Cell(type.Def.Outlet.Cell, type.Entity.Size, m.Rotation);
         ushort mat = _world.Materials.Id(def.Bulk!);
         for (int n = Math.Min(most, m.LooseOut); n > 0; n /= 2)
             if (_materials.Deposit(cell.X, cell.Z, cell.Y, mat, n))
