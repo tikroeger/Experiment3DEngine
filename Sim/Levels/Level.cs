@@ -1,5 +1,8 @@
 namespace Sim.Levels;
 
+/// <summary>A part of a level that can be exchanged while playing, as a level file says it: <see cref="RoomSim.Define(Level)"/>. The first variant is the one built into the level.</summary>
+public sealed record LevelRoom(string Name, Int3 At, LevelTransform Transform, IReadOnlyList<RoomVariant> Variants);
+
 /// <summary>
 /// A level, or a fragment of one (a prefab): a world together with what a game needs to find
 /// its way around it. Zones, markers and routes live in the world (<see cref="World.Zones"/>,
@@ -35,6 +38,8 @@ public sealed class Level
     public RouteSet Routes => World.Routes;
     /// <summary>In the order they were placed.</summary>
     public IReadOnlyList<LevelObject> Objects => _objects;
+    /// <summary>The parts of it that can be exchanged while playing, in the order the file names them.</summary>
+    public List<LevelRoom> Rooms { get; } = new();
     /// <summary>Free settings for the game: weather, look, music.</summary>
     public SortedDictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
     /// <summary>The symbols the level was written with, reused when it is written again.</summary>

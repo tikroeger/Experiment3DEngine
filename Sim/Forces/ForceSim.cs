@@ -101,7 +101,7 @@ public sealed class ForceHold
 /// Forces are rules of the game and are registered again after a load; what they hold is in the save. A hold whose force is not
 /// registered keeps the thing where it is until it is. While a player thinks, everything hangs still.
 /// </summary>
-public sealed class ForceSim
+public sealed partial class ForceSim
 {
     public const string SystemName = "forces";
     /// <summary>In <see cref="StepPhase.AfterAgents"/>: before falling (20), so that what it holds has been noticed.</summary>
@@ -111,7 +111,7 @@ public sealed class ForceSim
     internal const long PerCell = 1_000_000;
     /// <summary>How many cells a way through the air is looked for in.</summary>
     private const int MaxSearch = 4000;
-    private const int MaxShakes = 60 * 60 * 60;
+    internal const int MaxShakes = 60 * 60 * 60;
     private const int RattleTicks = 30;
 
     private static readonly Int3[] Around = [new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1), new(0, 1, 0), new(0, -1, 0)];

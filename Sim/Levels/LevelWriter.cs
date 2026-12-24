@@ -48,6 +48,8 @@ public static class LevelWriter
             throw new ArgumentException($"An ambient temperature of {ambient.ToString("R", CultureInfo.InvariantCulture)} °C is outside what a level file can say " +
                                         $"({LevelReader.MinAmbient} to {LevelReader.MaxAmbient})");
         CheckInside(level);
+        if (level.Rooms.Count > 0)
+            throw new ArgumentException($"The room '{level.Rooms[0].Name}' has other variants, which would be lost: a level with rooms cannot be written (Write(level.World) writes it as it is now)");
 
         sb.Append("level ").Append(LevelReader.FormatVersion).Append('\n');
         // The name of a level is free text, not a name other things refer to.

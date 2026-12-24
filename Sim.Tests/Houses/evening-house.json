@@ -1,0 +1,41 @@
+{
+  // One evening in the house on Quillon Street. "say" is the only action of the game's own.
+  "clock": { "rate": 10, "day": 1, "time": "21:00" },
+  "watches": [ { "name": "doll", "by": "visitors", "thing": "doll", "after": "1s" } ],
+  "timers": [
+    { "name": "shift", "after": "1s", "every": "1s" },
+    { "name": "knock", "after": "3s", "every": "3s" }
+  ],
+  "objectives": [
+    { "name": "find_locket", "title": "The locket: in the music room" },
+    { "name": "get_out", "title": "Back to the fire, both of you" }
+  ],
+  "triggers": [
+    // Once somebody has seen the doll, it is somewhere else every time nobody looks: nearer.
+    { "name": "doll_met", "on": { "sight": "doll", "becomes": true }, "once": true, "do": [ { "enable": "doll_comes" } ] },
+    { "name": "doll_comes", "enabled": false, "on": { "sight": "doll", "becomes": false }, "do": [ { "move": "doll", "along": "doll_way" } ] },
+
+    { "name": "lamps_die", "on": { "enter": "passage" }, "if": "tagged('visitors')", "once": true,
+      "do": [ { "lamps": "corridor_lamp", "play": "dying", "from": "corridor.end", "apart": "0.7s" } ] },
+
+    // Both are in: the door falls shut behind them.
+    { "name": "shut_in", "on": { "enter": "music" }, "if": "count(music, 'visitors') == 2", "once": true,
+      "do": [ { "force": "unrest", "use": "music_door", "verb": "close", "hard": true }, { "call": "say", "arg": "The door!" } ] },
+
+    { "name": "locket", "on": { "entity": "locket", "state": "placement", "becomes": "held" }, "once": true,
+      "do": [ { "objective": "find_locket", "state": "done" }, { "start": "shift" }, { "start": "knock" } ] },
+
+    // The corridor grows as soon as nobody sees it. The new door is not where the salt lies.
+    { "name": "shift", "on": { "timer": "shift" }, "do": [ { "room": "corridor", "becomes": "long", "unseenBy": "visitors" } ] },
+    { "name": "shifted", "on": { "room": "corridor", "becomes": "long" }, "do": [ { "stop": "shift" }, { "call": "say", "arg": "Was the door not over there?" } ] },
+
+    { "name": "knock", "on": { "timer": "knock" }, "do": [
+        { "force": "unrest", "shake": "cupboard", "by": "ghost", "for": "1s" },
+        { "force": "unrest", "throw": "vase", "by": "ghost", "at": "visitors" } ] },
+
+    { "name": "panic", "on": { "tag": "panicked", "becomes": true }, "do": [ { "call": "say", "arg": "Out! Out of here!" } ] },
+
+    { "name": "home", "on": { "enter": "hall" }, "if": "done(find_locket) and count(hall, 'visitors') == 2",
+      "do": [ { "objective": "get_out", "state": "done" }, { "win": "The fire is still burning." } ] }
+  ]
+}

@@ -322,6 +322,10 @@ public static class LevelReader
                     case "stamp":
                         ParseStamp(Ensure(body, head), toks);
                         break;
+                    case "room":
+                        NotInPrefab(body, head);
+                        ParseRoom(Ensure(body, head), toks);
+                        break;
                     case "zone":
                         ParseZone(body, Ensure(body, head), toks);
                         break;
@@ -336,7 +340,7 @@ public static class LevelReader
                         break;
                     default:
                         throw Error(head, $"unknown statement '{head.Text}'; expected one of: name, size, origin, ambient, set, material, legend, " +
-                                          "layer, plan, fill, box, wall, stairs, prefab, stamp, zone, marker, route, object");
+                                          "layer, plan, fill, box, wall, stairs, prefab, stamp, room, zone, marker, route, object");
                 }
             }
             if (body.PrefabName != null)
@@ -786,14 +790,8 @@ public static class LevelReader
             {
                 switch (key)
                 {
-                    case "rot":
-                        turns += value switch { "0" => 0, "90" => 1, "180" => 2, "270" => 3, _ => throw Error(t, $"expected rot=0, 90, 180 or 270 (clockwise seen from above), found '{value}'") };
-                        break;
-                    case "mirror":
-                        // Mirroring north–south is mirroring east–west and a half turn.
-                        if (value == "x") mirror = true;
-                        else if (value == "z") { mirror = true; turns += 2; }
-                        else throw Error(t, $"expected mirror=x (east and west swap) or mirror=z (north and south swap), found '{value}'");
+                    case "rot" or "mirror":
+                        Turn(key, value, t, ref turns, ref mirror);
                         break;
                     case "as":
                         if (!IsName(value)) throw Error(t, $"'{value}' cannot be used as a name prefix");
@@ -806,17 +804,62 @@ public static class LevelReader
                         throw Error(t, $"unknown stamp setting '{key}'; expected rot, mirror, as or mode");
                 }
             }
+            StampInto(level, prefab, nameTok, toks[2], at, new LevelTransform(turns % 4, mirror), mode, prefix);
+        }
+
+        private void Turn(string key, string value, Token t, ref int turns, ref bool mirror)
+        {
+            if (key == "rot")
+                turns += value switch { "0" => 0, "90" => 1, "180" => 2, "270" => 3, _ => throw Error(t, $"expected rot=0, 90, 180 or 270 (clockwise seen from above), found '{value}'") };
+            // Mirroring north–south is mirroring east–west and a half turn.
+            else if (value == "x") mirror = true;
+            else if (value == "z") { mirror = true; turns += 2; }
+            else throw Error(t, $"expected mirror=x (east and west swap) or mirror=z (north and south swap), found '{value}'");
+        }
+
+        /// <summary>A place with several shapes, of which the first is built: all prefabs of one size.</summary>
+        private void ParseRoom(Level level, List<Token> toks)
+        {
+            const string usage = "room <name> <x>,<y>,<z> <variant>=<prefab> <variant>=<prefab> … [rot=0|90|180|270] [mirror=x|z]";
+            if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
+            string name = NameOf(toks[1], "a room name");
+            if (level.Rooms.Exists(r => r.Name == name)) throw Error(toks[1], $"room '{name}' already exists");
+            var at = Cell(toks[2]);
+            int turns = 0;
+            bool mirror = false;
+            var variants = new List<RoomVariant>();
+            Token first = default;
+            foreach (var (key, value, t) in Pairs(null, toks, 3, usage))
+            {
+                if (key is "rot" or "mirror") { Turn(key, value, t, ref turns, ref mirror); continue; }
+                if (key.Contains('.')) throw Error(t, $"'{key}': the name of a variant cannot contain a dot");
+                var prefabTok = t with { Text = value, Eq = 0 };
+                var prefab = FindPrefab(prefabTok);
+                if (variants.Count == 0) first = prefabTok;
+                else if (prefab.Bounds.Size != variants[0].Prefab.Bounds.Size)
+                    throw Error(t, $"'{value}' is {prefab.Bounds.Size}, '{first.Text}' is {variants[0].Prefab.Bounds.Size}; the variants of a room have to be of one size");
+                variants.Add(new RoomVariant(key, prefab));
+            }
+            if (variants.Count == 0) throw ErrorAtEnd($"room '{name}' has no variants; expected '{usage}'");
+            var transform = new LevelTransform(turns % 4, mirror);
+            // The whole box is the variant's, as it is when it comes back later.
+            StampInto(level, variants[0].Prefab, first, toks[2], at, transform, StampMode.Replace, name);
+            level.Rooms.Add(new LevelRoom(name, at, transform, variants));
+        }
+
+        private void StampInto(Level level, Level prefab, Token nameTok, Token atTok, Int3 at, LevelTransform transform, StampMode mode, string? prefix)
+        {
             StampResult result;
             try
             {
-                result = level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix);
+                result = level.Stamp(prefab, at, transform, mode, prefix);
             }
             catch (ArgumentException ex)
             {
-                throw Error(nameTok, $"cannot stamp '{nameTok.Text}' at {toks[2].Text}: {ex.Message}");
+                throw Error(nameTok, $"cannot stamp '{nameTok.Text}' at {atTok.Text}: {ex.Message}");
             }
             if (result.FirstFillLost is { } lost)
-                throw Error(nameTok, $"cannot stamp '{nameTok.Text}' at {toks[2].Text}: its fill would land inside the full block at {CellText.Of(lost)}" +
+                throw Error(nameTok, $"cannot stamp '{nameTok.Text}' at {atTok.Text}: its fill would land inside the full block at {CellText.Of(lost)}" +
                                      (result.FillLost > 1 ? $" (and in {result.FillLost - 1} more)" : "") +
                                      "; clear those cells first, or stamp with mode=replace");
         }

@@ -80,6 +80,7 @@ public sealed class RoomSim
         foreach (var v in variants)
         {
             if (string.IsNullOrEmpty(v?.Name) || v.Prefab == null || !byName.TryAdd(v.Name, v.Prefab)) throw new ArgumentException($"A variant of '{room}' has no name of its own or no prefab");
+            if (v.Name.Contains('.')) throw new ArgumentException($"The variant '{v.Name}' of '{room}': no dots in the names of variants");
             var its = transform.MapSize(v.Prefab.Bounds.Size);
             if ((size ??= its) != its) throw new ArgumentException($"The variant '{v.Name}' of '{room}' is {its}, others are {size}; all have to be of one size");
         }
@@ -98,7 +99,15 @@ public sealed class RoomSim
         _rooms[room] = made;
     }
 
+    /// <summary>All rooms a level file defines (<c>room corridor 4,1,2 short=corridor_short long=corridor_long</c>); the reader has built the first variant of each into the level.</summary>
+    public void Define(Level level)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+        foreach (var r in level.Rooms) Define(r.Name, r.At, r.Variants[0].Name, r.Variants, r.Transform);
+    }
+
     public bool Has(string room) => _rooms.ContainsKey(room);
+    public bool Has(string room, string variant) => _rooms.TryGetValue(room, out var r) && r.Variants.ContainsKey(variant);
     /// <summary>The variant a room has now.</summary>
     public string Current(string room) => _states.TryGetValue(room, out var s) ? s.Current : Known(room).First;
     public Box3 BoxOf(string room) => Known(room).Box;
@@ -129,9 +138,10 @@ public sealed class RoomSim
             var level = Stamp(World, r, r.Variants[variant]);
             if (kept == null) SpawnAll(level, new());
             else PutBack(World, r, kept, id => World.Entities.Get(id), near: true);
+            _sim.NoteRoom(room, variant); // before anybody is told: whoever saves then has it in the file
         },
         () => { foreach (var tell in owed) tell(); },
-        () => Exchanged?.Invoke(room, variant));
+        _sim.TellRoom, () => Exchanged?.Invoke(room, variant));
         return Reason.None;
     }
 
@@ -450,6 +460,10 @@ public sealed partial class Simulation
 
     /// <summary>Parts of the level that can be exchanged for others while playing. Made at first use, or by a file in which one was.</summary>
     public RoomSim Rooms => _rooms ??= new RoomSim(this);
+    internal RoomSim? RoomsIfAny => _rooms;
+
+    internal void NoteRoom(string room, string variant) => _scenario?.NoteRoom(room, variant);
+    internal void TellRoom() => _scenario?.TellNoted();
 
     private void WatchRooms() =>
         OnDemand(RoomSim.StateKey, RoomSim.StateVersion, () => _rooms != null, () => _ = Rooms, (r, _) => RoomSim.Check(r, World.Materials));

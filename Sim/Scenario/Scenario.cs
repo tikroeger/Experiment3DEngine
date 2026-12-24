@@ -41,6 +41,8 @@ public enum ScenarioEventKind : byte
     Progress,
     /// <summary>Something came into the sight of those who watch for it (Value 1, Agent who saw it) or went out of it (0). Name is the watch. See <see cref="SightSim"/>.</summary>
     Seen,
+    /// <summary>A room has another variant now (<see cref="RoomSim"/>). Name is "corridor.long", Text the variant.</summary>
+    Room,
 }
 
 /// <summary>Something that happened, with a small payload. Agent is an agent id, or -1.</summary>
@@ -48,7 +50,7 @@ public readonly record struct ScenarioEvent(ScenarioEventKind Kind, string Name,
 
 public enum ScenarioOutcome : byte { None, Won, Lost }
 
-internal enum NameKind { Watch, Marker, Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator }
+internal enum NameKind { Watch, Marker, Route, Force, ForceVerb, Room, Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator }
 
 /// <summary>Answers whether a name of some kind exists: the live scenario, or a scenario plus a file being checked.</summary>
 internal interface INames
@@ -417,6 +419,11 @@ public sealed partial class Scenario : INames
         NameKind.Probe => Probes.Find(name) != null,
         NameKind.Watch => Sim.SightIfAny?.Find(name) != null,
         NameKind.Marker => Sim.World.Markers.Has(name) || _loadPending,
+        NameKind.Route => Sim.World.Routes.Has(name) || _loadPending,
+        NameKind.Force => Sim.ForcesIfAny?.Find(name) != null,
+        NameKind.ForceVerb => Sim.ForcesIfAny?.Knows(name) == true,
+        // A room, or one of its variants: "corridor" or "corridor.long".
+        NameKind.Room => Sim.RoomsIfAny is { } rooms && (rooms.Has(name) || name.LastIndexOf('.') is > 0 and var dot && rooms.Has(name[..dot], name[(dot + 1)..])),
         NameKind.Timer => Timers.Find(name) is { FromSave: false },
         NameKind.Trigger => Triggers.Find(name) != null,
         NameKind.Objective => Objectives.Find(name) != null,
@@ -519,6 +526,10 @@ public sealed partial class Scenario : INames
     /// <summary>A watch of <see cref="Simulation.Sight"/> has something to tell.</summary>
     internal void Saw(SightWatch watch, bool seen) =>
         PostFromSim(new ScenarioEvent(ScenarioEventKind.Seen, watch.Name, watch.By, seen ? 1 : 0, seen ? 0 : 1));
+
+    internal void NoteRoom(string room, string variant) => Note(new ScenarioEvent(ScenarioEventKind.Room, room + "." + variant, Text: variant));
+
+    internal void TellNoted() => HandleNoted();
 
     /// <summary>What was noted is being told now.</summary>
     private void HandleNoted()

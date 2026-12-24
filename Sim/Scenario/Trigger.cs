@@ -26,6 +26,8 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     public static TriggerSource CounterFallsTo(string counter, long value) => new(ScenarioEventKind.Counter, counter, ValueTest.FallsTo, value);
     public static TriggerSource Text(string? text = null) => new(ScenarioEventKind.Text, text);
     public static TriggerSource Tag(string? tag = null) => new(ScenarioEventKind.Tag, tag);
+    /// <summary>Somebody got the tag (true) or lost it.</summary>
+    public static TriggerSource TagBecomes(string tag, bool has) => new(ScenarioEventKind.Tag, tag, ValueTest.Becomes, has ? 1 : 0);
     public static TriggerSource TurnStart => new(ScenarioEventKind.TurnStart);
     public static TriggerSource TurnEnd => new(ScenarioEventKind.TurnEnd);
     public static TriggerSource RoundStart => new(ScenarioEventKind.RoundStart);
@@ -41,6 +43,8 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     /// <summary>What a watch (<see cref="Simulation.Sight"/>) waits for came into sight (Value 1) or went out of it (0).</summary>
     public static TriggerSource Seen(string? watch = null) => new(ScenarioEventKind.Seen, watch);
     public static TriggerSource SeenBecomes(string watch, bool seen) => new(ScenarioEventKind.Seen, watch, ValueTest.Becomes, seen ? 1 : 0);
+    /// <summary>A room has got this variant (<see cref="Simulation.Rooms"/>).</summary>
+    public static TriggerSource RoomBecomes(string room, string variant) => new(ScenarioEventKind.Room, room + "." + variant);
     public static TriggerSource Outcome(string? outcome = null) => new(ScenarioEventKind.Outcome, outcome);
     /// <summary>A state value of an entity changed ("open", "on"), or what = "placement" or "removed". See <see cref="Scenario.HandleOf"/> for the name.</summary>
     public static TriggerSource Entity(string handle, string what) => new(ScenarioEventKind.Entity, handle + "." + what);
@@ -71,6 +75,7 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
         ScenarioEventKind.Stage => NameKind.Stage,
         ScenarioEventKind.Probe => NameKind.Probe,
         ScenarioEventKind.Seen => NameKind.Watch,
+        ScenarioEventKind.Room => NameKind.Room,
         _ => null,
     };
 }
@@ -79,7 +84,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, MoveEntity, PlayLights,
+    SetEntity, ToggleEntity, MoveEntity, PlayLights, MoveAlong, ExchangeRoom, UseForce,
 }
 
 /// <summary>
@@ -103,6 +108,8 @@ public sealed class TriggerAction
     public StateKind SetKind { get; private init; }
     /// <summary>For the entity actions: the state value acted on.</summary>
     public string? Key { get; private init; }
+    /// <summary>For <see cref="ActionKind.UseForce"/>: what is to be done.</summary>
+    public ForceOrder? Order { get; private init; }
 
     public static TriggerAction SetFlag(string flag, bool value = true) => new(ActionKind.Set, flag) { SetKind = StateKind.Flag, Value = value ? 1 : 0 };
     public static TriggerAction SetCounter(string counter, long value) => new(ActionKind.Set, counter) { SetKind = StateKind.Counter, Value = value };
@@ -137,6 +144,16 @@ public sealed class TriggerAction
     /// from wherever it is. Nothing happens if there is no room. For things that stand in cells.
     /// </summary>
     public static TriggerAction MoveEntity(string handle, string marker) => new(ActionKind.MoveEntity, handle) { Text = marker };
+    /// <summary>Puts the first entity of that name one point further along a route (<see cref="Scenario.MoveEntityAlong"/>): a thing that is nearer each time.</summary>
+    public static TriggerAction MoveAlong(string handle, string route) => new(ActionKind.MoveAlong, handle) { Text = route };
+    /// <summary>
+    /// Gives a room another variant (<see cref="RoomSim.Exchange"/>), or not, if somebody is in the way. <paramref name="unseenBy"/> is a tag: not while one
+    /// of those sees into it. That it happened tells <see cref="TriggerSource.RoomBecomes"/>.
+    /// </summary>
+    public static TriggerAction ExchangeRoom(string room, string variant, bool withPeople = false, string? unseenBy = null) =>
+        new(ActionKind.ExchangeRoom, room) { Text = variant, Key = unseenBy, Value = withPeople ? 1 : 0 };
+    /// <summary>Lets a force do something (<see cref="ForceSim.Do"/>).</summary>
+    public static TriggerAction UseForce(ForceOrder order) => new(ActionKind.UseForce, (order ?? throw new ArgumentNullException(nameof(order))).Thing) { Order = order };
     /// <summary>
     /// Lets every lamp of a name follow a play (<see cref="LightPlays.PlayRow"/>), one after the other if they are to begin
     /// <paramref name="apart"/> ticks apart: the nearest to a marker first, if one is named.
@@ -175,6 +192,9 @@ public sealed class TriggerAction
                 break;
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
             case ActionKind.MoveEntity: s.MoveEntity(Target, Text!); break;
+            case ActionKind.MoveAlong: s.MoveEntityAlong(Target, Text!); break;
+            case ActionKind.ExchangeRoom: s.Sim.Rooms.Exchange(Target, Text!, Value != 0, Key == null ? null : Viewers.Tagged(Key)); break;
+            case ActionKind.UseForce: s.Sim.Forces.Do(Order!); break;
             case ActionKind.PlayLights:
                 s.Sim.LightPlays.PlayRow(Target, Text!, Key != null && s.Sim.World.Markers.TryGet(Key, out var from) ? from.Cell : null, Value);
                 break;
@@ -208,6 +228,18 @@ public sealed class TriggerAction
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
             case ActionKind.MoveEntity:
                 return Target.Length == 0 ? "an entity needs a name" : names.Has(NameKind.Marker, Text ?? "") ? null : $"unknown marker '{Text}'";
+            case ActionKind.MoveAlong:
+                return Target.Length == 0 ? "an entity needs a name" : names.Has(NameKind.Route, Text ?? "") ? null : $"unknown route '{Text}'";
+            case ActionKind.ExchangeRoom:
+                return Need(NameKind.Room, "room") ?? (names.Has(NameKind.Room, Target + "." + Text) ? null : $"the room '{Target}' has no variant '{Text}'")
+                    ?? (Key == null ? null : Scenario.NameProblem(Key, "tag"));
+            case ActionKind.UseForce:
+                if (Order!.Problem() is { } problem) return problem;
+                if (!names.Has(NameKind.Force, Order.Force)) return $"unknown force '{Order.Force}'";
+                if (Order.Verb != null && !names.Has(NameKind.ForceVerb, Order.Verb)) return $"forces do not know the verb '{Order.Verb}'";
+                foreach (string? marker in (string?[])[Order.From, Order.To])
+                    if (marker != null && !names.Has(NameKind.Marker, marker)) return $"unknown marker '{marker}'";
+                return null;
             case ActionKind.PlayLights:
                 return Target.Length == 0 ? "the lamps need a name"
                     : Key != null && !names.Has(NameKind.Marker, Key) ? $"unknown marker '{Key}'"
