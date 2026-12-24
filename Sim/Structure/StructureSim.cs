@@ -312,7 +312,7 @@ public sealed partial class StructureSim
         int yield = 0, placed = 0, resets = _resets;
         ushort debris = MaterialTable.Air;
         var unseated = new List<EntityUnseatedEvent>();
-        _world.InOneGo(() => // so that nobody saves the hole without its debris and what it leaves unsupported
+        _world.ChangeAndTell(() => // so that nobody saves the hole without its debris and what it leaves unsupported
         {
             _damage.Remove(piece);
             _unstable.Remove(piece);
@@ -331,9 +331,9 @@ public sealed partial class StructureSim
             BrokenCount++;
             Touched(piece);
             SettleEntitiesAfter(piece, unseated);
-        });
-        if (!Announce(unseated, resets)) return; // a handler loaded a file
-        Broken?.Invoke(new BrokenEvent(piece, mat, shape, cause, kind, debris, placed, yield - placed));
+        },
+        () => Announce(unseated, resets),
+        () => Broken?.Invoke(new BrokenEvent(piece, mat, shape, cause, kind, debris, placed, yield - placed)));
     }
 
     private void Clear(Piece piece)
@@ -421,6 +421,7 @@ public sealed partial class StructureSim
         }
         _exploding = true;
         int damaged = 0, broken = 0, resets = _resets;
+        List<Exception>? errors = null; // a handler that fails does not stop the blast
         try
         {
             _blastHits.Clear();
@@ -474,17 +475,29 @@ public sealed partial class StructureSim
             var hits = _blastHits.ToArray();
             foreach (var (piece, strength) in hits)
             {
-                var result = Damage(piece, strength, DamageKind.Blast);
-                if (result.Outcome == DamageOutcome.Damaged) damaged++;
-                else if (result.Outcome == DamageOutcome.Broken) broken++;
-                if (resets != _resets) return broken; // a handler loaded another state: the blast is not part of it
+                try
+                {
+                    var result = Damage(piece, strength, DamageKind.Blast);
+                    if (result.Outcome == DamageOutcome.Damaged) damaged++;
+                    else if (result.Outcome == DamageOutcome.Broken) broken++;
+                }
+                catch (Exception e)
+                {
+                    World.Note(e, ref errors);
+                    if (Read(piece).Mat == MaterialTable.Air) broken++;
+                    else damaged++;
+                }
+                if (resets != _resets) break; // a handler loaded another state: the blast is not part of it
             }
         }
         finally
         {
             _exploding = false;
         }
-        Exploded?.Invoke(new ExplodedEvent(centre, radius, power, damaged, broken));
+        if (resets == _resets)
+            try { Exploded?.Invoke(new ExplodedEvent(centre, radius, power, damaged, broken)); }
+            catch (Exception e) { World.Note(e, ref errors); }
+        World.Throw(errors);
         return broken;
     }
 

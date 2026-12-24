@@ -96,8 +96,10 @@ public sealed partial class World
     {
         var c = GetOrCreateChunk(ChunkOf(p));
         int i = LocalIndex(p);
+        byte form = mat == MaterialTable.Air ? (byte)CellShape.Full : (byte)shape;
+        if (c.Solid[i] == mat && c.Shape[i] == form) return; // nothing changes, so nobody is told
         c.Solid[i] = mat;
-        c.Shape[i] = mat == MaterialTable.Air ? (byte)CellShape.Full : (byte)shape;
+        c.Shape[i] = form;
         if (mat != MaterialTable.Air && shape == CellShape.Full)
         {
             c.FillMat[i] = MaterialTable.Air;
@@ -131,7 +133,9 @@ public sealed partial class World
     /// <summary>Sets or removes (material 0) the thin wall or floor on a cell's low face.</summary>
     public void SetFace(Int3 p, Axis axis, ushort mat)
     {
-        GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)] = mat;
+        ref ushort face = ref GetOrCreateChunk(ChunkOf(p)).Faces(axis)[LocalIndex(p)];
+        if (face == mat) return; // nothing changes, so nobody is told
+        face = mat;
         MarkDirty(p);
         if (mat != MaterialTable.Air) BuiltVersion++;
         if (!Tell(Event.Changed, p)) return;

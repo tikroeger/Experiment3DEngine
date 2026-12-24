@@ -684,12 +684,17 @@ public sealed partial class IceSim
         }
     }
 
-    /// <summary>The agent, if they still stand on that cracking ice: a handler before may have moved them.</summary>
+    /// <summary>The agent, if they still stand on that cracking ice, or whoever else does: a handler before may have moved them.</summary>
     private Agent? OnCrack(long key, int id)
     {
         if (!_cracks.ContainsKey(key)) return null;
+        Agent? other = null;
         foreach (var agent in _agents())
-            if (agent.Id == id) return !agent.TakenOut && _world.IceUnder(agent.Cell, out var cell, out _, out _) && CellKey.Pack(cell) == key ? agent : null;
-        return null;
+        {
+            if (agent.TakenOut || !_world.IceUnder(agent.Cell, out var cell, out _, out _) || CellKey.Pack(cell) != key) continue;
+            if (agent.Id == id) return agent;
+            other ??= agent;
+        }
+        return other;
     }
 }

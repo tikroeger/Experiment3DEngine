@@ -89,18 +89,54 @@ public sealed partial class Simulation
         foreach (var s in _systems[(int)phase]) yield return s.Name;
     }
 
+    // Which systems a step of the world still owes: null if none, otherwise those that come after
+    // this one, or all of them for "". Saved, so that a save made in an event of the world's step
+    // costs no system its share: the first step of the loaded game begins with it.
+    private (string After, int Order)? _owed;
+
+    private void RunOwedSystems()
+    {
+        if (_owed != null) RunSystems(StepPhase.AfterWorld, MaterialInterval);
+    }
+
+    /// <summary>The place in a phase from which the systems still have to run.</summary>
+    private int FirstOwed(List<SystemEntry> list)
+    {
+        if (_owed is not { } owed || owed.After == "") return 0;
+        // (No lambdas: this runs every step and must allocate nothing.)
+        for (int i = 0; i < list.Count; i++)
+            if (list[i].Name == owed.After) return i + 1;
+        for (int i = 0; i < list.Count; i++) // it is not there any more
+            if (list[i].Order > owed.Order) return i;
+        return list.Count;
+    }
+
     private void RunSystems(StepPhase phase, int elapsed)
     {
         var list = _systems[(int)phase];
-        if (list.Count == 0) return;
+        bool afterWorld = phase == StepPhase.AfterWorld;
+        int first = afterWorld ? FirstOwed(list) : 0;
+        if (first >= list.Count)
+        {
+            if (afterWorld) _owed = null;
+            return;
+        }
         var info = new StepInfo(Tick, elapsed, Mode == TimeMode.TurnBased);
         // A copy, so that a system may add or remove systems; it then holds from the next phase.
         _running.AddRange(list);
         _runningSystems = true;
         int loads = World.LoadCount;
+        List<Exception>? errors = null;
         try
         {
-            for (int i = 0; i < _running.Count && World.LoadCount == loads; i++) _running[i].Run(info);
+            for (int i = first; i < _running.Count && World.LoadCount == loads; i++)
+            {
+                if (afterWorld) _owed = (_running[i].Name, _running[i].Order);
+                // The world has moved, so all have their share of it: one that fails does not stop the others.
+                try { _running[i].Run(info); }
+                catch (Exception e) when (afterWorld) { World.Note(e, ref errors); }
+            }
+            if (afterWorld && World.LoadCount == loads) _owed = null;
         }
         finally
         {
@@ -110,5 +146,6 @@ public sealed partial class Simulation
         // Turns that systems ended, or whose agents they had leave. (Inside an event of
         // turn-based mode its own queue is worked off there.)
         if (World.LoadCount == loads) PassOn();
+        World.Throw(errors);
     }
 }
