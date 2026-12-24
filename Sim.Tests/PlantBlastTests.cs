@@ -57,7 +57,7 @@ public class PlantBlastTests
             ushort boiler = net.Catalog.KindId("boiler"), pipe = net.Catalog.KindId("steam_pipe");
             for (int x = 0; x < 3; x++) net.AddSegment(new(x, 1, 0), boiler);
             for (int x = -4; x < 6; x++) net.AddSegment(new(x, 2, 0), pipe);
-            net.Put(new(0, 1, 0), boiler, "water", 400, 300) /* (the cold iron takes much of it) */;
+            net.Put(new(0, 1, 0), boiler, "water", 400, 500) /* (the cold iron takes much of it) */;
             return sim;
         }
         var sim = Scene();

@@ -7,7 +7,7 @@ public sealed partial class NetworkSim
     /// <summary>Wear at which a segment is gone.</summary>
     public const int Broken = 1000;
     /// <summary>Share of what it stands from which a network creaks, and below which it is quiet again, in thousandths.</summary>
-    private const int CreaksFrom = 800, QuietBelow = 700;
+    private const int CreaksFrom = 750, QuietBelow = 650;
 
     /// <summary>Sets off the explosion of a boiler: cell, radius, power. <see cref="Simulation.Networks"/> hands it to the structure, where it goes off in the same step.</summary>
     public Action<Int3, int, int>? Explosion { get; set; }
@@ -48,7 +48,7 @@ public sealed partial class NetworkSim
                     Release(net, FluidPart.Gas, phase.Gas, _segs[net.Weakest]!.Cell);
                     phase = PhaseOf(net);
                 }
-                bool blocked = phase.Liquid > 0 && phase.Ice >= BlockedByIce;
+                bool blocked = Blocked(net, phase);
                 if (blocked != net.Frozen)
                 {
                     net.Frozen = blocked;
@@ -80,7 +80,7 @@ public sealed partial class NetworkSim
             else continue;
 
             int stands = Stands(net), strain = Strain(reading, stands);
-            if (stands > 0 && reading > stands) wear += (int)Math.Min(2 + 100L * (reading - stands) / stands, Broken);
+            if (stands > 0 && reading > stands) wear += (int)Math.Min(2 + 50L * (reading - stands) / stands, Broken);
             if (wear > 0 || strain >= CreaksFrom)
             {
                 LookAtShape(net);
@@ -359,7 +359,8 @@ public sealed partial class NetworkSim
             gauge.Value = Read(gauge);
             for (int i = 0; i < gauge.Above.Length; i++)
             {
-                bool above = gauge.Value >= gauge.Marks[i].At;
+                int at = gauge.Marks[i].At;
+                bool above = gauge.Value >= (gauge.Above[i] ? at - Math.Max(at, 0) / 20 : at); // a needle that trembles rings once
                 if (above == gauge.Above[i]) continue;
                 gauge.Above[i] = above;
                 ushort kind = Catalog.TryKindId(gauge.Kind, out ushort id) ? id : (ushort)0;
