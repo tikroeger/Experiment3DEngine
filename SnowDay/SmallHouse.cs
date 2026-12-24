@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Ai;
 
 namespace SnowDay;
 
@@ -35,6 +36,12 @@ public sealed class SmallHouse : SnowLevel
         new("Mrs Lindqvist", "clear the path next door", 45, Cells(NeighbourDoorX, PavementZ, NeighbourDoorX, NeighbourZ0 - 1)),
     ];
 
+    public override IReadOnlyList<Neighbour> Neighbours { get; } =
+    [
+        new("Mrs Lindqvist", new Int3(NeighbourDoorX, 1, NeighbourZ0),
+            [new Waypoint(new Int3(34, 1, RoadZ1), Wait: 6, Facing: 0), new Waypoint(new Int3(NeighbourDoorX, 1, NeighbourZ0 - 2), Wait: 20, Facing: Math.PI)]),
+    ];
+
     public override int LastDay => 14;
     public override SnowLevel Next => new CornerHouse();
 
@@ -58,9 +65,9 @@ public sealed class SmallHouse : SnowLevel
 
         BuildHouse(w, HouseX0, HouseX1, HouseZ0, HouseZ1, brick, roof, wood);
         BuildHouse(w, NeighbourX0, NeighbourX1, NeighbourZ0, NeighbourZ1, wood, roof, wood);
-        // Nobody is let in next door: the door is shut.
-        w.SetFace(new(NeighbourDoorX, 1, NeighbourZ0), Axis.Z, roof);
-        w.SetFace(new(NeighbourDoorX, 2, NeighbourZ0), Axis.Z, roof);
+        // The door next door stands open for Mrs Lindqvist.
+        w.SetFace(new(NeighbourDoorX, 1, NeighbourZ0), Axis.Z, 0);
+        w.SetFace(new(NeighbourDoorX, 2, NeighbourZ0), Axis.Z, 0);
         w.SetFace(new(42, 2, NeighbourZ0), Axis.Z, 0);
         w.SetFace(new(47, 2, NeighbourZ0), Axis.Z, 0);
 
