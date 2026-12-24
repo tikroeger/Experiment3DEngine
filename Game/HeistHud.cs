@@ -89,7 +89,7 @@ public partial class HeistHud : Control
             _cards.Add(card);
         }
 
-        _message = SceneKit.HudLabel(21);
+        _message = SceneKit.HudLabel(18);
         _message.SetAnchorsPreset(LayoutPreset.CenterTop);
         (_message.OffsetLeft, _message.OffsetRight, _message.OffsetTop, _message.OffsetBottom) = (-380, 380, 98, 132);
         _message.CustomMinimumSize = new Vector2(760, 0); // a label that wraps has no width of its own
@@ -332,7 +332,7 @@ public partial class HeistHud : Control
             DrawCircle(new Vector2(22, 23), 11, who.Caught ? Dim : color);
             DrawString(font, new Vector2(18, 29), $"{Index + 1}", fontSize: 15, modulate: new Color(0.05f, 0.06f, 0.1f));
             DrawString(font, new Vector2(40, 23), who.Name, fontSize: 18, modulate: ink);
-            DrawString(font, new Vector2(40, 38), $"{who.Profile.Role}  -  {who.Agent.MaxActionPoints} AP a turn", fontSize: 12, modulate: Dim);
+            DrawString(font, new Vector2(40, 38), $"{who.Profile.Role}  -  {who.Agent.MaxActionPoints} AP", fontSize: 12, modulate: Dim);
             if (who.Caught)
             {
                 DrawString(font, new Vector2(14, 70), "CAUGHT", fontSize: 20, modulate: Bad);

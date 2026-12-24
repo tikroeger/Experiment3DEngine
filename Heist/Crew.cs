@@ -20,7 +20,7 @@ public sealed record CrewProfile(string Name, string Role, string Good)
 
     public static readonly IReadOnlyList<CrewProfile> All =
     [
-        new("Wren", "the shadow", "Quick and quiet: farther in a turn (16 action points, the others 12). Slips free twice.") { Speed = 3.2f, Loudness = 4, ActionPoints = 16, Carries = 5, Slips = 2, Coins = 3 },
+        new("Wren", "the shadow", "Quick and quiet: 16 action points a turn, not 12. Slips free twice.") { Speed = 3.2f, Loudness = 4, ActionPoints = 16, Carries = 5, Slips = 2, Coins = 3 },
         new("Bram", "the porter", "Carries heavy things. Breaks locks and glass, loudly.") { Speed = 2.4f, Loudness = 7, Carries = 26, Strength = 1 },
         new("Odile", "the fingers", "Picks locks. Understands fuse boxes.") { Locks = 1 },
     ];
