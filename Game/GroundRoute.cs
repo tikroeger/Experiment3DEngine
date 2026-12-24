@@ -97,6 +97,12 @@ public partial class GroundRoute : Node3D
         return route;
     }
 
+    /// <summary>Cells the player is not to know about, for example because nobody has seen them; the way is not drawn there. Null for none.</summary>
+    public Func<Int3, bool>? Conceals { get; set; }
+
+    /// <summary>Draws the way again, after the answers of <see cref="Conceals"/> or the ground have changed.</summary>
+    public void Refresh() => Build();
+
     /// <summary>The cells of the way shown, both ends included; empty for none.</summary>
     public IReadOnlyList<Int3> Cells => _cells;
 
@@ -126,7 +132,7 @@ public partial class GroundRoute : Node3D
     {
         // Only the last piece in sight of a way that is partly hidden: it leads to where one points.
         int first = _cells.Count;
-        while (first > 0 && !_cut.IsHidden(_cells[first - 1])) first--;
+        while (first > 0 && !_cut.IsHidden(_cells[first - 1]) && Conceals?.Invoke(_cells[first - 1]) != true) first--;
         _box.Visible = _cells.Count - first > 1;
         if (!_box.Visible) return;
 

@@ -57,10 +57,20 @@ public partial class TurnView : Node3D
     /// <summary>Whose cells and routes are shown when it is their turn; by default those of the player's team.</summary>
     public Func<Agent, bool> Controls { get; set; } = a => a.Team == Factions.Player;
 
+    /// <summary>
+    /// Cells the player is not to know about: they are not shown as reachable, no way to them is offered, and a way through them
+    /// is drawn only from where it comes out again. Null for none; with fog of war, what <see cref="FogView.Knows"/> denies.
+    /// Call <see cref="Refresh"/> when the answers change.
+    /// </summary>
+    public Func<Int3, bool>? Conceals { get => _way.Conceals; set { _way.Conceals = value; Refresh(); } }
+
+    /// <summary>Works everything out again, after something changed that the simulation knows nothing of.</summary>
+    public void Refresh() => _stale = _tell = true;
+
     /// <summary>The character the player is to give orders to now: it is its turn, and it is not doing anything yet. Null otherwise.</summary>
     public Agent? Waiting { get; private set; }
 
-    /// <summary>What <see cref="Simulation.ReachableCells(Agent)"/> says for <see cref="Waiting"/>; empty if there is nobody.</summary>
+    /// <summary>What <see cref="Simulation.ReachableCells(Agent)"/> says for <see cref="Waiting"/>, without concealed cells; empty if there is nobody.</summary>
     public IReadOnlyDictionary<Int3, int> Reachable => _costs;
 
     /// <summary>The way to the cell pointed at, or null if there is none or nobody to walk it.</summary>
@@ -158,6 +168,9 @@ public partial class TurnView : Node3D
             {
                 Searches++;
                 _costs = Sim.ReachableCells(waiting);
+                if (Conceals is { } conceals)
+                    foreach (var cell in _costs.Keys)
+                        if (cell != waiting.Cell && conceals(cell)) _costs.Remove(cell);
                 _reach.Show(Values(_costs, waiting.ActionPoints));
                 _reach.Refresh(); // the snow may be another height
             }
@@ -179,13 +192,16 @@ public partial class TurnView : Node3D
 
     private void UpdateRoute(bool acting)
     {
-
         if (!_routeStale || acting) return;
         bool later = false;
         var before = Route;
         Route = Waiting is { } agent && _pointed is { } goal ? FindRoute(agent, goal, out later) : null;
         _routeStale = later;
-        if (Route is { } route) _way.Show(route.Cells, route.Within);
+        if (Route is { } route)
+        {
+            _way.Show(route.Cells, route.Within);
+            if (Conceals != null) _way.Refresh();
+        }
         else _way.Clear();
         _reach.Focus = Waiting != null && _pointed is { } p ? new Vector3(p.X + 0.5f, Nav.FeetHeight(Sim.World, p), p.Z + 0.5f) : null;
         _tell |= before != Route;
@@ -201,7 +217,7 @@ public partial class TurnView : Node3D
     {
         later = false;
         var world = Sim.World;
-        if (goal == agent.Cell || Sim.OccupantOf(goal) is { } holder && holder != agent) return null;
+        if (goal == agent.Cell || Conceals?.Invoke(goal) == true || Sim.OccupantOf(goal) is { } holder && holder != agent) return null;
         if (!Nav.IsStandable(world, goal, wadeBonus: agent.WadeBonus)) return null;
         _search ??= new RouteSearch(world, agent);
         if (!_search.Reach(goal, BudgetMs, out later)) return null;
