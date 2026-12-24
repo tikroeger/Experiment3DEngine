@@ -42,6 +42,8 @@ namespace Sim.Ai;
 //                    a gait, the job it has its agent doing, and the expectations it has seen
 //                    broken; who controls it, in place of the yes or no of "enabled"; at the
 //                    end, the gaits and gait profiles of agents and whose each profile is.
+//   block version 4: layout 5 — adds, per gait profile, how easily the agent is seen in each
+//                    gait (as anybody in earlier layouts).
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -51,7 +53,7 @@ public sealed partial class NpcDirector
 {
     /// <summary>The name of the block NPC state is saved under.</summary>
     public const string StateKey = "npcs";
-    internal const int BlockVersion = 3;
+    internal const int BlockVersion = 4;
     private const int CurrentLayout = BlockVersion + 1;
 
     private readonly Dictionary<string, NpcArchetype> _archetypes = new(StringComparer.Ordinal);
@@ -429,6 +431,8 @@ public sealed partial class NpcDirector
             w.Write(p.WalkSpeed); w.Write(p.WalkLoudness);
             w.Write(p.RunSpeed); w.Write(p.RunLoudness);
             w.Write(p.SneakSpeed); w.Write(p.SneakLoudness);
+            if (layout < 5) continue;
+            w.Write(p.WalkVisibility); w.Write(p.RunVisibility); w.Write(p.SneakVisibility);
         }
     }
 
@@ -663,7 +667,8 @@ public sealed partial class NpcDirector
             float run = r.ReadSingle(); double runLoud = r.ReadDouble();
             float sneak = r.ReadSingle(); double sneakLoud = r.ReadDouble();
             var profile = new GaitProfile(walk, walkLoud, run, runLoud, sneak, sneakLoud);
-            if (!profile.Valid) throw Bad("a gait with a speed or loudness that cannot be");
+            if (layout >= 5) profile = profile with { WalkVisibility = r.ReadDouble(), RunVisibility = r.ReadDouble(), SneakVisibility = r.ReadDouble() };
+            if (!profile.Valid) throw Bad("a gait with a speed, loudness or visibility that cannot be");
             s.Gaits.Add((id, (Gait)gait, profile, own));
         }
         return s;

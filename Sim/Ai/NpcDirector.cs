@@ -560,7 +560,7 @@ public sealed partial class NpcDirector
                 continue;
             }
             // A loudness that is no number makes no noise; an endless one is as loud as a number gets.
-            double loudness = Math.Min(a.FootstepLoudness, double.MaxValue);
+            double loudness = Math.Min(Sim.FootstepsOf(a), double.MaxValue);
             if (!(loudness > 0) || !anyone) continue;
             Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), loudness, NoiseKind.Footstep, a));
             if (world == _world && (i >= agents.Count || agents[i] != a)) i = Sim.IndexFrom(a.Id + 1) - 1;

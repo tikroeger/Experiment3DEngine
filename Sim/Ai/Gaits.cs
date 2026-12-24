@@ -12,7 +12,7 @@ public enum Gait : byte
 
 /// <summary>
 /// One agent's speed (metres per second on clear ground) and footstep loudness (metres of
-/// sound reach) in each <see cref="Gait"/>.
+/// sound reach) in each <see cref="Gait"/>, and how easily it is seen in it.
 /// </summary>
 public readonly record struct GaitProfile(
     float WalkSpeed, double WalkLoudness, float RunSpeed, double RunLoudness, float SneakSpeed, double SneakLoudness)
@@ -24,6 +24,16 @@ public readonly record struct GaitProfile(
     /// <summary>Sneaking is this much quieter than walking unless a profile says otherwise.</summary>
     public const double SneakLoudnessFactor = 0.3;
 
+    /// <summary>
+    /// How easily the agent is seen in each gait, a factor as <see cref="Agent.Visibility"/> and on
+    /// top of it. 1 unless set: whether sneaking also means keeping low is the game's to say.
+    /// </summary>
+    public double WalkVisibility { get; init; } = 1;
+    /// <inheritdoc cref="WalkVisibility"/>
+    public double RunVisibility { get; init; } = 1;
+    /// <inheritdoc cref="WalkVisibility"/>
+    public double SneakVisibility { get; init; } = 1;
+
     /// <summary>The usual profile for an agent that walks at a given speed and loudness.</summary>
     public static GaitProfile Around(float walkSpeed, double walkLoudness) => new(
         walkSpeed, walkLoudness,
@@ -32,10 +42,12 @@ public readonly record struct GaitProfile(
 
     public float SpeedOf(Gait gait) => gait switch { Gait.Run => RunSpeed, Gait.Sneak => SneakSpeed, _ => WalkSpeed };
     public double LoudnessOf(Gait gait) => gait switch { Gait.Run => RunLoudness, Gait.Sneak => SneakLoudness, _ => WalkLoudness };
+    public double VisibilityOf(Gait gait) => gait switch { Gait.Run => RunVisibility, Gait.Sneak => SneakVisibility, _ => WalkVisibility };
 
     internal bool Valid =>
         Ok(WalkSpeed) && Ok(RunSpeed) && Ok(SneakSpeed) && WalkSpeed > 0 && RunSpeed > 0 && SneakSpeed > 0
-        && Ok(WalkLoudness) && Ok(RunLoudness) && Ok(SneakLoudness);
+        && Ok(WalkLoudness) && Ok(RunLoudness) && Ok(SneakLoudness)
+        && Ok(WalkVisibility) && Ok(RunVisibility) && Ok(SneakVisibility);
 
     private static bool Ok(double value) => double.IsFinite(value) && value >= 0;
 }
@@ -53,12 +65,19 @@ public readonly record struct GaitProfile(
 //     when it left walking; back at a walk it gets exactly those two values again and the
 //     director forgets it. While it walks, Speed and FootstepLoudness are the game's to
 //     change (a wound, a heavy load), and the next run starts from what they are then.
+//
+// Agent.Visibility and Agent.Loudness are the game's in every gait: how easily the agent is
+// seen in its gait is not written into them but multiplied with them (Simulation.VisibilityOf).
 public sealed partial class NpcDirector
 {
     private readonly SortedDictionary<int, (Gait Gait, GaitProfile Profile, bool Own)> _gaits = new();
 
     /// <summary>The gait an agent is in. <see cref="Gait.Walk"/> for one that was never given another.</summary>
     public Gait GaitOf(Agent agent) => _gaits.TryGetValue(agent.Id, out var entry) ? entry.Gait : Gait.Walk;
+
+    /// <summary>How easily an agent is seen for the gait it is in; 1 for one without a profile that says otherwise.</summary>
+    internal double GaitVisibilityOf(Agent agent) =>
+        _gaits.Count > 0 && _gaits.TryGetValue(agent.Id, out var entry) ? entry.Profile.VisibilityOf(entry.Gait) : 1;
 
     /// <summary>
     /// An agent's speeds and loudnesses per gait. Unless one was set, it is derived from how
@@ -78,7 +97,7 @@ public sealed partial class NpcDirector
     {
         Own(agent);
         if (!profile.Valid)
-            throw new ArgumentOutOfRangeException(nameof(profile), profile, "Speeds must be finite and above 0, loudnesses finite and not negative");
+            throw new ArgumentOutOfRangeException(nameof(profile), profile, "Speeds must be finite and above 0, loudnesses and visibilities finite and not negative");
         _gaits[agent.Id] = (GaitOf(agent), profile, true);
         Apply(agent);
     }
