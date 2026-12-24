@@ -247,7 +247,7 @@ public class NavTests
     }
 
     [Fact]
-    public void ShovellingClearsACellAndThrowsTheSnowBeyondIt()
+    public void ShovellingClearsACellAndThrowsTheSnowAside()
     {
         var w = Floor(16);
         ushort snow = w.Materials.Id("snow");
@@ -266,7 +266,11 @@ public class NavTests
         Assert.Equal(new Int3(7, 1, 5), a.Cell);            // walked to the near side
         Assert.Equal((byte)0, w.GetFill(target).Amt);        // cleared
         Assert.Equal(before, Total(w, snow));                // nothing lost
-        Assert.True(w.GetFill(new Int3(10, 1, 5)).Amt > 0);  // landed two cells beyond
+        // Most of it landed two cells to the sides, split between them, rather than ahead
+        // on the way the digger is going. (A little had slumped off the pile beforehand.)
+        int left = w.GetFill(new Int3(8, 1, 3)).Amt, right = w.GetFill(new Int3(8, 1, 7)).Amt;
+        Assert.True(left + right > 150, $"only {left} + {right} landed at the sides");
+        Assert.True(left > 0 && right > 0);
         Assert.True(Nav.IsStandable(w, target));
     }
 

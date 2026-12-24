@@ -7,10 +7,6 @@ namespace Sim;
 /// </summary>
 public static class Nav
 {
-    /// <summary>Granular fill deeper than this cannot be waded through; it has to be cleared.</summary>
-    public const byte MaxWadeGranular = 200;
-    /// <summary>Liquid deeper than this cannot be waded through.</summary>
-    public const byte MaxWadeLiquid = 140;
     /// <summary>Largest height difference that can be walked without a ladder.</summary>
     public const float MaxStep = 0.5f;
 
@@ -36,8 +32,7 @@ public static class Nav
         var (fillMat, fillAmt) = w.GetFill(c);
         if (fillAmt > 0 && !ignoreFill)
         {
-            bool liquid = w.Materials[fillMat].Kind == MaterialKind.Liquid;
-            if (fillAmt > (liquid ? MaxWadeLiquid : MaxWadeGranular)) return false;
+            if (fillAmt > w.Materials[fillMat].WadeLimit) return false;
         }
 
         var up1 = c + Int3.Up;
@@ -60,13 +55,17 @@ public static class Nav
     /// <summary>Height of the feet of a character standing in the cell.</summary>
     public static float FeetHeight(World w, Int3 c) => c.Y + (IsSlab(w, c) ? 0.5f : 0f);
 
-    /// <summary>Can a character walk from one standable cell directly to a neighbouring one?</summary>
-    public static bool CanStep(World w, Int3 a, Int3 b)
+    /// <summary>
+    /// Can a character walk from one standable cell directly to a neighbouring one?
+    /// With <paramref name="ignoreFill"/> snow and water are treated as if they were not there,
+    /// which gives the route one would take after digging.
+    /// </summary>
+    public static bool CanStep(World w, Int3 a, Int3 b, bool ignoreFill = false)
     {
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
         if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0)) return false;
         // The cell being left may have filled up since it was entered; one can still wade out of it.
-        if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b)) return false;
+        if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill)) return false;
         if (Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
 
         if (dx != 0 && dz != 0)
@@ -75,7 +74,8 @@ public static class Nav
             if (dy != 0) return false;
             var viaX = new Int3(a.X + dx, a.Y, a.Z);
             var viaZ = new Int3(a.X, a.Y, a.Z + dz);
-            return CanStep(w, a, viaX) && CanStep(w, viaX, b) && CanStep(w, a, viaZ) && CanStep(w, viaZ, b);
+            return CanStep(w, a, viaX, ignoreFill) && CanStep(w, viaX, b, ignoreFill)
+                && CanStep(w, a, viaZ, ignoreFill) && CanStep(w, viaZ, b, ignoreFill);
         }
 
         // No thin wall in the way anywhere along the body.
@@ -95,19 +95,19 @@ public static class Nav
     /// <summary>Cost multiplier for walking into a cell: wading through fill is slow.</summary>
     public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
 
-    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result)
+    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false)
     {
         result.Clear();
         foreach (var (dx, dz) in Orthogonal)
         for (int dy = -1; dy <= 1; dy++)
         {
             var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
-            if (CanStep(w, a, b)) result.Add((b, MoveCost(w, b)));
+            if (CanStep(w, a, b, ignoreFill)) result.Add((b, MoveCost(w, b)));
         }
         foreach (var (dx, dz) in Diagonal)
         {
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
-            if (CanStep(w, a, b)) result.Add((b, Sqrt2 * MoveCost(w, b)));
+            if (CanStep(w, a, b, ignoreFill)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
     }
 
@@ -115,9 +115,9 @@ public static class Nav
     /// A* from start to goal. Returns the cells to walk through, including both ends,
     /// or null if there is no route within the search budget.
     /// </summary>
-    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000)
+    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false)
     {
-        if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal)) return null;
+        if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal, ignoreFill)) return null;
         if (start == goal) return new List<Int3> { start };
 
         var open = new PriorityQueue<Int3, float>();
@@ -145,7 +145,7 @@ public static class Nav
             if (priority > g + Heuristic(current, goal) + 0.0001f) continue; // stale queue entry
             if (++expanded > maxExpanded) return null;
 
-            Neighbours(w, current, neighbours);
+            Neighbours(w, current, neighbours, ignoreFill);
             foreach (var (next, cost) in neighbours)
             {
                 float ng = g + cost;

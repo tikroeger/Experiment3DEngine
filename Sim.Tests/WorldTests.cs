@@ -274,4 +274,32 @@ public class WorldTests
         Assert.ThrowsAny<Exception>(() => WorldSerializer.LoadInto(w, ms));
         Assert.Equal(stone, w.GetSolid(Int3.Zero));
     }
+
+    [Fact]
+    public void WallCutCoversOnlyTheBuildingTheCellIsIn()
+    {
+        var w = DemoWorld.Create();
+        Assert.Equal(WallCut.None, WallCut.Around(w, DemoWorld.PartyStart[0])); // outdoors
+
+        var inside = new Int3(12, 1, 12);
+        var cut = WallCut.Around(w, inside);
+        Assert.Equal(DemoWorld.UpperY, WallCut.CeilingAbove(w, inside));
+        Assert.True(cut.IsLow(new Int3(DemoWorld.HouseX0, 1, 12)));          // west wall, own storey
+        Assert.True(cut.IsLow(new Int3(DemoWorld.HouseX1 + 1, 1, 12)));      // east wall
+        Assert.True(cut.IsHidden(new Int3(DemoWorld.HouseX0, 2, 12)));       // the wall above it
+        Assert.False(cut.Affects(new Int3(DemoWorld.HouseX0 - 4, 1, 12)));   // something out in the yard
+        Assert.False(cut.Affects(new Int3(DemoWorld.HouseX0, 0, 12)));       // below the storey
+
+        // Lowered walls make the mesh smaller, and a ray passes where they were.
+        int full = 0, lowered = 0;
+        foreach (var cc in w.Chunks.Keys)
+        {
+            full += ChunkMesher.Build(w, cc, DemoWorld.UpperY).TriangleCount;
+            lowered += ChunkMesher.Build(w, cc, DemoWorld.UpperY, cut).TriangleCount;
+        }
+        Assert.True(lowered < full);
+        Assert.True(GridRaycast.Cast(w, 5.5, 1.5, 10.5, 1, 0, 0, 100, DemoWorld.UpperY)!.Value.IsFace);
+        var through = GridRaycast.Cast(w, 5.5, 1.5, 10.5, 1, 0, 0, 100, DemoWorld.UpperY, cut);
+        Assert.True(through == null || through.Value.Distance > 6);
+    }
 }

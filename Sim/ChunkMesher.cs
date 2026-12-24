@@ -43,17 +43,17 @@ public static class ChunkMesher
 
     /// <summary>
     /// Builds the visible surfaces of one chunk. Cells at or above <paramref name="cutY"/>
-    /// are left out, and whatever was sliced gets a dark cap. Thin walls at level
-    /// <paramref name="lowWallY"/> are drawn knee-high and those above it not at all.
+    /// are left out, and whatever was sliced gets a dark cap. Thin walls covered by
+    /// <paramref name="wallCut"/> are lowered or left out.
     /// </summary>
-    public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, int lowWallY = int.MaxValue)
+    public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null)
     {
         var mesh = new MeshData();
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return mesh;
 
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
         if (baseY >= cutY) return mesh;
-        var ctx = new Context(world, mesh, cutY, lowWallY);
+        var ctx = new Context(world, mesh, cutY, wallCut ?? WallCut.None);
 
         for (int ly = 0; ly < Chunk.Size; ly++)
         {
@@ -86,7 +86,7 @@ public static class ChunkMesher
         return baseH + amt / 255f * (1f - baseH);
     }
 
-    private sealed class Context(World world, MeshData mesh, int cutY, int lowWallY)
+    private sealed class Context(World world, MeshData mesh, int cutY, WallCut wallCut)
     {
         private bool Visible(Int3 p) => p.Y < cutY;
         private bool Occludes(Int3 p) => p.Y < cutY && world.IsFullSolid(p);
@@ -124,8 +124,9 @@ public static class ChunkMesher
         /// <summary>Wall segment between its two corner posts.</summary>
         public void EmitWall(Int3 p, Axis axis, MaterialDef mat)
         {
-            if (p.Y > lowWallY) return;
-            float top = p.Y + (p.Y == lowWallY ? LowWallHeight : 1f);
+            if (wallCut.IsHidden(p)) return;
+            bool low = wallCut.IsLow(p);
+            float top = p.Y + (low ? LowWallHeight : 1f);
             float x0, x1, z0, z1;
             int sideA, sideB;
             if (axis == Axis.X)
@@ -142,13 +143,13 @@ public static class ChunkMesher
             BoxFace(sideB, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
             bool continues = HasWall(p + Int3.Up, axis);
-            if (continues && WallShownAbove(p)) return;
-            float k = continues || p.Y == lowWallY ? CutCapShade : 1f;
+            if (continues && !low && WallShownAbove(p)) return;
+            float k = continues || low ? CutCapShade : 1f;
             BoxFace(PosY, x0, p.Y, z0, x1, top - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
         }
 
         /// <summary>Is the wall cell above this one drawn, so that this one needs no top?</summary>
-        private bool WallShownAbove(Int3 p) => p.Y + 1 < cutY && p.Y < lowWallY;
+        private bool WallShownAbove(Int3 p) => p.Y + 1 < cutY && !wallCut.IsHidden(p + Int3.Up);
 
         /// <summary>Material of the corner post at the low-X, low-Z vertical edge of a cell, or 0.</summary>
         private ushort PostMaterial(Int3 p)
@@ -164,12 +165,13 @@ public static class ChunkMesher
         /// <summary>Square post where walls meet or end; it fills the corner the wall segments leave open.</summary>
         public void EmitPost(Int3 p)
         {
-            if (p.Y > lowWallY) return;
+            if (wallCut.IsHidden(p)) return;
+            bool low = wallCut.IsLow(p);
             ushort id = PostMaterial(p);
             if (id == MaterialTable.Air) return;
             var mat = world.Materials[id];
             float x0 = p.X - WallHalf, x1 = p.X + WallHalf, z0 = p.Z - WallHalf, z1 = p.Z + WallHalf;
-            float top = p.Y + (p.Y == lowWallY ? LowWallHeight : 1f);
+            float top = p.Y + (low ? LowWallHeight : 1f);
 
             // A side is hidden where a wall segment runs off in that direction.
             if (!HasWall(p, Axis.Z)) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
@@ -178,8 +180,8 @@ public static class ChunkMesher
             if (!HasWall(new Int3(p.X, p.Y, p.Z - 1), Axis.X)) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
             bool continues = PostMaterial(p + Int3.Up) != MaterialTable.Air;
-            if (continues && WallShownAbove(p)) return;
-            float k = continues || p.Y == lowWallY ? CutCapShade : 1f;
+            if (continues && !low && WallShownAbove(p)) return;
+            float k = continues || low ? CutCapShade : 1f;
             BoxFace(PosY, x0, p.Y, z0, x1, top - WallTopInset, z1, mat.R * k, mat.G * k, mat.B * k);
         }
 
@@ -207,7 +209,9 @@ public static class ChunkMesher
         public void EmitFill(Int3 p, ushort fillMat, byte amt, bool onSlab)
         {
             var mat = world.Materials[fillMat];
-            float r = mat.R, g = mat.G, b = mat.B;
+            // Cut faces show the colour of a thin layer, a little darker: a dug trench reads clearly.
+            var (r, g, b) = Tint(mat, 0f);
+            r *= 0.9f; g *= 0.9f; b *= 0.9f;
             float bottom = p.Y + (onSlab ? 0.5f : 0f);
             var above = p + Int3.Up;
             byte aboveAmt = FillOf(above, fillMat);
@@ -242,7 +246,10 @@ public static class ChunkMesher
             float h01 = CornerHeight(p, 0, 1, fillMat, own);
             float h11 = CornerHeight(p, 1, 1, fillMat, own);
             float h10 = CornerHeight(p, 1, 0, fillMat, own);
-            Fan(p, h00, h01, h11, h10, r, g, b);
+            // Colour follows depth, measured from the foot of the column.
+            float foot = bottom;
+            for (var c = p + Int3.Down; foot > p.Y - 4 && FillOf(c, fillMat) > 0; c += Int3.Down) foot -= 1f;
+            Fan(p, h00, h01, h11, h10, mat, foot);
 
             // Sides close the gap down to the base where no neighbouring surface joins.
             Side(p, PosX, fillMat, bottom, p.X + 1, p.Z + 1, h11, p.X + 1, p.Z, h10, r, g, b, buried: false);
@@ -282,21 +289,24 @@ public static class ChunkMesher
             float h01 = CornerHeight(p, 0, 1, fillMat, ground);
             float h11 = CornerHeight(p, 1, 1, fillMat, ground);
             float h10 = CornerHeight(p, 1, 0, fillMat, ground);
-            float r = mat.R, g = mat.G, b = mat.B;
             float flat = ground + 0.002f;
             float x0 = p.X, x1 = p.X + 1, z0 = p.Z, z1 = p.Z + 1;
+            var c00 = Tint(mat, h00 - ground);
+            var c01 = Tint(mat, h01 - ground);
+            var c11 = Tint(mat, h11 - ground);
+            var c10 = Tint(mat, h10 - ground);
 
             // Two triangles, split so that a single raised corner gives a diagonal edge:
             // the outline of the surface then cuts across cells instead of following them.
             if (MathF.Abs(h00 - h11) > MathF.Abs(h01 - h10))
             {
-                if (h00 > flat || h01 > flat || h10 > flat) Triangle(x0, h00, z0, x0, h01, z1, x1, h10, z0, r, g, b);
-                if (h01 > flat || h11 > flat || h10 > flat) Triangle(x0, h01, z1, x1, h11, z1, x1, h10, z0, r, g, b);
+                if (h00 > flat || h01 > flat || h10 > flat) Triangle(x0, h00, z0, x0, h01, z1, x1, h10, z0, c00, c01, c10);
+                if (h01 > flat || h11 > flat || h10 > flat) Triangle(x0, h01, z1, x1, h11, z1, x1, h10, z0, c01, c11, c10);
             }
             else
             {
-                if (h00 > flat || h01 > flat || h11 > flat) Triangle(x0, h00, z0, x0, h01, z1, x1, h11, z1, r, g, b);
-                if (h00 > flat || h11 > flat || h10 > flat) Triangle(x0, h00, z0, x1, h11, z1, x1, h10, z0, r, g, b);
+                if (h00 > flat || h01 > flat || h11 > flat) Triangle(x0, h00, z0, x0, h01, z1, x1, h11, z1, c00, c01, c11);
+                if (h00 > flat || h11 > flat || h10 > flat) Triangle(x0, h00, z0, x1, h11, z1, x1, h10, z0, c00, c11, c10);
             }
         }
 
@@ -309,15 +319,28 @@ public static class ChunkMesher
             return world.IsFullSolid(below) || world.GetFill(below).Amt == 255;
         }
 
-        /// <summary>Four triangles around the cell centre.</summary>
-        private void Fan(Int3 p, float h00, float h01, float h11, float h10, float r, float g, float b)
+        /// <summary>Colour of a fill surface where the layer is <paramref name="depth"/> metres thick.</summary>
+        private static (float R, float G, float B) Tint(MaterialDef mat, float depth)
+        {
+            float t = Math.Clamp(depth / 0.6f, 0f, 1f);
+            var shallow = mat.Shallow ?? (mat.R * 0.86f, mat.G * 0.86f, mat.B * 0.86f);
+            return (shallow.R + (mat.R - shallow.R) * t, shallow.G + (mat.G - shallow.G) * t, shallow.B + (mat.B - shallow.B) * t);
+        }
+
+        /// <summary>Four triangles around the cell centre, coloured by depth above <paramref name="foot"/>.</summary>
+        private void Fan(Int3 p, float h00, float h01, float h11, float h10, MaterialDef mat, float foot)
         {
             float centre = (h00 + h01 + h11 + h10) / 4f;
             float cx = p.X + 0.5f, cz = p.Z + 0.5f;
-            Triangle(cx, centre, cz, p.X, h00, p.Z, p.X, h01, p.Z + 1, r, g, b);
-            Triangle(cx, centre, cz, p.X, h01, p.Z + 1, p.X + 1, h11, p.Z + 1, r, g, b);
-            Triangle(cx, centre, cz, p.X + 1, h11, p.Z + 1, p.X + 1, h10, p.Z, r, g, b);
-            Triangle(cx, centre, cz, p.X + 1, h10, p.Z, p.X, h00, p.Z, r, g, b);
+            var cc = Tint(mat, centre - foot);
+            var c00 = Tint(mat, h00 - foot);
+            var c01 = Tint(mat, h01 - foot);
+            var c11 = Tint(mat, h11 - foot);
+            var c10 = Tint(mat, h10 - foot);
+            Triangle(cx, centre, cz, p.X, h00, p.Z, p.X, h01, p.Z + 1, cc, c00, c01);
+            Triangle(cx, centre, cz, p.X, h01, p.Z + 1, p.X + 1, h11, p.Z + 1, cc, c01, c11);
+            Triangle(cx, centre, cz, p.X + 1, h11, p.Z + 1, p.X + 1, h10, p.Z, cc, c11, c10);
+            Triangle(cx, centre, cz, p.X + 1, h10, p.Z, p.X, h00, p.Z, cc, c10, c00);
         }
 
         /// <summary>
@@ -429,10 +452,10 @@ public static class ChunkMesher
             mesh.Indices.Add(start); mesh.Indices.Add(start + 3); mesh.Indices.Add(start + 2);
         }
 
-        /// <summary>Flat-shaded triangle with corners given counter-clockwise as seen from outside.</summary>
+        /// <summary>Flat-shaded triangle with corners given counter-clockwise as seen from outside, one colour per corner.</summary>
         private void Triangle(
             float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
-            float r, float g, float b)
+            (float R, float G, float B) ca, (float R, float G, float B) cb, (float R, float G, float B) cc)
         {
             float ux = bx - ax, uy = by - ay, uz = bz - az;
             float vx = cx - ax, vy = cy - ay, vz = cz - az;
@@ -442,9 +465,9 @@ public static class ChunkMesher
             nx /= len; ny /= len; nz /= len;
 
             int start = mesh.VertexCount;
-            Vertex(ax, ay, az, nx, ny, nz, r, g, b);
-            Vertex(bx, by, bz, nx, ny, nz, r, g, b);
-            Vertex(cx, cy, cz, nx, ny, nz, r, g, b);
+            Vertex(ax, ay, az, nx, ny, nz, ca.R, ca.G, ca.B);
+            Vertex(bx, by, bz, nx, ny, nz, cb.R, cb.G, cb.B);
+            Vertex(cx, cy, cz, nx, ny, nz, cc.R, cc.G, cc.B);
             mesh.Indices.Add(start); mesh.Indices.Add(start + 2); mesh.Indices.Add(start + 1);
         }
 

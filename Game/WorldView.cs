@@ -16,8 +16,8 @@ public partial class WorldView : Node3D
     /// <summary>Cells at or above this level are hidden.</summary>
     public int CutY { get; private set; } = int.MaxValue;
 
-    /// <summary>Thin walls at this level are drawn knee-high, and those above it not at all.</summary>
-    public int LowWallY { get; private set; } = int.MaxValue;
+    /// <summary>Which thin walls are lowered so they do not hide the party.</summary>
+    public WallCut WallCut { get; private set; } = WallCut.None;
 
     public void Init(World world)
     {
@@ -31,11 +31,12 @@ public partial class WorldView : Node3D
         _world.MarkAllDirty();
     }
 
-    public void SetCut(int cutY, int lowWallY = int.MaxValue)
+    public void SetCut(int cutY, WallCut? wallCut = null)
     {
-        if (cutY == CutY && lowWallY == LowWallY) return;
+        var cut = wallCut ?? WallCut.None;
+        if (cutY == CutY && cut == WallCut) return;
         CutY = cutY;
-        LowWallY = lowWallY;
+        WallCut = cut;
         _world.MarkAllDirty();
     }
 
@@ -54,7 +55,7 @@ public partial class WorldView : Node3D
 
     private void Rebuild(Int3 cc)
     {
-        var data = ChunkMesher.Build(_world, cc, CutY, LowWallY);
+        var data = ChunkMesher.Build(_world, cc, CutY, WallCut);
         _instances.TryGetValue(cc, out var instance);
 
         if (data.Indices.Count == 0)

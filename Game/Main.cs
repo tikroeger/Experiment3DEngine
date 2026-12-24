@@ -54,8 +54,8 @@ public partial class Main : Node3D
         _sim.Materials.Bounds = (0, 0, DemoWorld.Size - 1, DemoWorld.Size - 1);
         _material = _world.Materials.Id("brick");
 
-        AddChild(BuildEnvironment());
-        AddChild(BuildSun());
+        AddChild(SceneKit.Environment(new Color(0.10f, 0.12f, 0.16f), new Color(0.62f, 0.68f, 0.80f), 0.55f));
+        AddChild(SceneKit.Sun(52, 150, new Color(1.0f, 0.96f, 0.88f), 1.25f));
 
         _view = new WorldView { Name = "WorldView" };
         AddChild(_view);
@@ -64,7 +64,7 @@ public partial class Main : Node3D
         _camera = new IsoCamera { Name = "Camera" };
         AddChild(_camera);
 
-        (_cursor, _cursorMaterial) = BuildCursor();
+        (_cursor, _cursorMaterial) = SceneKit.Cursor();
         AddChild(_cursor);
 
         string[] names = { "Ada", "Bram", "Cleo" };
@@ -79,11 +79,7 @@ public partial class Main : Node3D
 
         var layer = new CanvasLayer();
         AddChild(layer);
-        _hud = new Label { Position = new Vector2(14, 10) };
-        _hud.AddThemeColorOverride("font_color", Colors.White);
-        _hud.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f));
-        _hud.AddThemeConstantOverride("shadow_offset_x", 1);
-        _hud.AddThemeConstantOverride("shadow_offset_y", 1);
+        _hud = SceneKit.HudLabel();
         layer.AddChild(_hud);
 
         ApplyCommandLine();
@@ -371,24 +367,15 @@ public partial class Main : Node3D
     private void UpdateCut()
     {
         int cut = _manualCut;
-        int lowWall = int.MaxValue;
+        var wallCut = WallCut.None;
         if (_mode == Mode.Play && Leader is { } leader)
         {
-            cut = DemoWorld.TopY;
-            var c = leader.Agent.Cell;
-            for (int y = c.Y + 1; y < DemoWorld.TopY; y++)
-            {
-                var above = new Int3(c.X, y, c.Z);
-                if (_world.GetFace(above, Axis.Y) != MaterialTable.Air || _world.GetSolid(above) != MaterialTable.Air)
-                {
-                    cut = y;
-                    // Indoors: lower the walls of the leader's storey so they do not hide the party.
-                    if (_lowWalls) lowWall = c.Y;
-                    break;
-                }
-            }
+            // Indoors: hide everything from the ceiling up, and lower the walls of
+            // the building the leader is in so they do not hide the party.
+            cut = WallCut.CeilingAbove(_world, leader.Agent.Cell) ?? DemoWorld.TopY;
+            if (_lowWalls) wallCut = WallCut.Around(_world, leader.Agent.Cell);
         }
-        _view.SetCut(cut >= DemoWorld.TopY ? int.MaxValue : cut, lowWall);
+        _view.SetCut(cut >= DemoWorld.TopY ? int.MaxValue : cut, wallCut);
     }
 
     private void UpdateHover()
@@ -396,7 +383,7 @@ public partial class Main : Node3D
         var mouse = GetViewport().GetMousePosition();
         _rayOrigin = _camera.ProjectRayOrigin(mouse);
         _rayDir = _camera.ProjectRayNormal(mouse);
-        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.CutY, _view.LowWallY);
+        _hover = GridRaycast.Cast(_world, _rayOrigin.X, _rayOrigin.Y, _rayOrigin.Z, _rayDir.X, _rayDir.Y, _rayDir.Z, 600, _view.CutY, _view.WallCut);
 
         _cursor.Visible = false;
         if (_shotPath != null || _hover is not { } hit) return;
@@ -461,52 +448,5 @@ public partial class Main : Node3D
             "Left click place · Right click remove · 1–9 material · T tool (block, slab, wall, floor) · [ ] cut level · F5 save · F9 load\n" +
             $"{camera}\n" +
             "Tab: play mode";
-    }
-
-    // ---- scene pieces ----
-
-    private static WorldEnvironment BuildEnvironment()
-    {
-        var env = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color(0.10f, 0.12f, 0.16f),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(0.62f, 0.68f, 0.80f),
-            AmbientLightEnergy = 0.55f,
-            TonemapMode = Godot.Environment.ToneMapper.Filmic,
-            SsaoEnabled = true,
-        };
-        return new WorldEnvironment { Environment = env };
-    }
-
-    private static DirectionalLight3D BuildSun()
-    {
-        var sun = new DirectionalLight3D
-        {
-            LightEnergy = 1.25f,
-            LightColor = new Color(1.0f, 0.96f, 0.88f),
-            ShadowEnabled = true,
-            DirectionalShadowMaxDistance = 400f,
-        };
-        sun.RotationDegrees = new Vector3(-52, 150, 0);
-        return sun;
-    }
-
-    private static (MeshInstance3D, StandardMaterial3D) BuildCursor()
-    {
-        var material = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            AlbedoColor = new Color(1f, 0.9f, 0.3f, 0.35f),
-        };
-        var cursor = new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = Vector3.One, Material = material },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            Visible = false,
-        };
-        return (cursor, material);
     }
 }

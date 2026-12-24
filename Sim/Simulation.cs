@@ -32,6 +32,9 @@ public sealed class Agent
     public Int3? ShovelTarget { get; internal set; }
     internal double WorkTimer;
     public bool Shovelling => ShovelTarget != null && !Moving;
+
+    /// <summary>Set to false by game rules (e.g. no energy left) to make the agent refuse and stop work.</summary>
+    public bool CanWork { get; set; } = true;
 }
 
 /// <summary>The world plus everything that acts in it, advanced in fixed ticks.</summary>
@@ -66,6 +69,18 @@ public sealed class Simulation
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
     public long Tick { get; private set; }
+
+    /// <summary>Raised after each scoop of a shovel, with the amount moved.</summary>
+    public event Action<Agent, int>? Scooped;
+
+    /// <summary>Puts an agent on a cell at once, dropping whatever it was doing.</summary>
+    public void Teleport(Agent agent, Int3 cell)
+    {
+        agent.Path = null;
+        agent.Goal = null;
+        agent.ShovelTarget = null;
+        Place(agent, cell);
+    }
 
     public Agent Spawn(string name, Int3 cell)
     {
@@ -115,11 +130,12 @@ public sealed class Simulation
 
     /// <summary>
     /// Tells an agent to clear the snow or sand out of a cell: walk to the nearest spot
-    /// beside it, then throw it scoop by scoop two cells further on. Returns false if the
+    /// beside it, then throw it scoop by scoop to one side. Returns false if the
     /// cell holds nothing to shovel or no spot beside it can be reached.
     /// </summary>
     public bool OrderShovel(Agent agent, Int3 target)
     {
+        if (!agent.CanWork) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
 
@@ -129,7 +145,8 @@ public sealed class Simulation
         for (int dy = -1; dy <= 1; dy++)
         {
             var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
-            if (!Nav.IsStandable(World, spot)) continue;
+            // The cell the agent is already in will do even if snow has slid into it since.
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start)) continue;
             if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
             var path = Nav.FindPath(World, start, spot);
             if (path != null && (best == null || path.Count < best.Count)) best = path;
@@ -151,6 +168,11 @@ public sealed class Simulation
             return;
         }
         agent.Facing = Math.Atan2(dx, dz);
+        if (!agent.CanWork)
+        {
+            agent.ShovelTarget = null;
+            return;
+        }
 
         agent.WorkTimer += TickSeconds;
         if (agent.WorkTimer < agent.ShovelSeconds) return;
@@ -171,25 +193,51 @@ public sealed class Simulation
         }
         World.SetFill(target, mat, (byte)(amt - scoop));
         if (amt == scoop) agent.ShovelTarget = null;
+        Scooped?.Invoke(agent, scoop);
     }
 
-    /// <summary>Lands a scoop beyond the target: two cells on if the way is clear, else one, else to a side.</summary>
+    /// <summary>
+    /// Lands a scoop away from the cell being cleared: to whichever side has less on it,
+    /// two cells out if the way is clear, else one; failing that, straight ahead.
+    /// </summary>
     private bool Throw(Int3 from, int dx, int dz, ushort mat, int amount)
     {
-        (int, int, int)[] tries = { (dx, dz, 2), (dx, dz, 1), (dz, dx, 1), (-dz, -dx, 1) };
+        Span<(int Dx, int Dz, int Reach)> tries = stackalloc (int, int, int)[]
+        {
+            (dz, dx, 2), (-dz, -dx, 2), (dz, dx, 1), (-dz, -dx, 1), (dx, dz, 2), (dx, dz, 1),
+        };
+        // Of each left/right pair, try the emptier side first.
+        for (int pair = 0; pair < 4; pair += 2)
+        {
+            if (LandingLoad(from, tries[pair + 1]) < LandingLoad(from, tries[pair]))
+                (tries[pair], tries[pair + 1]) = (tries[pair + 1], tries[pair]);
+        }
+
         foreach (var (tx, tz, reach) in tries)
         {
-            var c = from;
-            bool clear = true;
-            for (int i = 0; i < reach && clear; i++)
-            {
-                var n = new Int3(c.X + tx, c.Y, c.Z + tz);
-                clear = !World.WallBetween(c, n) && !World.IsFullSolid(n);
-                c = n;
-            }
-            if (clear && Materials.Deposit(c.X, c.Z, from.Y + 1, mat, amount)) return true;
+            // A scoop can be heaved onto a bank up to two cells above where it was dug.
+            if (Landing(from, tx, tz, reach) is { } c && Materials.Deposit(c.X, c.Z, from.Y + 2, mat, amount)) return true;
         }
         return false;
+    }
+
+    /// <summary>The cell a throw in a direction would land in, or null if a wall or block is in the way.</summary>
+    private Int3? Landing(Int3 from, int dx, int dz, int reach)
+    {
+        var c = from;
+        for (int i = 0; i < reach; i++)
+        {
+            var n = new Int3(c.X + dx, c.Y, c.Z + dz);
+            if (World.WallBetween(c, n) || World.IsFullSolid(n)) return null;
+            c = n;
+        }
+        return c;
+    }
+
+    private int LandingLoad(Int3 from, (int Dx, int Dz, int Reach) t)
+    {
+        if (Landing(from, t.Dx, t.Dz, t.Reach) is not { } c) return int.MaxValue;
+        return World.GetFill(c).Amt + World.GetFill(c + Int3.Up).Amt;
     }
 
     /// <summary>

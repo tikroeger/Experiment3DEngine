@@ -204,12 +204,15 @@ Behaviour starts as state machines per creature type (patrol, investigate, chase
 
 ```
 Sim/          shared foundation, plain C# library
-Sim.Tests/    unit tests for the foundation
-Game/         Godot project: presentation and sandbox scenes
+SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
+Sim.Tests/    unit tests for the foundation and for game rules
+Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox
 DESIGN.md     this document
 ```
 
-Individual games would later be their own folders next to `Game/`, each depending on `Sim/`.
+Each game keeps its rules in its own plain C# library next to `Sim/`, so they can be tested and played by a bot without the engine. `Game/` only shows state and passes on input.
+
+Run the game with `godot-mono --path Game`, the sandbox with `godot-mono --path Game sandbox.tscn`, the tests with `dotnet test` in `Sim.Tests/`.
 
 ## 15. Milestones
 
@@ -218,7 +221,7 @@ Each milestone ends in something that runs.
 1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
 2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
 3. **Materials** — partly done. Snow and sand fall, pile up and slide; water falls and levels; snowfall; indoor walls drop to knee height around the party. Gas and temperature are still to come.
-4. **Game B prototype** — snowfall, shovelling, energy and money. First real test of whether the foundation is pleasant to build on.
+4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before 08:00; every scoop costs energy, resting indoors restores it, arriving late costs wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Still to come: gadgets, neighbours and other jobs, more levels, the festive look, sound.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
 6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E.
 
@@ -238,6 +241,7 @@ Taken on 2026-12-24:
 
 ## 17. Open questions
 
-1. **Occluding walls.** Built as proposed: indoors, all thin walls of the leader's storey drop to knee height (key V switches back to full walls). Open point: whether only the walls facing the camera should drop.
+1. **Occluding walls.** Indoors, the thin walls of the building the leader is in drop to knee height (key V switches back to full walls); other buildings and fences keep their walls. Open point: whether only the walls facing the camera should drop.
 2. **Characters blocking each other.** At present party members walk through one another and only their destinations are distinct. Real-time games usually allow this for allies; turn-based play will need one character per cell.
-3. **Level content.** With no hand-authoring, levels come from generators or from descriptions turned into data. Which should game B use: a fixed handcrafted-by-script street, or a generated one that differs per playthrough?
+3. **Level content.** Decided: fixed levels, written as scripts (`SnowDay/SnowLevel.cs`).
+4. **Game B balance.** With the current numbers the bot always reaches the bus about 25 minutes after getting up, so there is no pressure yet. To be tuned by playtesting: snowfall per night, energy per scoop, how fast the clock runs.
