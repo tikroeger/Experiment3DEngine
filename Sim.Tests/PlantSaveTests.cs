@@ -1,0 +1,327 @@
+using System.IO.Compression;
+using Sim;
+
+namespace Sim.Tests;
+
+/// <summary>Saves of networks with temperature, pressure and speed: exact, in two blocks, and checked before anything changes.</summary>
+public class PlantSaveTests
+{
+    private static byte[] Saved(World w)
+    {
+        using var ms = new MemoryStream();
+        WorldSerializer.Save(w, ms);
+        return ms.ToArray();
+    }
+
+    /// <summary>A world file without its packing.</summary>
+    private static byte[] Unpacked(byte[] file)
+    {
+        using var raw = new MemoryStream();
+        using (var gz = new GZipStream(new MemoryStream(file), CompressionMode.Decompress)) gz.CopyTo(raw);
+        return raw.ToArray();
+    }
+
+    private static byte[] Packed(byte[] raw)
+    {
+        using var file = new MemoryStream();
+        using (var gz = new GZipStream(file, CompressionLevel.Fastest, leaveOpen: true)) gz.Write(raw);
+        return file.ToArray();
+    }
+
+    private static int PlaceOfSecondBlock(byte[] raw) => System.Text.Encoding.Latin1.GetString(raw).IndexOf(NetworkSim.MoreStateKey, StringComparison.Ordinal);
+
+    private static Simulation Loaded(byte[] file)
+    {
+        var w = new World(PlantTests.Materials());
+        var sim = new Simulation(w);
+        WorldSerializer.LoadInto(w, new MemoryStream(file));
+        PlantTests.Define(sim.Networks.Catalog);
+        return sim;
+    }
+
+    private static byte[] Bytes(NetworkSim net)
+    {
+        var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        net.Write(w);
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    private static NetworkSim Read(byte[] bytes, NetworkCatalog catalog)
+    {
+        var net = new NetworkSim(catalog: catalog);
+        net.Read(new BinaryReader(new MemoryStream(bytes)));
+        return net;
+    }
+
+    [Theory]
+    [InlineData(120)] // burning up
+    [InlineData(345)] // the valve just opened, the engine coming up to speed
+    [InlineData(371)]
+    public void APlantGoesOnFromASaveAsIfNothingHadHappened(int at)
+    {
+        var sim = PlantTests.Build();
+        void Go(Simulation s, int from, int to)
+        {
+            for (int i = from; i < to; i++)
+            {
+                if (i == 340) s.Networks.FindNode("main")!.Opening = 1000;
+                if (i == 420) s.Networks.Damage(new(4, 2, 0), s.Networks.Catalog.KindId("steam_pipe"), 700);
+                PlantTests.Steps(s, 1);
+            }
+        }
+        Go(sim, 0, at);
+        var other = Loaded(Saved(sim.World));
+        Assert.Equal(Saved(sim.World), Saved(other.World)); // also while it waits for its first step
+        other.Networks.LoadPendingState();
+        Assert.Equal(Saved(sim.World), Saved(other.World));
+        // Everything a view reads is there at once.
+        Assert.Equal(sim.Networks.StateAt(new(0, 2, 0), 6), other.Networks.StateAt(new(0, 2, 0), 6));
+        Go(sim, at, 480);
+        Go(other, at, 480);
+        Assert.Equal(Saved(sim.World), Saved(other.World));
+        Assert.Equal(sim.Networks.HeatBooks, other.Networks.HeatBooks);
+    }
+
+    [Fact]
+    public void ASaveMadeInAHandlerTellsWhatWasNotToldYet()
+    {
+        var sim = PlantTests.Build();
+        var net = sim.Networks;
+        PlantTests.Steps(sim, 10);
+        ushort pipe = net.Catalog.KindId("steam_pipe"), shaft = net.Catalog.KindId("shaft");
+        byte[]? file = null;
+        var told = new List<(NetworkAlarmKind, Int3)>();
+        net.Alarm += a =>
+        {
+            told.Add((a.What, a.Cell));
+            if (file != null) return;
+            net.Damage(new(7, 2, -1), shaft, 1000); // told after this one
+            file = Saved(sim.World);
+        };
+        net.Damage(new(4, 2, 0), pipe, 1000);
+        Assert.Equal(new[] { (NetworkAlarmKind.Burst, new Int3(4, 2, 0)), (NetworkAlarmKind.Burst, new Int3(7, 2, -1)) }, told);
+
+        var other = Loaded(file!);
+        var heard = new List<(NetworkAlarmKind, Int3)>();
+        other.Networks.Alarm += a => heard.Add((a.What, a.Cell));
+        PlantTests.Steps(other, 1);
+        Assert.Equal(new[] { (NetworkAlarmKind.Burst, new Int3(7, 2, -1)) }, heard);
+        PlantTests.Steps(sim, 1);
+        Assert.Equal(Saved(sim.World), Saved(other.World));
+    }
+
+    [Fact]
+    public void AHandlerMayLoadAFileOrThrow()
+    {
+        var sim = PlantTests.Build();
+        var file = Saved(sim.World);
+        ushort pipe = sim.Networks.Catalog.KindId("steam_pipe");
+        int calls = 0;
+        void Load(NetworkAlarm _)
+        {
+            calls++;
+            WorldSerializer.LoadInto(sim.World, new MemoryStream(file));
+        }
+        sim.Networks.Alarm += Load;
+        sim.Networks.Damage(new(4, 2, 0), pipe, 1000);
+        Assert.Equal(1, calls);
+        sim.Networks.LoadPendingState();
+        Assert.True(sim.Networks.NetworkAt(new(4, 2, 0), pipe) >= 0);
+        sim.Networks.Alarm -= Load;
+
+        int heard = 0;
+        void Throw(NetworkAlarm _) => throw new InvalidOperationException("handler");
+        sim.Networks.Alarm += Throw;
+        Assert.Throws<InvalidOperationException>(() => sim.Networks.Damage(new(4, 2, 0), pipe, 1000));
+        sim.Networks.Alarm -= Throw;
+        sim.Networks.Alarm += _ => heard++;
+        PlantTests.Steps(sim, 2); // the step after works, and tells nothing twice
+        Assert.Equal(0, heard);
+    }
+
+    [Fact]
+    public void PlainNetworksWriteNoSecondBlockAndTheSameStreamAsEver()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        var sim = new Simulation(w);
+        var net = sim.Networks;
+        ushort pipe = net.Catalog.AddKind(new NetworkKindDef("pipe", "water") { VolumePerCell = 40 });
+        net.AddSegment(new(0, 1, 0), pipe);
+        net.AddNode(new NetworkNodeDef("source", 3, NetworkPortDef.Out("water", 1)), new(0, 1, 0));
+        PlantTests.Steps(sim, 20);
+        Assert.Equal(NetworkSim.SaveVersion, BitConverter.ToInt32(Bytes(net)));
+        Assert.Equal(-1, PlaceOfSecondBlock(Unpacked(Saved(w))));
+        Assert.NotNull(net.Catalog.PhysicalAdded); // no system of its own either
+    }
+
+    [Fact]
+    public void AnOldSaveTakesOnTemperatureWhenItsKindsGetASubstance()
+    {
+        var old = new NetworkSim();
+        old.Catalog.AddKind(new NetworkKindDef("water_pipe", "water") { VolumePerCell = 40 });
+        old.Catalog.AddKind(new NetworkKindDef("steam_pipe", "steam") { VolumePerCell = 40 });
+        old.AddSegment(new(0, 0, 0), 0);
+        old.AddSegment(new(5, 0, 0), 1);
+        old.Put(new(0, 0, 0), 0, "water", 30);
+        old.Put(new(5, 0, 0), 1, "steam", 16);
+        var catalog = new NetworkCatalog();
+        PlantKit.AddTo(catalog);
+        var net = Read(Bytes(old), catalog);
+        var water = net.StateAt(new(0, 0, 0), catalog.KindId("water_pipe"));
+        var steam = net.StateAt(new(5, 0, 0), catalog.KindId("steam_pipe"));
+        Assert.Equal((30L, 16L), (water.Liquid, steam.Gas + steam.Liquid * 8));
+        Assert.True(water.Celsius > 0 && steam.Celsius > 50);
+        var b = net.HeatBooks;
+        Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+        // And back again: a game that takes the substance away keeps the amounts.
+        var plain = new NetworkCatalog();
+        plain.AddKind(new NetworkKindDef("water_pipe", "water") { VolumePerCell = 40 });
+        plain.AddKind(new NetworkKindDef("steam_pipe", "steam") { VolumePerCell = 40 });
+        Assert.Equal(30, Read(Bytes(net), plain).Held("water"));
+    }
+
+    [Fact]
+    public void DamagedBlocksAreRefusedBeforeAnythingChanges()
+    {
+        var sim = PlantTests.Build();
+        PlantTests.Steps(sim, 60);
+        sim.Networks.Damage(new(4, 2, 0), sim.Networks.Catalog.KindId("steam_pipe"), 300);
+        var good = Bytes(sim.Networks);
+        var catalog = new NetworkCatalog();
+        PlantTests.Define(catalog);
+        var target = Read(good, catalog);
+        var before = Bytes(target);
+        Assert.Equal(good, before);
+        var random = new Random(5);
+        for (int i = 0; i < 400; i++)
+        {
+            byte[] bad = i % 4 == 0 ? good[..random.Next(good.Length)] : (byte[])good.Clone();
+            for (int k = i % 4; k > 0; k--) bad[random.Next(bad.Length)] = (byte)random.Next(256);
+            try { target.Read(new BinaryReader(new MemoryStream(bad))); }
+            catch (InvalidDataException)
+            {
+                Assert.Equal(before, Bytes(target));
+                continue;
+            }
+            // What is taken in works: it steps and can be saved.
+            for (int s = 0; s < 3; s++) target.Step();
+            Read(Bytes(target), catalog);
+            target.Read(new BinaryReader(new MemoryStream(good)));
+        }
+    }
+
+    [Fact]
+    public void ADamagedSecondBlockFailsTheLoadOfTheWorldWithOrWithoutNetworksInUse()
+    {
+        var sim = PlantTests.Build();
+        PlantTests.Steps(sim, 20);
+        var file = Unpacked(Saved(sim.World));
+        int at = PlaceOfSecondBlock(file);
+        Assert.True(at > 0);
+        int refused = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            var bad = (byte[])file.Clone();
+            for (int k = 0; k < 8; k++) bad[at + NetworkSim.MoreStateKey.Length + 8 + 40 + i * 5 + k] = 0xff;
+            var w = new World(PlantTests.Materials());
+            var fresh = new Simulation(w);
+            if (i % 2 == 0) PlantTests.Define(fresh.Networks.Catalog);
+            var before = Saved(w);
+            try { WorldSerializer.LoadInto(w, new MemoryStream(Packed(bad))); }
+            catch (InvalidDataException) { refused++; Assert.Equal(before, Saved(w)); }
+        }
+        Assert.InRange(refused, 40, 60);
+    }
+
+    /// <summary>Anything anybody can do, in any order; a second plant, that is saved and loaded again and again, stays the same to the last byte, and the books of mass and heat stay right.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RandomPlayWithSavesInBetweenKeepsBothPlantsAlikeAndTheBooksRight(int seed)
+    {
+        var random = new Random(seed);
+        var catalog = new NetworkCatalog();
+        PlantTests.Define(catalog);
+        catalog.AddNode(new NetworkNodeDef("fire", 1, NetworkPortDef.Out("heat", 300)));
+        catalog.AddNode(new NetworkNodeDef("water source", 6, NetworkPortDef.Out("water", 1) with { UpTo = 600 }));
+        catalog.AddNode(new NetworkNodeDef("steam sink", 10, NetworkPortDef.In("steam", 1) with { From = 50 }));
+        var a = new NetworkSim(catalog: catalog);
+        var b = a;
+        b = Read(Bytes(a), catalog);
+        var defs = catalog.Nodes.OrderBy(d => d.Name, StringComparer.Ordinal).ToArray();
+        long putMass = 0;
+        for (int step = 0; step < 700; step++)
+        {
+            int what = random.Next(12), index = random.Next(1000), value = random.Next(1100);
+            var cell = new Int3(random.Next(6), random.Next(2), random.Next(2));
+            ushort kind = (ushort)random.Next(catalog.Kinds.Count);
+            int put = 0;
+            foreach (var net in new[] { a, b })
+            {
+                var node = net.Nodes.Count > 0 ? net.Nodes[index % net.Nodes.Count] : null;
+                switch (what)
+                {
+                    case 0 or 1 or 2: net.AddSegment(cell, kind); break;
+                    case 3: net.RemoveSegment(cell, kind); break;
+                    case 4: net.DestroySegment(cell, kind); break;
+                    case 5 or 6: if (net.Nodes.Count < 25) net.AddNode(defs[index % defs.Length], cell).Name = "n" + index; break;
+                    case 7: if (node != null) net.RemoveNode(node); break;
+                    case 8: if (node != null) node.Opening = value; break;
+                    case 9: put = net.Put(cell, kind, index % 2 == 0 ? "water" : "steam", value / 4, index % 200); put *= index % 2 == 0 ? 8 : 1; break;
+                    case 10: net.Damage(cell, kind, value); break;
+                    case 11:
+                        if (net.FindGauge("g" + index % 5) is { } gauge)
+                        {
+                            if (value < 300) net.RemoveGauge(gauge);
+                            else if (node != null) net.AddControl(gauge, node, value, index % 3 * 50, index % 2 == 0);
+                        }
+                        else net.AddGauge("g" + index % 5, (NetworkQuantity)(value % 7), cell, kind, new NetworkMark(value));
+                        break;
+                }
+                net.Step();
+            }
+            putMass += put;
+            Assert.Equal(Bytes(a), Bytes(b));
+            if (random.Next(6) == 0) b = Read(Bytes(b), catalog);
+            var books = a.HeatBooks;
+            Assert.Equal(books.Held, books.Fired + books.Brought - books.Worked - books.ToRooms - books.Vented);
+            Assert.All(a.Networks, n => Assert.True(n.Content >= 0));
+        }
+        Assert.True(a.Tick == 700 && putMass > 0);
+    }
+
+    [Fact]
+    public void MassIsNeitherMadeNorLost()
+    {
+        // The random plant above has machines that make and use water; here only what is put in, moved, leaked and spilled.
+        var random = new Random(11);
+        var catalog = new NetworkCatalog();
+        PlantTests.Define(catalog);
+        catalog.AddNode(new NetworkNodeDef("fire", 1, NetworkPortDef.Out("heat", 300)));
+        var net = new NetworkSim(catalog: catalog);
+        string[] machines = { "fire", "steam_valve", "water_valve", "safety_valve", "condenser", "hand_pump", "steam_trap", "whistle", "cooling_tower" };
+        ushort[] kinds = { catalog.KindId("boiler"), catalog.KindId("steam_pipe"), catalog.KindId("water_pipe"), catalog.KindId("tank") };
+        long put = 0;
+        for (int step = 0; step < 1500; step++)
+        {
+            var cell = new Int3(random.Next(7), random.Next(2), 0);
+            ushort kind = kinds[random.Next(kinds.Length)];
+            switch (random.Next(8))
+            {
+                case < 3: net.AddSegment(cell, kind); break;
+                case 3: net.DestroySegment(cell, kind); break;
+                case 4: if (net.Nodes.Count < 30 && catalog.TryNode(machines[random.Next(machines.Length)], out var def)) net.AddNode(def!, cell); break;
+                case 5: if (net.Nodes.Count > 10) net.RemoveNode(net.Nodes[random.Next(net.Nodes.Count)]); break;
+                default: put += 8 * net.Put(cell, kind, "water", random.Next(80)); break;
+            }
+            net.Step();
+            var (w, s) = (net.Ledger("water"), net.Ledger("steam"));
+            long emitted = w.Emitted * 8 + s.Emitted;
+            Assert.Equal(put, PlantTests.Water(net) + (w.Leaked + w.Spilled) * 8 + s.Leaked + s.Spilled + emitted);
+        }
+        Assert.True(net.Ledger("steam").Leaked > 0 && net.Ledger("water").Leaked > 0);
+    }
+}

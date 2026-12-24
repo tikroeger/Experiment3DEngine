@@ -67,22 +67,174 @@ public class PlantTests(ITestOutputHelper output)
         for (int i = 0; i < steps * Simulation.MaterialInterval; i++) sim.Step();
     }
 
+    private static NetworkState State(Simulation sim, string kind, int x, int y, int z) => sim.Networks.StateAt(new(x, y, z), sim.Networks.Catalog.KindId(kind));
+
     [Fact]
-    public void ItRuns()
+    public void CoalBecomesLightAndTheWaterGoesRound()
     {
         var sim = Build();
         var net = sim.Networks;
-        net.Alarm += a => output.WriteLine($"{net.Tick} {a.What} {a.Cell} {net.Catalog.Kinds[a.Kind].Name} {a.Value} {a.Node?.Name} {a.Mark}");
-        for (int i = 0; i < 60; i++)
-        {
-            Steps(sim, 50);
-            if (net.FindGauge("boiler")!.Value > 400) net.FindNode("main")!.Opening = 1000;
-            string S(int x, int y, int z, string kind) { var s = net.StateAt(new(x, y, z), net.Catalog.KindId(kind)); return $"{s.Pressure}/{s.Celsius:0}°/{s.Liquid}w/{s.Gas}s/{s.Speed}"; }
-            output.WriteLine($"{net.Tick}: boiler {S(0, 2, 0, "boiler")} main {S(3, 2, 0, "steam_pipe")} exhaust {S(6, 3, 0, "wrapped_steam_pipe")} cool {S(10, 3, 0, "water_pipe")} {S(13, 3, 0, "water_pipe")} shaft {S(7, 2, 0, "shaft")} "
-                + string.Join(" ", net.Nodes.Select(n => $"{n.Name}:{n.Speed}/{n.LastCycles}/{n.Opening}")) + $" smoke {net.Ledger("smoke").Emitted} coal {net.Ledger("coal").Taken}");
-        }
+        Steps(sim, 340);
+        Assert.InRange(State(sim, "boiler", 0, 2, 0).Pressure, 300, 500);
+        Assert.Equal(0, State(sim, "shaft", 7, 2, 0).Speed);
+        long water = Water(net);
+        net.FindNode("main")!.Opening = 1000;
+        Steps(sim, 40);
+        Assert.InRange(net.FindNode("engine")!.Speed, 500, 900); // on its way
+        Steps(sim, 400);
+        var lamps = net.FindNode("lamps")!;
+        output.WriteLine($"{State(sim, "boiler", 0, 2, 0)} {State(sim, "shaft", 7, 2, 0)} lamps {lamps.LastCycles} {net.HeatBooks}");
+        Assert.InRange(lamps.LastCycles, 8, 16);
+        Assert.InRange(State(sim, "shaft", 7, 2, 0).Speed, 220, 330);
+        Assert.InRange(State(sim, "boiler", 0, 2, 0).Level, 550, 720);
+        Assert.Equal(water, Water(net)); // a closed circuit: not a unit less
+        Assert.True(net.Ledger("ash").Emitted > 10 && net.Ledger("smoke").Emitted > 400);
         var b = net.HeatBooks;
-        output.WriteLine(b.ToString());
         Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+
+        // Without coal it runs down by itself.
+        sim.World.SetFill(new(0, 1, 0), 0, 0);
+        Steps(sim, 700);
+        Assert.Equal((0, 0), (net.FindNode("fire")!.Speed, lamps.LastCycles));
+    }
+
+    /// <summary>All of it, in units of steam: in pipes and in the buffers of machines.</summary>
+    internal static long Water(NetworkSim net) => net.Held("water") * 8 + net.Held("steam");
+
+    [Fact]
+    public void MoreLampsPullTheSpeedDown()
+    {
+        (int Speed, int Pressure) With(int lamps)
+        {
+            var sim = Build();
+            sim.Networks.FindNode("lamps")!.Throttle = lamps;
+            Steps(sim, 300);
+            sim.Networks.FindNode("main")!.Opening = 1000;
+            Steps(sim, 260);
+            return (State(sim, "shaft", 7, 2, 0).Speed, State(sim, "boiler", 0, 2, 0).Pressure);
+        }
+        var few = With(1);
+        var many = With(16);
+        output.WriteLine($"{few} {many}");
+        Assert.True(few.Speed > many.Speed + 15 && few.Pressure >= many.Pressure);
+    }
+
+    [Fact]
+    public void GaugesSpeakToTheScenario()
+    {
+        var sim = Build();
+        var raised = new List<(string, long, string?)>();
+        sim.Scenario.EventRaised += e => raised.Add((e.Name, e.Value, e.Text));
+        var condition = sim.Scenario.Condition("reading('boiler') >= 600 and reading('nothing') == 0");
+        Assert.False(condition.Holds(sim.Scenario));
+        Steps(sim, 450);
+        var up = Assert.Single(raised, e => e.Item1 == "steam_up");
+        Assert.True(up.Item2 is >= 600 and < 640 && up.Item3 == "boiler");
+        Assert.True(condition.Holds(sim.Scenario));
+        Assert.Equal(sim.Networks.FindGauge("boiler")!.Value, sim.GaugeReading("boiler"));
+    }
+
+    [Fact]
+    public void PeopleTurnHandwheelsThrowLeversAndMendPipes()
+    {
+        var sim = Build();
+        PlantHands.AddTo(sim);
+        var net = sim.Networks;
+        var store = sim.World.Entities;
+        var agent = sim.Spawn("stoker", new Int3(3, 1, 3));
+        var wheel = store.Spawn("handwheel", new(3, 1, 4), 0)!;
+        wheel.Set("sets", "main");
+        var lever = store.Spawn("lever", new(2, 1, 3), 0)!;
+        lever.Set("sets", "nobody");
+        Assert.Equal(InteractResult.Done, sim.Interact(agent, wheel, PlantHands.OpenMore));
+        Assert.Equal(250, net.FindNode("main")!.Opening);
+        Assert.Equal(InteractResult.Done, sim.Interact(agent, wheel, PlantHands.OpenLess));
+        Assert.NotEqual(InteractResult.Done, sim.Interact(agent, wheel, PlantHands.OpenLess, null, out var why));
+        Assert.Equal(Reason.AlreadyDone, why);
+        Assert.NotEqual(InteractResult.Done, sim.Interact(agent, lever, VerbNames.Toggle, null, out why));
+        Assert.Equal(PlantHands.NoMachine, why);
+        lever.Set("sets", "main");
+        Assert.Equal(InteractResult.Done, sim.Interact(agent, lever, VerbNames.Toggle));
+        Assert.Equal((1000, true), (net.FindNode("main")!.Opening, lever.IsOn));
+
+        ushort pipe = net.Catalog.KindId("water_pipe");
+        var cell = new Int3(3, 1, 2);
+        Assert.True(net.AddSegment(cell, pipe));
+        net.Damage(cell, pipe, 600);
+        Assert.True(sim.OrderWork(agent, PlantHands.MendPipe, cell).Accepted);
+        Steps(sim, 90);
+        Assert.Equal(0, net.WearOf(cell, pipe));
+        Assert.False(sim.OrderWork(agent, PlantHands.MendPipe, cell).Accepted);
+        net.Damage(cell, pipe, 1000);
+        Assert.True(net.NetworkAt(cell, pipe) < 0);
+        Assert.True(sim.OrderWork(agent, PlantHands.MendPipe, cell, null, "water_pipe").Accepted);
+        Steps(sim, 40);
+        Assert.True(net.NetworkAt(cell, pipe) >= 0);
+    }
+
+    [Fact]
+    public void APrefabWithPipesAndMachinesCanBeTurned()
+    {
+        var sim = Build("""
+            level 1
+            size 12 4 12
+            legend
+            end
+            prefab pump_house
+            size 5 2 1
+            object pipe 0,0,0 kind=water_pipe facing=e run=f1
+            object machine 2,0,0 type=hand_pump facing=n
+            object pipe 3,0,0 kind=water_pipe facing=e run=f1,u1
+            end prefab
+            stamp pump_house 1,1,1
+            stamp pump_house 8,1,2 rot=90
+            """);
+        var net = sim.Networks;
+        Assert.Equal(10, net.SegmentCount);
+        Assert.Equal(4, net.NetworkCount);
+        net.Step();
+        Assert.All(net.Nodes, n => Assert.True(n.Connected(0) && n.Connected(1)));
+        Assert.NotEqual(net.Nodes[0].Def.Name, net.Nodes[1].Def.Name);
+    }
+
+    [Fact]
+    public void InTurnModeThePlantStandsStillWhileThePlayerThinks()
+    {
+        var sim = Build();
+        var agent = sim.Spawn("stoker", new Int3(3, 1, 3));
+        Steps(sim, 60);
+        sim.EnterTurnMode();
+        while (sim.ActionInProgress) sim.Step();
+        var (tick, books) = (sim.Networks.Tick, sim.Networks.HeatBooks);
+        for (int i = 0; i < 300; i++) sim.Step();
+        Assert.Equal((tick, books), (sim.Networks.Tick, sim.Networks.HeatBooks));
+        Assert.True(sim.OrderMove(sim.ActiveAgent!, new(6, 1, 3)));
+        while (sim.ActionInProgress) sim.Step();
+        Assert.True(sim.Networks.Tick > tick && sim.Networks.HeatBooks != books);
+    }
+
+    [Theory]
+    [InlineData("object pipe 0,1,3 kind=shaft run=f2", "facing=")]
+    [InlineData("object pipe 0,1,3 kind=shaft facing=n run=x2", "as in f4")]
+    [InlineData("object pipe 0,1,3", "needs kind=")]
+    [InlineData("object pipe 0,1,3 kind=straw", "no kind 'straw'")]
+    [InlineData("object pipe 0,1,3 kind=shaft to=2;1;4", "not straight")]
+    [InlineData("object pipe 0,1,3 kind=shaft to=2,1,3", "no cell")]
+    [InlineData("object pipe 0,1,3 kind=shaft to=0;0;3", "can be laid")]
+    [InlineData("object pipe 0,1,3 kind=tank put=water units=300", "no room")]
+    [InlineData("object pipe 0,1,3 kind=tank colour=red", "no colour=")]
+    [InlineData("object machine 0,1,3 type=dynamo", "no machine 'dynamo'")]
+    [InlineData("object machine 0,1,3 type=tap name=main", "already a machine")]
+    [InlineData("object machine 0,1,3 type=tap open=wide", "whole number")]
+    [InlineData("object gauge 0,1,3 kind=tank name=boiler", "already a gauge")]
+    [InlineData("object gauge 0,1,3 kind=tank name=x shows=colour", "should be one of pressure")]
+    [InlineData("object gauge 0,1,3 kind=tank name=x marks=high", "should read reading:event")]
+    [InlineData("object control 0,1,3 gauge=x sets=main target=1", "no gauge 'x'")]
+    [InlineData("object control 0,1,3 gauge=boiler sets=main", "needs target=")]
+    public void WhatALevelSaysWrongIsNamed(string line, string error)
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Build(Text + "\n" + line));
+        Assert.Contains(error, e.Message);
+        Assert.Contains("line", e.Message);
     }
 }

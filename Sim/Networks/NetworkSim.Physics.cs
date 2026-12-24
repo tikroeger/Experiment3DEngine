@@ -301,6 +301,7 @@ public sealed partial class NetworkSim
         long volume = Volume(net);
         if (part == FluidPart.Gas)
         {
+            if (phase.Liquid >= volume - volume / 32) return 0; // full of water: somebody has to let it out first
             if (upTo == 0) return long.MaxValue / 1024;
             int now = PressureAt(net, part, y);
             return now >= upTo ? 0 : (upTo - now) * 1024L / Math.Max(1, Slope(net, part));

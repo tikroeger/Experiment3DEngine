@@ -5,7 +5,8 @@ namespace Sim;
 // games without have the same saves as ever.
 //
 //   long × 5: the books of heat (fired, brought, worked, to rooms, vented)
-//   networks:  int slot, long heat, byte flags (1: holds a substance, so its content in the other block is a mass; 2 creaks, 4 frozen)
+//   networks:  int slot, long heat, byte flags (1 creaks, 2 frozen), byte mass (if it holds a substance, its content in the
+//              other block is a mass, and this that of one unit of its own medium: 1 for a gas; otherwise 0)
 //   wear:      int segment, ushort wear
 //   nodes:     int id, int opening, int pace, long due, bool blowing, text name (empty: none), heat of every port's buffer
 //   gauges:    name, byte quantity, cell, kind, int value; marks: int at, two texts (empty: none), bool above
@@ -21,12 +22,12 @@ public sealed partial class NetworkSim
     internal const int MoreStateVersion = 1;
     /// <summary>In a stream of its own: the layout number if the second part follows the first.</summary>
     private const int StreamWithMore = 4;
-    private const byte HoldsSubstance = 1, CreaksFlag = 2, FrozenFlag = 4;
+    private const byte CreaksFlag = 1, FrozenFlag = 2;
 
     private sealed class SavedMore
     {
         public long Fired, Brought, Worked, Room, Vented;
-        public (int Net, long Heat, byte Flags)[] Nets = Array.Empty<(int, long, byte)>();
+        public (int Net, long Heat, byte Flags, byte Mass)[] Nets = Array.Empty<(int, long, byte, byte)>();
         public (int Seg, int Wear)[] Wear = Array.Empty<(int, int)>();
         public (int Id, int Opening, int Pace, long Due, bool Blowing, string Name, long[] Heats)[] Nodes = Array.Empty<(int, int, int, long, bool, string, long[])>();
         public (string Name, NetworkQuantity Quantity, Int3 Cell, string Kind, int Value, (NetworkMark Mark, bool Above)[] Marks)[] Gauges = Array.Empty<(string, NetworkQuantity, Int3, string, int, (NetworkMark, bool)[])>();
@@ -74,13 +75,13 @@ public sealed partial class NetworkSim
     {
         const long most = 1L << 60;
         var s = new SavedMore { Fired = Signed(), Brought = Signed(), Worked = Signed(), Room = Signed(), Vented = Signed() };
-        s.Nets = new (int, long, byte)[Count(r, 13)];
+        s.Nets = new (int, long, byte, byte)[Count(r, 14)];
         for (int i = 0; i < s.Nets.Length; i++)
         {
-            s.Nets[i] = (r.ReadInt32(), Signed(), r.ReadByte());
-            var (net, heat, flags) = s.Nets[i];
+            s.Nets[i] = (r.ReadInt32(), Signed(), r.ReadByte(), r.ReadByte());
+            var (net, heat, flags, mass) = s.Nets[i];
             if (net < 0 || i > 0 && net <= s.Nets[i - 1].Net) Bad("heat of networks out of order");
-            if (flags is 0 or > 7 || heat != 0 && (flags & HoldsSubstance) == 0) Bad("a network with impossible flags");
+            if (flags > 3 || flags + mass == 0 || heat != 0 && mass == 0) Bad("a network with impossible flags");
         }
         s.Wear = new (int, int)[Count(r, 6)];
         for (int i = 0; i < s.Wear.Length; i++)
@@ -156,7 +157,7 @@ public sealed partial class NetworkSim
             Bad("heat without networks");
             return;
         }
-        foreach (var (net, _, _) in more.Nets)
+        foreach (var (net, _, _, _) in more.Nets)
             if (net >= s.Nets.Length || s.Nets[net] < 0) Bad("heat of a network that is not there");
         foreach (var (seg, _) in more.Wear)
             if (seg >= s.Segs.Length || !s.Segs[seg].Present) Bad("wear of a segment that is not there");
@@ -172,7 +173,8 @@ public sealed partial class NetworkSim
         var s = new SavedMore { Fired = _fired, Brought = _brought, Worked = _worked, Room = _room, Vented = _vented, NextControl = _nextControlId };
         if (Catalog.AnyPhysical)
             s.Nets = _nets.Where(n => n != null && (n.Fluid != null || n.Creaks || n.Frozen))
-                .Select(n => (n!.Id, n.Heat, (byte)((n.Fluid != null ? HoldsSubstance : 0) | (n.Creaks ? CreaksFlag : 0) | (n.Frozen ? FrozenFlag : 0)))).ToArray();
+                .Select(n => (n!.Id, n.Heat, (byte)((n.Creaks ? CreaksFlag : 0) | (n.Frozen ? FrozenFlag : 0)),
+                    (byte)(n.Fluid == null ? 0 : ForLiquid(n) ? n.Fluid.PerLiquid : 1))).ToArray();
         s.Wear = _segs.Where(g => g is { Wear: > 0 }).Select(g => (g!.Id, g.Wear)).ToArray();
         s.Nodes = _nodes.Where(n => n.Opening != NetworkNode.Wide || n.Pace != 0 || n.Due != 0 || n.Blowing || !string.IsNullOrEmpty(n.Name) || n.Heats != null && Array.Exists(n.Heats, static h => h != 0))
             .Select(n => (n.Id, n.Opening, n.Pace, n.Due, n.Blowing, n.Name ?? "", n.Heats ?? Array.Empty<long>())).ToArray();
@@ -186,7 +188,7 @@ public sealed partial class NetworkSim
     {
         w.Write(s.Fired); w.Write(s.Brought); w.Write(s.Worked); w.Write(s.Room); w.Write(s.Vented);
         w.Write(s.Nets.Length);
-        foreach (var (net, heat, flags) in s.Nets) { w.Write(net); w.Write(heat); w.Write(flags); }
+        foreach (var (net, heat, flags, mass) in s.Nets) { w.Write(net); w.Write(heat); w.Write(flags); w.Write(mass); }
         w.Write(s.Wear.Length);
         foreach (var (seg, wear) in s.Wear) { w.Write(seg); w.Write((ushort)wear); }
         w.Write(s.Nodes.Length);
@@ -220,12 +222,11 @@ public sealed partial class NetworkSim
     private void ResolveContent(Net net, long saved, SavedMore? more)
     {
         int at = more == null ? -1 : Array.BinarySearch(more.Nets.Select(n => n.Net).ToArray(), net.Id);
-        var (_, heat, flags) = at >= 0 ? more!.Nets[at] : default;
+        var (_, heat, flags, mass) = at >= 0 ? more!.Nets[at] : default;
         net.Creaks = (flags & CreaksFlag) != 0;
         net.Frozen = (flags & FrozenFlag) != 0;
-        bool wasMass = (flags & HoldsSubstance) != 0;
         net.Content = saved;
-        if (net.Fluid != null && wasMass) net.Heat = heat;
+        if (net.Fluid != null && mass > 0) net.Heat = heat;
         else if (net.Fluid != null)
         {
             // From before the kind had a substance: liquid at the temperature outside, or gas that has just boiled off.
@@ -238,9 +239,9 @@ public sealed partial class NetworkSim
             else net.Heat = saved * net.Fluid.InGas(boiling);
             _brought += net.Heat;
         }
-        else if (wasMass)
+        else if (mass > 0)
         {
-            if (Catalog.PartOf(Catalog.MediumOfKind(net.Kind)) is { Part: FluidPart.Liquid } part) net.Content /= part.Of!.PerLiquid;
+            net.Content /= mass;
             _vented += heat;
         }
     }

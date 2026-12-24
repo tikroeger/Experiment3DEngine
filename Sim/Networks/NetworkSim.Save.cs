@@ -541,7 +541,7 @@ public sealed partial class NetworkSim
                 string medium = s.KindMedia[netKind[n]];
                 if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n]);
                 if (more != null)
-                    foreach (var (id, heat, _) in more.Nets)
+                    foreach (var (id, heat, _, _) in more.Nets)
                         if (id == n) _vented += heat;
             }
             _nets.Add(net);

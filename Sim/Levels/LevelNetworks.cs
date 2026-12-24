@@ -7,8 +7,8 @@ namespace Sim.Levels;
 /// machines are those of the catalog of <see cref="Simulation.Networks"/>, which is to be filled first.
 /// <list type="bullet">
 /// <item><c>object pipe 3,1,4 kind=steam_pipe to=9;1;4,9;1;8</c>: segments from the cell to
-/// each cell of the list in turn, every stretch along one axis. (Semicolons inside a cell, commas between them.) Without <c>to</c> one segment. A
-/// segment of the kind that is there already stays. <c>put=water units=400 celsius=60</c> fills something in.</item>
+/// each cell of the list in turn, every stretch along one axis. (Semicolons inside a cell, commas between them.) Without <c>to</c> one segment. In a
+/// prefab, which may be put anywhere and turned, <c>facing=n run=f4,r2,u1</c> says the same as steps: forward, back, left, right, up, down. A segment of the kind that is there already stays. <c>put=water units=400 celsius=60</c> fills something in.</item>
 /// <item><c>object machine 5,1,4 type=engine name=e1 facing=e open=250 throttle=2 priority=1 off=true</c></item>
 /// <item><c>object gauge 3,1,4 name=p1 kind=steam_pipe shows=pressure marks=800:high:normal,1000:danger</c>:
 /// each mark a reading, the event at reaching it, and the one at falling below again. <c>shows</c> is a <see cref="NetworkQuantity"/>.</item>
@@ -29,7 +29,7 @@ public static class LevelNetworks
 
     private static void BuildPipe(NetworkSim net, LevelObject o)
     {
-        Only(o, "kind", "to", "put", "units", "celsius");
+        Only(o, "kind", "to", "run", "put", "units", "celsius");
         ushort kind = Kind(net, o);
         // Everything is checked before the first segment is laid.
         var cells = new List<Int3> { o.Cell };
@@ -42,6 +42,18 @@ public static class LevelNetworks
             int length = Math.Abs(way.X) + Math.Abs(way.Y) + Math.Abs(way.Z);
             if (length > 10_000) throw Wrong(o, $"to={part} is too far away");
             var step = new Int3(Math.Sign(way.X), Math.Sign(way.Y), Math.Sign(way.Z));
+            for (int i = 0; i < length; i++) cells.Add(cells[^1] + step);
+        }
+        foreach (string part in o.Data.List("run"))
+        {
+            if (o.Facing is not { } facing || facing % 90 != 0) throw Wrong(o, "run= goes by facing=, by quarter turns");
+            var step = (part.Length > 0 ? part[0] : ' ') switch
+            {
+                'f' => new Int3(0, 0, -1), 'b' => new Int3(0, 0, 1), 'l' => new Int3(-1, 0, 0), 'r' => new Int3(1, 0, 0), 'u' => new Int3(0, 1, 0), 'd' => new Int3(0, -1, 0),
+                _ => default,
+            };
+            if (step == default || !Whole(part[1..], out int length) || length is < 1 or > 10_000) throw Wrong(o, $"'{part}' in run= should be f, b, l, r, u or d and a number, as in f4");
+            step = NetworkNodeDef.Turn(step, facing / 90);
             for (int i = 0; i < length; i++) cells.Add(cells[^1] + step);
         }
         string? put = o.Data.Text("put");

@@ -18,7 +18,8 @@ namespace Sim.Scenarios;
 /// enabled(trigger)</c>; <c>state(objective) progress(objective)</c> and
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
-/// <c>entity_value(entity, key)</c> read a state value of an entity; and any test a game registered, as <c>name()</c>
+/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>reading('gauge')</c> is what a
+/// gauge of the networks shows (<see cref="NetworkSim.AddGauge"/>), 0 if there is none; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
 /// </summary>
