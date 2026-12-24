@@ -42,7 +42,7 @@ public readonly record struct ScenarioEvent(ScenarioEventKind Kind, string Name,
 
 public enum ScenarioOutcome : byte { None, Won, Lost }
 
-internal enum NameKind { Flag, Counter, Text, Region, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator }
+internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator }
 
 /// <summary>Answers whether a name of some kind exists: the live scenario, or a scenario plus a file being checked.</summary>
 internal interface INames
@@ -60,8 +60,8 @@ internal sealed class NameScope(INames parent) : INames
 /// <summary>
 /// Scenario logic: the layer between what the simulation reports and what a game's rules
 /// make of it. It holds named state (<see cref="State"/>), one clock with a calendar and
-/// timers (<see cref="Clock"/>, <see cref="Timers"/>), regions that notice agents
-/// (<see cref="Regions"/>), probes that watch the cells of a region (<see cref="Probes"/>),
+/// timers (<see cref="Clock"/>, <see cref="Timers"/>), a watch on the world's zones that notices agents
+/// (<see cref="Zones"/>), probes that watch the cells of a region (<see cref="Probes"/>),
 /// event–condition–action rules (<see cref="Triggers"/>) and objectives in stages
 /// (<see cref="Objectives"/>). All of it can be written as data (<see cref="LoadJson"/>).
 ///
@@ -85,7 +85,7 @@ public sealed partial class Scenario : INames
         State = new StateStore(this);
         Clock = new ScenarioClock(this);
         Timers = new TimerSet(this);
-        Regions = new RegionSet(this);
+        Zones = new ZoneWatch(this);
         Probes = new ProbeSet(this);
         Triggers = new TriggerSet(this);
         Objectives = new ObjectiveSet(this);
@@ -95,13 +95,25 @@ public sealed partial class Scenario : INames
         sim.RoundStarted += OnRoundStarted;
         sim.ModeChanged += m => Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
         AttachSave();
+        sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.TimeAdvances));
+        sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
     }
+
+    /// <summary>
+    /// The scenario runs as a system of the simulation step (<see cref="Simulation.AddSystem"/>):
+    /// in <see cref="StepPhase.AfterAgents"/> at this order, so it sees where agents and NPCs
+    /// stand at the end of the tick, and once more after the world's own step under the
+    /// name "scenario.world", only to let probes see what the world step changed.
+    /// </summary>
+    public const string SystemName = "scenario";
+    public const int SystemOrder = 100;
 
     public Simulation Sim { get; }
     public StateStore State { get; }
     public ScenarioClock Clock { get; }
     public TimerSet Timers { get; }
-    public RegionSet Regions { get; }
+    /// <summary>Notices agents entering and leaving the world's zones (<see cref="World.Zones"/>).</summary>
+    public ZoneWatch Zones { get; }
     public ProbeSet Probes { get; }
     public TriggerSet Triggers { get; }
     public ObjectiveSet Objectives { get; }
@@ -182,7 +194,7 @@ public sealed partial class Scenario : INames
         NameKind.Flag => State.HasFlag(name),
         NameKind.Counter => State.HasCounter(name),
         NameKind.Text => State.HasText(name),
-        NameKind.Region => Regions.Find(name) != null,
+        NameKind.Zone => Sim.World.Zones.TryGet(name, out _),
         NameKind.Probe => Probes.Find(name) != null,
         NameKind.Timer => Timers.Find(name) != null,
         NameKind.Trigger => Triggers.Find(name) != null,
@@ -255,9 +267,17 @@ public sealed partial class Scenario : INames
         try
         {
             if (timePasses && !Clock.Paused) Clock.TickOnce();
-            Regions.Track();
+            Zones.Track();
             Probes.Update();
         }
+        finally { End(own); }
+    }
+
+    private void AfterWorld()
+    {
+        if (Probes.All.Count == 0) return;
+        bool own = Begin();
+        try { Probes.Update(); }
         finally { End(own); }
     }
 

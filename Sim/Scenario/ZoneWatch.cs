@@ -1,0 +1,346 @@
+namespace Sim.Scenarios;
+
+/// <summary>
+/// Notices agents entering and leaving the zones of the world (<see cref="World.Zones"/>).
+/// Each step it looks only at agents whose cell changed, by agent id; for one agent the
+/// zones it left come first, then those it entered, each by zone name. An agent seen for
+/// the first time enters the zones it stands in. A zone that is added, replaced or
+/// removed is compared with what was there before, so an agent standing where a zone
+/// appears enters it and one standing where a zone goes leaves it.
+/// </summary>
+public sealed class ZoneWatch
+{
+    private readonly Scenario _s;
+    private readonly World _world;
+    private Int3[] _last = [];
+    private bool[] _known = [];
+    private IReadOnlyList<Zone> _seen = [];
+    private HashSet<string>? _seenInSave;
+
+    internal ZoneWatch(Scenario s)
+    {
+        _s = s;
+        _world = s.Sim.World;
+    }
+
+    public event Action<Zone, Agent>? Entered;
+    public event Action<Zone, Agent>? Left;
+
+    /// <summary>Whether the agent's cell is in the named zone right now.</summary>
+    public bool IsInside(Agent agent, string zone) => _world.Zones.Contains(zone, agent.Cell);
+
+    /// <summary>How many agents stand in the named zone.</summary>
+    public int Count(string zone) => Count(zone, [], 0);
+
+    /// <summary>How many agents carrying all of the tags stand in the named zone.</summary>
+    public int Count(string zone, params string[] tags) => Count(zone, tags, 0);
+
+    internal int Count(string zone, string[] tags, int from)
+    {
+        if (!_world.Zones.TryGet(zone, out var z)) return 0;
+        int n = 0;
+        var agents = _s.Sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+            if (z.Contains(agents[i].Cell) && _s.State.HasAll(agents[i], tags, from)) n++;
+        return n;
+    }
+
+    /// <summary>Whether the agent stands in any zone that has the tag.</summary>
+    public bool IsInsideTagged(Agent agent, string zoneTag)
+    {
+        var zones = _world.Zones.All;
+        for (int i = 0; i < zones.Count; i++)
+            if (zones[i].HasTag(zoneTag) && zones[i].Contains(agent.Cell)) return true;
+        return false;
+    }
+
+    private void Enter(Zone zone, Agent agent)
+    {
+        Entered?.Invoke(zone, agent);
+        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionEnter, zone.Name, agent.Id));
+    }
+
+    private void Leave(Zone zone, Agent agent)
+    {
+        Left?.Invoke(zone, agent);
+        _s.Post(new ScenarioEvent(ScenarioEventKind.RegionLeave, zone.Name, agent.Id));
+    }
+
+    internal void Track()
+    {
+        var zones = _world.Zones.All;
+        var agents = _s.Sim.Agents;
+        if (_seenInSave != null)
+        {
+            // After a load: the zones the save knew count as seen, whatever objects they are now.
+            var seen = new List<Zone>();
+            foreach (var z in zones)
+                if (_seenInSave.Remove(z.Name)) seen.Add(z);
+            foreach (var gone in _seenInSave.Order(StringComparer.Ordinal))
+                _s.NoteMismatch($"zone '{gone}' was watched in the save and does not exist now");
+            _seenInSave = null;
+            _seen = seen.Count == zones.Count ? zones : seen;
+        }
+        if (!ReferenceEquals(zones, _seen))
+        {
+            ZonesChanged(_seen, zones, agents);
+            _seen = zones;
+        }
+
+        if (agents.Count > _last.Length)
+        {
+            Array.Resize(ref _last, Math.Max(agents.Count, _last.Length * 2));
+            Array.Resize(ref _known, _last.Length);
+        }
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var agent = agents[i];
+            var cell = agent.Cell;
+            if (!_known[i])
+            {
+                _known[i] = true;
+                _last[i] = cell;
+                for (int z = 0; z < zones.Count; z++)
+                    if (zones[z].Contains(cell)) Enter(zones[z], agent);
+                continue;
+            }
+            var old = _last[i];
+            if (cell == old) continue;
+            _last[i] = cell;
+            for (int z = 0; z < zones.Count; z++)
+                if (zones[z].Contains(old) && !zones[z].Contains(cell)) Leave(zones[z], agent);
+            for (int z = 0; z < zones.Count; z++)
+                if (!zones[z].Contains(old) && zones[z].Contains(cell)) Enter(zones[z], agent);
+        }
+    }
+
+    /// <summary>Both lists are by name. Agents already known, where they were last seen, leave and enter what changed under them.</summary>
+    private void ZonesChanged(IReadOnlyList<Zone> before, IReadOnlyList<Zone> now, IReadOnlyList<Agent> agents)
+    {
+        int known = Math.Min(agents.Count, _known.Length);
+        int i = 0, j = 0;
+        while (i < before.Count || j < now.Count)
+        {
+            int order = i >= before.Count ? 1 : j >= now.Count ? -1 : StringComparer.Ordinal.Compare(before[i].Name, now[j].Name);
+            Zone? old = order <= 0 ? before[i++] : null;
+            Zone? cur = order >= 0 ? now[j++] : null;
+            if (ReferenceEquals(old, cur)) continue;
+            for (int a = 0; a < known; a++)
+            {
+                if (!_known[a]) continue;
+                bool was = old != null && old.Contains(_last[a]), isIn = cur != null && cur.Contains(_last[a]);
+                if (was && !isIn) Leave(old!, agents[a]);
+                else if (!was && isIn) Enter(cur!, agents[a]);
+            }
+        }
+    }
+
+    internal void Write(BinaryWriter w)
+    {
+        int count = _known.Length;
+        while (count > 0 && !_known[count - 1]) count--;
+        w.Write(count);
+        for (int i = 0; i < count; i++)
+        {
+            w.Write(_known[i]);
+            w.Write(_last[i].X); w.Write(_last[i].Y); w.Write(_last[i].Z);
+        }
+        // Until the next look the zones of the save itself count as the ones seen.
+        var names = _seenInSave != null ? _seenInSave.Order(StringComparer.Ordinal).ToList() : _seen.Select(z => z.Name).ToList();
+        w.Write(names.Count);
+        foreach (var name in names) w.Write(name);
+    }
+
+    internal void Restore(bool[] known, Int3[] last, HashSet<string> seen)
+    {
+        _known = known;
+        _last = last;
+        _seenInSave = seen;
+        _seen = [];
+    }
+}
+
+/// <summary>Says whether one cell is as it should be. Registered by name with <see cref="ProbeSet.RegisterEvaluator"/>.</summary>
+public delegate bool CellTest(World world, Int3 cell, Probe probe);
+
+/// <summary>
+/// A standing question about the cells of a zone: how many of them are not yet as they
+/// should be ("no more than 40 snow on any cell of the path", "the pit is flooded")?
+/// The answer is kept up to date from the world's change notices, cell by cell, so
+/// asking is free and a step in which nothing in the zone changed costs nothing.
+/// </summary>
+public sealed class Probe
+{
+    internal readonly Dictionary<Int3, bool> Ok = new();
+    internal readonly List<Int3> Dirty = new();
+    internal bool Rebuild = true;
+    internal Box3 Bounds;
+    internal int LeftNow;
+    internal long Reported = -1;
+    internal ProbeSet? Owner;
+
+    public Probe(string name, string zone, string test)
+    {
+        Name = name;
+        Zone = zone;
+        Test = test;
+    }
+
+    public string Name { get; }
+    /// <summary>Name of the zone whose cells are looked at.</summary>
+    public string Zone { get; }
+    /// <summary>Name of the registered test a cell has to pass.</summary>
+    public string Test { get; }
+    /// <summary>For the fill tests: only this fill material counts; null for any.</summary>
+    public string? Material { get; init; }
+    /// <summary>The amount the test compares with, for the fill tests in 1/255 of a cell.</summary>
+    public long Limit { get; init; }
+    /// <summary>The material's id in the world's table, or null if none was named or it is unknown.</summary>
+    public ushort? MaterialId { get; internal set; }
+
+    /// <summary>Cells of the zone.</summary>
+    public int Total { get { Owner?.Flush(this); return Ok.Count; } }
+    /// <summary>Cells that do not pass the test.</summary>
+    public int Left { get { Owner?.Flush(this); return LeftNow; } }
+    /// <summary>Cells that pass.</summary>
+    public int Done => Total - Left;
+    /// <summary>Every cell passes (and there is at least one).</summary>
+    public bool Met => Total > 0 && Left == 0;
+}
+
+/// <summary>The probes of a scenario and the cell tests they can use.</summary>
+public sealed class ProbeSet
+{
+    private readonly Scenario _s;
+    private readonly World _world;
+    private readonly List<Probe> _probes = new();
+    private readonly Dictionary<string, Probe> _byName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CellTest> _tests = new(StringComparer.Ordinal);
+    private bool _listening;
+
+    internal ProbeSet(Scenario s)
+    {
+        _s = s;
+        _world = s.Sim.World;
+        // Fill amount of the probe's material (any fill if none is named), in 1/255 of a cell.
+        _tests["fill_below"] = (w, c, p) => Fill(w, c, p) < p.Limit;
+        _tests["fill_at_least"] = (w, c, p) => Fill(w, c, p) >= p.Limit;
+        _tests["empty"] = (w, c, _) => w.IsEmpty(c);
+        _tests["solid"] = (w, c, _) => w.IsFullSolid(c);
+    }
+
+    private static int Fill(World w, Int3 c, Probe p)
+    {
+        var (mat, amt) = w.GetFill(c);
+        return p.Material == null || mat == p.MaterialId ? amt : 0;
+    }
+
+    /// <summary>All probes, by name.</summary>
+    public IReadOnlyList<Probe> All => _probes;
+    public Probe this[string name] => _byName.TryGetValue(name, out var p) ? p : throw new KeyNotFoundException($"No probe '{name}'");
+    public Probe? Find(string name) => _byName.GetValueOrDefault(name);
+    public bool HasEvaluator(string name) => _tests.ContainsKey(name);
+    public IEnumerable<string> Evaluators => _tests.Keys.Order(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Adds a test under a name. Built in: "fill_below" and "fill_at_least" (amount of fill,
+    /// of one material if the probe names one, against its limit), "empty", "solid".
+    /// A test must depend only on the cell it is asked about, or changes elsewhere go unnoticed.
+    /// </summary>
+    public void RegisterEvaluator(string name, CellTest test) => _tests[name] = test;
+
+    public Probe Add(Probe probe)
+    {
+        if (string.IsNullOrEmpty(probe.Name)) throw new ArgumentException("A probe needs a name");
+        if (_byName.ContainsKey(probe.Name)) throw new ArgumentException($"There is already a probe '{probe.Name}'");
+        if (!_tests.ContainsKey(probe.Test)) throw new ArgumentException($"Probe '{probe.Name}': no cell test '{probe.Test}' is registered");
+        probe.Owner = this;
+        int at = _probes.Count;
+        while (at > 0 && StringComparer.Ordinal.Compare(_probes[at - 1].Name, probe.Name) > 0) at--;
+        _probes.Insert(at, probe);
+        _byName[probe.Name] = probe;
+        if (!_listening)
+        {
+            _listening = true;
+            _world.Changed += OnCellChanged;
+            _world.Reloaded += RebuildAll;
+            _world.Zones.Changed += OnZoneChanged;
+        }
+        _s.ClaimPending(probe);
+        return probe;
+    }
+
+    private void OnCellChanged(Int3 cell)
+    {
+        for (int i = 0; i < _probes.Count; i++)
+        {
+            var p = _probes[i];
+            if (!p.Rebuild && p.Bounds.Contains(cell) && p.Ok.ContainsKey(cell)) p.Dirty.Add(cell);
+        }
+    }
+
+    private void OnZoneChanged(string zone)
+    {
+        foreach (var p in _probes)
+            if (p.Zone == zone) p.Rebuild = true;
+    }
+
+    internal void RebuildAll()
+    {
+        foreach (var p in _probes) p.Rebuild = true;
+    }
+
+    /// <summary>Brings a probe's count up to date with the world.</summary>
+    internal void Flush(Probe p)
+    {
+        if (p.Rebuild)
+        {
+            p.Rebuild = false;
+            p.Ok.Clear();
+            p.Dirty.Clear();
+            p.LeftNow = 0;
+            p.Bounds = default;
+            p.MaterialId = p.Material != null && _world.Materials.TryId(p.Material, out ushort id) ? id : null;
+            if (!_world.Zones.TryGet(p.Zone, out var zone) || !_tests.TryGetValue(p.Test, out var test)) return;
+            p.Bounds = zone.Bounds;
+            foreach (var box in zone.Boxes)
+            for (int y = box.Min.Y; y <= box.Max.Y; y++)
+            for (int z = box.Min.Z; z <= box.Max.Z; z++)
+            for (int x = box.Min.X; x <= box.Max.X; x++)
+            {
+                var cell = new Int3(x, y, z);
+                if (p.Ok.ContainsKey(cell)) continue; // boxes may overlap
+                bool ok = test(_world, cell, p);
+                p.Ok[cell] = ok;
+                if (!ok) p.LeftNow++;
+            }
+            return;
+        }
+        if (p.Dirty.Count == 0) return;
+        var again = _tests[p.Test];
+        for (int i = 0; i < p.Dirty.Count; i++)
+        {
+            var cell = p.Dirty[i];
+            bool ok = again(_world, cell, p);
+            if (p.Ok[cell] == ok) continue;
+            p.Ok[cell] = ok;
+            p.LeftNow += ok ? -1 : 1;
+        }
+        p.Dirty.Clear();
+    }
+
+    /// <summary>Reports every probe whose count differs from the one last reported. The first count is reported with -1 as the old one.</summary>
+    internal void Update()
+    {
+        for (int i = 0; i < _probes.Count; i++)
+        {
+            var p = _probes[i];
+            if (!p.Rebuild && p.Dirty.Count == 0 && p.Reported == p.LeftNow) continue;
+            Flush(p);
+            if (p.Reported == p.LeftNow) continue;
+            long old = p.Reported;
+            p.Reported = p.LeftNow;
+            _s.Post(new ScenarioEvent(ScenarioEventKind.Probe, p.Name, Value: p.LeftNow, Old: old));
+        }
+    }
+}
