@@ -157,8 +157,11 @@ public static class LevelEntities
             finally { world.EndChange(); }
             return entity;
         }
-        catch when (world.LoadCount == loads) // if a handler loaded a file, nothing of this is left to undo
+        catch
         {
+            // If a handler loaded a file, nothing of this is left to undo. (No exception filter: it
+            // would be asked before the events are raised.)
+            if (world.LoadCount != loads) throw;
             // Whatever was made on the way goes, also what a listener that then failed had already been told of.
             for (int id = store.NextId - 1; id >= firstNew; id--)
                 if (store.Get(id) is { } left) store.Remove(left);

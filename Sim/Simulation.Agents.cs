@@ -94,7 +94,6 @@ public sealed partial class Simulation
         bool itsTurn = false;
         var moved = new List<Entity>();
         var removed = new List<Entity>();
-        List<List<(Agent Agent, WorkOrder Job, Reason Why)>> others = null!;
         World.InOneGo(() =>
         {
             int index = IndexFrom(agent.Id);
@@ -107,17 +106,12 @@ public sealed partial class Simulation
             if (carried == CarriedThings.PutDown) PutDownQuietly(agent, moved);
             else
                 foreach (var item in World.Entities.HeldBy(agent).ToArray()) World.Entities.RemoveQuietly(item, removed);
-            foreach (var item in removed) World.Entities.Now?.Invoke(World.Event.Removed, item, null); // the engine's books are part of it
-            others = removed.ConvertAll(TakeOrdersFor);
+            foreach (var item in removed) World.Entities.Now?.Invoke(World.Event.Removed, item, null); // the engine's books, and orders of others for it
         });
         if (World.LoadCount != loads) return true;
         TellFailed(agent, job, Reason.AgentAway);
         RaiseMoved(moved, loads);
-        for (int i = 0; i < removed.Count && World.LoadCount == loads; i++)
-        {
-            World.Entities.RaiseRemoved(removed[i]);
-            if (World.LoadCount == loads) TellFailed(others[i]);
-        }
+        for (int i = 0; i < removed.Count && World.LoadCount == loads; i++) World.Entities.RaiseRemoved(removed[i]);
         if (itsTurn && World.LoadCount == loads) TurnEnded?.Invoke(agent);
         if (World.LoadCount == loads) AgentLeft?.Invoke(agent);
         if (World.LoadCount == loads) PassOn();

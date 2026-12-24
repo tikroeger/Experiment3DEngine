@@ -175,6 +175,9 @@ public sealed partial class World
 
     private int _holding;
     private bool _raisingHeld;
+    private int _heldByHandlers; // entity events that handlers have caused since the first of the present ones was raised
+    /// <summary>More entity events than this, caused by handlers of one change, are taken for handlers that set each other off for ever.</summary>
+    internal const int MaxHeldByHandlers = 100_000;
     private readonly Queue<News> _held = new();
     private readonly HashSet<(Event What, Int3 Cell)> _heldCells = new();
 
@@ -210,6 +213,7 @@ public sealed partial class World
         if (_raisingHeld) return; // a handler made changes of its own: their events join the queue being worked off
         List<Exception>? errors = null;
         _raisingHeld = true;
+        _heldByHandlers = 0;
         try
         {
             while (_held.TryDequeue(out var next))
@@ -246,8 +250,17 @@ public sealed partial class World
         Entities.Now?.Invoke(what, e, key);
         Entities.Noted?.Invoke(what, e, key);
         var news = new News(what, default, e, key);
-        if (_holding == 0) return Raise(news);
-        if (Entities.Handlers(what) != null) _held.Enqueue(news);
+        // (What a handler does joins the queue, or things would be heard of in the wrong order.)
+        if (_holding == 0 && !_raisingHeld) return Raise(news);
+        if (Entities.Handlers(what) == null) return true;
+        if (_raisingHeld && ++_heldByHandlers > MaxHeldByHandlers)
+        {
+            _held.Clear();
+            _heldCells.Clear();
+            _heldByHandlers = 0;
+            throw new InvalidOperationException($"Handlers of entity events set each other off without end; the last was {e} ({(key ?? what.ToString())}). Events still waiting were dropped.");
+        }
+        _held.Enqueue(news);
         return true;
     }
 
