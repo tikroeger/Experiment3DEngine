@@ -221,6 +221,8 @@ public sealed class Mover
 
     internal readonly List<int> Requests = new();
     internal int Wait, Hold, Retry, CrushWait;
+    /// <summary>It would go on now, but for people who are walking in its way or onto it: they end their step, and nobody else begins one there (<see cref="MoverSim.KeepsOut"/>).</summary>
+    internal bool Insists;
     /// <summary>It has reached the stop <see cref="At"/> but something is where the body belongs.</summary>
     internal bool Docking;
 

@@ -486,8 +486,13 @@ public sealed partial class MoverSim
             for (int i = 0; i < info.Elapsed; i++)
             {
                 StepTrips(ref errors);
+                _anyInsists = false;
                 foreach (var m in _movers.Values) // nothing calls out, so they stay the same
+                {
+                    m.Insists = false;
                     if (!Resting(m)) StepMover(m);
+                    _anyInsists |= m.Insists;
+                }
                 TrackAgents();
             }
         }

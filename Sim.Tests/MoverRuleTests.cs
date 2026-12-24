@@ -481,4 +481,146 @@ public class MoverRuleTests
         }
         Assert.True(stepping > 0);
     }
+
+    /// <summary>People who walk to and fro over the place of a mover at (8, 1, 8) that is to go to z = 14; whoever arrives or is stopped goes back at once.</summary>
+    private static (Simulation Sim, Mover Mover, Action<Simulation> Orders) Crowd(string body, int people, int seed, bool carries = true)
+    {
+        var random = new Random(seed);
+        var sim = new Simulation(Floor()) { AllySpacing = false };
+        ushort wood = sim.World.Materials.Id("wood");
+        var shape = body switch
+        {
+            "wall" => new MoverBody(Array.Empty<MoverCell>(), new[] { new MoverFace(new(0, 0, 0), Axis.X, wood), new MoverFace(new(0, 1, 0), Axis.X, wood) }),
+            "block" => MoverBody.Block(new(1, 2, 2), wood),
+            _ => MoverBody.Platform(2, 2, wood),
+        };
+        var mover = sim.Movers.Add(new MoverSpec("m", shape, new MoverPoint[] { new(new(8, 1, 8), "a"), new(new(8, 1, 14), "b") })
+            { OnAgent = MoverRule.Push, MaxHoldTicks = 0, Carries = carries })!;
+        var ends = new List<(Int3 There, Int3 Here)>();
+        for (int i = 0; i < people; i++)
+        {
+            var (left, right) = (new Int3(random.Next(2, 7), 1, 8 + random.Next(3)), new Int3(random.Next(10, 15), 1, 8 + random.Next(3)));
+            ends.Add(random.Next(2) == 0 ? (left, right) : (right, left));
+            sim.Spawn($"a{i}", ends[i].Here).Speed = 2 + random.Next(30) / 10f;
+        }
+        var back = new bool[people];
+        return (sim, mover, s =>
+        {
+            for (int i = 0; i < people; i++)
+            {
+                if (s.Agents[i].Moving) continue;
+                s.OrderMove(s.Agents[i], back[i] ? ends[i].Here : ends[i].There);
+                back[i] = !back[i];
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("wall")]
+    [InlineData("block")]
+    [InlineData("platform")]
+    public void AMoverGetsAwayFromACrowdThatKeepsComing(string body)
+    {
+        for (int seed = 0; seed < 3; seed++)
+        {
+            var (sim, mover, orders) = Crowd(body, 16, seed);
+            void Go(int ticks, Func<bool>? until = null)
+            {
+                for (int i = 0; i < ticks && until?.Invoke() != true; i++)
+                {
+                    orders(sim);
+                    sim.Step();
+                }
+            }
+            Go(100);
+            sim.Movers.GoTo(mover, "b");
+            Go(200, () => !mover.InGrid);
+            Assert.False(mover.InGrid, $"{body} {seed}: still at its stop");
+            Go(600, () => mover.CurrentStop == "b");
+            Assert.True(mover.CurrentStop == "b", $"{body} {seed}: only at {mover.Position}");
+            // Nobody has been left waiting.
+            Go(5);
+            Assert.DoesNotContain(sim.Agents, a => a.Waiting);
+        }
+    }
+
+    [Theory]
+    [InlineData("wall")]
+    [InlineData("platform")]
+    public void WhoIsHeldBackByAMoverIsSoAfterLoading(string body)
+    {
+        int held = 0;
+        for (int seed = 0; seed < 2; seed++)
+        {
+            var (sim, mover, orders) = Crowd(body, 16, seed);
+            for (int i = 0; i < 100; i++) { orders(sim); sim.Step(); }
+            sim.Movers.GoTo(mover, "b");
+            for (int i = 0; i < 60; i++)
+            {
+                orders(sim);
+                sim.Step();
+                if (!mover.Insists || held++ % 4 != 0) continue;
+                var loaded = Load(Save(sim));
+                var same = Load(Save(sim));
+                Assert.True(loaded.Movers.Find("m")!.Insists);
+                for (int k = 0; k < 12; k++)
+                {
+                    loaded.Step();
+                    same.Step();
+                    if (k == 3) same = Load(Save(same));
+                }
+                Assert.Equal(Save(loaded), Save(same));
+                Assert.Equal(Save(sim), Save(Load(Save(sim))));
+            }
+        }
+        Assert.InRange(held, 10, 200);
+    }
+
+    [Fact]
+    public void WhoIsHeldBackGoesOnWhenTheMoverIsStoppedOrIsHeldUpItselfForTooLong()
+    {
+        var (sim, mover, orders) = Crowd("wall", 16, 0);
+        for (int i = 0; i < 100; i++) { orders(sim); sim.Step(); }
+        sim.Movers.GoTo(mover, "b");
+        Until(sim, () => { orders(sim); return sim.Agents.Any(a => a.Waiting); }, 60);
+        sim.Movers.Stop(mover);
+        Run(sim, 2);
+        Assert.DoesNotContain(sim.Agents, a => a.Waiting);
+
+        // One takes all day over its step where the wall is about to go.
+        (sim, mover, _) = Crowd("wall", 0, 0);
+        var slow = sim.Spawn("slow", new(7, 1, 9));
+        var other = sim.Spawn("other", new(5, 1, 9));
+        slow.Speed = 0.001f;
+        sim.OrderMove(slow, new(8, 1, 9));
+        Run(sim, 60);
+        sim.Movers.GoTo(mover, "b");
+        sim.OrderMove(other, new(12, 1, 9));
+        Until(sim, () => other.Waiting, 100);
+        Assert.InRange(Until(sim, () => !other.Waiting, 400), 200, 300);
+        Until(sim, () => other.Cell == new Int3(8, 1, 9), 100); // (no farther: who walks where it pushes ends the step and stops)
+        Assert.True(mover.InGrid);
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)] // from under whoever comes
+    [InlineData(true, false, 600)]
+    [InlineData(false, true, 600)] // or it would leave with their feet in it
+    [InlineData(true, true, 600)]
+    public void OnlyATrapdoorWithoutHalfBlocksDoesNotWaitForWhoIsWalkingOntoIt(bool carries, bool slabs, int longest)
+    {
+        var sim = new Simulation(Floor()) { AllySpacing = false };
+        ushort wood = sim.World.Materials.Id("wood");
+        var body = slabs ? new MoverBody(new[] { new MoverCell(new(0, 0, 0), wood, CellShape.Slab), new MoverCell(new(0, 0, 1), wood, CellShape.Slab) }) : MoverBody.Platform(1, 2, wood);
+        var mover = sim.Movers.Add(new MoverSpec("m", body, new MoverPoint[] { new(new(8, 1, 8), "shut"), new(new(8, 1, 14), "open") }) { Carries = carries, OnAgent = MoverRule.Push })!;
+        Run(sim, 60); // for as long as it stands at a stop anyway
+        // One after another over it, so that somebody always is.
+        for (int i = 0; i < 6; i++) sim.OrderMove(sim.Spawn($"a{i}", new(7 - i, 1, 8)), new(16, 1, 8));
+        Run(sim, 12);
+        Assert.Contains(sim.Agents, a => a.Moving && a.X > 7.6);
+        sim.Movers.GoTo(mover, "open");
+        int waited = Until(sim, () => !mover.InGrid, 700);
+        if (longest == 1) Assert.Equal(1, waited);
+        else Assert.InRange(waited, 20, longest);
+    }
 }
