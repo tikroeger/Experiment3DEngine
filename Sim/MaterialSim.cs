@@ -33,12 +33,14 @@ public sealed class MaterialSim
     {
         _world = world;
         _world.Changed += Wake;
-        _world.AttachState("materials", SaveState, LoadState);
+        _world.Reloaded += OnReloaded;
+        _world.AttachState("materials", 1, SaveState, PrepareState);
     }
 
     /// <summary>
-    /// True once the awake set came from a save. Waking everything on top of that is harmless
-    /// but makes the continuation differ in detail from the run that was saved.
+    /// True if the awake set came from the most recent load (or, for a simulation attached
+    /// after loading, from the save the world was loaded from). Waking everything on top of
+    /// that is harmless but makes the continuation differ in detail from the run that was saved.
     /// </summary>
     public bool RestoredFromSave { get; private set; }
 
@@ -53,12 +55,29 @@ public sealed class MaterialSim
         ActiveFront.Write(w, keys.Order().ToArray());
     }
 
-    private void LoadState(BinaryReader r)
+    /// <summary>
+    /// The world was replaced by a load. Nothing is known about what rests, so everything
+    /// holding fill is woken; a save that carries the awake set then replaces this guess.
+    /// </summary>
+    private void OnReloaded()
     {
-        RestoredFromSave = true;
-        _tick = r.ReadInt64();
+        RestoredFromSave = false;
         _awake.Clear();
-        foreach (long key in ActiveFront.Read(r)) _awake.Add(CellKey.Unpack(key));
+        _received.Clear();
+        WakeAll();
+    }
+
+    private Action PrepareState(BinaryReader r, int version)
+    {
+        long tick = r.ReadInt64();
+        long[] keys = ActiveFront.Read(r);
+        return () =>
+        {
+            RestoredFromSave = true;
+            _tick = tick;
+            _awake.Clear();
+            foreach (long key in keys) _awake.Add(CellKey.Unpack(key));
+        };
     }
 
     /// <summary>
@@ -131,7 +150,8 @@ public sealed class MaterialSim
         else Slide(c, mat, amount, def);
     }
 
-    private bool HasFloor(Int3 c) => _world.GetFace(c, Axis.Y) != MaterialTable.Air;
+    /// <summary>Does fill in the cell rest on a thin floor or a half block in it? Then it neither falls out nor is fallen through.</summary>
+    private bool HasFloor(Int3 c) => _world.HasFloorIn(c);
 
     private bool TryFall(Int3 c, ushort mat, int amount, MaterialDef def)
     {

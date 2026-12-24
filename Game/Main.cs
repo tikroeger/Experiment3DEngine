@@ -362,7 +362,6 @@ public partial class Main : Node3D
         {
             using var file = File.OpenRead(ProjectSettings.GlobalizePath(SavePath));
             WorldSerializer.LoadInto(_world, file);
-            _sim.Materials.WakeAll();
             _status = "Loaded";
         }
         catch (FileNotFoundException)
