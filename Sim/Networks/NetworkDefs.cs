@@ -49,6 +49,53 @@ public sealed record NetworkKindDef(string Name, string Medium)
     public int LeakRate { get; init; }
     /// <summary>True if segments may sit inside full solids (wires in a wall). Otherwise a solid placed in the cell destroys them.</summary>
     public bool Embedded { get; init; }
+
+    // ---- temperature and pressure; see DESIGN.md, section 29 ----
+
+    /// <summary>
+    /// The substance (<see cref="SubstanceDef"/>, by name) it holds as liquid and gas, with a
+    /// temperature and a pressure. <see cref="Medium"/> is then the form it is meant for: a
+    /// kind for the liquid keeps a cushion of air, so that its pressure rises as it fills; one
+    /// for the gas (steam pipes, boilers) lets the air out. <see cref="VolumePerCell"/> is the
+    /// room in it, in units of liquid. Null, the default: only an amount, as ever.
+    /// </summary>
+    public string? Substance { get; init; }
+    /// <summary>An open tank: the liquid in it is under no pressure but that of its height.</summary>
+    public bool OpenTop { get; init; }
+    /// <summary>
+    /// How well heat passes between what is in it and the cell it runs through, 0 to 64: the
+    /// share in 1/256 of the difference that the cell warms by per step. A bare pipe has about 4,
+    /// a well wrapped one 1, a radiator 32. 0 keeps all heat in.
+    /// </summary>
+    public int HeatLoss { get; init; }
+    /// <summary>What the walls of a segment are worth in heat, as so many units of liquid: a boiler of thick iron stays hot when it has run dry.</summary>
+    public int Shell { get; init; }
+    /// <summary>
+    /// The pressure it stands, in hundredths of a bar above that of the air; for a shaft
+    /// (<see cref="RatedSpeed"/>) the speed. Beyond it the weakest segment wears and at last
+    /// bursts. 0 stands everything.
+    /// </summary>
+    public int Stands { get; init; }
+    /// <summary>The temperature in °C beyond which it wears, a boiler run dry for instance; 0 for none.</summary>
+    public int StandsHeat { get; init; }
+    /// <summary>Freezing through does it no harm. Otherwise ice breaks it if it is at least half full.</summary>
+    public bool StandsFrost { get; init; }
+    /// <summary>
+    /// Power of the explosion (<see cref="StructureSim.Explode"/>) when it bursts at the pressure
+    /// it stands; more pressure, more power. All that is in it then comes out at once. 0, the
+    /// default: it only tears open.
+    /// </summary>
+    public int Blast { get; init; }
+    public int BlastRadius { get; init; } = 3;
+
+    /// <summary>
+    /// A shaft with momentum: its content is energy, and it turns at this speed (in whatever unit
+    /// the game likes, turns a minute for instance) when each segment holds <see cref="VolumePerCell"/>.
+    /// Four times the energy is twice the speed. 0, the default: only an amount, as ever.
+    /// </summary>
+    public int RatedSpeed { get; init; }
+    /// <summary>A shaft with momentum: share of its energy that friction takes per step, in 1/10000.</summary>
+    public int Friction { get; init; }
 }
 
 public enum NetworkPortRole : byte
@@ -59,6 +106,8 @@ public enum NetworkPortRole : byte
     Output,
     /// <summary>Holds up to <see cref="NetworkPortDef.Amount"/>: charged from surplus, drawn on in a shortage.</summary>
     Storage,
+    /// <summary>One of the two ends of a <see cref="NetworkNodeDef.Link"/>: what flows there passes straight through.</summary>
+    Through,
 }
 
 /// <summary>One connection of a node, and its line in the node's recipe.</summary>
@@ -76,6 +125,24 @@ public sealed record NetworkPortDef(NetworkPortRole Role, string Medium, int Amo
     /// <summary>The port's cell relative to the node's cell.</summary>
     public Int3 Offset { get; init; }
 
+    /// <summary>Plugs only into segments of this kind; null takes the first kind that carries the medium.</summary>
+    public string? Kind { get; init; }
+    /// <summary>
+    /// The reading of its network an input needs to get anything at all: pressure in hundredths of
+    /// a bar at the height of the port, the speed of a shaft, or °C for a port that takes heat out of a pipe.
+    /// Counts only for kinds with a <see cref="NetworkKindDef.Substance"/> or a <see cref="NetworkKindDef.RatedSpeed"/>, like the next three.
+    /// </summary>
+    public int From { get; init; }
+    /// <summary>The reading at which an input gets all it asks for; in between, its share. 0, or no more than <see cref="From"/>: all of it at once.</summary>
+    public int Full { get; init; }
+    /// <summary>The reading an output can push against: what a pump reaches, how fast an engine turns, how hot a fire makes it. 0: no limit; for a shaft its rated speed.</summary>
+    public int UpTo { get; init; }
+    /// <summary>On a shaft: a flywheel that holds this much energy at the rated speed.</summary>
+    public int Flywheel { get; init; }
+
+    public static NetworkPortDef Through(string medium, Int3 offset = default) => new(NetworkPortRole.Through, medium, 1) { Offset = offset };
+    /// <summary>The end of a link that lets out into the cell world.</summary>
+    public static NetworkPortDef Vent(string medium, Int3 offset = default) => new(NetworkPortRole.Through, medium, 1) { Offset = offset, World = true };
     public static NetworkPortDef In(string medium, int perCycle) => new(NetworkPortRole.Input, medium, perCycle);
     public static NetworkPortDef Out(string medium, int perCycle) => new(NetworkPortRole.Output, medium, perCycle);
     public static NetworkPortDef Store(string medium, int capacity, int maxRate = 0) =>
@@ -84,6 +151,27 @@ public sealed record NetworkPortDef(NetworkPortRole Role, string Medium, int Amo
     public static NetworkPortDef Intake(string medium, int perCycle) => new(NetworkPortRole.Input, medium, perCycle) { World = true };
     /// <summary>Puts the medium into the cell world.</summary>
     public static NetworkPortDef Outlet(string medium, int perCycle) => new(NetworkPortRole.Output, medium, perCycle) { World = true };
+}
+
+/// <summary>
+/// What makes a node a passage between two networks, or from a network into the world: a valve,
+/// a one-way valve, a safety valve, a clutch. What passes is driven by the difference in
+/// pressure (heat: in temperature; shafts: in speed) and never more than evens it out.
+/// </summary>
+public sealed record NetworkLinkDef(int Rate)
+{
+    /// <summary>Units per step, wide open, at a difference of 1 bar and more; heat per 100 °C; energy of a shaft.</summary>
+    public int Rate { get; init; } = Rate > 0 ? Rate : throw new ArgumentOutOfRangeException(nameof(Rate));
+    /// <summary>Lets nothing back from the second port to the first.</summary>
+    public bool OneWay { get; init; }
+    /// <summary>A safety valve: blows once the first port has this reading, until it is down to <see cref="ShutsAt"/>. 0: always passable.</summary>
+    public int OpensAt { get; init; }
+    public int ShutsAt { get; init; }
+    /// <summary>A reducing valve: lets nothing through once the second port has this reading. 0: no such limit.</summary>
+    public int Holds { get; init; }
+    /// <summary>Between shafts: the second turns this many times for <see cref="GearFrom"/> turns of the first.</summary>
+    public int GearTo { get; init; } = 1;
+    public int GearFrom { get; init; } = 1;
 }
 
 /// <summary>
@@ -96,11 +184,15 @@ public sealed record NetworkNodeDef
     public NetworkNodeDef(string name, int maxCycles, params NetworkPortDef[] ports)
     {
         if (maxCycles < 0) throw new ArgumentOutOfRangeException(nameof(maxCycles));
+        int through = 0;
         foreach (var p in ports)
         {
+            if (p.From < 0 || p.Full < 0 || p.UpTo < 0 || p.Flywheel < 0) throw new ArgumentException($"Node '{name}': a port with a negative reading");
+            if (p.Role == NetworkPortRole.Through) through++;
             if (p.Amount <= 0) throw new ArgumentException($"Node '{name}': port amount must be positive");
             if (p.World && p.Role == NetworkPortRole.Storage) throw new ArgumentException($"Node '{name}': a storage port cannot face the world");
         }
+        if (through != 0 && (through != 2 || ports.Length != 2 || ports[0].World)) throw new ArgumentException($"Node '{name}': a link has two ports, both to pass through, and only the second may face the world");
         Name = name;
         MaxCycles = maxCycles;
         Ports = ports;
@@ -126,7 +218,52 @@ public sealed record NetworkNodeDef
     public int? HeatsTo { get; init; }
     /// <summary>The heat cell of <see cref="NeedsHeat"/> and <see cref="HeatsTo"/>, relative to the node's cell.</summary>
     public Int3 HeatOffset { get; init; }
+
+    // ---- plants; see DESIGN.md, section 29 ----
+
+    /// <summary>Set: the node is a passage between its two <see cref="NetworkPortRole.Through"/> ports and has no recipe.</summary>
+    public NetworkLinkDef? Link { get; init; }
+    /// <summary>Steps that <see cref="MaxCycles"/> cycles are spread over: 1 coal in 10 steps. 1 by default.</summary>
+    public int Period { get; init; } = 1;
+    /// <summary>Steps it takes from standstill to full speed, a fire to burn up or a turbine to get going. 0: at once.</summary>
+    public int Rises { get; init; }
+    /// <summary>Steps it goes on, ever slower, from full speed after it is throttled or runs out of something. 0: stops at once.</summary>
+    public int Falls { get; init; }
+    /// <summary>Heat a cycle takes out of the substance passing through (an engine: what became rotation). Less if there is less.</summary>
+    public int UsesHeat { get; init; }
+    /// <summary>
+    /// How much of its heat above the temperature of its heat cell the substance passing through
+    /// gives off there, in percent: a cooling tower. Under the open sky it is gone; under a roof it warms the cell, which takes far less.
+    /// </summary>
+    public int Cools { get; init; }
+
+    /// <summary>
+    /// The same machine turned clockwise, as seen from above, by quarter turns about its own cell. Named after it with "@1"
+    /// to "@3"; a save that names one needs only the original in the catalog.
+    /// </summary>
+    public NetworkNodeDef Turned(int quarterTurns)
+    {
+        int turns = ((quarterTurns % 4) + 4) % 4;
+        if (turns == 0) return this;
+        if (Name.Contains('@')) throw new InvalidOperationException($"'{Name}' is turned already: turn the original");
+        var ports = Ports.Select(p => p with { Offset = Turn(p.Offset, turns) }).ToArray();
+        return new NetworkNodeDef($"{Name}@{turns}", MaxCycles, ports)
+        {
+            Priority = Priority, NeedsHeat = NeedsHeat, HeatsTo = HeatsTo, HeatOffset = Turn(HeatOffset, turns),
+            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools,
+        };
+    }
+
+    /// <summary>An offset turned clockwise as seen from above: north (−z) becomes east (+x).</summary>
+    internal static Int3 Turn(Int3 o, int turns)
+    {
+        for (; turns > 0; turns--) o = new Int3(-o.Z, o.Y, o.X);
+        return o;
+    }
 }
+
+/// <summary>What a medium is of a <see cref="SubstanceDef"/>.</summary>
+internal enum FluidPart : byte { None, Liquid, Gas, Heat }
 
 /// <summary>The media, segment kinds and node definitions a game uses. Saved by name.</summary>
 public sealed class NetworkCatalog
@@ -138,10 +275,38 @@ public sealed class NetworkCatalog
     private readonly Dictionary<string, ushort> _mediumByName = new();
     private readonly Dictionary<string, ushort> _kindByName = new();
     private readonly Dictionary<string, NetworkNodeDef> _nodes = new();
+    private readonly Dictionary<string, Substance> _substances = new();
+    private readonly List<Substance?> _kindSubstance = new();
+    private readonly List<(Substance? Of, FluidPart Part)> _mediumPart = new();
 
     public IReadOnlyList<NetworkMediumDef> Mediums => _mediums;
     public IReadOnlyList<NetworkKindDef> Kinds => _kinds;
     public IReadOnlyCollection<NetworkNodeDef> Nodes => _nodes.Values;
+
+    /// <summary>Is there a kind whose content has a temperature, a pressure or a speed?</summary>
+    public bool AnyPhysical { get; private set; }
+    /// <summary>Called when the first such kind is added.</summary>
+    internal Action? PhysicalAdded;
+
+    /// <summary>
+    /// Makes a substance known, before the segment kinds that name it. It takes part only in
+    /// those kinds: others that carry its media go on as plain amounts.
+    /// </summary>
+    public void AddSubstance(SubstanceDef def)
+    {
+        if (_substances.ContainsKey(def.Name)) throw new ArgumentException($"Substance '{def.Name}' already exists");
+        var substance = new Substance(def);
+        ushort liquid = MediumId(def.Liquid), gas = MediumId(def.Gas), heat = MediumId(def.Heat);
+        if (_mediumPart[liquid].Of != null || _mediumPart[gas].Of != null) throw new ArgumentException($"A medium of '{def.Name}' belongs to another substance");
+        _substances[def.Name] = substance;
+        _mediumPart[liquid] = (substance, FluidPart.Liquid);
+        _mediumPart[gas] = (substance, FluidPart.Gas);
+        if (_mediumPart[heat].Part == FluidPart.None) _mediumPart[heat] = (substance, FluidPart.Heat);
+    }
+
+    /// <summary>What a medium is of which substance, if of any.</summary>
+    internal (Substance? Of, FluidPart Part) PartOf(ushort medium) => _mediumPart[medium];
+    internal Substance? SubstanceOf(ushort kind) => _kindSubstance[kind];
 
     public ushort AddMedium(NetworkMediumDef def)
     {
@@ -149,6 +314,7 @@ public sealed class NetworkCatalog
         ushort id = (ushort)_mediums.Count;
         _mediums.Add(def);
         _kindsOfMedium.Add(new List<ushort>());
+        _mediumPart.Add((null, FluidPart.None));
         _mediumByName[def.Name] = id;
         return id;
     }
@@ -159,12 +325,31 @@ public sealed class NetworkCatalog
         if (_kindByName.ContainsKey(def.Name)) throw new ArgumentException($"Network kind '{def.Name}' already exists");
         if (def.Capacity < 0 || def.VolumePerCell < 0 || def.LossPerCell < 0 || def.LeakRate < 0)
             throw new ArgumentException($"Network kind '{def.Name}' has a negative parameter");
+        if (def.HeatLoss is < 0 or > 64 || def.Shell is < 0 or > 1_000_000 || def.Stands < 0 || def.StandsHeat < 0 || def.Blast < 0
+            || def.BlastRadius is < 1 or > StructureSim.MaxBlastRadius || def.RatedSpeed is < 0 or > 100_000 || def.Friction is < 0 or > 10_000)
+            throw new ArgumentException($"Network kind '{def.Name}' has a parameter out of range");
+        bool physical = def.Substance != null || def.RatedSpeed > 0;
+        if (physical && def.VolumePerCell is < 1 or > 1_000_000) throw new ArgumentException($"Network kind '{def.Name}' needs a volume from 1 to a million");
+        if (def.Substance != null && def.RatedSpeed > 0) throw new ArgumentException($"Network kind '{def.Name}' is a pipe or a shaft, not both");
         ushort medium = MediumId(def.Medium);
+        Substance? substance = null;
+        if (def.Substance != null)
+        {
+            if (!_substances.TryGetValue(def.Substance, out substance)) throw new ArgumentException($"Network kind '{def.Name}': there is no substance '{def.Substance}'; add it first");
+            if (_mediumPart[medium].Of != substance || _mediumPart[medium].Part is not (FluidPart.Liquid or FluidPart.Gas))
+                throw new ArgumentException($"Network kind '{def.Name}': '{def.Medium}' is not a form of '{def.Substance}'");
+        }
         ushort id = (ushort)_kinds.Count;
         _kinds.Add(def);
         _kindMedium.Add(medium);
+        _kindSubstance.Add(substance);
         _kindsOfMedium[medium].Add(id);
         _kindByName[def.Name] = id;
+        if (physical && !AnyPhysical)
+        {
+            AnyPhysical = true;
+            PhysicalAdded?.Invoke();
+        }
         return id;
     }
 
@@ -187,7 +372,22 @@ public sealed class NetworkCatalog
 
     public ushort KindId(string name) => _kindByName[name];
     public bool TryKindId(string name, out ushort id) => _kindByName.TryGetValue(name, out id);
-    public bool TryNode(string name, out NetworkNodeDef? def) => _nodes.TryGetValue(name, out def);
+    /// <summary>Finds a definition by name; a turned one ("pump@1") also if only the original is known.</summary>
+    public bool TryNode(string name, out NetworkNodeDef? def)
+    {
+        if (_nodes.TryGetValue(name, out def)) return true;
+        if (name.Length < 3 || name[^2] != '@' || name[^1] is < '1' or > '3' || !_nodes.TryGetValue(name[..^2], out var original)) return false;
+        def = AddNode(original.Turned(name[^1] - '0'));
+        return true;
+    }
+
+    /// <summary>A registered machine turned by quarter turns (see <see cref="NetworkNodeDef.Turned"/>), registered as well; the same one every time.</summary>
+    public NetworkNodeDef Turned(NetworkNodeDef def, int quarterTurns)
+    {
+        int turns = ((quarterTurns % 4) + 4) % 4;
+        AddNode(def);
+        return turns == 0 ? def : TryNode($"{def.Name}@{turns}", out var turned) ? turned! : def;
+    }
     public ushort MediumOfKind(ushort kind) => _kindMedium[kind];
     /// <summary>The kinds that carry a medium, in the order they were added.</summary>
     public IReadOnlyList<ushort> KindsOfMedium(ushort medium) => _kindsOfMedium[medium];
