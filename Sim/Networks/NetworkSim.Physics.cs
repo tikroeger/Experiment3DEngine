@@ -9,8 +9,12 @@ namespace Sim;
 // only the exchange of heat with the rooms goes from segment to segment, an eighth of them a step.
 public sealed partial class NetworkSim
 {
-    /// <summary>From this much ice on nothing liquid gets through, 0–1000.</summary>
+    /// <summary>
+    /// From this share of ice on, 0–1000, nothing liquid gets through, if it fills a quarter of the pipe at
+    /// least: a film of ice in an empty one stops nothing, and thaws in what comes.
+    /// </summary>
     public const int BlockedByIce = 500;
+    private bool Blocked(Net net, in FluidPhase phase) => phase.Ice >= BlockedByIce && phase.Liquid * 4 >= Volume(net);
     /// <summary>Hundredths of a bar per metre of height, for liquids.</summary>
     public const int PressurePerMetre = 10;
     private const int Air = 100; // its pressure
@@ -160,7 +164,7 @@ public sealed partial class NetworkSim
             var phase = PhaseOf(net);
             int gauge = Gauge(net), stands = Stands(net);
             state = new(net.Id, gauge, phase.Units / (float)World.TemperatureScale, 0, (int)(phase.Liquid * 1000 / Volume(net)), phase.Liquid, phase.Gas,
-                phase.Ice, stands, Strain(gauge, stands), net.Wear, weakest.Cell, net.Creaks);
+                phase.Ice, stands, Strain(gauge, stands), net.Wear, weakest.Cell, net.Creaks, Blocked(net, phase));
         }
         else if (net.Spins)
         {
@@ -295,8 +299,8 @@ public sealed partial class NetworkSim
     private long CanLeave(Net net, FluidPart part)
     {
         var phase = PhaseOf(net);
-        if (part == FluidPart.Liquid && phase.Ice >= BlockedByIce) return 0;
-        long there = part == FluidPart.Liquid ? phase.Liquid : phase.Units < 0 || phase.Ice > 0 ? 0 : phase.Gas;
+        if (part == FluidPart.Liquid && Blocked(net, phase)) return 0;
+        long there = part == FluidPart.Liquid ? phase.Liquid * (1000 - phase.Ice) / 1000 : phase.Units < 0 || phase.Ice > 0 ? 0 : phase.Gas;
         long capacity = Catalog.Kinds[net.Kind].Capacity;
         if (capacity == 0) return there;
         if (ForLiquid(net)) capacity *= net.Fluid!.PerLiquid;
@@ -316,7 +320,7 @@ public sealed partial class NetworkSim
             int now = PressureAt(net, part, y);
             return now >= upTo ? 0 : (upTo - now) * 1024L / Math.Max(1, Slope(net, part));
         }
-        if (phase.Ice >= BlockedByIce) return 0;
+        if (Blocked(net, phase)) return 0;
         bool open = Catalog.Kinds[net.Kind].OpenTop;
         long fits = (open ? volume : volume - volume / 32) - phase.Liquid;
         if (upTo > 0)
@@ -685,7 +689,16 @@ public sealed partial class NetworkSim
     {
         long pool = 0, massOut = 0;
         int unit = 0;
+        bool fed = false;
         var ports = node.Ports;
+        for (int p = 0; p < ports.Length; p++) fed |= ports[p].Role == NetworkPortRole.Input && node.Parts![p].Part != FluidPart.None;
+        if (!fed)
+        {
+            // Water or steam out of nothing, or out of electricity: it brings its heat along, as what comes from the world does.
+            for (int p = 0; p < ports.Length; p++)
+                if (ports[p].Role == NetworkPortRole.Output) BringIn(node, p, cycles * ports[p].Amount, node.Cell);
+            return;
+        }
         for (int p = 0; p < ports.Length; p++)
         {
             var (of, part) = node.Parts![p];

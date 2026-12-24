@@ -22,6 +22,7 @@ public sealed partial class Simulation
     {
         var structure = new StructureSim(World) { CellOccupied = BodyIn, CellSwept = c => _movers?.Sweeps(c) == true };
         AddEngineSystem(StructureSim.StateKey, StepPhase.AfterWorld, 0, rank: 0, _ => structure.Step());
+        LinkBlasts(structure, _networks);
         return structure;
     }
 

@@ -18,7 +18,7 @@ public class PlantTests(ITestOutputHelper output)
         end
         box # -2,0,-5..17,0,6
         box c 0,1,0..0,1,0
-        object pipe 0,2,0 kind=boiler to=1;2;0,1;2;1,0;2;1 put=water units=650 celsius=90
+        object pipe 0,2,0 kind=boiler to=1;2;0,1;2;1,0;2;1 put=water units=1000 celsius=90
         object pipe 3,2,0 kind=steam_pipe to=5;2;0
         object pipe 6,3,0 kind=wrapped_steam_pipe to=8;3;0
         object pipe 6,3,0 kind=wrapped_steam_pipe to=6;3;1,3;3;1,3;2;1
@@ -38,10 +38,11 @@ public class PlantTests(ITestOutputHelper output)
         object machine 14,3,0 type=cooling_tower name=tower
         object machine 2,2,1 type=electric_pump name=feed priority=2 facing=s
         object machine 9,2,-2 type=lamps name=lamps
-        object gauge 0,2,0 name=boiler kind=boiler shows=pressure marks=600:steam_up,900:danger:safe_again
-        object gauge 0,2,0 name=glass kind=boiler shows=level
+        object gauge 0,2,0 name=boiler kind=boiler shows=pressure marks=400:steam_up,800:danger:safe_again
+        object gauge 0,2,0 name=glass kind=boiler shows=level marks=300::low_water,750:high_water
+        object gauge 6,3,0 name=condensate kind=wrapped_steam_pipe shows=level marks=250:condensate_high
         object gauge 7,2,0 name=turns kind=shaft shows=speed
-        object control 0,1,0 gauge=boiler sets=fire target=750 band=150
+        object control 0,1,0 gauge=boiler sets=fire target=700 band=150
         object control 0,1,0 gauge=glass sets=feed target=700 band=50
         """;
 
@@ -74,7 +75,7 @@ public class PlantTests(ITestOutputHelper output)
     {
         var sim = Build();
         var net = sim.Networks;
-        Steps(sim, 340);
+        Steps(sim, 430);
         Assert.InRange(State(sim, "boiler", 0, 2, 0).Pressure, 300, 500);
         Assert.Equal(0, State(sim, "shaft", 7, 2, 0).Speed);
         long water = Water(net);
@@ -108,7 +109,7 @@ public class PlantTests(ITestOutputHelper output)
         {
             var sim = Build();
             sim.Networks.FindNode("lamps")!.Throttle = lamps;
-            Steps(sim, 300);
+            Steps(sim, 430);
             sim.Networks.FindNode("main")!.Opening = 1000;
             Steps(sim, 260);
             return (State(sim, "shaft", 7, 2, 0).Speed, State(sim, "boiler", 0, 2, 0).Pressure);
@@ -125,11 +126,11 @@ public class PlantTests(ITestOutputHelper output)
         var sim = Build();
         var raised = new List<(string, long, string?)>();
         sim.Scenario.EventRaised += e => raised.Add((e.Name, e.Value, e.Text));
-        var condition = sim.Scenario.Condition("reading('boiler') >= 600 and reading('nothing') == 0");
+        var condition = sim.Scenario.Condition("reading('boiler') >= 400 and reading('nothing') == 0");
         Assert.False(condition.Holds(sim.Scenario));
         Steps(sim, 450);
         var up = Assert.Single(raised, e => e.Item1 == "steam_up");
-        Assert.True(up.Item2 is >= 600 and < 640 && up.Item3 == "boiler");
+        Assert.True(up.Item2 is >= 400 and < 440 && up.Item3 == "boiler");
         Assert.True(condition.Holds(sim.Scenario));
         Assert.Equal(sim.Networks.FindGauge("boiler")!.Value, sim.GaugeReading("boiler"));
     }
