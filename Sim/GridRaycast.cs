@@ -74,15 +74,16 @@ public static class GridRaycast
             if (!cut.IsHidden(cell) && !world.IsEmpty(cell))
             {
                 if (anyFill || world.GetSolid(cell) != MaterialTable.Air) return new RayHit(cell, normal, t, false, default, default);
-                double top = FillSurface.Top(world, cell, cut);
+                var seen = cell;
+                double top = FillSurface.Top(world, ref seen, cut);
                 if (top >= 0)
                 {
                     top += y;
                     // Into the side of the fill, or down onto it before the ray leaves the cell.
-                    if (oy + dy * t <= top) return new RayHit(cell, normal, t, false, default, default);
+                    if (oy + dy * t <= top) return new RayHit(seen, normal, t, false, default, default);
                     double down = dy < 0 ? (top - oy) / dy : double.PositiveInfinity;
                     if (down <= Math.Min(tMaxX, Math.Min(tMaxY, tMaxZ)))
-                        return down <= maxDist ? new RayHit(cell, Int3.Up, down, false, default, default) : null;
+                        return down <= maxDist ? new RayHit(seen, Int3.Up, down, false, default, default) : null;
                 }
             }
 

@@ -227,6 +227,83 @@ Report("20 agents walking for 20 s", crowd.Sum(), $"per tick: mean {crowd.Averag
     Report("save and load the networks", save + Ms(() => net.Read(reader)), $"{saved.Length / 1024} KB");
 }
 
+// --- structure: damage, explosions, support and collapse ---
+{
+    var structure = sim.Structure;
+    structure.Enabled = true;
+    ushort stoneId = world.Materials.Id("stone"), woodId = world.Materials.Id("wood");
+
+    long idleBytes = GC.GetAllocatedBytesForCurrentThread();
+    double idle = Ms(() => { for (int i = 0; i < 1_000_000; i++) structure.Step(); });
+    idleBytes = GC.GetAllocatedBytesForCurrentThread() - idleBytes;
+    Report("1 000 000 structure steps, nothing edited", idle, $"{idle:0.0} ns per step, {idleBytes} bytes allocated, {structure.PiecesExamined} pieces examined");
+
+    var rock = Piece.Block(new Int3(2, 3, 2));
+    double hitting = Ms(() => { for (int i = 0; i < 100_000; i++) { structure.Damage(rock, 10, DamageKind.Dig); structure.Repair(rock, 10); } });
+    Report("100 000 hits on a block, each mended again", hitting, $"{hitting * 10:0.0} ns per hit and repair");
+
+    // One wall piece of a house knocked out and put back, again and again: what it costs to
+    // check everything that may have hung on it. The first passes run cold code and are left out.
+    var hole = Piece.Face(new Int3(28, Ground + 3, 34), Axis.X);
+    ushort brickId = world.Materials.Id("brick");
+    var passes = new List<double>();
+    long before = 0;
+    for (int i = 0; i < 400; i++)
+    {
+        if (i == 100) { passes.Clear(); before = structure.PiecesExamined; }
+        structure.Remove(hole);
+        passes.Add(Ms(structure.Step));
+        structure.Place(hole, brickId);
+        passes.Add(Ms(structure.Step));
+    }
+    passes.Sort();
+    Report("600 support passes after one wall piece each", passes.Sum(), $"per pass: median {passes[passes.Count / 2]:0.000}, p99 {passes[(int)(passes.Count * 0.99)]:0.000} ms, {(structure.PiecesExamined - before) / passes.Count} pieces examined, {structure.UnstableCount} unstable");
+
+    // A deck of 50 thin wooden floors on two stone rails, high over the town; the rails are taken away.
+    var rails = new List<Piece>();
+    for (int x = 20; x < 30; x++)
+    {
+        foreach (int z in new[] { 1, 5 })
+        {
+            world.SetSolid(new Int3(x, 27, z), stoneId);
+            rails.Add(Piece.Block(new Int3(x, 27, z)));
+        }
+        for (int z = 1; z <= 5; z++) world.SetFace(new Int3(x, 28, z), Axis.Y, woodId);
+    }
+    before = structure.PiecesExamined;
+    long brokenBefore = structure.BrokenCount;
+    double removing = Ms(() => { foreach (var rail in rails) structure.Remove(rail); });
+    var collapse = new List<double>();
+    while (!structure.Idle && collapse.Count < 200) collapse.Add(Ms(structure.Step));
+    Report("a 50-cell collapse, start to finish", removing + collapse.Sum(), $"{structure.BrokenCount - brokenBefore} pieces fell in {collapse.Count} steps, worst step {collapse.Max():0.000} ms, {structure.PiecesExamined - before} pieces examined");
+
+    // The top storey of a house loses its walls: 144 pieces of roof come down, 24 a step.
+    before = structure.PiecesExamined;
+    brokenBefore = structure.BrokenCount;
+    removing = Ms(() =>
+    {
+        for (int y = Ground + 8; y < Ground + 11; y++)
+            for (int i = 0; i < 12; i++)
+            {
+                structure.Remove(Piece.Face(new Int3(48 + i, y, 48), Axis.Z));
+                structure.Remove(Piece.Face(new Int3(48 + i, y, 60), Axis.Z));
+                structure.Remove(Piece.Face(new Int3(48, y, 48 + i), Axis.X));
+                structure.Remove(Piece.Face(new Int3(60, y, 48 + i), Axis.X));
+            }
+    });
+    collapse.Clear();
+    while (!structure.Idle && collapse.Count < 200) collapse.Add(Ms(structure.Step));
+    Report("a roof of 144 pieces falls", removing + collapse.Sum(), $"{structure.BrokenCount - brokenBefore} pieces fell in {collapse.Count} steps, worst step {collapse.Max():0.000} ms, {structure.PiecesExamined - before} pieces examined");
+
+    brokenBefore = structure.BrokenCount;
+    int blasted = 0;
+    double blast = Ms(() => blasted = structure.Explode(new Int3(74, Ground + 4, 74), 8, 400));
+    Report("an explosion of radius 8 inside a house", blast, $"{blasted} pieces broken");
+    collapse.Clear();
+    while (!structure.Idle && collapse.Count < 400) collapse.Add(Ms(structure.Step));
+    Report("  and what comes down after it", collapse.Sum(), $"{structure.BrokenCount - brokenBefore - blasted} more pieces in {collapse.Count} steps, worst step {collapse.Max():0.000} ms");
+}
+
 Console.WriteLine($"\nmemory: {GC.GetTotalMemory(true) / (1024 * 1024)} MB managed");
 
 // --- computer-controlled agents ---

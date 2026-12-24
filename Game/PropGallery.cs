@@ -65,6 +65,25 @@ public partial class PropGallery : Node3D
             new("masks", 1.4f, 0.2f, () => OperaProps.Masks(), 1.2f),
             new("chandelier", 2, 2, () => Hanging(OperaProps.Chandelier(), 3.2f)),
         }),
+        ("Steam plant", new Exhibit[]
+        {
+            new("boiler", 2, 3, () => PlantProps.Boiler()),
+            new("turbine", 5, 2, () => PlantProps.Turbine()),
+            new("tank", 2, 2, () => PlantProps.Tank()),
+            new("pump", 2, 1, () => PlantProps.Pump()),
+            new("control desk", 2, 0.8f, () => PlantProps.ControlDesk()),
+            new("breaker", 1, 0.7f, () => PlantProps.Breaker()),
+            new("workbench", 2, 0.9f, () => PlantProps.Workbench()),
+            new("pipe", 1, 0.6f, () => PlantProps.Pipe()),
+            new("bend", 1, 1, () => PlantProps.PipeBend()),
+            new("valve", 1, 0.6f, () => PlantProps.Valve()),
+            new("gauge", 0.6f, 0.6f, () => PlantProps.Gauge()),
+            new("coal", 1, 1, () => PlantProps.CoalHeap()),
+            new("coal cart", 1, 1.4f, () => PlantProps.CoalCart()),
+            new("ember imp", 0.8f, 0.8f, () => PlantProps.EmberImp()),
+            new("cage lamp", 0.7f, 0.4f, () => PlantProps.CageLamp(), 1.9f),
+            new("alarm", 0.7f, 0.4f, () => PlantProps.CageLamp(light: new Color(1f, 0.15f, 0.08f)), 1.9f),
+        }),
     };
 
     private const float RowWidth = 15f, Gap = 1.1f;
@@ -195,6 +214,9 @@ public partial class PropGallery : Node3D
             else if (lid.GetParent().Name == "Sarcophagus") MuseumProps.OpenSarcophagus(lid, _open ? 1 : 0);
             else if (lid.GetParent().Name == "GrandPiano") OperaProps.OpenPiano(lid, _open ? 1 : 0);
         }
+        if (_stage.GetNodeOrNull<Node3D>("Boiler/Door") is { } door) PlantProps.OpenFireDoor(door, _open ? 1 : 0);
+        if (_stage.GetNodeOrNull<Node3D>("Valve/Wheel") is { } wheel) PlantProps.TurnValve(wheel, _open ? 1 : 0);
+        if (_stage.GetNodeOrNull<Node3D>("Breaker/Lever") is { } lever) PlantProps.ThrowBreaker(lever, _open ? 1 : 0);
         foreach (string half in new[] { "Left", "Right" })
             if (_stage.GetNodeOrNull<Node3D>($"Curtain/{half}") is { } cloth) OperaProps.DrawCurtain(cloth, _open ? 1 : 0);
     }
