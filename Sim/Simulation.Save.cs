@@ -341,6 +341,7 @@ public sealed partial class Simulation
         foreach (var agent in gone) agent.Gone = true;
         Factions.Restore(new Ai.Factions().Capture());
         foreach (var agent in gone) _npcs?.Remove(agent);
+        RefreshCarried();
 
         if (Mode != before) ModeChanged?.Invoke(Mode);
         AgentsRestored?.Invoke();
@@ -530,6 +531,7 @@ public sealed partial class Simulation
 
             foreach (var gone in held.Values) gone.Gone = true;
             foreach (var gone in held.Values) _npcs?.AgentDropped(gone);
+            RefreshCarried();
 
             _order.Clear();
             foreach (int id in orderIds) _order.Add(AgentById(id)!);

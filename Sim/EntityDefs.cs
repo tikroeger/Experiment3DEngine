@@ -119,7 +119,7 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? HeatConductivity { get; init; }
 
-    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world (and switched on, if it has an "on" state); 0 for none. See <see cref="Simulation.Lights"/>.</summary>
+    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world or carried in hand (and switched on, if it has an "on" state); 0 for none. In a bag it is dark. See <see cref="Simulation.Lights"/>.</summary>
     public int LightRadius { get; init; }
     /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>
     public byte LightIntensity { get; init; } = 255;

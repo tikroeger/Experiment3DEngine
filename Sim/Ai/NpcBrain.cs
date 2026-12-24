@@ -672,12 +672,12 @@ public sealed partial class NpcBrain
 
     /// <summary>
     /// How noticeable <paramref name="who"/> would be to this NPC if it stood in the middle of
-    /// that cell just as it is now: in its gait, with what it carries. Where it does stand there,
+    /// that cell just as it is now: in its gait, with what it carries, and lit by the lantern in its hand there. Where it does stand there,
     /// this is <see cref="NoticeabilityOf(Agent)"/>.
     /// </summary>
     public double NoticeabilityAt(Int3 cell, Agent who)
     {
-        double n = NoticeabilityAt(cell);
+        double n = NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5, who, cell);
         return n > 0 ? Seen(n, Sim.VisibilityOf(who)) : 0;
     }
 
@@ -772,7 +772,7 @@ public sealed partial class NpcBrain
                         || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
                     if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
-                    double n = Seen(NoticeabilityAt(cell), visibility);
+                    double n = Seen(NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(world, cell), cell.Z + 0.5, who, cell), visibility);
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }
@@ -781,7 +781,8 @@ public sealed partial class NpcBrain
 
     private List<Int3>? _chunkScratch;
 
-    private double NoticeabilityAt(double x, double y, double z)
+    /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
+    private double NoticeabilityAt(double x, double y, double z, Agent? who = null, Int3 standing = default)
     {
         var cfg = Senses;
         var me = Agent;
@@ -800,7 +801,8 @@ public sealed partial class NpcBrain
             seen = new Vec3d(x, y + 0.8, z);
             if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
         }
-        byte light = Director.Light?.LightAt(seen.Cell) ?? 255;
+        var map = Director.Light;
+        byte light = map == null ? (byte)255 : who == null ? map.LightAt(seen.Cell) : map.LightIfAt(seen.Cell, who, standing);
         if (light < cfg.MinLight && d2 > cfg.ProximityRange * cfg.ProximityRange) return 0;
         return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light, cfg.DarkNoticeability);
     }

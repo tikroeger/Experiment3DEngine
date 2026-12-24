@@ -36,7 +36,19 @@ public sealed class Agent
     private float _speed = 3.2f;
 
     /// <summary>The cell the agent currently counts as standing in.</summary>
-    public Int3 Cell { get; internal set; }
+    public Int3 Cell
+    {
+        get => _cell;
+        internal set
+        {
+            if (_cell == value) return;
+            _cell = value;
+            Lamps?.MoveTo(value); // so that what it carries lights the place it is in, whoever moved it
+        }
+    }
+    private Int3 _cell;
+    /// <summary>The lights in the simulation's map that go where the agent goes; null while it never carried one.</summary>
+    internal CarriedLamps? Lamps;
     public double X { get; internal set; }
     public double Y { get; internal set; }
     public double Z { get; internal set; }
