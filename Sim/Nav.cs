@@ -24,15 +24,23 @@ public static class Nav
     /// <summary>
     /// Can a character stand with its feet in this cell? With <paramref name="ignoreFill"/>
     /// the depth of snow or water is not considered, only the structure.
+    /// <paramref name="wadeBonus"/> (see <see cref="Agent.WadeBonus"/>) is added to the fill
+    /// material's wade limit. It never opens a cell that is completely full (255) or has
+    /// fill in the cell above: that is buried, not deep.
     /// </summary>
-    public static bool IsStandable(World w, Int3 c, bool ignoreFill = false)
+    public static bool IsStandable(World w, Int3 c, bool ignoreFill = false, int wadeBonus = 0)
     {
         if (w.IsFullSolid(c)) return false;
 
         var (fillMat, fillAmt) = w.GetFill(c);
         if (fillAmt > 0 && !ignoreFill)
         {
-            if (fillAmt > w.Materials[fillMat].WadeLimit) return false;
+            int limit = w.Materials[fillMat].WadeLimit;
+            if (fillAmt > limit)
+            {
+                if (wadeBonus <= 0 || fillAmt > Math.Min(254, limit + (long)wadeBonus)) return false;
+                if (w.GetFill(c + Int3.Up).Amt > 0) return false;
+            }
         }
 
         var up1 = c + Int3.Up;
@@ -58,14 +66,15 @@ public static class Nav
     /// <summary>
     /// Can a character walk from one standable cell directly to a neighbouring one?
     /// With <paramref name="ignoreFill"/> snow and water are treated as if they were not there,
-    /// which gives the route one would take after digging.
+    /// which gives the route one would take after digging. <paramref name="wadeBonus"/> is as
+    /// for <see cref="IsStandable"/>.
     /// </summary>
-    public static bool CanStep(World w, Int3 a, Int3 b, bool ignoreFill = false)
+    public static bool CanStep(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0)
     {
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
         if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0)) return false;
         // The cell being left may have filled up since it was entered; one can still wade out of it.
-        if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill)) return false;
+        if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill, wadeBonus)) return false;
         if (Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
 
         if (dx != 0 && dz != 0)
@@ -74,8 +83,8 @@ public static class Nav
             if (dy != 0) return false;
             var viaX = new Int3(a.X + dx, a.Y, a.Z);
             var viaZ = new Int3(a.X, a.Y, a.Z + dz);
-            return CanStep(w, a, viaX, ignoreFill) && CanStep(w, viaX, b, ignoreFill)
-                && CanStep(w, a, viaZ, ignoreFill) && CanStep(w, viaZ, b, ignoreFill);
+            return CanStep(w, a, viaX, ignoreFill, wadeBonus) && CanStep(w, viaX, b, ignoreFill, wadeBonus)
+                && CanStep(w, a, viaZ, ignoreFill, wadeBonus) && CanStep(w, viaZ, b, ignoreFill, wadeBonus);
         }
 
         // No thin wall in the way anywhere along the body.
@@ -92,22 +101,42 @@ public static class Nav
         return true;
     }
 
-    /// <summary>Cost multiplier for walking into a cell: wading through fill is slow.</summary>
+    /// <summary>
+    /// Cost multiplier for walking into a cell: wading through fill is slow. The same for
+    /// everybody: a wade bonus makes deeper fill passable, not faster.
+    /// </summary>
     public static float MoveCost(World w, Int3 c) => 1f + w.GetFill(c).Amt / 100f;
 
-    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false)
+    /// <summary>Action points for an orthogonal step onto clear ground in turn-based mode.</summary>
+    public const int OrthogonalStepPoints = 2;
+    /// <summary>Action points for a diagonal step onto clear ground: one and a half orthogonal steps.</summary>
+    public const int DiagonalStepPoints = 3;
+
+    /// <summary>
+    /// Whole action points for one step between neighbouring cells in turn-based mode:
+    /// 2 for an orthogonal step (level or up/down a step), 3 for a diagonal one, times
+    /// <see cref="MoveCost"/> of the cell entered, rounded to nearest (halves up).
+    /// So snow filling 100/255 of a cell doubles the price, and a shallow dusting costs nothing extra.
+    /// </summary>
+    public static int StepPoints(World w, Int3 from, Int3 to)
+    {
+        int basePoints = from.X != to.X && from.Z != to.Z ? DiagonalStepPoints : OrthogonalStepPoints;
+        return Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
+    }
+
+    public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false, int wadeBonus = 0)
     {
         result.Clear();
         foreach (var (dx, dz) in Orthogonal)
         for (int dy = -1; dy <= 1; dy++)
         {
             var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
-            if (CanStep(w, a, b, ignoreFill)) result.Add((b, MoveCost(w, b)));
+            if (CanStep(w, a, b, ignoreFill, wadeBonus)) result.Add((b, MoveCost(w, b)));
         }
         foreach (var (dx, dz) in Diagonal)
         {
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
-            if (CanStep(w, a, b, ignoreFill)) result.Add((b, Sqrt2 * MoveCost(w, b)));
+            if (CanStep(w, a, b, ignoreFill, wadeBonus)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
     }
 
@@ -115,10 +144,11 @@ public static class Nav
     /// A* from start to goal. Returns the cells to walk through, including both ends,
     /// or null if there is no route within the search budget.
     /// </summary>
-    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false)
+    public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false, int wadeBonus = 0)
     {
-        if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal, ignoreFill)) return null;
+        if (!IsStandable(w, start, ignoreFill: true) || !IsStandable(w, goal, ignoreFill, wadeBonus)) return null;
         if (start == goal) return new List<Int3> { start };
+        if (GoalIsPenned(w, start, goal, ignoreFill, wadeBonus)) return null;
 
         var open = new PriorityQueue<Int3, float>();
         var cameFrom = new Dictionary<Int3, Int3>();
@@ -145,7 +175,7 @@ public static class Nav
             if (priority > g + Heuristic(current, goal) + 0.0001f) continue; // stale queue entry
             if (++expanded > maxExpanded) return null;
 
-            Neighbours(w, current, neighbours, ignoreFill);
+            Neighbours(w, current, neighbours, ignoreFill, wadeBonus);
             foreach (var (next, cost) in neighbours)
             {
                 float ng = g + cost;
@@ -158,6 +188,39 @@ public static class Nav
         return null;
     }
 
+    /// <summary>How many cells around a goal are explored to find out whether it is shut in.</summary>
+    public const int PenCheckCells = 256;
+
+    /// <summary>
+    /// True if the goal lies in a small closed-off pocket that does not contain the start:
+    /// a quick walk backwards from the goal runs out of cells. Without this, an order to
+    /// somewhere unreachable makes the main search visit the whole map before giving up.
+    /// </summary>
+    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill, int wadeBonus)
+    {
+        var seen = new HashSet<Int3> { goal };
+        var queue = new Queue<Int3>();
+        queue.Enqueue(goal);
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            // Every cell from which c can be stepped into.
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                if (dx == 0 && dz == 0) continue;
+                if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
+                var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
+                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill, wadeBonus)) continue;
+                if (n == start || seen.Count >= PenCheckCells) return false;
+                seen.Add(n);
+                queue.Enqueue(n);
+            }
+        }
+        return true;
+    }
+
     private static float Heuristic(Int3 a, Int3 b)
     {
         int dx = Math.Abs(a.X - b.X), dz = Math.Abs(a.Z - b.Z), dy = Math.Abs(a.Y - b.Y);
@@ -168,10 +231,10 @@ public static class Nav
     /// The standable cells closest to <paramref name="around"/> by walking distance,
     /// nearest first, starting with the cell itself. Used to spread a group around a destination.
     /// </summary>
-    public static List<Int3> NearbyStandable(World w, Int3 around, int count)
+    public static List<Int3> NearbyStandable(World w, Int3 around, int count, int wadeBonus = 0)
     {
         var result = new List<Int3>(count);
-        if (count <= 0 || !IsStandable(w, around)) return result;
+        if (count <= 0 || !IsStandable(w, around, wadeBonus: wadeBonus)) return result;
 
         var seen = new HashSet<Int3> { around };
         var queue = new Queue<Int3>();
@@ -181,7 +244,7 @@ public static class Nav
         {
             var c = queue.Dequeue();
             result.Add(c);
-            Neighbours(w, c, neighbours);
+            Neighbours(w, c, neighbours, wadeBonus: wadeBonus);
             foreach (var (n, _) in neighbours)
                 if (seen.Add(n)) queue.Enqueue(n);
         }
@@ -192,7 +255,7 @@ public static class Nav
     /// Finds a standable cell at or near a clicked cell: the cell itself, one level
     /// up or down, then the surrounding cells out to <paramref name="radius"/>.
     /// </summary>
-    public static Int3? SnapToStandable(World w, Int3 c, int radius = 2)
+    public static Int3? SnapToStandable(World w, Int3 c, int radius = 2, int wadeBonus = 0)
     {
         for (int r = 0; r <= radius; r++)
         for (int dz = -r; dz <= r; dz++)
@@ -202,7 +265,7 @@ public static class Nav
             foreach (int dy in stackalloc[] { 0, -1, 1 })
             {
                 var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (IsStandable(w, n)) return n;
+                if (IsStandable(w, n, wadeBonus: wadeBonus)) return n;
             }
         }
         return null;

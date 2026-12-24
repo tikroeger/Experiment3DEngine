@@ -313,4 +313,75 @@ public class NavTests
         Assert.True(sim.OrderMove(a, new Int3(2, 1, 2)));
         Assert.Null(a.ShovelTarget);
     }
+
+    /// <summary>Scoops needed to make a cell walkable in a field of snow well over one cell deep.</summary>
+    private static (int Scoops, long Lost) ScoopsToClearInDeepSnow(int reach, int upper = 60, int size = 90)
+    {
+        var w = Floor(24);
+        ushort snow = w.Materials.Id("snow");
+        for (int x = 0; x < 24; x++)
+            for (int z = 0; z < 24; z++)
+            {
+                if (x <= 11 && z == 12) continue;             // a trench the digger stands in
+                w.SetFill(new Int3(x, 1, z), snow, 255);
+                w.SetFill(new Int3(x, 2, z), snow, (byte)upper);
+            }
+        var sim = new Simulation(w);
+        sim.Materials.Bounds = (0, 0, 23, 23);
+        for (int i = 0; i < 1200; i++) sim.Step();            // let the trench walls slump
+        var a = sim.Spawn("A", Nav.SnapToStandable(w, new Int3(5, 1, 12), 6)!.Value);
+        a.ThrowReach = reach;
+        a.ShovelSize = size;
+        long before = Total(w, snow);
+
+        int scoops = 0;
+        sim.Scooped += (_, _) => scoops++;
+        // Dig on along the trench line, three cells into the untouched field.
+        for (int x = 8; x <= 14; x++)
+        {
+            var cell = new Int3(x, 1, 12);
+            for (int guard = 0; guard < 200 && !Nav.IsStandable(w, cell); guard++)
+            {
+                var top = cell;
+                while (w.GetFill(top + Int3.Up).Amt > 0) top += Int3.Up;
+                if (!sim.OrderShovel(a, top)) break;
+                for (int i = 0; i < 60 * 20 && (a.Moving || a.ShovelTarget != null); i++) sim.Step();
+            }
+            if (!Nav.IsStandable(w, cell)) return (9999, 0);
+        }
+        return (scoops, before - Total(w, snow));
+    }
+
+    [Fact]
+    public void ALongerThrowClearsDeepSnowInFewerScoops()
+    {
+        // 1.2 m of snow and a small shovel: thrown two cells out, the snow raises the bank
+        // beside the trench and pours back in; thrown four cells out, it stays there.
+        var (near, lostNear) = ScoopsToClearInDeepSnow(2, size: 70);
+        var (far, lostFar) = ScoopsToClearInDeepSnow(4, size: 70);
+        Assert.Equal(0, lostNear);
+        Assert.Equal(0, lostFar);
+        Assert.True(far * 2 < near, $"reach 4 took {far} scoops, reach 2 took {near}");
+        Assert.True(far <= 40, $"reach 4 took {far} scoops for seven cells");
+    }
+
+    [Fact]
+    public void AScoopIsThrownAsFarAsReachAllowsUnlessThePileThereIsMuchHigher()
+    {
+        var w = Floor(16);
+        ushort snow = w.Materials.Id("snow");
+        var target = new Int3(8, 1, 8);
+        w.SetFill(target, snow, 60);
+        // Banks on both sides, one and two cells out; open ground three cells out on one side.
+        foreach (int z in new[] { 5, 6, 7, 9, 10 }) w.SetFill(new Int3(8, 1, z), snow, 60);
+        var sim = new Simulation(w);
+        var a = sim.Spawn("A", new(7, 1, 8));
+        a.ThrowReach = 3;
+        a.ShovelSize = 60;
+
+        Assert.True(sim.OrderShovel(a, target));
+        for (int i = 0; i < 60 && a.ShovelTarget != null; i++) sim.Step();
+        Assert.Equal((byte)0, w.GetFill(target).Amt);
+        Assert.Equal((byte)60, w.GetFill(new Int3(8, 1, 11)).Amt);   // the bare spot at reach 3
+    }
 }

@@ -263,4 +263,34 @@ public class MaterialSimTests
         for (int i = 0; i < 2000 && a.Moving; i++) sim.Step();
         Assert.Equal(new Int3(8, 1, 5), a.Cell);
     }
+
+    [Fact]
+    public void DepositPlacesEverythingOrNothing()
+    {
+        var (w, sim) = Floor();
+        ushort snow = w.Materials.Id("snow"), stone = w.Materials.Id("stone");
+
+        // More than two cells' worth stacks up in the column.
+        Assert.True(sim.Deposit(3, 3, 10, snow, 600));
+        Assert.Equal(600, Total(w, snow));
+        Assert.Equal(255, w.GetFill(new(3, 1, 3)).Amt);
+        Assert.Equal(255, w.GetFill(new(3, 2, 3)).Amt);
+        Assert.Equal(90, w.GetFill(new(3, 3, 3)).Amt);
+
+        // Under a ceiling the overflow has nowhere to go: nothing is placed.
+        w.SetFill(new(8, 1, 8), snow, 200);
+        w.SetSolid(new(8, 2, 8), stone);
+        long before = Total(w, snow);
+        Assert.False(sim.Deposit(8, 8, 1, snow, 100));
+        Assert.Equal(before, Total(w, snow));
+        Assert.True(sim.Deposit(8, 8, 1, snow, 55));
+        Assert.Equal(before + 55, Total(w, snow));
+
+        // The same under a thin floor.
+        w.SetFill(new(12, 1, 12), snow, 200);
+        w.SetFace(new(12, 2, 12), Axis.Y, stone);
+        before = Total(w, snow);
+        Assert.False(sim.Deposit(12, 12, 1, snow, 100));
+        Assert.Equal(before, Total(w, snow));
+    }
 }

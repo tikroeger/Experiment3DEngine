@@ -7,7 +7,7 @@ namespace Sim;
 public sealed partial class World
 {
     private readonly Dictionary<Int3, Chunk> _chunks = new();
-    private readonly HashSet<Int3> _dirty = new();
+    private readonly Dictionary<Int3, DirtyKind> _dirty = new();
 
     public World(MaterialTable materials)
     {
@@ -95,7 +95,7 @@ public sealed partial class World
         if (c.FillMat[i] == mat && c.FillAmt[i] == amt) return;
         c.FillMat[i] = mat;
         c.FillAmt[i] = amt;
-        MarkDirty(p);
+        MarkDirty(p, DirtyKind.Fill);
         Changed?.Invoke(p);
     }
 
@@ -131,20 +131,38 @@ public sealed partial class World
     /// <summary>Returns the chunks changed since the last call and clears the set.</summary>
     public List<Int3> TakeDirty()
     {
-        var list = new List<Int3>(_dirty);
+        var list = new List<Int3>(_dirty.Keys);
         _dirty.Clear();
         return list;
     }
 
-    public void MarkAllDirty()
+    /// <summary>
+    /// Like <see cref="TakeDirty"/>, but also says what changed in each chunk, so a
+    /// viewer that keeps structure and fill in separate meshes can rebuild only one.
+    /// </summary>
+    public List<(Int3 Chunk, DirtyKind Kind)> TakeDirtyKinds()
     {
-        foreach (var key in _chunks.Keys) _dirty.Add(key);
+        var list = new List<(Int3, DirtyKind)>(_dirty.Count);
+        foreach (var (chunk, kind) in _dirty) list.Add((chunk, kind));
+        _dirty.Clear();
+        return list;
     }
 
-    private void MarkDirty(Int3 p)
+    private void AddDirty(Int3 cc, DirtyKind kind)
+    {
+        _dirty.TryGetValue(cc, out var old);
+        _dirty[cc] = old | kind;
+    }
+
+    public void MarkAllDirty()
+    {
+        foreach (var key in _chunks.Keys) AddDirty(key, DirtyKind.All);
+    }
+
+    private void MarkDirty(Int3 p, DirtyKind kind = DirtyKind.All)
     {
         var cc = ChunkOf(p);
-        _dirty.Add(cc);
+        AddDirty(cc, kind);
         // A cell on a chunk border also changes the mesh of the neighbouring chunks
         // (hidden faces, smoothed fill corners), including diagonal ones.
         int lx = p.X & Chunk.Mask, ly = p.Y & Chunk.Mask, lz = p.Z & Chunk.Mask;
@@ -156,7 +174,7 @@ public sealed partial class World
             if (dx == 0 && dy == 0 && dz == 0) continue;
             if (!Touches(lx, dx) || !Touches(ly, dy) || !Touches(lz, dz)) continue;
             var n = new Int3(cc.X + dx, cc.Y + dy, cc.Z + dz);
-            if (_chunks.ContainsKey(n)) _dirty.Add(n);
+            if (_chunks.ContainsKey(n)) AddDirty(n, kind);
         }
 
         static bool Touches(int local, int d) => d == 0 || (d < 0 ? local == 0 : local == Chunk.Mask);
@@ -177,12 +195,12 @@ public sealed partial class World
     /// <summary>Removes all chunks; the removed chunks are reported dirty so views can drop them.</summary>
     internal void Clear()
     {
-        foreach (var key in _chunks.Keys) _dirty.Add(key);
+        foreach (var key in _chunks.Keys) AddDirty(key, DirtyKind.All);
         _chunks.Clear();
         _thermalChunks = 0;
         _gasLayers = 0;
         _extentChunks = -1;
     }
 
-    internal void MarkChunkDirty(Int3 cc) => _dirty.Add(cc);
+    internal void MarkChunkDirty(Int3 cc) => AddDirty(cc, DirtyKind.All);
 }

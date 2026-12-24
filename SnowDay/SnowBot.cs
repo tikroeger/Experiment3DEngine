@@ -9,14 +9,33 @@ namespace SnowDay;
 /// </summary>
 public static class SnowBot
 {
-    /// <summary>Orders the top of the snow in a column to be shovelled, if there is any in the way.</summary>
+    /// <summary>
+    /// Orders the snow in a column to be shovelled, if there is any in the way: from the
+    /// bottom, where scoops are full and the rest drops down, or else from the top.
+    /// </summary>
     private static bool Dig(SnowDayGame game, Int3 cell)
     {
         var world = game.World;
         if (world.GetFill(cell).Amt == 0) return false;
+        if (game.Sim.OrderShovel(game.Dad, cell)) return true;
         var top = cell;
         while (world.GetFill(top + Int3.Up).Amt > 0) top += Int3.Up;
         return game.Sim.OrderShovel(game.Dad, top);
+    }
+
+    /// <summary>How much energy the rest of the way should take, with a margin; at most a full bar.</summary>
+    private static double EnergyToFinish(SnowDayGame game)
+    {
+        var route = Nav.FindPath(game.World, SnowLevel.Bed, SnowLevel.BusStop, ignoreFill: true);
+        if (route == null) return game.MaxEnergy;
+        double scoops = 0;
+        foreach (var cell in route)
+        {
+            if (Nav.IsStandable(game.World, cell)) continue;
+            int depth = game.World.GetFill(cell).Amt + game.World.GetFill(cell + Int3.Up).Amt;
+            scoops += Math.Ceiling(depth * 1.2 / game.Dad.ShovelSize);
+        }
+        return Math.Min(game.MaxEnergy, (scoops + 1) * game.ScoopCost);
     }
 
     /// <summary>Gives Dad a new order if he has nothing to do. Call once per tick before <see cref="SnowDayGame.Step"/>.</summary>
@@ -25,9 +44,12 @@ public static class SnowBot
         var dad = game.Dad;
         if (game.Phase != Phase.Morning || dad.Moving || dad.ShovelTarget != null) return;
 
+        // While resting nothing changes quickly; planning the route is costly, so look only twice a second.
+        if (game.Resting && game.Sim.Tick % 30 != 0) return;
+
         var world = game.World;
-        bool tired = game.Energy < SnowDayGame.ScoopEnergy;
-        if (tired || (game.Resting && game.Energy < game.MaxEnergy * 0.6))
+        bool tired = game.Energy < game.ScoopCost;
+        if (tired || (game.Resting && game.Energy < EnergyToFinish(game)))
         {
             // Out of breath: go back in and wait by the fire.
             if (!SnowLevel.IsIndoors(dad.Cell)) game.Sim.OrderMove(dad, SnowLevel.Bed);
@@ -55,5 +77,19 @@ public static class SnowBot
             if (i > 1) game.Sim.OrderMove(dad, from);
             return;
         }
+    }
+
+    /// <summary>
+    /// Also puts salt and snow blower to use: a bag of salt on the way ahead as soon as Dad is
+    /// at the door, and the blower once the neighbours are up. Call after <see cref="Act"/>.
+    /// </summary>
+    public static void UseGadgets(SnowDayGame game)
+    {
+        if (game.Phase != Phase.Morning) return;
+        if (!game.UsingBlower && game.Fuel > 0 && game.Clock >= SnowDayGame.QuietUntil) game.UseBlower(true);
+        if (game.Salt == 0 || game.Salted.Count > 0) return;
+        var dad = game.Dad.Cell;
+        if (dad.X != SnowLevel.DoorX || dad.Z > SnowLevel.HouseZ0) return;
+        game.ThrowSalt(dad.X, dad.Z - SnowDayGame.SaltReach);
     }
 }
