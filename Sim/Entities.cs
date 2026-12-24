@@ -1,0 +1,642 @@
+namespace Sim;
+
+/// <summary>Where an entity is.</summary>
+public enum EntityPlacement : byte
+{
+    /// <summary>Nowhere: just created, or taken out of the world for the moment.</summary>
+    None,
+    /// <summary>Occupying cells of the world.</summary>
+    Cells,
+    /// <summary>On a face between cells, like a thin wall.</summary>
+    Face,
+    /// <summary>Carried by an agent.</summary>
+    Held,
+    /// <summary>Inside a container entity.</summary>
+    Contained,
+}
+
+/// <summary>Which side of its face an entity is on. Faces are the low faces of cells, as for thin walls.</summary>
+public enum FaceSide : byte
+{
+    /// <summary>In the opening itself, reachable from both sides: doors, windows, bars.</summary>
+    Both,
+    /// <summary>On the side of the neighbouring cell with the lower coordinate (below, for a floor face).</summary>
+    Negative,
+    /// <summary>On the side of the cell that owns the face (above, for a floor face).</summary>
+    Positive,
+}
+
+/// <summary>The low face of a cell along an axis: the same addressing as <see cref="World.GetFace"/>.</summary>
+public readonly record struct FaceRef(Int3 Cell, Axis Axis)
+{
+    /// <summary>The face between two cells that are one orthogonal step apart.</summary>
+    public static FaceRef Between(Int3 a, Int3 b)
+    {
+        if (a.X != b.X) return new(a.X > b.X ? a : b, Axis.X);
+        if (a.Y != b.Y) return new(a.Y > b.Y ? a : b, Axis.Y);
+        return new(a.Z > b.Z ? a : b, Axis.Z);
+    }
+
+    /// <summary>The cell on the other side of the face from <see cref="Cell"/>.</summary>
+    public Int3 Opposite => Axis switch
+    {
+        Axis.X => new(Cell.X - 1, Cell.Y, Cell.Z),
+        Axis.Y => new(Cell.X, Cell.Y - 1, Cell.Z),
+        _ => new(Cell.X, Cell.Y, Cell.Z - 1),
+    };
+}
+
+/// <summary>
+/// A thing in the world that is not terrain and not a character: a door, an item, a
+/// machine. What it is comes from its <see cref="Def"/>; where it is and what state it
+/// is in belong to the instance. Created and moved only through the <see cref="EntityStore"/>.
+/// </summary>
+public sealed class Entity
+{
+    internal readonly SortedDictionary<string, EntityValue> StateBag = new(StringComparer.Ordinal);
+    internal EntityStore? Store;
+
+    internal Entity(int id, EntityDef def)
+    {
+        Id = id;
+        Def = def;
+    }
+
+    /// <summary>Unique within its world, never reused, kept across save and load.</summary>
+    public int Id { get; }
+    public EntityDef Def { get; }
+
+    /// <summary>False once the entity was removed from its world (or the world was reloaded).</summary>
+    public bool Alive => Store != null;
+
+    public EntityPlacement Placement { get; internal set; }
+    /// <summary>In cells: the lowest corner of the footprint. On a face: the cell owning the first face.</summary>
+    public Int3 Cell { get; internal set; }
+    /// <summary>Quarter turns around Y, 0–3. Odd values swap the X and Z extent of the footprint.</summary>
+    public int Rotation { get; internal set; }
+    public Axis Axis { get; internal set; }
+    public FaceSide Side { get; internal set; }
+    /// <summary>Id of the agent carrying it (<see cref="EntityPlacement.Held"/>) or of the container it is in; -1 otherwise.</summary>
+    public int HolderId { get; internal set; } = -1;
+
+    /// <summary>Per-instance state, ordered by name.</summary>
+    public IReadOnlyDictionary<string, EntityValue> State => StateBag;
+
+    /// <summary>A value from the state or, if not set there, from the type's properties.</summary>
+    public EntityValue Get(string key)
+    {
+        if (StateBag.TryGetValue(key, out var v)) return v;
+        return Def.Properties.TryGetValue(key, out v) ? v : default;
+    }
+
+    /// <summary>Sets a state value; the default value (kind None) removes it.</summary>
+    public void Set(string key, EntityValue value)
+    {
+        if (Store != null) Store.SetState(this, key, value);
+        else if (value.Kind == EntityValueKind.None) StateBag.Remove(key);
+        else StateBag[key] = value;
+    }
+
+    public bool IsOpen => Get(StateKeys.Open).AsBool;
+    public bool IsLocked => Get(StateKeys.Locked).AsBool;
+    public bool IsOn => Get(StateKeys.On).AsBool;
+
+    /// <summary>In the way right now, as far as its type's blocking flags go: false for an open door.</summary>
+    public bool Blocking => !(Def.PassableWhenOpen && IsOpen);
+
+    /// <summary>Extent in cells as placed: the type's size, turned by <see cref="Rotation"/>.</summary>
+    public Int3 Size => EntityStore.Turned(Def, Rotation);
+
+    public override string ToString() => $"{Def.Name}#{Id}";
+}
+
+/// <summary>
+/// What entities put in the way of movement, sight and sound. A world without any
+/// blocking entity has no blockers object at all (<see cref="World.Blockers"/> is null),
+/// so navigation and perception run exactly as they did before entities existed.
+/// </summary>
+public interface IWorldBlockers
+{
+    /// <summary>A body cannot be in this cell.</summary>
+    bool BlocksCellMovement(Int3 cell);
+    bool BlocksCellSight(Int3 cell);
+    /// <summary>What sound loses entering the cell, in metres; infinity stops it.</summary>
+    double CellSoundLoss(Int3 cell);
+
+    /// <summary>
+    /// Can <paramref name="mover"/> (null: anybody) walk through the low face of a cell?
+    /// If so, <paramref name="cost"/> is the extra path cost and <paramref name="points"/> the
+    /// extra action points for what has to be opened on the way; both 0 for a free passage.
+    /// </summary>
+    bool FacePassage(Int3 cell, Axis axis, Agent? mover, out float cost, out int points);
+    bool BlocksFaceSight(Int3 cell, Axis axis);
+    /// <summary>What sound loses crossing the face, in metres, on top of any thin wall there.</summary>
+    double FaceSoundLoss(Int3 cell, Axis axis);
+}
+
+/// <summary>
+/// All entities of a world, with an index by cell and by face. Everything that
+/// lists entities does so in order of id.
+/// </summary>
+public sealed partial class EntityStore : IWorldBlockers
+{
+    private static readonly IReadOnlyList<Entity> None = Array.Empty<Entity>();
+
+    private readonly World _world;
+    private readonly SortedDictionary<int, Entity> _all = new();
+    private readonly Dictionary<Int3, List<Entity>> _byCell = new();
+    private readonly Dictionary<FaceRef, List<Entity>> _byFace = new();
+    private int _nextId = 1;
+    /// <summary>Entities placed in the world whose type can block something.</summary>
+    private int _blocking;
+
+    internal EntityStore(World world)
+    {
+        _world = world;
+    }
+
+    public EntityDefTable Defs => _world.EntityDefs;
+    public int Count => _all.Count;
+    /// <summary>Every entity, in order of id.</summary>
+    public IEnumerable<Entity> All => _all.Values;
+
+    /// <summary>Raised when an entity has come into being.</summary>
+    public event Action<Entity>? Added;
+    /// <summary>Raised when an entity is gone for good.</summary>
+    public event Action<Entity>? Removed;
+    /// <summary>Raised when an entity was put somewhere else: placed, picked up, dropped, stored.</summary>
+    public event Action<Entity>? Moved;
+    /// <summary>Raised when a state value of an entity changed, with its name.</summary>
+    public event Action<Entity, string>? StateChanged;
+    /// <summary>Raised for each cell around which what blocks movement, sight or sound may have changed.</summary>
+    public event Action<Int3>? BlockingChanged;
+    /// <summary>Raised after all entities were replaced at once by loading a save.</summary>
+    public event Action? Reset;
+
+    public Entity? Get(int id) => _all.GetValueOrDefault(id);
+
+    /// <summary>Entities occupying a cell, including items lying in it.</summary>
+    public IReadOnlyList<Entity> At(Int3 cell) => _byCell.TryGetValue(cell, out var list) ? list : None;
+
+    /// <summary>Entities on the low face of a cell along an axis.</summary>
+    public IReadOnlyList<Entity> OnFace(Int3 cell, Axis axis) =>
+        _byFace.TryGetValue(new FaceRef(cell, axis), out var list) ? list : None;
+
+    /// <summary>Entities on the face between two orthogonally adjacent cells.</summary>
+    public IReadOnlyList<Entity> Between(Int3 a, Int3 b) =>
+        _byFace.TryGetValue(FaceRef.Between(a, b), out var list) ? list : None;
+
+    // ---- creating and removing ----
+
+    /// <summary>Makes an entity that is not anywhere yet; place it, hand it to an agent or put it into a container next.</summary>
+    public Entity Create(string defName) => Create(Defs[defName]);
+
+    public Entity Create(EntityDef def)
+    {
+        var e = CreateQuietly(def);
+        Added?.Invoke(e);
+        return e;
+    }
+
+    /// <summary>Creates an entity occupying cells. Returns null if it does not fit there.</summary>
+    public Entity? Spawn(string defName, Int3 origin, int rotation = 0)
+    {
+        var e = CreateQuietly(Defs[defName]);
+        if (!PlaceInCells(e, origin, rotation, quiet: true)) return Discard(e);
+        Added?.Invoke(e);
+        return e;
+    }
+
+    /// <summary>Creates an entity on the low face of a cell. Returns null if the type or the face does not allow it.</summary>
+    public Entity? SpawnOnFace(string defName, Int3 cell, Axis axis, FaceSide side = FaceSide.Both)
+    {
+        var e = CreateQuietly(Defs[defName]);
+        if (!PlaceOnFace(e, cell, axis, side, quiet: true)) return Discard(e);
+        Added?.Invoke(e);
+        return e;
+    }
+
+    private Entity CreateQuietly(EntityDef def)
+    {
+        var e = new Entity(_nextId++, def) { Store = this };
+        foreach (var (key, value) in def.InitialState) e.StateBag[key] = value;
+        _all.Add(e.Id, e);
+        return e;
+    }
+
+    private Entity? Discard(Entity e)
+    {
+        _all.Remove(e.Id);
+        e.Store = null;
+        return null;
+    }
+
+    /// <summary>Removes an entity for good, and with it everything it contains.</summary>
+    public bool Remove(Entity e)
+    {
+        if (e.Store != this) return false;
+        if (_inside.TryGetValue(e.Id, out var contents))
+            foreach (var inner in contents.ToArray()) Remove(inner);
+        Detach(e);
+        _all.Remove(e.Id);
+        e.Store = null;
+        Removed?.Invoke(e);
+        return true;
+    }
+
+    // ---- placing ----
+
+    /// <summary>The size of a type turned by a number of quarter turns.</summary>
+    public static Int3 Turned(EntityDef def, int rotation) =>
+        (rotation & 1) == 0 ? def.Size : new Int3(def.Size.Z, def.Size.Y, def.Size.X);
+
+    /// <summary>The cells an entity of a type would occupy. A face-mounted type lying about as an item takes one cell.</summary>
+    public static void Footprint(EntityDef def, Int3 origin, int rotation, List<Int3> into)
+    {
+        var size = def.FaceMounted ? new Int3(1, 1, 1) : Turned(def, rotation);
+        for (int y = 0; y < size.Y; y++)
+        for (int z = 0; z < size.Z; z++)
+        for (int x = 0; x < size.X; x++)
+            into.Add(new Int3(origin.X + x, origin.Y + y, origin.Z + z));
+    }
+
+    /// <summary>The faces an entity of a type would cover, starting from the low face of <paramref name="cell"/>.</summary>
+    public static void Faces(EntityDef def, Int3 cell, Axis axis, List<FaceRef> into)
+    {
+        int rows = axis == Axis.Y ? def.Size.Z : def.Size.Y;
+        for (int j = 0; j < rows; j++)
+        for (int i = 0; i < def.Size.X; i++)
+        {
+            var c = axis switch
+            {
+                Axis.X => new Int3(cell.X, cell.Y + j, cell.Z + i),
+                Axis.Z => new Int3(cell.X + i, cell.Y + j, cell.Z),
+                _ => new Int3(cell.X + i, cell.Y, cell.Z + j),
+            };
+            into.Add(new FaceRef(c, axis));
+        }
+    }
+
+    /// <summary>
+    /// Would the entity type fit with its lowest corner at <paramref name="origin"/>? Not inside
+    /// full solids, and a type that blocks movement not where another such entity already is.
+    /// </summary>
+    public bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation = 0, Entity? ignore = null)
+    {
+        if (def.FaceMounted && !def.Carriable) return false;
+        var cells = new List<Int3>();
+        Footprint(def, origin, rotation, cells);
+        bool solid = def.BlocksMovement && !def.FaceMounted;
+        foreach (var c in cells)
+        {
+            if (_world.IsFullSolid(c)) return false;
+            if (!solid || !_byCell.TryGetValue(c, out var list)) continue;
+            foreach (var other in list)
+                if (other != ignore && other.Def.BlocksMovement && !other.Def.FaceMounted) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Would the entity type fit on the low face of <paramref name="cell"/>? Two entities share a
+    /// face only if they are on opposite sides of it. Whether there is a wall or an opening
+    /// there is not checked: a door goes into a gap, a painting onto a wall.
+    /// </summary>
+    public bool CanPlaceOnFace(EntityDef def, Int3 cell, Axis axis, FaceSide side = FaceSide.Both, Entity? ignore = null)
+    {
+        if (!def.FaceMounted) return false;
+        var faces = new List<FaceRef>();
+        Faces(def, cell, axis, faces);
+        foreach (var f in faces)
+        {
+            if (!_byFace.TryGetValue(f, out var list)) continue;
+            foreach (var other in list)
+                if (other != ignore && (side == FaceSide.Both || other.Side == FaceSide.Both || other.Side == side))
+                    return false;
+        }
+        return true;
+    }
+
+    /// <summary>Puts an entity into cells, from wherever it was. Returns false and changes nothing if it does not fit.</summary>
+    public bool PlaceInCells(Entity e, Int3 origin, int rotation = 0) => PlaceInCells(e, origin, rotation, quiet: false);
+
+    private bool PlaceInCells(Entity e, Int3 origin, int rotation, bool quiet)
+    {
+        rotation &= 3;
+        if (e.Store != this || !CanPlaceInCells(e.Def, origin, rotation, e)) return false;
+        Detach(e);
+        e.Placement = EntityPlacement.Cells;
+        e.Cell = origin;
+        e.Rotation = rotation;
+        Attach(e);
+        if (!quiet) Moved?.Invoke(e);
+        return true;
+    }
+
+    /// <summary>Puts an entity onto a face, from wherever it was. Returns false and changes nothing if it does not fit.</summary>
+    public bool PlaceOnFace(Entity e, Int3 cell, Axis axis, FaceSide side = FaceSide.Both) =>
+        PlaceOnFace(e, cell, axis, side, quiet: false);
+
+    private bool PlaceOnFace(Entity e, Int3 cell, Axis axis, FaceSide side, bool quiet)
+    {
+        if (e.Store != this || !CanPlaceOnFace(e.Def, cell, axis, side, e)) return false;
+        Detach(e);
+        e.Placement = EntityPlacement.Face;
+        e.Cell = cell;
+        e.Axis = axis;
+        e.Side = side;
+        e.Rotation = 0;
+        Attach(e);
+        if (!quiet) Moved?.Invoke(e);
+        return true;
+    }
+
+    /// <summary>Takes an entity out of the world without removing it: it is nowhere until placed again.</summary>
+    public void Unplace(Entity e)
+    {
+        if (e.Store != this || e.Placement == EntityPlacement.None) return;
+        Detach(e);
+        Moved?.Invoke(e);
+    }
+
+    /// <summary>The cells an entity occupies (in cells) or touches on either side (on a face); empty if it is carried.</summary>
+    public List<Int3> CellsOf(Entity e)
+    {
+        var cells = new List<Int3>();
+        if (e.Placement == EntityPlacement.Cells) Footprint(e.Def, e.Cell, e.Rotation, cells);
+        else if (e.Placement == EntityPlacement.Face)
+        {
+            foreach (var f in FacesOf(e))
+            {
+                cells.Add(f.Opposite);
+                cells.Add(f.Cell);
+            }
+        }
+        return cells;
+    }
+
+    /// <summary>The faces an entity covers; empty unless it is on a face.</summary>
+    public List<FaceRef> FacesOf(Entity e)
+    {
+        var faces = new List<FaceRef>();
+        if (e.Placement == EntityPlacement.Face) Faces(e.Def, e.Cell, e.Axis, faces);
+        return faces;
+    }
+
+    // ---- state ----
+
+    internal void SetState(Entity e, string key, EntityValue value)
+    {
+        bool had = e.StateBag.TryGetValue(key, out var old);
+        if (had ? old == value : value.Kind == EntityValueKind.None) return;
+        bool was = e.Blocking;
+        if (value.Kind == EntityValueKind.None) e.StateBag.Remove(key);
+        else e.StateBag[key] = value;
+        if (was != e.Blocking && InWorld(e) && e.Def.CanBlock) RaiseBlockingChanged(e);
+        StateChanged?.Invoke(e, key);
+    }
+
+    // ---- index ----
+
+    private static bool InWorld(Entity e) => e.Placement is EntityPlacement.Cells or EntityPlacement.Face;
+
+    /// <summary>Keeps a list ordered by id.</summary>
+    private static void Insert(List<Entity> list, Entity e)
+    {
+        int i = list.Count;
+        while (i > 0 && list[i - 1].Id > e.Id) i--;
+        list.Insert(i, e);
+    }
+
+    private static void Add<TKey>(Dictionary<TKey, List<Entity>> index, TKey key, Entity e) where TKey : notnull
+    {
+        if (!index.TryGetValue(key, out var list)) index[key] = list = new List<Entity>(1);
+        Insert(list, e);
+    }
+
+    private static void Drop<TKey>(Dictionary<TKey, List<Entity>> index, TKey key, Entity e) where TKey : notnull
+    {
+        if (!index.TryGetValue(key, out var list)) return;
+        list.Remove(e);
+        if (list.Count == 0) index.Remove(key);
+    }
+
+    /// <summary>Enters an entity into the index that goes with its placement.</summary>
+    private void Attach(Entity e)
+    {
+        switch (e.Placement)
+        {
+            case EntityPlacement.Cells:
+                foreach (var c in CellsOf(e)) Add(_byCell, c, e);
+                break;
+            case EntityPlacement.Face:
+                foreach (var f in FacesOf(e)) Add(_byFace, f, e);
+                break;
+            case EntityPlacement.Held:
+                Add(_heldBy, e.HolderId, e);
+                break;
+            case EntityPlacement.Contained:
+                Add(_inside, e.HolderId, e);
+                break;
+        }
+        if (InWorld(e) && e.Def.CanBlock)
+        {
+            _blocking++;
+            _world.Blockers = this;
+            RaiseBlockingChanged(e);
+        }
+    }
+
+    /// <summary>Takes an entity out of wherever it is; it is nowhere afterwards.</summary>
+    private void Detach(Entity e)
+    {
+        List<Int3>? touched = null;
+        switch (e.Placement)
+        {
+            case EntityPlacement.Cells:
+                foreach (var c in CellsOf(e)) Drop(_byCell, c, e);
+                break;
+            case EntityPlacement.Face:
+                foreach (var f in FacesOf(e)) Drop(_byFace, f, e);
+                break;
+            case EntityPlacement.Held:
+                Drop(_heldBy, e.HolderId, e);
+                break;
+            case EntityPlacement.Contained:
+                Drop(_inside, e.HolderId, e);
+                break;
+        }
+        if (InWorld(e) && e.Def.CanBlock)
+        {
+            touched = CellsOf(e);
+            if (--_blocking == 0) _world.Blockers = null;
+        }
+        e.Placement = EntityPlacement.None;
+        e.HolderId = -1;
+        if (touched != null && BlockingChanged is { } changed)
+            foreach (var c in touched) changed(c);
+    }
+
+    private void RaiseBlockingChanged(Entity e)
+    {
+        if (BlockingChanged is not { } changed) return;
+        foreach (var c in CellsOf(e)) changed(c);
+    }
+
+    // ---- what is in the way (IWorldBlockers) ----
+
+    public bool BlocksCellMovement(Int3 cell)
+    {
+        if (!_byCell.TryGetValue(cell, out var list)) return false;
+        foreach (var e in list)
+            if (e.Def.BlocksMovement && !e.Def.FaceMounted && e.Blocking) return true;
+        return false;
+    }
+
+    public bool BlocksCellSight(Int3 cell)
+    {
+        if (!_byCell.TryGetValue(cell, out var list)) return false;
+        foreach (var e in list)
+            if (e.Def.BlocksSight && !e.Def.FaceMounted && e.Blocking) return true;
+        return false;
+    }
+
+    public double CellSoundLoss(Int3 cell)
+    {
+        if (!_byCell.TryGetValue(cell, out var list)) return 0;
+        double loss = 0;
+        foreach (var e in list)
+            if (e.Def.SoundLoss > 0 && !e.Def.FaceMounted && e.Blocking) loss += e.Def.SoundLoss;
+        return loss;
+    }
+
+    public bool FacePassage(Int3 cell, Axis axis, Agent? mover, out float cost, out int points)
+    {
+        cost = 0;
+        points = 0;
+        if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return true;
+        foreach (var e in list)
+        {
+            if (!e.Def.BlocksMovement || !e.Blocking) continue;
+            if (!e.Def.PassableWhenOpen) return false; // a window, bars: never walked through
+            if (e.IsLocked)
+            {
+                if (mover == null || !CanUnlock(mover, e)) return false;
+                points += e.Def.Verb(VerbNames.Unlock)?.ActionPoints ?? 0;
+            }
+            cost += e.Def.PassCost;
+            points += e.Def.Verb(VerbNames.Open)?.ActionPoints ?? 0;
+        }
+        return true;
+    }
+
+    /// <summary>True if something on the face stops a body (or a reaching arm) right now, openable or not.</summary>
+    public bool FaceBlocksMovement(Int3 cell, Axis axis) => FaceBlocksMovement(new FaceRef(cell, axis));
+
+    public bool FaceBlocksMovement(FaceRef face)
+    {
+        if (!_byFace.TryGetValue(face, out var list)) return false;
+        foreach (var e in list)
+            if (e.Def.BlocksMovement && e.Blocking) return true;
+        return false;
+    }
+
+    public bool BlocksFaceSight(Int3 cell, Axis axis)
+    {
+        if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return false;
+        foreach (var e in list)
+            if (e.Def.BlocksSight && e.Blocking) return true;
+        return false;
+    }
+
+    public double FaceSoundLoss(Int3 cell, Axis axis)
+    {
+        if (!_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return 0;
+        double loss = 0;
+        foreach (var e in list)
+            if (e.Def.SoundLoss > 0 && e.Blocking) loss += e.Def.SoundLoss;
+        return loss;
+    }
+
+    // ---- doors ----
+
+    /// <summary>
+    /// Decides whether an agent can work a lock (lock it, unlock it, walk through the locked
+    /// door). Null means <see cref="HasKeyFor"/>. A game sets this for lock-picking skills,
+    /// master keys, monsters that cannot use doors and the like.
+    /// </summary>
+    public Func<Agent, Entity, bool>? UnlockRule { get; set; }
+
+    public bool CanUnlock(Agent agent, Entity lockable) =>
+        UnlockRule != null ? UnlockRule(agent, lockable) : HasKeyFor(agent, lockable);
+
+    /// <summary>
+    /// The default lock rule: the agent carries, in hand, something whose "key" value is
+    /// the same text as the lock's "key" value. A lock without one opens for nobody.
+    /// </summary>
+    public bool HasKeyFor(Agent agent, Entity lockable)
+    {
+        string wanted = lockable.Get(StateKeys.Key).AsText;
+        if (wanted.Length == 0) return false;
+        foreach (var item in HeldBy(agent))
+            if (item.Get(StateKeys.Key).AsText == wanted) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Opens (and unlocks, if the agent can) whatever closed door stands between two
+    /// neighbouring cells, for a body walking from one to the other. Returns false if
+    /// something there cannot be opened by this agent.
+    /// </summary>
+    public bool OpenForPassage(Agent agent, Int3 from, Int3 to)
+    {
+        if (_byFace.Count == 0) return true;
+        bool alongX = from.X != to.X;
+        if (alongX == (from.Z != to.Z)) return true; // diagonal steps never lead through anything closed
+        int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
+        for (int y = yLow; y <= yHigh; y++)
+        {
+            var face = FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
+            if (!_byFace.TryGetValue(face, out var list)) continue;
+            foreach (var e in list.ToArray())
+            {
+                if (!e.Def.BlocksMovement || !e.Blocking) continue;
+                if (!e.Def.PassableWhenOpen) return false;
+                if (e.IsLocked)
+                {
+                    if (!CanUnlock(agent, e)) return false;
+                    e.Set(StateKeys.Locked, false);
+                }
+                e.Set(StateKeys.Open, true);
+            }
+        }
+        return true;
+    }
+
+    // ---- save and load ----
+
+    internal int NextId => _nextId;
+
+    /// <summary>Replaces every entity with the given ones, as read from a save. Their placement is taken as it is.</summary>
+    internal void Restore(List<Entity> entities, int nextId)
+    {
+        foreach (var old in _all.Values) old.Store = null;
+        _all.Clear();
+        _byCell.Clear();
+        _byFace.Clear();
+        _heldBy.Clear();
+        _inside.Clear();
+        _blocking = 0;
+        _world.Blockers = null;
+
+        _nextId = Math.Max(nextId, 1);
+        foreach (var e in entities.OrderBy(e => e.Id))
+        {
+            e.Store = this;
+            _all.Add(e.Id, e);
+            _nextId = Math.Max(_nextId, e.Id + 1);
+            Attach(e);
+        }
+        Reset?.Invoke();
+    }
+}
