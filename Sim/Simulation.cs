@@ -711,17 +711,11 @@ public sealed partial class Simulation
         RunSystems(StepPhase.AfterAgents, elapsed);
         if (World.LoadCount != loads) return;
 
-        if (turnBased)
-        {
-            // The world only moves while somebody acts, counted on its own clock so that
-            // the time a player spends thinking makes no difference to the outcome.
-            if (!acting) return;
-            ActionTicks++;
-            if (ActionTicks % MaterialInterval != 0) return;
-        }
-        else if (Tick % MaterialInterval != 0) return;
-
-        StepWorld();
+        // In turn-based mode the world only moves while somebody acts, counted on its own clock so
+        // that the time a player spends thinking makes no difference to the outcome.
+        if (acting) ActionTicks++;
+        if (timeAdvances && (turnBased ? ActionTicks : Tick) % MaterialInterval == 0) StepWorld();
+        else TellBlows(); // the very last of a tick, so that a save made meanwhile, or an exception, loses nothing of it
     }
 
     /// <summary>

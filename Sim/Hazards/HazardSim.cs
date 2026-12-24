@@ -356,6 +356,8 @@ public sealed partial class HazardSim
         TellRest();
     }
 
+    internal bool HasNews => _due.Count > 0;
+
     /// <summary>Was a save made in the middle of telling? Then the rest comes before anything else.</summary>
     internal bool HasRest => _batch > 0 && !_telling;
 

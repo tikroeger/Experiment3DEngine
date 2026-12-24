@@ -980,7 +980,7 @@ The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second),
 
 **Who.** Agents that are present. One that is taken out is told `Ended` and nothing more until it is back.
 
-**When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told at the end of the tick, never in the middle of the explosion: a handler finds the world whole. What handlers cause is told in the next tick, so a chain goes one link at a time.
+**When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told in the world step or, in a tick without one, as the very last of it, never in the middle of the explosion: a handler finds the world whole, and a save made there, or a handler that throws, loses nothing of the tick. What handlers cause is told in the next tick, so a chain goes one link at a time.
 
 **Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself, because where a thing lands is a matter of the game's look and there is no physics to answer it.
 
