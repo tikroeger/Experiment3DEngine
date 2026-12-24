@@ -157,10 +157,16 @@ public sealed class ObjectiveSet
     public bool Set(Objective o, ObjectiveState state)
     {
         if (o.State == state) return false;
-        var old = o.State;
-        o.State = state;
-        _s.Post(new ScenarioEvent(ScenarioEventKind.Objective, o.Name, _s.Current.Agent, (long)state, (long)old, StateName(state)), o);
-        if (state == ObjectiveState.Active) CheckDone(o);
+        // One piece: nobody is told that it is active before it is also known whether it is done already.
+        bool own = _s.Begin();
+        try
+        {
+            var old = o.State;
+            o.State = state;
+            _s.Post(new ScenarioEvent(ScenarioEventKind.Objective, o.Name, _s.Current.Agent, (long)state, (long)old, StateName(state)), o);
+            if (state == ObjectiveState.Active) CheckDone(o);
+        }
+        finally { _s.End(own); }
         return true;
     }
 
@@ -188,8 +194,13 @@ public sealed class ObjectiveSet
     public void SetProgress(Objective o, long progress)
     {
         if (o.Progress == progress) return;
-        TellProgress(o, progress);
-        CheckDone(o);
+        bool own = _s.Begin();
+        try
+        {
+            TellProgress(o, progress);
+            CheckDone(o);
+        }
+        finally { _s.End(own); }
     }
 
     private void TellProgress(Objective o, long progress)
@@ -214,6 +225,7 @@ public sealed class ObjectiveSet
         {
             o.State = o.StartState;
             o.Progress = o.Counter != null ? _s.State.Counter(o.Counter) : 0;
+            if (o.Probe != null) o.Target = 0; // the probe's count, known again when it has counted
         }
         StageIndex = -1;
         _settled = -1;
@@ -278,6 +290,13 @@ public sealed class ObjectiveSet
     }
 
     private void EnterStage(int index)
+    {
+        bool own = _s.Begin();
+        try { EnterStageNow(index); }
+        finally { _s.End(own); }
+    }
+
+    private void EnterStageNow(int index)
     {
         var old = CurrentStage;
         int oldIndex = StageIndex;

@@ -540,7 +540,6 @@ public class ScenarioGamesTests
         var sc = a.Scenario;
         sc.Clock.SetRate(4, 3);
         sc.Clock.SetTime(2, ScenarioClock.ParseTime("21:15"));
-        sc.Clock.RoundTicks = 120;
         sc.State.DefineFlag("armed", true);
         sc.State.DefineCounter("alert", 5);
         sc.State.DefineText("note", "hello");

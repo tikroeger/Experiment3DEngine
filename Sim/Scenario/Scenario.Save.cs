@@ -54,10 +54,13 @@ public sealed partial class Scenario
     public IReadOnlyList<string> LoadMismatches => _mismatches;
 
     /// <summary>
-    /// Raised when a load has replaced the scenario's state, for a UI to read everything
-    /// anew and a game to tag its agents again: at once when the file holds scenario state,
-    /// otherwise (the state went back to its start) with the next step or event. No change
-    /// events are raised for a load.
+    /// Raised after a load has replaced the scenario's state (or put it back to its start),
+    /// for a UI to read everything anew and a game to tag its agents again. It is not raised
+    /// while the file is being put in place, when other parts are still on their way, but
+    /// with the first thing the scenario does afterwards: the next step, or the next call
+    /// that changes or raises something. Until then nothing the world does (entities
+    /// appearing, the time mode being restored) counts as an event: it is the load's doing.
+    /// No change events are raised for a load.
     /// </summary>
     public event Action? Loaded;
 
@@ -283,7 +286,6 @@ public sealed partial class Scenario
     private void Commit(Saved s)
     {
         Epoch++;
-        _reloaded = false;
         _mismatches.Clear();
         _queue.Clear();
         // The clock is state: where it stands, its rate and the length of its day are the save's.
@@ -306,7 +308,7 @@ public sealed partial class Scenario
         foreach (var p in Probes.All) ClaimPending(p);
         ClaimPendingStage();
         Objectives.MarkSettled(s.Settled);
-        Loaded?.Invoke();
+        _reloaded = true;
     }
 
     internal void ClaimPending(Trigger t)

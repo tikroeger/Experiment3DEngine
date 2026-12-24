@@ -41,7 +41,7 @@ public sealed partial class Scenario
         };
     }
 
-    private bool EntityEventsWanted => EventRaised != null || Triggers.ListensFor(ScenarioEventKind.Entity);
+    private bool EntityEventsWanted => !_reloaded && (EventRaised != null || Triggers.ListensFor(ScenarioEventKind.Entity));
 
     private void PostEntity(Entity e, string what, int agent, long value, string? text)
     {

@@ -8,9 +8,9 @@ namespace Sim.Scenarios;
 /// <see cref="Ticks"/> counts simulated time, 60 to the second. In real time it advances
 /// by one on every simulation step. In turn-based mode it advances only on steps during
 /// which somebody is acting (<see cref="StepInfo.TimeAdvances"/>: the same steps on which
-/// snow, water and NPC senses move), plus, when a round ends, by the second the world
-/// takes to settle (<see cref="Simulation.RoundSettleSteps"/>; or by <see cref="RoundTicks"/>
-/// if a game says what a round is worth). Frames that pass while the player thinks add
+/// snow, water and NPC senses move) and while the world settles between two rounds. It
+/// counts <see cref="StepInfo.Elapsed"/> and nothing else, so unless it is paused or moved
+/// by <see cref="Advance"/> it equals <see cref="Simulation.Time"/>. Frames that pass while the player thinks add
 /// nothing, so a deadline depends on what was done and never on how long it took to decide.
 ///
 /// The calendar (<see cref="Day"/>, <see cref="TimeOfDay"/>) runs off those ticks at a
@@ -50,12 +50,6 @@ public sealed class ScenarioClock
 
     /// <summary>While set, steps and rounds add no time: for cutscenes, menus, a shop between days.</summary>
     public bool Paused { get; set; }
-
-    /// <summary>
-    /// What the end of a turn-based round adds, in ticks; -1 (the default) follows the
-    /// simulation: the time the world settles between rounds.
-    /// </summary>
-    public int RoundTicks { get; set; } = -1;
 
     public long ClockSeconds => ClockTicks / TicksPerSecond;
     /// <summary>Day number, starting at 1.</summary>
@@ -180,12 +174,6 @@ public sealed class ScenarioClock
             if (ClockTicks >= _nextDay) DayRolled();
         }
         _s.Timers.FireDue();
-    }
-
-    internal void RoundPassed()
-    {
-        if (Paused) return;
-        Advance(RoundTicks >= 0 ? RoundTicks : (long)_s.Sim.RoundSettleSteps * Simulation.MaterialInterval);
     }
 
     internal void Recalculate() => _nextDay = (ClockTicks / DayTicks + 1) * DayTicks;

@@ -10,7 +10,7 @@ namespace Sim.Tests;
 /// </summary>
 public class ScenarioSaveTests
 {
-    private const string Rules = """
+    internal const string Rules = """
     {
       "clock": { "rate": 48, "day": 1, "time": "06:00" },
       "flags": { "hot": false },
@@ -44,7 +44,7 @@ public class ScenarioSaveTests
     private static readonly Int3[] Route = [new(26, 1, 4), new(26, 1, 26), new(2, 1, 26), new(2, 1, 4)];
 
     /// <summary>What a game sets up every time: level data (zones), settings and rules. The world's content and the agents only in a new game.</summary>
-    private static Simulation Build(bool populate, bool rules = true)
+    internal static Simulation Build(bool populate, bool rules = true)
     {
         var sim = ScenarioKit.Flat(populate);
         sim.Materials.Bounds = (0, 0, ScenarioKit.Size - 1, ScenarioKit.Size - 1);
@@ -62,7 +62,7 @@ public class ScenarioSaveTests
     }
 
     /// <summary>The player, as a function of saved state only, so that a resumed game is played the same way.</summary>
-    private static void Play(Simulation sim, bool turns)
+    internal static void Play(Simulation sim, bool turns)
     {
         var sc = sim.Scenario;
         if (!turns)
@@ -201,7 +201,7 @@ public class ScenarioSaveTests
         b.State.CounterChanged += (_, _, _) => changes++;
         b.Objectives.Changed += (_, _, _) => changes++;
         WorldSerializer.LoadInto(resumed.World, new MemoryStream(ScenarioKit.Saved(first.World)));
-        Assert.Equal((1, 0), (loaded, changes));
+        Assert.Equal((0, 0), (loaded, changes)); // Loaded comes with the first thing the scenario does after the load
         Assert.Empty(log);
 
         // Everything a UI reads is right at once, before any step.

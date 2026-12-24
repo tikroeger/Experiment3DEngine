@@ -202,7 +202,6 @@ internal sealed class ScenarioReader(Scenario s)
                 if (clock.HasDayLength) s.Clock.SetDayLength(clock.DaySeconds);
                 if (clock.Day != null || clock.Time != null) s.Clock.SetTime((int)(clock.Day ?? s.Clock.Day), clock.Time ?? s.Clock.TimeOfDay);
             }
-            if (clock.RoundTicks is { } round) s.Clock.RoundTicks = (int)round;
             foreach (var (name, kind, number, text) in values)
             {
                 if (kind == StateKind.Flag) s.State.DefineFlag(name, number != 0);
@@ -262,7 +261,7 @@ internal sealed class ScenarioReader(Scenario s)
         public (int Num, int Den)? Rate;
         public long DaySeconds;
         public bool HasDayLength;
-        public long? Day, Time, RoundTicks;
+        public long? Day, Time;
     }
 
     private ClockData ReadClock(JsonElement root)
@@ -270,7 +269,7 @@ internal sealed class ScenarioReader(Scenario s)
         var data = new ClockData { DaySeconds = s.Clock.DaySeconds };
         if (!root.TryGetProperty("clock", out var c)) return data;
         const string where = "clock";
-        if (!IsObject(c, where, "rate", "dayLength", "day", "time", "roundTime")) return data;
+        if (!IsObject(c, where, "rate", "dayLength", "day", "time")) return data;
         if (c.TryGetProperty("rate", out var rate))
         {
             // Clock seconds per simulated second: a whole number, or "a/b" for an exact fraction.
@@ -289,8 +288,6 @@ internal sealed class ScenarioReader(Scenario s)
         if (data.Day < 1) { Err(where, "'day' starts at 1"); data.Day = null; }
         data.Time = Time(c, "time", where);
         if (data.Time >= data.DaySeconds) { Err(where, "'time' is beyond the length of a day"); data.Time = null; }
-        data.RoundTicks = Duration(c, "roundTime", where);
-        if (data.RoundTicks > int.MaxValue) { Err(where, "'roundTime' is too long"); data.RoundTicks = null; }
         return data;
     }
 
@@ -721,8 +718,8 @@ internal static class ScenarioWriter
 
     private static void WriteClock(Utf8JsonWriter w, ScenarioClock c)
     {
-        bool rate = c.Rate != (1, 1), length = c.DaySeconds != 86400, start = c.StartClockTicks != 0, round = c.RoundTicks >= 0;
-        if (!rate && !length && !start && !round) return;
+        bool rate = c.Rate != (1, 1), length = c.DaySeconds != 86400, start = c.StartClockTicks != 0;
+        if (!rate && !length && !start) return;
         w.WriteStartObject("clock");
         if (rate)
         {
@@ -736,7 +733,6 @@ internal static class ScenarioWriter
             w.WriteNumber("day", seconds / c.DaySeconds + 1);
             w.WriteString("time", ScenarioClock.FormatTime(seconds % c.DaySeconds));
         }
-        if (round) w.WriteString("roundTime", ScenarioClock.FormatDuration(c.RoundTicks));
         w.WriteEndObject();
     }
 

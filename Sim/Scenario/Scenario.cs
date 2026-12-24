@@ -104,14 +104,15 @@ public sealed partial class Scenario : INames
         Triggers = new TriggerSet(this);
         Objectives = new ObjectiveSet(this);
 
-        sim.TurnStarted += a => Post(new ScenarioEvent(ScenarioEventKind.TurnStart, "", a.Id));
-        sim.TurnEnded += a => Post(new ScenarioEvent(ScenarioEventKind.TurnEnd, "", a.Id));
+        // What the simulation and the world do while a file is put in place is the load's doing, not play.
+        sim.TurnStarted += a => { if (!_reloaded) Post(new ScenarioEvent(ScenarioEventKind.TurnStart, "", a.Id)); };
+        sim.TurnEnded += a => { if (!_reloaded) Post(new ScenarioEvent(ScenarioEventKind.TurnEnd, "", a.Id)); };
         sim.RoundStarted += OnRoundStarted;
-        sim.ModeChanged += m => Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
+        sim.ModeChanged += m => { if (!_reloaded) Post(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0)); };
         AttachSave();
         AttachEntities();
         sim.World.Reloaded += ResetRun;
-        sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.TimeAdvances));
+        sim.AddSystem(SystemName, StepPhase.AfterAgents, SystemOrder, info => Step(info.Elapsed));
         sim.AddSystem(SystemName + ".world", StepPhase.AfterWorld, SystemOrder, _ => AfterWorld());
     }
 
@@ -295,18 +296,23 @@ public sealed partial class Scenario : INames
         }
     }
 
+    internal void Step(bool timePasses) => Step(timePasses ? 1 : 0);
+
     /// <summary>
-    /// The scenario's part of a simulation step. <paramref name="timePasses"/> is false on
-    /// the idle ticks of turn-based mode, when nobody acts: the clock stands still then.
+    /// The scenario's part of a simulation step. <paramref name="elapsed"/> is the simulated
+    /// time that has passed, in ticks (<see cref="StepInfo.Elapsed"/>): 0 while a player of
+    /// turn-based mode thinks, when the clock stands still; more than 1 for each step the
+    /// world settles between two rounds.
     /// </summary>
-    internal void Step(bool timePasses)
+    internal void Step(int elapsed)
     {
         if (_loadPending) FinishLoad();
         if (_reloaded) TellReloaded();
         bool own = Begin();
         try
         {
-            if (timePasses && !Clock.Paused) Clock.TickOnce();
+            if (elapsed == 1 && !Clock.Paused) Clock.TickOnce();
+            else if (elapsed > 1 && !Clock.Paused) Clock.Advance(elapsed);
             Zones.Track();
             Probes.Update();
         }
@@ -323,17 +329,13 @@ public sealed partial class Scenario : INames
 
     private void OnRoundStarted(int round)
     {
+        if (_reloaded) return;
         bool own = Begin();
         try
         {
-            if (round > 1)
-            {
-                // The round's end is handled before the time between rounds passes.
-                Post(new ScenarioEvent(ScenarioEventKind.RoundEnd, "", Value: round - 1));
-                End(own);
-                own = Begin();
-                Clock.RoundPassed();
-            }
+            // The world has settled between the two rounds by now (the clock counted that with
+            // the steps of the settling): the old round ends and the new one starts at the same moment.
+            if (round > 1) Post(new ScenarioEvent(ScenarioEventKind.RoundEnd, "", Value: round - 1));
             Post(new ScenarioEvent(ScenarioEventKind.RoundStart, "", Value: round));
         }
         finally { End(own); }

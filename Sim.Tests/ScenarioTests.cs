@@ -159,11 +159,23 @@ public class ScenarioTests
         Assert.Equal(2, sim.Round);
         Assert.Equal(acting + sim.RoundSettleSteps * Simulation.MaterialInterval, sc.Clock.Ticks);
 
-        // A game may say a round is worth more.
-        sc.Clock.RoundTicks = 6 * 60;
-        sim.EndTurn();
-        sim.EndTurn();
-        Assert.Equal(acting + 60 + 360, sc.Clock.Ticks);
+        Assert.Equal(sim.Time, sc.Clock.Ticks);
+
+        // Over a few more rounds of walking, waiting and ending turns, the scenario clock is the simulation's time.
+        for (int round = 0; round < 4; round++)
+        {
+            Assert.True(sim.OrderMove(sim.ActiveAgent!, new(3 + round, 1, 2 + round)));
+            while (sim.ActionInProgress) sim.Step();
+            sim.Run(0.5);
+            sim.EndTurn();
+            sim.Step();
+            sim.EndTurn();
+            Assert.Equal(sim.Time, sc.Clock.Ticks);
+        }
+        Assert.Equal(6, sim.Round);
+        sim.LeaveTurnMode();
+        sim.Run(1);
+        Assert.Equal(sim.Time, sc.Clock.Ticks);
     }
 
     [Fact]
@@ -679,7 +691,7 @@ public class ScenarioTests
         [
             "0 Mode turns a-1 0>1 ", "0 RoundStart  a-1 0>1 ", "0 TurnStart  a0 0>0 ",
             "0 TurnEnd  a0 0>0 ", "0 TurnStart  a1 0>0 ",
-            "0 TurnEnd  a1 0>0 ", "0 RoundEnd  a-1 0>1 ", "60 RoundStart  a-1 0>2 ", "60 TurnStart  a0 0>0 ",
+            "0 TurnEnd  a1 0>0 ", "60 RoundEnd  a-1 0>1 ", "60 RoundStart  a-1 0>2 ", "60 TurnStart  a0 0>0 ",
             "60 TurnEnd  a0 0>0 ", "60 TurnStart  a1 0>0 ", "60 Counter turns a1 0>1 ",
             "60 TurnEnd  a1 0>0 ", "60 Mode realtime a-1 0>0 ",
         ], log);
