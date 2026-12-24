@@ -465,4 +465,51 @@ public class MoverPlaceTests
             }
         }
     }
+
+    /// <summary>A block glides over the deck of a platform, which then leaves; each keeps the cells it is in when the other is gone from them.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void TwoInOneCellHoldItUntilBothAreGone(bool platformFirst, bool blockStays)
+    {
+        var sim = new Simulation(Floor());
+        var w = sim.World;
+        ushort wood = w.Materials.Id("wood"), water = w.Materials.Id("water");
+        Mover? platform = null, block = null;
+        void Platform() => platform = sim.Movers.Add(new MoverSpec("platform", MoverBody.Platform(1, 3, wood),
+            new MoverPoint[] { new(new(6, 1, 4), "a"), new(blockStays ? new(1, 1, 4) : new(6, 1, 1), "b") }) { Speed = 600 });
+        if (platformFirst) Platform();
+        block = sim.Movers.Add(new MoverSpec("block", MoverBody.Block(new(1, 1, 1), wood),
+            new MoverPoint[] { new(new(10, 1, 6), "a"), new(new(1, 1, 6), "b") }) { Speed = blockStays ? 600 : 900 });
+        if (!platformFirst) Platform();
+        sim.Movers.GoTo(block!, "b");
+        Until(sim, () => block!.X <= 6.3);
+        sim.Movers.GoTo(platform!, "b");
+        Until(sim, () => !platform!.InGrid, 60);
+        var cell = new Int3(6, 1, 6);
+        if (blockStays)
+        {
+            sim.Movers.Stop(block!);
+            Until(sim, () => platform!.CurrentStop == "b" || platform.X < 4);
+        }
+        else
+        {
+            Run(sim, 10);
+            sim.Movers.Stop(platform!);
+            Until(sim, () => block!.CurrentStop == "b");
+        }
+        var again = Load(Save(sim));
+        foreach (var s in new[] { sim, again })
+        {
+            Assert.True(s.World.ClaimedByMover(cell));
+            Assert.Null(s.World.Entities.Spawn("crate", cell));
+            s.World.SetFill(cell + new Int3(0, 1, 0), water, 255);
+            s.World.SetFill(cell + new Int3(0, 0, 1), water, 255);
+            Run(s, 100);
+            Assert.Equal(0, s.World.GetFill(cell).Amt);
+        }
+        Assert.Equal(Save(sim), Save(again));
+    }
 }

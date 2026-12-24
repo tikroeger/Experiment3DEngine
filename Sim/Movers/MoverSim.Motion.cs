@@ -351,19 +351,15 @@ public sealed partial class MoverSim
         var result = Obstacles(m, o, d);
         if (result != StepResult.Done) return result;
 
+        if (ClearFill(m, o, d) is { } fill) return Hold(m, fill, crush: false);
+
         bool leaving = m.InGrid;
         string? stop = m.CurrentStop;
         if (leaving) TakeOutOfGrid(m, withFill: true);
         SetClaims(m, claimed: false);
         CollectClaims(m, o, step: true);
         ClaimCells(m);
-        if (ShoveFill(m, o, d) is { } fill)
-        {
-            LetGoOfPushed(m);
-            if (leaving) PutIntoGrid(m);
-            else Reclaim(m);
-            return Hold(m, fill, crush: false);
-        }
+        foreach (var (cell, mat, amt) in _loads) Load(m, cell, cell - o - d, mat, amt);
         if (leaving) Leave(m, stop!);
         m.Looked = Versions;
         return StepResult.Done;
@@ -721,43 +717,115 @@ public sealed partial class MoverSim
 
     // ---- fill ----
 
+    // What goes onto the deck when the step is taken: from which cell, and how much.
+    private readonly List<(Int3 Cell, ushort Material, byte Amount)> _loads = new();
+
     /// <summary>
-    /// Clears the snow, sand or water out of the cells just claimed: onto the deck where that
+    /// Clears the cells of the next step of fill before anything else is done. If that fails, the
+    /// body has not been touched: one at a stop stays in the grid, keeping the damage it has, and
+    /// nobody hears of a try that came to nothing.
+    /// </summary>
+    private MoverBlock? ClearFill(Mover m, Int3 o, Int3 d)
+    {
+        _loads.Clear();
+        bool leaving = m.InGrid;
+        if (leaving)
+        {
+            SetDeck(m, false); // where another deck is as well, what lies there is that one's
+            foreach (var (offset, mat, amt) in OnDeck(m)) m.Fill.Add((offset, mat, amt));
+        }
+        World.Claims?.Release(m);
+        CollectClaims(m, o, step: true);
+        MoverBlock? block = null;
+        if (AnyFill(m, o))
+        {
+            // Nothing may be shoved to where the body is going, so it holds its cells meanwhile.
+            ClaimCells(m, quiet: true);
+            block = ShoveFill(m, o, d);
+            World.Claims?.Release(m);
+        }
+        if (leaving)
+        {
+            m.Fill.Clear();
+            m.ClaimedCells.Clear();
+            m.ClaimedOpaque.Clear();
+            m.ClaimedFaces.Clear();
+            SetDeck(m, true);
+        }
+        else
+        {
+            CollectClaims(m, m.BaseCell, step: m.BetweenCells);
+            ClaimCells(m, quiet: true);
+        }
+        if (World.Claims is { Empty: true }) World.SetClaims(null);
+        return block;
+    }
+
+    private bool AnyFill(Mover m, Int3 o)
+    {
+        foreach (var t in m.ClaimedCells)
+            if (World.GetFill(t).Amt > 0 && !GoesAlong(m, t - o)) return true;
+        return false;
+    }
+
+    /// <summary>Fill that still lies in the grid, on the deck of a mover at a stop, and will leave with it.</summary>
+    private static bool GoesAlong(Mover m, Int3 offset)
+    {
+        if (!m.InGrid) return false;
+        foreach (var f in m.Fill) if (f.Offset == offset) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Clears the snow, sand or water out of the cells of the next step: onto the deck where that
     /// is where it ends up, otherwise to the sides, or ahead. Not a unit is lost: what finds no
     /// place stays where it is, and the mover does not go there.
     /// </summary>
     private MoverBlock? ShoveFill(Mover m, Int3 o, Int3 d)
     {
         var next = o + d;
+        // More than it may push is seen before anything is pushed.
+        if (d.Y == 0)
+            foreach (var t in m.ClaimedCells)
+                if (World.GetFill(t).Amt > m.Spec.FillLimit && !GoesAlong(m, t - o) && !UnderPlatform(t)) return new MoverBlock(MoverObstacle.Fill, t);
         int count = m.ClaimedCells.Count;
         for (int i = 0; i < count && i < m.ClaimedCells.Count; i++)
         {
             var t = m.ClaimedCells[i];
             var (mat, amt) = World.GetFill(t);
-            if (amt == 0) continue;
-            if (d.Y == 0 && MoverAtStop(t) != null && !m.SolidAt.ContainsKey(t - next)) continue; // lies on a platform right above
-            if (d.Y != 0 && m.Spec.Carries && m.DeckSet.Contains(t - next) && Load(m, t, t - next, mat, amt)) continue;
+            if (amt == 0 || GoesAlong(m, t - o)) continue;
+            if (d.Y == 0 && UnderPlatform(t)) continue;
+            if (d.Y != 0 && m.Spec.Carries && m.DeckSet.Contains(t - next) && Loads(m, t - next, mat, amt))
+            {
+                _loads.Add((t, mat, amt));
+                continue;
+            }
             // A platform or a cabin that merely comes past at the height of the deck shoves too.
-            if (d.Y == 0 && amt > m.Spec.FillLimit) return new MoverBlock(MoverObstacle.Fill, t);
             if (!Shove(m, t, d, mat, amt)) return new MoverBlock(MoverObstacle.Fill, t);
         }
         return null;
+
+        bool UnderPlatform(Int3 t) => MoverAtStop(t) != null && !m.SolidAt.ContainsKey(t - next); // lies on a platform right above
     }
 
-    /// <summary>Takes fill in a cell onto the deck there, all of it or none.</summary>
-    private bool Load(Mover m, Int3 cell, Int3 offset, ushort mat, byte amt)
+    /// <summary>Is there room on the deck for all of it?</summary>
+    private static bool Loads(Mover m, Int3 offset, ushort mat, byte amt)
+    {
+        int at = m.Fill.FindIndex(f => f.Offset == offset);
+        return at < 0 || m.Fill[at].Material == mat && m.Fill[at].Amount + amt <= 255;
+    }
+
+    /// <summary>Takes fill in a cell onto the deck there, where it <see cref="Loads"/>.</summary>
+    private void Load(Mover m, Int3 cell, Int3 offset, ushort mat, byte amt)
     {
         int at = m.Fill.FindIndex(f => f.Offset == offset);
         if (at >= 0)
         {
-            var there = m.Fill[at];
-            if (there.Material != mat || there.Amount + amt > 255) return false;
-            m.Fill[at] = (offset, mat, (byte)(there.Amount + amt));
+            m.Fill[at] = (offset, mat, (byte)(m.Fill[at].Amount + amt));
             m.Version++;
         }
         else InsertFill(m, offset, mat, amt);
         World.SetFill(cell, MaterialTable.Air, 0);
-        return true;
     }
 
     private static void InsertFill(Mover m, Int3 offset, ushort mat, byte amt)
@@ -814,7 +882,7 @@ public sealed partial class MoverSim
         for (int k = 0; k < 2 * MoverBody.MaxOffset && outside < m.Spec.ShoveReach; k++)
         {
             var to = c + s;
-            if (World.IsFullSolid(to) || World.WallBetween(c, to) || ShutOn(m, FaceRef.Between(c, to)) != null) return;
+            if (World.IsFullSolid(to) && !OfBody(to) || World.WallBetween(c, to) && !OfBodyFace(FaceRef.Between(c, to)) || ShutOn(m, FaceRef.Between(c, to)) != null) return;
             c = to;
             int owner = World.Claims?.OwnerOf(c) ?? 0;
             if (owner == m.Id) continue;
@@ -822,6 +890,11 @@ public sealed partial class MoverSim
             into[n++] = c;
             outside++;
         }
+
+        // At a stop the body is still in the grid, and will not be there when the fill lies where it is put.
+        bool OfBody(Int3 at) => m.InGrid && m.SolidAt.ContainsKey(at - m.Origin);
+        bool OfBodyFace(FaceRef at) =>
+            m.InGrid && m.FaceAt.TryGetValue(new FaceRef(at.Cell - m.Origin, at.Axis), out int i) && m.FaceState[i] == Mover.Owned && SharesFace(m, at, out _) == null;
     }
 
     private int Pile(Int3 c)
@@ -1093,22 +1166,38 @@ public sealed partial class MoverSim
         _layout++;
     }
 
+    /// <summary>What lies on the deck of a mover at a stop and leaves with it, by offset. (Its deck is no longer noted as being there.)</summary>
+    private List<(Int3 Offset, ushort Material, byte Amount)> OnDeck(Mover m)
+    {
+        _onDeck.Clear();
+        if (!m.Spec.Carries) return _onDeck;
+        var o = m.Points[m.At].Cell;
+        foreach (var k in m.Deck)
+        {
+            if (MoverAtStop(o + k) != null) continue;
+            for (var c = o + k; ; c += Int3.Up)
+            {
+                var (mat, amt) = World.GetFill(c);
+                if (amt == 0 || _onDeck.Exists(f => f.Offset == c - o)) break;
+                if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
+                _onDeck.Add((c - o, mat, amt));
+            }
+        }
+        return _onDeck;
+    }
+
+    private readonly List<(Int3 Offset, ushort Material, byte Amount)> _onDeck = new();
+
     private void TakeOutOfGrid(Mover m, bool withFill)
     {
         var o = m.Points[m.At].Cell;
         SetDeck(m, false); // where another deck is as well, that has it now
-        if (withFill && m.Spec.Carries)
-        {
-            foreach (var k in m.Deck)
-                for (var c = o + k; (MoverAtStop(o + k) ?? m) == m; c += Int3.Up)
-                {
-                    var (mat, amt) = World.GetFill(c);
-                    if (amt == 0 || m.Fill.Exists(f => f.Offset == c - o)) break;
-                    if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
-                    InsertFill(m, c - o, mat, amt);
-                    World.SetFill(c, MaterialTable.Air, 0);
-                }
-        }
+        if (withFill)
+            foreach (var (offset, mat, amt) in OnDeck(m))
+            {
+                InsertFill(m, offset, mat, amt);
+                World.SetFill(o + offset, MaterialTable.Air, 0);
+            }
         foreach (var c in m.Body.Cells)
         {
             if (!m.SolidAt.ContainsKey(c.Offset)) continue;

@@ -97,6 +97,7 @@ public sealed partial class Simulation
             _agents.RemoveAt(index);
             agent.Gone = true;
             job = DropOrders(agent);
+            if (_endedJobs.Count > 0) TakeEndedJobs((a, _) => a == agent);
             _movers?.Leave(agent);
             _falling?.Forget(agent);
             itsTurn = TakeFromRound(agent);

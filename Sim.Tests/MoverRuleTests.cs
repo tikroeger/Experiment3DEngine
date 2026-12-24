@@ -349,4 +349,85 @@ public class MoverRuleTests
         Assert.Equal(0, off);
         Assert.False(sim.Falls.IsFalling(a));
     }
+
+    /// <summary>A lift that snow or sand holds up is not taken out of the grid at every try: hits on it add up as at rest, and nobody hears of the tries.</summary>
+    [Theory]
+    [InlineData("sand", 40)] // more than it may push
+    [InlineData("snow", 40)]
+    [InlineData("sand", 255)] // it may, but there is no room for it
+    public void ALiftHeldUpByFillKeepsItsDamageAndIsQuiet(string fill, int limit)
+    {
+        (Simulation, Mover) Cabin(bool buried)
+        {
+            var sim = new Simulation(Floor());
+            var w = sim.World;
+            var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Cabin(new(2, 2, 2), w.Materials.Id("wood"), w.Materials.Id("stone")),
+                new MoverPoint[] { new(new(4, 1, 4), "a"), new(new(10, 1, 4), "b") }) { FillLimit = limit })!;
+            for (int y = 1; buried && y < 6; y++)
+                Basin(w, y, c => { if (y > 2 || c.X is < 4 or > 5 || c.Z is < 4 or > 5) w.SetFill(c, w.Materials.Id(fill), 255); });
+            Run(sim, 200);
+            return (sim, m);
+        }
+        int HitsToBreak(Simulation sim)
+        {
+            var wall = Piece.Face(new(4, 1, 4), Axis.X);
+            for (int hits = 1; hits < 200; hits++)
+            {
+                sim.Structure.Damage(wall, 5, DamageKind.Blunt);
+                if (sim.World.GetFace(wall.Cell, Axis.X) == MaterialTable.Air) return hits;
+                Run(sim, 40);
+            }
+            return -1;
+        }
+
+        int need = HitsToBreak(Cabin(false).Item1);
+        Assert.InRange(need, 2, 100);
+
+        var (held, lift) = Cabin(true);
+        held.Movers.GoTo(lift, "b");
+        Run(held, 60);
+        Assert.Equal(MoverObstacle.Fill, lift.BlockedBy?.Kind);
+        int told = 0;
+        held.World.Changed += _ => told++;
+        held.World.Entities.BlockingChanged += _ => told++;
+        Run(held, 600);
+        Assert.True(lift.InGrid);
+        Assert.Equal(0, told);
+        Assert.Equal(need, HitsToBreak(held));
+    }
+
+    /// <summary>A stone wall around x 1..16, z 1..9, so that nothing runs out over the edge of the world.</summary>
+    private static void Basin(World w, int y, Action<Int3> inside)
+    {
+        for (int x = 0; x <= 17; x++)
+        for (int z = 0; z <= 10; z++)
+            if (x is 0 or 17 || z is 0 or 10) w.SetSolid(new(x, y, z), w.Materials.Id("stone"));
+            else inside(new(x, y, z));
+    }
+
+    /// <summary>The same for one that is held up between two stops.</summary>
+    [Fact]
+    public void ABodyHeldUpByFillOnItsWayIsQuietToo()
+    {
+        var sim = new Simulation(Floor());
+        var w = sim.World;
+        var m = sim.Movers.Add(new MoverSpec("m", MoverBody.Block(new(1, 2, 2), w.Materials.Id("stone")),
+            new MoverPoint[] { new(new(4, 1, 4), "a"), new(new(14, 1, 4), "b") }) { FillLimit = 40 })!;
+        Basin(w, 1, _ => { });
+        sim.Movers.GoTo(m, "b");
+        Until(sim, () => m.X > 5.5);
+        Basin(w, 1, c => { if (c.X >= 8) w.SetFill(c, w.Materials.Id("sand"), 250); });
+        Until(sim, () => m.BlockedBy?.Kind == MoverObstacle.Fill);
+        Run(sim, 200);
+        int told = 0;
+        w.Changed += _ => told++;
+        w.Entities.BlockingChanged += _ => told++;
+        Run(sim, 600);
+        Assert.False(m.InGrid);
+        Assert.Equal(0, told);
+        Assert.True(w.ClaimedByMover(m.Origin));
+        Assert.Equal(Save(sim), Save(Load(Save(sim))));
+        Basin(w, 1, c => w.SetFill(c, MaterialTable.Air, 0));
+        Until(sim, () => m.CurrentStop == "b");
+    }
 }

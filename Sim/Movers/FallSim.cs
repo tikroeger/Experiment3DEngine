@@ -142,7 +142,7 @@ public sealed partial class FallSim
         _entityIdsStale = true;
     }
 
-    internal bool Used => _enabled || _events.Count > 0;
+    internal bool Used => _enabled || _events.Count > 0 || _sim.AnyEndedJobs; // whoever has ended jobs tells of them
 
     /// <summary>Is anything on its way down? Then time passes in turn-based mode.</summary>
     internal bool Active

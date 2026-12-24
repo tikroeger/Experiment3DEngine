@@ -70,7 +70,9 @@ public sealed partial class Simulation
     internal bool TakesTurnsNow(Agent agent) => InTurns(agent);
 
     // Jobs that movers and falls have put an end to in the middle of their step. Told with
-    // their other news, when the step is complete.
+    // their other news, when the step is complete. A save between two of them holds the rest, as
+    // the block "simulation.endedjobs". Never one of an agent or for a thing that is gone: the
+    // first is news of nobody, and the second is told with the end of the thing.
     private readonly Queue<(Agent Agent, WorkOrder Job)> _endedJobs = new();
 
     internal void EndJobQuietly(Agent agent)
@@ -84,12 +86,55 @@ public sealed partial class Simulation
         int loads = World.LoadCount;
         for (int n = _endedJobs.Count; n > 0; n--)
         {
-            var (agent, job) = _endedJobs.Dequeue();
-            TellFailed(agent, job, Reason.Cancelled);
+            if (!_endedJobs.TryDequeue(out var ended)) break; // fewer now than there were
+            TellFailed(ended.Agent, ended.Job, Reason.Cancelled);
             if (World.LoadCount != loads) return false;
         }
         return true;
     }
+
+    internal bool AnyEndedJobs => _endedJobs.Count > 0;
+
+    /// <summary>Takes out those that are for something that is being removed, or of an agent that leaves.</summary>
+    private List<WorkOrderOf> TakeEndedJobs(Func<Agent, WorkOrder, bool> which)
+    {
+        var taken = new List<WorkOrderOf>();
+        for (int n = _endedJobs.Count; n > 0; n--)
+        {
+            var one = _endedJobs.Dequeue();
+            if (which(one.Agent, one.Job)) taken.Add(new(one.Agent, one.Job));
+            else _endedJobs.Enqueue(one);
+        }
+        return taken;
+    }
+
+    private readonly record struct WorkOrderOf(Agent Agent, WorkOrder Job);
+
+    private const string EndedJobsKey = "simulation.endedjobs";
+
+    private void AttachEndedJobs() => World.AttachOptionalState(EndedJobsKey, 1,
+        w =>
+        {
+            if (_endedJobs.Count == 0) return;
+            w.Write(_endedJobs.Count);
+            foreach (var (agent, job) in _endedJobs) { w.Write(agent.Id); WriteJob(w, job); }
+        },
+        (r, _) =>
+        {
+            var jobs = new List<(int Agent, SavedJob Job)>();
+            for (int n = ReadCount(r, 1); n > 0; n--)
+            {
+                int id = r.ReadInt32();
+                if (id < 0 || ReadJob(r, AgentStateVersion) is not { } job) throw Damaged("a job that has ended");
+                jobs.Add((id, job));
+            }
+            // The agents and entities are in place by now: their keys come first.
+            return () =>
+            {
+                foreach (var (id, saved) in jobs)
+                    if (AgentById(id) is { } agent && saved.Restore(World.Entities) is { } job) _endedJobs.Enqueue((agent, job));
+            };
+        });
 
     /// <summary>The agent stops on the cell it is stepping onto.</summary>
     internal void CutToStep(Agent agent)
