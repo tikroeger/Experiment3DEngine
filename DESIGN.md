@@ -1042,10 +1042,14 @@ The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second),
 
 **When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told in the world step or, in a tick without one, as the very last of it, never in the middle of the explosion: a handler finds the world whole, and a save made there, or a handler that throws, loses nothing of the tick. What handlers cause is told in the next tick, so a chain goes one link at a time.
 
+**On movers** (section 24). A rider is exposed where they count as being, on every tick of the ride. The body on its way shelters as it does at a stop: its roof from debris, its walls from explosions, for whoever is in it, behind it or under it; it takes no damage itself. An open deck shelters nobody. A torch goes on burning in a rider's hand and on the deck.
+
+**What tells what.** Hazards tell of what comes to somebody from the surroundings. What a mover or a fall does has its own events, because a game needs what only they know: `Movers.Crushed` (which mover, again every second), `Falls.Landed` (how deep, into how much of what) and `Falls.Struck` (what came down on whom). None of it is told twice.
+
 **Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself, because where a thing lands is a matter of the game's look and there is no physics to answer it.
 
 **Saving.** Optional block `hazards`, version 1: kinds, what lasts, and what is still to be told, so a save made in any of its events goes on exactly.
 
 **Cost** (`Sim.Bench`, release build, 128 × 128 × 32). Twenty people with nothing near them: 0.6 to 0.7 µs per tick, no memory. 32,000 cells of gas that could burn and do not: 0.7 µs per tick on top of what the gas costs to spread. A cloud of 4,000 cells burning off, 256 cells at a time: fire and burning gas 0.09 ms per world step in the mean, 0.7 ms at worst; the air that spreads its heat and smoke takes far more, 28 ms. The same cloud exploding in four pockets: 9.4 ms at worst.
 
-Not yet: falling entities as debris (a chandelier: `EntityUnseated` tells the game); explosions stopped by shut doors; fluid as a danger (drowning); a carried torch warming its bearer.
+Not yet: being crushed, a fall and a thing that falls on somebody as hazards of their own, so that one handler hears all that hurts; explosions stopped by shut doors; fluid as a danger (drowning); a carried torch warming its bearer.

@@ -323,7 +323,10 @@ public sealed partial class HazardSim
         {
             var below = new Int3(from.X, y - 1, from.Z);
             if (_world.HasFloorIn(new Int3(from.X, y, from.Z)) || _world.IsFullSolid(below)) return;
-            if (_world.Blockers is { } blockers && blockers.BlocksCellMovement(below)) return;
+            // The body of a mover on its way, such as the roof of a cabin. (Not every cell it claims: those of its deck are open above.)
+            if (_world.Claims is { } claims && (claims.Opaque(below) || claims.Face(new FaceRef(new Int3(from.X, y, from.Z), Axis.Y)))) return;
+            foreach (var e in _world.Entities.At(below))
+                if (e.Def.BlocksMovement && !e.Def.FaceMounted && e.Blocking) return;
         }
         foreach (var agent in _sim.Agents)
         {

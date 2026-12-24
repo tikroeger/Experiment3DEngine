@@ -417,7 +417,8 @@ public sealed partial class StructureSim
     /// walls, thin floors and the underside of half blocks stop it: they take the damage and
     /// shield what lies behind them, even if they break. So a wall shields a room unless it
     /// has an opening, behind which the blast fans out again; a lone pillar shields only the
-    /// cells straight behind it. A half block is hit but lets the blast pass over it. Snow,
+    /// cells straight behind it. The walls and full blocks of a mover on its way (<see cref="MoverSim"/>)
+    /// shield too and take no damage. A half block is hit but lets the blast pass over it. Snow,
     /// sand and water neither stop it nor are moved by it. Pieces are damaged in a fixed
     /// order after the spreading is done.
     ///
@@ -484,6 +485,8 @@ public sealed partial class StructureSim
                         Hit(Piece.Block(low), centre, reach16, power);
                         continue;
                     }
+                    // A mover on its way takes no damage, but what is inside or behind it is shielded.
+                    if (_world.Claims is { } claims && (claims.Opaque(n) || claims.Face(new FaceRef(low, (Axis)a)))) continue;
                     if (_blastCells.Add(n)) _blastQueue.Enqueue(n);
                 }
             }
