@@ -75,6 +75,21 @@ public partial class WorldView : Node3D
         Cut = cut;
     }
 
+    // The building around the character, remembered because finding it means walking through all its cells.
+    private (Int3 Cell, Cutaway Cut)? _opened;
+
+    /// <summary>
+    /// Opens the building someone standing in <paramref name="cell"/> is in, see <see cref="Cutaway.Around"/>.
+    /// Cheap to call every frame: the building is only looked at again when the cell or any structure changes.
+    /// </summary>
+    /// <returns>The box around the open building and its floor, for <see cref="LookRig.Indoors"/>.</returns>
+    public WallCut OpenBuildingAround(Int3 cell, bool lowWalls = true)
+    {
+        if (_opened is not { } opened || opened.Cell != cell) _opened = opened = (cell, Cutaway.Around(_world, cell));
+        SetCut(lowWalls ? opened.Cut : opened.Cut with { WallY = int.MaxValue });
+        return opened.Cut.Walls;
+    }
+
     /// <summary>
     /// Hides everything at or above a level: within the box of <paramref name="wallCut"/>, whose
     /// walls are lowered too, or in the whole world without one.
@@ -92,7 +107,11 @@ public partial class WorldView : Node3D
     public override void _Process(double delta)
     {
         _time += delta;
-        foreach (var (cc, kind) in _tracker.Take()) Request(cc, kind);
+        foreach (var (cc, kind) in _tracker.Take())
+        {
+            Request(cc, kind);
+            if ((kind & DirtyKind.Structure) != 0) _opened = null;
+        }
         if (_pending.Count == 0) return;
 
         var focus = Focus();

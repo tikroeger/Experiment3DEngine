@@ -26,14 +26,13 @@ public partial class SnowMain : Node3D
 
     private static readonly Color OnTimeColour = new(1f, 0.80f, 0.16f), LateColour = new(1f, 0.42f, 0.28f);
     private Node3D _bus = null!;
-    private MeshInstance3D _stopArrow = null!, _stopGlowBox = null!;
-    private StandardMaterial3D _stopGlow = null!, _stopArrowMaterial = null!;
+    private GroundMarker _stopMarker = null!;
     private Label3D _stopTime = null!;
     private Label _busInfo = null!;
     private Phase _lastPhase;
-    private Node3D _blower = null!;
+    private SnowBlower _blower = null!;
     private readonly List<(AgentView View, Label3D Speech)> _neighbours = new();
-    private readonly List<MeshInstance3D> _saltPatches = new();
+    private readonly List<GroundMarker> _saltPatches = new();
     private static readonly Color JobColour = new(0.45f, 0.95f, 0.50f);
     private readonly List<MeshInstance3D> _jobTiles = new();
     private readonly List<Label3D> _jobLabels = new();
@@ -194,12 +193,17 @@ public partial class SnowMain : Node3D
             _stage.AddChild(view);
             _neighbours.Add((view, speech));
         }
-        _blower = BuildBlower();
+        _blower = SnowBlower.Create();
         _dad.AddChild(_blower);
 
         _stage.AddChild(BuildBusStop());
-        _stage.AddChild(BuildLetterbox());
-        _bus = BuildBus();
+        var box = game.Level.Letterbox;
+        _stage.AddChild(FacingRoad(SnowProps.Letterbox(), box.X + 1f, box.Z + 0.5f));
+        if (game.Level.KioskFront is { } kiosk)
+            _stage.AddChild(FacingRoad(SnowProps.KioskFront(opening: kiosk.X1 - kiosk.X0 - 1), (kiosk.X0 + kiosk.X1 + 1) / 2f, kiosk.Z0 - ChunkMesher.WallHalf));
+        _bus = SnowProps.Bus();
+        _bus.RotationDegrees = new Vector3(0, 90, 0); // drives towards +X
+        _bus.Visible = false;
         _stage.AddChild(_bus);
         var fire = game.Level.Fireplace;
         _stage.AddChild(new OmniLight3D
@@ -226,46 +230,25 @@ public partial class SnowMain : Node3D
         Say($"A new home: {next.Level.Name.ToLowerInvariant()}");
     }
 
+    /// <summary>Puts a model, which faces +Z, on the ground so that it faces the main road.</summary>
+    private static Node3D FacingRoad(Node3D model, float x, float z)
+    {
+        model.Position = new Vector3(x, 1, z);
+        model.RotationDegrees = new Vector3(0, 180, 0);
+        return model;
+    }
+
     private Node3D BuildBusStop()
     {
         var root = new Node3D { Name = "BusStop" };
         var sign = _game.Level.BusStopSign;
-        var postMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.35f, 0.37f, 0.42f), Roughness = 0.5f };
-        var signMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.98f, 0.80f, 0.16f), Roughness = 0.6f };
-        root.AddChild(new MeshInstance3D
-        {
-            Mesh = new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.05f, Height = 2.6f, Material = postMaterial },
-            Position = new Vector3(sign.X + 0.5f, sign.Y + 1.3f, sign.Z + 0.85f),
-        });
-        root.AddChild(new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = new Vector3(0.7f, 0.5f, 0.06f), Material = signMaterial },
-            Position = new Vector3(sign.X + 0.5f, sign.Y + 2.4f, sign.Z + 0.85f),
-        });
+        root.AddChild(FacingRoad(SnowProps.BusShelter(), sign.X + 0.5f, sign.Z + 1.45f));
+        root.AddChild(FacingRoad(SnowProps.BusSign(), sign.X - 1.6f, sign.Z + 1.2f));
 
-        // A column of light over the cells that count as "at the bus stop", taller than any
-        // snow bank, with an arrow and the time of the next bus floating above it.
-        _stopGlow = new StandardMaterial3D
-        {
-            DisableFog = true,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        };
-        _stopGlowBox = new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = new Vector3(3f, 2f, 2f), Material = _stopGlow },
-            Position = new Vector3(sign.X + 0.5f, 2.03f, sign.Z),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        };
-        root.AddChild(_stopGlowBox);
-        _stopArrowMaterial = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-        _stopArrow = new MeshInstance3D
-        {
-            Mesh = new CylinderMesh { TopRadius = 0.45f, BottomRadius = 0f, Height = 0.8f, Material = _stopArrowMaterial },
-            Position = StopArrowPosition,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        };
-        root.AddChild(_stopArrow);
+        // Marks the cells that count as "at the bus stop", with the time of the next bus floating above the arrow.
+        _stopMarker = GroundMarker.Create(OnTimeColour, new Vector2(3, 2), arrowHeight: 2.8f);
+        _stopMarker.Position = new Vector3(sign.X + 0.5f, sign.Y, sign.Z);
+        root.AddChild(_stopMarker);
         _stopTime = new Label3D
         {
             Position = StopArrowPosition + new Vector3(0, 1.1f, 0),
@@ -281,42 +264,6 @@ public partial class SnowMain : Node3D
 
     private Vector3 StopArrowPosition => new(_game.Level.BusStopSign.X + 0.5f, 4.2f, _game.Level.BusStopSign.Z);
 
-    /// <summary>Placeholder bus, facing +X, its origin on the road at the middle of the bus.</summary>
-    private static Node3D BuildBus()
-    {
-        var root = new Node3D { Name = "Bus", Visible = false };
-        StandardMaterial3D Paint(float r, float g, float b, float glow = 0) => new()
-        {
-            AlbedoColor = new Color(r, g, b), Roughness = 0.5f,
-            EmissionEnabled = glow > 0, Emission = new Color(r, g, b), EmissionEnergyMultiplier = glow,
-        };
-        void Box(Vector3 size, Vector3 at, StandardMaterial3D paint) =>
-            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size, Material = paint }, Position = at });
-
-        var red = Paint(0.78f, 0.16f, 0.14f);
-        var cream = Paint(0.96f, 0.91f, 0.78f);
-        var window = Paint(1.0f, 0.82f, 0.48f, 0.7f);
-        var dark = Paint(0.12f, 0.12f, 0.14f);
-        Box(new(BusLength, 1.05f, 1.9f), new(0, 0.95f, 0), red);
-        Box(new(BusLength - 0.1f, 0.75f, 1.84f), new(0, 1.8f, 0), window);
-        Box(new(BusLength, 0.22f, 1.9f), new(0, 2.25f, 0), cream);
-        for (int i = 0; i <= 5; i++)
-            Box(new(0.14f, 0.8f, 1.9f), new(-BusLength / 2 + 0.07f + i * (BusLength - 0.14f) / 5, 1.8f, 0), red);
-        foreach (float z in new[] { -0.65f, 0.65f })
-            Box(new(0.06f, 0.2f, 0.28f), new(BusLength / 2 + 0.02f, 0.75f, z), Paint(1f, 0.95f, 0.75f, 2f));
-        foreach (float x in new[] { -2.2f, 2.2f })
-        foreach (float z in new[] { -0.82f, 0.82f })
-            root.AddChild(new MeshInstance3D
-            {
-                Mesh = new CylinderMesh { TopRadius = 0.42f, BottomRadius = 0.42f, Height = 0.3f, Material = dark },
-                Position = new Vector3(x, 0.42f, z),
-                RotationDegrees = new Vector3(90, 0, 0),
-            });
-        return root;
-    }
-
-    private const float BusLength = 7f;
-
     private void UpdateBusStop()
     {
         // The bus comes from the left end of the road and leaves at the right one.
@@ -325,7 +272,7 @@ public partial class SnowMain : Node3D
         if (position is { } p)
         {
             float stop = _game.Level.BusStop.X + 0.5f;
-            float distance = p < 0 ? stop + BusLength / 2 : _game.Level.SizeX - stop + BusLength / 2;
+            float distance = p < 0 ? stop + SnowProps.BusLength / 2 : _game.Level.SizeX - stop + SnowProps.BusLength / 2;
             _bus.Position = new Vector3(stop + (float)p * distance, 1f, _game.Level.BusStop.Z - 1.9f);
         }
 
@@ -334,15 +281,12 @@ public partial class SnowMain : Node3D
         _lastPhase = _game.Phase;
 
         // No bus, no marker.
-        _stopArrow.Visible = _stopTime.Visible = !_game.Weekend;
-        _stopGlowBox.Visible = !_game.Weekend && _game.Phase == Phase.Morning; // it would tint Dad while he waits
+        _stopMarker.Visible = _stopTime.Visible = !_game.Weekend;
         var colour = _game.Late ? LateColour : OnTimeColour;
-        // Deeper than the marker's own colour: over white snow a light yellow disappears.
-        _stopGlow.AlbedoColor = new Color(colour.R, colour.G, 0f, 0.62f);
-        _stopArrowMaterial.AlbedoColor = colour;
+        _stopMarker.Color = colour;
+        _stopMarker.Reach = SnowDepth(_game.Level.BusStopSign, -1, 1, -1, 0) + 0.25f;
         _stopTime.Modulate = colour;
         _stopTime.Text = $"Bus {SnowDayGame.FormatClock(_game.NextBus)}";
-        _stopArrow.Position = StopArrowPosition + new Vector3(0, 0.2f * Mathf.Sin(Time.GetTicksMsec() * 0.004f), 0);
     }
 
     public override void _PhysicsProcess(double delta) => Advance();
@@ -480,15 +424,6 @@ public partial class SnowMain : Node3D
         ? $"{job.Client} asks: {job.Task} for {job.Pay}?  {(index < JobKeys.Length ? $"[{JobKeys[index]}] promise to do it" : "")}\n"
         : $"Promised {job.Client}: {job.Task}, {job.CellsDone} of {job.Place.Count} done, pays {job.Pay}\n";
 
-    private Node3D BuildLetterbox()
-    {
-        var red = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.15f, 0.13f), Roughness = 0.5f };
-        var root = new Node3D { Name = "Letterbox", Position = new Vector3(_game.Level.Letterbox.X + 1f, _game.Level.Letterbox.Y, _game.Level.Letterbox.Z + 0.5f) };
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.6f, 1.7f, 0.5f), Material = red }, Position = new Vector3(0, 0.85f, 0) });
-        root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.3f, BottomRadius = 0.3f, Height = 0.5f, Material = red }, Position = new Vector3(0, 1.7f, 0), RotationDegrees = new Vector3(90, 0, 0) });
-        return root;
-    }
-
     /// <summary>Height of the snow in a column, or of the ground if there is none.</summary>
     private float SnowTop(Int3 cell)
     {
@@ -501,6 +436,16 @@ public partial class SnowMain : Node3D
         return top;
     }
 
+    /// <summary>Deepest snow in the columns around a cell, measured from the bottom of the cell.</summary>
+    private float SnowDepth(Int3 cell, int x0, int x1, int z0, int z1)
+    {
+        float depth = 0;
+        for (int x = x0; x <= x1; x++)
+        for (int z = z0; z <= z1; z++)
+            depth = Mathf.Max(depth, SnowTop(cell + new Int3(x, 0, z)) - cell.Y);
+        return depth;
+    }
+
     /// <summary>Marks the cells the jobs still need cleared, with the client's name above them.</summary>
     private void UpdateJobs()
     {
@@ -508,6 +453,7 @@ public partial class SnowMain : Node3D
         var left = jobs.SelectMany(j => j.Place.Where(c => !j.IsCellDone(c))).ToList();
         while (_jobTiles.Count < left.Count)
         {
+            // Flat tiles, not ground markers: those would also paint the counter of the kiosk.
             var tile = new MeshInstance3D
             {
                 Mesh = new BoxMesh
@@ -517,7 +463,7 @@ public partial class SnowMain : Node3D
                     {
                         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                         Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                        AlbedoColor = JobColour with { A = 0.55f },
+                        AlbedoColor = JobColour with { A = 0.75f },
                     },
                 },
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -604,22 +550,12 @@ public partial class SnowMain : Node3D
     {
         _dad.Tool = _game.UsingBlower ? HeldTools.PushBar : HeldTools.Shovel;
         _blower.Visible = _game.UsingBlower;
+        var ahead = _dad.Position + _dad.Basis.Z * SnowBlower.Ahead;
+        var under = new Int3(Mathf.FloorToInt(ahead.X), _game.Dad.Cell.Y, Mathf.FloorToInt(ahead.Z));
+        _blower.Ride(SnowTop(under) - _dad.Position.Y, (float)GetProcessDeltaTime());
         while (_saltPatches.Count < _game.Salted.Count)
         {
-            var patch = new MeshInstance3D
-            {
-                Mesh = new CylinderMesh
-                {
-                    TopRadius = 1.3f, BottomRadius = 1.3f, Height = 0.04f,
-                    Material = new StandardMaterial3D
-                    {
-                        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                        AlbedoColor = new Color(0.15f, 0.75f, 0.80f, 0.45f),
-                    },
-                },
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            };
+            var patch = GroundMarker.Create(new Color(0.15f, 0.75f, 0.80f), new Vector2(2.6f, 2.6f), corner: 1.3f, fill: 0.45f);
             _saltPatches.Add(patch);
             AddChild(patch);
         }
@@ -627,20 +563,10 @@ public partial class SnowMain : Node3D
         {
             _saltPatches[i].Visible = i < _game.Salted.Count;
             if (i >= _game.Salted.Count) continue;
-            // Float just above the highest snow the salt is working on.
             var spot = _game.Salted[i];
-            float top = SaltSpot.Shape.Max(d => SnowTop(spot.Cell + new Int3(d.Dx, 0, d.Dz)));
-            _saltPatches[i].Position = new Vector3(spot.Cell.X + 0.5f, top + 0.05f, spot.Cell.Z + 0.5f);
+            _saltPatches[i].Position = new Vector3(spot.Cell.X + 0.5f, spot.Cell.Y, spot.Cell.Z + 0.5f);
+            _saltPatches[i].Reach = SnowDepth(spot.Cell, -1, 1, -1, 1) + 0.25f;
         }
-    }
-
-    private static Node3D BuildBlower()
-    {
-        var orange = new StandardMaterial3D { AlbedoColor = new Color(0.95f, 0.50f, 0.12f), Roughness = 0.5f };
-        var root = new Node3D { Name = "Blower", Visible = false };
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.75f, 0.5f, 0.55f), Material = orange }, Position = new Vector3(0, 0.3f, 0.7f) });
-        root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.09f, BottomRadius = 0.12f, Height = 0.5f, Material = orange }, Position = new Vector3(0, 0.75f, 0.75f) });
-        return root;
     }
 
     private bool ShowHelp => _help ?? _game.Day == _firstDay;
@@ -665,12 +591,7 @@ public partial class SnowMain : Node3D
     }
 
     /// <summary>Indoors, hide the roof and lower the walls so Dad stays visible.</summary>
-    private void UpdateCut()
-    {
-        var cell = _game.Dad.Cell;
-        _view.SetCut(Cutaway.Around(_world, cell, _lowWalls));
-        _look.Indoors = WallCut.Around(_world, cell); // with full walls too: no flakes in the house
-    }
+    private void UpdateCut() => _look.Indoors = _view.OpenBuildingAround(_game.Dad.Cell, _lowWalls);
 
     private void UpdateHover()
     {

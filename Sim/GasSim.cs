@@ -5,7 +5,8 @@ namespace Sim;
 /// eight more bits of precision, see <see cref="GasLayer"/>), independent
 /// of other gases and of the fill below it. Neighbouring cells even out, with a bias up or
 /// down given by the gas's buoyancy; full solids, thin walls and thin floors block it, door
-/// and window openings let it through. Amounts are integers that only move between cells,
+/// and window openings let it through — unless a door or window entity there is shut
+/// (<see cref="EntityDef.GasPassage"/>). Amounts are integers that only move between cells,
 /// so gas is conserved exactly, except where a rule removes it on purpose:
 ///
 /// - a cell open to the sky loses a share each step (<see cref="MaterialDef.Dissipation"/>),
@@ -43,10 +44,12 @@ public sealed class GasSim
         _front = new ActiveFront(world, gas: true);
         _cursor = new ChunkCursor(world);
         world.Changed += OnWorldChanged;
+        // A door or window opened, shut, put in or taken out: the same as a wall changing there.
+        world.Entities.BlockingChanged += OnWorldChanged;
         world.GasChanged += Wake;
-        world.Reloaded += WakeAll;
+        world.Reloaded += OnReloaded;
         world.AmbientChanged += OnAmbientChanged;
-        WakeAll(); // a world built or loaded before this existed; saved state, if any, then replaces the guess
+        _wakeDue = true; // a world built or loaded before this existed; saved state, if any, then replaces the guess
         world.AttachState("gas", 1, SaveState, PrepareState);
     }
 
@@ -54,6 +57,7 @@ public sealed class GasSim
     // saved one would have.
     private void SaveState(BinaryWriter w)
     {
+        WakeIfDue();
         w.Write(_tick);
         ActiveFront.Write(w, _front.Snapshot());
         w.Write(_emitters.Count);
@@ -85,6 +89,7 @@ public sealed class GasSim
         }
         return () =>
         {
+            _wakeDue = false;
             _tick = tick;
             _cursor.Forget();
             _front.Restore(keys);
@@ -107,7 +112,14 @@ public sealed class GasSim
     }
 
     /// <summary>Number of cells that will be examined on the next step; 0 means all gas is at rest.</summary>
-    public int ActiveCount => _front.Count;
+    public int ActiveCount
+    {
+        get
+        {
+            WakeIfDue();
+            return _front.Count;
+        }
+    }
 
     public int EmitterCount => _emitters.Count;
 
@@ -133,6 +145,32 @@ public sealed class GasSim
     {
         _front.Reset();
         _cursor.Forget();
+        _wakeDue = false;
+        QueueAll();
+    }
+
+    // See ThermalSim: waking after a load waits until the work list is first needed.
+    private bool _wakeDue;
+
+    private void WakeIfDue()
+    {
+        if (!_wakeDue) return;
+        _wakeDue = false;
+        QueueAll();
+    }
+
+    /// <summary>The world was replaced by a load: back to a simulation that has just been made for it.</summary>
+    private void OnReloaded()
+    {
+        _front.Reset();
+        _cursor.Forget();
+        _wakeDue = true;
+        _tick = 0;
+        _emitters.Clear();
+    }
+
+    private void QueueAll()
+    {
         if (!_world.AnyGas) return;
         var cells = new List<Int3>();
         foreach (var (cc, chunk) in _world.Chunks)
@@ -207,6 +245,7 @@ public sealed class GasSim
 
     public void Step()
     {
+        WakeIfDue();
         _tick++;
         if (_emitters.Count > 0)
         {
@@ -255,6 +294,14 @@ public sealed class GasSim
         // Upwards, a half block closes the bottom of its cell just as a thin floor does.
         bool openY = chunkY == null || (chunkY.Solid[iy] == MaterialTable.Air && chunkY.FaceY[iy] == MaterialTable.Air);
         bool openZ = !IsFullSolid(chunkZ, iz) && (chunkZ == null || chunkZ.FaceZ[iz] == MaterialTable.Air);
+        // Doors and windows on those faces: shut ones let through a share of the flow, or none.
+        int passX = 256, passY = 256, passZ = 256;
+        if (_world.Blockers is { } blockers)
+        {
+            if (openX) openX = (passX = blockers.FaceGasPassage(nx, Axis.X)) != 0;
+            if (openY) openY = (passY = blockers.FaceGasPassage(ny, Axis.Y)) != 0;
+            if (openZ) openZ = (passZ = blockers.FaceGasPassage(nz, Axis.Z)) != 0;
+        }
         // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
         bool room = chunk.FillAmt[i] != 255;
         bool roomX = chunkX == null || chunkX.FillAmt[ix] != 255;
@@ -266,9 +313,9 @@ public sealed class GasSim
             int own = chunk.GasFor(gas)?.Amt[i] ?? 0;
             int start = own;
             if (outside) own = 0;
-            if (openX) Exchange(nx, chunkX, ix, gas, 0, room, roomX, ref own);
-            if (openZ) Exchange(nz, chunkZ, iz, gas, 0, room, roomZ, ref own);
-            if (openY) Exchange(ny, chunkY, iy, gas, Math.Clamp((int)def.Buoyancy, -120, 120), room, roomY, ref own);
+            if (openX) Exchange(nx, chunkX, ix, gas, 0, room, roomX, passX, ref own);
+            if (openZ) Exchange(nz, chunkZ, iz, gas, 0, room, roomZ, passZ, ref own);
+            if (openY) Exchange(ny, chunkY, iy, gas, Math.Clamp((int)def.Buoyancy, -120, 120), room, roomY, passY, ref own);
 
             bool pending = false;
             if (outside)
@@ -300,7 +347,7 @@ public sealed class GasSim
     /// the pair is at rest when upper × (128 − b) = lower × (128 + b); b = 0 is plain levelling.
     /// A move never overshoots that balance, so the gas comes to rest instead of sloshing.
     /// </summary>
-    private void Exchange(Int3 n, Chunk? chunk, int i, ushort gas, int buoyancy, bool room, bool roomN, ref int own)
+    private void Exchange(Int3 n, Chunk? chunk, int i, ushort gas, int buoyancy, bool room, bool roomN, int passage, ref int own)
     {
         int other = chunk?.GasFor(gas)?.Amt[i] ?? 0;
         if (own == 0 && other == 0) return;
@@ -309,6 +356,7 @@ public sealed class GasSim
         if (imbalance is > -RestImbalance and < RestImbalance) return;
 
         int moved = Math.Max(1, (int)((long)Math.Abs(imbalance) * SpreadRate >> 16));
+        if (passage != 256) moved = Math.Max(1, moved * passage >> 8); // squeezing past a shut door
         if (imbalance > 0)
         {
             if (!roomN) return;

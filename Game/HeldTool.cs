@@ -127,7 +127,8 @@ public static class HeldTools
         var root = new Node3D();
         var steel = Paint(0.25f, 0.26f, 0.30f, 0.5f);
         Add(root, Rod(0.52f, 0.02f, steel), new(0.2f, 0, 0), new(0, 0, 90));
-        foreach (float x in new[] { -0.04f, 0.44f }) Add(root, Rod(0.42f, 0.016f, steel), new(x, 0.2f, 0));
+        // Short, since the handles of the machine carry on from here in a direction of their own.
+        foreach (float x in new[] { -0.04f, 0.44f }) Add(root, Rod(0.08f, 0.02f, steel), new(x, 0.03f, 0));
         return root;
     }
 }

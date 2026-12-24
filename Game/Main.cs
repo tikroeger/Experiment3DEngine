@@ -384,9 +384,12 @@ public partial class Main : Node3D
     private void UpdateCut()
     {
         var leader = _mode == Mode.Play ? Leader?.Agent : null;
-        if (leader != null) _view.SetCut(Cutaway.Around(_world, leader.Cell, _lowWalls));
-        else _view.SetCut(_manualCut >= DemoWorld.TopY ? Cutaway.None : new Cutaway(_manualCut));
-        _look.Indoors = leader != null ? WallCut.Around(_world, leader.Cell) : WallCut.None;
+        if (leader != null) _look.Indoors = _view.OpenBuildingAround(leader.Cell, _lowWalls);
+        else
+        {
+            _view.SetCut(_manualCut >= DemoWorld.TopY ? Cutaway.None : new Cutaway(_manualCut));
+            _look.Indoors = WallCut.None;
+        }
     }
 
     private void UpdateHover()

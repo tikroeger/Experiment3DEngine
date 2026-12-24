@@ -420,7 +420,7 @@ public sealed class Flee : Behaviour
         var me = brain.Agent;
         // In action points: StepDistance straight steps, and half as much again for going round things.
         int budget = StepDistance * (Nav.OrthogonalStepPoints + 1);
-        var costs = brain.Sim.WalkCosts(me.Cell, budget, me.WadeBonus, maxExpanded: 600);
+        var costs = brain.Sim.WalkCosts(me.Cell, budget, me, maxExpanded: 600);
 
         Int3? best = null;
         double bestDistance = distance + 0.5; // only somewhere clearly better than staying put
