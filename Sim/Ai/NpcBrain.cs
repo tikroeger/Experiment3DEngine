@@ -121,8 +121,28 @@ public sealed partial class NpcBrain
     public World World => Director.Sim.World;
     public SenseConfig Senses => Archetype.Senses;
 
-    /// <summary>Set to false to take the NPC out of the brain's hands (a cutscene, a stun).</summary>
-    public bool Enabled { get; set; } = true;
+    private bool _enabled = true;
+    private Int3? _besideTarget;
+    private int _besideRejected;
+    private long _besideRetryAt;
+
+    /// <summary>The brain was taken off its agent; nothing may act through it any more.</summary>
+    internal bool Removed;
+
+    /// <summary>
+    /// Set to false to take the NPC out of the brain's hands (a cutscene, a stun): it stops
+    /// sensing and deciding, any walk it had asked for but not begun is dropped, and in
+    /// turn-based mode it passes its turns. The agent keeps whatever order it is carrying out.
+    /// </summary>
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            _enabled = value;
+            if (!value) CancelMove();
+        }
+    }
 
     /// <summary>Is this brain in charge? Never for an agent on the player's team.</summary>
     public bool Driven => Enabled && Agent.Team != Factions.Player;
@@ -164,18 +184,34 @@ public sealed partial class NpcBrain
 
     public void ClearInterest() => Interest = null;
 
-    /// <summary>Makes a recognised enemy known to the NPC without it having seen them (an alarm, a script).</summary>
-    public void Reveal(Agent target, Int3 lastKnownCell)
+    /// <summary>Does this NPC's team regard the other agent as an enemy?</summary>
+    public bool IsEnemy(Agent other) =>
+        other != Agent && other.Team != Agent.Team && Sim.Factions.Get(Agent.Team, other.Team) == Relation.Hostile;
+
+    /// <summary>
+    /// Makes an enemy known to the NPC without it having recognised them itself (an alarm, a
+    /// script). Returns false and does nothing if the NPC's team is not hostile to the target:
+    /// being told about somebody does not make them an enemy.
+    /// </summary>
+    public bool Reveal(Agent target, Int3 lastKnownCell)
     {
-        if (target == Agent) return;
+        if (!IsEnemy(target)) return false;
         var p = PerceptOf(target);
         if (p == null) _percepts.Add(p = new Percept(target));
-        if (p.Visible) return;
+        if (p.Visible)
+        {
+            // It is looking at them already: now it knows what it is looking at.
+            p.Awareness = 1;
+        }
+        else
+        {
+            p.LastKnownCell = lastKnownCell;
+            p.LastSeen = Director.Clock;
+        }
         p.Detected = true;
-        p.LastKnownCell = lastKnownCell;
-        p.LastSeen = Director.Clock;
         Interest = null;
         PickThreat();
+        return true;
     }
 
     /// <summary>Drops everything known about a target; the NPC calms down if that was its only worry.</summary>
@@ -253,10 +289,44 @@ public sealed partial class NpcBrain
         _moveFailed = false;
     }
 
+    /// <summary>
+    /// Asks to walk up beside a cell (which need not be walkable itself: a machine, another
+    /// agent's cell) and says how that is going; call it at every think like <see cref="MoveTo"/>.
+    /// It heads for the nearest free side, and when there is no way to that one tries the
+    /// next, so a target with one blocked side is still reached. <see cref="MoveStatus.Failed"/>
+    /// means every side was tried in vain; they are tried again after a pause.
+    /// </summary>
+    public MoveStatus MoveBeside(Int3 target)
+    {
+        if (_besideTarget != target)
+        {
+            _besideTarget = target;
+            _besideRejected = 0;
+            _besideRetryAt = 0;
+        }
+        bool turns = Sim.Mode == TimeMode.TurnBased;
+        if (!turns && Director.Clock < _besideRetryAt) return MoveStatus.Failed;
+
+        if (Director.ApproachCell(Agent, target, _besideRejected) is not { } side)
+        {
+            if (_besideRejected != 0)
+            {
+                _besideRejected = 0; // all tried: start over, but not straight away
+                _besideRetryAt = Director.Clock + NpcDirector.RetryTicks;
+            }
+            return MoveStatus.Failed;
+        }
+        var status = MoveTo(side);
+        if (status != MoveStatus.Failed) return status;
+        _besideRejected |= NpcDirector.SideBit(target, side);
+        return MoveStatus.Pending; // another side at the next think
+    }
+
     /// <summary>Stops walking (after the step in progress) and drops any request.</summary>
     public void StopMoving()
     {
         CancelMove();
+        _besideTarget = null;
         if (Agent.Moving) Sim.Stop(Agent);
     }
 
@@ -379,7 +449,13 @@ public sealed partial class NpcBrain
 
         for (int i = _percepts.Count - 1; i >= 0; i--)
         {
+            if (i >= _percepts.Count) continue; // a handler dropped some meanwhile
             var p = _percepts[i];
+            if (!IsEnemy(p.Target))
+            {
+                Forget(p.Target); // peace was made, or the target changed sides
+                continue;
+            }
             if (p.Visible) continue;
             if (!p.Detected && p.Awareness <= 0) _percepts.RemoveAt(i);
             else if (p.Detected && (Director.Clock - p.LastSeen) * Simulation.TickSeconds > cfg.MemorySeconds) Forget(p.Target);
@@ -412,6 +488,7 @@ public sealed partial class NpcBrain
     {
         Director.RaiseHeard(Agent, noise, loudness);
         var cell = noise.About ?? noise.Position.Cell;
+        // An alarm about somebody this NPC has no quarrel with is not its business.
         if (noise.Kind == NoiseKind.Alarm && noise.Subject is { } subject) Reveal(subject, cell);
         else SetInterest(cell, InterestKind.Noise, noise.Source);
     }
@@ -437,6 +514,7 @@ public sealed partial class NpcBrain
             Current = best;
             best?.Enter(this);
             Director.RaiseBehaviourChanged(Agent, old, best);
+            if (Removed) return;
         }
         Current?.Update(this, dt);
     }

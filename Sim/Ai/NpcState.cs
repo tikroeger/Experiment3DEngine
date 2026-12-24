@@ -22,7 +22,11 @@ public sealed partial class NpcDirector
 {
     /// <summary>The name of the block NPC state is saved under.</summary>
     public const string StateKey = "npcs";
-    private const byte StateVersion = 1;
+    // Layout 2 adds: when each waiting noise was made, and each brain's walk-up-beside memory.
+    private const byte StateVersion = 2;
+    /// <summary>The layout written; tests set it to an older one to check that old saves still load.</summary>
+    internal byte WriteVersion = StateVersion;
+    private byte _loadedVersion;
 
     private readonly Dictionary<string, NpcArchetype> _archetypes = new(StringComparer.Ordinal);
     /// <summary>Everything but the factions from a loaded save, waiting for agents and archetypes to be there.</summary>
@@ -47,9 +51,9 @@ public sealed partial class NpcDirector
 
     private void SaveState(BinaryWriter w)
     {
-        w.Write(StateVersion);
+        w.Write(_loaded != null ? _loadedVersion : WriteVersion);
         Sim.Factions.Save(w);
-        byte[] body = _loaded ?? Body();
+        byte[] body = _loaded ?? Body(WriteVersion);
         w.Write(body.Length);
         w.Write(body);
     }
@@ -57,7 +61,8 @@ public sealed partial class NpcDirector
     private void LoadState(BinaryReader r)
     {
         byte version = r.ReadByte();
-        if (version != StateVersion) throw new InvalidDataException($"NPC state version {version} is not supported");
+        if (version is < 1 or > StateVersion) throw new InvalidDataException($"NPC state version {version} is not supported");
+        _loadedVersion = version;
         Sim.Factions.Load(r);
         _loaded = r.ReadBytes(r.ReadInt32());
         // Whatever was going on belongs to the game that was replaced.
@@ -65,7 +70,7 @@ public sealed partial class NpcDirector
         _moves.Clear();
         _noises.Clear();
         _lastCell.Clear();
-        _turnAgent = null;
+        _turnSeen = -1;
     }
 
     private static void Write(BinaryWriter w, Int3 c)
@@ -81,7 +86,7 @@ public sealed partial class NpcDirector
         return new Int3(x, y, z);
     }
 
-    private byte[] Body()
+    private byte[] Body(byte version)
     {
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms, System.Text.Encoding.UTF8);
@@ -109,8 +114,9 @@ public sealed partial class NpcDirector
         w.Write(PathSearches);
         w.Write(SoundSearches);
         w.Write((byte)_mode);
-        w.Write(_turnAgent?.Id ?? -1);
-        w.Write(_turnRound);
+        // Turn-based mode itself is not saved by the simulation; these four keep their place in the layout.
+        w.Write(-1);
+        w.Write(0);
         w.Write(_turnThinks);
         w.Write(_turnEnded);
 
@@ -118,8 +124,9 @@ public sealed partial class NpcDirector
         foreach (var c in _lastCell) Write(w, c);
 
         w.Write(_noises.Count);
-        foreach (var n in _noises)
+        foreach (var (n, stamp) in _noises)
         {
+            if (version >= 2) w.Write(stamp);
             w.Write(n.Position.X); w.Write(n.Position.Y); w.Write(n.Position.Z);
             w.Write(n.Loudness);
             w.Write((byte)n.Kind);
@@ -134,7 +141,7 @@ public sealed partial class NpcDirector
         {
             w.Write(brain.Agent.Id);
             w.Write(brain.Archetype.Name);
-            brain.Save(w);
+            brain.Save(w, version);
         }
 
         w.Write(_moves.Count);
@@ -167,6 +174,7 @@ public sealed partial class NpcDirector
             return false;
         }
         _loaded = null;
+        byte version = _loadedVersion;
         Agent? AgentOf(int id) => id < 0 ? null : agents[id];
 
         Clock = r.ReadInt64();
@@ -174,8 +182,8 @@ public sealed partial class NpcDirector
         PathSearches = r.ReadInt64();
         SoundSearches = r.ReadInt64();
         _mode = (TimeMode)r.ReadByte();
-        _turnAgent = AgentOf(r.ReadInt32());
-        _turnRound = r.ReadInt32();
+        r.ReadInt32();
+        r.ReadInt32();
         _turnThinks = r.ReadInt32();
         _turnEnded = r.ReadBoolean();
 
@@ -185,13 +193,14 @@ public sealed partial class NpcDirector
         _noises.Clear();
         for (int n = r.ReadInt32(); n > 0; n--)
         {
+            long stamp = version >= 2 ? r.ReadInt64() : Clock;
             double x = r.ReadDouble(), y = r.ReadDouble(), z = r.ReadDouble();
             double loudness = r.ReadDouble();
             var kind = (NoiseKind)r.ReadByte();
             var source = AgentOf(r.ReadInt32());
             var subject = AgentOf(r.ReadInt32());
             Int3? about = r.ReadBoolean() ? ReadCell(r) : null;
-            _noises.Enqueue(new Noise(new Vec3d(x, y, z), loudness, kind, source, subject, about));
+            _noises.Add((new Noise(new Vec3d(x, y, z), loudness, kind, source, subject, about), stamp));
         }
 
         _brains.Clear();
@@ -199,7 +208,7 @@ public sealed partial class NpcDirector
         {
             var agent = agents[r.ReadInt32()];
             var brain = new NpcBrain(this, agent, _archetypes[r.ReadString()]);
-            brain.Load(r);
+            brain.Load(r, version);
             _brains.Add(brain); // saved in order of agent id
         }
 
@@ -221,7 +230,7 @@ public sealed partial class NpcDirector
 
 public sealed partial class NpcBrain
 {
-    internal void Save(BinaryWriter w)
+    internal void Save(BinaryWriter w, byte version)
     {
         w.Write(Enabled);
         w.Write((byte)Alert);
@@ -252,6 +261,13 @@ public sealed partial class NpcBrain
         w.Write(MovePending);
         w.Write(_moveFailed);
         w.Write(_moveFailedAt);
+        if (version >= 2)
+        {
+            w.Write(_besideTarget.HasValue);
+            if (_besideTarget is { } beside) WriteCell(w, beside);
+            w.Write(_besideRejected);
+            w.Write(_besideRetryAt);
+        }
 
         w.Write(Current == null ? -1 : _behaviours.IndexOf(Current));
         w.Write(_behaviours.Count);
@@ -267,10 +283,10 @@ public sealed partial class NpcBrain
         }
     }
 
-    internal void Load(BinaryReader r)
+    internal void Load(BinaryReader r, byte version)
     {
         var agents = Sim.Agents;
-        Enabled = r.ReadBoolean();
+        _enabled = r.ReadBoolean();
         Alert = (AlertLevel)r.ReadByte();
         _interestSerial = r.ReadInt32();
         Interest = null;
@@ -300,6 +316,12 @@ public sealed partial class NpcBrain
         MovePending = r.ReadBoolean();
         _moveFailed = r.ReadBoolean();
         _moveFailedAt = r.ReadInt64();
+        if (version >= 2)
+        {
+            _besideTarget = r.ReadBoolean() ? ReadCell(r) : null;
+            _besideRejected = r.ReadInt32();
+            _besideRetryAt = r.ReadInt64();
+        }
 
         int current = r.ReadInt32();
         int count = r.ReadInt32();

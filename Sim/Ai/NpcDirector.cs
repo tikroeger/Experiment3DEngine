@@ -23,14 +23,17 @@ public sealed partial class NpcDirector
 
     private readonly List<NpcBrain> _brains = new(); // ordered by agent id
     private readonly Queue<NpcBrain> _moves = new();
-    private readonly Queue<Noise> _noises = new();
+    private readonly List<(Noise Noise, long Stamp)> _noises = new(); // oldest first
     private readonly List<NpcBrain> _listeners = new();
+    private readonly List<NpcBrain> _visit = new();
     private readonly List<Int3> _lastCell = new();
     private ulong _random;
 
     private TimeMode _mode;
-    private Agent? _turnAgent;
-    private int _turnRound, _turnThinks;
+    // Counts turn starts, so a turn is known as new even when the same agent acts again in a
+    // round with the same number (turn-based mode left and entered again in one go).
+    private long _turnSerial, _turnSeen = -1, _turnHeard;
+    private int _turnThinks;
     private bool _turnEnded;
 
     internal NpcDirector(Simulation sim, ulong seed)
@@ -40,6 +43,7 @@ public sealed partial class NpcDirector
         if (_random == 0) _random = 0x9E3779B97F4A7C15;
         _mode = sim.Mode;
         sim.World.AttachState(StateKey, SaveState, LoadState);
+        sim.TurnStarted += _ => _turnSerial++;
     }
 
     public Simulation Sim { get; }
@@ -53,6 +57,13 @@ public sealed partial class NpcDirector
     public int MaxPathsPerTick { get; set; } = 2;
     /// <summary>At most this many noises are spread through the world per tick; further ones wait.</summary>
     public int MaxSoundsPerTick { get; set; } = 4;
+
+    /// <summary>At most this many noises wait to be spread. When full, the oldest footstep (failing that, the oldest noise) is dropped.</summary>
+    public int MaxQueuedNoises { get; set; } = 64;
+    /// <summary>A noise still waiting after this many ticks of the AI's clock is dropped: nobody reacts to old news.</summary>
+    public int NoiseLifetimeTicks { get; set; } = 30;
+    /// <summary>Noises dropped unheard because the queue was full or they had waited too long.</summary>
+    public long NoisesDropped { get; private set; }
 
     /// <summary>
     /// How hard NPCs look for a route in real time: a search may look at this many cells per
@@ -124,6 +135,7 @@ public sealed partial class NpcDirector
         {
             if (_brains[i].Agent != agent) continue;
             _brains[i].CancelMove();
+            _brains[i].Removed = true;
             _brains.RemoveAt(i);
             return true;
         }
@@ -156,7 +168,14 @@ public sealed partial class NpcDirector
     /// agent, nothing between it and the target, and nearest to the mover (its own cell if
     /// that already qualifies). Null if there is none.
     /// </summary>
-    public Int3? ApproachCell(Agent mover, Int3 target)
+    public Int3? ApproachCell(Agent mover, Int3 target) => ApproachCell(mover, target, 0);
+
+    /// <summary>Which bit of a "sides already tried" mask stands for a neighbour of a target cell.</summary>
+    internal static int SideBit(Int3 target, Int3 side) =>
+        1 << ((side.X - target.X + 1) + 3 * (side.Z - target.Z + 1) + 9 * (side.Y - target.Y + 1));
+
+    /// <summary>As the public one, leaving out the sides whose bit is set in <paramref name="rejected"/>.</summary>
+    internal Int3? ApproachCell(Agent mover, Int3 target, int rejected)
     {
         var world = Sim.World;
         int wade = mover.WadeBonus;
@@ -170,6 +189,7 @@ public sealed partial class NpcDirector
             for (int dy = -1; dy <= 1; dy++)
             {
                 var c = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
+                if ((rejected & SideBit(target, c)) != 0) continue;
                 if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell, wade)) continue;
                 if (walkIn)
                 {
@@ -230,23 +250,36 @@ public sealed partial class NpcDirector
             return;
         }
         if (timePasses) Clock++;
-        DeliverNoises();
+
+        // Hearing runs on the same clock as seeing. In turn-based mode that clock stands still
+        // while nobody acts, so whatever is still waiting is heard when the next turn starts:
+        // how long a player thinks must not decide what an NPC knows on its turn.
+        bool turns = _mode == TimeMode.TurnBased;
+        if (timePasses) DeliverNoises(MaxSoundsPerTick);
+        if (turns && _turnHeard != _turnSerial)
+        {
+            _turnHeard = _turnSerial;
+            DeliverNoises(int.MaxValue);
+        }
 
         var mode = _mode;
-        if (timePasses)
+        if (timePasses && sim.Mode == mode)
         {
-            bool turns = mode == TimeMode.TurnBased;
-            for (int i = 0; i < _brains.Count && sim.Mode == mode; i++)
+            // Handlers may add and remove brains while we go round: visit those there were.
+            _visit.Clear();
+            _visit.AddRange(_brains);
+            for (int i = 0; i < _visit.Count && sim.Mode == mode; i++)
             {
-                var brain = _brains[i];
-                if (!brain.Driven) continue;
+                var brain = _visit[i];
+                if (brain.Removed || !brain.Driven) continue;
                 int interval = Math.Max(1, brain.Archetype.ThinkInterval);
                 if ((Clock + brain.Agent.Id) % interval != 0) continue;
                 double dt = interval * Simulation.TickSeconds;
                 brain.Sense(dt);
-                if (!turns && sim.Mode == mode) brain.Think(dt);
-                RefreshAlert(brain);
+                if (!turns && sim.Mode == mode && !brain.Removed) brain.Think(dt);
+                if (!brain.Removed) RefreshAlert(brain);
             }
+            _visit.Clear();
         }
         if (sim.Mode != mode) return; // a handler switched modes: start afresh next tick
 
@@ -263,7 +296,7 @@ public sealed partial class NpcDirector
             b.MoveQueued = false;
             b.CancelMove();
         }
-        _turnAgent = null;
+        _turnSeen = -1;
     }
 
     private void RefreshAlert(NpcBrain brain)
@@ -280,29 +313,34 @@ public sealed partial class NpcDirector
     {
         var sim = Sim;
         if (sim.ActiveAgent is not { } active) return;
-        if (active != _turnAgent || sim.Round != _turnRound)
+        long turn = _turnSerial;
+        if (turn != _turnSeen)
         {
-            _turnAgent = active;
-            _turnRound = sim.Round;
+            _turnSeen = turn;
             _turnThinks = 0;
             _turnEnded = false;
         }
         if (_turnEnded) return;
-        if (BrainOf(active) is not { Driven: true } brain) return;
+        if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
         if (active.Moving || active.ShovelTarget != null) return; // let the order play out
 
-        if (_turnThinks < MaxThinksPerTurn)
+        // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.
+        if (brain.Enabled && _turnThinks < MaxThinksPerTurn)
         {
-            brain.Sense(0);
-            if (sim.Mode != TimeMode.TurnBased || sim.ActiveAgent != active) return;
+            // The first look of a turn counts for the whole turn: an enemy standing in view is
+            // noticed over the rounds even if nobody ever moves.
+            brain.Sense(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0);
+            if (Gone()) return;
             brain.Think(_turnThinks == 0 ? brain.Archetype.TurnSeconds : 0);
             _turnThinks++;
-            RefreshAlert(brain);
-            if (sim.Mode != TimeMode.TurnBased || sim.ActiveAgent != active || sim.Round != _turnRound) return;
+            if (!brain.Removed) RefreshAlert(brain);
+            if (Gone() || brain.Removed) return;
             if (active.Moving || active.ShovelTarget != null) return;
         }
         _turnEnded = true;
         sim.EndTurn();
+
+        bool Gone() => sim.Mode != TimeMode.TurnBased || sim.ActiveAgent != active || _turnSerial != turn;
     }
 
     internal void QueueMove(NpcBrain brain)
@@ -320,6 +358,11 @@ public sealed partial class NpcDirector
             var brain = _moves.Dequeue();
             brain.MoveQueued = false;
             if (!brain.MovePending) continue;
+            if (brain.Removed || !brain.Driven)
+            {
+                brain.CancelMove(); // switched off or handed to the player since it asked
+                continue;
+            }
             budget--;
             PathSearches++;
             brain.ExecuteMove();
@@ -328,21 +371,44 @@ public sealed partial class NpcDirector
 
     // ---- noise ----
 
-    internal void Enqueue(in Noise noise) => _noises.Enqueue(noise);
+    internal void Enqueue(in Noise noise)
+    {
+        // One footstep per walker is enough: a newer one takes the place of one still waiting.
+        if (noise.Kind == NoiseKind.Footstep && noise.Source != null)
+            for (int i = 0; i < _noises.Count; i++)
+                if (_noises[i].Noise.Kind == NoiseKind.Footstep && _noises[i].Noise.Source == noise.Source)
+                {
+                    _noises[i] = (noise, Clock);
+                    return;
+                }
+
+        if (_noises.Count >= Math.Max(1, MaxQueuedNoises))
+        {
+            int drop = 0;
+            for (int i = 0; i < _noises.Count; i++)
+                if (_noises[i].Noise.Kind == NoiseKind.Footstep) { drop = i; break; }
+            _noises.RemoveAt(drop);
+            NoisesDropped++;
+        }
+        _noises.Add((noise, Clock));
+    }
 
     /// <summary>Every agent that entered a new cell on foot makes a footstep noise there.</summary>
     private void TrackFootsteps()
     {
         var agents = Sim.Agents;
         while (_lastCell.Count < agents.Count) _lastCell.Add(agents[_lastCell.Count].Cell);
-        for (int i = 0; i < agents.Count; i++)
+        // A handler of NoiseEmitted may spawn agents: only those there were at the start are looked at.
+        int count = _lastCell.Count;
+        bool anyone = _brains.Count > 0;
+        for (int i = 0; i < count; i++)
         {
             var a = agents[i];
             var c = a.Cell;
             var prev = _lastCell[i];
             if (c == prev) continue;
             _lastCell[i] = c;
-            if (a.FootstepLoudness <= 0 || _brains.Count == 0) continue;
+            if (a.FootstepLoudness <= 0 || !anyone) continue;
             if (Math.Abs(c.X - prev.X) > 1 || Math.Abs(c.Y - prev.Y) > 1 || Math.Abs(c.Z - prev.Z) > 1) continue; // teleported
             Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), a.FootstepLoudness, NoiseKind.Footstep, a));
         }
@@ -361,12 +427,18 @@ public sealed partial class NpcDirector
         };
     }
 
-    private void DeliverNoises()
+    private void DeliverNoises(int budget)
     {
-        int budget = MaxSoundsPerTick;
         while (budget > 0 && _noises.Count > 0)
         {
-            var noise = _noises.Dequeue();
+            // Taken off the queue first: handlers below may emit more.
+            var (noise, stamp) = _noises[0];
+            _noises.RemoveAt(0);
+            if (Clock - stamp > NoiseLifetimeTicks)
+            {
+                NoisesDropped++;
+                continue;
+            }
             var source = noise.Position.Cell;
 
             // Sound never carries further than its loudness in a straight line, so most
@@ -393,6 +465,7 @@ public sealed partial class NpcDirector
             for (int i = 0; i < _listeners.Count; i++)
             {
                 var brain = _listeners[i];
+                if (brain.Removed) continue;
                 var ear = brain.Agent.Cell + Int3.Up;
                 double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
                 if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud);
