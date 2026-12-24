@@ -44,7 +44,55 @@ public sealed class Chunk
     /// <summary>Thin wall on the cell's low-Z face (the plane z = cell.Z).</summary>
     public readonly ushort[] FaceZ = new ushort[Volume];
 
+    /// <summary>
+    /// Temperature per cell as a difference from <see cref="World.AmbientTemperature"/>, in
+    /// 1/<see cref="World.TemperatureScale"/> °C. Null until some cell of the chunk leaves ambient.
+    /// </summary>
+    public short[]? Temp;
+    /// <summary>One layer per gas present in the chunk; null until the chunk first holds gas.</summary>
+    public GasLayer[]? Gas;
+
+    /// <summary>Bookkeeping of <see cref="ThermalSim"/> and <see cref="GasSim"/>: which cells are queued.</summary>
+    internal int[]? ThermalStamp, GasStamp;
+
+    /// <summary>The layer of one gas, or null if the chunk never held it.</summary>
+    public GasLayer? GasFor(ushort mat)
+    {
+        var layers = Gas;
+        if (layers == null) return null;
+        foreach (var layer in layers)
+            if (layer.Mat == mat) return layer;
+        return null;
+    }
+
+    internal GasLayer GasForOrCreate(ushort mat)
+    {
+        if (GasFor(mat) is { } existing) return existing;
+        var layer = new GasLayer(mat);
+        var old = Gas ?? Array.Empty<GasLayer>();
+        var grown = new GasLayer[old.Length + 1];
+        old.CopyTo(grown, 0);
+        grown[^1] = layer;
+        Gas = grown;
+        return layer;
+    }
+
     public ushort[] Faces(Axis axis) => axis switch { Axis.X => FaceX, Axis.Y => FaceY, _ => FaceZ };
 
     public static int Index(int lx, int ly, int lz) => lx | (lz << Bits) | (ly << (2 * Bits));
+}
+
+/// <summary>
+/// Concentration of one gas in every cell of a chunk, in 1/<see cref="World.GasScale"/> of a
+/// unit: 0–65535 stands for the 0–255 the rest of the API speaks of. The extra precision lets
+/// gas even out across long distances instead of stalling on rounding.
+/// </summary>
+public sealed class GasLayer
+{
+    public GasLayer(ushort mat) { Mat = mat; }
+
+    public ushort Mat { get; }
+    public readonly ushort[] Amt = new ushort[Chunk.Volume];
+    /// <summary>Number of cells holding any of the gas.</summary>
+    public int Count { get; internal set; }
 }
