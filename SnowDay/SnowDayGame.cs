@@ -269,6 +269,8 @@ public sealed class SnowDayGame
 
     private readonly List<Agent> _neighbours = new();
     private readonly Dictionary<string, (string Text, long Until)> _speech = new();
+    /// <summary>The day each neighbour last greeted Dad.</summary>
+    private readonly Dictionary<string, int> _greetedOn = new();
 
     /// <summary>In the order of the level's <see cref="SnowLevel.Neighbours"/>.</summary>
     public IReadOnlyList<Agent> Neighbours => _neighbours;
@@ -299,9 +301,19 @@ public sealed class SnowDayGame
                 Name = n.Name,
                 Behaviours =
                 [
-                    new Greet { Who = Dad, Today = () => Day, Say = () => Speak(n.Name, Greeting(n.Name)) },
+                    new Acknowledge
+                    {
+                        Who = Dad,
+                        CooldownSeconds = 0,
+                        When = (_, _) => _greetedOn.GetValueOrDefault(n.Name) != Day,
+                        OnAcknowledge = (_, _) =>
+                        {
+                            _greetedOn[n.Name] = Day;
+                            Speak(n.Name, Greeting(n.Name));
+                        },
+                    },
                     // Snow falls faster than they dig: outdoors a blizzard would bury them.
-                    new TakeShelter { Place = n.Shelter, Needed = () => Weather == Weather.Blizzard },
+                    new StayWhile { Place = n.Shelter, Needed = _ => Weather == Weather.Blizzard },
                     // Nobody digs where Dad has been asked to, or has promised to.
                     new ClearCells
                     {

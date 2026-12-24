@@ -66,6 +66,11 @@ internal sealed class FillMesher
         public bool GoesOn;
         public bool OnStairs;
         public float Depth;
+        /// <summary>
+        /// Does a step count as cleared? 1 on bare ground and with a mere trace of fill on it, 0 from a few centimetres on. It
+        /// changes quickly: in between only the edges of the treads look out of the snow.
+        /// </summary>
+        public readonly float Clear => Math.Clamp((0.025f - Depth) / 0.01f, 0f, 1f);
         /// <summary>The height without regard to treads.</summary>
         public readonly float Flat => Height + Drop;
 
@@ -197,10 +202,12 @@ internal sealed class FillMesher
         _net[7] = Middle(p.X, p.Z, 0, 1);
         _net[3] = Middle(p.X, p.Z, -1, 0);
         _net[5] = Middle(p.X, p.Z, 1, 0);
+        var (banksX, banksZ) = Banks(p.X, p.Z);
         _net[4] = new Node
         {
             X = p.X + 0.5f, Z = p.Z + 0.5f, Cavity = cavity, Depth = own.Depth,
-            Y = apron ? own.Height - Sink : own.Height, Fill = apron ? 0f : 1f, Tint = apron ? default : TintOf(matId),
+            Y = (apron ? own.Height - Sink : own.Height) - (banksX + banksZ + Math.Min(banksX, banksZ)) * own.Clear,
+            Fill = apron ? 0f : 1f, Tint = apron ? default : TintOf(matId),
         };
 
         if (apron)
@@ -468,7 +475,36 @@ internal sealed class FillMesher
             float ground = higher ? own.Base : other.Base;
             if (node.Y < ground) node.Y += (ground - node.Y) * (higher ? OverEdge(own, other) : OverEdge(other, own));
         }
-        return Finish(node, own, other.HasFill ? 0f : w);
+        node = Finish(node, own, other.HasFill ? 0f : w);
+        if (w > 0f && (own.OnStairs || other.OnStairs) && Math.Min(own.Clear, other.Clear) is var clear and > 0f)
+        {
+            // Between two cleared cells: as low as the middles of both, or snow would lie across the path there.
+            var (ownX, ownZ) = Banks(x, z);
+            var (otherX, otherZ) = Banks(x + dx, z + dz);
+            node.Y -= clear * (dx == 0 ? Math.Max(ownX, otherX) : Math.Max(ownZ, otherZ));
+        }
+        return node;
+    }
+
+    /// <summary>
+    /// How far the surface in the middle of a cleared step is pulled down because of the snow or sand beside it, in either
+    /// direction: twice the height of that. The slope of the banks would reach across the whole cell otherwise, with only the
+    /// edges of the treads looking out. So it ends within a sixth of a cell, and the treads between the banks are in view.
+    /// </summary>
+    private (float X, float Z) Banks(int x, int z)
+    {
+        var own = At(x, z);
+        if (!own.OnStairs || own.Clear <= 0f) return default;
+        return (Math.Max(Bank(-1, 0), Bank(1, 0)), Math.Max(Bank(0, -1), Bank(0, 1)));
+
+        float Bank(int dx, int dz)
+        {
+            var other = At(x + dx, z + dz);
+            if (!other.HasFill || other.Liquid || Walled(own, other, x, z, x + dx, z + dz)) return 0f;
+            // The next step of the flight is higher or lower itself, but not at the edge between the two.
+            float height = own.RiseTo(dx, dz) != 0f ? other.Depth : other.Flat - own.Flat;
+            return 2f * Math.Max(0f, height) * Blend(own, other);
+        }
     }
 
     /// <param name="bare">How far the point is shared with bare ground: there a layer thins out and lets the treads of stairs show.</param>
@@ -558,6 +594,7 @@ internal sealed class FillMesher
                     float share = 1f;
                     for (int j = 0; j < 4; j++)
                         if (w[q * 4 + j] > 0f && c[j].Height < c[k].Base) share = Math.Min(share, OverEdge(c[k], c[j]));
+                    if (share < 1f) share = Math.Max(share, OverStairs(c, w, k, q));
                     raise = Math.Max(raise, (c[k].Base - node.Y) * share);
                 }
                 node.Y += raise;
@@ -579,6 +616,27 @@ internal sealed class FillMesher
         (corner.N0, corner.N1, corner.N2, corner.N3) = (nodes[0], nodes[1], nodes[2], nodes[3]);
         corner.Known = true;
         return ref corner;
+
+        // Ground beside stairs that is level with the upper end of a step: snow on the step reaches up to it. At the lower end
+        // of the step that goes for all columns next to each other from there on, whatever lies directly before the ground.
+        static float OverStairs(Span<Column> c, Span<float> w, int high, int q)
+        {
+            if (!c[high].HasFill || c[high].OnStairs) return 0f;
+            float best = 0f;
+            for (int way = 1; way <= 3; way += 2)
+            {
+                if (!c[(high + way) & 3].OnStairs) continue;
+                float share = 1f;
+                for (int from = high; from != q; from = (from + way) & 3)
+                {
+                    int to = (from + way) & 3;
+                    share = w[from * 4 + to] <= 0f || !c[to].HasFill ? 0f : Math.Min(share, OverEdge(c[from], c[to]));
+                    if (share <= 0f) break;
+                }
+                best = Math.Max(best, share);
+            }
+            return best;
+        }
 
         static bool Linked(Span<bool> open, int a, int b)
         {
