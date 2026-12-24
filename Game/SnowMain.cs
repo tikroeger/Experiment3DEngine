@@ -12,6 +12,8 @@ using SnowDay;
 public partial class SnowMain : Node3D
 {
     private SnowDayGame _game = null!;
+    /// <summary>Everything that belongs to the level on show.</summary>
+    private Node3D? _stage;
     private World _world = null!;
     private WorldView _view = null!;
     private IsoCamera _camera = null!;
@@ -47,7 +49,7 @@ public partial class SnowMain : Node3D
     private double _statusTime;
     private bool _lowWalls = true;
 
-    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--days=N] [--until=HH:MM] [--press=KEY,KEY] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
+    // Automation: `-- --shot=/path.png [--frames=N] [--bot [--gadgets] [--jobs]] [--level=2] [--days=N] [--until=HH:MM] [--press=KEY,KEY] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`
     private string? _shotPath;
     private int _shotFrame = 30;
     private int _frames;
@@ -57,42 +59,19 @@ public partial class SnowMain : Node3D
 
     public override void _Ready()
     {
-        _game = new SnowDayGame();
-        _world = _game.World;
-
+        var args = OS.GetCmdlineUserArgs();
         // A low winter sun: long shadows make the shape of the snow readable.
         AddChild(SceneKit.Environment(new Color(0.63f, 0.72f, 0.84f), new Color(0.60f, 0.70f, 0.90f), 0.62f));
         _sun = SceneKit.Sun(24, 205, new Color(1.0f, 0.90f, 0.76f), 1.15f);
         AddChild(_sun);
-        _snowfall = BuildSnowfall();
-        AddChild(_snowfall);
 
-        _view = new WorldView { Name = "WorldView" };
-        AddChild(_view);
-        _view.Init(_world);
-
-        _camera = new IsoCamera { Name = "Camera", Target = new Vector3(18, 1, 12), Yaw = 215, SizeGoal = 27 };
+        _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 27 };
         AddChild(_camera);
 
         (_cursor, _cursorMaterial) = SceneKit.Cursor();
         AddChild(_cursor);
 
-        _dad = AgentView.Create(_game.Dad, new Color(0.86f, 0.33f, 0.28f));
-        AddChild(_dad);
-        _blower = BuildBlower();
-        _dad.AddChild(_blower);
-
-        AddChild(BuildBusStop());
-        AddChild(BuildLetterbox());
-        _bus = BuildBus();
-        AddChild(_bus);
-        AddChild(new OmniLight3D
-        {
-            Position = new Vector3(SnowLevel.HouseX1 - 0.2f, 1.6f, 18.5f),
-            LightColor = new Color(1f, 0.62f, 0.28f),
-            LightEnergy = 2.2f,
-            OmniRange = 6f,
-        });
+        ShowLevel(args.Contains("--level=2") ? SnowDayGame.StartAtCornerHouse() : new SnowDayGame());
 
         var layer = new CanvasLayer();
         AddChild(layer);
@@ -116,7 +95,7 @@ public partial class SnowMain : Node3D
         layer.AddChild(_dayEnd);
 
         double until = 0;
-        foreach (var arg in OS.GetCmdlineUserArgs())
+        foreach (var arg in args)
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
             if (arg.StartsWith("--shot=")) _shotPath = value;
@@ -148,10 +127,58 @@ public partial class SnowMain : Node3D
         if (_press.Count > 0) _bot = false; // from here on the keys play
     }
 
+    /// <summary>Shows a game: builds everything that belongs to its level, in place of the level before.</summary>
+    private void ShowLevel(SnowDayGame game)
+    {
+        _game = game;
+        _world = game.World;
+        _stage?.QueueFree();
+        _stage = new Node3D { Name = "Level" };
+        AddChild(_stage);
+
+        _view = new WorldView { Name = "WorldView" };
+        _stage.AddChild(_view);
+        _view.Init(_world);
+
+        _dad = AgentView.Create(game.Dad, new Color(0.86f, 0.33f, 0.28f));
+        _stage.AddChild(_dad);
+        _blower = BuildBlower();
+        _dad.AddChild(_blower);
+
+        _stage.AddChild(BuildBusStop());
+        _stage.AddChild(BuildLetterbox());
+        _bus = BuildBus();
+        _stage.AddChild(_bus);
+        _snowfall = BuildSnowfall();
+        _stage.AddChild(_snowfall);
+        var fire = game.Level.Fireplace;
+        _stage.AddChild(new OmniLight3D
+        {
+            Position = new Vector3(fire.X - 0.2f, fire.Y + 0.6f, fire.Z + 0.5f),
+            LightColor = new Color(1f, 0.62f, 0.28f),
+            LightEnergy = 2.2f,
+            OmniRange = 6f,
+        });
+
+        var centre = game.Level.Centre;
+        _camera.Target = new Vector3(centre.X, centre.Y, centre.Z);
+        _hover = null;
+        _lastPhase = game.Phase;
+    }
+
+    /// <summary>Leaves the day-end screen: the next morning, perhaps in a new home.</summary>
+    private void GoOn()
+    {
+        var next = _game.GoOn();
+        if (next == _game) return;
+        ShowLevel(next);
+        Say($"A new home: {next.Level.Name.ToLowerInvariant()}");
+    }
+
     private Node3D BuildBusStop()
     {
         var root = new Node3D { Name = "BusStop" };
-        var sign = SnowLevel.BusStopSign;
+        var sign = _game.Level.BusStopSign;
         var postMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.35f, 0.37f, 0.42f), Roughness = 0.5f };
         var signMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.98f, 0.80f, 0.16f), Roughness = 0.6f };
         root.AddChild(new MeshInstance3D
@@ -175,7 +202,7 @@ public partial class SnowMain : Node3D
         _stopGlowBox = new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new Vector3(3f, 2f, 2f), Material = _stopGlow },
-            Position = new Vector3(sign.X + 0.5f, 2.03f, SnowLevel.PavementZ),
+            Position = new Vector3(sign.X + 0.5f, 2.03f, sign.Z),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         root.AddChild(_stopGlowBox);
@@ -200,7 +227,7 @@ public partial class SnowMain : Node3D
         return root;
     }
 
-    private static Vector3 StopArrowPosition => new(SnowLevel.BusStopSign.X + 0.5f, 4.2f, SnowLevel.PavementZ);
+    private Vector3 StopArrowPosition => new(_game.Level.BusStopSign.X + 0.5f, 4.2f, _game.Level.BusStopSign.Z);
 
     /// <summary>Placeholder bus, facing +X, its origin on the road at the middle of the bus.</summary>
     private static Node3D BuildBus()
@@ -245,9 +272,9 @@ public partial class SnowMain : Node3D
         _bus.Visible = position != null && _game.Phase != Phase.DayEnd;
         if (position is { } p)
         {
-            float stop = SnowLevel.BusStop.X + 0.5f;
-            float distance = p < 0 ? stop + BusLength / 2 : SnowLevel.SizeX - stop + BusLength / 2;
-            _bus.Position = new Vector3(stop + (float)p * distance, 1f, SnowLevel.RoadZ0 + 1.1f);
+            float stop = _game.Level.BusStop.X + 0.5f;
+            float distance = p < 0 ? stop + BusLength / 2 : _game.Level.SizeX - stop + BusLength / 2;
+            _bus.Position = new Vector3(stop + (float)p * distance, 1f, _game.Level.BusStop.Z - 1.9f);
         }
 
         if (_game.Phase != _lastPhase && _game.Phase == Phase.Waiting) _camera.CenterOn(StopArrowPosition with { Y = 1 });
@@ -276,7 +303,7 @@ public partial class SnowMain : Node3D
                 if (_botGadgets && !_game.HasBlower) _game.Buy(Upgrade.Blower); // saves up for it first
                 else if (_botGadgets) while (_game.Buy(Upgrade.Fuel) || _game.Buy(Upgrade.Salt)) { }
                 else while (_game.Buy(Upgrade.Shovel) || _game.Buy(Upgrade.Thermos)) { }
-                _game.Sleep();
+                GoOn();
             }
         }
         _game.Step();
@@ -323,7 +350,7 @@ public partial class SnowMain : Node3D
                 int offer = (int)key.Keycode - (int)Key.Key1;
                 if (offer >= 0 && offer < Offers.Length)
                     Say(_game.Buy(Offers[offer].Upgrade) ? $"Bought: {Offers[offer].Name}" : "Cannot buy that");
-                else if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space) _game.Sleep();
+                else if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space) GoOn();
             }
             return;
         }
@@ -389,10 +416,10 @@ public partial class SnowMain : Node3D
         ? $"{job.Client} asks: {job.Task} for {job.Pay}?  [{JobKeys[index]}] promise to do it\n"
         : $"Promised {job.Client}: {job.Task}, {job.CellsDone} of {job.Place.Count} done, pays {job.Pay}\n";
 
-    private static Node3D BuildLetterbox()
+    private Node3D BuildLetterbox()
     {
         var red = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.15f, 0.13f), Roughness = 0.5f };
-        var root = new Node3D { Name = "Letterbox", Position = new Vector3(SnowLevel.Letterbox.X + 1f, SnowLevel.Letterbox.Y, SnowLevel.Letterbox.Z + 0.5f) };
+        var root = new Node3D { Name = "Letterbox", Position = new Vector3(_game.Level.Letterbox.X + 1f, _game.Level.Letterbox.Y, _game.Level.Letterbox.Z + 0.5f) };
         root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.6f, 1.7f, 0.5f), Material = red }, Position = new Vector3(0, 0.85f, 0) });
         root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.3f, BottomRadius = 0.3f, Height = 0.5f, Material = red }, Position = new Vector3(0, 1.7f, 0), RotationDegrees = new Vector3(90, 0, 0) });
         return root;
@@ -461,16 +488,16 @@ public partial class SnowMain : Node3D
     }
 
     /// <summary>Flakes over the whole level, drifting with the wind.</summary>
-    private static CpuParticles3D BuildSnowfall() => new()
+    private CpuParticles3D BuildSnowfall() => new()
     {
         Name = "Snowfall",
-        Position = new Vector3(SnowLevel.SizeX / 2f, 14, SnowLevel.SizeZ / 2f),
+        Position = new Vector3(_game.Level.SizeX / 2f, 14, _game.Level.SizeZ / 2f),
         Emitting = false,
         Amount = 1600,
         Lifetime = 3.2,
         Preprocess = 3.2,
         EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
-        EmissionBoxExtents = new Vector3(SnowLevel.SizeX / 2f + 4, 1, SnowLevel.SizeZ / 2f + 4),
+        EmissionBoxExtents = new Vector3(_game.Level.SizeX / 2f + 4, 1, _game.Level.SizeZ / 2f + 4),
         Direction = new Vector3(0.45f, -1, 0.15f),
         Spread = 8,
         Gravity = Vector3.Zero,
@@ -635,6 +662,7 @@ public partial class SnowMain : Node3D
             "Click deep snow: shovel it · Click ground: walk · Right-click: shovel even shallow snow\n" +
             (_game.Weekend ? "No bus today · Help out for extra pay, or enjoy the morning" : "Get to the glowing bus stop by 08:00 · Later buses every 20 minutes, for less pay") +
             " · Rest indoors to regain energy\n" +
+            (_game.Level.Hint == "" ? "" : _game.Level.Hint + "\n") +
             $"{gadgets}" + "Camera: WASD pan · Q/E turn · Z/X tilt · wheel zoom · Space centre · V walls";
 
         if (!dayEnd || _game.Summary is not { } s) return;
@@ -663,6 +691,7 @@ public partial class SnowMain : Node3D
             $"Money    {_game.Money}\n\n" +
             $"{string.Join("\n", offers)}\n\n" +
             $"Tomorrow, {Calendar.Weekday(s.Day + 1)}: {Describe(Calendar.WeatherOn(s.Day + 1))}{(Calendar.IsWeekend(s.Day + 1) ? ", no work" : "")}\n" +
+            (_game.MovesTonight ? $"The family is moving! Tomorrow starts at {_game.Level.Next!.Name.ToLowerInvariant()}\n" : "") +
             $"[Enter]  Sleep\n{(_statusTime > 0 ? _status : "")}";
     }
 }
