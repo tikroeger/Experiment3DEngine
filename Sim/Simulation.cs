@@ -26,12 +26,12 @@ public sealed class Agent
     public required string Name { get => _name; init => _name = value; }
     internal string _name = "";
 
-    /// <summary>Walking speed on clear ground, metres per second.</summary>
+    /// <summary>Walking speed on clear ground, metres per second; 0 stands still.</summary>
     public float Speed
     {
         get => _speed;
-        // What is not a number would make a save that does not load.
-        set => _speed = float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Speed must be a finite number");
+        // What is not a number would make a save that does not load, and so would walking backwards away from the path.
+        set => _speed = float.IsFinite(value) && value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Speed must be a finite number, 0 or more");
     }
     private float _speed = 3.2f;
 
