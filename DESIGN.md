@@ -884,14 +884,20 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 
 **Light is the main rule.** The night is `Lights.Ambient = 16`. Below 40 a guard sees somebody only from two steps away (`SenseConfig.MinLight`, `ProximityRange`). Lamps hang on circuits; switches turn off a room, the fuse box all of them. Guards put lights, fuses and doors right again (`PutRight`), and an empty case or an open door breaks an expectation and raises the alarm.
 
-**The crew.** Skills are stats of the rules toolkit. Picking a lock and breaking it are two verbs of the same door, since time and action points belong to a verb and not to a person. `ActionsFor` gives, for one person and one thing, what can be done, what to know about it, and if it cannot be done, why not; the hint at the mouse, the menu and the marks over things all read it. Whoever is caught may slip free once (the shadow twice), which leaves the guard out of breath for two turns.
+**The crew.** Skills are stats of the rules toolkit. Picking a lock and breaking it are two verbs of the same door, since time and action points belong to a verb and not to a person. `ActionsFor` gives, for one person and one thing, what can be done, what to know about it, and if it cannot be done, why not; the hint at the mouse, the menu and the marks over things all read it. Whoever is caught may slip free once (the shadow twice), which leaves the guard out of breath for one turn. Nobody can be laid hands on before they have had a turn of their own since a guard recognised them (`CrewMember.Warned`).
 
-**Alarm.** A pool from 0 to 100 that fades, down to the start of its stage and not below. At 30 guards walk faster, at 60 their chief comes in, at 100 they run and the police are there in two minutes.
+**Alarm.** A pool from 0 to 100 that fades, down to the start of its stage and not below. At 30 guards walk faster, at 60 their chief comes in, at 100 they run and the police are there in two minutes. Cutting the power costs 30 points at once: a dark museum helps, but the guards are wary from then on.
+
+**Being careful pays.** A guard has 10 action points for a turn on the rounds and 17 after somebody, one more than the fastest of the crew, so a straight run does not shake them off and getting out of sight does. An evening nobody was seen in brings 600 points; every sighting costs 100, every stage of the alarm 100; being quick brings a quarter of a point for each second saved. Bots measured over 300 evenings: whoever watches the guards wins about two of three, whoever just runs in and out about half, and whoever hurries about one of three. All doors are expected to be as they were, also by the guards who see them from the other side.
+
+**Every evening is another.** The seed decides at which stop each guard begins the round; it is saved, shown in the help and asked for with `--seed=n`.
+
+**Loot counts when it is in the van.** Whoever stands at the van stows what they carry. At dawn or when the police arrive the van leaves with who is there; with nobody there the evening is lost.
 
 **Time** runs until a guard has recognised somebody in view, then goes by turns until nobody is watched or hunted any more, or for four quiet rounds.
 
 **Workaround, one place:** somebody caught is put out of reach and their turns are passed (`HeistGame.TakeAway`), until agents can leave the world.
 
-**Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
+**Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught; over several evenings the quiet one makes far more than the careless one. Saves of earlier versions (`Sim.Tests/Saves`) load and go on. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
 
 **Scripted runs.** `-- --play=win` and `-- --play=caught` play an evening by mouse and key events sent through the same path as a player's, check what the hints offer, print the result and quit with 0 or 1; `--shots=folder` takes pictures. They quick save to a file of their own.

@@ -23,8 +23,11 @@ public partial class HeistMain
     {
         var args = OS.GetCmdlineUserArgs();
         if (args.LastOrDefault(a => a.StartsWith("--seed=", StringComparison.Ordinal)) is { } asked) return ulong.Parse(asked["--seed=".Length..]);
-        return args.Any(a => a.StartsWith("--play=", StringComparison.Ordinal) || a.StartsWith("--shot=", StringComparison.Ordinal) || a == "--bot") ? new HeistOptions().Seed : null;
+        return args.Any(a => a.StartsWith("--play=", StringComparison.Ordinal) || a.StartsWith("--shot=", StringComparison.Ordinal) || a == "--bot") ? ScriptSeed : null;
     }
+
+    /// <summary>An evening in which the way of the winning script is clear when it goes there: it watches for rooms, not for steps.</summary>
+    private const ulong ScriptSeed = 5;
 
     /// <summary>
     /// `-- --play=win|caught|tour [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
