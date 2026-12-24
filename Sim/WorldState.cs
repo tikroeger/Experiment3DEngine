@@ -8,6 +8,8 @@ public sealed partial class World
 
     private readonly SortedDictionary<string, StateOwner> _state = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Version, byte[] Bytes)> _unclaimedState = new();
+    // While a load is being put in place: the blocks whose owners have prepared them and not yet committed.
+    private Dictionary<string, (int Version, byte[] Bytes, Action Commit)>? _loadingState;
 
     /// <summary>
     /// Registers a named block of state to be written into every save of this world and
@@ -27,17 +29,45 @@ public sealed partial class World
     /// content is in place.
     ///
     /// A block loaded before anything asked for it is kept, saved again unchanged, and
-    /// delivered on attaching. Attaching the same key again replaces the earlier owner.
+    /// delivered on attaching. If the owner then refuses it, attaching fails with the
+    /// exception, nothing is registered and the block stays kept. Attaching the same key
+    /// again replaces the earlier owner. An owner attached while a load is being put in
+    /// place (from a <see cref="Reloaded"/> handler) gets the block of the file being loaded.
+    ///
+    /// A file that has no block for an owner says nothing about that owner's state. An owner
+    /// whose state must then go back to its defaults does that on <see cref="Reloaded"/>,
+    /// which is raised for every load before any block is put in place.
     /// </summary>
     public void AttachState(string key, int version, Action<BinaryWriter> save, Func<BinaryReader, int, Action> prepare)
     {
         if (version < 1) throw new ArgumentOutOfRangeException(nameof(version));
         var owner = new StateOwner(version, save, prepare);
-        _state[key] = owner;
-        if (!_unclaimedState.TryGetValue(key, out var block)) return;
-        var commit = Prepare(key, owner, block.Version, block.Bytes); // throws and keeps the block if it is bad
+        // First the block, then the registration: an owner that refuses its block is not registered.
+        if (_loadingState != null && _loadingState.TryGetValue(key, out var loading))
+        {
+            // The earlier owner's prepared state is dropped with the earlier owner; the new
+            // one's is put in place with all the others, once every listener has been told.
+            _loadingState[key] = (loading.Version, loading.Bytes, Prepare(key, owner, loading.Version, loading.Bytes));
+            _state[key] = owner;
+            return;
+        }
+        if (!_unclaimedState.TryGetValue(key, out var block))
+        {
+            _state[key] = owner;
+            return;
+        }
+        var commit = Prepare(key, owner, block.Version, block.Bytes);
+        _state.TryGetValue(key, out var earlier);
         _unclaimedState.Remove(key);
-        commit();
+        _state[key] = owner;
+        try { commit(); }
+        catch
+        {
+            // Putting it in place failed after all: as if the attach had not happened.
+            if (earlier != null) _state[key] = earlier; else _state.Remove(key);
+            _unclaimedState[key] = block;
+            throw;
+        }
     }
 
     /// <summary>
@@ -74,21 +104,43 @@ public sealed partial class World
     }
 
     /// <summary>First phase of loading: every owner checks its block. Changes nothing; throws if any block is bad.</summary>
-    internal List<Action> PrepareState(List<(string Key, int Version, byte[] Bytes)> blocks)
+    internal Dictionary<string, (int Version, byte[] Bytes, Action Commit)> PrepareState(List<(string Key, int Version, byte[] Bytes)> blocks)
     {
-        var commits = new List<Action>();
+        var prepared = new Dictionary<string, (int, byte[], Action)>();
+        var seen = new HashSet<string>();
         foreach (var (key, version, bytes) in blocks)
-            if (_state.TryGetValue(key, out var owner)) commits.Add(Prepare(key, owner, version, bytes));
-        return commits;
+        {
+            if (!seen.Add(key)) throw new InvalidDataException($"World file holds state block '{key}' twice");
+            if (_state.TryGetValue(key, out var owner)) prepared[key] = (version, bytes, Prepare(key, owner, version, bytes));
+        }
+        return prepared;
     }
 
-    /// <summary>Second phase: the world's content is in place; put the prepared state in place too.</summary>
-    internal void CommitState(List<(string Key, int Version, byte[] Bytes)> blocks, List<Action> commits)
+    /// <summary>
+    /// Second phase, part one: the world's content is in place. From here on the blocks of the
+    /// new file are the ones an attaching owner gets; those of the file before are gone.
+    /// </summary>
+    internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
-            if (!_state.ContainsKey(key)) _unclaimedState[key] = (version, bytes);
-        foreach (var commit in commits) commit();
+            if (!prepared.ContainsKey(key)) _unclaimedState[key] = (version, bytes);
+        _loadingState = prepared;
+    }
+
+    /// <summary>
+    /// Second phase, part two, after <see cref="Reloaded"/>: put the prepared state in place.
+    /// Every block gets its turn even if one fails; failures are added to the list.
+    /// </summary>
+    internal void FinishCommitState(List<Exception> errors)
+    {
+        var prepared = _loadingState!;
+        _loadingState = null;
+        foreach (var (key, block) in prepared.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            try { block.Commit(); }
+            catch (Exception ex) { errors.Add(new InvalidOperationException($"State block '{key}' could not be put in place", ex)); }
+        }
     }
 
     private static Action Prepare(string key, StateOwner owner, int version, byte[] bytes)

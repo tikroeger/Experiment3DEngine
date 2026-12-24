@@ -33,6 +33,8 @@ public sealed class MaterialSim
     {
         _world = world;
         _world.Changed += Wake;
+        // A door or window opened, shut, put in or taken out: what was held back may move now.
+        _world.Entities.BlockingChanged += Wake;
         _world.Reloaded += OnReloaded;
         _world.AttachState("materials", 1, SaveState, PrepareState);
     }
@@ -62,6 +64,7 @@ public sealed class MaterialSim
     private void OnReloaded()
     {
         RestoredFromSave = false;
+        _tick = 0;
         _awake.Clear();
         _received.Clear();
         WakeAll();
@@ -220,17 +223,21 @@ public sealed class MaterialSim
     private bool Open(Int3 c, Int3 n)
     {
         if (_world.IsFullSolid(n)) return false;
-        if (n.X == c.X || n.Z == c.Z) return !_world.WallBetween(c, n);
+        if (n.X == c.X || n.Z == c.Z) return !Walled(c, n);
 
         // Diagonal: both ways around the corner must be clear.
         var viaX = new Int3(n.X, c.Y, c.Z);
         var viaZ = new Int3(c.X, c.Y, n.Z);
         return !_world.IsFullSolid(viaX) && !_world.IsFullSolid(viaZ)
-            && !_world.WallBetween(c, viaX) && !_world.WallBetween(viaX, n)
-            && !_world.WallBetween(c, viaZ) && !_world.WallBetween(viaZ, n);
+            && !Walled(c, viaX) && !Walled(viaX, n)
+            && !Walled(c, viaZ) && !Walled(viaZ, n);
     }
 
     /// <summary>A direction to start with that varies by cell and tick, so piles do not lean one way.</summary>
+    /// <summary>A thin wall between two neighbouring cells, or a shut door or a window in the opening: fill does not pass.</summary>
+    private bool Walled(Int3 a, Int3 b) =>
+        _world.WallBetween(a, b) || (_world.Blockers != null && _world.Entities.FaceBlocksMovement(FaceRef.Between(a, b)));
+
     private int Rotation(Int3 c) => (int)((_tick + c.X * 3L + c.Z * 5L) & 3);
 
     /// <summary>Granular: slide to the steepest neighbour if the slope exceeds what the material holds.</summary>
@@ -314,7 +321,25 @@ public sealed class MaterialSim
     /// All or nothing: returns false, and places nothing, if the column has no surface
     /// to land on or there is not room for all of it.
     /// </summary>
-    public bool Deposit(int x, int z, int fromY, ushort mat, int amount)
+    public bool Deposit(int x, int z, int fromY, ushort mat, int amount) => Deposit(x, z, fromY, int.MaxValue, mat, amount);
+
+    /// <summary>
+    /// Throws material from a cell onto the column at (<paramref name="x"/>, <paramref name="z"/>),
+    /// as a shovel does: it rises at most <paramref name="rise"/> cells above
+    /// <paramref name="from"/>, less under a ceiling (<see cref="World.HighestOpenAbove"/>),
+    /// crosses over at that height and comes down like <see cref="Deposit(int, int, int, ushort, int)"/>.
+    /// So it can land on a bank or a ledge up to that high, never on top of the roof it was
+    /// thrown under, and the heap it makes does not reach higher than the throw. Walls
+    /// between the columns are the caller's business. All or nothing.
+    /// </summary>
+    public bool DepositThrown(Int3 from, int x, int z, int rise, ushort mat, int amount)
+    {
+        int top = _world.HighestOpenAbove(from, rise);
+        return Deposit(x, z, top, top, mat, amount);
+    }
+
+    /// <param name="maxY">Nothing is placed above this height; what would stack higher does not fit.</param>
+    private bool Deposit(int x, int z, int fromY, int maxY, ushort mat, int amount)
     {
         if (amount <= 0) return true;
         for (int y = fromY; y >= KillY; y--)
@@ -335,7 +360,7 @@ public sealed class MaterialSim
             int room = 0, cells = 0;
             for (var t = target; room < amount; t += Int3.Up, cells++)
             {
-                if (_world.IsFullSolid(t) || (cells > 0 && HasFloor(t))) return false;
+                if (t.Y > maxY || _world.IsFullSolid(t) || (cells > 0 && HasFloor(t))) return false;
                 var (tMat, tAmt) = _world.GetFill(t);
                 if (tAmt > 0 && tMat != mat) return false;
                 room += Full - tAmt;

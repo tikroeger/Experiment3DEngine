@@ -7,7 +7,9 @@ public sealed class Agent
     internal int Next;
 
     public required int Id { get; init; }
-    public required string Name { get; init; }
+    /// <summary>The agent's name. Loading a save brings the name of the file.</summary>
+    public required string Name { get => _name; init => _name = value; }
+    internal string _name = "";
 
     /// <summary>Walking speed on clear ground, metres per second.</summary>
     public float Speed { get; set; } = 3.2f;
@@ -29,9 +31,22 @@ public sealed class Agent
     public double ShovelSeconds { get; set; } = 0.5;
 
     /// <summary>The cell being shovelled, if any. The agent walks next to it first.</summary>
-    public Int3? ShovelTarget { get; internal set; }
+    public Int3? ShovelTarget => (Work as Simulation.ShovelWork)?.Target;
+    /// <summary>The job the agent is walking to or carrying out: shovelling, an interaction. See <see cref="Sim.Work"/>.</summary>
+    internal Work? Work;
     internal double WorkTimer;
     public bool Shovelling => ShovelTarget != null && !Moving;
+
+    /// <summary>At its place of work and busy with it (not walking there any more).</summary>
+    public bool Working => Work != null && !Moving;
+    /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
+    public Entity? InteractTarget => (Work as Simulation.InteractWork)?.Target;
+    public string? InteractVerb => (Work as Simulation.InteractWork)?.Verb;
+
+    /// <summary>How many things the agent can carry in hand.</summary>
+    public int CarrySlots { get; set; } = 8;
+    /// <summary>Total weight the agent can carry.</summary>
+    public double CarryCapacity { get; set; } = 30;
 
     /// <summary>Set to false by game rules (e.g. no energy left) to make the agent refuse and stop work.</summary>
     public bool CanWork { get; set; } = true;
@@ -88,7 +103,8 @@ public sealed partial class Simulation
 
     private readonly List<Agent> _agents = new();
 
-    private ulong _random = 0x9E3779B97F4A7C15;
+    private const ulong RandomSeed = 0x9E3779B97F4A7C15;
+    private ulong _random = RandomSeed;
 
     public Simulation(World world)
     {
@@ -96,6 +112,19 @@ public sealed partial class Simulation
         Materials = new MaterialSim(world);
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
+        // A file fully says what state the world is in: what it does not hold starts afresh,
+        // rather than carrying on from whatever was running before the load.
+        world.Reloaded += () =>
+        {
+            Tick = 0;
+            ActionTicks = 0;
+            _random = RandomSeed;
+            _ambientRate = (1, 1);
+        };
+        WatchEntityEffects();
+        world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
+        // An order that names an entity dies with the entity, there and then (see CancelOrdersFor).
+        world.Entities.Removed += CancelOrdersFor;
         // The clock and the random source, so weather after loading falls as it would have.
         world.AttachState("simulation", 2,
             w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); },
@@ -105,6 +134,9 @@ public sealed partial class Simulation
                 ulong random = r.ReadUInt64();
                 var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
                 if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
+                // A rate written before there were limits is kept as it is where it fits them,
+                // so that such a save carries on exactly; one beyond them is brought within.
+                if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
                 return () => { Tick = tick; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
             });
     }
@@ -156,6 +188,12 @@ public sealed partial class Simulation
     /// however small, whole units melt at the right average with nothing lost to rounding.
     /// Only what the open sky does is scaled. Snow by a fire melts by the heat it gets, as ever.
     /// Saved with the world.
+    ///
+    /// The rate is kept in lowest terms, so (2, 6) reads back as (1, 3) and no rate as (0, 1),
+    /// with neither part above <see cref="MaxAmbientRatePart"/>: a fraction finer than that is
+    /// rounded to the nearest that fits, which makes anything above a million times a million
+    /// times and anything below about a millionth nothing. A negative numerator or a
+    /// denominator below 1 is refused.
     /// </summary>
     public (int Num, int Den) AmbientRate
     {
@@ -163,10 +201,39 @@ public sealed partial class Simulation
         set
         {
             if (value.Num < 0 || value.Den <= 0) throw new ArgumentOutOfRangeException(nameof(value));
-            _ambientRate = value;
+            _ambientRate = NormaliseRate(value.Num, value.Den);
         }
     }
     private (int Num, int Den) _ambientRate = (1, 1);
+
+    /// <summary>Largest numerator and denominator of <see cref="AmbientRate"/>.</summary>
+    public const int MaxAmbientRatePart = 1_000_000;
+
+    private static (int Num, int Den) NormaliseRate(long num, long den)
+    {
+        if (num == 0) return (0, 1);
+        long g = Gcd(num, den);
+        num /= g;
+        den /= g;
+        long largest = Math.Max(num, den);
+        if (largest > MaxAmbientRatePart)
+        {
+            // Scale both so the larger part is the limit, rounding to nearest.
+            num = (num * MaxAmbientRatePart + largest / 2) / largest;
+            den = Math.Max(1, (den * MaxAmbientRatePart + largest / 2) / largest);
+            if (num == 0) return (0, 1);
+            g = Gcd(num, den);
+            num /= g;
+            den /= g;
+        }
+        return ((int)num, (int)den);
+    }
+
+    private static long Gcd(long a, long b)
+    {
+        while (b != 0) (a, b) = (b, a % b);
+        return a;
+    }
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
@@ -180,7 +247,7 @@ public sealed partial class Simulation
     {
         agent.Path = null;
         agent.Goal = null;
-        agent.ShovelTarget = null;
+        agent.Work = null;
         Place(agent, cell);
     }
 
@@ -208,9 +275,9 @@ public sealed partial class Simulation
     public bool OrderMove(Agent agent, Int3 goal, int maxExpanded = 20000)
     {
         if (Mode == TimeMode.TurnBased) return OrderMoveTurn(agent, goal);
-        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus);
+        var path = Nav.FindPath(World, RouteStart(agent), goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         if (path == null) return false;
-        agent.ShovelTarget = null;
+        agent.Work = null;
         Follow(agent, path);
         return true;
     }
@@ -242,74 +309,11 @@ public sealed partial class Simulation
     /// </summary>
     public bool OrderShovel(Agent agent, Int3 target)
     {
-        if (Mode == TimeMode.TurnBased) return OrderShovelTurn(agent, target);
+        if (Mode == TimeMode.TurnBased && agent != ActiveAgent) return false;
         if (!agent.CanWork) return false;
         var (mat, amt) = World.GetFill(target);
         if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular) return false;
-
-        var start = RouteStart(agent);
-        List<Int3>? best = null;
-        foreach (var (dx, dz) in Around)
-        for (int dy = -1; dy <= 1; dy++)
-        {
-            var spot = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
-            // The cell the agent is already in will do even if snow has slid into it since.
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
-            if (World.WallBetween(new Int3(spot.X, target.Y, spot.Z), target)) continue;
-            var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus);
-            if (path != null && (best == null || path.Count < best.Count)) best = path;
-        }
-        if (best == null) return false;
-
-        Follow(agent, best);
-        agent.ShovelTarget = target;
-        agent.WorkTimer = 0;
-        return true;
-    }
-
-    private void StepShovel(Agent agent, Int3 target)
-    {
-        int dx = target.X - agent.Cell.X, dz = target.Z - agent.Cell.Z;
-        if (Math.Abs(dx) + Math.Abs(dz) != 1 || Math.Abs(target.Y - agent.Cell.Y) > 1
-            || World.WallBetween(new Int3(agent.Cell.X, target.Y, agent.Cell.Z), target))
-        {
-            agent.ShovelTarget = null; // ended up somewhere it cannot dig from, e.g. the route was cut
-            return;
-        }
-        agent.Facing = Math.Atan2(dx, dz);
-        if (!agent.CanWork)
-        {
-            agent.ShovelTarget = null;
-            return;
-        }
-
-        if (Mode == TimeMode.TurnBased && agent.ActionPoints < ShovelActionPoints)
-        {
-            agent.ShovelTarget = null; // cannot afford another scoop this turn
-            return;
-        }
-
-        agent.WorkTimer += TickSeconds;
-        if (agent.WorkTimer < agent.ShovelSeconds) return;
-        agent.WorkTimer = 0;
-
-        var (mat, amt) = World.GetFill(target);
-        if (amt == 0 || World.Materials[mat].Kind != MaterialKind.Granular)
-        {
-            agent.ShovelTarget = null;
-            return;
-        }
-
-        int scoop = Math.Min(amt, agent.ShovelSize);
-        if (!Throw(target, dx, dz, mat, scoop, agent.ThrowReach))
-        {
-            agent.ShovelTarget = null; // nowhere to put it
-            return;
-        }
-        World.SetFill(target, mat, (byte)(amt - scoop));
-        if (amt == scoop) agent.ShovelTarget = null;
-        if (Mode == TimeMode.TurnBased) agent.ActionPoints -= ShovelActionPoints;
-        Scooped?.Invoke(agent, scoop);
+        return StartWork(agent, new ShovelWork(target));
     }
 
     /// <summary>
@@ -317,7 +321,7 @@ public sealed partial class Simulation
     /// <paramref name="reach"/> allows unless the pile there is much higher than one
     /// nearer by, so that it does not slide back into the hole. Failing that, straight ahead.
     /// </summary>
-    private bool Throw(Int3 from, int dx, int dz, ushort mat, int amount, int reach)
+    private bool Throw(Int3 from, Int3 thrower, int dx, int dz, ushort mat, int amount, int reach)
     {
         reach = Math.Clamp(reach, 1, MaxThrowReach);
         Span<(Int3 Cell, int Score)> spots = stackalloc (Int3, int)[2 * MaxThrowReach];
@@ -342,12 +346,32 @@ public sealed partial class Simulation
 
             for (int i = 0; i < count; i++)
             {
-                // A scoop can be heaved onto a bank up to two cells above where it was dug.
+                // A scoop can be heaved onto a bank up to two cells above where it was dug,
+                // but never through a ceiling onto the floor above.
                 var c = spots[i].Cell;
-                if (Materials.Deposit(c.X, c.Z, from.Y + 2, mat, amount)) return true;
+                if (Materials.Deposit(c.X, c.Z, ThrowTop(from, thrower, c), mat, amount)) return true;
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// The highest cell of a landing column a scoop can come down from: up to two above the
+    /// level of the dig, and below anything that covers the column there, the column of the dig
+    /// or the one the thrower stands in — a full block, a half block or a thin floor
+    /// (<see cref="World.CoverAt"/>). A scoop neither passes through a ceiling nor arcs over one.
+    /// </summary>
+    private int ThrowTop(Int3 from, Int3 thrower, Int3 landing)
+    {
+        int y = from.Y;
+        for (int up = 0; up < 2; up++)
+        {
+            if (World.CoverAt(new Int3(landing.X, y + 1, landing.Z)) != ColumnCover.None) break;
+            if (World.CoverAt(new Int3(from.X, y + 1, from.Z)) != ColumnCover.None) break;
+            if (World.CoverAt(new Int3(thrower.X, y + 1, thrower.Z)) != ColumnCover.None) break;
+            y++;
+        }
+        return y;
     }
 
     private void Consider(Span<(Int3 Cell, int Score)> spots, ref int count, Int3 from, int dx, int dz, int reach)
@@ -371,6 +395,8 @@ public sealed partial class Simulation
         {
             var n = new Int3(c.X + dx, c.Y, c.Z + dz);
             if (World.WallBetween(c, n) || World.IsFullSolid(n)) return null;
+            // A shut door or a window stops a scoop as a wall does.
+            if (World.Blockers != null && World.Entities.FaceBlocksMovement(FaceRef.Between(c, n))) return null;
             c = n;
         }
         return c;
@@ -398,13 +424,14 @@ public sealed partial class Simulation
         int moved = 0;
         foreach (var agent in ordered)
         {
-            if (!spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            // With doors about, what is near depends on who has which key: no sharing of lists then.
+            if (World.Blockers != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
             {
                 Int3? around = goal;
                 if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
                     around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
                 // Enough for everybody, in case the others took the nearer ones.
-                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus) : new List<Int3>();
+                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus, agent) : new List<Int3>();
                 spotsFor[agent.WadeBonus] = spots;
             }
             foreach (var spot in spots)
@@ -425,7 +452,7 @@ public sealed partial class Simulation
 
     public void Stop(Agent agent)
     {
-        agent.ShovelTarget = null;
+        agent.Work = null;
         if (agent.Path == null) return;
         if (Mode == TimeMode.TurnBased)
         {
@@ -445,10 +472,13 @@ public sealed partial class Simulation
         bool acting = turnBased && ActionInProgress;
         bool timeAdvances = !turnBased || acting;
         RunSystems(StepPhase.BeforeAgents, timeAdvances, turnBased);
-        foreach (var agent in _agents)
+        // By index: a handler of anything raised on the way (a door opening, a scoop, a verb)
+        // may spawn agents. Those join at the end of the list and take this step too.
+        for (int i = 0; i < _agents.Count; i++)
         {
+            var agent = _agents[i];
             StepAgent(agent);
-            if (agent.Path == null && agent.ShovelTarget is { } target) StepShovel(agent, target);
+            if (agent.Path == null && agent.Work is { } work) StepWork(agent, work);
         }
         _npcs?.Step(timeAdvances);
         RunSystems(StepPhase.AfterAgents, timeAdvances, turnBased);
@@ -515,6 +545,20 @@ public sealed partial class Simulation
         while (agent.Path != null && budget > 1e-9)
         {
             var target = agent.Path[agent.Next];
+            // Doors on the way are opened as the agent sets out through them.
+            if (World.Blockers != null && agent.Cell != target)
+            {
+                var path = agent.Path;
+                int next = agent.Next;
+                bool open = World.Entities.OpenForPassage(agent, agent.Cell, target);
+                // A handler of the door's events may have sent the agent elsewhere: start over from what holds now.
+                if (!ReferenceEquals(agent.Path, path) || agent.Next != next) continue;
+                if (!open)
+                {
+                    TurnBack(agent);
+                    continue;
+                }
+            }
             double tx = target.X + 0.5, ty = Nav.FeetHeight(World, target), tz = target.Z + 0.5;
             double dx = tx - agent.X, dy = ty - agent.Y, dz = tz - agent.Z;
             double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
@@ -537,6 +581,15 @@ public sealed partial class Simulation
         }
     }
 
+    /// <summary>The door ahead was shut in the agent's face: back to the middle of its cell, and stop there.</summary>
+    private static void TurnBack(Agent agent)
+    {
+        agent.Path = new List<Int3> { agent.Cell };
+        agent.StepCosts = null;
+        agent.Next = 0;
+        agent.Goal = agent.Cell;
+    }
+
     /// <summary>Picks the next waypoint after arriving on one, re-planning if the world changed.</summary>
     private void Advance(Agent agent)
     {
@@ -547,7 +600,7 @@ public sealed partial class Simulation
             return;
         }
 
-        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus))
+        if (Nav.CanStep(World, path[agent.Next], path[agent.Next + 1], wadeBonus: agent.WadeBonus, mover: agent))
         {
             agent.Next++;
             if (Mode == TimeMode.TurnBased) ChargeStep(agent);
@@ -561,7 +614,7 @@ public sealed partial class Simulation
         }
 
         // The way ahead is no longer passable: try another route, or give up here.
-        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus) : null;
+        var replanned = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
         if (replanned is { Count: > 1 })
         {
             agent.Path = replanned;

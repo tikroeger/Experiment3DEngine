@@ -77,6 +77,10 @@ public static class Sound
         double threshold = 0, SoundSettings? settings = null) =>
         EmitSound(world, source, loudness, settings).Hearers(listenerCells, threshold);
 
+    /// <summary>An entity's sound loss in cost units; anything that would overflow simply ends the path.</summary>
+    private static int EntityLoss(double metres) =>
+        metres <= 0 ? 0 : (int)Math.Min(Math.Round(metres * Unit), int.MaxValue / 4);
+
     private static SoundField Run(World world, Int3 source, double loudness, SoundSettings s, Int3? target)
     {
         int budget = loudness > 0 ? (int)Math.Min(Math.Floor(loudness * Unit), (double)int.MaxValue / 4) : 0;
@@ -119,11 +123,11 @@ public static class Sound
 
                 int nc;
                 if (dx != 0 && dy == 0 && dz == 0)
-                    nc = c + Unit + (r.Face(dx > 0 ? nx : x, y, z, Axis.X) ? wallLoss : 0);
+                    nc = c + Unit + (r.Face(dx > 0 ? nx : x, y, z, Axis.X) ? wallLoss : 0) + EntityLoss(r.EntityFaceLoss(dx > 0 ? nx : x, y, z, Axis.X));
                 else if (dy != 0 && dx == 0 && dz == 0)
-                    nc = c + Unit + (r.Face(x, dy > 0 ? ny : y, z, Axis.Y) ? floorLoss : 0);
+                    nc = c + Unit + (r.Face(x, dy > 0 ? ny : y, z, Axis.Y) ? floorLoss : 0) + EntityLoss(r.EntityFaceLoss(x, dy > 0 ? ny : y, z, Axis.Y));
                 else if (dz != 0 && dx == 0 && dy == 0)
-                    nc = c + Unit + (r.Face(x, y, dz > 0 ? nz : z, Axis.Z) ? wallLoss : 0);
+                    nc = c + Unit + (r.Face(x, y, dz > 0 ? nz : z, Axis.Z) ? wallLoss : 0) + EntityLoss(r.EntityFaceLoss(x, y, dz > 0 ? nz : z, Axis.Z));
                 else
                 {
                     int mask = (dx != 0 ? 1 : 0) | (dy != 0 ? 2 : 0) | (dz != 0 ? 4 : 0);
@@ -131,6 +135,7 @@ public static class Sound
                     if (!Occlusion.CornerClear(ref r, x, y, z, mask, in corner)) continue;
                     nc = c + DiagonalCost;
                 }
+                if (r.HasEntities) nc += EntityLoss(r.EntityCellLoss(nx, ny, nz));
                 if (nc >= budget) continue;
 
                 if (target is { } goal)
