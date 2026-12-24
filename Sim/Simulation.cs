@@ -191,6 +191,7 @@ public sealed partial class Simulation
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
+            _owed = null;
             // If the file holds agents, its block replaces those here once everybody has been told.
             if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
         };
@@ -204,20 +205,26 @@ public sealed partial class Simulation
         world.Entities.Removed += TellCancelled;
         world.Reloaded += _cancelled.Clear;
         // The clock and the random source, so weather after loading falls as it would have.
-        world.AttachState("simulation", 3,
-            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time); },
+        world.AttachState("simulation", 4,
+            w =>
+            {
+                w.Write(Tick); w.Write(ActionTicks); w.Write(_random); w.Write(_ambientRate.Num); w.Write(_ambientRate.Den); w.Write(Time);
+                w.Write(_owed != null);
+                if (_owed is { } owed) { w.Write(owed.After); w.Write(owed.Order); }
+            },
             (r, version) =>
             {
                 long tick = r.ReadInt64(), actionTicks = r.ReadInt64();
                 ulong random = r.ReadUInt64();
                 var rate = version >= 2 ? (r.ReadInt32(), r.ReadInt32()) : (1, 1); // before the rate existed it was 1
                 long time = version >= 3 ? r.ReadInt64() : Math.Max(0, tick); // before it was kept, the nearest there is
+                (string, int)? owed = version >= 4 && ReadFlag(r, "whether systems still have to run") ? (r.ReadString(), r.ReadInt32()) : null;
                 if (time < 0) throw new InvalidDataException("Simulation state is damaged");
                 if (random == 0 || rate.Item1 < 0 || rate.Item2 <= 0) throw new InvalidDataException("Simulation state is damaged");
                 // A rate written before there were limits is kept as it is where it fits them,
                 // so that such a save carries on exactly; one beyond them is brought within.
                 if (rate.Item1 > MaxAmbientRatePart || rate.Item2 > MaxAmbientRatePart) rate = NormaliseRate(rate.Item1, rate.Item2);
-                return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; };
+                return () => { Tick = tick; Time = time; ActionTicks = actionTicks; _random = random; _ambientRate = rate; _owed = owed; };
             });
     }
 
@@ -633,8 +640,10 @@ public sealed partial class Simulation
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
         int loads = World.LoadCount;
-        // Something of the course of turns is still open here only after an exception, or after
-        // loading a save made inside a handler.
+        // Something of the last world step or of the course of turns is still open here only
+        // after an exception, or after loading a save made inside a handler.
+        RunOwedSystems();
+        if (World.LoadCount != loads) return;
         PassOn();
         if (World.LoadCount != loads) return; // see World.LoadCount; so at every turn below
         Tick++;
@@ -672,9 +681,26 @@ public sealed partial class Simulation
         }
         else if (Tick % MaterialInterval != 0) return;
 
-        StepMaterials();
+        StepWorld();
+    }
+
+    /// <summary>
+    /// One step of the world and of the systems that go with it. A handler of the world's events
+    /// that fails holds up neither: that comes out at the end.
+    /// </summary>
+    private void StepWorld()
+    {
+        int loads = World.LoadCount;
+        RunOwedSystems();
         if (World.LoadCount != loads) return;
-        RunSystems(StepPhase.AfterWorld, MaterialInterval);
+        List<Exception>? errors = null;
+        _owed = ("", 0);
+        try { StepMaterials(); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        if (World.LoadCount == loads)
+            try { RunSystems(StepPhase.AfterWorld, MaterialInterval); }
+            catch (Exception e) { World.Note(e, ref errors); }
+        World.Throw(errors);
     }
 
     /// <summary>One step of weather and of snow, sand and water settling. Its cell events are raised when it is complete.</summary>

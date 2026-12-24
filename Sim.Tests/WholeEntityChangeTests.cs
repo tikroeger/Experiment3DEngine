@@ -351,12 +351,12 @@ public class WholeEntityChangeTests
         int told = 0;
         void Toggle(Entity e, string key)
         {
-            if (++told < 3 * World.MaxHeldByHandlers) e.Set(StateKeys.On, !e.IsOn); // ends some time, also without a limit
+            if (++told < 3 * World.MaxAnswers) e.Set(StateKeys.On, !e.IsOn); // ends some time, also without a limit
         }
         sim.Entities.StateChanged += Toggle;
         var x = Assert.Throws<InvalidOperationException>(() => stove.Set(StateKeys.On, true));
         Assert.Contains("stove", x.Message);
-        Assert.InRange(told, 1, World.MaxHeldByHandlers + 10);
+        Assert.InRange(told, 1, World.MaxAnswers + 10);
         // And everything goes on as usual.
         sim.Entities.StateChanged -= Toggle;
         int after = 0;
