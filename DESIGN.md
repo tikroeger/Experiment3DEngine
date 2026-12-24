@@ -124,11 +124,26 @@ What was built for gas and temperature (`ThermalSim`, `GasSim`, joined in `Atmos
 
 - **Ambient.** The world has one ambient temperature (default −5 °C). Cells store their difference from it, so an untouched world needs no storage and a change of weather is one assignment.
 - **Outdoors.** A cell with no solid and no thin floor above it is open to the sky (`World.IsExposedToSky`, cached per column). There heat relaxes towards ambient and gas blows away at a per-gas rate. Heat and gas that leave the box around all existing chunks, or the simulation bounds, are lost.
-- **Phase changes** are data on the material and convert whole quanta, so `source × yield + result × units` is constant: 4 snow → 1 water above 0 °C, 1 water → 8 steam above 100 °C, 8 steam → 1 water below 60 °C. The rate grows with the distance from the phase point. Meltwater appears on top of or beside the snow and then flows as any water does; a rest of snow smaller than one quantum vanishes and is counted. Freezing is not implemented yet. On a thaw day the game picks cells and calls `ThermalSim.ApplyPhaseChange`, as asleep snow is not looked at.
+- **Phase changes** are data on the material and convert whole quanta, so `source × yield + result × units` is constant: 4 snow → 1 water above 0 °C, 1 water → 8 steam above 100 °C, 8 steam → 1 water below 60 °C. The rate grows with the distance from the phase point. Meltwater appears on top of or beside the snow and then flows as any water does; a rest of snow smaller than one quantum vanishes and is counted. Freezing of standing water is not implemented yet.
+- **Thaw.** When the ambient temperature is above a fill material's melting point, the simulation lets the weather act on a few random columns of the weather area per step (`Simulation.ThawColumns`, default 32), using the same random source as precipitation. Each hit melts the surface fill by as much as the whole area's share of time, so the speed of the thaw does not depend on the number of columns, only its graininess. Snow under a roof is out of the weather. A material can also name an `Evaporate` rule that the weather applies the same way (puddles drying; off by default). Indoors, snow melts as soon as the heat of a fire reaches it, without having to be awake.
+- **Cooling wakes gas.** A cell that gets colder, or a drop of the ambient temperature, makes resting steam there condense.
+- **Gas decay.** A gas can have a `Decay` rate at which it thins everywhere, so smoke clears from a closed room; the default is none.
 - **Sparse.** Both keep a list of cells to look at: those that changed last step and the neighbours that share a pair with them, in a fixed order. No source, no gas and nothing away from ambient means no work at all.
 - **Exact.** Gas only moves between cells in integer amounts (stored with eight extra bits so it can even out over long distances); it disappears only by the rules above.
 - **Not a mesh change.** Neither layer marks chunks dirty or raises `Changed`. A view polls `World.GasVersion` / `TemperatureVersion` and reads `World.GasCells()` to draw gas as particles or volumes.
-- Sources and emitters belong to whoever owns the fireplace or chimney and are registered again after loading; temperatures and gas themselves are saved.
+- Heat sources and gas emitters are saved with the world, like temperatures and gas.
+
+### Where two fill materials meet
+
+A cell holds one fill material. Three rules cover what happens at the boundary, all exact:
+
+- **Landing.** Weather and thrown material land on a surface of another material as on ground: rain comes to lie in the cell above snow, snow in the cell above a pond.
+- **Granular sinks through liquid** by swapping with the cell below, so snow and sand end up on the bottom with the water above.
+- **Liquid lies on granular** however deep the granular layer is, and levels out and runs off its edges like water on the ground. A granular material may name a liquid it **soaks up** while it is cold (`MaterialDef.Soak`): 1 water on snow below 0 °C becomes 4 snow, the exact reverse of melting, so rain on a frozen snowfield and meltwater reaching cold snow freeze into it, while on thawing snow the water stays and runs downhill.
+
+### Continuing from a save
+
+Which resting cells a step looks at decides the order things move in, so a save holds, besides the cells, the clock and the work list of each simulation and the simulation's tick and random source. They are stored as named state blocks (`World.AttachState`), which a game can use for its own records too. N steps, save, load, M steps gives the same world, byte for byte, as N + M steps.
 
 Performance approach:
 
@@ -146,6 +161,27 @@ Pipes, shafts and wires are **not** simulated as cell fluids; that would be slow
 - nodes are machines and junctions, edges are pipe runs,
 - each segment carries pressure, temperature and flow,
 - the graph touches the cell world only at defined points: a leak emits steam into the gas layer, a furnace heats its surroundings, a drain takes in water.
+
+#### What is built
+
+`NetworkSim` (`Sim/Networks/`), reached as `Simulation.Networks`. It is created on first use and stepped with the materials, 10 times a second; a game that never touches it pays nothing. Everything a game adds is data in a `NetworkCatalog`: media, segment kinds, node definitions.
+
+- **Media** are what flows: water, steam, heat, rotation, electricity. Amounts are whole units. A medium may name a world material: a fill (water), one unit being 1/255 of a cell, or a gas (steam, smoke), one unit being one unit of concentration.
+- **Segments** are pieces of one **kind** (steam pipe, water pipe, wire, shaft) sitting in cells. A kind says which medium it carries, how much one segment holds (pipes have volume, wires and shafts have none), the most a network hands over per step, a loss per segment per step in thousandths, and how fast an open end leaks. Several kinds can share a cell. A segment joins a same-kind neighbour only if both allow that side, so pipes can run side by side without joining.
+- **Networks** are the connected groups of segments. They are kept up to date edit by edit: adding a segment merges the smaller network into the larger, removing one searches only the network it was in (and not even that at the end of a run). What was in the pipes is shared out by size on a split and added up on a merge. A step never looks at segments.
+- **Valves and switches:** any segment can be closed. It stays where it is, with the same sides, but connects to nothing until it is opened again.
+- **Nodes** are machines as recipes. A node has ports, each an input, an output or a store of one medium, and runs up to so many cycles a step; one cycle takes every input's amount and makes every output's amount. No inputs makes a producer, no outputs a consumer, a lone store a tank or battery. A boiler is "10 water + 15 heat → 21 steam", an engine "4 steam → 3 rotation", a generator "3 rotation → 2 electricity", a lamp "3 electricity". Ports plug into whatever segment carries their medium in their cell and follow along as segments come and go. Nodes can be switched off, throttled and given a priority.
+- **The step:** open ends leak; intakes take from the world; each network balances; nodes run their cycles; outlets emit. In a network, producers fill what consumers ask for, then the pipes, then storage; storage covers a shortfall. When supply is short, higher priority is served in full first and equals share in proportion. Port buffers decouple the networks, so a change travels down a chain at one machine per step, and a blocked outlet or a dark lamp backs up all the way to the source.
+- **Readings:** per network the content, supply, demand, delivery, loss, leak, share of demand met and a pressure from 0 to 1000 (fill level where the network can hold something, otherwise how well supply covers demand); per node the cycles run, buffer levels and flow through each port; per segment its sides, connections, open ends and network; a ledger per medium of everything lost, leaked, spilled, taken from and emitted into the world.
+- **The cell world** is touched only through `INetworkEnvironment`, with two calls: take a medium from a cell, emit a medium into a cell. The default one moves fill for media that are a fill material (an intake pumps a flooded room dry, an outlet or a broken pipe floods one) and gas for media that are a gas (a broken steam pipe fills the room with steam, a vent draws smoke out); what does not fit stays in the pipe, so every unit is accounted for. Media without a world material go to two callbacks, or are vented if there are none.
+- **Heat:** a node definition can say that the node needs its heat cell to be at least so warm to run (a boiler needs a fire under it), and that it is a heat source of a given temperature while it runs (a radiator on a hot-water loop, a furnace). The source is registered with the thermal simulation for as long as the node ran on the last step and removed when it idles or is taken away.
+- **Damage:** a full solid placed on a segment destroys it, unless its kind may be embedded (wires in a wall); digging the solid out does not bring it back. A destroyed segment leaves its neighbours with open ends that leak pipe content into the gap until a segment is put back or the end is sealed. Removing a segment on purpose caps the ends. Only kinds with volume leak.
+- **Exact and repeatable:** whole numbers only; made = used + held + ledger, checked every step in the tests. Loss in thousandths is spread so the units add up over time. Everything runs in order of id.
+- **Saving:** the whole state is a named block (`networks`) in the world file, with its own version number, kinds and node definitions by name. Because those names have to be in the catalog first, a loaded block is kept and only read on the next step, or when the game calls `LoadPendingState()` after registering its definitions; edits before that are refused. A save continues exactly, world coupling included.
+- **Definitions that changed since a save** do not break it: a pipe, buffer or store that now holds less is cut down to what fits, a port that is gone or carries something else loses its content, a node whose definition no longer exists is dropped; all of it is booked as spilled. Only a segment of an unknown kind makes loading fail.
+- **Cost** (`Sim.Bench`): 5 000 segments in 50 networks with 200 nodes take about 0.013 ms per step without allocating; cutting a 100-segment run about 0.02 ms, mending it 0.001 ms.
+
+Not yet: temperature and pressure of the medium itself (steam is just an amount, and a hot pipe does not warm the room it runs through), flow limits per segment rather than per network, direction (one-way valves, belts that carry items), and nodes as entities with a footprint.
 
 ## 7. Entities
 
@@ -217,7 +253,7 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 
 ## 11. Rendering and camera
 
-- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
+- Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. `MeshTracker` tells a viewer which of them a change affects. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Floor cutaway:** everything from the first ceiling above the party leader upwards is hidden, and walls sliced by the cut get a dark cap.
@@ -238,7 +274,7 @@ Not yet: gas reducing sight, doors and glass as face entities (a closed door wil
 
 - One compressed binary file per world: chunks, entities, simulation state, clock.
 - Materials and entity types are stored by name, so saves survive tables being reordered or extended.
-- A version number in the header, with upgrade code when the format changes.
+- A version number in the header, with upgrade code when the format changes. Version 4 adds named state blocks that anything attached to the world can register (`World.AttachState`); all earlier versions load.
 - The same format serves hand-built levels; the in-game debug editor is the first level editor.
 
 ## 14. Technology and layout
@@ -266,9 +302,9 @@ Each milestone ends in something that runs.
 1. **World sandbox** — done. Chunked grid, mesher, camera with cutaway, click-to-edit, save and load.
 2. **Party** — done. Thin walls and floors, smooth fill surfaces, free camera, a party of three with click-to-move pathfinding across floors and stairs, cutaway that follows the leader.
 3. **Materials** — partly done. Snow and sand fall, pile up and slide; water falls and levels; snowfall; indoor walls drop to knee height around the party. Gas and temperature are still to come.
-4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Still to come: gadgets, neighbours and other jobs, more levels, the festive look, sound.
+4. **Game B prototype** — first loop done. One fixed level (house, garden path, gate, pavement, bus stop). Each morning Dad digs from the front door to the bus stop before the 08:00 bus; every scoop costs energy, resting indoors restores it, missing the bus means waiting for a later one (every 20 minutes) and losing wages, upkeep is charged daily, and money buys a bigger shovel or thermos. Overnight the old snow sags, new snow falls and the plough banks up the pavement. A test bot plays a full week in the unit tests. Gadgets (salt, snow blower, boots) and paid jobs for a neighbour and the post office add choices; the job board (`SnowDay/Jobs.cs`) knows nothing about snow, so that it can move to a shared library. Days follow a week (`SnowDay/Calendar.cs`): no bus on weekends, blizzards that snow all morning, thaw days with sinking but heavy snow, and a forecast the evening before. Still to come: jobs after work, more levels, the festive look, sound.
 5. **Stealth and turns** — sight, sound, light, guard behaviour, the mode switch. Enables A and C.
-6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E.
+6. **Building and networks** — placing machines and face entities, pipe graph. Enables D and E. The pipe graph is built (section 6); placing things as a player and drawing them are not.
 
 ## 16. Decisions
 

@@ -34,6 +34,7 @@ public partial class WorldView : Node3D
     private readonly List<(float Rank, Int3 Chunk)> _order = new();
     private StandardMaterial3D _material = null!;
     private World _world = null!;
+    private MeshTracker _tracker = null!;
     private double _time;
     private bool _first = true, _cutChanged;
 
@@ -52,29 +53,11 @@ public partial class WorldView : Node3D
             VertexColorIsSrgb = true,
             Roughness = 0.9f,
         };
-        _world.Changed += OnCellChanged;
+        _tracker = new MeshTracker(world);
         _world.MarkAllDirty();
     }
 
-    public override void _ExitTree() => _world.Changed -= OnCellChanged;
-
-    /// <summary>
-    /// The soft fill surface looks a few cells around, so a change near a chunk border
-    /// also affects neighbours that the world itself does not report.
-    /// </summary>
-    private void OnCellChanged(Int3 p)
-    {
-        const int side = ChunkMesher.ReachSide;
-        var min = World.ChunkOf(new Int3(p.X - side, p.Y - ChunkMesher.ReachUp, p.Z - side));
-        var max = World.ChunkOf(new Int3(p.X + side, p.Y + ChunkMesher.ReachDown, p.Z + side));
-        for (int y = min.Y; y <= max.Y; y++)
-        for (int z = min.Z; z <= max.Z; z++)
-        for (int x = min.X; x <= max.X; x++)
-        {
-            var cc = new Int3(x, y, z);
-            if (_world.Chunks.ContainsKey(cc)) Request(cc, DirtyKind.Fill);
-        }
-    }
+    public override void _ExitTree() => _tracker.Dispose();
 
     public void SetCut(int cutY, WallCut? wallCut = null)
     {
@@ -115,7 +98,7 @@ public partial class WorldView : Node3D
     public override void _Process(double delta)
     {
         _time += delta;
-        foreach (var (cc, kind) in _world.TakeDirtyKinds()) Request(cc, kind);
+        foreach (var (cc, kind) in _tracker.Take()) Request(cc, kind);
         if (_pending.Count == 0) return;
 
         var focus = Focus();

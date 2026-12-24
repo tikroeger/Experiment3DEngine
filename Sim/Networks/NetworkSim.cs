@@ -1,0 +1,711 @@
+namespace Sim;
+
+/// <summary>A network piece as a renderer or UI sees it.</summary>
+/// <param name="Sides">The sides it may connect through.</param>
+/// <param name="Links">The sides it is connected on right now.</param>
+/// <param name="OpenEnds">Sides where a neighbour was destroyed; content leaks out there.</param>
+/// <param name="Closed">A closed valve or switch: stays in place but connects to nothing.</param>
+public readonly record struct NetworkSegment(
+    int Id, Int3 Cell, ushort Kind, NetworkSides Sides, NetworkSides Links, NetworkSides OpenEnds, bool Closed, int Network);
+
+/// <summary>What one network did on the last step. Amounts are units per step.</summary>
+/// <param name="Content">Units in the pipes themselves, of <paramref name="Volume"/> possible.</param>
+/// <param name="Stored">Units in attached storage ports, of <paramref name="StorageCapacity"/>.</param>
+/// <param name="Offered">What producers had ready.</param>
+/// <param name="Demand">What consumers asked for.</param>
+/// <param name="Supplied">Taken from producers.</param>
+/// <param name="Discharged">Taken from storage.</param>
+/// <param name="Delivered">Handed to consumers.</param>
+/// <param name="Charged">Put into storage.</param>
+/// <param name="Lost">Loss along the segments.</param>
+/// <param name="Leaked">Escaped through open ends.</param>
+public readonly record struct NetworkStats(
+    int Id, ushort Kind, int Segments, long Content, long Volume, long Stored, long StorageCapacity,
+    long Offered, long Demand, long Supplied, long Discharged, long Delivered, long Charged, long Lost, long Leaked)
+{
+    /// <summary>Units that left the network for consumers and storage.</summary>
+    public long Flow => Delivered + Charged;
+    /// <summary>How full pipes and storage are together, 0–1000; 0 if there is nowhere to hold anything.</summary>
+    public int Fill => Volume + StorageCapacity > 0 ? (int)((Content + Stored) * 1000 / (Volume + StorageCapacity)) : 0;
+    /// <summary>Share of the demand that was met, 0–1000; 1000 if nothing was asked for.</summary>
+    public int Satisfied => Demand > 0 ? (int)(Delivered * 1000 / Demand) : 1000;
+    /// <summary>
+    /// One number for a gauge, 0–1000: the fill level where the network can hold something,
+    /// otherwise (wires, shafts) how well supply covers demand.
+    /// </summary>
+    public int Pressure =>
+        Volume + StorageCapacity > 0 ? Fill
+        : Demand > 0 ? Satisfied
+        : Offered > 0 ? 1000 : 0;
+}
+
+/// <summary>Running totals per medium of everything that entered or left the networks other than through machines.</summary>
+/// <param name="Lost">Loss along segments.</param>
+/// <param name="Leaked">Escaped through open ends (into the world, or vented).</param>
+/// <param name="Spilled">Gone with removed segments or nodes.</param>
+/// <param name="Taken">Taken from the world by intakes.</param>
+/// <param name="Emitted">Put into the world by outlets.</param>
+public readonly record struct NetworkLedger(long Lost, long Leaked, long Spilled, long Taken, long Emitted);
+
+/// <summary>A machine, tank, pump or lamp attached to the networks. Created by <see cref="NetworkSim.AddNode"/>.</summary>
+public sealed class NetworkNode
+{
+    internal readonly int[] Levels;
+    internal readonly int[] Caps;
+    internal readonly ushort[] Mediums;
+    internal readonly int[] Segs;
+    internal readonly int[] Flows;
+    internal readonly int[] Rates;
+    internal readonly NetworkPortDef[] Ports;
+    internal readonly bool HasCycle;
+    private int _throttle;
+
+    internal NetworkNode(int id, NetworkNodeDef def, Int3 cell, NetworkCatalog catalog)
+    {
+        Id = id;
+        Def = def;
+        Cell = cell;
+        Priority = def.Priority;
+        _throttle = def.MaxCycles;
+        int n = def.Ports.Count;
+        Levels = new int[n];
+        Caps = new int[n];
+        Mediums = new ushort[n];
+        Segs = new int[n];
+        Flows = new int[n];
+        Rates = new int[n];
+        Ports = def.Ports.ToArray();
+        for (int i = 0; i < n; i++)
+        {
+            var p = def.Ports[i];
+            Mediums[i] = catalog.MediumId(p.Medium);
+            Segs[i] = -1;
+            Rates[i] = p.MaxRate;
+            if (p.Role == NetworkPortRole.Storage) Caps[i] = p.Amount;
+            else
+            {
+                HasCycle = true;
+                long cap = p.Capacity > 0 ? p.Capacity : (long)p.Amount * Math.Max(1, def.MaxCycles);
+                Caps[i] = (int)Math.Min(cap, int.MaxValue);
+            }
+        }
+    }
+
+    public int Id { get; }
+    public NetworkNodeDef Def { get; }
+    public Int3 Cell { get; }
+    /// <summary>Off = cut off completely: no cycles, and its ports neither give nor take.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>Cycles per step the node may run, 0 to <see cref="NetworkNodeDef.MaxCycles"/>. For regulators and game rules.</summary>
+    public int Throttle
+    {
+        get => _throttle;
+        set => _throttle = Math.Clamp(value, 0, Def.MaxCycles);
+    }
+    /// <summary>Change with <see cref="NetworkSim.SetPriority"/>.</summary>
+    public int Priority { get; internal set; }
+    /// <summary>Cycles run on the last step; compare with <see cref="NetworkNodeDef.MaxCycles"/> for "is it running".</summary>
+    public int LastCycles { get; internal set; }
+    public long TotalCycles { get; internal set; }
+    /// <summary>True while the node is registered as a heat source (see <see cref="NetworkNodeDef.HeatsTo"/>).</summary>
+    public bool Heating { get; internal set; }
+    internal Int3 HeatCell;
+    /// <summary>True if the node stood still on the last step for want of heat (see <see cref="NetworkNodeDef.NeedsHeat"/>).</summary>
+    public bool TooCold { get; internal set; }
+    /// <summary>Share of full speed on the last step, 0–1000.</summary>
+    public int Satisfied => Def.MaxCycles > 0 ? LastCycles * 1000 / Def.MaxCycles : 0;
+
+    public int PortCount => Levels.Length;
+    /// <summary>Units in the port's buffer or store.</summary>
+    public int Level(int port) => Levels[port];
+    public int Capacity(int port) => Caps[port];
+    /// <summary>Units through the port on the last step: positive into the node, negative out of it.</summary>
+    public int Flow(int port) => Flows[port];
+    /// <summary>Was the port plugged into a segment on the last step? Always false for world ports.</summary>
+    public bool Connected(int port) => Segs[port] >= 0;
+
+    /// <summary>Puts units into a port's buffer or store from outside (a pre-filled tank, a hand-fed boiler); returns how much fitted.</summary>
+    public int Add(int port, int amount)
+    {
+        int fits = Math.Clamp(amount, 0, Caps[port] - Levels[port]);
+        Levels[port] += fits;
+        return fits;
+    }
+
+    /// <summary>Takes units out of a port's buffer or store; returns how much there was.</summary>
+    public int Remove(int port, int amount)
+    {
+        int taken = Math.Clamp(amount, 0, Levels[port]);
+        Levels[port] -= taken;
+        return taken;
+    }
+}
+
+/// <summary>
+/// Pipes, shafts, belts and wires as graphs instead of cell fluids. Segments sit in
+/// cells and join same-kind neighbours into networks; nodes (machines, tanks, pumps,
+/// lamps) plug into segments. Each step every network balances what its nodes offer and
+/// ask for. Whole numbers throughout, so nothing appears or vanishes except through the
+/// counted losses in <see cref="Ledger"/>. Connectivity is kept up to date edit by
+/// edit; a step never looks at segments at all.
+/// </summary>
+public sealed partial class NetworkSim
+{
+    internal sealed class Seg
+    {
+        public int Id;
+        public Int3 Cell;
+        public ushort Kind;
+        public byte Mask, Links, OpenEnds;
+        public bool Closed;
+        public int Net;
+        /// <summary>Position in its network's segment list.</summary>
+        public int Index;
+        public int Mark;
+    }
+
+    internal sealed class Net
+    {
+        public int Id;
+        public ushort Kind;
+        public List<int> Segs = new();
+        public long Content;
+
+        // Ranges of this network's ports in the solve order: producers, storage, consumers.
+        public int OutStart, StoStart, InStart, End;
+
+        public long Stored, StorageCap, Offered, Demand, Supplied, Discharged, Delivered, Charged, Lost;
+        public long LeakAmount, LeakTick = -1;
+
+        public void ClearStats() =>
+            Stored = StorageCap = Offered = Demand = Supplied = Discharged = Delivered = Charged = Lost = 0;
+    }
+
+    private sealed class Totals
+    {
+        public long Lost, Leaked, Spilled, Taken, Emitted;
+    }
+
+    private static readonly Int3[] Dirs =
+    {
+        new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1),
+    };
+
+    private readonly World? _world;
+    private readonly List<Seg?> _segs = new();
+    private readonly List<int> _freeSegs = new();
+    private readonly Dictionary<(Int3 Cell, ushort Kind), int> _byCell = new();
+    private readonly List<Net?> _nets = new();
+    private readonly List<int> _freeNets = new();
+    private readonly List<NetworkNode> _nodes = new(); // ascending id
+    private readonly SortedSet<int> _leaks = new(); // segment id * 8 + side
+    private readonly List<Totals> _totals = new();
+    private readonly Stack<int> _stack = new();
+    private readonly List<List<int>> _parts = new();
+    private int _segCount, _netCount, _crushable, _nextNodeId, _stamp;
+    private bool _orderDirty = true;
+
+    /// <param name="world">Optional. With a world, full solids destroy the segments they are placed on (unless the kind is embedded).</param>
+    /// <param name="materials">Optional. With world and materials, intakes, outlets and leaks move real fill.</param>
+    public NetworkSim(World? world = null, MaterialSim? materials = null, NetworkCatalog? catalog = null)
+    {
+        _world = world;
+        Catalog = catalog ?? new NetworkCatalog();
+        Environment = world != null && materials != null ? new WorldNetworkEnvironment(world, materials) : new VentEnvironment();
+        if (world != null) world.Changed += OnWorldChanged;
+    }
+
+    public NetworkCatalog Catalog { get; }
+
+    /// <summary>
+    /// Where intakes take from and outlets and leaks emit to. Replace it, or set the
+    /// callbacks of the default <see cref="WorldNetworkEnvironment"/>, to connect gas and heat.
+    /// </summary>
+    public INetworkEnvironment Environment { get; set; }
+
+    /// <summary>
+    /// The heat simulation that nodes with <see cref="NetworkNodeDef.HeatsTo"/> register their
+    /// sources with. Optional; <see cref="Simulation.Networks"/> sets it.
+    /// </summary>
+    public ThermalSim? Thermal { get; set; }
+
+    /// <summary>Steps taken so far.</summary>
+    public long Tick { get; private set; }
+    public int SegmentCount => _segCount;
+    public int NetworkCount => _netCount;
+    public IReadOnlyList<NetworkNode> Nodes => _nodes;
+    /// <summary>Goes up whenever segments, connections or leaks change, so a view knows when to redraw.</summary>
+    public int TopologyRevision { get; private set; }
+
+    /// <summary>Raised when a segment is broken by <see cref="DestroySegment"/> or by a solid placed on it. The segment is already gone.</summary>
+    public event Action<NetworkSegment>? SegmentDestroyed;
+
+    // ---- segments ----
+
+    /// <summary>
+    /// Places a segment. It joins every same-kind neighbour on a side that both allow.
+    /// Returns false if the cell already has a segment of this kind, or is a full solid
+    /// and the kind is not embedded.
+    /// </summary>
+    public bool AddSegment(Int3 cell, ushort kind, NetworkSides sides = NetworkSides.All)
+    {
+        RequireLoaded();
+        var def = Catalog.Kinds[kind];
+        if (_byCell.ContainsKey((cell, kind))) return false;
+        if (!def.Embedded && _world != null && _world.IsFullSolid(cell)) return false;
+
+        var seg = new Seg { Cell = cell, Kind = kind, Mask = (byte)(sides & NetworkSides.All) };
+        if (_freeSegs.Count > 0)
+        {
+            seg.Id = _freeSegs[^1];
+            _freeSegs.RemoveAt(_freeSegs.Count - 1);
+            _segs[seg.Id] = seg;
+        }
+        else
+        {
+            seg.Id = _segs.Count;
+            _segs.Add(seg);
+        }
+        _byCell[(cell, kind)] = seg.Id;
+        _segCount++;
+        if (!def.Embedded) _crushable++;
+
+        var net = NewNet(kind);
+        net.Segs.Add(seg.Id);
+        seg.Net = net.Id;
+        Link(seg);
+        Touch();
+        return true;
+    }
+
+    /// <summary>Takes a segment out cleanly: its neighbours are capped, nothing leaks. What was in it is lost (counted as spilled).</summary>
+    public bool RemoveSegment(Int3 cell, ushort kind)
+    {
+        RequireLoaded();
+        return Remove(cell, kind, destroyed: false);
+    }
+
+    /// <summary>Breaks a segment: its neighbours are left with open ends that leak until a segment is put back or <see cref="SealLeaks"/> is called.</summary>
+    public bool DestroySegment(Int3 cell, ushort kind)
+    {
+        RequireLoaded();
+        return Remove(cell, kind, destroyed: true);
+    }
+
+    /// <summary>Changes which sides a segment may connect through, joining or splitting networks as needed.</summary>
+    public bool SetSides(Int3 cell, ushort kind, NetworkSides sides)
+    {
+        RequireLoaded();
+        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        var seg = _segs[id]!;
+        byte mask = (byte)(sides & NetworkSides.All);
+        if (mask == seg.Mask) return true;
+        seg.Mask = mask;
+        Unlink(seg, seg.Links & ~mask, leak: false);
+        for (int d = 0; d < 6; d++)
+            if ((mask & (1 << d)) == 0) ClearLeak(seg, d);
+        Link(seg);
+        Touch();
+        return true;
+    }
+
+    /// <summary>
+    /// Closes or opens a valve or switch. Any segment can act as one: closed, it stays
+    /// where it is but connects to nothing, so the network falls apart there and
+    /// comes back together when it opens.
+    /// </summary>
+    public bool SetClosed(Int3 cell, ushort kind, bool closed)
+    {
+        RequireLoaded();
+        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        var seg = _segs[id]!;
+        if (seg.Closed == closed) return true;
+        seg.Closed = closed;
+        if (closed) Unlink(seg, seg.Links, leak: false);
+        else Link(seg);
+        Touch();
+        return true;
+    }
+
+    /// <summary>Caps the open ends of a segment without replacing what was destroyed next to it.</summary>
+    public bool SealLeaks(Int3 cell, ushort kind)
+    {
+        RequireLoaded();
+        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        var seg = _segs[id]!;
+        if (seg.OpenEnds == 0) return true;
+        for (int d = 0; d < 6; d++) ClearLeak(seg, d);
+        Touch();
+        return true;
+    }
+
+    public bool TryGetSegment(Int3 cell, ushort kind, out NetworkSegment segment)
+    {
+        if (_byCell.TryGetValue((cell, kind), out int id))
+        {
+            segment = View(_segs[id]!);
+            return true;
+        }
+        segment = default;
+        return false;
+    }
+
+    /// <summary>All segments in order of id.</summary>
+    public IEnumerable<NetworkSegment> Segments
+    {
+        get
+        {
+            for (int i = 0; i < _segs.Count; i++)
+                if (_segs[i] is { } s) yield return View(s);
+        }
+    }
+
+    /// <summary>Number of open ends that are leaking or would leak.</summary>
+    public int LeakCount => _leaks.Count;
+
+    // ---- networks ----
+
+    /// <summary>Id of the network a segment belongs to, or -1 if there is no such segment.</summary>
+    public int NetworkAt(Int3 cell, ushort kind) =>
+        _byCell.TryGetValue((cell, kind), out int id) ? _segs[id]!.Net : -1;
+
+    public bool TryGetNetwork(int id, out NetworkStats stats)
+    {
+        if (id >= 0 && id < _nets.Count && _nets[id] is { } net)
+        {
+            stats = Stats(net);
+            return true;
+        }
+        stats = default;
+        return false;
+    }
+
+    /// <summary>Stats of the network a segment belongs to; an all-zero value with Id -1 if there is none.</summary>
+    public NetworkStats NetworkStatsAt(Int3 cell, ushort kind) =>
+        TryGetNetwork(NetworkAt(cell, kind), out var stats) ? stats : default(NetworkStats) with { Id = -1 };
+
+    /// <summary>All networks in order of id.</summary>
+    public IEnumerable<NetworkStats> Networks
+    {
+        get
+        {
+            for (int i = 0; i < _nets.Count; i++)
+                if (_nets[i] is { } n) yield return Stats(n);
+        }
+    }
+
+    /// <summary>The segments of one network.</summary>
+    public IEnumerable<NetworkSegment> SegmentsOf(int network)
+    {
+        if (network < 0 || network >= _nets.Count || _nets[network] is not { } net) yield break;
+        foreach (int id in net.Segs) yield return View(_segs[id]!);
+    }
+
+    /// <summary>Units of a medium held right now in pipes and in node buffers and stores.</summary>
+    public long Held(string medium)
+    {
+        ushort m = Catalog.MediumId(medium);
+        long sum = 0;
+        foreach (var net in _nets)
+            if (net != null && Catalog.MediumOfKind(net.Kind) == m) sum += net.Content;
+        foreach (var node in _nodes)
+            for (int p = 0; p < node.Levels.Length; p++)
+                if (node.Mediums[p] == m) sum += node.Levels[p];
+        return sum;
+    }
+
+    /// <summary>Running totals for a medium since the start.</summary>
+    public NetworkLedger Ledger(string medium)
+    {
+        var t = TotalsFor(Catalog.MediumId(medium));
+        return new NetworkLedger(t.Lost, t.Leaked, t.Spilled, t.Taken, t.Emitted);
+    }
+
+    // ---- nodes ----
+
+    /// <summary>
+    /// Adds a node at a cell. Each of its network ports plugs into a segment carrying the
+    /// port's medium in the port's cell, whenever there is one; ports follow along
+    /// by themselves as segments come and go.
+    /// </summary>
+    public NetworkNode AddNode(NetworkNodeDef def, Int3 cell)
+    {
+        RequireLoaded();
+        Catalog.AddNode(def);
+        var node = new NetworkNode(_nextNodeId++, def, cell, Catalog);
+        _nodes.Add(node);
+        _orderDirty = true;
+        return node;
+    }
+
+    /// <summary>Removes a node. What its buffers held is lost (counted as spilled).</summary>
+    public bool RemoveNode(NetworkNode node)
+    {
+        RequireLoaded();
+        if (!_nodes.Remove(node)) return false;
+        StopHeating(node);
+        for (int p = 0; p < node.Levels.Length; p++)
+        {
+            TotalsFor(node.Mediums[p]).Spilled += node.Levels[p];
+            node.Levels[p] = 0;
+        }
+        _orderDirty = true;
+        return true;
+    }
+
+    private void StopHeating(NetworkNode node)
+    {
+        if (!node.Heating) return;
+        node.Heating = false;
+        Thermal?.RemoveSource(node.HeatCell);
+    }
+
+    public void SetPriority(NetworkNode node, int priority)
+    {
+        if (node.Priority == priority) return;
+        node.Priority = priority;
+        _orderDirty = true;
+    }
+
+    // ---- connectivity ----
+
+    /// <summary>Edits made while a loaded block is still waiting would be wiped out when it is read.</summary>
+    private void RequireLoaded()
+    {
+        if (_pendingState != null)
+            throw new InvalidOperationException("Saved networks are waiting to be read: fill the catalog, then call LoadPendingState() before editing.");
+    }
+
+    private void Touch()
+    {
+        _orderDirty = true;
+        TopologyRevision++;
+    }
+
+    private NetworkSegment View(Seg s) => new(
+        s.Id, s.Cell, s.Kind, (NetworkSides)s.Mask, (NetworkSides)s.Links, (NetworkSides)s.OpenEnds, s.Closed, s.Net);
+
+    private NetworkStats Stats(Net n) => new(
+        n.Id, n.Kind, n.Segs.Count, n.Content, Volume(n), n.Stored, n.StorageCap,
+        n.Offered, n.Demand, n.Supplied, n.Discharged, n.Delivered, n.Charged, n.Lost,
+        n.LeakTick == Tick ? n.LeakAmount : 0);
+
+    private long Volume(Net n) => (long)n.Segs.Count * Catalog.Kinds[n.Kind].VolumePerCell;
+
+    private Totals TotalsFor(ushort medium)
+    {
+        while (_totals.Count <= medium) _totals.Add(new Totals());
+        return _totals[medium];
+    }
+
+    private Net NewNet(ushort kind)
+    {
+        var net = new Net { Kind = kind };
+        if (_freeNets.Count > 0)
+        {
+            net.Id = _freeNets[^1];
+            _freeNets.RemoveAt(_freeNets.Count - 1);
+            _nets[net.Id] = net;
+        }
+        else
+        {
+            net.Id = _nets.Count;
+            _nets.Add(net);
+        }
+        _netCount++;
+        return net;
+    }
+
+    private void FreeNet(Net net)
+    {
+        _nets[net.Id] = null;
+        _freeNets.Add(net.Id);
+        _netCount--;
+    }
+
+    /// <summary>Connects a segment on every side where it and the neighbour both allow it, merging networks.</summary>
+    private void Link(Seg s)
+    {
+        if (s.Closed) return;
+        for (int d = 0; d < 6; d++)
+        {
+            int bit = 1 << d, back = 1 << (d ^ 1);
+            if ((s.Mask & bit) == 0 || (s.Links & bit) != 0) continue;
+            if (!_byCell.TryGetValue((s.Cell + Dirs[d], s.Kind), out int nid)) continue;
+            var n = _segs[nid]!;
+            if (n.Closed || (n.Mask & back) == 0) continue;
+            s.Links |= (byte)bit;
+            n.Links |= (byte)back;
+            ClearLeak(s, d);
+            ClearLeak(n, d ^ 1);
+            if (n.Net != s.Net) Merge(_nets[s.Net]!, _nets[n.Net]!);
+        }
+    }
+
+    /// <summary>Folds the smaller network into the larger one.</summary>
+    private void Merge(Net a, Net b)
+    {
+        if (b.Segs.Count > a.Segs.Count || (b.Segs.Count == a.Segs.Count && b.Id < a.Id)) (a, b) = (b, a);
+        foreach (int id in b.Segs)
+        {
+            var seg = _segs[id]!;
+            seg.Net = a.Id;
+            seg.Index = a.Segs.Count;
+            a.Segs.Add(id);
+        }
+        a.Content += b.Content;
+        FreeNet(b);
+    }
+
+    /// <summary>Cuts a segment's connections on the given sides and splits its network if that separated it.</summary>
+    private void Unlink(Seg s, int sides, bool leak)
+    {
+        sides &= s.Links;
+        if (sides == 0) return;
+        Span<int> seeds = stackalloc int[7];
+        int count = 0;
+        bool leaks = leak && Catalog.Kinds[s.Kind].LeakRate > 0;
+        for (int d = 0; d < 6; d++)
+        {
+            int bit = 1 << d;
+            if ((sides & bit) == 0) continue;
+            var n = _segs[_byCell[(s.Cell + Dirs[d], s.Kind)]]!;
+            s.Links &= (byte)~bit;
+            n.Links &= (byte)~(1 << (d ^ 1));
+            if (leaks) AddLeak(n, d ^ 1);
+            seeds[count++] = n.Id;
+        }
+
+        var net = _nets[s.Net]!;
+        if (s.Links == 0 && count == 1)
+        {
+            // The end of a run: the rest is still in one piece, so no search is needed.
+            Carve(s, net);
+            return;
+        }
+        seeds[count++] = s.Id;
+        Split(net, seeds[..count]);
+    }
+
+    /// <summary>Moves a segment that has no connections left out of its network into one of its own.</summary>
+    private void Carve(Seg s, Net net)
+    {
+        long share = net.Content / net.Segs.Count;
+        int last = net.Segs[^1];
+        net.Segs[s.Index] = last;
+        _segs[last]!.Index = s.Index;
+        net.Segs.RemoveAt(net.Segs.Count - 1);
+        net.Content -= share;
+
+        var own = NewNet(s.Kind);
+        own.Segs.Add(s.Id);
+        own.Content = share;
+        s.Net = own.Id;
+        s.Index = 0;
+    }
+
+    /// <summary>
+    /// Finds the pieces a network has fallen into, searching only that network. The piece
+    /// holding the first seed keeps the id; the content is shared out by size.
+    /// </summary>
+    private void Split(Net net, ReadOnlySpan<int> seeds)
+    {
+        _stamp++;
+        _parts.Clear();
+        foreach (int seed in seeds)
+        {
+            if (_segs[seed]!.Mark == _stamp) continue;
+            var part = new List<int>();
+            _segs[seed]!.Mark = _stamp;
+            _stack.Push(seed);
+            while (_stack.Count > 0)
+            {
+                var s = _segs[_stack.Pop()]!;
+                part.Add(s.Id);
+                for (int d = 0; d < 6; d++)
+                {
+                    if ((s.Links & (1 << d)) == 0) continue;
+                    var n = _segs[_byCell[(s.Cell + Dirs[d], s.Kind)]]!;
+                    if (n.Mark == _stamp) continue;
+                    n.Mark = _stamp;
+                    _stack.Push(n.Id);
+                }
+            }
+            _parts.Add(part);
+        }
+        if (_parts.Count == 1) return;
+
+        long content = net.Content, given = 0;
+        int total = net.Segs.Count;
+        long perCell = Catalog.Kinds[net.Kind].VolumePerCell;
+        Span<int> ids = stackalloc int[_parts.Count];
+        for (int i = 0; i < _parts.Count; i++)
+        {
+            var part = _parts[i];
+            var target = i == 0 ? net : NewNet(net.Kind);
+            ids[i] = target.Id;
+            target.Segs = part;
+            for (int j = 0; j < part.Count; j++)
+            {
+                var seg = _segs[part[j]]!;
+                seg.Net = target.Id;
+                seg.Index = j;
+            }
+            target.Content = content * part.Count / total;
+            given += target.Content;
+        }
+        // Whatever rounding left over goes to the first pieces that still have room.
+        for (int i = 0; i < ids.Length && given < content; i++)
+        {
+            var target = _nets[ids[i]]!;
+            long extra = Math.Min(content - given, perCell * target.Segs.Count - target.Content);
+            target.Content += extra;
+            given += extra;
+        }
+        _parts.Clear();
+    }
+
+    private bool Remove(Int3 cell, ushort kind, bool destroyed)
+    {
+        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        var seg = _segs[id]!;
+        Unlink(seg, seg.Links, destroyed);
+
+        // The segment is now alone in a network holding its share of the content.
+        var net = _nets[seg.Net]!;
+        TotalsFor(Catalog.MediumOfKind(kind)).Spilled += net.Content;
+        FreeNet(net);
+        for (int d = 0; d < 6; d++) ClearLeak(seg, d);
+        _byCell.Remove((cell, kind));
+        _segs[id] = null;
+        _freeSegs.Add(id);
+        _segCount--;
+        if (!Catalog.Kinds[kind].Embedded) _crushable--;
+        Touch();
+        if (destroyed) SegmentDestroyed?.Invoke(View(seg) with { Network = -1 });
+        return true;
+    }
+
+    private void AddLeak(Seg s, int side)
+    {
+        s.OpenEnds |= (byte)(1 << side);
+        _leaks.Add(s.Id * 8 + side);
+    }
+
+    private void ClearLeak(Seg s, int side)
+    {
+        if ((s.OpenEnds & (1 << side)) == 0) return;
+        s.OpenEnds &= (byte)~(1 << side);
+        _leaks.Remove(s.Id * 8 + side);
+    }
+
+    /// <summary>A full solid placed on a segment breaks it, unless its kind may be embedded.</summary>
+    private void OnWorldChanged(Int3 cell)
+    {
+        if (_crushable == 0) return;
+        if (!_world!.IsFullSolid(cell)) return;
+        for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
+            if (!Catalog.Kinds[kind].Embedded && _byCell.ContainsKey((cell, kind)))
+                Remove(cell, kind, destroyed: true);
+    }
+}

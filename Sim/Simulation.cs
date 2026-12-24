@@ -89,8 +89,12 @@ public sealed partial class Simulation
     {
         World = world;
         Materials = new MaterialSim(world);
-        Materials.WakeAll();
+        if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
+        // The clock and the random source, so weather after loading falls as it would have.
+        world.AttachState("simulation",
+            w => { w.Write(Tick); w.Write(ActionTicks); w.Write(_random); },
+            r => { Tick = r.ReadInt64(); ActionTicks = r.ReadInt64(); _random = r.ReadUInt64(); });
     }
 
     public World World { get; }
@@ -126,6 +130,13 @@ public sealed partial class Simulation
         get => Falling("snow").PerHit;
         set => Falling("snow").PerHit = value;
     }
+    /// <summary>
+    /// How many columns of <see cref="WeatherArea"/> the ambient temperature acts on per material
+    /// step when it is warm enough to melt (or evaporate) a fill material: snow under the open
+    /// sky thaws by itself. Each hit melts as much as the whole area's share of time, so the
+    /// number sets how fine-grained the thaw is, not how fast. 0 turns it off.
+    /// </summary>
+    public int ThawColumns { get; set; } = 32;
     /// <summary>The columns weather falls on, inclusive, and the height it falls from.</summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ, int TopY) WeatherArea { get; set; }
     public IReadOnlyList<Agent> Agents => _agents;
@@ -431,6 +442,20 @@ public sealed partial class Simulation
                 Materials.Deposit(x, z, area.TopY, mat, falling.PerHit);
             }
         }
+        // A thaw: the same few random columns a step that precipitation uses, so the cost does
+        // not grow with the world. Nothing is drawn from the random source unless it is warm enough.
+        if (ThawColumns > 0 && Air.Thermal.AmbientChangesFill)
+        {
+            long columns = (long)(area.MaxX - area.MinX + 1) * (area.MaxZ - area.MinZ + 1);
+            int standsFor = (int)Math.Max(1, columns / ThawColumns);
+            for (int i = 0; i < ThawColumns; i++)
+            {
+                int x = area.MinX + NextRandom(area.MaxX - area.MinX + 1);
+                int z = area.MinZ + NextRandom(area.MaxZ - area.MinZ + 1);
+                Air.Thermal.WeatherColumn(x, z, area.TopY, standsFor);
+            }
+        }
+        _networks?.Step();
         Materials.Step();
         Air.Step();
     }
