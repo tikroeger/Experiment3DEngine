@@ -54,6 +54,7 @@ public sealed class GasSim
     // saved one would have.
     private void SaveState(BinaryWriter w)
     {
+        WakeIfDue();
         w.Write(_tick);
         ActiveFront.Write(w, _front.Snapshot());
         w.Write(_emitters.Count);
@@ -85,6 +86,7 @@ public sealed class GasSim
         }
         return () =>
         {
+            _wakeDue = false;
             _tick = tick;
             _cursor.Forget();
             _front.Restore(keys);
@@ -107,7 +109,14 @@ public sealed class GasSim
     }
 
     /// <summary>Number of cells that will be examined on the next step; 0 means all gas is at rest.</summary>
-    public int ActiveCount => _front.Count;
+    public int ActiveCount
+    {
+        get
+        {
+            WakeIfDue();
+            return _front.Count;
+        }
+    }
 
     public int EmitterCount => _emitters.Count;
 
@@ -233,6 +242,7 @@ public sealed class GasSim
 
     public void Step()
     {
+        WakeIfDue();
         _tick++;
         if (_emitters.Count > 0)
         {

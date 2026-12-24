@@ -42,20 +42,32 @@ public sealed partial class World
     {
         if (version < 1) throw new ArgumentOutOfRangeException(nameof(version));
         var owner = new StateOwner(version, save, prepare);
-        Action? commit = null;
         // First the block, then the registration: an owner that refuses its block is not registered.
         if (_loadingState != null && _loadingState.TryGetValue(key, out var loading))
         {
-            commit = Prepare(key, owner, loading.Version, loading.Bytes);
-            _loadingState.Remove(key); // the earlier owner's prepared state is dropped with the earlier owner
+            // The earlier owner's prepared state is dropped with the earlier owner; the new
+            // one's is put in place with all the others, once every listener has been told.
+            _loadingState[key] = (loading.Version, loading.Bytes, Prepare(key, owner, loading.Version, loading.Bytes));
+            _state[key] = owner;
+            return;
         }
-        else if (_unclaimedState.TryGetValue(key, out var block))
+        if (!_unclaimedState.TryGetValue(key, out var block))
         {
-            commit = Prepare(key, owner, block.Version, block.Bytes);
-            _unclaimedState.Remove(key);
+            _state[key] = owner;
+            return;
         }
+        var commit = Prepare(key, owner, block.Version, block.Bytes);
+        _state.TryGetValue(key, out var earlier);
+        _unclaimedState.Remove(key);
         _state[key] = owner;
-        commit?.Invoke();
+        try { commit(); }
+        catch
+        {
+            // Putting it in place failed after all: as if the attach had not happened.
+            if (earlier != null) _state[key] = earlier; else _state.Remove(key);
+            _unclaimedState[key] = block;
+            throw;
+        }
     }
 
     /// <summary>

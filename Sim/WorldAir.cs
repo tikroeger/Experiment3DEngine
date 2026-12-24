@@ -44,7 +44,10 @@ public sealed partial class World
             AmbientChanged?.Invoke();
         }
     }
-    private int _ambientUnits = -5 * TemperatureScale;
+    private int _ambientUnits = DefaultAmbientUnits;
+
+    /// <summary>The ambient temperature of a new world, and of one loaded from a file too old to hold one: −5 °C.</summary>
+    public const int DefaultAmbientUnits = -5 * TemperatureScale;
 
     /// <summary>The ambient temperature in °C, fractions included.</summary>
     public float AmbientCelsius

@@ -151,6 +151,9 @@ public sealed class ThermalSim
     /// <summary>Called for a cell holding gas whose temperature dropped; lets resting steam condense.</summary>
     internal Action<Int3>? Cooled;
 
+    /// <summary>Largest denominator <see cref="WeatherColumn(int, int, int, long, long)"/> takes, so that the carry it keeps fits its 64 bits.</summary>
+    public const long MaxStepsDen = long.MaxValue / 1024;
+
     private long _skyCarry, _skyCarryDen = 1;
     private int _weatherAmbient = int.MinValue, _weatherMaterials = -1;
     private bool _weatherActive;
@@ -195,10 +198,12 @@ public sealed class ThermalSim
     /// stands for given as a fraction, so that any rate can be applied exactly. What a hit
     /// leaves over below one quantum is carried to the next hit (and saved), so the amount
     /// melted over time is the exact sum of what the hits were due, however small each is.
+    /// <paramref name="stepsDen"/> may be at most <see cref="MaxStepsDen"/>.
     /// </summary>
     public bool WeatherColumn(int x, int z, int topY, long stepsNum, long stepsDen)
     {
-        if (stepsNum < 0 || stepsDen <= 0) throw new ArgumentOutOfRangeException(nameof(stepsNum));
+        if (stepsNum < 0) throw new ArgumentOutOfRangeException(nameof(stepsNum));
+        if (stepsDen <= 0 || stepsDen > MaxStepsDen) throw new ArgumentOutOfRangeException(nameof(stepsDen));
         for (int y = topY; y >= MaterialSim.KillY; y--)
         {
             var c = new Int3(x, y, z);
@@ -274,6 +279,7 @@ public sealed class ThermalSim
 
     public void Step()
     {
+        WakeIfDue();
         _tick++;
         if (_sources.Count > 0) ApplySources();
         if (_front.Count == 0) return;
@@ -421,9 +427,10 @@ public sealed class ThermalSim
                 _skyCarry = (long)((Int128)_skyCarry * den / _skyCarryDen);
                 _skyCarryDen = den;
             }
-            long due = (long)excess * change.Rate * stepsNum + _skyCarry;
-            quanta = (int)Math.Min(due / den, int.MaxValue);
-            _skyCarry = due % den;
+            // 128 bits: a hot day over a large area at a high rate is far beyond 64.
+            Int128 due = (Int128)excess * change.Rate * stepsNum + _skyCarry;
+            quanta = (int)Int128.Min(due / den, int.MaxValue);
+            _skyCarry = (long)(due % den);
         }
         else quanta = PhaseMath.Quanta(excess, change.Rate, c, _tick);
         if (quanta == 0) return true;

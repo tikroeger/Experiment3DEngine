@@ -21,6 +21,9 @@ public static class WorldSerializer
 
     public static void Save(World world, Stream output)
     {
+        // The state first: an owner may still have to settle something in the world before
+        // it can say what its state is, and the cells written below must include that.
+        var state = world.CollectState();
         using var gz = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true);
         using var w = new BinaryWriter(gz, Encoding.UTF8, leaveOpen: true);
 
@@ -71,7 +74,6 @@ public static class WorldSerializer
         }
         WriteSparse(w, sparse, gas: true);
 
-        var state = world.CollectState();
         w.Write(state.Count);
         foreach (var (key, blockVersion, bytes) in state)
         {
@@ -168,7 +170,8 @@ public static class WorldSerializer
             loaded.Add((cc, chunk));
         }
 
-        int ambient = world.AmbientTemperatureUnits;
+        // A file from before temperature existed says nothing about it: the default, not whatever was running.
+        int ambient = World.DefaultAmbientUnits;
         var temps = new List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)>();
         var gases = temps;
         if (version >= VersionAir)
