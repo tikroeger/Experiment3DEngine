@@ -315,10 +315,10 @@ public sealed class SnowDayGame
                     // Snow falls faster than they dig: outdoors a blizzard would bury them.
                     new StayWhile { Place = n.Shelter, Needed = _ => Weather == Weather.Blizzard },
                     // Nobody digs where Dad has been asked to, or has promised to.
-                    new ClearCells
+                    new WorkCells
                     {
                         Cells = Level.Jobs.Where(j => j.Client == n.Name).SelectMany(j => j.Place).ToArray(),
-                        Allowed = () => JobOf(n.Name) is not { State: JobState.Offered or JobState.Accepted },
+                        Allowed = _ => JobOf(n.Name) is not { State: JobState.Offered or JobState.Accepted },
                     },
                     new Patrol { Waypoints = n.Stroll },
                     new Idle { Post = n.Home, Facing = Math.PI },
@@ -424,6 +424,8 @@ public sealed class SnowDayGame
         // Skip most of the wait, but let the bus be seen coming in and driving off.
         double skip = bus - BusService.Approach - Clock;
         Clock += Phase == Phase.Waiting && skip > 0 ? Math.Min(minutes * WaitingSpeed, Math.Max(skip, minutes)) : minutes;
+
+        if (Clock >= GiveUpWaitingAt) StopWaiting();
 
         if (Phase == Phase.Waiting && Clock >= bus + BusService.Dwell / 2) Phase = Phase.Riding;
         else if (Phase == Phase.Riding && Clock >= bus + BusService.Dwell + BusService.Leave) EndDay();
