@@ -32,6 +32,11 @@ public static class ChunkMesher
     /// <summary>A changed cell affects the mesh this many cells to each side, below and above it.</summary>
     public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp, ReachDown = FillMesher.ReachDown;
 
+    /// <summary>Size of the rounding along the free edges of blocks.</summary>
+    public const float Bevel = 0.14f;
+    /// <summary>Small steps drawn per cell of a staircase.</summary>
+    public const int Treads = 4;
+
     private const float CutCapShade = 0.35f;
     /// <summary>Wall tops sit a hair below the cell top so a floor or roof laid on them does not flicker.</summary>
     private const float WallTopInset = 0.004f;
@@ -121,6 +126,70 @@ public static class ChunkMesher
         return baseH + amt / 255f * (1f - baseH);
     }
 
+    private static bool IsSlab(World w, Int3 p) => w.GetSolid(p) != MaterialTable.Air && w.GetShape(p) == CellShape.Slab;
+
+    /// <summary>Can one stand at the very bottom of this cell: open, with a block or floor right below?</summary>
+    private static bool IsLevel(World w, Int3 p) =>
+        w.GetSolid(p) == MaterialTable.Air && (w.GetFace(p, Axis.Y) != MaterialTable.Air || w.IsFullSolid(p + Int3.Down));
+
+    /// <summary>
+    /// If this cell is part of a flight of half-metre steps, the direction in which it rises,
+    /// as an index into the face directions; otherwise -1. A step has a surface half a metre
+    /// lower on one side, and on the other one half a metre higher or, for the last step, level.
+    /// Looks only at directly adjacent columns, so a change never affects more than the next cell.
+    /// </summary>
+    internal static int StairDirection(World w, Int3 p)
+    {
+        var above = p + Int3.Up;
+        if (w.GetSolid(p) == MaterialTable.Air || w.GetSolid(above) != MaterialTable.Air) return -1;
+        bool slab = w.GetShape(p) == CellShape.Slab;
+        if (!slab && w.GetFace(above, Axis.Y) != MaterialTable.Air) return -1;
+
+        int found = -1;
+        foreach (int f in SideFaces)
+        {
+            Int3 up = p + Dirs[f], down = p + Dirs[f ^ 1];
+            bool rises = slab
+                ? IsLevel(w, down) && w.IsFullSolid(up) && w.GetSolid(up + Int3.Up) == MaterialTable.Air
+                : IsSlab(w, down) && w.GetSolid(down + Int3.Up) == MaterialTable.Air && (IsSlab(w, up + Int3.Up) || IsLevel(w, up + Int3.Up));
+            if (!rises || w.WallBetween(p, down) || w.WallBetween(above, up + Int3.Up)) continue;
+            if (found >= 0) return -1; // a corner: no single direction
+            found = f;
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Height of the drawn surface for someone at this position, if they are on a staircase or
+    /// right next to one; otherwise null. Movement goes from cell centre to cell centre, up to
+    /// a quarter of a metre above the treads, so a viewer uses this to keep feet on the ground.
+    /// </summary>
+    public static float? StairSurface(World w, double x, double y, double z)
+    {
+        int cx = (int)Math.Floor(x), cz = (int)Math.Floor(z);
+        for (int cy = (int)Math.Floor(y + 0.5); cy >= (int)Math.Floor(y) - 1; cy--)
+        {
+            var p = new Int3(cx, cy, cz);
+            int f = StairDirection(w, p);
+            if (f >= 0)
+            {
+                float top = cy + (IsSlab(w, p) ? 0.5f : 1f);
+                double along = Dirs[f].X != 0 ? x - cx : z - cz;
+                if (Dirs[f].X + Dirs[f].Z < 0) along = 1 - along;
+                return top - 0.5f + 0.5f * (float)along;
+            }
+            // The open cell on top of a step is not a landing: the step itself comes next.
+            if (!IsLevel(w, p) || Math.Abs(y - cy) > 0.5 || StairDirection(w, p + Int3.Down) >= 0) continue;
+            foreach (int side in SideFaces)
+            {
+                // Stairs going up from here, or arriving here from below.
+                var n = p + Dirs[side];
+                if (StairDirection(w, n) == side || StairDirection(w, n + Int3.Down) == (side ^ 1)) return cy;
+            }
+        }
+        return null;
+    }
+
     private sealed class Context(World world, MeshData mesh, int cutY, WallCut wallCut)
     {
         private bool Visible(Int3 p) => p.Y < cutY;
@@ -130,25 +199,202 @@ public static class ChunkMesher
 
         public void EmitSolid(Int3 p, MaterialDef mat, bool slab)
         {
-            float top = slab ? 0.5f : 1f;
-            for (int f = 0; f < 6; f++)
+            var above = p + Int3.Up;
+            if (Visible(above) || world.GetSolid(above) == MaterialTable.Air)
             {
-                var n = p + Dirs[f];
-                float k = 1f;
-                if (f == PosY)
+                int stair = StairDirection(world, p);
+                if (stair >= 0)
                 {
-                    if (!slab)
+                    EmitStair(p, mat, stair);
+                    return;
+                }
+            }
+
+            float top = p.Y + (slab ? 0.5f : 1f);
+            bool open = !slab && !Occludes(above);
+            float cap = open && !Visible(above) && world.GetSolid(above) != MaterialTable.Air ? CutCapShade : 1f;
+            bool px = false, nx = false, pz = false, nz = false;
+            if (open && cap == 1f && world.GetSolid(above) == MaterialTable.Air && world.GetFace(above, Axis.Y) == MaterialTable.Air)
+            {
+                px = FreeEdge(p, PosX); nx = FreeEdge(p, NegX); pz = FreeEdge(p, PosZ); nz = FreeEdge(p, NegZ);
+            }
+
+            foreach (int f in SideFaces)
+            {
+                if (Occludes(p + Dirs[f])) continue;
+                bool rounded = f switch { PosX => px, NegX => nx, PosZ => pz, _ => nz };
+                BoxFace(f, p.X, p.Y, p.Z, p.X + 1, rounded ? top - Bevel : top, p.Z + 1, mat.R, mat.G, mat.B);
+            }
+            if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
+            if (!slab && !open) return;
+
+            float x0 = p.X + (nx ? Bevel : 0f), x1 = p.X + 1 - (px ? Bevel : 0f);
+            float z0 = p.Z + (nz ? Bevel : 0f), z1 = p.Z + 1 - (pz ? Bevel : 0f);
+            // Bits: the corners at (low x, low z), (high x, low z), (low x, high z), (high x, high z).
+            int mitres = 0;
+            if (open && cap == 1f)
+                for (int c = 0; c < 4; c++)
+                    if (InnerCorner(p, (c & 1) == 0 ? NegX : PosX, (c & 2) == 0 ? NegZ : PosZ)) mitres |= 1 << c;
+            if (mitres == 0)
+            {
+                BoxFace(PosY, x0, p.Y, z0, x1, top, z1, mat.R * cap, mat.G * cap, mat.B * cap);
+            }
+            else
+            {
+                float Inset(int c) => (mitres & (1 << c)) != 0 ? Bevel : 0f;
+                float za = p.Z + Bevel, zb = p.Z + 1 - Bevel;
+                BoxFace(PosY, x0, p.Y, za, x1, top, zb, mat.R, mat.G, mat.B);
+                if (!nz) BoxFace(PosY, x0 + Inset(0), p.Y, z0, x1 - Inset(1), top, za, mat.R, mat.G, mat.B);
+                if (!pz) BoxFace(PosY, x0 + Inset(2), p.Y, zb, x1 - Inset(3), top, z1, mat.R, mat.G, mat.B);
+                for (int c = 0; c < 4; c++)
+                    if ((mitres & (1 << c)) != 0) Mitre(p, mat, top, (c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1);
+            }
+            if (nx) Round(p, mat, top, NegX, p.X, p.Z, x0, z0, nz, p.X, p.Z + 1, x0, z1, pz);
+            if (px) Round(p, mat, top, PosX, p.X + 1, p.Z + 1, x1, z1, pz, p.X + 1, p.Z, x1, z0, nz);
+            if (nz) Round(p, mat, top, NegZ, p.X + 1, p.Z, x1, z0, px, p.X, p.Z, x0, z0, nx);
+            if (pz) Round(p, mat, top, PosZ, p.X, p.Z + 1, x0, z1, nx, p.X + 1, p.Z + 1, x1, z1, px);
+        }
+
+        /// <summary>Is this side of a block's top an outer edge, with nothing standing on or against it?</summary>
+        private bool FreeEdge(Int3 p, int face)
+        {
+            var n = p + Dirs[face];
+            return world.GetSolid(n) == MaterialTable.Air && world.GetSolid(n + Int3.Up) == MaterialTable.Air
+                && !world.WallBetween(p, n) && !world.WallBetween(p + Int3.Up, n + Int3.Up)
+                && world.GetFace(n + Int3.Up, Axis.Y) == MaterialTable.Air;
+        }
+
+        /// <summary>A block whose top is open and has nothing lying on it, so that its free edges are rounded.</summary>
+        private bool HasRoundedTop(Int3 p)
+        {
+            var above = p + Int3.Up;
+            return world.IsFullSolid(p) && Visible(p) && world.GetSolid(above) == MaterialTable.Air
+                && world.GetFace(above, Axis.Y) == MaterialTable.Air && StairDirection(world, p) < 0;
+        }
+
+        /// <summary>
+        /// Do the rounded edges of the blocks on two sides of this one meet at its corner?
+        /// That is the inside corner of a pit, where the block itself has no free edge.
+        /// </summary>
+        private bool InnerCorner(Int3 p, int faceX, int faceZ)
+        {
+            Int3 besideX = p + Dirs[faceX], besideZ = p + Dirs[faceZ];
+            return world.IsFullSolid(besideX) && world.IsFullSolid(besideZ)
+                && world.GetSolid(besideX + Dirs[faceZ]) == MaterialTable.Air
+                && HasRoundedTop(p) && HasRoundedTop(besideX) && HasRoundedTop(besideZ)
+                && FreeEdge(besideX, faceZ) && FreeEdge(besideZ, faceX);
+        }
+
+        /// <summary>The piece of an inner corner that joins the two rounded edges ending there.</summary>
+        private void Mitre(Int3 p, MaterialDef mat, float top, int sx, int sz)
+        {
+            float cx = p.X + (sx > 0 ? 1 : 0), cz = p.Z + (sz > 0 ? 1 : 0);
+            float ix = cx - sx * Bevel, iz = cz - sz * Bevel;
+            int v = mesh.VertexCount;
+            Vertex(cx, top - Bevel, cz, sx * 0.70710678f, 0, sz * 0.70710678f, mat.R, mat.G, mat.B);
+            Vertex(ix, top, cz, 0, 1, 0, mat.R, mat.G, mat.B);
+            Vertex(ix, top, iz, 0, 1, 0, mat.R, mat.G, mat.B);
+            Vertex(cx, top, iz, 0, 1, 0, mat.R, mat.G, mat.B);
+            bool flip = sx * sz > 0;
+            mesh.Indices.Add(v); mesh.Indices.Add(flip ? v + 1 : v + 2); mesh.Indices.Add(flip ? v + 2 : v + 1);
+            mesh.Indices.Add(v); mesh.Indices.Add(flip ? v + 2 : v + 3); mesh.Indices.Add(flip ? v + 3 : v + 2);
+        }
+
+        /// <summary>
+        /// The rounded edge along one side of a block's top, from its left to its right end as
+        /// seen from outside. Outer points lie on the side of the block, inner ones on the top.
+        /// </summary>
+        private void Round(Int3 p, MaterialDef mat, float top, int face,
+            float outAx, float outAz, float inAx, float inAz, bool cornerA,
+            float outBx, float outBz, float inBx, float inBz, bool cornerB)
+        {
+            var d = Dirs[face];
+            // At an outer corner two rounded edges share the diagonal, so they share its normal too.
+            var (ax, az) = Outward(cornerA, inAx - outAx, inAz - outAz);
+            var (bx, bz) = Outward(cornerB, inBx - outBx, inBz - outBz);
+            float low = top - Bevel;
+            int v = mesh.VertexCount;
+            Vertex(outAx, low, outAz, ax, 0, az, mat.R, mat.G, mat.B);
+            Vertex(outBx, low, outBz, bx, 0, bz, mat.R, mat.G, mat.B);
+            Vertex(inBx, top, inBz, 0, 1, 0, mat.R, mat.G, mat.B);
+            Vertex(inAx, top, inAz, 0, 1, 0, mat.R, mat.G, mat.B);
+            mesh.Indices.Add(v); mesh.Indices.Add(v + 2); mesh.Indices.Add(v + 1);
+            mesh.Indices.Add(v); mesh.Indices.Add(v + 3); mesh.Indices.Add(v + 2);
+
+            // Where the edge runs into another block, close the little triangle at its end.
+            if (!cornerA) End(outAx, outAz, inAx, inAz, outBx - outAx, outBz - outAz, flip: false);
+            if (!cornerB) End(outBx, outBz, inBx, inBz, outAx - outBx, outAz - outBz, flip: true);
+
+            (float, float) Outward(bool corner, float ix, float iz) =>
+                corner ? (-ix / Bevel * 0.70710678f, -iz / Bevel * 0.70710678f) : (d.X, d.Z);
+
+            void End(float ox, float oz, float ix, float iz, float nx, float nz, bool flip)
+            {
+                // The next block along the edge continues it if the same side of that one is
+                // free too, or joins it to the edge around the corner.
+                var next = new Int3(p.X - (int)nx, p.Y, p.Z - (int)nz);
+                if (HasRoundedTop(next) && FreeEdge(next, face)) return;
+                int back = nx > 0 ? PosX : nx < 0 ? NegX : nz > 0 ? PosZ : NegZ;
+                if (d.X != 0 ? InnerCorner(next, face, back) : InnerCorner(next, back, face)) return;
+                int e = mesh.VertexCount;
+                Vertex(ox, low, oz, nx, 0, nz, mat.R, mat.G, mat.B);
+                Vertex(ix, top, iz, nx, 0, nz, mat.R, mat.G, mat.B);
+                Vertex(ox, top, oz, nx, 0, nz, mat.R, mat.G, mat.B);
+                mesh.Indices.Add(e); mesh.Indices.Add(flip ? e + 1 : e + 2); mesh.Indices.Add(flip ? e + 2 : e + 1);
+            }
+        }
+
+        /// <summary>
+        /// A cell of a staircase: <see cref="Treads"/> small steps rising towards <paramref name="face"/>,
+        /// from the level of the lower neighbour to the top of this cell.
+        /// </summary>
+        private void EmitStair(Int3 p, MaterialDef mat, int face)
+        {
+            float top = p.Y + (IsSlab(world, p) ? 0.5f : 1f);
+            var d = Dirs[face];
+            int front = face ^ 1; // the opposite direction
+            float riser = 0.88f;
+            var (left, right) = d.X != 0 ? (NegZ, PosZ) : (NegX, PosX);
+
+            for (int k = 0; k < Treads; k++)
+            {
+                float h = top - 0.5f + 0.5f * (k + 1) / Treads;
+                float from = k / (float)Treads, to = (k + 1) / (float)Treads;
+                if (d.X + d.Z < 0) (from, to) = (1 - to, 1 - from);
+                float x0 = p.X, x1 = p.X + 1, z0 = p.Z, z1 = p.Z + 1;
+                if (d.X != 0) { x0 = p.X + from; x1 = p.X + to; }
+                else { z0 = p.Z + from; z1 = p.Z + to; }
+
+                BoxFace(PosY, x0, p.Y, z0, x1, h, z1, mat.R, mat.G, mat.B);
+                float foot = k == 0 ? p.Y : h - 0.5f / Treads;
+                BoxFace(front, x0, foot, z0, x1, h, z1, mat.R * riser, mat.G * riser, mat.B * riser);
+                Flank(left);
+                Flank(right);
+
+                void Flank(int side)
+                {
+                    var n = p + Dirs[side];
+                    if (!Occludes(n))
                     {
-                        if (Occludes(n)) continue;
-                        if (!Visible(n) && world.GetSolid(n) != MaterialTable.Air) k = CutCapShade;
+                        BoxFace(side, x0, p.Y, z0, x1, h, z1, mat.R, mat.G, mat.B);
+                    }
+                    else if (h < p.Y + 1 && StairDirection(world, n) != face)
+                    {
+                        // The side of the block next to the stairs shows above the treads.
+                        var other = world.Materials[world.GetSolid(n)];
+                        var (nx0, nx1, nz0, nz1) = side switch
+                        {
+                            PosX => (x1, x1 + 1, z0, z1),
+                            NegX => (x0 - 1, x0, z0, z1),
+                            PosZ => (x0, x1, z1, z1 + 1),
+                            _ => (x0, x1, z0 - 1, z0),
+                        };
+                        BoxFace(side ^ 1, nx0, h, nz0, nx1, p.Y + 1, nz1, other.R, other.G, other.B);
                     }
                 }
-                else if (Occludes(n))
-                {
-                    continue;
-                }
-                BoxFace(f, p.X, p.Y, p.Z, p.X + 1, p.Y + top, p.Z + 1, mat.R * k, mat.G * k, mat.B * k);
             }
+            if (!Occludes(p + d)) BoxFace(face, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
+            if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
         }
 
         // ---- thin walls and floors ----
