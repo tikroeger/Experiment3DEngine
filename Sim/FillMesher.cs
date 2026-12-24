@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Sim;
 
 /// <summary>
@@ -25,12 +27,17 @@ internal sealed class FillMesher
     private const float CornerRounding = 0.25f;
     /// <summary>Tapered edges dip this far below the ground, so the outline is where the two surfaces cross.</summary>
     private const float Sink = 0.03f;
-    /// <summary>How far up and down from a cell its neighbouring columns are searched for a surface.</summary>
+    /// <summary>
+    /// How far up and down from a cell its neighbouring columns are searched for a surface.
+    /// What lies on the highest cell of that search counts too, so the mesh depends on one cell more upwards.
+    /// </summary>
     public const int ReachUp = 2, ReachDown = 6;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
-    private const int Margin = 4, Span = Chunk.Size + 2 * Margin, Corners = Chunk.Size + 1;
+    /// <summary>Columns looked at beyond each side of the chunk.</summary>
+    public const int Margin = 4;
+    private const int Span = Chunk.Size + 2 * Margin, Corners = Chunk.Size + 1;
 
     /// <summary>The surface one column offers near the current level.</summary>
     private struct Column
@@ -40,15 +47,22 @@ internal sealed class FillMesher
         /// <summary>False if there is no ground within reach.</summary>
         public bool Valid;
         public bool HasFill, Liquid;
+        /// <summary>A block sliced by the cut. Nothing is drawn on top of it, so no surface may lean onto it.</summary>
+        public bool Sliced;
         public bool Known, CavityKnown;
         public readonly float Depth => HasFill ? Height - Base : 0f;
 
         public static Column Bare(float height) => new() { Valid = true, Height = height, Base = height };
     }
 
+    /// <summary>Colour of a thick and of a thin layer of a material, or of a mixture of several.</summary>
+    private readonly record struct Tint(Vector3 Full, Vector3 Shallow);
+
     /// <summary>A spline control point.</summary>
     private struct Node
     {
+        /// <summary>Average over the fill that went into this point, so that snow fades into sand; unset without fill.</summary>
+        public Tint Tint;
         public float X, Y, Z, Depth, Cavity;
         /// <summary>Share of fill, as opposed to bare ground, that went into this point.</summary>
         public float Fill;
@@ -67,16 +81,18 @@ internal sealed class FillMesher
 
     private readonly World world;
     private readonly MeshData mesh;
-    private readonly int cutY, baseX, baseZ;
+    private readonly Cutaway cut;
+    private readonly int baseX, baseZ;
     /// <summary>The chunk being drawn and all its neighbours: every cell the surface depends on is in one of them.</summary>
     private readonly Chunk?[] _near = new Chunk?[27];
     private readonly Int3 _nearMin;
 
-    public FillMesher(World world, MeshData mesh, int cutY, Int3 chunk)
+    public FillMesher(World world, MeshData mesh, Cutaway cut, Int3 chunk)
     {
         this.world = world;
         this.mesh = mesh;
-        this.cutY = cutY;
+        this.cut = cut;
+        _tints = new Tint?[world.Materials.Count];
         baseX = chunk.X << Chunk.Bits;
         baseZ = chunk.Z << Chunk.Bits;
         _nearMin = new Int3(chunk.X - 1, chunk.Y - 1, chunk.Z - 1);
@@ -84,6 +100,7 @@ internal sealed class FillMesher
             _near[i] = world.Chunks.GetValueOrDefault(new Int3(_nearMin.X + i % 3, _nearMin.Y + i / 9, _nearMin.Z + i / 3 % 3));
     }
 
+    private readonly Tint?[] _tints;
     private readonly Column[] _columns = new Column[Span * Span];
     private readonly Corner[] _corners = new Corner[Corners * Corners];
     private readonly Node[] _net = new Node[9];
@@ -147,7 +164,7 @@ internal sealed class FillMesher
         _net[4] = new Node
         {
             X = p.X + 0.5f, Z = p.Z + 0.5f, Cavity = cavity, Depth = own.Depth,
-            Y = apron ? own.Height - Sink : own.Height, Fill = apron ? 0f : 1f,
+            Y = apron ? own.Height - Sink : own.Height, Fill = apron ? 0f : 1f, Tint = apron ? default : TintOf(matId),
         };
 
         if (apron)
@@ -157,7 +174,19 @@ internal sealed class FillMesher
             if (share < 0.01f) return;
             matId = NeighbourMaterial(p);
         }
-        var mat = world.Materials[matId];
+        bool liquid = world.Materials[matId].Kind == MaterialKind.Liquid;
+        // Points without fill have no say in the colour: neighbouring cells could not agree on theirs.
+        Tint? first = null;
+        bool mixed = false;
+        foreach (ref var node in _net.AsSpan())
+        {
+            if (node.Fill <= 0f) continue;
+            first ??= node.Tint;
+            mixed |= node.Tint != first;
+        }
+        var tint = first ?? TintOf(matId);
+        foreach (ref var node in _net.AsSpan())
+            if (node.Fill <= 0f) node.Tint = tint;
 
         const int n = Steps + 1;
         for (int j = 0; j < n; j++)
@@ -165,9 +194,9 @@ internal sealed class FillMesher
         {
             float u = i / (float)Steps, v = j / (float)Steps;
             Evaluate(u, v, out var at, out float nx, out float ny, out float nz);
-            var (r, g, b) = SurfaceColour(mat, at.Depth, at.Cavity, ny);
+            var c = SurfaceColour(mixed ? TintAt(u, v) : tint, liquid, at.Depth, at.Cavity, ny);
             _gridY[i + j * n] = at.Y;
-            _grid[i + j * n] = Vertex(at.X, at.Y, at.Z, nx, ny, nz, r, g, b);
+            _grid[i + j * n] = Vertex(at.X, at.Y, at.Z, nx, ny, nz, c);
         }
 
         for (int j = 0; j < Steps; j++)
@@ -187,10 +216,10 @@ internal sealed class FillMesher
             }
         }
 
-        CutFace(p, own, mat, 1, 0, _net[8], _net[5], _net[2]);
-        CutFace(p, own, mat, -1, 0, _net[0], _net[3], _net[6]);
-        CutFace(p, own, mat, 0, 1, _net[6], _net[7], _net[8]);
-        CutFace(p, own, mat, 0, -1, _net[2], _net[1], _net[0]);
+        CutFace(p, own, liquid, 1, 0, _net[8], _net[5], _net[2]);
+        CutFace(p, own, liquid, -1, 0, _net[0], _net[3], _net[6]);
+        CutFace(p, own, liquid, 0, 1, _net[6], _net[7], _net[8]);
+        CutFace(p, own, liquid, 0, -1, _net[2], _net[1], _net[0]);
 
         void Face(int a, int b, int c)
         {
@@ -205,7 +234,7 @@ internal sealed class FillMesher
     /// The face between this cell's edge and the lower edge of the neighbouring surface,
     /// given the edge's control points from left to right as seen from outside.
     /// </summary>
-    private void CutFace(Int3 p, in Column own, MaterialDef mat, int dx, int dz, in Node a, in Node m, in Node b)
+    private void CutFace(Int3 p, in Column own, bool liquid, int dx, int dz, in Node a, in Node m, in Node b)
     {
         int nx = p.X + dx, nz = p.Z + dz;
         var other = At(nx, nz);
@@ -229,9 +258,12 @@ internal sealed class FillMesher
 
         // Over the rounded edge of a block the face hangs down a little, so no gap shows under it.
         float hang = 0f;
-        if (IsFullSolid(new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z)) && own.Base == MathF.Round(own.Base)) hang = ChunkMesher.Bevel;
+        var ground = new Int3(p.X, (int)MathF.Round(own.Base) - 1, p.Z);
+        if (IsFullSolid(ground) && own.Base == MathF.Round(own.Base) && !ChunkMesher.SlicedBeside(world, cut, ground)) hang = ChunkMesher.Bevel;
 
-        var deep = CutColour(mat);
+        // Above a sliced block there is no surface to meet: the face goes down as far as the layer.
+        bool openSlice = LeansOnSlice(other, own);
+
         int previous = -1;
         for (int i = 0; i <= Steps; i++)
         {
@@ -239,7 +271,7 @@ internal sealed class FillMesher
             float wa = s * s, wm = 2 * s * t, wb = t * t;
             float x = wa * a.X + wm * m.X + wb * b.X, z = wa * a.Z + wm * m.Z + wb * b.Z;
             float top = wa * a.Y + wm * m.Y + wb * b.Y;
-            float low = other.Valid ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
+            float low = other.Valid && !openSlice ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
             // Not where the layer has thinned out to nothing: there the ground itself is in view.
             float bottom = own.Base - hang * Math.Clamp((top - own.Base) / 0.05f, 0f, 1f);
             low = Math.Min(top, Math.Max(low, bottom));
@@ -255,10 +287,14 @@ internal sealed class FillMesher
             float lift = 0.8f + (1f - open) * 4f, scale = 1f / MathF.Sqrt(1f + lift * lift);
             float footLift = (1f - open) * 4f, footScale = 1f / MathF.Sqrt(1f + footLift * footLift);
             float depth = wa * a.Depth + wm * m.Depth + wb * b.Depth, cavity = wa * a.Cavity + wm * m.Cavity + wb * b.Cavity;
-            var rim = Mix(SurfaceColour(mat, depth, cavity, 1f), deep, 0.35f * open);
-            var foot = Mix(rim, deep, open);
-            int v = Vertex(x, top, z, ox * scale, lift * scale, oz * scale, rim.R, rim.G, rim.B);
-            Vertex(x, low, z, ox * footScale, footLift * footScale, oz * footScale, foot.R, foot.G, foot.B);
+            var tint = a.Tint == m.Tint && m.Tint == b.Tint ? m.Tint : new Tint(
+                wa * a.Tint.Full + wm * m.Tint.Full + wb * b.Tint.Full,
+                wa * a.Tint.Shallow + wm * m.Tint.Shallow + wb * b.Tint.Shallow);
+            var deep = CutColour(tint);
+            var rim = Vector3.Lerp(SurfaceColour(tint, liquid, depth, cavity, 1f), deep, 0.35f * open);
+            var foot = Vector3.Lerp(rim, deep, open);
+            int v = Vertex(x, top, z, ox * scale, lift * scale, oz * scale, rim);
+            Vertex(x, low, z, ox * footScale, footLift * footScale, oz * footScale, foot);
             if (previous >= 0)
             {
                 mesh.Indices.Add(previous); mesh.Indices.Add(v); mesh.Indices.Add(v + 1);
@@ -292,6 +328,7 @@ internal sealed class FillMesher
     private static float Blend(in Column a, in Column b)
     {
         if (!a.Valid || !b.Valid) return 0f;
+        if (LeansOnSlice(a, b) || LeansOnSlice(b, a)) return 0f;
         float d = MathF.Abs(a.Height - b.Height);
         // Water stays level against snow or sand on its banks.
         if (a.HasFill && b.HasFill && a.Mat != b.Mat && (a.Liquid || b.Liquid)) return 0f;
@@ -302,6 +339,10 @@ internal sealed class FillMesher
         float t = Math.Clamp((d - SlopeLimit) / (CutLimit - SlopeLimit), 0f, 1f);
         return 1f - t * t * (3f - 2f * t);
     }
+
+    /// <summary>Is the first column sliced by the cut, and the other one, outside the cut, not lower?</summary>
+    private static bool LeansOnSlice(in Column a, in Column b) =>
+        a.Sliced && !b.Sliced && (b.HasFill ? b.Height > a.Height + 1e-3f : b.Height >= a.Height);
 
     /// <summary>
     /// Does a thin wall part the surfaces of two adjacent columns? A wall counts if it
@@ -333,6 +374,8 @@ internal sealed class FillMesher
             Cavity = (CavityAt(x, z) + w * (w > 0 ? CavityAt(x + dx, z + dz) : 0f)) / total,
             Fill = (own.HasFill ? 1f : 0f) + (other.HasFill ? w : 0f),
         };
+        if (own.HasFill) node.Tint = other.HasFill && w > 0f && other.Mat != own.Mat ? MixTints(TintOf(own.Mat), TintOf(other.Mat), w / total) : TintOf(own.Mat);
+        else if (node.Fill > 0f) node.Tint = TintOf(other.Mat);
         return Finish(node, own);
     }
 
@@ -388,7 +431,12 @@ internal sealed class FillMesher
                 node.Y += weight * c[k].Height;
                 node.Depth += weight * c[k].Depth;
                 node.Cavity += weight * cavity[k];
-                if (c[k].HasFill) node.Fill += weight;
+                if (!c[k].HasFill) continue;
+                node.Fill += weight;
+                // Each further column takes its share of what is there so far; equal materials stay exactly equal.
+                var tint = TintOf(c[k].Mat);
+                if (node.Fill == weight) node.Tint = tint;
+                else if (node.Tint != tint) node.Tint = MixTints(node.Tint, tint, weight / node.Fill);
             }
             node.Y /= total;
             node.Depth /= total;
@@ -420,10 +468,10 @@ internal sealed class FillMesher
     /// </summary>
     private static (float X, float Z) Rounding(Span<Column> c, Span<float> w)
     {
-        // Not against a bank of bare ground: that has square edges, and a gap would open.
+        // Not against a bank of bare ground or a sliced block: those have square edges, and a gap would open.
         for (int a = 0; a < 4; a++)
         for (int b = 0; b < 4; b++)
-            if (c[a].Valid && !c[a].HasFill && c[b].HasFill && c[a].Height > c[b].Height + 1e-3f) return (0f, 0f);
+            if (c[a].Valid && !c[a].HasFill && c[b].HasFill && (c[a].Height > c[b].Height + 1e-3f || LeansOnSlice(c[a], c[b]))) return (0f, 0f);
 
         float x = 0f, z = 0f;
         for (int q = 0; q < 4; q++)
@@ -442,11 +490,9 @@ internal sealed class FillMesher
 
     // ---- columns ----
 
-    private bool Visible(int y) => y < cutY;
-
     /// <summary>Is there fill in this cell that rests on fill in the cell below, with no floor or slab between them?</summary>
     private bool ContinuesInto(Int3 above) =>
-        Visible(above.Y) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above);
+        !cut.IsHidden(above) && FillOf(above) > 0 && FloorOf(above) == MaterialTable.Air && !IsSlab(above);
 
     private ref Column At(int x, int z)
     {
@@ -461,19 +507,21 @@ internal sealed class FillMesher
     private Column FindColumn(int x, int z)
     {
         var p = new Int3(x, _y, z);
-        if (Visible(p.Y) && IsFullSolid(p))
+        // A hidden cell counts as empty. Every column is cut at one level or not at all.
+        int cutY = cut.LevelAt(x, z);
+        if (p.Y < cutY && IsFullSolid(p))
         {
             // Inside a block: its top, if that is near.
             int limit = p.Y + ReachUp;
-            while (p.Y <= limit && Visible(p.Y) && IsFullSolid(p)) p += Int3.Up;
-            if (!Visible(p.Y) || FillOf(p) == 0)
-                return Column.Bare(p.Y + (Visible(p.Y) && IsSlab(p) ? 0.5f : 0f));
+            while (p.Y <= limit && p.Y < cutY && IsFullSolid(p)) p += Int3.Up;
+            if (p.Y >= cutY) return Column.Bare(p.Y) with { Sliced = true };
+            if (FillOf(p) == 0) return Column.Bare(p.Y + (IsSlab(p) ? 0.5f : 0f));
         }
 
         for (int lowest = _y - ReachDown; p.Y >= lowest; p += Int3.Down)
         {
-            if (!Visible(p.Y)) continue;
-            if (IsFullSolid(p)) return Column.Bare(p.Y + 1);
+            if (p.Y >= cutY) continue;
+            if (IsFullSolid(p)) return Column.Bare(p.Y + 1) with { Sliced = p.Y + 1 == cutY };
             if (FillOf(p) > 0) return FillColumn(p);
             if (IsSlab(p)) return Column.Bare(p.Y + 0.5f);
             if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
@@ -538,26 +586,29 @@ internal sealed class FillMesher
 
     // ---- colour ----
 
-    private static (float R, float G, float B) Mix((float R, float G, float B) a, (float R, float G, float B) b, float t) =>
-        (a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t);
-
-    private static (float R, float G, float B) Shallow(MaterialDef mat) =>
-        mat.Shallow ?? (mat.R * 0.86f, mat.G * 0.86f, mat.B * 0.86f);
-
-    /// <summary>Colour of the foot of a cut: the shade of a thin layer, darker.</summary>
-    private static (float R, float G, float B) CutColour(MaterialDef mat)
+    private Tint TintOf(ushort matId)
     {
-        var s = Shallow(mat);
-        return (s.R * 0.8f, s.G * 0.82f, s.B * 0.88f);
+        if (_tints[matId] is { } known) return known;
+        var mat = world.Materials[matId];
+        var full = new Vector3(mat.R, mat.G, mat.B);
+        var tint = new Tint(full, mat.Shallow is var (r, g, b) ? new Vector3(r, g, b) : full * 0.86f);
+        _tints[matId] = tint;
+        return tint;
     }
 
-    private static (float R, float G, float B) SurfaceColour(MaterialDef mat, float depth, float cavity, float ny)
+    private static Tint MixTints(in Tint a, in Tint b, float t) =>
+        new(Vector3.Lerp(a.Full, b.Full, t), Vector3.Lerp(a.Shallow, b.Shallow, t));
+
+    /// <summary>Colour of the foot of a cut: the shade of a thin layer, darker.</summary>
+    private static Vector3 CutColour(in Tint tint) => tint.Shallow * new Vector3(0.8f, 0.82f, 0.88f);
+
+    private static Vector3 SurfaceColour(in Tint tint, bool liquid, float depth, float cavity, float ny)
     {
-        var colour = Mix(Shallow(mat), (mat.R, mat.G, mat.B), Math.Clamp(depth / 0.6f, 0f, 1f));
-        if (mat.Kind == MaterialKind.Liquid) return colour;
+        var colour = Vector3.Lerp(tint.Shallow, tint.Full, Math.Clamp(depth / 0.6f, 0f, 1f));
+        if (liquid) return colour;
         // Hollows and steep slopes take on the shade colour.
         float shade = Math.Clamp(cavity * 1.3f, 0f, 0.7f) + Math.Clamp((0.9f - ny) * 0.8f, 0f, 0.3f);
-        return Mix(colour, CutColour(mat), Math.Min(shade, 0.85f));
+        return Vector3.Lerp(colour, CutColour(tint), Math.Min(shade, 0.85f));
     }
 
     // ---- geometry ----
@@ -590,12 +641,29 @@ internal sealed class FillMesher
         nx /= len; ny /= len; nz /= len;
     }
 
-    private int Vertex(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b)
+    /// <summary>The mixture of materials at a point of the patch.</summary>
+    private Tint TintAt(float u, float v)
+    {
+        Vector3 full = default, shallow = default;
+        float total = 1e-6f;
+        for (int k = 0; k < 9; k++)
+        {
+            float w = Weight(u, k % 3) * Weight(v, k / 3) * Math.Min(1f, _net[k].Fill);
+            total += w;
+            full += w * _net[k].Tint.Full;
+            shallow += w * _net[k].Tint.Shallow;
+        }
+        return new Tint(full / total, shallow / total);
+
+        static float Weight(float t, int i) => i switch { 0 => (1 - t) * (1 - t), 1 => 2 * t * (1 - t), _ => t * t };
+    }
+
+    private int Vertex(float x, float y, float z, float nx, float ny, float nz, Vector3 colour)
     {
         int index = mesh.VertexCount;
         mesh.Positions.Add(x); mesh.Positions.Add(y); mesh.Positions.Add(z);
         mesh.Normals.Add(nx); mesh.Normals.Add(ny); mesh.Normals.Add(nz);
-        mesh.Colors.Add(r); mesh.Colors.Add(g); mesh.Colors.Add(b);
+        mesh.Colors.Add(colour.X); mesh.Colors.Add(colour.Y); mesh.Colors.Add(colour.Z);
         return index;
     }
 }

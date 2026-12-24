@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Ai;
 
 namespace SnowDay;
 
@@ -131,6 +132,7 @@ public sealed class SnowDayGame
         Salt = before?.Salt ?? 0;
         HasBlower = before?.HasBlower ?? false;
         Fuel = before?.Fuel ?? 0;
+        Board = new JobBoard(before?.Board);
         World = Level.Create();
         _snow = World.Materials.Id("snow");
         Sim = new Simulation(World)
@@ -141,10 +143,12 @@ public sealed class SnowDayGame
         Dad = Sim.Spawn("Dad", Level.Bed);
         Board.Completed += job =>
         {
+            Speak(job.Client, "Thank you! Have some cocoa.");
             Money += job.Pay;
             Energy = Math.Min(MaxEnergy, Energy + CocoaEnergy);
         };
-        Sim.Scooped += (_, _) => OnScoop();
+        Sim.Scooped += (agent, _) => { if (agent == Dad) OnScoop(); };
+        MoveIn();
         Day = day;
         BeginMorning();
     }
@@ -153,7 +157,7 @@ public sealed class SnowDayGame
     public World World { get; }
     public Simulation Sim { get; }
     public Agent Dad { get; }
-    public JobBoard Board { get; } = new();
+    public JobBoard Board { get; }
 
     public Phase Phase { get; private set; }
     public int Day { get; private set; }
@@ -230,6 +234,7 @@ public sealed class SnowDayGame
             Energy = Math.Max(0, Energy - WadeEnergy);
 
         if (Sim.Tick % 15 == 0) Board.Update();
+        if (!Weekend && Clock >= GiveUpWaitingAt) StopWaiting();
 
         if (!Weekend && Level.IsBusStop(Dad.Cell) && !Dad.Moving && Dad.ShovelTarget == null)
         {
@@ -247,6 +252,79 @@ public sealed class SnowDayGame
         Board.Update();
         EndDay();
         return true;
+    }
+
+    // ---- the neighbours ----
+
+    /// <summary>On working days, neighbours who got no promise by then dig themselves out.</summary>
+    public const int GiveUpWaitingAt = 7 * 60 + 20;
+    /// <summary>Neighbours take their time: a small shovel, and a long breath between scoops.</summary>
+    private const int NeighbourShovel = 45;
+    private const double NeighbourScoopSeconds = 3, SpeechSeconds = 5;
+
+    private readonly List<Agent> _neighbours = new();
+    private readonly Dictionary<string, (string Text, long Until)> _speech = new();
+
+    /// <summary>In the order of the level's <see cref="SnowLevel.Neighbours"/>.</summary>
+    public IReadOnlyList<Agent> Neighbours => _neighbours;
+
+    /// <summary>What a neighbour is saying at the moment, if anything.</summary>
+    public string? SaidBy(Agent neighbour) =>
+        _speech.TryGetValue(neighbour.Name, out var s) && Sim.Tick < s.Until ? s.Text : null;
+
+    private void Speak(string who, string text) =>
+        _speech[who] = (text, Sim.Tick + (long)(SpeechSeconds / Simulation.TickSeconds));
+
+    private Job? JobOf(string client) => Board.Jobs.FirstOrDefault(j => j.Client == client);
+
+    private void MoveIn()
+    {
+        if (Level.Neighbours.Count == 0) return;
+        var npcs = Sim.EnableNpcs(seed: 1);
+        int team = Sim.Factions.Define("neighbours");
+        foreach (var n in Level.Neighbours)
+        {
+            var agent = Sim.Spawn(n.Name, n.Home);
+            agent.Team = team;
+            agent.ShovelSize = NeighbourShovel;
+            agent.ShovelSeconds = NeighbourScoopSeconds;
+            _neighbours.Add(agent);
+            npcs.Add(agent, new NpcArchetype
+            {
+                Name = n.Name,
+                Behaviours =
+                [
+                    new Greet { Who = Dad, Today = () => Day, Say = () => Speak(n.Name, Greeting(n.Name)) },
+                    // Nobody digs where Dad has been asked to, or has promised to.
+                    new ClearCells
+                    {
+                        Cells = Level.Jobs.Where(j => j.Client == n.Name).SelectMany(j => j.Place).ToArray(),
+                        Allowed = () => JobOf(n.Name) is not { State: JobState.Offered or JobState.Accepted },
+                    },
+                    new Patrol { Waypoints = n.Stroll },
+                    new Idle { Post = n.Home, Facing = Math.PI },
+                ],
+            });
+        }
+    }
+
+    private string Greeting(string name) => JobOf(name) switch
+    {
+        { State: JobState.Offered } => "Good morning! Could you dig me out?",
+        { State: JobState.Accepted } => "How kind of you to help!",
+        _ => Board.BearsGrudge(name, Day) ? "Hmph. You promised." : "Good morning!",
+    };
+
+    private void StopWaiting()
+    {
+        foreach (var n in _neighbours)
+            if (JobOf(n.Name) is { } job && Board.Withdraw(job)) Speak(n.Name, "Never mind, I will do it myself.");
+    }
+
+    private void WakeNeighbours()
+    {
+        for (int i = 0; i < _neighbours.Count; i++) Sim.Teleport(_neighbours[i], Level.Neighbours[i].Home);
+        _speech.Clear();
     }
 
     private void OnScoop()
@@ -391,7 +469,7 @@ public sealed class SnowDayGame
 
     /// <summary>
     /// Ends the day screen and returns the game to go on with: this one, or a new one in the
-    /// next level if the family moves tonight. Money and tools come along.
+    /// next level if the family moves tonight. Money, tools and broken promises come along.
     /// </summary>
     public SnowDayGame GoOn()
     {
@@ -425,6 +503,7 @@ public sealed class SnowDayGame
         Summary = null;
         Sim.Snowfall = Weather == Weather.Blizzard ? BlizzardSnowfall : 0;
 
+        WakeNeighbours();
         Overnight();
         OfferJobs();
         Phase = Phase.Morning;

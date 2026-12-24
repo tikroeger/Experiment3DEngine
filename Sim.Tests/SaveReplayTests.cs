@@ -107,24 +107,13 @@ public class SaveReplayTests
     [Fact]
     public void AVersion3FileWithoutStateBlocksStillLoads()
     {
-        // A world with nothing attached saves an empty list of state blocks: the last four
-        // bytes. Cutting them off and putting 3 in the header gives exactly the version 3 layout.
         var source = new World(MaterialTable.CreateDefault()) { AmbientTemperature = 7 };
         source.SetSolidBox(new(0, 0, 0), new(7, 0, 7), source.Materials.Id("stone"));
         source.SetFill(new(2, 1, 2), source.Materials.Id("snow"), 90);
         source.SetTemperature(new(3, 1, 3), 40);
         source.SetGas(new(4, 1, 4), source.Materials.Id("smoke"), 200);
 
-        using var raw = new MemoryStream();
-        using (var gz = new System.IO.Compression.GZipStream(new MemoryStream(Saved(source)), System.IO.Compression.CompressionMode.Decompress))
-            gz.CopyTo(raw);
-        byte[] bytes = raw.ToArray()[..^4];
-        Assert.Equal(4, BitConverter.ToInt32(bytes, 4));
-        BitConverter.GetBytes(3).CopyTo(bytes, 4);
-        using var packed = new MemoryStream();
-        using (var gz = new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
-            gz.Write(bytes);
-        packed.Position = 0;
+        var packed = new MemoryStream(OldFormats.Write(source, 3));
 
         var sim = new Simulation(new World(MaterialTable.CreateDefault()));
         var w = sim.World;

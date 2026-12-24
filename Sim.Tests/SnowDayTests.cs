@@ -247,7 +247,7 @@ public abstract class SnowBalance(ITestOutputHelper output)
     {
         var game = new SnowDayGame();
         int scoops = 0;
-        game.Sim.Scooped += (_, _) => scoops++;
+        game.Sim.Scooped += (agent, _) => { if (agent == game.Dad) scoops++; };
         var result = new DaySummary[days];
         for (int day = 0; day < days; day++)
         {
@@ -375,7 +375,7 @@ public class SnowGadgetAndJobTests
 
         // They save digging, but the way to the bus is never free.
         int scoops = 0;
-        booted.Sim.Scooped += (_, _) => scoops++;
+        booted.Sim.Scooped += (agent, _) => { if (agent == booted.Dad) scoops++; };
         PlayWithBot(booted);
         Assert.True(booted.Summary!.Value.Arrived);
         Assert.InRange(scoops, 5, 40);
@@ -392,7 +392,7 @@ public class SnowGadgetAndJobTests
         Assert.Equal(SnowDayGame.BlowerReach, game.Dad.ThrowReach);
 
         int scoops = 0;
-        game.Sim.Scooped += (_, _) => scoops++;
+        game.Sim.Scooped += (agent, _) => { if (agent == game.Dad) scoops++; };
         PlayWithBot(game);
         Assert.InRange(scoops, 1, 20);
         Assert.Equal(SnowDayGame.FuelTank - scoops, game.Fuel);
@@ -646,6 +646,37 @@ public class MovingHouseTests
         Assert.Equal(next.Level.Bed, next.Dad.Cell);
         Assert.False(next.MovesTonight);
     }
+
+}
+
+public class MovingHouseWithGadgetsTests
+{
+    [Fact]
+    public void GadgetsAndBrokenPromisesComeAlongToo()
+    {
+        var game = new SnowDayGame();
+        while (!game.MovesTonight || game.Phase != Phase.DayEnd)
+        {
+            if (game.Day == 14) // a promise on the last Sunday, not kept
+            {
+                Assert.True(game.Board.Accept(game.Board.Jobs.Single(j => j.Client == "Post office")));
+                Assert.True(game.CallItADay());
+                break;
+            }
+            Home.PlayMorning(game, jobs: true);
+            while (game.Buy(Upgrade.Blower) || game.HasBlower && (game.Buy(Upgrade.Fuel) || game.Buy(Upgrade.Boots))) { }
+            game.GoOn();
+        }
+        var next = game.GoOn();
+        Assert.IsType<CornerHouse>(next.Level);
+        Assert.True(next.HasBlower && next.Fuel > 0 && next.BootsLevel > 0, "the test should have bought these");
+        Assert.Equal((game.HasBlower, game.Fuel, game.BootsLevel), (next.HasBlower, next.Fuel, next.BootsLevel));
+
+        // The post office is let down on day 14 and asks nothing for three days, here too.
+        Job Ask() => new() { Client = "Post office", Task = "", Pay = 1, Place = [next.Level.BusStop], IsCellDone = _ => false };
+        Assert.False(next.Board.Offer(Ask(), 16));
+        Assert.True(next.Board.Offer(Ask(), 18));
+    }
 }
 
 public abstract class CornerHousePlaythrough
@@ -659,7 +690,7 @@ public abstract class CornerHousePlaythrough
         for (int i = 0; i < 14; i++)
         {
             int scoops = 0;
-            void Count(Agent a, int units) => scoops++;
+            void Count(Agent agent, int units) { if (agent == game.Dad) scoops++; }
             game.Sim.Scooped += Count;
             Home.PlayMorning(game, jobs);
             game.Sim.Scooped -= Count;
@@ -686,6 +717,92 @@ public class CornerHouseWithJobs : CornerHousePlaythrough
 
     [Fact]
     public void EveryWorkingDayCanBeReached() => PlayTwoWeeks(jobs: true);
+}
+
+/// <summary>The neighbours have a life of their own.</summary>
+public class NeighbourTests
+{
+    /// <summary>Waits indoors until a day begins, buying nothing.</summary>
+    private static SnowDayGame OnDay(int day)
+    {
+        var game = new SnowDayGame();
+        while (game.Day < day)
+        {
+            Home.PlayMorning(game);
+            game.GoOn();
+        }
+        return game;
+    }
+
+    private static void WaitUntil(SnowDayGame game, double clock)
+    {
+        while (game.Clock < clock && game.Phase == Phase.Morning) game.Step();
+    }
+
+    private static int Cleared(SnowDayGame game) => game.Level.Jobs[1].Place.Count(game.IsClear);
+
+    [Fact]
+    public void ANeighbourWithoutAnOfferDigsAndThenGoesForAStroll()
+    {
+        var game = OnDay(2); // the post office's turn to ask
+        var lady = game.Neighbours[0];
+        double energy = game.Energy;
+        bool strolled = false;
+        while (game.Clock < 9 * 60)
+        {
+            game.Step();
+            strolled |= lady.Cell.X < 38;
+        }
+        Assert.Equal(game.Level.Jobs[1].Place.Length, Cleared(game));
+        Assert.True(strolled);
+        Assert.Equal(energy, game.Energy, 3); // it is not Dad who gets tired
+    }
+
+    [Fact]
+    public void WithAnOfferSheWaitsButNotForever()
+    {
+        var game = OnDay(3);
+        var offer = Assert.Single(game.Board.Jobs);
+        WaitUntil(game, SnowDayGame.GiveUpWaitingAt - 1);
+        Assert.Equal(0, Cleared(game));
+        WaitUntil(game, SnowDayGame.GiveUpWaitingAt + 1);
+        Assert.Empty(game.Board.Jobs);
+        Assert.False(game.Board.Accept(offer));
+        Assert.NotNull(game.SaidBy(game.Neighbours[0]));
+        WaitUntil(game, 9 * 60);
+        Assert.True(Cleared(game) > 0);
+    }
+
+    [Fact]
+    public void APromiseIsLeftToDad()
+    {
+        var game = OnDay(3);
+        Assert.True(game.Board.Accept(game.Board.Jobs[0]));
+        WaitUntil(game, 9 * 60);
+        Assert.Equal(0, Cleared(game));
+        Assert.Equal(game.Level.Neighbours[0].Home, game.Neighbours[0].Cell);
+    }
+
+    [Fact]
+    public void SheGreetsDadOnceADay()
+    {
+        var game = OnDay(2);
+        var lady = game.Neighbours[0];
+        Assert.Null(game.SaidBy(lady));
+        game.Sim.Teleport(game.Dad, lady.Cell + new Int3(1, 0, 2));
+        for (int i = 0; i < 30; i++) game.Step();
+        Assert.Equal("Good morning!", game.SaidBy(lady));
+        for (int i = 0; i < 600; i++) game.Step();
+        Assert.Null(game.SaidBy(lady));
+    }
+
+    [Fact]
+    public void TheKioskOwnerDigsHisFrontToo()
+    {
+        var game = SnowDayGame.StartAtCornerHouse(); // day 15: he asks, and gives up at 07:20
+        while (game.Clock < 10 * 60) game.Step();
+        Assert.Equal(game.Level.Jobs[1].Place.Length, Cleared(game));
+    }
 }
 
 internal static class Home

@@ -76,6 +76,7 @@ public partial class WeatherView : MultiMeshInstance3D
     public WeatherView(WeatherLook look)
     {
         Name = "WeatherView";
+        IsoCamera.IgnoreHeight(this);
         _look = look;
         _material.Shader = new Shader { Code = SpeckShader };
         _material.SetShaderParameter("colour", look.Color);
