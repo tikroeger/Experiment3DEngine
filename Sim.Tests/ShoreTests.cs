@@ -133,4 +133,84 @@ public class ShoreTests
             }
         }
     }
+
+    /// <summary>Is the grain surface below the water, or not there, over a point of the ground? Points are a quarter of a cell apart.</summary>
+    private static bool IsOpen(World w, float x, float z, float level) =>
+        !Points(w, water: false).Any(p => MathF.Abs(p.X - x) < 0.01f && MathF.Abs(p.Z - z) < 0.01f && p.Y > level);
+
+    [Theory]
+    [InlineData(60)] // hardly higher than the water
+    [InlineData(130)]
+    [InlineData(255)]
+    public void ADitchBetweenBanksStaysOpen(int bank)
+    {
+        // Straight, with a bend, a branch and a dead end; and one that runs diagonally.
+        var ditch = new HashSet<(int X, int Z)>();
+        for (int x = 2; x <= 12; x++) ditch.Add((x, 3));
+        for (int z = 3; z <= 8; z++) ditch.Add((12, z));
+        for (int z = 3; z <= 6; z++) ditch.Add((6, z));
+        for (int i = 0; i < 5; i++) { ditch.Add((2 + i, 9 + i)); ditch.Add((3 + i, 9 + i)); }
+        var w = Ground();
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 32; x++)
+            w.SetFill(new(x, 1, z), w.Materials.Id(ditch.Contains((x, z)) ? "water" : "snow"), (byte)(ditch.Contains((x, z)) ? 40 : bank));
+        float level = 1 + 40 / 255f;
+        Assert.All(ditch, c => Assert.True(IsOpen(w, c.X + 0.5f, c.Z + 0.5f, level), $"snow over the middle of the ditch at {c}"));
+        // Nor does any lie across it between two cells.
+        Assert.All(ditch.Where(c => ditch.Contains((c.X + 1, c.Z))), c => Assert.True(IsOpen(w, c.X + 1, c.Z + 0.5f, level), $"snow across the ditch at {c}"));
+    }
+
+    [Fact]
+    public void ASingleHoleAndADitchOfTwoCellsStayOpen()
+    {
+        var w = Ground();
+        Fill(w, "snow", 0, 31, (_, _) => 230);
+        Fill(w, "water", 8, 9, (_, _) => 40);
+        w.SetFill(new(4, 1, 7), w.Materials.Id("water"), 40);
+        float level = 1 + 40 / 255f;
+        Assert.True(IsOpen(w, 4.5f, 7.5f, level));
+        foreach (float x in new[] { 8.5f, 8.75f, 9f, 9.25f, 9.5f }) Assert.True(IsOpen(w, x, 7.5f, level), $"at {x}");
+    }
+
+    [Fact]
+    public void AWideShoreReachesOverTheWaterAlsoInTheCornersOfAPond()
+    {
+        var w = Ground();
+        Fill(w, "snow", 0, 31, (x, z) => x is >= 5 and <= 10 && z is >= 5 and <= 10 ? 0 : 255);
+        for (int z = 5; z <= 10; z++) for (int x = 5; x <= 10; x++) w.SetFill(new(x, 1, z), w.Materials.Id("water"), 40);
+        float level = 1 + 40 / 255f;
+        foreach (var (x, z) in new[] { (5.5f, 7.5f), (5.5f, 5.5f), (10.5f, 5.5f), (5.5f, 10.5f), (10.5f, 10.5f) }) Assert.False(IsOpen(w, x, z, level), $"at {x}, {z}");
+        for (int z = 6; z <= 9; z++) for (int x = 6; x <= 9; x++) Assert.True(IsOpen(w, x + 0.5f, z + 0.5f, level));
+    }
+
+    [Theory]
+    [InlineData(1), InlineData(2), InlineData(3)]
+    public void EveryChunkThatAChangeBesideWaterReachesIsReported(int seed)
+    {
+        var random = new Random(seed);
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(6, 0, 6), new(25, 0, 25), w.Materials.Id("stone"));
+        for (int z = 6; z <= 25; z++) for (int x = 6; x <= 25; x++) Change(new(x, 1, z));
+        using var tracker = new MeshTracker(w);
+        tracker.Take();
+        var known = w.Chunks.Keys.ToDictionary(c => c, c => ChunkMesher.BuildFill(w, c));
+        int changes = 0;
+        for (int i = 0; i < 250; i++)
+        {
+            var p = new Int3(random.Next(10, 22), 1, random.Next(10, 22));
+            Change(p);
+            var reported = tracker.Take().Where(r => (r.Kind & DirtyKind.Fill) != 0).Select(r => r.Chunk).ToHashSet();
+            foreach (var cc in known.Keys.ToList())
+            {
+                var now = ChunkMesher.BuildFill(w, cc);
+                if (now.Positions.SequenceEqual(known[cc].Positions) && now.Colors.SequenceEqual(known[cc].Colors) && now.Indices.SequenceEqual(known[cc].Indices)) continue;
+                Assert.True(reported.Contains(cc), $"change {i} at {p}: chunk {cc} looks different but was not reported");
+                known[cc] = now;
+                changes++;
+            }
+        }
+        Assert.True(changes > 250);
+
+        void Change(Int3 p) => w.SetFill(p, w.Materials.Id(random.Next(5) < 2 ? "water" : "snow"), (byte)random.Next(20, 255));
+    }
 }
