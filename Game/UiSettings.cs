@@ -7,14 +7,15 @@ public static class UiSettings
     private static bool _read, _windowSet, _asked;
     private static Window? _window;
 
-    public static readonly float[] TextSizes = { 0.85f, 1f, 1.2f, 1.4f };
-    public static readonly string[] TextSizeNames = { "Small", "Normal", "Large", "Very large" };
+    /// <summary>Every screen has to fit at the largest of these: 1391 by 870 to lay it out in, instead of 1600 by 1000.</summary>
+    public static readonly float[] TextSizes = { 0.85f, 1f, 1.15f };
+    public static readonly string[] TextSizeNames = { "Small", "Normal", "Large" };
     public static int TextSize { get; private set; } = 1;
     public static bool FullScreen { get; private set; }
     /// <summary>Every pixel of a fine display worked out, instead of the world a little coarser and the words sharp.</summary>
     public static bool FullSharpness { get; private set; }
 
-    /// <summary>`--words=0..3` tries a size of words out, also in a scripted run; nothing is kept.</summary>
+    /// <summary>`--words=0..2` tries a size of words out, also in a scripted run; nothing is kept.</summary>
     private static void Read()
     {
         if (!_asked && System.Array.Find(OS.GetCmdlineUserArgs(), a => a.StartsWith("--words=")) is { } words)

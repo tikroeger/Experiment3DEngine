@@ -340,6 +340,13 @@ public partial class HeistMain
         await Press(Key.B);
         await Shot("tour-walls");
 
+        // Leaving asks first, and one can stay.
+        await Press(Key.Escape);
+        await ClickButton("Quit");
+        await ClickButton("Stay");
+        await ClickButton("Go on");
+        if (Covered) throw new InvalidOperationException("staying did not lead back to the game");
+
         // Starting again keeps what the player wants to see of the guards' view.
         while (_coneMode != 1) await Press(Key.V);
         await Press(Key.F8);
