@@ -118,6 +118,34 @@ public static class SteamIron
         return b.Build("Post");
     }
 
+    /// <summary>A connecting rod of the large engine, ready to be put in, on two wooden trestles. Along X, 2.9 m long.</summary>
+    public static Node3D SpareRod()
+    {
+        var b = new ModelBuilder();
+        var wood = Stuff.Of(Laid.Boards, new(0.36f, 0.22f, 0.12f), new(0.16f, 0.09f, 0.05f), 0.8f);
+        foreach (int s in new[] { -1, 1 })
+        {
+            b.Add(ModelKit.Box(wood, new(0.12f, 0.10f, 0.80f), 0.01f), new(s * 0.85f, 0.66f, 0));
+            foreach (int z in new[] { -1, 1 }) foreach (int x in new[] { -1, 1 }) b.Rod(wood, new(s * 0.85f + x * 0.17f, 0, z * 0.32f), new(s * 0.85f, 0.64f, z * 0.28f), 0.032f, 6);
+        }
+        b.Rod(Steel, new(-1.2f, 0.79f, 0), new(1.2f, 0.79f, 0), 0.075f, 18);
+        foreach (int s in new[] { -1, 1 }) b.Add(ModelKit.Ring(Brass, s < 0 ? 0.21f : 0.15f, 0.12f), new(s * 1.33f, 0.79f, 0));
+        return b.Build("SpareRod");
+    }
+
+    /// <summary>A small drum of oil with a brass tap, 0.8 m high.</summary>
+    public static Node3D OilDrum()
+    {
+        var b = new ModelBuilder();
+        var paint = Stuff.Enamel(SteamProps.Oxblood, 0.45f, 0.6f);
+        b.Add(ModelKit.Disc(paint, 0.27f, 0.78f, 0.02f, 28), new(0, 0.40f, 0));
+        foreach (float y in new[] { 0.05f, 0.28f, 0.53f, 0.76f }) b.Add(ModelKit.Disc(Iron, 0.285f, 0.035f, 0.01f, 28), new(0, y, 0));
+        b.Rod(Brass, new(0, 0.14f, 0.26f), new(0, 0.14f, 0.37f), 0.025f, 10);
+        b.Rod(Brass, new(0, 0.14f, 0.34f), new(0, 0.21f, 0.34f), 0.012f, 8);
+        b.Add(ModelKit.Disc(Brass, 0.05f, 0.03f, 0.008f, 14), new(0.12f, 0.80f, 0.08f));
+        return b.Build("OilDrum");
+    }
+
     /// <summary>A crane that runs under the roof: two girders along Z on a bridge, a crab with its drum, and the hook <paramref name="drop"/> metres below.</summary>
     public static Node3D Crane(float span, float drop)
     {

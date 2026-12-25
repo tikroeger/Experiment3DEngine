@@ -270,8 +270,10 @@ public sealed partial class PipeView : Node3D
         if (!nets.TryGetNetwork(net, out var stats) || !nets.TryGetState(net, out var state)) return new(0, 0, 0, 0);
         var kind = nets.Catalog.Kinds[stats.Kind];
         static float Step(float v) => Mathf.Round(Mathf.Clamp(v, 0, 1) * 24) / 24; // so that nothing is sent for a change nobody sees
+        // What holds a vacuum is at work when there is next to nothing in it, and only then: it is not to look like an empty pipe.
+        bool sucks = kind.HoldsVacuum && state.Pressure < -20;
         if (kind.Substance != null)
-            return new(Step((state.Celsius - 85) / 110), Step(state.Ice / 700f), Step(state.Liquid + state.Gas == 0 ? 0 : 0.35f + Math.Max(state.Level / 400f, state.Pressure / 200f)), state.Creaking ? 1 : 0);
+            return new(Step((state.Celsius - 85) / 110), Step(state.Ice / 700f), Step(sucks ? 1 : state.Liquid + state.Gas == 0 ? 0 : 0.35f + Math.Max(state.Level / 400f, state.Pressure / 200f)), state.Creaking ? 1 : 0);
         if (kind.RatedSpeed > 0) return new(0, 0, 1, state.Creaking ? 1 : 0);
         bool live = stats.Delivered > 0 || stats.Offered > 0;
         return new(live ? 1 : 0, 0, live ? 1 : 0.45f, 0);

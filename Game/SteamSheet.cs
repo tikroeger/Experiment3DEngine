@@ -248,8 +248,13 @@ public sealed partial class SteamSheet : Node3D
         foreach (var model in _models) model.Show(_signs, dt, _puffs);
         if (_game != null) ShowLevel(delta);
         if (_measures) Measure();
-        if (_shot == null || ++_frames != _shotAt) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shot);
+        if (_shot == null || ++_frames < _shotAt) return;
+        var picture = GetViewport().GetTexture().GetImage();
+        // On a busy machine the graphics card is not ready for a second or so after the start, and all is black until then.
+        var small = (Image)picture.Duplicate();
+        small.Resize(16, 9, Image.Interpolation.Nearest);
+        if (_frames < _shotAt + 600 && small.GetData().Max() < 12) return;
+        picture.SavePng(_shot);
         GetTree().Quit();
     }
 

@@ -107,6 +107,18 @@ public static partial class SteamProps
             }
             if (wheel > 0) Flywheel(b, GreatWheelX, wheel, 0.62f, 8);
         }, new(0, shaft, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        // The governor on a stand of its own over the free end of the shaft: that is where one sees from afar that such an engine races.
+        float stand = right + 0.12f;
+        model.With(Part("Stand", b =>
+        {
+            b.Add(ModelKit.Box(Green, new(0.26f * scale, shaft + 0.30f * scale - bed, 0.30f * scale), 0.03f, taper: 0.7f), new(stand, (bed + shaft + 0.30f * scale) / 2, 0.42f * scale));
+            Turned(b, Brass, new(stand, shaft + 0.28f * scale, 0.42f * scale), default, 20, (0.13f * scale, 0), (0.13f * scale, 0.04f), (0.05f, 0.08f));
+            b.Rod(Steel, new(stand, shaft, 0), new(stand, shaft, 0.42f * scale), 0.035f * scale, 12);
+        }));
+        var balls = Governor();
+        balls.Scale = Vector3.One * 1.5f * scale;
+        balls.Position = new(stand, shaft + 0.32f * scale, 0.42f * scale);
+        model.With(balls, (n, s, _) => { Swing(n, s); n.Scale = Vector3.One * 1.5f * scale; });
         return model.Bearing(new(stands[0].X - 0.42f * scale, shaft, 0), 0.20f * scale, 0.22f * scale);
     }
 
