@@ -143,12 +143,14 @@ public sealed partial class SteamSheet
         b.Rod(Stuff.Metal(new(0.66f, 0.66f, 0.68f), 0.26f), new(6.4f, 1.85f, 2.6f), new(length, 1.85f, 2.6f), 0.10f, 24);
         b.Add(ModelKit.Box(drum, new(0.62f, 0.95f, 0.50f), 0.04f, taper: 0.85f), new(8.5f, 1.45f, 2.6f));
         for (int i = 0; i < 4; i++) b.Rod(brass, new(8.27f + i * 0.15f, 1.85f, 2.6f), new(8.33f + i * 0.15f, 1.85f, 2.6f), 0.21f, 24);
-        // The deck lies on beams right overhead, and the walk on brackets from the ribs.
+        // The deck lies on beams right overhead, which end at the edge of the opening above the engine, and the walk on brackets from the ribs.
         foreach (float x in new[] { 0.9f, 3.7f, 6.6f, 8.9f })
         {
-            b.Add(ModelKit.Box(wall, new(0.07f, 0.26f, 4.6f), 0.01f), new(x, 5.47f, 2.2f));
-            foreach (float y in new[] { 5.33f, 5.61f }) b.Add(ModelKit.Box(wall, new(0.20f, 0.03f, 4.6f), 0.005f), new(x, y, 2.2f));
+            b.Add(ModelKit.Box(wall, new(0.07f, 0.26f, 1.65f), 0.01f), new(x, 5.47f, 0.725f));
+            foreach (float y in new[] { 5.33f, 5.61f }) b.Add(ModelKit.Box(wall, new(0.20f, 0.03f, 1.65f), 0.005f), new(x, y, 0.725f));
         }
+        b.Add(ModelKit.Box(wall, new(length, 0.32f, 0.07f), 0.01f), new(length / 2f, 5.47f, 1.58f));
+        foreach (float y in new[] { 5.31f, 5.63f }) b.Add(ModelKit.Box(wall, new(length, 0.03f, 0.18f), 0.005f), new(length / 2f, y, 1.58f));
         for (int x = 1; x < length; x += 2) b.Rod(drum, new(x, 2.84f, 1.42f), new(x, 2.24f, 0.36f), 0.035f, 8);
         _stage!.AddChild(b.Build("Ship"));
         Put(SteamIron.Hull(length, 4.6f), length / 2f, 1, 1.1f);
@@ -171,7 +173,7 @@ public sealed partial class SteamSheet
         Put(SteamProps.SteamPump(), 7.5f, 1, 3.45f);
         // The front one draws from the bilge and gives to the deck; both pipes go on beyond the cut or the floor, so that none ends in the air.
         Put(SteamProps.SteamPipe(0.06f, V(7.0f, 1.5f, 3.45f), V(6.75f, 1.5f, 3.45f), V(6.75f, 0.95f, 3.45f)), 0, 0, 0);
-        Put(SteamProps.SteamPipe(0.06f, V(8.0f, 1.5f, 3.45f), V(9.0f, 1.5f, 3.45f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.06f, V(8.0f, 1.5f, 3.45f), V(8.3f, 1.5f, 3.45f), V(8.3f, 0.95f, 3.45f)), 0, 0, 0);
         // On the left what is left of the floor: the heater for the feed water, and a small boiler for the harbour.
         Put(SteamProps.UprightBoiler(), 1.95f, 1, 3.55f);
         Put(SteamProps.ExhaustHeater(), 1.75f, 1, 1.1f);
@@ -179,7 +181,7 @@ public sealed partial class SteamSheet
         Put(SteamProps.SteamPipe(0.06f, V(2.25f, 1.5f, 1.1f), V(2.45f, 1.5f, 1.1f)), 0, 0, 0);
         Put(SteamProps.StopValve(), 1.6f, 3.6f, 0.9f);
         foreach (float x in new[] { 2.2f, 5.2f, 8.0f }) Put(SteamHall.Sconce(1.0f), x, 4.15f, 0.42f);
-        Put(SteamHall.Pendant(0.5f, 2.0f, shadows: true), 8.9f, 5.3f, 3.4f);
+        Put(SteamHall.Pendant(0.35f, 2.4f, shadows: true), 4.0f, 5.3f, 1.62f);
         Put(CharacterModel.Create(Worker(new(0.10f, 0.14f, 0.20f))), 5.2f, 1, 3.95f, 200);
         Put(CharacterModel.Create(Worker(new(0.30f, 0.20f, 0.13f))), 7.6f, up, 1.12f, 20);
     }
