@@ -419,7 +419,7 @@ public partial class EntityView : Node3D
                     seen++;
                 }
                 bool lowered = thin && e.Cell.Y < _cut.Y && _cut.IsWallOpen(e.Cell, e.Axis);
-                if (!lowered || e.Def.Verbs.Count == 0) return lowered && e.Side != FaceSide.Both ? 0 : seen;
+                if (!lowered || e.Def.Verbs.Count == 0 || !Models.For(e.Def).KeepsWall) return lowered && e.Side != FaceSide.Both ? 0 : seen;
                 // Something to use, too high up on a lowered wall to be seen otherwise.
                 if (e.Side == FaceSide.Both && seen > 0) return seen;
                 pier = true;

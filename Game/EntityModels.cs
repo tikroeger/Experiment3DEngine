@@ -43,6 +43,11 @@ public sealed record EntityModel(Func<EntityShape, Node3D> Build)
     public Func<Entity, World, object?>? Variant { get; init; }
     /// <summary>Build follows <see cref="EntityShape.Height"/>. Other models are squashed where the wall they stand in is lowered.</summary>
     public bool CanBeCut { get; init; }
+    /// <summary>
+    /// Where a lowered wall would leave something usable hanging in the air, a piece of the wall is left standing behind it. If this is off,
+    /// the thing is hidden with the wall: for what is there in numbers and does not matter much, such as darts.
+    /// </summary>
+    public bool KeepsWall { get; init; } = true;
     /// <summary>Longest side in metres while carried in the hand, if it is not smaller anyway.</summary>
     public float HeldSize { get; init; } = 0.34f;
     /// <summary>How it is turned in the hand, in degrees; the hand grips it at the top.</summary>

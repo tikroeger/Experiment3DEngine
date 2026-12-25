@@ -50,7 +50,7 @@ public partial class TrapsMain : Node3D
     private IsoCamera _camera = null!;
     private CanvasLayer _layer = null!;
     private TempleHud _hud = null!;
-    private GroundMarker _cursor = null!;
+    private GroundMarker _cursor = null!, _goal = null!;
     private ChoiceMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
@@ -64,6 +64,8 @@ public partial class TrapsMain : Node3D
         AddChild(_camera);
         _cursor = GroundMarker.Create(WalkHere, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
         AddChild(_cursor);
+        _goal = GroundMarker.Create(new Color(1f, 0.80f, 0.28f), new Vector2(0.8f, 0.8f), corner: 0.4f, fill: 0.15f, arrowHeight: 1.7f, reach: 0.3f);
+        AddChild(_goal);
         _layer = new CanvasLayer();
         AddChild(_layer);
         _menu = new ChoiceMenu();
@@ -98,6 +100,7 @@ public partial class TrapsMain : Node3D
 
         // These lines show all there is of flights, rolling and traps.
         _movers = MoverView.Create(sim, _view, _things);
+        _movers.Dust = new Color(0.80f, 0.72f, 0.58f, 0.50f);
         _stage.AddChild(_movers);
         _stage.AddChild(FlightView.Create(sim, _things));
         _traps = TrapView.Create(sim, _view, () => _game.Party.Select(w => w.Agent));
@@ -139,6 +142,7 @@ public partial class TrapsMain : Node3D
     {
         models.Register(TempleGame.Plate, TrapProps.Plate());
         models.Register(TempleGame.Wire, TrapProps.Wire());
+        models.Register("switch", TrapProps.Lever());
         models.Register(TempleGame.Boulder, TrapProps.Boulder());
         models.Register(TempleGame.Dart, TrapProps.Dart());
         models.Register(TempleGame.Stone, TrapProps.Stone());
@@ -248,6 +252,7 @@ public partial class TrapsMain : Node3D
             view.Selected = _game.Of(view.Agent) is { } who && _selected.Contains(who.Index);
         }
         UpdateHover();
+        PointAtGoal();
         _hud.Paused = _paused;
         _hud.KeyLine = Turns
             ? "TURN BY TURN   Click: walk, use   F: look for traps (2 AP)   T: throw a stone   Enter: end turn   M: real time\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again"
@@ -266,6 +271,25 @@ public partial class TrapsMain : Node3D
                 if (WallCut.CeilingAbove(_world, at += way) != null) return at;
         }
         return cell;
+    }
+
+    /// <summary>A golden arrow over what the hint is about, as long as hints are shown.</summary>
+    private void PointAtGoal()
+    {
+        _goal.Visible = false;
+        if (!_hud.Advises || _game.Advice().Place is not { } name) return;
+        Vector3 at;
+        if (_game.Find(name) is { } thing)
+        {
+            var outer = _world.Entities.Outermost(thing);
+            if (outer.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || _traps.Conceals(outer) || _things.NodeOf(outer.Id) is not { } node || !node.IsVisibleInTree()) return;
+            // In front of what hangs on a wall.
+            at = node.Position + (outer.Placement == EntityPlacement.Face ? node.Basis.Z.Normalized() * 0.45f : Vector3.Zero);
+        }
+        else if (_world.Markers.TryGet(name, out var marker) && !_view.IsHidden(marker.Cell)) at = new Vector3(marker.Cell.X + 0.5f, Nav.FeetHeight(_world, marker.Cell), marker.Cell.Z + 0.5f);
+        else return;
+        _goal.Position = at;
+        _goal.Visible = true;
     }
 
     /// <summary>In turn mode whoever's turn it is is the one chosen.</summary>

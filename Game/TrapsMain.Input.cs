@@ -52,7 +52,7 @@ public partial class TrapsMain
             _cursor.Position = new Vector3(c.X + 0.5f, Nav.FeetHeight(_world, c), c.Z + 0.5f);
         }
         Aim();
-        _hud.Hint(idle ? "" : HintFor(), _mouse);
+        _hud.Hint(idle || _game.Won ? "" : HintFor(), _mouse);
     }
 
     /// <summary>
@@ -128,7 +128,7 @@ public partial class TrapsMain
         var notes = new List<string>();
         if (Turns) notes.Add($"{action.Cost} AP");
         if (action.Note is { Length: > 0 } note) notes.Add(note);
-        if (offers.Count > 1) notes.Add($"right click: {offers.Count - 1} more");
+        if (offers.Count > 1) notes.Add(offers.Count == 2 ? "right click: other choice" : "right click: other choices");
         return notes.Count == 0 ? hint : $"{hint}\n[color=#b8b0a0]{string.Join("  -  ", notes)}[/color]";
     }
 

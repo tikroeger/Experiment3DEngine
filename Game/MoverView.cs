@@ -38,6 +38,10 @@ public sealed partial class MoverView : Node3D
         public (Int3 Min, Int3 Max) Around;
         public DirtyKind Waiting;
         public double Since;
+        /// <summary>For the dust: where it was a frame ago, if it was shown then, and how long until the next puff.</summary>
+        public Vector3 WasAt;
+        public bool Scraped;
+        public float Puff;
         public bool Arrived;
     }
 
@@ -97,13 +101,13 @@ public sealed partial class MoverView : Node3D
             foreach (var body in _bodies.Values) body.Node.QueueFree();
             _bodies.Clear();
         }
-        if (_sim.Movers.Count > 0 || _bodies.Count > 0) ShowBodies();
+        if (_sim.Movers.Count > 0 || _bodies.Count > 0) ShowBodies((float)delta);
         ShowThings();
         LastFrameMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         WorstFrameMs = Math.Max(WorstFrameMs, LastFrameMs);
     }
 
-    private void ShowBodies()
+    private void ShowBodies(float dt)
     {
         var movers = _sim.Movers;
         foreach (var m in movers.All)
@@ -134,6 +138,7 @@ public sealed partial class MoverView : Node3D
             body.Structure.Visible = (body.Waiting & DirtyKind.Structure) == 0;
             body.Fill.Visible = (body.Waiting & DirtyKind.Fill) == 0;
             body.Node.Visible = InView(body);
+            Scrape(body, dt);
         }
 
         _gone.Clear();
@@ -159,6 +164,40 @@ public sealed partial class MoverView : Node3D
         }
         Put(body);
         CatchUp(body);
+    }
+
+    /// <summary>Dust at the foot of heavy things that scrape along: its colour. Null, as from the start, for none; lifts and wagons raise none.</summary>
+    public Color? Dust { get; set; }
+
+    /// <summary>A puff now and then at the lowest edge in front of a body, for as long as it moves.</summary>
+    private void Scrape(Body body, float dt)
+    {
+        var at = new Vector3((float)body.Mover.X, (float)body.Mover.Y, (float)body.Mover.Z);
+        var way = at - body.WasAt;
+        bool known = body.Scraped;
+        (body.WasAt, body.Scraped) = (at, true);
+        if (Dust is not { } color || !known || !body.Node.Visible || way.LengthSquared() < 1e-9f) return;
+        if ((body.Puff -= dt) > 0) return;
+        body.Puff = 0.05f;
+        var cells = body.Mover.Body.Cells;
+        if (cells.Count == 0) return;
+        int low = int.MaxValue;
+        foreach (var c in cells) low = Math.Min(low, c.Offset.Y);
+        var cell = cells[GD.RandRange(0, cells.Count - 1)].Offset;
+        var flat = new Vector3(way.X, 0, way.Z);
+        var foot = new Vector3((float)body.Mover.X + cell.X + 0.5f, (float)body.Mover.Y + low + 0.05f, (float)body.Mover.Z + cell.Z + 0.5f);
+        foot += flat.LengthSquared() > 1e-9f ? flat.Normalized() * 0.55f : new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f);
+        _puffs ??= AddPuffs();
+        _puffs.Add(foot, color, 0.30f, 0.35f, 1.0f);
+    }
+
+    private SoftPuffs? _puffs;
+
+    private SoftPuffs AddPuffs()
+    {
+        var puffs = SoftPuffs.Create(80);
+        AddChild(puffs);
+        return puffs;
     }
 
     private static void Put(Body body)

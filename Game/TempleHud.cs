@@ -135,7 +135,7 @@ public sealed partial class TempleHud : Control
         const string done = "The idol is yours";
         long seconds = _game.WonAt / 60;
         string again = $"{(seconds < 60 ? "" : $"{seconds / 60} min ")}{seconds % 60} s     F8: once more";
-        var middle = GetViewportRect().Size / 2;
+        var middle = GetViewportRect().Size * new Vector2(0.5f, 0.24f); // above those who have made it
         float w = font.GetStringSize(done, fontSize: 44).X;
         DrawStyleBox(Box(Ink, 14, 0), new Rect2(middle - new Vector2(w / 2 + 40, 70), new Vector2(w + 80, 130)));
         DrawString(font, middle + new Vector2(-w / 2, -8), done, fontSize: 44, modulate: Gold);

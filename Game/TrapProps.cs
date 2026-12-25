@@ -20,6 +20,12 @@ public static class TrapProps
         Motions = new Motion[] { new("Plate", On, 0.12f, (plate, t, _) => MysteryProps.PressPlate(plate, t)) },
     };
 
+    /// <summary>A lever as long as a forearm in a stone mount, to be seen from across a room, for a type like "switch"; it tips down while its state "on" is true.</summary>
+    public static EntityModel Lever(Color? stone = null, Color? knob = null) => new(_ => LeverModel(stone ?? Rock.Darkened(0.35f), knob ?? new Color(0.95f, 0.70f, 0.18f)))
+    {
+        Motions = new Motion[] { new("Lever", On, 0.3f, (lever, t, _) => lever.Rotation = new(Mathf.Lerp(-0.75f, 0.75f, t), 0, 0)) },
+    };
+
     /// <summary>A cord between two pegs along the length of the type; it lies on the ground once the state "on" is true.</summary>
     public static EntityModel Wire(float height = 0.22f) => new(shape => WireModel(shape.Size.X, height))
     {
@@ -32,7 +38,7 @@ public static class TrapProps
     /// <summary>A dart one cell above the edge it is mounted on: in a wall it sticks out, on the ground it lies.</summary>
     public static EntityModel Dart(Color? feathers = null) => new(shape => DartModel(shape.Variant is true, feathers ?? new Color(0.80f, 0.20f, 0.16f)))
     {
-        Variant = (e, _) => e.Placement is EntityPlacement.Cells or EntityPlacement.Held, HeldSize = 0.4f, HeldTurn = new(60, 0, 0),
+        Variant = (e, _) => e.Placement is EntityPlacement.Cells or EntityPlacement.Held, HeldSize = 0.4f, HeldTurn = new(60, 0, 0), KeepsWall = false,
     };
 
     public static EntityModel Stone(Color? stone = null) => new(_ => StoneModel(stone ?? new Color(0.55f, 0.50f, 0.44f))) { HeldSize = 0.16f };
@@ -42,6 +48,21 @@ public static class TrapProps
     {
         Motions = new Motion[] { new("Bars", Open, 0.9f, (bars, t, shape) => { bars.Position = new(0, t * (shape.Size.Y - 0.15f), 0); bars.Scale = new(1, Mathf.Max(1 - t, 0.08f), 1); }) },
     };
+
+    private static Node3D LeverModel(Color stone, Color knob)
+    {
+        const float y = 0.85f;
+        var b = new ModelBuilder();
+        var rock = b.Paint(stone, 0.9f);
+        b.Add(ModelKit.Box(rock, new(0.44f, 0.72f, 0.10f), 0.03f), new(0, y, 0.05f));
+        b.Add(ModelKit.Box(b.Paint(stone.Darkened(0.6f), 1f), new(0.12f, 0.50f, 0.02f), 0.008f), new(0, y, 0.10f));
+        var l = new ModelBuilder();
+        l.Rod(l.Paint(Wood, 0.7f), Vector3.Zero, new(0, 0, 0.40f), 0.034f);
+        l.Add(SoftMesh.Ball(l.Paint(knob, 0.35f), 0.085f, 0.085f, 0.085f), new(0, 0, 0.44f));
+        var lever = l.Build("Lever");
+        lever.Position = new(0, y, 0.07f);
+        return Root("LeverMount", b.Build("Mount"), lever);
+    }
 
     private static Node3D WireModel(float length, float height)
     {

@@ -68,7 +68,7 @@ public sealed partial class FlightView : Node3D
     private readonly StandardMaterial3D _streak = new()
     {
         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        AlbedoColor = new Color(1, 0.97f, 0.88f, 0.30f), DisableReceiveShadows = true, DisableFog = true,
+        AlbedoColor = new Color(1, 0.96f, 0.82f, 0.62f), DisableReceiveShadows = true, DisableFog = true,
     };
     private Mesh _streakMesh = null!;
 
@@ -85,7 +85,7 @@ public sealed partial class FlightView : Node3D
     {
         // After the entities, whose nodes are moved on here.
         var view = new FlightView { Name = "FlightView", _sim = sim, _things = things, ProcessPriority = 11 };
-        view._streakMesh = ModelKit.Box(view._streak, new Vector3(0.035f, 0.035f, 1), 0.01f);
+        view._streakMesh = ModelKit.Box(view._streak, new Vector3(0.055f, 0.055f, 1), 0.015f);
         view.AddChild(view._puffs = SoftPuffs.Create(200));
         sim.World.Reloaded += view.OnReloaded;
         sim.Flights.Happened += view.OnFlight;
@@ -137,7 +137,7 @@ public sealed partial class FlightView : Node3D
             f.Node.Transform = new Transform3D(turn, at - turn * f.Middle);
             f.Node.Visible = Shows?.Invoke(flight.Cell) != false;
 
-            float streak = speed < StreakFrom ? 0 : Mathf.Min(speed * Mathf.Min(seconds, 0.07f), 1.6f);
+            float streak = speed < StreakFrom ? 0 : Mathf.Min(speed * Mathf.Min(seconds, 0.10f), 1.8f);
             f.Streak.Visible = f.Node.Visible && streak > 0.05f;
             if (f.Streak.Visible) f.Streak.Transform = new Transform3D(Along(-way) * Basis.FromScale(new(1, 1, streak)), at - way / speed * (streak / 2));
         }
