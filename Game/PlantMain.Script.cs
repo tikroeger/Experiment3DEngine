@@ -31,6 +31,7 @@ public partial class PlantMain
             {
                 case "--play": play = value; break;
                 case "--shots": _shots = value; break;
+                case "--remote": _remote = value; break;
                 case "--shot": _shotPath = value; break;
                 case "--frames": _shotFrame = int.Parse(value); break;
                 case "--ahead": _site.Run(Number()); break;
@@ -82,6 +83,7 @@ public partial class PlantMain
             else if (play == "trouble") await PlayTrouble();
             else if (play == "tasks") await PlayTasks();
             else if (play == "hands") await PlayHands();
+            else if (play == "remote") await PlayRemote();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"plant script '{play}': done");
             code = 0;
