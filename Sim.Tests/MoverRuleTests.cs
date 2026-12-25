@@ -545,6 +545,45 @@ public class MoverRuleTests
     }
 
     [Theory]
+    [InlineData("wall", MoverRule.PushOrCrush, 6)]
+    [InlineData("wall", MoverRule.Push, 6)]
+    [InlineData("platform's edge", MoverRule.PushOrCrush, 6)]
+    [InlineData("trapdoor of half blocks", MoverRule.PushOrCrush, 10)]
+    public void AMoverGetsPastPeopleWhoAreToldToWalkOnInEveryTick(string body, MoverRule rule, int seconds)
+    {
+        // They walk along in front of it, or on it, and whoever is stopped has a new order before the mover looks again.
+        foreach (int people in new[] { 1, 6, 14 })
+            foreach (bool all in new[] { false, true }) // only those who stand, or everybody
+            {
+                var sim = new Simulation(Floor()) { AllySpacing = false };
+                ushort stone = sim.World.Materials.Id("stone");
+                bool trap = body == "trapdoor of half blocks";
+                var shape = body == "wall" ? MoverBody.Block(new(1, 2, 4), stone) : !trap ? MoverBody.Platform(1, 4, stone)
+                    : new MoverBody(from x in Enumerable.Range(0, 3) from z in Enumerable.Range(0, 4) select new MoverCell(new(x, 0, z), stone, CellShape.Slab));
+                int at = trap ? 8 : 7;
+                var mover = sim.Movers.Add(new MoverSpec("m", shape, new MoverPoint[] { new(new(at, 1, 2), "a"), new(new(trap ? 14 : 11, 1, 2), "b") })
+                    { Speed = 1000, MaxHoldTicks = trap ? 60 : 0, Rideable = false, OnAgent = rule, Carries = !trap })!;
+                for (int i = 0; i < people; i++) sim.Spawn($"p{i}", new(8, 1, 1 + i % 6));
+                var back = new bool[people];
+                void Orders()
+                {
+                    for (int i = 0; i < people; i++)
+                    {
+                        var a = sim.Agents[i];
+                        if (a.Moving && !all) continue;
+                        var to = new Int3(8 + i % 3, 1, back[i] ? 1 : 7);
+                        sim.OrderMove(a, to);
+                        if (!a.Moving || a.Cell == to || !all) back[i] = !back[i];
+                    }
+                }
+                for (int i = 0; i < 60; i++) { Orders(); sim.Step(); }
+                sim.Movers.GoTo(mover, "b");
+                for (int i = 0; i < seconds * 60 && mover.CurrentStop != "b"; i++) { Orders(); sim.Step(); }
+                Assert.True(mover.CurrentStop == "b", $"{people} people, {(all ? "all" : "those who stand")}: only at {mover.Position}");
+            }
+    }
+
+    [Theory]
     [InlineData("wall")]
     [InlineData("platform")]
     public void WhoIsHeldBackByAMoverIsSoAfterLoading(string body)
