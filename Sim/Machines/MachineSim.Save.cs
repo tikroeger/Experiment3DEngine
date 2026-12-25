@@ -13,6 +13,7 @@ namespace Sim;
 //     int loose units taken in, int loose units to pour out
 //     int goods in the grip of an arm or -1, int how many, int steps left of its way
 //     byte status, string what for
+//     from version 3 on: string name of its gauge or "", int id of its control or -1
 //   int count, ledgers in order of the names: int name, 4 long
 //
 // Whether the entity of a record exists, stands where it did and still is of a type that is a
@@ -21,7 +22,7 @@ namespace Sim;
 public sealed partial class MachineSim
 {
     internal const string StateKey = "machines";
-    internal const int StateVersion = 2;
+    internal const int StateVersion = 3;
     private const long MaxLedger = 1L << 60;
 
     private void Clear()
@@ -77,6 +78,8 @@ public sealed partial class MachineSim
             w.Write(m.ArmSteps);
             w.Write((byte)m.Status);
             w.Write(m.For);
+            w.Write(m.GaugeName);
+            w.Write(m.ControlId);
         }
         var booked = _ledger.OrderBy(p => goods.Place(p.Key)).ToList();
         w.Write(booked.Count);
@@ -153,6 +156,12 @@ public sealed partial class MachineSim
             Require(status <= (byte)MachineStatus.Away, "a status");
             m.Status = (MachineStatus)status;
             m.For = r.ReadString();
+            if (version > 2)
+            {
+                m.GaugeName = r.ReadString();
+                m.ControlId = r.ReadInt32();
+                Require(m.ControlId >= -1 && (m.ControlId < 0 || m.GaugeName.Length == 0), "a gauge or regulator");
+            }
             machines.Add(m);
         }
         var ledger = new List<(int, long[])>();

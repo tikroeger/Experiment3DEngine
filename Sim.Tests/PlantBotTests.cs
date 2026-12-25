@@ -146,8 +146,9 @@ public class PlantBotTests(ITestOutputHelper output)
         output.WriteLine($"{bot}");
         Assert.True(bot.At("danger") < bot.At("ValveOpened boiler") && bot.At("ValveOpened boiler") < bot.At("low_water"));
         Assert.InRange(bot.At("low_water"), 15, 45);
-        Assert.InRange(bot.At("Creaking boiler") - bot.At("low_water"), 40, 120);
-        Assert.InRange(bot.At("Burst boiler") - bot.At("Creaking boiler"), 8, 30);
+        Assert.InRange(bot.At("Creaking boiler") - bot.At("low_water"), 35, 100);
+        Assert.InRange(bot.At("Burst boiler") - bot.At("Dry boiler"), 50, 90);
+        Assert.InRange(bot.At("Burst boiler") - bot.At("Creaking boiler"), 25, 45);
     }
 
     [Theory]
@@ -239,7 +240,8 @@ public class PlantBotTests(ITestOutputHelper output)
         bot.Run(110);
         output.WriteLine($"{bot}");
         Assert.InRange(bot.At("low_water"), 10, 30);
-        Assert.InRange(bot.At("Creaking boiler"), 60, 100);
-        Assert.InRange(bot.At("Burst boiler") - bot.At("Creaking boiler"), 8, 30);
+        Assert.InRange(bot.At("Creaking boiler"), 50, 80);
+        Assert.InRange(bot.At("Burst boiler") - bot.At("Dry boiler"), 50, 90);
+        Assert.InRange(bot.At("Burst boiler") - bot.At("Creaking boiler"), 25, 45);
     }
 }

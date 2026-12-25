@@ -28,8 +28,8 @@ public static class PlantKit
     /// <summary>A bare steam pipe, that warms the rooms it runs through.</summary>
     public static readonly NetworkKindDef SteamPipe = new("steam_pipe", Steam)
         { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200, StandsBlast = 250 };
-    /// <summary>One that is wrapped up and loses a quarter of that.</summary>
-    public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1 };
+    /// <summary>One that is wrapped up and loses a quarter of that. It joins the bare one.</summary>
+    public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1, VariantOf = "steam_pipe" };
     /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
     public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 16, Stands = 600, LeakRate = 20 };
     /// <summary>A boiler, as many cells as one likes: stands 12 bar and 400 °C, and goes up with a blast.</summary>
@@ -167,7 +167,12 @@ public static class PlantKit
             if (!catalog.HasMedium(medium)) catalog.AddMedium(new(medium) { Material = medium });
         if (!catalog.HasSubstance(Water)) catalog.AddSubstance(SubstanceDef.Water);
         foreach (var kind in new[] { WaterPipe, ThinWaterPipe, Tank, SteamPipe, WrappedSteamPipe, Radiator, Boiler, Shaft, Wire })
-            if (!catalog.TryKindId(kind.Name, out _)) catalog.AddKind(kind);
+        {
+            if (catalog.TryKindId(kind.Name, out _)) continue;
+            // Around a steam pipe of the game's own there is wrapping of its own.
+            bool own = kind.VariantOf != null && !NetworkCatalog.CanVary(kind, catalog.Kinds[catalog.KindId(kind.VariantOf)]);
+            catalog.AddKind(own ? catalog.Kinds[catalog.KindId(kind.VariantOf!)] with { Name = kind.Name, HeatLoss = kind.HeatLoss, VariantOf = kind.VariantOf } : kind);
+        }
         foreach (var machine in Machines)
             if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
     }

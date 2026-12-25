@@ -43,6 +43,12 @@ public sealed record NetworkKindDef(string Name, string Medium)
     /// wires and shafts have 0 and pass on only what is used in the same step.
     /// </summary>
     public int VolumePerCell { get; init; }
+    /// <summary>
+    /// Name of a kind added before that this is another make of: the same pipe wrapped up. The two join and are one
+    /// network, a cell has room for one of them, and whoever asks for either at a cell finds the one that is there. They may differ only in
+    /// <see cref="HeatLoss"/> and <see cref="StandsBlast"/>, which count for each segment by itself; everything else belongs to the network as a whole.
+    /// </summary>
+    public string? VariantOf { get; init; }
     /// <summary>Loss per segment per step in 1/1000 unit, charged while something is being drawn.</summary>
     public int LossPerCell { get; init; }
     /// <summary>Units per step that escape through each open end left by a destroyed segment; 0 = this kind does not leak.</summary>
@@ -281,6 +287,7 @@ public sealed class NetworkCatalog
     private readonly List<NetworkMediumDef> _mediums = new();
     private readonly List<NetworkKindDef> _kinds = new();
     private readonly List<ushort> _kindMedium = new();
+    private readonly List<ushort> _root = new();
     private readonly List<List<ushort>> _kindsOfMedium = new();
     private readonly Dictionary<string, ushort> _mediumByName = new();
     private readonly Dictionary<string, ushort> _kindByName = new();
@@ -351,7 +358,15 @@ public sealed class NetworkCatalog
             if (_mediumPart[medium].Of != substance || _mediumPart[medium].Part is not (FluidPart.Liquid or FluidPart.Gas))
                 throw new ArgumentException($"Network kind '{def.Name}': '{def.Medium}' is not a form of '{def.Substance}'");
         }
-        ushort id = (ushort)_kinds.Count;
+        ushort id = (ushort)_kinds.Count, root = id;
+        if (def.VariantOf != null)
+        {
+            if (!_kindByName.TryGetValue(def.VariantOf, out root)) throw new ArgumentException($"Network kind '{def.Name}': there is no kind '{def.VariantOf}'; add it first");
+            var of = _kinds[root];
+            if (of.VariantOf != null) throw new ArgumentException($"Network kind '{def.Name}': '{of.Name}' is itself a variant of '{of.VariantOf}'; name that");
+            if (!CanVary(def, of)) throw new ArgumentException($"Network kind '{def.Name}' differs from '{of.Name}' in more than HeatLoss and StandsBlast, so the two cannot be one network");
+        }
+        _root.Add(root);
         _kinds.Add(def);
         _kindMedium.Add(medium);
         _kindSubstance.Add(substance);
@@ -404,6 +419,13 @@ public sealed class NetworkCatalog
         return turns == 0 ? def : TryNode($"{def.Name}@{turns}", out var turned) ? turned! : def;
     }
     public ushort MediumOfKind(ushort kind) => _kindMedium[kind];
+    /// <summary>The kind this one is a variant of (<see cref="NetworkKindDef.VariantOf"/>), or itself. Whoever goes through all kinds of a cell looks only at those that are their own root, or meets a segment twice.</summary>
+    public ushort RootOf(ushort kind) => _root[kind];
+    /// <summary>Would a kind do as a variant of another?</summary>
+    internal static bool CanVary(NetworkKindDef def, NetworkKindDef of) =>
+        def with { Name = of.Name, VariantOf = of.VariantOf, HeatLoss = of.HeatLoss, StandsBlast = of.StandsBlast } == of;
+    /// <summary>Is a kind the one of that name, or do both have the same root?</summary>
+    internal bool IsKin(ushort kind, string name) => _kindByName.TryGetValue(name, out ushort other) && _root[kind] == _root[other];
     /// <summary>The kinds that carry a medium, in the order they were added.</summary>
     public IReadOnlyList<ushort> KindsOfMedium(ushort medium) => _kindsOfMedium[medium];
 }

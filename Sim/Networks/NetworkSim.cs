@@ -222,7 +222,7 @@ public sealed partial class NetworkSim
         public bool Spins;
         public long Fly; // what the flywheels on it hold at the rated speed
         // Both.
-        public bool Creaks, Frozen;
+        public bool Creaks, Frozen, Dry;
         public long Out, OutTick = -1; // what has left it on this step, against the capacity of the kind
         public bool ShapeStale = true; // the next four are to be looked up again
         public int Weakest = -1, Wear, Bottom, Top;
@@ -250,7 +250,8 @@ public sealed partial class NetworkSim
     private readonly World? _world;
     private readonly List<Seg?> _segs = new();
     private readonly List<int> _freeSegs = new();
-    private readonly Dictionary<(Int3 Cell, ushort Kind), int> _byCell = new();
+    private readonly Dictionary<(Int3 Cell, ushort Root), int> _byCell = new();
+    private (Int3, ushort) Key(Int3 cell, ushort kind) => (cell, Catalog.RootOf(kind));
     private readonly List<Net?> _nets = new();
     private readonly List<int> _freeNets = new();
     private readonly List<NetworkNode> _nodes = new(); // ascending id
@@ -306,15 +307,15 @@ public sealed partial class NetworkSim
     // ---- segments ----
 
     /// <summary>
-    /// Places a segment. It joins every same-kind neighbour on a side that both allow.
-    /// Returns false if the cell already has a segment of this kind, or is a full solid
+    /// Places a segment. It joins every neighbour of the same kind, or of a variant of it, on a side that both allow.
+    /// Returns false if the cell already has such a segment, or is a full solid
     /// and the kind is not embedded.
     /// </summary>
     public bool AddSegment(Int3 cell, ushort kind, NetworkSides sides = NetworkSides.All)
     {
         RequireLoaded();
         var def = Catalog.Kinds[kind];
-        if (_byCell.ContainsKey((cell, kind))) return false;
+        if (_byCell.ContainsKey(Key(cell, kind))) return false;
         if (!def.Embedded && _world != null && _world.IsFullSolid(cell)) return false;
 
         var seg = new Seg { Cell = cell, Kind = kind, Mask = (byte)(sides & NetworkSides.All) };
@@ -329,11 +330,11 @@ public sealed partial class NetworkSim
             seg.Id = _segs.Count;
             _segs.Add(seg);
         }
-        _byCell[(cell, kind)] = seg.Id;
+        _byCell[Key(cell, kind)] = seg.Id;
         _segCount++;
         if (!def.Embedded) _crushable++;
 
-        var net = NewNet(kind);
+        var net = NewNet(Catalog.RootOf(kind));
         net.Segs.Add(seg.Id);
         if (net.Fluid != null && def.Shell > 0) BringShell(net, cell);
         seg.Net = net.Id;
@@ -360,7 +361,7 @@ public sealed partial class NetworkSim
     public bool SetSides(Int3 cell, ushort kind, NetworkSides sides)
     {
         RequireLoaded();
-        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        if (!_byCell.TryGetValue(Key(cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         byte mask = (byte)(sides & NetworkSides.All);
         if (mask == seg.Mask) return true;
@@ -381,7 +382,7 @@ public sealed partial class NetworkSim
     public bool SetClosed(Int3 cell, ushort kind, bool closed)
     {
         RequireLoaded();
-        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        if (!_byCell.TryGetValue(Key(cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         if (seg.Closed == closed) return true;
         seg.Closed = closed;
@@ -395,7 +396,7 @@ public sealed partial class NetworkSim
     public bool SealLeaks(Int3 cell, ushort kind)
     {
         RequireLoaded();
-        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        if (!_byCell.TryGetValue(Key(cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         if (seg.OpenEnds == 0) return true;
         for (int d = 0; d < 6; d++) ClearLeak(seg, d);
@@ -406,7 +407,7 @@ public sealed partial class NetworkSim
     public bool TryGetSegment(Int3 cell, ushort kind, out NetworkSegment segment)
     {
         Settle();
-        if (_byCell.TryGetValue((cell, kind), out int id))
+        if (_byCell.TryGetValue(Key(cell, kind), out int id))
         {
             segment = View(_segs[id]!);
             return true;
@@ -435,7 +436,7 @@ public sealed partial class NetworkSim
     public int NetworkAt(Int3 cell, ushort kind)
     {
         Settle();
-        return _byCell.TryGetValue((cell, kind), out int id) ? _segs[id]!.Net : -1;
+        return _byCell.TryGetValue(Key(cell, kind), out int id) ? _segs[id]!.Net : -1;
     }
 
     public bool TryGetNetwork(int id, out NetworkStats stats)
@@ -623,7 +624,7 @@ public sealed partial class NetworkSim
         {
             int bit = 1 << d, back = 1 << (d ^ 1);
             if ((s.Mask & bit) == 0 || (s.Links & bit) != 0) continue;
-            if (!_byCell.TryGetValue((s.Cell + Dirs[d], s.Kind), out int nid)) continue;
+            if (!_byCell.TryGetValue(Key(s.Cell + Dirs[d], s.Kind), out int nid)) continue;
             var n = _segs[nid]!;
             if (n.Closed || (n.Mask & back) == 0) continue;
             s.Links |= (byte)bit;
@@ -649,6 +650,7 @@ public sealed partial class NetworkSim
         a.Heat += b.Heat;
         a.Creaks |= b.Creaks;
         a.Frozen |= b.Frozen;
+        a.Dry |= b.Dry;
         a.Changed(shape: true);
         FreeNet(b);
     }
@@ -665,7 +667,7 @@ public sealed partial class NetworkSim
         {
             int bit = 1 << d;
             if ((sides & bit) == 0) continue;
-            var n = _segs[_byCell[(s.Cell + Dirs[d], s.Kind)]]!;
+            var n = _segs[_byCell[Key(s.Cell + Dirs[d], s.Kind)]]!;
             s.Links &= (byte)~bit;
             n.Links &= (byte)~(1 << (d ^ 1));
             if (leaks) AddLeak(n, d ^ 1);
@@ -694,7 +696,7 @@ public sealed partial class NetworkSim
         net.Segs.RemoveAt(net.Segs.Count - 1);
         net.Content -= share;
 
-        var own = NewNet(s.Kind);
+        var own = NewNet(net.Kind);
         own.Segs.Add(s.Id);
         own.Content = share;
         own.Heat = heat;
@@ -725,7 +727,7 @@ public sealed partial class NetworkSim
                 for (int d = 0; d < 6; d++)
                 {
                     if ((s.Links & (1 << d)) == 0) continue;
-                    var n = _segs[_byCell[(s.Cell + Dirs[d], s.Kind)]]!;
+                    var n = _segs[_byCell[Key(s.Cell + Dirs[d], s.Kind)]]!;
                     if (n.Mark == _stamp) continue;
                     n.Mark = _stamp;
                     _stack.Push(n.Id);
@@ -790,7 +792,7 @@ public sealed partial class NetworkSim
     private bool Take(Int3 cell, ushort kind, bool destroyed, out NetworkSegment gone)
     {
         gone = default;
-        if (!_byCell.TryGetValue((cell, kind), out int id)) return false;
+        if (!_byCell.TryGetValue(Key(cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         Unlink(seg, seg.Links, destroyed);
 
@@ -800,7 +802,7 @@ public sealed partial class NetworkSim
         else TotalsFor(Catalog.MediumOfKind(kind)).Spilled += net.Content;
         FreeNet(net);
         for (int d = 0; d < 6; d++) ClearLeak(seg, d);
-        _byCell.Remove((cell, kind));
+        _byCell.Remove(Key(cell, kind));
         _segs[id] = null;
         _freeSegs.Add(id);
         _segCount--;
