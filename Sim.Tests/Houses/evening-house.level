@@ -35,14 +35,11 @@ object lamp 5,2,1 face=up name=corridor_lamp
 marker end 5,0,1
 end prefab
 
-prefab corridor_long
-size 12 3 3
-wall wood 0,2,0..11,2,2 up
-wall brick 0,0,0..11,2,0 n
-wall brick 0,0,2..11,2,2 s
-wall brick 0,0,0..0,2,2 w
-wall none 0,0,1..0,1,1 w
-wall brick 11,0,0..11,2,2 e
+// Its end wall stands further back, and the door has gone along.
+prefab corridor_long from corridor_short
+wall none 5,0,0..5,2,2 e
+without object music_door
+without object corridor_lamp
 object door 10,0,2 face=s cut=true name=music_door
 object lamp 1,2,1 face=up name=corridor_lamp play=failing
 object lamp 6,2,1 face=up name=corridor_lamp play=failing

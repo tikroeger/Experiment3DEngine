@@ -83,7 +83,7 @@ public class LevelFuzzTests
                 case 1: b.Insert(i, Bits[r.Next(Bits.Length)]); break;
                 case 2: b[i] = (char)r.Next(0, r.Next(2) == 0 ? 128 : 65536); break;
                 case 3: b.Length = i; break;
-                case 4: b.Insert(i, new[] { "\t", "\r", "\0", "\n", ",", "2147483647", "-2147483648", "99999999999", "\"", "@", "end\n", "end prefab\n", "legend\n", "prefab p\nsize 2 2 2\n" }[r.Next(14)]); break;
+                case 4: b.Insert(i, new[] { "\t", "\r", "\0", "\n", ",", "2147483647", "-2147483648", "99999999999", "\"", "@", "end\n", "end prefab\n", "legend\n", "prefab p\nsize 2 2 2\n", "prefab o from p\nwithout marker m\n" }[r.Next(15)]); break;
                 default:
                     var lines = b.ToString().Split('\n').ToList(); int x = r.Next(lines.Count), y = r.Next(lines.Count);
                     switch (r.Next(5))

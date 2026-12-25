@@ -166,6 +166,9 @@ public static class LevelReader
         public bool OriginGiven;
         public readonly SortedDictionary<string, string> Settings = new(StringComparer.Ordinal);
         public readonly List<(string Name, int Line, int Col)> References = new();
+        /// <summary>For a prefab made from another one: that one's name, and the zones, markers and routes it has from it and did not replace yet.</summary>
+        public string? From;
+        public readonly HashSet<(string Kind, string Name)> Inherited = new();
     }
 
     private sealed class Parser
@@ -271,6 +274,7 @@ public static class LevelReader
                         break;
                     case "origin":
                         Count(toks, 2, 2, "origin <x>,<y>,<z>");
+                        if (body.From != null) throw Error(head, $"'{body.PrefabName}' has its origin from '{body.From}'");
                         if (body.Level != null) throw Error(head, "'origin' must come before the first thing placed in the level");
                         if (body.OriginGiven) throw Error(head, "'origin' is given twice");
                         body.Origin = Cell(toks[1]);
@@ -319,6 +323,9 @@ public static class LevelReader
                     case "prefab":
                         ParsePrefab(body, toks);
                         break;
+                    case "without":
+                        ParseWithout(body, toks);
+                        break;
                     case "stamp":
                         ParseStamp(Ensure(body, head), toks);
                         break;
@@ -340,7 +347,7 @@ public static class LevelReader
                         break;
                     default:
                         throw Error(head, $"unknown statement '{head.Text}'; expected one of: name, size, origin, ambient, set, material, legend, " +
-                                          "layer, plan, fill, box, wall, stairs, prefab, stamp, room, zone, marker, route, object");
+                                          "layer, plan, fill, box, wall, stairs, prefab, without, stamp, room, zone, marker, route, object");
                 }
             }
             if (body.PrefabName != null)
@@ -363,6 +370,13 @@ public static class LevelReader
             foreach (var (name, line, col) in body.References)
                 if (!body.Level!.HasName(name))
                     throw Error(line, col, $"'@{name}' refers to nothing: there is no marker, zone or route named '{name}'{Known(body.Level)}");
+            // What it has from another prefab may refer to what was taken out of it.
+            if (body.From != null && body.Level!.BrokenReferences() is { Count: > 0 } broken)
+                throw Error(body.StartLine, 1, $"in prefab '{body.PrefabName}' something from '{body.From}' refers to what is not there any more: {string.Join("; ", broken)}");
+            // Its routes go by the markers as they are now.
+            foreach (var (_, name) in body.Inherited.Where(i => i.Kind == "route").ToList())
+                if (body.Level!.Routes[name] is var r && r.Points.Any(p => p.Marker != null))
+                    body.Level.Routes.Set(new Route(name, r.Points.Select(p => p.Marker != null && body.Level.Markers.TryGet(p.Marker, out var m) ? new RoutePoint(m.Cell, m.Facing, m.Name) : p), r.Data));
         }
 
         private static string Known(Level level)
@@ -382,6 +396,7 @@ public static class LevelReader
         private void ParseSize(Body body, List<Token> toks)
         {
             Count(toks, 4, 4, "size <x> <y> <z>");
+            if (body.From != null) throw Error(toks[0], $"'{body.PrefabName}' has its size from '{body.From}'");
             if (body.Size != null) throw Error(toks[0], "'size' is given twice");
             int x = Int(toks[1], "the width (cells along x)", 1, MaxWidth);
             int y = Int(toks[2], "the height (cells along y)", 1, MaxHeight);
@@ -765,14 +780,60 @@ public static class LevelReader
 
         private void ParsePrefab(Body outer, List<Token> toks)
         {
-            Count(toks, 2, 2, "prefab <name>");
+            const string usage = "prefab <name> [from <prefab>]";
+            Count(toks, 2, 4, usage);
+            if (toks.Count == 3 || toks.Count == 4 && toks[2].Text != "from") throw Error(toks[2], $"unexpected '{toks[2].Text}'; the line should read '{usage}'");
             if (outer.PrefabName != null) throw Error(toks[0], "a prefab cannot be defined inside another prefab; define it before and stamp it");
             string name = NameOf(toks[1], "a prefab name");
             if (_prefabs.ContainsKey(name)) throw Error(toks[1], $"prefab '{name}' is already defined");
             var body = new Body { PrefabName = name, StartLine = LineNo };
+            if (toks.Count == 4) TakeOver(body, toks[3]);
             _li++;
             ParseBody(body);
             _prefabs[name] = body.Level!;
+        }
+
+        /// <summary>A prefab that begins as another one is: its lines say only what is different. From then on it is a prefab like any other.</summary>
+        private void TakeOver(Body body, Token fromTok)
+        {
+            var from = FindPrefab(fromTok);
+            (body.From, body.Origin, body.Size, body.Name) = (fromTok.Text, from.Bounds.Min, from.Bounds.Size, from.Name);
+            var level = Ensure(body, fromTok);
+            foreach (var (k, v) in from.Settings) level.Settings[k] = v;
+            StampInto(level, from, fromTok, fromTok, from.Bounds.Min, default, StampMode.Replace, null);
+            foreach (var z in level.Zones.All) body.Inherited.Add(("zone", z.Name));
+            foreach (var m in level.Markers.All) body.Inherited.Add(("marker", m.Name));
+            foreach (var r in level.Routes.All) body.Inherited.Add(("route", r.Name));
+        }
+
+        /// <summary>Is this name free for something new? In a prefab made from another one it is, once, if it was that one's: then the new one replaces it.</summary>
+        private static bool Free(Body body, string kind, string name, bool taken, Func<string, bool> remove) =>
+            !taken || body.Inherited.Remove((kind, name)) && remove(name);
+
+        /// <summary>Takes something out of a prefab that is made from another one.</summary>
+        private void ParseWithout(Body body, List<Token> toks)
+        {
+            const string usage = "without zone|marker|route <name>, or without object <type or name> [<x>,<y>,<z>]";
+            if (body.From == null) throw Error(toks[0], "'without' is for a prefab made from another one: prefab <name> from <prefab>");
+            Count(toks, 3, 4, usage);
+            var (kind, name, level) = (toks[1].Text, toks[2].Text, body.Level!);
+            if (kind != "object" && toks.Count > 3) throw Error(toks[3], $"unexpected '{toks[3].Text}'; the line should read '{usage}'");
+            bool gone;
+            switch (kind)
+            {
+                case "zone": gone = level.Zones.Remove(name); break;
+                case "marker": gone = level.Markers.Remove(name); break;
+                case "route": gone = level.Routes.Remove(name); break;
+                case "object":
+                    Int3? cell = toks.Count > 3 ? CellIn(level, toks[3]) : null;
+                    var those = level.Objects.Where(o => (o.Type == name || o.Data.Text("name") == name) && (cell == null || o.Cell == cell)).ToList();
+                    foreach (var o in those) level.Remove(o);
+                    gone = those.Count > 0;
+                    break;
+                default: throw Error(toks[1], $"unexpected '{kind}'; the line should read '{usage}'");
+            }
+            if (!gone) throw Error(toks[2], $"'{body.From}' has no {kind} '{name}'" + (toks.Count > 3 ? $" at {toks[3].Text}" : ""));
+            body.Inherited.Remove((kind, name));
         }
 
         private void ParseStamp(Level level, List<Token> toks)
@@ -899,7 +960,7 @@ public static class LevelReader
             const string usage = "zone <name> <x>,<y>,<z>..<x>,<y>,<z> … [tags=<a>,<b>] [<key>=<value> …]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             string name = NameOf(toks[1], "a zone name");
-            if (level.Zones.Has(name)) throw Error(toks[1], $"zone '{name}' already exists");
+            if (!Free(body, "zone", name, level.Zones.Has(name), level.Zones.Remove)) throw Error(toks[1], $"zone '{name}' already exists");
             var boxes = new List<Box3>();
             int i = 2;
             for (; i < toks.Count && !toks[i].IsPair; i++) boxes.Add(BoxIn(level, toks[i]));
@@ -924,7 +985,7 @@ public static class LevelReader
             const string usage = "marker <name> <x>,<y>,<z> [facing=n|e|s|w|<degrees>] [<key>=<value> …]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             string name = NameOf(toks[1], "a marker name");
-            if (level.Markers.Has(name)) throw Error(toks[1], $"marker '{name}' already exists");
+            if (!Free(body, "marker", name, level.Markers.Has(name), level.Markers.Remove)) throw Error(toks[1], $"marker '{name}' already exists");
             var cell = CellIn(level, toks[2]);
             int? facing = null;
             var data = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -941,7 +1002,7 @@ public static class LevelReader
             const string usage = "route <name> <x>,<y>,<z>[:<facing>]|@<marker> … [<key>=<value> …]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             string name = NameOf(toks[1], "a route name");
-            if (level.Routes.Has(name)) throw Error(toks[1], $"route '{name}' already exists");
+            if (!Free(body, "route", name, level.Routes.Has(name), level.Routes.Remove)) throw Error(toks[1], $"route '{name}' already exists");
             var points = new List<RoutePoint>();
             int i = 2;
             for (; i < toks.Count && !toks[i].IsPair; i++)
