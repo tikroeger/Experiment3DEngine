@@ -57,7 +57,8 @@ public sealed partial class MachineSim
         if (m.Type is not { } type || !m.Joined || m.Entity == null) return;
         if (m.NodeId >= 0 && m.NodeFound == null)
         {
-            FindNode(m); // the networks have read their part of the file by now
+            _networks().LoadPendingState(); // a file saved in the news of the networks or of a fire goes on after their share of the step
+            FindNode(m);
             if (m.NodeFound == null) // and had to drop it
             {
                 Leave(m, gone: false);

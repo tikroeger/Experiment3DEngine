@@ -278,8 +278,11 @@ public sealed partial class Builder
     // ---- connections ----
 
     /// <summary>Where the pipes of a machine would come in if it stood there, and whether one is there: for the picture of what is about to be built.</summary>
-    public IReadOnlyList<BuildConnection> Connections(string def, Int3 cell, int rotation = 0) =>
-        _known.TryGetValue(def, out var k) ? Connections(k, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
+    public IReadOnlyList<BuildConnection> Connections(string def, Int3 cell, int rotation = 0)
+    {
+        _ = Nets; // pipes that came with a file count
+        return _known.TryGetValue(def, out var k) ? Connections(k, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
+    }
 
     private static readonly (NetworkSides Side, Int3 Way, NetworkSides Back)[] Ways =
     {

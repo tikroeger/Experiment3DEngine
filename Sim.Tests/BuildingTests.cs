@@ -486,4 +486,29 @@ public class BuildingTests
         sim.Steps(200);
         Assert.Equal((2, 0), (sim.Machines.CountOf(smelter, sim.Good("plate")), sim.Machines.CountOf(smelter, sim.Good("coal"))));
     }
+
+    /// <summary>The networks put what a file says in place with their next step; whoever finishes a plan or places a machine before that has to know the pipes all the same.</summary>
+    [Fact]
+    public void Right_after_a_load_the_pipes_of_the_file_are_there_for_plans_and_the_cursor()
+    {
+        var sim = New();
+        ushort pipe = sim.Networks.Catalog.KindId("shaft");
+        sim.Networks.AddSegment(new(9, 1, 11), pipe);
+        var site = sim.Building.Build(new BuildOrder(I("shaft", 8, 1, 11)) { AsPlan = true }).Sites[0];
+        while (site.Done < site.Units - 1) Assert.True(sim.Building.WorkAt(site).IsNone);
+        byte[] file = Bytes(sim);
+
+        var other = Load(file);
+        Assert.All(other.Building.Connections("press", new(10, 1, 10)), c => Assert.True(c.Joined));
+        other = Load(file);
+        foreach (var s in new[] { sim, other })
+        {
+            Assert.True(s.Building.WorkAt(s.Building.Sites[0]).IsNone);
+            Assert.Empty(s.Building.Sites);
+            Assert.True(s.Networks.TryGetSegment(new(8, 1, 11), pipe, out _));
+            s.Steps(12);
+            Assert.Equal(1, s.Networks.NetworkCount);
+        }
+        Same(sim, other);
+    }
 }
