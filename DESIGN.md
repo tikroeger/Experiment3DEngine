@@ -1973,15 +1973,19 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`.
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, "The yard", which sells the turning of a shaft and nothing else. The machines are the models of `SteamProps`, moved by `SteamView`.
 
-**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Care` faults and who sees to them, `Rush` who asks for more at short notice, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-yard.json` has customers, hours, prices and locks, `Levels/steam-yard.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 
 **A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
 
-**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the first steam arrives. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
+**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the shaft first turns. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
 
 **Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.
+
+**Engines have many small strokes** (old 14 a step of one unit each, new 6 of three): with a few big ones an engine stands still for every step in which the pressure does not give a whole stroke, and never comes near its full work below full pressure. The new engine makes five units of power of three of steam.
+
+**Faults** are the engine's (`MachineFaults`); the level's rules only say on what they grow. `SteamMain.IsPlain` writes a sound on the screen no earlier than the game speaks of it, though it can be heard a little before.
 
 **Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
 
@@ -1989,7 +1993,7 @@ What it is meant to be, with its levels and numbers, stands in `docs/steam-game.
 
 **The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
 
-**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
+**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays by mouse and keys until the new engine runs, with a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
 
 ## 38. Machines one can hear
 
