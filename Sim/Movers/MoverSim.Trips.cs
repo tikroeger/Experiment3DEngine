@@ -284,9 +284,9 @@ public sealed partial class MoverSim
         {
             if (!_trips.TryGetValue(id, out var t)) continue;
             if (_sim.MoverAgent(id) is not { } agent) { _trips.Remove(id); continue; }
-            if (t.Idle > 0 && Get(t.Mover) is { Running: true } m && (m.Velocity > 0 || (m.InGrid && (m.Wait > 0 || (m.Hold > 0 && m.Hold < m.Spec.MaxHoldTicks)))))
+            if (t.Idle > 0 && Get(t.Mover) is { Running: true } m && (m.Velocity > 0 || (m.InGrid && m.Wait > 0)))
             {
-                t.Idle = 0; // it is on its way, or will be, also when it waits for somebody's step on or off
+                t.Idle = 0; // it is on its way, or will be
                 _trips[id] = t;
             }
             if (!StillOn(agent, t) || (t.Stage is TripStage.Walking or TripStage.GoingOn && _sim.TakesTurnsNow(agent))) continue;
