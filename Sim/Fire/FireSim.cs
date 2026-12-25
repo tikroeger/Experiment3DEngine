@@ -532,7 +532,7 @@ public sealed partial class FireSim
     /// <summary>Puts one fire out, as water would: it is cooled and does not catch fire again for <see cref="DampSteps"/> steps. False if it does not burn.</summary>
     public bool Extinguish(FireTarget target)
     {
-        if (!IsBurning(target) && !(_flames.ContainsKey(target) && IsPaused(target))) return false;
+        if (!CanPutOut(target)) return false;
         int generation = _generation;
         _world.BeginChange();
         try { End(target, FireEnd.Command); }
@@ -557,6 +557,9 @@ public sealed partial class FireSim
     /// <summary>Puts everything out. Handlers hear of it when all of it is out.</summary>
     public int ExtinguishAll() => _flames.Count == 0 ? 0 : PutOut(_flames.Keys.ToList());
 
+    /// <summary>It burns, or waits for its bearer to be back (<see cref="IsPaused"/>).</summary>
+    private bool CanPutOut(FireTarget target) => IsBurning(target) || _flames.ContainsKey(target) && IsPaused(target);
+
     /// <summary>All of them in one change of the world, so that a game saved in an event of the first has none of them burning.</summary>
     private int PutOut(List<FireTarget> targets)
     {
@@ -566,7 +569,7 @@ public sealed partial class FireSim
         {
             foreach (var target in targets)
             {
-                if (!IsBurning(target)) continue;
+                if (!CanPutOut(target)) continue;
                 End(target, FireEnd.Command);
                 count++;
             }
