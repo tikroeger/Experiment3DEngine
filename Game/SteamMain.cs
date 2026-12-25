@@ -160,6 +160,7 @@ public partial class SteamMain : Node3D
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
         _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
             outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f)) : SteamScenery.EngineYard(2, 19, 3, 16));
+        if (!IsHouse) _stage.AddChild(SteamGoods.Create(game, SteamScenery.GoodsBeside()));
         _stage.AddChild(SteamScenery.Worn(game));
         foreach (var at in IsHouse ? [] : Lamps)
         {
