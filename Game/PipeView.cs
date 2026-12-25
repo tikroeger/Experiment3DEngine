@@ -365,7 +365,8 @@ public sealed partial class PipeView : Node3D
     {
         Mesh shape = look.Vessel ? new BoxMesh { Size = Vector3.One * look.Radius * 2 }
             : new SphereMesh { Radius = look.Radius * 1.12f, Height = look.Radius * 2.24f, RadialSegments = 16, Rings = 8 };
-        var arrays = shape is PrimitiveMesh p ? p.GetMeshArrays() : shape.SurfaceGetArrays(0);
+        // Held until it has been read: the call below keeps only the native handle, and the collector could free the array under it.
+        using var arrays = shape is PrimitiveMesh p ? p.GetMeshArrays() : shape.SurfaceGetArrays(0);
         var colors = new Color[arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length];
         Array.Fill(colors, look.Color.SrgbToLinear());
         arrays[(int)Mesh.ArrayType.Color] = colors;
