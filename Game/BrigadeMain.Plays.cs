@@ -218,11 +218,14 @@ public partial class BrigadeMain
             case TaskKind.Search: await SearchRoom(who!, _world.Zones[task.Zone]); break;
             case TaskKind.Help: await ClickPerson(who!.Id, _game.People[task.Target]); break;
             case TaskKind.Take:
-                // Whoever is only reported, or out of sight again, cannot be clicked on: the room is searched.
+                // Whoever is only reported, or out of sight again, cannot be clicked on.
                 var other = _game.People[task.Target];
                 await ShowFloorOf(other.Cell); // nobody inside is seen while the house is shown from the street
                 if (_people[other.Id].Visible && await ClickPerson(who!.Id, other) && who.Task.Kind == TaskKind.Take) break;
-                return _game.RoomAt(other.Cell) is { } there && await SearchRoom(who!, there);
+                if (_game.RoomAt(other.Cell) is { } there) return await SearchRoom(who!, there);
+                // On the stairs there is nothing to search: "click there" is to walk up to them, and then they are seen.
+                await ClickGround(who!.Id, other.Cell);
+                return who.Way.Count > 0;
             case TaskKind.Hydrant: await ClickThing(who!.Id, thing!, "connect"); break;
             case TaskKind.Open: await ClickThing(who!.Id, thing!, "open"); break;
             case TaskKind.Shut: await ClickThing(who!.Id, thing!, "shut"); break;
