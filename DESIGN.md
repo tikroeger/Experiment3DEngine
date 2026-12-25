@@ -1627,3 +1627,37 @@ A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, 
 - A trickle under 8 units over a sill onto ground that takes it up never rests.
 - What is added on top has no curve of its own and no word in a trigger; an action that calls the game does it.
 - Currents, waves, and people or things carried along.
+
+## 33. Low Water: the mystery adventure
+
+One evening in Tern House, a house on a tidal rock. The sea climbs through it floor by floor, what comes with the sea cannot bear light, and three people have to find out who called it, with which thing and where. Start: `godot-mono --path Game tide.tscn`.
+
+**What is where.** The house is `Levels/tern-house.level`; what follows from what (turns, the boat, winning and losing) is `Levels/tern-house.json`. `Tide/` holds the rules, `Game/Tide*.cs` shows them. `Tide/` knows nothing of Godot, uses no clock and no chance but the seed's.
+
+**The riddle** (`Puzzle.cs`, `Lore.cs`). The seed picks one of 64 answers and ten true clues. Any nine of them leave only the answer, most ways to pick seven do, no three do. A clue rules one out, tells a trait two of four share, or ties two questions together. The notebook crosses out only what a clue says outright.
+
+**The water** (`TideGame.Water.cs`). The engine's water does not rise by itself, so one place wells up all water that hangs together with the sea to the sea's level. The sea reaches the ground floor after 5:15, upstairs after 13:20. Under a ceiling a room is filled to 252 of 255: water as high as the floor above would show through it, and from a difference of 4 on the full sea beside the room would flow in for ever, with whole chunks meshed anew all the time.
+
+**Light.** A cell from light level 64 on keeps the Drowned out; they have a path search of their own through the dark. Oil is short. The game runs in real time until one of them is after somebody in the dark, then by turns.
+
+**Playing it.** The house is cut open from the first click on, and a mark shows the first two places to go to. Whoever is chosen comes along when one of them is sent to a thing (`TideGame.GoWith`), so nobody stays behind in the dark by accident. One line in the goals says what matters now. A name is never said by a plain click, only from the list.
+
+**Bots**, 100 evenings each (seeds 1 to 100):
+
+| Bot | Tide turned | Away by boat | Lost |
+|---|---|---|---|
+| Careful, all three at once, orders without a pause | 98 % | 1 % | 1 % |
+| Careful, 6 s of thought after every order | 92 % | 2 % | 6 % |
+| Careful, 12 s of thought | 42 % | 24 % | 34 % |
+| Careful, never splits the party, 3 s of thought | 31 % | 48 % | 21 % |
+| Guesser: three clues, then one name after another | 42 % | 1 % | 57 % |
+| Hasty: no thought for light or doors | 0 % | 1 % | 99 % |
+| Fleer: up to the roof, and the flare | 0 % | 100 % | 0 % |
+
+So splitting the party well and deciding quickly is what wins. The bots know the plan of the house and hold every clue against all answers, which people do not; they plan their ways worse than people do.
+
+**Frame time.** `-- --measure=frames` prints what each part of a frame takes, together with `--play=` for a whole evening. The sea is the dear part: every rise by 4/255 m has nine chunks meshed anew. Release code (`dotnet build --no-incremental -p:Optimize=true`) takes about a third of the time of the usual Debug build for everything written in C#.
+
+**Tested** (`Sim.Tests/Tide*Tests.cs`): the riddle for all answers, the sea, doors, light, whole evenings by bots, damaged saves, and evenings of random clicking saved every few seconds, which go on byte for byte like the one never loaded.
+
+**Scripted runs.** `-- --play=win|lost|flare` plays an evening by mouse and keys; `--play=find` looks for everything there is to click, `--play=screen` tries the clicks and keys that are meant for the writing on the screen; with `--headless` they need no window.
