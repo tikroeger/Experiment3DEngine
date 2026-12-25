@@ -167,7 +167,7 @@ public sealed record EntityDef(string Name)
     /// <summary>
     /// Goes on burning in somebody's hands: a torch, a lantern. It shines and uses up its fuel there, but lights
     /// nothing beside it unless the game says so (<see cref="FireSim.IgniteWith(Entity, FireTarget)"/>).
-    /// False, the default: it goes out when it is picked up.
+    /// While its bearer is taken out it waits. False, the default: it goes out when it is picked up.
     /// </summary>
     public bool BurnsInHand { get; init; }
     /// <summary>Such a thing is a lamp for as long as it burns, with the light its <see cref="Burn"/> says, in the hand and out of it.</summary>

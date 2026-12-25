@@ -42,6 +42,23 @@ public sealed partial class StructureSim
         // First the block: if one is waiting and is bad, this throws and nothing has been hooked up.
         world.AttachState(StateKey, StateVersion, SaveState, PrepareState);
         world.Reloaded += Reset;
+        world.ChangedNow += ForgetDamage;
+    }
+
+    /// <summary>
+    /// Damage goes with the piece, also when somebody else takes it away: the wall of a lift that
+    /// leaves, a block a script removes. One of the same kind put there later starts whole, as after a load.
+    /// </summary>
+    private void ForgetDamage(Int3 cell)
+    {
+        if (_damage.Count == 0) return;
+        for (int part = 0; part < 4; part++)
+        {
+            var piece = new Piece(cell, (PiecePart)part);
+            if (!_damage.TryGetValue(piece, out var record)) continue;
+            var (mat, shape) = Read(piece);
+            if (mat != record.Mat || shape != record.Shape) _damage.Remove(piece);
+        }
     }
 
     private StructureSim(World world, bool detached)
@@ -400,7 +417,8 @@ public sealed partial class StructureSim
     /// walls, thin floors and the underside of half blocks stop it: they take the damage and
     /// shield what lies behind them, even if they break. So a wall shields a room unless it
     /// has an opening, behind which the blast fans out again; a lone pillar shields only the
-    /// cells straight behind it. A half block is hit but lets the blast pass over it. Snow,
+    /// cells straight behind it. The walls and full blocks of a mover on its way (<see cref="MoverSim"/>)
+    /// shield too and take no damage. A half block is hit but lets the blast pass over it. Snow,
     /// sand and water neither stop it nor are moved by it. Pieces are damaged in a fixed
     /// order after the spreading is done.
     ///
@@ -467,6 +485,8 @@ public sealed partial class StructureSim
                         Hit(Piece.Block(low), centre, reach16, power);
                         continue;
                     }
+                    // A mover on its way takes no damage, but what is inside or behind it is shielded.
+                    if (_world.Claims is { } claims && (claims.Opaque(n) || claims.Face(new FaceRef(low, (Axis)a)))) continue;
                     if (_blastCells.Add(n)) _blastQueue.Enqueue(n);
                 }
             }

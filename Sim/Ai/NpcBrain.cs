@@ -525,7 +525,7 @@ public sealed partial class NpcBrain
                 if (Director.Clock - _moveFailedAt < NpcDirector.RetryTicks) return MoveStatus.Failed;
             }
             else if (MovePending) return MoveStatus.Pending;
-            else if (agent.Moving && agent.Goal == goal) return MoveStatus.Moving;
+            else if (Sim.UnderWayTo(agent) == goal) return MoveStatus.Moving;
         }
 
         _moveGoal = goal;
@@ -601,7 +601,7 @@ public sealed partial class NpcBrain
     {
         CancelMove();
         _besideTarget = null;
-        if (Agent.Moving) Sim.Stop(Agent);
+        if (Sim.UnderWayTo(Agent) != null) Sim.Stop(Agent);
     }
 
     /// <summary>
@@ -661,7 +661,7 @@ public sealed partial class NpcBrain
     public double NoticeabilityOf(Agent other)
     {
         if (!other.Present) return 0; // nobody sees one who is not there
-        double n = NoticeabilityAt(other.X, other.Y, other.Z);
+        double n = NoticeabilityAt(Sim.FeetOf(other));
         return n > 0 ? Seen(n, Sim.VisibilityOf(other)) : 0;
     }
 
@@ -676,7 +676,10 @@ public sealed partial class NpcBrain
     /// is seen as easily as anybody; for a certain one ask <see cref="NoticeabilityAt(Int3, Agent)"/>.
     /// Whether one can stand in the cell is not looked at.
     /// </summary>
-    public double NoticeabilityAt(Int3 cell) => NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5);
+    public double NoticeabilityAt(Int3 cell) => NoticeabilityAt(FeetIn(cell));
+
+    /// <summary>Where the feet are of somebody who stands in the middle of a cell, or rides there on a mover.</summary>
+    private Vec3d FeetIn(Int3 cell) => new(cell.X + 0.5, Sim.MoversIfAny?.DeckFeet(cell) ?? Nav.FeetHeight(World, cell), cell.Z + 0.5);
 
     /// <summary>
     /// How noticeable <paramref name="who"/> would be to this NPC if it stood in the middle of
@@ -685,7 +688,7 @@ public sealed partial class NpcBrain
     /// </summary>
     public double NoticeabilityAt(Int3 cell, Agent who)
     {
-        double n = NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(World, cell), cell.Z + 0.5, who, cell);
+        double n = NoticeabilityAt(FeetIn(cell), who, cell);
         return n > 0 ? Seen(n, Sim.VisibilityOf(who)) : 0;
     }
 
@@ -696,7 +699,7 @@ public sealed partial class NpcBrain
     public bool WouldSee(Int3 cell, Agent who) => NoticeabilityAt(cell, who) > 0;
 
     /// <summary>
-    /// Every cell one can stand in where this NPC would see somebody standing right now, with
+    /// Every cell one can stand in, or ride in on a mover, where this NPC would see somebody standing right now, with
     /// how noticeable they would be there (<see cref="NoticeabilityAt(Int3)"/>): what a drawn
     /// vision cone has to show to agree with detection cell for cell. The collection is
     /// emptied first; the order is the same for the same world and NPC.
@@ -725,6 +728,7 @@ public sealed partial class NpcBrain
         double visibility = who == null ? 1 : Sim.VisibilityOf(who);
         if (visibility <= 0) return;
         double near = cfg.ProximityRange * cfg.ProximityRange;
+        var from = Sim.FeetOf(me);
         // The ground plan of the rule in NoticeabilityAt, a shade generous: what it lets through is asked properly.
         double alongX = Math.Sin(me.Facing), alongZ = Math.Cos(me.Facing);
         double narrow = cfg.FovRadians >= 2 * Math.PI ? -2 : Math.Cos(Math.Max(cfg.FovRadians, 0) / 2) - 1e-6;
@@ -750,6 +754,20 @@ public sealed partial class NpcBrain
                 if (world.Chunks.ContainsKey(new Int3(cx, cy, cz))) ScanWithTop(new Int3(cx, cy, cz));
         }
 
+        // Nobody can walk onto the deck of a mover on its way, but somebody may be riding there.
+        if (Sim.MoversIfAny is { } movers)
+            foreach (var m in movers.All)
+            {
+                if (m.InGrid || !m.Spec.Carries) continue;
+                foreach (var k in m.Deck)
+                {
+                    var cell = m.Origin + k;
+                    if (Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue; // in the list already
+                    double n = Seen(NoticeabilityAt(FeetIn(cell), who, cell), visibility);
+                    if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
+                }
+            }
+
         // What can hold somebody up, there or in the cell above: blocks, slabs, packed fill, and ice, which is in cells with fill.
         static bool MayCarry(Chunk c, int i) => c.Solid[i] != MaterialTable.Air || c.FillAmt[i] > 0;
 
@@ -769,7 +787,7 @@ public sealed partial class NpcBrain
             for (int x = 0; x < Chunk.Size; x++)
             {
                 int wx = (chunk.X << Chunk.Bits) + x, wz = (chunk.Z << Chunk.Bits) + z;
-                double dx = wx + 0.5 - me.X, dz = wz + 0.5 - me.Z, flat = dx * dx + dz * dz;
+                double dx = wx + 0.5 - from.X, dz = wz + 0.5 - from.Z, flat = dx * dx + dz * dz;
                 if (flat >= range * range) continue;
                 if (flat > near && dx * alongX + dz * alongZ < narrow * Math.Sqrt(flat)) continue;
                 for (int y = 0; y < levels; y++)
@@ -780,7 +798,7 @@ public sealed partial class NpcBrain
                         || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
                     if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
-                    double n = Seen(NoticeabilityAt(cell.X + 0.5, Nav.FeetHeight(world, cell), cell.Z + 0.5, who, cell), visibility);
+                    double n = Seen(NoticeabilityAt(FeetIn(cell), who, cell), visibility);
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }
@@ -790,13 +808,14 @@ public sealed partial class NpcBrain
     private List<Int3>? _chunkScratch;
 
     /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
-    private double NoticeabilityAt(double x, double y, double z, Agent? who = null, Int3 standing = default)
+    private double NoticeabilityAt(Vec3d feet, Agent? who = null, Int3 standing = default)
     {
+        var (x, y, z) = feet;
         var cfg = Senses;
         var me = Agent;
         if (!me.Present) return 0; // taken out or gone: it watches nothing
-        var eye = Perception.EyePosition(me);
-        double dx = x - me.X, dy = y - me.Y, dz = z - me.Z;
+        var (from, eye) = (Sim.FeetOf(me), Sim.EyesOf(me));
+        double dx = x - from.X, dy = y - from.Y, dz = z - from.Z;
         double d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
         double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;

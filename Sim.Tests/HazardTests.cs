@@ -238,6 +238,64 @@ public class HazardTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhereverInTheTickABlowIsToldNothingOfTheTickIsLost(bool turns)
+    {
+        for (int at = 0; at < 6; at++)
+        {
+            Simulation New()
+            {
+                var s = FireScenes.Field();
+                s.World.EntityDefs.Add(new EntityDef("vase") { FeelsBlast = 1 });
+                s.Hazards.Define("person", Person);
+                s.Hazards.Everyone = "person";
+                return s;
+            }
+            // One plays on, one starts from a save made in the event, and one has a handler that throws.
+            (Simulation Sim, byte[]? File) Play(bool throws)
+            {
+                var s = New();
+                var w = s.World;
+                var agent = s.Spawn("a", new(3, 1, 3));
+                s.Spawn("b", new(4, 1, 4));
+                w.Entities.Spawn("vase", new Int3(5, 1, 5));
+                w.SetFill(new(8, 5, 8), w.Materials.Id("sand"), 200);
+                w.SetGas(new(5, 1, 3), w.Materials.Id("smoke"), 200);
+                if (turns) s.EnterTurnMode();
+                s.OrderMove(agent, new(3, 1, 9));
+                byte[]? file = null;
+                for (int i = 0; i < 7 + at; i++) s.Step();
+                s.Hazards.EntityBlasted += _ => file ??= FireScenes.Save(w);
+                s.Hazards.Exposed += e =>
+                {
+                    if (e.Kind != HazardKind.Blast) return;
+                    if (e.Agent != agent || at % 2 == 0) file ??= FireScenes.Save(w);
+                    if (throws) throw new InvalidOperationException("faulty");
+                };
+                s.Structure.Explode(new(5, 1, 3), 4, 20);
+                if (throws) Assert.ThrowsAny<Exception>(s.Step);
+                else s.Step();
+                return (s, file);
+            }
+
+            var (sim, file) = Play(throws: false);
+            var (faulty, _) = Play(throws: true);
+            Assert.Equal(turns ? 8 + at : 0, sim.ActionTicks);
+            Assert.Equal(FireScenes.Save(sim.World), FireScenes.Save(faulty.World));
+            var again = New();
+            WorldSerializer.LoadInto(again.World, new MemoryStream(file!));
+            Assert.Equal(sim.Tick, again.Tick);
+            for (int i = 0; i < 20; i++)
+            {
+                sim.Step();
+                again.Step();
+            }
+            Assert.Equal(FireScenes.Save(sim.World), FireScenes.Save(again.World));
+        }
+    }
+
     [Fact]
     public void AFileBringsItBackAndABadOneChangesNothing()
     {
