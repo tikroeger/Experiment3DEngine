@@ -317,6 +317,9 @@ public sealed partial class SteamGame
     /// <summary>What a scuttle costs: less with a store, into which it is tipped by the wagon.</summary>
     public double ScuttleCosts => Level.Wagon > 0 && Of(SteamDefs.CoalStore).Any(m => !m.Broken) ? Level.Wagon : Level.Scuttle;
 
+    /// <summary>Cents that a store saves on a bill for coal of so many.</summary>
+    public long StoreSaved(long bill) => (long)Math.Round(Math.Abs(bill) * (Level.Scuttle / ScuttleCosts - 1));
+
     /// <summary>What will be asked for tonight as things stand: the coal burnt so far, wages and rent, in cents.</summary>
     public long DueTonight => Phase != SteamPhase.Day ? 0 : (long)Math.Round((Math.Max(0, CoalAtDawn - (Find("coal") is { } box ? Sim.Machines.CountOf(box, World.EntityDefs["coal"]) : 0)) * ScuttleCosts
         + Level.Rent + _workers.Count(w => w.Since < Day) * Level.Wage) * 100);

@@ -112,7 +112,7 @@ public partial class SteamMain
         if (CustomerAt(e) is { } c)
         {
             if (_game.IsOffered(c)) rows.Add(new("", ("Sign", false, () => Sign(c))));
-            else if (c.Signed) rows.Add(new("For when there is not enough for everybody:", (c.CutOff ? "Let them on again" : "Cut them off", c.CutOff, () => Act(c.Def.Title, () => { _game.CutOff(c, !c.CutOff); return Reason.None; }))));
+            else if (c.Signed) rows.Add(new(c.CutOff && c.Def.Thread > 0 && _game.ShaftTurns < c.Breaks ? $"The shaft makes only {_game.ShaftTurns} turns: their threads would break at once." : "For when there is not enough for everybody:", (c.CutOff ? "Let them on again" : "Cut them off", c.CutOff, () => Act(c.Def.Title, () => { _game.CutOff(c, !c.CutOff); return Reason.None; }))));
             return rows;
         }
         if (m.Broken || m.Damage > 0) rows.Add(new("The town's fitter does it at once:", ($"Mend it, {_game.MendCost(e)} crowns", false, () => Act($"Mend the {title}", () => _game.Mend(e)))));

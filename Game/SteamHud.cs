@@ -601,7 +601,7 @@ public sealed partial class SteamHud : Control
             var needle = Vector2.FromAngle(At(_turns));
             DrawLine(middle - needle * 9, middle + needle * (r - 7), ink, 3, true);
             DrawCircle(middle, 4, C.Accent.Darkened(0.3f));
-            Ui.Write(this, middle + new Vector2(-42, 64), $"{_turns:0} turns", Ui.Body, strains ? C.Bad : _turns < breaks + 10 ? C.Warn : C.Good, bold: true);
+            Ui.Write(this, middle + new Vector2(-42, 64), $"Shaft {_turns:0}", Ui.Body, strains ? C.Bad : _turns < breaks + 10 ? C.Warn : C.Good, bold: true);
         }
     }
 
@@ -700,7 +700,7 @@ public sealed partial class SteamHud : Control
         foreach (var (title, cents, share) in page.Sold)
             text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of what they wanted")}{(_game.Customers.Any(c => c.Def.Title == title && c.Late) ? Ui.Tint(C.Dim, "; signed during the day, counts from tomorrow") : "")}[/cell]";
         foreach (var (what, cents) in page.Spent)
-            text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell] [/cell]";
+            text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{(what == Entry.Coal && _game.StoreSaved(cents) is > 0 and var saved ? Ui.Tint(C.Good, $"by the wagon; the store saved {saved / 100.0:0.0}") : " ")}[/cell]";
         text += $"[cell][b]Total[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
         text += Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";

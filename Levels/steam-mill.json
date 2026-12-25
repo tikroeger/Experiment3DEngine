@@ -340,7 +340,7 @@
       "name": "store",
       "title": "Coal store: cellar",
       "called": "a coal store in the cellar",
-      "about": "Coal by the wagon costs half, from tonight's bill on. But a wagon load takes all the free place down there: a second boiler then has to go upstairs.",
+      "about": "Coal by the wagon costs half, from tonight's bill on: 8 crowns a day with one fire, 16 with two. But it takes the free place in the cellar. A second boiler then has to go upstairs, for 85 crowns instead of 46, and needs Emil to feed it.",
       "instead": [
         "boiler",
         "engine_low"
@@ -392,7 +392,7 @@
           "name": "coal_store",
           "cost": 30,
           "after": {
-            "carding": 60
+            "carding": 200
           }
         },
         {

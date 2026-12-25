@@ -119,6 +119,11 @@ public class SteamMillTests
         Assert.Equal(game.Level.Scuttle / 2, game.ScuttleCosts);
         Assert.Equal(new SteamGame(Mill).ScuttleCosts, game.Level.Scuttle);
         Assert.Equal(new SteamGame("steam-yard").ScuttleCosts, new SteamGame("steam-yard").Level.Scuttle);
+        Assert.Equal((1050, 0), (game.StoreSaved(-1050), new SteamGame(Mill).StoreSaved(-1050)));
+        // Whoever buys it knows what a boiler costs then: both are offered together, and its text has the prices as they are.
+        var fresh = new SteamGame(Mill);
+        Assert.Equal(fresh.Things["boiler"].After!["carding"], fresh.Things["coal_store"].After!["carding"]);
+        Assert.Contains($"for {fresh.CostOf(fresh.Set("boiler_mid"))} crowns instead of {fresh.CostOf(fresh.Set("boiler"))}", fresh.Set("store").About);
     }
 
     [Fact]
@@ -197,13 +202,19 @@ public class SteamMillTests
         for (int i = 0; i < 5 * 60; i++) trick.Step();
         Assert.True(trick.Customers.Sum(c => c.Broken) >= before + 3);
 
+        // Two floors are more than the old engine makes at such a pressure: the card names two, once, and then the shaft comes back.
         var card = Strained();
-        for (int s = 0; s < 4; s++)
+        before = card.Customers.Sum(c => c.Broken);
+        card.Advise().Do!();
+        int off = card.Customers.Count(c => c.CutOff), on = card.Customers.Count(c => c.Signed && c.Open && !c.CutOff);
+        Assert.True(off >= 1 && on >= 1);
+        for (int s = 0; s < 10; s++)
         {
-            card.Advise().Do?.Invoke();
+            Assert.Null(card.Advise() is { Title: "The threads strain" } again ? again.Do : null);
             for (int i = 0; i < 60; i++) card.Step();
         }
-        Assert.Single(card.Customers, c => c.CutOff);
+        Assert.Equal((before, off), (card.Customers.Sum(c => c.Broken), card.Customers.Count(c => c.CutOff)));
+        Assert.True(card.ShaftTurns > 215, $"{card.ShaftTurns}");
         // Cutting off what is cut off already, and the like, changes nothing.
         var spins = card.Customers.First(c => c.Spins);
         int holds = spins.HoldsFor;
