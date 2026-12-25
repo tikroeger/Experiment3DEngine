@@ -6,6 +6,11 @@ namespace Sim;
 /// </summary>
 public static class PlantFaults
 {
+    // First, because what follows is made of them.
+    private static readonly string[] Pistons = { "condensing_engine", "slide_engine", "mill_engine", "fast_engine", "high_cylinder", "middle_cylinder", "low_cylinder" };
+    private static readonly string[] Boilers = { "cornish_boiler", "lancashire_boiler", "water_tube_boiler" };
+    private static readonly string[] Fires = Boilers.Prepend("furnace").ToArray();
+
     /// <summary>
     /// A bearing that wants oil. Some twenty minutes at full speed until it can be heard, an engine that has to work against it all the while, and at
     /// last it seizes. A pump that runs empty has it in a tenth of the time. Oiling is done while it turns, as it always was.
@@ -38,10 +43,49 @@ public static class PlantFaults
         Leaks = 3, LeakPort = 0, MendPerUnit = 200,
     };
 
-    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak };
+    /// <summary>
+    /// A big end that has worked loose: hard iron, twice in every turn. Slowly in every engine, in minutes in one that races. Left alone it wrecks the engine. The engine has to stand for it.
+    /// </summary>
+    public static readonly FaultDef Knock = new("knock")
+    {
+        On = Pistons, Causes = new[] { FaultCause.Running(150), FaultCause.Reading(NetworkQuantity.Speed, port: 1, at: 330, full: 420, minutes: 6) },
+        Wastes = 150, Drags = 5, Breaks = true, MendStanding = true, MendPerUnit = 200,
+    };
+
+    /// <summary>Clinker between the bars: the fire gets less and less air, smokes and burns low, though the chimney draws as ever. A few strokes with the slice bar, while it burns.</summary>
+    public static readonly FaultDef ChokedGrate = new("choked_grate")
+    {
+        On = Fires, Causes = new[] { FaultCause.Running(18) }, Chokes = 750, MendPerUnit = 500,
+    };
+
+    /// <summary>
+    /// Scale on the plates of a boiler: the heat goes up the chimney and not into the water. Nobody hears it; the coal bill tells, and a flue that is hotter than it was. It is chipped off from inside,
+    /// with the fire out and the boiler cold, so one needs a second boiler or a Sunday.
+    /// </summary>
+    public static readonly FaultDef Scale = new("scale")
+    {
+        On = Boilers, Causes = new[] { FaultCause.Running(300) }, HeardAt = 300, Wastes = 450, LeakPort = 1, MendStanding = true, MendBelow = 60, MendPerUnit = 100,
+    };
+
+    /// <summary>Soot on the tubes in the flue, of an economiser or a superheater. It is swept off at any time.</summary>
+    public static readonly FaultDef Soot = new("soot")
+    {
+        On = new[] { "economiser", "superheater" }, Causes = new[] { FaultCause.Reading(NetworkQuantity.Temperature, port: 0, at: 100, full: 300, minutes: 40) }, Wastes = 700, MendPerUnit = 250,
+    };
+
+    /// <summary>
+    /// A belt that has stretched: it holds less and less, slaps, and slips under a load it carried yesterday. Slipping burns the leather, so that it gets worse the faster the longer one looks on, until it flies off.
+    /// It is shortened with the shaft standing.
+    /// </summary>
+    public static readonly FaultDef SlippingBelt = new("slipping_belt")
+    {
+        On = PlantKit.Belts.Select(b => b.Name).ToArray(), Causes = new[] { FaultCause.Running(90), FaultCause.Slipping(5) }, Wastes = 700, Breaks = true, MendStanding = true, MendPerUnit = 400,
+    };
+
+    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak, Knock, ChokedGrate, Scale, Soot, SlippingBelt };
 
     /// <summary>What else has bearings in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>).</summary>
-    private static readonly string[] MoreBearings = { "condensing_engine", "condensing_turbine", "air_pump" };
+    private static readonly string[] MoreBearings = Pistons.Concat(new[] { "condensing_turbine", "air_pump", "flue_fan", "great_turbine", "great_generator" }).ToArray();
 
     /// <summary>Adds all of them, each to those of its machines that there are.</summary>
     public static void AddTo(Simulation sim)

@@ -136,9 +136,16 @@ public sealed class NetworkNode
     /// <summary>For one with a <see cref="NetworkNodeDef.Ram"/>, while it goes: how far its chamber stayed empty on the last step, 0–1000. From about 300 on it audibly races.</summary>
     public int RunsEmpty { get; internal set; }
 
+    /// <summary>For a belt (<see cref="NetworkLinkDef.Slips"/>): by how much the slower shaft fell behind on the last step, 0–1000. Beyond some 100 one hears it.</summary>
+    public int Slips { get; internal set; }
+
     // What ails it. Set by whoever keeps count of that (MachineFaults) and not saved here: they set it again after a load.
     /// <summary>By how much it is slower than it should be, 0–1000.</summary>
     public int Slowed { get; internal set; }
+    /// <summary>What share of what it should make of its steam, coal or smoke is lost, 0–1000: worn valves, scale on the plates, soot on the tubes.</summary>
+    public int Wasted { get; internal set; }
+    /// <summary>For a fire: what share of the air does not get through its grate, 0–1000.</summary>
+    public int Choked { get; internal set; }
     /// <summary>Energy a step that it takes out of its shaft at the rated speed, for nothing, in 1/1000.</summary>
     internal int Drag;
     /// <summary>What escapes from the pipe at one of its ports at a pressure of 1 bar, in 1/1000 of a unit a step.</summary>

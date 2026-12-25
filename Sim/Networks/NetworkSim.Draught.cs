@@ -58,7 +58,7 @@ public sealed partial class NetworkSim
 
     private static long FanPull(NetworkNode node) => node.Def.Chimney!.Pulls == 0 || !node.Enabled ? 0 : (long)node.Def.Chimney.Pulls * Finely * node.Pace / FullPace;
     /// <summary>Air through a fire at a good draught, in 1/1000 of a unit a step.</summary>
-    private static long OpeningOf(NetworkNode fire) => (long)fire.Def.Fire!.Air * Math.Max(NetworkNode.Wide / 32, fire.Enabled ? fire.Opening : 0) / NetworkNode.Wide;
+    private static long OpeningOf(NetworkNode fire) => (long)fire.Def.Fire!.Air * Math.Max(NetworkNode.Wide / 32, fire.Enabled ? fire.Opening * (1000 - fire.Choked) / 1000 : 0) / NetworkNode.Wide;
     private static long Through(long opening, long draught) => draught <= 0 ? 0 : Root((Int128)opening * opening * draught / (GoodDraught * Finely));
 
     /// <summary>
@@ -152,6 +152,7 @@ public sealed partial class NetworkSim
         var fire = node.Def.Fire!;
         long all = (long)cycles * node.Ports[fire.Heat].Amount;
         var (burnt, used) = FireAt(node.Air);
+        used = used * (1000 - node.Wasted) / 1000; // the rest goes up the chimney as well
         if (port == fire.Heat) return (int)(all * used / 1000);
         if (port == fire.Flue) return node.Segs[port] < 0 ? 0 : (int)Math.Min(all * (burnt - used) / 1000, node.Caps[port] - node.Levels[port]);
         return port == fire.Smoke && node.Air >= SmokesBelow ? 0 : cycles * node.Ports[port].Amount;
