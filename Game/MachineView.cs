@@ -145,7 +145,7 @@ public sealed partial class MachineView : Node3D
     {
         p.Wrecked = m.Broken;
         if (SteamView.IsBelt(m) && SteamView.ModelIn(p.Whole) != null) return;
-        if (m.Def?.Vessel == "boiler")
+        if (m.Def?.Vessel == "boiler") // the only one there is a torn model of
         {
             // Torn open, not pressed: the whole one is hidden and there again once it is mended.
             foreach (var part in p.Whole.GetChildren().OfType<Node3D>()) part.Visible = !m.Broken;
@@ -265,7 +265,7 @@ public sealed partial class MachineView : Node3D
         {
             bool large = m.Def?.Vessel != null || e.Size.X > 1;
             p.NextPuff = _time + (large ? 0.16 : 0.35);
-            bool black = m.Def?.Vessel == "boiler";
+            bool black = PlantSite.IsBoiler(_sim, m.Def);
             _puffs.Add(At(0, 0.6f, 0), black ? new Color(0.10f, 0.09f, 0.09f, 0.7f) : Smoke, large ? 1.0f : 0.5f, black ? 4.5f : large ? 3.0f : 1.3f, black ? 4.0f : large ? 3.2f : 2.2f);
             return;
         }

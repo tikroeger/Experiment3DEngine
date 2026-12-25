@@ -13,7 +13,7 @@ public sealed partial class ListenMain
     /// <summary>
     /// `-- --play=test [--seed=n] [--shots=folder]` clicks through the whole of it and quits, with 0 if all went as it should.
     /// `-- --play=mix --sound --out=folder [--only=text]` records machines as they are heard into WAV files; run it with `--audio-driver Dummy`, or it is loud.
-    /// `-- --shot=/path.png [--page=free|well|round]` takes a picture and quits.
+    /// `-- --shot=/path.png [--page=free|lesson0|round]` takes a picture and quits.
     /// </summary>
     private void StartScript()
     {
@@ -27,10 +27,10 @@ public sealed partial class ListenMain
     private async Task Picture(string path, string page)
     {
         if (page == "free") ShowFree();
-        else if (page == "well") ShowWell(0);
+        else if (page.StartsWith("lesson", StringComparison.Ordinal)) ShowLesson(int.Parse(page["lesson".Length..], CultureInfo.InvariantCulture));
         else if (page == "round") StartTest();
         await Frames(20);
-        GetViewport().GetTexture().GetImage().SavePng(path);
+        GetViewport().Picture().SavePng(path);
         GetTree().Quit();
     }
 
@@ -65,7 +65,7 @@ public sealed partial class ListenMain
     {
         if (_shots == null) return;
         await Frames(3);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     private async Task Click(string text)
@@ -91,12 +91,38 @@ public sealed partial class ListenMain
     {
         await Shot("start");
         Fits();
-        await Click("Begin");
-        await Shot("well");
-        Check(_running.Single().Machine.Voice == "steam_pump", "the healthy pump does not run");
-        await Click("Next");
-        Check(_running.Single().Machine.Voice == "steam_engine", "the healthy engine does not run");
-        await Click("I am ready");
+        await Click("Learn");
+        for (int i = 0; i < Lessons.Length; i++)
+        {
+            await Seconds(0.4);
+            await Shot($"lesson{i}");
+            Fits();
+            Check(_running[0].Machine.Voice == Lessons[i].Machine, $"lesson {i + 1} runs the wrong machine");
+            if (Lessons[i].Condition is { Length: > 0 } fault)
+            {
+                Check(_running[^1].Machine.Get(fault) == 800, $"nothing is wrong in lesson {i + 1}");
+                await Click("Healthy");
+                Check(_running[^1].Machine.Get(fault) == 0, $"lesson {i + 1} cannot be compared with a healthy one");
+                await Click("Faint");
+                await Click("Only what is wrong");
+                Check(_running[^1].Machine.Get(fault) == 150 && _running[^1].Heard.Voice.Def.Layers.All(l => l.Warns), $"lesson {i + 1} does not play the fault by itself");
+            }
+            await Click(i == Lessons.Length - 1 ? "Practise" : "Next");
+        }
+        for (int i = 0; i < ListenTest.Count; i++)
+        {
+            var round = _test!.Rounds[i];
+            if (i == 1) await Shot("practice");
+            Fits();
+            await Click(Title(i % 3 == 2 ? ListenTest.Answers.First(a => a != round.Condition && ListenTest.CanBe(round.Machine, a)) : round.Condition));
+            Check(_test.Now == i + 1, "the answer was not taken");
+            await Shot($"told{i}");
+            Fits();
+            await Click("Next");
+        }
+        Check(_test!.Over && _test.Rounds.Count(r => r.Right) == 6, "the practice did not count");
+        await Shot("practised");
+        await Click("Test");
         var test = _test!;
         string? first = null;
         for (int i = 0; i < ListenTest.Count; i++)
@@ -131,10 +157,12 @@ public sealed partial class ListenMain
         {
             await Click(Title(voice));
             Fits();
+            // Whatever follows a speed has one here, or it would stand still and say nothing.
+            Check(_running[0].Machine.Speed > 0 || SoundStage.Bank.Voices[voice].Layers.All(l => l.Clock != null || l.At == null && l.Level.All(r => r.Value != 0)), $"{voice} stands still");
             await Shot("free-" + voice);
         }
         await Click("Back");
-        await Click("Begin");
+        await Click("Learn");
         await Frames(3);
         _menu.Pause();
         await Frames(5);

@@ -123,7 +123,7 @@ public partial class OperaMain
             MeasureEnd();
         }
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -131,6 +131,7 @@ public partial class OperaMain
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         // Without a window the screen is a stamp of 64 by 64; the clicks need room.
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
@@ -419,7 +420,6 @@ public partial class OperaMain
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"opera-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"opera-{name}.png"));
     }
 }

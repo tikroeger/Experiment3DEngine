@@ -88,12 +88,13 @@ public partial class TideMain
             MeasureEnd();
         }
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         // Without a window the screen is a stamp of 64 by 64; the clicks need room.
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
@@ -207,7 +208,7 @@ public partial class TideMain
         int floor = TideGame.FloorOf((int)MathF.Floor(place.Y));
         for (int i = 0; i < 4 && _shownFloor != floor; i++) await Press(Key.Tab);
         _camera.CenterOn(place);
-        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        for (double left = 5; left > 0 && (_camera.Focus - place).Length() > 0.05f; left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(3);
     }
 
@@ -263,8 +264,7 @@ public partial class TideMain
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tide-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"tide-{name}.png"));
     }
 
     private bool Idle() => !Turns && _game.Able.All(m => m.Agent is { Moving: false, InteractTarget: null, Job: null });

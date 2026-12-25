@@ -597,7 +597,7 @@ public partial class EntityView : Node3D
                 if (!node.IsVisibleInTree()) continue;
                 if (!_triangles.TryGetValue(mesh, out var triangles)) _triangles[mesh] = triangles = mesh.GenerateTriangleMesh();
                 var inverse = node.GlobalTransform.AffineInverse();
-                var hit = triangles.IntersectRay(inverse * origin, (inverse.Basis * direction).Normalized());
+                using var hit = triangles.IntersectRay(inverse * origin, (inverse.Basis * direction).Normalized());
                 if (hit.Count == 0) continue;
                 float distance = (node.GlobalTransform * hit["position"].AsVector3() - origin).Dot(direction);
                 if (distance < nearest) (best, nearest) = (s, distance);

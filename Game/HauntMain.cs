@@ -208,7 +208,7 @@ public partial class HauntMain : Node3D
         if (_faded >= 1 && _shots != null && !_himShown)
         {
             _himShown = true;
-            GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, "haunt-him.png"));
+            GetViewport().Picture().SavePng(Path.Combine(_shots, "haunt-him.png"));
         }
     }
 

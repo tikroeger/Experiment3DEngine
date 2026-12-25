@@ -32,6 +32,18 @@ public class ListenTestTests
     }
 
     [Fact]
+    public void PracticeHasNoFaintFaultsAndOnlyOnesTheMachineCanHave()
+    {
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var rounds = new ListenTest(seed, practice: true).Rounds;
+            Assert.All(rounds, r => Assert.True(r.Well || r.Strength >= 450));
+            Assert.All(rounds, r => Assert.True(ListenTest.CanBe(r.Machine, r.Condition)));
+            Assert.DoesNotContain(rounds.Where(r => !r.Well).GroupBy(r => (r.Condition, r.Strength)), g => g.Count() > 1);
+        }
+    }
+
+    [Fact]
     public void TheResultSaysWhatWasHeardAndHowToPlayTheSameAgain()
     {
         var test = new ListenTest(42);
