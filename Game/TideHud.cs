@@ -28,6 +28,7 @@ public partial class TideHud : Control
     private readonly List<MemberCard> _cards = new();
     private readonly Queue<string> _waiting = new();
     private ulong _holdUntil;
+    private int _toastSettles;
     private string _goalsText = "", _hintText = "";
     private double _refreshIn;
 
@@ -130,6 +131,7 @@ public partial class TideHud : Control
     private void Put(string text)
     {
         _toast.Say(text);
+        _toastSettles = 3;
         _holdUntil = Time.GetTicksMsec() + (ulong)Math.Min(5000, 1200 + 25 * text.Length);
     }
 
@@ -243,7 +245,7 @@ public partial class TideHud : Control
     {
         string Row(string key, string what) => $"[cell]{Key(key)}    [/cell][cell]{what}      [/cell]";
         Lay("Help",
-            "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there, also on a card.\n"
+            "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for all that can be done there, also on a card.\n"
             + "Signs: a dot can be used, a star is a clue, a thing, a place or oil, a lock is a jammed door.\n\n"
             + "[table=4]"
             + Row("1 2 3", "choose one; if one is down: help") + Row("4", "choose all three")
@@ -260,7 +262,7 @@ public partial class TideHud : Control
             + "[/table]\n\n"
             + $"{Head("Clues")} need light. Seven or eight of the ten are usually enough if you put them together. Emlyn searches and reads fastest. Two together do better than one.\n"
             + $"{Head("The answer:")} carry the thing to its place, click there and choose the name. A wrong name makes the sea leap up.\n"
-            + $"{Head("Doors")} stay open behind you. Shut ones hold the sea back for a while. Berit forces jammed ones.\n"
+            + $"{Head("Doors")} stay open behind you. Shut ones hold the sea back for a while. Berit is best at forcing a jammed one.\n"
             + $"{Head("Water")} over the knee puts out a lamp on the floor, water to the waist one in the hand. What it covers is lost.\n"
             + $"{Head("Nerve")} runs out in the dark, faster alone. At zero somebody runs. Without health somebody is down. Ines helps with both.\n"
             + $"{Head("The way out:")} a flare on the roof calls a boat, once the reef is under water. That is half a victory.\n\n"
@@ -294,6 +296,8 @@ public partial class TideHud : Control
     {
         _toast.Muted = Covered();
         TellNext();
+        // How tall its text is the message box learns a frame late, and does not shrink by itself.
+        if (_toastSettles > 0 && _toastSettles-- < 3) _toast.ResetSize();
         // These go through all there is in the house: ten times a second is enough.
         if ((_refreshIn -= delta) > 0) return;
         _refreshIn = 0.1;
