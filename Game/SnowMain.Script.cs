@@ -180,16 +180,21 @@ public partial class SnowMain
         await Click(_hud.FindChildren(name, "Control", owned: false).Cast<Control>().First(b => b.IsVisibleInTree()).GetGlobalRect().GetCenter());
     }
 
-    /// <summary>Moves the view to a cell, points at the top of its snow, and checks what the words beside the mouse offer.</summary>
+    /// <summary>Moves the view to a cell and looks for it with the mouse, past the banks in front, until the words offer what is wanted.</summary>
     private async Task PointAt(Int3 cell, string offer)
     {
-        var place = new Vector3(cell.X + 0.5f, SnowTop(cell), cell.Z + 0.5f);
+        var place = new Vector3(cell.X + 0.5f, TopOfSnow(cell), cell.Z + 0.5f);
         _camera.CenterOn(place);
         await Until("the view", () => (_camera.Focus - place).Length() < 0.05f, 10);
-        await Point(_camera.UnprojectPosition(place));
-        var meant = offer == "Walk here" ? _pointer.Standing(_game.Dad.WadeBonus) : _pointer.Hit?.Cell;
-        Check(meant is { } m && m.X == cell.X && m.Z == cell.Z, $"pointing at {cell} means {meant}: \"{_hud.HintNow}\"");
-        Check(_hud.HintNow.StartsWith(offer, StringComparison.Ordinal), $"a click at {cell} would \"{_hud.HintNow}\", not \"{offer}\"");
+        string seen = "";
+        foreach (var (x, z) in new[] { (0f, 0f), (0.25f, 0.25f), (0.4f, 0.4f), (0.4f, 0f), (0f, 0.4f) })
+        {
+            await Point(_camera.UnprojectPosition(place + new Vector3(x, 0, z)));
+            var meant = offer == "Walk here" ? _pointer.Standing(_game.Dad.WadeBonus) : _pointer.Hit?.Cell;
+            if (meant is { } m && m.X == cell.X && m.Z == cell.Z && _hud.HintNow.StartsWith(offer, StringComparison.Ordinal)) return;
+            seen += $"\n{meant}: {_hud.HintNow}";
+        }
+        throw new InvalidOperationException($"nowhere at {cell} the mouse offers \"{offer}\", but:{seen}");
     }
 
     private async Task Shot(string name)
@@ -231,12 +236,12 @@ public partial class SnowMain
         await ClickButton("Go on");
         Check(!Covered, "the help did not go away");
 
-        // Walk to the door, dig out the first cell, step into it.
-        var door = _game.Level.FrontDoor;
-        var outside = door + new Int3(0, 0, -1);
-        await PointAt(door, "Walk here");
+        // Walk towards the door, dig out the first cell outside, step into it.
+        var inside = _game.Level.FrontDoor + new Int3(0, 0, 2);
+        var outside = _game.Level.FrontDoor + new Int3(0, 0, -1);
+        await PointAt(inside, "Walk here");
         await Click(_mouse);
-        await Until("Dad at the door", () => _game.Dad.Cell == door && !_game.Dad.Moving);
+        await Until("Dad at the door", () => _game.Dad.Cell == inside && !_game.Dad.Moving);
         double energy = _game.Energy;
         await PointAt(outside, "Shovel this snow");
         await Click(_mouse);
@@ -245,6 +250,13 @@ public partial class SnowMain
         await Shot("shovelling");
         await Until("the snow at the door", () => _game.Dad.ShovelTarget == null, 60);
         Check(_game.Energy < energy, "shovelling cost nothing");
+        // Snow slides back from the sides: once more, as long as it is too deep.
+        for (int i = 0; i < 5 && TooDeep(outside); i++)
+        {
+            await PointAt(outside, "Shovel this snow");
+            await Click(_mouse);
+            await Until("the snow at the door again", () => _game.Dad.ShovelTarget == null, 60);
+        }
         await PointAt(outside, "Walk here");
         await Click(_mouse);
         await Until("Dad outside", () => _game.Dad.Cell == outside && !_game.Dad.Moving);
@@ -273,9 +285,9 @@ public partial class SnowMain
         // The second morning: somebody asks for help, and there is salt.
         await ClickAction("Promise");
         Check(_game.Board.Jobs[0].State == JobState.Accepted, "the button promised nothing");
-        await PointAt(door, "Walk here");
+        await PointAt(inside, "Walk here");
         await Click(_mouse);
-        await Until("Dad at the door again", () => _game.Dad.Cell == door && !_game.Dad.Moving);
+        await Until("Dad at the door again", () => _game.Dad.Cell == inside && !_game.Dad.Moving);
         await ClickAction("Salt");
         Check(_aiming, "the button took no salt");
         await Press(Key.Escape);

@@ -48,13 +48,21 @@ public partial class SnowMain
     /// <summary>Is the snow here too deep for Dad to walk into?</summary>
     private bool TooDeep(Int3 cell) => !Nav.IsStandable(_world, cell, wadeBonus: _game.Dad.WadeBonus);
 
+    /// <summary>Where the snow that begins in a cell ends; snow on a roof above it does not count.</summary>
+    private float TopOfSnow(Int3 cell)
+    {
+        float top = cell.Y;
+        for (int y = cell.Y; _world.GetFill(cell with { Y = y }).Amt is > 0 and var amt; y++) top = y + amt / 255f;
+        return top;
+    }
+
     /// <summary>Could a bag of salt be thrown there? The same questions as <see cref="SnowDayGame.ThrowSalt"/> asks.</summary>
     private bool CanThrowTo(Int3 at)
     {
         var cell = at with { Y = 1 };
         return !_game.Level.IsIndoors(cell) && Math.Max(Math.Abs(cell.X - _game.Dad.Cell.X), Math.Abs(cell.Z - _game.Dad.Cell.Z)) <= SnowDayGame.SaltReach
             && _world.GetFill(cell).Amt > 0
-            && Perception.HasLineOfSight(_world, Perception.EyePosition(_game.Dad), new Vec3d(cell.X + 0.5, SnowTop(cell) + 0.2, cell.Z + 0.5));
+            && Perception.HasLineOfSight(_world, Perception.EyePosition(_game.Dad), new Vec3d(cell.X + 0.5, TopOfSnow(cell) + 0.2, cell.Z + 0.5));
     }
 
     /// <summary>Shows what a left click would do, on the ground and in words.</summary>
@@ -95,7 +103,7 @@ public partial class SnowMain
             string client = _game.Board.Jobs.FirstOrDefault(j => SnowHud.IsOpen(j) && j.Place.Any(p => p.X == hit.Cell.X && p.Z == hit.Cell.Z))?.Client ?? "";
             string dig = (_game.UsingBlower ? "Blow the snow away" : "Shovel this snow") + (client == "" ? "" : $", for {client}");
             if (_game.Energy < _game.ScoopCost) return $"{dig}\n{Ui.Tint(c.Bad, "Too tired. Rest indoors first")}";
-            int scoops = Math.Max(1, Mathf.CeilToInt((SnowTop(hit.Cell) - hit.Cell.Y) * 255 / _game.Dad.ShovelSize));
+            int scoops = Math.Max(1, Mathf.CeilToInt((TopOfSnow(hit.Cell) - hit.Cell.Y) * 255 / _game.Dad.ShovelSize));
             return $"{dig}\n{Ui.Tint(c.Dim, $"About {scoops} {(scoops == 1 ? "scoop" : "scoops")}, {cost}")}";
         }
         if (_pointer.Standing(_game.Dad.WadeBonus) is not { } goal) return "";
