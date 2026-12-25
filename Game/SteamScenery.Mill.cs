@@ -109,6 +109,10 @@ public static partial class SteamScenery
         cart.AddChild(Bales(0.36f, (0, 0, 0.30f, 8), (0.02f, 0, -0.32f, -6), (0, 1, 0, 14)));
         Put(root, cart, east - 5.0f, south + 3.0f, -16, ground);
         foreach (float x in new[] { west - 1.6f, east + 1.6f }) Put(root, SteamHall.LampPost(energy: 2.2f), x, south + 1.0f, 0, ground);
+        // For those who go home in the evening: one lamp by their door, one on the way there, and one beside the house at the right.
+        Put(root, SteamHall.LampPost(energy: 2.2f), middle - 12.3f, north + 1.6f, 0, ground);
+        Put(root, SteamHall.LampPost(energy: 2.0f), west - 8.5f, north + 10.5f, 0, ground);
+        Put(root, SteamHall.LampPost(energy: 2.0f), east + 6.5f, north + 4.5f, 0, ground);
         return root;
     }
 

@@ -50,7 +50,7 @@ public partial class Lamplight : Node3D
     private float _energy, _share = 1;
 
     /// <summary>Hours at which it is lit and put out.</summary>
-    public float Lit { get; set; } = 18.6f;
+    public float Lit { get; set; } = 17.5f;
     public float Out { get; set; } = 6.9f;
     /// <summary>Colour of the glass while no light is behind it: opal glass is pale, a window dark.</summary>
     public Color Unlit { get; set; } = new(0.60f, 0.55f, 0.45f);
