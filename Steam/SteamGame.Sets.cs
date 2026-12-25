@@ -1,0 +1,92 @@
+using Sim;
+
+namespace Steam;
+
+/// <summary>What is bought as a whole: a few pieces with the place the fitter has chalked on the ground for each. Anything else can be built freely as well.</summary>
+public sealed partial class SteamGame
+{
+    private readonly Dictionary<PieceDef, IReadOnlyList<BuildItem>> _items = new();
+
+    public IReadOnlyList<SetDef> Sets => Level.Sets;
+    public SetDef Set(string name) => Level.Sets.FirstOrDefault(s => s.Name == name) ?? throw new KeyNotFoundException($"There is no set '{name}'");
+
+    /// <summary>All that a piece is made of: one thing, or a line round corners.</summary>
+    public IReadOnlyList<BuildItem> ItemsOf(PieceDef piece)
+    {
+        if (_items.TryGetValue(piece, out var known)) return known;
+        var items = new List<BuildItem>();
+        var corners = piece.Corners;
+        for (int i = Math.Min(1, corners.Count - 1); i < corners.Count; i++)
+            foreach (var item in Sim.Building.Line(piece.Thing, corners[Math.Max(0, i - 1)], corners[i], piece.Turn))
+                if (!items.Any(o => o.Cell == item.Cell)) items.Add(piece.Name == null ? item : item with { State = [(InstrumentKeys.Name, piece.Name)] });
+        return _items[piece] = items;
+    }
+
+    /// <summary>What of a piece is not there yet. A pipe that carries the same is as good as the one that is meant.</summary>
+    public IReadOnlyList<BuildItem> Missing(PieceDef piece)
+    {
+        var def = Sim.Building.DefOf(piece.Thing)!;
+        return ItemsOf(piece).Where(i => !Sim.Building.At(i.Cell).Any(t => t.Def == def ? t.Entity == null || t.Item.Cell == i.Cell : def.Form == BuildForm.Pipe && t.Def.Form == BuildForm.Pipe && Root(t.Def) == Root(def))).ToList();
+        ushort Root(BuildDef d) => Sim.Networks.Catalog.RootOf(Sim.Networks.Catalog.KindId(d.Thing));
+    }
+
+    /// <summary>The piece that comes next, or null if all of it stands.</summary>
+    public PieceDef? NextOf(SetDef set) => set.Pieces.FirstOrDefault(p => Missing(p).Count > 0);
+    public bool IsBuilt(SetDef set) => NextOf(set) == null;
+    /// <summary>Is a part of it there, but not all?</summary>
+    public bool IsBegun(SetDef set) => !IsBuilt(set) && set.Pieces.Any(p => Missing(p).Count < ItemsOf(p).Count);
+
+    /// <summary>Can it be had, apart from the money? A drawing it needs is bought with it.</summary>
+    public bool IsOpen(SetDef set) => set.Pieces.All(p => Has(Things[p.Thing].After)) && (set.Needs ?? []).All(n => IsBuilt(Set(n)));
+
+    private int DrawingFor(PieceDef piece) => IsUnlocked(piece.Thing) ? 0 : Things[piece.Thing].Drawing;
+    /// <summary>Crowns for all of it that is not there yet, with the drawing.</summary>
+    public int CostOf(SetDef set) => set.Pieces.Sum(p => Missing(p).Count * Things[p.Thing].Cost) + set.Pieces.Select(p => (p.Thing, Cost: DrawingFor(p))).Distinct().Sum(d => d.Cost);
+    /// <summary>Crowns for one piece of it.</summary>
+    public int CostOf(PieceDef piece) => Missing(piece).Count * Things[piece.Thing].Cost + DrawingFor(piece);
+
+    /// <summary>The set of which a piece is to be put down as soon as whoever stands there has stepped aside.</summary>
+    private string? _waiting;
+    public bool IsWaiting(SetDef set) => _waiting == set.Name;
+
+    private void PlaceWaiting()
+    {
+        var set = Set(_waiting!);
+        _waiting = null;
+        if (IsBuilt(set) || Place(set) is not { IsNone: false } not) return;
+        Say($"{set.Title}: {(not == NoMoney ? "the money has gone for something else" : "it could not be put there")}.", null, true);
+    }
+
+    /// <summary>Builds the next piece of a set where it belongs, pays for it and joins it to what it goes by. If somebody stands there it follows by itself once they are gone.</summary>
+    public Reason Place(SetDef set)
+    {
+        if (Phase == SteamPhase.Lost || !IsOpen(set) || NextOf(set) is not { } piece) return NotNow;
+        if (Purse.Free < CostOf(piece)) return NoMoney;
+        if (DrawingFor(piece) > 0 && BuyDrawing(piece.Thing) is { IsNone: false } not) return not;
+        var done = Sim.Building.Build(new BuildOrder(Missing(piece)));
+        if (done.First == BuildReason.AgentInTheWay)
+        {
+            _waiting = set.Name;
+            foreach (var item in Missing(piece))
+            {
+                var size = Sim.Building.SizeOf(item.Def, item.Rotation);
+                foreach (var agent in Sim.Agents)
+                    if (agent.Cell.X >= item.Cell.X && agent.Cell.X < item.Cell.X + size.X && agent.Cell.Z >= item.Cell.Z && agent.Cell.Z < item.Cell.Z + size.Z && !agent.Moving)
+                        Sim.OrderMove(agent, World.Markers["fitter"].Cell);
+            }
+            return Reason.None;
+        }
+        if (!done.Ok) return done.First;
+        if (piece.Gauge != null && piece.Sets != null && Sim.Building.At(piece.Corners[0]).Select(t => t.Entity).FirstOrDefault(e => e?.Def.Name == piece.Thing) is { } regulator)
+        {
+            foreach (string name in new[] { piece.Gauge, piece.Sets })
+                if (Find(name) is { } to) Sim.Machines.Point(regulator, to);
+            Sim.Machines.Regulate(regulator, piece.Target, piece.Band);
+        }
+        if (IsBuilt(set)) Say($"{set.Title}: all of it stands.", piece.Corners[0]);
+        return Reason.None;
+    }
+
+    /// <summary>Does a regulator hold this machine?</summary>
+    public Machine? HolderOf(Machine machine) => machine.Node is not { } node ? null : Sim.Machines.All.FirstOrDefault(m => m.Control is { Enabled: true } c && c.Node == node);
+}

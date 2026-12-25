@@ -46,6 +46,9 @@ public sealed partial class MachineView : Node3D
     /// <summary>How far the picture is between the last two steps of the world, 0 to 1.</summary>
     public float Between { get; set; } = 1;
 
+    /// <summary>How far the wheel of a machine is drawn turned, in turns; null if it has none on a shaft.</summary>
+    public float? TurnOf(int machine) => _parts.TryGetValue(machine, out var p) && p.Shaft != null ? p.Angle / Mathf.Tau : null;
+
     public static MachineView Create(Simulation sim, EntityView things, PipeView pipes, SoftPuffs puffs)
     {
         // After the EntityView, which may have made the nodes only now.
@@ -78,14 +81,11 @@ public sealed partial class MachineView : Node3D
 
     private Parts? PartsOf(Machine m, Node3D root)
     {
-        if (root.GetChildCount() == 0) return null;
-        // A model that was made anew is the last child; the old one goes at the end of the frame.
-        Node3D? body = null;
-        for (int i = root.GetChildCount() - 1; i >= 0 && body == null; i--)
-            if (root.GetChild(i) is Node3D n && !n.IsQueuedForDeletion()) body = n;
-        if (body == null) return null;
+        if (BodyOf(root) is not { } body) return null;
         if (_parts.TryGetValue(m.Id, out var p) && p.Body == body.GetInstanceId()) return p;
-        T? Find<T>(string name) where T : Node => body.FindChild(name, true, false) as T;
+        // The parts of a SteamModel are moved by a SteamView, whatever they are called; only wrecks are made here.
+        bool own = SteamView.ModelIn(body) == null;
+        T? Find<T>(string name) where T : Node => own ? body.FindChild(name, true, false) as T : null;
         p = new Parts
         {
             Body = body.GetInstanceId(), Whole = body, WholeAt = body.Transform, Spin = Find<Node3D>("Spin"), Rod = Find<Node3D>("Rod"), Wheel = Find<Node3D>("Wheel"), Throw = Find<Node3D>("Throw"), Needle = Find<Node3D>("Needle"),
@@ -99,16 +99,28 @@ public sealed partial class MachineView : Node3D
         return p;
     }
 
+    /// <summary>The model under the node of an entity. One that was made anew is the last child; the old one goes at the end of the frame.</summary>
+    internal static Node3D? BodyOf(Node3D root)
+    {
+        for (int i = root.GetChildCount() - 1; i >= 0; i--)
+            if (root.GetChild(i) is Node3D n && !n.IsQueuedForDeletion()) return n;
+        return null;
+    }
+
+    /// <summary>A cell of the shaft that a machine turns or is turned by.</summary>
+    internal static Int3? ShaftOf(Simulation sim, PipeView pipes, Entity e)
+    {
+        Int3? shaft = null;
+        if (sim.Building.ThingOf(e) is { } thing)
+            foreach (var c in sim.Building.Connections(thing.Def.Name, e.Cell, e.Rotation))
+                if (c.Medium == PlantKit.Rotation) shaft ??= c.Kind == PlantKit.Shaft.Name && pipes.AngleAt(c.Cell) != null ? c.Cell : c.Beyond;
+        return shaft;
+    }
+
     /// <summary>What need not be known in every frame.</summary>
     private void Look(Machine m, Entity e, Parts p)
     {
-        if (p.Spin != null && m.Node != null)
-        {
-            p.Shaft = null;
-            if (_sim.Building.ThingOf(e) is { } thing)
-                foreach (var c in _sim.Building.Connections(thing.Def.Name, e.Cell, e.Rotation))
-                    if (c.Medium == PlantKit.Rotation) p.Shaft ??= c.Kind == PlantKit.Shaft.Name && _pipes.AngleAt(c.Cell) != null ? c.Cell : c.Beyond;
-        }
+        if (p.Spin != null && m.Node != null) p.Shaft = ShaftOf(_sim, _pipes, e);
         p.Rate = m.Running != null && m.Runs ? 1.4f : 0;
         if (m.Broken != p.Wrecked) Wreck(m, p);
         if (p.Fill != null) ShowGoods(m, e, p);
@@ -258,7 +270,7 @@ public sealed partial class MachineView : Node3D
         if (m.Node is not { } node) return;
         switch (e.Def.Name)
         {
-            case "safety_valve" when node.Blowing:
+            case "safety_valve" or "old_safety_valve" when node.Blowing:
             case "whistle" when node.Flow(0) != 0:
                 p.NextPuff = _time + 0.05;
                 _puffs.Add(At(0, 0.75f, 0), Steam, 0.55f, 2.6f, 1.2f);

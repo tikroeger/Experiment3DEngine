@@ -1,7 +1,7 @@
 namespace Sim;
 
 /// <summary>The content of one network, for gauges, rules and views; right after a load as well. See <see cref="NetworkSim.TryGetState"/>.</summary>
-/// <param name="Pressure">At its lowest point, in hundredths of a bar above the air. Kinds with a substance.</param>
+/// <param name="Pressure">At its lowest point, in hundredths of a bar above the air. Kinds with a substance. Below 0 only for those that hold a vacuum (<see cref="NetworkKindDef.HoldsVacuum"/>).</param>
 /// <param name="Celsius">Its temperature. Kinds with a substance.</param>
 /// <param name="Speed">Kinds with a <see cref="NetworkKindDef.RatedSpeed"/>.</param>
 /// <param name="Level">How much of its room is taken by liquid, 0–1000: the water glass of a boiler.</param>
@@ -15,9 +15,10 @@ namespace Sim;
 /// <param name="Creaking">It gives warning: near the limit, or wearing.</param>
 /// <param name="Blocked">There is so much ice in it that nothing liquid flows (<see cref="NetworkSim.BlockedByIce"/>).</param>
 /// <param name="Dry">A boiler that is hot and has next to no water in it (<see cref="NetworkAlarmKind.Dry"/>).</param>
+/// <param name="Air">In a kind that holds a vacuum: how much of the pressure is that of air, 0-100. What an air pump has to deal with.</param>
 public readonly record struct NetworkState(
     int Network, int Pressure, float Celsius, int Speed, int Level, long Liquid, long Gas, int Ice,
-    int Stands, int Strain, int Wear, Int3 WeakSpot, bool Creaking, bool Blocked = false, bool Dry = false);
+    int Stands, int Strain, int Wear, Int3 WeakSpot, bool Creaking, bool Blocked = false, bool Dry = false, int Air = 0);
 
 /// <summary>Where heat came from and went; see <see cref="NetworkSim.HeatBooks"/>.</summary>
 /// <param name="Held">In pipes and in the buffers of machines.</param>

@@ -15,6 +15,7 @@ public sealed record GameEntry(string Scene, string Title, string About, UiStyle
         new GameEntry("haunt", "Notice to Quit", "Clear out an old house in one night. Somebody still lives there.", UiStyle.Haunt),
         new GameEntry("traps", "The Temple of Traps", "Two explorers, one idol, and a floor that is not to be trusted.", UiStyle.Temple),
         new GameEntry("tomb", "The Weighing Queen", "One light, one strong, and a tomb in which everything is a scale.", UiStyle.Tomb),
+        new GameEntry("steam", "Banked Fires", "An old boiler, a wash-house next door, and forty crowns. Make steam pay.", UiStyle.Steam),
         new GameEntry("plant", "The Steam Plant", "Fire, water, pressure. Build it, and keep it from going up.", UiStyle.Plant),
         new GameEntry("snow", "Snow Day", "Dig yourself out and catch the bus to work.", UiStyle.Snow),
     };
@@ -148,6 +149,8 @@ public sealed partial class GameMenu : Control
 
     public void Settings() => ShowSettings(_sheet, Pause);
 
+    private static readonly string[] Loudness = { "Off", "1", "2", "3", "4", "5" };
+
     /// <summary>The settings, on any sheet. They work at once and are kept.</summary>
     public static void ShowSettings(Sheet sheet, Action back)
     {
@@ -178,6 +181,9 @@ public sealed partial class GameMenu : Control
         Choice("Size of words", "And of buttons and panels", UiSettings.TextSizeNames, UiSettings.TextSize, i => UiSettings.Set(window, textSize: i));
         Choice("Window", "", new[] { "Window", "Full screen" }, UiSettings.FullScreen ? 1 : 0, i => UiSettings.Set(window, fullScreen: i == 1));
         Choice("Picture", "Choose Fast if the game stutters", new[] { "Fast", "Sharp" }, UiSettings.FullSharpness ? 1 : 0, i => UiSettings.Set(window, fullSharpness: i == 1));
+        Choice("Sound", "How loud all of it is", Loudness, UiSettings.LoudAll, i => UiSettings.SetLoud(all: i));
+        Choice("Machines", "Engines, valves, fires and alarms", Loudness, UiSettings.LoudMachines, i => UiSettings.SetLoud(machines: i));
+        Choice("Music", "", Loudness, UiSettings.LoudMusic, i => UiSettings.SetLoud(music: i));
         sheet.Show("Settings", rows, 720, ("Back", "undo-2", back));
     }
 

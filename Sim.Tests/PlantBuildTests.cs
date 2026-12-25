@@ -19,6 +19,8 @@ public class PlantBuildTests
         return defs;
     }
 
+    internal static World BareWorld() => new(MaterialTables.CreateFlammable(), Goods());
+
     internal static Simulation Yard(int size = 24, bool costs = false)
     {
         var w = new World(MaterialTables.CreateFlammable(), Goods());

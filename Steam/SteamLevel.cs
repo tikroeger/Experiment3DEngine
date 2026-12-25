@@ -11,7 +11,7 @@ namespace Steam;
 /// <param name="Wage">For each worker, each day after their first.</param>
 /// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, ShelfDef[] Catalogue)
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue)
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
@@ -44,7 +44,14 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
         }
         foreach (var t in Things)
             if (t.Drawing > 0 && t.After != null) throw new InvalidDataException($"{file}: '{t.Name}' has two locks; one is enough");
+        foreach (var s in Sets)
+        {
+            if (s.Pieces.FirstOrDefault(p => Things.All(t => t.Name != p.Thing)) is { } odd) throw new InvalidDataException($"{file}: the set '{s.Name}' needs a {odd.Thing}, which is not in the catalogue");
+            if (s.Needs?.FirstOrDefault(n => Sets.All(o => o.Name != n)) is { } none) throw new InvalidDataException($"{file}: there is no set '{none}'");
+        }
     }
+
+    internal static Int3 CellOf(string text) => text.Split(',') is [var x, var y, var z] ? new(int.Parse(x), int.Parse(y), int.Parse(z)) : throw new InvalidDataException($"'{text}' should be x,y,z");
 
     [JsonIgnore] public IEnumerable<ThingDef> Things => Catalogue.SelectMany(s => s.Things);
 }
@@ -61,7 +68,7 @@ public sealed record CustomerDef(string Name, string Title, string Type, string 
 {
     /// <summary>The same in seconds of the clock.</summary>
     [JsonIgnore] public IReadOnlyList<(int From, int To)> Hours { get; } = Times.Select(Span).ToArray();
-    [JsonIgnore] public Int3 Cell { get; } = At.Split(',') is [var x, var y, var z] ? new(int.Parse(x), int.Parse(y), int.Parse(z)) : throw new InvalidDataException($"'{Name}': at should be x,y,z");
+    [JsonIgnore] public Int3 Cell { get; } = SteamLevel.CellOf(At);
 
     public bool OpenAt(long second) => Hours.Any(h => second >= h.From && second < h.To);
 
@@ -75,6 +82,19 @@ public sealed record CustomerDef(string Name, string Title, string Type, string 
 
 /// <summary>A customer who may be had: from the beginning, or after others have been served for so many seconds (of play) in all.</summary>
 public sealed record OfferDef(string Customer, bool Signed = false, Dictionary<string, int>? After = null);
+
+/// <summary>Things that are bought together because only together they are any use, with a place for each.</summary>
+/// <param name="Needs">Sets that have to stand first.</param>
+public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null);
+
+/// <summary>One piece of a set.</summary>
+/// <param name="At">Its cell, or the corners of a line of pipe with spaces between them.</param>
+/// <param name="Name">What others know it by.</param>
+/// <param name="Gauge">Of a regulator: what it goes by, with <paramref name="Sets"/> what it sets, and what it holds.</param>
+public sealed record PieceDef(string Thing, string At, int Turn = 0, string? Name = null, string? Gauge = null, string? Sets = null, int Target = 0, int Band = 0)
+{
+    [JsonIgnore] public IReadOnlyList<Int3> Corners { get; } = At.Split(' ').Select(SteamLevel.CellOf).ToArray();
+}
 
 public sealed record ShelfDef(string Heading, ThingDef[] Things);
 

@@ -18,6 +18,45 @@
     { "customer": "baths", "after": { "copper_1": 500 } }
   ],
   "goal": 3,
+  "sets": [
+    {
+      "name": "engine", "title": "Steam engine", "about": "Turns a shaft, and the mangles pay for that. It drinks a third of what one fire can boil.",
+      "pieces": [
+        { "thing": "small_engine", "at": "15,1,15" },
+        { "thing": "shaft", "at": "17,1,15 18,1,15" },
+        { "thing": "steam_pipe", "at": "17,2,13 14,2,13 14,2,15 14,1,15" }
+      ]
+    },
+    {
+      "name": "regulators", "title": "Two regulators", "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
+      "pieces": [
+        { "thing": "regulator", "at": "6,1,11", "gauge": "boiler", "sets": "fire", "target": 300, "band": 60 },
+        { "thing": "regulator", "at": "6,1,12", "gauge": "glass", "sets": "pump", "target": 600, "band": 100 }
+      ]
+    },
+    {
+      "name": "boiler", "title": "Second boiler", "about": "Twice the steam, and up to twice the coal. Enough for the bath-house as well.",
+      "pieces": [
+        { "thing": "firebox", "at": "5,1,7", "name": "fire_2" },
+        { "thing": "boiler", "at": "5,2,7" },
+        { "thing": "ash_pan", "at": "5,1,6" },
+        { "thing": "safety_valve", "at": "5,3,8" }
+      ]
+    },
+    {
+      "name": "heater", "title": "Exhaust heater", "about": "Warms the boiler's water with what the engine puffs away: a fifth more steam from the same coal.", "needs": [ "engine" ],
+      "pieces": [
+        { "thing": "exhaust_heater", "at": "15,2,15" },
+        { "thing": "water_pipe", "at": "8,1,12 15,1,12 15,1,14 15,2,14" }
+      ]
+    },
+    {
+      "name": "third_regulator", "title": "Third regulator", "about": "Holds the second fire at 3 bar as well.", "needs": [ "boiler", "regulators" ],
+      "pieces": [
+        { "thing": "regulator", "at": "6,1,13", "gauge": "boiler", "sets": "fire_2", "target": 300, "band": 60 }
+      ]
+    }
+  ],
   "catalogue": [
     {
       "heading": "Power",

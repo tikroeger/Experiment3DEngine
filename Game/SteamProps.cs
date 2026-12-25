@@ -10,6 +10,29 @@ using static SteamModel;
 /// </summary>
 public static partial class SteamProps
 {
+    /// <summary>
+    /// Puts the models that exist so far under the names of the machines they are, after <see cref="PlantModels.Register"/>; a <see cref="SteamView"/> moves them.
+    /// </summary>
+    /// <param name="pumpFeeds">The steam pump of the game takes its steam from the boiler it feeds, at its right side, and not from a pipe behind it.</param>
+    public static void Register(EntityModels models, bool pumpFeeds = false)
+    {
+        void Machine(string name, Func<Node3D> build) => models.Register(name, PlantModels.Facing(build));
+        // In the simulation the ashes come out in front, at -Z; the doors of these are at +Z.
+        Machine("firebox", () => Turned(OldFirebox()));
+        Machine("boiler", () => Turned(OldBoiler()));
+        Machine("small_engine", OldEngine);
+        Machine("steam_pump", () => SteamPump(pumpFeeds));
+        Machine("steam_valve", StopValve);
+        // Not made for this look yet.
+        Machine("old_safety_valve", PlantModels.SafetyValve);
+        Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));
+        static Node3D Turned(SteamModel model)
+        {
+            model.RotationDegrees = new(0, 180, 0);
+            return Root("Turned", model); // PlantModels.Facing sets the rotation of what it is given
+        }
+    }
+
     public static readonly Color Bottle = new(0.065f, 0.215f, 0.165f), Oxblood = new(0.36f, 0.055f, 0.040f), Black = new(0.050f, 0.048f, 0.050f), Cream = new(0.88f, 0.80f, 0.62f);
     private static readonly Color BrassTone = new(0.90f, 0.64f, 0.27f), CopperTone = new(0.78f, 0.47f, 0.32f), SteelTone = new(0.66f, 0.66f, 0.68f);
     private static readonly Color BrickTone = new(0.35f, 0.175f, 0.120f), Mortar = new(0.17f, 0.12f, 0.095f), StoneTone = new(0.40f, 0.34f, 0.27f), Mahogany = new(0.26f, 0.085f, 0.040f);
@@ -332,7 +355,8 @@ public static partial class SteamProps
 
     private static void Swing(Node3D governor, SteamSigns signs)
     {
-        float lean = Mathf.DegToRad(Mathf.Lerp(16, 74, Mathf.Clamp(signs.Speed, 0, 1)));
+        // Half way out at the proper speed, and from there on quickly up: that is what one is to read from afar.
+        float speed = Mathf.Clamp(signs.Speed, 0, 1), lean = Mathf.DegToRad(speed < 0.75f ? Mathf.Lerp(14, 40, speed / 0.75f) : Mathf.Lerp(40, 82, (speed - 0.75f) / 0.25f));
         governor.Rotation = new(0, signs.Turn * 2.0f, 0);
         // The links are as long as the piece of the arm above them, so the sleeve hangs twice as low as where they meet.
         float sleeve = 0.86f - 2 * 0.30f * Mathf.Cos(lean);

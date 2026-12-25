@@ -4,3 +4,10 @@ obj/
 *.import
 .DS_Store
 *.user
+
+# Generated sounds: they may be used in a game but not be published by themselves. Only the lists of them are kept.
+/Game/sounds/*
+!/Game/sounds/*.json
+*.ogg
+*.wav
+*.mp3
