@@ -329,7 +329,7 @@ public sealed partial class NpcDirector
     {
         var world = Sim.World;
         int wade = mover.WadeBonus;
-        bool walkIn = Nav.IsStandable(world, target, ignoreFill: true);
+        bool walkIn = Nav.IsStandable(world, target, ignoreFill: true, mover: mover);
         Int3? best = null;
         double bestD = double.MaxValue;
         for (int dz = -1; dz <= 1; dz++)
@@ -340,7 +340,7 @@ public sealed partial class NpcDirector
             {
                 var c = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
                 if ((rejected & SideBit(target, c)) != 0) continue;
-                if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell, wade)) continue;
+                if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell, wade, mover)) continue;
                 if (walkIn)
                 {
                     if (!Nav.CanStep(world, c, target, ignoreFill: true, mover: mover) || !Nav.Unobstructed(world, c, target)) continue;
@@ -359,7 +359,7 @@ public sealed partial class NpcDirector
     private bool HeldByOther(Int3 cell, Agent mover)
     {
         foreach (var a in Sim.Agents)
-            if (a != mover && !a.TakenOut && Simulation.OccupiedCell(a) == cell) return true;
+            if (a != mover && a.InTheWay && mover.InTheWay && Simulation.OccupiedCell(a) == cell) return true;
         return false;
     }
 

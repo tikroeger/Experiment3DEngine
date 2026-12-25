@@ -161,7 +161,7 @@ public sealed partial class MoverSim
     /// </summary>
     internal OrderResult? Order(Agent agent, Int3 goal, int maxExpanded)
     {
-        if (_movers.Count == 0) return null;
+        if (_movers.Count == 0 || agent.OffTheGround) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
             // Nobody walks on a moving mover: it does so at the next stop.
@@ -458,7 +458,7 @@ public sealed partial class MoverSim
             if (!Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus)) continue;
             bool taken = false;
             foreach (var a in _sim.Agents)
-                taken |= a != agent && !a.TakenOut && (a.Cell == c || (a.Path is { } p && p[^1] == c));
+                taken |= a != agent && a.InTheWay && (a.Cell == c || (a.Path is { } p && p[^1] == c));
             int danger = World.DangerFor?.Invoke(agent, c) ?? 0;
             if (danger == TrapDef.Never) shunned = true;
             else if (taken) occupied = true;

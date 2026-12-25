@@ -60,7 +60,8 @@ internal sealed class NavCells
     private Page[] _pages = new Page[16];
     private int _count;
     private readonly Dictionary<Int3, Page> _at = new();
-    private readonly NavStep[] _steps = new NavStep[16];
+    private readonly NavStep[] _steps = new NavStep[18];
+    private List<(Int3 Cell, float Cost)>? _asked; // for one with a body of its own
     /// <summary>What the search has yet to look at.</summary>
     public readonly PriorityQueue<int, float> Queue = new();
     private int _found;
@@ -289,6 +290,7 @@ internal sealed class NavCells
 
     private bool CanStep(int a, int b, int dx, int dy, int dz)
     {
+        if (_mover?.Spirit != null) return AskWhetherOneCan(a, b);
         int can = dx != 0 && dz != 0 ? Diagonal(a, b, dx, dz) : Leg(a, b, dx, dy, dz);
         return can == Ask ? AskWhetherOneCan(a, b) : can == Yes;
     }
@@ -303,6 +305,7 @@ internal sealed class NavCells
     /// <summary>All steps out of a cell, in the order of <see cref="Nav.Neighbours"/>. Good until the next call.</summary>
     public ReadOnlySpan<NavStep> StepsFrom(int a)
     {
+        if (_mover?.Spirit != null) return AskForSteps(a);
         if ((Judge(a) & Firm) == 0) return default;
         int n = 0;
         for (int side = 0; side < 4; side++)
@@ -328,6 +331,20 @@ internal sealed class NavCells
             int b = At(a, dx, 0, dz);
             if (CanStep(a, b, dx, 0, dz)) _steps[n++] = new(b, Nav.Sqrt2 * Ground(b), true, false);
         }
+        return _steps.AsSpan(0, n);
+    }
+
+    /// <summary>
+    /// For one with a body of its own (<see cref="AgentBody"/>), which goes through what others do not and keeps out of
+    /// places they enter: what is noted here are the rules for people, so <see cref="Nav"/> is asked for all of it, prices included.
+    /// </summary>
+    private ReadOnlySpan<NavStep> AskForSteps(int a)
+    {
+        var from = CellOf(a);
+        Nav.Neighbours(_world, from, _asked ??= new(18), _ignoreFill, _wadeBonus, _mover);
+        Asked();
+        int n = 0;
+        foreach (var (to, cost) in _asked) _steps[n++] = new(NumberOf(to), cost, to.X != from.X && to.Z != from.Z, true);
         return _steps.AsSpan(0, n);
     }
 
@@ -395,7 +412,7 @@ internal sealed class NavCells
             for (int dz = -1; dz <= 1; dz++)
             for (int dy = -1; dy <= 1; dy++)
             {
-                if (dx == 0 && dz == 0) continue;
+                if (dx == 0 && dz == 0 && _mover?.Spirit is not { Body.Floats: true }) continue;
                 if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
                 int n = At(c, dx, dy, dz);
                 if ((_pages[n >> LocalBits].Info[n & LocalMask] & Flooded) != 0 || !CanStep(n, c, -dx, -dy, -dz)) continue;

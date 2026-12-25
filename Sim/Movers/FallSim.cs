@@ -202,7 +202,7 @@ public sealed partial class FallSim
     {
         // Who has lost their hold is noticed even while a player thinks; that makes time pass.
         foreach (var a in _sim.Agents)
-            if (!a.TakenOut && !_agents.ContainsKey(a.Id) && !Holds(a)) Begin(a);
+            if (!a.TakenOut && !a.OffTheGround && !_agents.ContainsKey(a.Id) && !Holds(a)) Begin(a);
         if (_look.Count > 0) LookAround();
         for (int t = 0; t < ticks && _agents.Count + _entities.Count > 0; t++)
         {
@@ -527,7 +527,7 @@ public sealed partial class FallSim
         bool clear = true;
         foreach (var a in _sim.Agents)
         {
-            if (a.TakenOut) continue;
+            if (!a.InTheWay) continue;
             bool under = false;
             foreach (var c in cells)
             {

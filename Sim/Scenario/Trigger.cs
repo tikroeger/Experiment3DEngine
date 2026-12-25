@@ -38,6 +38,9 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     public static TriggerSource Progress(string? objective = null) => new(ScenarioEventKind.Progress, objective);
     public static TriggerSource Stage(string? stage = null) => new(ScenarioEventKind.Stage, stage);
     public static TriggerSource Probe(string? probe = null) => new(ScenarioEventKind.Probe, probe);
+    /// <summary>What a watch (<see cref="Simulation.Sight"/>) waits for came into sight (Value 1) or went out of it (0).</summary>
+    public static TriggerSource Seen(string? watch = null) => new(ScenarioEventKind.Seen, watch);
+    public static TriggerSource SeenBecomes(string watch, bool seen) => new(ScenarioEventKind.Seen, watch, ValueTest.Becomes, seen ? 1 : 0);
     public static TriggerSource Outcome(string? outcome = null) => new(ScenarioEventKind.Outcome, outcome);
     /// <summary>A state value of an entity changed ("open", "on"), or what = "placement" or "removed". See <see cref="Scenario.HandleOf"/> for the name.</summary>
     public static TriggerSource Entity(string handle, string what) => new(ScenarioEventKind.Entity, handle + "." + what);
@@ -71,6 +74,7 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
         ScenarioEventKind.Stage => NameKind.Stage,
         ScenarioEventKind.Probe => NameKind.Probe,
         ScenarioEventKind.Trap => NameKind.Trap,
+        ScenarioEventKind.Seen => NameKind.Watch,
         _ => null,
     };
 }
@@ -79,7 +83,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, Trap,
+    SetEntity, ToggleEntity, Trap, MoveEntity, PlayLights,
 }
 
 /// <summary>
@@ -134,6 +138,17 @@ public sealed class TriggerAction
     public static TriggerAction ToggleEntity(string handle, string key) => new(ActionKind.ToggleEntity, handle) { Key = key };
     /// <summary>What to do with a trap: "setoff", "arm", "disarm", "jam", "reveal" (to the agent of the event being handled) or "mark" (for everybody).</summary>
     public static TriggerAction Trap(string trap, string order) => new(ActionKind.Trap, trap) { Text = order };
+    /// <summary>
+    /// Puts the first entity of that name into the cell of a marker, turned as the marker says if it says so,
+    /// from wherever it is. Nothing happens if there is no room. For things that stand in cells.
+    /// </summary>
+    public static TriggerAction MoveEntity(string handle, string marker) => new(ActionKind.MoveEntity, handle) { Text = marker };
+    /// <summary>
+    /// Lets every lamp of a name follow a play (<see cref="LightPlays.PlayRow"/>), one after the other if they are to begin
+    /// <paramref name="apart"/> ticks apart: the nearest to a marker first, if one is named.
+    /// </summary>
+    public static TriggerAction PlayLights(string lamps, string play, string? from = null, long apart = 0) =>
+        new(ActionKind.PlayLights, lamps) { Text = play, Key = from, Value = apart };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -166,6 +181,10 @@ public sealed class TriggerAction
                 break;
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
             case ActionKind.Trap: s.OrderTrap(Target, Text ?? ""); break;
+            case ActionKind.MoveEntity: s.MoveEntity(Target, Text!); break;
+            case ActionKind.PlayLights:
+                s.Sim.LightPlays.PlayRow(Target, Text!, Key != null && s.Sim.World.Markers.TryGet(Key, out var from) ? from.Cell : null, Value);
+                break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -196,6 +215,12 @@ public sealed class TriggerAction
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
             case ActionKind.Trap:
                 return Need(NameKind.Trap, "trap") ?? (Array.IndexOf(Scenario.TrapOrders, Text) < 0 ? $"a trap cannot be told to '{Text}' (known: {string.Join(", ", Scenario.TrapOrders)})" : null);
+            case ActionKind.MoveEntity:
+                return Target.Length == 0 ? "an entity needs a name" : names.Has(NameKind.Marker, Text ?? "") ? null : $"unknown marker '{Text}'";
+            case ActionKind.PlayLights:
+                return Target.Length == 0 ? "the lamps need a name"
+                    : Key != null && !names.Has(NameKind.Marker, Key) ? $"unknown marker '{Key}'"
+                    : Value is < 0 or > ScenarioClock.MaxDuration ? "'apart' must be a length of time" : null;
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;
