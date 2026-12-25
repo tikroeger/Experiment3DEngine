@@ -224,4 +224,36 @@ public class MachineLostTests
         }
         Assert.True(bursts > 40 && mended > 5, $"{bursts} burst, {mended} mended");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_the_game_no_longer_makes_a_machine_is_not_mended(bool burst)
+    {
+        var sim = Yard();
+        var boiler = Put(sim, "boiler", new(5, 1, 5));
+        if (burst) sim.Networks.DestroySegment(new(5, 1, 5), Kind(sim, "boiler"));
+        else sim.Machines.Hit(boiler, 100);
+        sim.Steps(1);
+        Assert.True(sim.Machines.Of(boiler)!.Broken);
+
+        var goods = Goods();
+        goods.Add(new EntityDef("boiler") { Size = new(2, 1, 2), BlocksMovement = true });
+        var other = new Simulation(new World(MaterialTables.CreateFlammable(), goods));
+        PlantKit.AddTo(other.Networks.Catalog);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Bytes(sim)));
+        other.Steps(1);
+        var there = other.Entities.Get(boiler.Id)!;
+        Assert.Null(other.Machines.Of(there)!.Def);
+        Assert.Equal(0, other.Machines.Mend(there, 1000));
+        Assert.True(other.Machines.Of(there)!.Broken);
+
+        // Once the game makes it again it can be mended, and has all its pieces.
+        var again = Reload(other, "");
+        again.Steps(1);
+        var back = again.Entities.Get(boiler.Id)!;
+        Assert.True(again.Machines.Mend(back, 1000) > 0);
+        Assert.False(again.Machines.Of(back)!.Broken);
+        Assert.True(again.Networks.TryGetSegment(new(5, 1, 5), Kind(again, "boiler"), out _));
+    }
 }
