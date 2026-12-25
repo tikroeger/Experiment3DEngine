@@ -93,8 +93,8 @@ public sealed partial class TideGame
         {
             lines.Add(turned ? ("The tide is turned", 1000) : ("Taken off by the boat", 200));
             lines.Add(($"{alive.Count} alive", (turned ? 200 : 100) * alive.Count));
-            if (clues > 0) lines.Add(($"{clues} clues understood", 40 * clues));
-            if (turned && Flasks > 0) lines.Add(($"{Flasks} flasks of oil left", 20 * Flasks));
+            if (clues > 0) lines.Add(($"{clues} {(clues == 1 ? "clue" : "clues")} understood", 40 * clues));
+            if (turned && Flasks > 0) lines.Add(($"{Flasks} {(Flasks == 1 ? "flask" : "flasks")} of oil left", 20 * Flasks));
             if (wrong > 0) lines.Add(($"{wrong} wrong name{(wrong == 1 ? "" : "s")}", -200 * wrong));
             int quick = turned ? Math.Max(0, (900 - seconds) / 2) : 0;
             if (quick > 0) lines.Add(("Before the water got high", quick));
