@@ -163,8 +163,28 @@ public partial class TideMain : Node3D
         _stage.AddChild(_beacon);
     }
 
-    /// <summary>Where to click first; gone as soon as somebody is in the house.</summary>
+    /// <summary>
+    /// The first two places to click: the floor behind the front door, and the door to the cellar, which the sea takes
+    /// first. Gone once somebody has been down there, has found something elsewhere, or it is too late for it.
+    /// </summary>
     private GroundMarker? _beacon;
+    private static readonly Vector3 CellarDoor = new(18, 4, 15.5f);
+
+    private void ShowTheWay(bool inside)
+    {
+        if (_beacon == null) return;
+        _beacon.Visible = !Paused && _shownFloor == 1;
+        if (inside) _beacon.Position = CellarDoor;
+        if (_game.Party.Any(m => m.Agent.Cell.Y < 4) || _game.Known.Any() || _game.SeaLevel > 1.7)
+        {
+            _beacon.QueueFree();
+            _beacon = null;
+        }
+    }
+
+    /// <summary>A click on the mark at the cellar door means the cellar, not the floor before its door.</summary>
+    private Int3 Meant(Int3 goal) => _beacon != null && _beacon.Position == CellarDoor && goal.Y == 4 && goal.Z is 15 && goal.X is >= 16 and <= 18
+        && Nav.SnapToStandable(_world, new Int3(13, 1, 18), 3) is { } below ? below : goal;
 
     /// <summary>One figure for every agent there is; done again when one comes or goes, and after a load, which replaces them.</summary>
     private void ShowPeople()
@@ -310,12 +330,7 @@ public partial class TideMain : Node3D
         var cell = Leader?.Agent.Cell ?? new Int3(20, 4, 14);
         int floor = TideGame.FloorOf(cell.Y);
         bool inside = _world.Zones.Contains("house", cell) || floor == 3;
-        if (inside && _beacon != null)
-        {
-            _beacon.QueueFree();
-            _beacon = null;
-        }
-        if (_beacon != null) _beacon.Visible = !Paused;
+        ShowTheWay(inside);
         if (!inside) floor = 1; // before the front door
         if (floor != _leaderFloor) (_leaderFloor, _otherFloor) = (floor, null); // the view goes along when the chosen one takes the stairs
         _shownFloor = _otherFloor ?? floor;

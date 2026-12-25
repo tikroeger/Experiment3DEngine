@@ -20,6 +20,8 @@ public sealed partial class TideGame
     private const int Leap = Metre * 11 / 10, LeapSpeed = 2, EbbSpeed = 4;
     /// <summary>The sea is drawn and calculated in steps of a centimetre and a half: finer ones cost much and show nothing.</summary>
     private const int Ripple = 4;
+    /// <summary>The same while the sea leaps or runs out, which is many times as fast.</summary>
+    private const int FastRipple = 12;
     /// <summary>How fast a room fills that the sea has just got into: a hand's breadth in a second.</summary>
     private const int Welling = 2;
 
@@ -109,7 +111,7 @@ public sealed partial class TideGame
         _leapLeft -= leap;
         _leapt += leap;
         int level = Math.Max(LevelAt(_tideTicks) + _leapt - _ebbed, Units(Tide[0].Level));
-        if (Math.Abs(level - _level) >= Ripple)
+        if (Math.Abs(level - _level) >= (_ebbing || leap > 0 ? FastRipple : Ripple))
         {
             SetSea(_level, level);
             _level = level;

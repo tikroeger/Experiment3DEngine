@@ -263,7 +263,7 @@ public partial class TideHud : Control
         if (able.FirstOrDefault(m => Inside(m) && !_game.IsLit(m.Agent.Cell)) is { } dark)
             return $"{dark.First} stands in the dark and loses nerve: stay by a lantern, or light one (L)";
         int done = _game.World.Entities.All.Count(e => e.Get(TideKeys.Searched).AsBool) + _game.Known.Count();
-        if (done == 0) return _game.SeaLevel < 1.9 ? "The cellar goes under first, so look there first. Its door is in the west wall of the hall" : "Click on furniture to search it, and on what you find to read it";
+        if (done == 0) return _game.SeaLevel < 1.9 ? "The cellar goes under first, so look there first: click the marked door" : "Click on furniture to search it, and on what you find to read it";
         if (_game.Known.Count() is > 0 and < 4 && _game.SeaLevel < 4 && _game.Party.All(m => m.Agent.Cell.Y >= 4) && _game.Find("cellar_door").IsOpen && _game.SeaLevel > 2)
             return "The sea comes up the cellar stairs next. A shut cellar door holds it for a while";
         return null;

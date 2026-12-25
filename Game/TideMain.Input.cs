@@ -113,6 +113,7 @@ public partial class TideMain
         if (_pointed is not { } thing || Offer(thing) is not var (who, action))
         {
             if (goal is not { } cell || !OnGround) return "";
+            if (Meant(cell) != cell) return "Down into the cellar";
             double depth = _game.DepthAt(cell);
             return depth < 0.15 ? "" : Tint("#8fc8ff", $"water {depth:0.0} m deep") + (depth > 0.62 ? "\n" + Tint("#ff9a80", "puts out a lamp in the hand" + (depth < 0.97 ? ", but not Berit's" : "")) : "");
         }
@@ -203,7 +204,7 @@ public partial class TideMain
             else if (!_turns.GoThere()) _hud.Say("Too far for this turn. Enter ends it.");
             return;
         }
-        if (_game.OrderMove(Chosens, goal) == 0) _hud.Say("No way there. Is a door jammed, or the water too deep?");
+        if (_game.OrderMove(Chosens, Meant(goal)) == 0) _hud.Say("No way there. Is a door jammed, or the water too deep?");
     }
 
     private void RightClick()

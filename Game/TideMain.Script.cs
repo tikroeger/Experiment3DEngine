@@ -293,6 +293,10 @@ public partial class TideMain
         await Until("everybody in the hall", () => Idle() && _game.Party.All(m => m.Agent.Cell.Z >= 9), 30);
         await Together(_game.Find("front_door"), VerbNames.Close);
         await Shot("win-hall");
+        // The second mark leads down.
+        await ClickGround(new Int3(18, 4, 15));
+        await Until("everybody in the cellar", () => Idle() && _game.Party.All(m => m.Agent.Cell.Y < 4), 30);
+        if (_beacon != null) throw new InvalidOperationException("the mark is still there");
 
         bool saved = false, booked = false;
         for (int turn = 0; turn < 40 && _game.StillPossible().Count() > 1; turn++)

@@ -91,6 +91,88 @@ public class TideEveningTests
         Assert.True(compared >= 3);
     }
 
+    /// <summary>
+    /// Somebody who clicks about without a plan. What it does hangs on the evening's seed and the tick alone, so two games
+    /// that are the same get the same orders, and nothing has to be remembered across a save.
+    /// </summary>
+    private static void Fumble(TideGame game, int seed)
+    {
+        if (game.Sim.Tick % 20 != 0) return;
+        var random = new Random(HashCode.Combine(seed, 17) ^ (int)game.Sim.Tick);
+        bool turns = game.Sim.Mode == TimeMode.TurnBased;
+        foreach (var who in game.Able.ToArray())
+        {
+            if (turns && game.Sim.ActiveAgent != who.Agent || who.Agent.Moving || who.Agent.InteractTarget != null || who.Agent.Job != null || random.Next(3) == 0) continue;
+            int what = random.Next(10);
+            if (what < 5)
+            {
+                var things = game.World.Entities.All.Where(e => e.Placement is EntityPlacement.Cells or EntityPlacement.Face && Math.Abs(e.Cell.Y - who.Agent.Cell.Y) < 4).ToList();
+                var can = things.Count == 0 ? [] : game.ActionsFor(who, things[random.Next(things.Count)]).Where(a => a.Possible).ToList();
+                if (can.Count > 0 && game.Order(who, can[random.Next(can.Count)]) && random.Next(2) == 0) game.GoWith(game.Able, who);
+            }
+            else if (what < 7)
+            {
+                var can = game.ActionsFor(who, game.Party[random.Next(3)]).Where(a => a.Possible).ToList();
+                if (can.Count > 0) game.Order(who, can[random.Next(can.Count)]);
+            }
+            else game.OrderMove(who, new Int3(random.Next(10, 32), random.Next(4) * 3 + 1, random.Next(9, 25)));
+        }
+        if (turns && !game.Sim.ActionInProgress && game.MemberOf(game.Sim.ActiveAgent) != null && random.Next(2) == 0) game.Sim.EndTurn();
+        if (random.Next(40) == 0) game.SetMark((Question)random.Next(3), random.Next(4), random.Next(3));
+    }
+
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    public void Random_evenings_saved_again_and_again_go_on_the_same_to_their_end(int seed)
+    {
+        // The first is never loaded; the second goes on from a save of the first every few seconds.
+        var game = new TideGame(new TideOptions { Seed = (ulong)seed });
+        var other = new TideGame(new TideOptions { Seed = 98 });
+        var when = new Random(seed);
+        int saves = 0, inTurns = 0, next = when.Next(60, 900);
+        bool parallel = false;
+        for (int i = 1; i < 60 * 1500 && !game.Over; i++)
+        {
+            Fumble(game, seed);
+            game.Step();
+            if (parallel)
+            {
+                Fumble(other, seed);
+                other.Step();
+            }
+            if (i < next && !game.Over) continue;
+            next = i + when.Next(60, 1800);
+            byte[] save = Save(game);
+            if (parallel) Assert.True(save.AsSpan().SequenceEqual(Save(other)), $"seed {seed}: parted before {game.Seconds:0} s, {game.Sim.Mode}, save {saves}");
+            other.Load(new MemoryStream(save));
+            Assert.True(save.AsSpan().SequenceEqual(Save(other)), $"seed {seed}: not the same after loading at {game.Seconds:0} s");
+            parallel = true;
+            saves++;
+            if (game.Sim.Mode == TimeMode.TurnBased) inTurns++;
+        }
+        Assert.True(game.Over, $"seed {seed} never came to an end");
+        Assert.Equal(game.Result!.ToString(), other.Result!.ToString());
+        Assert.True(saves > 10, $"{saves} saves, {inTurns} of them in turns");
+    }
+
+    [Fact]
+    public void Whoever_is_chosen_with_somebody_comes_along()
+    {
+        var game = new TideGame(new TideOptions { Seed = 3, Drowned = false });
+        var pantry = game.Find("cellar_door");
+        var berit = game.Party[1];
+        Assert.True(game.Order(berit, game.ActionsFor(berit, pantry).First(a => a.Possible)));
+        Assert.Equal(2, game.GoWith(game.Party, berit));
+        for (int i = 0; i < 60 * 20; i++) game.Step();
+        Assert.All(game.Party, m => Assert.True(Math.Abs(m.Agent.X - berit.Agent.X) + Math.Abs(m.Agent.Z - berit.Agent.Z) < 5, m.First));
+        // Who is near stays where they are.
+        Assert.True(game.Order(berit, game.ActionsFor(berit, pantry).First(a => a.Possible)));
+        Assert.Equal(0, game.GoWith(game.Party, berit));
+    }
+
     [Fact]
     public void A_damaged_save_is_refused_and_the_game_goes_on_as_it_was()
     {
