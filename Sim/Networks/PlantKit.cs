@@ -107,9 +107,9 @@ public static class PlantKit
     public static NetworkNodeDef BeltDrive(string name, int rate, Int3 far, int to = 1, int from = 1) =>
         new(name, 0, NetworkPortDef.Through(Rotation, far), NetworkPortDef.Through(Rotation, far.X != 0 ? new(0, 0, 1) : new(1, 0, 0))) { Link = new(rate) { GearTo = to, GearFrom = from, Slips = true } };
 
-    /// <summary>The belts of <see cref="AddWorksTo"/>: to a shaft three cells away at the same height, and down from a line shaft under the ceiling, three metres up; and a broad one for a great engine.</summary>
+    /// <summary>The belts of <see cref="AddWorksTo"/>: to a shaft three cells away at the same height, and down from a line shaft under the ceiling, three metres up; a broad one for a great engine; and one from the storey above, if floors are four metres apart. That one asks for no hole in the floor: a level should leave one.</summary>
     public static readonly IReadOnlyList<NetworkNodeDef> Belts = new[]
-        { BeltDrive("belt_drive", 120, new(-3, 0, 0)), BeltDrive("line_belt", 60, new(0, 3, 0)), BeltDrive("great_belt", 600, new(-5, 0, 0)) };
+        { BeltDrive("belt_drive", 120, new(-3, 0, 0)), BeltDrive("line_belt", 60, new(0, 3, 0)), BeltDrive("great_belt", 600, new(-5, 0, 0)), BeltDrive("storey_belt", 60, new(0, 4, 0)) };
 
     // ---- boilers and engines of the later years; for AddWorksTo ----
 
