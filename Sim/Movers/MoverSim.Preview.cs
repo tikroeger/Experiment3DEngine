@@ -76,7 +76,7 @@ public sealed partial class MoverSim
             var route = OnFoot(cells, walk);
             if (w.Mover is not { } m || w.Then is not { } next) return route;
             var landing = w.Walk[^1];
-            (Int3 Place, double Seconds)? on = w.OnDeck ? (landing - m.Points[w.From].Cell, 0) : PlaceAhead(m, m.Points[w.From].Cell, landing, agent);
+            (Int3 Place, double Seconds)? on = w.OnDeck ? (landing - m.Points[w.From].Cell, 0) : PlaceAhead(m, m.Points[w.From].Cell, m.Points[w.To].Cell, landing, way.End, agent);
             double? wait = null, travel = null;
             long? there = null;
             // On its way across the deck the agent itself would keep the mover from leaving on time.
@@ -109,11 +109,11 @@ public sealed partial class MoverSim
     // ---- on the deck ----
 
     /// <summary>Where <see cref="PlaceOnDeck"/> would send the agent once the mover is there, and how long it walks to it. Null if it is full.</summary>
-    private (Int3 Place, double Seconds)? PlaceAhead(Mover m, Int3 at, Int3 landing, Agent agent)
+    private (Int3 Place, double Seconds)? PlaceAhead(Mover m, Int3 at, Int3 arrives, Int3 landing, Int3 goal, Agent agent)
     {
         // Where cells are dear or forbidden, the way to a place counts as well. With the mover there it is looked for as it will be then.
         if (World.WayCost != null && m.InGrid && m.Origin == at)
-            return PlaceOnDeck(m, agent, landing, out _, out _) is { } path ? (path[^1] - at, _sim.WalkingTimeFrom(agent, path)) : null;
+            return PlaceOnDeck(m, agent, landing, arrives, goal, out _, out _) is { } path ? (path[^1] - at, _sim.WalkingTimeFrom(agent, path)) : null;
         (Int3 Place, double Seconds)? best = null;
         int most = -1;
         float least = 0;
@@ -123,7 +123,7 @@ public sealed partial class MoverSim
             var c = at + k;
             int far = Math.Abs(c.X - landing.X) + Math.Abs(c.Z - landing.Z) + 4 * Math.Abs(c.Y - landing.Y) + (Math.Abs(c.Y - landing.Y) <= 1 ? 1000 : 0);
             float danger = 0;
-            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, landing, c, isGoal: false, ref danger)) continue;
+            if (World.WayCost is { } ways && !Suits(ways, agent, landing, c, arrives + k, goal, ref danger)) continue;
             bool level = far >= 1000;
             if (best is { } b && (level != most >= 1000 ? !level : danger != least ? danger > least : far < most || (far == most && Compare(k, b.Place) > 0))) continue;
             (most, least, best) = (far, danger, (k, way.Seconds));
@@ -131,23 +131,42 @@ public sealed partial class MoverSim
         return best;
     }
 
+    /// <summary>Of two ways that are equally long the one that stays on the deck is taken.</summary>
+    private const double LeavingTheDeck = 1e-4;
+
     /// <summary>
     /// From a cell beside a stop to every cell of the deck, by offset: the time and the cell one comes
-    /// from. Getting on, never through a cell that the agent does not enter. What stands or lies on the deck counts while the mover is at some stop, where the world has it.
+    /// from. What stands or lies on the deck counts while the mover is at some stop, where the world has it.
+    /// Getting on where cells are dear or forbidden, it is the cheapest way that counts, as in <see cref="PlaceOnDeck"/>: never through a
+    /// cell that the agent does not enter, and a place that is reached more cheaply round the outside of the deck is left out.
     /// </summary>
     private Dictionary<Int3, (double Seconds, Int3? Before)> WayOnDeck(Mover m, Int3 at, Int3 outside, Agent agent, bool gettingOn = false)
     {
         var o = m.Origin;
-        var found = new Dictionary<Int3, (double Seconds, Int3? Before)>();
-        var done = new HashSet<Int3>();
+        var ways = gettingOn ? World.WayCost : null;
+        var found = new Dictionary<Int3, (double Cost, double Seconds, Int3? Before, bool Round)>();
+        var done = new HashSet<Int3> { outside - at };
         var open = new PriorityQueue<Int3, double>();
+        Int3 min = outside - at, max = min;
+        foreach (var k in m.Deck)
+        {
+            min = new(Math.Min(min.X, k.X), Math.Min(min.Y, k.Y), Math.Min(min.Z, k.Z));
+            max = new(Math.Max(max.X, k.X), Math.Max(max.Y, k.Y), Math.Max(max.Z, k.Z));
+        }
+        bool Near(Int3 k) => ways != null && k.X >= min.X - 1 && k.X <= max.X + 1 && k.Y >= min.Y && k.Y <= max.Y && k.Z >= min.Z - 1 && k.Z <= max.Z + 1
+            && !m.SolidAt.ContainsKey(k) && !m.SolidAt.ContainsKey(k + Int3.Up);
         double Feet(Int3 k) => m.DeckSet.Contains(k) ? k.Y + (m.SlabDeck.Contains(k) ? 0.5 : 0) : Nav.FeetHeight(World, at + k) - at.Y;
         bool Stand(Int3 k) => m.DeckSet.Contains(k)
             ? m.InGrid ? Nav.IsStandable(World, o + k, wadeBonus: agent.WadeBonus) : !m.SolidAt.ContainsKey(k) || m.SlabDeck.Contains(k)
             : Nav.IsStandable(World, at + k, wadeBonus: agent.WadeBonus);
-        bool Open(Int3 a, Int3 b) => m.InGrid && m.DeckSet.Contains(a) && m.DeckSet.Contains(b) ? Nav.CanStep(World, o + a, o + b, false, agent.WadeBonus, agent) : !Walled(m, a, b);
+        bool Open(Int3 a, Int3 b) => (m.DeckSet.Contains(a), m.DeckSet.Contains(b)) switch
+        {
+            (true, true) when m.InGrid => Nav.CanStep(World, o + a, o + b, false, agent.WadeBonus, agent),
+            (false, false) => !Walled(m, a, b) && (ways == null || Nav.CanStep(World, at + a, at + b, false, agent.WadeBonus, agent)),
+            _ => !Walled(m, a, b),
+        };
 
-        void From(Int3 a, double seconds, Int3? before)
+        void From(Int3 a, double cost, double seconds, Int3? before, bool round)
         {
             for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
@@ -155,27 +174,32 @@ public sealed partial class MoverSim
             {
                 if (dx == 0 && dz == 0) continue;
                 var b = a + new Int3(dx, dy, dz);
-                if (!m.DeckSet.Contains(b) || done.Contains(b) || !Stand(b) || Math.Abs(Feet(b) - Feet(a)) > Nav.MaxStep + 0.001) continue;
+                bool deck = m.DeckSet.Contains(b);
+                if (!(deck || Near(b)) || done.Contains(b) || !Stand(b) || Math.Abs(Feet(b) - Feet(a)) > Nav.MaxStep + 0.001) continue;
                 if (dx == 0 || dz == 0) { if (!Open(a, b)) continue; }
                 else
                 {
                     var (p, q) = (a + new Int3(dx, 0, 0), a + new Int3(0, 0, dz));
                     if (dy != 0 || !Stand(p) || !Stand(q) || !Open(a, p) || !Open(a, q) || !Open(p, b) || !Open(q, b)) continue;
                 }
-                float danger = 0;
-                if (gettingOn && World.WayCost is { } ways && !Ways.Enters(ways, agent, at + a, at + b, isGoal: false, ref danger)) continue;
+                float extra = 0;
+                if (ways != null && !Ways.Enters(ways, agent, at + a, at + b, isGoal: false, ref extra)) continue;
                 double high = Feet(b) - Feet(a);
-                double total = seconds + Math.Sqrt(dx * dx + dz * dz + high * high) * (m.InGrid ? Nav.MoveCost(World, o + b) : 1) / agent.Speed;
-                if (found.TryGetValue(b, out var old) && old.Seconds <= total) continue;
-                found[b] = (total, before);
+                double walk = Math.Sqrt(dx * dx + dz * dz + high * high) * (!deck ? Nav.MoveCost(World, at + b) : m.InGrid ? Nav.MoveCost(World, o + b) : 1);
+                double total = cost + walk + extra + (deck || round ? 0 : LeavingTheDeck);
+                if (found.TryGetValue(b, out var old) && old.Cost <= total) continue;
+                found[b] = (total, seconds + walk / agent.Speed, before, round || !deck);
                 open.Enqueue(b, total);
             }
         }
 
-        From(outside - at, 0, null);
+        From(outside - at, 0, 0, null, false);
         while (open.TryDequeue(out var k, out double t))
-            if (t <= found[k].Seconds && done.Add(k)) From(k, t, k);
-        return found;
+            if (found[k] is var f && t <= f.Cost && done.Add(k)) From(k, f.Cost, f.Seconds, k, f.Round);
+        var on = new Dictionary<Int3, (double Seconds, Int3? Before)>();
+        foreach (var (k, f) in found)
+            if (!f.Round) on[k] = (f.Seconds, f.Before);
+        return on;
     }
 
     private static bool Walled(Mover m, Int3 a, Int3 b) => MoverRoutes.Walled(m, a, b);

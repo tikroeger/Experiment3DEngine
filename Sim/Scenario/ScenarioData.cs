@@ -221,6 +221,7 @@ internal sealed class ScenarioReader(Scenario s)
                 if (ScenarioTraps.Read(e, where, s.Sim.World, Err) is not { } trap) continue;
                 // (One that is there already stays as it is, see Scenario.PutOwnTraps.)
                 if (s.Sim.TrapNamed(trap.Name) == null && TrapText.Clash(trap, traps.Concat(s.Sim.TrapsIfAny?.All.Select(t => t.Def) ?? [])) is { } clash) Err(where, clash);
+                if (s.Sim.TrapNamed(trap.Name) == null && TrapSim.TakesFromMover(s.Sim, trap) is { } taken) Err(where, taken);
                 traps.Add(trap);
             }
             bool? autoResolve = Bool(root, "autoResolve", "the description");

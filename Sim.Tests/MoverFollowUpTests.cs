@@ -312,6 +312,46 @@ public class MoverFollowUpTests
         Assert.Equal(cost > 0 ? new Int3(0, 0, 0) : new Int3(2, 0, 0), a.Cell - lift.Origin);
         Assert.Equal(new Int3(5, 6, 2) + (a.Cell - lift.Origin), then.Cells[0]);
     }
+
+    /// <summary>Costs at random on the deck, below and where it arrives: the preview names the place that is taken.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePreviewAndTheRideAgreeWhateverTheDeckCosts(bool away)
+    {
+        int rides = 0, costly = 0;
+        for (int seed = 0; seed < 150; seed++)
+        {
+            var r = new Random(seed);
+            var w = Floor();
+            w.SetSolidBox(new(8, 5, 0), new(20, 5, 20), w.Materials.Id("stone"));
+            var sim = new Simulation(w);
+            int width = r.Next(1, 3);
+            var lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(3, width, w.Materials.Id("wood")),
+                new MoverPoint[] { new(new(5, 1, 2), "down"), new(new(5, 6, 2), "up") }))!;
+            var costs = new Dictionary<Int3, float>();
+            foreach (int y in new[] { 1, 6 })
+                for (int x = 5; x < 8; x++)
+                    for (int z = 2; z < 2 + width; z++)
+                        if (r.Next(3) == 0) costs[new(x, y, z)] = r.Next(2) == 0 ? float.PositiveInfinity : r.Next(1, 60);
+            w.WayCost = (_, c) => costs.GetValueOrDefault(c);
+            var a = sim.Spawn("a", new(2, 1, r.Next(1, 4)));
+            if (away)
+            {
+                Assert.True(sim.Movers.GoTo(lift, "up"));
+                Until(sim, () => lift.InGrid && lift.At == 1);
+            }
+            var goal = new Int3(12, 6, 2);
+            if (!sim.PreviewMove(a, goal, out var route)) continue;
+            Assert.True(sim.OrderMove(a, goal));
+            for (int i = 0; i < 2000 && sim.Movers.TripOf(a) != null && !(sim.Movers.TripOf(a)?.Stage == TripStage.Riding && a.Path == null); i++) sim.Step();
+            if (sim.Movers.TripOf(a) == null) continue; // no place that suits
+            rides++;
+            if (costs.Count > 0) costly++;
+            Assert.True(new Int3(5, 6, 2) + (a.Cell - lift.Origin) == route!.Ride!.Then!.Cells[0], $"seed {seed}: on {a.Cell - lift.Origin}, said {route.Ride.Then.Cells[0]}, costs {string.Join(", ", costs)}");
+        }
+        Assert.True(costly > 40, $"{costly} of {rides}");
+    }
 }
 
 internal static class MoverFollowUpOrders

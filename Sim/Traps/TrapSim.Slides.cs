@@ -32,16 +32,17 @@ public sealed partial class TrapSim
         var cells = new List<MoverCell>();
         var faces = new List<MoverFace>();
         var origin = effect.Cells[0].Min;
+        // What a mover is made of stays with it: of that there would be one too many as soon as either sets out.
         foreach (var c in effect.Cells.SelectMany(b => b.Cells()).Distinct())
         {
             if (effect.Side is { } side)
             {
                 var (at, axis) = Sides.FaceOf(c, side);
-                if (_world.GetFace(at, axis) is var mat and not MaterialTable.Air && !faces.Exists(f => f.Offset == at - origin && f.Axis == axis)) faces.Add(new MoverFace(at - origin, axis, mat));
+                if (_world.GetFace(at, axis) is var mat and not MaterialTable.Air && _sim.Movers.OwnerOfFace(new FaceRef(at, axis)) == null && !faces.Exists(f => f.Offset == at - origin && f.Axis == axis)) faces.Add(new MoverFace(at - origin, axis, mat));
             }
-            else if (_world.GetSolid(c) is var mat and not MaterialTable.Air) cells.Add(new MoverCell(c - origin, mat, _world.GetShape(c)));
+            else if (_world.GetSolid(c) is var mat and not MaterialTable.Air && _sim.Movers.OwnerOfBlock(c) == null) cells.Add(new MoverCell(c - origin, mat, _world.GetShape(c)));
         }
-        if (cells.Count + faces.Count == 0) return; // it has been broken before
+        if (cells.Count + faces.Count == 0) return; // it has been broken before, or slides already under another name
 
         // A trap waits for nobody: neither for who is walking on it nor for who stands in the way.
         var spec = new MoverSpec(effect.Name, new MoverBody(cells, faces), new[] { new MoverPoint(origin, Home, 0), new MoverPoint(origin + effect.By, Out, 0) })
@@ -63,7 +64,7 @@ public sealed partial class TrapSim
             {
                 _pressed[mover.Id] = new();
                 foreach (var e in hanging)
-                    if (IsAhead(e, effect.By) || !_sim.Movers.Attach(mover, e)) _sim.Structure.LetGo(e);
+                    if ((IsAhead(e, effect.By) && !LiesFlat(e, mover, effect.By)) || !_sim.Movers.Attach(mover, e)) _sim.Structure.LetGo(e);
                 _sim.Movers.GoTo(mover, Out); // before anybody hears of it, who may throw or load a file
             }
         }
@@ -78,9 +79,47 @@ public sealed partial class TrapSim
         }
     }
 
-    /// <summary>Is a thing on the side of a wall that goes first? There it would keep the wall from closing.</summary>
+    /// <summary>
+    /// What is wrong with a trap that slides cells where a part of a mover stands now, a cabin or a lift; null if none does. Not
+    /// what traps slide: of two that slide the same place under two names the first has it.
+    /// </summary>
+    internal static string? TakesFromMover(Simulation sim, TrapDef def)
+    {
+        if (sim.MoversIfAny is not { } movers) return null;
+        foreach (var e in TrapText.SlideLines(def))
+        {
+            if (movers.Find(e.Name) != null) continue; // there already, and is only sent
+            foreach (var c in e.Cells.SelectMany(b => b.Cells()))
+            {
+                Mover? owner;
+                if (e.Side is { } side)
+                {
+                    var (at, axis) = Sides.FaceOf(c, side);
+                    owner = movers.OwnerOfFace(new FaceRef(at, axis));
+                }
+                else owner = movers.OwnerOfBlock(c);
+                if (owner != null && sim.TrapsIfAny?._pressed.ContainsKey(owner.Id) != true)
+                    return $"'{TrapText.Write(e)}' would take a part of the mover '{owner.Name}' with it, at {c.X},{c.Y},{c.Z}. A slide moves parts of the building only: leave that out, or send the mover itself with 'move {owner.Name} <stop>'";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Is a thing on the side of a wall that goes first?</summary>
     private static bool IsAhead(Entity e, Int3 way) => e.Side != FaceSide.Both
         && (e.Axis switch { Axis.X => way.X, Axis.Y => way.Y, _ => way.Z }) is var along and not 0 && along > 0 == (e.Side == FaceSide.Positive);
+
+    /// <summary>
+    /// Has a thing ahead of a mover the body behind all of it? Then it is as flat as that, and has room wherever the
+    /// body has, also between it and what it closes against. What juts out would run into things the body passes.
+    /// </summary>
+    private bool LiesFlat(Entity e, Mover mover, Int3 way)
+    {
+        bool up = way.X + way.Y + way.Z > 0;
+        foreach (var f in _world.Entities.FacesOf(e))
+            if (!mover.FaceAt.ContainsKey(new FaceRef(f.Cell - mover.Origin, f.Axis)) && !mover.SolidAt.ContainsKey((up ? f.Opposite : f.Cell) - mover.Origin)) return false;
+        return true;
+    }
 
     private void Move(TrapEffect effect)
     {
