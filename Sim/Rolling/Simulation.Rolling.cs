@@ -27,7 +27,7 @@ public sealed partial class Simulation
             if (_rolling != null || e.Def.Rolls == null || e.Placement != EntityPlacement.Cells) return;
             if (what is World.Event.Added or World.Event.Moved) Rolling.Noticed(e);
         };
-        store.Reset += Search;
+        store.ResetNow += Search;
         Search();
         _rolling?.LookAtAll();
 

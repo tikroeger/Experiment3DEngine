@@ -175,18 +175,18 @@ public sealed partial class MoverSim
         var movers = new List<Mover>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         var agents = new HashSet<int>();
-        var entities = new HashSet<int>();
         var attached = new HashSet<int>();
         var looked = new HashSet<int>();
         for (int n = ReadCount(r); n > 0; n--)
         {
             int id = r.ReadInt32();
             if (id < 1 || id >= nextId || (movers.Count > 0 && id <= movers[^1].Id)) throw Damaged("ids out of order");
-            var m = ReadMover(r, version, id, table, materials, agents, entities, attached, out bool sees);
+            var m = ReadMover(r, version, id, table, materials, agents, attached, out bool sees);
             if (sees) looked.Add(id);
             if (m.Alive && !names.Add(m.Name)) throw Damaged("two movers of one name");
             movers.Add(m);
         }
+        KeepOnOne(movers);
 
         var trips = new List<Trip>();
         for (int n = ReadCount(r); n > 0; n--)
@@ -277,7 +277,7 @@ public sealed partial class MoverSim
         return new MoverBlock((MoverObstacle)kind, ReadInt3(r), r.ReadInt32(), r.ReadInt32(), Flag(r));
     }
 
-    private static Mover ReadMover(BinaryReader r, int version, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> entities, HashSet<int> attached, out bool looked)
+    private static Mover ReadMover(BinaryReader r, int version, int id, MaterialTable table, ushort[] materials, HashSet<int> agents, HashSet<int> attached, out bool looked)
     {
         ushort Material()
         {
@@ -385,7 +385,7 @@ public sealed partial class MoverSim
         }
         if (alive && !m.InGrid && spec.Schedule == MoverSchedule.OnDemand && m.Requests.Count == 0) throw Damaged("under way to nowhere");
         Things(m.Agents, agents, 0);
-        Things(m.Entities, entities, 1);
+        Things(m.Entities, null, 1);
         for (int n = ReadCount(r); n > 0; n--)
         {
             int e = r.ReadInt32();
@@ -404,18 +404,39 @@ public sealed partial class MoverSim
         if (!alive && (m.InGrid || m.Running || m.Agents.Count + m.Entities.Count + m.Attached.Count + m.Fill.Count > 0)) throw Damaged("one that is gone is not");
         return m;
 
-        void Things(List<Mover.Thing> into, HashSet<int> seen, int least)
+        void Things(List<Mover.Thing> into, HashSet<int>? seen, int least)
         {
             for (int n = ReadCount(r); n > 0; n--)
             {
                 var t = new Mover.Thing { Id = r.ReadInt32(), Offset = ReadInt3(r), Pushed = Flag(r) };
-                if (t.Id < least || !seen.Add(t.Id) || !Near(t.Offset)) throw Damaged("what is on it");
+                if (t.Id < least || seen?.Add(t.Id) == false || !Near(t.Offset)) throw Damaged("what is on it");
                 if (into.Count > 0 && t.Id <= into[^1].Id) throw Damaged("what is on it");
                 if (t.Pushed && !m.BetweenCells) throw Damaged("what it pushes");
                 if (m.InGrid && least == 1) throw Damaged("what is on it");
                 into.Add(t);
             }
         }
+    }
+
+    /// <summary>
+    /// A thing is on one mover at a time. There are files from before that was so: a thin floor that slid over a lift with something on it, and the
+    /// lift set out, and both had it. The one it is fixed to keeps it, or else the first; the other goes on without it.
+    /// </summary>
+    private static void KeepOnOne(List<Mover> movers)
+    {
+        var on = new Dictionary<int, Mover>();
+        foreach (var m in movers)
+            for (int i = m.Entities.Count - 1; i >= 0; i--)
+            {
+                int id = m.Entities[i].Id;
+                if (on.TryAdd(id, m)) continue;
+                if (!m.Attached.Contains(id)) m.Entities.RemoveAt(i);
+                else
+                {
+                    on[id].Entities.RemoveAll(t => t.Id == id);
+                    on[id] = m;
+                }
+            }
     }
 
     /// <summary>How far from its origin a mover may take things along: far more than what lies on it or is pushed by it can be.</summary>

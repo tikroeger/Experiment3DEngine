@@ -208,6 +208,9 @@ public sealed partial class EntityStore : IWorldBlockers
     /// </summary>
     public event Action? Reset;
 
+    /// <summary>As <see cref="Reset"/>, but before any handler of the game: the engine's own books are right when one of those asks, for light, say.</summary>
+    internal Action? ResetNow;
+
     public Entity? Get(int id) => _all.GetValueOrDefault(id);
 
     /// <summary>Entities occupying a cell, including items lying in it.</summary>
@@ -847,12 +850,18 @@ public sealed partial class EntityStore : IWorldBlockers
         Replaced++;
         // Everybody hears of it, also after one that fails: the engine's own books hang on it, such as which lamps shine.
         List<Exception>? errors = null;
-        foreach (var handler in Delegate.EnumerateInvocationList(Reset))
-        {
-            try { handler(); }
-            catch (Exception e) { World.Note(e, ref errors); }
-        }
+        TellAll(ResetNow, ref errors);
+        TellAll(Reset, ref errors);
         World.Throw(errors);
+
+        static void TellAll(Action? handlers, ref List<Exception>? errors)
+        {
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+            {
+                try { handler(); }
+                catch (Exception e) { World.Note(e, ref errors); }
+            }
+        }
     }
 }
 

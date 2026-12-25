@@ -37,7 +37,7 @@ public sealed partial class Simulation
     {
         foreach (var agent in _agents)
         {
-            if (agent.TakenOut) continue; // in nobody's way
+            if (!agent.InTheWay) continue;
             if (Covers(agent.Cell, cell)) return true;
             if (agent.Path is { } path && agent.Next < path.Count && Covers(path[agent.Next], cell)) return true;
         }

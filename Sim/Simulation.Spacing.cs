@@ -16,6 +16,9 @@ namespace Sim;
 // - after a long one if the ally is only being held up by others. That unties a ring of agents
 //   each waiting for the next.
 //
+// Whoever is in the way of a mover that waits only for that, or under something that falls, does not hold back for allies
+// at all when stepping out of it. They would be asked again at every tick, and each time their patience would begin anew.
+//
 // The rule looks at the agents and their next cells only: one pass over the list for each step
 // and each tick of waiting, and never a search for another way.
 public sealed partial class Simulation
@@ -40,12 +43,12 @@ public sealed partial class Simulation
     /// <summary>Called at every tick of a walk: does the agent stay where it is because of an ally ahead? Counts how long it has.</summary>
     private bool HoldsBack(Agent agent, Int3 next)
     {
-        if (agent.Cell == next || !InMiddleOfCell(agent) || InTurns(agent)) return false;
+        if (agent.Cell == next || !InMiddleOfCell(agent) || InTurns(agent) || !agent.InTheWay) return false;
 
         int patience = 0;
         foreach (var other in _agents)
         {
-            if (other == agent || other.TakenOut) continue;
+            if (other == agent || !other.InTheWay) continue;
             Int3? heading = other.Path?[other.Next];
             bool inStep = InStep(other);
             if (other.Cell != next && !(inStep && heading == next)) continue;
@@ -55,7 +58,7 @@ public sealed partial class Simulation
             if (inStep && comingHere) continue; // it is walking through here already: past it
             patience = Math.Max(patience, heading == null || comingHere ? ShortWait : LongWait);
         }
-        if (agent.Held >= patience)
+        if (agent.Held >= patience || GetsOutOfTheWay(agent, next))
         {
             agent.Held = 0;
             return false;
@@ -65,6 +68,10 @@ public sealed partial class Simulation
         agent.Facing = Math.Atan2(dx, dz);
         return true;
     }
+
+    /// <summary>Would the step take an agent out from before a mover, or from under something that falls?</summary>
+    private bool GetsOutOfTheWay(Agent agent, Int3 next) =>
+        _movers?.GetsOutOfTheWay(agent, next) == true || _falling?.GetsOutOfTheWay(agent, next) == true;
 
     /// <summary>
     /// An agent that is waiting, or before a door that is still shut, stands in a cell and has no

@@ -115,10 +115,16 @@ public class FloatingFillTests
         Assert.True(skirted.TriangleCount > plain.TriangleCount);
 
         // The side towards the other chunk hangs down; at the edge of the world there are cut faces already.
-        int hem = 0;
-        for (int i = 0; i < skirted.Positions.Count; i += 3)
-            if (skirted.Positions[i] == 16 && skirted.Positions[i + 1] < Top(w) - 0.2f && skirted.Positions[i + 2] is > 1 and < 15) hem++;
-        Assert.True(hem > 13 * 4, $"{hem} points");
+        // The lower edges of its faces, however long each is, run along the whole border.
+        float top = Top(w), hem = 0f;
+        for (int i = 0; i < skirted.Indices.Count; i += 3)
+            for (int k = 0; k < 3; k++)
+            {
+                int a = 3 * skirted.Indices[i + k], b = 3 * skirted.Indices[i + (k + 1) % 3];
+                if (IsLow(a) && IsLow(b)) hem += Math.Abs(skirted.Positions[a + 2] - skirted.Positions[b + 2]);
+            }
+        bool IsLow(int at) => skirted.Positions[at] == 16 && skirted.Positions[at + 1] < top - 0.2f;
+        Assert.InRange(hem, 14f, 16.001f);
         Assert.True(skirted.TriangleCount - plain.TriangleCount <= 16 * 4 * 2, $"{skirted.TriangleCount - plain.TriangleCount} more triangles");
     }
 }

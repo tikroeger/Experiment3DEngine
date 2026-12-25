@@ -8,7 +8,7 @@ public static class LevelTraps
 {
     /// <summary>
     /// Adds every trap of the level. Throws <see cref="InvalidOperationException"/>, naming the trap and its line, if one
-    /// cannot be: its name is taken, or it speaks of an entity type that does not exist. Nothing has been added then.
+    /// cannot be: its name is taken, it speaks of an entity type that does not exist, or it would slide a part of a mover. Nothing has been added then.
     /// </summary>
     public static void Set(Level level, Simulation sim)
     {
@@ -20,6 +20,7 @@ public static class LevelTraps
             try { TrapText.ReadTrap(TrapText.Write(def), new TrapPlaces(sim.World)); }
             catch (FormatException e) { throw new InvalidOperationException($"{where}: {e.Message}", e); }
             if (sim.TrapsIfAny is { } there && TrapText.Clash(def, there.All.Select(t => t.Def)) is { } clash) throw new InvalidOperationException($"{where}: {clash}");
+            if (TrapSim.TakesFromMover(sim, def) is { } taken) throw new InvalidOperationException($"{where}: {taken}");
         }
         foreach (var def in level.Traps) sim.Traps.Add(def);
     }

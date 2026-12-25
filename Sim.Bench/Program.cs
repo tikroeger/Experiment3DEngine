@@ -4,6 +4,11 @@ using System.Diagnostics;
 using Sim;
 
 // Only one part of it: dotnet run -c Release --project Sim.Bench -- air [part of a case's name]
+if (args.Length > 0 && args[0] == "sea")
+{
+    SeaBench.Run();
+    return;
+}
 if (args.Length > 0 && args[0] == "air")
 {
     AirBench.Run(args.Length > 1 ? args[1] : null);

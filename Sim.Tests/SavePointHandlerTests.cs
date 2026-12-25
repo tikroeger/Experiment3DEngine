@@ -95,7 +95,7 @@ public class SavePointHandlerTests
         var parts = new object[]
         {
             sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers, sim.Flights, sim.Rolling, sim.Traps,
-            sim.Machines, sim.Building, sim.Crew,
+            sim.Machines, sim.Building, sim.Crew, sim.Sight, sim.Spirits,
             sim.Npcs!, sim.Structure, kit.Stats, kit.Effects, kit.Chance.CreateDeck("deck"), sc, sc.State, sc.Zones, sc.Triggers, sc.Objectives, sc.Timers,
         };
         var types = ListenToAll(parts, Heard);
@@ -198,6 +198,12 @@ public class SavePointHandlerTests
         Do(() => sim.LeaveTurnMode());
         Do(() => sim.Despawn(thief));
 
+        // Ghosts. (What watches see is told within a step.)
+        Agent ghost = null!;
+        Do(() => { ghost = sim.Spawn("ghost", new(28, 1, 26)); sim.Spirits.SetBody(ghost, new AgentBody { Walls = true, Floats = true }); });
+        Do(() => { sim.Spirits.Hide(ghost); sim.Spirits.Hide(ghost, false); });
+        Do(() => Assert.True(sim.Spirits.LayToRest(ghost)));
+
         // The rules.
         var one = RuleOwner.Game;
         Do(() =>
@@ -239,7 +245,7 @@ public class SavePointHandlerTests
             "MachineSim.StatusChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
             "NetworkSim.SegmentDestroyed", "FireSim.Ignited", "FireSim.Extinguished",
             "Simulation.AgentSpawned", "Simulation.AgentTakenOut", "Simulation.AgentLeft", "Simulation.Interacted", "Simulation.WorkFailed", "Simulation.NoiseEmitted",
-            "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted",
+            "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted", "SpiritSim.HiddenChanged", "SpiritSim.Rested",
             "NpcDirector.StimulusNoticed", "NpcDirector.AlertChanged", "NpcDirector.BehaviourChanged", "NpcDirector.GaveUp",
             "Stats.Changed", "Stats.ValueChanged", "Stats.Depleted", "Stats.Restored", "Stats.Filled", "Stats.ThresholdCrossed", "Effects.Applied", "Effects.Expired", "Deck.Drawn", "Deck.Reshuffled",
             "Scenario.EventRaised", "Scenario.Resolved", "StateStore.FlagChanged", "StateStore.CounterChanged", "StateStore.TextChanged", "TriggerSet.Fired", "TimerSet.Fired",

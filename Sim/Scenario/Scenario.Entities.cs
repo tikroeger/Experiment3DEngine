@@ -159,6 +159,17 @@ public sealed partial class Scenario
         return found;
     }
 
+    /// <summary>
+    /// Puts the first entity with the handle into the cell of a marker, turned as the marker says if
+    /// it says so. False if there is no such entity or marker, no room, or if it is no thing for a cell.
+    /// </summary>
+    public bool MoveEntity(string handle, string marker)
+    {
+        if (FindEntity(handle) is not { } e || e.Def.FaceMounted || !Sim.World.Markers.TryGet(marker, out var place)) return false;
+        int rotation = place.Facing is { } degrees ? (int)Math.Round(degrees / 90.0, MidpointRounding.AwayFromZero) & 3 : e.Rotation;
+        return Sim.World.Entities.PlaceInCells(e, place.Cell, rotation);
+    }
+
     private readonly Dictionary<string, (Entity? Entity, long Stamp)> _foundEntities = new(StringComparer.Ordinal);
     // Counted up whenever which entity a handle means may have changed.
     private long _entitiesStamp;

@@ -41,6 +41,18 @@ public class CellSetTests
     }
 
     [Fact]
+    public void AtTheEdgeOfTheNumbersTheKeysAreStillInTheirOrder()
+    {
+        const int Edge = 1 << 20;
+        var set = new CellSet();
+        var cells = new List<Int3>();
+        foreach (int x in new[] { -Edge, -Edge + 1, 0, Edge - 1, Edge, Edge + 1 })
+            foreach (int z in new[] { -Edge, 0, 1, Edge - 1, Edge }) cells.Add(new(x, 0, z));
+        foreach (var c in cells) set.Add(c);
+        Assert.Equal(cells.Select(CellKey.Pack).Order(), set.Keys());
+    }
+
+    [Fact]
     public void AfterALoadFillMovesInTheWorldThatWasLoaded()
     {
         var w = new World(MaterialTable.CreateDefault());
