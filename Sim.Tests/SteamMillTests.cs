@@ -222,6 +222,35 @@ public class SteamMillTests
         Assert.Equal(holds, spins.HoldsFor);
     }
 
+    /// <summary>Whoever reads the card first and clicks after some seconds still saves every thread, with one click.</summary>
+    [Theory]
+    [InlineData("", 100, 165)]
+    [InlineData("engine_mid", 100, 165)]
+    [InlineData("", 166, 260)]
+    public void ThereIsTimeToReadTheCard(string buys, int low, int high)
+    {
+        var strained = Play(buys == "" ? [] : [buys], g => g.Day >= 2 && g.ThreadsStrain && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= low && g.Pressure <= high, emil: false);
+        Assert.True(strained.ThreadsStrain);
+        using var kept = new MemoryStream();
+        strained.Save(kept);
+        foreach (int reads in new[] { 0, 3, 6 })
+        {
+            var game = new SteamGame("steam-mill");
+            game.Load(new MemoryStream(kept.ToArray()));
+            int before = game.Customers.Sum(c => c.Broken), waited = 0;
+            for (int s = 0; s < 40; s++)
+            {
+                if (game.Advise() is { Title: "The threads strain", Do: { } cut } && waited++ >= reads)
+                {
+                    cut();
+                    waited = 0;
+                }
+                for (int i = 0; i < 60; i++) game.Step();
+            }
+            Assert.True(game.Customers.Sum(c => c.Broken) == before, $"after {reads} s of reading {game.Customers.Sum(c => c.Broken) - before} threads broke");
+        }
+    }
+
     /// <summary>At noon the floors shut, and nothing runs that could break: whoever mends the joint then, and is late with the steam at one, has lost time but no threads.</summary>
     [Fact]
     public void NoThreadBreaksThatDidNotRun()
