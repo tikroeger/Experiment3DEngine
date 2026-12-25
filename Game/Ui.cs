@@ -18,8 +18,8 @@ public static class Ui
 
     public static UiStyle Style { get; private set; } = UiStyle.Plain;
     public static UiColours Colours => Style.Colours;
-    public static Font Regular { get; private set; } = null!;
-    public static Font Bold { get; private set; } = null!;
+    public static Font Regular => Face("Barlow-Medium");
+    public static Font Bold => Face("Barlow-Bold");
     public static Font TitleFace { get; private set; } = null!;
 
     /// <summary>Runs without a hand on the mouse: their window, settings and pictures must not depend on the player's.</summary>
@@ -42,8 +42,6 @@ public static class Ui
     public static void Use(UiStyle style, Node scene)
     {
         Style = style;
-        Regular ??= Face("Barlow-Medium");
-        Bold ??= Face("Barlow-Bold");
         TitleFace = Face(style.TitleFont);
         ThemeDB.FallbackFont = Regular;
         ThemeDB.FallbackFontSize = Body;
