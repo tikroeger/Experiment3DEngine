@@ -12,7 +12,7 @@ using SnowDay;
 public partial class SnowMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
     /// <summary>The frame in which `--click` does.</summary>
     private const int ClickFrame = 10;
 
@@ -109,7 +109,7 @@ public partial class SnowMain
 
     private async Task Run(string play)
     {
-        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
+        Scripted.Begin();
         int code = 1;
         try
         {
