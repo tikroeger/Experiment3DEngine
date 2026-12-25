@@ -101,9 +101,9 @@ As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs
 
 | Bot | Done after | Purse then | What the last day brought, less coal and wages | Mood of its customers |
 |---|---|---|---|---|
-| greedy | day 3 | 29 | G | 100, 100, 55, 100 |
-| thrifty | day 3 | 23 | T | 100, 100, 81 |
-| cautious | day 4 | 60 | C | 100, 100, 60, 95 |
+| greedy | day 3 | 29 | 54 | 100, 100, 55, 100 |
+| thrifty | day 3 | 23 | 38 | 100, 100, 81 |
+| cautious | day 4 | 60 | 54 | 100, 100, 60, 95 |
 | forgetful: lets the fire go out on day 1 | by day 5 | – | – | – |
 | does nothing after day 1 | never | grows by 17 a day | 17 | 100, 100 |
 
