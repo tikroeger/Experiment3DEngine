@@ -248,7 +248,7 @@ public partial class TideMain : Node3D
         for (int i = 0; i < _speed && !_game.Over; i++)
         {
             _bot?.Act(_game);
-            _game.Step();
+            Timed("the rules, a step", _game.Step);
         }
         PassTurns();
     }
@@ -267,7 +267,7 @@ public partial class TideMain : Node3D
         if (_peopleStale || _people.Count != _game.Sim.Agents.Count || _people.Any(v => v.Agent.Gone)) ShowPeople();
         KeepSelection();
         FollowTurn();
-        ShowFloor();
+        Timed("own: floor", ShowFloor);
         foreach (var view in _people)
         {
             view.Visible = !view.Agent.TakenOut && _fog.Shows(view.Agent) && IsShown(view.Agent.Cell) && !_view.IsHidden(view.Agent.Cell);
@@ -276,10 +276,10 @@ public partial class TideMain : Node3D
             bool down = _game.MemberOf(view.Agent) is { State: MemberState.Down };
             view.RotationDegrees = new Vector3(down ? -86 : 0, view.RotationDegrees.Y, 0);
         }
-        UpdateHover();
-        UpdateMarks();
+        Timed("own: hover", UpdateHover);
+        Timed("own: marks", UpdateMarks);
         UpdateNames();
-        UpdateLit();
+        Timed("own: lit", UpdateLit);
         _hud.KeyLine = Turns
             ? "TURN BY TURN\nEnter: end turn   Shift+Enter: end all turns\nN: notebook   H: help"
             : $"Showing {FloorNames[_shownFloor]} (Tab)\n{(_speed > 1 && !_scripted ? "FAST (F)   " : "F: faster   ")}N: notebook   L: lamp   O: pour oil\nF5 save   F9 load   P: pause   H: help";
@@ -288,7 +288,7 @@ public partial class TideMain : Node3D
             _endShown = true;
             _hud.ShowEnd(_game.Result!);
         }
-        RunAutomation();
+        RunAutomation(delta);
     }
 
     private void KeepSelection()

@@ -23,7 +23,7 @@ public partial class TideMain
     {
         var args = OS.GetCmdlineUserArgs();
         if (args.LastOrDefault(a => a.StartsWith("--seed=", StringComparison.Ordinal)) is { } asked) return ulong.Parse(asked["--seed=".Length..]);
-        return args.Any(a => a.StartsWith("--play=", StringComparison.Ordinal) || a.StartsWith("--shot=", StringComparison.Ordinal) || a.StartsWith("--bot", StringComparison.Ordinal)) ? 3ul : null;
+        return args.Any(a => a.StartsWith("--play=", StringComparison.Ordinal) || a.StartsWith("--shot=", StringComparison.Ordinal) || a.StartsWith("--bot", StringComparison.Ordinal) || a.StartsWith("--measure", StringComparison.Ordinal)) ? 3ul : null;
     }
 
     /// <summary>
@@ -31,7 +31,7 @@ public partial class TideMain
     /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.
     /// `--bot=careful|hasty|guesser|fleer` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--ahead=seconds` plays on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view;
-    /// `--floor=0..3` shows a floor; `--book`, `--help` open the notebook or the help.
+    /// `--floor=0..3` shows a floor; `--measure=frames` prints where the time goes and quits; `--book`, `--help` open the notebook or the help.
     /// </summary>
     private void ReadArguments()
     {
@@ -48,6 +48,7 @@ public partial class TideMain
                 case "--bot": _bot = new TideBot(Enum.Parse<BotStyle>(value, true)); break;
                 case "--shot": _shotPath = value; break;
                 case "--frames": _shotFrame = int.Parse(value); break;
+                case "--measure": _measure = int.Parse(value); break;
                 case "--ahead":
                     for (int i = 0; i < int.Parse(value) * 60; i++)
                     {
@@ -69,14 +70,21 @@ public partial class TideMain
                 case "--help": _hud.ShowHelp(); break;
             }
         }
-        _scripted = play != "" || _shotPath != null || _bot != null;
+        _scripted = play != "" || _shotPath != null || _bot != null || _measure > 0;
         if (_scripted) _savePath = ScriptSave;
         if (save != "") _savePath = save;
         if (play != "") _ = Run(play);
     }
 
-    private void RunAutomation()
+    private void RunAutomation(double delta)
     {
+        if (_measure > 0)
+        {
+            _frames++;
+            _times ??= new();
+            MeasureFrame(delta);
+            MeasureEnd();
+        }
         if (_shotPath == null || ++_frames != _shotFrame) return;
         GetViewport().GetTexture().GetImage().SavePng(_shotPath);
         GetTree().Quit();
