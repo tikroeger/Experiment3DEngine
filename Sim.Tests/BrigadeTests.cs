@@ -354,6 +354,21 @@ public class BrigadeTests
         Assert.False(game.Go(Finn(game), new Int3(17, 1, 12)).IsNone);
     }
 
+    [Theory]
+    [InlineData(0, "A night to be proud of")]
+    [InlineData(1, "Everybody but one of us")]
+    [InlineData(2, "Everybody but two of us")]
+    [InlineData(3, "Everybody but three of us")]
+    public void TheTitleCountsTheDeadOfTheCrew(int dead, string title)
+    {
+        var game = Quiet();
+        foreach (var r in game.Residents.ToList()) r.State = PersonState.Safe;
+        foreach (var c in game.Crew.Take(dead).ToList()) c.State = PersonState.Dead;
+        Assert.True(game.EndCall());
+        Assert.Equal(title, game.Result!.Title);
+        Assert.Equal(dead, game.Result.CrewLost);
+    }
+
     [Fact]
     public void NobodyIsMissingWhenAllOfWhomTheNeighboursSpokeAreAccountedFor()
     {
