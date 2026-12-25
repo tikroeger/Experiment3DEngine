@@ -23,9 +23,12 @@ public partial class SteamMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private SteamView _steam = null!;
-    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(15.5f, 1, 9.5f), new(23.5f, 1, 14.6f), new(26.2f, 1, 3.9f) };
+    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(15.5f, 1, 9.5f), new(13.6f, 1, 4.2f) };
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
+    private SoundStage _sounds = null!;
+    private PlantVoices _voices = null!;
+    private readonly List<Warning> _warnings = new();
     private BuildCursor _cursor = null!;
     private SteamMarks _marks = null!;
     private Pointer _pointer = null!;
@@ -44,7 +47,9 @@ public partial class SteamMain : Node3D
     private int _speed = 1;
     private bool _paused, _byPlayer, _pageShown, _hadCoin;
     private double _words;
+    private readonly AdviceCard _card = new();
     private Advice _advice = new("", "");
+    private ulong _advisedAt;
     private double _pointed3;
 
     /// <summary>Something to read covers the works, and they wait.</summary>
@@ -70,7 +75,7 @@ public partial class SteamMain : Node3D
 
     public override void _ExitTree() => _journal.Dispose();
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(12.6f, 2, 9.4f), 17, 17);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
 
     private void BeginAnew(bool intro = true)
     {
@@ -106,7 +111,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
-        _stage.AddChild(SteamScenery.Washhouse());
+        _stage.AddChild(SteamScenery.Washhouse(2, 19, 3, 16));
         foreach (var at in Lamps)
         {
             var lamp = SteamHall.LampPost();
@@ -115,6 +120,9 @@ public partial class SteamMain : Node3D
         }
         _stage.AddChild(_steam = SteamView.Create(game.Sim, _things, _pipes, puffs));
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
+        _sounds = SoundStage.AddTo(_stage, _camera);
+        _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
+        _voices.VoiceOf[SteamDefs.SmallEngine] = "steam_engine";
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
         _stage.AddChild(_belts = BeltView.Create(_sim, _machines.MeshOf));
@@ -129,7 +137,8 @@ public partial class SteamMain : Node3D
         _layer.AddChild(_tags = new TagLayer { Left = SteamHud.LeftWidth });
         _hud = SteamHud.Create(game);
         (_hud.Actions, _hud.Paces) = (Actions(), Paces());
-        _hud.DoAsked += DoNext;
+        _hud.DoAsked += () => DoNext("button");
+        _hud.RushAnswered += yes => Act(yes ? "Promise" : "Decline", () => _game.AnswerRush(yes));
         _hud.ShowAsked += ShowNext;
         _hud.SignAsked += Sign;
         _hud.CustomerClicked += c => { _selected = game.Find(c.Name); GoTo(c.Def.Cell); };
@@ -142,6 +151,7 @@ public partial class SteamMain : Node3D
         game.Paid += OnPaid;
         _paid.Clear();
         _coins.Clear();
+        _card.Done();
         (_selected, _pageShown, _words, _speed, _paused) = (null, false, 0, 1, false);
         foreach (var agent in _sim.Agents) AddPerson(agent);
     }
@@ -161,10 +171,12 @@ public partial class SteamMain : Node3D
     {
         _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : "news", news.Text);
-        if (!_byPlayer) SlowDown(news.Text);
+        if (_byPlayer) return;
+        if (news.Bad) _sounds.Ring("ui_warning");
+        if (news.Bad || news.Calls) SlowDown(news.Text);
     }
 
-    /// <summary>For anything new time goes at its normal pace again, whether good or bad: otherwise it would give away what is bad.</summary>
+    /// <summary>When somebody waits for an answer, something is wrong or can be heard for the first time, time goes at its normal pace again. That a customer opens or shuts is no reason.</summary>
     private void SlowDown(string why)
     {
         if (_speed == 1) return;
@@ -179,26 +191,37 @@ public partial class SteamMain : Node3D
         _hadCoin = true;
         _paid[c] = now;
         if (now / 100 == before / 100) return;
+        _sounds.Ring("ui_coin", 0.25f);
         _coins.Add((new Vector3(c.Def.Cell.X + 1, c.Def.Cell.Y + 1.6f, c.Def.Cell.Z + 0.5f), 0));
     }
 
     // ---- what the player does ----
 
     /// <summary>Does something for the player: news that come of it are no surprise and do not slow time down. Says why if it cannot be done.</summary>
-    private bool Act(string what, Func<Reason> act)
+    /// <param name="by">Who had the idea: the player's own hand, or the advice by its button or key; for the journal.</param>
+    private bool Act(string what, Func<Reason> act, string by = "hand")
     {
         _byPlayer = true;
         var not = act();
         _byPlayer = false;
-        _journal.Write(_game, not.IsNone ? "act" : "refused", not.IsNone ? what : $"{what}: {BuildCursor.Why(not)}");
+        _journal.Write(_game, not.IsNone ? $"act, {by}" : "refused", not.IsNone ? what : $"{what}: {BuildCursor.Why(not)}");
         if (!not.IsNone) _hud.Say($"{what}: {BuildCursor.Why(not)}");
+        _card.Done();
         _words = 0;
         return not.IsNone;
     }
 
-    private void DoNext()
+    /// <summary>Does what the card says. It never spends money: of what is to be bought it shows the places, and each piece is clicked.</summary>
+    private void DoNext(string by)
     {
-        if (_advice.Do is { } act) Act(_advice.Title, act);
+        if (Time.GetTicksMsec() - _advisedAt < 500) return; // the card has only just changed, and it was the other one that was meant
+        if (_advice.Buys is { } set)
+        {
+            if (_marks.Shown != set) Choose(set);
+            else if (_advice.Where is { } at) { GoTo(at); _hud.Say("Click the outline that glows to build it"); }
+        }
+        else if (_advice.Do is { } act) Act(_advice.Title, act, by);
+        else if (_game.RushIs == RushState.Asked) _hud.Say("Yes or no is yours to say, on their card");
         else _hud.Say("There is nothing to do just now but to wait, or to choose for yourself");
     }
 
@@ -291,8 +314,16 @@ public partial class SteamMain : Node3D
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
             GD.PrintErr($"{path}: {e.Message}");
-            _pause.Tell("Not loaded", "That save is damaged or from another version.");
+            _pause.Tell("Not loaded", Said(e));
         }
+    }
+
+    /// <summary>The library says in words what is wrong with a save; anything else is no use to a player.</summary>
+    private static string Said(Exception e)
+    {
+        for (Exception? at = e; at != null; at = at.InnerException)
+            if (at.Message.StartsWith("The save is of", StringComparison.Ordinal)) return at.Message + ".";
+        return "That save is damaged or from another version.";
     }
 
     // ---- per frame ----
@@ -320,14 +351,25 @@ public partial class SteamMain : Node3D
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);
         if (_game.Phase != SteamPhase.Day && !_pageShown) ShowEndOfDay();
 
+        (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, _speed);
+        _voices.Step(delta * pace);
+        // Whoever clicks a machine puts an ear to it.
+        _sounds.Focus(_selected is { Alive: true } heard ? _voices.Of(heard.Id) : null);
+
         UpdateHover();
         if ((_words -= delta) <= 0)
         {
             _words = 0.2;
-            var advice = _game.Advise();
-            if (advice.Title != _advice.Title) _journal.Write(_game, "advice", advice.Title);
+            var advice = _card.Now(_game, _marks.Shown);
+            if (advice.Title != _advice.Title)
+            {
+                _journal.Write(_game, "advice", advice.Title);
+                _advisedAt = Time.GetTicksMsec();
+            }
             _advice = advice;
             _hud.Advise(advice);
+            _sounds.Hall.Warnings(_warnings);
+            _hud.Hear(_warnings.OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Distinct().Take(2).ToList());
             _hud.Status();
             _hud.Shop(_marks.Shown, _cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "");
             _hud.About(SheetOf(_selected), _selected is { Alive: true } e ? HandlesOf(e) : Array.Empty<SteamHud.Handle>());
@@ -341,7 +383,7 @@ public partial class SteamMain : Node3D
         {
             int cost = _game.CostOf(piece);
             bool can = _game.Purse.Free >= cost;
-            _tags.Tags.Add(new(top, $"{SteamDefs.Title(piece.Thing)}, {(can ? $"{cost} crowns" : $"{cost - _game.Purse.Free} crowns short")}", can ? Ui.Colours.Accent : Ui.Colours.Warn, 2));
+            _tags.Tags.Add(new(top, $"{(set.Pieces.Length > 1 ? $"{Array.IndexOf(set.Pieces, piece) + 1} of {set.Pieces.Length}: " : "")}{SteamDefs.Title(piece.Thing)}, {cost}{(can ? "" : $", {cost - _game.Purse.Free} more needed")}", can ? Ui.Colours.Accent : Ui.Colours.Warn, 2));
         }
         for (int i = _coins.Count - 1; i >= 0; i--)
         {
@@ -353,6 +395,14 @@ public partial class SteamMain : Node3D
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
         RunAutomation();
+    }
+
+    /// <summary>What can be heard to be wrong, in words and with the side it comes from. A fault gets its name only when one has been at its place or cured it.</summary>
+    private string CaptionOf(Warning w)
+    {
+        var words = SoundStage.Bank.Conditions[w.Condition];
+        bool known = w.Condition is not (SteamGame.Joint or SteamGame.Bearing) || _game.Knows(w.Condition);
+        return (known ? words.Title : words.Hint) + (w.Pan < -0.25f ? ", to the left" : w.Pan > 0.25f ? ", to the right" : "");
     }
 
     /// <summary>What hangs over a customer.</summary>

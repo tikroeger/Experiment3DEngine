@@ -24,7 +24,9 @@ public sealed partial class SteamGame
         foreach (var (agent, since) in _workers) { w.Write(agent); w.Write(since); }
         w.Write(_heaterAtDawn);
         w.Write(_waiting ?? "");
-        w.Write((byte)((_spat ? 1 : 0) | (_turned ? 2 : 0) | (_heardJoint ? 4 : 0)));
+        w.Write((byte)((_spat ? 1 : 0) | (_turned ? 2 : 0)));
+        w.Write(_listened.Count);
+        foreach (string fault in _listened) w.Write(fault);
         w.Write(_cured.Count);
         foreach (var (fault, times) in _cured) { w.Write(fault); w.Write(times); }
         w.Write(_notes.Count);
@@ -49,12 +51,13 @@ public sealed partial class SteamGame
         long heater = r.ReadInt64();
         string waiting = r.ReadString();
         int known = r.ReadByte();
+        var listened = List(() => r.ReadString());
         var cured = List(() => (r.ReadString(), r.ReadInt32()));
         var notes = List(() => r.ReadString());
         var rushIs = (RushState)r.ReadByte();
         int rushOf = r.ReadInt32();
         long[] rushed = Enumerable.Range(0, 3).Select(_ => r.ReadInt64()).ToArray();
-        if (known > 7 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count || !Enum.IsDefined(rushIs) || rushOf < -1 || rushOf >= Level.Rushes.Length || rushOf < 0 != (rushIs == RushState.None) || rushed.Any(n => n < 0)) throw new InvalidDataException("The save is damaged: what was learnt");
+        if (known > 3 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count || !Enum.IsDefined(rushIs) || rushOf < -1 || rushOf >= Level.Rushes.Length || rushOf < 0 != (rushIs == RushState.None) || rushed.Any(n => n < 0)) throw new InvalidDataException("The save is damaged: what was learnt");
         if (waiting != "" && Level.Sets.All(s => s.Name != waiting)) throw new InvalidDataException("The save is damaged: what is to be built");
         if (!Enum.IsDefined(phase) || flags > 3 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
         return () =>
@@ -74,7 +77,9 @@ public sealed partial class SteamGame
             _heaterAtDawn = heater;
             _waiting = waiting == "" ? null : waiting;
             _burnt.Clear();
-            (_spat, _turned, _heardJoint) = ((known & 1) != 0, (known & 2) != 0, (known & 4) != 0);
+            (_spat, _turned) = ((known & 1) != 0, (known & 2) != 0);
+            _listened.Clear();
+            _listened.UnionWith(listened);
             _notes.Clear();
             _notes.AddRange(notes);
             _cured.Clear();

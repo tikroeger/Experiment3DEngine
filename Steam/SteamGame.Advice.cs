@@ -129,7 +129,7 @@ public sealed partial class SteamGame
         // ---- what earns more ----
         if (_rush == RushState.Asked && Rush is { } rush)
             return new($"Yes or no: {Customer(rush.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(rush.Why)} Promise it only if the needle stands well above 2 bar. If you promise and fail they will be cross; a no costs nothing.", Customer(rush.Customer).Def.Cell);
-        if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first)
+        if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
             return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen);
         if (_customers.FirstOrDefault(c => IsOffered(c) && Powered(c)) is { } next)
             return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign");
@@ -190,7 +190,7 @@ public sealed partial class SteamGame
             string what = known ? "The joint behind the main valve leaks again." : "A thin hiss that does not stop: the joint behind the main valve leaks. It was strained by the cold start.";
             if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 })
             {
-                if (!idle && !bad) { if (known || _heardJoint) continue; return new("Do you hear that?", what + " It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
+                if (!idle && !bad) { if (Knows(Joint)) continue; return new("Do you hear that?", what + " It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
                 return new("Tighten the joint", (known ? "" : what + " ") + "Nobody wants steam just now. Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
             }
             return WhyNotCare(thing, fault.Def) == NotEmpty ? new("The pipe empties", $"Still {Leaking(thing, fault.Def) / 100.0:0.0} bar in it. Under {(fault.Def.MendBelow + 10) / 100.0:0.0} the joint can be tightened.", thing.Cell)

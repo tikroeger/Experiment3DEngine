@@ -10,9 +10,9 @@ namespace Steam;
 /// <param name="Why">What they say, with their name before it.</param>
 public sealed record RushDef(int Day, string Customer, string Asks, string From, string To, int Extra, double Pays, string Why)
 {
-    internal long AsksAt { get; } = SteamLevel.TimeOf(Asks);
-    internal long Begins { get; } = SteamLevel.TimeOf(From);
-    internal long Ends { get; } = SteamLevel.TimeOf(To);
+    public long AsksAt { get; } = SteamLevel.TimeOf(Asks);
+    public long BeginsAt { get; } = SteamLevel.TimeOf(From);
+    public long EndsAt { get; } = SteamLevel.TimeOf(To);
 }
 
 public enum RushState : byte { None, Asked, Agreed, Refused, On }
@@ -48,7 +48,7 @@ public sealed partial class SteamGame
         if (Rush is not { } rush)
         {
             int today = Level.Rushes.Length == 0 ? 0 : (Day - 1) % Level.Rushes.Max(r => r.Day) + 1;
-            _rushOf = Array.FindIndex(Level.Rushes, r => r.Day == today && now >= r.AsksAt && now < r.Begins && Customer(r.Customer) is { Signed: true, Away: false });
+            _rushOf = Array.FindIndex(Level.Rushes, r => r.Day == today && now >= r.AsksAt && now < r.BeginsAt && Customer(r.Customer) is { Signed: true, Away: false });
             if (Rush is not { } asked) return;
             _rush = RushState.Asked;
             var who = Customer(asked.Customer).Def;
@@ -56,7 +56,7 @@ public sealed partial class SteamGame
             return;
         }
         var c = Customer(rush.Customer);
-        if (now >= rush.Ends)
+        if (now >= rush.EndsAt)
         {
             if (_rush == RushState.On)
             {
@@ -67,8 +67,8 @@ public sealed partial class SteamGame
             ForgetRush();
         }
         // Whoever has walked off in the meantime wants nothing any more, and does not hold it against anybody.
-        else if (now >= rush.Begins && _rush == RushState.Asked || c.Away && _rush == RushState.Agreed) _rush = RushState.Refused;
-        else if (now >= rush.Begins && _rush == RushState.Agreed)
+        else if (now >= rush.BeginsAt && _rush == RushState.Asked || c.Away && _rush == RushState.Agreed) _rush = RushState.Refused;
+        else if (now >= rush.BeginsAt && _rush == RushState.Agreed)
         {
             (_rush, _rushWanted, _rushGot, _rushCents) = (RushState.On, 0, 0, c.CentsToday);
             Say($"{c.Def.Title}: the rush begins, until {rush.To}.", c.Def.Cell);

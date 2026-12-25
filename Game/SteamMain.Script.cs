@@ -199,12 +199,14 @@ public partial class SteamMain
         GD.Print($"first coin after {_sim.Tick / 60.0:0} s");
         await Until("somebody to hire", () => { KeepFire(); return _game.CanHire; }, 120);
         await Picture("04-first-customer");
+        await Press(Key.N); // at once: the card has just changed, so this does nothing
+        for (double t = Time.GetTicksMsec(); Time.GetTicksMsec() - t < 700;) await Frames(1);
         await Press(Key.N);
         Check(_game.Workers.Count == 1, "nobody was hired");
         await Until("an offer", () => { KeepFire(); return _game.Customers.Any(_game.IsOffered); }, 120);
         await Picture("05-offer");
         await ClickButton("Sign");
-        Check(_game.Customer("copper_2").Signed, "the second copper did not sign");
+        Check(_game.Customer("dyeworks").Signed, "the dye-works did not sign");
         await Until("money for the engine", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("engine")); }, 400);
         await ClickButton("Steam engine");
         await Settle();

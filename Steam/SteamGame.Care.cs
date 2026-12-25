@@ -16,14 +16,19 @@ public sealed partial class SteamGame
     public static readonly Reason ShutItFirst = new("shut the valve first"), NotEmpty = new("the pipe still has to empty");
 
     private readonly SortedDictionary<string, int> _cured = new(StringComparer.Ordinal);
-    /// <summary>The cold start has been told; the engine has been seen at work; the player has listened to the leaking joint and knows what it is.</summary>
-    private bool _spat, _turned, _heardJoint;
+    /// <summary>The cold start has been told; the engine has been seen at work.</summary>
+    private bool _spat, _turned;
+    /// <summary>Faults the player has put an ear to.</summary>
+    private readonly SortedSet<string> _listened = new(StringComparer.Ordinal);
 
     /// <summary>How often a fault has been put right. Whoever has done so once knows its sound.</summary>
     public int Cured(string fault) => _cured.GetValueOrDefault(fault);
 
     /// <summary>Ada has been sent often enough to know the squeak.</summary>
     public bool SeesToBearings => _workers.Count > 0 && Cured(Bearing) >= Learnt;
+
+    /// <summary>Does the player know this fault by its name: from a cure, or because they have put an ear to it?</summary>
+    public bool Knows(string fault) => Cured(fault) > 0 || _listened.Contains(fault);
 
     /// <summary>What can be heard or seen to be wrong, the worst first.</summary>
     public IEnumerable<(Entity Thing, MachineFault Fault)> Ails() => Sim.Machines.All
@@ -44,7 +49,7 @@ public sealed partial class SteamGame
             _cured[fault.Name] = Cured(fault.Name) + 1;
             string who = _workers.Count > 0 ? "Ada has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
             Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? "Ada has oiled the bearing, and knows its squeak by now: she will see to it by herself." : $"{who} oiled the bearing.", e.Cell);
-            if (fault.Name == Joint) _spat = _heardJoint = false;
+            if (fault.Name == Joint) _spat = false;
         };
     }
 
@@ -77,7 +82,8 @@ public sealed partial class SteamGame
     /// <summary>The player puts an ear to a machine.</summary>
     public Reason Listen(Entity thing)
     {
-        if (Ails().Any(a => a.Thing == thing && a.Fault.Name == Joint)) _heardJoint = true;
+        foreach (var (at, fault) in Ails())
+            if (at == thing) _listened.Add(fault.Name);
         return Reason.None;
     }
 

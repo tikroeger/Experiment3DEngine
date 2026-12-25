@@ -22,13 +22,15 @@ public sealed partial class SteamHud : Control
 
     public event Action? DoAsked, ShowAsked;
     public event Action<Customer>? SignAsked, CustomerClicked;
+    /// <summary>Yes or no to whoever asks for more.</summary>
+    public event Action<bool>? RushAnswered;
     public event Action<SetDef>? SetChosen;
     public event Action<string>? PieceChosen;
 
     private SteamGame _game = null!;
-    private PanelContainer _advice = null!, _shop = null!, _about = null!, _hintBox = null!, _status = null!;
-    private Label _adviceHead = null!, _adviceTitle = null!, _goal = null!, _purse = null!, _clock = null!;
-    private RichTextLabel _adviceHow = null!, _aboutText = null!, _hint = null!;
+    private PanelContainer _advice = null!, _shop = null!, _about = null!, _hintBox = null!, _status = null!, _heardBox = null!;
+    private Label _adviceHead = null!, _adviceTitle = null!, _goal = null!, _purse = null!, _due = null!, _clock = null!;
+    private RichTextLabel _adviceHow = null!, _aboutText = null!, _hint = null!, _heard = null!;
     private Button _doIt = null!;
     private Control _adviceButtons = null!;
     private VBoxContainer _shopRows = null!, _aboutRows = null!, _left = null!, _right = null!;
@@ -84,6 +86,11 @@ public sealed partial class SteamHud : Control
         _gauges.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
         (_gauges.OffsetLeft, _gauges.OffsetRight, _gauges.OffsetTop, _gauges.OffsetBottom) = (-Gauges.Wide / 2, Gauges.Wide / 2, -Ui.Margin - Gauges.Tall, -Ui.Margin);
         AddChild(_gauges);
+        (_heardBox, _heard) = Ui.TextBox(0, 8);
+        _heardBox.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
+        (_heardBox.GrowHorizontal, _heardBox.GrowVertical, _heardBox.Visible) = (GrowDirection.Both, GrowDirection.Begin, false);
+        _heardBox.OffsetTop = _heardBox.OffsetBottom = -Ui.Margin - Gauges.Tall - Ui.Gap;
+        AddChild(_heardBox);
         AddChild(_bar = ActionBar.Create(Actions));
         AddChild(_toast = Toast.Create(BelowStatus));
         (_hintBox, _hint) = Ui.TextBox(0, 9);
@@ -147,7 +154,7 @@ public sealed partial class SteamHud : Control
 
     // ---- top middle ----
 
-    private const float StatusTall = 58, StripTop = Ui.Margin + StatusTall + 4, BelowStatus = StripTop + DayStrip.Tall + Ui.Gap;
+    private const float StatusTall = 74, StripTop = Ui.Margin + StatusTall + 4, BelowStatus = StripTop + DayStrip.Tall + Ui.Gap;
 
     private void MakeStatus()
     {
@@ -158,8 +165,11 @@ public sealed partial class SteamHud : Control
         var row = Row(8);
         _status.AddChild(row);
         row.AddChild(new TextureRect { Texture = UiIcons.Get("coins"), CustomMinimumSize = new(24, 24), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, Modulate = C.Accent, MouseFilter = MouseFilterEnum.Ignore });
-        row.AddChild(_purse = Line(Ui.Large, C.Text, bold: true));
-        _purse.CustomMinimumSize = new(62, 0);
+        var money = Column(-4);
+        (money.CustomMinimumSize, money.Alignment) = (new(104, 0), BoxContainer.AlignmentMode.Center);
+        row.AddChild(money);
+        money.AddChild(_purse = Line(Ui.Large, C.Text, bold: true));
+        money.AddChild(_due = Line(Ui.Small, C.Dim));
         row.AddChild(_clock = Line(Ui.Large, C.Dim));
         (_clock.SizeFlagsHorizontal, _clock.HorizontalAlignment) = (SizeFlags.ExpandFill, HorizontalAlignment.Center);
         foreach (var pace in Paces)
@@ -201,6 +211,8 @@ public sealed partial class SteamHud : Control
                     else DrawRect(box, c.Open && !Game.Clock.Paused && Game.Clock.TimeOfDay >= from && Game.Clock.TimeOfDay < to ? ColourOf(c.Service) : C.Accent.Darkened(0.35f));
                 }
             }
+            if (Game.Rush is { } rush && Game.RushIs != RushState.Refused && signed.FindIndex(c => c.Name == rush.Customer) is >= 0 and var at)
+                DrawRect(new Rect2(At(rush.BeginsAt / 3600.0), 20 + at * tall, At(rush.EndsAt / 3600.0) - At(rush.BeginsAt / 3600.0), tall + 2), C.Text, false, 2);
             float now = At(Game.Clock.TimeOfDay / 3600.0);
             DrawLine(new(now, 19), new(now, Tall - 4), C.Text, 2);
         }
@@ -226,7 +238,7 @@ public sealed partial class SteamHud : Control
         column.AddChild(_adviceButtons = buttons);
         buttons.AddChild(LowButton("Show me", () => ShowAsked?.Invoke(), "eye"));
         buttons.AddChild(_doIt = LowButton("Do it for me (N)", () => DoAsked?.Invoke(), "wrench"));
-        column.AddChild(_goal = Line(Ui.Small, C.Dim));
+        column.AddChild(_goal = Line(Ui.Small, C.Text.Lerp(C.Dim, 0.4f)));
         (_goal.AutowrapMode, _goal.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(Inner, 0));
     }
 
@@ -239,7 +251,8 @@ public sealed partial class SteamHud : Control
         if (_adviceHow.Text != advice.How) _adviceHow.Text = advice.How;
         _adviceHow.Visible = Explains;
         _adviceButtons.Visible = advice.Where != null || advice.Do != null;
-        _doIt.Visible = advice.Do != null;
+        _doIt.Visible = advice.Do != null || advice.Buys != null;
+        _doIt.Text = $"{advice.Act ?? "Do it for me"} (N)";
         _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which any {_game.Level.Goal} customers get 95 % of what they want. Today so far: {good}.";
         _advice.ResetSize();
     }
@@ -250,7 +263,7 @@ public sealed partial class SteamHud : Control
         private const float Tall = 62;
         public required SteamHud Hud;
         public required Customer Customer;
-        private Button _sign = null!;
+        private Button _sign = null!, _yes = null!, _no = null!;
         private bool _hover;
 
         public override void _Ready()
@@ -263,6 +276,10 @@ public sealed partial class SteamHud : Control
             AddChild(_sign = LowButton("Sign", () => Hud.SignAsked?.Invoke(Customer), size: Ui.Body));
             Sheet.MakeMain(_sign);
             (_sign.Position, _sign.Size) = (new(Wide - 78, 14), new(66, 34));
+            AddChild(_yes = LowButton("Yes", () => Hud.RushAnswered?.Invoke(true), size: Ui.Body));
+            AddChild(_no = LowButton("No", () => Hud.RushAnswered?.Invoke(false), size: Ui.Body));
+            Sheet.MakeMain(_yes);
+            (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, 14), new(56, 34), new(Wide - 62, 14), new(50, 34));
         }
 
         public override void _GuiInput(InputEvent e)
@@ -275,8 +292,14 @@ public sealed partial class SteamHud : Control
         public override void _Process(double delta)
         {
             _sign.Visible = Hud._game.IsOffered(Customer);
+            _yes.Visible = _no.Visible = Asks;
+            // Of those one does not know yet, one card is enough.
+            Visible = Known(Customer) || Hud._game.Customers.First(c => !Known(c)) == Customer;
             QueueRedraw();
         }
+
+        private bool Known(Customer c) => c.Signed || Hud._game.IsOffered(c);
+        private bool Asks => Hud._game.RushIs == RushState.Asked && Hud._game.Rush!.Customer == Customer.Name;
 
         public override void _Draw()
         {
@@ -290,15 +313,18 @@ public sealed partial class SteamHud : Control
             if (!known) { Ui.Write(this, new(16, 46), "They hear of good service.", Ui.Small, C.Dim); return; }
             string pays = $"{c.CrownsAnHour:0.0} an hour";
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
+            var rush = Hud._game.Rush is { } r && r.Customer == c.Name && Hud._game.RushIs != RushState.Refused ? r : null;
+            if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From} to {rush.To}: double pay?", Ui.Small, C.Accent); return; }
             Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
             int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
-            string now = waits ? "waits for steam" : c.Service switch
+            string now = waits ? "waits for steam" : Hud._game.RushIs == RushState.Agreed && rush != null ? $"wants more from {rush.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
+                : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
-                Service.Well => "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %, pays nothing", Service.CutOff => "cut off", Service.Away => "gone for today",
+                Service.Well => "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
                 _ => NextOpening(c),
             };
             Ui.Write(this, new(16, 46), now, Ui.Small, color);
-            if (today >= 0) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
+            if (today >= 0 && (!c.Late || now.Length < 16)) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
             Ui.DrawBar(this, new Rect2(16, 53, Wide - 28, 4), c.Mood / 100f, c.Mood >= 60 ? C.Good : c.Mood >= 30 ? C.Warn : C.Bad);
         }
 
@@ -351,9 +377,9 @@ public sealed partial class SteamHud : Control
             foreach (var set in sets)
             {
                 long cost = _game.CostOf(set);
-                _shopRows.AddChild(Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Ceiling(cost - _game.Purse.Crowns):0} short of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set)));
+                _shopRows.AddChild(Entry(set.Title, free >= cost ? $"{cost}" : $"{cost}, {Math.Ceiling(cost - _game.Purse.Crowns):0} more needed", free >= cost, set == chosen, () => SetChosen?.Invoke(set)));
                 var about = Ui.RichText(Inner, Ui.Small);
-                about.Text = set == chosen ? Ui.Tint(C.Accent, "Chalked on the ground: click the piece that glows.") : Ui.Tint(C.Dim, set.About);
+                about.Text = set == chosen ? Ui.Tint(C.Accent, "The place glows in the yard: click it there.") : Ui.Tint(C.Dim, set.About);
                 _shopRows.AddChild(about);
             }
         _shop.ResetSize();
@@ -485,6 +511,16 @@ public sealed partial class SteamHud : Control
 
     // ---- words that come and go ----
 
+    /// <summary>What can be heard, for whoever does not hear it, or not yet.</summary>
+    public void Hear(IReadOnlyList<string> captions)
+    {
+        string text = captions.Count == 0 || SheetShown ? "" : $"{Ui.Tint(C.Dim, "You hear:")}  " + string.Join("   ", captions.Select(c => Ui.Tint(C.Warn, c)));
+        _heardBox.Visible = text.Length > 0;
+        if (_heard.Text == text) return;
+        _heard.Text = text;
+        _heardBox.ResetSize();
+    }
+
     public void Say(string text) => _toast.Say(LastSaid = Cap(text));
 
     /// <summary>Words beside the mouse; bbcode, empty for none.</summary>
@@ -517,11 +553,11 @@ public sealed partial class SteamHud : Control
     }
 
     public void ShowIntro() => Page("Banked Fires",
-        "The works beside the wash-house are yours now: one old boiler, a pump that wheezes, and forty crowns.\n\n"
-        + $"{Strong(C.Accent, "Sell steam.")} The wash-house pays by weight for what arrives, but only if there is pressure behind it.\n"
+        "The works behind the wash-house are yours now: one old boiler, a pump that wheezes, and forty crowns.\n\n"
+        + $"{Strong(C.Accent, "Sell steam.")} It goes to the neighbours through the pipes in the wall. They pay by weight for what arrives, but only if there is pressure behind it.\n"
         + $"{Strong(C.Accent, "Watch two things:")} the needle and the glass, at the bottom of the screen. Too little pressure and nobody pays, too much and it blows away. Never let the water run out.\n"
         + $"{Strong(C.Accent, "Good service gets around.")} More will want to sign, and what they pay buys bigger machines.\n\n"
-        + "It is half past six. The fire was kept in overnight, and time does not run before the first steam arrives.",
+        + "It is half past six. The fire was kept in overnight. Take your time: the clock starts with your first steam.",
         780, ("Begin", "play", CloseSheet));
 
     public void ShowHelp()
@@ -531,7 +567,7 @@ public sealed partial class SteamHud : Control
             "[b]Click[/b] a machine to see what it does and to set it. [b]Click[/b] what glows on the ground to build it there.\n\n"
             + "[table=4]"
             + Row("Space", "pause") + Row("1 2 3", "speed: normal, twice, four times")
-            + Row("N", "have the next thing done") + Row("O", "advice short or long")
+            + Row("N", "do what the card says") + Row("O", "advice short or long")
             + Row("C", "single pieces, or whole sets") + Row("U", "undo what was built last")
             + Row("K", "take down what is yours") + Row("R", "turn the piece in hand")
             + Row("W A S D", "move the view") + Row("Wheel", "nearer or farther")
@@ -539,10 +575,11 @@ public sealed partial class SteamHud : Control
             + Row("F5", "save") + Row("F9", "load")
             + "[/table]\n\n"
             + $"{Strong(C.Accent, "The damper")} of the firebox says how fast it burns. A fire is slow: act before the needle is where you want it.\n"
-            + $"{Strong(C.Accent, "At noon")} the coppers shut and want nothing. The fire does not know that.\n"
+            + $"{Strong(C.Accent, "At noon")} the wash-house and the dye-works shut and want nothing. The fire does not know that.\n"
             + $"{Strong(C.Accent, "The pump")} runs on steam of the boiler. Without pressure only the filling cock brings water.\n"
             + $"{Strong(C.Accent, "Pay")} is by amount, from half of what they want on. A good day is 95 %.\n"
-            + $"{Strong(C.Accent, "Speed")} goes back to normal by itself when something new happens.",
+            + $"{Strong(C.Accent, "Listen.")} A machine sounds wrong before it looks wrong. Click it to put your ear to it.\n"
+            + $"{Strong(C.Accent, "Speed")} goes back to normal by itself when somebody asks for you or something is wrong.",
             860, ("Go on", "play", CloseSheet));
     }
 
@@ -557,13 +594,15 @@ public sealed partial class SteamHud : Control
             text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of what they wanted")}[/cell]";
         foreach (var (what, cents) in page.Spent)
             text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell] [/cell]";
-        text += $"[cell][b]Together[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
+        text += $"[cell][b]Total[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
         text += Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
+        if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
+        if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
         text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The wash-house is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
-        Page(_game.Done ? "The works are running" : $"The page of day {page.Day}", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
+        Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }
 
     private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", _ => what.ToString() };
@@ -578,13 +617,16 @@ public sealed partial class SteamHud : Control
     {
         _purse.Text = Crowns(_game.Purse.Cents);
         _purse.AddThemeColorOverride("font_color", _game.Purse.Cents < 0 ? C.Bad : C.Text);
-        _clock.Text = $"Day {_game.Day}   {_game.Clock.TimeText}";
+        long due = _game.DueTonight;
+        _due.Text = due == 0 ? "crowns" : $"{(due + 50) / 100} due tonight";
+        _due.AddThemeColorOverride("font_color", due > _game.Purse.Cents ? C.Warn : C.Dim);
+        _clock.Text = _game.Clock.Paused ? $"{_game.Clock.TimeText}, waits" : $"Day {_game.Day}   {_game.Clock.TimeText}";
     }
 
     /// <summary>What is on show and where, by name; a script looks whether anything covers anything else.</summary>
     public IEnumerable<(string Name, Rect2 At)> Panels()
     {
-        foreach (var (name, box) in new (string, Control)[] { ("status", _status), ("day", _strip), ("shop", _shop), ("machine", _about), ("gauges", _gauges), ("actions", _bar), ("message", _toast), ("advice", _advice) }.Concat(_cards.Select((c, i) => ($"customer {i + 1}", (Control)c))))
+        foreach (var (name, box) in new (string, Control)[] { ("status", _status), ("day", _strip), ("shop", _shop), ("machine", _about), ("gauges", _gauges), ("actions", _bar), ("message", _toast), ("advice", _advice), ("heard", _heardBox) }.Concat(_cards.Select((c, i) => ($"customer {i + 1}", (Control)c))))
             if (box.IsVisibleInTree()) yield return (name, box.GetGlobalRect());
     }
 
