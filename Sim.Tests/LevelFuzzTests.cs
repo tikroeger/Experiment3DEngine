@@ -112,8 +112,8 @@ public class LevelFuzzTests
         const string q = "level 1\nsize 1 1 1\nbox # 0,0,0\nlegend\n# = solid sand\nend\n"; string good = "level 1\nlegend\n# = solid sand\nend\nsize 1 1 1\nbox # 0,0,0\n";
         var files = new[] { design, extra, File.ReadAllText(Path.Combine(LevelSupport.LevelsFolder(), "heist-museum.level")), File.ReadAllText(Path.Combine(LevelSupport.LevelsFolder(), "snow-corner-house.level")), good };
         LevelReader.Read(design); LevelReader.Read(extra, new LevelReadOptions { Prefabs = _ => good });
-        var pool = files.SelectMany(f => f.Split('\n')).Where(l => l.Trim().Length > 0).ToArray(); var c = Stopwatch.StartNew(); int n = 0, ok = 0, err = 0, refused = 0, seed = Show >= 0 ? Show : part * 1000000; int rounds = Show >= 0 ? 1 : 1500; double worst = 0; var bad = new Dictionary<string, (int N, int Seed)>(); string? now = null; var clock = new Stopwatch(); bool done = false;
-        var th = new Thread(() =>
+        var pool = files.SelectMany(f => f.Split('\n')).Where(l => l.Trim().Length > 0).ToArray(); var c = Stopwatch.StartNew(); int n = 0, ok = 0, err = 0, refused = 0, seed = Show >= 0 ? Show : part * 1000000; int rounds = Show >= 0 ? 1 : 1500; double worst = 0; var bad = new Dictionary<string, (int N, int Seed)>(); string? now = null; var clock = new Stopwatch();
+        WorkTime.Limit(Secs + 120, () =>
         {
             for (; More(c, n, rounds); seed++, n++)
             {
@@ -134,9 +134,7 @@ public class LevelFuzzTests
                 catch (Exception e) { string m = e.GetType().Name + " " + Regex.Replace(e.Message, @"-?\d+", "N"); if (m.Length > 150 && Show < 0) m = m[..150]; bad[m] = (bad.GetValueOrDefault(m).N + 1, seed); }
                 finally { worst = Math.Max(worst, clock.Elapsed.TotalMilliseconds); }
             }
-            done = true;
-        }) { IsBackground = true }; th.Start(); th.Join(TimeSpan.FromSeconds(Secs + 120));
-        Assert.True(done, "still reading after two minutes:\n" + now);
+        }, () => "still reading after two minutes of work:\n" + now);
         Assert.True(bad.Count == 0, $"mutate {part}: {n} texts, {ok} read, {err} errors, {refused} writer refused, worst {worst:0} ms (seed {seed}); " + string.Join(" | ", bad.OrderByDescending(p => p.Value.N).Take(15).Select(p => $"{p.Value} {p.Key}")));
     }
 

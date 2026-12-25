@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Sim;
 
 namespace Sim.Tests;
@@ -69,9 +68,9 @@ public class StructurePerfTests
         Assert.Equal(0, s.PiecesExamined); // building with the world's setters is no edit to check
         Assert.True(s.Idle);
 
-        long start = Stopwatch.GetTimestamp();
+        var clock = WorkTime.StartNew();
         for (int i = 0; i < 100_000; i++) s.Step();
-        double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        double ms = clock.Seconds * 1000;
 
         Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 100_000; i++) s.Step(); }));
         Assert.Equal(0, s.PiecesExamined);
@@ -116,9 +115,9 @@ public class StructurePerfTests
         while (!s.Idle && steps < 100)
         {
             thisStep = 0;
-            long start = Stopwatch.GetTimestamp();
+            var clock = WorkTime.StartNew(); // one run each, so what other programs take must not count
             s.Step();
-            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            double ms = clock.Seconds * 1000;
             worst = Math.Max(worst, ms);
             total += ms;
             most = Math.Max(most, thisStep);
