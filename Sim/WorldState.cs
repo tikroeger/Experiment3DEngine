@@ -161,6 +161,7 @@ public sealed partial class World
     internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
         LoadCount++;
+        NoteWayChange();
         DropHeld(); // it is about cells that are gone
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
@@ -171,8 +172,55 @@ public sealed partial class World
     /// <summary>From the moment a load empties the world until all of the file is in place: no other file may be loaded meanwhile.</summary>
     internal bool BeingLoaded { get; set; }
 
-    /// <summary>More than 0 while a game's function is asked about a door in the middle of a search for a way: no file may be loaded meanwhile either.</summary>
-    internal int LookingForWay { get; set; }
+    // ---- questions to the game ----
+    //
+    // Some of a game's functions only answer a question: whether somebody can work a lock, what it is worth not to go
+    // somewhere, how far somebody can throw. They are asked in the middle of something that goes on with the answer,
+    // such as a search for a way or an order to a whole group, and that cannot go on in another world. So no file may be
+    // loaded meanwhile: that is refused where it is tried (WorldSerializer.LoadInto), and nothing has happened yet.
+
+    /// <summary>Functions that ask, by an order they give, to be asked again, and so on. More than this never ends.</summary>
+    private const int MostNested = 16;
+
+    /// <summary>How many of a game's functions are being asked, one from within the other.</summary>
+    internal int BeingAsked { get; private set; }
+
+    /// <summary>One of them has failed. For whoever has set this to false before.</summary>
+    internal bool AnswerFailed { get; set; }
+
+    internal T Ask<TA, T>(Func<TA, T> rule, TA a)
+    {
+        BeginAsking();
+        try { return rule(a); }
+        catch { AnswerFailed = true; throw; }
+        finally { BeingAsked--; }
+    }
+
+    internal T Ask<TA, TB, T>(Func<TA, TB, T> rule, TA a, TB b)
+    {
+        BeginAsking();
+        try { return rule(a, b); }
+        catch { AnswerFailed = true; throw; }
+        finally { BeingAsked--; }
+    }
+
+    internal T Ask<TA, TB, TC, T>(Func<TA, TB, TC, T> rule, TA a, TB b, TC c)
+    {
+        BeginAsking();
+        try { return rule(a, b, c); }
+        catch { AnswerFailed = true; throw; }
+        finally { BeingAsked--; }
+    }
+
+    private void BeginAsking()
+    {
+        if (BeingAsked >= MostNested)
+        {
+            AnswerFailed = true;
+            throw new InvalidOperationException("One of the game's functions gives an order or looks for a way, for which it is asked again, without end.");
+        }
+        BeingAsked++;
+    }
 
     /// <summary>
     /// Goes up with every file put in place. Any handler of any event may load one: code that
@@ -319,7 +367,7 @@ public sealed partial class World
     /// </summary>
     internal bool Tell(Event what, Int3 p)
     {
-        if (what is Event.Changed or Event.Blocking) ObstacleVersion++;
+        if (what is Event.Changed or Event.Blocking) NoteWayChange();
         (what switch
         {
             Event.Changed => ChangedNow,

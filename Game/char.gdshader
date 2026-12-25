@@ -11,6 +11,7 @@ uniform sampler2D normals : hint_normal_roughness_texture, filter_nearest;
 // A texel per cell. r: its block or fill; g, b, a: the thin walls and the floor on its low x, y and z side.
 uniform sampler2D burnt : filter_nearest, repeat_disable; // how much has burnt away
 uniform sampler2D glow : filter_nearest, repeat_disable;  // how strongly it glows now
+uniform sampler2D side : filter_nearest, repeat_disable;  // 1: a wall or floor burns on its low side only, 2: on its high side only
 uniform ivec3 chunk;
 
 uniform vec3 char_colour : source_color;
@@ -18,15 +19,20 @@ uniform vec3 ember_colour : source_color;
 uniform float char_cover;
 uniform float ember_strength;
 
-vec2 value(ivec3 c, int channel) {
+// facing: how much the place looked at faces the high side of the wall or floor.
+vec2 value(ivec3 c, int channel, float facing) {
 	c += PAD - chunk;
 	if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, ivec3(SIDE)))) return vec2(0.0);
 	ivec2 at = ivec2(c.x, c.z + SIDE * c.y);
-	return vec2(texelFetch(burnt, at, 0)[channel], texelFetch(glow, at, 0)[channel]);
+	vec2 v = vec2(texelFetch(burnt, at, 0)[channel], texelFetch(glow, at, 0)[channel]);
+	// The side that does not burn yet glows nowhere, but turns brown as the fire comes closer.
+	int burns = int(texelFetch(side, at, 0)[channel] * 255.0 + 0.5);
+	bool behind = burns == 1 && facing > 0.5 || burns == 2 && facing < -0.5;
+	return behind ? vec2(v.x * 0.3, 0.0) : v;
 }
 
 // A quadratic spline over the nine cells around a place on a plane across the given axis.
-vec2 smooth_value(ivec3 c, vec3 at, int across, int channel) {
+vec2 smooth_value(ivec3 c, vec3 at, int across, int channel, float facing) {
 	int a = across == 0 ? 1 : 0, b = across == 2 ? 1 : 2;
 	vec2 u = vec2(at[a] - float(c[a]), at[b] - float(c[b])) - 0.5;
 	vec3 wa = vec3(0.5 * (0.5 - u.x) * (0.5 - u.x), 0.75 - u.x * u.x, 0.5 * (0.5 + u.x) * (0.5 + u.x));
@@ -37,7 +43,7 @@ vec2 smooth_value(ivec3 c, vec3 at, int across, int channel) {
 		ivec3 n = c;
 		n[a] += i;
 		n[b] += j;
-		sum += wa[i + 1] * wb[j + 1] * value(n, channel);
+		sum += wa[i + 1] * wb[j + 1] * value(n, channel, facing);
 	}
 	return sum;
 }
@@ -85,12 +91,12 @@ void fragment() {
 
 	vec3 flat_on = abs(normal);
 	int across = flat_on.y >= flat_on.x && flat_on.y >= flat_on.z ? 1 : flat_on.x > flat_on.z ? 0 : 2;
-	vec2 v = smooth_value(c, inside, across, 0);
+	vec2 v = smooth_value(c, inside, across, 0, 0.0);
 	// Thin walls stand on the borders between cells, floors lie on them.
 	vec3 plane = round(inside), off = inside - plane;
-	if (abs(off.x) < WALL) v = max(v, smooth_value(ivec3(int(plane.x), c.y, c.z), inside, 0, 1));
-	if (abs(off.z) < WALL) v = max(v, smooth_value(ivec3(c.x, c.y, int(plane.z)), inside, 2, 3));
-	if (off.y > -0.04 && off.y < FLOOR) v = max(v, smooth_value(ivec3(c.x, int(plane.y), c.z), inside, 1, 2));
+	if (abs(off.x) < WALL) v = max(v, smooth_value(ivec3(int(plane.x), c.y, c.z), inside, 0, 1, normal.x));
+	if (abs(off.z) < WALL) v = max(v, smooth_value(ivec3(c.x, c.y, int(plane.z)), inside, 2, 3, normal.z));
+	if (off.y > -0.04 && off.y < FLOOR) v = max(v, smooth_value(ivec3(c.x, int(plane.y), c.z), inside, 1, 2, normal.y));
 	if (v.x + v.y < 0.004) discard;
 
 	float broad = noise(at * 1.9), fine = noise(at * 6.5 + 11.0);

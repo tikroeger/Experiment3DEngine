@@ -46,6 +46,9 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
     public static TriggerSource EntityBecomes(string handle, string key, bool value) => new(ScenarioEventKind.Entity, handle + "." + key, ValueTest.Becomes, value ? 1 : 0);
     /// <summary>An entity was put somewhere: taken by an agent is <see cref="EntityPlacement.Held"/>.</summary>
     public static TriggerSource EntityPlaced(string handle, EntityPlacement placement) => new(ScenarioEventKind.Entity, handle + ".placement", ValueTest.Becomes, (long)placement);
+    /// <summary>Something happened to a trap (Value is the <see cref="TrapNewsKind"/>).</summary>
+    public static TriggerSource Trap(string? trap = null) => new(ScenarioEventKind.Trap, trap);
+    public static TriggerSource TrapBecomes(string trap, TrapNewsKind what) => new(ScenarioEventKind.Trap, trap, ValueTest.Becomes, (long)what);
 
     internal bool Passes(in ScenarioEvent e) => Test switch
     {
@@ -67,6 +70,7 @@ public readonly record struct TriggerSource(ScenarioEventKind Kind, string? Name
         ScenarioEventKind.Objective or ScenarioEventKind.Progress => NameKind.Objective,
         ScenarioEventKind.Stage => NameKind.Stage,
         ScenarioEventKind.Probe => NameKind.Probe,
+        ScenarioEventKind.Trap => NameKind.Trap,
         _ => null,
     };
 }
@@ -75,7 +79,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity,
+    SetEntity, ToggleEntity, Trap,
 }
 
 /// <summary>
@@ -128,6 +132,8 @@ public sealed class TriggerAction
     public static TriggerAction SetEntity(string handle, string key, string value) => new(ActionKind.SetEntity, handle) { Key = key, SetKind = StateKind.Text, Text = value };
     /// <summary>Flips a yes-or-no state value on every entity with the handle.</summary>
     public static TriggerAction ToggleEntity(string handle, string key) => new(ActionKind.ToggleEntity, handle) { Key = key };
+    /// <summary>What to do with a trap: "setoff", "arm", "disarm", "jam", "reveal" (to the agent of the event being handled) or "mark" (for everybody).</summary>
+    public static TriggerAction Trap(string trap, string order) => new(ActionKind.Trap, trap) { Text = order };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -159,6 +165,7 @@ public sealed class TriggerAction
                 s.ChangeEntitiesByRule(Target, Key!, SetKind == StateKind.Flag ? EntityValue.Of(Value != 0) : SetKind == StateKind.Counter ? EntityValue.Of((double)Value) : EntityValue.Of(Text ?? ""), toggle: false);
                 break;
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
+            case ActionKind.Trap: s.OrderTrap(Target, Text ?? ""); break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -187,6 +194,8 @@ public sealed class TriggerAction
             case ActionKind.Raise: return Target.Length == 0 ? "an event needs a name" : null;
             case ActionKind.SetEntity: case ActionKind.ToggleEntity:
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
+            case ActionKind.Trap:
+                return Need(NameKind.Trap, "trap") ?? (Array.IndexOf(Scenario.TrapOrders, Text) < 0 ? $"a trap cannot be told to '{Text}' (known: {string.Join(", ", Scenario.TrapOrders)})" : null);
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;

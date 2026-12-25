@@ -443,11 +443,15 @@ public sealed partial class MoverSim
         public bool ForWork;
     }
 
-    /// <summary>The way onto the deck, to the place farthest in that nobody has taken. Null if it is full, or if there is room but no way to it.</summary>
+    /// <summary>
+    /// The way onto the deck, to the place farthest in that nobody has taken, and none the agent knows to be dangerous if there is another. Null
+    /// if it is full, or if there is room but no way to it, or only where the agent never goes.
+    /// </summary>
     private List<Int3>? PlaceOnDeck(Mover m, Agent agent, out bool full)
     {
         var o = m.Origin;
-        var free = new List<(int Far, Int3 Cell)>();
+        var free = new List<(float Danger, int Far, Int3 Cell)>();
+        bool shunned = false, occupied = false;
         foreach (var k in m.Deck)
         {
             var c = o + k;
@@ -455,16 +459,20 @@ public sealed partial class MoverSim
             bool taken = false;
             foreach (var a in _sim.Agents)
                 taken |= a != agent && !a.TakenOut && (a.Cell == c || (a.Path is { } p && p[^1] == c));
-            if (!taken) free.Add((Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
+            float danger = 0;
+            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, agent.Cell, c, isGoal: false, ref danger)) shunned = true;
+            else if (taken) occupied = true;
+            else free.Add((danger, Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
         }
         // Farthest first on the agent's own level, so that the entrance stays free. Not onto the roof.
         free.Sort((a, b) =>
         {
             bool la = Math.Abs(a.Cell.Y - agent.Cell.Y) <= 1, lb = Math.Abs(b.Cell.Y - agent.Cell.Y) <= 1;
             if (la != lb) return la ? -1 : 1;
+            if (a.Danger != b.Danger) return a.Danger.CompareTo(b.Danger);
             return a.Far != b.Far ? b.Far.CompareTo(a.Far) : Compare(a.Cell, b.Cell);
         });
-        full = !free.Exists(f => Math.Abs(f.Cell.Y - agent.Cell.Y) <= 1);
+        full = (occupied || !shunned) && !free.Exists(f => Math.Abs(f.Cell.Y - agent.Cell.Y) <= 1);
         for (int i = 0; i < free.Count && i < 8; i++)
             if (Nav.FindPath(World, agent.Cell, free[i].Cell, 400, wadeBonus: agent.WadeBonus, mover: agent) is { } path && path.TrueForAll(c => c == agent.Cell || m.DeckSet.Contains(c - o)))
                 return path;

@@ -25,6 +25,10 @@ public class SavePointHandlerTests
     {
         var defs = EntityTestWorld.Defs();
         defs.Add(new EntityDef("crate") { BlocksMovement = true, Burn = Flammability.Wood, FuelUnits = 40 });
+        defs.Add(new EntityDef("grain") { Carriable = true, Weight = 1, Stack = 20 });
+        defs.Add(new EntityDef("mill") { BlocksMovement = true });
+        defs.Add(new EntityDef("boulder") { BlocksMovement = true, Weight = 1500, Rolls = new RollRules() });
+        defs.Add(new EntityDef("plate") { Senses = new SenseRules { Weight = 30 } });
         var w = new World(MaterialTables.Freezing(MaterialTables.CreateFlammable()), defs) { AmbientTemperature = 10 };
         w.SetSolidBox(new(0, 0, 0), new(30, 0, 30), w.Materials.Id("stone"));
         var sim = new Simulation(w) { Falls = { Enabled = true } };
@@ -37,6 +41,11 @@ public class SavePointHandlerTests
         var c = sim.Networks.Catalog;
         c.AddMedium(new NetworkMediumDef("water") { Material = "water" });
         c.AddKind(new NetworkKindDef("pipe", "water") { VolumePerCell = 40 });
+        sim.Machines.Add(new MachineDef("mill") { Slots = 2, HitPoints = 10, Connections = new MachineConnection[] { new("pipe", new(0, 0, 0), NetworkSides.XNeg) } });
+        sim.Belts.AddKind(new BeltDef("belt"));
+        sim.Building.Add(new BuildDef("mill", BuildForm.Stands, "mill"));
+        sim.Building.Add(new BuildDef("block", BuildForm.Block, "wood") { Units = 2 });
+        sim.Building.Add(new BuildDef("belt", BuildForm.Belt, "belt"));
         return sim;
     }
 
@@ -85,13 +94,15 @@ public class SavePointHandlerTests
         var sc = sim.Scenario;
         var parts = new object[]
         {
-            sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers,
+            sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers, sim.Flights, sim.Rolling, sim.Traps,
+            sim.Machines, sim.Building, sim.Crew,
             sim.Npcs!, sim.Structure, kit.Stats, kit.Effects, kit.Chance.CreateDeck("deck"), sc, sc.State, sc.Zones, sc.Triggers, sc.Objectives, sc.Timers,
         };
         var types = ListenToAll(parts, Heard);
         var all = typeof(Simulation).Assembly.GetTypes().Where(t => t.GetEvents(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly).Length > 0);
         Assert.Empty(all.Except(types)); // a part that is new has to be put in the list above
 
+        EntityDef Good(string name) => w.EntityDefs[name];
         void Do(Action call)
         {
             call();
@@ -133,6 +144,39 @@ public class SavePointHandlerTests
         Do(() => lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 2, wood), new MoverPoint[] { new(new(26, 1, 5), "down"), new(new(26, 5, 5), "up") }))!);
         Do(() => sim.Movers.GoTo(lift, "up"));
 
+        // What flies and rolls, and traps.
+        Entity coin = null!, ball = null!;
+        Do(() => { coin = w.Entities.Spawn("coin", new(2, 1, 26))!; ball = w.Entities.Spawn("boulder", new(4, 1, 24))!; });
+        Do(() => Assert.NotNull(sim.Flights.Launch(coin, new Vec3d(2.5, 2.5, 26.5), new(3000, 3000, 0))));
+        Do(() => Assert.True(sim.Flights.Catch(coin)));
+        Do(() => sim.Flights.Launch("coin", new Vec3d(2.5, 2.5, 28.5), new(3000, 0, 0)));
+        Do(() => Assert.True(sim.Rolling.Push(ball, new(1, 0, 0), 2000)));
+        Do(() => Assert.True(sim.Rolling.Stop(ball)));
+        Do(() => sim.Rolling.Release(ball, new(1, 0, 0)));
+        Trap trap = null!;
+        Do(() => { w.Entities.Spawn("plate", new(2, 1, 22))!.Set("name", "plate"); trap = sim.Traps.Add(TrapText.ReadTrap("trap t when=plate reset=2s\nnoise 2,1,22 loudness=5\nend", default)); });
+        Do(() => Assert.True(sim.Traps.SetOff(trap)));
+        Do(() => { sim.Traps.Jam(trap); sim.Traps.Arm(trap); sim.Traps.RevealTo(trap, 1); sim.Traps.Mark(trap); });
+        Do(() => sim.Traps.Disarm(trap));
+
+        // A works: building, machines, belts and hauls.
+        var plant = sim.Building;
+        BuildSite site = null!;
+        Do(() => Assert.True(plant.Build(new BuildOrder(new BuildItem("mill", new(20, 1, 24)))).Ok));
+        Do(() => Assert.True(plant.Build(new BuildOrder(new BuildItem("belt", new(20, 1, 27)))).Ok));
+        Do(() => site = plant.Build(new BuildOrder(new BuildItem("block", new(23, 1, 24))) { AsPlan = true }).Sites[0]);
+        Do(() => { plant.WorkAt(site); plant.WorkAt(site); });
+        Do(() => { site = plant.Build(new BuildOrder(new BuildItem("block", new(24, 1, 24))) { AsPlan = true }).Sites[0]; plant.Cancel(site); });
+        Do(() => Assert.True(plant.TakeDown(plant.At(new(23, 1, 24))).Ok));
+        var mill = w.Entities.At(new(20, 1, 24)).Single();
+        Do(() => Assert.Equal(3, sim.Machines.Put(mill, Good("grain"), 3)));
+        Do(() => { sim.Machines.Hit(mill, 10); sim.Machines.Mend(mill, 10); });
+        Do(() => { w.Entities.PlaceInCells(mill, new(21, 1, 25)); _ = sim.Machines.Of(mill); });
+        Do(() => sim.Crew.Cancel(sim.Crew.Add(Good("grain"), 2, mill, new Int3(18, 1, 26))));
+        told.Remove("NetworkSim.SegmentDestroyed");
+        Do(() => sim.Machines.Destroy(mill));
+        Assert.Contains("NetworkSim.SegmentDestroyed", told); // the end of a pipe it had brought
+
         // People: their orders, coming and going, what guards notice.
         Agent guard = null!, thief = null!;
         Do(() => { guard = AddGuard(sim, new(6, 1, 10)); AddGuard(sim, new(6, 1, 14)); thief = sim.Spawn("thief", new(28, 1, 28)); });
@@ -165,7 +209,7 @@ public class SavePointHandlerTests
             kit.Stats.SetBase(kit.Stats.Define(one, "wits", Fixed.Of(1)), Fixed.Of(2));
         });
         Do(() => { kit.Effects.Define(new EffectDef { Name = "wet" }); kit.Effects.Apply(one, "wet", out _); kit.Effects.Remove(one, "wet"); });
-        Do(() => { var deck = kit.Chance.Decks[0]; deck.AddCopies("card", 1, 3); deck.Draw(); deck.DiscardHeld(); kit.Batch(deck.ShuffleDiscardsIn); });
+        Do(() => { var deck = kit.Chance.Decks[0]; deck.AddCopies("card", 1, 3); deck.Draw(); deck.DiscardHeld(); deck.ShuffleDiscardsIn(); });
 
         // The story.
         Do(() =>
@@ -192,6 +236,7 @@ public class SavePointHandlerTests
             "ZoneSet.Changed", "MarkerSet.Changed", "RouteSet.Changed",
             "StructureSim.Placed", "StructureSim.Damaged", "StructureSim.Removed", "StructureSim.Broken", "StructureSim.Exploded", "StructureSim.EntityUnseated",
             "StructureSim.BlueprintChanged", "StructureSim.BlueprintCompleted", "StructureSim.BlueprintCancelled",
+            "MachineSim.StatusChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
             "NetworkSim.SegmentDestroyed", "FireSim.Ignited", "FireSim.Extinguished",
             "Simulation.AgentSpawned", "Simulation.AgentTakenOut", "Simulation.AgentLeft", "Simulation.Interacted", "Simulation.WorkFailed", "Simulation.NoiseEmitted",
             "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted",
@@ -203,9 +248,49 @@ public class SavePointHandlerTests
         Assert.Empty(expected.Except(told));
     }
 
+    /// <summary>A landing is told in the middle of a step only, so the test above never hears of it. What is asked for then is done after that step.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void AFileAskedForAtALandingGoesOnAsTheGameDoes(bool turns)
+    {
+        var sim = Hall(out _);
+        sim.World.SetSolidBox(new(12, 0, 0), new(12, 0, 30), MaterialTable.Air);
+        AddGuard(sim, new(16, 1, 8));
+        var a = sim.Spawn("a", new(10, 1, 5));
+        a.Leap = new LeapRules();
+        if (turns)
+        {
+            sim.EnterTurnMode(new[] { a });
+            for (int i = 0; i < 10 && sim.ActiveAgent != a; i++) sim.Step();
+        }
+        byte[]? file = null, then = null;
+        int told = 0;
+        sim.Leapt += (_, _, _) =>
+        {
+            told++;
+            Assert.True(sim.UnderWay);
+            sim.AtSavePoint(() => file = LoadFixTests.Saved(sim.World));
+            Assert.Null(file);
+        };
+        Assert.True(sim.OrderMove(a, new(14, 1, 5)));
+        for (int i = 0; i < 200 && file == null; i++)
+        {
+            sim.Step();
+            then = LoadFixTests.Saved(sim.World);
+        }
+        Assert.Equal(1, told);
+        Assert.Equal(then, file);
+
+        var other = Hall(out _);
+        LoadFixTests.Load(other.World, file!);
+        for (int i = 0; i < 60; i++) { sim.Step(); other.Step(); }
+        Assert.Equal(new Int3(14, 1, 5), a.Cell);
+        Assert.Equal(LoadFixTests.Saved(sim.World), LoadFixTests.Saved(other.World));
+    }
+
     /// <summary>The file holds the call whole, not as far as it had got when it was asked for.</summary>
     [Theory]
-    [InlineData("explosion")] [InlineData("stimulus")] [InlineData("reset")] [InlineData("level")]
+    [InlineData("explosion")] [InlineData("stimulus")] [InlineData("reset")] [InlineData("level")] [InlineData("plant")]
     public void AFileAskedForInTheMiddleOfACallHoldsAllOfIt(string what)
     {
         var sim = Hall(out _);
@@ -233,6 +318,11 @@ public class SavePointHandlerTests
             case "explosion": sim.Structure.Explode(new(14, 5, 14), 6, 200); break;
             case "stimulus": sim.Npcs.RaiseStimulus(new(6, 1, 8), InterestKind.Noise, 40, sightRequired: false); break;
             case "reset": sim.Npcs.Brains[0].Reset(); break;
+            case "plant":
+                var works = new Level(w, new Box3(new(0, 0, 0), new(30, 10, 30)));
+                for (int i = 0; i < 4; i++) works.Add(new LevelObject("mill", new(20 + 2 * i, 1, 20)));
+                LevelPlant.Spawn(sim, works, (_, _) => Ask());
+                break;
             default:
                 var level = new Level(w, new Box3(new(0, 0, 0), new(30, 10, 30)));
                 for (int i = 0; i < 4; i++) level.Add(new LevelObject("lamp-post", new(20 + i, 1, 20)));

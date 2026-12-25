@@ -18,6 +18,7 @@ public sealed partial class Simulation
         {
             BearerCell = id => AgentById(id) is { Present: true } bearer ? bearer.Cell : null,
             BearerAway = id => AgentById(id) is { TakenOut: true },
+            FlyingCell = id => _flights?.CellOf(id),
             // What stood on a wall that burnt away comes down like that on a wall that broke.
             StructureGone = cell =>
             {

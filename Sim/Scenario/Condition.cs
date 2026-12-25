@@ -18,7 +18,10 @@ namespace Sim.Scenarios;
 /// enabled(trigger)</c>; <c>state(objective) progress(objective)</c> and
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
-/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>reading('gauge')</c> is what a
+/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>runs(machine)</c>,
+/// <c>status(machine)</c> (a text: 'runs', 'waits', 'blocked', 'broken', 'off', 'idle', 'away'),
+/// <c>stored(machine, good)</c>, and <c>made(good) used(good) built(building)</c> since the world began; <c>trap_is(trap, state)</c>, with
+/// a state of <c>ready acting resting spent disarmed jammed</c>; <c>reading('gauge')</c> is what a
 /// gauge of the networks shows (<see cref="NetworkSim.AddGauge"/>), 0 if there is none; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
@@ -64,7 +67,7 @@ internal sealed class ConditionParser
         "and", "or", "not", "true", "false", "time", "day", "seconds", "ticks", "round", "turn_based", "stage", "outcome",
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
-        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "reading",
+        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "trap_is", "reading",
     };
 
     public static bool IsReserved(string name) => Reserved.Contains(name);
@@ -382,6 +385,15 @@ internal sealed class ConditionParser
                 if (name == "entity_is") return new Val(s => s.FindEntity(handle)?.Get(key).AsBool ?? false);
                 return new Val(s => (long)Math.Round(s.FindEntity(handle)?.Get(key).AsNumber ?? 0));
             }
+            case "trap_is":
+            {
+                if (args.Count != 2) throw Fail("trap_is() takes a trap and one of its states", at);
+                string trap = args[0].Text, wanted = args[1].Text;
+                if (!_names.Has(NameKind.Trap, trap)) throw Fail($"unknown trap '{trap}'", args[0].At);
+                var states = Enum.GetValues<TrapState>().Select(Scenario.StateName).ToArray();
+                if (!states.Contains(wanted)) throw Fail($"a trap is never '{wanted}', but {string.Join(", ", states)}", args[1].At);
+                return new Val(s => s.Sim.TrapNamed(trap) is { } t && Scenario.StateName(t.State) == wanted);
+            }
             case "reading":
             {
                 if (args.Count != 1) throw Fail("reading() takes the name of a gauge", at);
@@ -391,6 +403,31 @@ internal sealed class ConditionParser
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }
             case "cells": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Total ?? 0)); }
+        }
+        // Of machines and building. Not reserved names: a game that has a condition or flag called like one keeps it.
+        if (!_names.Has(NameKind.Condition, name) && name is ("runs" or "status" or "stored" or "made" or "used" or "built"))
+        {
+            bool ofGood = name is "made" or "used";
+            if (name == "built")
+            {
+                if (args.Count != 1) throw Fail("built() takes the name of something one can build", at);
+                var (building, buildingAt) = args[0];
+                if (!_names.Has(NameKind.Building, building)) throw Fail($"unknown building '{building}'", buildingAt);
+                return new Val(s => s.Sim.BuildingIfAny?.BuiltEver(building) ?? 0L);
+            }
+            if (args.Count != (name == "stored" ? 2 : 1)) throw Fail($"{name}() takes {(ofGood ? "a kind of goods" : name == "stored" ? "a machine's name and a kind of goods" : "a machine's name")}", at);
+            var (last, lastAt) = args[^1];
+            if ((ofGood || name == "stored") && !_names.Has(NameKind.Good, last)) throw Fail($"unknown kind of goods '{last}'", lastAt);
+            string subject = args[0].Text;
+            if (!ofGood) _names.UsesEntities();
+            switch (name)
+            {
+                case "runs": return new Val(s => s.FindMachine(subject)?.Runs ?? false);
+                case "status": return new Val(s => s.FindMachine(subject) is { } m ? Scenario.StatusName(m.Status) : "");
+                case "stored": return new Val(s => s.FindEntity(subject) is { } e && s.Sim.MachinesIfAny is { } all ? all.CountOf(e, s.Sim.World.EntityDefs[last]) : 0L);
+                case "made": return new Val(s => s.Sim.MachinesIfAny?.Ledger(s.Sim.World.EntityDefs[last]).Made ?? 0L);
+                default: return new Val(s => s.Sim.MachinesIfAny?.Ledger(s.Sim.World.EntityDefs[last]).Used ?? 0L);
+            }
         }
         if (!_names.Has(NameKind.Condition, name)) throw Fail($"unknown function '{name}': it is not built in and no condition of that name is registered", at);
         if (args.Count > 1) throw Fail($"{name}() takes at most one argument", at);

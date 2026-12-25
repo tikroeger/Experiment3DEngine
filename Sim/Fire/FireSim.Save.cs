@@ -34,6 +34,7 @@ public sealed partial class FireSim
         _doused.Clear();
         _hot.Clear();
         _due.Clear();
+        _sidesInFile = null;
         _fireproof.Clear();
         _maxBurning = DefaultMaxBurning;
         _maxLights = DefaultMaxLights;
@@ -202,6 +203,7 @@ public sealed partial class FireSim
         }
 
         var due = new List<Due>();
+        int inFile = -1;
         for (int n = Count(32); n > 0; n--)
         {
             last = null;
@@ -212,6 +214,7 @@ public sealed partial class FireSim
             bool choked = Flag();
             byte what = r.ReadByte();
             bool clear = Flag();
+            inFile++;
             Require((t.Part == FirePart.Entity) == (name == -1) && name >= -1 && name < names.Length);
             Require(age is >= 0 and <= MaxAge && gone is >= 0 and <= MaxBurnt && fuel >= 0 && what <= 2 + (int)FireEnd.Command);
             Require(!clear || what == (byte)Tell.BurntOut && t.Part != FirePart.Fill);
@@ -219,7 +222,7 @@ public sealed partial class FireSim
             if (name >= 0 && !_world.Materials.TryId(names[name], out mat)) continue; // gone from the table
             due.Add(new Due
             {
-                Info = new FireInfo(t, place, mat, age, gone, fuel, choked), Clear = clear, Depth = 1,
+                Info = new FireInfo(t, place, mat, age, gone, fuel, choked), Clear = clear, Depth = 1, InFile = inFile,
                 Tell = (Tell)Math.Min(what, (byte)Tell.Extinguished), Why = what < 2 ? default : (FireEnd)(what - 2),
             });
         }
@@ -237,13 +240,15 @@ public sealed partial class FireSim
             _fireproof.AddRange(boxes);
             foreach (var (t, f) in flames) _flames[t] = f;
             _nearStale = true;
-            foreach (var (t, mat, gone) in scorched) _scorched[t] = (mat, gone);
+            foreach (var (t, mat, gone) in scorched) _scorched[t] = (mat, gone, FaceSide.Both);
+            PutSides();
             FlamesChanged();
             if (!_anyFuel) return; // nothing here burns: nothing to wait for either
             foreach (var (t, left) in damp) _damp[t] = left;
             foreach (var t in doused) _doused.Add(t);
             foreach (long key in hot) _hot.Add(key);
             foreach (var d in due) _due.Enqueue(d);
+            PutSides();
         };
 
         static void Require(bool ok)

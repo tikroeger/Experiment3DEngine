@@ -104,7 +104,7 @@ public sealed class NetworkControl
 
     public int Id { get; }
     public NetworkGauge Gauge { get; }
-    public NetworkNode Node { get; }
+    public NetworkNode Node { get; internal set; }
     /// <summary>At this reading and above it is shut.</summary>
     public int Target { get; set; }
     /// <summary>This far below <see cref="Target"/> it is wide open, in between in proportion. 0 or less: open or shut.</summary>

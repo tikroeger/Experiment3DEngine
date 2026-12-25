@@ -126,7 +126,7 @@ public class MoverSightTests
             if (both.All(m => !m.InGrid)) together++;
             foreach (var m in both)
             {
-                foreach (var f in m.ClaimedFaces) Assert.True(w.Claims!.Face(f), $"{m} has lost {f} at tick {i}");
+                foreach (var (f, _) in m.ClaimedFaces) Assert.True(w.Claims!.Face(f), $"{m} has lost {f} at tick {i}");
                 foreach (var c in m.ClaimedCells) Assert.NotEqual(0, w.Claims!.OwnerOf(c));
             }
             if (both.All(m => m.InGrid)) Assert.Null(w.Claims);

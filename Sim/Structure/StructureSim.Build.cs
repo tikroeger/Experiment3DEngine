@@ -72,17 +72,7 @@ public sealed partial class StructureSim
 
     private void DoPlace(Piece piece, ushort material, CellShape shape, Blueprint? plan = null)
     {
-        _world.ChangeAndTell(() =>
-        {
-            _damage.Remove(piece);
-            if (piece.IsFace) _world.SetFace(piece.Cell, piece.Axis, material);
-            else
-            {
-                if (shape == CellShape.Full) FillDestroyed += _world.GetFill(piece.Cell).Amt;
-                _world.SetSolid(piece.Cell, material, shape);
-            }
-            Touched(piece);
-        },
+        _world.ChangeAndTell(() => PlaceQuietly(piece, material, shape),
         () => Placed?.Invoke(new BuiltEvent(piece, material, shape)),
         () => { if (plan != null) BlueprintCompleted?.Invoke(plan); });
     }
@@ -117,17 +107,63 @@ public sealed partial class StructureSim
         var (mat, shape) = Read(piece);
         var unseated = new List<EntityUnseatedEvent>();
         int resets = _resets;
-        _world.ChangeAndTell(() =>
-        {
-            _damage.Remove(piece);
-            _unstable.Remove(piece);
-            Clear(piece);
-            Touched(piece);
-            SettleEntitiesAfter(piece, unseated);
-        },
+        _world.ChangeAndTell(() => RemoveQuietly(piece, unseated),
         () => Announce(unseated, resets),
         () => Removed?.Invoke(new BuiltEvent(piece, mat, shape)));
         return BuildResult.Ok;
+    }
+
+    // ---- as part of a larger change (Builder) ----
+    // Nobody is told here; whoever makes the change does so when it is whole, with the Tell calls.
+
+    internal void PlaceQuietly(Piece piece, ushort material, CellShape shape)
+    {
+        _damage.Remove(piece);
+        if (piece.IsFace) _world.SetFace(piece.Cell, piece.Axis, material);
+        else
+        {
+            if (shape == CellShape.Full) FillDestroyed += _world.GetFill(piece.Cell).Amt;
+            _world.SetSolid(piece.Cell, material, shape);
+        }
+        Touched(piece);
+    }
+
+    internal BuiltEvent RemoveQuietly(Piece piece, List<EntityUnseatedEvent> unseated)
+    {
+        var (mat, shape) = Read(piece);
+        _damage.Remove(piece);
+        _unstable.Remove(piece);
+        Clear(piece);
+        Touched(piece);
+        SettleEntitiesAfter(piece, unseated);
+        return new BuiltEvent(piece, mat, shape);
+    }
+
+    /// <summary>Lets go of what stood on something that is gone or has moved away from a cell.</summary>
+    internal void SettleQuietly(Int3 cell, List<EntityUnseatedEvent> unseated)
+    {
+        var work = new List<Entity>(_world.Entities.At(cell));
+        work.AddRange(_world.Entities.At(cell + Int3.Up));
+        if (work.Count > 0) Settle(work, unseated);
+    }
+
+    internal void TellPlaced(BuiltEvent what) => Placed?.Invoke(what);
+    internal void TellRemoved(BuiltEvent what) => Removed?.Invoke(what);
+    internal void TellUnseated(EntityUnseatedEvent what) => EntityUnseated?.Invoke(what);
+    internal void TellBlueprint(Blueprint plan, bool completed)
+    {
+        if (completed) BlueprintCompleted?.Invoke(plan);
+        else BlueprintChanged?.Invoke(plan);
+    }
+
+    internal void TellCancelled(Blueprint plan) => BlueprintCancelled?.Invoke(plan);
+
+    /// <summary>Takes a blueprint out whose piece the caller places.</summary>
+    internal void TakeBlueprint(Blueprint plan)
+    {
+        _blueprints.Remove(plan.Id);
+        _planned.Remove(plan.Piece);
+        _blocked.Remove(plan.Id);
     }
 
     // ---- blueprints ----
