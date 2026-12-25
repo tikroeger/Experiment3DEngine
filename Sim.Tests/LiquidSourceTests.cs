@@ -787,6 +787,49 @@ public class LiquidSourceTests
         Assert.Equal(0, Total(sim));
     }
 
+    /// <summary>The source is there like any other change of the world that somebody could not bear to hear of, and whoever hears of it finds it complete.</summary>
+    [Fact]
+    public void ASourceOfALevelIsCompleteWhenItsFirstWaterIsToldAndStaysIfAHandlerThrows()
+    {
+        var level = Levels.LevelReader.Read(Text);
+        var sim = new Simulation(level.World);
+        var seen = new HashSet<(int, int, bool)>();
+        int heard = 0;
+        level.World.Changed += _ =>
+        {
+            var s = sim.Liquids["sea"];
+            seen.Add((s.Speed, s.Course.Count, s.Repeats));
+            throw new InvalidTimeZoneException();
+        };
+        level.World.Changed += _ => heard++;
+        var thrown = Assert.ThrowsAny<Exception>(() => level.Build(Levels.LevelLiquids.Register(new Levels.LevelObjectFactories(), sim)));
+        Assert.Contains(nameof(InvalidTimeZoneException), thrown.ToString());
+        Assert.Equal([(5, 3, true)], seen);
+        var sea = Assert.Single(sim.Liquids.All);
+        Assert.Equal((5, 3, true, LiquidSource.Units(1.5)), (sea.Speed, sea.Course.Count, sea.Repeats, sea.Level));
+        Assert.Equal(2 * 4 * 5, heard);
+        Assert.Equal(sea.Given, Total(sim));
+    }
+
+    /// <summary>A game that waits for calm does not wait for ever when there is no sea, or none any more.</summary>
+    [Fact]
+    public void WithoutASourceItIsSettled()
+    {
+        var sim = House();
+        Assert.True(sim.Liquids.Settled);
+        sim.Step();
+        Assert.True(sim.Liquids.Settled);
+        sim.Liquids.Add("sea", "water", Sea, 2.5);
+        Assert.False(sim.Liquids.Settled);
+        Run(sim, 60);
+        Assert.False(sim.Liquids.Settled); // on its way through the gate
+        sim.Liquids.Remove("sea");
+        Until(sim, () => sim.Liquids.Settled && sim.Materials.AwakeCount == 0, 40_000);
+        sim.Liquids.Add("sea", "water", Sea, 2.5);
+        Assert.False(sim.Liquids.Settled);
+        Calm(sim);
+    }
+
     [Fact]
     public void WaterThatRisesPutsAFireOutAndIsTooDeepToWalkThrough()
     {
