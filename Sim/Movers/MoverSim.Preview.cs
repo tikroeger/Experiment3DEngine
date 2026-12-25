@@ -28,7 +28,7 @@ public sealed partial class MoverSim
     internal OrderResult? Preview(Agent agent, Int3 goal, int maxExpanded, in Simulation.Standing standing, out MoveRoute? route)
     {
         route = null;
-        if (_movers.Count == 0) return null;
+        if (_movers.Count == 0 || agent.OffTheGround) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
             route = agent.Cell == goal ? OnFoot(new List<Int3> { agent.Cell }, 0) : RidingOn(agent, under);
@@ -48,7 +48,7 @@ public sealed partial class MoverSim
     /// <summary>The first ride of the way an agent would take in real time. Null if there is no way, or one without a ride.</summary>
     internal (Int3 Landing, RideAhead Ride)? FirstRide(Agent agent, Int3 start, Int3 goal)
     {
-        if (_movers.Count == 0) return null;
+        if (_movers.Count == 0 || agent.OffTheGround) return null;
         if (Routes()?.Find(agent, start, goal, TurnRoutes.MaxCells) is not { Mover: { } m } way) return null;
         return (way.Walk[^1], Ahead(way, m, null, null, null));
     }
@@ -270,7 +270,7 @@ public sealed partial class MoverSim
             g.InGrid = true;
             g.Velocity = 0;
             g.Requests.Remove(g.At);
-            g.Wait = g.Points[g.At].WaitTicks;
+            g.Wait = g.WaitAt(g.At);
         }
     }
 }

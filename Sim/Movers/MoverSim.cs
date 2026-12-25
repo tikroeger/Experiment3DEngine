@@ -133,7 +133,7 @@ public sealed partial class MoverSim
         _ids.Add(m.Id);
         _byName.Add(m.Name, m);
         _layout++;
-        m.Wait = m.Points[m.At].WaitTicks;
+        m.Wait = m.WaitAt(m.At);
         World.BeginChange();
         try { PutIntoGrid(m); }
         finally { World.EndChange(); }
@@ -525,7 +525,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut) continue;
+            if (a.TakenOut || a.OffTheGround) continue;
             _agentOn.TryGetValue(a.Id, out int was);
             if (was != 0 && _movers.TryGetValue(was, out var on) && !on.InGrid) continue; // on the way: see Carry
             int now = _deckAt.GetValueOrDefault(a.Cell);

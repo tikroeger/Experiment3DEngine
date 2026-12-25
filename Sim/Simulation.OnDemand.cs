@@ -31,6 +31,7 @@ public sealed partial class Simulation
         OnDemand(BeltSim.StateKey, BeltSim.StateVersion, () => _belts != null, () => _ = Belts, (reader, version) => BeltSim.Check(World, reader, version));
         OnDemand(Builder.StateKey, Builder.StateVersion, () => _building != null, () => _ = Building, (reader, version) => Builder.Check(World, reader, version));
         OnDemand(Crew.StateKey, Crew.StateVersion, () => _crew != null, () => _ = Crew, (reader, version) => Crew.Check(World, reader, version));
+        OnDemand(LiquidSources.StateKey, LiquidSources.StateVersion, () => _liquids != null, () => _ = Liquids, (reader, _) => LiquidSources.Check(World.Materials, reader));
         OnDemand(FallSim.StateKey, FallSim.StateVersion, () => _falling != null, () => _ = Falls, FallSim.Check);
         OnDemand(MoverSim.StateKey, MoverSim.StateVersion, () => _movers != null, () => _ = Movers, (reader, version) => MoverSim.Check(World.Materials, reader, version));
         OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
@@ -38,6 +39,9 @@ public sealed partial class Simulation
         // Brains of archetypes the game has not registered yet wait in the director until it has.
         OnDemand(Ai.NpcDirector.StateKey, Ai.NpcDirector.BlockVersion, () => _npcs != null, () => EnableNpcs(),
             (reader, version) => NoteNpcAgentsInFile(Ai.NpcDirector.CheckState(reader, version)));
+        WatchSight();
+        WatchLightPlays();
+        WatchSpirits();
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
         NetworkSim.CheckWithoutOwner(World);

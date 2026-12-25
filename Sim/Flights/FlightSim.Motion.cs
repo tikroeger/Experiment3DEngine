@@ -209,7 +209,7 @@ public sealed partial class FlightSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a == by || !a.Present || Math.Abs((long)a.Cell.X - b.Cell.X) > 5 || Math.Abs((long)a.Cell.Z - b.Cell.Z) > 5 || Math.Abs((long)a.Cell.Y - b.Cell.Y) > 7) continue;
+            if (a == by || !a.InTheWay || Math.Abs((long)a.Cell.X - b.Cell.X) > 5 || Math.Abs((long)a.Cell.Z - b.Cell.Z) > 5 || Math.Abs((long)a.Cell.Y - b.Cell.Y) > 7) continue;
             long x = Units(a.X), y = Units(a.Y), z = Units(a.Z);
             var enter = new Part(0, 1);
             var leave = Part.Whole;
