@@ -53,6 +53,9 @@ public sealed partial class SteamGame
         };
     }
 
+    /// <summary>An hour in which one can stop the works without making many angry.</summary>
+    public bool Quiet => _customers.Where(c => c.Open && !c.Away).Sum(c => c.Def.Wants) <= 3;
+
     /// <summary>What the pipe or shaft reads that a fault leaks into.</summary>
     private int Leaking(Entity thing, FaultDef fault) => Sim.Machines.Of(thing)?.Node is { } node ? Math.Max(0, Sim.Networks.Reading(node, fault.LeakPort)) : 0;
 
@@ -87,9 +90,13 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
+    /// <summary>Turns a minute of the line shaft, now and a second ago. Only for what is said: not in a save.</summary>
+    private int _turns, _turnsBefore;
+
     /// <summary>Every second: signs that are given at once, and what people do without being told.</summary>
     private void Watch()
     {
+        (_turnsBefore, _turns) = (_turns, _customers[0].Node is { } outlet ? Math.Max(0, Sim.Networks.Reading(outlet, 0)) : 0);
         if (!_spat && Find("main") is { } main && Sim.Machines.Faults.Value(main, Joint) >= Strained && Sim.Machines.Faults.Warmth(main) < 1000)
         {
             _spat = true;
@@ -98,18 +105,17 @@ public sealed partial class SteamGame
         if (SeesToBearings)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
                 if (Sim.Agents.All(a => a.Job?.Name != JobNames.Mend)) Care(thing, fault.Name);
-        if (!_turned && _customers.FirstOrDefault(c => c.Def.Sold == "power" && c.Served > 0) is { } turns)
+        if (!_turned && _customers.FirstOrDefault(c => c.Served > 0) is { } turns)
         {
             _turned = true;
             Say($"The engine is up to speed, and the {turns.Def.Title.ToLowerInvariant()} has its power!", turns.Def.Cell);
         }
     }
 
-    /// <summary>Speed of the shaft of an engine, in turns a minute, and what a customer who wants it turned needs at least; null if there is none that runs.</summary>
+    /// <summary>Turns a minute of the shaft while it still gains speed, and what this customer needs for the whole of their power; null if it does not.</summary>
     public (int Turns, int Needs)? ComingUp(Customer c)
     {
-        if (c.Def.Sold != "power" || !c.Open || c.Share >= Steam.Customer.Enough) return null;
-        var engine = Of(SteamDefs.SmallEngine).FirstOrDefault(m => !m.Broken && m.Node is { LastCycles: > 0 });
-        return engine == null || c.Served > 0 && c.Share > 0 ? null : (Sim.Networks.Reading(engine.Node!, 1), c.Def.From * 4 / 3);
+        if (!c.Open || c.Away || c.CutOff || c.Share >= Steam.Customer.Enough || c.Node == null || _turnsBefore == 0 || _turns <= _turnsBefore) return null;
+        return (_turns, c.Def.From * 4 / 3);
     }
 }

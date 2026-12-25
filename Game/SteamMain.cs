@@ -346,6 +346,9 @@ public partial class SteamMain : Node3D
         float between = Mathf.Min(1, (_sim.Tick % every + (still ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
         (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
         _steam.Pace = pace;
+        // The painted sign at their outlet has the colour of their card.
+        for (int i = 0; i < _game.Customers.Count; i++)
+            if (_game.Find(_game.Customers[i].Name) is { } outlet) _steam.SignsOf(outlet)["mark"] = i + 1;
         (_machines.Between, _steam.Between, _belts.Between) = (between, between, between);
         foreach (var agent in _sim.Agents)
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);

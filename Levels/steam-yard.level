@@ -1,12 +1,12 @@
 level 1
-name "The wash-house"
+name "The yard"
 size 34 9 24
 ambient 12
 
 // Level 1 of the steam game. North is low z, the player looks from the south. To the west the boiler on a brick platform two metres
-// high, with everything for the first steam; to the east the wall of the works, with the steam main along it. What is sold goes out through
-// that wall, as steam in pipes or as turning in a shaft: what the neighbours do with it is no business of the works. Between them the yard with
-// the engine's place. Customers, prices and locks are in steam-washhouse.json; the names here are what it refers to.
+// high, with everything for the first steam; to the east the wall of the works, with the line shaft along it. All that is sold is turning,
+// and it goes out through that wall: what the neighbours do with it is no business of the works. Between them the yard with the engines.
+// Customers, prices and locks are in steam-yard.json; the names here are what it refers to.
 //
 // What the height does: coal is brought at the height of the fire door, and the ash falls out of it over the edge into the yard,
 // where it is in nobody's way and is fetched only now and then. Steam crosses the yard over people's heads. Water has to be lifted.
@@ -47,14 +47,14 @@ object pressure_gauge 9,4,9 facing=n name=boiler
 object water_glass 8,4,9 facing=n name=glass
 object old_safety_valve 8,5,8 name=safety
 object steam_valve 10,4,7 name=main
+// Over people's heads to the old engine, and from there by shaft to the wall.
 object steam_pipe 11,4,7 facing=e length=2 sides=line
-object steam_pipe 13,4,7
-object steam_pipe 14,4,7 facing=e length=3 sides=line
-object steam_pipe 17,3,7 up=2
-
-// The steam main along the wall, with a place for each customer.
-object wrapped_steam_pipe 17,2,4 facing=s length=9
-object steam_trap 17,2,3 facing=w name=trap
+object steam_pipe 12,1,7 up=3
+object steam_trap 12,1,6 facing=n name=trap
+object small_engine 13,1,7 name=engine
+object shaft 15,1,7 facing=e length=2
+// The line shaft along the wall, with a place for each customer.
+object shaft 17,1,4 facing=s length=10
 
 // Water comes from the town at two bar and climbs the platform; an old steam pump on a pillar, driven by the boiler itself, presses it in.
 box b 10,3,8

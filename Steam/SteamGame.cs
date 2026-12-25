@@ -47,7 +47,7 @@ public sealed partial class SteamGame
     private NetworkHeatBooks _atDawn;
     private long _heaterAtDawn;
 
-    public SteamGame(string level = "steam-washhouse")
+    public SteamGame(string level = "steam-yard")
     {
         LevelName = level;
         Level = SteamLevel.Read(level);
@@ -163,11 +163,11 @@ public sealed partial class SteamGame
     {
         foreach (var heater in Sim.Machines.All)
             if (heater.Entity is { Placement: EntityPlacement.Cells } e && e.Def.Name == SteamDefs.Heater && heater.Node is { } node && EngineUnder(e.Cell) is { Node: { LastCycles: > 0 } engine })
-                node.Add(0, engine.LastCycles);
+                node.Add(0, engine.LastCycles * SteamDefs.Stroke);
     }
 
     /// <summary>The engine whose exhaust comes out in this cell.</summary>
-    public Machine? EngineUnder(Int3 cell) => World.Entities.At(cell + Int3.Down).Where(e => e.Def.Name == SteamDefs.SmallEngine).Select(Sim.Machines.Of).FirstOrDefault();
+    public Machine? EngineUnder(Int3 cell) => World.Entities.At(cell + Int3.Down).Where(e => e.Def.Name is SteamDefs.SmallEngine or SteamDefs.NewEngine).Select(Sim.Machines.Of).FirstOrDefault();
 
     /// <summary>At the beginning of each second: who is open, and what they ask for.</summary>
     private void Second()
@@ -306,12 +306,10 @@ public sealed partial class SteamGame
         // What the heater wins back is heat of coal that was counted already.
         long back = (Of(SteamDefs.Heater).Sum(m => m.Node!.TotalCycles) - _heaterAtDawn) * SteamDefs.HeaterGives * 256;
         long fired = now.Fired - _atDawn.Fired - back, worked = now.Worked - _atDawn.Worked, rooms = now.ToRooms - _atDawn.ToRooms, vented = now.Vented - _atDawn.Vented - back;
-        // What is sold is steam that leaves the pipes, as the exhaust is; what was sold is known from the customers.
-        long sold = Math.Min(vented, _customers.Where(c => c.Def.Sold == "steam").Sum(c => c.GotToday) * 285 * 32);
         return new(Day,
             _customers.Where(c => c.WantedToday > 0).Select(c => (c.Def.Title, c.CentsToday, (int)(c.GotToday * 1000 / c.WantedToday))).ToList(),
             Enum.GetValues<Entry>().Where(e => e != Entry.Sold && Purse.Today(e) != 0).Select(e => (e, Purse.Today(e))).ToList(),
-            [("sold as steam", sold), ("into work", worked), ("into the room", Math.Max(0, rooms)), ("into the air", Math.Max(0, vented - sold))], fired, [.. _notes]);
+            [("into work", worked), ("into the walls and the yard", Math.Max(0, rooms)), ("into the air with the exhaust", Math.Max(0, vented))], fired, [.. _notes]);
     }
 
     /// <summary>On to the next day. The night itself is not lived through: the fires are kept in and paid for.</summary>
