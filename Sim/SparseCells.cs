@@ -1,3 +1,7 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
 namespace Sim;
 
 /// <summary>Packs a cell coordinate into one number whose natural order is by Y, then Z, then X.</summary>
@@ -32,7 +36,7 @@ internal struct ChunkCursor
     {
         var cc = World.ChunkOf(p);
         if (_chunk != null && cc == _cc) return _chunk;
-        if (!_world.Chunks.TryGetValue(cc, out var chunk)) return null;
+        if (_world.ChunkAt(cc) is not { } chunk) return null;
         _cc = cc;
         _chunk = chunk;
         return chunk;
@@ -51,80 +55,248 @@ internal struct ChunkCursor
     public void Forget() => _chunk = null;
 }
 
+/// <summary>The queued cells of one chunk in one <see cref="ActiveFront"/>: a bit per cell, 16 cells along X in a row.</summary>
+internal sealed class FrontCells(Chunk chunk)
+{
+    public const int Rows = Chunk.Size * Chunk.Size;
+
+    public readonly Chunk Chunk = chunk;
+    /// <summary>To be looked at in the next step.</summary>
+    public ushort[] Pending = new ushort[Rows];
+    /// <summary>Being looked at in this step.</summary>
+    public ushort[] Current = new ushort[Rows];
+    /// <summary>Changed since the last step, which has queued the cells below them too (<see cref="ActiveFront.MarkChanged(Int3)"/>).</summary>
+    public readonly ushort[] Done = new ushort[Rows];
+    /// <summary>In the list of chunks that have something pending.</summary>
+    public bool Listed;
+}
+
+/// <summary>Some cells of a row of 16 along X that are to be looked at.</summary>
+/// <param name="Row">Which row of the chunk: <c>lz | ly &lt;&lt; Chunk.Bits</c>. Its first cell has the index <c>Row &lt;&lt; Chunk.Bits</c>.</param>
+/// <param name="Cells">Bit 0 for the cell with lx = 0.</param>
+internal readonly record struct FrontRow(Chunk Chunk, ushort Row, ushort Cells);
+
 /// <summary>
 /// The work list of a sparse cell simulation. A step looks at every queued cell and at the
 /// pairs it forms with its +X, +Y and +Z neighbours, so a changed cell queues itself and its
-/// three lower neighbours. Stamps stored in the chunks keep the list free of duplicates
-/// without hashing, which is why a world can have only one thermal and one gas simulation.
+/// three lower neighbours. The list is kept as bits, chunk by chunk, so that queueing a cell
+/// twice costs nothing and putting the list in order means sorting a few chunks, not all cells.
 /// </summary>
 internal sealed class ActiveFront
 {
     private readonly World _world;
-    private readonly bool _gas;
+    private readonly int _slot;
     private ChunkCursor _cursor;
-    private List<long> _pending = new();
-    private List<long> _current = new();
-    private int _gen = 1;
+    private List<FrontCells> _pending = new();
+    private List<FrontCells> _current = new();
+    private FrontRow[] _rows = new FrontRow[64];
+    private int _rowCount;
 
+    /// <param name="gas">Says whose it is; every front keeps its own books.</param>
     public ActiveFront(World world, bool gas)
     {
         _world = world;
-        _gas = gas;
+        _slot = world.FrontCount++;
         _cursor = new ChunkCursor(world);
     }
 
-    public int Count => _pending.Count;
+    /// <summary>Nothing is queued.</summary>
+    public bool Empty => _pending.Count == 0;
 
-    private int[] Stamps(Chunk c) =>
-        _gas ? c.GasStamp ??= new int[Chunk.Volume] : c.ThermalStamp ??= new int[Chunk.Volume];
+    /// <summary>Number of queued cells. Counted when asked; <see cref="Empty"/> is quicker.</summary>
+    public int Count
+    {
+        get
+        {
+            int count = 0;
+            foreach (var cells in _pending)
+                foreach (ulong four in MemoryMarshal.Cast<ushort, ulong>(cells.Pending)) count += BitOperations.PopCount(four);
+            return count;
+        }
+    }
+
+    /// <summary>The books of a chunk something is about to be queued in.</summary>
+    private FrontCells CellsOf(Chunk chunk)
+    {
+        var cells = (uint)_slot < (uint)chunk.Fronts.Length ? chunk.Fronts[_slot] : null;
+        if (cells is not { Listed: true }) cells = Enlist(chunk, cells);
+        return cells;
+    }
+
+    private FrontCells Enlist(Chunk chunk, FrontCells? cells)
+    {
+        if (cells == null)
+        {
+            if (chunk.Fronts.Length <= _slot) Array.Resize(ref chunk.Fronts, Math.Max(_slot + 1, 2));
+            chunk.Fronts[_slot] = cells = new FrontCells(chunk);
+        }
+        cells.Listed = true;
+        _pending.Add(cells);
+        return cells;
+    }
 
     /// <summary>The chunk of a cell, created if missing; null beyond the world's extent, where nothing is simulated.</summary>
     public Chunk? ChunkFor(Int3 p) => _cursor.Find(p) ?? (_world.InExtent(p) ? _cursor.Require(p) : null);
 
-    /// <summary>Queues one cell for the next step. False if it is beyond the world's extent.</summary>
-    public bool Activate(Int3 p)
+    /// <summary>A chunk that is not there yet, created; null beyond the world's extent.</summary>
+    private Chunk? Grow(Int3 cc) => _world.ChunkInExtent(cc) ? _world.GetOrCreateChunk(cc) : null;
+
+    /// <summary>Queues one cell for the next step.</summary>
+    public void Activate(Int3 p)
     {
-        var chunk = ChunkFor(p);
-        if (chunk == null) return false;
-        var stamps = Stamps(chunk);
-        int i = World.LocalIndex(p);
-        if (stamps[i] >> 1 == _gen) return true;
-        stamps[i] = _gen << 1;
-        _pending.Add(CellKey.Pack(p));
-        return true;
+        if (ChunkFor(p) is { } chunk) Activate(chunk, World.LocalIndex(p));
     }
+
+    private void Activate(Chunk chunk, int i) => CellsOf(chunk).Pending[i >> Chunk.Bits] |= (ushort)(1 << (i & Chunk.Mask));
 
     /// <summary>Queues a cell whose content changed, together with the cells that own its lower pairs.</summary>
     public void MarkChanged(Int3 p)
     {
-        var chunk = ChunkFor(p);
-        if (chunk == null) return;
-        var stamps = Stamps(chunk);
-        int i = World.LocalIndex(p);
-        int done = (_gen << 1) | 1;
-        if (stamps[i] == done) return;
-        if (stamps[i] >> 1 != _gen) _pending.Add(CellKey.Pack(p));
-        // Done with only if all three are queued: the world may grow before the next step, and then
-        // one that was beyond its end has to be queued by the next change here. A list
-        // that comes from a file has no marks and would do so.
-        bool all = Activate(new Int3(p.X - 1, p.Y, p.Z)) & Activate(new Int3(p.X, p.Y - 1, p.Z)) & Activate(new Int3(p.X, p.Y, p.Z - 1));
-        stamps[i] = all ? done : _gen << 1;
+        if (ChunkFor(p) is { } chunk) MarkChanged(chunk, World.LocalIndex(p));
     }
 
-    /// <summary>Returns the queued cells in a fixed order (by Y, Z, X) and starts a new queue.</summary>
-    public List<long> Begin()
+    /// <summary><see cref="MarkChanged(Int3)"/> for the cell with an index in a chunk.</summary>
+    public void MarkChanged(Chunk chunk, int i) => MarkRow(chunk, i >> Chunk.Bits, 1u << (i & Chunk.Mask));
+
+    /// <summary>
+    /// <see cref="MarkChanged(Int3)"/> for several cells of a row at once. Chunks missing below
+    /// them are created: first the one in X, then in Y, then in Z. Where that could happen
+    /// (<see cref="CouldGrow"/>) cells have to be marked one by one, in the order they change in,
+    /// since the order in which chunks are created is part of what a save holds.
+    /// </summary>
+    public void MarkRow(Chunk chunk, int row, uint bits)
+    {
+        var cells = CellsOf(chunk);
+        // Once done with, a cell is not looked at again before the next step.
+        bits &= ~(uint)cells.Done[row];
+        if (bits == 0) return;
+        uint all = bits;
+        var pending = cells.Pending;
+        pending[row] |= (ushort)(bits | bits >> 1);
+        if ((bits & 1) != 0)
+        {
+            if ((chunk.West ?? Grow(chunk.Place + new Int3(-1, 0, 0))) is { } west) Activate(west, (row << Chunk.Bits) + Chunk.Mask);
+            else all &= ~1u;
+        }
+        if (row >= Chunk.Size) pending[row - Chunk.Size] |= (ushort)bits;
+        else if ((chunk.Below ?? Grow(chunk.Place + Int3.Down)) is { } below)
+            CellsOf(below).Pending[row + FrontCells.Rows - Chunk.Size] |= (ushort)bits;
+        else all = 0;
+        if ((row & Chunk.Mask) != 0) pending[row - 1] |= (ushort)bits;
+        else if ((chunk.North ?? Grow(chunk.Place + new Int3(0, 0, -1))) is { } north)
+            CellsOf(north).Pending[row + Chunk.Mask] |= (ushort)bits;
+        else all = 0;
+        // Done with only if all three lower neighbours are queued: the world may grow before the next
+        // step, and then one that was beyond its end has to be queued by the next change here. A
+        // list that comes from a file has no marks and would do so.
+        cells.Done[row] |= (ushort)all;
+    }
+
+    /// <summary>
+    /// Could something moving between these cells and their upper neighbours create a chunk: by
+    /// going into it, or by queueing a cell in it? Rarely so, since a chunk is missing only once.
+    /// </summary>
+    public bool CouldGrow(Chunk chunk, int row, uint bits)
+    {
+        bool first = (bits & 1) != 0, last = (bits & 1 << Chunk.Mask) != 0;
+        int ly = row >> Chunk.Bits, lz = row & Chunk.Mask;
+        if (first && Missing(chunk, chunk.West, -1, 0, 0)) return true;
+        if (last && Missing(chunk, chunk.East, 1, 0, 0)) return true;
+        if (ly == 0)
+        {
+            if (Missing(chunk, chunk.Below, 0, -1, 0)) return true;
+            if (last && chunk.East is { } east && Missing(east, east.Below, 0, -1, 0)) return true;
+            if (lz == Chunk.Mask && chunk.South is { } south && Missing(south, south.Below, 0, -1, 0)) return true;
+        }
+        if (lz == 0)
+        {
+            if (Missing(chunk, chunk.North, 0, 0, -1)) return true;
+            if (last && chunk.East is { } east && Missing(east, east.North, 0, 0, -1)) return true;
+            if (ly == Chunk.Mask && chunk.Above is { } above && Missing(above, above.North, 0, 0, -1)) return true;
+        }
+        if (ly == Chunk.Mask)
+        {
+            if (Missing(chunk, chunk.Above, 0, 1, 0)) return true;
+            if (first && chunk.Above is { } above && Missing(above, above.West, -1, 0, 0)) return true;
+        }
+        if (lz == Chunk.Mask)
+        {
+            if (Missing(chunk, chunk.South, 0, 0, 1)) return true;
+            if (first && chunk.South is { } south && Missing(south, south.West, -1, 0, 0)) return true;
+        }
+        return false;
+    }
+
+    private bool Missing(Chunk from, Chunk? there, int dx, int dy, int dz) =>
+        there == null && _world.ChunkInExtent(from.Place + new Int3(dx, dy, dz));
+
+    /// <summary>
+    /// Starts a new queue and returns the queued cells, row by row in a fixed order (by Y, Z, X).
+    /// Good until the next call.
+    /// </summary>
+    public ReadOnlySpan<FrontRow> Begin()
     {
         (_current, _pending) = (_pending, _current);
         _pending.Clear();
-        _gen++;
-        _current.Sort();
-        return _current;
+        _rowCount = 0;
+        foreach (var cells in _current)
+        {
+            (cells.Current, cells.Pending) = (cells.Pending, cells.Current);
+            Array.Clear(cells.Pending);
+            Array.Clear(cells.Done);
+            cells.Listed = false;
+        }
+        _current.Sort(ByPlace);
+
+        // Layer by layer through all chunks of the same height, and in each layer row by row
+        // through those of the same Z: that is the order of the cells' keys.
+        for (int from = 0, to; from < _current.Count; from = to)
+        {
+            to = from + 1;
+            while (to < _current.Count && _current[to].Chunk.Place.Y == _current[from].Chunk.Place.Y) to++;
+            for (int ly = 0; ly < Chunk.Size; ly++)
+                for (int a = from, b; a < to; a = b)
+                {
+                    b = a + 1;
+                    while (b < to && _current[b].Chunk.Place.Z == _current[a].Chunk.Place.Z) b++;
+                    AddRows(a, b, ly << Chunk.Bits);
+                }
+        }
+        return _rows.AsSpan(0, _rowCount);
     }
+
+    private void AddRows(int a, int b, int layer)
+    {
+        uint used = 0; // the rows of this layer in which any of the chunks has something
+        for (int n = a; n < b; n++) used |= CellRows.NonZero(_current[n].Current, layer);
+        for (; used != 0; used &= used - 1)
+        {
+            int row = layer + BitOperations.TrailingZeroCount(used);
+            for (int n = a; n < b; n++)
+            {
+                var cells = _current[n];
+                if (cells.Current[row] == 0) continue;
+                if (_rowCount == _rows.Length) Array.Resize(ref _rows, _rows.Length * 2);
+                _rows[_rowCount++] = new FrontRow(cells.Chunk, (ushort)row, cells.Current[row]);
+            }
+        }
+    }
+
+    private static readonly Comparison<FrontCells> ByPlace = static (a, b) =>
+    {
+        Int3 p = a.Chunk.Place, q = b.Chunk.Place;
+        return p.Y != q.Y ? p.Y.CompareTo(q.Y) : p.Z != q.Z ? p.Z.CompareTo(q.Z) : p.X.CompareTo(q.X);
+    };
 
     /// <summary>The queued cells in a fixed order, for saving.</summary>
     public long[] Snapshot()
     {
-        var keys = _pending.ToArray();
+        var keys = new long[Count];
+        int n = 0;
+        foreach (var cells in _pending)
+            for (int row = 0; row < FrontCells.Rows; row++)
+                for (uint bits = cells.Pending[row]; bits != 0; bits &= bits - 1)
+                    keys[n++] = CellKey.Pack(World.CellAt(cells.Chunk.Place, (row << Chunk.Bits) + BitOperations.TrailingZeroCount(bits)));
         Array.Sort(keys);
         return keys;
     }
@@ -155,9 +327,88 @@ internal sealed class ActiveFront
     /// <summary>Empties the queue, e.g. after the world was replaced.</summary>
     public void Reset()
     {
+        foreach (var cells in _pending)
+        {
+            Array.Clear(cells.Pending);
+            Array.Clear(cells.Done);
+            cells.Listed = false;
+        }
         _pending.Clear();
-        _gen++;
+        // Nor may what was looked at last keep the chunks of the old world alive.
+        _current.Clear();
+        Array.Clear(_rows); // all of it: a busier step before the last has left its rows behind
+        _rowCount = 0;
         _cursor.Forget();
+    }
+}
+
+/// <summary>What the 16 cells of a row are like, as bits (bit 0 for the first), for passes that go row by row.</summary>
+internal static class CellRows
+{
+    /// <summary>Which of the 16 values from an index on are not 0.</summary>
+    public static uint NonZero(ushort[] values, int first)
+    {
+        var cells = values.AsSpan(first, Chunk.Size);
+        ref ushort at = ref MemoryMarshal.GetReference(cells);
+        var low = Vector128.Equals(Vector128.LoadUnsafe(ref at), Vector128<ushort>.Zero);
+        var high = Vector128.Equals(Vector128.LoadUnsafe(ref at, 8), Vector128<ushort>.Zero);
+        return ~Vector128.Narrow(low, high).ExtractMostSignificantBits() & 0xFFFF;
+    }
+
+    /// <summary>Which of the 16 values from an index on are a certain one.</summary>
+    public static uint Are(byte[] values, int first, byte value)
+    {
+        var cells = values.AsSpan(first, Chunk.Size);
+        return Vector128.Equals(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(cells)), Vector128.Create(value)).ExtractMostSignificantBits();
+    }
+
+    /// <summary>Which of some cells of a row are under the open sky; <see cref="World.IsExposedToSky"/> for all of them.</summary>
+    public static uint Exposed(World world, Chunk chunk, int row, uint cells)
+    {
+        int ly = row >> Chunk.Bits, lz = row & Chunk.Mask, y = (chunk.Place.Y << Chunk.Bits) + ly;
+        ref int cover = ref MemoryMarshal.GetReference(world.CoverOf(chunk).AsSpan(lz << Chunk.Bits, Chunk.Size));
+        uint exposed = 0, unknown = 0;
+        for (int four = 0; four < 4; four++)
+        {
+            var heights = Vector128.LoadUnsafe(ref cover, (nuint)(4 * four));
+            exposed |= Vector128.LessThanOrEqual(heights, Vector128.Create(y)).ExtractMostSignificantBits() << 4 * four;
+            unknown |= Vector128.Equals(heights, Vector128.Create(World.CoverUnknown)).ExtractMostSignificantBits() << 4 * four;
+        }
+        for (unknown &= cells; unknown != 0; unknown &= unknown - 1)
+        {
+            int lx = BitOperations.TrailingZeroCount(unknown);
+            var c = new Int3((chunk.Place.X << Chunk.Bits) + lx, y, (chunk.Place.Z << Chunk.Bits) + lz);
+            if (world.IsExposedToSky(c)) exposed |= 1u << lx;
+        }
+        return exposed & cells;
+    }
+
+    /// <summary>
+    /// Which of some cells of a row have an entity (a door, a window) or a part of a moving body on the face
+    /// to their upper neighbour along each axis. Asked only while there is something in the way at all (<see cref="World.Blockers"/>).
+    /// </summary>
+    /// <param name="above">The chunk of the row above, if it exists; <paramref name="south"/> likewise.</param>
+    public static (uint X, uint Y, uint Z) Doors(World world, Chunk chunk, int row, uint cells, Chunk? above, Chunk? south)
+    {
+        var store = world.Entities;
+        int rowAbove = (row + Chunk.Size) % FrontCells.Rows, rowSouth = (row & ~Chunk.Mask) | (row + 1 & Chunk.Mask);
+        // One may be on a face of a chunk that is not there.
+        uint x = (store.FacesIn(chunk)?.Row(Axis.X, row) ?? 0) >> 1;
+        if ((cells & 1u << Chunk.Mask) != 0)
+        {
+            var east = chunk.East != null ? store.FacesIn(chunk.East) : store.FacesIn(chunk.Place + new Int3(1, 0, 0));
+            if (east != null) x |= east.Row(Axis.X, row) << Chunk.Mask;
+        }
+        uint y = (above != null ? store.FacesIn(above) : store.FacesIn(chunk.Place + Int3.Up))?.Row(Axis.Y, rowAbove) ?? 0;
+        uint z = (south != null ? store.FacesIn(south) : store.FacesIn(chunk.Place + new Int3(0, 0, 1)))?.Row(Axis.Z, rowSouth) ?? 0;
+        return (x & cells, y & cells, z & cells);
+    }
+
+    /// <summary>Which cells of the row are full solids.</summary>
+    public static uint FullSolid(Chunk chunk, int first)
+    {
+        uint solid = NonZero(chunk.Solid, first);
+        return solid == 0 ? 0 : solid & Are(chunk.Shape, first, (byte)CellShape.Full);
     }
 }
 

@@ -10,6 +10,10 @@ namespace Sim;
 /// The map listens to <see cref="World.Changed"/>, so call <see cref="Dispose"/>
 /// when it is no longer needed, and <see cref="InvalidateAll"/> after replacing
 /// the world's content wholesale (loading a save does not raise Changed).
+///
+/// A light somebody carries moves with every step. Its field is only worked out when much of
+/// it is asked for; until then each cell asked about is looked at by itself, with the same
+/// result. So a guard's torch costs a few lines of sight per cell walked, not a field.
 /// </summary>
 public sealed class LightMap : IDisposable
 {
@@ -23,12 +27,18 @@ public sealed class LightMap : IDisposable
         public byte Intensity;
         public byte[]? Field;
         public bool Stale = true;
+        /// <summary>Who carries it; null for one that stands where it was put.</summary>
+        public Agent? Bearer;
+        /// <summary>While <see cref="Stale"/>: how many cells were looked at one by one since it was here.</summary>
+        public int Asked;
     }
 
     private readonly World _world;
     private readonly Dictionary<int, Light> _lights = new();
     /// <summary>Lights whose reach (plus one cell) overlaps each chunk.</summary>
     private readonly Dictionary<Int3, List<Light>> _byChunk = new();
+    /// <summary>Lists out of use, so that lights on the move need no new ones.</summary>
+    private readonly Stack<List<Light>> _spare = new();
     private int _nextId = 1;
     /// <summary>Lamps count downwards, so that the ids a game gets do not depend on them.</summary>
     private int _nextLampId = -1;
@@ -87,11 +97,11 @@ public sealed class LightMap : IDisposable
     }
 
     /// <summary>A light that follows from an entity: not saved here, and with an id below 0.</summary>
-    internal int AddLamp(Int3 cell, int radius, byte intensity) => Add(_nextLampId--, cell, radius, intensity);
+    internal int AddLamp(Int3 cell, int radius, byte intensity, Agent? bearer = null) => Add(_nextLampId--, cell, radius, intensity, bearer);
 
-    private int Add(int id, Int3 cell, int radius, byte intensity)
+    private int Add(int id, Int3 cell, int radius, byte intensity, Agent? bearer = null)
     {
-        var light = new Light { Cell = cell, Radius = radius, Intensity = intensity };
+        var light = new Light { Cell = cell, Radius = radius, Intensity = intensity, Bearer = bearer };
         _lights[id] = light;
         Index(light, add: true);
         Version++;
@@ -111,10 +121,12 @@ public sealed class LightMap : IDisposable
     {
         if (!_lights.TryGetValue(id, out var light)) return false;
         if (light.Cell == cell) return true;
-        Index(light, add: false);
+        var (from, to) = (Chunks(light.Cell, light.Radius), Chunks(cell, light.Radius));
+        if (from != to) Index(light, add: false);
         light.Cell = cell;
         light.Stale = true;
-        Index(light, add: true);
+        light.Asked = 0;
+        if (from != to) Index(light, add: true);
         Version++;
         return true;
     }
@@ -122,7 +134,7 @@ public sealed class LightMap : IDisposable
     /// <summary>Marks every light stale, e.g. after a world was loaded.</summary>
     public void InvalidateAll()
     {
-        foreach (var light in _lights.Values) light.Stale = true;
+        foreach (var light in _lights.Values) (light.Stale, light.Asked) = (true, 0);
         Version++;
     }
 
@@ -179,22 +191,50 @@ public sealed class LightMap : IDisposable
     /// Light level in a cell, 0–255: ambient plus every light that reaches it, capped.
     /// Full solids only ever have the ambient level.
     /// </summary>
-    public byte LightAt(Int3 cell)
+    public byte LightAt(Int3 cell) => (byte)Math.Min(Ambient + FromLights(cell, carried: true, null), 255);
+
+    /// <summary>
+    /// As <see cref="LightAt"/>, without the lights that somebody carries: how light a place is of
+    /// itself, whoever happens to stand there with a lantern.
+    /// </summary>
+    public byte FixedLightAt(Int3 cell) => (byte)Math.Min(Ambient + FromLights(cell, carried: false, null), 255);
+
+    /// <summary>What <see cref="LightAt"/> would say if this agent stood in the cell <paramref name="standing"/>, with the lights it carries.</summary>
+    internal byte LightIfAt(Int3 cell, Agent who, Int3 standing)
     {
-        int total = Ambient;
-        if (_byChunk.TryGetValue(World.ChunkOf(cell), out var list))
-        {
-            foreach (var light in list)
-            {
-                int r = light.Radius;
-                int dx = cell.X - light.Cell.X, dy = cell.Y - light.Cell.Y, dz = cell.Z - light.Cell.Z;
-                if (dx < -r || dx > r || dy < -r || dy > r || dz < -r || dz > r) continue;
-                if (light.Stale || light.Field == null) Compute(light);
-                int side = 2 * r + 1;
-                total += light.Field![(dx + r) + (dz + r) * side + (dy + r) * side * side];
-            }
-        }
+        if (who.Lamps is not { Ids.Count: > 0 } lamps || lamps.Map != this) return LightAt(cell);
+        int total = Ambient + FromLights(cell, carried: true, who);
+        var reader = new CellReader(_world);
+        foreach (int id in lamps.Ids) total += Level(ref reader, _lights[id], CarriedLamps.PlaceOf(standing), cell);
         return (byte)Math.Min(total, 255);
+    }
+
+    private int FromLights(Int3 cell, bool carried, Agent? but)
+    {
+        if (!_byChunk.TryGetValue(World.ChunkOf(cell), out var list)) return 0;
+        int total = 0;
+        foreach (var light in list)
+        {
+            if (light.Bearer != null && (!carried || light.Bearer == but)) continue;
+            int r = light.Radius;
+            int dx = cell.X - light.Cell.X, dy = cell.Y - light.Cell.Y, dz = cell.Z - light.Cell.Z;
+            if (dx < -r || dx > r || dy < -r || dy > r || dz < -r || dz > r) continue;
+            int side = 2 * r + 1;
+            if (light.Stale || light.Field == null)
+            {
+                // One line costs about as much as each cell of the field does, of which there are some side³ / 2.
+                if (light.Bearer != null && light.Asked < side * side)
+                {
+                    light.Asked++;
+                    var reader = new CellReader(_world);
+                    total += Level(ref reader, light, light.Cell, cell);
+                    continue;
+                }
+                Compute(light);
+            }
+            total += light.Field![(dx + r) + (dz + r) * side + (dy + r) * side * side];
+        }
+        return total;
     }
 
     public void Dispose()
@@ -209,21 +249,27 @@ public sealed class LightMap : IDisposable
         if (!_byChunk.TryGetValue(World.ChunkOf(p), out var list)) return;
         foreach (var light in list)
         {
-            if (light.Stale) continue;
+            if (light.Stale && light.Asked == 0) continue; // nobody has seen anything of it yet
             int r = light.Radius + 1; // a face on the far side of the outermost lit cell still matters
             if (Math.Abs(p.X - light.Cell.X) <= r && Math.Abs(p.Y - light.Cell.Y) <= r && Math.Abs(p.Z - light.Cell.Z) <= r)
             {
                 light.Stale = true;
+                light.Asked = 0;
                 Version++;
             }
         }
     }
 
+    /// <summary>The chunks a light's reach (plus one cell) overlaps: lowest and highest.</summary>
+    private static (Int3 Low, Int3 High) Chunks(Int3 cell, int radius)
+    {
+        int r = radius + 1;
+        return (World.ChunkOf(new Int3(cell.X - r, cell.Y - r, cell.Z - r)), World.ChunkOf(new Int3(cell.X + r, cell.Y + r, cell.Z + r)));
+    }
+
     private void Index(Light light, bool add)
     {
-        int r = light.Radius + 1;
-        var lo = World.ChunkOf(new Int3(light.Cell.X - r, light.Cell.Y - r, light.Cell.Z - r));
-        var hi = World.ChunkOf(new Int3(light.Cell.X + r, light.Cell.Y + r, light.Cell.Z + r));
+        var (lo, hi) = Chunks(light.Cell, light.Radius);
         for (int cy = lo.Y; cy <= hi.Y; cy++)
         for (int cz = lo.Z; cz <= hi.Z; cz++)
         for (int cx = lo.X; cx <= hi.X; cx++)
@@ -231,13 +277,15 @@ public sealed class LightMap : IDisposable
             var key = new Int3(cx, cy, cz);
             if (add)
             {
-                if (!_byChunk.TryGetValue(key, out var list)) _byChunk[key] = list = new List<Light>();
+                if (!_byChunk.TryGetValue(key, out var list)) _byChunk[key] = list = _spare.Count > 0 ? _spare.Pop() : new List<Light>();
                 list.Add(light);
             }
             else if (_byChunk.TryGetValue(key, out var list))
             {
                 list.Remove(light);
-                if (list.Count == 0) _byChunk.Remove(key);
+                if (list.Count > 0) continue;
+                _byChunk.Remove(key);
+                _spare.Push(list);
             }
         }
     }
@@ -251,22 +299,40 @@ public sealed class LightMap : IDisposable
 
         var reader = new CellReader(_world);
         var c = light.Cell;
-        double lx = c.X + 0.5, ly = c.Y + 0.5, lz = c.Z + 0.5;
         for (int dy = -r; dy <= r; dy++)
         for (int dz = -r; dz <= r; dz++)
         for (int dx = -r; dx <= r; dx++)
-        {
-            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            int level = (int)Math.Round(light.Intensity * (1 - d / r));
-            if (level <= 0) continue;
-            int x = c.X + dx, y = c.Y + dy, z = c.Z + dz;
-            if (reader.OpaqueHeight(x, y, z) >= 1) continue;
-            if (!Occlusion.Clear(ref reader, lx, ly, lz, x + 0.5, y + 0.5, z + 0.5, skipA: true, skipB: true)) continue;
-            field[(dx + r) + (dz + r) * side + (dy + r) * side * side] = (byte)level;
-        }
+            field[(dx + r) + (dz + r) * side + (dy + r) * side * side] = Level(ref reader, light, c, new Int3(c.X + dx, c.Y + dy, c.Z + dz));
 
         light.Field = field;
         light.Stale = false;
         Recomputes++;
+    }
+
+    /// <summary>What a light gives in one cell if it is in the cell <paramref name="at"/>. The one rule, for fields and for single cells.</summary>
+    private static byte Level(ref CellReader reader, Light light, Int3 at, Int3 cell)
+    {
+        int dx = cell.X - at.X, dy = cell.Y - at.Y, dz = cell.Z - at.Z;
+        double d = Math.Sqrt((double)dx * dx + (double)dy * dy + (double)dz * dz);
+        int level = (int)Math.Round(light.Intensity * (1 - d / light.Radius));
+        if (level <= 0) return 0;
+        if (reader.OpaqueHeight(cell.X, cell.Y, cell.Z) >= 1) return 0;
+        return Occlusion.Clear(ref reader, at.X + 0.5, at.Y + 0.5, at.Z + 0.5, cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5, skipA: true, skipB: true)
+            ? (byte)level : (byte)0;
+    }
+}
+
+/// <summary>The lights one agent carries, as ids in the simulation's light map.</summary>
+internal sealed class CarriedLamps(LightMap map)
+{
+    public LightMap Map { get; } = map;
+    public List<int> Ids { get; } = new();
+
+    /// <summary>The cell a carried light shines from: that of head and shoulders, so that it shines over whatever lies on the ground.</summary>
+    public static Int3 PlaceOf(Int3 standing) => standing + Int3.Up;
+
+    public void MoveTo(Int3 standing)
+    {
+        foreach (int id in Ids) Map.MoveLight(id, PlaceOf(standing));
     }
 }

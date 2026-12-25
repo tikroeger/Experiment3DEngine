@@ -67,11 +67,17 @@ public sealed partial class Simulation
             throw new ArgumentOutOfRangeException(nameof(noise), noise.Loudness, "A noise's loudness must be a finite number");
         if (!double.IsFinite(noise.Position.X) || !double.IsFinite(noise.Position.Y) || !double.IsFinite(noise.Position.Z))
             throw new ArgumentOutOfRangeException(nameof(noise), noise.Position, "A noise's position must be finite");
-        if (noise.Kind > NoiseKind.Alarm)
+        if (noise.Kind > NoiseKind.Report)
             throw new ArgumentOutOfRangeException(nameof(noise), noise.Kind, "Unknown kind of noise");
         if (!(noise.Loudness > 0)) return;
         // Queued before anybody is told: a handler that loads a file then leaves nothing of the old game behind in the new one.
         _npcs?.Enqueue(noise);
+        RaiseNoise(noise);
+    }
+
+    /// <summary>Tells the game of a noise that is queued already.</summary>
+    internal void RaiseNoise(in Noise noise)
+    {
         using (World.As(null)) NoiseEmitted?.Invoke(noise);
     }
 }

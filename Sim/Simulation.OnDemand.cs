@@ -23,6 +23,7 @@ public sealed partial class Simulation
     {
         OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
             (reader, version) => StructureSim.CheckState(World, reader, version));
+        OnDemand(HazardSim.StateKey, HazardSim.StateVersion, () => _hazards != null, () => _ = Hazards, (reader, _) => HazardSim.Check(World, reader));
         OnDemand(MachineSim.StateKey, MachineSim.StateVersion, () => _machines != null, () => _ = Machines, (reader, version) => MachineSim.Check(World, reader, version));
         OnDemand(Builder.StateKey, Builder.StateVersion, () => _building != null, () => _ = Building, (reader, version) => Builder.Check(World, reader, version));
         OnDemand(FallSim.StateKey, FallSim.StateVersion, () => _falling != null, () => _ = Falls, FallSim.Check);
@@ -34,6 +35,7 @@ public sealed partial class Simulation
             (reader, version) => NoteNpcAgentsInFile(Ai.NpcDirector.CheckState(reader, version)));
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
+        NetworkSim.CheckWithoutOwner(World);
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
     }
