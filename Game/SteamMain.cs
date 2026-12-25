@@ -24,6 +24,7 @@ public partial class SteamMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private SteamView _steam = null!;
+    private static readonly Vector3[] Lamps = { new(3.6f, 1, 12.4f), new(15.4f, 1, 12.4f), new(22.5f, 1, 17.5f), new(26.2f, 1, 3.9f), new(10.6f, 1, 3.9f) };
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
     private BuildCursor _cursor = null!;
@@ -98,8 +99,8 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_things);
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
-        SteamStandIns.Register(models, game.World);
-        SteamView.Register(models);
+        SteamStandIns.Register(models);
+        SteamProps.Register(models, pumpFeeds: true); // it takes its steam from the boiler that it feeds
         _things.Init(game.World, view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };
 
@@ -107,7 +108,13 @@ public partial class SteamMain : Node3D
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
-        _stage.AddChild(_steam = SteamView.Create(game, _things, puffs));
+        foreach (var at in Lamps)
+        {
+            var lamp = SteamHall.LampPost();
+            lamp.Position = at;
+            _stage.AddChild(lamp);
+        }
+        _stage.AddChild(_steam = SteamView.Create(game.Sim, _things, _pipes, puffs));
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
@@ -305,7 +312,7 @@ public partial class SteamMain : Node3D
         float between = Mathf.Min(1, (_sim.Tick % every + (still ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
         (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
         _steam.Pace = pace;
-        (_machines.Between, _belts.Between) = (between, between);
+        (_machines.Between, _steam.Between, _belts.Between) = (between, between, between);
         foreach (var agent in _sim.Agents)
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);
         if (_game.Phase != SteamPhase.Day && !_pageShown) ShowEndOfDay();

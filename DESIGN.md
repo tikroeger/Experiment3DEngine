@@ -1895,7 +1895,7 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. `SteamView` tells the models of `SteamProps` their signs out of the simulation; what has no model yet is a stand-in (`SteamStandIns`).
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`; what has no model yet is a stand-in (`SteamStandIns`).
 
 **What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 

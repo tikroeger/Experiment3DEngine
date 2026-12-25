@@ -11,11 +11,8 @@ public static class SteamStandIns
     private static readonly Color Iron = new(0.16f, 0.15f, 0.15f), Copper = new(0.80f, 0.44f, 0.24f), Brass = new(0.84f, 0.63f, 0.26f), Green = new(0.10f, 0.26f, 0.20f);
     private static readonly Color Brick = new(0.40f, 0.21f, 0.15f), Wood = new(0.42f, 0.26f, 0.15f), Linen = new(0.92f, 0.88f, 0.78f), Blue = new(0.20f, 0.42f, 0.66f), Suds = new(0.80f, 0.90f, 0.92f);
 
-    public static void Register(EntityModels models, World world)
+    public static void Register(EntityModels models)
     {
-        void As(string name, string like) => models.Register(name, models.For(world.EntityDefs[like]));
-        As(SteamDefs.OldValve, "safety_valve");
-        As(SteamDefs.Cock, "water_valve");
         models.Register(SteamDefs.TownMain, PlantModels.Facing(TownMain));
         models.Register(SteamDefs.Heater, PlantModels.Facing(Heater));
         models.Register("copper", PlantModels.Facing(WashCopper));
