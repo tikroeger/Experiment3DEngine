@@ -276,6 +276,40 @@ public class HoistCrankTests
         }
     }
 
+    /// <summary>A block as it was written before there were cranks, and as it is now.</summary>
+    private static byte[] Block(int version, long crank, long paid, long handPace)
+    {
+        var file = new MemoryStream();
+        var w = new BinaryWriter(file);
+        w.Write(1); w.Write("coal"); w.Write("cage"); w.Write(false);
+        w.Write(60_000L); w.Write(0L); w.Write(5_000L); w.Write(20); w.Write(true); w.Write(false);
+        if (version >= 2) w.Write(crank);
+        w.Write(true);
+        if (version >= 2 && crank > 0) { w.Write(paid); w.Write(handPace); }
+        return file.ToArray();
+    }
+
+    private static HoistSim.Saved Read(byte[] block, int version) => Assert.Single(HoistSim.Read(new BinaryReader(new MemoryStream(block)), version));
+
+    [Fact]
+    public void ABlockFromBeforeThereWereCranksIsRead()
+    {
+        var saved = Read(Block(1, 0, 0, 0), 1);
+        Assert.Equal(new HoistSpec("coal", "cage") { Weight = 60_000, Braked = true }, saved.Spec);
+        Assert.True(saved.Braked);
+        Assert.Equal((Strong, 5L, 7L), (Read(Block(2, Strong, 5, 7), 2) is var now ? now.Spec.Crank : 0, now.Paid, now.HandPace));
+    }
+
+    [Fact]
+    public void ADamagedBlockIsNotTaken()
+    {
+        foreach (var (crank, paid, pace) in new[] { (-1L, 0L, 0L), (HoistSpec.MaxWeight + 1, 0, 0), (Strong, -1, 0), (Strong, long.MaxValue, 0), (Strong, 0, -1), (Strong, 0, long.MaxValue) })
+            Assert.Throws<InvalidDataException>(() => Read(Block(2, crank, paid, pace), 2));
+        byte[] good = Block(2, Strong, 5, 7);
+        for (int n = 0; n < good.Length; n++) Assert.True(Record.Exception(() => Read(good[..n], 2)) is EndOfStreamException or InvalidDataException, $"cut at {n}");
+        Assert.Throws<InvalidDataException>(() => Read(good.Append((byte)0).ToArray(), 2));
+    }
+
     [Fact]
     public void ASpecOutOfRangeIsRefused()
     {
