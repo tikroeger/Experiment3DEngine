@@ -206,6 +206,8 @@ public sealed partial class SteamGame
     {
         var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
         int wants = takes.Sum(WantsNow);
+        if (ThreadsStrain && Sim.Tick - _cutAt is >= 0 and < 6 * 60 && takes.Where(c => c.Spins).Min(c => c.HoldsFor) > 2)
+            return new("The threads strain", $"One floor less: now the shaft needs a moment. It makes {ShaftTurns} turns, and has to come back to {takes.Max(c => c.Breaks)}.", takes[0].Def.Cell, Urgent: true);
         if (ThreadsStrain)
         {
             var one = takes.Where(c => wants - WantsNow(c) <= Makes).OrderBy(WantsNow).FirstOrDefault() ?? takes.MaxBy(WantsNow)!;

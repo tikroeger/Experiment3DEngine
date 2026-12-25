@@ -117,8 +117,19 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
-    /// <summary>Shuts a customer off, or on again.</summary>
-    public void CutOff(Customer c, bool off) => (c.CutOff, c.Steadily) = (off, 0);
+    /// <summary>
+    /// Shuts a customer off, or on again. Whoever is let on again on a shaft that turns has threads running at once, and they do not hold for long yet: off and on again
+    /// in one breath is no way to save them.
+    /// </summary>
+    public void CutOff(Customer c, bool off)
+    {
+        if (off && !c.CutOff) _cutAt = Sim.Tick;
+        bool runs = !off && c.CutOff && c.Def.Thread > 0 && c.Open && !c.Away && ShaftTurns >= c.Def.From;
+        if (off != c.CutOff) c.Steadily = runs ? Steam.Customer.Steady + 1 : 0;
+        c.CutOff = off;
+    }
+    /// <summary>When somebody was last cut off. Only for what is said: not in a save.</summary>
+    private long _cutAt = long.MinValue / 2;
 
     /// <summary>Can it be built, apart from what it costs?</summary>
     public bool IsUnlocked(string thing) => Things.TryGetValue(thing, out var def) && Has(def.After) && (def.Drawing == 0 || _drawings.Contains(thing));
