@@ -28,6 +28,9 @@ public sealed record ClimbRules
     /// <summary>Steep stairs, as in a ship: slower than ordinary ones, faster than a ladder, and one can carry something.</summary>
     public static ClimbRules SteepStairs { get; } = new() { Slopes = true, Cost = 2, Points = 5, MostWeight = 20 };
 
+    /// <summary>On hands and knees, for <see cref="Agent.Crawl"/>.</summary>
+    public static ClimbRules Crawling { get; } = new() { Cost = 3, Points = 6, MostWeight = 5 };
+
     private static ArgumentOutOfRangeException Bad(string name, object value, string range) => new(name, value, $"Must be {range}");
 }
 
@@ -196,13 +199,19 @@ public static partial class Nav
 
     private static bool OnStairs(World w, Int3 c) => w.Climbs?.SteepStairsIn(c) != null;
 
-    /// <summary>The ladder or steep stairs that a step from one cell to the next goes on; null if it is an ordinary one. Whoever steps off them is walking already.</summary>
-    internal static ClimbRules? ClimbOf(World w, Int3 a, Int3 b, Agent? mover)
+    /// <summary>By what rules a step from one cell to the next goes, on a ladder or steep stairs or into a low place; null if it is an ordinary one. Whoever steps off or comes out is walking already.</summary>
+    internal static ClimbRules? ClimbOf(World w, Int3 a, Int3 b, Agent? mover) =>
+        mover is { Crawl: { } crawl, Spirit: null } && IsCrawlway(w, b) ? crawl : LadderOf(w, a, b, mover);
+
+    /// <summary>The same for ladders and steep stairs only.</summary>
+    private static ClimbRules? LadderOf(World w, Int3 a, Int3 b, Agent? mover)
     {
         if (w.Climbs is not { } climbs || mover?.OffTheGround == true || IsLeap(a, b)) return null;
         if (a.X != b.X || a.Z != b.Z) return Perch(w, b)?.Def.Climb;
         return a.Y == b.Y ? null : climbs.LadderIn(a.Y < b.Y ? a : b)?.Def.Climb;
     }
+
+    internal static bool ClimbsTo(World w, Int3 a, Int3 b, Agent mover) => LadderOf(w, a, b, mover) != null;
 
     /// <summary><see cref="MoveCost"/> of a step between two cells, which may lead up a ladder.</summary>
     internal static float StepCost(World w, Int3 a, Int3 b, Agent? mover = null) =>
@@ -217,7 +226,12 @@ public static partial class Nav
     /// <summary>What keeps somebody from getting on a ladder or steep stairs.</summary>
     internal static Reason WhyNotClimb(World w, ClimbRules rules, Agent mover)
     {
-        if (!mover.CanClimb) return Reason.CannotClimb;
+        return mover.CanClimb ? WhyNotWith(w, rules, mover) : Reason.CannotClimb;
+    }
+
+    /// <summary>Is what somebody has with them too much?</summary>
+    private static Reason WhyNotWith(World w, ClimbRules rules, Agent mover)
+    {
         var held = w.Entities.HeldBy(mover);
         if (held.Count == 0 && mover.Burden == null) return Reason.None;
         double more = 0;
@@ -300,21 +314,26 @@ public sealed partial class Simulation
     public Reason WhyNotClimb(Agent agent, Entity ladder) =>
         agent.Gone ? Reason.AgentAway : ladder.Def.Climb is { } rules && !agent.OffTheGround ? Nav.WhyNotClimb(World, rules, agent) : Reason.None;
 
-    /// <summary>Is an ally on the ladder or steep stairs that somebody is about to get on, coming towards them?</summary>
+    /// <summary>On a ladder or steep stairs, or in a low place.</summary>
+    private bool IsNarrow(Agent agent, Int3 cell) => Nav.IsPerch(World, cell) || agent.Crawl != null && agent.Spirit == null && Nav.IsCrawlway(World, cell);
+
+    /// <summary>Is an ally on the ladder or steep stairs, or in the low place, that somebody is about to get on or into, coming towards them?</summary>
     private bool MeetsOnClimb(Agent agent, Int3 next)
     {
-        if (Nav.Perch(World, next) == null || Nav.Perch(World, agent.Cell) != null) return false;
+        if (!IsNarrow(agent, next) || IsNarrow(agent, agent.Cell)) return false;
         var path = agent.Path!;
         foreach (var other in _agents)
         {
             if (other == agent || !other.InTheWay || other.Path is not { } its) continue;
             var (from, to) = other.InClimb is { } climb ? (climb.From, climb.To) : (other.Cell, its[other.Next]);
-            if (other.InClimb == null && Nav.Perch(World, from) == null) continue;
+            if (other.InClimb == null && !IsNarrow(other, from)) continue;
+            // (Past the middle of a step in a low place it counts as being there already.)
+            if (from == to && other.Next + 1 < its.Count) to = its[other.Next + 1];
             var before = agent.Cell;
             for (int i = agent.Next; i < path.Count; before = path[i++])
             {
                 if (path[i] == from && before == to && Factions.Get(agent.Team, other.Team) == Ai.Relation.Ally) return true;
-                if (Nav.Perch(World, path[i]) == null) break;
+                if (!IsNarrow(agent, path[i])) break;
             }
         }
         return false;
@@ -323,7 +342,7 @@ public sealed partial class Simulation
     /// <summary>The agent sets out on a step, or goes on with it: notes whether that leads along a ladder, and turns it to face that. Returns the cell the step began in.</summary>
     private Int3 NoteClimb(Agent agent, Int3 target)
     {
-        if (agent.InClimb == null && agent.Cell != target && Nav.ClimbOf(World, agent.Cell, target, agent) != null) agent.InClimb = new(agent.Cell, target);
+        if (agent.InClimb == null && agent.Cell != target && World.Climbs != null && Nav.ClimbsTo(World, agent.Cell, target, agent)) agent.InClimb = new(agent.Cell, target);
         if (agent.InClimb is not { } climb) return agent.Cell;
         if (climb.From.X == climb.To.X && climb.From.Z == climb.To.Z && World.Entities.LadderIn(climb.From.Y < climb.To.Y ? climb.From : climb.To) is { } ladder)
         {
@@ -344,11 +363,11 @@ public sealed partial class Simulation
 
     /// <summary>
     /// How many of some goods an agent may take along at most, if it is to get with them from beside one place to beside another: fewer than it could lift
-    /// if the way leads up a ladder; 0 if there is none even with one. As many as asked for where it does not depend on the number.
+    /// if the way leads up a ladder or through a low place; 0 if there is none even with one. As many as asked for where it does not depend on the number.
     /// </summary>
     internal int MostOnTheWay(Agent agent, EntityDef good, int count, List<Int3> from, List<Int3> to)
     {
-        if (World.Climbs == null || agent.OffTheGround || count <= 0) return count;
+        if (World.Climbs == null && agent.Crawl == null || agent.OffTheGround || count <= 0) return count;
         Clean(from);
         Clean(to);
         if (from.Count == 0 || to.Count == 0 || TurnSearch(RouteStart(agent), int.MaxValue, from, agent.WadeBonus, agent).Reached is not { } start) return count;
@@ -357,7 +376,7 @@ public sealed partial class Simulation
         {
             double has = Entities.CarriedWeight(agent);
             int tried = count;
-            foreach (double limit in World.EntityDefs.All.Where(d => d.Climb != null).Select(d => d.Climb!.MostWeight).Distinct().OrderDescending())
+            foreach (double limit in World.EntityDefs.All.Select(d => d.Climb).Append(agent.Crawl).Where(r => r != null).Select(r => r!.MostWeight).Distinct().OrderDescending())
             {
                 int n = (int)Math.Clamp(Math.Floor((limit - has) / good.Weight + 1e-9), 0, count);
                 if (n == 0 || n >= tried) continue;

@@ -83,7 +83,7 @@ public sealed class TurnRoutes
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
         _ways = mover == null ? null : sim.World.WayCost;
-        if (mover?.Spirit == null && !Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
+        if (mover?.Spirit == null && !Nav.IsStandable(sim.World, start, ignoreFill: true, mover: mover)) return;
         _reached[_count++] = new Reached { Cell = start, From = -1 };
         _open.Enqueue(0, 0);
     }
@@ -365,7 +365,7 @@ public sealed partial class Simulation
             }
             double tx = cells[i].X + 0.5, ty = Nav.FeetHeight(World, cells[i]), tz = cells[i].Z + 0.5;
             double dx = tx - x, dy = ty - y, dz = tz - z;
-            seconds += Math.Sqrt(dx * dx + dy * dy + dz * dz) * (World.Climbs == null ? Nav.MoveCost(World, cells[i], agent) : Nav.StepCost(World, i == 0 ? from : cells[i - 1], cells[i], agent)) / agent.Speed;
+            seconds += Math.Sqrt(dx * dx + dy * dy + dz * dz) * (World.Climbs == null && agent.Crawl == null ? Nav.MoveCost(World, cells[i], agent) : Nav.StepCost(World, i == 0 ? from : cells[i - 1], cells[i], agent)) / agent.Speed;
             (x, y, z) = (tx, ty, tz);
         }
         return seconds;

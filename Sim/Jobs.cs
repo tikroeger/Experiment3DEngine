@@ -59,6 +59,8 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason TooHeavy = new("too heavy");
     /// <summary>It does not climb (<see cref="Agent.CanClimb"/>), and there is no other way.</summary>
     public static readonly Reason CannotClimb = new("cannot climb");
+    /// <summary>The place is one cell high, and it does not crawl (<see cref="Agent.Crawl"/>).</summary>
+    public static readonly Reason CannotCrawl = new("cannot crawl");
     public static readonly Reason NotCarriable = new("not carriable");
     /// <summary>Somebody has it in hand.</summary>
     public static readonly Reason HeldBySomebody = new("held by somebody");

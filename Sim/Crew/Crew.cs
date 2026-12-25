@@ -404,7 +404,7 @@ public sealed partial class Crew
         }
         count = Math.Min(count, there);
         if (count <= 0) return false;
-        if (_world.Climbs != null && (count = _sim.MostOnTheWay(agent, def, count, SpotsAt(from, JobNames.Unload), site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load))) == 0)
+        if ((_world.Climbs != null || agent.Crawl != null) && (count = _sim.MostOnTheWay(agent, def, count, SpotsAt(from, JobNames.Unload), site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load))) == 0)
         {
             look.TooHeavy = true;
             return false;

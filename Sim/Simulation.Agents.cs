@@ -222,7 +222,7 @@ public sealed partial class Simulation
         if (!bulky && store.PlaceInCells(item, LetGoAt(agent), 0, quiet: true)) return;
 
         var cells = new List<Int3>();
-        var start = Nav.IsStandable(World, agent.Cell, wadeBonus: agent.WadeBonus) ? agent.Cell : Nav.SnapToStandable(World, agent.Cell, wadeBonus: agent.WadeBonus); // (as for anybody: things need ground)
+        var start = IsCrawling(agent) || Nav.IsStandable(World, agent.Cell, wadeBonus: agent.WadeBonus) ? agent.Cell : Nav.SnapToStandable(World, agent.Cell, wadeBonus: agent.WadeBonus); // (as for anybody: things need ground)
         if (start is { } from)
             foreach (var spot in Nav.NearbyStandable(World, from, 64, agent.WadeBonus))
             {

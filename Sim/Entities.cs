@@ -831,7 +831,7 @@ public sealed partial class EntityStore : IWorldBlockers
         // Diagonal steps never lead through anything shut; if something was shut since the
         // route was made, the agent does not squeeze past its edge.
         if (alongX == (from.Z != to.Z) && !upright) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
-        int yLow = upright ? Math.Max(from.Y, to.Y) : Nav.LowestLevel(_world, from, to), yHigh = Math.Max(from.Y, to.Y) + 1;
+        int yLow = upright ? Math.Max(from.Y, to.Y) : Nav.LowestLevel(_world, from, to), yHigh = upright ? Math.Max(from.Y, to.Y) + 1 : Nav.HighestLevel(_world, from, to, agent);
         int loads = _world.LoadCount;
         using var acting = _world.As(agent);
         // The game's terms and handlers may take the agent away or send it elsewhere: then it opens nothing more.

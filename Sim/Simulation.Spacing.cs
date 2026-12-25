@@ -60,7 +60,7 @@ public sealed partial class Simulation
             if (inStep && comingHere) continue; // it is walking through here already: past it
             patience = Math.Max(patience, heading == null || comingHere ? ShortWait : LongWait);
         }
-        if (World.Climbs != null && MeetsOnClimb(agent, next)) patience = LadderWait;
+        if ((World.Climbs != null || agent.Crawl != null) && MeetsOnClimb(agent, next)) patience = LadderWait;
         if (agent.Held >= patience || GetsOutOfTheWay(agent, next))
         {
             agent.Held = 0;

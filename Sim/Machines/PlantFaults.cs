@@ -14,7 +14,7 @@ public static class PlantFaults
     {
         On = new[] { "engine", "open_engine", "turbine", "generator", "pump", "steam_pump" },
         Causes = new[] { FaultCause.Running(120) with { UpTo = 300 }, FaultCause.Running(40) with { From = 300 }, FaultCause.RunningEmpty(12) },
-        Slows = 300, Drags = 10, Breaks = true, MendPerUnit = 500,
+        Slows = 300, Drags = 10, Breaks = true, MendPerUnit = 500, Place = LargeMachines.Bearing,
     };
 
     /// <summary>
@@ -40,8 +40,8 @@ public static class PlantFaults
 
     public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak };
 
-    /// <summary>What else has bearings in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>).</summary>
-    private static readonly string[] MoreBearings = { "condensing_engine", "condensing_turbine", "air_pump" };
+    /// <summary>What else has bearings, in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>) or with <see cref="LargeMachines"/>.</summary>
+    private static readonly string[] MoreBearings = { "condensing_engine", "condensing_turbine", "air_pump", LargeMachines.Engine };
 
     /// <summary>Adds all of them, each to those of its machines that there are.</summary>
     public static void AddTo(Simulation sim)

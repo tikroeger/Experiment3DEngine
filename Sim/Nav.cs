@@ -45,7 +45,7 @@ public static partial class Nav
             return BodyFits(w, up1) && BodyFits(w, up1 + Int3.Up);
         }
 
-        return (Supported(w, c) || Perch(w, c) != null) && BodyFits(w, up1);
+        return BodyFits(w, up1) ? Supported(w, c) || Perch(w, c) != null : mover?.Crawl != null && IsCrawlway(w, c);
     }
 
     /// <summary>Is there snow or water in the cell that one with such boots cannot wade through?</summary>
@@ -89,6 +89,7 @@ public static partial class Nav
         if (mover?.Spirit is { } spirit) return Steps(w, a, b, spirit, ignoreFill, wadeBonus);
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
         if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0 && (dy == 0 || w.Climbs == null))) return false;
+        if (IsLowStep(w, a, b, mover)) return Crawls(w, a, b, ignoreFill, wadeBonus, mover!);
         // The cell being left may have filled up since it was entered; one can still wade out of it.
         if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill, wadeBonus)) return false;
         if (dx == 0 && dz == 0) return Climbs(w, a, b, mover);
@@ -101,6 +102,7 @@ public static partial class Nav
             var viaX = new Int3(a.X + dx, a.Y, a.Z);
             var viaZ = new Int3(a.X, a.Y, a.Z + dz);
             if (w.Climbs != null && (IsPerch(w, a) || IsPerch(w, b) || IsPerch(w, viaX) || IsPerch(w, viaZ))) return false;
+            if (IsLowStep(w, viaX, viaZ, mover)) return false;
             return CanStep(w, a, viaX, ignoreFill, wadeBonus, mover) && CanStep(w, viaX, b, ignoreFill, wadeBonus, mover)
                 && CanStep(w, a, viaZ, ignoreFill, wadeBonus, mover) && CanStep(w, viaZ, b, ignoreFill, wadeBonus, mover)
                 && (w.Blockers == null || Portal(w, a, b, mover, out _, out _));
@@ -157,7 +159,7 @@ public static partial class Nav
         }
 
         var axis = a.X != b.X ? Axis.X : Axis.Z;
-        int yLow = LowestLevel(w, a, b), yHigh = Math.Max(a.Y, b.Y) + 1;
+        int yLow = LowestLevel(w, a, b), yHigh = HighestLevel(w, a, b, mover);
         for (int y = yLow; y <= yHigh; y++)
         {
             var cell = new Int3(Math.Max(a.X, b.X), y, Math.Max(a.Z, b.Z));
@@ -236,7 +238,7 @@ public static partial class Nav
         {
             var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
             if (!CanStep(w, a, b, ignoreFill, wadeBonus, mover)) continue;
-            float cost = StepCost(w, a, b);
+            float cost = StepCost(w, a, b, mover);
             if (portals && Portal(w, a, b, mover, out float extra, out _)) cost += extra;
             result.Add((b, cost));
         }
@@ -257,7 +259,7 @@ public static partial class Nav
     /// </summary>
     public static List<Int3>? FindPath(World w, Int3 start, Int3 goal, int maxExpanded = 20000, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
-        if (mover?.Spirit == null && !IsStandable(w, start, ignoreFill: true)) return null; // (a spirit gets out of wherever it has got into)
+        if (mover?.Spirit == null && !IsStandable(w, start, ignoreFill: true, mover: mover)) return null; // (a spirit gets out of wherever it has got into)
         // Staying put is always possible, even snowed in deeper than one could wade into.
         if (start == goal) return new List<Int3> { start };
         if (!IsStandable(w, goal, ignoreFill, wadeBonus, mover)) return null;
@@ -303,9 +305,9 @@ public static partial class Nav
             int from = cells.NumberOf(around);
             cells.Flood(from);
             result.Add(around);
-            if (w.Climbs != null)
+            if (w.Climbs != null || mover?.Crawl != null)
             {
-                // Past ladders, but not to places on them.
+                // Past ladders and low places, but not to places on or in them.
                 var queue = new Queue<int>();
                 queue.Enqueue(from);
                 while (result.Count < count && queue.TryDequeue(out int c))
@@ -313,7 +315,7 @@ public static partial class Nav
                     {
                         if (result.Count >= count || !cells.Flood(step.To)) continue;
                         queue.Enqueue(step.To);
-                        if (cells.CellOf(step.To) is var next && !IsPerch(w, next)) result.Add(next);
+                        if (cells.CellOf(step.To) is var next && !IsPerch(w, next) && !(mover?.Crawl != null && IsCrawlway(w, next))) result.Add(next);
                     }
                 return result;
             }
@@ -339,7 +341,7 @@ public static partial class Nav
             foreach (int dy in stackalloc[] { 0, -1, 1 })
             {
                 var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (Rests(w, n, mover, wadeBonus) && (n == c || !IsPerch(w, n))) return n;
+                if (Rests(w, n, mover, wadeBonus) && (n == c || !IsPerch(w, n) && !(mover?.Crawl != null && IsCrawlway(w, n)))) return n;
             }
         }
         return null;

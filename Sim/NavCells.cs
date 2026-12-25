@@ -314,6 +314,7 @@ internal sealed class NavCells
     private bool CanStep(int a, int b, int dx, int dy, int dz)
     {
         if (_mover?.Spirit != null || dx == 0 && dz == 0) return AskWhetherOneCan(a, b);
+        if (_mover?.Crawl != null && (Judge(a) & Judge(b) & Firm) == 0) return AskWhetherOneCan(a, b);
         int can = dx != 0 && dz != 0 ? Diagonal(a, b, dx, dz) : Leg(a, b, dx, dy, dz);
         return can == Ask ? AskWhetherOneCan(a, b) : can == Yes;
     }
@@ -329,7 +330,8 @@ internal sealed class NavCells
     public ReadOnlySpan<NavStep> StepsFrom(int a)
     {
         if (_mover?.Spirit != null) return AskForSteps(a);
-        if ((Judge(a) & Firm) == 0) return default;
+        bool crawls = _mover?.Crawl != null;
+        if ((Judge(a) & Firm) == 0 && !crawls) return default;
         int n = 0;
         for (int side = 0; side < 4; side++)
         {
@@ -338,10 +340,11 @@ internal sealed class NavCells
             {
                 int b = At(a, dx, dy, dz);
                 int can = Leg(a, b, dx, dy, dz);
+                if (crawls && can == No && PerhapsLow(a, b)) can = Ask;
                 if (can == Yes) _steps[n++] = new(b, PageOf(b).Ground![b & LocalMask], false, false);
                 else if (can == Ask && AskWhetherOneCan(a, b))
                 {
-                    float cost = _climbs == null ? Ground(b) : Nav.StepCost(_world, CellOf(a), CellOf(b), _mover);
+                    float cost = _climbs == null && !crawls ? Ground(b) : Nav.StepCost(_world, CellOf(a), CellOf(b), _mover);
                     if (Nav.Portal(_world, CellOf(a), CellOf(b), _mover, out float extra, out _)) cost += extra;
                     Asked();
                     _steps[n++] = new(b, cost, false, true);
@@ -371,6 +374,9 @@ internal sealed class NavCells
             }
         return _steps.AsSpan(0, n);
     }
+
+    /// <summary>May a step begin or end in a place one cell high? To be asked of one who crawls, where it is none that can be walked.</summary>
+    private bool PerhapsLow(int a, int b) => (Judge(a) & Judge(b) & Firm) == 0 && ((Judge(b) & Firm) != 0 || (Info(b) & (Full | Slab | Blocked)) == 0);
 
     /// <summary>
     /// For one with a body of its own (<see cref="AgentBody"/>), which goes through what others do not and keeps out of

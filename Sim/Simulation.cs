@@ -186,6 +186,11 @@ public sealed class Agent
     public LeapInProgress? InLeap { get; internal set; }
     /// <summary>Does it use ladders and steep stairs (<see cref="EntityDef.Climb"/>)? Everybody does unless the game says otherwise: a dog, somebody hurt. Saved.</summary>
     public bool CanClimb { get; set; } = true;
+    /// <summary>
+    /// How it gets through places only one cell high (<see cref="Nav.IsCrawlway"/>), on hands and knees: what a cell costs, and the most it may have with it. Null, the default: not at all, they
+    /// are walls to it. Saved. <see cref="ClimbRules.Crawling"/> is a good one for people. Nobody goes there to stand about, but one works there.
+    /// </summary>
+    public ClimbRules? Crawl { get; set; }
     /// <summary>The step on a ladder or steep stairs it is in the middle of, if it is. For a view: which way it faces the ladder is <see cref="Facing"/>.</summary>
     public ClimbInProgress? InClimb { get; internal set; }
 
@@ -294,6 +299,7 @@ public sealed partial class Simulation
         AttachLooks();
         AttachLeaps();
         AttachClimbs();
+        AttachCrawls();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -1005,7 +1011,7 @@ public sealed partial class Simulation
             double dx = tx - agent.X, dy = ty - agent.Y, dz = tz - agent.Z;
             double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
             if (dx * dx + dz * dz > 1e-8) agent.Facing = Math.Atan2(dx, dz);
-            double speed = agent.Speed / (World.Climbs == null ? Nav.MoveCost(World, target, agent) : Nav.StepCost(World, NoteClimb(agent, target), target, agent));
+            double speed = agent.Speed / (World.Climbs == null && agent.Crawl == null ? Nav.MoveCost(World, target, agent) : Nav.StepCost(World, NoteClimb(agent, target), target, agent));
 
             if (dist > speed * budget)
             {

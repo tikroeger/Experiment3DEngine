@@ -31,7 +31,7 @@ internal static class Ways
         float total = path.Count;
         if (who.Leap is { } leap)
             for (int i = 1; i < path.Count; i++) if (Nav.IsLeap(path[i - 1], path[i])) total += leap.Cost - 1;
-        if (world.Climbs != null)
+        if (world.Climbs != null || who.Crawl != null)
             for (int i = 1; i < path.Count; i++) if (Nav.ClimbOf(world, path[i - 1], path[i], who) is { } climb) total += climb.Cost - 1;
         if (world.WayCost is { } cost)
             for (int i = 1; i < path.Count; i++) total += Math.Min(cost(who, path[i]), Most);

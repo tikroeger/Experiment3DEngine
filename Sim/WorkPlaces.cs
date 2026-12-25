@@ -135,6 +135,7 @@ public sealed partial class Simulation
     private IReadOnlyList<WorkPlaceView> LookAtPlaces(IReadOnlyList<(EntityDef Def, Entity? Thing, Int3 Cell, int Rotation)> things, Agent? by, HashSet<Int3>? body)
     {
         var people = by != null ? new List<Agent> { by } : _agents.Where(a => a.Present && a.CanWork).ToList();
+        bool crawlers = people.Exists(a => a.Crawl != null);
         var places = new List<(WorkPlaceView View, List<Int3> Standing)>();
         foreach (var (def, thing, cell, rotation) in things)
             foreach (var place in def.WorkPlaces)
@@ -142,7 +143,7 @@ public sealed partial class Simulation
                 var from = new List<Int3>();
                 SpotsAt(def, cell, rotation, place, from);
                 // (Whether snow lies there or somebody stands there does not count: that passes.)
-                var standing = from.Where(c => Free(c) && Nav.IsStandable(World, c, ignoreFill: true) && !Nav.IsPerch(World, c)).ToList();
+                var standing = from.Where(c => Free(c) && (Nav.IsStandable(World, c, ignoreFill: true) || crawlers && Nav.IsCrawlway(World, c)) && !Nav.IsPerch(World, c)).ToList();
                 var state = standing.Count == 0 ? WorkPlaceState.NoFooting : people.Count == 0 ? WorkPlaceState.Reached : WorkPlaceState.NoWay;
                 places.Add((new(def, thing, place, cell + Turning.Cell(place.At, def.Size, rotation), from, state), standing));
             }

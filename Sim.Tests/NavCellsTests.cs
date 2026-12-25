@@ -11,7 +11,7 @@ public class NavCellsTests
 {
     internal static List<Int3>? PlainPath(World w, Int3 start, Int3 goal, int most, int wade, Agent? mover)
     {
-        if (mover?.Body == null && !Nav.IsStandable(w, start, ignoreFill: true)) return null;
+        if (mover?.Body == null && !Nav.IsStandable(w, start, ignoreFill: true, mover: mover)) return null;
         if (start == goal) return new() { start };
         if (!Nav.IsStandable(w, goal, wadeBonus: wade, mover: mover)) return null;
         var open = new PriorityQueue<Int3, float>();
