@@ -520,6 +520,45 @@ internal sealed class NavCells
         return null;
     }
 
+    /// <summary>
+    /// Can one get from a cell to any of some others? It goes straight for them and does not look for the best way, so a yes costs little more than the
+    /// way is long. A no does if they are shut in, and else means that everything has been seen: <paramref name="seen"/> says what, null if that is not known.
+    /// </summary>
+    public bool Leads(Int3 start, HashSet<Int3> goals, int maxExpanded, out HashSet<Int3>? seen)
+    {
+        seen = null;
+        if (goals.Contains(start)) return true;
+        if (ClosedOff(start, goals, Nav.PenCheckCells, out bool met)) return false;
+        var ways = _mover == null ? null : _world.WayCost;
+        if (met && ways == null) return true;
+        int first = NumberOf(start), expanded = 0;
+        Reach(first, 0, Nowhere);
+        Queue.Enqueue(first, 0);
+        while (Queue.TryDequeue(out int current, out _))
+        {
+            if (++expanded > maxExpanded) return false;
+            foreach (ref readonly var step in StepsFrom(current))
+            {
+                var to = CellOf(step.To);
+                bool goal = goals.Contains(to);
+                float cost = 0;
+                if (ways != null && !Ways.Enters(ways, _mover!, CellOf(current), to, goal, ref cost)) continue;
+                if (goal) return true;
+                if (!Reach(step.To, 0, current)) continue;
+                float left = float.MaxValue;
+                foreach (var g in goals) left = Math.Min(left, Nav.Heuristic(to, g));
+                Queue.Enqueue(step.To, left);
+            }
+        }
+        // (Into some cells one goes only if one is sent there, and from another start perhaps not at all.)
+        if (ways != null) return false;
+        seen = new HashSet<Int3>(expanded);
+        for (int n = 0; n < _count; n++)
+            for (int i = 0; i < Chunk.Volume; i++)
+                if ((_pages[n].Info[i] & Reached) != 0) seen.Add(World.CellAt(_pages[n].Place, i));
+        return false;
+    }
+
     /// <summary>In <see cref="From"/>: the way begins here.</summary>
     public const int Nowhere = -1;
 

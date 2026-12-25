@@ -136,7 +136,7 @@ public sealed partial class NpcDirector
             bool notices = brain.Sees(cell, strength);
             if (!notices && !sightRequired)
             {
-                var ear = brain.Agent.Cell + Int3.Up;
+                var ear = Sim.HeadOf(brain.Agent);
                 double dx = ear.X - cell.X, dy = ear.Y - cell.Y, dz = ear.Z - cell.Z;
                 double reach = strength - brain.Senses.HearingThreshold;
                 if (reach > 0 && dx * dx + dy * dy + dz * dz < reach * reach)

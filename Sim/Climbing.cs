@@ -47,7 +47,12 @@ public sealed partial class EntityStore
 {
     private readonly Dictionary<Int3, List<Entity>> _climbs = new();
 
-    /// <summary>A cell has lost something to climb on. Called at once, so only to take note.</summary>
+    private double[]? _climbLimits;
+
+    /// <summary>What one may carry at most on the things to climb on there are, each number once.</summary>
+    internal double[] ClimbLimits => _climbLimits ??= _climbs.Values.SelectMany(l => l).Select(e => e.Def.Climb!.MostWeight).Distinct().Order().ToArray();
+
+    /// <summary>A cell has lost something to climb on, or something shut to stand on. Called at once, so only to take note.</summary>
     internal Action<Int3>? ClimbGone;
 
     /// <summary>The ladder one can climb in a cell, up from it: one that stands there or hangs on a side of it. Null if there is none.</summary>
@@ -76,6 +81,7 @@ public sealed partial class EntityStore
                 if (e.Side != FaceSide.Positive) Note(f.Opposite);
             }
         _world.Climbs = _climbs.Count > 0 ? this : null;
+        _climbLimits = null;
 
         void Note(Int3 c)
         {
@@ -86,6 +92,13 @@ public sealed partial class EntityStore
                 ClimbGone?.Invoke(c);
             }
         }
+    }
+
+    /// <summary>Something one could stand on (<see cref="EntityDef.Carries"/>) is open now, or goes.</summary>
+    private void NoteOpened(Entity e)
+    {
+        if (e.Placement != EntityPlacement.Face || e.Axis != Axis.Y) return;
+        foreach (var f in FacesOf(e)) ClimbGone?.Invoke(f.Cell);
     }
 
     // What keeps a ladder or steep stairs up. These ask about whole runs of pieces, so that one that spans an opening in the wall stays there, and
@@ -290,13 +303,14 @@ public static partial class Nav
     internal static int LowestLevel(World w, Int3 a, Int3 b) =>
         a.Y != b.Y && w.Climbs != null && OnStairs(w, a.Y < b.Y ? a : b) ? Math.Max(a.Y, b.Y) : Math.Min(a.Y, b.Y);
 
-    /// <summary>The faces in a floor that one passes on a ladder: the one between the cells and that over the head in the lower. What is shut there is opened once, when one comes to it.</summary>
+    /// <summary>The faces in a floor that one passes on a ladder: the one between the cells and that over the head in the lower. What is shut there is opened once, when one comes to it: over the head, or
+    /// where a ladder begins right under it at the feet as well.</summary>
     private static bool PortalAlong(World w, IWorldBlockers blockers, Int3 a, Int3 b, Agent? mover, out float cost, out int points)
     {
         var middle = a.Y > b.Y ? a : b;
         bool feet = blockers.FacePassage(middle, Axis.Y, mover, out float cost1, out int points1);
         bool head = blockers.FacePassage(middle + Int3.Up, Axis.Y, mover, out float cost2, out int points2);
-        (cost, points) = b.Y > a.Y ? (cost2, points2) : (cost1, points1);
+        (cost, points) = b.Y < a.Y ? (cost1, points1) : w.Climbs!.LadderIn(a + Int3.Down) == null ? (cost1 + cost2, points1 + points2) : (cost2, points2);
         return feet && head;
     }
 }
@@ -306,7 +320,7 @@ public sealed partial class Simulation
     /// <summary>Ticks somebody waits at a ladder for an ally who is on it and comes the other way.</summary>
     internal const int LadderWait = 600;
 
-    // Where something to climb on has gone since the last step: whoever hung there has to come down. Only used
+    // Where something to climb on has gone since the last step, or a hatch opened: whoever hung there or stood on it has to come down. Only used
     // where nothing falls (FallSim does it otherwise). Saved, in case that is before the step.
     private readonly SortedSet<Int3> _climbsGone = new(Comparer<Int3>.Create(MoverSim.Compare));
 
@@ -315,7 +329,7 @@ public sealed partial class Simulation
         agent.Gone ? Reason.AgentAway : ladder.Def.Climb is { } rules && !agent.OffTheGround ? Nav.WhyNotClimb(World, rules, agent) : Reason.None;
 
     /// <summary>On a ladder or steep stairs, or in a low place.</summary>
-    private bool IsNarrow(Agent agent, Int3 cell) => Nav.IsPerch(World, cell) || agent.Crawl != null && agent.Spirit == null && Nav.IsCrawlway(World, cell);
+    private bool IsNarrow(Agent agent, Int3 cell) => Nav.IsPerch(World, cell) || Nav.LiesLow(World, cell, agent);
 
     /// <summary>Is an ally on the ladder or steep stairs, or in the low place, that somebody is about to get on or into, coming towards them?</summary>
     private bool MeetsOnClimb(Agent agent, Int3 next)
@@ -362,21 +376,62 @@ public sealed partial class Simulation
     }
 
     /// <summary>
-    /// How many of some goods an agent may take along at most, if it is to get with them from beside one place to beside another: fewer than it could lift
-    /// if the way leads up a ladder or through a low place; 0 if there is none even with one. As many as asked for where it does not depend on the number.
+    /// What searches for a way with a load have come to know, for somebody who asks about several things at once: how far they get with one that
+    /// as many kinds of ladders and the like allow as this one. Not to be kept.
     /// </summary>
-    internal int MostOnTheWay(Agent agent, EntityDef good, int count, List<Int3> from, List<Int3> to)
+    internal sealed class DeadEnds
     {
+        private readonly List<(int Allowed, HashSet<Int3> Cells)> _seen = new();
+
+        /// <summary>How many of these searches have seen everything there is to see: those are the dear ones.</summary>
+        public int Count => _seen.Count;
+
+        public void Add(int allowed, HashSet<Int3> cells) => _seen.Add((allowed, cells));
+
+        /// <summary>Is it known that no way leads from any of some cells to any of the others? (Whoever gets to a cell gets to all one gets to from there.)</summary>
+        public bool Know(int allowed, HashSet<Int3> from, HashSet<Int3> to)
+        {
+            foreach (var (some, cells) in _seen)
+                if (some == allowed && from.IsSubsetOf(cells) && !to.Overlaps(cells)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>How many of those searches have been made since the simulation was made. For tests.</summary>
+    internal long LongLoadSearches { get; private set; }
+
+    /// <summary>
+    /// How many of some goods an agent may take along at most, if it is to get with them from beside one place to beside another: fewer than it could lift
+    /// if the way leads up a ladder or through a low place; 0 if there is none even with one. As many as asked for where it does not depend on the load,
+    /// which is found out without a search if everything one could climb or crawl through allows it.
+    /// </summary>
+    /// <param name="noWay">It is plain that there is none without the goods either.</param>
+    internal int MostOnTheWay(Agent agent, EntityDef good, int count, List<Int3> from, List<Int3> to, DeadEnds known, out bool noWay)
+    {
+        noWay = false;
         if (World.Climbs == null && agent.Crawl == null || agent.OffTheGround || count <= 0) return count;
-        Clean(from);
-        Clean(to);
-        if (from.Count == 0 || to.Count == 0 || TurnSearch(RouteStart(agent), int.MaxValue, from, agent.WadeBonus, agent).Reached is not { } start) return count;
+        var limits = Entities.ClimbLimits;
+        if (agent.Crawl is { } crawl && !limits.Contains(crawl.MostWeight)) limits = [.. limits, crawl.MostWeight];
+        bool full = false; // hands that hold something unwieldy already
+        foreach (var held in Entities.HeldBy(agent)) full |= held.Def.Unwieldy;
+        double has = Entities.CarriedWeight(agent);
+        int free = Allowed(0);
+        if (Allowed(count) == free) return count;
+
+        var (starts, goals) = (Clean(from), Clean(to));
+        if (starts.Count == 0 || goals.Count == 0) return count;
+        Int3? start = null;
         if (Gets(count)) return count;
+        if (start is null && !known.Know(Allowed(count), starts, goals)) return count; // it does not even get to the goods
+        if (ShutIn())
+        {
+            noWay = !Rides();
+            return noWay ? 0 : count;
+        }
         if (!good.Unwieldy && good.Weight > 0)
         {
-            double has = Entities.CarriedWeight(agent);
             int tried = count;
-            foreach (double limit in World.EntityDefs.All.Select(d => d.Climb).Append(agent.Crawl).Where(r => r != null).Select(r => r!.MostWeight).Distinct().OrderDescending())
+            foreach (double limit in limits.OrderDescending())
             {
                 int n = (int)Math.Clamp(Math.Floor((limit - has) / good.Weight + 1e-9), 0, count);
                 if (n == 0 || n >= tried) continue;
@@ -384,16 +439,69 @@ public sealed partial class Simulation
                 tried = n;
             }
         }
-        return _movers is { Used: true } ? count : 0; // a lift may take them
+        return Rides() ? count : 0;
+
+        bool Rides() => _movers is { Used: true }; // a lift may take them
+
+        // On how many kinds of ladders and the like one may get with so many. Nothing else about a load makes a difference to the way.
+        int Allowed(int n)
+        {
+            if (full || n > 0 && good.Unwieldy) return 0;
+            int allowed = 0;
+            foreach (double limit in limits) if (has + good.Weight * n <= limit + 1e-9) allowed++;
+            return allowed;
+        }
 
         bool Gets(int n)
         {
-            agent.Burden = (good, n);
-            try { return TurnSearch(start, int.MaxValue, to, agent.WadeBonus, agent).Reached != null; }
-            finally { agent.Burden = null; }
+            int allowed = Allowed(n);
+            if (known.Know(allowed, starts, goals)) return false;
+            start ??= Start();
+            return start is { } s && Leads(s, goals, n, allowed);
         }
 
-        void Clean(List<Int3> spots) => spots.RemoveAll(c => !Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus, mover: agent) || Nav.IsPerch(World, c));
+        // Is the place itself one that nobody gets to, load or not? A glance is enough: if it is not seen now, it will be said of each source by itself.
+        bool ShutIn()
+        {
+            if (start is not { } from) return false;
+            var cells = NavCells.Open(World, ignoreFill: false, agent.WadeBonus, agent);
+            try { return cells.ClosedOff(from, goals, Nav.PenCheckCells, out _); }
+            finally { cells.Close(); }
+        }
+
+        // Beside the goods, where it gets to without them.
+        Int3? Start()
+        {
+            var at = RouteStart(agent);
+            if (starts.Contains(at)) return at;
+            foreach (var spot in starts.OrderBy(c => Nav.Heuristic(at, c)))
+                if (Leads(at, [spot], 0, free)) return spot;
+            return null;
+        }
+
+        bool Leads(Int3 at, HashSet<Int3> spots, int n, int allowed)
+        {
+            if (known.Know(allowed, [at], spots)) return false;
+            if (n > 0) agent.Burden = (good, n);
+            var cells = NavCells.Open(World, ignoreFill: false, agent.WadeBonus, agent);
+            try
+            {
+                bool leads = cells.Leads(at, spots, TurnRoutes.MaxCells, out var seen);
+                if (seen != null)
+                {
+                    known.Add(allowed, seen);
+                    LongLoadSearches++;
+                }
+                return leads;
+            }
+            finally
+            {
+                cells.Close();
+                agent.Burden = null;
+            }
+        }
+
+        HashSet<Int3> Clean(List<Int3> spots) => spots.Where(c => Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus, mover: agent) && !Nav.IsPerch(World, c)).ToHashSet();
     }
 
     /// <summary>Is somebody on this ladder or these steep stairs, with nothing else to stand on?</summary>
@@ -406,11 +514,25 @@ public sealed partial class Simulation
         bool On(Int3 c) => Nav.Perch(World, c) == ladder;
     }
 
+    /// <summary>Is somebody standing on something that is shut in a floor, who would have nothing under them without it?</summary>
+    internal bool AnybodyStandsOn(Entity hatch)
+    {
+        if (!hatch.Def.Carries || !hatch.Blocking || hatch.Placement != EntityPlacement.Face) return false;
+        foreach (var f in Entities.FacesOf(hatch)) if (BodyIn(f.Cell)) return true;
+        return false;
+    }
+
+    /// <summary>Is somebody who hangs on a ladder or steep stairs, or stands over one, between two heights?</summary>
+    private bool HalfWayUp(Agent agent) =>
+        World.Climbs is { } climbs && !agent.OffTheGround && _movers?.Riding(agent) == null && Math.Abs(agent.Y - Nav.FeetHeight(World, agent.Cell)) > 1e-9
+        && (climbs.LadderIn(agent.Cell) ?? climbs.LadderIn(agent.Cell + Int3.Down) ?? climbs.SteepStairsIn(agent.Cell)) != null
+        && Nav.IsStandable(World, agent.Cell, ignoreFill: true, mover: agent);
+
     /// <summary>The cell something ends up in that an agent lets go of where it is. Not under it if it hangs on a ladder, unless things fall by themselves.</summary>
     private Int3 LetGoAt(Agent agent) =>
         World.Climbs != null && _falling is not { Enabled: true } && Nav.IsPerch(World, agent.Cell) ? Nav.GroundUnder(World, agent.Cell) : agent.Cell;
 
-    /// <summary>Brings down whoever hung on something that is gone. False if a file was loaded meanwhile.</summary>
+    /// <summary>Brings down whoever hung on something that is gone or stood on it, also who is taken out: they lie at the bottom then. False if a file was loaded meanwhile.</summary>
     private bool LetGoOfClimbs()
     {
         var gone = _climbsGone.ToArray();
@@ -419,7 +541,7 @@ public sealed partial class Simulation
         int loads = World.LoadCount;
         foreach (var agent in _agents.ToArray())
         {
-            if (!agent.Present || agent.OffTheGround || Array.TrueForAll(gone, c => !Hung(agent.Cell, c) && !(agent.InClimb is { } climb && (Hung(climb.From, c) || Hung(climb.To, c))))) continue;
+            if (agent.Gone || agent.OffTheGround || _movers?.Riding(agent) != null || Array.TrueForAll(gone, c => !Hung(agent.Cell, c) && !(agent.InClimb is { } climb && (Hung(climb.From, c) || Hung(climb.To, c))))) continue;
             if (Nav.IsStandable(World, agent.Cell, ignoreFill: true, mover: agent))
             {
                 // Where it is it can be, but it may be on its way to where it no longer can.
@@ -428,7 +550,10 @@ public sealed partial class Simulation
             }
             Int3? below = null;
             for (var c = agent.Cell + Int3.Down; below == null && c.Y >= FallSim.KillY && !World.IsFullSolid(c); c += Int3.Down)
+            {
                 if (Nav.IsStandable(World, c, ignoreFill: true, mover: agent) && !Nav.IsPerch(World, c)) below = c;
+                else if (World.HasFloorIn(c)) break; // it would go no farther, but there is no room for it
+            }
             if ((below ?? Nav.SnapToStandable(World, agent.Cell, mover: agent)) is not { } ground) continue;
             Teleport(agent, ground);
             if (World.LoadCount != loads) return false;

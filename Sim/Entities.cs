@@ -535,6 +535,7 @@ public sealed partial class EntityStore : IWorldBlockers
             if (value.Kind == EntityValueKind.None) e.StateBag.Remove(key);
             else e.StateBag[key] = value;
             if (was != e.Blocking && InWorld(e) && e.Def.CanBlock) RaiseBlockingChanged(e);
+            if (was && !e.Blocking && e.Def.Carries) NoteOpened(e);
             _world.Tell(World.Event.State, e, key);
         }
         finally { _world.EndChange(); }
@@ -662,6 +663,7 @@ public sealed partial class EntityStore : IWorldBlockers
                 break;
         }
         if (e.Def.Climb != null && InWorld(e)) NoteClimb(e, false);
+        if (e.Def.Carries && e.Blocking) NoteOpened(e);
         if (InWorld(e) && e.Def.CanBlock)
         {
             touched = CellsOf(e);
@@ -895,6 +897,7 @@ public sealed partial class EntityStore : IWorldBlockers
         _byCell.Clear();
         _byFace.Clear();
         _climbs.Clear();
+        _climbLimits = null;
         _world.Climbs = null;
         _faceMaps.Clear();
         FaceMapsVersion++;

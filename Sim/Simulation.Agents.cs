@@ -174,7 +174,7 @@ public sealed partial class Simulation
         if (agent.Gone || !agent.TakenOut) return false;
         agent.TakenOut = false;
         if (cell is { } c) Place(agent, c);
-        else if (agent.X != agent.Cell.X + 0.5 || agent.Z != agent.Cell.Z + 0.5)
+        else if (agent.X != agent.Cell.X + 0.5 || agent.Z != agent.Cell.Z + 0.5 || HalfWayUp(agent))
         {
             // Taken out between two cells: it goes to the middle of its own first.
             agent.Walk(new List<Int3> { agent.Cell });
@@ -222,18 +222,20 @@ public sealed partial class Simulation
         if (!bulky && store.PlaceInCells(item, LetGoAt(agent), 0, quiet: true)) return;
 
         var cells = new List<Int3>();
-        var start = IsCrawling(agent) || Nav.IsStandable(World, agent.Cell, wadeBonus: agent.WadeBonus) ? agent.Cell : Nav.SnapToStandable(World, agent.Cell, wadeBonus: agent.WadeBonus); // (as for anybody: things need ground)
-        if (start is { } from)
-            foreach (var spot in Nav.NearbyStandable(World, from, 64, agent.WadeBonus))
+        var at = LetGoAt(agent);
+        var low = IsCrawling(agent) ? agent : null; // nobody else gets out of where it is
+        var start = low != null || Nav.IsStandable(World, at, wadeBonus: agent.WadeBonus) ? at : Nav.SnapToStandable(World, at, wadeBonus: agent.WadeBonus) ?? agent.Cell; // (as for anybody: things need ground)
+        foreach (var spot in Nav.NearbyStandable(World, start, 64, agent.WadeBonus, low))
+        {
+            if (at != agent.Cell && Nav.IsPerch(World, spot)) continue;
+            if (bulky)
             {
-                if (bulky)
-                {
-                    cells.Clear();
-                    EntityStore.Footprint(item.Def, spot, 0, cells);
-                    if (cells.Exists(BodyIn)) continue; // the rule for building something there
-                }
-                if (store.PlaceInCells(item, spot, 0, quiet: true)) return;
+                cells.Clear();
+                EntityStore.Footprint(item.Def, spot, 0, cells);
+                if (cells.Exists(BodyIn)) continue; // the rule for building something there
             }
+            if (store.PlaceInCells(item, spot, 0, quiet: true)) return;
+        }
         store.Unplace(item, quiet: true);
     }
 }

@@ -135,20 +135,20 @@ public sealed partial class HazardSim
     /// <summary>How strong something would be for a body standing in a cell, whatever anybody's limits are; 0 for blows, which do not last.</summary>
     public int StrengthAt(Int3 cell, HazardKind kind, ushort gas = MaterialTable.Air) => kind switch
     {
-        HazardKind.Fire => FlamesAt(cell, out _),
-        HazardKind.Heat => WholeC(TemperatureAt(cell, hottest: true, out _)),
-        HazardKind.Cold => WholeC(TemperatureAt(cell, hottest: false, out _)),
-        HazardKind.Gas => GasAt(cell, gas, breathed: false, out _),
+        HazardKind.Fire => FlamesAt(cell, cell + Int3.Up, out _),
+        HazardKind.Heat => WholeC(TemperatureAt(cell, cell + Int3.Up, hottest: true, out _)),
+        HazardKind.Cold => WholeC(TemperatureAt(cell, cell + Int3.Up, hottest: false, out _)),
+        HazardKind.Gas => GasAt(cell, cell + Int3.Up, gas, breathed: false, out _),
         _ => 0,
     };
 
     private static int WholeC(int units) => (int)Math.Floor(units / (double)World.TemperatureScale);
 
-    private int FlamesAt(Int3 feet, out Int3 source)
+    private int FlamesAt(Int3 feet, Int3 head, out Int3 source)
     {
         source = feet;
         var other = feet;
-        int low = At(feet, ref source), high = At(feet + Int3.Up, ref other);
+        int low = At(feet, ref source), high = At(head, ref other);
         if (high <= low) return low;
         source = other;
         return high;
@@ -162,18 +162,17 @@ public sealed partial class HazardSim
         }
     }
 
-    private int TemperatureAt(Int3 feet, bool hottest, out Int3 source)
+    private int TemperatureAt(Int3 feet, Int3 head, bool hottest, out Int3 source)
     {
-        var head = feet + Int3.Up;
         int low = _world.GetTemperatureUnits(feet), high = _world.GetTemperatureUnits(head);
         bool atHead = hottest ? high > low : high < low;
         source = atHead ? head : feet;
         return atHead ? high : low;
     }
 
-    private int GasAt(Int3 feet, ushort gas, bool breathed, out Int3 source)
+    private int GasAt(Int3 feet, Int3 head, ushort gas, bool breathed, out Int3 source)
     {
-        source = feet + Int3.Up;
+        source = head;
         int high = _world.GetGas(source, gas);
         if (breathed) return high;
         int low = _world.GetGas(feet, gas);
@@ -212,19 +211,20 @@ public sealed partial class HazardSim
     private void Measure(Agent agent, HazardLimits limits, ref List<Running>? list)
     {
         var cell = agent.Cell;
+        var head = _sim.HeadOf(agent);
         if (limits.Flames is { } flames && (_sim.Fire.BurningCount > 0 || _sim.GasFire.BurningCount > 0))
         {
-            int now = FlamesAt(cell, out var source);
+            int now = FlamesAt(cell, head, out var source);
             if (now >= Math.Max(flames, 1)) Reached(agent.Id, ref list, HazardKind.Fire, MaterialTable.Air, now, source);
         }
         if (limits.HotC is { } hot)
         {
-            int now = WholeC(TemperatureAt(cell, hottest: true, out var source));
+            int now = WholeC(TemperatureAt(cell, head, hottest: true, out var source));
             if (now >= hot) Reached(agent.Id, ref list, HazardKind.Heat, MaterialTable.Air, now, source);
         }
         if (limits.ColdC is { } cold)
         {
-            int now = WholeC(TemperatureAt(cell, hottest: false, out var source));
+            int now = WholeC(TemperatureAt(cell, head, hottest: false, out var source));
             if (now <= cold) Reached(agent.Id, ref list, HazardKind.Cold, MaterialTable.Air, now, source);
         }
         if (!_world.AnyGas) return;
@@ -232,7 +232,7 @@ public sealed partial class HazardSim
         {
             var limit = limits.Gases[i];
             if (!_world.Materials.TryId(limit.Gas, out ushort gas) || _world.Materials[gas].Kind != MaterialKind.Gas) continue;
-            int now = GasAt(cell, gas, limit.Breathed, out var source);
+            int now = GasAt(cell, head, gas, limit.Breathed, out var source);
             if (now >= Math.Max(limit.From, 1)) Reached(agent.Id, ref list, HazardKind.Gas, gas, now, source);
         }
     }
@@ -291,7 +291,7 @@ public sealed partial class HazardSim
         foreach (var agent in _sim.Agents)
         {
             if (!agent.Present || LimitsOf(agent)?.Blast is not { } least) continue;
-            int strength = Math.Max(structure.BlastAt(agent.Cell), structure.BlastAt(agent.Cell + Int3.Up));
+            int strength = Math.Max(structure.BlastAt(agent.Cell), structure.BlastAt(_sim.HeadOf(agent)));
             if (strength >= Math.Max(least, 1)) _due.Enqueue(new Due { Id = agent.Id, Kind = HazardKind.Blast, Phase = HazardPhase.Struck, Strength = strength, Source = centre });
         }
         if (!_world.EntityDefs.AnyFeelsBlast) return;
@@ -318,11 +318,11 @@ public sealed partial class HazardSim
     /// </summary>
     internal void CameDown(Int3 from, int size)
     {
-        int feet = int.MinValue;
+        int head = int.MinValue;
         foreach (var agent in _sim.Agents)
-            if (agent.InTheWay && agent.Cell.X == from.X && agent.Cell.Z == from.Z && agent.Cell.Y + 1 < from.Y) feet = Math.Max(feet, agent.Cell.Y);
-        if (feet == int.MinValue) return;
-        for (int y = from.Y; y > feet + 1; y--)
+            if (agent.InTheWay && agent.Cell.X == from.X && agent.Cell.Z == from.Z && _sim.HeadOf(agent).Y is var top && top < from.Y) head = Math.Max(head, top);
+        if (head == int.MinValue) return;
+        for (int y = from.Y; y > head; y--)
         {
             var below = new Int3(from.X, y - 1, from.Z);
             if (_world.HasFloorIn(new Int3(from.X, y, from.Z)) || _world.IsFullSolid(below)) return;
@@ -333,7 +333,7 @@ public sealed partial class HazardSim
         }
         foreach (var agent in _sim.Agents)
         {
-            if (!agent.InTheWay || agent.Cell != new Int3(from.X, feet, from.Z)) continue;
+            if (!agent.InTheWay || agent.Cell.X != from.X || agent.Cell.Z != from.Z || _sim.HeadOf(agent).Y != head) continue;
             if (LimitsOf(agent)?.Debris is not { } least || size < Math.Max(least, 1)) continue;
             if (Waiting(agent.Id) is { } before) before.Strength = (int)Math.Min((long)before.Strength + size, int.MaxValue);
             else _due.Enqueue(new Due { Id = agent.Id, Kind = HazardKind.Debris, Phase = HazardPhase.Struck, Strength = size, Source = from });

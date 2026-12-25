@@ -694,7 +694,7 @@ public sealed partial class NpcDirector
                     continue;
                 }
                 if (!Listens(brain, noise)) continue;
-                var ear = brain.Agent.Cell + Int3.Up;
+                var ear = Sim.HeadOf(brain.Agent);
                 double dx = ear.X - source.X, dy = ear.Y - source.Y, dz = ear.Z - source.Z;
                 double reach = noise.Loudness - brain.Senses.HearingThreshold;
                 if (reach <= 0 || dx * dx + dy * dy + dz * dz >= reach * reach) continue;
@@ -726,7 +726,7 @@ public sealed partial class NpcDirector
                     if (told && brain.Agent.Id == only![0]) Deliver(brain, noise, 0, told: true);
                     else
                     {
-                        var ear = brain.Agent.Cell + Int3.Up;
+                        var ear = Sim.HeadOf(brain.Agent);
                         double loud = _sound.At(Sim.World, source, noise.Loudness, ear, SoundSettings);
                         if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud, told: false);
                     }

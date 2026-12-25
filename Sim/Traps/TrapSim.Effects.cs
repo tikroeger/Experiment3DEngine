@@ -176,7 +176,7 @@ public sealed partial class TrapSim
             if (agent.InTheWay)
                 foreach (var box in effect.Cells)
                     if (box.Contains(agent.Cell)) at = agent.Cell;
-                    else if (box.Contains(agent.Cell + Int3.Up)) at ??= agent.Cell + Int3.Up;
+                    else if (_sim.HeadOf(agent) is var head && box.Contains(head)) at ??= head;
             if (at is not { } cell) struck?.Remove(agent.Id);
             else if (struck == null || struck.Add(agent.Id)) _sim.StruckBy(agent, effect.Amount, cell, null, null, trap);
         }
