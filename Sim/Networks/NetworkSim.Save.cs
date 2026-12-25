@@ -12,8 +12,8 @@ namespace Sim;
 //
 // 2. Definitions. Kinds, media and node definitions are stored by name, and the game's
 //    catalog is usually filled only after the world has been loaded. The checked state is
-//    therefore kept and put in place on the next Step, or by LoadPendingState once the game
-//    has registered its definitions. That stage never fails; it adapts, and books every unit
+//    therefore kept and put in place on the next Step, by the first question once the catalog has all it
+//    names, or by LoadPendingState once the game has registered its definitions. That stage never fails; it adapts, and books every unit
 //    that no longer fits as spilled:
 //      - segments of a kind the catalog does not know are dropped, whole networks at a time
 //        (SegmentsDroppedOnRead); what their pipes held is spilled,
@@ -78,6 +78,7 @@ public sealed partial class NetworkSim
     }
 
     private SavedState? _pending;
+    private readonly HashSet<int> _heated = new(); // while a save is put in place: nodes whose buffers have their heat from it
 
     /// <summary>
     /// Nodes left out when the last save was put in place because their definition was not in the catalog.
@@ -111,42 +112,47 @@ public sealed partial class NetworkSim
     /// Makes the network state part of every save of <paramref name="world"/> (block
     /// <see cref="StateKey"/>). On loading, the block is checked before the world is touched; a
     /// damaged one fails the load. A good one empties the networks at once and waits until the
-    /// next <see cref="Step"/> or <see cref="LoadPendingState"/>, so that the game can fill the
-    /// catalog first. <see cref="Simulation.Networks"/> calls this. If the world already holds a
+    /// next <see cref="Step"/> or <see cref="LoadPendingState"/>, or until somebody asks for something
+    /// once the catalog holds all it names, so that the game can fill the catalog first. <see cref="Simulation.Networks"/> calls this. If the world already holds a
     /// networks block that nothing has claimed and that block is damaged, this throws
     /// <see cref="InvalidDataException"/>.
     /// </summary>
     public void AttachTo(World world)
     {
+        CheckWaiting(world);
         world.Reloaded += () =>
         {
             _pending = null;
+            _pendingMore = null;
             Reset();
         };
         world.AttachState(StateKey, SaveVersion,
             w => WriteBody(w, _pending ?? Snapshot()), // a block not put in place yet is handed on as it is
             (r, version) =>
             {
-                var state = Parse(r, version);
+                var state = _fileState = Parse(r, version);
                 return () =>
                 {
                     Reset();
                     _pending = state;
                 };
             });
+        AttachMore(world);
     }
 
     /// <summary>
     /// Puts the block that came with a loaded world in place, if one is waiting. Call it once the
-    /// catalog holds the game's kinds and node definitions and the state is wanted before the
-    /// next step, e.g. to draw the pipes of a paused game. Never throws; see
+    /// catalog holds the game's kinds and node definitions and pipes are to be laid or changed before the
+    /// next step; questions do it by themselves. Never throws; see
     /// <see cref="SegmentsDroppedOnRead"/>, <see cref="NodesDroppedOnRead"/> and <see cref="LoadProblem"/>.
     /// </summary>
     public void LoadPendingState()
     {
         if (_pending is not { } state) return;
+        var more = _pendingMore;
         _pending = null;
-        Place(state);
+        _pendingMore = null;
+        Place(state, more);
     }
 
     /// <summary>
@@ -156,8 +162,10 @@ public sealed partial class NetworkSim
     /// </summary>
     public void Write(BinaryWriter w)
     {
-        w.Write(SaveVersion);
+        var more = _pending != null ? _pendingMore : SnapshotMore();
+        w.Write(more is { IsEmpty: false } ? StreamWithMore : SaveVersion);
         WriteBody(w, _pending ?? Snapshot());
+        if (more is { IsEmpty: false }) WriteMore(w, more);
     }
 
     /// <summary>
@@ -168,19 +176,40 @@ public sealed partial class NetworkSim
     public void Read(BinaryReader r)
     {
         int version = r.ReadInt32();
-        if (version is not (LegacyInnerVersion or SaveVersion))
+        if (version is not (LegacyInnerVersion or SaveVersion or StreamWithMore))
             throw new InvalidDataException($"Unsupported network save version {version}");
         SavedState state;
+        SavedMore? more = null;
         try
         {
             state = ParseBody(r, version);
+            if (version == StreamWithMore) CheckAgainst(state, more = ParseMore(r));
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
             throw new InvalidDataException("Network save is damaged", ex); // cut short, or text that is not text
         }
         _pending = null;
-        Place(state);
+        _pendingMore = null;
+        Place(state, more);
+    }
+
+    /// <summary>
+    /// Somebody asks: a block that waits is put in place first, so that the answer after a load is the one before it. Only if the catalog
+    /// has everything the block names, or a question asked too early would cost pipes and machines; until then the networks are empty.
+    /// </summary>
+    private void Settle()
+    {
+        if (_pending is { } state && _world is not { BeingLoaded: true } && Knows(state)) LoadPendingState();
+    }
+
+    private bool Knows(SavedState state)
+    {
+        foreach (var node in state.Nodes)
+            if (!Catalog.TryNode(node.Def, out _)) return false;
+        foreach (var seg in state.Segs)
+            if (seg.Present && !Catalog.TryKindId(state.Kinds[seg.Kind], out _)) return false;
+        return true;
     }
 
     // ---- stage 1: structure ----
@@ -479,11 +508,11 @@ public sealed partial class NetworkSim
     // ---- stage 2: definitions ----
 
     /// <summary>Replaces the state with a checked one, as far as the catalog knows what it names. Does not throw.</summary>
-    private void Place(SavedState s)
+    private void Place(SavedState s, SavedMore? more)
     {
         try
         {
-            Resolve(s);
+            Resolve(s, more);
         }
         catch (Exception ex)
         {
@@ -494,9 +523,10 @@ public sealed partial class NetworkSim
         }
     }
 
-    private void Resolve(SavedState s)
+    private void Resolve(SavedState s, SavedMore? more)
     {
         Reset();
+        if (more != null) (_fired, _brought, _worked, _room, _vented) = (more.Fired, more.Brought, more.Worked, more.Room, more.Vented);
         Tick = s.Tick;
         _nextNodeId = s.NextNodeId;
         foreach (var t in s.Totals)
@@ -517,14 +547,20 @@ public sealed partial class NetworkSim
         for (int n = 0; n < s.Nets.Length; n++)
         {
             Net? net = null;
-            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0) net = new Net { Id = n, Kind = (ushort)kindMap[netKind[n]], Content = s.Nets[n] };
+            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0)
+            {
+                ushort kind = (ushort)kindMap[netKind[n]];
+                net = new Net { Id = n, Kind = kind, Fluid = Catalog.SubstanceOf(kind), Spins = Catalog.Kinds[kind].RatedSpeed > 0 };
+                ResolveContent(net, s.Nets[n], more);
+            }
             else if (s.Nets[n] >= 0)
             {
                 // A kind the catalog no longer has: the network goes, and what was in it is spilled
                 // (where the save says what it carried; the first layout did not).
                 dropped.Add(n);
                 string medium = s.KindMedia[netKind[n]];
-                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n]);
+                if (medium.Length > 0) Spill(TotalsFor(Catalog.MediumId(medium)), s.Nets[n] / Math.Max((byte)1, more?.Of(n).Mass ?? 1));
+                _vented += more?.Of(n).Heat ?? 0;
             }
             _nets.Add(net);
             if (net != null) _netCount++;
@@ -570,7 +606,7 @@ public sealed partial class NetworkSim
 
         foreach (var net in _nets)
         {
-            if (net == null) continue;
+            if (net == null || net.Fluid != null || net.Spins) continue; // (these hold more under pressure, or turn faster)
             // The kind may hold less per cell than when this was saved.
             long content = Math.Min(net.Content, Volume(net));
             if (content < net.Content) Spill(TotalsFor(Catalog.MediumOfKind(net.Kind)), net.Content - content);
@@ -591,6 +627,7 @@ public sealed partial class NetworkSim
                     TotalCycles = saved.TotalCycles,
                     Heating = saved.Heating,
                     HeatCell = saved.HeatCell,
+                    Owner = this,
                 };
                 _nodes.Add(node);
             }
@@ -612,6 +649,14 @@ public sealed partial class NetworkSim
                 if (level > 0) Spill(TotalsFor(Catalog.MediumId(medium)), level);
             }
         }
+        if (more != null) ResolveMore(more);
+        foreach (var net in _converted) Convert(net);
+        _converted.Clear();
+        // Buffers without a word about their heat are from before their medium had a substance.
+        foreach (var node in _nodes)
+            if (node.Heats != null && !_heated.Contains(node.Id))
+                for (int p = 0; p < node.Levels.Length; p++) BringIn(node, p, node.Levels[p], node.Cell);
+        _heated.Clear();
         Touch();
     }
 
@@ -619,6 +664,7 @@ public sealed partial class NetworkSim
     private void Reset()
     {
         foreach (var node in _nodes) StopHeating(node);
+        ResetMore();
         Tick = 0;
         _segs.Clear();
         _freeSegs.Clear();

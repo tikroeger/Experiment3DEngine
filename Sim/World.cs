@@ -230,16 +230,33 @@ public sealed partial class World
     {
         if (!_chunks.TryGetValue(cc, out var c))
         {
-            c = new Chunk();
+            c = new Chunk { Place = cc };
             _chunks[cc] = c;
+            if (_chunks.TryGetValue(new Int3(cc.X - 1, cc.Y, cc.Z), out var n)) (c.West, n.East) = (n, c);
+            if (_chunks.TryGetValue(new Int3(cc.X + 1, cc.Y, cc.Z), out n)) (c.East, n.West) = (n, c);
+            if (_chunks.TryGetValue(new Int3(cc.X, cc.Y - 1, cc.Z), out n)) (c.Below, n.Above) = (n, c);
+            if (_chunks.TryGetValue(new Int3(cc.X, cc.Y + 1, cc.Z), out n)) (c.Above, n.Below) = (n, c);
+            if (_chunks.TryGetValue(new Int3(cc.X, cc.Y, cc.Z - 1), out n)) (c.North, n.South) = (n, c);
+            if (_chunks.TryGetValue(new Int3(cc.X, cc.Y, cc.Z + 1), out n)) (c.South, n.North) = (n, c);
         }
         return c;
     }
 
+    /// <summary>How many <see cref="ActiveFront"/>s this world has had: the number of the next.</summary>
+    internal int FrontCount;
+
+    /// <summary>The chunk at a chunk coordinate, or null.</summary>
+    internal Chunk? ChunkAt(Int3 cc) => _chunks.TryGetValue(cc, out var c) ? c : null;
+
     /// <summary>Removes all chunks; the removed chunks are reported dirty so views can drop them.</summary>
     internal void Clear()
     {
-        foreach (var key in _chunks.Keys) AddDirty(key, DirtyKind.All);
+        foreach (var (key, chunk) in _chunks)
+        {
+            AddDirty(key, DirtyKind.All);
+            // Whoever still holds one of them, such as a view that has not looked since, shall not hold them all.
+            chunk.West = chunk.East = chunk.Below = chunk.Above = chunk.North = chunk.South = null;
+        }
         _chunks.Clear();
         _thermalChunks = 0;
         _gasLayers = 0;

@@ -295,6 +295,33 @@ public class LeapTests
         Assert.True(told > 0);
     }
 
+    /// <summary>Somebody stands before the gap, held up by a friend on the far side or with the order just given, and the far side becomes a place they never go.</summary>
+    [Theory]
+    [InlineData(false, true), InlineData(false, false), InlineData(true, false)]
+    public void TheyDoNotLeapIntoWhatHasBecomeForbiddenMeanwhile(bool turns, bool friend)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        a.MaxActionPoints = 30;
+        bool burns = false;
+        sim.WayCost = (_, c) => burns && c.X is 7 or 8 ? float.PositiveInfinity : 0;
+        Assert.True(sim.OrderMove(a, new(5, 6, 3)));
+        Run(sim, 200);
+        if (turns) sim.EnterTurnMode();
+        if (friend) sim.Spawn("b", new(7, 6, 3));
+        int before = a.ActionPoints;
+        Assert.True(sim.OrderMove(a, new(10, 6, 3)));
+        if (friend) Run(sim, 5);
+        Assert.Equal(friend, a.Waiting);
+        burns = true;
+        for (int i = 0; i < 300; i++)
+        {
+            sim.Step();
+            Assert.Null(a.InLeap);
+        }
+        Assert.Equal((new Int3(5, 6, 3), before, false), (a.Cell, a.ActionPoints, a.Moving));
+    }
+
     [Theory]
     [InlineData("wall"), InlineData("floor"), InlineData("ability")]
     public void ALeapThatNeverBeginsCostsNoPoints(string what)

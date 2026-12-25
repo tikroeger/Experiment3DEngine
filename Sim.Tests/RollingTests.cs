@@ -306,6 +306,9 @@ public class RollingTests
         Assert.DoesNotContain(sim.World.CollectState(), b => b.Key == RollSim.StateKey);
         Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 50; i++) sim.Rolling.Step(new StepInfo(1, 1, false)); }));
         Assert.Equal(new Int3(5, 1, 5), boulder.Cell);
+        // Nor does it cost anything that far from it one cell after the other changes, as when snow falls or water flows.
+        sim.World.SetFill(new(1, 1, 1), sim.World.Materials.Id("snow"), 1);
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 100; i++) sim.World.SetFill(new(1, 1, 1), sim.World.Materials.Id("snow"), (byte)(1 + i % 2)); }));
     }
 }
 

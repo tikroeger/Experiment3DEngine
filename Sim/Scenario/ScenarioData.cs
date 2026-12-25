@@ -213,7 +213,13 @@ internal sealed class ScenarioReader(Scenario s)
             var triggers = new List<Trigger>();
             foreach (var (e, where) in Items(root, "triggers")) if (ReadTrigger(e, where) is { } tr) triggers.Add(tr);
             var traps = new List<TrapDef>();
-            foreach (var (e, where) in Items(root, "traps")) if (ScenarioTraps.Read(e, where, s.Sim.World, Err) is { } trap) traps.Add(trap);
+            foreach (var (e, where) in Items(root, "traps"))
+            {
+                if (ScenarioTraps.Read(e, where, s.Sim.World, Err) is not { } trap) continue;
+                // (One that is there already stays as it is, see Scenario.PutOwnTraps.)
+                if (s.Sim.TrapNamed(trap.Name) == null && TrapText.Clash(trap, traps.Concat(s.Sim.TrapsIfAny?.All.Select(t => t.Def) ?? [])) is { } clash) Err(where, clash);
+                traps.Add(trap);
+            }
             bool? autoResolve = Bool(root, "autoResolve", "the description");
 
             if (_errors.Count > 0) throw new ScenarioDataException(_errors);

@@ -113,15 +113,17 @@ public sealed partial class RollSim
     private readonly Simulation _sim;
     private readonly World _world;
     private readonly SortedDictionary<int, Roll> _rolls = new();
-    /// <summary>All placed things that could roll, moving or not: not saved, but found again.</summary>
-    private readonly SortedDictionary<int, Entity> _known = new();
+    /// <summary>All placed things that could roll, moving or not: not saved, but found again. In no order, so only to look things up or to fill <see cref="_look"/>; gone through for every cell that changes.</summary>
+    private readonly Dictionary<int, Entity> _known = new();
     private bool _knownStale = true;
     /// <summary>Those near which something has changed: looked at in the next step.</summary>
     private readonly SortedSet<int> _look = new();
     private readonly List<int> _ids = new();
     private readonly Queue<Due> _due = new();
     private int _batch;
-    private bool _telling, _own;
+    private bool _telling;
+    /// <summary>The one that is just being moved by this system: what it does to its own cells is no news to itself. (To those beside it and on top of it, it is.)</summary>
+    private Entity? _own;
     /// <summary>Made for a world that had such things already: whether they lie well is looked at once. (Not saved: those of a file do.)</summary>
     private bool _lookAtAll;
 
@@ -134,7 +136,7 @@ public sealed partial class RollSim
         _world.Entities.BlockingChangedNow += Changed;
         _world.Entities.Now += (what, e, _) =>
         {
-            if (e.Def.Rolls == null || _own || _world.BeingLoaded) return;
+            if (e.Def.Rolls == null || e == _own || _world.BeingLoaded) return;
             if (what == World.Event.State) { if (e.Placement == EntityPlacement.Cells) _look.Add(e.Id); }
             else Placed(e);
         };
@@ -194,6 +196,7 @@ public sealed partial class RollSim
         if (thing.Def.Rolls == null || !Rollable(thing)) return false;
         thing.Set(HeldKey, false);
         if (direction is { } way) return Push(thing, way, speed, by, cause);
+        if (Moving.ContainsKey(thing.Id)) return true; // it is on its way already, by whom and why is known
         _releasedBy[thing.Id] = (by?.Id ?? -1, cause);
         _look.Add(thing.Id);
         return true;
@@ -272,15 +275,16 @@ public sealed partial class RollSim
 
     private void Changed(Int3 c)
     {
-        if (_own || _world.BeingLoaded || Known.Count == 0) return;
+        if (_world.BeingLoaded || Known.Count == 0) return;
         foreach (var (id, e) in _known)
         {
+            if (e == _own) continue;
             var (at, size) = (e.Cell, e.Size);
             if (c.X >= at.X - 1 && c.X <= at.X + size.X && c.Z >= at.Z - 1 && c.Z <= at.Z + size.Z && c.Y >= at.Y - 1 && c.Y <= at.Y + size.Y) _look.Add(id);
         }
     }
 
-    private SortedDictionary<int, Entity> Known
+    private Dictionary<int, Entity> Known
     {
         get
         {
@@ -310,6 +314,7 @@ public sealed partial class RollSim
 
     internal void Step(StepInfo info)
     {
+        int loads = _world.LoadCount;
         if (_lookAtAll)
         {
             _lookAtAll = false;
@@ -331,6 +336,7 @@ public sealed partial class RollSim
             }
             finally { _world.EndChange(); }
         }
+        if (_world.LoadCount != loads) return; // a handler has loaded a file: what that has to tell comes in its own next step
         Tell();
     }
 

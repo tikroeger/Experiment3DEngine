@@ -111,6 +111,7 @@ public sealed partial class World
 
     /// <summary>Is a block for this key waiting for an owner: loaded, or being loaded, with nobody attached to take it?</summary>
     internal bool HasUnclaimedState(string key) => _unclaimedState.ContainsKey(key);
+    internal (int Version, byte[] Bytes)? UnclaimedState(string key) => _unclaimedState.TryGetValue(key, out var block) ? block : null;
 
     internal List<(string Key, int Version, byte[] Bytes)> CollectState()
     {
@@ -160,6 +161,7 @@ public sealed partial class World
     internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
         LoadCount++;
+        NoteGroundChange();
         DropHeld(); // it is about cells that are gone
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
@@ -318,6 +320,7 @@ public sealed partial class World
     /// </summary>
     internal bool Tell(Event what, Int3 p)
     {
+        if (what is Event.Changed or Event.Blocking) GroundChanges++;
         (what switch
         {
             Event.Changed => ChangedNow,

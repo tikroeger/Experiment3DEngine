@@ -475,10 +475,10 @@ public class WholeEntityChangeTests
             for (int z = 0; z < side; z++) net.AddSegment(new(x, 5, z), pipe, NetworkSides.None);
         var told = new HashSet<Int3>();
         net.SegmentDestroyed += s => Assert.True(told.Add(s.Cell));
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var clock = WorkTime.StartNew();
         w.SetSolidBox(new(0, 5, 0), new(side - 1, 5, side - 1), w.Materials.Id("stone"));
         Assert.Equal(side * side, told.Count);
         Assert.Equal(0, net.SegmentCount);
-        Assert.True(clock.ElapsedMilliseconds < 2500, $"took {clock.ElapsedMilliseconds} ms"); // about 50; 6,400 if every cell looks at every pipe
+        Assert.True(clock.Milliseconds < 2500, $"took {clock.Milliseconds} ms"); // about 50; 6,400 if every cell looks at every pipe
     }
 }

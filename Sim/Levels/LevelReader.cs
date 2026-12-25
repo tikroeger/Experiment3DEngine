@@ -1019,6 +1019,7 @@ public static class LevelReader
             catch (TrapTextException e) { throw Error(LineNo, e.Column, e.Message); }
             try { def = TrapText.Finish(def with { Do = doing.ToArray(), Back = back.ToArray() }, col); }
             catch (TrapTextException e) { throw Error(first, e.Column, e.Message); }
+            if (TrapText.Clash(def, level.Traps) is { } clash) throw Error(first, col, clash);
             level.Add(def);
             body.Traps[def.Name] = (first, col);
 
