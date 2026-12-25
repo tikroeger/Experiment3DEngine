@@ -36,8 +36,8 @@ public sealed partial class MoverSim
         catch (Exception e) { World.Note(e, ref errors); } // the game's function for what people weigh: it stands
         if (way == 0 || top <= 0)
         {
-            StandStill(a, h);
-            if (b != null) StandStill(b, h);
+            StandStill(a, h, way);
+            if (b != null) StandStill(b, h, -way);
             return;
         }
         Turn(a, way);
@@ -119,11 +119,43 @@ public sealed partial class MoverSim
     }
 
     /// <summary>It is not to move. If it is exactly at a stop, it is there: people can get off.</summary>
-    private void StandStill(Mover m, Hoist h)
+    /// <param name="way">Where it would go, up (1) or down (-1), if there were the power for it; 0 if it wants nowhere.</param>
+    private void StandStill(Mover m, Hoist h, int way)
     {
         m.Velocity = 0;
         if (!m.InGrid && m.Offset == 0 && m.Points[m.At].IsStop && (h.Braked || h.Loose)) Dock(m); // (one that was stopped stays as it is: see Stop)
-        else LookPast(m); // it wants nowhere, so nothing is in its way
+        // Power that comes and goes makes nothing new of what is in its way. If it wants nowhere, nothing is.
+        else if (way == 0 || way * Hoist.UpIn(m) != m.Heading || !StillInTheWay(m)) LookPast(m);
+    }
+
+    /// <summary>Is what held it up still there? Only looks: nothing is pushed or shoved aside.</summary>
+    private bool StillInTheWay(Mover m)
+    {
+        if (m.BlockedBy is not { } block) return false;
+        var (o, d) = (m.BaseCell, m.Direction);
+        _front.Clear();
+        _frontList.Clear();
+        _sliding.Clear();
+        if ((Structure(m, o, d) ?? Riders(m, o, d)) is { } hit) return Same(hit, block);
+        if (!m.InGrid)
+            foreach (var c in m.Body.Cells)
+                if (m.SolidAt.ContainsKey(c.Offset)) Ahead(o + c.Offset);
+        var store = World.Entities;
+        switch (block.Kind)
+        {
+            case MoverObstacle.Solid: // put into the body itself; see StillClear
+                return m.BuiltInto.Contains(block.Cell) && World.GetSolid(block.Cell) != MaterialTable.Air;
+            case MoverObstacle.Agent:
+                if (_sim.MoverAgent(block.AgentId) is not { InTheWay: true } a) return false;
+                var body = BodyOf(a);
+                return body.Meets(_front, Int3.Zero) || body.CutBy(_sliding) != null;
+            case MoverObstacle.Entity:
+                return store.Get(block.EntityId) is { } e && (store.At(block.Cell).Contains(e) || store.CellsOf(e).Exists(_front.Contains));
+            case MoverObstacle.Fill:
+                return World.GetFill(block.Cell).Amt > 0;
+            default:
+                return false;
+        }
     }
 
     private static void LookPast(Mover m) => (m.BlockedBy, m.CrushWait) = (null, 0);
