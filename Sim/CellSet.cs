@@ -135,9 +135,15 @@ internal sealed class CellSet
     {
         var keys = new long[Count];
         int n = 0;
+        bool sorted = true;
         foreach (var run in InOrder())
             for (uint cells = run.Cells; cells != 0; cells &= cells - 1)
-                keys[n++] = CellKey.Pack(World.CellAt(run.Place, (run.Row << Chunk.Bits) + BitOperations.TrailingZeroCount(cells)));
+            {
+                keys[n] = CellKey.Pack(World.CellAt(run.Place, (run.Row << Chunk.Bits) + BitOperations.TrailingZeroCount(cells)));
+                sorted &= n == 0 || keys[n - 1] <= keys[n];
+                n++;
+            }
+        if (!sorted) Array.Sort(keys); // 2^20 cells from the middle a key is full, and the cells come in another order than their keys
         return keys;
     }
 
