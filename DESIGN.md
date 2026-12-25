@@ -495,6 +495,7 @@ Opera/        rules of a haunted opera house, the third game: the forecast of wh
 Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
+              (what drawing costs: `godot-mono --path Game cutbench.tscn -- --height=64 [--free]`, a full level with a moving cut)
 Game/         Godot project: presentation. start.tscn lists all games (the main scene), snow.tscn is game B, sandbox.tscn the foundation sandbox, heist.tscn the heist, tomb.tscn the tomb, opera.tscn the opera
 DESIGN.md     this document
 ```

@@ -89,7 +89,7 @@ public sealed partial class SteamGame
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
-                if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2);
+                if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, _workers.Count > 1 && fire.Entity!.Cell.Y < Platform ? YardCrew : 0);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
                 if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, _workers.Count > 1 ? YardCrew : 0);

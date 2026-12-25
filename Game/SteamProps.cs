@@ -46,6 +46,7 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        Machine("steam_trap", SteamTrap);
         // The boilers and engines of later years.
         Machine("cornish_boiler", () => Turned(MillBoiler(1, plant: true)));
         Machine("lancashire_boiler", () => Turned(MillBoiler(2, plant: true)));
