@@ -355,7 +355,8 @@ public static partial class SteamProps
 
     private static void Swing(Node3D governor, SteamSigns signs)
     {
-        float lean = Mathf.DegToRad(Mathf.Lerp(16, 74, Mathf.Clamp(signs.Speed, 0, 1)));
+        // Half way out at the proper speed, and from there on quickly up: that is what one is to read from afar.
+        float speed = Mathf.Clamp(signs.Speed, 0, 1), lean = Mathf.DegToRad(speed < 0.75f ? Mathf.Lerp(14, 40, speed / 0.75f) : Mathf.Lerp(40, 82, (speed - 0.75f) / 0.25f));
         governor.Rotation = new(0, signs.Turn * 2.0f, 0);
         // The links are as long as the piece of the arm above them, so the sleeve hangs twice as low as where they meet.
         float sleeve = 0.86f - 2 * 0.30f * Mathf.Cos(lean);
