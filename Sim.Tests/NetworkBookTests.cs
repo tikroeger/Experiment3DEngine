@@ -269,4 +269,47 @@ public class NetworkBookTests(ITestOutputHelper output)
         using (var gz = new GZipStream(file, CompressionLevel.Fastest, leaveOpen: true)) gz.Write(raw);
         return file.ToArray();
     }
+
+    /// <summary>The boiler goes up in the very step in which the meters of the customers on it are read.</summary>
+    [Fact]
+    public void ACustomerOnABoilerThatBurstsIsNotChargedAndEverythingGoesOn()
+    {
+        var site = PlantSite.Finished();
+        var net = site.Sim.Networks;
+        net.KeepsBooks = true;
+        var load = NetworkNodeDef.Load("copper", PlantKit.Steam, 20);
+        var meters = new List<NetworkMeter>();
+        foreach (var cell in new Int3[] { new(10, 2, 18), new(11, 2, 18), new(10, 2, 19), new(11, 2, 19) })
+        {
+            var node = net.AddNode(load, cell);
+            node.Throttle = 1;
+            meters.Add(net.Meter(node));
+        }
+        site.Run(5);
+        foreach (var node in net.Nodes.ToArray())
+            if (node.Def.Name.StartsWith("safety")) net.RemoveNode(node);
+        site.Sim.Machines.Of(site.Named("main"))!.Node!.Opening = 0;
+        foreach (var control in net.Controls.ToArray())
+            if (control.Node.Name == "fire") { control.Enabled = false; control.Node.Opening = 1000; }
+        bool burst = false;
+        net.Alarm += a => burst |= a.What == NetworkAlarmKind.Burst;
+        for (int i = 0; i < 200 && !burst; i++) site.Run(1);
+        Assert.True(burst);
+        site.Run(1);
+        long delivered = meters.Sum(m => m.Delivered);
+        using var file = new MemoryStream();
+        site.Save(file);
+        file.Position = 0;
+        var again = PlantSite.Load(file);
+        again.Sim.Networks.Catalog.AddNode(load);
+        site.Run(5);
+        again.Run(5);
+        Assert.Contains(meters, m => m.Gets == 0);
+        Assert.Equal(meters.Sum(m => m.Delivered), again.Sim.Networks.Meters.Sum(m => m.Delivered));
+        using MemoryStream a1 = new(), b1 = new();
+        site.Save(a1);
+        again.Save(b1);
+        Assert.Equal(a1.ToArray(), b1.ToArray());
+        output.WriteLine($"{delivered} until it burst, {meters.Sum(m => m.Delivered)} later");
+    }
 }
