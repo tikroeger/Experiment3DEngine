@@ -159,7 +159,7 @@ public sealed class RoomSim
             TakeNames(r, r.Variants.GetValueOrDefault(state.Current), owed);
             state.Away.Remove(variant, out var kept);
             state.Current = variant;
-            var level = Stamp(World, r, r.Variants[variant]);
+            var level = Stamp(World, r, r.Variants[variant], cells: kept?.Size != r.Box.Size);
             if (kept == null) SpawnAll(level, new());
             else PutBack(World, r, kept, id => World.Entities.Get(id), near: true);
             _sim.NoteRoom(room, variant); // before anybody is told: whoever saves then has it in the file
@@ -256,13 +256,16 @@ public sealed class RoomSim
         for (int x = r.Box.Min.X - Margin; x <= r.Box.Max.X + Margin; x++)
         {
             var c = new Int3(x, y, z);
+            // What is not at the rim of the box is not looked at: other cells come there at once.
+            if (x > r.Box.Min.X && x < r.Box.Max.X && y > r.Box.Min.Y && y < r.Box.Max.Y && z > r.Box.Min.Z && z < r.Box.Max.Z) { x = r.Box.Max.X - 1; continue; }
             Put(trial, c, new Piece(CellKind.At(World, c), World.GetFace(c, Axis.X), World.GetFace(c, Axis.Z)), walls: true);
         }
         foreach (var e in beside)
             if (e.Placement == EntityPlacement.Face) trial.Entities.PlaceOnFace(Double(trial, e), e.Cell, e.Axis, e.Side);
             else trial.Entities.PlaceInCells(Double(trial, e), e.Cell, e.Rotation);
-        var level = Stamp(trial, r, prefab);
-        if (_states.TryGetValue(room, out var state) && state.Away.TryGetValue(variant, out var kept))
+        var kept = _states.GetValueOrDefault(room)?.Away.GetValueOrDefault(variant);
+        var level = Stamp(trial, r, prefab, cells: kept?.Size != r.Box.Size);
+        if (kept != null)
             PutBack(trial, r, kept, id => World.Entities.Get(id) is { } e ? Double(trial, e) : null, near: false);
         else
         {
@@ -316,11 +319,11 @@ public sealed class RoomSim
 
     // ---- doing it ----
 
-    /// <summary>Stamps a prefab over the box and returns the level it was stamped into, which then lists its objects where they belong.</summary>
-    private static Level Stamp(World world, Room r, Level prefab)
+    /// <summary>Stamps a prefab over the box and returns the level it was stamped into, which then lists its objects where they belong; without the cells if they are put back as they were left.</summary>
+    private static Level Stamp(World world, Room r, Level prefab, bool cells = true)
     {
         var level = new Level(world, r.Box);
-        level.Stamp(prefab, r.Box.Min, r.Transform, StampMode.Replace, r.Name);
+        level.Stamp(prefab, r.Box.Min, r.Transform, StampMode.Replace, r.Name, cells);
         return level;
     }
 
