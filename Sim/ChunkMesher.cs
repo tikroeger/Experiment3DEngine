@@ -267,6 +267,8 @@ public static class ChunkMesher
             }
             if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
             if (!slab && !open) return;
+            // A floor lying on the block has its top in the same plane.
+            if (!slab && Visible(above) && world.GetFace(above, Axis.Y) != MaterialTable.Air) return;
 
             float x0 = p.X + (nx ? Bevel : 0f), x1 = p.X + 1 - (px ? Bevel : 0f);
             float z0 = p.Z + (nz ? Bevel : 0f), z1 = p.Z + 1 - (pz ? Bevel : 0f);
@@ -529,6 +531,7 @@ public static class ChunkMesher
         {
             float y0 = p.Y - FloorThickness, y1 = p.Y;
             BoxFace(PosY, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R, mat.G, mat.B);
+            if (Occludes(p + Int3.Down)) return; // on a block: its sides are where those of the block are
             foreach (int f in SideFaces)
             {
                 bool continues = world.GetFace(p + Dirs[f], Axis.Y) != MaterialTable.Air;

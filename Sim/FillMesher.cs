@@ -41,6 +41,11 @@ internal sealed class FillMesher
     public const int GapReach = 4;
     /// <summary>How far the surface hangs down along the border of its chunk, if asked for.</summary>
     private const float SkirtDepth = 0.25f;
+    /// <summary>
+    /// Under a floor, a slab or a block the surface stays this far below the top of its cell: in the middle of the thickness of
+    /// a floor, which is where the plane of its top and the surface of a full cell would fight over every pixel.
+    /// </summary>
+    public const float LidGap = ChunkMesher.FloorThickness / 2;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
@@ -256,6 +261,7 @@ internal sealed class FillMesher
         _net[5] = Middle(p.X, p.Z, 1, 0);
         var (banksX, banksZ) = Banks(p.X, p.Z);
         float squeeze = Squeeze(p.X, p.Z);
+        FindLimits(p);
         // Between banks the edge of the grains is pulled far down, but no farther than needed to stay under the water.
         // Cells that share a side have to agree on that.
         bool limited = own.Afloat && Math.Max(squeeze, Math.Max(Math.Max(Squeeze(p.X - 1, p.Z), Squeeze(p.X + 1, p.Z)), Math.Max(Squeeze(p.X, p.Z - 1), Squeeze(p.X, p.Z + 1)))) > 0f;
@@ -298,6 +304,13 @@ internal sealed class FillMesher
             Evaluate(u, v, out var at, out float nx, out float ny, out float nz);
             // The corners themselves are never pulled.
             if (limited && (i is not (0 or Steps) || j is not (0 or Steps))) at.Y = Math.Max(at.Y, i == 0 ? left : i == Steps ? right : j == 0 ? back : j == Steps ? front : lowest);
+            if (_covered)
+            {
+                float limit = LimitAt(i, j);
+                // An edge tapering out stays below the liquid it lies on, here as elsewhere.
+                if (apron && i is not (0 or Steps) && j is not (0 or Steps)) limit -= Sink;
+                at.Y = Math.Min(at.Y, limit);
+            }
             var c = SurfaceColour(mixed ? TintAt(u, v) : tint, liquid, at.Depth, at.Cavity, ny);
             _gridY[i + j * n] = at.Y;
             _grid[i + j * n] = Vertex(at.X, at.Y, at.Z, nx, ny, nz, c);
@@ -308,7 +321,16 @@ internal sealed class FillMesher
         {
             int a = i + j * n, b = a + n, c = b + 1, d = a + 1;
             // Split each quad along the flatter diagonal.
-            if (MathF.Abs(_gridY[a] - _gridY[c]) <= MathF.Abs(_gridY[b] - _gridY[d]))
+            bool rising = MathF.Abs(_gridY[a] - _gridY[c]) <= MathF.Abs(_gridY[b] - _gridY[d]);
+            // But where two edges in the plane of a floor meet, not so that a triangle lies between them in that plane.
+            if ((i is 0 or Steps - 1) && (j is 0 or Steps - 1))
+            {
+                bool outward = i == j;
+                int corner = outward ? (i == 0 ? a : c) : i == 0 ? b : d;
+                float one = _gridY[outward ? b : a], two = _gridY[outward ? d : c];
+                if ((apron || _covered || _gridY[corner] < own.Base + 1e-3f) && MathF.Abs(one - _gridY[corner]) < 1e-3f && MathF.Abs(two - _gridY[corner]) < 1e-3f) rising = outward;
+            }
+            if (rising)
             {
                 Face(a, b, c);
                 Face(a, c, d);
@@ -403,6 +425,11 @@ internal sealed class FillMesher
             float wa = s * s, wm = 2 * s * t, wb = t * t;
             float x = wa * a.X + wm * m.X + wb * b.X, z = wa * a.Z + wm * m.Z + wb * b.Z;
             float top = wa * a.Y + wm * m.Y + wb * b.Y;
+            if (_covered)
+                top = Math.Min(top, (dx, dz) switch
+                {
+                    (1, 0) => LimitAt(Steps, Steps - i), (-1, 0) => LimitAt(0, i), (0, 1) => LimitAt(i, Steps), _ => LimitAt(Steps - i, 0),
+                });
             float low = other.Valid && !openSlice ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
             // Not where the layer has thinned out to nothing: there the ground itself is in view.
             float ground = leftBase + (rightBase - leftBase) * t;
@@ -438,6 +465,53 @@ internal sealed class FillMesher
             previous = v;
         }
         return true;
+    }
+
+    // ---- under floors ----
+
+    /// <summary>Is there a floor, a slab or a block right above the cell being drawn?</summary>
+    private bool _covered;
+    /// <summary>Which of the cells around it, itself in the middle, show a surface that nothing covers. Edges shared with those stay where they are.</summary>
+    private readonly bool[] _open = new bool[9];
+
+    /// <summary>Is a floor, a slab or a block drawn right above this cell?</summary>
+    private bool IsCovered(Int3 p)
+    {
+        var above = p + Int3.Up;
+        return ChunkAt(above, out int i) is { } c && (c.FaceY[i] != MaterialTable.Air || c.Solid[i] != MaterialTable.Air) && !cut.IsHidden(above);
+    }
+
+    private void FindLimits(Int3 p)
+    {
+        _covered = IsCovered(p);
+        if (!_covered) return;
+        for (int k = 0; k < 9; k++)
+        {
+            var q = new Int3(p.X + k % 3 - 1, p.Y, p.Z + k / 3 - 1);
+            _open[k] = FillOf(q) > 0 && !cut.IsHidden(q) && !IsCovered(q) && !ContinuesInto(q + Int3.Up);
+        }
+    }
+
+    /// <summary>
+    /// How high a grid point of a covered cell may lie: inside the floor above it, and where the surface goes on in a cell without
+    /// one, up to the plane between the cells, so that the two still meet. All cells that share a point agree on that.
+    /// </summary>
+    private float LimitAt(int i, int j)
+    {
+        int x = i == 0 ? 0 : i == Steps ? 2 : 1, z = j == 0 ? 0 : j == Steps ? 2 : 1;
+        bool open = _open[x + z * 3] || _open[1 + z * 3] || _open[x + 3];
+        return _y + 1 - (open ? 0f : LidGap);
+    }
+
+    /// <summary>Would a rounded corner lie in the plane of a floor or slab, because it moves from the open under that?</summary>
+    private bool MovesUnderLid(int x, int z, float dx, float dz, Span<Node> nodes)
+    {
+        bool high = false;
+        foreach (ref var node in nodes) high |= node.Y > _y + 1 - LidGap;
+        if (!high) return false;
+        for (int q = 0; q < 4; q++)
+            if (dx * (2 * Around[q].X + 1) >= 0f && dz * (2 * Around[q].Z + 1) >= 0f && IsCovered(new Int3(x + Around[q].X, _y, z + Around[q].Z))) return true;
+        return false;
     }
 
     /// <summary>The material tapering out onto an empty cell: that of the thickest layer beside it.</summary>
@@ -731,6 +805,8 @@ internal sealed class FillMesher
                     lower = Math.Max(lower, (nodes[q].Y - Math.Max(nodes[k].Y, c[q].Height)) * w[q * 4 + k]);
             nodes[q].Y -= lower;
         }
+        if ((ox != 0f || oz != 0f) && MovesUnderLid(x, z, ox, oz, nodes))
+            foreach (ref var node in nodes) (node.X, node.Z) = (x, z);
         (corner.N0, corner.N1, corner.N2, corner.N3) = (nodes[0], nodes[1], nodes[2], nodes[3]);
         corner.Known = true;
         return ref corner;
