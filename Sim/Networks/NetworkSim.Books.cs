@@ -164,11 +164,60 @@ public sealed partial class NetworkSim
         return ReadingAt(node, port);
     }
 
-    /// <summary>As <see cref="Reading"/>, but for a wire whether it has anything to give, also while nobody asks: 0 without a source, more than 0 with one.</summary>
+    /// <summary>
+    /// As <see cref="Reading"/>, but for a wire whether anything feeds it, also while nobody asks and however little is left over for one more: 1000 or 0. It rests only on
+    /// what is saved, so not on what the last step came to, and is right at once after a load and when a wire was joined or cut.
+    /// </summary>
     internal int SupplyAt(NetworkNode node, int port)
     {
-        int reading = Reading(node, port);
-        return reading > 0 && _nets[_segs[node.Segs[port]]!.Net] is { Spins: false, Fluid: null } wire ? Stats(wire).Pressure : reading;
+        Settle();
+        if (_orderDirty) RebuildOrder();
+        if (node.Segs[port] < 0 || _segs[node.Segs[port]] is not { } seg) return 0;
+        return _nets[seg.Net] is { Spins: false, Fluid: null } wire ? IsFed(wire, MostInARow) ? 1000 : 0 : ReadingAt(node, port);
+    }
+
+    /// <summary>Over how many machines that make current out of current <see cref="IsFed"/> looks; they may stand in a ring.</summary>
+    private const int MostInARow = 4;
+
+    private bool IsFed(Net wire, int further)
+    {
+        if (wire.Content > 0) return true;
+        for (int i = wire.OutStart; i < wire.InStart; i++)
+        {
+            var (node, p) = (_order[i].Node, _order[i].Port);
+            if (node.Enabled && (i >= wire.StoStart || !node.HasCycle ? node.Levels[p] > 0 : Feeds(node, p, further))) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Could a machine make something now? What waits in its outlet does not say: that is still there when the shaft of a dynamo has long stood, and may
+    /// be gone for a step while the dynamo runs. (What slows a machine is not looked at. One that a fault stops is switched off.)
+    /// </summary>
+    private bool Feeds(NetworkNode node, int outlet, int further)
+    {
+        if (node.Throttle == 0 || node.Opening == 0) return false;
+        if (node.Def.NeedsHeat is { } needed && (_world == null || _world.GetTemperature(node.Cell + node.Def.HeatOffset) < needed)) return false;
+        for (int p = 0; p < node.Ports.Length; p++)
+        {
+            var port = node.Ports[p];
+            if (port.Role != NetworkPortRole.Input || OnFlue(node, p)) continue;
+            if (port.World)
+            {
+                // What there is to take is only known by taking it.
+                if (node.Levels[p] < port.Amount && node.Levels[outlet] == 0) return false;
+                continue;
+            }
+            if (node.Segs[p] < 0 || _segs[node.Segs[p]] is not { } seg) return false;
+            if (_nets[seg.Net] is { Spins: false, Fluid: null } wire)
+            {
+                if (further == 0 || !IsFed(wire, further - 1)) return false;
+                continue;
+            }
+            int reading = ReadingAt(node, p);
+            if (reading <= 0 || reading < port.From - port.Lifts || port.Full > port.From && reading <= port.From) return false;
+        }
+        return true;
     }
 
     private int ReadingAt(NetworkNode node, int p)

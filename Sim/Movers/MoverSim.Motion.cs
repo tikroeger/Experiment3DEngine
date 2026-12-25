@@ -553,9 +553,11 @@ public sealed partial class MoverSim
     private static bool Crushes(MoverRule rule) => rule is MoverRule.Crush or MoverRule.PushOrCrush;
     private static bool Pushes(MoverRule rule) => rule is MoverRule.Push or MoverRule.PushOrCrush;
 
+    private static bool Same(MoverBlock a, MoverBlock b) => a.Kind == b.Kind && a.AgentId == b.AgentId && a.EntityId == b.EntityId && a.Rider == b.Rider;
+
     private StepResult Hold(Mover m, MoverBlock block, bool crush)
     {
-        bool same = m.BlockedBy is { } b && b.Kind == block.Kind && b.AgentId == block.AgentId && b.EntityId == block.EntityId && b.Rider == block.Rider;
+        bool same = m.BlockedBy is { } b && Same(b, block);
         m.BlockedBy = block;
         if (!same)
         {
