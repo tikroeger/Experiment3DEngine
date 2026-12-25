@@ -10,7 +10,7 @@ namespace Sim;
 /// Follows entirely from where the movers are and is not saved. Null in <see cref="World"/>
 /// while nothing moves, so that a world at rest costs nothing extra to query.
 /// </summary>
-internal sealed class MoverClaims
+internal sealed class MoverClaims(EntityStore store)
 {
     // Two cabins side by side have the wall between them in common, so a place may be held more than
     // once, and is free only when nobody holds it any more. The cells go by the lowest id, which
@@ -29,6 +29,7 @@ internal sealed class MoverClaims
     public bool Face(FaceRef face) => _faces.ContainsKey(face);
     /// <summary>Is the bottom of the cell closed: by a floor of a body, or by a half block, which closes it at a stop too?</summary>
     public bool Floor(Int3 cell) => _faces.ContainsKey(new FaceRef(cell, Axis.Y)) || _halfBlocks.ContainsKey(cell);
+    public IEnumerable<FaceRef> Faces => _faces.Keys;
 
     public void Take(Mover m)
     {
@@ -40,7 +41,11 @@ internal sealed class MoverClaims
             _alsoIn.Add((c, Math.Max(other, m.Id)));
         }
         foreach (var c in m.ClaimedOpaque) _opaque[c] = _opaque.GetValueOrDefault(c) + 1;
-        foreach (var f in m.ClaimedFaces) _faces[f] = _faces.GetValueOrDefault(f) + 1;
+        foreach (var f in m.ClaimedFaces)
+        {
+            _faces[f] = _faces.GetValueOrDefault(f) + 1;
+            store.NoteClaim(f, true);
+        }
         foreach (var c in m.ClaimedHalfBlocks) _halfBlocks[c] = _halfBlocks.GetValueOrDefault(c) + 1;
     }
 
@@ -57,7 +62,11 @@ internal sealed class MoverClaims
             _cells[c] = next;
         }
         foreach (var c in m.ClaimedOpaque) Less(_opaque, c);
-        foreach (var f in m.ClaimedFaces) Less(_faces, f);
+        foreach (var f in m.ClaimedFaces)
+        {
+            Less(_faces, f);
+            store.NoteClaim(f, _faces.ContainsKey(f));
+        }
         foreach (var c in m.ClaimedHalfBlocks) Less(_halfBlocks, c);
 
         static void Less<T>(Dictionary<T, int> held, T key) where T : notnull
@@ -78,6 +87,8 @@ public sealed partial class World
 
     internal void SetClaims(MoverClaims? claims)
     {
+        if (Claims is { } old)
+            foreach (var f in old.Faces) Entities.NoteClaim(f, false);
         Claims = claims;
         Entities.RefreshBlockers();
     }

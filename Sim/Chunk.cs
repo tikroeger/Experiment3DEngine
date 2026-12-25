@@ -77,7 +77,7 @@ public sealed class Chunk
     internal FrontCells?[] Fronts = Array.Empty<FrontCells?>();
     /// <summary>The columns of cells this chunk is part of, for asking about the sky; see <see cref="World.CoverOf"/>.</summary>
     internal int[]? Cover;
-    /// <summary>Which faces in the chunk have an entity on them, as known when <see cref="EntityStore.FaceMapsVersion"/> was <see cref="FaceMapSeen"/>.</summary>
+    /// <summary>Which faces in the chunk have an entity or a part of a moving body on them, as known when <see cref="EntityStore.FaceMapsVersion"/> was <see cref="FaceMapSeen"/>.</summary>
     internal FaceMap? FaceMap;
     internal int FaceMapSeen;
 
