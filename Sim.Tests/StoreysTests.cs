@@ -16,6 +16,18 @@ public class StoreysTests
         Assert.Equal(to, a.Cell);
     }
 
+    /// <summary>To look at it, nobody has to look after it: the drum is fed, the wheel turns, and the valves keep up with the fire.</summary>
+    [Fact]
+    public void LeftToItselfTheWheelTurnsAndNothingBursts()
+    {
+        var site = New();
+        var (boiler, engine) = (site.Sim.Machines.Of(site.Find("boiler"))!, site.Sim.Machines.Of(site.Find("engine"))!);
+        for (int i = 0; i < 10 * 3600; i++) site.Sim.Step();
+        Assert.False(boiler.Broken);
+        Assert.True(engine.Node!.Speed > 800);
+        Assert.InRange(site.Sim.Networks.StateAt(site.Find("boiler").Cell + new Int3(1, 8, 1), site.Sim.Networks.Catalog.KindId("boiler")).Level, 300, 1000);
+    }
+
     [Fact]
     public void EveryWorkPlaceCanBeReachedAndNoneWithoutItsLadder()
     {
