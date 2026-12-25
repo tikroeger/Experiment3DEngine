@@ -136,11 +136,26 @@ public sealed partial class TideGame
         }
     }
 
+    /// <summary>
+    /// Is this what somebody is about already, on the way there or at it? Told again they go on: from the start again,
+    /// every impatient click would put off the end of it.
+    /// </summary>
+    private static bool IsAbout(Member who, TideAction action) => action.Thing is { } thing
+        ? who.Agent.InteractTarget == thing && who.Agent.InteractVerb == action.Verb
+        : action.Other is { } other && who.Agent.Job is { Name: TendJob } job && job.Data.AsText == TendData(action.Verb, other) && job.With == action.Item && job.Target.Cell == other.Agent.Cell;
+
+    private static string TendData(string verb, Member other) => $"{verb}:{other.Index}";
+
+    /// <summary>Who of the party is about to help somebody who is down, on the way there or at it; null if nobody.</summary>
+    public Member? HelperOf(Member down) => _party.FirstOrDefault(m => m.Able && m.Agent.Job is { } job && job.Name == TendJob
+        && WhomAndHow(m.Agent, job) is (_, Dress or Rouse or Carry, var other) && other == down);
+
     /// <summary>Walks there and does it. The answer says why not, if it is not possible (now).</summary>
     public OrderResult Order(Member who, TideAction action)
     {
         if (!who.Able) return No($"{who.First} cannot do anything now");
         if (!action.Possible) return No(action.WhyNot!);
+        if (IsAbout(who, action)) return OrderResult.Ok;
         if (action.Thing is { } thing) return Sim.OrderInteract(who.Agent, thing, action.Verb);
         if (action.Verb == LayDown)
         {
@@ -148,7 +163,7 @@ public sealed partial class TideGame
             PutDown(who);
             return OrderResult.Ok;
         }
-        return Sim.OrderWork(who.Agent, TendJob, action.Other!.Agent.Cell, action.Item, $"{action.Verb}:{action.Other.Index}");
+        return Sim.OrderWork(who.Agent, TendJob, action.Other!.Agent.Cell, action.Item, TendData(action.Verb, action.Other));
     }
 
     public OrderResult OrderMove(Member who, Int3 goal) => who.Able ? Sim.OrderMove(who.Agent, goal) : No($"{who.First} cannot do anything now");

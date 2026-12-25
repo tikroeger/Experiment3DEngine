@@ -280,9 +280,12 @@ public partial class OperaMain
         };
     }
 
+    private static BuildItem PanelIn(Int3 cell, Axis axis) => new(OperaDefs.Panel, cell, axis == Axis.Z ? 0 : 3);
+
     private string HoverWall()
     {
         if (_marks.GapAt(_mouse) is not { } gap) return "Six pieces of wall come out: click one of the marks\n" + Small("Guests see through a gap. Each costs a little applause.");
+        if (gap.Open && _game.Check([PanelIn(gap.Cell, gap.Axis)]) is { Ok: false } check) return "Close the gap again  £12\n" + Tint(OperaHud.Bad, Words(check.First));
         return gap.Open ? $"Close the gap again  £12" : "[b]Take this piece of wall out[/b]\n" + Small("brings £6 for the wood; the house looks shabbier: 4 applause less");
     }
 
@@ -368,7 +371,7 @@ public partial class OperaMain
             case Tool.Wall:
                 if (_marks.GapAt(_mouse) is not { } gap) return;
                 if (!gap.Open) TakeAway(_world.Entities.All.First(p => p.Def.Name == OperaDefs.Panel && p.Cell == gap.Cell && p.Axis == gap.Axis));
-                else Build(new(OperaDefs.Panel, gap.Cell, gap.Axis == Axis.Z ? 0 : 3));
+                else Build(PanelIn(gap.Cell, gap.Axis));
                 return;
         }
         if (_cell is { } cell) Build(Fit(BuildingOf(_tool), cell));

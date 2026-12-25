@@ -64,6 +64,37 @@ public class MeshTrackerTests
         }
     }
 
+    /// <summary>
+    /// Level snow and sand are drawn as large rectangles, with points along the border of the chunk for what lies beside it.
+    /// Those must not depend on cells further away than a chunk is asked for: one hollow, dug at every distance from the border.
+    /// </summary>
+    [Theory]
+    [InlineData("snow"), InlineData("sand"), InlineData("water")]
+    public void AHollowInALevelFieldIsReportedToEveryMeshItChanges(string fill)
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        ushort stone = w.Materials.Id("stone"), mat = w.Materials.Id(fill);
+        w.SetSolidBox(new(-16, 0, -16), new(31, 0, 31), stone);
+        for (int z = -16; z < 32; z++)
+        for (int x = -16; x < 32; x++) w.SetFill(new(x, 1, z), mat, 200);
+        using var tracker = new MeshTracker(w);
+        tracker.Take();
+        var known = w.Chunks.Keys.ToDictionary(c => c, c => ChunkMesher.BuildFill(w, c));
+        for (int at = 8; at < 24; at++)
+            foreach (var p in new Int3[] { new(at, 1, 8), new(8, 1, at), new(at, 1, at) })
+                foreach (byte amount in new byte[] { 60, 200 })
+                {
+                    w.SetFill(p, mat, amount);
+                    var reported = tracker.Take().ToDictionary(r => r.Chunk, r => r.Kind);
+                    foreach (var cc in w.Chunks.Keys)
+                    {
+                        var now = ChunkMesher.BuildFill(w, cc);
+                        Assert.True(Same(known[cc], now) || (reported.GetValueOrDefault(cc) & DirtyKind.Fill) != 0, $"{p} to {amount}: fill mesh of chunk {cc} changed but was not reported");
+                        known[cc] = now;
+                    }
+                }
+    }
+
     [Fact]
     public void MovingFillNeverAsksForStructure()
     {

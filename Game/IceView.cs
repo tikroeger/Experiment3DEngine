@@ -49,6 +49,10 @@ public sealed partial class IceView : Node3D
     private const int HiddenBy = 12;
     /// <summary>Kinds of surface, as the shader knows them.</summary>
     private const uint Lid = 64, Sheet = 128, Solid = 191, Rock = 240, Bank = 255;
+    /// <summary>Under a floor, a slab or a block that is drawn: this much less for a lid or a fill of ice, and this for a cell with none.</summary>
+    private const uint Under = 6, Roofed = 8;
+    /// <summary>The cutaway the cells were painted for. What it hides covers nothing.</summary>
+    private Cutaway _cut = Cutaway.None;
 
     private static Shader? _code, _shardCode;
     private static readonly StringName PCracks = "crack_at", PShow = "crack_show", PCount = "crack_count", PAge = "age";
@@ -189,6 +193,13 @@ public sealed partial class IceView : Node3D
             _since = 0;
             bool all = _reloaded | FindIce();
             _reloaded = false;
+            var cut = _view?.Cut ?? Cutaway.None;
+            if (cut != _cut)
+            {
+                _cut = cut;
+                foreach (var c in _lids.Keys) if (RoofNear(c)) _stale.Add(c);
+                foreach (var c in _solid) if (RoofNear(c)) _stale.Add(c);
+            }
             if (all) StartAnew();
             if (_seen != _sim.Ice.Version) ReadCells();
             if (_touched.Count > 0) LookAtTouched();
@@ -314,7 +325,7 @@ public sealed partial class IceView : Node3D
             var (material, amount) = _world.GetFill(c);
             bool ice = amount > 0 && IsIce(material);
             if (ice ? _solid.Add(c) : _solid.Remove(c)) _stale.Add(c);
-            else if (ice || Known(c) || Known(c + Int3.Down) || BesideLid(c)) _stale.Add(c);
+            else if (ice || Known(c) || Known(c + Int3.Down) || BesideLid(c) || BesideLid(c + Int3.Down)) _stale.Add(c);
         }
         _touched.Clear();
 
@@ -376,9 +387,10 @@ public sealed partial class IceView : Node3D
     private uint Texel(Int3 c)
     {
         var above = c + Int3.Up;
+        bool under = IsRoof(above) && !_cut.IsHidden(above);
         var (material, amount) = _world.GetFill(c);
-        if (amount > 0 && IsIce(material)) return Value(255, ChunkMesher.FillTop(amount, IsSlab(c)), Free(above), Solid);
-        if (_lids.TryGetValue(c, out var lid)) return Value(lid.Units, ChunkMesher.FillTop(amount, IsSlab(c)), Free(above), Lid);
+        if (amount > 0 && IsIce(material)) return Value(255, Top(c, amount), Free(above), under ? Solid - Under : Solid);
+        if (_lids.TryGetValue(c, out var lid)) return Value(lid.Units, Top(c, amount), Free(above), under ? Lid - Under : Lid);
 
         // On a floor or a half block it lies inside its cell, otherwise at the very bottom, on the cell below.
         bool floor = _world.GetFace(c, Axis.Y) != MaterialTable.Air;
@@ -388,7 +400,8 @@ public sealed partial class IceView : Node3D
             return Value(sheet.Units, 1, Free(above), Sheet);
 
         // The bank of a frozen pond: the ice runs on under it, so that it does not end short of the shore.
-        if (_lids.Count == 0 || amount > 0 && _world.Materials[material].Kind == MaterialKind.Liquid) return 0;
+        if (_lids.Count == 0) return 0;
+        if (amount > 0 && _world.Materials[material].Kind == MaterialKind.Liquid) return under ? Roofed << 24 : 0;
         int thickest = 0;
         Int3 best = default;
         for (int z = -1; z <= 1; z++)
@@ -398,10 +411,33 @@ public sealed partial class IceView : Node3D
             if (!_lids.TryGetValue(n, out lid) || lid.Units <= thickest) continue;
             (thickest, best) = (lid.Units, n);
         }
-        return thickest == 0 ? 0 : Value(thickest, ChunkMesher.FillTop(_world.GetFill(best).Amt, IsSlab(best)), Free(best + Int3.Up), _world.IsFullSolid(c) ? Rock : Bank);
+        return thickest == 0 ? 0 : Value(thickest, Top(best, _world.GetFill(best).Amt), Free(best + Int3.Up), _world.IsFullSolid(c) || under ? Rock : Bank);
 
         static uint Value(int units, float height, float free, uint kind) =>
             (uint)Math.Clamp(units, 1, 255) | (uint)(Math.Clamp(height, 0, 1) * 255 + 0.5f) << 8 | (uint)(free * 255 + 0.5f) << 16 | kind << 24;
+    }
+
+    /// <summary>
+    /// How high the surface of the fill of a cell is drawn in it. Under a floor, a slab or a block it stops <see cref="ChunkMesher.LidGap"/>
+    /// below the top of the cell, which is where the top of the floor is: that is not to look frozen.
+    /// </summary>
+    private float Top(Int3 c, byte amount)
+    {
+        float top = ChunkMesher.FillTop(amount, IsSlab(c));
+        var above = c + Int3.Up;
+        return IsRoof(above) && !_cut.IsHidden(above) ? Math.Min(top, 1 - ChunkMesher.LidGap) : top;
+    }
+
+    /// <summary>Is there a floor, a slab or a block at the bottom of a cell, so that it covers the one below?</summary>
+    private bool IsRoof(Int3 c) => _world.GetFace(c, Axis.Y) != MaterialTable.Air || _world.GetSolid(c) != MaterialTable.Air;
+
+    /// <summary>Is there one over a cell or one of those around it, which are painted together with it?</summary>
+    private bool RoofNear(Int3 c)
+    {
+        for (int z = -1; z <= 1; z++)
+        for (int x = -1; x <= 1; x++)
+            if (IsRoof(new Int3(c.X + x, c.Y + 1, c.Z + z))) return true;
+        return false;
     }
 
     /// <summary>How much of the ice below the fill of a cell is to be seen, 0 to 1.</summary>

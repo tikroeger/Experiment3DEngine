@@ -162,7 +162,7 @@ public sealed partial class TideBot(BotStyle style)
         }
         if (Conclude(game, who)) return;
         var job = Jobs(game, who).Where(j => !(_putOff.TryGetValue(j.Name, out long until) && until > game.Sim.Tick))
-            .Where(j => !_doing.Any(d => d != null && d.Name == j.Name && _doing[who.Index] != d))
+            .Where(j => !game.Party.Any(m => m != who && _doing[m.Index]?.Name == j.Name))
             .OrderBy(j => Effort(game, who, j)).FirstOrDefault();
         if (job != null) Start(game, who, job);
         else if (style is BotStyle.Careful or BotStyle.Guesser && !game.IsLit(who.Agent.Cell)) GoToLight(game, who);
