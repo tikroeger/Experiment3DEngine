@@ -37,6 +37,8 @@ public sealed partial class SteamGame
         // Cold water from the street into a boiler that is half full and hot would only kill the fire's work.
         if (thing.Def.Name == SteamDefs.Cock && opening > 0 && WaterLevel > 550) return WaterEnough;
         if (_workers.Count > 0 && Phase == SteamPhase.Day) return Send(new(thing.Id, "", opening));
+        // Somebody was still to go there when the day ended: they are told as well, or the old wish would come true in the morning.
+        if (IsSent(thing)) Send(new(thing.Id, "", opening));
         node.Opening = opening;
         return Reason.None;
     }

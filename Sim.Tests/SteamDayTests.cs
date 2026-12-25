@@ -294,6 +294,111 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain(said, t => t.Contains("does not get"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // somebody is already on the way when the day ends
+    public void WhatIsSetAtNightIsNotUndoneByAnOldErrandInTheMorning(bool under)
+    {
+        var game = Busy();
+        foreach (var regulator in game.Of("regulator").ToList()) game.Sim.Machines.Switch(regulator.Entity!, false);
+        var main = game.Find("main")!;
+        while (game.Clock.TimeOfDay < game.Closing - 60) game.Step();
+        for (int i = 0; game.Phase == SteamPhase.Day; i++)
+        {
+            Assert.True(i < 60 * 60);
+            if (!game.IsSent(main))
+            {
+                if (!under) Assert.True(game.SetOpening(game.Find("engine")!, game.OpeningAsked(game.Find("engine")!) == 750 ? 1000 : 750).IsNone);
+                Assert.True(game.SetOpening(main, game.OpeningOfMain() == 500 ? 250 : 500).IsNone);
+            }
+            game.Step();
+        }
+        Assert.True(game.IsSent(main));
+        foreach (int to in new[] { 1000, 750 })
+        {
+            Assert.True(game.SetOpening(main, to).IsNone);
+            Assert.Equal(to, game.OpeningAsked(main));
+            Assert.Equal(to, game.OpeningOfMain());
+        }
+        game.NextMorning();
+        for (int i = 0; i < 30 * 60; i++)
+        {
+            game.Step();
+            Assert.Equal(750, game.OpeningOfMain());
+        }
+        Assert.False(game.IsSent(main));
+    }
+
+    [Fact]
+    public void AFireThatIsOutWhenOneSavesIsSpokenOfAfterTheLoadAsWell()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Greedy);
+        while (game.Sim.Agents.Count == 0 || game.CoalOn(game.Find("fire")!) > 0) { bot.Act(game); game.Step(); }
+        for (int i = 0; i < 60; i++) game.Step();
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame();
+        other.Load(file);
+        foreach (var g in new[] { game, other })
+        {
+            var said = new List<string>();
+            g.News += n => said.Add(n.Text);
+            for (int i = 0; i < 5 * 60; i++) g.Step();
+            Assert.Contains(said, t => t.StartsWith("A fire has burnt down"));
+        }
+        Assert.Equal(game.Page.Notes, other.Page.Notes);
+    }
+
+    [Fact]
+    public void AJointTakesLongerTheLongerItWasLeftAndCountsOnlyWhenItIsTight()
+    {
+        (int Seconds, int Said) Tighten(int value)
+        {
+            var game = Busy();
+            var main = game.Find("main")!;
+            game.SetOpening(main, 0);
+            for (int i = 0; game.OpeningOfMain() > 0 || game.IsSent(main); i++) { Assert.True(i < 3600); game.Step(); }
+            game.Sim.Machines.Faults.Set(main, SteamGame.Joint, value);
+            var def = game.Sim.Machines.Faults.DefOf(SteamGame.Joint)!;
+            for (int i = 0; !game.WhyNotCare(main, def).IsNone; i++) { Assert.True(i < 3600 * 2, game.WhyNotCare(main, def).ToString()); game.Step(); }
+            int said = SteamGame.SecondsToMend(game.Sim.Machines.Faults.Of(main).Single(f => f.Name == SteamGame.Joint)), cured = game.Cured(SteamGame.Joint), ticks = 0;
+            Assert.True(game.Care(main, SteamGame.Joint).IsNone);
+            for (; Joint(game) > 0; ticks++)
+            {
+                Assert.True(ticks < 3600 * 3);
+                Assert.Equal(cured, game.Cured(SteamGame.Joint));
+                game.Step();
+            }
+            Assert.Equal(cured + 1, game.Cured(SteamGame.Joint));
+            return (ticks / 60, said);
+        }
+        var (first, saidFirst) = Tighten(230);
+        var (late, saidLate) = Tighten(700);
+        output.WriteLine($"{first} s, said {saidFirst}; {late} s, said {saidLate}");
+        Assert.InRange(saidFirst, 18, 25);
+        Assert.InRange(first, saidFirst - 1, saidFirst + 12); // and the way there
+        Assert.True(late > 2 * first);
+        Assert.InRange(late, saidLate - 1, saidLate + 12);
+    }
+
+    [Fact]
+    public void WhatTheTownsFitterRepairsTeachesNobody()
+    {
+        var game = Busy();
+        var engine = game.Find("engine")!;
+        int cured = game.Cured(SteamGame.Bearing);
+        game.Sim.Machines.Faults.Set(engine, SteamGame.Bearing, 1000);
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.True(game.Sim.Machines.Of(engine)!.Broken);
+        Assert.True(game.Mend(engine).IsNone);
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.False(game.Sim.Machines.Of(engine)!.Broken);
+        Assert.InRange(game.Sim.Machines.Faults.Value(engine, SteamGame.Bearing), 0, 20);
+        Assert.Equal(cured, game.Cured(SteamGame.Bearing));
+    }
+
     [Fact]
     public void TheCockIsNotOpenedWhenThereIsWaterEnough()
     {
