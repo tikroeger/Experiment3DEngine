@@ -279,6 +279,7 @@ public partial class SteamMain : Node3D
     private void NextDay()
     {
         _hud.CloseSheet();
+        _hud.Hush();
         _pageShown = false;
         _game.NextMorning();
         _speed = 1;

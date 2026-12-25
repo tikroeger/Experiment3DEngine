@@ -41,6 +41,8 @@ public sealed partial class SteamGame
 {
     /// <summary>From here on the needle is high enough to do something about it; the valve blows a little above 4 bar.</summary>
     private const int HighNeedle = 330;
+    /// <summary>Under the first the engines get slow; from the second on there is little to say.</summary>
+    private const int SinkingNeedle = 150, GoodNeedle = 180;
     /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
     private const int Overdraft = 1000;
 
@@ -98,7 +100,7 @@ public sealed partial class SteamGame
             if (pressure > 400 && OpeningAsked(fire) > 100 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
             else if (pressure > HighNeedle && OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
-                return new("The needle climbs", "The fire makes more than they take. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
+                return new("The needle is high", "The fire makes more than they take just now. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
 
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
@@ -132,7 +134,7 @@ public sealed partial class SteamGame
             return new($"Yes or no: {Customer(rush.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(rush.Why)} Promise it only if the needle stands well above 2 bar. If you promise and fail they will be cross; a no costs nothing.", Customer(rush.Customer).Def.Cell);
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
             return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
-        if (_customers.FirstOrDefault(c => IsOffered(c) && HasRoom(c)) is { } next)
+        if ((!open || pressure >= SinkingNeedle) && _customers.FirstOrDefault(c => IsOffered(c) && HasRoom(c)) is { } next) // nobody more on a needle that sinks
             return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign", Holds: () => IsOffered(next));
         if (Level.Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return Purse.Free >= CostOf(NextOf(begun)!)
@@ -141,6 +143,7 @@ public sealed partial class SteamGame
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
         if (_customers.Where(c => c is { Signed: true, Open: true, Away: false, CutOff: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants).ToList() is { Count: > 0 } less) return Short(less);
+        if (open && pressure < SinkingNeedle) return LowNeedle();
         var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s)).ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).ToList();
@@ -156,10 +159,26 @@ public sealed partial class SteamGame
             return new("Let the old engine rest", "The new one turns the shaft alone, and makes two thirds more of the steam. Shut the throttle of the old one.", old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
             return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. Buy something first, or sign and see who goes short.", eager.Def.Cell);
+        if (open && pressure < GoodNeedle) return LowNeedle();
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
         return new("Keep it steady", Done ? "The yard is yours. Go on for as long as you like." : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
+    }
+
+    /// <summary>Everything is open and still the needle is low. There is not always something to click: then at least why, and what not to do.</summary>
+    private Advice LowNeedle()
+    {
+        bool Low() => Pressure < GoodNeedle + 10 && _customers.Any(c => c.Open && !c.Away);
+        const string title = "The needle is low";
+        string bar = $"{Pressure / 100.0:0.0} bar, and the engines run best from two on. ";
+        if (Of("firebox").FirstOrDefault(f => !f.Broken && CoalOn(f.Entity!) == 0) is { Entity: { } empty })
+            return new(title, bar + $"There is no coal in {(Of("firebox").Skip(1).Any() ? "one of the fires" : "the fire")}: "
+                + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
+        int wants = _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
+        return wants > Makes
+            ? new(title, bar + $"They want {wants} of power, and the works make about {Makes}. The needle will go on falling until somebody shuts, or is cut off.", Find("boiler")?.Cell, Holds: Low)
+            : new(title, bar + $"All is open that helps. Now it needs time: spare the boiler cold water{(_workers.Count == 1 ? $", and {Stoker} errands" : "")}.", Find("boiler")?.Cell, Holds: Low);
     }
 
     /// <summary>One pair of hands for everything.</summary>
