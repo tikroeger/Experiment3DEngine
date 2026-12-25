@@ -12,6 +12,15 @@ public sealed class MeshData
     public readonly List<float> Colors = new();
     public readonly List<int> Indices = new();
 
+    /// <summary>Empties it. The memory stays, for the next mesh.</summary>
+    public void Clear()
+    {
+        Positions.Clear();
+        Normals.Clear();
+        Colors.Clear();
+        Indices.Clear();
+    }
+
     public int VertexCount => Positions.Count / 3;
     public int TriangleCount => Indices.Count / 3;
 }
@@ -85,6 +94,21 @@ public static class ChunkMesher
         return mesh;
     }
 
+    /// <summary>The same into a mesh used before, whose memory is used again. What was in it is gone.</summary>
+    public static void BuildFill(MeshData into, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
+    {
+        into.Clear();
+        AddFill(into, world, chunkCoord, cut, skirts);
+    }
+
+    /// <summary>For tests: with level surfaces drawn cell by cell in small faces, as all others are.</summary>
+    internal static MeshData BuildFillInSmallFaces(World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
+    {
+        var mesh = new MeshData();
+        AddFill(mesh, world, chunkCoord, cut, skirts, wholeFaces: false);
+        return mesh;
+    }
+
     // The same with the cut given as a level and a box of lowered walls, see Cutaway.From.
 
     public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null) =>
@@ -120,28 +144,43 @@ public static class ChunkMesher
         }
     }
 
-    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
+    /// <summary>The mesher of this thread while it is not at work. Its working memory is too large to be made anew for every chunk.</summary>
+    [ThreadStatic] private static FillMesher? _idle;
+
+    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false, bool wholeFaces = true)
     {
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
-        const int margin = FillMesher.Margin;
+        const int margin = FillMesher.Margin, above = 1 << (2 * Chunk.Bits);
         cut = cut.Within(baseX - margin, baseZ - margin, baseX + Chunk.Mask + margin, baseZ + Chunk.Mask + margin);
-        var fill = new FillMesher(world, mesh, cut, chunkCoord, skirts);
+        var fill = _idle ?? new FillMesher();
+        _idle = null; // if something is thrown it is not used again
+        fill.Begin(world, mesh, cut, chunkCoord, skirts, wholeFaces);
         int end = cut.Area == null ? cut.Y : int.MaxValue;
 
         for (int ly = 0; ly < Chunk.Size && baseY + ly < end; ly++)
         {
+            if (!fill.AnyNear(baseY + ly)) continue;
             fill.BeginLayer(baseY + ly);
+            bool inside = ly < Chunk.Mask && cut.Area == null && baseY + ly + 1 < end;
             for (int lz = 0; lz < Chunk.Size; lz++)
             for (int lx = 0; lx < Chunk.Size; lx++)
             {
                 int i = Chunk.Index(lx, ly, lz);
+                // Most cells are deep in water or up in the air. Quick to rule out here; the mesher would come to the same result.
+                if (inside && chunk.FillAmt[i] >= FillMesher.EnoughToCarry && chunk.FillAmt[i + above] > 0
+                    && chunk.FaceY[i + above] == MaterialTable.Air && chunk.Solid[i + above] == MaterialTable.Air) continue;
+                if (ly > 0 && chunk.FillAmt[i] == 0 && chunk.Solid[i] == MaterialTable.Air && chunk.FaceY[i] == MaterialTable.Air
+                    && chunk.Solid[i - above] == MaterialTable.Air) continue;
                 var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
                 if (cut.IsHidden(p)) continue;
                 if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
                 else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
             }
+            fill.EndLayer();
         }
+        fill.Release();
+        _idle = fill;
     }
 
     /// <summary>Height of the fill surface inside its cell, 0–1.</summary>
