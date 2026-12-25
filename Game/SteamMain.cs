@@ -297,6 +297,10 @@ public partial class SteamMain : Node3D
         _camera.CenterOn(at);
     }
 
+    /// <summary>Does the card speak of what is there, or is the mouse close to it?</summary>
+    private bool IsNear(Vector3 at) => _advice.Where is { } where && (at - new Vector3(where.X + 0.5f, where.Y + 0.5f, where.Z + 0.5f)).Length() < 1.8f
+        || !_scripted && _camera.UnprojectPosition(at).DistanceTo(GetViewport().GetMousePosition()) < 70;
+
     private void Sign(Customer c) => Act($"Sign {c.Def.Title.ToLowerInvariant()}", () => _game.Accept(c));
 
     /// <summary>Shows the places of a set, or takes them away again.</summary>
@@ -469,6 +473,9 @@ public partial class SteamMain : Node3D
             if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Text, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + new Vector3(-0.2f, 0.95f, 0), "filling cock", Ui.Colours.Text, 1));
+            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
+            // From far off they would lie over each other: then only what the card speaks of and what the mouse is near has its name.
+            if (_camera.Size > 22) _machineTags.RemoveAll(t => t.Text != "main valve" && !IsNear(t.At));
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
             foreach (var agent in _sim.Agents)
@@ -478,7 +485,6 @@ public partial class SteamMain : Node3D
                 var name = new Tag(feet + Vector3.Up * 2.1f, agent.Name, Ui.Colours.Text, 1);
                 _machineTags.Add(UnderPanel(name, lines: 2) ? name with { At = feet + Vector3.Down * 0.2f } : name);
             }
-            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
             foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
                 foreach (var engine in _game.Of(name))
                     if (!engine.Broken && engine.Node != null) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
