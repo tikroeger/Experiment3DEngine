@@ -279,7 +279,9 @@ public sealed partial class SteamHud : Control
     /// <summary>A customer: how they are served now, how today has been, what they think and pay.</summary>
     private sealed partial class Card : Control
     {
-        private const float Tall = 56;
+        private const float Tall = 56, Low = 34;
+        /// <summary>From four cards on the column reaches far down: whoever has nothing to say but how the day goes says it in one line.</summary>
+        private bool IsLow => Customer.Signed && !Asks && Hud._cards.Count(v => v.Visible) > 3 && !(Hud._game.ThreadsStrain && Customer.Spins && Customer.Open);
         public required SteamHud Hud;
         public required Customer Customer;
         private Button _sign = null!, _yes = null!, _no = null!;
@@ -314,6 +316,12 @@ public sealed partial class SteamHud : Control
             _yes.Visible = _no.Visible = Asks;
             // Of those one does not know yet, one card is enough.
             Visible = Known(Customer) || Hud._game.Customers.First(c => !Known(c)) == Customer;
+            float tall = IsLow ? Low : Tall;
+            if (CustomMinimumSize.Y != tall)
+            {
+                CustomMinimumSize = new(Wide, tall);
+                TooltipText = IsLow ? $"They pay up to {Customer.CrownsAnHour:0.0} crowns an hour. Click to go there." : "Click to go there.";
+            }
             QueueRedraw();
         }
 
@@ -335,7 +343,7 @@ public sealed partial class SteamHud : Control
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
             var (rush, state) = Hud._game.WishOf(c) is { } wish ? (wish.Def, wish.State) : (null, RushState.None);
             if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From}-{rush.To}, {(rush.Pays == 2 ? "double" : $"{rush.Pays:0.#} times")} pay?", Ui.Small, C.Accent); return; }
-            Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
+            if (!IsLow) Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
             int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
             string now = waits ? "waits for the shaft" : state == RushState.Agreed ? $"wants more from {rush!.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
@@ -344,6 +352,14 @@ public sealed partial class SteamHud : Control
                 Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
                 _ => NextOpening(c),
             };
+            if (IsLow)
+            {
+                bool calm = state != RushState.On && (c.Service == Service.Well || now == "closed for today") && Hud._game.ComingUp(c) == null;
+                string brief = waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : now;
+                if (calm && today >= 0) Ui.WriteRight(this, new(Wide - 12, 23), c.Late ? "from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
+                else Ui.WriteRight(this, new(Wide - 12, 23), brief, Ui.Small, color);
+                return;
+            }
             Ui.Write(this, new(16, 46), now, Ui.Small, now.StartsWith("threads break", StringComparison.Ordinal) ? C.Bad : color);
             if (today >= 0 && (!c.Late || now.Length < 16)) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
         }
