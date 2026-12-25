@@ -500,7 +500,7 @@ public sealed partial class NetworkSim
 
     private void StepLink(NetworkNode node)
     {
-        node.Flows[0] = node.Flows[1] = 0;
+        node.Flows[0] = node.Flows[1] = node.Slips = 0;
         var link = node.Def.Link!;
         if (node.Segs[0] < 0 || !node.Enabled) return;
         var a = _nets[_segs[node.Segs[0]]!.Net]!;
@@ -527,6 +527,11 @@ public sealed partial class NetworkSim
             Int128 forA = Square(a, link.GearFrom) , forB = Square(b, link.GearTo);
             if (forA + forB == 0) return;
             flow = (long)((Int128)(a.Content + b.Content) * forB / (forA + forB)) - b.Content;
+            if (link.Slips)
+            {
+                Belt(flow);
+                return;
+            }
             flow = Math.Clamp(flow, link.OneWay ? 0 : -Math.Min(most, b.Content), Math.Min(most, a.Content));
             if (link.Holds > 0) flow = Math.Min(flow, Math.Max(0, EnergyAt(b, link.Holds) - b.Content));
             a.Content -= flow;
@@ -577,6 +582,27 @@ public sealed partial class NetworkSim
         }
         node.Flows[0] = (int)flow;
         node.Flows[1] = -(int)flow;
+
+        // A belt pulls with a force and not with a power: what goes in is the force times the speed of the one shaft, what comes out times that of the other.
+        void Belt(long wanted)
+        {
+            if (wanted == 0 || wanted < 0 && link.OneWay) return;
+            var (from, to) = wanted > 0 ? (a, b!) : (b!, a);
+            var (turnsFrom, turnsTo) = wanted > 0 ? (link.GearTo, link.GearFrom) : (link.GearFrom, link.GearTo);
+            long asked = Math.Abs(wanted), speed = SpeedOf(from), rated = Catalog.Kinds[from.Kind].RatedSpeed;
+            long grip = Math.Max(1, most * speed / rated), taken = Math.Min(Math.Min(asked, grip), from.Content), given = taken;
+            if (taken < asked && speed > 0)
+            {
+                // From a standstill as well something arrives, or nothing would ever start.
+                long keeps = Math.Clamp((long)SpeedOf(to) * turnsTo * 1000 / (speed * turnsFrom), 100, 1000);
+                node.Slips = (int)(1000 - keeps);
+                given = (taken * keeps + 999) / 1000;
+            }
+            if (link.Holds > 0 && to == b) given = Math.Min(given, Math.Max(0, EnergyAt(b, link.Holds) - b.Content));
+            from.Content -= taken;
+            to.Content += given;
+            (node.Flows[0], node.Flows[1]) = wanted > 0 ? ((int)taken, -(int)given) : (-(int)given, (int)taken);
+        }
 
         Int128 Square(Net net, long turns)
         {

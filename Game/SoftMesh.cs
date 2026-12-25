@@ -45,8 +45,9 @@ public static class SoftMesh
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         Skin(arrays, Smooth(rings, smoothing), indices, sides, squareness);
-        arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+        arrays.Put(Mesh.ArrayType.Index, indices.ToArray());
         mesh.AddTriangles(arrays, blends);
+        blends.Free();
         mesh.SurfaceSetMaterial(0, material);
         return mesh;
     }
@@ -75,8 +76,8 @@ public static class SoftMesh
             for (int k = 0; k < 3; k++) normals[indices[t + k]] += n;
         }
         for (int i = 0; i < normals.Length; i++) normals[i] = normals[i].Normalized();
-        arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
+        arrays.Put(Mesh.ArrayType.Vertex, points.ToArray());
+        arrays.Put(Mesh.ArrayType.Normal, normals);
     }
 
     /// <summary>An egg or ball around the origin.</summary>

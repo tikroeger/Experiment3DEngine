@@ -136,6 +136,9 @@ public sealed class NetworkNode
     /// <summary>For one with a <see cref="NetworkNodeDef.Ram"/>, while it goes: how far its chamber stayed empty on the last step, 0–1000. From about 300 on it audibly races.</summary>
     public int RunsEmpty { get; internal set; }
 
+    /// <summary>For a belt (<see cref="NetworkLinkDef.Slips"/>): by how much the slower shaft fell behind on the last step, 0–1000. Beyond some 100 one hears it.</summary>
+    public int Slips { get; internal set; }
+
     // What ails it. Set by whoever keeps count of that (MachineFaults) and not saved here: they set it again after a load.
     /// <summary>By how much it is slower than it should be, 0–1000.</summary>
     public int Slowed { get; internal set; }

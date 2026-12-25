@@ -95,6 +95,61 @@ public class PlantVoicesTests
     }
 
     [Fact]
+    public void EveryLaterMachineHasAVoiceAndABoilerWithItsFireInsideHasTwo()
+    {
+        var bank = SoundBank.Read(Text("bank.json"), Text("voices.json"));
+        foreach (int facing in new[] { 0, 1 })
+        {
+            var sim = PlantBuildTests.Yard();
+            PlantMachines.AddTo(sim, works: true);
+            sim.Building.Funds = null;
+            var given = new List<(string Voice, IMachineSound Says)>();
+            var hall = new SoundHall(new Players());
+            var voices = new PlantVoices(sim, (voice, machine, at) =>
+            {
+                given.Add((voice, machine));
+                return hall.Add(bank.Voices[voice], machine, (at.X, at.Y, at.Z));
+            }, hall.Remove);
+            var spins = PlantKit.WorksEngines.Select(e => e.Name).Append("great_generator").Concat(PlantKit.Belts.Select(b => b.Name)).Append("flue_fan").Append("air_pump").Append("condensing_engine").Append("condensing_turbine");
+            Assert.All(spins.Concat(PlantKit.WorksBoilers.Select(b => b.Shell.Name)).Append("furnace"), name => Assert.True(voices.VoiceOf.ContainsKey(name), name));
+            Assert.All(voices.VoiceOf.Values, v => Assert.True(bank.Voices.ContainsKey(v), v));
+
+            var boiler = PlantBuildTests.Put(sim, "lancashire_boiler", new(10, 1, 10), facing);
+            ushort kind = sim.Networks.Catalog.KindId("lancashire_boiler"), flue = sim.Networks.Catalog.KindId("flue");
+            var fire = sim.Machines.Of(boiler)!.Node!;
+            var end = fire.Cell + fire.Def.Ports[fire.Def.Fire!.Flue].Offset;
+            if (sim.Networks.NetworkAt(end, flue) < 0) sim.Networks.AddSegment(end, flue);
+            var stack = sim.Networks.AddNode(PlantKit.Chimney("stack", 9, 10_000) , end + new Int3(1, 0, 0));
+            sim.Networks.Put(boiler.Cell, kind, "water", 4500, 150);
+            void Run(int steps)
+            {
+                for (int i = 0; i < steps; i++)
+                {
+                    fire.Add(0, 1000);
+                    sim.Step();
+                }
+                voices.Step(1);
+            }
+            Run(3600);
+            Assert.Equal(new[] { "boiler", "fire" }, given.Where(g => g.Voice != "boiler_house").Select(g => g.Voice).Order());
+            var (water, flames) = (given.First(g => g.Voice == "boiler").Says, given.First(g => g.Voice == "fire").Says);
+            Assert.True(water.Get("boiling") > 100 && flames.Get("burning") > 100, $"turned {facing}: boils {water.Get("boiling")}, burns {flames.Get("burning")}, speed {fire.Speed}, air {fire.Air}, {sim.Networks.StateAt(boiler.Cell, kind)}");
+            Assert.Equal((0, 0, 0), (flames.Get("starved"), flames.Get("too_much_air"), water.Get("low_water")));
+            // The damper nearly shut: the fire is short of air, and one hears it.
+            stack.Opening = 200;
+            Run(3000);
+            Assert.InRange(flames.Get("starved"), 300, 1000);
+            Assert.Same(voices.Of(boiler.Id)!.Voice.Machine, water);
+        }
+
+        static string Text(string name)
+        {
+            using var stream = typeof(PlantVoicesTests).Assembly.GetManifestResourceStream(name)!;
+            return new StreamReader(stream).ReadToEnd();
+        }
+    }
+
+    [Fact]
     public void WhatIsBrokenOrGoneIsSilentAndNothingRunsWhileTheGameWaits()
     {
         var yard = new Yard();

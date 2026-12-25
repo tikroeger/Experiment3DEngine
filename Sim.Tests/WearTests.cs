@@ -168,6 +168,49 @@ public class WearTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ADynamoMayBeOverloadedForAWhileAndCoolsDownAgain()
+    {
+        var sim = PlantBuildTests.Yard();
+        PlantMachines.AddTo(sim, works: true);
+        PlantFaults.AddTo(sim);
+        sim.Building.Funds = null;
+        var nets = sim.Networks;
+        var it = PlantBuildTests.Put(sim, "generator", new(10, 1, 10));
+        var node = sim.Machines.Of(it)!.Node!;
+        for (int p = 0; p < 2; p++)
+        {
+            var at = node.Cell + node.Def.Ports[p].Offset;
+            ushort kind = nets.Catalog.KindId(p == 0 ? "shaft" : "wire");
+            if (nets.NetworkAt(at, kind) < 0) nets.AddSegment(at, kind);
+            nets.AddNode(p == 0 ? new NetworkNodeDef("motor", 400, NetworkPortDef.Out("rotation", 1) with { UpTo = 300, Flywheel = 5000 }) : PlantKit.Demand("line", "power", 100), at);
+        }
+        var line = nets.Nodes.First(n => n.Def.Name == "line");
+        var faults = sim.Machines.Faults;
+        var told = new List<FaultStage>();
+        faults.StageNoted = (_, def, stage) => { if (def.Name == "hot_windings") told.Add(stage); };
+        int Hot(double minutes)
+        {
+            for (int i = 0; i < minutes * 3600; i++) sim.Step();
+            return faults.Value(it, "hot_windings");
+        }
+        line.Opening = 300; // 30 of the 40 it can
+        Assert.Equal(0, Hot(2));
+        line.Opening = 1000;
+        int after = Hot(2);
+        output.WriteLine($"gives {node.Satisfied}, after two minutes {after}");
+        Assert.InRange(after, 420, 580);
+        line.Opening = 300;
+        Assert.InRange(Hot(1), after - 200, after - 130);
+        Assert.Equal(0, Hot(4));
+        Assert.Equal(new[] { FaultStage.Heard, FaultStage.None }, told.Where(s => s != FaultStage.Seen).Distinct());
+        line.Opening = 1000;
+        Hot(5);
+        Assert.True(sim.Machines.Of(it)!.Broken);
+        line.Opening = 0;
+        Assert.True(Hot(1) >= 1000 && sim.Machines.Of(it)!.Broken);
+    }
+
+    [Fact]
     public void AFaultThatCouldDoNothingIsRefused()
     {
         var sim = PlantBuildTests.Yard();
@@ -181,6 +224,6 @@ public class WearTests(ITestOutputHelper output)
         // A plant without the later machines has only what its own can have.
         var plain = PlantBuildTests.Yard();
         PlantFaults.AddTo(plain);
-        Assert.Equal(new[] { "dry_bearing", "leaking_joint" }, plain.Machines.Faults.Defs.Select(d => d.Name));
+        Assert.Equal(new[] { "dry_bearing", "leaking_joint", "hot_windings" }, plain.Machines.Faults.Defs.Select(d => d.Name));
     }
 }
