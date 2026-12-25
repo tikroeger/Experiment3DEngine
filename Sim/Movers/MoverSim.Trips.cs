@@ -241,6 +241,27 @@ public sealed partial class MoverSim
         Take(agent, trip);
     }
 
+    /// <summary>
+    /// Somebody on the way on foot to where they were sent finds it cut off, and there is no other to walk: the deck that was part of it has
+    /// left, say. As when they were sent, a mover will do. If none leads there either they stand where they are, and a job of theirs
+    /// ends as out of reach.
+    /// </summary>
+    internal void RideInstead(Agent agent, Int3 goal)
+    {
+        if (_trips.ContainsKey(agent.Id) || Routes() == null) return; // a trip looks for another way itself
+        var job = agent.Work;
+        if (!_sim.TakesTurnsNow(agent))
+        {
+            if (job != null) _sim.WorkAgain(agent, job);
+            else Order(agent, goal, 20000);
+            return;
+        }
+        var why = _sim.GoOnInTurn(agent, goal, job, out _, out _, out var trip);
+        if (!why.IsNone || trip is not { } ride || agent.Work != job || _trips.ContainsKey(agent.Id)) return;
+        if (job != null) job.Short = false;
+        SetOutInTurn(agent, ride, job);
+    }
+
     /// <summary>Carried off in the middle of a walk: on to the goal from wherever the mover stops.</summary>
     private void CarryOnLater(Agent agent, Int3 goal)
     {

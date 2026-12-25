@@ -1038,13 +1038,19 @@ public sealed partial class Simulation
         else Replan(agent);
     }
 
-    /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
+    /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, on foot or else with a lift, or give up here.</summary>
     private void Replan(Agent agent)
     {
         var standing = StandingOf(agent);
+        var sentTo = agent.Path is { Count: > 1 } ? agent.Goal : null; // a single cell is a step aside (ForceStep), not an order
         var path = agent.Goal is { } goal && !NoLongerBoards(agent, goal) ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
         if (agent.Path != standing.Path) return; // the game's terms for a door have other plans for it
-        if (path is { Count: > 1 } && StandingOf(agent) == standing) agent.Walk(path, 1);
-        else agent.Walk(null);
+        bool same = StandingOf(agent) == standing;
+        if (path is { Count: > 1 } && same) agent.Walk(path, 1);
+        else
+        {
+            agent.Walk(null);
+            if (path == null && same && sentTo is { } to) _movers?.RideInstead(agent, to);
+        }
     }
 }

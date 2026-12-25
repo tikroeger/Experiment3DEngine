@@ -747,6 +747,7 @@ public sealed partial class Simulation
         List<Int3>? path = null;
         List<int>? costs = null;
         var standing = StandingOf(agent);
+        var sentTo = agent.FreeMove ? null : agent.Goal;
         if (agent.Goal is { } goal && !NoLongerBoards(agent, goal))
         {
             if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent);
@@ -762,8 +763,14 @@ public sealed partial class Simulation
             return;
         }
 
+        bool same = StandingOf(agent) == standing;
         agent.Walk(null);
-        if (!InTurns(agent) || !IsOccupied(agent.Cell, agent)) return;
+        if (!InTurns(agent)) return;
+        if (!IsOccupied(agent.Cell, agent))
+        {
+            if (path == null && same && sentTo is { } to) _movers?.RideInstead(agent, to);
+            return;
+        }
 
         // Stranded on somebody else's cell: step aside for free.
         standing = StandingOf(agent);

@@ -203,6 +203,65 @@ public class MoverFollowUpTests
         for (int i = 0; i < 200; i++) Next(later);
         Assert.Equal((1, 1), (told, toldLater));
     }
+
+    // ---- a deck that was part of the way ----
+
+    /// <summary>
+    /// A ditch, too wide to step across, that only the deck of a lift bridges while it is down; and stairs that lead down from the upper floor on
+    /// the far side, so that one gets across with a ride as well.
+    /// </summary>
+    private static (Simulation Sim, Mover Lift) Ditch()
+    {
+        var (sim, lift) = Lift();
+        var w = sim.World;
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(6, 0, 0), new(7, 0, 23), MaterialTable.Air);
+        for (int x = 0; x < 11; x++)
+        {
+            for (int y = 1; y < 6; y++) w.SetSolid(new(8 + x, y, 21), MaterialTable.Air);
+            int up = (11 - x) / 2; // from (8, 6) down to (18, 1)
+            for (int y = 1; y <= up; y++) w.SetSolid(new(8 + x, y, 21), stone);
+            if (x % 2 == 0) w.SetSolid(new(8 + x, up + 1, 21), stone, CellShape.Slab);
+        }
+        return (sim, lift);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void WhoseWayLedOverADeckThatHasLeftTakesTheLift(bool turns, bool work)
+    {
+        var (sim, lift) = Ditch();
+        var a = sim.Spawn("a", new(0, 1, 14));
+        a.MaxActionPoints = 40; // in turns, enough for all of the way on foot
+        if (turns) { sim.EnterTurnMode(); TurnOf(sim, a); }
+        var goal = new Int3(9, 1, 5);
+        if (work) sim.World.SetFill(goal, sim.World.Materials.Id("snow"), 200);
+        var news = new List<string>();
+        sim.Movers.TripFailed += (x, _, why) => news.Add($"walk {x.Name} {why}");
+        sim.WorkFailed += (x, _, why) => news.Add($"work {x.Name} {why}");
+        sim.WorkCompleted += (x, _) => news.Add($"done {x.Name}");
+        Assert.True(work ? sim.OrderShovel(a, goal) : sim.OrderMove(a, goal));
+        Assert.Null(sim.Movers.TripOf(a)); // on foot
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        Until(sim, () => !lift.InGrid && a.Path != null);
+        Assert.True(a.Cell.X < 5); // it leaves before anybody is on it
+        for (int i = 0; i < 6000 && (a.Path != null || a.Job != null || sim.UnderWayTo(a) != null); i++)
+        {
+            if (i % 40 == 0)
+            {
+                var copy = Load(Save(sim));
+                for (int k = 0; k < 10; k++) { Next(sim); Next(copy); }
+                Assert.Equal(Save(sim), Save(copy));
+            }
+            Next(sim);
+        }
+        Assert.Equal(work ? new[] { "done a" } : Array.Empty<string>(), news);
+        if (!work) Assert.Equal(goal, a.Cell);
+        Assert.True(a.Cell.X >= 8);
+    }
 }
 
 internal static class MoverFollowUpOrders
