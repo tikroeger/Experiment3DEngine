@@ -61,8 +61,11 @@ public sealed partial class Simulation
             bool last = sim.Entities.CountOf(stack) == 1;
             var good = stack.Def;
             if (!sim.Belts.Put(job.Target.Cell, good)) return JobResult.Continue;
-            sim.Entities.RemoveGoods(stack, 1);
-            sim._crew?.Delivered(agent, job.Target.Cell, good, 1);
+            Crew.Deliver(sim, agent, job.Target.Cell, good, () =>
+            {
+                sim.Entities.RemoveGoods(stack, 1);
+                return 1;
+            });
             return last ? JobResult.Finished : JobResult.Continue;
         },
     };

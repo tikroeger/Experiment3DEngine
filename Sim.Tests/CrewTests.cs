@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Sim;
 using Sim.Ai;
 using Sim.Levels;
@@ -122,6 +123,72 @@ public class CrewTests
         sim.Entities.Remove(far);
         sim.Steps(2);
         Assert.Empty(sim.Crew.Hauls);
+    }
+
+    /// <summary>What was brought is counted in the change that brings it: a handler of the news about it may save or fail.</summary>
+    [Theory]
+    [InlineData("box", false)]
+    [InlineData("box", true)]
+    [InlineData("ground", false)]
+    [InlineData("ground", true)]
+    [InlineData("belt", false)]
+    [InlineData("belt", true)]
+    [InlineData("plan", false)]
+    [InlineData("plan", true)]
+    public void A_handler_of_the_news_that_fails_or_saves(string where, bool saves)
+    {
+        var sim = New();
+        Box(sim, new(3, 1, 3), "ore", 40);
+        var hand = Hand(sim, "a", new(5, 1, 5));
+        var target = new Int3(9, 1, 5);
+        if (where == "belt") for (int i = 0; i < 8; i++) sim.Belts.Add(target + new Int3(0, 0, i), "belt", 2);
+        BuildSite? site = null;
+        if (where == "plan") site = sim.Building.Build(new BuildOrder(sim.Building.Line("block", target, target + new Int3(1, 0, 0))) { AsPlan = true }).Sites[0];
+        else sim.Crew.Add(sim.Good("ore"), 5, HaulPlace.Anywhere, where == "box" ? Box(sim, target, "ore", 0) : target);
+        int ended = 0;
+        sim.Crew.HaulEnded += (_, done) => { Assert.True(done); ended++; };
+        byte[]? file = null;
+        sim.Entities.Removed += e =>
+        {
+            if (e.Def.Name != "ore" || sim.Entities.HeldBy(hand).Count > 0) return;
+            if (saves) file ??= Bytes(sim);
+            else throw new InvalidOperationException("a handler");
+        };
+        int thrown = 0;
+        for (int i = 0; i < 1500; i++)
+            try { sim.Step(); }
+            catch (Exception) { thrown++; }
+        Assert.Equal(!saves, thrown > 0);
+        Check(sim);
+        if (where != "plan") Assert.Equal(1, ended);
+        if (!saves) return;
+        var other = Load(file!);
+        other.Steps(300);
+        Check(other);
+
+        void Check(Simulation s)
+        {
+            Assert.Empty(s.Crew.Hauls);
+            Assert.Equal(40, All(s, "ore") + (where == "plan" ? 8 : 0));
+            Assert.Equal(where == "plan" ? 32 : 35, s.Machines.CountOf(s.Entities.At(new(3, 1, 3))[0], s.Good("ore")));
+        }
+    }
+
+    [Fact]
+    public void A_haul_keeps_its_number_and_what_was_just_laid_down_is_seen()
+    {
+        var sim = New();
+        var box = Box(sim, new(3, 1, 3), "ore", 0);
+        sim.Crew.Cancel(sim.Crew.Add(sim.Good("ore"), 5, HaulPlace.Anywhere, box));
+        var other = Load(Bytes(sim));
+        Assert.Equal(2, other.Crew.Add(sim.Good("ore"), 5, HaulPlace.Anywhere, box).Id);
+
+        var hand = Hand(sim, "a", new(5, 1, 5));
+        sim.EnterTurnMode();
+        sim.Crew.Add(sim.Good("ore"), 5, HaulPlace.Anywhere, box);
+        Assert.Equal(Reason.NothingToDo, sim.Crew.Work(hand).Why);
+        sim.Entities.SpawnGoods(sim.Good("ore"), new(6, 1, 5), 5);
+        Assert.True(sim.Crew.Work(hand));
     }
 
     [Fact]
@@ -372,6 +439,49 @@ public class CrewTests
                 Assert.False(mustFail && r.BaseStream.Position == bytes.Length);
             }
             catch (Exception e) { Assert.True(e is InvalidDataException or EndOfStreamException or ArgumentException or FormatException, e.ToString()); }
+        }
+    }
+}
+
+public class CrewTimingTests
+{
+    /// <summary>
+    /// Thirty people with a hundred hauls in a hall of 96 by 96. While they are at it nearly all of the time goes into finding their ways, a few milliseconds each in a build
+    /// for debugging; when there is nothing they can do, next to none.
+    /// </summary>
+    [Fact]
+    public void Thirty_people_with_a_hundred_hauls_cost_little()
+    {
+        var sim = New(Hall(96));
+        var to = new List<Entity>();
+        for (int i = 0; i < 100; i++)
+        {
+            sim.Machines.Put(sim.Entities.Spawn("box", new(3 + i % 10 * 9, 1, 3 + i / 10 * 9))!, sim.Good("ore"), 80);
+            to.Add(sim.Entities.Spawn("box", new(7 + i % 10 * 9, 1, 7 + i / 10 * 9))!);
+        }
+        for (int i = 0; i < 100; i++) sim.Crew.Add(sim.Good(i < 50 ? "ore" : "gear"), 60, HaulPlace.Anywhere, to[(i * 37 + 11) % 100], i % 3, keep: true);
+        for (int i = 0; i < 30; i++) sim.Crew.Enlist(sim.Spawn("h" + i, new Int3(5 + i % 10 * 9, 1, 5 + i / 10 * 27)));
+        var watch = new Stopwatch();
+        sim.AddSystem("before the crew", StepPhase.AfterWorld, Simulation.CrewOrder - 1, _ => watch.Start());
+        sim.AddSystem("after the crew", StepPhase.AfterWorld, Simulation.CrewOrder + 1, _ => watch.Stop());
+
+        double busy = Best();
+        Assert.True(sim.Crew.Hauls.Sum(h => h.Brought) > 200);
+        foreach (var box in sim.Entities.All.Where(e => e.Def.Name == "box").ToList()) sim.Machines.Take(box, sim.Good("ore"), 1000);
+        sim.Steps(400); // whoever has something in hand still brings it
+        double idle = Best();
+        Assert.True(busy < 15 && idle < 0.5, $"{busy:0.000} ms for a step at work, {idle:0.000} without any");
+
+        double Best()
+        {
+            double best = double.MaxValue;
+            for (int round = 0; round < 5; round++)
+            {
+                watch.Reset();
+                sim.Steps(60);
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds / 60);
+            }
+            return best;
         }
     }
 }

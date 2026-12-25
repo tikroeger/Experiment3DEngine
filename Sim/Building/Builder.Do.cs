@@ -53,7 +53,7 @@ public sealed partial class Builder
             if (!_sim.Belts.Add(item.Cell, def.Thing, item.Rotation, def.Way, def.Splits)) return null;
             foreach (var (key, value) in item.State)
                 foreach (var (name, turn) in FilterKeys)
-                    if (key == name && _world.EntityDefs.TryGet(value.AsText, out var good)) _sim.Belts.SetFilter(item.Cell, turn, good);
+                    if (key == name && _world.EntityDefs.TryGet(value.AsText, out var good) && good.Carriable) _sim.Belts.SetFilter(item.Cell, turn, good);
         }
         else
         {
