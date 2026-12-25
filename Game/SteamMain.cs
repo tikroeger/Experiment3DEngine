@@ -13,6 +13,8 @@ using Steam;
 public partial class SteamMain : Node3D
 {
     private string _savePath = "user://steam.save", _journalPath = "user://steam-journal.txt";
+    /// <summary>Which level is played: `--level=name`.</summary>
+    private string _level = "steam-yard";
     private string MorningPath => _savePath.Replace(".save", "-morning.save");
 
     private SteamGame _game = null!;
@@ -81,7 +83,7 @@ public partial class SteamMain : Node3D
 
     private void BeginAnew(bool intro = true)
     {
-        Begin(new SteamGame());
+        Begin(new SteamGame(_level));
         LookAtAll();
         _journal.Write(_game, "begin");
         SaveFile.Write(MorningPath, _game.Save);
@@ -317,7 +319,7 @@ public partial class SteamMain : Node3D
         }
         try
         {
-            var game = new SteamGame();
+            var game = new SteamGame(_level);
             using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(path));
             game.Load(memory);
             Begin(game);

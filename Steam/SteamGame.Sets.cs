@@ -33,8 +33,8 @@ public sealed partial class SteamGame
     /// <summary>The piece that comes next, or null if all of it stands.</summary>
     public PieceDef? NextOf(SetDef set) => set.Pieces.FirstOrDefault(p => Missing(p).Count > 0);
     public bool IsBuilt(SetDef set) => NextOf(set) == null;
-    /// <summary>Is a part of it there, but not all?</summary>
-    public bool IsBegun(SetDef set) => !IsBuilt(set) && set.Pieces.Any(p => Missing(p).Count < ItemsOf(p).Count);
+    /// <summary>Is a part of it there, but not all? A pipe or a shaft alone may have been built for something else.</summary>
+    public bool IsBegun(SetDef set) => !IsBuilt(set) && set.Pieces.Any(p => Sim.Building.DefOf(p.Thing)!.Form != BuildForm.Pipe && Missing(p).Count < ItemsOf(p).Count);
 
     /// <summary>Can it be had, apart from the money? A drawing it needs is bought with it.</summary>
     public bool IsOpen(SetDef set) => set.Pieces.All(p => Has(Things[p.Thing].After)) && (set.Needs ?? []).All(n => IsBuilt(Set(n))) && !Sets.Any(o => o != set && Excludes(o, set) && Stands(o));

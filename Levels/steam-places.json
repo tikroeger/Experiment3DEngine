@@ -259,14 +259,6 @@
       "about": "With a pump and a valve of its own: the engines get steam even while the main valve is shut. But every bucket goes down the stairs.",
       "pieces": [
         {
-          "thing": "water_pipe",
-          "at": "11,4,9 11,4,13 11,2,13"
-        },
-        {
-          "thing": "steam_pipe",
-          "at": "11,2,12 11,3,12 12,3,12 12,4,12 12,4,8"
-        },
-        {
           "thing": "firebox",
           "at": "8,1,12",
           "turn": 2,
@@ -282,11 +274,23 @@
           "at": "8,3,13"
         },
         {
+          "thing": "ash_pan",
+          "at": "9,1,14"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "11,2,12 11,3,12 12,3,12 12,4,12 12,4,8"
+        },
+        {
           "thing": "steam_valve",
           "at": "10,2,12",
           "turn": 0,
           "name": "main_2",
           "open": 1000
+        },
+        {
+          "thing": "water_pipe",
+          "at": "11,4,10 11,4,13 11,2,13"
         },
         {
           "thing": "steam_pump",
@@ -308,10 +312,6 @@
           "sets": "pump_2",
           "target": 600,
           "band": 100
-        },
-        {
-          "thing": "ash_pan",
-          "at": "9,1,14"
         }
       ]
     },

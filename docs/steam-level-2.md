@@ -1,6 +1,6 @@
 # Level 2, "Monday morning": plan
 
-Status: 2026-12-25. PLAYTESTER has said yes to level 1, and three trials have been measured, all of them programs and not yet played by anybody. The moment at the throttle does not carry a level, nor does the throttle as a post; choosing among the mill's offers comes closest, but missed its bar too. **Nothing is built until PLAYTESTER and I have agreed on what the level asks.** Where the text below still speaks of posts, it is the older plan. Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
+Status: 2026-12-25. PLAYTESTER has said yes to level 1, and three trials have been measured, all of them programs and not yet played by anybody. The moment at the throttle does not carry a level, nor does the throttle as a post; choosing among the mill's offers comes closest, but missed its bar too. **The question is now "where does it stand?"** (PLAYTESTER's proposal, "The trial of two places"); the house is not built until they have said yes to it. Where the text below still speaks of posts, it is the older plan. Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
 
 **In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and that needs somebody at the throttle; but the same people are needed at the fire below and at the bearing above. *Who stands where?*
 
@@ -51,6 +51,33 @@ The same works, the stoker oils when it chirps. Each evening six offers for the 
 **Passed in one of four, so not passed.** But two things are worth keeping: greed is punished hard (whoever takes everything gets 7 to 33 % of the best), and the best choice takes four, five or six offers depending on the day. The plain governor earns nothing by itself (last two rows: 4 % less than somebody at the throttle); it can only be worth its price by saving a wage.
 
 Not tried: what a player cannot know when choosing, machines bought in between, and whether any of it is fun.
+
+## The trial of two places
+
+PLAYTESTER, after the two trials: programs find what is broken or always right; what is fun is found by a person in ten minutes. (The yard itself would fail the bar of 10 %.) Offers: two or three and not six, with a weight that is not certain, one more at midday, and to be given back before they start for a small price. And the new question is *where a machine stands*, for nobody decides that in the yard.
+
+`Levels/steam-places.json`, started with `steam.tscn -- --level=places`, on the yard's map. Its saves are its own.
+
+| | On the platform | Down in the yard |
+|---|---|---|
+| Second boiler | 46 crowns; beside the coal and the first one, same pump; all steam through the old main valve | 87 crowns; pump and valve of its own, so there is steam while the main valve is shut; every bucket goes down the stairs |
+| New engine | 82 crowns; steam straight from the boiler, whoever stokes can oil it; a long shaft | 79 crowns; beside the line shaft; steam through the main valve, bearing down in the yard |
+
+The platform has room for only one of the two. Bots, seven days, all four customers signed, without Emil:
+
+| Layout | Goal on day | Crowns after day 7 | Time under 1.5 bar |
+|---|---|---|---|
+| boiler up, engine down | 3 | 316 | 4 % |
+| engine down, then boiler up | 4 | 316 | 10 % |
+| boiler down, engine up | 4 | 202 | 8 % |
+| engine up, then boiler down | 4 | 211 | 9 % |
+| both down | 4 | 210 | 9 % |
+| engine up, no boiler | 3 | 341 | 15 % |
+| engine down, no boiler | 6 | 328 | 43 % |
+
+Every layout wins. **Known weakness:** the boiler in the yard is dearer and earns less than the one on the platform in every one of them; no bot has a day on which it pays that the main valve can be shut. Not tuned away before somebody has played it.
+
+PLAYTESTER's conditions, set beforehand: both places can win, but with different trouble; on day 3 one wants something to stand elsewhere and can say why; no place is right for everybody.
 
 **What is new against the yard.** There the question was *how much*; here it is *how steady*. A thread breaks when the speed jumps, upwards as well as downwards. So a full boiler is not enough, and too much steam is a mistake too.
 
@@ -111,7 +138,7 @@ Two are new, one is an old friend in a worse place. Nothing here comes by chance
 
 1. *Done:* one engine and four loads, see above.
 2. *Done:* the post, and the mill's offers, as programs, see above. Neither passed.
-3. Agree with PLAYTESTER on what the level asks; then ten minutes of that, played in the yard's own rules.
+3. PLAYTESTER plays the trial of two places for ten minutes, see above.
 4. Only then the house, in grey boxes, and counting of trips: how many are a decision?
 5. Then LOOKS, sounds, words.
 
