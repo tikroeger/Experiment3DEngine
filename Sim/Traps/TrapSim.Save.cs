@@ -11,7 +11,7 @@ namespace Sim;
 //   int count, agents to think again: int id
 //   int count, lasting: text trap, byte back, int index, left, beat; int count, agents struck
 //   int batch            how many of the following belong to what is being told
-//   int count, due: byte what, byte kind (news) or back (effect), text trap, int agent, int index
+//   int count, due: byte what, byte kind (news) or back (effect), text trap, int agent, int index, int part
 public sealed partial class TrapSim
 {
     internal const string StateKey = "traps";
@@ -53,6 +53,7 @@ public sealed partial class TrapSim
             w.Write(d.Trap);
             w.Write(d.Agent);
             w.Write(d.Index);
+            w.Write(d.Part);
         }
 
         void Ids(SortedSet<int> ids)
@@ -148,16 +149,16 @@ public sealed partial class TrapSim
             s.Lasting.Add(l);
         }
         s.Batch = r.ReadInt32();
-        int dues = Count(11);
+        int dues = Count(15);
         Require(s.Batch >= 0 && s.Batch <= dues);
         for (; dues > 0; dues--)
         {
             byte what = r.ReadByte(), kind = r.ReadByte();
             Require(what <= (byte)DueKind.Effect && kind <= (what == (byte)DueKind.News ? (byte)TrapNewsKind.Found : 1));
-            var d = new Due { What = (DueKind)what, Trap = r.ReadString(), Agent = Id(), Index = r.ReadInt32() };
+            var d = new Due { What = (DueKind)what, Trap = r.ReadString(), Agent = Id(), Index = r.ReadInt32(), Part = r.ReadInt32() };
             if (d.What == DueKind.News) d.Kind = (TrapNewsKind)kind;
             else d.Back = kind == 1;
-            Require(names.Contains(d.Trap) && d.Index >= 0);
+            Require(names.Contains(d.Trap) && d.Index >= 0 && d.Part >= 0);
             s.Due.Add(d);
         }
         return s;

@@ -263,6 +263,7 @@ public sealed partial class TrapSim
 
     internal void Step(StepInfo info)
     {
+        int loads = _world.LoadCount;
         for (int t = 0; t < info.Elapsed; t++)
         {
             _world.BeginChange();
@@ -280,6 +281,7 @@ public sealed partial class TrapSim
                 _stepping = false;
                 _world.EndChange();
             }
+            if (_world.LoadCount != loads) return; // a handler has loaded a file: what that has to do comes in its own next step
         }
         if (_telling || _due.Count == 0) return;
         _batch = _due.Count;
@@ -371,7 +373,12 @@ public sealed partial class TrapSim
             }
             var effect = doing[trap.Step];
             if (effect.Kind == TrapEffectKind.Wait) trap.Wait = effect.Ticks;
-            else _due.Enqueue(new Due { What = DueKind.Effect, Trap = trap.Name, Agent = trap.By, Back = trap.Run == Trap.RunKind.Back, Index = trap.Step });
+            else
+            {
+                int parts = PartsOf(effect);
+                for (int part = 0; part < parts; part++)
+                    _due.Enqueue(new Due { What = DueKind.Effect, Trap = trap.Name, Agent = trap.By, Back = trap.Run == Trap.RunKind.Back, Index = trap.Step, Part = part });
+            }
             trap.Step++;
         }
     }
@@ -386,6 +393,8 @@ public sealed partial class TrapSim
         public TrapNewsKind Kind;
         public string Trap;
         public int Agent, Index;
+        /// <summary>For an effect on several cells: which of them, see <see cref="PartsOf"/>.</summary>
+        public int Part;
         public bool Back;
     }
 
@@ -410,7 +419,7 @@ public sealed partial class TrapSim
                 {
                     var doing = due.Back ? trap.Def.Back : trap.Def.Do;
                     // (A handler may have disarmed it since, or given it another definition.)
-                    if (trap.Mode != Trap.ModeKind.Armed || due.Index >= doing.Count) continue;
+                    if (trap.Mode != Trap.ModeKind.Armed || due.Index >= doing.Count || due.Part >= PartsOf(doing[due.Index])) continue;
                     try { Do(trap, doing[due.Index], due); }
                     catch (Exception e) { World.Note(e, ref errors); }
                     if (_world.LoadCount != loads) return;
