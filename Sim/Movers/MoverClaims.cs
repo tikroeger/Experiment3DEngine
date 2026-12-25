@@ -28,8 +28,11 @@ internal sealed class MoverClaims(EntityStore store)
     public bool Opaque(Int3 cell) => _opaque.ContainsKey(cell);
     public bool Face(FaceRef face) => _faces.ContainsKey(face);
     /// <summary>Is the bottom of the cell closed: by a floor of a body, or by a half block, which closes it at a stop too?</summary>
-    public bool Floor(Int3 cell) => _faces.ContainsKey(new FaceRef(cell, Axis.Y)) || _halfBlocks.ContainsKey(cell);
-    public IEnumerable<FaceRef> Faces => _faces.Keys;
+    public bool Floor(Int3 cell) => Closes(new FaceRef(cell, Axis.Y));
+    /// <summary>Is the face closed for what flows: by a wall or floor of a body, or by a half block standing on it?</summary>
+    public bool Closes(FaceRef face) => _faces.ContainsKey(face) || face.Axis == Axis.Y && _halfBlocks.ContainsKey(face.Cell);
+    /// <summary>All faces that <see cref="Closes"/> is true for, some of them perhaps twice. They are in <see cref="EntityStore.FacesIn"/>.</summary>
+    public IEnumerable<FaceRef> Faces => _faces.Keys.Concat(_halfBlocks.Keys.Select(c => new FaceRef(c, Axis.Y)));
 
     public void Take(Mover m)
     {
@@ -46,7 +49,11 @@ internal sealed class MoverClaims(EntityStore store)
             _faces[f] = _faces.GetValueOrDefault(f) + 1;
             store.NoteClaim(f, true);
         }
-        foreach (var c in m.ClaimedHalfBlocks) _halfBlocks[c] = _halfBlocks.GetValueOrDefault(c) + 1;
+        foreach (var c in m.ClaimedHalfBlocks)
+        {
+            _halfBlocks[c] = _halfBlocks.GetValueOrDefault(c) + 1;
+            store.NoteClaim(new FaceRef(c, Axis.Y), true);
+        }
     }
 
     /// <summary>Undoes <see cref="Take"/>, with the lists as they were then.</summary>
@@ -65,9 +72,13 @@ internal sealed class MoverClaims(EntityStore store)
         foreach (var f in m.ClaimedFaces)
         {
             Less(_faces, f);
-            store.NoteClaim(f, _faces.ContainsKey(f));
+            store.NoteClaim(f, Closes(f));
         }
-        foreach (var c in m.ClaimedHalfBlocks) Less(_halfBlocks, c);
+        foreach (var c in m.ClaimedHalfBlocks)
+        {
+            Less(_halfBlocks, c);
+            store.NoteClaim(new FaceRef(c, Axis.Y), Floor(c));
+        }
 
         static void Less<T>(Dictionary<T, int> held, T key) where T : notnull
         {

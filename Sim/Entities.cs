@@ -517,7 +517,7 @@ public sealed partial class EntityStore : IWorldBlockers
     private void Drop(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
     {
         Drop<FaceRef>(index, face, e);
-        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Face(face) == true);
+        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Closes(face) == true);
     }
 
     /// <summary>A moving body has come to hold a face (<see cref="MoverClaims"/>), or nobody holds it any more.</summary>
@@ -542,7 +542,7 @@ public sealed partial class EntityStore : IWorldBlockers
         FaceMapsVersion++;
     }
 
-    /// <summary>Which faces in a chunk have an entity or the wall or floor of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
+    /// <summary>Which faces in a chunk have an entity or the wall, floor or half block of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
     internal FaceMap? FacesIn(Chunk chunk)
     {
         if (chunk.FaceMapSeen != FaceMapsVersion)
@@ -711,7 +711,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public int FaceGasPassage(Int3 cell, Axis axis)
     {
-        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return 0;
+        if (_world.Claims is { } claims && claims.Closes(new FaceRef(cell, axis))) return 0;
         if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return 256;
         int passage = 256;
         foreach (var e in list)

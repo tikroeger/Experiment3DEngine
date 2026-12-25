@@ -3,7 +3,7 @@ using static Sim.Tests.MoverTestWorld;
 
 namespace Sim.Tests;
 
-/// <summary>Gas and heat around bodies on the move: their thin walls and floors hold gas back all the way, as they do at a stop.</summary>
+/// <summary>Gas and heat around bodies on the move: their thin walls, floors and half blocks hold gas back all the way, as they do at a stop.</summary>
 public class MoverAirTests
 {
     private const int Bottom = 6, Top = 16;
@@ -43,10 +43,13 @@ public class MoverAirTests
         Assert.True(above == 0 && below is > 3900 and <= 4000, $"{below} below and {above} above {lift.Position}");
     }
 
-    [Fact]
-    public void GasStaysUnderAPlatformAllTheWayUp()
+    private static MoverBody HalfBlocks(ushort material) =>
+        new(from i in Enumerable.Range(0, 4) select new MoverCell(new(i % 2, 0, i / 2), material, CellShape.Slab));
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void GasStaysUnderADeckAllTheWayUp(bool halfBlocks)
     {
-        var (sim, lift) = Shaft(m => MoverBody.Platform(2, 2, m));
+        var (sim, lift) = Shaft(m => halfBlocks ? HalfBlocks(m) : MoverBody.Platform(2, 2, m));
         Assert.True(sim.Movers.GoTo(lift, "up"));
         int moving = 0;
         while (!(lift.InGrid && lift.Origin.Y == Top))
@@ -63,10 +66,10 @@ public class MoverAirTests
     }
 
     /// <summary>It stops between two stops and goes on again, and the game is saved and loaded in the middle of all that. (Downwards it would go through the gas: a body on its way moves none.)</summary>
-    [Fact]
-    public void GasStaysUnderAPlatformThatStopsAndStartsAndIsLoaded()
+    [Theory, InlineData(false), InlineData(true)]
+    public void GasStaysUnderADeckThatStopsAndStartsAndIsLoaded(bool halfBlocks)
     {
-        var (sim, lift) = Shaft(m => MoverBody.Platform(2, 2, m), speed: 700);
+        var (sim, lift) = Shaft(m => halfBlocks ? HalfBlocks(m) : MoverBody.Platform(2, 2, m), speed: 700);
         var other = Load(Save(sim), Empty);
         sim.Movers.GoTo(lift, "up");
         other.Movers.GoTo(other.Movers.Find("lift")!, "up");
@@ -117,11 +120,11 @@ public class MoverAirTests
     }
 
     /// <summary>
-    /// Heat goes through a body on the way as through air, half blocks and full ones do not hold gas back between two
+    /// Heat goes through a body on the way as through air, and full blocks do not hold gas back between two
     /// stops: that is how it was before gas and heat went by rows, and saves of games depend on it.
     /// </summary>
     [Fact]
-    public void HeatAndHalfBlocksOnTheWayAreAsTheyWere()
+    public void HeatAndFullBlocksOnTheWayAreAsTheyWere()
     {
         var (sim, lift) = Shaft(m => MoverBody.Platform(2, 2, m));
         for (int i = 0; i < 4; i++) sim.World.SetTemperature(new(2 + i % 2, Bottom - 1, 2 + i / 2), 300);
@@ -131,7 +134,7 @@ public class MoverAirTests
         Assert.False(lift.InGrid);
         Assert.True(sim.World.GetTemperature(new(2, lift.Origin.Y + 1, 2)) > 12);
 
-        (sim, lift) = Shaft(m => new MoverBody(from i in Enumerable.Range(0, 4) select new MoverCell(new(i % 2, 0, i / 2), m, CellShape.Slab)));
+        (sim, lift) = Shaft(m => new MoverBody(from i in Enumerable.Range(0, 4) select new MoverCell(new(i % 2, 0, i / 2), m)));
         Run(sim, 60);
         Assert.Equal(0, Gas(sim.World, Bottom).Above); // at the stop it is a floor
         sim.Movers.GoTo(lift, "up");
@@ -156,7 +159,7 @@ public class MoverAirTests
             for (int i = 0; i < 3; i++)
             {
                 var at = new Int3(2 + 7 * i, 1, 10 + random.Next(5));
-                var body = i == 0 ? MoverBody.Platform(3, 3, wood) : MoverBody.Cabin(new(3, 2, 3), wood, wood);
+                var body = i == 0 ? round == 1 ? HalfBlocks(wood) : MoverBody.Platform(3, 3, wood) : MoverBody.Cabin(new(3, 2, 3), wood, wood);
                 Assert.NotNull(sim.Movers.Add(new MoverSpec("m" + i, body, new MoverPoint[] { new(at, "a", 5), new(at + (i == 1 ? new Int3(0, 0, 5) : new Int3(0, 14, 0)), "b", 5) })
                     { Schedule = MoverSchedule.BackAndForth, Speed = random.Next(1000, 9000) }));
             }
@@ -197,7 +200,7 @@ public class MoverAirTests
             for (var axis = Axis.X; axis <= Axis.Z; axis++)
             {
                 var c = World.CellAt(new(cx, cy, cz), i);
-                bool body = w.Claims?.Face(new(c, axis)) == true, there = body || w.Entities.OnFace(c, axis).Count > 0;
+                bool body = w.Claims?.Closes(new(c, axis)) == true, there = body || w.Entities.OnFace(c, axis).Count > 0;
                 if (body) claimed++;
                 if (there) count++;
                 bool known = ((map?.Row(axis, i >> Chunk.Bits) ?? 0) >> (i & Chunk.Mask) & 1) != 0;
