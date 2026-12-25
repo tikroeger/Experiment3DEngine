@@ -336,6 +336,84 @@ public class TrapSlideTests
         Assert.Equal(2, sim.Traps.Count);
     }
 
+    /// <summary>A cabin of thin walls, 2 x 2 x 2, open to the west, that goes up from 4,1,4.</summary>
+    private static Mover AddCabin(World w, Simulation sim)
+    {
+        ushort wood = w.Materials.Id("wood");
+        var body = MoverBody.Cabin(new(2, 2, 2), wood, wood, new[] { new FaceRef(new(0, 0, 0), Axis.X), new FaceRef(new(0, 1, 0), Axis.X) });
+        return sim.Movers.Add(new MoverSpec("cabin", body, new MoverPoint[] { new(new(4, 1, 4), "down"), new(new(4, 6, 4), "up") }) { Speed = 5000 })!;
+    }
+
+    private const string OfCabin = "slide wall 5,1,4..5,2,5 by=3,0,0 side=e";
+
+    [Fact]
+    public void A_wall_of_a_cabin_or_a_block_of_a_lift_is_not_slid_and_the_trap_refused()
+    {
+        var w = TrapTests.Room();
+        var sim = new Simulation(w);
+        var cabin = AddCabin(w, sim);
+        sim.Movers.Add(new MoverSpec("block", new MoverBody(new[] { new MoverCell(default, w.Materials.Id("stone")) }), new MoverPoint[] { new(new(9, 1, 9), "a"), new(new(9, 3, 9), "b") }));
+        var logic = new Sim.Scenarios.Scenario(sim);
+        foreach (var (line, name) in new[] { (OfCabin, "cabin"), ("slide x 8,1,9..9,1,9 by=0,1,0", "block") })
+        {
+            var e = Assert.Throws<ArgumentException>(() => Add(sim, line));
+            Assert.Contains("trap 't'", e.Message);
+            Assert.Contains($"the mover '{name}'", e.Message);
+            var scenario = Assert.Throws<Sim.Scenarios.ScenarioDataException>(() => logic.LoadJson($$"""{ "traps": [ { "name": "t", "do": ["{{line}}"] } ] }"""));
+            Assert.Contains($"the mover '{name}'", scenario.Message);
+        }
+        Assert.Equal(0, sim.Traps.Count);
+
+        // The blocks beside it, and the cells of its walls without a side, are not its own.
+        Add(sim, "slide x 5,1,4..5,2,5 by=3,0,0");
+        // With a trap that is there already nothing is wrong, wherever the cabin stands.
+        sim.Movers.GoTo(cabin, "up");
+        MoverTestWorld.Until(sim, () => cabin.InGrid && cabin.Origin.Y == 6);
+        var trap = Add(sim, OfCabin, "trap u\n");
+        sim.Movers.GoTo(cabin, "down");
+        MoverTestWorld.Until(sim, () => cabin.InGrid && cabin.Origin.Y == 1);
+        Assert.Same(trap, sim.Traps.Put(trap.Def));
+
+        // It goes off while the cabin is there: that keeps its wall, and there is not one too many.
+        int faces = Faces(w);
+        sim.Traps.SetOff(trap);
+        Run(sim, 5);
+        Assert.Null(sim.Movers.Find("wall"));
+        sim.Movers.GoTo(cabin, "up");
+        MoverTestWorld.Until(sim, () => cabin.InGrid && cabin.Origin.Y == 6);
+        Assert.Equal(faces, Faces(w));
+        Assert.DoesNotContain(Enumerable.Range(0, cabin.Body.Faces.Count), cabin.FaceBroken);
+    }
+
+    private static int Faces(World w) => new Box3(new(0, 1, 0), new(Size - 1, 9, Size - 1)).Cells().Sum(c => new[] { Axis.X, Axis.Y, Axis.Z }.Count(a => w.GetFace(c, a) != MaterialTable.Air));
+
+    [Fact]
+    public void A_wall_of_a_level_that_takes_from_a_cabin_is_told_with_its_line()
+    {
+        var level = LevelReader.Read($"level 1\nsize 12 12 12\ntrap one\n  {OfCabin}\nend\n",
+            new LevelReadOptions { Materials = MaterialTables.CreateFlammable(), NewWorld = m => new World(m, TrapTests.Defs()) });
+        var sim = new Simulation(level.World);
+        AddCabin(level.World, sim);
+        var e = Assert.Throws<InvalidOperationException>(() => LevelTraps.Set(level, sim));
+        Assert.Contains("trap 'one' (line 3)", e.Message);
+        Assert.Contains("the mover 'cabin'", e.Message);
+        Assert.Null(sim.TrapNamed("one"));
+    }
+
+    [Fact]
+    public void A_wall_of_the_building_slides_away_from_a_cabin_that_stands_against_it()
+    {
+        var w = TrapTests.Room();
+        foreach (var c in new Box3(new(6, 1, 4), new(6, 2, 5)).Cells()) w.SetFace(c, Axis.X, w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var cabin = AddCabin(w, sim);
+        sim.Traps.SetOff(Add(sim, OfCabin + " speed=4"));
+        Run(sim, 90);
+        Assert.Equal(new Int3(8, 1, 4), sim.Movers.Find("wall")!.Origin);
+        Assert.Equal(w.Materials.Id("stone"), w.GetFace(new(9, 1, 4), Axis.X));
+        Assert.DoesNotContain(Enumerable.Range(0, cabin.Body.Faces.Count), cabin.FaceBroken);
+    }
+
     [Theory]
     [InlineData("3,1,3..3,2,4", 1), InlineData("3,1,4..3,2,5", 2)]
     public void Of_two_names_for_the_same_cells_the_first_has_them(string cells, int movers)

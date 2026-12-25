@@ -79,6 +79,32 @@ public sealed partial class TrapSim
         }
     }
 
+    /// <summary>
+    /// What is wrong with a trap that slides cells where a part of a mover stands now, a cabin or a lift; null if none does. Not
+    /// what traps slide: of two that slide the same place under two names the first has it.
+    /// </summary>
+    internal static string? TakesFromMover(Simulation sim, TrapDef def)
+    {
+        if (sim.MoversIfAny is not { } movers) return null;
+        foreach (var e in TrapText.SlideLines(def))
+        {
+            if (movers.Find(e.Name) != null) continue; // there already, and is only sent
+            foreach (var c in e.Cells.SelectMany(b => b.Cells()))
+            {
+                Mover? owner;
+                if (e.Side is { } side)
+                {
+                    var (at, axis) = Sides.FaceOf(c, side);
+                    owner = movers.OwnerOfFace(new FaceRef(at, axis));
+                }
+                else owner = movers.OwnerOfBlock(c);
+                if (owner != null && sim.TrapsIfAny?._pressed.ContainsKey(owner.Id) != true)
+                    return $"'{TrapText.Write(e)}' would take a part of the mover '{owner.Name}' with it, at {c.X},{c.Y},{c.Z}. A slide moves parts of the building only: leave that out, or send the mover itself with 'move {owner.Name} <stop>'";
+            }
+        }
+        return null;
+    }
+
     /// <summary>Is a thing on the side of a wall that goes first?</summary>
     private static bool IsAhead(Entity e, Int3 way) => e.Side != FaceSide.Both
         && (e.Axis switch { Axis.X => way.X, Axis.Y => way.Y, _ => way.Z }) is var along and not 0 && along > 0 == (e.Side == FaceSide.Positive);
