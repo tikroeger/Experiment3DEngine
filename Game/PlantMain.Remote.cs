@@ -7,7 +7,8 @@ using Sim;
 
 // Somebody plays from outside, seeing only pictures: `-- --play=remote --remote=folder`. Each file `folder/N.do` (N = 1, 2, ...) holds commands, one a line; when they
 // are done `folder/N.done` tells what was heard meanwhile. Between two files the yard stands still, so that thinking costs no time of the yard; the clock on the screen is the time played.
-// Commands: key R | move x y | click x y | rclick x y | drag x y x y | choose words | button words | wait seconds | wheel up|down n | shot name (JPEG, 1200 wide). Places are pixels of that picture.
+// Commands: key R | move x y | click x y | rclick x y | look x z | choose words | menu | button words | wait seconds | tell | wheel up|down n | shot name (JPEG, 1200 wide) | quit. Places are pixels of that picture;
+// look brings a cell of the yard to the middle, in place of W A S D; choose takes the line of an open menu that begins like this. Write a file under another name and rename it, so that it is not read half done.
 public partial class PlantMain
 {
     private string _remote = "";
@@ -51,7 +52,7 @@ public partial class PlantMain
                                     Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = w[1] == "up" ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = pressed, Factor = 1, Position = OnWindow(_mouse), GlobalPosition = OnWindow(_mouse) });
                             await Frames(40);
                             break;
-                        case "drag": // the ground goes with it: a stand-in for W A S D
+                        case "look":
                             _camera.CenterOn(new Vector3(N(1), 1, N(2)));
                             await Frames(60);
                             break;
@@ -65,7 +66,10 @@ public partial class PlantMain
                             _clicks++;
                             break;
                         case "menu": heard.AppendLine("  menu: " + (_menu.Visible ? string.Join(" | ", Enumerable.Range(0, _menu.ItemCount).Select(_menu.GetItemText)) : "closed")); break;
-                        case "wait": await Seconds(N(1)); break;
+                        case "wait":
+                            if (Still) await Frames((int)(N(1) * 60)); // the clock stands, and waiting for it would never end
+                            else await Seconds(N(1));
+                            break;
                         case "shot":
                             await Frames(8);
                             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
