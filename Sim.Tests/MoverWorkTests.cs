@@ -97,6 +97,33 @@ public class MoverWorkTests
         Assert.Null(route);
     }
 
+    [Fact]
+    public void InTurnsThePreviewTellsTheWholeWayAndTheOrderWalksWhatItSays()
+    {
+        var (sim, _, a, _, news) = House();
+        var chest = sim.Entities.Spawn("chest", new(2, 1, 21))!;
+        sim.EnterTurnMode();
+        while (sim.ActiveAgent != a) sim.EndTurn();
+        int orders = 0;
+        for (; !chest.IsOpen; orders++)
+        {
+            Assert.True(orders < 12);
+            var answer = sim.PreviewInteract(a, chest, VerbNames.Open, out var route);
+            Assert.Contains(route!.Cells[^1], sim.InteractionSpots(chest));
+            int points = a.ActionPoints;
+            Assert.Equal(answer.Why, sim.OrderInteract(a, chest, VerbNames.Open).Why);
+            if (answer)
+            {
+                Until(sim, () => a.Job == null && !a.Moving);
+                Assert.Equal(route.Cells[route.Within], a.Cell);
+                Assert.True(chest.IsOpen || points - a.ActionPoints == route.WithinCost, $"{points} to {a.ActionPoints}, said {route.WithinCost}");
+                Assert.Equal(chest.IsOpen, news[^1] == "completed interact");
+            }
+            if (!chest.IsOpen) sim.EndTurn();
+        }
+        Assert.True(orders > 1);
+    }
+
     public static IEnumerable<object[]> Ends()
     {
         foreach (string what in new[] { "target removed", "item removed", "stop", "move", "other job", "lift removed", "lift stopped", "take out", "despawn", "teleport", "turns" })

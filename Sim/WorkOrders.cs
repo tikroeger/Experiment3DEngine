@@ -104,8 +104,11 @@ public sealed partial class Simulation
     private Reason NotWorking(Agent agent) =>
         !agent.Present ? Reason.AgentAway : _falling?.IsFalling(agent) == true ? Reason.Falling : InTurns(agent) && agent != ActiveAgent ? Reason.NotYourTurn : !agent.CanWork ? Reason.CannotWork : Reason.None;
 
-    /// <summary>What an order to work comes to: the walk, or the way with movers; neither if there is nowhere to go for it.</summary>
-    private readonly record struct WorkPlan(List<Int3>? Path, List<int>? Costs, MoverSim.ToWork? Ride);
+    /// <summary>
+    /// What an order to work comes to: the walk, or the way with movers; neither if there is nowhere to go for it.
+    /// In turns also the place to work from, which the walk may not get to with the points left.
+    /// </summary>
+    private readonly record struct WorkPlan(List<Int3>? Path, List<int>? Costs, MoverSim.ToWork? Ride, Int3? Spot = null);
 
     private OrderResult StartWork(Agent agent, WorkOrder job)
     {
@@ -166,8 +169,8 @@ public sealed partial class Simulation
         var standing = StandingOf(agent);
         if (standing.InTurns)
         {
-            why = WayToWorkInTurn(agent, job, points, standing.Start, spots, out var path, out var costs);
-            plan = new WorkPlan(path, costs, null);
+            why = WayToWorkInTurn(agent, job, points, standing.Start, spots, out var path, out var costs, out var spot);
+            plan = new WorkPlan(path, costs, null, spot);
         }
         else why = WayToWork(agent, standing.Start, spots, out plan);
         // The game's terms for doors on the way may have come with changes too.
@@ -242,20 +245,26 @@ public sealed partial class Simulation
     /// anything: as <see cref="PreviewMove"/>, to whichever place the job would be done from, with rides
     /// (<see cref="MoveRoute.Ride"/>) and all. Null without a way, and also if the job is done wherever the agent
     /// is. What the work itself takes comes on top of the way; for a verb see <see cref="ActionOn"/>.
+    /// In turn-based mode it is the whole way, also if the points left do not reach that far
+    /// (<see cref="MoveRoute.Within"/>), and there is one with <see cref="Reason.NotEnoughPoints"/> too.
     /// </summary>
     public OrderResult PreviewWork(Agent agent, string job, JobTarget target, out MoveRoute? route, Entity? with = null, EntityValue data = default)
     {
         route = null;
         var order = new WorkOrder(job, target, with, data);
         var why = PlanWork(agent, order, out var plan);
-        if (!why.IsNone) return why;
-        if (plan.Costs is { } costs)
+        if (!why.IsNone && why != Reason.NotEnoughPoints) return why;
+        if (plan.Spot is { } spot)
         {
-            var points = new int[costs.Count];
-            for (int i = 1; i < points.Length; i++) points[i] = points[i - 1] + costs[i];
-            route = new MoveRoute(plan.Path!, points, points.Length - 1, WalkingTime(agent, plan.Path!));
+            // The same search as the order's, so it is the way that will be walked.
+            var standing = StandingOf(agent);
+            var whole = new TurnRoutes(this, standing.Start, agent.WadeBonus, agent).To(spot);
+            why = After(agent, standing, why);
+            if (why.IsNone || why == Reason.NotEnoughPoints) route = whole;
+            return why;
         }
-        else if (plan.Path is { } path) route = new MoveRoute(path, new int[path.Count], path.Count - 1, WalkingTime(agent, path));
+        if (!why.IsNone) return why;
+        if (plan.Path is { } path) route = new MoveRoute(path, new int[path.Count], path.Count - 1, WalkingTime(agent, path));
         else if (plan.Ride is { } ride)
         {
             var standing = StandingOf(agent);
@@ -271,13 +280,13 @@ public sealed partial class Simulation
     public OrderResult PreviewInteract(Agent agent, Entity target, string verb, out MoveRoute? route, Entity? with = null) =>
         PreviewWork(agent, JobNames.Interact, target, out route, with, verb);
 
-    private Reason WayToWorkInTurn(Agent agent, WorkOrder job, int points, Int3 start, List<Int3> spots, out List<Int3>? path, out List<int>? costs)
+    private Reason WayToWorkInTurn(Agent agent, WorkOrder job, int points, Int3 start, List<Int3> spots, out List<Int3>? path, out List<int>? costs, out Int3? cheapest)
     {
         path = null;
         costs = null;
+        cheapest = null;
         // One search from the agent, no further than its points reach, covers every spot.
         var (reach, _, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
-        Int3? cheapest = null;
         int bestCost = int.MaxValue;
         bool taken = false;
         spots.RemoveAll(spot =>

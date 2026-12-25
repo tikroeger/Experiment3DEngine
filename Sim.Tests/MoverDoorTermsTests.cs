@@ -257,6 +257,28 @@ public class MoverDoorTermsTests
         Assert.Equal(new Int3(3, 1, 16), other.Cell);
     });
 
+    [Fact]
+    public void WhoWaitsAtADoorItIsRefusedAsksOnlyNowAndThenAndGetsOnSoonAfterItIsAllowed()
+    {
+        bool shut = true;
+        int asked = 0;
+        var sim = Shaft(s => s.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Refusal = (_, _) => { asked++; return shut ? new Reason("shut") : Reason.None; } }));
+        var a = sim.Spawn("a", new(3, 1, 5));
+        shut = false;
+        Assert.True(UpToWork(sim, a));
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Waiting || a.AtDoor || a.Cell.X == 5);
+        shut = true;
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Waiting);
+        asked = 0;
+        Run(sim, 200);
+        Assert.Equal(TripStage.Waiting, sim.Movers.TripOf(a)?.Stage);
+        Assert.InRange(asked, 10, 21 * 12); // it was twelve in each tick
+        shut = false;
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage != TripStage.Waiting, 12);
+        Until(sim, () => a.Job == null, 3000);
+        Assert.True(sim.Entities.All.Last(e => e.Def.Name == "stove").IsOn);
+    }
+
     [Theory]
     [InlineData(3.2f)]
     [InlineData(200f)]
