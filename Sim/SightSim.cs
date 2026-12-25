@@ -295,7 +295,8 @@ public sealed class SightSim
 
     private void Save(BinaryWriter w)
     {
-        if (_watches.Count == 0) return;
+        // (Also when all have ended: the number of the next one says on which ticks it looks.)
+        if (_nextNumber == 1) return;
         w.Write(_nextNumber);
         w.Write(_watches.Count);
         foreach (var watch in _watches)

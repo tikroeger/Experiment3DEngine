@@ -66,4 +66,26 @@ public class SightReviewTests
         Assert.Throws<ArgumentException>(() => sim.Spirits.SetBody(ann, new AgentBody { Tie = new Tie { Thing = thing } }));
         Assert.Null(ann.Body);
     }
+
+    [Fact]
+    public void WatchesMadeAfterALoadLookOnTheSameTicks()
+    {
+        var (sim, ann, coin, _) = Two();
+        Look(ann);
+        for (int i = 0; i < 3; i++) sim.Sight.Watch(new("w" + i, Viewers.Team(0), coin));
+        Steps(sim, 7);
+        for (int i = 0; i < 3; i++) sim.Sight.Unwatch("w" + i);
+        var into = Empty();
+        Load(into, Saved(sim));
+        Assert.Equal(Saved(sim), Saved(into));
+        var told = new List<string>();
+        sim.Sight.Changed += (_, _) => told.Add($"ran {sim.Tick}");
+        into.Sight.Changed += (_, _) => told.Add($"loaded {into.Tick}");
+        sim.Sight.Watch(new("new", Viewers.Team(0), coin));
+        into.Sight.Watch(new("new", Viewers.Team(0), into.World.Entities.Get(coin.Id)!));
+        Steps(sim, 8); Steps(into, 8);
+        Assert.Equal(2, told.Count);
+        Assert.Equal(told[0].Split(' ')[1], told[1].Split(' ')[1]);
+        Assert.Equal(Saved(sim), Saved(into));
+    }
 }
