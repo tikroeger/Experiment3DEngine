@@ -393,17 +393,24 @@ public partial class SteamMain : Node3D
             _machineTags.Clear();
             // The main valve's own hangs over the cock behind it, as the camera sees it. The boiler's number stands on the gauge at the bottom, whose needle is slower: two that differ are one too many.
             _machineTags.AddRange(_machines.Tags().Where(t => t.Text != "main valve").Select(t => t.Text.StartsWith("boiler ") && t.Text.EndsWith(" bar") ? t with { Text = "boiler" } : t));
-            if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.95f, 0), "main valve", Ui.Colours.Accent, 1)); // beside its wheel: the steam pump stands right in front of it
+            if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Accent, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + new Vector3(-0.2f, 0.95f, 0), "filling cock", Ui.Colours.Text, 1));
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
-            foreach (var agent in _sim.Agents) _machineTags.Add(new(new Vector3(agent.Cell.X + 0.5f, agent.Cell.Y + 2.1f, agent.Cell.Z + 0.5f), agent.Name, Ui.Colours.Text, 1));
+            foreach (var agent in _sim.Agents)
+            {
+                // At the coal box the head is close under the panel of the day, and other words would push the name up behind it: then it stands at the feet.
+                var feet = new Vector3(agent.Cell.X + 0.5f, agent.Cell.Y, agent.Cell.Z + 0.5f);
+                var name = new Tag(feet + Vector3.Up * 2.1f, agent.Name, Ui.Colours.Text, 1);
+                _machineTags.Add(UnderPanel(name, lines: 2) ? name with { At = feet + Vector3.Down * 0.2f } : name);
+            }
             foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
             foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
                 foreach (var engine in _game.Of(name))
                     if (!engine.Broken && engine.Node != null) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
             foreach (var c in _game.Customers) _machineTags.Add(SignOf(c));
+            _machineTags.RemoveAll(t => UnderPanel(t));
         }
         _tags.Tags.Clear();
         if ((_pointed3 -= delta) > 0 && _advice.Where is { } at) _tags.Tags.Add(new(new Vector3(at.X + 0.5f, at.Y + 1.5f, at.Z + 0.5f), "here", Ui.Colours.Accent, 2));
@@ -423,6 +430,14 @@ public partial class SteamMain : Node3D
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
         RunAutomation();
+    }
+
+    /// <summary>Would a panel cover the middle of these words? The words of <see cref="TagLayer"/> stand a line above their place.</summary>
+    /// <param name="lines">Also if they were pushed up by so many lines, because others stand there already.</param>
+    private bool UnderPanel(Tag tag, int lines = 0)
+    {
+        var at = _camera.UnprojectPosition(tag.At) - new Vector2(0, 11);
+        return _hud.Panels().Any(p => p.At.Grow(6).GrowSide(Side.Bottom, 22 * lines).HasPoint(at));
     }
 
     /// <summary>A good ear hears a fault coming; it is written down only once anybody would hear it, which is when the game speaks of it too.</summary>

@@ -37,6 +37,6 @@ public sealed partial class Simulation
             (FileMovers, FileHoists) = (null, null);
             if (hoists != null) HoistSim.Check(hoists, movers);
         };
-        OnDemand(HoistSim.StateKey, HoistSim.StateVersion, () => _hoists != null, () => _ = Hoists, (reader, _) => FileHoists = HoistSim.Read(reader));
+        OnDemand(HoistSim.StateKey, HoistSim.StateVersion, () => _hoists != null, () => _ = Hoists, (reader, version) => FileHoists = HoistSim.Read(reader, version));
     }
 }
