@@ -84,11 +84,15 @@ public class PlantMachineTests(ITestOutputHelper output)
             var net = sim.Networks;
             if (kind != null)
             {
-                Lay(net, "wrapped_steam_pipe", new(2, 1, 1), new(3, 1, 1), new(4, 1, 1));
+                Lay(net, "wrapped_steam_pipe", new(2, 1, 1), new(3, 1, 1));
                 net.AddNode(new NetworkNodeDef("steam", 60, NetworkPortDef.Out("steam", 1) with { UpTo = 200 }), new(2, 1, 1));
-                net.Catalog.AddNode(PlantKit.Fitting("in", "steam", "wrapped_steam_pipe", kind, 20));
-                Lay(net, kind, new(4, 1, 1), new(5, 1, 1), new(6, 1, 1));
-                Set(net, "in", new(4, 1, 1));
+                if (kind == "radiator")
+                {
+                    Lay(net, "wrapped_steam_pipe", new Int3(4, 1, 1));
+                    net.Catalog.AddNode(PlantKit.Fitting("in", "steam", "wrapped_steam_pipe", kind, 20));
+                }
+                Lay(net, kind, new(4, 1, 1), new(5, 1, 1), new(6, 1, 1)); // the bare pipe is a variant of the wrapped one and joins it
+                if (kind == "radiator") Set(net, "in", new(4, 1, 1));
                 Set(net, "steam_trap", new(7, 1, 1));
             }
             Steps(sim, 600);

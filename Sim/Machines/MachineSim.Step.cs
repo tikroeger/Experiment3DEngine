@@ -20,7 +20,27 @@ public sealed partial class MachineSim
         _world.BeginChange();
         try
         {
-            for (int i = 0; i < _all.Count; i++) StepOne(_all[i]);
+            // A file saved in the news of the networks or of a fire goes on after their share of the step: they may not have read their part of it yet.
+            if (_all.Exists(static m => m.Own.Length > 0 || m.NodeId >= 0 || IsInstrument(m))) _networks().LoadPendingState();
+            // Only after something was laid, taken away or burst has anybody to see whether its own pieces are there.
+            bool relaid = false;
+            if (_all.Exists(static m => m.Own.Length > 0 || IsInstrument(m)) && _networks() is { HasPendingState: false } nets && nets.TopologyRevision != _topology)
+                (relaid, _topology) = (true, nets.TopologyRevision);
+            if (relaid)
+            {
+                _unwired = true; // a pipe that a gauge was waiting for
+                Wire();
+            }
+            List<Entity>? apart = null;
+            for (int i = 0; i < _all.Count; i++)
+            {
+                var m = _all[i];
+                if (relaid && m.Joined && m.Type != null) LookForLost(m);
+                // One of these that is broken all the same has lost a piece, here or before it was moved.
+                if (m is { Broken: true, Def.FallsApart: true, Entity: { } e }) (apart ??= new()).Add(e);
+                else StepOne(m);
+            }
+            if (apart != null) foreach (var e in apart) Destroy(e);
             for (int i = _homeless.Count - 1; i >= 0; i--)
                 if (Spill(_homeless[i])) Forget(_homeless[i]);
             // The rules of a scenario know it before anybody is told anything, and so could save.
@@ -58,8 +78,7 @@ public sealed partial class MachineSim
         if (m.Type is not { } type || !m.Joined || m.Entity == null) return;
         if (m.NodeId >= 0 && m.NodeFound == null)
         {
-            _networks().LoadPendingState(); // a file saved in the news of the networks or of a fire goes on after their share of the step
-            FindNode(m);
+            FindNode(m); // the networks have read their part of the file by now
             if (m.NodeFound == null) // and had to drop it
             {
                 Leave(m, gone: false);
@@ -70,12 +89,16 @@ public sealed partial class MachineSim
         if (!m.SwitchedOn) { SetStatus(m, MachineStatus.Off); return; }
 
         if (type.ArmThere > 0) { StepArm(m, type); return; }
+        if (IsInstrument(m)) { ReadInstrument(m); return; }
         bool moved = false;
+        if (type.Def.FromBelts) moved |= TakeFromBelts(m, type);
         if (type.IntakeGood >= 0) moved |= TakeIn(m, type);
         if (type.OutletGood >= 0) moved |= PourOut(m, type);
         if (type.OwnCycle) { ReadNode(m); return; }
         if (type.Recipes.Length == 0)
         {
+            // An empty boiler asks for water before anybody lights a fire under it.
+            if (type.Def.Vessel != null && _networks().Lacks(m.Cell, type.Parts[^1].Kind) is { } liquid) { SetStatus(m, MachineStatus.Waits, liquid); return; }
             SetStatus(m, StillRuns(m, moved) ? MachineStatus.Runs : MachineStatus.Idle);
             return;
         }
@@ -161,6 +184,9 @@ public sealed partial class MachineSim
             if (m.NodeFound!.Capacity(port) - m.NodeFound.Level(port) < units) return m.NodeFound.Def.Ports[port].Medium;
         return null;
     }
+
+    /// <summary>The networks' <see cref="NetworkSim.TopologyRevision"/> when the pieces of the machines were last looked at.</summary>
+    private int _topology = -1;
 
     /// <summary>What works in fits and starts, like a pump behind a condenser or an ash pan, runs until it has stood still for a while; otherwise it would tell of itself several times a second.</summary>
     private static bool StillRuns(Machine m, bool ran)
@@ -277,6 +303,33 @@ public sealed partial class MachineSim
         return null;
     }
 
+    /// <summary>At most one from each belt in a step.</summary>
+    private bool TakeFromBelts(Machine m, MachineType type)
+    {
+        if (_belts() is not { } belts) return false;
+        bool any = false;
+        var size = EntityStore.Turned(type.Entity, m.Rotation);
+        for (int y = 0; y < size.Y; y++)
+            for (int z = -1; z <= size.Z; z++)
+                for (int x = -1; x <= size.X; x++)
+                    if ((x < 0 || x == size.X) != (z < 0 || z == size.Z)) any |= From(m.Cell + new Int3(x, y, z), BeltWay.Ahead);
+        for (int z = 0; z < size.Z; z++)
+            for (int x = 0; x < size.X; x++) any |= From(m.Cell + new Int3(x, size.Y, z), BeltWay.Drop);
+        return any;
+
+        bool From(Int3 cell, BeltWay way)
+        {
+            if (!belts.TryGet(cell, out var piece) || piece.Splits || piece.Way != way) return false;
+            if (way == BeltWay.Ahead)
+            {
+                var into = cell + Turning.Ahead(piece.Rotation) - m.Cell;
+                if (into.X < 0 || into.Z < 0 || into.X >= size.X || into.Z >= size.Z) return false;
+            }
+            int good = belts.Take(cell, g => RoomFor(m, g) > 0);
+            return good >= 0 && Put(m, good, 1) == 1;
+        }
+    }
+
     private bool TakeIn(Machine m, MachineType type)
     {
         int good = type.IntakeGood;
@@ -302,6 +355,12 @@ public sealed partial class MachineSim
         int good = type.OutletGood;
         var def = _world.EntityDefs.All[good];
         int most = type.Def.Outlet!.UnitsPerStep;
+        var cell = m.Cell + Turning.Cell(type.Def.Outlet.Cell, type.Entity.Size, m.Rotation);
+        if (type.Def.Outlet.UpTo is > 0 and var full)
+        {
+            most = Math.Min(most, full - _world.GetFill(cell).Amt);
+            if (most <= 0) return false;
+        }
         if (m.LooseOut < most && m.Out.Of(good) > 0)
         {
             int open = Math.Min(m.Out.Of(good), (most - m.LooseOut + def.BulkUnits - 1) / def.BulkUnits);
@@ -310,7 +369,6 @@ public sealed partial class MachineSim
             Book(good, 3, open);
         }
         if (m.LooseOut == 0) return false;
-        var cell = m.Cell + Turning.Cell(type.Def.Outlet.Cell, type.Entity.Size, m.Rotation);
         ushort mat = _world.Materials.Id(def.Bulk!);
         for (int n = Math.Min(most, m.LooseOut); n > 0; n /= 2)
             if (_materials.Deposit(cell.X, cell.Z, cell.Y, mat, n))

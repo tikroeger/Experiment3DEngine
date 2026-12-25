@@ -156,7 +156,7 @@ public sealed partial class Builder
             {
                 if (thing != null)
                 {
-                    var back = Refund(site.Player, k.Def); // the game's answer first: it may fail
+                    var back = Refund(site.Player, thing with { Def = k.Def }); // the game's answer first: it may fail
                     RemoveOne(thing, site.Player, news);
                     foreach (var (good, count) in back)
                         if (IsGoods(good)) LayDown(_world.EntityDefs[good], count, thing.Item.Cell, news);
@@ -171,7 +171,7 @@ public sealed partial class Builder
             why = WhyNot(k, site.Item, Now, new Along());
             if (why.IsNone && k.Def.IsPiece && !k.Def.Floats && _sim.Structure.Enabled && !_sim.Structure.WouldBeSupported(PieceOf(k.Def.Form, site.Item), k.Id, ShapeOf(k.Def.Form)))
                 why = BuildReason.Unsupported;
-            if (why.IsNone && k.Def.NeedsConnection && Connections(k, site.Item, new Along()).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined)))
+            if (why.IsNone && LacksConnection(k, site.Item, new Along()))
                 why = BuildReason.NotConnected;
             if (why.IsNone && PlaceOne(k, site.Item, news) is { } thing)
             {

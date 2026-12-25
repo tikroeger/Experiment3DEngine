@@ -134,9 +134,6 @@ public sealed partial class Builder
         foreach (var cell in cells) _sim.Structure.SettleQuietly(cell, news.Unseated);
     }
 
-    private static List<GoodsAmount> Part(IEnumerable<GoodsAmount> cost, int percent) =>
-        cost.Select(c => new GoodsAmount(c.Good, (int)((long)c.Count * percent / 100))).Where(c => c.Count > 0).ToList();
-
     // ---- building ----
 
     /// <summary>
@@ -145,6 +142,7 @@ public sealed partial class Builder
     /// </summary>
     public BuildCheck Build(BuildOrder order)
     {
+        order = Rename(order);
         var check = Check(order, out var prices, null);
         if (!check.Ok) return check;
         long points = 0;
@@ -192,6 +190,30 @@ public sealed partial class Builder
         check.Built = built;
         check.Sites = sites;
         return check;
+    }
+
+    /// <summary>What is copied gets names of its own, and what in the same order spoke of the originals speaks of the copies.</summary>
+    private BuildOrder Rename(BuildOrder order)
+    {
+        if (!order.Items.Any(i => i.Copied && i.State.Count > 0)) return order;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var given = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var site in _sites) foreach (var (key, value) in site.Item.State) if (key == InstrumentKeys.Name) given.Add(value.AsText);
+        foreach (var item in order.Items)
+            foreach (var (key, value) in item.State)
+                if (item.Copied && key == InstrumentKeys.Name && value.AsText is { Length: > 0 } old && !names.ContainsKey(old))
+                {
+                    bool taken = given.Contains(old) || _world.Entities.All.Any(e => e.Get(InstrumentKeys.Name).AsText == old);
+                    given.Add(names[old] = taken ? _sim.Machines.FreeName(old, given) : old);
+                }
+        if (names.Count == 0) return order;
+        return order with
+        {
+            Items = order.Items.Select(i => !i.Copied || i.State.Count == 0 ? i : i with
+            {
+                State = i.State.Select(s => s.Key is InstrumentKeys.Name or InstrumentKeys.Gauge or InstrumentKeys.Sets && names.TryGetValue(s.Value.AsText, out var now) ? (s.Key, (EntityValue)now) : s).ToArray(),
+            }).ToArray(),
+        };
     }
 
     private static long PointsFor(BuildDef def) => (long)def.Work.Bounded.ActionPoints * def.Units;
@@ -253,7 +275,7 @@ public sealed partial class Builder
             why[i] = WhyNotTakeDown(things[i], by, asPlan);
             if (why[i].IsNone && asPlan && _sites.Exists(s => s.TakesDown && SameThing(s, things[i]))) why[i] = BuildReason.AlreadyPlanned;
             if (why[i].IsNone && Funds != null)
-                foreach (var (good, count) in Refund(player, things[i].Def)) back[good] = (int)Math.Min((long)back.GetValueOrDefault(good) + count, int.MaxValue);
+                foreach (var (good, count) in Refund(player, things[i])) back[good] = (int)Math.Min((long)back.GetValueOrDefault(good) + count, int.MaxValue);
         }
         for (int i = 0; i < why.Length && check.First.IsNone; i++) check.First = why[i];
         check.Cost = back.Select(p => new GoodsAmount(p.Key, p.Value)).ToArray();
@@ -275,13 +297,14 @@ public sealed partial class Builder
 
     /// <summary>
     /// Takes things down, all or none: at once, or as plans for people to work at. Of the cost the
-    /// <see cref="BuildDef.Refund"/> comes back to the player's funds (from a plan it lies there). What was inside lies there too, and what stood on it comes down.
+    /// <see cref="BuildDef.Refund"/> comes back to the player's funds (from a plan it lies there), of a damaged machine only for the hit points it has left. What was inside lies there too, and what stood on it comes down.
     /// </summary>
     public BuildCheck TakeDown(IReadOnlyList<BuiltThing> things, int player = 0, Agent? by = null, bool asPlan = false, int priority = 0)
     {
         var check = CheckTakeDown(things, player, by, asPlan);
         if (!check.Ok) return check;
-        var prices = things.Select(t => Refund(player, t.Def)).ToArray();
+        var prices = things.Select(t => Refund(player, t)).ToArray();
+        var wear = things.Select(WearOf).ToArray();
         var sites = new List<BuildSite>();
         Change(news =>
         {
@@ -303,7 +326,7 @@ public sealed partial class Builder
                 if (thing.Entity == null && !Stands(_known[thing.Def.Name], thing.Item)) continue;
                 RemoveOne(thing, player, news);
                 GiveBack(player, prices[i], thing.Item.Cell, news);
-                steps.Add(new Deed(DeedKind.TookDown, thing.Item) { Id = thing.Entity?.Id ?? 0, Goods = Funds == null ? new() : prices[i] });
+                steps.Add(new Deed(DeedKind.TookDown, thing.Item) { Id = thing.Entity?.Id ?? 0, Goods = Funds == null ? new() : prices[i], Wear = wear[i] });
             }
             Remember(player, steps);
         });
@@ -325,6 +348,8 @@ public sealed partial class Builder
         public BuildItem? From;
         /// <summary>What was paid, or given back.</summary>
         public List<GoodsAmount> Goods = new();
+        /// <summary>What a machine that was taken down had suffered.</summary>
+        public MachineWear? Wear;
     }
 
     /// <summary>How many orders of each player can be undone.</summary>
@@ -344,8 +369,8 @@ public sealed partial class Builder
     public int UndoCount(int player) => _done.GetValueOrDefault(player)?.Count ?? 0;
 
     /// <summary>
-    /// Undoes the last order of a player, as a whole: what was built goes for its full price, what was taken down stands
-    /// again for what it brought (what was in it stays where it fell), what was moved goes back, a plan is given up if it is not carried out yet.
+    /// Undoes the last order of a player, as a whole: what was built goes for its full price (a machine damaged since only for the hit points it has left), what was
+    /// taken down stands again for what it brought, as damaged as it was (what was in it stays where it fell), what was moved goes back, a plan is given up if it is not carried out yet.
     /// What is no longer there is passed over. If something is in the way nothing is done, and the answer says what; the order can be tried again.
     /// </summary>
     public Reason Undo(int player = 0)
@@ -376,6 +401,7 @@ public sealed partial class Builder
             if (d.Kind == DeedKind.Moved && Find(d) is { Entity: { } e } && WhyNot(_known[d.From!.Def], d.From, free, new Along { Ignore = e }) is { IsNone: false } not) return not;
         }
 
+        var worth = steps.Select(d => d.Kind == DeedKind.Built && Funds != null ? Worth(d.Goods, 100, Find(d)?.Entity) : d.Goods).ToArray(); // as it is before anything is changed
         Change(news =>
         {
             list.Remove(steps);
@@ -383,7 +409,11 @@ public sealed partial class Builder
             foreach (int i in Sequence(again.Select(d => d.Item).ToArray()))
             {
                 if (PlaceOne(_known[again[i].Item.Def], again[i].Item, news) is not { } thing) GiveBack(player, again[i].Goods, again[i].Item.Cell, news);
-                else if (thing.Entity is { } back && again[i].Id != 0) Rename(again[i].Id, back.Id);
+                else if (thing.Entity is { } back)
+                {
+                    if (again[i].Id != 0) Rename(again[i].Id, back.Id);
+                    if (again[i].Wear is { } wear) _sim.Machines.Wear(back, wear);
+                }
             }
             foreach (int i in Sequence(steps.Select(d => d.Item).ToArray()).Reverse())
             {
@@ -394,12 +424,14 @@ public sealed partial class Builder
                 else
                 {
                     RemoveOne(thing, player, news);
-                    GiveBack(player, d.Goods, d.Item.Cell, news);
+                    GiveBack(player, worth[i], d.Item.Cell, news);
                 }
             }
         });
         return Reason.None;
     }
+
+    private MachineWear? WearOf(BuiltThing thing) => thing.Entity is { } e ? _sim.MachinesIfAny?.WearOf(e) : null;
 
     /// <summary>What a deed left there, if it still is.</summary>
     private BuiltThing? Find(Deed d)

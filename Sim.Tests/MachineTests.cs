@@ -572,6 +572,23 @@ public class MachineTests
         }
     }
 
+    /// <summary>Saved before the block "machines" became version 2: a press in the middle of a run, two boxes, an arm on its way and an engine without steam.</summary>
+    [Fact]
+    public void A_file_of_the_first_version_goes_on()
+    {
+        using var packed = typeof(MachineTests).Assembly.GetManifestResourceStream("plant-47cd6f7.save.br")!;
+        using var file = new MemoryStream();
+        using (var open = new System.IO.Compression.BrotliStream(packed, System.IO.Compression.CompressionMode.Decompress)) open.CopyTo(file);
+        var sim = Load(file.ToArray());
+        Assert.Equal(new[] { "Runs", "Idle", "Runs", "Idle", "Waits steam" }, sim.Machines.All.Select(m => $"{m.Status} {m.For}".Trim()));
+        Assert.Equal((6, true), (sim.Machines.All[0].Progress, sim.Machines.All[0].Running != null));
+        var twin = Load(Bytes(sim));
+        foreach (var s in new[] { sim, twin }) s.Steps(200);
+        Same(sim, twin);
+        Assert.Equal(2, sim.Machines.All[0].RunsDone);
+        Assert.Equal(11, All(sim, "ore") + 2 * sim.Machines.All[0].RunsDone);
+    }
+
     /// <summary>As when a game saves because something has caught fire: the networks have had their share of the step, the machines not yet.</summary>
     [Fact]
     public void A_file_written_between_the_networks_and_the_machines_goes_on_the_same()
@@ -588,22 +605,5 @@ public class MachineTests
         while (other.Tick < sim.Tick) other.Step();
         Assert.Single(other.Networks.Nodes);
         Same(sim, other);
-    }
-
-    /// <summary>Saved before the block "machines" became version 2: a press in the middle of a run, two boxes, an arm on its way and an engine without steam.</summary>
-    [Fact]
-    public void A_file_of_the_first_version_goes_on()
-    {
-        using var packed = typeof(MachineTests).Assembly.GetManifestResourceStream("plant-47cd6f7.save.br")!;
-        using var file = new MemoryStream();
-        using (var open = new System.IO.Compression.BrotliStream(packed, System.IO.Compression.CompressionMode.Decompress)) open.CopyTo(file);
-        var sim = Load(file.ToArray());
-        Assert.Equal(new[] { "Runs", "Idle", "Runs", "Idle", "Waits steam" }, sim.Machines.All.Select(m => $"{m.Status} {m.For}".Trim()));
-        Assert.Equal((6, true), (sim.Machines.All[0].Progress, sim.Machines.All[0].Running != null));
-        var twin = Load(Bytes(sim));
-        foreach (var s in new[] { sim, twin }) s.Steps(200);
-        Same(sim, twin);
-        Assert.Equal(2, sim.Machines.All[0].RunsDone);
-        Assert.Equal(11, All(sim, "ore") + 2 * sim.Machines.All[0].RunsDone);
     }
 }
