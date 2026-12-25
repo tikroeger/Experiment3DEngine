@@ -23,6 +23,7 @@ public class TrapTests
             Verbs = new VerbDef[] { new(VerbNames.Put, 0.3, 1) },
         });
         defs.Add(new EntityDef("floor plate") { FaceMounted = true, Senses = new SenseRules { Weight = 30 } });
+        defs.Add(new EntityDef("banner") { FaceMounted = true, Carriable = true, Size = new(2, 1, 1), Weight = 2 });
         defs.Add(new EntityDef("eye") { Senses = new SenseRules { Light = 100 } });
         defs.Add(new EntityDef("idol") { Carriable = true, Weight = 4, Verbs = new VerbDef[] { new(VerbNames.Take, 0.3, 1) } });
         defs.Add(new EntityDef("spikes") { InitialState = new Dictionary<string, EntityValue> { ["out"] = false } });

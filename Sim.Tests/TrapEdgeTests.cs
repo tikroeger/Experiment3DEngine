@@ -140,9 +140,62 @@ public class TrapEdgeTests
         }
     }
 
+    /// <summary>The trap is upstairs, over part of where the deck comes to: whoever knows it takes a place below that does not end in it.</summary>
+    [Theory]
+    [InlineData("never", "7,6,5", false), InlineData("never", "6,6,5..6,6,6", false), InlineData("20", "6,6,5;7,6,5", false)]
+    [InlineData("never", "6,6,5;7,6,5", true), InlineData("20", "6,6,6", true), InlineData("never", "6,6,5..6,6,6;7,6,5", false), InlineData("never", "6,6,5..6,6,6;7,6,5", true)]
+    public void Nobody_is_carried_by_a_lift_into_a_trap_they_know(string avoid, string area, bool turns)
+    {
+        var (sim, lift) = House();
+        var pit = Add(sim, $"trap pit every=1h avoid={avoid} area={area}\nnoise 1,1,1 loudness=1");
+        var trapped = sim.Traps.CellsOf(pit).ToHashSet();
+        Agent[] people = [sim.Spawn("a", new(2, 1, 5)), sim.Spawn("b", new(2, 1, 6))];
+        foreach (var x in people) x.MaxActionPoints = x.ActionPoints = 400;
+        sim.Step();
+        if (turns) sim.EnterTurnMode();
+        foreach (var x in people)
+        {
+            for (int i = 0; turns && sim.ActiveAgent != x; i++) { Assert.True(i < 9); sim.EndTurn(); }
+            Assert.True(sim.OrderMove(x, new(12, 6, x.Cell.Z)));
+        }
+        // At the same time, or turn by turn; one waits for the next ride if there is only one place.
+        MoverTestWorld.Until(sim, () =>
+        {
+            Assert.All(people, x => Assert.DoesNotContain(x.Cell, trapped));
+            if (turns && sim.Tick % 60 == 0) sim.EndTurn();
+            return people.All(x => x.Cell.X == 12);
+        });
+        Assert.Equal(6, lift.Origin.Y);
+    }
+
+    [Fact]
+    public void Saved_on_the_way_to_a_lift_that_goes_into_a_known_trap_it_goes_on_the_same()
+    {
+        var (sim, _) = House();
+        Add(sim, "trap pit every=1h avoid=never area=6,6,5..6,6,6;7,6,5\nnoise 1,1,1 loudness=1");
+        var people = new[] { sim.Spawn("a", new(2, 1, 5)), sim.Spawn("b", new(2, 1, 6)) };
+        foreach (var x in people) Assert.True(sim.OrderMove(x, new(12, 6, x.Cell.Z)));
+        var files = new List<byte[]>();
+        int ticks = 0;
+        for (; ticks < 3000 && people.Any(x => x.Cell.X != 12); ticks++)
+        {
+            if (ticks % 25 == 0) files.Add(Save(sim));
+            sim.Step();
+        }
+        Assert.InRange(ticks, 100, 2999);
+        var end = Save(sim);
+        for (int i = 0; i < files.Count; i++)
+        {
+            var other = Load(files[i]);
+            for (int k = i * 25; k < ticks; k++) other.Step();
+            Assert.Equal(end, Save(other));
+        }
+    }
+
     /// <summary>The preview names the place on the deck that the order then takes.</summary>
     [Theory]
     [InlineData("never", "7,1,5"), InlineData("never", "7,1,6"), InlineData("20", "7,1,5"), InlineData("20", "7,1,6"), InlineData("never", "7,1,5..7,1,6")]
+    [InlineData("never", "7,6,5"), InlineData("20", "7,6,5"), InlineData("never", "6,6,5;7,6,5"), InlineData("20", "7,6,5..7,6,6")] // upstairs
     public void The_preview_of_a_lift_heeds_a_known_trap_on_its_deck(string avoid, string area)
     {
         var (sim, lift) = House();
