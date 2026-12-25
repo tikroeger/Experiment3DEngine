@@ -104,6 +104,19 @@ internal sealed class Substance
         return _curve[last] + (long)(_curve[last] - _curve[last - 1]) * (units - last * Scale) / Scale;
     }
 
+    /// <summary>The temperature at which it boils under a pressure in hundredths of a bar, with nothing around it; the reverse of the curve.</summary>
+    public int BoilsAt(long absolute)
+    {
+        int low = 0, high = Hottest;
+        while (low < high)
+        {
+            int middle = low + (high - low + 1) / 2;
+            if (Saturation(middle) <= absolute * Fine) low = middle;
+            else high = middle - 1;
+        }
+        return low;
+    }
+
     /// <summary>The most gas there can be beside the liquid at a temperature: the rest has condensed.</summary>
     private long MostGas(int units, long mass, long volume)
     {

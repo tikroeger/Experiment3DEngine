@@ -58,6 +58,7 @@ public sealed partial class NetworkSim
 
         if (_leaks.Count > 0) StepLeaks();
         if (_ailing) StepAiling();
+        if (Catalog.AnyVacuum) StepAir();
         StepIntakes();
         foreach (var node in _links) StepLink(node);
         foreach (var net in _active)
@@ -164,7 +165,7 @@ public sealed partial class NetworkSim
                 net.LeakTick = Tick;
                 net.LeakAmount = 0;
             }
-            if (net.Content == 0) continue;
+            if (net.Content == 0 && !Catalog.Kinds[net.Kind].HoldsVacuum) continue; // (into an empty one air comes)
             if (net.Spins) continue;
             var kind = Catalog.Kinds[seg.Kind];
             if (net.Fluid != null)
@@ -239,14 +240,16 @@ public sealed partial class NetworkSim
             {
                 if (node.Def.Ram != null) cycles = RunRam(node, cycles);
                 else if (node.Opening < NetworkNode.Wide || node.Slowed > 0 || node.Pace > 0 || node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1) cycles = Paced(node, cycles);
-                if (cycles > 0 && node.Def.Ram == null)
+                if (cycles > 0 && node.Def.AirPump != null) RunAirPump(node, cycles);
+                else if (cycles > 0 && node.Def.Ram == null)
                 {
+                    _made = -1;
                     if (node.Heats != null) PassHeat(node, cycles);
                     for (int p = 0; p < ports.Length; p++)
                     {
                         var port = ports[p];
                         if (port.Role == NetworkPortRole.Input) node.Levels[p] -= cycles * port.Amount;
-                        else if (port.Role == NetworkPortRole.Output) node.Levels[p] += cycles * port.Amount;
+                        else if (port.Role == NetworkPortRole.Output) node.Levels[p] += _made >= 0 && node.Def.Expansion!.Work == p ? _made : cycles * port.Amount;
                     }
                 }
                 node.TotalCycles += cycles;

@@ -69,6 +69,7 @@ public sealed partial class Builder
         if (def.Name.Length == 0 || def.Units < 1 || def.Refund is < 0 or > 100) throw new ArgumentException($"Building '{def.Name}' has a number out of range");
         foreach (var c in def.Cost)
             if (c.Count < 1 || c.Count > EntityStore.MaxCount || def.Cost.Count(o => o.Good == c.Good) > 1) throw new ArgumentException($"Building '{def.Name}' has an impossible cost of '{c.Good}'");
+        if (def.SitsOn.Count > 0 && def.Form != BuildForm.Stands || def.OnlyThere && def.SitsOn.Count == 0) throw new ArgumentException($"Building '{def.Name}' cannot sit on anything, or does not say on what");
         EntityDef? entity = null;
         ushort id = 0;
         if (def.IsEntity)
