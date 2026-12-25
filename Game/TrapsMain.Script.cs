@@ -88,6 +88,13 @@ public partial class TrapsMain
         for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
+    /// <summary>Lets the game go on by some ticks, however few pictures the machine draws meanwhile.</summary>
+    private async Task Ticks(int n)
+    {
+        long end = _game.Sim.Tick + n;
+        while (_game.Sim.Tick < end) await Frames(1);
+    }
+
     private async Task Until(string what, Func<bool> done, double seconds = 40)
     {
         long end = _game.Sim.Tick + (long)(seconds * 60);
@@ -195,13 +202,14 @@ public partial class TrapsMain
     {
         var sim = _game.Sim;
         await Shot("start");
+        await Walk(0, 4, 4);
         await Walk(0, 7, 4);
         await Walk(1, 7, 5);
         await LookAt(Middle(9, 5), 11);
         await Shot("hall-before");
         await Press(Key.Key1);
         await Press(Key.F);
-        await Frames(30);
+        await Ticks(30);
         await Shot("hall-found");
         await Use(1, "hall_plate", VerbNames.Disarm);
         Expect(sim.Traps.Find("darts")!.State == TrapState.Disarmed, "the darts are not disarmed");
@@ -210,13 +218,13 @@ public partial class TrapsMain
         await Press(Key.Key1);
         await Press(Key.T);
         await Point(_camera.UnprojectPosition(Middle(13, 3, 3.3f)));
-        await Frames(4);
+        await Ticks(4);
         await Shot("aiming-at-a-jar");
         Expect(_plan is { Path.Reaches: true }, "the throw at the jar does not get there");
         int jars = _world.Entities.All.Count(e => e.Def.Name == TempleGame.Jar);
         await Click(_mouse);
         await Until("the jar to break", () => _world.Entities.All.Count(e => e.Def.Name == TempleGame.Jar) < jars, 10);
-        await Frames(4);
+        await Ticks(4);
         await Shot("jar-broken");
 
         for (int who = 0; who < 2; who++)
@@ -224,7 +232,7 @@ public partial class TrapsMain
             await Walk(who, 15, 4 + who);
             await LookAt(Middle(16, 4), 9);
             await Until("the spikes", () => sim.Traps.Active.Any());
-            await Frames(12);
+            await Ticks(12);
             if (who == 0) await Shot("spikes");
             await SpikesGone();
             await Walk(who, 18, 4 + who);
@@ -234,7 +242,7 @@ public partial class TrapsMain
         await Press(Key.F5);
         await Press(Key.Key1);
         await Press(Key.F);
-        await Frames(20);
+        await Ticks(20);
         await Shot("corridor-wire");
         await Walk(0, 20, 9);
         await SpikesGone();
@@ -243,20 +251,20 @@ public partial class TrapsMain
         await Press(Key.Key1);
         await Press(Key.T);
         await Point(_camera.UnprojectPosition(Middle(18, 10)));
-        await Frames(4);
+        await Ticks(4);
         await Shot("aiming-at-the-wire");
         await Click(_mouse);
         await Until("the stone in the air", () => sim.Flights.Count > 0, 5);
-        await Frames(12);
+        await Ticks(12);
         await Shot("stone-flying");
         await Until("the boulder", () => sim.Rolling.Count > 0, 10);
         await Until("the boulder half way", () => sim.Rolling.All.Any(r => r.Position.Z > 7), 10);
         await Shot("boulder-1");
-        await Frames(10);
+        await Ticks(10);
         await Shot("boulder-2");
         await LookAt(Middle(18, 15));
         await Until("the hole filled", () => sim.Rolling.Count == 0, 20);
-        await Frames(8);
+        await Ticks(8);
         await Shot("hole-filled");
 
         await Walk(0, 24, 17);
@@ -267,14 +275,14 @@ public partial class TrapsMain
         await Until("Ilka over there", () => _game.Party[0].Agent is { Moving: false });
         await Use(0, "bridge_lever", VerbNames.Toggle);
         await LookAt(Middle(25, 17), 10);
-        await Frames(20);
+        await Ticks(20);
         await Shot("bridge");
         await Until("the bridge", () => _world.IsFullSolid(new(25, 2, 17)), 10);
         await SpikesGone();
         await Walk(1, 22, 17);
         await Walk(1, 29, 18);
         await LookAt(Middle(27, 15), 12);
-        await Frames(15);
+        await Ticks(15);
         await Shot("slab-rising");
         await Until("the slab", () => _world.IsFullSolid(new(27, 6, 13)), 10);
         await Walk(0, 27, 12);
@@ -283,28 +291,28 @@ public partial class TrapsMain
         await Walk(0, 26, 9);
         await Press(Key.F);
         await LookAt(Middle(27, 9), 15);
-        await Frames(20);
+        await Ticks(20);
         await Shot("idol");
         await Use(0, "idol", VerbNames.Take);
         await LookAt(Middle(27, 10), 15);
-        await Frames(420);
+        await Ticks(420);
         await Shot("wall-closing");
         await LookAt(Middle(27, 14), 12);
         await Shot("sand");
         await Use(1, "gate_lever", VerbNames.Toggle);
         await LookAt(Middle(32, 9), 12);
-        await Frames(30);
+        await Ticks(30);
         await Shot("gate");
         await Press(Key.Key3);
         await ClickGround(36, 9);
         await Until("the end", () => _game.Won, 30);
-        await Frames(30);
+        await Ticks(30);
         await Shot("won");
         Expect(_game.Party.All(w => w.Hearts == Explorer.MaxHearts), "somebody was hurt");
         await Press(Key.F9);
         Expect(!_game.Won && sim.Traps.Find("boulder")!.Fired == 0 && _game.Find("boulder") != null, "the quick save did not come back");
         await LookAt(Middle(18, 6), 16);
-        await Frames(20);
+        await Ticks(20);
         await Shot("loaded");
     }
 
@@ -312,18 +320,19 @@ public partial class TrapsMain
     private async Task PlayHurt()
     {
         var sim = _game.Sim;
+        await Walk(0, 4, 4);
         await Walk(0, 8, 4);
         await LookAt(Middle(10, 4), 10);
         await Click(_camera.UnprojectPosition(Middle(12, 4)));
         await Until("the darts", () => sim.Flights.Count > 0, 10);
-        await Frames(4);
+        await Ticks(4);
         await Shot("darts-1");
         await Until("the darts of the other side", () => sim.Traps.Find("darts")!.State != TrapState.Acting && sim.Flights.Count > 0, 5);
-        await Frames(3);
+        await Ticks(3);
         await Shot("darts-2");
         await Until("quiet", () => sim.Flights.Count == 0 && _game.Party[0].Agent is { Moving: false }, 10);
         Expect(_game.Party[0].Hearts < Explorer.MaxHearts, "no dart has hit");
-        await Frames(20);
+        await Ticks(20);
         await Shot("darts-in-the-wall");
 
         await Walk(1, 15, 4);
@@ -341,10 +350,10 @@ public partial class TrapsMain
         // A load in the middle of it shows the same.
         await Press(Key.F5);
         await Press(Key.F9);
-        await Frames(3);
+        await Ticks(3);
         await Shot("chase-loaded");
         await Until("the boulder at rest", () => sim.Rolling.Count == 0, 20);
-        await Frames(30);
+        await Ticks(30);
         await Shot("after-the-boulder");
         await Until("everybody up", () => _game.Party.All(w => !w.Down), 10);
     }
@@ -353,6 +362,7 @@ public partial class TrapsMain
     private async Task PlayTurns()
     {
         var sim = _game.Sim;
+        await Walk(0, 4, 4);
         await Walk(0, 13, 6);
         await SpikesGone();
         await Walk(0, 18, 5);
@@ -360,14 +370,14 @@ public partial class TrapsMain
         await Until("Ilka's turn", () => _turns.Waiting == _game.Party[0].Agent, 10);
         await LookAt(Middle(18, 9), 14);
         await Point(_camera.UnprojectPosition(Middle(18, 9)));
-        await Frames(10);
+        await Ticks(10);
         await Shot("turns-route");
         await Press(Key.F);
-        await Frames(10);
+        await Ticks(10);
         await Shot("turns-found");
         await Press(Key.T);
         await Point(_camera.UnprojectPosition(Middle(18, 10)));
-        await Frames(5);
+        await Ticks(5);
         await Shot("turns-aiming");
         await Click(_mouse);
         await Until("the throw", () => !sim.ActionInProgress && sim.Traps.Find("boulder")!.Fired == 1, 15);
