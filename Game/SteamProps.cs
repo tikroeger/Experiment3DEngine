@@ -19,6 +19,8 @@ public static partial class SteamProps
         ["water_pipe"] = new(new(0.10f, 0.20f, 0.27f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["thin_water_pipe"] = new(new(0.12f, 0.24f, 0.31f), 0.06f) { Flange = 0.09f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["exhaust_pipe"] = new(new(0.075f, 0.19f, 0.15f), 0.30f) { Flange = 0.37f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
+        // Harder steel for more pressure: dark, with thick bolted rings.
+        ["steel_steam_pipe"] = new(new(0.20f, 0.20f, 0.22f), 0.14f) { Flange = 0.23f, FlangeColor = new(0.42f, 0.42f, 0.45f), Glow = 0.08f },
         ["flue"] = new(BrickTone, 0.44f) { Flange = 0, Meshes = FlueMeshes },
         ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0 },
     };
@@ -49,6 +51,13 @@ public static partial class SteamProps
         Machine("lancashire_boiler", () => Turned(MillBoiler(2, plant: true)));
         Machine("water_tube_boiler", () => Turned(TubeBoiler()));
         Machine("mill_engine", DropValveEngine);
+        Machine("fast_engine", FastEngine);
+        Machine("high_cylinder", () => RowCylinder(1));
+        Machine("middle_cylinder", () => RowCylinder(2));
+        Machine("low_cylinder", () => RowCylinder(3));
+        Machine("great_turbine", GreatTurbine);
+        Machine("generator", Dynamo);
+        Machine("great_generator", GreatGenerator);
         // From storey to storey.
         Machine(Sim.LargeMachines.Engine, FlywheelEngine);
         Machine(Sim.LargeMachines.Boiler, () => Turned(DrumBoiler()));

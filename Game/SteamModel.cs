@@ -215,6 +215,13 @@ public sealed partial class SteamModel : Node3D
             puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.97f, 0.95f, 0.92f, 0.06f + 0.42f * served), radius * (1.0f + 1.1f * served), 0.4f + 1.5f * served, 2.4f);
     }
 
+    /// <summary>A winding that gets too hot with "hot_windings": thin brown smoke.</summary>
+    public SteamModel Scorches(Vector3 at, float radius)
+    {
+        _joints.Add(new("hot_windings", at, new(0.36f, 0.27f, 0.19f), radius, 1.3f, 1.9f, 0.12f));
+        return this;
+    }
+
     /// <summary>A place where leather slips on iron and burns: brown smoke with "slips".</summary>
     public SteamModel Rubs(Vector3 at, float radius)
     {

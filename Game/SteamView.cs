@@ -40,6 +40,7 @@ public sealed partial class SteamView : Node3D
     public static SteamView Create(Simulation sim, EntityView things, PipeView pipes, SoftPuffs puffs)
     {
         puffs.Ragged = 1;
+        pipes.HaveShafts.UnionWith(SteamProps.OwnShafts);
         return new SteamView { Name = "SteamModels", _sim = sim, _things = things, _pipes = pipes, _puffs = puffs, ProcessPriority = 12 }; // as MachineView
     }
 

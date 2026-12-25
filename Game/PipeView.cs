@@ -47,8 +47,13 @@ public sealed partial class PipeView : Node3D
         ["shaft"] = new(new(0.66f, 0.70f, 0.75f), 0.06f) { Flange = 0.11f, FlangeColor = new(0.76f, 0.15f, 0.11f), Glow = 0 },
         ["wire"] = new(new(0.95f, 0.70f, 0.12f), 0.045f) { Flange = 0, Glow = 0.5f, OnFloor = true },
         ["boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
+        ["cornish_boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
+        ["lancashire_boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
+        ["water_tube_boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
         ["tank"] = new(new(0.20f, 0.42f, 0.66f), 0.47f) { Vessel = true },
     };
+    /// <summary>Machines whose models have the shaft in them that runs through their cells, with its cranks; then none is drawn there. By name of their type.</summary>
+    public HashSet<string> HaveShafts { get; } = new();
     public static PipeLook Fallback { get; set; } = new(new(0.6f, 0.6f, 0.6f), 0.12f) { Flange = 0.17f };
     public static PipeLook LookOf(string kind) => Looks.GetValueOrDefault(kind) ?? Fallback;
 
@@ -184,6 +189,7 @@ public sealed partial class PipeView : Node3D
             var look = _own?.GetValueOrDefault(kind.Name) ?? LookOf(kind.Name);
             if (look.Vessel && _sim.Entities.At(s.Cell).Any()) continue;
             if (_view?.IsHidden(s.Cell) == true) continue;
+            if (kind.RatedSpeed > 0 && HaveShafts.Count > 0 && _sim.Entities.At(s.Cell).Any(e => HaveShafts.Contains(e.Def.Name))) continue;
             var at = Middle(s.Cell, look);
             _pieces.Add(new(s.Cell, s.Kind, s.Network, at));
             if (look.Vessel)

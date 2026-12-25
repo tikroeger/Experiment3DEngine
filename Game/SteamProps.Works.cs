@@ -4,6 +4,9 @@ using static SteamModel;
 /// <summary>The boilers and engines of the plant's later years, as the simulation has them in PlantKit.AddWorksTo.</summary>
 public static partial class SteamProps
 {
+    /// <summary>Machines whose models bring the shaft that runs through their cells.</summary>
+    public static readonly string[] OwnShafts = { "high_cylinder", "middle_cylinder", "low_cylinder" };
+
     /// <summary>
     /// A water-tube boiler of about 1900 on two cells by three, four high: below the fire, over it a front of steel headers in which each tube has its own lid, on top the drum, end on. Its flue goes off
     /// at the back, at the right as seen from the front.
@@ -103,7 +106,7 @@ public static partial class SteamProps
             b.Rod(Brass, new(-0.5f, axis, 2.495f), new(-0.5f, axis, 2.45f), 0.19f, 24);
             Pipe(b, Copper, 0.12f, new(-0.5f, axis, 2.30f), new(-0.5f, axis, 2.02f), new(x - 0.2f, axis, 2.02f));
             b.Add(SoftMesh.Ball(Iron, 0.17f, 0.17f, 0.17f, 24), new(-0.5f, axis, 2.24f));
-            Pipe(b, Copper, 0.13f, new(x - 0.15f, axis + 0.18f, 1.72f), new(-0.5f, axis + 0.32f, 1.80f), new(-0.5f, 1.15f, 2f), new(-0.5f, 2f, 2f));
+            Pipe(b, Copper, 0.13f, new(x - 0.10f, axis + 0.36f, 2f), new(-0.5f, axis + 0.36f, 2f), new(-0.5f, 2f, 2f));
             b.Rod(Brass, new(-0.5f, 1.95f, 2f), new(-0.5f, 1.995f, 2f), 0.20f, 24);
             b.Place(ModelKit.Box(Brass, new(0.012f, 0.13f, 0.62f), 0.004f), new(Basis.Identity, new(x + 0.371f, 0.25f, -0.25f)));
             // The foot of the governor.
@@ -208,5 +211,298 @@ public static partial class SteamProps
             (n.Position, n.Scale) = (new(x, 1.0f, -2.10f), Vector3.One * 0.95f);
         });
         return model.Gland(new(x, axis + 0.08f, middle - half - 0.12f)).Bearing(new(x + 0.36f, axis, shaftZ), 0.135f, 0.19f).Joint("leaking_joint", new(-0.5f, axis + 0.14f, 2.44f), 0.12f);
+    }
+
+    /// <summary>
+    /// One of the three cylinders that stand in a row over one shaft, on two cells: steam comes at -X into the upper cell, the exhaust goes up over the second one, and the shaft runs through at half a metre.
+    /// They have the same bed and legs, so that a row of them is one engine; what differs is the cylinder, which is the wider the lower the pressure in it, and the number on it.
+    /// </summary>
+    /// <param name="stage">1 for high pressure, 2 for the middle, 3 for low.</param>
+    public static SteamModel RowCylinder(int stage)
+    {
+        bool low = stage == 3;
+        // The low one is three cells high and two deep, with its shaft in the back row.
+        float axisZ = low ? -0.5f : 0, z = low ? -0.42f : 0, bore = stage == 1 ? 0.19f : stage == 2 ? 0.29f : 0.47f, tall = low ? 3f : 2f, foot = low ? 1.62f : 1.18f, head = low ? 2.62f : 1.84f;
+        const float axis = 0.5f, throwOf = 0.16f;
+        float rod = low ? 0.78f : 0.46f, ahead = (stage - 1) * Mathf.Tau / 3;
+        var model = new SteamModel { Name = $"Cylinder{stage}" };
+        model.With(Part("Body", b =>
+        {
+            float deep = low ? 1.96f : 0.96f, middle = 0;
+            b.Add(ModelKit.Box(Stone, new(1.99f, 0.10f, deep), 0.015f), new(0, 0.05f, middle));
+            foreach (int s in new[] { -1, 1 })
+            {
+                b.Add(ModelKit.Box(Green, new(1.94f, 0.16f, 0.12f), 0.02f), new(0, 0.18f, axisZ + s * 0.36f));
+                b.Add(ModelKit.Box(Green, new(0.12f, 0.16f, 0.80f), 0.02f), new(s * 0.86f, 0.18f, axisZ));
+                // Bearings, and legs that lean together under the cylinder.
+                b.Add(ModelKit.Box(Green, new(0.13f, 0.26f, 0.34f), 0.02f, taper: 0.75f), new(s * 0.40f, 0.36f, axisZ));
+                b.Add(ModelKit.Disc(Brass, 0.105f, 0.15f, 0.012f, 24), new(s * 0.40f, axis, axisZ), AlongX);
+                Oiler(b, new(s * 0.40f, axis + 0.11f, axisZ));
+                foreach (int f in new[] { -1, 1 })
+                {
+                    Vector3 down = new(s * 0.60f, 0.26f, axisZ + f * 0.36f), up = new(s * Mathf.Max(0.26f, bore * 0.75f), foot, z + f * (low ? 0.36f : 0.27f));
+                    var way = up - down;
+                    b.Place(ModelKit.Box(Green, new(0.10f, way.Length(), 0.11f), 0.02f, taper: 0.85f), new(new Basis(new Quaternion(Vector3.Up, way.Normalized())), (down + up) / 2));
+                    b.Add(ModelKit.Disc(Brass, 0.030f, 0.05f, 0.008f, 6), down + new Vector3(s * 0.10f, 0.02f, 0));
+                }
+            }
+            b.Add(ModelKit.Box(Green, new(Mathf.Max(0.72f, bore * 2 + 0.16f), 0.07f, low ? 0.98f : 0.74f), 0.02f), new(0, foot, z));
+            b.Add(ModelKit.Box(Steel, new(0.12f, 2 * throwOf + 0.26f, 0.03f), 0.006f), new(0, axis + rod, z - 0.10f)); // here the crosshead slides
+            // Steam in from the left in the upper cell, out over the right one.
+            b.Rod(Copper, new(-1f, 1.5f, axisZ), new(-0.80f, 1.5f, axisZ), 0.13f, 20);
+            b.Rod(Brass, new(-0.995f, 1.5f, axisZ), new(-0.95f, 1.5f, axisZ), 0.19f, 24);
+            float inlet = low ? 1.95f : 1.5f;
+            if (low) Pipe(b, Copper, 0.12f, new(-0.82f, 1.5f, axisZ), new(-0.72f, 1.5f, axisZ), new(-0.72f, inlet, axisZ), new(-bore, inlet, z));
+            else b.Rod(Copper, new(-0.82f, inlet, axisZ), new(-bore, inlet, z), 0.10f, 18);
+            float outlet = head - 0.22f, wide = low ? 0.17f : 0.12f;
+            Pipe(b, Copper, wide, new(bore * 0.8f, outlet, z), new(low ? 0.72f : 0.5f, outlet, z), new(0.5f + (low ? 0.10f : 0), head + 0.06f, axisZ), new(0.5f, tall, axisZ));
+            b.Rod(Brass, new(0.5f, tall - 0.05f, axisZ), new(0.5f, tall - 0.005f, axisZ), 0.19f, 24);
+            if (!low) return;
+            // Before the low one a step, to oil what is above.
+            b.Add(ModelKit.Box(Stuff.Of(Laid.Plates, new(0.16f, 0.14f, 0.13f), new(0.03f, 0.03f, 0.03f), 0.6f), new(1.5f, 0.05f, 0.62f), 0.01f), new(0, 0.95f, 0.62f));
+            foreach (int s in new[] { -1, 1 }) foreach (float at in new[] { 0.36f, 0.90f }) b.Rod(Iron, new(s * 0.68f, 0.08f, at), new(s * 0.68f, 0.95f, at), 0.022f, 8);
+            Rail(b, new(-0.70f, 0.96f, 0.90f), new(0.70f, 0.96f, 0.90f));
+        }));
+        model.With(Part("Cylinder", b =>
+        {
+            float high = head - foot;
+            Turned(b, Iron, new(0, foot, z), default, 44, (0, 0), (bore + 0.08f, 0), (bore + 0.08f, 0.06f), (bore + 0.03f, 0.08f));
+            Turned(b, Stuff.Enamel(Bottle, 0.18f, 0.6f), new(0, foot + 0.07f, z), default, 44, (bore + 0.03f, 0), (bore + 0.03f, high - 0.13f));
+            for (int i = 0; i < 3; i++) b.Add(Hoop(Brass, bore + 0.040f, bore, 0.028f, 44), new(0, foot + 0.13f + i * (high - 0.25f) / 2, z));
+            Turned(b, Steel, new(0, head - 0.07f, z), default, 44, (bore + 0.08f, 0), (bore + 0.08f, 0.05f), (bore * 0.75f, 0.07f), (bore * 0.3f, 0.10f), (0, 0.11f));
+            Studs(b, Brass, new(0, head - 0.015f, z), Vector3.Up, bore + 0.05f, 10 + 4 * stage, 0.015f);
+            // Its number on a brass plate in front.
+            b.Add(ModelKit.Box(Brass, new(0.24f, 0.20f, 0.02f), 0.02f), new(0, foot + high * 0.52f, z + bore + 0.045f));
+            b.Add(ModelKit.Text(b.Paint(Black, 0.6f), new string('I', stage), 0.15f), new(0, foot + high * 0.52f, z + bore + 0.058f));
+        }), (n, s, _) => n.Position = new(0, 0.4f * s.Tremble, 0));
+        model.With(Part("Shaft", b =>
+        {
+            foreach (int s in new[] { -1, 1 })
+            {
+                b.Rod(Steel, new(s * 1f, 0, 0), new(s * 0.09f, 0, 0), 0.055f, 18);
+                b.Rod(Red, new(s * 0.985f, 0, 0), new(s * 0.90f, 0, 0), 0.12f, 24);
+                b.Add(ModelKit.Box(Steel, new(0.045f, throwOf + 0.13f, 0.12f), 0.015f), new(s * 0.10f, throwOf / 2, 0));
+                b.Add(ModelKit.Box(Steel, new(0.045f, 0.14f, 0.24f), 0.03f), new(s * 0.10f, -0.12f, 0));
+            }
+            b.Rod(Steel, new(-0.10f, throwOf, 0), new(0.10f, throwOf, 0), 0.034f, 14);
+            // The marks on the couplings by which one sees it turn.
+            foreach (int s in new[] { -1, 1 }) for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Brass, 0.014f, 0.10f, 0.004f, 6), new Vector3(s * 0.942f, 0, 0) + Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 6) * 0.09f, AlongX);
+        }, new(0, axis, axisZ)), (n, s, _) => n.Rotation = new(s.Turn + ahead, 0, 0));
+        (Vector3 Pin, float Up) At(SteamSigns s)
+        {
+            var pin = new Vector3(0, Mathf.Cos(s.Turn + ahead), Mathf.Sin(s.Turn + ahead)) * throwOf;
+            return (pin, pin.Y + Mathf.Sqrt(rod * rod - pin.Z * pin.Z));
+        }
+        model.With(Part("Rod", b =>
+        {
+            b.Rod(Steel, new(0, 0.04f, 0), new(0, rod - 0.02f, 0), 0.022f, 12);
+            foreach (var (y, r) in new[] { (0f, 0.058f), (rod, 0.036f) }) b.Add(ModelKit.Disc(Brass, r, 0.08f, 0.008f, 18), new(0, y, 0), AlongX);
+        }), (n, s, _) =>
+        {
+            var (pin, up) = At(s);
+            n.Position = new Vector3(0, axis + 0.01f * s.Knock * Jerk(s.Turn), axisZ) + pin;
+            n.Rotation = new(Mathf.Atan2(-pin.Z, up - pin.Y), 0, 0);
+        });
+        model.With(Part("Crosshead", b =>
+        {
+            b.Add(ModelKit.Box(Brass, new(0.13f, 0.11f, 0.13f), 0.015f), default);
+            b.Rod(Steel, default, new(0, foot - axis - rod + throwOf + 0.04f, 0), 0.022f, 12);
+        }), (n, s, _) => n.Position = new(0, axis + At(s).Up, axisZ));
+        return model.Gland(new(0, foot - 0.03f, z + 0.10f), ahead).Bearing(new(-0.40f, axis, axisZ), 0.105f, 0.15f).Joint("leaking_joint", new(-0.97f, 1.64f, axisZ), 0.11f);
+    }
+
+    /// <summary>
+    /// A fast engine about 1900, closed all around because it throws its oil about: one cell, two high. Steam comes at -X, the shaft leaves at +X, the exhaust goes up. Only the wheel with its brass mark and the
+    /// spindle on top show how fast it runs.
+    /// </summary>
+    public static SteamModel FastEngine()
+    {
+        const float axis = 0.5f;
+        var model = new SteamModel { Name = "FastEngine" };
+        model.With(Part("Body", b =>
+        {
+            b.Add(ModelKit.Box(Stone, new(0.98f, 0.08f, 0.96f), 0.015f), new(0, 0.04f, 0));
+            b.Add(ModelKit.Box(Green, new(0.62f, 0.86f, 0.74f), 0.06f, taper: 0.86f), new(-0.08f, 0.51f, 0));
+            b.Add(ModelKit.Box(Green, new(0.70f, 0.07f, 0.84f), 0.02f), new(-0.08f, 0.11f, 0));
+            // The door to the crank, with its bolts, and the dial of the oil pump.
+            b.Add(ModelKit.Disc(Steel, 0.20f, 0.04f, 0.01f, 36), new(-0.08f, 0.48f, 0.355f), new(84, 0, 0));
+            Studs(b, Brass, new(-0.08f, 0.48f, 0.38f), Vector3.Back, 0.165f, 8, 0.016f);
+            Dial(b, new(-0.08f, 0.80f, 0.36f), 0.085f, good: 0.60f);
+            Turned(b, Brass, new(0.27f, axis, 0), AlongX, 24, (0.12f, -0.05f), (0.12f, 0.03f), (0.08f, 0.05f), (0.06f, 0.05f));
+            // A waist one can look through, and the cylinder.
+            foreach (int sx in new[] { -1, 1 }) foreach (int sz in new[] { -1, 1 }) b.Rod(Steel, new(-0.08f + sx * 0.18f, 0.92f, sz * 0.20f), new(-0.08f + sx * 0.18f, 1.14f, sz * 0.20f), 0.028f, 10);
+            Turned(b, Iron, new(-0.08f, 1.12f, 0), default, 40, (0, 0), (0.33f, 0), (0.33f, 0.05f), (0.28f, 0.06f));
+            Turned(b, Stuff.Enamel(Bottle, 0.18f, 0.6f), new(-0.08f, 1.17f, 0), default, 40, (0.29f, 0), (0.29f, 0.50f));
+            foreach (float y in new[] { 1.22f, 1.42f, 1.62f }) b.Add(Hoop(Brass, 0.30f, 0.26f, 0.026f, 40), new(-0.08f, y, 0));
+            Turned(b, Steel, new(-0.08f, 1.67f, 0), default, 40, (0.33f, 0), (0.33f, 0.04f), (0.22f, 0.06f), (0.10f, 0.08f), (0, 0.08f));
+            Studs(b, Brass, new(-0.08f, 1.715f, 0), Vector3.Up, 0.295f, 14, 0.014f);
+            // Steam up the outside; the exhaust out of the head.
+            Pipe(b, Copper, 0.075f, new(-0.44f, axis, 0), new(-0.44f, 1.42f, 0), new(-0.30f, 1.42f, 0));
+            b.Rod(Copper, new(-0.5f, axis, 0), new(-0.42f, axis, 0), 0.13f, 20);
+            b.Rod(Brass, new(-0.495f, axis, 0), new(-0.455f, axis, 0), 0.19f, 24);
+            Pipe(b, Copper, 0.09f, new(0.16f, 1.52f, 0), new(0.30f, 1.52f, 0), new(0.30f, 1.80f, 0), new(0, 1.88f, 0), new(0, 2f, 0));
+            b.Rod(Brass, new(0, 1.95f, 0), new(0, 1.995f, 0), 0.17f, 24);
+        }));
+        model.With(Part("Wheel", b =>
+        {
+            b.Add(Hoop(Steel, 0.44f, 0.36f, 0.09f, 56), new(0.40f, 0, 0), AlongX);
+            b.Add(ModelKit.Disc(Red, 0.37f, 0.05f, 0.008f, 48), new(0.40f, 0, 0), AlongX);
+            b.Add(ModelKit.Box(Brass, new(0.07f, 0.15f, 0.07f), 0.01f), new(0.41f, 0.26f, 0));
+            foreach (float a in new[] { 2.1f, 4.2f }) b.Add(ModelKit.Disc(b.Paint(Black, 0.7f), 0.07f, 0.06f, 0.004f, 20), new Vector3(0.405f, 0, 0) + Vector3.Up.Rotated(Vector3.Right, a) * 0.22f, AlongX);
+            b.Rod(Steel, new(0.20f, 0, 0), new(0.5f, 0, 0), 0.055f, 18);
+        }, new(0, axis, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        model.With(Part("Piston", b => b.Rod(Steel, default, new(0, 0.30f, 0), 0.030f, 14)), (n, s, _) => n.Position = new(-0.08f, 0.90f + 0.05f * Mathf.Cos(s.Turn), 0));
+        model.With(Part("Spindle", b =>
+        {
+            b.Rod(Steel, default, new(0, 0.12f, 0), 0.016f, 10);
+            b.Add(ModelKit.Disc(Brass, 0.035f, 0.03f, 0.008f, 14), new(0, 0.12f, 0));
+        }), (n, s, _) => n.Position = new(-0.24f, 1.72f + 0.04f * Mathf.Sin(s.Turn), 0.10f));
+        model.With(Needle(new(-0.08f, 0.80f, 0.385f), 0.068f), (n, s, t) => Point(n, 0.60f * Mathf.Clamp(s.Speed / 0.75f, 0, 1.4f) + 0.004f * Mathf.Sin(t * 9))); // the oil pump hangs on the shaft
+        return model.Gland(new(-0.08f, 1.10f, 0.08f)).Bearing(new(0.27f, axis, 0), 0.12f, 0.10f).Joint("leaking_joint", new(-0.47f, axis + 0.13f, 0), 0.10f);
+    }
+
+    /// <summary>
+    /// A great turbine of about 1910 on five cells by two, two high. Steam comes at -X in the back row, runs along the side to the narrow end and leaves at the wide one, upwards. The shaft lies low at +X in the back
+    /// row; a casing with toothed wheels brings it there. Nothing on it moves but the coupling, so one reads its dials and listens.
+    /// </summary>
+    public static SteamModel GreatTurbine()
+    {
+        const float axis = 1.0f, low = 0.5f, back = -0.5f;
+        var model = new SteamModel { Name = "GreatTurbine" };
+        model.With(Part("Body", b =>
+        {
+            b.Add(ModelKit.Box(Stone, new(4.96f, 0.10f, 1.96f), 0.02f), new(0, 0.05f, 0));
+            foreach (float x in new[] { -1.75f, -0.30f, 0.95f }) b.Add(ModelKit.Box(Green, new(0.34f, 0.62f, 1.50f), 0.04f, taper: 0.88f), new(x, 0.40f, 0.05f));
+            b.Add(ModelKit.Box(Green, new(4.20f, 0.10f, 1.60f), 0.02f), new(-0.25f, 0.15f, 0.05f));
+            // The case, in steps from the narrow end to the wide one.
+            Turned(b, Stuff.Enamel(Bottle, 0.25f, 0.5f), new(0, axis, 0.05f), AlongX, 56, (0.18f, -1.32f), (0.34f, -1.26f), (0.40f, -1.10f), (0.40f, -0.50f), (0.54f, -0.42f), (0.54f, 0.20f), (0.72f, 0.32f), (0.76f, 1.10f), (0.86f, 1.22f), (0.86f, 2.00f), (0.60f, 2.24f), (0.20f, 2.30f));
+            foreach (var (x, r) in new[] { (1.10f, 0.41f), (0.52f, 0.41f), (-0.18f, 0.55f), (-1.08f, 0.77f), (-1.98f, 0.87f) }) b.Add(Hoop(Brass, r + 0.004f, r - 0.05f, 0.045f, 56), new(x, axis, 0.05f), AlongX);
+            // The joint between its halves, bolted all along.
+            foreach (int s in new[] { -1, 1 })
+                foreach (var (from, to, r) in new[] { (0.50f, 1.12f, 0.41f), (-0.22f, 0.42f, 0.55f), (-1.12f, -0.32f, 0.75f), (-2.02f, -1.24f, 0.87f) })
+                {
+                    b.Add(ModelKit.Box(Green, new(to - from, 0.10f, 0.12f), 0.015f), new((from + to) / 2, axis, 0.05f + s * r));
+                    for (float x = from + 0.10f; x < to; x += 0.17f) b.Add(ModelKit.Disc(Brass, 0.024f, 0.14f, 0.006f, 6), new(x, axis, 0.05f + s * (r + 0.02f)));
+                }
+            // Steam in low at the back, forward along the side, and up to the narrow end by its valve.
+            b.Rod(Copper, new(-2.5f, low, back), new(-2.36f, low, back), 0.13f, 20);
+            b.Rod(Brass, new(-2.495f, low, back), new(-2.45f, low, back), 0.19f, 24);
+            Pipe(b, Copper, 0.11f, new(-2.38f, low, back), new(-2.38f, 0.34f, 0.92f), new(1.02f, 0.34f, 0.92f), new(1.02f, axis, 0.80f), new(1.02f, axis, 0.42f));
+            b.Add(SoftMesh.Ball(Iron, 0.18f, 0.18f, 0.18f, 24), new(1.02f, 0.72f, 0.88f));
+            for (float x = -1.9f; x < 0.9f; x += 0.7f) b.Add(Hoop(Brass, 0.125f, 0.08f, 0.04f, 20), new(x, 0.34f, 0.92f), AlongX);
+            // The exhaust goes up at the wide end.
+            b.Rod(Green, new(-2f, 1.55f, back + 0.06f), new(-2f, 1.90f, back), 0.33f, 32);
+            b.Rod(Brass, new(-2f, 1.90f, back), new(-2f, 1.995f, back), 0.40f, 32);
+            // The casing of the toothed wheels, with a bearing for the shaft.
+            b.Add(ModelKit.Box(Iron, new(0.62f, 1.38f, 1.42f), 0.08f, taper: 0.90f), new(1.72f, 0.80f, -0.12f));
+            b.Add(ModelKit.Box(Green, new(0.70f, 0.09f, 1.50f), 0.02f), new(1.72f, 0.16f, -0.12f));
+            foreach (float y in new[] { 0.40f, 0.80f, 1.20f }) foreach (float z in new[] { -0.72f, 0.46f }) b.Add(ModelKit.Disc(Brass, 0.026f, 0.05f, 0.008f, 6), new(2.03f, y, z), AlongX);
+            Turned(b, Brass, new(2.06f, low, back), AlongX, 28, (0.17f, -0.10f), (0.17f, 0.04f), (0.10f, 0.07f), (0.07f, 0.07f));
+            Oiler(b, new(1.72f, 1.50f, -0.12f));
+            // Its two dials: the steam before it, and on the wide end how fast it runs.
+            foreach (var (x, y, z) in new[] { (0.12f, 1.62f, 0.34f), (-0.68f, 1.86f, 0.34f) })
+            {
+                b.Rod(Brass, new(x, y - 0.34f, z - 0.10f), new(x, y, z - 0.04f), 0.022f, 8);
+                Dial(b, new(x, y, z), 0.17f);
+            }
+        }));
+        model.With(Needle(new(0.12f, 1.62f, 0.375f), 0.14f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
+        model.With(Needle(new(-0.68f, 1.86f, 0.375f), 0.14f), (n, s, t) => Point(n, 0.60f * Mathf.Clamp(s.Speed / 0.75f, 0, 1.6f) + 0.003f * Mathf.Sin(t * 7)));
+        model.With(Part("Throttle", b =>
+        {
+            b.Rod(Steel, new(0, 0, -0.30f), default, 0.02f, 8);
+            Handwheel(b, default, AlongZ, 0.15f);
+        }), (n, s, _) => (n.Position, n.Rotation) = (new(1.02f, 0.72f, 0.95f + 0.04f * s["opening"]), new(0, 0, 5 * s["opening"])));
+        model.With(Part("Coupling", b =>
+        {
+            b.Rod(Steel, new(2.05f, 0, 0), new(2.5f, 0, 0), 0.07f, 18);
+            b.Rod(Red, new(2.24f, 0, 0), new(2.40f, 0, 0), 0.17f, 28);
+            for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Brass, 0.022f, 0.19f, 0.006f, 6), new Vector3(2.32f, 0, 0) + Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 6) * 0.12f, AlongX);
+        }, new(0, low, back)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        return model.Bearing(new(2.06f, low, back), 0.17f, 0.14f).Joint("leaking_joint", new(-2.46f, low + 0.14f, back), 0.12f);
+    }
+
+    /// <summary>What turns in a dynamo, and stands around it: a ring with its poles, coils of copper, and in front the drum with its brushes. The shaft lies along X through the origin.</summary>
+    private static void Coils(SteamModel model, Vector3 middle, float radius, float wide, float sparkAt)
+    {
+        model.With(Part("Ring", b =>
+        {
+            b.Add(Hoop(Green, radius, radius * 0.80f, wide * 0.62f, 56), middle, AlongX);
+            foreach (int s in new[] { -1, 1 }) b.Add(Hoop(Brass, radius * 1.004f, radius * 0.95f, 0.025f, 56), middle + Vector3.Right * s * wide * 0.30f, AlongX);
+            for (int i = 0; i < 6; i++)
+            {
+                var turn = new Basis(Vector3.Right, Mathf.Tau * (i + 0.5f) / 6);
+                b.Place(ModelKit.Box(Iron, new(wide * 0.50f, radius * 0.26f, radius * 0.30f), 0.01f), new(turn, middle + turn * new Vector3(0, radius * 0.70f, 0)));
+                b.Place(ModelKit.Box(Copper, new(wide * 0.66f, radius * 0.17f, radius * 0.42f), 0.03f), new(turn, middle + turn * new Vector3(0, radius * 0.72f, 0)));
+            }
+            // The holder of the brushes.
+            b.Add(Hoop(Brass, radius * 0.46f, radius * 0.40f, 0.03f, 32), middle + Vector3.Right * sparkAt, AlongX);
+            for (int i = 0; i < 4; i++)
+            {
+                var turn = new Basis(Vector3.Right, Mathf.Tau * i / 4);
+                b.Place(ModelKit.Box(Brass, new(0.06f, radius * 0.20f, radius * 0.09f), 0.008f), new(turn, middle + Vector3.Right * sparkAt + turn * new Vector3(0, radius * 0.34f, 0)));
+            }
+        }));
+        model.With(Part("Armature", b =>
+        {
+            b.Add(ModelKit.Disc(Iron, radius * 0.55f, wide * 0.70f, 0.02f, 40), default, AlongX);
+            for (int i = 0; i < 12; i++) b.Place(ModelKit.Box(Copper, new(wide * 0.78f, radius * 0.035f, radius * 0.10f), 0.006f), new(new Basis(Vector3.Right, Mathf.Tau * i / 12), Vector3.Up.Rotated(Vector3.Right, Mathf.Tau * i / 12) * radius * 0.555f));
+            b.Add(ModelKit.Disc(Copper, radius * 0.24f, wide * 0.24f, 0.01f, 32), new(sparkAt, 0, 0), AlongX);
+        }, middle), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+    }
+
+    /// <summary>A dynamo on one cell; the shaft runs through it along X.</summary>
+    public static SteamModel Dynamo()
+    {
+        const float axis = 0.5f;
+        var model = new SteamModel { Name = "Dynamo" };
+        model.With(Part("Body", b =>
+        {
+            b.Add(ModelKit.Box(Iron, new(0.84f, 0.08f, 0.80f), 0.02f), new(0, 0.04f, 0));
+            b.Add(ModelKit.Box(Green, new(0.32f, 0.12f, 0.62f), 0.02f), new(-0.05f, 0.12f, 0));
+            foreach (int s in new[] { -1, 1 })
+            {
+                b.Add(ModelKit.Box(Green, new(0.07f, axis - 0.08f, 0.20f), 0.015f, taper: 0.7f), new(s * 0.40f, (axis + 0.04f) / 2, 0));
+                b.Add(ModelKit.Disc(Brass, 0.085f, 0.10f, 0.01f, 20), new(s * 0.40f, axis, 0), AlongX);
+                Oiler(b, new(s * 0.40f, axis + 0.09f, 0));
+            }
+        }));
+        Coils(model, new(-0.05f, axis, 0), 0.42f, 0.46f, 0.27f);
+        model.With(Part("Axle", b => b.Rod(Steel, new(-0.5f, 0, 0), new(0.5f, 0, 0), 0.05f, 16), new(0, axis, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        return model.Bearing(new(0.40f, axis, 0), 0.085f, 0.10f).Scorches(new(-0.05f, axis + 0.36f, 0), 0.16f);
+    }
+
+    /// <summary>A great generator on three cells by two, two high: the shaft comes low at -X in the back row, toothed wheels in a casing lift it to a ring of nearly two metres.</summary>
+    public static SteamModel GreatGenerator()
+    {
+        const float axis = 1.0f, low = 0.5f, back = -0.5f;
+        var model = new SteamModel { Name = "GreatGenerator" };
+        model.With(Part("Body", b =>
+        {
+            b.Add(ModelKit.Box(Stone, new(2.96f, 0.10f, 1.96f), 0.02f), new(0, 0.05f, 0));
+            b.Add(ModelKit.Box(Green, new(0.62f, 0.24f, 1.30f), 0.03f), new(0.28f, 0.20f, 0.02f));
+            b.Add(ModelKit.Box(Iron, new(0.52f, 1.34f, 1.42f), 0.08f, taper: 0.90f), new(-0.92f, 0.78f, -0.12f));
+            foreach (float y in new[] { 0.40f, 0.80f, 1.20f }) foreach (float z in new[] { -0.72f, 0.46f }) b.Add(ModelKit.Disc(Brass, 0.026f, 0.05f, 0.008f, 6), new(-1.18f, y, z), AlongX);
+            Turned(b, Brass, new(-1.20f, low, back), AlongX, 28, (0.07f, -0.07f), (0.10f, -0.07f), (0.17f, -0.04f), (0.17f, 0.10f));
+            // The outer bearing.
+            b.Add(ModelKit.Box(Green, new(0.22f, axis - 0.10f, 0.60f), 0.03f, taper: 0.6f), new(1.24f, (axis + 0.10f) / 2, 0.02f));
+            b.Add(ModelKit.Disc(Brass, 0.15f, 0.26f, 0.015f, 28), new(1.24f, axis, 0.02f), AlongX);
+            Oiler(b, new(1.24f, axis + 0.16f, 0.02f));
+            // A dial for the current, on the casing.
+            b.Rod(Brass, new(-0.92f, 1.44f, 0.30f), new(-0.92f, 1.62f, 0.36f), 0.022f, 8);
+            Dial(b, new(-0.92f, 1.70f, 0.40f), 0.19f);
+            // The cables, thick as an arm, down to the first cell.
+            foreach (float z in new[] { 0.10f, 0.26f }) PropKit.Curve(b, b.Paint(new(0.05f, 0.045f, 0.04f), 0.7f), 0.045f, new(0.30f, 0.42f, 0.66f + z), new(-0.10f, 0.16f, 0.62f + z), new(-0.80f, 0.15f, 0.62f + z), new(-1.30f, 0.15f, 0.30f), new(-1.20f, 0.12f, -0.30f));
+        }));
+        Coils(model, new(0.28f, axis, 0.02f), 0.90f, 0.86f, 0.56f);
+        model.With(Part("Axle", b => b.Rod(Steel, new(-0.70f, 0, 0), new(1.42f, 0, 0), 0.075f, 18), new(0, axis, 0.02f)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        model.With(Part("Coupling", b =>
+        {
+            b.Rod(Steel, new(-1.5f, 0, 0), new(-1.15f, 0, 0), 0.07f, 18);
+            b.Rod(Red, new(-1.42f, 0, 0), new(-1.30f, 0, 0), 0.16f, 28);
+            for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Brass, 0.022f, 0.15f, 0.006f, 6), new Vector3(-1.36f, 0, 0) + Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 6) * 0.115f, AlongX);
+        }, new(0, low, back)), (n, s, _) => n.Rotation = new(-s.Turn, 0, 0));
+        model.With(Needle(new(-0.92f, 1.70f, 0.435f), 0.155f), (n, s, t) => Point(n, 0.60f * s["served"] + 0.004f * Mathf.Sin(t * 11)));
+        return model.Bearing(new(1.24f, axis, 0.02f), 0.15f, 0.26f).Scorches(new(0.28f, axis + 0.80f, 0.02f), 0.30f);
     }
 }
