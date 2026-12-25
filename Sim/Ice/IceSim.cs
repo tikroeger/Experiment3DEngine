@@ -790,6 +790,7 @@ public sealed partial class IceSim
         if (_telling || !_world.IsWhole) return;
         int generation = _generation;
         _telling = true;
+        using var telling = _world.Telling();
         try
         {
             while (_due.TryDequeue(out var due))

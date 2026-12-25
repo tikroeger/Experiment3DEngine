@@ -162,7 +162,7 @@ public sealed partial class StructureSim
         foreach (var news in unseated)
         {
             if (_resets != resets) return false;
-            EntityUnseated?.Invoke(news);
+            using (_world.Telling()) EntityUnseated?.Invoke(news);
         }
         return _resets == resets;
     }

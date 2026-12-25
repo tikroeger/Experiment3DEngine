@@ -64,7 +64,15 @@ public sealed partial class World
         }
     }
 
+    /// <summary>
+    /// Around every place where the engine calls the game's code before its own work is done, above
+    /// all where an event is raised: until what this returns is disposed of, something is under
+    /// way, and <see cref="Simulation.AtSavePoint"/> waits. Changes nothing about who is acting.
+    /// (<see cref="As"/>, for verbs, jobs and news of the world, does the same by itself.)
+    /// </summary>
+    internal ActingScope Telling() => As(_acting);
+
     private int _scopes;
-    /// <summary>Is a change being made or told? All that is told is told in the name of nobody, and what agents do in theirs.</summary>
+    /// <summary>Is a change being made, or the game's code being called from the middle of something?</summary>
     internal bool UnderWay => _scopes > 0 || _holding > 0 || _raisingHeld;
 }

@@ -150,13 +150,13 @@ public sealed partial class NpcDirector
             noticed++;
             _noticedInChain.Add((brain, cell, kind));
             brain.TakeInterest(cell, kind, source);
-            StimulusNoticed?.Invoke(brain.Agent, cell, kind);
+            using (Sim.World.Telling()) StimulusNoticed?.Invoke(brain.Agent, cell, kind);
             if (!brain.Removed) RefreshAlert(brain);
         }
         return noticed;
     }
 
-    internal void RaiseExpectationBroken(Agent npc, Expectation expectation) => ExpectationBroken?.Invoke(npc, expectation);
+    internal void RaiseExpectationBroken(Agent npc, Expectation expectation) { using (Sim.World.Telling()) ExpectationBroken?.Invoke(npc, expectation); }
 }
 
 public sealed partial class NpcBrain

@@ -17,11 +17,10 @@ public sealed partial class Simulation
     /// The place to save from an event, a rule, a system or a verb: does something as soon as the
     /// step under way is over, when a saved game goes on exactly as the unbroken one.
     /// <code>sim.Npcs.TargetSpotted += (_, _) =&gt; sim.AtSavePoint(() =&gt; WorldSerializer.Save(sim.World, file));</code>
-    /// <para>If nothing is under way it is done at once. Between two steps that is also so in the
-    /// handlers of parts whose untold news is in the save (rules kit, scenario, movers, fire). While the
-    /// world, its entities, the agents or their turns tell of something the game did there, it is done
-    /// as the next step begins, before anything else; if a turn was ended (<see cref="EndTurn"/>), as
-    /// soon as the course of turns has gone on, and what fails then comes out of <see cref="EndTurn"/>.</para>
+    /// <para>If nothing is under way it is done at once. In a handler of something the game itself does
+    /// between two steps (an explosion, a stimulus, a rule) that call is not over yet: it is then
+    /// done as the next step begins, before anything else. If a turn was ended (<see cref="EndTurn"/>),
+    /// it is done as soon as the course of turns has gone on, and what fails then comes out of <see cref="EndTurn"/>.</para>
     /// <para>Several asked for in one step are done in that order, each once; they may do anything
     /// but call <see cref="Step"/>, load a file too. What they ask for themselves is done at the
     /// same save point, up to <see cref="MaxChainedSavePoints"/> times; beyond that it is dropped and <see cref="Step"/> throws.
@@ -38,7 +37,7 @@ public sealed partial class Simulation
     }
 
     /// <summary>Is something half done: a step, a turn being passed on, a system, a change of the world or the telling of it?</summary>
-    private bool UnderWay => _stepping || _dispatching || _runningSystems || World.UnderWay;
+    internal bool UnderWay => _stepping || _dispatching || _runningSystems || World.UnderWay;
 
     /// <summary>Does what waits for a save point, if this is one.</summary>
     private void ReachSavePoint()
