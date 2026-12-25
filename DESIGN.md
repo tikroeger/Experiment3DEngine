@@ -1381,6 +1381,18 @@ Steam that turns back into water leaves next to nothing behind, and an engine th
 
 A gauge on such a pipe can have marks below 0. The air is in the save block `networks.air`, only there if there is such a pipe; a file without it has them full of air.
 
+### Draught
+
+A fire needs air, and what draws it is a warm chimney. A set of its own again, `PlantKit.AddDraughtTo` or `PlantMachines.AddTo(sim, draught: true)`; the plain `firebox` burns as ever without any of it.
+
+- **The flue** (`NetworkKindDef.IsFlue`; the kit's `flue`) is a network with a temperature and no content: what goes through it is gone in a second. How hard it draws, the **draught** in tenths of a millimetre of water, is worked out anew in every step as that at which as much goes up the chimneys as comes in through the fires and the holes. Every fire on one flue has the same draught. So a second fire takes away from the first, and one that is out but open lets in cold air and cools the flue for all.
+- **The chimney** (`NetworkNodeDef.Chimney`): `Height` and warmth make the pull, `Draws` is how wide it is, its opening is the damper all its fires share. `short_chimney` (4 m) is right for one furnace, `chimney` (9 m) for four to six, `tall_chimney` (16 m) for twenty. A cold one does not draw: a new fire smokes for a quarter of a minute until the flue is warm. A regulator can set the damper by a `draught_gauge`; it turns that slowly, ten seconds from shut to open, because a flue answers at once.
+- **The fire** (`NetworkNodeDef.Fire`; `furnace`, the size of a firebox, with the flue at its back): `NetworkNode.Air` is the air it gets as a share of what it needs. At 1000 to 1250 nearly three quarters of the heat of the coal get to the boiler, as much as from a plain firebox. With less it burns low, smokes (`NetworkNode.Smoke`, at the chimney as well) and leaves coal unburnt; at 500 not half of the heat arrives. With more it heats the sky: a tenth less at 1600, a fifth at 2000. Below 300 the smoke comes out at the door. How far it is open is how strongly it burns *and* how much air it lets through, so the share stays what it is and the damper of the chimney puts it right.
+- **Fans** (`Pulls`; `flue_fan`, `electric_flue_fan`, `steam_jet`) add to the pull of the chimneys on their flue, also of cold ones, and do nothing without one.
+- **Heat out of the smoke.** `economiser` (feed water) and `superheater` (steam) are ordinary links for heat with one end on the flue. What they take out makes the chimney colder, so it draws less: an economiser on four furnaces gives a tenth of their heat back and costs an eighth of the draught.
+
+Nothing of it is saved by itself: it follows from the heat of the flue and how far things are open. `NetworkQuantity.Draught` is for gauges and marks, `NetworkSim.GoodDraught` (100) the reading at which a fire has just what it needs. The heat books hold: what goes up the chimney is `Vented`, coal that does not burn was never `Fired`.
+
 ### What goes wrong: faults
 
 A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has two ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).

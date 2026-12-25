@@ -16,6 +16,8 @@ public sealed partial class NetworkSim
     /// <summary>Below this share of the air it needs its smoke comes out at the door.</summary>
     private const int SmokesBelow = 300;
     private const int ChimneyPull = 60;
+    /// <summary>How far a regulator turns the damper of a chimney in a step: from shut to open in ten seconds.</summary>
+    private const int DamperTurns = 10;
     private const int Finely = 64;
 
     /// <summary>What becomes of the coal by the share of air it gets, in 1/1000: how much of its heat is set free, and how much of that gets to the boiler. The rest goes up the chimney.</summary>
@@ -103,7 +105,12 @@ public sealed partial class NetworkSim
     }
 
     /// <summary>What a gauge on a flue shows, in tenths of a millimetre of water.</summary>
-    private int DraughtOn(Net net) => Catalog.Kinds[net.Kind].IsFlue ? (int)(Draught(net, out _) / Finely) : 0;
+    private int DraughtOn(Net net)
+    {
+        if (!Catalog.Kinds[net.Kind].IsFlue) return 0;
+        if (_orderDirty) RebuildOrder();
+        return (int)(Draught(net, out _) / Finely);
+    }
 
     /// <summary>Every flue draws: each fire on it learns how much air it gets, and the heat that is left in the smoke goes up with it.</summary>
     private void StepDraught()

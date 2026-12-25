@@ -226,10 +226,11 @@ public class DraughtTests(ITestOutputHelper output)
         row.Net.AddNode(row.Def("superheater"), new(3, 1, 3));
         row.Net.AddNode(new NetworkNodeDef("from_boiler", 20, NetworkPortDef.Out("steam", 1) with { UpTo = 400 }), new(4, 1, 3));
         row.Net.AddNode(new NetworkNodeDef("to_engine", 10, NetworkPortDef.In("steam", 1)), new(5, 1, 3));
+        row.Net.AddNode(new NetworkNodeDef("trap", 4, NetworkPortDef.In("water", 1)), new(5, 1, 3));
         row.Run(200);
         var state = row.Net.StateAt(new(4, 1, 3), steam);
         output.WriteLine($"{state}; {row.Now}");
-        Assert.InRange(state.Celsius, 180, 331);
+        Assert.InRange(state.Celsius, new Substance(SubstanceDef.Water).BoilsAt(state.Pressure + 100) / (float)World.TemperatureScale + 15, 331); // and it came at 100
         Assert.Equal(0, state.Liquid);
         Balanced(row.Net);
     }
@@ -326,7 +327,7 @@ public class DraughtTests(ITestOutputHelper output)
         var furnace = PlantBuildTests.Put(sim, "furnace", at, rotation);
         var boiler = PlantBuildTests.Put(sim, "boiler", at + Int3.Up, rotation);
         var flue = sim.Building.Connections("furnace", at, rotation).First(c => c.Kind == "flue").Beyond;
-        PlantBuildTests.Put(sim, "flue", flue);
+        Assert.True(sim.Building.Build(new BuildOrder(new BuildItem("flue", flue))).Ok);
         // The chimney goes wherever its end meets that piece of flue.
         Entity? chimney = null;
         for (int turn = 0; turn < 4 && chimney == null; turn++)

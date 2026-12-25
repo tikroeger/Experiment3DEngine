@@ -102,11 +102,11 @@ public static class PlantKit
     /// <summary>
     /// An economiser: iron tubes in the flue on its left that warm the feed water in the pipe on its right. Coal for nothing, but the chimney gets colder and draws less.
     /// </summary>
-    public static NetworkNodeDef Economiser(string name = "economiser", int rate = 25) =>
+    public static NetworkNodeDef Economiser(string name = "economiser", int rate = 70) =>
         new(name, 0, NetworkPortDef.Through(Heat, new(-1, 0, 0)) with { Kind = Flue.Name }, NetworkPortDef.Through(Heat, new(1, 0, 0)) with { Kind = WaterPipe.Name }) { Link = new(rate) { OneWay = true, Holds = 95 } };
 
     /// <summary>A superheater: the same for the steam in the pipe on its right, so that it comes hot and dry to the engine.</summary>
-    public static NetworkNodeDef Superheater(string name = "superheater", int rate = 25) =>
+    public static NetworkNodeDef Superheater(string name = "superheater", int rate = 100) =>
         new(name, 0, NetworkPortDef.Through(Heat, new(-1, 0, 0)) with { Kind = Flue.Name }, NetworkPortDef.Through(Heat, new(1, 0, 0)) with { Kind = SteamPipe.Name }) { Link = new(rate) { OneWay = true, Holds = 330 } };
 
     // ---- turning steam into work ----
