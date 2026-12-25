@@ -48,6 +48,15 @@ public readonly record struct Glass(Axis Axis, int Plane, int Side, int From, in
         };
     }
 
+    /// <summary>The faces that stand at right angles to the glass between the cells before it. A wall in one of them would run through the mirror.</summary>
+    public IEnumerable<(Int3 Cell, Axis Axis)> Across()
+    {
+        int before = Side > 0 ? Plane : Plane - 1;
+        for (int along = From + 1; along < To; along++)
+            for (int y = Low; y < High; y++)
+                yield return Axis == Axis.X ? (new Int3(before, y, along), Axis.Z) : (new Int3(along, y, before), Axis.X);
+    }
+
     /// <summary>Where a look at a point through this glass meets it, a hair before it, or null.</summary>
     public Vec3d? Meets(Vec3d eye, Vec3d point)
     {
