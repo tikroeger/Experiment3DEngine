@@ -7,22 +7,25 @@ using Sim;
 /// <summary>
 /// Draws what hoists hang on (<see cref="HoistSim"/>): the ropes, the wheels, the counterweight, the drum on the shaft and a plain frame that holds
 /// it all. The movers themselves are drawn by <see cref="MoverView"/>. Everything follows <see cref="Mover.Position"/>, so nothing has to be told to it,
-/// not even after a load. A plain look to begin with: a game with a style of its own replaces it.
+/// not even after a load. What the parts look like stands in <see cref="HoistLook"/>.
 /// <c>AddChild(HoistView.Create(sim, worldView))</c>.
 /// </summary>
 public sealed partial class HoistView : Node3D
 {
-    private const float WheelRadius = 0.34f, DrumRadius = 0.26f, RopeRadius = 0.022f, WeightWide = 0.45f;
+    private const float WheelRadius = HoistLook.WheelRadius, DrumRadius = HoistLook.DrumRadius, WeightWide = HoistLook.WeightWide;
+    /// <summary>The head wheel stands so far above the beams' middle that it clears them.</summary>
+    private const float HeadOver = WheelRadius + 0.26f;
 
     /// <summary>One wheel and what hangs from it.</summary>
     private sealed class Fall
     {
-        public required Node3D Wheel;
+        /// <summary>None where the rope goes straight to the head wheel.</summary>
+        public Node3D? Wheel;
         /// <summary>Where the rope leaves the wheel, going down.</summary>
         public Vector3 Off;
         public required MeshInstance3D Rope;
         public readonly List<MeshInstance3D> Slings = new();
-        public Node3D? Weight;
+        public Node3D? Weight, Cage;
         /// <summary>Of the weight: from its middle to where the rope is tied.</summary>
         public float Tied;
     }
@@ -30,9 +33,11 @@ public sealed partial class HoistView : Node3D
     private sealed class Rig
     {
         public required Node3D Root;
-        public Vector3 Axis, Drum;
-        public Node3D? DrumNode, Shoe;
-        public MeshInstance3D? ToDrum;
+        /// <summary>Of the wheels, and of the head wheel and the drum: when the mover rises they turn about it by the right hand.</summary>
+        public Vector3 Axis, Drives;
+        public Node3D? Drum, Shoe, Head;
+        /// <summary>The axle of the drum.</summary>
+        public Vector3 Lies;
         public readonly List<Fall> Falls = new();
         public double Height = double.NaN;
         public Int3 Cell;
@@ -53,32 +58,14 @@ public sealed partial class HoistView : Node3D
     public Func<Hoist, Vector3>? Beside { get; set; }
     /// <summary>So far above the topmost deck the ropes come together, and one gets on beneath. Set it before the first picture.</summary>
     public float Headroom { get; set; } = 2.3f;
-    /// <summary>Two posts and a beam that hold the wheels; without them, for wheels under a ceiling. Set it before the first picture.</summary>
-    public bool Frame { get; set; } = true;
+    private HoistLook _look = HoistLook.Plain;
 
-    public static HoistView Create(Simulation sim, WorldView? view = null)
+    public static HoistView Create(Simulation sim, WorldView? view = null, HoistLook? look = null)
     {
+        look ??= HoistLook.Plain;
         // After the movers' view, before the things.
-        var hoists = new HoistView { Name = "Hoists", _sim = sim, _view = view, ProcessPriority = 6 };
-        hoists._rope = Made(b => b.Add(ModelKit.Disc(b.Paint(new Color(0.62f, 0.50f, 0.32f), 0.9f), RopeRadius, 1, 0.001f, 6)));
-        hoists._wheel = Made(b =>
-        {
-            var iron = b.Paint(Iron, 0.45f);
-            b.Add(ModelKit.Ring(iron, WheelRadius, 0.09f), default, new(0, 0, 90));
-            for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(iron, new(0.05f, WheelRadius * 2, 0.05f), 0.01f), default, new(i * 60, 0, 0));
-            b.Add(ModelKit.Disc(iron, 0.07f, 0.24f), default, new(0, 0, 90));
-        });
-        hoists._drum = Made(b =>
-        {
-            b.Add(ModelKit.Disc(b.Paint(new Color(0.52f, 0.40f, 0.24f), 0.9f), DrumRadius, 0.6f), default, new(0, 0, 90));
-            foreach (float x in new[] { -0.32f, 0.32f }) b.Add(ModelKit.Disc(b.Paint(Iron, 0.45f), DrumRadius + 0.10f, 0.05f), new(x, 0, 0), new(0, 0, 90));
-            // So that one sees it turn.
-            foreach (float x in new[] { -0.355f, 0.355f }) b.Add(ModelKit.Box(b.Paint(Red, 0.5f), new(0.02f, DrumRadius * 1.8f, 0.07f), 0.005f), new(x, 0, 0));
-        });
-        return hoists;
+        return new HoistView { Name = "Hoists", _sim = sim, _view = view, _look = look, ProcessPriority = 6, _rope = Made(look.Rope), _wheel = Made(look.Wheel), _drum = Made(look.Drum) };
     }
-
-    private static readonly Color Iron = new(0.25f, 0.27f, 0.30f), Red = new(0.78f, 0.16f, 0.11f), Beam = new(0.44f, 0.31f, 0.20f);
 
     private static Mesh Made(Action<ModelBuilder> make)
     {
@@ -127,6 +114,9 @@ public sealed partial class HoistView : Node3D
         }
     }
 
+    /// <summary>How high a cage is.</summary>
+    private float CageOver(Vector3 deck) => SlingsOver(deck) - 0.35f;
+
     private static Vector3 At(Mover m) => new((float)m.X, (float)m.Y, (float)m.Z);
 
     /// <summary>Above the middle of the deck, where the slings come together.</summary>
@@ -165,20 +155,31 @@ public sealed partial class HoistView : Node3D
         along = along.LengthSquared() > 0.01f ? along.Normalized() : Vector3.Back;
         if (Mathf.Abs(along.X) > 0.7f) before = after = (high.X - low.X) / 2;
         if (loose) after = WeightWide / 2;
-        rig.Axis = along.Cross(Vector3.Up).Normalized();
+        rig.Axis = Vector3.Up.Cross(along);
+        // The drum lies in the shaft that turns it. Its rope comes from a wheel that faces it, above the others.
+        var drum = h.Spec.Node is { } name && _sim.NetworksIfAny?.FindNode(name) is { } node ? node : null;
+        Vector3 toDrum = along, head = default;
+        if (drum != null)
+        {
+            var way = new Vector3(drum.Cell.X + 0.5f, 0, drum.Cell.Z + 0.5f) - from;
+            if (way.LengthSquared() > 0.01f) toDrum = way.Normalized();
+            rig.Drives = Vector3.Up.Cross(toDrum);
+            head = from + toDrum * WheelRadius + Vector3.Up * (wheels + HeadOver);
+        }
         rig.Cell = new(Mathf.FloorToInt(from.X), Mathf.FloorToInt(wheels), Mathf.FloorToInt(from.Z));
 
         // The rope goes over both wheels, so each stands a little inwards of what hangs on it.
         bool two = to != from;
-        rig.Falls.Add(AddFall(h.Mover, from + Vector3.Up * wheels, along, two ? 1 : -1));
+        bool alone = drum != null && !two;
+        rig.Falls.Add(AddFall(h.Mover, from + Vector3.Up * wheels, along, two ? 1 : -1, wheel: !alone));
+        if (drum != null) rig.Falls[0].Off = from + Vector3.Up * head.Y;
         if (h.Other != null) rig.Falls.Add(AddFall(h.Other, to + Vector3.Up * wheels, along, -1));
         else if (loose)
         {
             var fall = AddFall(null, to + Vector3.Up * wheels, along, -1);
             float tall = Mathf.Clamp(h.Spec.Counterweight / 1000f / 4000 / (WeightWide * WeightWide), 0.25f, 1.9f);
             var b = new ModelBuilder();
-            b.Add(ModelKit.Box(b.Paint(Iron.Darkened(0.2f), 0.6f), new(WeightWide, tall, WeightWide), 0.04f));
-            b.Add(ModelKit.Ring(b.Paint(Iron, 0.4f), 0.07f, 0.03f), new(0, tall / 2 + 0.05f, 0), new(90, 0, 0));
+            _look.Weight(b, tall);
             rig.Root.AddChild(fall.Weight = b.Build("Weight"));
             (fall.Tied, fall.Weight.Position) = (tall / 2 + 0.1f, new(to.X, 0, to.Z));
             rig.Falls.Add(fall);
@@ -186,50 +187,60 @@ public sealed partial class HoistView : Node3D
         if (two)
         {
             var across = Rope(rig.Root);
-            Stretch(across, rig.Falls[0].Wheel.Position + Vector3.Up * WheelRadius, rig.Falls[1].Wheel.Position + Vector3.Up * WheelRadius);
+            Stretch(across, rig.Falls[0].Wheel!.Position + Vector3.Up * WheelRadius, rig.Falls[1].Wheel!.Position + Vector3.Up * WheelRadius);
         }
-        if (Frame) AddFrame(rig, from - along * (before + 0.22f), to + along * (after + 0.22f), bottom, wheels);
-
-        // The brake: a red shoe on the rim, there while it is on.
-        var shoe = new ModelBuilder();
-        shoe.Add(ModelKit.Box(shoe.Paint(Red, 0.5f, 0.6f), new(0.2f, 0.12f, 0.34f), 0.03f));
-        rig.Shoe = shoe.Build("Brake");
-        rig.Shoe.Transform = new(Facing(rig.Axis), rig.Falls[0].Wheel.Position + Vector3.Down * (WheelRadius + 0.08f));
-        rig.Root.AddChild(rig.Shoe);
-
-        if (h.Spec.Node is { } name && _sim.NetworksIfAny?.FindNode(name) is { } node)
+        if (_look.Frame is { } frame)
         {
-            rig.Drum = new Vector3(node.Cell.X + 0.5f, node.Cell.Y + 0.5f, node.Cell.Z + 0.5f);
-            rig.Root.AddChild(rig.DrumNode = new MeshInstance3D { Name = "Drum", Mesh = _drum, Position = rig.Drum });
-            rig.ToDrum = Rope(rig.Root);
-            var wheel = rig.Falls[0].Wheel.Position;
-            var way = (rig.Drum - wheel) with { Y = 0 };
-            way = way.LengthSquared() > 0.01f ? way.Normalized() : along;
-            Stretch(rig.ToDrum, wheel + Vector3.Up * WheelRadius, rig.Drum + way * DrumRadius);
+            var b = new ModelBuilder();
+            var foot1 = from - along * (before + 0.22f);
+            var foot2 = to + along * (after + 0.22f);
+            frame(b, new(foot1 with { Y = bottom }, foot2 with { Y = bottom }, wheels, drum != null ? head : null, toDrum));
+            rig.Root.AddChild(b.Build("Frame"));
         }
+        if (drum != null)
+        {
+            if (_look.Cage is { } cage)
+            {
+                var b = new ModelBuilder();
+                cage(b, low, high with { Y = high.Y + CageOver(high) }, along);
+                rig.Root.AddChild(rig.Falls[0].Cage = b.Build("Cage"));
+            }
+            rig.Root.AddChild(rig.Head = new MeshInstance3D { Name = "Head", Mesh = _wheel, Position = head });
+            // A machine lies as it was built, at 0 with its axle along X; without one the drum lies across its rope.
+            var machine = _sim.MachinesIfAny?.All.FirstOrDefault(m => m.Entity != null && m.Node == drum)?.Entity;
+            var axle = machine != null ? (machine.Rotation & 1) == 0 ? Vector3.Right : Vector3.Back : Mathf.Abs(rig.Drives.X) > Mathf.Abs(rig.Drives.Z) ? Vector3.Right : Vector3.Back;
+            if (axle.Dot(rig.Drives) < 0) axle = -axle;
+            var at = new Vector3(drum.Cell.X + 0.5f, drum.Cell.Y + 0.5f, drum.Cell.Z + 0.5f);
+            if (_look.Stand is { } stand && machine == null)
+            {
+                var b = new ModelBuilder();
+                stand(b);
+                var made = b.Build("Stand");
+                made.Transform = new(Facing(axle), at);
+                rig.Root.AddChild(made);
+            }
+            rig.Lies = axle;
+            rig.Root.AddChild(rig.Drum = new MeshInstance3D { Name = "Drum", Mesh = _drum, Position = at });
+            Stretch(Rope(rig.Root), head + Vector3.Up * WheelRadius, at + Vector3.Up * DrumRadius);
+        }
+
+        // The brake: a shoe on the rim, there while it is on. On the head wheel it lies on the side of the drum.
+        var shoe = new ModelBuilder();
+        _look.Brake(shoe);
+        rig.Shoe = shoe.Build("Brake");
+        var (axis, rim, hub) = rig.Falls[0].Wheel is { } w ? (rig.Axis, Vector3.Up, w.Position) : (rig.Drives, -toDrum, head);
+        rig.Shoe.Transform = new(new Basis(axis, rim, axis.Cross(rim)), hub - rim * (WheelRadius + 0.08f));
+        rig.Root.AddChild(rig.Shoe);
         return rig;
 
-        Fall AddFall(Mover? of, Vector3 over, Vector3 way, int inwards)
+        Fall AddFall(Mover? of, Vector3 over, Vector3 way, int inwards, bool wheel = true)
         {
-            var wheel = new MeshInstance3D { Name = "Wheel", Mesh = _wheel, Position = over + way * (inwards * WheelRadius) };
-            rig.Root.AddChild(wheel);
-            var fall = new Fall { Wheel = wheel, Off = over, Rope = Rope(rig.Root) };
+            var disc = wheel ? new MeshInstance3D { Name = "Wheel", Mesh = _wheel, Position = over + way * (inwards * WheelRadius) } : null;
+            if (disc != null) rig.Root.AddChild(disc);
+            var fall = new Fall { Wheel = disc, Off = over, Rope = Rope(rig.Root) };
             for (int i = 0; of != null && i < 4; i++) fall.Slings.Add(Rope(rig.Root));
             return fall;
         }
-    }
-
-    private void AddFrame(Rig rig, Vector3 a, Vector3 b, float bottom, float wheels)
-    {
-        var frame = new ModelBuilder();
-        var wood = frame.Paint(Beam, 0.85f);
-        var turned = Facing(rig.Axis);
-        foreach (var post in new[] { a, b })
-            frame.Place(ModelKit.Box(wood, new(0.16f, wheels + 0.1f - bottom, 0.16f), 0.02f), new(turned, new Vector3(post.X, (wheels + 0.1f + bottom) / 2, post.Z)));
-        // Two beams with the wheels between them.
-        foreach (float side in new[] { -0.17f, 0.17f })
-            frame.Place(ModelKit.Box(wood, new(0.08f, 0.16f, (b - a).Length() + 0.16f), 0.02f), new(turned, (a + b) / 2 + Vector3.Up * wheels + rig.Axis * side));
-        rig.Root.AddChild(frame.Build("Frame"));
     }
 
     /// <summary>X along the axis of the wheels, Y up.</summary>
@@ -272,8 +283,10 @@ public sealed partial class HoistView : Node3D
             fall.Weight!.Position = fall.Weight.Position with { Y = low + (high - low - up) + 0.15f + fall.Tied - 0.1f };
             Stretch(fall.Rope, fall.Weight.Position + Vector3.Up * fall.Tied, fall.Off);
         }
-        foreach (var fall in rig.Falls) fall.Wheel.Basis = new Basis(rig.Axis, up / WheelRadius) * Facing(rig.Axis);
-        if (rig.DrumNode != null) rig.DrumNode.Basis = new Basis(rig.Axis, up / DrumRadius) * Facing(rig.Axis);
+        foreach (var fall in rig.Falls) if (fall.Wheel != null) fall.Wheel.Basis = new Basis(rig.Axis, up / WheelRadius) * Facing(rig.Axis);
+        if (rig.Drum == null) return;
+        rig.Head!.Basis = new Basis(rig.Drives, up / WheelRadius) * Facing(rig.Drives);
+        rig.Drum.Basis = new Basis(rig.Lies, up / DrumRadius) * Facing(rig.Lies);
     }
 
     private void Hang(Rig rig, Fall fall, Mover m)
@@ -281,9 +294,11 @@ public sealed partial class HoistView : Node3D
         var (low, high) = DeckOf(m);
         var at = At(m);
         var knot = at + (low + high) / 2 + Vector3.Up * SlingsOver(high);
+        if (fall.Cage != null) fall.Cage.Position = at;
+        float tied = high.Y + (fall.Cage != null ? CageOver(high) : 0);
         for (int i = 0; i < fall.Slings.Count; i++)
         {
-            var corner = new Vector3(i % 2 == 0 ? low.X + 0.06f : high.X - 0.06f, high.Y, i < 2 ? low.Z + 0.06f : high.Z - 0.06f);
+            var corner = new Vector3(i % 2 == 0 ? low.X + 0.06f : high.X - 0.06f, tied, i < 2 ? low.Z + 0.06f : high.Z - 0.06f);
             Stretch(fall.Slings[i], at + corner, knot);
         }
         Stretch(fall.Rope, knot, fall.Off);

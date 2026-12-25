@@ -33,6 +33,13 @@ public sealed class HoistsSite
         Sim.Networks.Catalog.AddNode(EngineDef);
     }
 
+    private static MaterialTable Materials(Action<MaterialTable>? more)
+    {
+        var table = MaterialTable.CreateDefault();
+        more?.Invoke(table);
+        return table;
+    }
+
     private static EntityDefTable Defs()
     {
         var defs = EntityDefTable.CreateDefault();
@@ -43,9 +50,13 @@ public sealed class HoistsSite
 
     /// <summary>Everybody and everything where the level has them.</summary>
     /// <param name="levelText">The text of the level file, <see cref="LevelName"/>.</param>
-    public static HoistsSite New(string levelText)
+    /// <param name="materials">Adds materials of a game to those there are.</param>
+    /// <param name="ground">What the yard is paved with; <paramref name="wall"/> what the quay is built of and <paramref name="deck"/> what one stands on in the baskets.</param>
+    public static HoistsSite New(string levelText, Action<MaterialTable>? materials = null, string ground = "stone", string wall = "brick", string deck = "wood")
     {
-        var level = LevelReader.Read(levelText, new LevelReadOptions { SourceName = LevelName, NewWorld = materials => new World(materials, Defs()) });
+        // The file says stone, brick and wood; in another look the same yard is built of something else.
+        string text = levelText.Replace("solid stone", "solid " + ground).Replace("solid brick", "solid " + wall).Replace("solid wood", "solid " + deck).Replace("of=wood", "of=" + deck);
+        var level = LevelReader.Read(text, new LevelReadOptions { SourceName = LevelName, Materials = Materials(materials), NewWorld = table => new World(table, Defs()) });
         var site = new HoistsSite(level.World);
         var sim = site.Sim;
         if (LevelPlant.Spawn(sim, level, others: LevelMovers.Register(LevelNetworks.Register(new(), sim), sim)) is { Count: > 0 } left)
@@ -57,9 +68,9 @@ public sealed class HoistsSite
     public void Save(Stream to) => WorldSerializer.Save(World, to);
 
     /// <summary>Throws <see cref="InvalidDataException"/> if the file is damaged or from elsewhere.</summary>
-    public static HoistsSite Load(Stream from)
+    public static HoistsSite Load(Stream from, Action<MaterialTable>? materials = null)
     {
-        var site = new HoistsSite(new World(MaterialTable.CreateDefault(), Defs()));
+        var site = new HoistsSite(new World(Materials(materials), Defs()));
         WorldSerializer.LoadInto(site.World, from);
         if (site.Sim.Hoists.Count != 3 || site.Sim.Agents.Count != 3 || site.Sim.Networks.FindNode(Engine) == null) throw new InvalidDataException("not a save of this yard");
         return site;
