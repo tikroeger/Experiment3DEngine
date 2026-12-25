@@ -40,6 +40,7 @@ public partial class SteamMain : Node3D
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
     private PlantVoices _voices = null!;
+    private MillFloors _floors = null!;
     private readonly List<Warning> _warnings = new();
     private BuildCursor _cursor = null!;
     private SteamMarks _marks = null!;
@@ -178,6 +179,7 @@ public partial class SteamMain : Node3D
         _sounds = SoundStage.AddTo(_stage, _camera);
         _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
         _voices.VoiceOf[SteamDefs.SmallEngine] = _voices.VoiceOf[SteamDefs.NewEngine] = "steam_engine";
+        _floors = new MillFloors(game, (voice, source, at) => _sounds.Add(voice, source, new Vector3(at.X, at.Y, at.Z)));
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
         _stage.AddChild(_belts = BeltView.Create(_sim, _machines.MeshOf));
@@ -413,6 +415,7 @@ public partial class SteamMain : Node3D
 
         (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, _speed);
         _voices.Step(delta * pace);
+        _floors.Step(still ? 0 : delta);
         // Whoever clicks a machine puts an ear to it.
         _sounds.Focus(_selected is { Alive: true } heard ? _voices.Of(heard.Id) : null);
 
@@ -493,6 +496,7 @@ public partial class SteamMain : Node3D
         string sound = w.Condition switch
         {
             SteamGame.Joint => w.Strength < 500 ? "a thin hiss" : "a broad hiss",
+            MillFloors.Snapped => "threads snapping",
             SteamGame.Bearing => w.Strength < 450 ? "a chirp, once a turn" : "a squeal without end",
             _ => SoundStage.Bank.Conditions[w.Condition].Title.ToLowerInvariant(),
         };
