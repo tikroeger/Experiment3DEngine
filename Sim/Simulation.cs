@@ -136,6 +136,7 @@ public sealed class Agent
     {
         Path = path;
         Next = path == null ? 0 : next;
+        ThinksAgain = false;
         StepCosts = path == null ? null : costs;
     }
 
@@ -146,6 +147,9 @@ public sealed class Agent
         StepCosts?.RemoveRange(end + 1, StepCosts.Count - end - 1);
         Goal = Path[^1];
     }
+
+    /// <summary>What ways cost has changed since it set out: on its next cell it looks for the best one again (<see cref="Simulation.WayCostsChanged"/>).</summary>
+    internal bool ThinksAgain;
 
     /// <summary>Drops everything after the step in progress, at no cost.</summary>
     internal void FinishStep()
@@ -242,6 +246,7 @@ public sealed partial class Simulation
         WatchTraps();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         AttachEndedJobs();
+        AttachWays();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -644,13 +649,15 @@ public sealed partial class Simulation
         foreach (var agent in ordered)
         {
             // With doors about, what is near depends on who has which key: no sharing of lists then.
-            if (World.Blockers != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            if (World.Blockers != null || World.WayCost != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
             {
                 Int3? around = goal;
                 if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
                     around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
                 // Enough for everybody, in case the others took the nearer ones.
                 spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus, agent) : new List<Int3>();
+                // Nobody is put where they would never go while there is room elsewhere.
+                if (World.WayCost != null) spots = spots.OrderBy(s => s != goal && Shuns(agent, s)).ToList();
                 spotsFor[agent.WadeBonus] = spots;
             }
             foreach (var spot in spots)
@@ -919,8 +926,7 @@ public sealed partial class Simulation
         }
 
         var (here, step) = (path[agent.Next], path[agent.Next + 1]);
-        // (Or it has just learnt of a trap on its way.)
-        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        bool open = !LooksForAnotherWay(agent, here, step) && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
         // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
         // next step is the same all the same, the answer is about that.
         if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;

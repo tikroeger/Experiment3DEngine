@@ -39,7 +39,7 @@ public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Poi
 /// after the agent has moved or the world, a door or what the agent carries has changed. Who
 /// stands where and how many points the agent has left are looked up anew each time.
 ///
-/// Past traps the agent knows of (<see cref="TrapDef.Avoid"/>) a longer way is taken, as in real time; the points told are those of that way.
+/// Past traps the agent knows of (<see cref="TrapDef.Avoid"/>) and what the game says is bad to walk through (<see cref="Simulation.WayCost"/>) a longer way is taken, as in real time; the points told are those of that way.
 /// </summary>
 public sealed class TurnRoutes
 {
@@ -49,9 +49,12 @@ public sealed class TurnRoutes
     private readonly Simulation _sim;
     private readonly int _wadeBonus;
     private readonly Dictionary<Int3, int> _cost = new();
-    /// <summary>What the search goes by: the points and, where the agent knows of traps, what it is worth not to walk into them. Without any the points themselves.</summary>
+    /// <summary>What the search goes by: the points and, in points too, what it is worth not to walk into a cell. Without anything of the kind the points themselves.</summary>
     private readonly Dictionary<Int3, int> _rank;
-    private readonly Func<Agent, Int3, int>? _danger;
+    private readonly Func<Agent, Int3, float>? _ways;
+    /// <summary>Where the agent would never go but is, if it is: from there it may go on until it is out.</summary>
+    private HashSet<Int3>? _inside;
+    private bool _insideKnown;
     private readonly Dictionary<Int3, Int3> _from = new();
     private readonly HashSet<Int3> _settled = new();
     private readonly PriorityQueue<Int3, int> _open = new();
@@ -60,8 +63,8 @@ public sealed class TurnRoutes
     internal TurnRoutes(Simulation sim, Int3 start, int wadeBonus, Agent? mover)
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
-        _danger = mover == null ? null : sim.World.DangerFor;
-        _rank = _danger == null ? _cost : new();
+        _ways = mover == null ? null : sim.World.WayCost;
+        _rank = _ways == null ? _cost : new();
         if (!Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
         _cost[start] = _rank[start] = 0;
         _open.Enqueue(start, 0);
@@ -75,6 +78,8 @@ public sealed class TurnRoutes
 
     /// <summary>Everything seen so far, with a cost that is final for cells within the budget once <see cref="Run"/> has found no goal.</summary>
     internal Dictionary<Int3, int> Costs => _cost;
+    /// <summary>The same with what is added for bad cells: what is better by this is better to go to.</summary>
+    internal Dictionary<Int3, int> Ranks => _rank;
 
     /// <summary>
     /// Searches on until the route to a cell is known, or until there turns out to be none. Looks at no
@@ -144,8 +149,10 @@ public sealed class TurnRoutes
             cells--;
             try
             {
+                if (_ways != null && !_insideKnown) FindInside();
                 // Who is sent into what they never enter goes there, but nobody goes on through it.
-                if (_danger != null && current != Start && _danger(Agent!, current) == TrapDef.Never) _neighbours.Clear();
+                bool inside = _inside?.Contains(current) == true;
+                if (_ways != null && !inside && Never(current)) _neighbours.Clear();
                 else Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
                 foreach (var (next, _) in _neighbours)
                 {
@@ -153,10 +160,10 @@ public sealed class TurnRoutes
                     long total = (long)_cost[current] + step;
                     if (total > budget) continue;
                     long rank = total;
-                    if (_danger != null)
+                    if (_ways != null)
                     {
-                        long worth = _danger(Agent!, next);
-                        rank = (long)priority + step + (worth == TrapDef.Never ? 0 : worth * Nav.OrthogonalStepPoints);
+                        if (!inside && _inside?.Contains(next) == true) continue; // out is out
+                        rank = (long)priority + step + (long)MathF.Round(Math.Min(_ways(Agent!, next), Ways.Most) * Nav.OrthogonalStepPoints);
                         if (rank > int.MaxValue) continue;
                     }
                     if (_rank.TryGetValue(next, out int old) && old <= rank) continue;
@@ -177,6 +184,27 @@ public sealed class TurnRoutes
             if (goals != null && goals.Contains(current)) return current;
         }
         return null;
+    }
+
+    private bool Never(Int3 cell) => float.IsPositiveInfinity(_ways!(Agent!, cell));
+
+    /// <summary>All cells it would never go into that hang together with the one it stands in.</summary>
+    private void FindInside()
+    {
+        if (Never(Start))
+        {
+            var inside = new HashSet<Int3> { Start };
+            var queue = new Queue<Int3>();
+            queue.Enqueue(Start);
+            while (inside.Count < MaxCells && queue.TryDequeue(out var c))
+            {
+                Nav.Neighbours(_sim.World, c, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
+                foreach (var (next, _) in _neighbours)
+                    if (Never(next) && inside.Add(next)) queue.Enqueue(next);
+            }
+            _inside = inside;
+        }
+        _insideKnown = true;
     }
 }
 

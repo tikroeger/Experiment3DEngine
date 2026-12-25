@@ -240,7 +240,7 @@ public static class Nav
         var neighbours = new List<(Int3, float)>(12);
         open.Enqueue(start, Heuristic(start, goal));
 
-        var danger = mover == null ? null : w.DangerFor;
+        var ways = mover == null ? null : w.WayCost;
         int expanded = 0;
         while (open.TryDequeue(out var current, out float priority))
         {
@@ -264,12 +264,7 @@ public static class Nav
             foreach (var (next, cost) in neighbours)
             {
                 float ng = g + cost;
-                if (danger != null && danger(mover!, next) is > 0 and var worth)
-                {
-                    // Who is sent into it goes; nobody passes through what they never enter.
-                    if (worth != TrapDef.Never) ng += worth;
-                    else if (next != goal) continue;
-                }
+                if (ways != null && !Ways.Enters(ways, mover!, current, next, next == goal, ref ng)) continue;
                 if (best.TryGetValue(next, out float old) && old <= ng) continue;
                 best[next] = ng;
                 cameFrom[next] = current;

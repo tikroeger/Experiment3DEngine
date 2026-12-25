@@ -34,8 +34,8 @@ public sealed partial class World
     /// </summary>
     public IWorldBlockers? Blockers { get; internal set; }
 
-    /// <summary>What it costs somebody, in cells of walking, to go into a cell they know to be dangerous (see <see cref="TrapSim.DangerFor"/>). Null without traps.</summary>
-    internal Func<Agent, Int3, int>? DangerFor { get; set; }
+    /// <summary>What it costs somebody, in cells of walking, to go into a cell, beyond the walking: known traps and <see cref="Simulation.WayCost"/>. Infinite: never. Null if there is neither.</summary>
+    internal Func<Agent, Int3, float>? WayCost { get; set; }
 
     /// <summary>
     /// Raised for every cell whose content was changed through the Set* methods. What a step of

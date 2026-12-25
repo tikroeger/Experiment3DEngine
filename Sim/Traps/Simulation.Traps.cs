@@ -20,7 +20,8 @@ public sealed partial class Simulation
         traps.Happened += news => TrapTold?.Invoke(news);
         AddEngineSystem(TrapSim.SystemName, StepPhase.AfterAgents, TrapSim.SystemOrder, rank: 0, traps.Step);
         traps.Attach();
-        World.DangerFor = traps.DangerFor;
+        _traps = traps;
+        JoinWayCosts();
         return traps;
     }
 

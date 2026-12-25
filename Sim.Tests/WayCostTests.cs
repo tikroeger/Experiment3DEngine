@@ -1,0 +1,267 @@
+using Sim;
+using static Sim.Tests.EntityTestWorld;
+
+namespace Sim.Tests;
+
+/// <summary>A game's own costs for ways (<see cref="Simulation.WayCost"/>): in real time, in turns, in previews, for groups and jobs, on the way to a lift.</summary>
+public class WayCostTests
+{
+    private const float Never = float.PositiveInfinity;
+
+    private static Simulation Field(int size = 14)
+    {
+        var w = NewWorld();
+        w.SetSolidBox(new(0, 0, 0), new(size - 1, 0, size - 1), w.Materials.Id("stone"));
+        return new Simulation(w);
+    }
+
+    private static World NewWorld() => new(MaterialTable.CreateDefault(), Defs());
+
+    /// <summary>A strip across the field at x 5..6, open for z above <paramref name="end"/>.</summary>
+    private static bool Strip(Int3 c, int end = 9) => c.X is 5 or 6 && c.Z <= end;
+
+    private static List<Int3> Walk(Simulation sim, Agent a, int most = 2000)
+    {
+        var way = new List<Int3> { a.Cell };
+        for (int i = 0; i < most && a.Moving; i++)
+        {
+            sim.Step();
+            if (way[^1] != a.Cell) way.Add(a.Cell);
+        }
+        return way;
+    }
+
+    [Theory]
+    [InlineData(0.5f, true)]
+    [InlineData(20f, false)]
+    [InlineData(Never, false)]
+    [InlineData(float.NaN, true)]
+    [InlineData(-5f, true)]
+    [InlineData(float.MaxValue, false)]
+    public void AWayRoundIsTakenIfItIsWorthIt(float cost, bool through)
+    {
+        foreach (bool turns in new[] { false, true })
+        {
+            var sim = Field();
+            var a = sim.Spawn("a", new(2, 1, 4));
+            a.MaxActionPoints = 200;
+            sim.WayCost = (_, c) => Strip(c) ? cost : 0;
+            if (turns) sim.EnterTurnMode();
+            Assert.True(sim.PreviewMove(a, new(10, 1, 4), out var route).Accepted);
+            Assert.Equal(through, route!.Cells.Any(c => Strip(c)));
+            Assert.True(sim.OrderMove(a, new(10, 1, 4)).Accepted);
+            var way = Walk(sim, a);
+            Assert.Equal(new Int3(10, 1, 4), a.Cell);
+            Assert.Equal(route.Cells, way);
+        }
+    }
+
+    [Fact]
+    public void ItIsAskedForEachAgent()
+    {
+        var sim = Field();
+        var (a, b) = (sim.Spawn("a", new(2, 1, 4)), sim.Spawn("b", new(2, 1, 4)));
+        sim.WayCost = (who, c) => who == a && Strip(c) ? Never : 0;
+        Assert.True(sim.PreviewMove(a, new(10, 1, 4), out var round).Accepted);
+        Assert.True(sim.PreviewMove(b, new(10, 1, 4), out var straight).Accepted);
+        Assert.True(round!.Cells.Count > straight!.Cells.Count);
+    }
+
+    [Fact]
+    public void WhereTheyNeverGoTheyGoIfSentAndGetOutByTheShortestWay()
+    {
+        foreach (bool turns in new[] { false, true })
+        {
+            var sim = Field();
+            var a = sim.Spawn("a", new(2, 1, 4));
+            a.MaxActionPoints = 200;
+            // A burning room, x 5..12, with everybody shut out of it and a second one behind.
+            bool Burns(Int3 c) => c.X is >= 5 and <= 9 && c.Z is >= 2 and <= 9 || c.Z >= 12;
+            sim.WayCost = (_, c) => Burns(c) ? Never : 0;
+            if (turns) sim.EnterTurnMode();
+            Assert.True(sim.OrderMove(a, new(5, 1, 4)).Accepted);
+            Walk(sim, a);
+            Assert.Equal(new Int3(5, 1, 4), a.Cell);
+            // Out again to the far side: back by the near one and round, not through.
+            if (turns) { sim.EndTurn(); }
+            Assert.True(sim.OrderMove(a, new(11, 1, 4)).Accepted);
+            var way = Walk(sim, a);
+            Assert.Equal(new Int3(11, 1, 4), a.Cell);
+            Assert.All(way.Skip(1), c => Assert.False(Burns(c)));
+            // In the middle it takes the nearest side.
+            sim.Teleport(a, new(8, 1, 5));
+            if (turns) { sim.EndTurn(); }
+            Assert.True(sim.OrderMove(a, new(2, 1, 5)).Accepted);
+            way = Walk(sim, a);
+            Assert.Equal(new Int3(2, 1, 5), a.Cell);
+            Assert.Equal(1, way.Skip(1).Count(Burns));
+        }
+    }
+
+    [Fact]
+    public void WhatBecomesForbiddenOnTheWayIsNotEntered()
+    {
+        foreach (bool turns in new[] { false, true })
+        {
+            var sim = Field();
+            var a = sim.Spawn("a", new(2, 1, 4));
+            a.MaxActionPoints = 200;
+            bool burns = false;
+            sim.WayCost = (_, c) => burns && Strip(c) ? Never : 0;
+            if (turns) sim.EnterTurnMode();
+            Assert.True(sim.OrderMove(a, new(10, 1, 4)).Accepted);
+            for (int i = 0; i < 20; i++) sim.Step();
+            burns = true; // and nobody says so
+            var way = Walk(sim, a);
+            Assert.Equal(new Int3(10, 1, 4), a.Cell);
+            Assert.DoesNotContain(way, c => Strip(c));
+        }
+        // With no way left they stop before it.
+        var closed = Field();
+        var b = closed.Spawn("b", new(2, 1, 4));
+        bool shut = false;
+        closed.WayCost = (_, c) => shut && Strip(c, 99) ? Never : 0;
+        closed.OrderMove(b, new(10, 1, 4));
+        for (int i = 0; i < 20; i++) closed.Step();
+        shut = true;
+        Walk(closed, b);
+        Assert.Equal(4, b.Cell.X);
+        Assert.Equal(Reason.Unreachable, closed.OrderMove(b, new(10, 1, 4)).Why);
+    }
+
+    [Fact]
+    public void WhenCostsChangeEverybodyLooksAgainOnTheNextCellAlsoAfterALoad()
+    {
+        float cost = 0;
+        Simulation Ruled(Simulation s) { s.WayCost = (_, c) => Strip(c) ? cost : 0; return s; }
+        var sim = Ruled(Field());
+        var a = sim.Spawn("a", new(2, 1, 4));
+        sim.OrderMove(a, new(10, 1, 4));
+        for (int i = 0; i < 8; i++) sim.Step();
+        cost = 30;
+        byte[] unasked = MoverTestWorld.Save(sim);
+        sim.WayCostsChanged();
+        byte[] asked = MoverTestWorld.Save(sim);
+        Assert.NotEqual(unasked.Length, asked.Length); // there is something to remember, but only now
+        var other = Ruled(MoverTestWorld.Load(asked, NewWorld));
+        Assert.Equal(asked, MoverTestWorld.Save(other));
+        var (one, two) = (Walk(sim, a), Walk(other, other.Agents[0]));
+        Assert.Equal(one, two);
+        Assert.DoesNotContain(one, c => Strip(c));
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        Assert.DoesNotContain("simulation.ways", System.Text.Encoding.ASCII.GetString(MoverTestWorld.Save(sim)));
+        // Not asked to, they go on as they were.
+        var third = Ruled(MoverTestWorld.Load(unasked, NewWorld));
+        Assert.Contains(Walk(third, third.Agents[0]), c => Strip(c));
+    }
+
+    [Fact]
+    public void GroupsAndJobsKeepOut()
+    {
+        var sim = Field();
+        var group = Enumerable.Range(0, 5).Select(i => sim.Spawn("g" + i, new(1, 1, 1 + i))).ToList();
+        sim.WayCost = (_, c) => c.X >= 7 ? Never : 0;
+        sim.OrderGroupMove(group, new(6, 1, 4));
+        for (int i = 0; i < 900; i++) sim.Step();
+        Assert.All(group, g => Assert.True(g.Cell.X <= 6, $"{g.Cell}"));
+        Assert.Equal(5, group.Select(g => g.Cell).Distinct().Count());
+        // A thing on the border is worked on from this side of it, though the other is as near.
+        foreach (bool turns in new[] { false, true })
+        {
+            var at = Field();
+            var a = at.Spawn("a", new(6, 1, 8));
+            a.MaxActionPoints = 100;
+            at.WayCost = (_, c) => c.X <= 6 && c.Z <= 7 ? Never : 0;
+            var altar = at.Entities.Spawn("altar", new(6, 1, 5))!;
+            if (turns) at.EnterTurnMode();
+            Assert.True(at.OrderInteract(a, altar, VerbNames.Use).Accepted);
+            for (int i = 0; i < 600; i++) at.Step();
+            Assert.True(a.Cell.X >= 7, $"{a.Cell}");
+        }
+    }
+
+    [Fact]
+    public void TheWayToALiftHeedsItToo()
+    {
+        var (sim, lift) = MoverTestWorld.Lift();
+        var a = sim.Spawn("a", new(1, 1, 5));
+        sim.WayCost = (_, c) => c.X == 3 && c.Z is > 0 and < 20 && c.Y == 1 ? Never : 0;
+        Assert.True(sim.PreviewMove(a, new(12, 6, 5), out var route).Accepted);
+        Assert.NotNull(route!.Ride);
+        Assert.DoesNotContain(route.Cells, c => c.X == 3 && c.Z is > 0 and < 20);
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)).Accepted);
+        MoverTestWorld.Until(sim, () =>
+        {
+            Assert.False(a.Cell.X == 3 && a.Cell.Z is > 0 and < 20 && a.Cell.Y == 1);
+            return a.Cell == new Int3(12, 6, 5);
+        });
+        Assert.NotNull(lift);
+    }
+
+    [Fact]
+    public void ItAddsUpWithKnownTraps()
+    {
+        var sim = Field();
+        var a = sim.Spawn("a", new(2, 1, 4));
+        sim.WayCost = (_, c) => Strip(c, 5) ? 20 : 0;
+        sim.Traps.Add(TrapText.ReadTrap("trap t every=1h area=5,1,6..6,1,9 avoid=never\nnoise 5,1,6 loudness=1\nend", default));
+        Assert.True(sim.PreviewMove(a, new(10, 1, 4), out var route).Accepted);
+        Assert.DoesNotContain(route!.Cells, c => Strip(c));
+        sim.Traps.Disarm(sim.Traps.Find("t")!);
+        Assert.True(sim.PreviewMove(a, new(10, 1, 4), out route).Accepted);
+        Assert.Contains(route!.Cells, c => Strip(c) && c.Z >= 6);
+        sim.WayCost = null;
+        Assert.True(sim.PreviewMove(a, new(10, 1, 4), out route).Accepted);
+        Assert.Equal(9, route!.Cells.Count);
+    }
+
+    [Fact]
+    public void OnRandomFieldsBothModesAgreeAndNobodyGoesWhereTheyNeverGo()
+    {
+        for (int seed = 0; seed < 150; seed++)
+        {
+            var random = new Random(seed);
+            var sim = Field(12);
+            for (int n = random.Next(30); n > 0; n--) sim.World.SetSolid(new(random.Next(12), 1, random.Next(12)), sim.World.Materials.Id("stone"));
+            var cost = new Dictionary<Int3, float>();
+            for (int n = random.Next(60); n > 0; n--) cost[new(random.Next(12), 1, random.Next(12))] = random.Next(2) == 0 ? Never : random.Next(1, 9);
+            sim.WayCost = (_, c) => cost.GetValueOrDefault(c);
+            Int3 Free()
+            {
+                for (;;)
+                    if (new Int3(random.Next(12), 1, random.Next(12)) is var c && Nav.IsStandable(sim.World, c)) return c;
+            }
+            var a = sim.Spawn("a", Free());
+            var goal = Free();
+            bool Forbidden(Int3 c) => float.IsPositiveInfinity(cost.GetValueOrDefault(c));
+            var real = Nav.FindPath(sim.World, a.Cell, goal, mover: a);
+            var turn = sim.SearchTurnRoutes(a).To(goal)?.Cells;
+            Assert.Equal(real == null, turn == null);
+            foreach (var way in new[] { real, turn })
+            {
+                if (way == null) continue;
+                bool outside = false;
+                for (int i = 0; i < way.Count - 1; i++)
+                {
+                    outside |= !Forbidden(way[i]);
+                    Assert.False(outside && Forbidden(way[i]), $"seed {seed}: into {way[i]}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void WithoutItNothingIsPaid()
+    {
+        var sim = Field();
+        Assert.Null(sim.World.WayCost);
+        var a = sim.Spawn("a", new(1, 1, 1));
+        sim.OrderMove(a, new(12, 1, 12));
+        for (int i = 0; i < 10; i++) sim.Step();
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 60; i++) sim.Step(); }));
+        Assert.True(a.Moving);
+        Func<Agent, Int3, float> cost = (_, c) => c.X == 3 ? 5 : 0;
+        sim.WayCost = cost;
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 60; i++) sim.Step(); })); // the step itself asks for free, too
+    }
+}
