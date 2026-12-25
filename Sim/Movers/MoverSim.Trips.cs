@@ -70,7 +70,7 @@ public sealed partial class MoverSim
         public int Tries;
         /// <summary>In turns: for how many of its turns in a row it has only waited, and the mover not moved since.</summary>
         public int Idle;
-        /// <summary>In turns: in how many rounds the mover has stood here full while it waited, and the last of them. See <see cref="NoteFull"/>.</summary>
+        /// <summary>In turns: in how many rounds the mover has stood here full while it waited, since somebody last got off it, and the last of them. See <see cref="NoteFull"/>.</summary>
         public int Full, FullRound;
         /// <summary>Tells an agent's trips apart; not saved.</summary>
         public long Number;
@@ -128,6 +128,9 @@ public sealed partial class MoverSim
         if (trip.Job is { } job) job.Away = true;
     }
 
+    /// <summary>Just read from a file: where those on foot were sent to in their turn (<see cref="Agent.SentTo"/>), until <see cref="Link"/>.</summary>
+    private readonly List<(int Agent, Int3 To)> _sent = new();
+
     /// <summary>
     /// After loading, agents and trips come in one order or the other: which job a trip is for is
     /// seen when both are there.
@@ -144,6 +147,9 @@ public sealed partial class MoverSim
             if (t.Job is { } job) job.Away = true;
             _trips[id] = t;
         }
+        foreach (var (id, to) in _sent)
+            if (_sim.AgentById(id) is { Path: not null } walker) walker.SentTo = to;
+        _sent.Clear();
         for (int n = _failed.Count; n > 0; n--)
         {
             var f = _failed.Dequeue();
@@ -279,9 +285,9 @@ public sealed partial class MoverSim
         {
             if (!_trips.TryGetValue(id, out var t)) continue;
             if (_sim.MoverAgent(id) is not { } agent) { _trips.Remove(id); continue; }
-            if (t.Idle > 0 && Get(t.Mover) is { Running: true } m && (m.Velocity > 0 || (m.InGrid && m.Wait > 0)))
+            if (t.Idle > 0 && Get(t.Mover) is { Running: true } m && (m.Velocity > 0 || (m.InGrid && (m.Wait > 0 || (m.Hold > 0 && m.Hold < m.Spec.MaxHoldTicks)))))
             {
-                t.Idle = 0; // it is on its way, or will be
+                t.Idle = 0; // it is on its way, or will be, also when it waits for somebody's step on or off
                 _trips[id] = t;
             }
             if (!StillOn(agent, t) || (t.Stage is TripStage.Walking or TripStage.GoingOn && _sim.TakesTurnsNow(agent))) continue;

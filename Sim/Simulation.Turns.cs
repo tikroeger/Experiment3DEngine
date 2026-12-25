@@ -697,6 +697,7 @@ public sealed partial class Simulation
         else if (!why.IsNone) return why;
         _movers?.Forget(agent);
         FollowTurn(agent, plan!.Value.Path, plan.Value.Costs);
+        if (agent.Path != null && _movers is { Used: true }) agent.SentTo = goal;
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
@@ -740,15 +741,20 @@ public sealed partial class Simulation
         int end = agent.Next;
         while (end < path.Count - 1 && IsOccupied(path[end], agent)) end++;
         agent.CutAfter(end);
+        agent.SentTo = null; // it is over
     }
 
-    /// <summary>The way ahead closed while walking in turn-based mode: go round if the points allow, else stop.</summary>
+    /// <summary>
+    /// The way ahead closed while walking in turn-based mode: go round if the points allow, else with a lift to where it was sent, which may be
+    /// farther than this turn's walk, or stop.
+    /// </summary>
     private void ReplanTurn(Agent agent)
     {
         List<Int3>? path = null;
         List<int>? costs = null;
         var standing = StandingOf(agent);
-        var sentTo = agent.FreeMove ? null : agent.Goal;
+        var sentTo = agent.FreeMove ? null : agent.SentTo;
+        var workFrom = agent.FreeMove || agent.Work == null ? null : agent.Goal;
         if (agent.Goal is { } goal && !NoLongerBoards(agent, goal))
         {
             if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent);
@@ -760,6 +766,7 @@ public sealed partial class Simulation
         {
             agent.Walk(path, 1, costs);
             agent.Goal = path[^1];
+            agent.SentTo = sentTo;
             ChargeStep(agent);
             return;
         }
@@ -769,7 +776,7 @@ public sealed partial class Simulation
         if (!InTurns(agent)) return;
         if (!IsOccupied(agent.Cell, agent))
         {
-            if (path == null && same && sentTo is { } to) _movers?.RideInstead(agent, to);
+            if (path == null && same && (sentTo ?? workFrom) is { } to) _movers?.RideInstead(agent, to);
             return;
         }
 

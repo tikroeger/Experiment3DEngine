@@ -201,16 +201,35 @@ public sealed partial class MoverSim
     }
 
     /// <summary>
-    /// The mover stands at the agent's stop and is full. That counts once a round, however often it looks, and not while
-    /// somebody gets on or off here: with them it does what it is for, and there will be room when it comes again.
+    /// The mover stands at the agent's stop and is full. That counts once a round, however often it looks, and only if all who are on it are
+    /// there to stay: while one of them is getting on or off, rides to somewhere or does a job there, there will be room yet.
     /// </summary>
     private void NoteFull(ref Trip t, Mover m)
     {
         if (t.FullRound == _sim.Round) return;
-        foreach (var o in _trips.Values)
-            if (o.Mover == m.Id && o.Agent != t.Agent && (o.Stage == TripStage.Boarding || (o.Stage == TripStage.Riding && (o.From == m.At || o.To == m.At || o.To < 0)))) return;
+        foreach (var a in _sim.Agents)
+            if (a.Id != t.Agent && a.InTheWay && m.DeckSet.Contains(a.Cell - m.Origin) && WillGo(a)) return;
         t.FullRound = _sim.Round;
         t.Full++;
+    }
+
+    /// <summary>Has somebody on a deck something to do that will be over? Not if they wait there for another mover that is full itself: two might wait for each other.</summary>
+    private bool WillGo(Agent a)
+    {
+        if (a.Path != null) return true;
+        if (!_trips.TryGetValue(a.Id, out var t)) return a.Work != null;
+        return t.Stage != TripStage.Waiting || Get(t.Mover) is not { InGrid: true } other || other.At != t.From;
+    }
+
+    /// <summary>Somebody is not on the mover any more: it does what it is for, and those who wait for it count from the start.</summary>
+    private void NoteRoom(Mover m)
+    {
+        if (_trips.Count == 0) return;
+        List<int>? waiting = null;
+        foreach (var t in _trips.Values)
+            if (t.Mover == m.Id && t.Full > 0) (waiting ??= new()).Add(t.Agent);
+        if (waiting == null) return;
+        foreach (int id in waiting) _trips[id] = _trips[id] with { Full = 0 };
     }
 
     /// <summary>Not waiting for a mover nor on one: on to the goal, all of it on foot if that is possible.</summary>

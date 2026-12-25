@@ -9,6 +9,7 @@ namespace Sim;
 //     doing, what is on it, and what it has been called to
 //   int trip count, then the trips in order of agent
 //   what has happened and not been told yet: the events
+//   int count, then in order of agent who is on foot in their turn, and where they were sent
 //
 // A mover that has been taken out is written too, marked as such, while there is still
 // something to tell about it.
@@ -21,7 +22,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 6; // 3: whether it insists on going, and what it keeps clear; 4: trips to a job; 5: trips in turns; 6: rounds at a full mover
+    internal const int StateVersion = 6; // 3: whether it insists on going, and what it keeps clear; 4: trips to a job; 5: trips in turns; 6: rounds at a full mover, and where walks in turns lead
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
@@ -37,6 +38,7 @@ public sealed partial class MoverSim
         _trips.Clear();
         _events.Clear();
         _failed.Clear();
+        _sent.Clear();
         Link();
         _nextId = 1;
         _layout++;
@@ -142,6 +144,12 @@ public sealed partial class MoverSim
         w.Write(failed.Count);
         foreach (var f in failed) { w.Write(f.Agent); Write(w, f.Goal); w.Write(f.Why.Name ?? ""); w.Write(f.ForWork); }
 
+        var sent = new SortedDictionary<int, Int3>();
+        foreach (var a in _sim.Agents) if (a is { Path: not null, SentTo: { } to }) sent.Add(a.Id, to);
+        foreach (var (id, to) in _sent) sent.TryAdd(id, to);
+        w.Write(sent.Count);
+        foreach (var (id, to) in sent) { w.Write(id); Write(w, to); }
+
         void Things(List<Mover.Thing> list, Func<Mover.Thing, bool> Kept)
         {
             w.Write(list.Count(Kept));
@@ -160,7 +168,7 @@ public sealed partial class MoverSim
         return () => Restore(state);
     }
 
-    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, List<Told> Events, List<GivenUp> Failed);
+    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, List<Told> Events, List<GivenUp> Failed, List<(int Agent, Int3 To)> Sent);
 
     private static Saved Read(MaterialTable table, BinaryReader r, int version)
     {
@@ -264,7 +272,14 @@ public sealed partial class MoverSim
             if (agent < 0) throw Damaged("news of nobody");
             failed.Add(new GivenUp { Agent = agent, Goal = goal, Why = why.Length > 0 ? new Reason(why) : Reason.None, ForWork = version >= 4 && Flag(r) });
         }
-        return new Saved(nextId, movers, looked, trips, events, failed);
+        var sent = new List<(int Agent, Int3 To)>();
+        for (int n = version >= 6 ? ReadCount(r) : 0; n > 0; n--)
+        {
+            int agent = r.ReadInt32();
+            if (agent < 0 || (sent.Count > 0 && agent <= sent[^1].Agent)) throw Damaged("where somebody was sent");
+            sent.Add((agent, ReadInt3(r)));
+        }
+        return new Saved(nextId, movers, looked, trips, events, failed, sent);
     }
 
     private static void Write(BinaryWriter w, MoverBlock b)
@@ -473,6 +488,7 @@ public sealed partial class MoverSim
         foreach (var t in state.Trips) _trips.Add(t.Agent, t);
         foreach (var e in state.Events) _events.Enqueue(e);
         foreach (var f in state.Failed) _failed.Enqueue(f);
+        _sent.AddRange(state.Sent);
         Link();
         // The lamps were put up before the bodies were there.
         if (World.Claims != null) _sim.LightsIfAny?.InvalidateAll();
