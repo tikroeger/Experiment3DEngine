@@ -64,6 +64,8 @@ public sealed class ListenTest
     public const int Count = 8;
     /// <summary>The answers in the order of the buttons; "" is a machine that is well.</summary>
     public static readonly IReadOnlyList<string> Answers = new[] { "", "draws_air", "dry_bearing", "leaking_joint", "knock" };
+    /// <summary>The answer of someone who cannot tell. Never right, but no guess either.</summary>
+    public const string Unsure = "unsure";
     /// <summary>Faint, clear and alarming. Each comes at least once.</summary>
     public static readonly IReadOnlyList<int> Strengths = new[] { 150, 450, 800 };
 
@@ -123,6 +125,8 @@ public sealed class ListenTest
         string text = $"{Rounds.Count(r => r.Right)} of {Rounds.Count} right. Healthy machines known as such: {well.Count(r => r.Right)} of {well.Count}. "
             + $"Faults: {string.Join(", ", told.Select(t => $"{t.Word} {t.Right} of {t.All}"))}.";
         var right = Rounds.Where(r => r.Right).Select(r => r.Seconds).OrderBy(s => s).ToList();
+        int unsure = Rounds.Count(r => r.Answer == Unsure);
+        if (unsure > 0) text += $" Could not tell: {unsure}.";
         if (right.Count > 0) text += string.Create(CultureInfo.InvariantCulture, $" Right answers took {right[right.Count / 2]:0.0} seconds as a rule.");
         return text;
     }

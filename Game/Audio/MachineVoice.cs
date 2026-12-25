@@ -20,6 +20,8 @@ public sealed class MachineVoice
     /// <summary>One for every layer: how loud its loop should be now, and how fast it runs. For beats, that of the roll that stands in for them.</summary>
     public float[] LoopGain { get; }
     public float[] LoopRate { get; }
+    /// <summary>By how many dB the others are to step back now; 0 for not at all.</summary>
+    public float Hush { get; private set; }
 
     private readonly float[] _values;
     private readonly double[] _clock, _since;
@@ -46,6 +48,8 @@ public sealed class MachineVoice
     public void Step(double seconds, float fast, IBeats beat)
     {
         for (int i = 0; i < _values.Length; i++) _values[i] = i == 0 ? Machine.Speed * 1000 : Machine.Get(Def.Values[i]);
+
+        Hush = Def.Hushes is { } hush && _values[hush.Value] >= hush.Curve.Begins ? hush.Curve.Of(_values[hush.Value]) : 0;
 
         // At eight times the speed one hears the machine in its own time, only every eighth turn of it: a rhythm one knows, and no machine gun.
         double phase = Machine.Phase, gone = phase - _phase;
@@ -101,6 +105,20 @@ public sealed class MachineVoice
             }
         }
         _started = true;
+    }
+
+    /// <summary>Can one of its values be heard now as something that warns? For captions. The value is a place in <see cref="VoiceDef.Values"/>.</summary>
+    public bool Warns(int value, out int strength)
+    {
+        strength = (int)_values[value];
+        if (strength <= 0) return false;
+        foreach (var layer in Def.Layers)
+        {
+            if (!layer.Warns) continue;
+            foreach (var rule in layer.Level)
+                if (rule.Value == value && strength >= rule.Curve.Begins && Level(layer) > 0) return true;
+        }
+        return false;
     }
 
     private void Fire(int i, LayerDef layer, float share, IBeats beat)
