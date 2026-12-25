@@ -90,7 +90,7 @@ public partial class BrigadeMain : Node3D
         Show(new BrigadeGame(asked ?? new BrigadeOptions { Seed = NewSeed() }));
         ReadArguments();
         if (_scripted) return;
-        if (asked == null) _sheets.ShowCalls();
+        if (asked == null) _sheets.ShowCalls(Godot.FileAccess.FileExists(_savePath));
         else _sheets.ShowArrival(_game);
     }
 
@@ -206,7 +206,11 @@ public partial class BrigadeMain : Node3D
 
     private void QuickSave()
     {
-        if (_game.Over) return;
+        if (_game.Over)
+        {
+            _hud.Say("The call is over: there is nothing left to save.");
+            return;
+        }
         using var memory = new MemoryStream();
         _game.Save(memory);
         using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);

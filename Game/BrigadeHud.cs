@@ -179,7 +179,7 @@ public partial class BrigadeHud : Control
     private void UpdateLog()
     {
         _lines.RemoveAll(l => l.Until < _time);
-        _logBox.Visible = _lines.Count > 0 && !Quiet;
+        _logBox.Visible = _lines.Count > 0; // over a sheet as well: that there is no save has to be seen
         string text = string.Join("\n", _lines.Select((l, i) => Tint(l.Bad ? Bad : i == _lines.Count - 1 ? Paper : Dim, l.Text)));
         if (text == _logText) return;
         _log.Text = _logText = text;

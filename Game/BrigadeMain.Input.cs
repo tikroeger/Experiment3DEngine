@@ -315,7 +315,7 @@ public partial class BrigadeMain
             case Key.B: _highWalls = !_highWalls; break;
             case Key.H or Key.F1: _sheets.ShowHelp(_game); break;
             case Key.F5: QuickSave(); break;
-            case Key.F8: _sheets.ShowCalls(); break;
+            case Key.F8: _sheets.ShowCalls(Godot.FileAccess.FileExists(_savePath)); break;
             case Key.F9: QuickLoad(); break;
             case Key.Enter or Key.KpEnter when _game.CanEnd && _game.Seconds > 5:
                 _asksEnd = true;
@@ -329,7 +329,7 @@ public partial class BrigadeMain
     private bool SheetKey(Key key)
     {
         if (key == Key.F9) { QuickLoad(); return true; }
-        if (key == Key.F8) { _sheets.ShowCalls(); return true; }
+        if (key == Key.F8) { _sheets.ShowCalls(Godot.FileAccess.FileExists(_savePath)); return true; }
         if (_sheets.Choosing)
         {
             var calls = CallBook.Load().Calls;

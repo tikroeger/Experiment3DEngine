@@ -46,14 +46,15 @@ public partial class BrigadeSheets : Control
     private static string Title(string text) => $"[center][font_size=34]{Tint(Gold, text)}[/font_size][/center]\n\n";
     private static string Key(string keys) => Tint(Gold, keys);
 
-    public void ShowCalls()
+    /// <param name="saved">There is a quick save to go on from.</param>
+    public void ShowCalls(bool saved)
     {
         string text = Title("Hold the Stairs") + "[center]Night duty at the fire station, some time around 1910. Four people, one engine. The bell rings.[/center]\n\n";
         string[] grades = { "an easy call", "a middling one", "a hard one" };
         var calls = CallBook.Load().Calls;
         for (int i = 0; i < calls.Length; i++)
             text += $"{Key($"{i + 1}")}   [url={calls[i].Name}][b]{calls[i].Title}[/b][/url]   {Tint(Dim, grades[Math.Min(i, 2)])}\n      {calls[i].Text}\n\n";
-        Show(text + $"[center]{Tint(Good, "Press 1, 2 or 3, or click")}      {Tint(Dim, "F9: go on from the last quick save")}[/center]", choosing: true);
+        Show(text + $"[center]{Tint(Good, "Press 1, 2 or 3, or click")}      {(saved ? Tint(Good, "F9: go on from the last quick save") : "")}[/center]", choosing: true);
     }
 
     public void ShowArrival(BrigadeGame game)
