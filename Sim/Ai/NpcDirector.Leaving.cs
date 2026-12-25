@@ -46,8 +46,12 @@ public sealed partial class NpcDirector
     internal void AgentTakenOut(Agent agent)
     {
         foreach (var brain in _brains)
-            if (brain.Agent == agent) brain.CancelMove();
-            else brain.Drop(agent, forGood: false);
+            if (brain.Agent != agent) brain.Drop(agent, forGood: false);
+            else
+            {
+                brain.CancelMove();
+                brain.UpToDateWith = -1; // what its team hears meanwhile it does not
+            }
     }
 
     /// <summary>

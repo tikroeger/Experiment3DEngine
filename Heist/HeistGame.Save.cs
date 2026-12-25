@@ -85,7 +85,8 @@ public sealed partial class HeistGame
         {
             throw new InvalidDataException("The save is damaged", e); // refused while reading: nothing has changed
         }
-        if (Needed.FirstOrDefault(name => Story.FindEntity(name) == null) is { } missing) throw GoneBack(new KeyNotFoundException($"There is no '{missing}' in it"));
+        string? missing = _crew.FirstOrDefault(who => Sim.Agents.Count <= who.Index || who.Agent.Name != who.Name)?.Name ?? Needed.FirstOrDefault(name => Story.FindEntity(name) == null);
+        if (missing != null) throw GoneBack(new KeyNotFoundException($"There is no '{missing}' in it"));
 
         InvalidDataException GoneBack(Exception why)
         {
