@@ -133,9 +133,9 @@ public sealed partial class RollSim
     {
         var e = roll.Thing;
         var store = _world.Entities;
-        _own = true;
+        _own = e;
         try { if (!store.PlaceInCells(e, cell, e.Rotation)) return false; }
-        finally { _own = false; }
+        finally { _own = null; }
         int strength = StrengthOf(roll);
         var cells = store.CellsOf(e);
         foreach (var c in cells)

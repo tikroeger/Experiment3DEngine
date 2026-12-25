@@ -222,22 +222,30 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             if (riding != null)
             {
                 foreach (var (outside, deck) in riding.Doors)
-                    if (CanBoard(cells, riding, outside, deck, agent, gettingOff: true)) Reach(cells.NumberOf(outside), node, g + Boarding / 2);
+                    if (Enters(deck, out int within) && Enters(outside, out int beyond) && CanBoard(cells, riding, outside, deck, agent, gettingOff: true))
+                        Reach(cells.NumberOf(outside), node, g + Boarding / 2 + within + beyond);
                 continue;
             }
             foreach (ref readonly var step in cells.StepsFrom(node))
             {
-                // As in Nav.FindPath: who knows of a trap goes round it, and passes through none they never enter.
-                int worth = danger == null ? 0 : danger(agent, cells.CellOf(step.To));
-                if (worth == TrapDef.Never && !_goals.Contains(cells.CellOf(step.To))) continue;
-                Reach(step.To, node, g + step.Cost + (worth > 0 && worth != TrapDef.Never ? worth : 0));
+                if (Enters(cells.CellOf(step.To), out int worth)) Reach(step.To, node, g + step.Cost + worth);
             }
             var cell = cells.CellOf(node);
             if (!_doors.TryGetValue(cell, out var doors)) continue;
             foreach (var (hub, deck) in doors)
-                if (hub.Beside < float.PositiveInfinity && CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) Board(hub, node, g + Boarding / 2);
+                if (hub.Beside < float.PositiveInfinity && Enters(deck, out int worth) && CanBoard(cells, hub, cell, deck, agent, gettingOff: false))
+                    Board(hub, node, g + Boarding / 2 + worth);
         }
         return null;
+
+        // As in Nav.FindPath: who knows of a trap goes round it, and passes through none they never enter. So also at a lift, where one gets on and off.
+        bool Enters(Int3 cell, out int worth)
+        {
+            worth = danger == null ? 0 : danger(agent, cell);
+            if (worth != TrapDef.Never) return true;
+            worth = 0;
+            return _goals.Contains(cell);
+        }
 
         void Board(Hub hub, int via, float g)
         {
