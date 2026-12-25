@@ -67,7 +67,7 @@ public static class SteamDefs
         // The first engine puffs into the open and needs more than twice the steam of the sandbox's for the same work: so much that one boiler cannot serve three customers, not even on a day that begins with a full one.
         sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(SmallEngine, 2,
             NetworkPortDef.In(PlantKit.Steam, 9) with { Offset = new(-1, 0, 0), From = 50, Full = 250 },
-            NetworkPortDef.Out(PlantKit.Rotation, 10) with { Offset = new(1, 0, 0), UpTo = 300, Flywheel = 4000 },
+            NetworkPortDef.Out(PlantKit.Rotation, 10) with { Offset = new(1, 0, 0), UpTo = 300, Flywheel = 2400 },
             NetworkPortDef.Outlet(PlantKit.Steam, 9) with { Offset = new(0, 1, 0) }) { UsesHeat = 20, Rises = 50, Falls = 100 }, SmallEngine, new(2, 1, 1)) with { HitPoints = 100 });
         // Water from the street, at two bar: it fills no boiler that is under steam.
         sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(TownMain, 40, NetworkPortDef.Out(PlantKit.Water, 1) with { UpTo = 200 }), TownMain, new(1, 1, 1)));
@@ -78,12 +78,32 @@ public static class SteamDefs
             if (kind.Any(o => o.Sold != c.Sold || o.From != c.From)) throw new InvalidDataException($"The customers with a '{c.Type}' should want the same");
             bool turns = c.Sold == "power";
             var takes = NetworkPortDef.In(turns ? PlantKit.Rotation : PlantKit.Steam, 1) with { Offset = new(-1, turns ? 0 : 1, 0), From = c.From, Full = c.From * 4 / 3 };
-            sim.Machines.Add(new MachineDef(c.Type) { Node = new NetworkNodeDef(c.Type, c.Wants, takes), Opening = 0 });
+            int most = c.Wants + level.Rushes.Where(r => kind.Any(k => k.Name == r.Customer)).Select(r => r.Extra).DefaultIfEmpty(0).Max();
+            sim.Machines.Add(new MachineDef(c.Type) { Node = new NetworkNodeDef(c.Type, most, takes), Opening = 0 });
         }
         PlantMachines.AddTo(sim, build: d => price(d.Name) is { } cost ? d with { Cost = [new(Crowns, cost)] } : null);
         if (price(SmallEngine) is { } engine) sim.Building.Add(new BuildDef(SmallEngine, BuildForm.Stands, SmallEngine) { Cost = [new(Crowns, engine)], Keeps = [InstrumentKeys.Name] });
         if (price(Heater) is { } heater) sim.Building.Add(new BuildDef(Heater, BuildForm.Stands, Heater) { Cost = [new(Crowns, heater)], Floats = true, Keeps = [InstrumentKeys.Name] });
         PlantHands.AddTo(sim);
+    }
+
+    /// <summary>
+    /// What goes wrong in the wash-house, and how fast. A joint is strained when steam rushes into a cold pipe: then it can be heard after some five hours of the day and seen some
+    /// four later, and costs a little more steam all the time. A bearing can be heard once in a good day of work, half a day later it smokes, and in the end it seizes.
+    /// </summary>
+    public static void Faults(Simulation sim)
+    {
+        sim.Machines.Faults.Add(PlantFaults.LeakingJoint with
+        {
+            On = ["steam_valve"], MendBelow = 60,
+            Causes =
+            [
+                FaultCause.ColdStart(port: 1, at: 300, minutes: 0.6) with { UpTo = 100 },
+                FaultCause.Reading(NetworkQuantity.Pressure, port: 1, at: 50, full: 150, minutes: 25) with { From = 50 },
+                FaultCause.Reading(NetworkQuantity.Pressure, port: 1, at: 50, full: 150, minutes: 12) with { From = 200 },
+            ],
+        });
+        sim.Machines.Faults.Add(PlantFaults.DryBearing with { On = [SmallEngine], Slows = 60, Drags = 1, Causes = [FaultCause.Running(20), FaultCause.Running(10) with { From = 200 }] });
     }
 
     /// <summary>A name for people: "steam_valve" is a steam valve.</summary>

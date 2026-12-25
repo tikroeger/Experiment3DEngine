@@ -1,11 +1,22 @@
 {
   "name": "The wash-house",
   "map": "steam-washhouse.level",
-  "edition": 2,
+  "edition": 3,
   "purse": 40,
   "limit": 60,
   "scuttle": 0.5,
   "wage": 6,
+  "rent": 4,
+  "rush": [
+    { "day": 1, "customer": "copper_1", "asks": "14:00", "from": "15:00", "to": "16:00", "extra": 2, "pays": 2, "why": "the hotel wants its sheets today. Half as much steam again from 15:00 to 16:00, for double pay?" },
+    { "day": 2, "customer": "copper_2", "asks": "08:30", "from": "09:30", "to": "11:00", "extra": 2, "pays": 2, "why": "a ship has come in with four weeks of washing. Half as much steam again from 9:30 to 11:00, for double pay?" },
+    { "day": 2, "customer": "mangles", "asks": "14:45", "from": "15:45", "to": "17:00", "extra": 1, "pays": 2, "why": "the theatre opens tonight and its curtain is still wet. A third more from 15:45 to 17:00, for double pay?" },
+    { "day": 2, "customer": "baths", "asks": "18:30", "from": "19:15", "to": "20:15", "extra": 4, "pays": 2, "why": "the football club has won in the rain. Half as much steam again from 19:15 to 20:15, for double pay?" },
+    { "day": 3, "customer": "mangles", "asks": "08:45", "from": "09:45", "to": "11:00", "extra": 1, "pays": 2, "why": "a wedding, and forty tablecloths. A third more from 9:45 to 11:00, for double pay?" },
+    { "day": 3, "customer": "copper_2", "asks": "08:45", "from": "09:45", "to": "11:00", "extra": 2, "pays": 2, "why": "a wedding, and forty tablecloths. Half as much steam again from 9:45 to 11:00, for double pay?" },
+    { "day": 3, "customer": "copper_1", "asks": "14:30", "from": "15:30", "to": "17:00", "extra": 2, "pays": 2, "why": "the hospital sends its linen. Half as much steam again from 15:30 to 17:00, for double pay?" },
+    { "day": 3, "customer": "baths", "asks": "18:15", "from": "19:00", "to": "20:15", "extra": 4, "pays": 2, "why": "the night shift comes early today. Half as much steam again from 19:00 to 20:15, for double pay?" }
+  ],
   "customers": [
     { "name": "copper_1", "title": "First copper", "type": "copper", "at": "18,1,4", "wants": 4, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
     { "name": "copper_2", "title": "Second copper", "type": "copper", "at": "18,1,7", "wants": 3, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
@@ -21,7 +32,7 @@
   "goal": 3,
   "sets": [
     {
-      "name": "engine", "title": "Steam engine", "about": "Turns a shaft, and the mangles pay for that. It drinks a third of what one fire can boil.",
+      "name": "engine", "title": "Steam engine", "called": "a steam engine", "about": "Turns a shaft, and the mangles pay for that. It drinks a third of what one fire can boil.",
       "pieces": [
         { "thing": "small_engine", "at": "14,1,13" },
         { "thing": "shaft", "at": "16,1,13 18,1,13" },
@@ -29,14 +40,14 @@
       ]
     },
     {
-      "name": "regulators", "title": "Two regulators", "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
+      "name": "regulators", "title": "Two regulators", "called": "two regulators", "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
       "pieces": [
         { "thing": "regulator", "at": "3,3,4", "gauge": "boiler", "sets": "fire", "target": 300, "band": 60 },
         { "thing": "regulator", "at": "4,3,4", "gauge": "glass", "sets": "pump", "target": 600, "band": 100 }
       ]
     },
     {
-      "name": "boiler", "title": "Second boiler", "about": "Twice the steam, and up to twice the coal. Enough for the bath-house as well.",
+      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam, and up to twice the coal. Enough for the bath-house as well.",
       "pieces": [
         { "thing": "firebox", "at": "6,3,7", "turn": 2, "name": "fire_2" },
         { "thing": "boiler", "at": "6,4,7" },
@@ -45,14 +56,14 @@
       ]
     },
     {
-      "name": "heater", "title": "Exhaust heater", "about": "Warms the boiler's water with what the engine puffs away: a fifth more steam from the same coal.", "needs": [ "engine" ],
+      "name": "heater", "title": "Exhaust heater", "called": "an exhaust heater", "about": "Warms the boiler's water with what the engine puffs away: a fifth more steam from the same coal.", "needs": [ "engine" ],
       "pieces": [
         { "thing": "exhaust_heater", "at": "14,2,13" },
         { "thing": "water_pipe", "at": "12,1,10 12,1,12 14,1,12 14,2,12" }
       ]
     },
     {
-      "name": "third_regulator", "title": "Third regulator", "about": "Holds the second fire at 3 bar as well.", "needs": [ "boiler", "regulators" ],
+      "name": "third_regulator", "title": "Third regulator", "called": "a third regulator", "about": "Holds the second fire at 3 bar as well.", "needs": [ "boiler", "regulators" ],
       "pieces": [
         { "thing": "regulator", "at": "5,3,4", "gauge": "boiler", "sets": "fire_2", "target": 300, "band": 60 }
       ]

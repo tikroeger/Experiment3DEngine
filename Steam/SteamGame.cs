@@ -57,6 +57,7 @@ public sealed partial class SteamGame
         Sim = new Simulation(map.World);
         Things = Level.Things.ToDictionary(t => t.Name);
         SteamDefs.AddTo(Sim, Level, name => Things.TryGetValue(name, out var thing) ? thing.Cost : null);
+        SetUpFaults();
         Purse = new Purse { Cents = (long)Math.Round(Level.Purse * 100), Limit = (long)Math.Round(Level.Limit * 100) };
         Sim.Building.Funds = Purse;
         Sim.Building.Unlocked = (_, def) => IsUnlocked(def.Name);
@@ -131,7 +132,8 @@ public sealed partial class SteamGame
             foreach (var c in _customers)
             {
                 if (!c.Open || c.Away || NodeOf(c) is not { } node) continue;
-                c.Wanted += c.Def.Wants;
+                int wants = WantsNow(c);
+                c.Wanted += wants;
                 c.Got += node.LastCycles;
             }
             if (++_steps >= StepsASecond)
@@ -158,20 +160,22 @@ public sealed partial class SteamGame
     /// <summary>At the beginning of each second: who is open, and what they ask for.</summary>
     private void Second()
     {
+        HurryAlong();
         List<Customer> opened = [], shut = [];
         foreach (var c in _customers)
         {
             bool was = c.Open;
             c.Open = c.Signed && c.Def.OpenAt(Clock.TimeOfDay);
             if (was != c.Open && !c.Away) (c.Open ? opened : shut).Add(c);
-            if (NodeOf(c) is { } node) node.Opening = c.Open && !c.CutOff && !c.Away ? 1000 * c.Def.Wants / node.Def.MaxCycles : 0;
+            if (NodeOf(c) is { } node) node.Opening = c.Open && !c.CutOff && !c.Away ? 1000 * WantsNow(c) / node.Def.MaxCycles : 0; // the node rounds up
         }
         // Nothing is said of the end of a day, whose page says it, nor of what the player has only just signed.
         if (shut.Count > 0 && _customers.Any(c => c.Signed && !c.Away && c.Def.Hours[^1].To > Clock.TimeOfDay))
-            Say($"{Names(shut)} shut{(shut.Count == 1 ? "s" : "")}. Less steam is wanted now: mind the needle.", shut[0].Def.Cell);
+            Say($"{Names(shut)} shut{(shut.Count == 1 ? "s" : "")}. Less steam is wanted now, and the fire does not know it.", shut[0].Def.Cell);
         opened.RemoveAll(c => c.Def.Hours.All(h => Clock.TimeOfDay - h.From > ClockRate * 2));
         if (opened.Count > 0 && !Clock.Paused) Say($"{Names(opened)} open{(opened.Count == 1 ? "s" : "")}.", opened[0].Def.Cell);
         TendFires();
+        Watch();
         foreach (var fire in Of("firebox"))
         {
             bool burns = CoalOn(fire.Entity!) > 0;
@@ -205,14 +209,18 @@ public sealed partial class SteamGame
             Clock.Paused = false;
             Say($"{c.Def.Title}: there is steam! The day begins.", c.Def.Cell);
         }
-        c.WantedToday += wanted;
-        c.GotToday += got;
+        bool rush = _rush == RushState.On && Rush!.Customer == c.Name;
+        if (rush) (_rushWanted, _rushGot) = (_rushWanted + wanted, _rushGot + got);
+        // The day is judged by what they want every day; what a rush asks beyond that is judged by itself.
+        long usual = rush ? wanted * c.Def.Wants / WantsNow(c) : wanted;
+        c.WantedToday += usual;
+        c.GotToday += Math.Min(got, usual);
         // Over three seconds, so that a pump stroke or an engine that comes and goes does not flicker.
         c.Share = (int)((c.Share * 2 + Math.Min(1000, got * 1000 / wanted)) / 3);
         if (c.Share >= Steam.Customer.Half)
         {
             // In cents times units, so that nothing is lost by rounding.
-            c.Unpaid += got * (long)Math.Round(c.Def.Price * 100);
+            c.Unpaid += got * (long)Math.Round(c.Def.Price * 100 * (rush ? Rush!.Pays : 1));
             long cents = c.Unpaid / c.Def.Per;
             if (cents > 0)
             {
@@ -251,6 +259,10 @@ public sealed partial class SteamGame
 
     // ---- the evening ----
 
+    /// <summary>What will be asked for tonight as things stand: the coal burnt so far, wages and rent, in cents.</summary>
+    public long DueTonight => Phase != SteamPhase.Day ? 0 : (long)Math.Round((Math.Max(0, CoalAtDawn - (Find("coal") is { } box ? Sim.Machines.CountOf(box, World.EntityDefs["coal"]) : 0)) * Level.Scuttle
+        + Level.Rent + _workers.Count(w => w.Since < Day) * Level.Wage) * 100);
+
     private void EndDay()
     {
         var box = Find("coal")!;
@@ -258,6 +270,7 @@ public sealed partial class SteamGame
         int banked = Banked * Of("firebox").Count(m => m.Runs), missing = CoalAtDawn - Sim.Machines.CountOf(box, coal);
         Sim.Machines.Put(box, coal, Math.Max(0, missing));
         Purse.Book(Entry.Coal, -(long)Math.Round((Math.Max(0, missing) + banked) * Level.Scuttle * 100));
+        Purse.Book(Entry.Rent, -(long)Math.Round(Level.Rent * 100));
         Purse.Book(Entry.Wages, -(long)Math.Round(_workers.Count(w => w.Since < Day) * Level.Wage * 100));
         if (!Done && _customers.Count(c => c.GoodDay) >= Level.Goal) Done = true;
         Phase = SteamPhase.Night;
@@ -296,6 +309,7 @@ public sealed partial class SteamGame
         Clock.JumpTo(Day + 1, Dawn);
         foreach (var c in _customers) c.NewDay();
         Purse.NewDay();
+        ForgetRush();
         _atDawn = Sim.Networks.HeatBooks;
         _heaterAtDawn = Of(SteamDefs.Heater).Sum(m => m.Node!.TotalCycles);
         Phase = SteamPhase.Day;

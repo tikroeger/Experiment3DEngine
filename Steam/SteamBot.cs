@@ -63,9 +63,25 @@ public sealed class SteamBot(SteamBot.Plan plan)
             if (game.Workers.Count == 0) game.Stoke(fire.Entity!);
             if (game.HolderOf(fire) == null) game.SetOpening(fire.Entity!, Math.Clamp((340 - pressure) * 10, 0, 1000));
         }
-        if (pressure > 120 && game.Find("main") is { } main) game.SetOpening(main, 1000);
+        MindTheJoint(game, pressure);
+        if (game.RushIs == RushState.Asked) game.AnswerRush(pressure > 200);
+        foreach (var (thing, fault) in game.Ails().Where(a => a.Fault.Name == SteamGame.Bearing).ToList()) game.Care(thing, fault.Name);
         if (game.Find("pump") is { } pump && game.HolderOf(game.Sim.Machines.Of(pump)!) == null) game.SetOpening(pump, Math.Clamp((680 - level) * 5, 50, 1000));
         if (game.Find("cock") is { } cock) game.SetOpening(cock, level < 350 && pressure < 100 ? 1000 : 0);
+    }
+
+    /// <summary>The main valve is open, but for a leak it is shut in a quiet hour, or when it gets bad; and then it is opened slowly.</summary>
+    private static void MindTheJoint(SteamGame game, int pressure)
+    {
+        if (game.Find("main") is not { } main) return;
+        int leaks = game.Sim.Machines.Faults.Value(main, SteamGame.Joint);
+        bool quiet = game.Customers.All(c => !c.Open || c.Def.Sold == "power");
+        if (leaks >= 200 && (quiet || leaks > 800))
+        {
+            game.SetOpening(main, 0);
+            game.Care(main, SteamGame.Joint);
+        }
+        else if (pressure > 120 && !game.InCare(main)) game.SetOpening(main, game.Cured(SteamGame.Joint) > 0 && game.Sim.Machines.Faults.Warmth(main) < 1000 ? 250 : 1000);
     }
 
     /// <summary>Buys the whole of it at once, or nothing. If somebody stands in the way of a piece, that one follows later.</summary>
