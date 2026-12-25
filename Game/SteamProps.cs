@@ -33,6 +33,7 @@ public static partial class SteamProps
         Machine("firebox", () => Turned(OldFirebox()));
         Machine("boiler", () => Turned(OldBoiler()));
         Machine("small_engine", OldEngine);
+        Machine("slide_engine", SlideEngine);
         Machine("steam_pump", () => SteamPump(pumpFeeds));
         Machine("steam_valve", StopValve);
         Machine("condensing_engine", CondensingEngine);
