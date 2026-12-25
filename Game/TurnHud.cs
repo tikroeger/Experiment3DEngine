@@ -10,7 +10,7 @@ using Sim;
 /// </summary>
 public partial class TurnHud : Control
 {
-    private const float ChipWidth = 84, ChipHeight = 40, ActiveWidth = 118, ActiveHeight = 52, Gap = 6;
+    private const float ChipWidth = 92, ChipHeight = 40, ActiveWidth = 118, ActiveHeight = 52, Gap = 6;
 
     private TurnView _turns = null!;
     private Simulation _sim = null!;
