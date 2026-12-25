@@ -152,6 +152,7 @@ public partial class SnowHud : Control
         int pay = SnowDayGame.Wage(Game.NextBus);
         if (Game.Phase is Phase.Waiting or Phase.Riding)
             return (Game.Phase == Phase.Waiting ? "Wait for the bus" : "Off to work", Game.Late ? $"The {bus} bus pays {pay} today." : $"In time for a full day's pay: {pay}.");
+        if (Game.Phase == Phase.DayEnd) return ("Go to bed", "Tomorrow there is new snow.");
         if (Game.Weekend)
             return Game.Board.Jobs.Any(IsOpen) ? ("Help out, or call it a day", "No work today. Odd jobs pay half as much again at weekends.")
                 : ("Call it a day", "No work today, and nobody needs help.");
@@ -171,10 +172,10 @@ public partial class SnowHud : Control
         for (int i = 0; i < jobs.Count; i++)
         {
             var job = jobs[i];
-            text += "\n" + job.State switch
+            text += $"\n[font_size=6] [/font_size]\n" + job.State switch
             {
                 JobState.Offered => $"{Key(SnowMain.JobKeys[i].ToString())}  [b]{job.Client} asks for help[/b]\n{Minor(Tint(C.Dim, $"{Sentence(job.Task)}. Pays {job.Pay}."))}",
-                JobState.Accepted => $"{Tint(C.Good, $"[b]Promised to {job.Client}[/b]")}\n{Minor(Tint(C.Dim, $"{Sentence(job.Task)}: {job.CellsDone} of {job.Place.Count} done. Pays {job.Pay}."))}",
+                JobState.Accepted => $"{Tint(C.Good, $"[b]Promised: {job.Client}[/b]")}\n{Minor(Tint(C.Dim, $"{Sentence(job.Task)}: {job.CellsDone} of {job.Place.Count} done. Pays {job.Pay}."))}",
                 _ => Tint(C.Good, $"✓ {job.Client}: {job.Pay} earned"),
             };
         }
@@ -213,6 +214,7 @@ public partial class SnowHud : Control
             {
                 Phase.Waiting => "At the bus stop",
                 Phase.Riding => "On the bus",
+                Phase.DayEnd => "The day is over",
                 _ when game.Weekend => "No work today",
                 _ => $"{(game.Late ? "Next bus" : "Bus")} in {minutes} min",
             };
@@ -241,7 +243,7 @@ public partial class SnowHud : Control
             var game = Hud.Game;
             Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, C.Edge);
             Ui.Write(this, new Vector2(16, 34), "Dad", Ui.Large, C.Text, bold: true);
-            string doing = game.Phase is Phase.Waiting or Phase.Riding ? "Off to work" : game.Dad.Shovelling ? game.UsingBlower ? "Blowing snow" : "Shovelling"
+            string doing = game.Phase == Phase.DayEnd ? "At home" : game.Phase != Phase.Morning ? "Off to work" : game.Dad.Shovelling ? game.UsingBlower ? "Blowing snow" : "Shovelling"
                 : game.Resting ? "Resting indoors" : game.CatchingBreath ? "Catching his breath" : game.Dad.Moving ? "Walking" : "Waiting";
             Ui.WriteRight(this, new Vector2(Size.X - 16, 33), doing, Ui.Body, C.Dim);
 

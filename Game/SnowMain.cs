@@ -37,10 +37,10 @@ public partial class SnowMain : Node3D
     private readonly List<Label3D> _jobLabels = new();
     private CanvasLayer _layer = null!;
     private LookRig _look = null!;
-    /// <summary>The news that has been told: of which morning, of which home, that the first bus is gone, that Dad gets tired.</summary>
+    /// <summary>The news that has been told: of which morning, of which home, that the first bus is gone, that Dad gets tired, what jobs are.</summary>
     private int _toldDay;
     private SnowLevel? _toldLevel;
-    private bool _toldLate, _toldTired;
+    private bool _toldLate, _toldTired, _toldJobs;
 
     private static readonly Look CalmLook = Look.Winter;
     /// <summary>Grey light, haze, and thick snow driven sideways.</summary>
@@ -284,18 +284,21 @@ public partial class SnowMain : Node3D
         if (_toldDay != _game.Day)
         {
             _toldLate = _game.Late;
-            string news = $"[b]{Calendar.Weekday(_game.Day)}, day {_game.Day}.[/b]";
+            var news = new List<string>();
             if (_game.Level != _toldLevel)
             {
-                if (_toldLevel != null) news += $" A new home: {_game.Level.Name.ToLowerInvariant()}.";
-                if (_game.Level.Hint != "") news += $"\n{_game.Level.Hint}.";
+                if (_toldLevel != null) news.Add($"A new home: {_game.Level.Name.ToLowerInvariant()}.");
+                if (_game.Level.Hint != "") news.Add($"{_game.Level.Hint}.");
             }
-            if (_game.Weather != Weather.Calm) news += $" {SnowHud.Describe(_game.Weather)}.";
-            if (_game.Day == 1) news += " Click the deep snow outside the front door to shovel it.";
-            else if (_game.Weekend) news += " No work today.";
-            if (_game.Board.Jobs.Count > 0) news += $"\n{string.Join(" and ", _game.Board.Jobs.Select((j, i) => $"{j.Client} ({Ui.Key(JobKeys[i].ToString())})"))} would pay for help.";
+            if (_game.Weather != Weather.Calm) news.Add($"{SnowHud.Describe(_game.Weather)}.");
+            if (_game.Day == 1) news.Add("Click the deep snow outside the front door to shovel it.");
+            if (!_toldJobs && _game.Board.Jobs.FirstOrDefault() is { } first)
+            {
+                _toldJobs = true;
+                news.Add($"{first.Client} would pay for help. {Ui.Key(JobKeys[0].ToString())} promises it.");
+            }
             (_toldDay, _toldLevel) = (_game.Day, _game.Level);
-            Say(news);
+            if (news.Count > 0) Say(string.Join("\n", news));
         }
         if (_game.Late && !_toldLate)
         {
