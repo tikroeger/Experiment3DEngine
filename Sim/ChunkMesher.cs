@@ -63,7 +63,11 @@ public static class ChunkMesher
     /// <summary>A changed block, wall or floor affects the structure mesh up to this many cells away in any direction.</summary>
     public const int StructureReach = 3;
     /// <summary>A changed cell affects the fill mesh this many cells to each side, below and above it.</summary>
-    public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp + 1, ReachDown = FillMesher.ReachDown + FillMesher.GapReach;
+    /// <remarks>
+    /// Above, a heap is followed one cell beyond what the fill mesh looks at by itself, and one more has the floor on top of it:
+    /// its underside decides where the corner beside the heap lies.
+    /// </remarks>
+    public const int ReachSide = FillMesher.ReachSide, ReachUp = FillMesher.ReachUp + 2, ReachDown = FillMesher.ReachDown + FillMesher.GapReach;
     /// <summary>Under a floor, a slab or a block the surface of a full cell is drawn this far below the top of the cell.</summary>
     public const float LidGap = FillMesher.LidGap;
     /// <summary>Hiding a cell or wall affects the structure mesh this many cells to each side, and one level up and down.</summary>

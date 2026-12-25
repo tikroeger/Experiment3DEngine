@@ -325,7 +325,7 @@ public sealed partial class IceView : Node3D
             var (material, amount) = _world.GetFill(c);
             bool ice = amount > 0 && IsIce(material);
             if (ice ? _solid.Add(c) : _solid.Remove(c)) _stale.Add(c);
-            else if (ice || Known(c) || Known(c + Int3.Down) || BesideLid(c)) _stale.Add(c);
+            else if (ice || Known(c) || Known(c + Int3.Down) || BesideLid(c) || BesideLid(c + Int3.Down)) _stale.Add(c);
         }
         _touched.Clear();
 
