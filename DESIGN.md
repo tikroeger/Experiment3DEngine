@@ -1658,3 +1658,27 @@ floor, every act and everybody in the house.
   who sees what at this moment, two new pairs of eyes a frame; the rules do not use it.
 - **Runs without a hand**: `-- --play=win` and `--play=lose` play a season by clicks and end with 0; `--evening=n --ahead=seconds --bot=ushers` begin
   in the middle, `--shot=file.png` takes a picture, `--measure=frames` prints where the time goes, `--seed=n`.
+
+## 35. Hold the Stairs: a fire brigade on the foundation
+
+Four people and one engine at a tenement that burns, around 1910. It is here to find out whether the engine's fire, smoke, heat, water, doors and falling floors make a game by themselves. Start: `godot-mono --path Game brigade.tscn`. It is not one of the planned games.
+
+**What is where.** `Brigade/` holds the rules, without Godot; one file for each question (`BrigadeGame.cs` lists them). `Levels/brigade-*.level` are three houses stamped from one storey, `Levels/brigade-calls.json` the three calls: how many are at home, how long it has burnt, how many doors are locked, how often the neighbours are wrong. The seed draws the rest. `Game/Brigade*.cs` shows it.
+
+**Every door is a decision.** That is the engine's doing, with data in `BrigadeDefs`: boards, lath and doors burn through from one side to the other (`BurnsThrough`, section 25), so a shut door keeps the stairs clear of smoke for two to four minutes. An open one fills the top landing within one and a half. The hatch over the stairs lets the smoke out. The hose is a line of real cells and keeps the doors open that it runs through. Heat steps are small on doors and walls: what warms the far side while a door is eaten through would otherwise cook the crew on the landing behind a shut one.
+
+**Not from the engine:** the plaster under a floor holds for three and a half minutes, then the boards over a hot room catch here and there (`Smoulder`), or floors would hardly ever come down; the first pane bursts before the engine is there, or a shut room chokes its own fire and the call is over before it begins. `FindWay` and `Leap` were written before `Simulation.WayCost` and `Agent.Leap` existed and could be replaced by them.
+
+**Measured with bots**, 20 nights each, how many of the people were saved, and in how many nights all of them:
+
+| Call | Careful | Rushing | Nothing done |
+|---|---|---|---|
+| Easy | 100 %, 20 of 20 | 99 %, 19 of 20 | 61 %, 5 of 20 |
+| Middle | 100 %, 20 of 20 | 92 %, 13 of 20, half a firefighter lost a night | 58 %, 4 of 20 |
+| Hard | about 95 % | about 65 % | 44 %, 2 of 20 |
+
+The careful one opens the hatch first, shuts doors and leaves the burning flat shut until the others are out; the rushing one does neither. In the easy call it makes no difference: it is there to learn the mouse.
+
+**The end** tells the moments that mattered (`BrigadeGame.Story`), what each of the lost died of, and what made the difference (`Lesson`).
+
+**A bot at the mouse.** While `BrigadeGame.Dictation` is set, orders are checked as always and then only written down. The scripted run `-- --play=good` has the careful bot decide and gives each of its orders by mouse and key events, time stopped, as a player would; it fails if the call is not won or more than one order in six cannot be given that way. `--play=lost` and `--play=tour` play the rest, `--call=easy|middle|hard --seed=n` choose the night, `--log` writes out what happens, `--measure=frames` where the time goes. All but pictures works with `godot --headless` too.

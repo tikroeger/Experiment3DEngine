@@ -231,8 +231,10 @@ public class LevelReviewTests
         var bad = new List<string>();
         foreach (var file in Directory.GetFiles(LevelSupport.LevelsFolder(), "*.level"))
         {
-            var level = LevelReader.Load(file);
-            try { LevelReader.Read(LevelWriter.Write(level.World)); }
+            // The fire brigade's houses are of materials of its own.
+            LevelReadOptions Options() => new() { Materials = Path.GetFileName(file).StartsWith("brigade-") ? Brigade.BrigadeDefs.Materials() : null };
+            var level = LevelReader.Load(file, Options());
+            try { LevelReader.Read(LevelWriter.Write(level.World), Options()); }
             catch (LevelFormatException e) { bad.Add(Path.GetFileName(file) + " -> " + e.Message); }
         }
         Assert.True(bad.Count == 0, string.Join("\n", bad));
