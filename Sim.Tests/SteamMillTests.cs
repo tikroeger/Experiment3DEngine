@@ -186,6 +186,31 @@ public class SteamMillTests
         else Assert.True(game.Customers.Sum(c => c.Broken) >= before + 3);
     }
 
+    /// <summary>Off and on again in one breath saves nobody, and whoever clicks what the card says is not told to cut the next floor while the shaft is coming back.</summary>
+    [Fact]
+    public void OneCutIsEnoughAndOffAndOnIsNoTrick()
+    {
+        SteamGame Strained() => Play([], g => g.Day >= 2 && g.ThreadsStrain && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= 120, emil: false);
+        var trick = Strained();
+        int before = trick.Customers.Sum(c => c.Broken);
+        foreach (var c in trick.Customers.Where(c => c.Spins).ToList()) { trick.CutOff(c, true); trick.CutOff(c, false); }
+        for (int i = 0; i < 5 * 60; i++) trick.Step();
+        Assert.True(trick.Customers.Sum(c => c.Broken) >= before + 3);
+
+        var card = Strained();
+        for (int s = 0; s < 4; s++)
+        {
+            card.Advise().Do?.Invoke();
+            for (int i = 0; i < 60; i++) card.Step();
+        }
+        Assert.Single(card.Customers, c => c.CutOff);
+        // Cutting off what is cut off already, and the like, changes nothing.
+        var spins = card.Customers.First(c => c.Spins);
+        int holds = spins.HoldsFor;
+        card.CutOff(spins, false);
+        Assert.Equal(holds, spins.HoldsFor);
+    }
+
     /// <summary>At noon the floors shut, and nothing runs that could break: whoever mends the joint then, and is late with the steam at one, has lost time but no threads.</summary>
     [Fact]
     public void NoThreadBreaksThatDidNotRun()
