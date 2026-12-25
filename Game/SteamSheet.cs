@@ -17,8 +17,8 @@ public partial class SteamSheet : Node3D
     private static readonly (string Name, string Look, (string, float)[] Signs)[] States =
     {
         ("all is well", "bright orange fire, balls of the governor half way out", Array.Empty<(string, float)>()),
-        ("too little air", "dark red, lazy fire", new[] { ("air", 0.12f), ("pressure", 0.32f), ("speed", 0.55f) }),
-        ("too much air", "pale, white fire", new[] { ("air", 1f) }),
+        ("too little air", "dark red, lazy fire, black smoke", new[] { ("air", 0.12f), ("smoke", 1f), ("pressure", 0.32f), ("speed", 0.55f) }),
+        ("too much air", "pale, white fire", new[] { ("air", 1f), ("smoke", 0f) }),
         ("the engine knocks", "rod and frame jerk at each end of the stroke", new[] { ("knock", 1f) }),
         ("the packing leaks", "steam at the piston rod with every stroke", new[] { ("leak", 1f) }),
         ("it runs away", "balls fly out flat, everything races", new[] { ("speed", 1f), ("knock", 0.35f), ("pressure", 0.93f) }),
@@ -28,6 +28,8 @@ public partial class SteamSheet : Node3D
 
     private readonly SteamSigns _signs = new() { ["fire"] = 0.8f, ["pressure"] = 0.62f };
     private readonly List<SteamModel> _models = new();
+    private Node3D? _stage;
+    private bool _yard;
     private LookRig _look = null!;
     private SoftPuffs _puffs = null!;
     private IsoCamera _camera = null!;
@@ -42,16 +44,78 @@ public partial class SteamSheet : Node3D
     public override void _Ready()
     {
         _look = LookRig.AddTo(this, SteamHall.Light);
-        _camera = new IsoCamera { Yaw = 32, Pitch = 30, SizeGoal = 12.5f, Target = new(8.6f, 2.6f, 5.6f) };
-        BuildRoom();
-        AddChild(_puffs = SoftPuffs.Create(260));
-        PlaceMachines();
+        _camera = new IsoCamera();
+        ShowPage(OS.GetCmdlineUserArgs().Contains("--yard"));
         var layer = new CanvasLayer();
         AddChild(layer);
         layer.AddChild(_words = SceneKit.HudLabel(18));
         ReadArguments();
         Set(_state);
         AddChild(_camera);
+    }
+
+    /// <summary>The hall, or the yard with everything small and old. TAB changes between them.</summary>
+    private void ShowPage(bool yard)
+    {
+        _stage?.QueueFree();
+        AddChild(_stage = new Node3D { Name = "Page" });
+        _models.Clear();
+        _stage.AddChild(_puffs = SoftPuffs.Create(320));
+        _yard = yard;
+        if (yard)
+        {
+            (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (25, 28, 14, new(9.5f, 3.4f, 5f));
+            BuildYard();
+            return;
+        }
+        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (32, 30, 12.5f, new(8.6f, 2.6f, 5.6f));
+        BuildRoom();
+        PlaceMachines();
+    }
+
+    private T Put<T>(T thing, float x, float y, float z, float turn = 0) where T : Node3D
+    {
+        (thing.Position, thing.RotationDegrees) = (new(x, y, z), new(0, turn, 0));
+        _stage!.AddChild(thing);
+        if (thing is SteamModel model) _models.Add(model);
+        return thing;
+    }
+
+    private void Person(Color coat, float x, float z, float turn) => Put(CharacterModel.Create(Outfits.Plain(coat)), x, 1, z, turn);
+
+    private void BuildYard()
+    {
+        var table = MaterialTable.CreateDefault();
+        SteamHall.AddMaterials(table);
+        var world = new World(table, EntityDefTable.CreateDefault());
+        world.SetSolidBox(new(0, 0, 0), new(19, 0, 11), table.Id("stokehold"));
+        world.SetSolidBox(new(0, 1, 0), new(19, 3, 0), table.Id("yard_brick"));
+        var view = new WorldView();
+        _stage!.AddChild(view);
+        view.Init(world);
+        for (int i = 0; i < 3; i++) Put(SteamHall.Sconce(1.6f), 6.5f + 5.5f * i, 2.7f, 1);
+
+        // At the back what is tall, each with the way its smoke takes.
+        Put(SteamProps.Chimney(16), 2f, 1, 3f);
+        Put(SteamProps.Chimney(9), 5f, 1, 3f);
+        Put(SteamProps.Chimney(4), 7.5f, 1, 2.5f);
+        Put(SteamProps.MillBoiler(1), 10f, 1, 4f);
+        Put(SteamProps.Flue(), 12.5f, 1, 2.5f, 90);
+        Put(SteamProps.Flue(corner: true), 13.5f, 1, 2.5f, 180);
+        Put(SteamProps.UprightBoiler(1.4f), 15.5f, 1, 2.5f);
+        Put(SteamHall.Pendant(1.2f, 3.2f, shadows: true), 9.5f, 6.4f, 8.8f);
+        Put(SteamHall.Pendant(1.2f, 2.8f), 15.5f, 6.4f, 7.6f);
+        Put(SteamHall.Pendant(1.2f, 2.8f), 4.2f, 6.4f, 7.2f);
+        Put(SteamProps.OldFirebox(), 14f, 1, 5f);
+        Put(SteamProps.OldBoiler(), 14f, 2, 5f);
+        // In front what is small.
+        Put(SteamProps.SmallEngine(), 5f, 1, 8f);
+        Put(SteamProps.OldEngine(), 9f, 1, 8.5f);
+        Put(SteamProps.HandPump(), 12.5f, 1, 8.5f);
+        Put(SteamProps.UprightBoiler(), 17.5f, 1, 7.5f);
+        Put(PlantProps.CoalHeap(), 16.5f, 1, 9.5f);
+        Person(new(0.30f, 0.20f, 0.13f), 11f, 9.2f, 200);
+        Person(new(0.10f, 0.14f, 0.20f), 2.6f, 8.2f, 120);
     }
 
     private void BuildRoom()
@@ -71,14 +135,9 @@ public partial class SteamSheet : Node3D
         foreach (int x in windows) world.SetSolidBox(new(x, 3, 0), new(x + 1, 5, 0), MaterialTable.Air);
         foreach (int z in new[] { 3, 8 }) world.SetSolidBox(new(0, 3, z), new(0, 5, z + 1), MaterialTable.Air);
         var view = new WorldView();
-        AddChild(view);
+        _stage!.AddChild(view);
         view.Init(world);
 
-        void Put(Node3D thing, float x, float y, float z, float turn = 0)
-        {
-            (thing.Position, thing.RotationDegrees) = (new(x, y, z), new(0, turn, 0));
-            AddChild(thing);
-        }
         foreach (int x in windows) Put(SteamHall.Window(2, 3), x + 1, 3, 1);
         foreach (int z in new[] { 3, 8 }) Put(SteamHall.Window(2, 3), 1, 3, z + 1, 90);
         foreach (float y in new[] { 1.10f, 2.93f, 6.90f })
@@ -99,13 +158,6 @@ public partial class SteamSheet : Node3D
 
     private void PlaceMachines()
     {
-        T Put<T>(T thing, float x, float y, float z, float turn = 0) where T : Node3D
-        {
-            (thing.Position, thing.RotationDegrees) = (new(x, y, z), new(0, turn, 0));
-            AddChild(thing);
-            if (thing is SteamModel model) _models.Add(model);
-            return thing;
-        }
         Put(SteamProps.MillBoiler(), 3.5f, 1, 4.2f);
         var engine = new Vector3(12f, 1, 6.2f);
         Put(SteamProps.MillEngine(), engine.X, engine.Y, engine.Z);
@@ -122,12 +174,6 @@ public partial class SteamSheet : Node3D
         const float under = 6.2f;
         Put(SteamProps.SteamPipe(0.12f, stop, new(5.6f, stop.Y, stop.Z), new(5.6f, under, stop.Z), new(5.6f, under, chest.Z), new(chest.X, under, chest.Z), chest), 0, 0, 0);
 
-        void Person(Color coat, float x, float z, float turn)
-        {
-            var person = CharacterModel.Create(Outfits.Plain(coat));
-            (person.Position, person.RotationDegrees) = (new(x, 1, z), new(0, turn, 0));
-            AddChild(person);
-        }
         Person(new(0.30f, 0.20f, 0.13f), 4.6f, 8.9f, 200);
         Person(new(0.10f, 0.14f, 0.20f), 14.6f, 8.6f, 250);
         Put(PlantProps.CoalHeap(), 1.8f, 1, 10.6f);
@@ -138,9 +184,9 @@ public partial class SteamSheet : Node3D
     private void Set(int state)
     {
         _state = state;
-        foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("pressure", 0.62f), ("level", 0.65f), ("knock", 0f), ("leak", 0f), ("slip", 0f) }) _signs[name] = usual;
+        foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("smoke", 0.15f), ("pressure", 0.62f), ("level", 0.65f), ("knock", 0f), ("leak", 0f), ("slip", 0f) }) _signs[name] = usual;
         foreach (var (name, value) in States[state].Signs) _signs[name] = value;
-        _words.Text = $"{state + 1}  {States[state].Name}: {States[state].Look}\n" + string.Join("   ", States.Select((s, i) => $"{i + 1} {s.Name}")) + "\nW A S D: move   Q E: turn   Z X: tilt   wheel: nearer";
+        _words.Text = $"{state + 1}  {States[state].Name}: {States[state].Look}\n" + string.Join("   ", States.Select((s, i) => $"{i + 1} {s.Name}")) + "\nTAB: hall or yard   W A S D: move   Q E: turn   Z X: tilt   wheel: nearer";
     }
 
     public override void _Process(double delta)
@@ -151,6 +197,8 @@ public partial class SteamSheet : Node3D
         // The stoker opens the first door now and then.
         float round = (float)(_time % 9);
         _signs["door"] = Mathf.Clamp(Mathf.Min(round - 0.2f, 5 - round), 0, 1);
+        _signs["stroke"] = 0.5f - 0.5f * (float)Math.Cos(_time * 4);
+        _signs["damper"] = _signs.Air;
         foreach (var model in _models) model.Show(_signs, dt, _puffs);
         if (_measures) Measure();
         if (_shot == null || ++_frames != _shotAt) return;
@@ -174,11 +222,12 @@ public partial class SteamSheet : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.Keycode == Key.Tab) ShowPage(!_yard);
         int number = (int)key.Keycode - (int)Key.Key1;
         if (number >= 0 && number < States.Length) Set(number);
     }
 
-    /// <summary>`-- --shot=/path.png [--state=N] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
+    /// <summary>`-- [--yard] --shot=/path.png [--state=N] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
     private void ReadArguments()
     {
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");

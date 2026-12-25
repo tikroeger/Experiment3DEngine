@@ -51,7 +51,8 @@ public sealed partial class SteamModel : Node3D
 {
     private readonly List<Action<SteamSigns, float>> _moves = new();
     private readonly List<(Vector3 At, float Phase)> _glands = new();
-    private float _time, _last;
+    private readonly List<(Vector3 At, float Radius)> _stacks = new();
+    private float _time, _last, _puffed;
 
     /// <summary>A part and how it moves; it gets the signs and a clock in seconds.</summary>
     public SteamModel With(Node3D part, Action<Node3D, SteamSigns, float>? move = null)
@@ -68,6 +69,13 @@ public sealed partial class SteamModel : Node3D
         return this;
     }
 
+    /// <summary>A place where smoke comes out while there is a fire: "smoke" is how black it is, from a thin haze to soot.</summary>
+    public SteamModel Smokes(Vector3 at, float radius)
+    {
+        _stacks.Add((at, radius));
+        return this;
+    }
+
     public void Show(SteamSigns signs, float dt, SoftPuffs? puffs = null)
     {
         _time += dt;
@@ -79,6 +87,11 @@ public sealed partial class SteamModel : Node3D
                         for (int i = 0; i < 1 + (int)(4 * signs.Leak); i++)
                             puffs.Add(GlobalTransform * (at + new Vector3(0.10f * (i % 3 - 1), 0.05f * (i % 2), 0)), new Color(0.93f, 0.90f, 0.86f, 0.18f + 0.40f * signs.Leak), 0.22f + 0.40f * signs.Leak, 0.5f + 0.9f * signs.Leak, 0.7f + 0.5f * signs.Leak, 0.02f * i);
         _last = signs.Turn;
+        if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
+        _puffed = _time;
+        float soot = Mathf.Clamp(signs["smoke"], 0, 1);
+        var tone = new Color(0.62f, 0.56f, 0.50f, 0.20f).Lerp(new Color(0.045f, 0.040f, 0.038f, 0.92f), soot);
+        foreach (var (at, radius) in _stacks) puffs.Add(GlobalTransform * at, tone, radius * (2.6f + 1.6f * soot), 2.6f + 1.4f * signs.Fire, 3.2f);
     }
 
     private static bool Passed(float from, float to, float angle) => Mathf.Floor((to - angle) / Mathf.Tau) != Mathf.Floor((from - angle) / Mathf.Tau);
