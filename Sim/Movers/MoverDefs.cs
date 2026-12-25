@@ -218,7 +218,7 @@ public sealed record MoverSpec(string Name, MoverBody Body, IReadOnlyList<MoverP
         id != MaterialTable.Air && id < materials.Count && materials[id].Kind == MaterialKind.Solid;
 }
 
-/// <summary>What stands in a mover's way.</summary>
+/// <summary>What stands in a mover's way. A belt counts as a solid.</summary>
 public enum MoverObstacle : byte { Solid, Agent, Entity, Fill, Mover }
 
 /// <summary>Why a mover is not moving on. Ids are -1 where they do not apply.</summary>
