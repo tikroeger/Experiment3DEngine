@@ -73,7 +73,25 @@ public static class PlantFaults
         On = new[] { "economiser", "superheater" }, Causes = new[] { FaultCause.Reading(NetworkQuantity.Temperature, port: 0, at: 100, full: 300, minutes: 40) }, Wastes = 700, MendPerUnit = 250,
     };
 
-    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak, Knock, ChokedGrate, Scale, Soot };
+    /// <summary>
+    /// A belt that has stretched: it holds less and less, slaps, and slips under a load it carried yesterday. Slipping burns the leather, so that it gets worse the faster the longer one looks on, until it flies off.
+    /// It is shortened with the shaft standing.
+    /// </summary>
+    public static readonly FaultDef SlippingBelt = new("slipping_belt")
+    {
+        On = PlantKit.Belts.Select(b => b.Name).ToArray(), Causes = new[] { FaultCause.Running(90), FaultCause.Slipping(5) }, Wastes = 700, Breaks = true, MendStanding = true, MendPerUnit = 400,
+    };
+
+    /// <summary>
+    /// A dynamo that gives more than four fifths of the most it can. It does so for some minutes, and that is what one sells a peak with; but its windings get hot, hum, smell, smoke, and burn through. Given less to do in
+    /// time they cool down again by themselves. Nobody can mend it otherwise.
+    /// </summary>
+    public static readonly FaultDef HotWindings = new("hot_windings")
+    {
+        On = new[] { "generator", "great_generator" }, Causes = new[] { FaultCause.Loaded(800, 4) }, Heals = 6, Breaks = true, MendStanding = true, MendPerUnit = 50,
+    };
+
+    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak, Knock, ChokedGrate, Scale, Soot, SlippingBelt, HotWindings };
 
     /// <summary>What else has bearings in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>).</summary>
     private static readonly string[] MoreBearings = Pistons.Concat(new[] { "condensing_turbine", "air_pump", "flue_fan", "great_turbine", "great_generator" }).ToArray();

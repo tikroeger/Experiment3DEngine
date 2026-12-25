@@ -1432,9 +1432,15 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 `steel_steam_pipe` stands 20 bar and joins the ordinary pipe only through a machine or a valve. A burst boiler is known by the `Blast` of its kind, not by its name.
 
+### Belts, and where the power goes
+
+**A belt** (`NetworkLinkDef.Slips`; `belt_drive`, `line_belt` from a shaft 3 m overhead, `great_belt`, all in the third set; it runs across its two parallel shafts) is a clutch that holds by friction. It pulls with a force and not with a power: at half the speed it carries half. Asked for more it slips: the shaft behind it falls back, what drives it hardly notices, and the difference is lost. `NetworkNode.Slips` (0 to 1000) says how much. Once it slips it has hardly any pull, so less load is not enough: it has to be taken off for a moment (shut the belt, open it again). A gear in its place drags the engine down.
+
+**Where the power goes:** a plant ends at its edge. `PlantKit.Demand(name, medium, most)` is a shaft through the wall, a line on a pole or a pipe under the street; its opening is how much is wanted just now. A shaft that turns too slowly delivers less, so demand that comes all at once is felt by the engine: 150 wanted of one that makes 100 pull it from 299 down to 221 turns.
+
 ### What goes wrong: faults
 
-A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has seven ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has nine ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
 
 Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Leaks`), a fault can waste what an engine makes of its steam, a fire of its coal or an economiser of the smoke (`Wastes`), and hold back the air at a grate (`Chokes`). Both work through the physics, so the signs are real ones. The four that go with the later machines, each with another way to be found and put right:
 
@@ -1444,6 +1450,10 @@ Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Le
 | `soot` | economiser, superheater | 40 minutes in a hot flue | feed water stays cooler, the flue hotter | at any time |
 | `knock` | engines with pistons | 150 minutes, or 6 when racing | heard twice in every turn; at last the engine is wrecked | engine standing |
 | `scale` | fired boilers | 300 minutes | no sound: more coal, a hotter flue; at worst half the heat is lost | fire out and the boiler below 60 °C |
+
+A fifth, `slipping_belt`, is that of the belts: 90 minutes of running stretch one, 5 minutes of slipping burn it, and then it flies off.
+
+`hot_windings` is that of a dynamo: beyond four fifths of the most it can give (`FaultCause.Loaded`) it gets hot, and burns out after some four minutes at the most. A fault that `Heals` goes away by itself while no cause acts. So one may sell a peak beyond what the machine is made for, if one listens and takes the load off in time.
 
 `MendBelow` on a port for heat is a temperature. So scale is what a second boiler is for.
 
@@ -2005,7 +2015,7 @@ What a machine sounds like tells the player how it is, before any gauge does. So
 - **Who is heard** is decided by `SoundHall`: the ear is at the point the camera looks at, loudness falls with distance and with zooming out, the side follows the screen. There are 20 players for loops and 20 for beats; what warns goes before what hums, then the louder before the softer. `Focus` puts an ear to one machine: it comes forward, the others go down to a third. While the game waits it is silent.
 - **Danger comes first.** What warns is never turned down, neither by an ear to another machine nor by fast time. A voice can make all that is well step back (`"hushes"`): a boiler near its limit does, because that is the one thing nobody may miss. An ear to a machine lasts ten seconds, then all are as loud as before.
 - **Captions.** `SoundHall.Warnings` lists everything that warns and is within hearing now, with its machine, condition, strength, loudness and side, whether there are sound files or not. The words for it are the `conditions` in `voices.json`.
-- **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it.
+- **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it. A boiler with its fire inside speaks with two voices. A fire on a flue sounds `starved` or roars with `too_much_air` by the air it really gets.
 - **Godot** comes in only with `SoundStage` (players, files) and `SoundBuses` (Machines, Alarms, Ambience, Interface, Music into Master, made in code). `SoundStage.AddTo(scene, camera)`, `Add(voice, machine, place)`, `Hall.Paused`, `Hall.Fast`, and it ends with the scene. Runs by script are silent unless given `--sound`. Players without a place are used, because Godot starts those with one only at the next physics step, which would make a beat limp; so the side is one of seven buses.
 - **The files** (`Game/sounds/*.ogg`) are not in the repository, as the terms they were made under do not allow that. Without them everything runs and is silent.
-- **The listening room** (`listen.tscn`, from the start screen) is a test of the voices: eight machines to judge by ear, and a page with a slider for every value in `voices.json`. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.
+- **The listening room** (`listen.tscn`, from the start screen) teaches the voices and tests them. **Learn** has a page for every healthy machine and every fault, with four strengths to switch between while it runs, the fault by itself, half speed, and a dial of one turn on which every sound lights up when it comes. **Practise** tells the answer at once and lets one compare; **Test** is eight machines to judge by ear, faint faults too. "Try freely" has a slider for every value in `voices.json`. Without the lessons a first listener had 0 of 8 right, and 5 of 8 on the second go: sounds that carry information have to be taught, in the games as well. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.

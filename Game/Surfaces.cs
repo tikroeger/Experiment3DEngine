@@ -14,8 +14,18 @@ public static class Surfaces
     /// </summary>
     public static void AddTriangles(this ArrayMesh mesh, Godot.Collections.Array arrays, Godot.Collections.Array<Godot.Collections.Array>? blends = null)
     {
+        Finalizers.Settle();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, blends ?? NoBlends, NoLods);
         GC.KeepAlive(arrays);
         GC.KeepAlive(blends);
     }
+
+    /// <summary>Puts one array of a surface in its place and lets go of what carried it there; see <see cref="Finalizers"/>.</summary>
+    public static void Put(this Godot.Collections.Array arrays, Mesh.ArrayType what, Variant values)
+    {
+        using (values) arrays[(int)what] = values; // it takes a copy
+    }
+
+    /// <summary>Lets go of an array now. One of a certain type has no Dispose of its own.</summary>
+    public static void Free<[MustBeVariant] T>(this Godot.Collections.Array<T> array) => ((Godot.Collections.Array)array).Dispose();
 }
