@@ -101,6 +101,48 @@ public class MoverFollowUpTests
         Assert.Empty(failed);
         Assert.All(people, p => Assert.Equal(6, p.Cell.Y));
     }
+
+    [Theory]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 100, false)]
+    [InlineData(1, 200, false)]
+    [InlineData(10, 0, false)]
+    [InlineData(1, 100, true)]
+    public void ADeckThatHasBecomeForbiddenIsNotWaitedForInTurns(int settle, int before, bool stairs)
+    {
+        var (sim, lift) = Small(MoverSchedule.BackAndForth);
+        ushort stone = sim.World.Materials.Id("stone");
+        var a = sim.Spawn("a", new(3, 1, 5));
+        sim.RoundSettleSteps = settle;
+        bool forbidden = false;
+        sim.World.WayCost = (_, c) => forbidden && lift.DeckSet.Contains(c - lift.Origin) && lift.InGrid ? float.PositiveInfinity : 0;
+        Run(sim, before); // the lift is somewhere else when it is waited for
+        sim.EnterTurnMode();
+        TurnOf(sim, a);
+        var news = new List<string>();
+        sim.Movers.TripFailed += (x, _, why) => news.Add($"{x.Name} {why}");
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)));
+        forbidden = true;
+        if (stairs) // a way that was not there before
+            for (int x = 0; x < 9; x++)
+            {
+                for (int y = 1; y <= (x + 1) / 2; y++) sim.World.SetSolid(new(x, y, 10), stone);
+                if (x % 2 == 0) sim.World.SetSolid(new(x, x / 2 + 1, 10), stone, CellShape.Slab);
+            }
+        int came = 0, round = sim.Round;
+        bool here = false;
+        for (int i = 0; i < 4000 && news.Count == 0 && sim.UnderWayTo(a) != null; i++)
+        {
+            Next(sim);
+            bool now = lift.InGrid && lift.At == 0;
+            if (now && !here && a.Cell == new Int3(6, 1, 5)) came++;
+            here = now;
+        }
+        Assert.True(sim.Round - round < 100, $"{sim.Round - round} rounds");
+        Assert.InRange(came, 0, 1); // it is looked at once, when it is there
+        if (stairs) Assert.Equal(new Int3(12, 6, 5), a.Cell);
+        else Assert.Equal(new[] { $"a {Reason.Unreachable}" }, news);
+    }
 }
 
 internal static class MoverFollowUpOrders

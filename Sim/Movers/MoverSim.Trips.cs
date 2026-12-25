@@ -327,7 +327,7 @@ public sealed partial class MoverSim
                 }
                 if (t.Again > 0 && --t.Again > 0 && t.Waited % HeldUpWait != 0) return true;
                 bool toWork = t.Job != null;
-                var path = PlaceOnDeck(m, agent, out bool full);
+                var path = PlaceOnDeck(m, agent, out bool full, out bool shunned);
                 // As at any door: what the game's terms have done with the agent holds, and if it is to get on here all the same, so does the answer.
                 if (!agent.Present || agent.Path != null || (agent.Work is { Away: true }) != toWork || (agent.Work != null && !toWork) || agent.Cell != t.Landing || Get(t.Mover) != m) return true;
                 if (!_trips.TryGetValue(agent.Id, out var now) || (now.Goal, now.Mover, now.From, now.To, now.Landing) != (t.Goal, t.Mover, t.From, t.To, t.Landing)) return true;
@@ -338,7 +338,11 @@ public sealed partial class MoverSim
                 {
                     // It waits for the next, or for the way on to be free.
                     if (!full) t.Again = AskAgain;
-                    if (full && _sim.TakesTurnsNow(agent)) NoteFull(ref t, m);
+                    if (_sim.TakesTurnsNow(agent))
+                    {
+                        if (full) NoteFull(ref t, m);
+                        else if (shunned) return Replan(agent, ref t); // rounds may go by without end before the ticks have
+                    }
                     return full || t.Waited % HeldUpWait != 0 || Replan(agent, ref t);
                 }
                 if (_sim.TakesTurnsNow(agent)) _sim.SendFree(agent, path);
@@ -448,9 +452,9 @@ public sealed partial class MoverSim
 
     /// <summary>
     /// The way onto the deck, to the place farthest in that nobody has taken, and none the agent knows to be dangerous if there is another. Null
-    /// if it is full, or if there is room but no way to it, or only where the agent never goes.
+    /// if it is full, or if there is room but no way to it, or only where the agent never goes (<paramref name="shunsAll"/>).
     /// </summary>
-    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, out bool full)
+    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, out bool full, out bool shunsAll)
     {
         var o = m.Origin;
         var free = new List<(float Danger, int Far, Int3 Cell)>();
@@ -467,6 +471,7 @@ public sealed partial class MoverSim
             else if (taken) occupied = true;
             else free.Add((danger, Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
         }
+        shunsAll = shunned && !occupied && free.Count == 0;
         // Farthest first on the agent's own level, so that the entrance stays free. Not onto the roof.
         free.Sort((a, b) =>
         {
