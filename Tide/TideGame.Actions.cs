@@ -88,7 +88,7 @@ public sealed partial class TideGame
         {
             int who = i;
             Register(TideVerbs.NameOne + who, u => RelicOf(u.Agent) is { } relic ? $"Name {Lore.Name(Question.Who, who)}, with {Lore.Name(Question.What, WhichOf(relic))}" : "Bind the tide here",
-                _ => "right: the tide turns; wrong: the sea leaps up", u =>
+                u => "right: the tide turns; wrong: the sea leaps up" + (RelicsOf(u.Agent).Skip(1).FirstOrDefault() is { } spare ? $"; to use the {Label(spare)} instead, set the {Label(RelicOf(u.Agent)!)} down first" : ""), u =>
                     RelicOf(u.Agent) is not { } relic ? who == 0 ? No("bring one of the four things here first") : Never
                     : (_tried >> new Answer(who, WhichOf(relic), WhichOf(u.Target)).Index & 1) != 0 ? No("that was tried, and was wrong") : Reason.None,
                 (agent, place) => NameOne(agent, who, place));
@@ -130,7 +130,9 @@ public sealed partial class TideGame
     private int Has(Agent agent, Hurdle skill) => MemberOf(agent)?.Skill(skill) ?? 0;
 
     /// <summary>The one of the four things somebody has with them.</summary>
-    public Entity? RelicOf(Agent agent) => World.Entities.HeldBy(agent).FirstOrDefault(e => e.Def.Name == TideDefs.Relic);
+    public Entity? RelicOf(Agent agent) => RelicsOf(agent).FirstOrDefault();
+    /// <summary>All of the four things somebody has with them. Only the first can be named.</summary>
+    public IEnumerable<Entity> RelicsOf(Agent agent) => World.Entities.HeldBy(agent).Where(e => e.Def.Name == TideDefs.Relic);
 
     // ---- the player's own marks in the notebook ----
 

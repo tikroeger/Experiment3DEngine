@@ -17,8 +17,11 @@ public sealed partial class TideGame
         {
             Stance = JobStance.Beside,
             Cost = (_, _, job) => CostOf(job.Data.AsText.Split(':')[0]),
-            Check = (_, agent, job, _) => WhomAndHow(agent, job) is var (who, verb, other) && other.Agent.Cell == job.Target.Cell && WhyNot(who, verb, other, job.With) == null
-                ? Reason.None : No("not any more"),
+            Check = (_, agent, job, _) => WhomAndHow(agent, job) is not var (who, verb, other) ? Reason.TargetGone
+                : other.CarriedBy >= 0 ? No($"somebody carries {other.First} already")
+                : other.Agent.Cell != job.Target.Cell ? No($"{other.First} is not there any more")
+                : WhyNot(who, verb, other, job.With) is not { } why ? Reason.None
+                : No(why != "" ? why : $"there is no need of that for {other.First} any more"),
             Complete = (_, agent, job) =>
             {
                 if (WhomAndHow(agent, job) is not var (who, verb, other)) return JobResult.Failed(Reason.TargetGone);
@@ -26,6 +29,14 @@ public sealed partial class TideGame
             },
         });
     }
+
+    /// <summary>
+    /// What to tell the player when somebody of the party could not do what they were sent to do; null if there is nothing to
+    /// tell: they were given another order or stopped, or it is about none of the party.
+    /// </summary>
+    public string? WhyFailed(Agent agent, Reason why) =>
+        MemberOf(agent) is not { } who || why == Reason.Replaced || why == Reason.Cancelled || why == Reason.TurnOver ? null
+        : (why.Text ?? (why == Reason.Unreachable ? "the way there is shut now" : null)) is { Length: > 0 } text ? $"{who.First}: {text}." : null;
 
     private (Member Who, string Verb, Member Other)? WhomAndHow(Agent agent, WorkOrder job)
     {
@@ -35,12 +46,13 @@ public sealed partial class TideGame
 
     private string? WhyNot(Member who, string verb, Member other, Entity? item) => verb switch
     {
-        _ when who == other || other.State is MemberState.Drowned or MemberState.Away => "",
+        // Whoever is carried is with the bearer, not where they were picked up: nobody else can reach them.
+        _ when who == other || other.State is MemberState.Drowned or MemberState.Away || other.CarriedBy >= 0 => "",
         Dress when who.Profile.Dressings == 0 || other.Wounds >= other.Profile.Wounds => "",
         Dress => who.Dressings > 0 ? null : "no dressings left",
         Rouse => other.State == MemberState.Down && who.Profile.Dressings == 0 ? null : "",
         Steady => other.State == MemberState.Frightened || other.State == MemberState.Well && other.Nerve < other.Profile.Nerve - 1 && who.Profile.Calm >= 4 ? null : "",
-        Carry when other.State != MemberState.Down || other.CarriedBy >= 0 => "",
+        Carry when other.State != MemberState.Down => "",
         Carry => who.Carrying == null ? null : $"{who.First} carries somebody already",
         Hand => item == null || item.HolderId != who.Agent.Id || other.State != MemberState.Well ? "" : null,
         _ => "",

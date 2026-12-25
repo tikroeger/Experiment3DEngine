@@ -40,6 +40,7 @@ public sealed partial class TideGame
         story.RegisterAction("board", (_, _, _) => Board());
         story.RegisterCondition("threatened", (_, _, _) => Threatened());
         story.RegisterCondition("on_roof", (_, _, _) => OnRoof.Any());
+        story.RegisterCondition("ebbing", (_, _, _) => _ebbing);
         story.RegisterCondition("nobody_left", (_, _, _) => !_party.Any(m => m.State is MemberState.Well or MemberState.Frightened));
         story.LoadJson(Resource("tern-house.json"));
         // How high the sea stands, in tenths of a metre, for the rules to speak about.
@@ -71,7 +72,8 @@ public sealed partial class TideGame
     /// <summary>Clues that are gone for good, without anybody having understood them.</summary>
     public int CluesLost => World.Entities.All.Count(e => e.Def.Name == TideDefs.Clue && e.Get(TideKeys.Lost).AsBool);
 
-    public IEnumerable<Member> OnRoof => _party.Where(m => m.Alive && m.State != MemberState.Away && World.Zones.Contains("roof", (m.CarriedBy >= 0 ? _party[m.CarriedBy] : m).Agent.Cell));
+    /// <summary>Whoever is on the roof, or has just been taken off it: the boat did not come for nobody.</summary>
+    public IEnumerable<Member> OnRoof => _party.Where(m => m.Alive && World.Zones.Contains("roof", (m.CarriedBy >= 0 ? _party[m.CarriedBy] : m).Agent.Cell));
 
     /// <summary>The boat is there: whoever is on the roof goes with it.</summary>
     private void Board()

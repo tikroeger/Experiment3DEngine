@@ -49,16 +49,16 @@
     { "name": "wrong", "on": { "event": "wrong" },
       "do": [ { "call": "say", "arg": "Wrong. The whole house shudders: the sea leaps up, and something answers." } ] },
 
-    // ---- the boat ----
+    // ---- the boat; once the tide turns it is not needed any more, and nothing else ends the evening ----
     { "name": "flare", "on": { "event": "flare" },
       "do": [ { "set": "flare", "to": true }, { "start": "boat" }, { "call": "say", "arg": "The flare goes up. Somebody ashore has seen it: three minutes. Get everybody to the roof!" } ] },
-    { "name": "boat_there", "on": { "timer": "boat" }, "if": "on_roof()", "do": [ { "call": "board" }, { "win": "The boat takes off whoever is on the roof. Behind it the lamps of Tern House go out." } ] },
-    { "name": "boat_waits", "on": { "timer": "boat" }, "if": "not on_roof()", "do": [ { "start": "boat_waits" }, { "call": "say", "arg": "The boat is alongside, and nobody is on the roof! It will not wait long." } ] },
-    { "name": "boat_last", "on": { "timer": "boat_waits" }, "if": "on_roof()", "do": [ { "call": "board" }, { "win": "The boat takes off whoever is on the roof. Behind it the lamps of Tern House go out." } ] },
-    { "name": "boat_gone", "on": { "timer": "boat_waits" }, "if": "not on_roof()", "do": [ { "call": "say", "arg": "The boat has turned back. There will be no other." } ] },
+    { "name": "boat_there", "on": { "timer": "boat" }, "if": "on_roof() and not ebbing()", "do": [ { "call": "board" }, { "win": "The boat takes off whoever is on the roof. Behind it the lamps of Tern House go out." } ] },
+    { "name": "boat_waits", "on": { "timer": "boat" }, "if": "not on_roof() and not ebbing()", "do": [ { "start": "boat_waits" }, { "call": "say", "arg": "The boat is alongside, and nobody is on the roof! It will not wait long." } ] },
+    { "name": "boat_last", "on": { "timer": "boat_waits" }, "if": "on_roof() and not ebbing()", "do": [ { "call": "board" }, { "win": "The boat takes off whoever is on the roof. Behind it the lamps of Tern House go out." } ] },
+    { "name": "boat_gone", "on": { "timer": "boat_waits" }, "if": "not on_roof() and not ebbing()", "do": [ { "call": "say", "arg": "The boat has turned back. There will be no other." } ] },
 
     // ---- how it ends badly ----
-    { "name": "all_down", "on": { "event": "down" }, "if": "nobody_left()", "do": [ { "lose": "Nobody is left on their feet. The water does the rest." } ] },
-    { "name": "all_drowned", "on": { "event": "drowned" }, "if": "nobody_left()", "do": [ { "lose": "The water has taken everybody." } ] }
+    { "name": "all_down", "on": { "event": "down" }, "if": "nobody_left() and not ebbing()", "do": [ { "lose": "Nobody is left on their feet. The water does the rest." } ] },
+    { "name": "all_drowned", "on": { "event": "drowned" }, "if": "nobody_left() and not ebbing()", "do": [ { "lose": "The water has taken everybody." } ] }
   ]
 }

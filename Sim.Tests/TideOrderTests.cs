@@ -1,0 +1,176 @@
+using Tide;
+
+namespace Sim.Tests;
+
+/// <summary>Orders that come to nothing, two helpers at once, the boat, and what the screen is told of it.</summary>
+public class TideOrderTests
+{
+    private static TideGame Quiet(Answer? answer = null) => new(new TideOptions { Seed = 7, Drowned = false, Answer = answer });
+
+    private static void Run(TideGame game, double seconds)
+    {
+        for (int i = 0; i < 60 * seconds && !game.Over; i++) game.Step();
+    }
+
+    private static void RunUntil(TideGame game, Func<bool> done, double most)
+    {
+        for (int i = 0; i < 60 * most && !game.Over && !done(); i++) game.Step();
+        Assert.True(!game.Over && done(), $"It did not come to that: {game.Seconds:0} s, {game.Result}");
+    }
+
+    private static List<string> Listen(TideGame game)
+    {
+        var said = new List<string>();
+        game.Said += said.Add;
+        return said;
+    }
+
+    /// <summary>Emlyn is down in the hall, with Ines and Berit beside.</summary>
+    private static TideGame EmlynDown()
+    {
+        var game = Quiet();
+        game.Sim.Teleport(game.Party[2].Agent, new Int3(20, 4, 14));
+        game.Sim.Teleport(game.Party[1].Agent, new Int3(21, 4, 14));
+        game.Sim.Teleport(game.Party[0].Agent, new Int3(19, 4, 14));
+        for (int i = 0; i < 6; i++) game.Wound(game.Party[2], 1, "Ow");
+        Assert.Equal(MemberState.Down, game.Party[2].State);
+        return game;
+    }
+
+    private static TideAction Help(TideGame game, Member who, Member other, string verb) => game.ActionsFor(who, other).Single(a => a.Verb == verb);
+
+    [Fact]
+    public void Nobody_is_dressed_or_brought_round_while_somebody_carries_them()
+    {
+        var game = EmlynDown();
+        var (ines, berit, emlyn) = (game.Party[0], game.Party[1], game.Party[2]);
+        var failed = new List<string?>();
+        game.Sim.WorkFailed += (agent, _, why) => failed.Add(game.WhyFailed(agent, why));
+        var dress = Help(game, ines, emlyn, TideGame.Dress);
+        int dressings = ines.Dressings;
+        Assert.True(game.Order(ines, dress)); // four seconds
+        Assert.True(game.Order(berit, Help(game, berit, emlyn, TideGame.Carry))); // one and a half
+        Run(game, 10);
+        Assert.Same(emlyn, berit.Carrying);
+        Assert.Equal(MemberState.Down, emlyn.State);
+        Assert.Equal(dressings, ines.Dressings);
+        Assert.Equal(["Ines: somebody carries Emlyn already."], failed);
+        // Neither offered nor taken from a menu that was open before.
+        Assert.Empty(game.ActionsFor(ines, emlyn));
+        Assert.True(game.OrderMove(berit, new Int3(20, 7, 14)));
+        Run(game, 20);
+        game.Order(ines, dress);
+        Run(game, 10);
+        Assert.Equal(MemberState.Down, emlyn.State);
+        Assert.Equal(dressings, ines.Dressings);
+        // Laid down again there is help.
+        Assert.True(game.Order(berit, Help(game, berit, berit, TideGame.LayDown)));
+        Assert.True(game.Order(ines, Help(game, ines, emlyn, TideGame.Dress)));
+        Run(game, 25);
+        Assert.Equal(MemberState.Well, emlyn.State);
+        Assert.True(emlyn.Able);
+    }
+
+    [Fact]
+    public void An_order_that_fails_on_arrival_says_why_and_one_given_up_says_nothing()
+    {
+        var game = Quiet();
+        var (ines, emlyn) = (game.Party[0], game.Party[2]);
+        var failed = new List<string?>();
+        game.Sim.WorkFailed += (agent, _, why) => failed.Add(game.WhyFailed(agent, why));
+        game.Sim.Teleport(emlyn.Agent, new Int3(16, 7, 12));
+        game.Sim.Teleport(ines.Agent, new Int3(14, 7, 12));
+        Run(game, 0.2);
+        var desk = game.World.Entities.All.First(e => e.Def.Name == "study_desk");
+        TideAction Search() => game.ActionsFor(emlyn, desk).Single(a => a.Verb == TideVerbs.Search);
+        Assert.True(game.Order(emlyn, Search()));
+        Assert.True(game.Order(emlyn, Search())); // told again: the first is replaced
+        game.Sim.Stop(emlyn.Agent);
+        Assert.Equal([null, null], failed);
+        failed.Clear();
+        Assert.True(game.Order(emlyn, Search()));
+        game.LampOf(ines)!.Set(StateKeys.On, false);
+        Run(game, 10);
+        Assert.Contains("too dark", Assert.Single(failed));
+        Assert.StartsWith("Emlyn: ", failed[0]);
+    }
+
+    private static (TideGame Game, List<string> Said) WithFlare(params Int3[] at)
+    {
+        var game = Quiet();
+        for (int i = 0; i < 3; i++) game.Sim.Teleport(game.Party[i].Agent, at[i]);
+        var said = Listen(game);
+        game.Story.Raise("flare", game.Party[0].Agent);
+        Run(game, 1);
+        Assert.NotNull(game.BoatIn);
+        return (game, said);
+    }
+
+    [Fact]
+    public void The_boat_that_takes_everybody_off_does_not_say_that_nobody_is_there()
+    {
+        var (game, said) = WithFlare(new(20, 10, 20), new(21, 10, 20), new(22, 10, 20));
+        Run(game, 200);
+        Assert.True(game.Result is { Won: true, Turned: false, Alive.Count: 3 }, game.Result?.ToString());
+        Assert.DoesNotContain(said, s => s.Contains("nobody is on the roof"));
+        Assert.False(game.Story.Timers["boat_waits"].Running);
+    }
+
+    [Fact]
+    public void The_boat_waits_a_little_and_takes_who_comes_or_turns_back()
+    {
+        foreach (bool comes in new[] { true, false })
+        {
+            var (game, said) = WithFlare(new(20, 7, 12), new(21, 7, 12), new(22, 7, 12));
+            Run(game, 190);
+            Assert.False(game.Over);
+            Assert.Single(said, s => s.Contains("nobody is on the roof"));
+            if (comes) game.Sim.Teleport(game.Party[1].Agent, new Int3(20, 10, 20));
+            Run(game, 60);
+            Assert.Equal(comes, game.Over);
+            if (comes) Assert.Equal([game.Party[1].Name], game.Result!.Alive);
+            Assert.Equal(comes ? 0 : 1, said.Count(s => s.Contains("turned back")));
+        }
+    }
+
+    [Fact]
+    public void Once_the_tide_turns_neither_the_boat_nor_a_fall_ends_the_evening_another_way()
+    {
+        foreach (bool boat in new[] { true, false })
+        {
+            var game = Quiet(new Answer(1, 2, 3));
+            var berit = game.Party[1];
+            Assert.True(game.World.Entities.GiveTo(berit.Agent, game.Find("relic_2")));
+            game.Find("lamp_door").Set(TideKeys.Jammed, false);
+            game.Sim.Teleport(berit.Agent, new Int3(27, 7, 20));
+            foreach (int i in new[] { 0, 2 }) game.Sim.Teleport(game.Party[i].Agent, new Int3(20 + i, 10, 20));
+            if (boat) game.Story.Raise("flare", game.Party[0].Agent);
+            var name = game.ActionsFor(berit, game.Find("place_3")).Single(a => a.Verb == TideVerbs.NameOne + 1);
+            // The name falls while the boat is a few seconds away.
+            if (boat) RunUntil(game, () => game.BoatIn < name.Cost.Seconds + 5, 200);
+            Assert.True(game.Order(berit, name));
+            RunUntil(game, () => game.Ebbing, 60);
+            if (boat) Assert.InRange(game.BoatIn!.Value, 0, 6.5);
+            else
+                foreach (var who in game.Party)
+                    for (int i = 0; i < 8; i++) game.Wound(who, 1, "Ow");
+            Run(game, 10);
+            Assert.True(game.Result is { Turned: true }, game.Result?.ToString());
+            Assert.Contains("goes out as it should", game.Result!.Reason);
+        }
+    }
+
+    [Fact]
+    public void Whoever_holds_two_of_the_four_things_is_told_which_one_counts()
+    {
+        var game = Quiet();
+        var berit = game.Party[1];
+        var place = game.Find("place_3");
+        string Note() => game.ActionsFor(berit, place).First(a => a.Verb.StartsWith(TideVerbs.NameOne)).Note;
+        Assert.True(game.World.Entities.GiveTo(berit.Agent, game.Find("relic_2")));
+        Assert.DoesNotContain("down first", Note());
+        Assert.True(game.World.Entities.GiveTo(berit.Agent, game.Find("relic_0")));
+        var counts = game.RelicOf(berit.Agent)!;
+        Assert.Contains($"set the {game.Label(counts)} down first", Note());
+    }
+}
