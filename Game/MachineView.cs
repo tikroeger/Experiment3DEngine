@@ -18,6 +18,9 @@ public sealed partial class MachineView : Node3D
     private sealed class Parts
     {
         public ulong Body;
+        public Node3D Whole = null!;
+        public Transform3D WholeAt;
+        public bool Wrecked;
         public Node3D? Spin, Rod, Wheel, Throw, Needle, Level, Swing, Load, Fill;
         public Vector3 WheelAt, RodAt;
         public MeshInstance3D? Glow, Skin;
@@ -85,7 +88,7 @@ public sealed partial class MachineView : Node3D
         T? Find<T>(string name) where T : Node => body.FindChild(name, true, false) as T;
         p = new Parts
         {
-            Body = body.GetInstanceId(), Spin = Find<Node3D>("Spin"), Rod = Find<Node3D>("Rod"), Wheel = Find<Node3D>("Wheel"), Throw = Find<Node3D>("Throw"), Needle = Find<Node3D>("Needle"),
+            Body = body.GetInstanceId(), Whole = body, WholeAt = body.Transform, Spin = Find<Node3D>("Spin"), Rod = Find<Node3D>("Rod"), Wheel = Find<Node3D>("Wheel"), Throw = Find<Node3D>("Throw"), Needle = Find<Node3D>("Needle"),
             Level = Find<Node3D>("Level"), Swing = Find<Node3D>("Swing"), Load = Find<Node3D>("Load"), Fill = Find<Node3D>("Fill"), Glow = Find<MeshInstance3D>("Glow"), Skin = Find<MeshInstance3D>("Skin"), Light = Find<OmniLight3D>("Light"),
         };
         if (p.Wheel != null) p.WheelAt = p.Wheel.Position;
@@ -107,6 +110,7 @@ public sealed partial class MachineView : Node3D
                     if (c.Medium == PlantKit.Rotation) p.Shaft ??= c.Kind == PlantKit.Shaft.Name && _pipes.AngleAt(c.Cell) != null ? c.Cell : c.Beyond;
         }
         p.Rate = m.Running != null && m.Runs ? 1.4f : 0;
+        if (m.Broken != p.Wrecked) Wreck(m, p);
         if (p.Fill != null) ShowGoods(m, e, p);
         if (p.Load != null)
         {
@@ -119,6 +123,22 @@ public sealed partial class MachineView : Node3D
                 foreach (var child in p.Load.GetChildren()) child.QueueFree();
                 if (now != "") p.Load.AddChild(new MeshInstance3D { Mesh = MeshOf(now) });
             }
+        }
+    }
+
+    private static readonly StandardMaterial3D Soot = new() { AlbedoColor = new Color(0.03f, 0.025f, 0.02f, 0.78f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1 };
+
+    /// <summary>What is broken is pressed together, stands askew and is black; mended it is as it was.</summary>
+    private static void Wreck(Machine m, Parts p)
+    {
+        p.Wrecked = m.Broken;
+        float lean = m.Id % 2 == 0 ? 0.16f : -0.13f;
+        p.Whole.Transform = m.Broken ? p.WholeAt * new Transform3D(Basis.FromEuler(new Vector3(lean, 0.22f, lean * 0.7f)).Scaled(new Vector3(1.04f, 0.62f, 1.04f)), Vector3.Zero) : p.WholeAt;
+        Cover(p.Whole);
+        void Cover(Node node)
+        {
+            if (node is GeometryInstance3D shape) shape.MaterialOverlay = p.Wrecked ? Soot : null;
+            foreach (var child in node.GetChildren()) Cover(child);
         }
     }
 
@@ -216,8 +236,9 @@ public sealed partial class MachineView : Node3D
         Vector3 At(float x, float y, float z) => root.Transform * new Vector3(e.Rotation % 2 == 1 ? -x : x, y, e.Rotation % 2 == 1 ? -z : z);
         if (m.Broken)
         {
-            p.NextPuff = _time + 0.35;
-            _puffs.Add(At(0, 0.7f, 0), Smoke, 0.5f, 1.3f, 2.2f);
+            bool large = m.Def?.Vessel != null || e.Size.X > 1;
+            p.NextPuff = _time + (large ? 0.16 : 0.35);
+            _puffs.Add(At(0, 0.6f, 0), Smoke, large ? 1.0f : 0.5f, large ? 3.0f : 1.3f, large ? 3.2f : 2.2f);
             return;
         }
         if (m.Node is not { } node) return;

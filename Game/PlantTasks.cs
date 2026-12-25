@@ -126,7 +126,7 @@ public sealed class PlantTasks
         new("An engine and a dynamo", "A steam valve against the boiler, steam pipe from it down to the ground, an open engine, and a generator at its shaft. Right click on the valve: Open it at once.",
             () => PlaceOf("open_engine") ?? First[3][2].Corners[0], () => Of("generator").Any(m => m.Runs),
             () => { Do(3); Set("main", PlantSite.Open); }),
-        new("Something to drive", "A wire from the generator and a lathe on it. Right click on the box \"depot\": have iron brought to the lathe.",
+        new("Something to drive", "A wire from the generator and a lathe on it. Right click on the box \"depot\": have iron brought to the lathe; and on the lathe: have its parts brought to the box \"store\".",
             () => PlaceOf("lathe") ?? First[4][1].Corners[0], () => Of("lathe").Any(m => m.RunsDone > 0),
             () =>
             {

@@ -155,7 +155,8 @@ public partial class PlantMain
                 if (held || node.Opening > 0) Offer("Shut it at once", () => { ByHand(); node.Opening = 0; });
             }
         }
-        if (e.Def.Verb(VerbNames.Toggle) != null) Offer(m?.Status == MachineStatus.Off ? "Switch on" : "Switch off", () => { if (m != null && !regulator) _sim.Machines.Switch(e, m.Status == MachineStatus.Off); else Order(e, VerbNames.Toggle); });
+        // What has a wheel is shut by it; two lines for the same would only puzzle.
+        if (e.Def.Verb(VerbNames.Toggle) != null && (regulator || m?.Node == null || m.Status == MachineStatus.Off || e.Def.Verb(PlantHands.OpenMore) == null)) Offer(m?.Status == MachineStatus.Off ? "Switch on" : "Switch off", () => { if (m != null && !regulator) _sim.Machines.Switch(e, m.Status == MachineStatus.Off); else Order(e, VerbNames.Toggle); });
         if (m != null)
         {
             var goods = new List<GoodsAmount>();
@@ -168,10 +169,13 @@ public partial class PlantMain
         }
         if (_sim.Building.ThingOf(e) is { } thing)
         {
-            Offer("Turn it", () => { if (_sim.Building.Move(e, e.Cell, e.Rotation + 1) is { Ok: false } not) _hud.Say(BuildCursor.Why(not.First)); });
+            Offer("Turn it round", () => { if (_sim.Building.Move(e, e.Cell, e.Rotation + 1) is { Ok: false } not) _hud.Say(BuildCursor.Why(not.First)); });
             Offer("Take it down", () => { if (_sim.Building.TakeDown(new[] { thing }) is { Ok: false } not) _hud.Say(BuildCursor.Why(not.First)); });
         }
-        _menu.Open(_mouse, choices);
+        if (choices.Count == 0) return;
+        string title = TitleOf(e);
+        choices.Insert(0, (char.ToUpperInvariant(title[0]) + title[1..], null));
+        _menu.Open(_mouse + new Vector2(16, 12), choices);
     }
 
     private void LeftClick()

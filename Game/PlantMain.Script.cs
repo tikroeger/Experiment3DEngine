@@ -38,10 +38,7 @@ public partial class PlantMain
                     _camera.ForceUpdateTransform();
                     foreach (var e in _sim.Entities.All)
                         if (e.Def.Name == "box") GD.Print($"box {e.Get(InstrumentKeys.Name).AsText} on the screen at {_camera.UnprojectPosition(Middle(e))}");
-                    foreach (var m in _sim.Machines.All)
-                        GD.Print($"{m.Entity?.Def.Name} {m.Entity?.Cell} {m.Status} {m.For} cycles={m.Node?.LastCycles}/{m.Node?.Def.MaxCycles} open={m.Node?.Opening} runs={m.RunsDone} reads={(m.Gauge is { } g ? _sim.Networks.Read(g) : 0)}");
-                    foreach (var net in _sim.Networks.Networks)
-                        if (_sim.Networks.TryGetState(net.Id, out var s)) GD.Print($"net {net.Id} {_sim.Networks.Catalog.Kinds[net.Kind].Name} {s.Pressure / 100.0:0.0} bar {s.Celsius} C level {s.Level} speed {s.Speed} wear {s.Wear}");
+                    Tell();
                     break;
                 case "--yaw": _camera.Yaw = Number(); break;
                 case "--pitch": _camera.Pitch = Number(); break;
@@ -55,6 +52,15 @@ public partial class PlantMain
         _scripted = play != "" || _shotPath != null;
         if (_scripted) _savePath = ScriptSave;
         if (play != "") _ = Run(play);
+    }
+
+    /// <summary>Prints the state of every machine and pipe.</summary>
+    private void Tell()
+    {
+        foreach (var m in _sim.Machines.All)
+            GD.Print($"{m.Entity?.Def.Name} {m.Entity?.Cell} {m.Status} {m.For} cycles={m.Node?.LastCycles}/{m.Node?.Def.MaxCycles} open={m.Node?.Opening} runs={m.RunsDone} reads={(m.Gauge is { } g ? _sim.Networks.Read(g) : 0)}");
+        foreach (var net in _sim.Networks.Networks)
+            if (_sim.Networks.TryGetState(net.Id, out var s)) GD.Print($"net {net.Id} {_sim.Networks.Catalog.Kinds[net.Kind].Name} {s.Pressure / 100.0:0.0} bar {s.Celsius} C level {s.Level} speed {s.Speed} wear {s.Wear}");
     }
 
     private void RunAutomation()
@@ -404,6 +410,9 @@ public partial class PlantMain
         await ClickThing(First("safety_valve"));
         await Key_(Key.Escape);
         await Came(4, 120);
+        await Seconds(8);
+        await Shot("53-wreck");
+        GD.Print("broken: " + string.Join(", ", _sim.Machines.All.Where(m => m.Broken).Select(m => m.Entity?.Def.Name)));
 
         await Key_(Key.F8);
         await Seconds(1);
@@ -419,6 +428,9 @@ public partial class PlantMain
         foreach (var step in PlantTasks.First[4]) await BuildStep(step);
         await Menu(_site.Named("depot"), "Have iron brought");
         await ClickThing(First("lathe"));
+        await Menu(First("lathe"), "Have part brought");
+        await LookAt(new Vector3(20, 1, 18), 17);
+        await ClickThing(_site.Named("store"));
         foreach (var step in PlantTasks.First[5]) await BuildStep(step);
         await Came(3, 200);
         await Came(4, 60);
@@ -430,7 +442,11 @@ public partial class PlantMain
         await Shot("52-by-hand");
         await Key_(Key.Key3);
         await Seconds(300);
-        if (_tasks.IsRuin || !_sim.Machines.Of(First("generator"))!.Runs) throw new InvalidOperationException("What was built by hand does not go on by itself");
+        if (_tasks.IsRuin || !_sim.Machines.Of(First("open_engine"))!.Runs)
+        {
+            Tell();
+            throw new InvalidOperationException("What was built by hand does not go on by itself");
+        }
     }
 
     /// <summary>What it looks like when things go wrong: the safety valve blows, a pipe bursts, a boiler goes up.</summary>
