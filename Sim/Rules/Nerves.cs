@@ -187,12 +187,21 @@ public sealed class Nerves
     {
         if (!_profiles.TryGetValue(profile, out var p)) throw new ArgumentException($"No profile '{profile}' is registered", nameof(profile));
         if (_sim.AgentById(agent.Id) != agent) throw new ArgumentException("The agent is not in this simulation", nameof(agent));
-        if (_states.TryGetValue(agent.Id, out var had)) EndAll(had);
+        List<Exception>? errors = null;
+        int loads = _sim.World.LoadCount;
+        if (_states.TryGetValue(agent.Id, out var had)) EndAll(had, ref errors);
+        if (_sim.World.LoadCount != loads || agent.Gone)
+        {
+            World.Throw(errors);
+            return;
+        }
         _states[agent.Id] = new State(agent, profile);
         var owner = RuleOwner.Of(agent);
         if (_kit.Stats.Find(owner, FearStat) is { } fear) _kit.Stats.SetBase(fear, p.Capacity);
         else _kit.Stats.DefinePool(owner, FearStat, p.Capacity, start: 0);
-        React(agent.Id);
+        try { React(agent.Id); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        World.Throw(errors);
     }
 
     /// <summary>Takes its nerves away: nothing frightens it any more. What lasted ends.</summary>
@@ -200,7 +209,9 @@ public sealed class Nerves
     {
         if (!_states.Remove(agent.Id, out var state)) return false;
         if (_kit.Stats.Find(RuleOwner.Of(agent), FearStat) is { } fear) _kit.Stats.Remove(fear);
-        EndAll(state);
+        List<Exception>? errors = null;
+        EndAll(state, ref errors);
+        World.Throw(errors);
         return true;
     }
 
@@ -381,10 +392,11 @@ public sealed class Nerves
         finally { _reacting = false; }
     }
 
-    /// <summary>Its fear is another: what begins, what ends. One after the other, each told when it is so. Returns how many there were.</summary>
+    /// <summary>Its fear is another: what begins, what ends. One after the other, each told when it is so; what listeners throw comes at the end. Returns how many there were.</summary>
     private int React(int id)
     {
         int loads = _sim.World.LoadCount, told = 0;
+        List<Exception>? errors = null;
         for (int i = 0; _sim.World.LoadCount == loads && _states.TryGetValue(id, out var state) && _profiles.TryGetValue(state.Profile, out var profile)
             && Next(state, profile) is { } next; i++)
         {
@@ -396,8 +408,9 @@ public sealed class Nerves
             bool begins = !state.Active.Contains(next.Name);
             if (begins) state.Active.Add(next.Name); else state.Active.Remove(next.Name);
             told++;
-            Tell(state.Agent, next, begins);
+            Tell(state.Agent, next, begins, ref errors);
         }
+        World.Throw(errors);
         return told;
     }
 
@@ -409,20 +422,22 @@ public sealed class Nerves
         return null;
     }
 
-    private void EndAll(State state)
+    private void EndAll(State state, ref List<Exception>? errors)
     {
         if (!_profiles.TryGetValue(state.Profile, out var profile)) return;
         int loads = _sim.World.LoadCount;
         foreach (var r in profile.Reactions)
-            if (_sim.World.LoadCount == loads && state.Active.Remove(r.Name)) Tell(state.Agent, r, false);
+            if (_sim.World.LoadCount == loads && state.Active.Remove(r.Name)) Tell(state.Agent, r, false, ref errors);
     }
 
-    private void Tell(Agent agent, NerveReaction reaction, bool begins)
+    private void Tell(Agent agent, NerveReaction reaction, bool begins, ref List<Exception>? errors)
     {
         int loads = _sim.World.LoadCount;
-        if (reaction.Tag != null && !agent.Gone) _sim.Scenario.State.SetTag(agent.Id, reaction.Tag, begins);
+        try { if (reaction.Tag != null && !agent.Gone) _sim.Scenario.State.SetTag(agent.Id, reaction.Tag, begins); }
+        catch (Exception e) { World.Note(e, ref errors); }
         if (_sim.World.LoadCount != loads) return;
-        using (_sim.World.Telling()) Reacts?.Invoke(agent, reaction, begins);
+        try { using (_sim.World.Telling()) Reacts?.Invoke(agent, reaction, begins); }
+        catch (Exception e) { World.Note(e, ref errors); }
     }
 
     // ---- saving ----

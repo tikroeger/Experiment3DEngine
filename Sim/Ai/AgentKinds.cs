@@ -124,6 +124,7 @@ public sealed class AgentKinds
     /// <summary>
     /// Somebody of a kind comes into being. Null if a listener of <see cref="Simulation.AgentSpawned"/> loaded a file or took it away again.
     /// Throws <see cref="ArgumentException"/> for an unknown kind, or if what it is tied to is not there; then nobody came.
+    /// What a listener throws comes once they are whole and have everything: they are there then.
     /// </summary>
     /// <param name="name">Its name; that of the kind if left out.</param>
     /// <param name="facing">Which way it looks, as <see cref="Agent.Facing"/>.</param>
@@ -131,6 +132,15 @@ public sealed class AgentKinds
     /// <param name="parameters">Its own route, post and so on.</param>
     /// <param name="stats">Attributes, in thousandths, in place of those of the kind.</param>
     public Agent? Spawn(string kind, Int3 cell, string? name = null, double? facing = null, string? tiedTo = null, NpcParameters? parameters = null, IReadOnlyDictionary<string, long>? stats = null)
+    {
+        List<Exception>? errors = null;
+        var agent = Spawn(kind, cell, name, facing, tiedTo, parameters, stats, ref errors);
+        World.Throw(errors);
+        return agent;
+    }
+
+    /// <summary>To the end: what listeners throw is noted, and nobody is left with half of what makes them one of their kind.</summary>
+    private Agent? Spawn(string kind, Int3 cell, string? name, double? facing, string? tiedTo, NpcParameters? parameters, IReadOnlyDictionary<string, long>? stats, ref List<Exception>? errors)
     {
         var k = Find(kind) ?? throw new ArgumentException($"There is no kind '{kind}'", nameof(kind));
         var body = BodyOf(k, tiedTo);
@@ -141,7 +151,7 @@ public sealed class AgentKinds
         // Whoever saves because somebody came has them whole in the file.
         using var telling = _sim.World.Telling();
         int loads = _sim.World.LoadCount;
-        var agent = _sim.Spawn(name ?? k.Name, cell);
+        var agent = _sim.Spawn(name ?? k.Name, cell, ref errors);
         if (_sim.World.LoadCount != loads || agent.Gone) return null;
         if (k.Team != null) agent.Team = _sim.Factions.Define(k.Team);
         if (facing is { } f) agent.Facing = f;
@@ -156,11 +166,14 @@ public sealed class AgentKinds
             npcs.Add(agent, npcs.ArchetypeNamed(k.Name) ?? npcs.Register(MindOf(k)), parameters);
         }
         // Who is told of these may do anything.
-        if (k.Nerves != null) _sim.NervesOfFiles!.Add(agent, k.Nerves);
+        if (k.Nerves != null)
+            try { _sim.NervesOfFiles!.Add(agent, k.Nerves); }
+            catch (Exception e) { World.Note(e, ref errors); }
         foreach (string tag in k.Tags)
         {
             if (_sim.World.LoadCount != loads || agent.Gone) return null;
-            _sim.Scenario.State.Tag(agent, tag);
+            try { _sim.Scenario.State.Tag(agent, tag); }
+            catch (Exception e) { World.Note(e, ref errors); }
         }
         return _sim.World.LoadCount != loads || agent.Gone ? null : agent;
     }
@@ -213,6 +226,7 @@ public sealed class AgentKinds
         var rest = new List<LevelObject>();
         using var telling = _sim.World.Telling();
         int loads = _sim.World.LoadCount;
+        List<Exception>? errors = null;
         foreach (var o in level.ObjectsToBuild())
         {
             if (Find(o.Type) is not { } kind)
@@ -244,10 +258,11 @@ public sealed class AgentKinds
                         stats[key] = amount;
                         break;
                 }
-            try { Spawn(o.Type, o.Cell, o.Data.Text("name"), o.FacingRadians, o.Data.Text("tie"), own, stats); }
+            try { Spawn(o.Type, o.Cell, o.Data.Text("name"), o.FacingRadians, o.Data.Text("tie"), own, stats, ref errors); }
             catch (ArgumentException e) { throw new InvalidOperationException($"{o}: {e.Message}", e); }
-            if (_sim.World.LoadCount != loads) return rest;
+            if (_sim.World.LoadCount != loads) break;
         }
+        World.Throw(errors);
         return rest;
     }
 
