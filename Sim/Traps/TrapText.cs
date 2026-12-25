@@ -558,7 +558,7 @@ internal static class TrapText
             && a.Cells.SelectMany(c => c.Cells()).ToHashSet().SetEquals(b.Cells.SelectMany(c => c.Cells()));
     }
 
-    private static IEnumerable<TrapEffect> SlideLines(TrapDef def) => def.Do.Concat(def.Back).Where(e => e.Kind == TrapEffectKind.Slide);
+    internal static IEnumerable<TrapEffect> SlideLines(TrapDef def) => def.Do.Concat(def.Back).Where(e => e.Kind == TrapEffectKind.Slide);
 
     /// <summary>The names of what a trap slides.</summary>
     public static IEnumerable<string> Slides(TrapDef def) => SlideLines(def).Select(e => e.Name);

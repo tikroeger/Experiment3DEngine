@@ -24,9 +24,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The rules of the trap showcase know nothing of Godot, so they can be played here as well. -->
+    <Compile Include="..\Game\TempleGame.cs" Link="TempleGame.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Sim\Sim.csproj" />
     <ProjectReference Include="..\SnowDay\SnowDay.csproj" />
     <ProjectReference Include="..\Heist\Heist.csproj" />
+    <ProjectReference Include="..\Tide\Tide.csproj" />
+    <ProjectReference Include="..\Opera\Opera.csproj" />
+    <ProjectReference Include="..\Brigade\Brigade.csproj" />
   </ItemGroup>
 
 </Project>

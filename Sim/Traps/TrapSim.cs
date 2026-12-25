@@ -124,7 +124,8 @@ public sealed partial class TrapSim
     // ---- setting up ----
 
     /// <summary>
-    /// Adds a trap. Throws <see cref="ArgumentException"/> if there is one of that name, or if it speaks of an entity type or material that does not exist.
+    /// Adds a trap. Throws <see cref="ArgumentException"/> if there is one of that name, if it speaks of an entity type or material that does not exist,
+    /// or if it would slide a part of a mover, such as the wall of a cabin that stands there.
     /// Its signs are looked at in the next step for the first time; what holds then has been so all along and does not set it off.
     /// </summary>
     public Trap Add(TrapDef def)
@@ -143,9 +144,11 @@ public sealed partial class TrapSim
         try { whole = TrapText.ReadTrap(text, new TrapPlaces(_world)) with { Line = def.Line }; }
         catch (FormatException e) { throw new ArgumentException($"trap '{def.Name}': {e.Message}", e); }
         if (TrapText.Clash(whole, _list.Where(t => t.Name != def.Name).Select(t => t.Def)) is { } clash) throw new ArgumentException(clash);
-        if (_traps.TryGetValue(def.Name, out var trap))
+        bool known = _traps.TryGetValue(def.Name, out var trap);
+        if (!(known && TrapText.Write(trap!.Def) == text) && TakesFromMover(_sim, whole) is { } taken) throw new ArgumentException($"trap '{def.Name}': {taken}");
+        if (known)
         {
-            if (TrapText.Write(trap.Def) == text) return trap;
+            if (TrapText.Write(trap!.Def) == text) return trap;
             trap.Def = whole;
             Still(trap);
             trap.Fresh = true;

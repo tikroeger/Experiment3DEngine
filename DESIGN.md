@@ -359,6 +359,7 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
 ## 11. Rendering and camera
 
 - Each chunk becomes two meshes, one for structure and one for fill, so moving snow or water does not rebuild buildings. `MeshTracker` tells a viewer which of them a change affects. Rebuilding has a time budget per frame and starts nearest to the camera. Hidden faces between solid cells are skipped.
+- **A moving surface** is cheap to redraw, because a sea that rises by a hair changes the mesh of every chunk it covers. Cells whose neighbours all stand at the same height and in the same colour are flat (`FillMesher.IsFlat`) and are drawn together as rectangles; a rectangle has a point on its border wherever the cell beside it has one, so it is exactly the surface that small faces would make, without cracks, also between chunks. Snow and sand lying level gain from it as well. Levels without fill nearby, rows deep under water and rows of air are ruled out at once. The mesher keeps its working memory (some 300 KB per thread), and `ChunkMesher.BuildFill(into, …)` uses the memory of a mesh again, so nothing is allocated. `WorldView` hands a mesh to Godot only if its `Fingerprint` is another one than that of what is shown. `Sim.Bench -- sea` measures it.
 - **The grid must not show.** Cells are a helper for physics and logistics, not an art style. Everything visible is derived from the cells but drawn as continuous shapes.
 - Orthographic camera that orbits freely: pan, zoom, turn and tilt.
 - **Gas** (`GasView`, `gas.gdshader`) is drawn as volumes: one small 3D texture per chunk that holds gas, marched through in a shader with drifting noise. It polls `World.GasVersion` about ten times a second and glides between states. Lookups respect walls and floors, so gas does not shine through them. `HeatView` marks heat sources and has a debug overlay of temperatures; the sandbox has tools for both.
@@ -374,10 +375,13 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
 - Fill surfaces (snow, sand, water) are drawn as one smooth spline surface through the column heights, with the same height and normal on both sides of every cell and chunk border. Drops steeper than settled snow can hold (such as roof edges), and walls, split it into an upper and a lower edge with a cut face between them. Hollows are shaded and crests brightened, so a dug path stands out.
 - Liquids and grains (snow, sand) are two such surfaces. To grains the surface of a liquid is ground: they taper out over it, so a shore is a slope and melting snow lies in soft patches. Water between banks, up to two cells wide, stays open: there the edge of the grains is pulled down in the middle (`FillMesher.Squeeze`), as on a cleared staircase. The liquid stays level. A film of up to 0.2 m of liquid on snow is drawn as wet snow of the height both have together, although it lies in the cell above however little snow is left; up to 0.4 m it rises to where the liquid really stands. Rays (`GridRaycast`) meet the same heights.
 - What is still falling is not drawn until something carries it. Snow or sand lying on another material is drawn right on top of it, although in the grid it starts at the bottom of its own cell (snow on a pond that does not fill its cell); mouse picking follows the same rule (`FillSurface`). Thin snow drapes over steps lower than half a cell. With snow on both sides half steps are covered too, the more the thicker it lies. On a staircase snow follows the slope of the treads and evens it out from half a metre of depth on. A step cleared of snow shows whole treads between two short banks. In the viewer the surface hangs down a little along chunk borders, because neighbouring chunks are redrawn at different moments.
+- Nothing is drawn in the plane of a floor's top. A floor hangs 12 cm into the cell below it, and a full cell ends in the same plane, so under a floor, slab or block the surface stops 6 cm lower, inside the floor (`FillMesher.LidGap`), and a slope towards a higher pile does not come up through the floor either. An edge shared with a cell in the open stays where it is, so there is no seam. A floor laid on a block hides the top of that and leaves its own sides out. The simulation, rays and `FillSurface` know nothing of this.
 - A run of half-metre steps is drawn as a staircase with four treads per cell, and characters follow the treads. Free edges of blocks are rounded.
 - Characters are figures of about 1.7 m built from soft low-poly shapes (`Game/CharacterModel.cs`), dressed by data (`Outfit`) and carrying a tool chosen by data (`HeldTool`). They are animated in code: hands and feet are placed and the joints follow, so steps keep pace with the actual movement, feet find the treads of stairs and hands stay on tools.
 - **Props** are built in code: `ModelBuilder` (`Game/ModelKit.cs`) collects rounded boxes, discs, lofts and letters and merges them into one mesh with one surface per material. A model is a function that returns a `Node3D` with its origin on the ground, facing +Z, and takes its colours as parameters. Those of game B are in `Game/SnowProps.cs`.
 - **Entities** (`Game/EntityView.cs`) get one node each, in step with the store, the cutaway and loading. `EntityModels` maps a type name to an `EntityModel`: a function that builds the shape, and moving parts (`Motion`) that each read a goal from the state and glide there, so a movement can be turned round half-way and stands right at once after a load. Types without a model show as a plain box with their name. Equal shapes share their meshes. Doors, windows, chests, keys, switches and lamps are in `Game/EntityProps.cs`, with colours and forms as data (`Furnishing`: cosy, museum, boiler); an entity's own `style` and `tint` values override them, and `hinge` and `swing` (`low` or `high`) say how a door hangs, otherwise it follows from the walls around it.
+- **What is on its way between cells** (`Game/MoverView.cs`: `AddChild(MoverView.Create(sim, worldView, entityView))`, and `AgentView.Carrier = movers.Under`). At a stop a mover is part of the chunk meshes. For the way its body and the fill on it are written into a small world of their own and drawn by the same mesher under the same cutaway, so it looks the same standing and moving; that mesh is built anew only when `Mover.Version` or the cut at its cells changes. The picture changes over when the chunk meshes have caught up (`WorldView.IsCurrent`, sped up by `Hurry`), so nothing blinks or shows twice. `EntityView.Displace` draws carried and falling things away from their cells, and an `AgentView` goes with its carrier exactly and eases only its own steps. In the sandbox J adds two lifts and a ferry.
+- **Traps, throws and leaps** (shown in `Game/traps.tscn`, "The temple of traps"). `FlightView.Create(sim, things)` draws what flies and rolls, `TrapView.Create(sim, worldView, () => party)` spikes, what pours in, the holes darts come from and dangerous ground, all only as far as the party knows; `things.Shows = e => !traps.Conceals(e)` keeps hidden plates and wires hidden. `ThrowArc` draws a `ThrowPlan` while one aims, `LeapPose` the leap, `TrapProps` has models for single things (plate, wire, boulder, dart, stone, lever, portcullis, planks). `MoverView.Dust` lets heavy slabs raise dust; `EntityModel.KeepsWall = false` hides a thing together with a lowered wall. None of them knows the scene: its rules are `Game/TempleGame.cs`, the rest of it `TempleHud` and `TrapsMain`. `TempleGame.Advice` says from the state alone what to try next and what thing or marker it is about, and a test plays at random and wins from wherever that led.
 - **Entities in a cut building:** what is in a hidden cell is hidden. In and on a wall left standing everything is drawn as usual. Doors and windows in a lowered thin wall are cut at the same height, with the same dark cap; in walls of solid blocks they stay whole, as the blocks do. What hangs on a lowered wall goes with it, unless it has verbs: then a narrow piece of the wall stays behind it, so that it can be found and clicked.
 - **Ground markers** (`Game/GroundMarker.cs`) show a place in any game. A shader paints a bright outline between two dark ones onto whatever lies inside the marker's volume, so it follows snow and steps, and stays readable on snow, grass and dark floors in every look. It is painted by position alone, so level tops of things standing in it are painted too; `Reach` limits its height.
 - **Cell overlays** (`Game/CellOverlay.cs`) paint any set of cells, optionally with a value per cell: a fill and one soft outline around the whole area, on whatever is drawn at the feet there, over several storeys, following the cutaway. Straight edges lie on the cell borders, corners are round and steps become slopes, so the grid does not show; only next to the pointed cell (`Focus`) are borders hinted at. Colours and strengths are data (`OverlayStyle`). `GroundRoute` draws a way as a dashed line with a ring at its end.
@@ -429,10 +433,11 @@ A file written directly in a handler loads and is sound, and news not yet told i
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
 Heist/        rules of a museum heist, the second game: verbs, guards, alarm, bots
-Levels/       levels as text and scenarios as JSON, among them the heist's
+Opera/        rules of a haunted opera house, the third game: the forecast of what is seen, the evening, It, bots
+Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist
+Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
 DESIGN.md     this document
 ```
 
@@ -921,7 +926,7 @@ What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten
 
 **Side by side.** At their stops two movers may share the plane of a wall, as two cabins next to each other do, and one may stand on the roof or on the blocks of another. The wall stays for as long as one of them is there. Two floors in one place are refused: `Add` returns null, and a mover on the way waits beside the stop until it is free. Where the decks of two are in one cell, what is there rides with the one whose floor is higher (the platform, not the block it rests on), else with the older one, whichever came first.
 
-**What rides.** Everything on the *deck*: the cells above full cells and thin floors of the body, and those of its half blocks. Agents; entities standing on it with all of their feet, and what stands on those; fill lying on it. Fixed parts such as the door of a cabin or a lamp on its wall are fixed with `Attach`, which takes only what is on the body or right beside it. An agent that has left or is taken out (section 23) is not on a mover, in the way of one or on a trip. `Carries = false` makes a trapdoor: it goes from under what stands on it, and at once: who is just walking onto it or across it falls too. Only one with half blocks waits for walkers, up to `MaxHoldTicks`, since it would leave with their feet in it; with 0 there it is off as soon as those on it have ended their step, some 20 ticks, and at most half a second more if people keep setting out off it. A game whose trapdoor is to spare those who are walking looks itself who is there before it sends it. What is broken out of a body while it stands at a stop stays broken; damage that has not broken a part yet is forgotten when it leaves, and a fire on it goes out. With structural support on, give a body a material of `Span` 0: it is firm then; one of wood must be held at its stops like any wood, or comes down.
+**What rides.** Everything on the *deck*: the cells above full cells and thin floors of the body, and those of its half blocks. Agents; entities standing on it with all of their feet, and what stands on those; fill lying on it. Fixed parts such as the door of a cabin or a lamp on its wall are fixed with `Attach`, which takes only what is on the body or right beside it. Agents and things are on one mover at a time, and who has them keeps them: a thin floor that slides over a lift takes along what lies on it, also if the lift sets out at that moment, and `Attach` refuses what is on its way with another. (In files from before this was so for things, the mover it is fixed to keeps it, or else the first.) An agent that has left or is taken out (section 23) is not on a mover, in the way of one or on a trip. `Carries = false` makes a trapdoor: it goes from under what stands on it, and at once: who is just walking onto it or across it falls too. Only one with half blocks waits for walkers, up to `MaxHoldTicks`, since it would leave with their feet in it; with 0 there it is off as soon as those on it have ended their step, some 20 ticks, and at most half a second more if people keep setting out off it. A game whose trapdoor is to spare those who are walking looks itself who is there before it sends it. What is broken out of a body while it stands at a stop stays broken; damage that has not broken a part yet is forgotten when it leaves, and a fire on it goes out. With structural support on, give a body a material of `Span` 0: it is firm then; one of wood must be held at its stops like any wood, or comes down.
 
 **Commands and events.** `GoTo` (a call is the same), `Start`, `Stop` (at once, also between stops), `Reverse`, `SetSpeed`; by names `Command("lift", "goto", "up")`. The verb `call` on an entity type sends the mover named in the entity's values `mover` and `stop`: a button or lever needs no code. It is refused as `Reason.OutOfService` while the mover is stopped or if there is no such mover or stop, which a menu (`ActionsOn`) knows beforehand, and the game's terms for verbs (section 7) hold for it like for any other: label, note, refusal, cost. Events `Departed`, `Arrived`, `Blocked`, `RiderOn`, `RiderOff`, `Crushed`, and all of them in one as `Happened`, with a name such as `lift.arrived` for rules written as data.
 
@@ -1233,9 +1238,9 @@ end
 
 Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone above. `back` begins what it does when the signs have ceased. A prefab takes its traps along, turned; with `as=west` the trap is `west.<name>`, and so are the names of the fragment's own plates and doors that its traps speak of. Every mistake is an error with line and column, also a name no object has. The reader puts traps into `Level.Traps`; `LevelTraps.Set(level, sim)`, after the objects are spawned, hands them to the simulation.
 
-**Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. If there is no room for a mover (water in the cells of a wall), all stays as it is. What has been damaged is whole again when it moves: a mover knows only whole and broken parts.
+**Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. A part of a mover is not part of the building: a trap whose `slide` names a wall of a cabin or a block of a lift that stands there when the trap is added is refused, with both names (so movers come first), and one that stops there only later keeps what is its own. In the same way only the first of two that slide the same cells under different names has them. If there is no room for a mover (water in the cells of a wall), all stays as it is. What has been damaged is whole again when it moves: a mover knows only whole and broken parts.
 
-What is mounted on it and has no other hold goes along: a picture on a wall that slides up, a lamp under a trapdoor, a door in it. Only what is on the side that goes first is let go and comes down, or a picture would keep the wall from closing. What a game hangs on it later it fixes with `Movers.Attach`.
+What is mounted on it and has no other hold goes along: a picture on a wall that slides up, a lamp under a trapdoor, a door in it. So does what is on the side that goes first: it is as flat as the wall, which closes flush with the picture in between, and brings it back. (Let go it would lie before the wall and keep it from closing.) Only what juts out over the edge on that side is let go and comes down. What a game hangs on it later it fixes with `Movers.Attach`.
 
 What one name slides is made once, by the trap that goes off first. So all traps that slide the same name have to say the same of it, cells, way, side, speed and `drops`; if not, the level, the scenario or `Traps.Add` is refused with both names.
 
@@ -1261,7 +1266,7 @@ A trapdoor best slides sideways, as above. One that goes down (`by=0,-3,0`) has 
 
 **In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
 
-**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it (section 9, costs of the game's own), in real time and in turn mode, on foot, on the way to a lift, and at it: which door to get on and off by, and where on the deck to wait. It plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it (section 9, costs of the game's own), in real time and in turn mode, on foot, on the way to a lift, and at it: which door to get on and off by, and where on the deck to wait, there and where that place comes to be at the other stop; if only bad places are left they wait for the next ride. Who learns of a trap only when already on the deck, or while standing in it to wait for the lift, stays put there until the ride is over or has come. It plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
 
 **Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
 
@@ -1623,3 +1628,92 @@ A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, 
 - A trickle under 8 units over a sill onto ground that takes it up never rests.
 - What is added on top has no curve of its own and no word in a trigger; an action that calls the game does it.
 - Currents, waves, and people or things carried along.
+
+## 33. Low Water: the mystery adventure
+
+One evening in Tern House, a house on a tidal rock. The sea climbs through it floor by floor, what comes with the sea cannot bear light, and three people have to find out who called it, with which thing and where. Start: `godot-mono --path Game tide.tscn`.
+
+**What is where.** The house is `Levels/tern-house.level`; what follows from what (turns, the boat, winning and losing) is `Levels/tern-house.json`. `Tide/` holds the rules, `Game/Tide*.cs` shows them. `Tide/` knows nothing of Godot, uses no clock and no chance but the seed's.
+
+**The riddle** (`Puzzle.cs`, `Lore.cs`). The seed picks one of 64 answers and ten true clues. Any nine of them leave only the answer, most ways to pick seven do, no three do. A clue rules one out, tells a trait two of four share, or ties two questions together. The notebook crosses out only what a clue says outright.
+
+**The water** (`TideGame.Water.cs`). The engine's water does not rise by itself, so one place wells up all water that hangs together with the sea to the sea's level. The sea reaches the ground floor after 5:15, upstairs after 13:20. Under a ceiling a room is filled to 252 of 255: water as high as the floor above would show through it, and from a difference of 4 on the full sea beside the room would flow in for ever, with whole chunks meshed anew all the time.
+
+**Light.** A cell from light level 64 on keeps the Drowned out; they have a path search of their own through the dark. Oil is short. The game runs in real time until one of them is after somebody in the dark, then by turns.
+
+**Playing it.** The house is cut open from the first click on, and a mark shows the first two places to go to. Whoever is chosen comes along when one of them is sent to a thing (`TideGame.GoWith`), so nobody stays behind in the dark by accident. One line in the goals says what matters now. A name is never said by a plain click, only from the list.
+
+**Bots**, 100 evenings each (seeds 1 to 100):
+
+| Bot | Tide turned | Away by boat | Lost |
+|---|---|---|---|
+| Careful, all three at once, orders without a pause | 98 % | 1 % | 1 % |
+| Careful, 6 s of thought after every order | 92 % | 2 % | 6 % |
+| Careful, 12 s of thought | 42 % | 24 % | 34 % |
+| Careful, never splits the party, 3 s of thought | 31 % | 48 % | 21 % |
+| Guesser: three clues, then one name after another | 42 % | 1 % | 57 % |
+| Hasty: no thought for light or doors | 0 % | 1 % | 99 % |
+| Fleer: up to the roof, and the flare | 0 % | 100 % | 0 % |
+
+So splitting the party well and deciding quickly is what wins. The bots know the plan of the house and hold every clue against all answers, which people do not; they plan their ways worse than people do.
+
+**Frame time.** `-- --measure=frames` prints what each part of a frame takes, together with `--play=` for a whole evening. The sea is the dear part: every rise by 4/255 m has nine chunks meshed anew. Release code (`dotnet build --no-incremental -p:Optimize=true`) takes about a third of the time of the usual Debug build for everything written in C#.
+
+**Tested** (`Sim.Tests/Tide*Tests.cs`): the riddle for all answers, the sea, doors, light, whole evenings by bots, damaged saves, and evenings of random clicking saved every few seconds, which go on byte for byte like the one never loaded.
+
+**Scripted runs.** `-- --play=win|lost|flare` plays an evening by mouse and keys; `--play=find` looks for everything there is to click, `--play=screen` tries the clicks and keys that are meant for the writing on the screen; with `--headless` they need no window.
+
+## 34. Full House: the haunted opera
+
+A game on the engine, like the heist: rules in `Opera/` (no Godot, deterministic), the screen in `Game/Opera*.cs`
+(not `OperaProps.cs`, which is the engine's model kit), the house in `Levels/opera-house.level`, tests in `Sim.Tests/OperaTests.cs`.
+Start: `cd Game && dotnet build && godot-mono --path . opera.tscn`.
+
+**The rule everything hangs on:** It can only act where nobody is looking. `OperaGame.Sees(agent, cell)` is the one place where that is
+decided: the engine's rule of sight, and mirrors on top of it. Deeds, being driven off, the explanation afterwards and the forecast
+all go by the same rule, so what the morning promises is what the evening shows; a test compares the two for every cell of the
+floor, every act and everybody in the house.
+
+- **The morning** (`OperaGame.Build.cs`, `Forecast.cs`): time stands still. `Forecast` holds light maps of its own, one for each act and one
+  for the gas lamps, and for every pair of eyes to come what lies before it (`Looking.Reaches`, `Reflects`). `Forecast.Adds` says
+  what one more thing would let people see without building it. Building, prices, refunds and undo are the engine's `Builder`; the game
+  brings only its purse and its rules for what may stand where.
+- **The evening** (`OperaGame.Show.cs`, `OperaGame.Hands.cs`): three acts, quiet, loud and dark, which differ in how far a noise carries and in
+  the light. Guests look at the stage, turn round for a noise (two of three do), and leave after three frights. Three people can be sent about.
+- **It** (`OperaGame.It.cs`): each evening it needs three of the five things of its purpose. It picks one nobody sees; if there is none it throws its
+  voice so that heads turn, or puts out a lamp nobody sees. The sign of a deed shows for exactly the last five seconds of the work, never
+  less. What it has done stays done until morning, but for one spare part an evening, which only an order to put a broken thing right uses
+  (`Hand.Mends`): whoever was sent to watch and comes too late just stands there, so the part is there for the last moment. The piece asks
+  only for machines that are in play, since only those have a sign and a line in the list. From the third evening on it is in two places, at the gala in three.
+  Chance is only `Npcs.NextRandom`, which is saved.
+- **The bots** (`OperaBot.cs`) differ only in how they build; in the evening they all do the same. That is what measures whether covering what
+  nobody sees pays.
+- **The screen**: `OperaMain` (the house, overlays; `.Input` mouse and keys, `.Script` runs by made-up clicks, `.Measure` frame times), `OperaHud`
+  (all text), `OperaMarks` (the signs over the house, and the lines of those whose view was missing), `OperaModels`. `LiveSight` counts for the picture
+  who sees what at this moment, two new pairs of eyes a frame; the rules do not use it.
+- **Runs without a hand**: `-- --play=win` and `--play=lose` play a season by clicks and end with 0; `--evening=n --ahead=seconds --bot=ushers` begin
+  in the middle, `--shot=file.png` takes a picture, `--measure=frames` prints where the time goes, `--seed=n`.
+
+## 35. Hold the Stairs: a fire brigade on the foundation
+
+Four people and one engine at a tenement that burns, around 1910. It is here to find out whether the engine's fire, smoke, heat, water, doors and falling floors make a game by themselves. Start: `godot-mono --path Game brigade.tscn`. It is not one of the planned games.
+
+**What is where.** `Brigade/` holds the rules, without Godot; one file for each question (`BrigadeGame.cs` lists them). `Levels/brigade-*.level` are three houses stamped from one storey, `Levels/brigade-calls.json` the three calls: how many are at home, how long it has burnt, how many doors are locked, how often the neighbours are wrong. The seed draws the rest. `Game/Brigade*.cs` shows it.
+
+**Every door is a decision.** That is the engine's doing, with data in `BrigadeDefs`: boards, lath and doors burn through from one side to the other (`BurnsThrough`, section 25), so a shut door keeps the stairs clear of smoke for two to four minutes. An open one fills the top landing within one and a half. The hatch over the stairs lets the smoke out. The hose is a line of real cells and keeps the doors open that it runs through. Heat steps are small on doors and walls: what warms the far side while a door is eaten through would otherwise cook the crew on the landing behind a shut one.
+
+**Not from the engine:** the plaster under a floor holds for three and a half minutes, then the boards over a hot room catch here and there (`Smoulder`), or floors would hardly ever come down; the first pane bursts before the engine is there, or a shut room chokes its own fire and the call is over before it begins. `FindWay` and `Leap` were written before `Simulation.WayCost` and `Agent.Leap` existed and could be replaced by them.
+
+**Measured with bots**, 20 nights each, how many of the people were saved, and in how many nights all of them:
+
+| Call | Careful | Rushing | Nothing done |
+|---|---|---|---|
+| Easy | 100 %, 20 of 20 | 99 %, 19 of 20 | 61 %, 5 of 20 |
+| Middle | 100 %, 20 of 20 | 92 %, 13 of 20, half a firefighter lost a night | 58 %, 4 of 20 |
+| Hard | about 95 % | about 65 % | 44 %, 2 of 20 |
+
+The careful one opens the hatch first, shuts doors and leaves the burning flat shut until the others are out; the rushing one does neither. In the easy call it makes no difference: it is there to learn the mouse.
+
+**The end** tells the moments that mattered (`BrigadeGame.Story`), what each of the lost died of, and what made the difference (`Lesson`).
+
+**A bot at the mouse.** While `BrigadeGame.Dictation` is set, orders are checked as always and then only written down. The scripted run `-- --play=good` has the careful bot decide and gives each of its orders by mouse and key events, time stopped, as a player would; it fails if the call is not won or more than one order in six cannot be given that way. `--play=lost` and `--play=tour` play the rest, `--call=easy|middle|hard --seed=n` choose the night, `--log` writes out what happens, `--measure=frames` where the time goes. All but pictures works with `godot --headless` too.
