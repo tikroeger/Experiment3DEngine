@@ -373,7 +373,7 @@ public class JobTests
         Assert.Equal(Saved(w), Saved(into));
     }
 
-    /// <summary>Not every spot is searched for, but the way is the one that searching for each would have given: the fewest cells, then the first in the list.</summary>
+    /// <summary>Not every spot is searched for, but the way is the one that searching for each would have given: the shortest with what the game adds, then the first in the list.</summary>
     [Fact]
     public void TheWayToAJobIsTheShortestToAnyOfItsSpots()
     {
@@ -399,9 +399,15 @@ public class JobTests
                 spots.Add(random.Next(4) == 0 ? new(random.Next(Size), 1, random.Next(Size)) : target + new Int3(random.Next(-1, 2), random.Next(2), random.Next(-1, 2)));
             sim.Jobs.Register(new JobDef("there") { Seconds = (_, _, _) => 1, Spots = (_, _, _, into) => into.AddRange(spots), Complete = (_, _, _) => JobResult.Finished });
 
+            // Every other time the game says what cells cost.
+            var dear = new int[Size * Size];
+            for (int i = 0; i < dear.Length; i++) dear[i] = random.Next(4) == 0 ? random.Next(1, 6) : 0;
+            if (round % 2 == 1) sim.WayCost = (_, c) => dear[c.Z * Size + c.X];
+
             List<Int3>? best = null;
+            float Length(List<Int3> way) => way.Count + (sim.WayCost == null ? 0 : way.Skip(1).Sum(c => dear[c.Z * Size + c.X]));
             foreach (var spot in spots)
-                if (Nav.FindPath(w, start, spot, mover: agent) is { } way && (best == null || way.Count < best.Count)) best = way;
+                if (Nav.FindPath(w, start, spot, mover: agent) is { } way && (best == null || Length(way) < Length(best))) best = way;
 
             var why = sim.OrderWork(agent, "there", target);
             Assert.Equal(best != null, why.Accepted);
