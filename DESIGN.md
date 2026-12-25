@@ -1084,7 +1084,7 @@ One body with **two numbers: how much is in it, and how much heat**. Temperature
 
 ### Links
 
-A node with a `NetworkLinkDef` and two `Through` ports lets something pass between two networks, or out into the world (`NetworkPortDef.Vent`), driven by the difference in pressure and never more than evens it out. `OneWay`, `OpensAt`/`ShutsAt` (safety valve), `Holds` (reducing valve). Between two heat ports it passes heat but no water: a condenser. Between shafts it is a clutch or, with `GearTo`/`GearFrom`, a gearbox; it conserves energy, not momentum. `NetworkNode.Opening`, 0 to 1000, says how far it is open; for a machine it is the throttle.
+A node with a `NetworkLinkDef` and two `Through` ports lets something pass between two networks, or out into the world (`NetworkPortDef.Vent`), driven by the difference in pressure and never more than evens it out. For liquid each step is tried out and halved until the pressure where it comes from stays at least as high as where it goes, so water comes to rest in any ring of valves; and a link whose ports are at different heights has to lift the water (a tenth of a bar per metre), so only a pump gets it up. `OneWay`, `OpensAt`/`ShutsAt` (safety valve), `Holds` (reducing valve). Between two heat ports it passes heat but no water: a condenser. Between shafts it is a clutch or, with `GearTo`/`GearFrom`, a gearbox; it conserves energy, not momentum. `NetworkNode.Opening`, 0 to 1000, says how far it is open; for a machine it is the throttle.
 
 ### Machines
 
