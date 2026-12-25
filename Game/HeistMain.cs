@@ -45,6 +45,9 @@ public partial class HeistMain : Node3D
     private HeistMarks _marks = null!;
     private GroundMarker _cursor = null!;
     private ChoiceMenu _menu = null!;
+    private GameMenu _pause = null!;
+    /// <summary>Something to read or choose covers the game, and it waits.</summary>
+    private bool Covered => _hud.SheetShown || _pause.Open;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
     private bool _peopleStale, _otherFloor, _leaderUp, _endShown, _highWalls;
@@ -57,6 +60,7 @@ public partial class HeistMain : Node3D
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Heist, this);
         _look = LookRig.AddTo(this, NightLook);
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 22 };
         AddChild(_camera);
@@ -67,6 +71,9 @@ public partial class HeistMain : Node3D
         _menu = new ChoiceMenu();
         AddChild(_menu);
         _seed = SeedAsked();
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
@@ -126,12 +133,18 @@ public partial class HeistMain : Node3D
         _hud.Mouse = () => _mouse;
         _hud.Selected = _selected.Contains;
         _hud.Picked += Select;
+        _hud.Actions = Actions();
+        _hud.Closed += CloseSheet;
+        // The sheet goes with the hud, so not while its button is being pressed.
+        _hud.Again += () => Callable.From(StartAgain).CallDeferred();
+        _hud.LoadAsked += QuickLoad;
         _layer.AddChild(_hud);
         var marks = SightHud.Create(sim, _sight);
         marks.HeadOf = a => _people.FirstOrDefault(v => v.Agent == a) is { } v ? v.Position + new Vector3(0, AgentView.Height + 0.15f, 0) : null;
         _layer.AddChild(marks);
         _layer.MoveChild(marks, 0);
         var strip = TurnHud.Create(_turns);
+        strip.Room = () => _hud.FreeBelow;
         strip.ColorOf = a => _game.MemberOf(a) is { } who ? HeistProps.CrewColors[who.Index] : HeistProps.GuardColor(a);
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 1);
@@ -181,6 +194,12 @@ public partial class HeistMain : Node3D
 
     // ---- saving ----
 
+    private void StartAgain()
+    {
+        Begin();
+        _hud.ShowIntro();
+    }
+
     private void QuickSave()
     {
         if (_game.Over) return;
@@ -193,7 +212,7 @@ public partial class HeistMain : Node3D
             return;
         }
         file.StoreBuffer(memory.ToArray());
-        _hud.Say("Saved. F9 goes back to here.");
+        _hud.Say("Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
@@ -225,7 +244,7 @@ public partial class HeistMain : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_hud.SheetShown) return;
+        if (Covered) return;
         for (int i = 0; i < _speed && !_game.Over; i++)
         {
             _bot?.Act(_game);
@@ -265,10 +284,6 @@ public partial class HeistMain : Node3D
         UpdateMarks();
         UpdateNames();
         _sight.Hovered = _coneMode == 0 ? GuardToShow() : null;
-        _hud.KeyLine = _game.Sim.Mode == TimeMode.TurnBased
-            ? "TURN BY TURN\nEnter: end turn   Shift+Enter: end all turns\nH: help"
-            : $"Showing: {(Upstairs ? "upper floor" : "ground floor")} (Tab)\nC: {(Leader?.Sneaking == true ? "walk" : "sneak")}   T: throw a coin   V: guards' view   G: all things\nF5 save   F9 load   H: help";
-
         if (_game.Over && !_endShown)
         {
             _endShown = true;
@@ -298,7 +313,7 @@ public partial class HeistMain : Node3D
         if (_marksIn-- > 0) return;
         _marksIn = 10;
         _marks.Marks.Clear();
-        if (_hud.SheetShown || Leader is not { } leader) return;
+        if (Covered || Leader is not { } leader) return;
         foreach (var e in _world.Entities.All)
         {
             if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || e.Cell.Y >= 3 != Upstairs) continue;
@@ -317,7 +332,7 @@ public partial class HeistMain : Node3D
     private void UpdateNames()
     {
         _marks.Names.Clear();
-        if (_game.Sim.Mode != TimeMode.TurnBased || _hud.SheetShown) return;
+        if (_game.Sim.Mode != TimeMode.TurnBased || Covered) return;
         foreach (var view in _people)
             if (view.Visible && _game.MemberOf(view.Agent) == null)
                 _marks.Names.Add((_camera, view.Position, HeistGame.ShortNameOf(view.Agent), HeistProps.GuardColor(view.Agent), view.Agent == _game.Sim.ActiveAgent));

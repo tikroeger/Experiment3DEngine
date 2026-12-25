@@ -394,6 +394,18 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
 - **Looks are data.** A `Look` (`Game/Look.cs`) describes background gradient, ambient light, sun, fog, tone mapping, colour adjustment, ambient occlusion and weather in the air. `LookRig.AddTo(scene, look)` shows it and setting `LookRig.Look` swaps it while running. Presets: `neutral` (sandbox), `winter` (game B), `night` (a dark interior). Lamps and other local lights belong to the level, not to the look. In the sandbox, L or `--look-preset=name` switches.
 - **Shadows** use one map for the whole view. Godot fits it to the range between the near and far plane of an orthographic camera and ignores the light's own shadow distance, so `IsoCamera` keeps those planes tight around the scene: it measures the height range of all meshes four times a second.
 
+### The screen kit
+
+All games write on the screen with the same parts, so that they read alike and only the mood differs. `Ui.Use(UiStyle.Heist, this)` comes first in a scene's `_Ready`; it puts the style into Godot's default theme, so plain labels, buttons, menus and tooltips have it too.
+
+- **A style is data** (`Game/UiStyle.cs`): colours by meaning (`UiColours`: panel, text, dim, accent, good, warn, bad, walk, aim), the corner radius and a title font. Marks drawn in the world take their colours from `Ui.Colours` as well. Words are in Barlow in all games, titles in the game's own letters. There are four sizes of words (`Ui.Small`, `Body`, `Large`, `Title`) and no others.
+- **Where things stand:** the next goal top left, the state of the world top middle, what just happened under it (`Toast`), the people one leads bottom left, what can be done bottom right (`ActionBar`), what a click would do beside the mouse. `TurnHud.Room` keeps the order of turns between the two lower corners.
+- **`ActionBar`** shows each `GameAction` as a button with an icon, its name and its key; hovering explains it. A button and its key call the same method. Lists of keys belong in the help only.
+- **`Sheet`** is a page over the darkened game with buttons for the answers. **`GameMenu`** is the pause menu on Escape: save, load, help, start again, settings, other games. **`StartScreen`** (`start.tscn`, the main scene) lists the games of `GameEntry.All`.
+- **Sizes:** the picture is laid out for 1600 × 1000 and grows with the window; `UiSettings` keeps the player's size of words, window and sharpness of the 3D picture in `user://settings.cfg`. A player's window takes most of the display. Scripted runs (`Ui.Scripted`) keep 1600 × 1000 and never read or write the settings.
+- Controls of the kit never take the keyboard, so keys always go to the game. Fonts are under the OFL, icons (`UiIcons`) from Lucide under the ISC licence; both licences are in `Game/ui`.
+- Checks: `res://start.tscn -- --menus` clicks through the settings into a game; `--picture=/path.png` shows the start screen in the window a player gets.
+
 ## 12. Assets
 
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
@@ -437,7 +449,7 @@ Opera/        rules of a haunted opera house, the third game: the forecast of wh
 Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
+Game/         Godot project: presentation. start.tscn lists all games (the main scene), snow.tscn is game B, sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
 DESIGN.md     this document
 ```
 

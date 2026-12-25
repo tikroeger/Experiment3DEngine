@@ -24,15 +24,20 @@ public partial class TurnHud : Control
     public Func<Agent, bool>? Conceals { get; set; }
     /// <summary>The most characters in the strip; what comes later is only counted.</summary>
     public int MaxChips { get; set; } = 9;
+    /// <summary>
+    /// The room at the bottom of the screen, from left to right, that other panels leave; null for all of it. Where it is too
+    /// narrow for the strip, the strip stands above those panels.
+    /// </summary>
+    public Func<(float Left, float Right)>? Room { get; set; }
     /// <summary>What a point is called.</summary>
     public string Unit { get; set; } = "AP";
     /// <summary>What a round is called.</summary>
     public string RoundWord { get; set; } = "Round";
 
-    public Color Ink { get; set; } = new(0.07f, 0.08f, 0.10f, 0.86f);
+    public Color Ink { get; set; } = Ui.Colours.Panel;
     public Color Point { get; set; } = new(0.36f, 0.80f, 1.0f);
-    public Color Spending { get; set; } = new(1.0f, 0.86f, 0.30f);
-    public Color TooMuch { get; set; } = new(1.0f, 0.42f, 0.32f);
+    public Color Spending { get; set; } = Ui.Colours.Aim;
+    public Color TooMuch { get; set; } = Ui.Colours.Bad;
 
     public static TurnHud Create(TurnView turns)
     {
@@ -81,15 +86,20 @@ public partial class TurnHud : Control
         while (at < _sim.TurnOrder.Count && _sim.TurnOrder[at] != active) at++;
         for (int i = at; i < _sim.TurnOrder.Count; i++)
             if (_sim.TurnOrder[i] == active || Conceals?.Invoke(_sim.TurnOrder[i]) != true) order.Add(_sim.TurnOrder[i]);
-        int more = Math.Max(0, order.Count - MaxChips);
-        if (more > 0) order.RemoveRange(MaxChips, more);
-
         const float titleWidth = 86;
+        var (from, to) = Room?.Invoke() ?? (0, Size.X);
+        bool above = to - from < titleWidth + ActiveWidth + 3 * (ChipWidth + Gap) + 64;
+        if (above) (from, to) = (from, Size.X);
+        int most = Math.Clamp((int)((to - from - titleWidth - ActiveWidth - 80) / (ChipWidth + Gap)) + 1, 1, MaxChips);
+        int more = Math.Max(0, order.Count - most);
+        if (more > 0) order.RemoveRange(most, more);
+
         float width = titleWidth + ActiveWidth + (order.Count - 1) * (ChipWidth + Gap) + (more > 0 ? 44 : 0) + 20;
-        var corner = new Vector2(Mathf.Round((Size.X - width) / 2), Size.Y - ActiveHeight - 58);
+        float middleX = Mathf.Round((from + to) / 2), bottom = Size.Y - (above ? 100 : 0);
+        var corner = new Vector2(Mathf.Round(middleX - width / 2), bottom - ActiveHeight - 58);
         Panel(new Rect2(corner - new Vector2(4, 8), new Vector2(width, ActiveHeight + 16)), Ink, 12);
-        Write(corner + new Vector2(10, 24), $"{RoundWord}", 13, new Color(1, 1, 1, 0.65f));
-        Write(corner + new Vector2(10, 46), $"{_sim.Round}", 20, Colors.White);
+        Write(corner + new Vector2(10, 24), $"{RoundWord}", 15, new Color(1, 1, 1, 0.65f));
+        Write(corner + new Vector2(10, 46), $"{_sim.Round}", 22, Colors.White);
 
         float x = corner.X + titleWidth;
         bool hiddenActive = Conceals?.Invoke(active) == true;
@@ -109,11 +119,11 @@ public partial class TurnHud : Control
             var letter = ThemeDB.FallbackFont.GetStringSize(initial, fontSize: (int)(dot * 1.4f));
             Write(middle + new Vector2(-letter.X / 2, dot * 0.5f), initial, (int)(dot * 1.4f), first ? color.Darkened(0.4f) : new Color(0.08f, 0.08f, 0.1f));
             float textX = middle.X + dot + 6;
-            Write(new Vector2(textX, box.Position.Y + box.Size.Y / 2 + 5), name, first ? 17 : 13, Colors.White, box.End.X - textX - 4);
+            Write(new Vector2(textX, box.Position.Y + box.Size.Y / 2 + 5), name, first ? 18 : 15, Colors.White, box.End.X - textX - 4);
             x += size.X + Gap;
         }
         if (more > 0) Write(new Vector2(x + 4, corner.Y + ActiveHeight / 2 + 5), $"+{more}", 15, new Color(1, 1, 1, 0.7f));
-        if (!hiddenActive) DrawPoints(active, new Vector2(Mathf.Round(Size.X / 2), Size.Y - 28));
+        if (!hiddenActive) DrawPoints(active, new Vector2(middleX, bottom - 28));
     }
 
     /// <summary>One pip per action point: left, about to be spent, gone. A number if there are too many to count at a glance.</summary>

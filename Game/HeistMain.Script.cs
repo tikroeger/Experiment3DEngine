@@ -200,11 +200,15 @@ public partial class HeistMain
     {
         await Frames(30);
         await Shot("intro");
-        await Click(new Vector2(800, 700));
+        await Press(Key.Enter);
         await Shot("start");
         await Press(Key.H);
         await Shot("help");
-        await Click(new Vector2(800, 500));
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        await Shot("menu-pause");
+        await Press(Key.Escape);
+        if (Covered) throw new InvalidOperationException("the menu did not go away");
 
         // Aim a coin and think better of it.
         await Press(Key.T);

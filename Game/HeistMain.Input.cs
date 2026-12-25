@@ -9,7 +9,8 @@ using Sim.Ai;
 // What the mouse points at, what a click there does, and the keys.
 public partial class HeistMain
 {
-    private static readonly Color WalkHere = new(0.45f, 1f, 0.65f), ThrowHere = new(1f, 0.85f, 0.35f);
+    private static Color WalkHere => Ui.Colours.Walk;
+    private static Color ThrowHere => Ui.Colours.Aim;
 
     private Vector2 _mouse;
     private Pointer _pointer = null!;
@@ -50,7 +51,7 @@ public partial class HeistMain
 
     private void UpdateHover()
     {
-        bool idle = _hud.SheetShown || _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        bool idle = Covered || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse, things: !_aiming);
         _things.Highlight = _pointed?.Id;
@@ -107,28 +108,26 @@ public partial class HeistMain
     private static double Far(CrewMember who, Entity e) =>
         Math.Abs(who.Agent.X - e.Cell.X) + Math.Abs(who.Agent.Z - e.Cell.Z) + 4 * Math.Abs(who.Agent.Y - e.Cell.Y);
 
-    private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";
-
     private string HintFor(Int3? goal)
     {
         if (_aiming)
         {
             if (Leader is not { } thrower || goal is not { } spot) return "";
-            return _game.CanThrowTo(thrower, spot) ? $"{thrower.Name}: throw a coin here\n{Tint("#a8adb8", "Guards on the marked floor hear it and come to look")}" : Tint("#ff7a62", "Too far to throw, or something is in the way");
+            return _game.CanThrowTo(thrower, spot) ? $"{thrower.Name}: throw a coin here\n{Ui.Tint(Ui.Colours.Dim, "Guards on the marked floor hear it and come to look")}" : Ui.Tint(Ui.Colours.Bad, "Too far to throw, or something is in the way");
         }
         if (_pointedAgent is { } agent)
         {
             if (_game.MemberOf(agent) is { } mate) return Turns ? $"{mate.Name}, {agent.ActionPoints} action points" : $"Choose {mate.Name}";
             return _game.Npcs.BrainOf(agent) is not { } brain ? "" : $"{HeistGame.TitleOf(agent)}: " + brain.Alert switch
             {
-                _ when !brain.Enabled => Tint("#7fd0ff", "out of breath"),
-                AlertLevel.Alert => Tint("#ff5a4a", "hunting"),
-                AlertLevel.Suspicious => Tint("#ffb040", "suspicious"),
-                _ => Tint("#cfd4b0", "calm, on the rounds"),
+                _ when !brain.Enabled => Ui.Tint(Ui.Colours.Dim, "out of breath"),
+                AlertLevel.Alert => Ui.Tint(Ui.Colours.Bad, "hunting"),
+                AlertLevel.Suspicious => Ui.Tint(Ui.Colours.Warn, "suspicious"),
+                _ => Ui.Tint(Ui.Colours.Good, "calm, on the rounds"),
             };
         }
         if (_pointed is not { } thing || Offer(thing) is not var (who, action)) return "";
-        if (!action.Possible) return $"{HeistGame.Label(action.Target)}\n{Tint("#ff9a80", action.WhyNot!)}";
+        if (!action.Possible) return $"{HeistGame.Label(action.Target)}\n{Ui.Tint(Ui.Colours.Bad, action.WhyNot!)}";
         string name = $"[color=#{HeistProps.CrewColors[who.Index].ToHtml(false)}]{who.Name}[/color]: {action.Label}";
         var notes = new List<string>();
         if (Turns) notes.Add($"{action.Cost.ActionPoints} AP");
@@ -136,7 +135,7 @@ public partial class HeistMain
         if (action.Note.Length > 0) notes.Add(action.Note);
         int more = Choices(thing).Count - 1;
         if (more > 0) notes.Add($"right click: {more} more");
-        return notes.Count == 0 ? name : $"{name}\n{Tint("#a8adb8", string.Join("  -  ", notes))}";
+        return notes.Count == 0 ? name : $"{name}\n{Ui.Tint(Ui.Colours.Dim, string.Join("  -  ", notes))}";
     }
 
     /// <summary>All that can be done to a thing: by the chosen, and by the others if they do it better.</summary>
@@ -231,12 +230,9 @@ public partial class HeistMain
         else if (e is InputEventMouseButton { Pressed: true, AltPressed: false } button)
         {
             if (button.ButtonIndex is not (MouseButton.Left or MouseButton.Right)) return;
+            if (Covered) return; // its buttons answer
             UpdateHover(); // for exactly where the click was, not where the mouse was a frame ago
-            if (_hud.SheetShown)
-            {
-                if (!_game.Over) CloseSheet();
-            }
-            else if (button.ButtonIndex == MouseButton.Left) LeftClick();
+            if (button.ButtonIndex == MouseButton.Left) LeftClick();
             else RightClick();
         }
     }
@@ -249,17 +245,21 @@ public partial class HeistMain
 
     private void KeyPressed(InputEventKey key)
     {
+        if (_pause.KeyPressed(key.Keycode)) return;
         switch (key.Keycode)
         {
             case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
-                Begin();
-                _hud.ShowIntro();
+                StartAgain();
                 return;
             case Key.F9:
                 QuickLoad();
                 return;
         }
-        if (_game.Over) return;
+        if (_game.Over)
+        {
+            if (key.Keycode == Key.Escape) _pause.Pause();
+            return;
+        }
         if (_hud.SheetShown)
         {
             if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P) CloseSheet();
@@ -274,15 +274,14 @@ public partial class HeistMain
                 SelectAll();
                 break;
             case Key.C:
-                bool sneak = !Chosens.All(c => c.Sneaking);
-                foreach (var who in Chosens) _game.SetSneaking(who, sneak);
+                Sneak();
                 break;
             case Key.T:
-                if (Leader is { } thrower && !_game.CoinsOf(thrower).Any()) _hud.Say($"{thrower.Name} has no coins left.");
-                else _aiming = !_aiming;
+                Aim();
                 break;
             case Key.Escape:
-                _aiming = false;
+                if (_aiming) _aiming = false;
+                else _pause.Pause();
                 break;
             case Key.Tab:
                 _otherFloor = !_otherFloor;
@@ -292,9 +291,7 @@ public partial class HeistMain
                 if (Leader is { } leader) _camera.CenterOn(FeetOf(leader.Agent));
                 break;
             case Key.V:
-                _coneMode = (_coneMode + 1) % 3;
-                ShowCones();
-                _hud.Say(_coneMode switch { 0 => "Showing what the nearest guard sees.", 1 => "Showing what every guard sees.", _ => "Not showing what guards see." });
+                NextCones();
                 break;
             case Key.O:
                 _hud.GoalsOpen = !_hud.GoalsOpen;
@@ -303,13 +300,10 @@ public partial class HeistMain
                 _highWalls = !_highWalls;
                 break;
             case Key.G:
-                _allMarks = !_allMarks;
-                _marksIn = 0;
+                MarkAll();
                 break;
             case Key.Enter or Key.KpEnter:
-                if (_turns.Waiting == null) break;
-                if (key.ShiftPressed) _passRound = _game.Sim.Round;
-                _game.Sim.EndTurn();
+                EndTurn(all: key.ShiftPressed);
                 break;
             case Key.F5:
                 QuickSave();
@@ -318,8 +312,57 @@ public partial class HeistMain
                 _hud.ShowHelp();
                 break;
             case Key.P:
-                _hud.ShowPause();
+                _pause.Pause();
                 break;
         }
+    }
+
+    // ---- what keys and buttons do ----
+
+    private GameAction[] Actions() => new GameAction[]
+    {
+        new("Sneak", "C", "footprints", "Slow, but guards hardly hear you.", Sneak) { On = () => Leader?.Sneaking == true },
+        new("Coin", "T", "coins", "Throw a coin: guards who hear it come to look.", Aim)
+        {
+            On = () => _aiming, Possible = () => Leader is { } who && _game.CoinsOf(who).Any(), Count = () => Leader is { } who ? $"{_game.CoinsOf(who).Count()}" : "",
+        },
+        new("Guards", "V", "eye", "What guards see: the nearest guard, all of them, or none.", NextCones) { On = () => _coneMode != 2, NameNow = () => _coneMode switch { 0 => "One guard", 1 => "All guards", _ => "Guards" } },
+        new("Marks", "G", "sparkles", "Mark everything on this floor that can be used.", MarkAll) { On = () => _allMarks },
+        new("Upstairs", "Tab", "layers", "Look at the other floor.", () => _otherFloor = !_otherFloor) { NameNow = () => Upstairs ? "Go down" : "Go up", On = () => _otherFloor },
+        new("Menu", "Esc", "menu", "Pause, save, load, help and settings.", () => _pause.Pause()),
+        new("End all", "Shift Enter", "fast-forward", "End the turns of the whole crew for this round.", () => EndTurn(all: true)) { Shown = () => Turns, Possible = () => _turns.Waiting != null },
+        new("End turn", "Enter", "skip-forward", "The next in the order takes their turn.", () => EndTurn(all: false)) { Shown = () => Turns, Possible = () => _turns.Waiting != null, Main = true },
+    };
+
+    private void Sneak()
+    {
+        bool sneak = !Chosens.All(c => c.Sneaking);
+        foreach (var who in Chosens) _game.SetSneaking(who, sneak);
+    }
+
+    private void Aim()
+    {
+        if (!_aiming && Leader is { } thrower && !_game.CoinsOf(thrower).Any()) _hud.Say($"{thrower.Name} has no coins left.");
+        else _aiming = !_aiming;
+    }
+
+    private void NextCones()
+    {
+        _coneMode = (_coneMode + 1) % 3;
+        ShowCones();
+        _hud.Say(_coneMode switch { 0 => "Showing what the nearest guard sees.", 1 => "Showing what every guard sees.", _ => "Not showing what guards see." });
+    }
+
+    private void MarkAll()
+    {
+        _allMarks = !_allMarks;
+        _marksIn = 0;
+    }
+
+    private void EndTurn(bool all)
+    {
+        if (_turns.Waiting == null) return;
+        if (all) _passRound = _game.Sim.Round;
+        _game.Sim.EndTurn();
     }
 }
