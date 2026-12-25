@@ -377,8 +377,8 @@ public sealed partial class IceView : Node3D
     {
         var above = c + Int3.Up;
         var (material, amount) = _world.GetFill(c);
-        if (amount > 0 && IsIce(material)) return Value(255, ChunkMesher.FillTop(amount, IsSlab(c)), Free(above), Solid);
-        if (_lids.TryGetValue(c, out var lid)) return Value(lid.Units, ChunkMesher.FillTop(amount, IsSlab(c)), Free(above), Lid);
+        if (amount > 0 && IsIce(material)) return Value(255, Top(c, amount), Free(above), Solid);
+        if (_lids.TryGetValue(c, out var lid)) return Value(lid.Units, Top(c, amount), Free(above), Lid);
 
         // On a floor or a half block it lies inside its cell, otherwise at the very bottom, on the cell below.
         bool floor = _world.GetFace(c, Axis.Y) != MaterialTable.Air;
@@ -398,10 +398,22 @@ public sealed partial class IceView : Node3D
             if (!_lids.TryGetValue(n, out lid) || lid.Units <= thickest) continue;
             (thickest, best) = (lid.Units, n);
         }
-        return thickest == 0 ? 0 : Value(thickest, ChunkMesher.FillTop(_world.GetFill(best).Amt, IsSlab(best)), Free(best + Int3.Up), _world.IsFullSolid(c) ? Rock : Bank);
+        return thickest == 0 ? 0 : Value(thickest, Top(best, _world.GetFill(best).Amt), Free(best + Int3.Up), _world.IsFullSolid(c) ? Rock : Bank);
 
         static uint Value(int units, float height, float free, uint kind) =>
             (uint)Math.Clamp(units, 1, 255) | (uint)(Math.Clamp(height, 0, 1) * 255 + 0.5f) << 8 | (uint)(free * 255 + 0.5f) << 16 | kind << 24;
+    }
+
+    /// <summary>
+    /// How high the fill of a cell stands in it. Under a floor, a slab or a block its surface is drawn up to <see cref="ChunkMesher.LidGap"/>
+    /// lower, unless the cutaway hides that. The middle between the two is near enough to both for ice.gdshader (5 cm), whatever is cut.
+    /// </summary>
+    private float Top(Int3 c, byte amount)
+    {
+        float top = ChunkMesher.FillTop(amount, IsSlab(c));
+        var above = c + Int3.Up;
+        bool covered = _world.GetFace(above, Axis.Y) != MaterialTable.Air || _world.GetSolid(above) != MaterialTable.Air;
+        return covered ? (top + Math.Min(top, 1 - ChunkMesher.LidGap)) / 2 : top;
     }
 
     /// <summary>How much of the ice below the fill of a cell is to be seen, 0 to 1.</summary>
