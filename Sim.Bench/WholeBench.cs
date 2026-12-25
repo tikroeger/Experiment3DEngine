@@ -117,6 +117,7 @@ static class WholeBench
     private static (double Middle, double Most, double Worst) Spread(double[] times, Func<int, bool> which)
     {
         var sorted = times.Where((_, i) => i >= Settled && which(i)).Order().ToArray();
+        if (sorted.Length == 0) return default; // a part that ran only in the first second
         return (sorted[sorted.Length / 2], sorted[(int)(sorted.Length * 0.99)], sorted[^1]);
     }
 
