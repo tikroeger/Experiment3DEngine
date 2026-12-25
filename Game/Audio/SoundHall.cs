@@ -51,6 +51,13 @@ public sealed class HeardMachine
     internal HeardMachine(MachineVoice voice) => Voice = voice;
 }
 
+/// <summary>Something that warns and can be heard now, for whoever writes it on the screen as well.</summary>
+/// <param name="Condition">The name of the value: "knock", "near_limit". Its title is in <see cref="SoundBank.Conditions"/>.</param>
+/// <param name="Strength">0 to 1000.</param>
+/// <param name="Gain">How loud it is at the ear, 1 for near by.</param>
+/// <param name="Pan">From which side of the picture it comes, -1 to 1.</param>
+public readonly record struct Warning(HeardMachine Machine, string Condition, int Strength, float Gain, float Pan);
+
 /// <summary>
 /// All machines that can be heard, and which of their sounds are really played: there are only so many players, and what warns goes before
 /// the hum of what is well, the loud before the soft. Knows nothing of Godot; <see cref="SoundStage"/> plays what comes out of it.
@@ -61,7 +68,11 @@ public sealed class SoundHall : IBeats
     public const float Unheard = 0.0025f;
     /// <summary>What the others are turned down to while one listens to one machine, and what that one comes up by.</summary>
     public const float Aside = 0.33f, Forward = 1.35f;
+    /// <summary>For how many seconds one listens to a machine, unless told otherwise: then all are as loud as before.</summary>
+    public const double Listens = 10;
     private const float Up = 0.06f, Down = 0.15f, Turn = 0.2f;
+    /// <summary>From how far off, in metres, a machine can make the others step back.</summary>
+    private const float HushReach = 40;
     /// <summary>What plays already keeps its player unless another is clearly louder, so that two of a loudness do not take turns.</summary>
     private const float Keeps = 1.4f;
 
@@ -74,8 +85,9 @@ public sealed class SoundHall : IBeats
     private readonly BeatPlayer[] _beats;
     private readonly List<HeardMachine> _machines = new();
     private readonly List<Claim> _claims = new();
-    private HeardMachine? _stepping;
-    private float _duck = 1;
+    private HeardMachine? _stepping, _asked;
+    private float _duck = 1, _hush = 1;
+    private double _ear;
     private int _number;
 
     public Ear Ear { get; set; } = new((0, 0, 0), (1, 0), 16, 26);
@@ -83,7 +95,7 @@ public sealed class SoundHall : IBeats
     public float Fast { get; set; } = 1;
     /// <summary>While the game waits the machines are silent, and go on where they were.</summary>
     public bool Paused { get; set; }
-    /// <summary>The machine one puts an ear to, or null: it comes forward and the others go down to a third.</summary>
+    /// <summary>The machine one puts an ear to, or null: it comes forward and the others go down to a third, but nothing that warns does.</summary>
     public HeardMachine? Focused { get; private set; }
     public IReadOnlyList<HeardMachine> Machines => _machines;
     public int LoopsPlaying { get; private set; }
@@ -107,9 +119,31 @@ public sealed class SoundHall : IBeats
         machine.Gone = true;
         _machines.Remove(machine);
         if (Focused == machine) Focused = null;
+        if (_asked == machine) _asked = null;
     }
 
-    public void Focus(HeardMachine? machine) => Focused = machine;
+    /// <summary>Puts an ear to a machine for a while. The same one again, as a scene may say in every frame, changes nothing; null in between begins anew.</summary>
+    public void Focus(HeardMachine? machine, double seconds = Listens)
+    {
+        if (machine == _asked) return;
+        (_asked, Focused, _ear) = (machine, machine, seconds);
+    }
+
+    /// <summary>Everything that warns and can be heard now, whether there are sound files or not.</summary>
+    public void Warnings(List<Warning> into)
+    {
+        into.Clear();
+        foreach (var m in _machines)
+            for (int v = 1; v < m.Voice.Def.Values.Length; v++)
+            {
+                if (!m.Voice.Warns(v, out int strength)) continue;
+                float reach = 0;
+                foreach (var layer in m.Voice.Def.Layers)
+                    if (layer.Warns) reach = Math.Max(reach, layer.Sound.Reach);
+                var (gain, pan) = Ear.Of(m.Place, reach);
+                if (gain * m.Gain > 0) into.Add(new Warning(m, m.Voice.Def.Values[v], strength, gain * m.Gain, pan));
+            }
+    }
 
     /// <summary>A sound that belongs to no machine: a click, a bell.</summary>
     public void Ring(SoundDef sound, int take = 0, SoundBus bus = SoundBus.Interface, float gain = 1) =>
@@ -126,6 +160,11 @@ public sealed class SoundHall : IBeats
         // Fast time is a little softer: one wants to hear a warning in it, not a din.
         _duck = Fast <= 1.01f ? 1 : MachineVoice.Gain(-3 * MathF.Min(3, MathF.Log2(Fast)));
         float turn = 1 - (float)Math.Exp(-seconds / Turn);
+        if (!Paused && Focused != null && (_ear -= seconds) <= 0) Focused = null;
+        float hush = 0;
+        foreach (var m in _machines)
+            if (m.Voice.Hush < 0) hush = Math.Min(hush, m.Voice.Hush * Math.Min(1, Ear.Of(m.Place, HushReach).Gain * 2));
+        _hush += (MachineVoice.Gain(hush) - _hush) * turn;
         _claims.Clear();
         foreach (var m in _machines)
         {
@@ -154,8 +193,8 @@ public sealed class SoundHall : IBeats
         // With the ear to it, distance does not count.
         if (m == Focused) (near, side) = (Math.Max(near, 1), side * 0.3f);
         pan = side;
-        bool aside = layer.Bus == SoundBus.Alarms;
-        return near * m.Gain * (aside ? Math.Max(1, m.Turned) : m.Turned * _duck);
+        bool stays = layer.Bus == SoundBus.Alarms || layer.Warns;
+        return near * m.Gain * (stays ? Math.Max(1, m.Turned) : m.Turned * _duck * _hush);
     }
 
     private int PlayerOf(HeardMachine m, int layer)
@@ -235,7 +274,7 @@ public sealed class SoundHall : IBeats
     public void Clear()
     {
         _machines.Clear();
-        Focused = null;
+        (Focused, _asked, _hush) = (null, null, 1);
         for (int i = 0; i < _loops.Length; i++)
         {
             if (_loops[i].Machine != null) _players.StopLoop(i);

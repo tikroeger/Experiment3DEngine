@@ -155,10 +155,12 @@ public sealed partial class MachineSim
 
     private static bool Has(NetworkKindDef kind, NetworkQuantity quantity) => quantity switch
     {
-        NetworkQuantity.Pressure or NetworkQuantity.Temperature => kind.Substance != null,
+        NetworkQuantity.Pressure => kind.Substance != null && !kind.IsFlue,
+        NetworkQuantity.Temperature => kind.Substance != null,
         NetworkQuantity.Speed => kind.RatedSpeed > 0,
-        NetworkQuantity.Level => kind.RatedSpeed == 0 && kind.VolumePerCell > 0,
+        NetworkQuantity.Level => kind.RatedSpeed == 0 && kind.VolumePerCell > 0 && !kind.IsFlue,
         NetworkQuantity.Strain => kind.Stands > 0,
+        NetworkQuantity.Draught => kind.IsFlue,
         NetworkQuantity.Satisfied => kind.Substance == null && kind.RatedSpeed == 0,
         _ => true,
     };

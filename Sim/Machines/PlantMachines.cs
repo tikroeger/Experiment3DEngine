@@ -15,7 +15,7 @@ namespace Sim;
 public static class PlantMachines
 {
     public const string Boiler = "boiler", Tank = "tank", Hopper = "coal_hopper", AshPan = "ash_pan";
-    public const string PressureGauge = "pressure_gauge", WaterGlass = "water_glass", Thermometer = "thermometer", Tachometer = "tachometer", PowerMeter = "power_meter", Regulator = "regulator";
+    public const string PressureGauge = "pressure_gauge", WaterGlass = "water_glass", Thermometer = "thermometer", Tachometer = "tachometer", PowerMeter = "power_meter", DraughtGauge = "draught_gauge", Regulator = "regulator";
 
     /// <summary>They hang on or beside what they read, turned to it.</summary>
     private static readonly (string Name, NetworkQuantity Reads)[] Gauges =
@@ -26,7 +26,7 @@ public static class PlantMachines
     /// <summary>Sizes of those that are larger than one cell.</summary>
     private static readonly Dictionary<string, Int3> Sizes = new()
     {
-        ["firebox"] = new(2, 1, 2), [Boiler] = new(2, 1, 2), ["engine"] = new(2, 1, 1), ["open_engine"] = new(2, 1, 1), ["turbine"] = new(3, 1, 1),
+        ["firebox"] = new(2, 1, 2), ["furnace"] = new(2, 1, 2), ["short_chimney"] = new(1, 4, 1), ["chimney"] = new(2, 9, 2), ["tall_chimney"] = new(3, 16, 3), [Boiler] = new(2, 1, 2), ["engine"] = new(2, 1, 1), ["open_engine"] = new(2, 1, 1), ["turbine"] = new(3, 1, 1),
         ["condenser"] = new(2, 1, 1), ["cooling_tower"] = new(2, 2, 2),
         ["condensing_engine"] = new(2, 1, 1), ["condensing_turbine"] = new(3, 1, 1), ["surface_condenser"] = new(2, 1, 1),
     };
@@ -36,7 +36,7 @@ public static class PlantMachines
     /// <summary>What a machine works on right below it, or stands on in every plant: the building cursor finds the place by it. All but the boiler can do nothing elsewhere.</summary>
     private static readonly Dictionary<string, string[]> Below = new()
     {
-        [Boiler] = new[] { "firebox" }, ["safety_valve"] = new[] { Boiler, "steam_pipe" }, ["whistle"] = new[] { Boiler, "steam_pipe" },
+        [Boiler] = new[] { "firebox", "furnace" }, ["safety_valve"] = new[] { Boiler, "steam_pipe" }, ["whistle"] = new[] { Boiler, "steam_pipe" },
         ["electric_heater"] = new[] { Boiler, Tank, "water_pipe", "thin_water_pipe", "steam_pipe", "radiator" }, ["well"] = new[] { PlantKit.Water },
     };
 
@@ -79,26 +79,31 @@ public static class PlantMachines
     /// <param name="ash">The same for the ash, which a pan in front of the firebox gathers.</param>
     /// <param name="build">Changes what can be built, above all what it costs; null to leave something out.</param>
     /// <param name="condensing">Also what a plant with a vacuum needs (<see cref="PlantKit.AddCondensingTo"/>).</param>
-    public static void AddTo(Simulation sim, string? fuel = "coal", string? ash = "ash", Func<BuildDef, BuildDef?>? build = null, bool condensing = false)
+    /// <param name="draught">Also furnaces that need a flue, with chimneys, fans, and what takes heat out of the smoke (<see cref="PlantKit.AddDraughtTo"/>).</param>
+    public static void AddTo(Simulation sim, string? fuel = "coal", string? ash = "ash", Func<BuildDef, BuildDef?>? build = null, bool condensing = false, bool draught = false)
     {
         var catalog = sim.Networks.Catalog;
         PlantKit.AddTo(catalog);
         if (condensing) PlantKit.AddCondensingTo(catalog);
-        foreach (var node in condensing ? PlantKit.Machines.Concat(PlantKit.CondensingMachines) : PlantKit.Machines)
+        if (draught) PlantKit.AddDraughtTo(catalog);
+        IEnumerable<NetworkNodeDef> nodes = PlantKit.Machines;
+        if (condensing) nodes = nodes.Concat(PlantKit.CondensingMachines);
+        if (draught) nodes = nodes.Concat(PlantKit.DraughtMachines);
+        foreach (var node in nodes)
         {
-            var type = TypeOf(sim, node.Name, node.Ports.All(p => p.Kind == null), Opens(node));
+            var type = TypeOf(sim, node.Name, node.Ports.All(p => p.Kind == null) || node.Ports.Any(p => p.Kind == PlantKit.Flue.Name), Opens(node));
             if (sim.Machines.DefOf(node.Name) == null)
             {
                 catalog.TryNode(node.Name, out var known); // a game's own of that name
                 var def = Around(known ?? node, node.Name, type.Size, OnTop.Contains(node.Name)) with { HitPoints = 100, Opening = IsShut(node) ? 0 : 1000 };
                 // Its coal lies on the grate in its first cell. What people bring waits in the machine and slides down as it burns.
-                if (node.Name == "firebox" && fuel != null)
+                if (node.Name is "firebox" or "furnace" && fuel != null)
                     def = def with { Slots = 1, Accepts = new[] { fuel }, FromBelts = true, Outlet = new BulkPort(fuel, default, 32) { UpTo = 100 } };
                 sim.Machines.Add(def);
             }
             // What sits in a line of pipe hangs in it.
             bool hangs = type.Size == new Int3(1, 1, 1) && node.Name != "generator";
-            Offer(new BuildDef(node.Name, BuildForm.Stands, node.Name) { Floats = hangs, AllowsFill = node.Name is "firebox" or "well" });
+            Offer(new BuildDef(node.Name, BuildForm.Stands, node.Name) { Floats = hangs, AllowsFill = node.Name is "firebox" or "furnace" or "well" });
             if (Opens(node))
             {
                 sim.Verbs.Register(node.Name, PlantHands.OpenMore, (s, _, e, _) => PlantHands.Open(s, NodeOf(s, e), PlantHands.StepOf(e)));
@@ -129,7 +134,7 @@ public static class PlantMachines
         PlantHands.AddVerbs(sim);
         foreach (string hand in new[] { PlantHands.Handwheel, PlantHands.Lever })
             Offer(new BuildDef(hand, BuildForm.Stands, hand) { Floats = true });
-        foreach (var (name, reads) in Gauges)
+        foreach (var (name, reads) in draught ? Gauges.Append((DraughtGauge, NetworkQuantity.Draught)) : Gauges)
         {
             TypeOf(sim, name, false, false);
             if (sim.Machines.DefOf(name) == null) sim.Machines.Add(new MachineDef(name) { Reads = reads });
@@ -144,6 +149,7 @@ public static class PlantMachines
         foreach (var kind in new[] { PlantKit.WaterPipe, PlantKit.ThinWaterPipe, PlantKit.SteamPipe, PlantKit.WrappedSteamPipe, PlantKit.Radiator, PlantKit.Shaft, PlantKit.Wire })
             Offer(new BuildDef(kind.Name, BuildForm.Pipe, kind.Name));
         if (condensing) Offer(new BuildDef(PlantKit.ExhaustPipe.Name, BuildForm.Pipe, PlantKit.ExhaustPipe.Name));
+        if (draught) Offer(new BuildDef(PlantKit.Flue.Name, BuildForm.Pipe, PlantKit.Flue.Name));
 
         void Offer(BuildDef def)
         {
@@ -167,7 +173,7 @@ public static class PlantMachines
     private static bool IsShut(NetworkNodeDef node) => node.Name is "steam_valve" or "water_valve" or "reducing_valve" or "radiator_valve" or "tap" or "whistle";
 
     /// <summary>Is there something to open and shut by hand?</summary>
-    private static bool Opens(NetworkNodeDef node) => node.Name is not ("safety_valve" or "steam_trap" or "condenser" or "well" or "generator" or "one_way_valve" or "cooling_tower");
+    private static bool Opens(NetworkNodeDef node) => node.Name is not ("safety_valve" or "steam_trap" or "condenser" or "well" or "generator" or "one_way_valve" or "cooling_tower" or "economiser" or "superheater");
 
     private static EntityDef TypeOf(Simulation sim, string name, bool blocks, bool opens)
     {
@@ -175,7 +181,7 @@ public static class PlantMachines
         if (defs.TryGet(name, out var type)) return type;
         var verbs = new List<VerbDef> { new(VerbNames.Toggle, 0.2, 1) };
         if (opens) verbs.AddRange(new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) });
-        if (name is "firebox" or Hopper or AshPan) verbs.AddRange(new VerbDef[] { new(VerbNames.Load, 0.5, 1), new(VerbNames.Unload, 0.5, 1) });
+        if (name is "firebox" or "furnace" or Hopper or AshPan) verbs.AddRange(new VerbDef[] { new(VerbNames.Load, 0.5, 1), new(VerbNames.Unload, 0.5, 1) });
         return defs.Add(new EntityDef(name) { Size = Sizes.GetValueOrDefault(name, new(1, 1, 1)), BlocksMovement = blocks, Verbs = verbs });
     }
 

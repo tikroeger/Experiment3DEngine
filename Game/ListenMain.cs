@@ -93,8 +93,20 @@ public sealed partial class ListenMain : Control
     private static string Title(string name) => name switch
     {
         "" => "Healthy",
+        ListenTest.Unsure => "I cannot tell",
         _ => SoundStage.Bank.Conditions.TryGetValue(name, out var c) ? c.Title : char.ToUpperInvariant(name[0]) + name[1..].Replace('_', ' '),
     };
+
+    /// <summary>What an answer sounds like. It is about the sound and not about machines, and the same in all rounds.</summary>
+    private static string Meaning(string answer) => answer switch
+    {
+        "" => "Even beats, and nothing beside them",
+        ListenTest.Unsure => "",
+        _ => SoundStage.Bank.Conditions[answer].Hint,
+    };
+
+    /// <summary>How many were right the time before, so that one sees whether one learns.</summary>
+    private static int? _before;
 
     // ---- pages ----
 
@@ -188,8 +200,20 @@ public sealed partial class ListenMain : Control
     /// </summary>
     private void ShowRound()
     {
-        var page = Page("What do you hear?", 420, 12);
-        foreach (string answer in ListenTest.Answers) page.AddChild(Push(Title(answer), () => Answer(answer)));
+        const float Wide = 560;
+        var page = Page("What do you hear?", Wide, 10);
+        foreach (string answer in ListenTest.Answers.Append(ListenTest.Unsure))
+        {
+            var pair = new VBoxContainer();
+            pair.AddThemeConstantOverride("separation", 2);
+            pair.AddChild(Push(Title(answer), () => Answer(answer)));
+            if (Meaning(answer) is { Length: > 0 } meaning)
+            {
+                var words = Words(pair, $"[center]{Ui.Tint(C.Dim, meaning)}[/center]", Wide, Ui.Small);
+                words.BbcodeEnabled = true;
+            }
+            page.AddChild(pair);
+        }
         page.AddChild(_dots = new Dots { CustomMinimumSize = new Vector2(0, 22), Of = ListenTest.Count });
     }
 
@@ -225,10 +249,15 @@ public sealed partial class ListenMain : Control
     private void ShowResult()
     {
         var test = _test!;
-        using (var file = FileAccess.Open(ResultPath, FileAccess.ModeFlags.Write)) file?.StoreString(test.Report(Title, DateTime.Now));
+        // The results of a player are kept one after the other.
+        string report = test.Report(Title, DateTime.Now), old = !Ui.Scripted && FileAccess.FileExists(ResultPath) ? FileAccess.GetFileAsString(ResultPath) + "\n" : "";
+        using (var file = FileAccess.Open(ResultPath, FileAccess.ModeFlags.Write)) file?.StoreString(old + report);
+        int right = test.Rounds.Count(r => r.Right);
+        string next = _before is { } before ? $"The time before you had {before} right." : "Compare them below, and then do it once more: the first time tells whether the sounds speak for themselves, the second whether one learns them.";
+        _before = right;
         const float Wide = 860;
         var page = Page("What you heard", Wide, 10);
-        Words(page, test.Summary(), Wide);
+        Words(page, $"{test.Summary()} {next}", Wide);
         var table = new GridContainer { Columns = 6 };
         table.AddThemeConstantOverride("h_separation", 18);
         table.AddThemeConstantOverride("v_separation", 4);
@@ -322,7 +351,7 @@ public sealed partial class ListenMain : Control
                     _running.Remove(other);
                 }
         });
-        Check("Put an ear to it", false, on => _sounds.Focus(on ? _running[0].Heard : null));
+        Check("Put an ear to it", false, on => _sounds.Focus(on ? _running[0].Heard : null, double.PositiveInfinity));
         Check("Eight times as fast", false, on => _sounds.Hall.Fast = on ? 8 : 1);
         page.AddChild(row);
         Row(page, Push("Back", ShowStart, "undo-2", main: true));

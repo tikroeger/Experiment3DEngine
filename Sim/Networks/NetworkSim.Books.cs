@@ -144,7 +144,7 @@ public sealed partial class NetworkSim
     /// <summary>What an input still takes in this step.</summary>
     private static int Room(NetworkNode node, int p)
     {
-        if (!node.Enabled) return 0;
+        if (!node.Enabled || OnFlue(node, p)) return 0;
         int room = node.Caps[p] - node.Levels[p];
         // One that asks only for what it uses at once: neither a shortage nor its end is hidden by what waits in it.
         if (node.Def.OnDemand) room = (int)Math.Clamp((long)Pull(node) * node.Ports[p].Amount - node.Levels[p], 0, room);
@@ -193,7 +193,7 @@ public sealed partial class NetworkSim
                 if (port.Role == NetworkPortRole.Input && node.Levels[p] < port.Amount) most = 0;
                 continue;
             }
-            if (node.Def.Ram?.In == p || node.Def.AirPump?.In == p) continue; // it goes without
+            if (node.Def.Ram?.In == p || node.Def.AirPump?.In == p || OnFlue(node, p)) continue; // it goes without
             if (node.Segs[p] < 0) return 0;
             int reading = ReadingAt(node, p);
             if (port.Role == NetworkPortRole.Input)

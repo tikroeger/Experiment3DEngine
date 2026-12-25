@@ -143,10 +143,10 @@ public partial class TideSea : Node3D
         if (_points.Count == 0) return;
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = _points.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = _normals.ToArray();
-        arrays[(int)Mesh.ArrayType.TexUV] = _within.ToArray();
-        arrays[(int)Mesh.ArrayType.Color] = _shores.ToArray();
+        arrays.Put(Mesh.ArrayType.Vertex, _points.ToArray());
+        arrays.Put(Mesh.ArrayType.Normal, _normals.ToArray());
+        arrays.Put(Mesh.ArrayType.TexUV, _within.ToArray());
+        arrays.Put(Mesh.ArrayType.Color, _shores.ToArray());
         _mesh.AddTriangles(arrays);
         _mesh.SurfaceSetMaterial(0, _paint);
     }

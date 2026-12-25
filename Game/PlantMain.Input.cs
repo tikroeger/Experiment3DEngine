@@ -76,6 +76,7 @@ public partial class PlantMain
     {
         if (e is not { Alive: true } || _sim.Machines.Of(e) is not { } m) return "";
         var lines = new List<string> { $"[font_size={Ui.Large}][b]{Capital(TitleOf(e))}[/b][/font_size]" };
+        if (_sounds.CanBeHeard && _sounds.Hall.Focused is { } heard && heard == _voices.Of(e.Id)) lines.Add(Ui.Tint(Ui.Colours.Dim, "You are listening to it"));
         string trouble = MachineView.Trouble(m);
         if (trouble != "") lines.Add(Ui.Tint(Ui.Colours.Warn, trouble));
         else if (m.Runs) lines.Add(Ui.Tint(Ui.Colours.Good, m.Length > 0 ? $"makes {m.Running!.Name}, {m.Progress * 100 / m.Length} %" : "runs"));
