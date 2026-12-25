@@ -119,6 +119,22 @@ public class FireWallTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(10, true)]
+    public void ADoorThatStoodOpenLongEnoughBurnsOnOnBothSides(int steps, bool both)
+    {
+        // By then the air on the other side is as hot as the door needs to catch there.
+        var sim = Flat(out var door);
+        sim.Fire.Ignite(FireTarget.Of(door), Inside);
+        FireScenes.Steps(sim, 20);
+        Open(door, true);
+        FireScenes.Steps(sim, steps);
+        Open(door, false);
+        FireScenes.Steps(sim, 2);
+        Assert.Equal(both ? FaceSide.Both : FaceSide.Negative, sim.Fire.FireAt(FireTarget.Of(door))!.Value.Side);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ItsLightMovesWithTheDoorAndIsTheSameAfterALoad(bool fromTheStairs)
