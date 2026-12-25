@@ -15,6 +15,12 @@ public sealed partial class MillWindows : Node3D
     public Func<int, int>? Broken { get; init; }
     private const float Dark = 4, Red = 1.1f;
 
+    /// <summary>The shaft that drives the floors. As it slows down towards the mark where threads break, the light in all the windows sags and breathes, before anything breaks.</summary>
+    public ShaftReading? Shaft { get; init; }
+    /// <summary>So many turns above the mark the light begins to sag.</summary>
+    private const float Margin = 25;
+    private float _strain;
+
     /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
     private const float Enough = 0.95f;
 
@@ -36,6 +42,11 @@ public sealed partial class MillWindows : Node3D
 
     public override void _Process(double delta)
     {
+        // A shaft that stands strains nobody: then the windows are dark anyway.
+        float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
+        float strain = Mathf.MoveToward(_strain, goal, 0.8f * (float)delta);
+        if (strain != _strain) foreach (var row in _rows) row.Glass.SetShaderParameter("strain", strain);
+        _strain = strain;
         for (int i = 0; i < _rows.Count; i++)
         {
             var (glass, share, broken, dark) = _rows[i];
@@ -53,6 +64,7 @@ public sealed partial class MillWindows : Node3D
         shader_type spatial;
         uniform float share = 1.0;
         uniform float alarm = 0.0;
+        uniform float strain = 0.0;
         uniform float bay = 2.3;
         uniform float row = 0.0;
         uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
@@ -69,9 +81,12 @@ public sealed partial class MillWindows : Node3D
             on *= 1.0 - weak * (0.35 + 0.35 * sin(TIME * 13.0 + n * 5.0) * sin(TIME * 3.1 + n * 2.0));
             // Behind the glass belts and looms go to and fro.
             on *= 0.95 + 0.05 * sin(TIME * 7.0 + n * 2.4 + at.x * 3.0);
+            // Gas and belts sink together: darker and browner, up and down about once in two seconds, a little later from window to window.
+            float sag = strain * (0.54 + 0.20 * sin(TIME * 3.2 - n * 0.35));
+            vec3 lamp = mix(light, vec3(light.r, light.g * 0.62, light.b * 0.35), strain * 0.7);
             float red = alarm; // one flare that fades: rows as wide as the mill must never flash quickly, red least of all
-            ALBEDO = mix(glass, light * 0.6, on);
-            EMISSION = mix(light * on * 0.34, vec3(0.75, 0.035, 0.012), red);
+            ALBEDO = mix(glass, lamp * 0.6 * (1.0 - sag), on);
+            EMISSION = mix(lamp * on * 0.34 * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
             ROUGHNESS = mix(0.35, 0.7, on);
         }
         """;
