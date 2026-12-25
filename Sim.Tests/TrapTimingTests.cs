@@ -4,6 +4,7 @@ using Sim;
 namespace Sim.Tests;
 
 /// <summary>What traps cost while nothing happens to them.</summary>
+[Collection("Timing")]
 public class TrapTimingTests
 {
     [Fact]

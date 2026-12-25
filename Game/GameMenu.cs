@@ -149,6 +149,8 @@ public sealed partial class GameMenu : Control
 
     public void Settings() => ShowSettings(_sheet, Pause);
 
+    private static readonly string[] Loudness = { "Off", "1", "2", "3", "4", "5" };
+
     /// <summary>The settings, on any sheet. They work at once and are kept.</summary>
     public static void ShowSettings(Sheet sheet, Action back)
     {
@@ -179,6 +181,9 @@ public sealed partial class GameMenu : Control
         Choice("Size of words", "And of buttons and panels", UiSettings.TextSizeNames, UiSettings.TextSize, i => UiSettings.Set(window, textSize: i));
         Choice("Window", "", new[] { "Window", "Full screen" }, UiSettings.FullScreen ? 1 : 0, i => UiSettings.Set(window, fullScreen: i == 1));
         Choice("Picture", "Choose Fast if the game stutters", new[] { "Fast", "Sharp" }, UiSettings.FullSharpness ? 1 : 0, i => UiSettings.Set(window, fullSharpness: i == 1));
+        Choice("Sound", "How loud all of it is", Loudness, UiSettings.LoudAll, i => UiSettings.SetLoud(all: i));
+        Choice("Machines", "Engines, valves, fires and alarms", Loudness, UiSettings.LoudMachines, i => UiSettings.SetLoud(machines: i));
+        Choice("Music", "", Loudness, UiSettings.LoudMusic, i => UiSettings.SetLoud(music: i));
         sheet.Show("Settings", rows, 720, ("Back", "undo-2", back));
     }
 
