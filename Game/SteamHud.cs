@@ -1,0 +1,596 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Sim;
+using Steam;
+
+/// <summary>
+/// What stands on the screen of the steam game: the next thing to do and the customers on the left, money, clock and the hours of the day top middle, what can be bought and the
+/// machine that was clicked on the right, needle, glass and grate bottom middle, and the sheets. It reads the game and changes nothing; what is clicked is told by events.
+/// </summary>
+public sealed partial class SteamHud : Control
+{
+    private static UiColours C => Ui.Colours;
+    private const float Wide = 330, Inner = Wide - 24;
+    /// <summary>How much of the left side belongs to panels.</summary>
+    public const float LeftWidth = Ui.Margin + Wide + Ui.Gap;
+
+    /// <summary>To be set before this goes on show.</summary>
+    public IReadOnlyList<GameAction> Actions { get; set; } = Array.Empty<GameAction>();
+    public IReadOnlyList<GameAction> Paces { get; set; } = Array.Empty<GameAction>();
+
+    public event Action? DoAsked, ShowAsked;
+    public event Action<Customer>? SignAsked, CustomerClicked;
+    public event Action<SetDef>? SetChosen;
+    public event Action<string>? PieceChosen;
+
+    private SteamGame _game = null!;
+    private PanelContainer _advice = null!, _shop = null!, _about = null!, _hintBox = null!, _status = null!;
+    private Label _adviceHead = null!, _adviceTitle = null!, _goal = null!, _purse = null!, _clock = null!;
+    private RichTextLabel _adviceHow = null!, _aboutText = null!, _hint = null!;
+    private Button _doIt = null!;
+    private Control _adviceButtons = null!;
+    private VBoxContainer _shopRows = null!, _aboutRows = null!, _left = null!, _right = null!;
+    private Toast _toast = null!;
+    private Sheet _sheet = null!;
+    private ActionBar _bar = null!;
+    private DayStrip _strip = null!;
+    private Gauges _gauges = null!;
+    private readonly List<Card> _cards = new();
+    private readonly List<(Button Button, GameAction Action)> _paces = new();
+    private string _shopKey = "", _aboutKey = "", _hintText = "";
+    private Action? _answer;
+
+    /// <summary>Say how and why, and not only what.</summary>
+    public bool Explains { get; set; } = true;
+    /// <summary>Single pieces instead of sets.</summary>
+    public bool Pieces { get; set; }
+    public string LastSaid { get; private set; } = "";
+    public bool SheetShown => _sheet.Visible;
+
+    public static SteamHud Create(SteamGame game)
+    {
+        var hud = new SteamHud { Name = "SteamHud", MouseFilter = MouseFilterEnum.Ignore, _game = game };
+        hud.SetAnchorsPreset(LayoutPreset.FullRect);
+        return hud;
+    }
+
+    public override void _Ready()
+    {
+        MakeStatus();
+        AddChild(_left = Column(Ui.Gap));
+        (_left.Position, _left.CustomMinimumSize) = (new(Ui.Margin, Ui.Margin), new(Wide, 0));
+        MakeAdvice();
+        foreach (var customer in _game.Customers)
+        {
+            var card = new Card { Hud = this, Customer = customer };
+            _left.AddChild(card);
+            _cards.Add(card);
+        }
+        AddChild(_right = Column(Ui.Gap));
+        _right.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight);
+        _right.GrowHorizontal = GrowDirection.Begin;
+        (_right.OffsetLeft, _right.OffsetRight, _right.OffsetTop, _right.OffsetBottom) = (-Ui.Margin - Wide, -Ui.Margin, Ui.Margin, Ui.Margin);
+        _right.AddChild(_shop = Panel("Shop"));
+        _shop.AddChild(_shopRows = Column(6));
+        _right.AddChild(_about = Panel("About"));
+        var about = Column(8);
+        _about.AddChild(about);
+        about.AddChild(_aboutText = Ui.RichText(Inner));
+        about.AddChild(_aboutRows = Column(6));
+        _about.Visible = false;
+        _gauges = new Gauges { Game = _game, MouseFilter = MouseFilterEnum.Ignore, Size = new(Gauges.Wide, Gauges.Tall) };
+        _gauges.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
+        (_gauges.OffsetLeft, _gauges.OffsetRight, _gauges.OffsetTop, _gauges.OffsetBottom) = (-Gauges.Wide / 2, Gauges.Wide / 2, -Ui.Margin - Gauges.Tall, -Ui.Margin);
+        AddChild(_gauges);
+        AddChild(_bar = ActionBar.Create(Actions));
+        AddChild(_toast = Toast.Create(BelowStatus));
+        (_hintBox, _hint) = Ui.TextBox(0, 9);
+        _hintBox.Visible = false;
+        AddChild(_hintBox);
+        AddChild(_sheet = Sheet.Create());
+    }
+
+    // ---- small parts ----
+
+    private static VBoxContainer Column(int gap) => Spaced(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, gap);
+    private static HBoxContainer Row(int gap) => Spaced(new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, gap);
+    private static T Spaced<T>(T box, int gap) where T : BoxContainer
+    {
+        box.AddThemeConstantOverride("separation", gap);
+        return box;
+    }
+
+    private static PanelContainer Panel(string name) => new() { Name = name, MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new(Wide, 0) };
+
+    private static Label Line(int size, Color color, bool bold = false)
+    {
+        var label = new Label { MouseFilter = MouseFilterEnum.Ignore };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", color);
+        if (bold) label.AddThemeFontOverride("font", Ui.Bold);
+        return label;
+    }
+
+    private static Button LowButton(string text, Action click, string? icon = null, int size = Ui.Small)
+    {
+        static StyleBoxFlat Low(Color color, Color border, int width = 1)
+        {
+            var box = Ui.Box(color, 10, border, width);
+            box.ContentMarginTop = box.ContentMarginBottom = 4;
+            return box;
+        }
+        var button = Ui.Button(text, click, icon);
+        button.FocusMode = FocusModeEnum.None;
+        button.AddThemeFontSizeOverride("font_size", size);
+        button.AddThemeConstantOverride("icon_max_width", 18);
+        button.AddThemeConstantOverride("h_separation", 6);
+        button.AddThemeStyleboxOverride("normal", Low(C.Raised, C.Edge));
+        button.AddThemeStyleboxOverride("hover", Low(C.Raised.Lightened(0.10f), C.Accent with { A = 0.7f }));
+        foreach (string state in new[] { "pressed", "hover_pressed" }) button.AddThemeStyleboxOverride(state, Low(C.Accent.Darkened(0.55f), C.Accent, 2));
+        return button;
+    }
+
+    private static string Cap(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+    private static string Strong(Color color, string text) => Ui.Tint(color, $"[b]{text}[/b]");
+    private static string Crowns(long cents) => $"{cents / 100.0:0.0}";
+
+    private static void Emptied(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            node.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+
+    // ---- top middle ----
+
+    private const float StatusTall = 58, StripTop = Ui.Margin + StatusTall + 4, BelowStatus = StripTop + DayStrip.Tall + Ui.Gap;
+
+    private void MakeStatus()
+    {
+        AddChild(_status = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new(DayStrip.Wide, StatusTall) });
+        _status.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop);
+        _status.GrowHorizontal = GrowDirection.Both;
+        _status.OffsetTop = _status.OffsetBottom = Ui.Margin;
+        var row = Row(8);
+        _status.AddChild(row);
+        row.AddChild(new TextureRect { Texture = UiIcons.Get("coins"), CustomMinimumSize = new(24, 24), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, Modulate = C.Accent, MouseFilter = MouseFilterEnum.Ignore });
+        row.AddChild(_purse = Line(Ui.Large, C.Text, bold: true));
+        _purse.CustomMinimumSize = new(62, 0);
+        row.AddChild(_clock = Line(Ui.Large, C.Dim));
+        (_clock.SizeFlagsHorizontal, _clock.HorizontalAlignment) = (SizeFlags.ExpandFill, HorizontalAlignment.Center);
+        foreach (var pace in Paces)
+        {
+            var button = LowButton(pace.Key == "Space" ? "" : pace.Name, pace.Do, pace.Key == "Space" ? pace.Icon : null, Ui.Body);
+            (button.Name, button.ToggleMode, button.TooltipText) = (pace.Name, true, $"{pace.Name}  ({pace.Key})\n{pace.Tip}");
+            row.AddChild(button);
+            _paces.Add((button, pace));
+        }
+        AddChild(_strip = new DayStrip { Game = _game, MouseFilter = MouseFilterEnum.Ignore, Size = new(DayStrip.Wide, DayStrip.Tall) });
+        _strip.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop);
+        (_strip.OffsetLeft, _strip.OffsetRight, _strip.OffsetTop, _strip.OffsetBottom) = (-DayStrip.Wide / 2, DayStrip.Wide / 2, StripTop, StripTop + DayStrip.Tall);
+    }
+
+    /// <summary>Who wants steam or power at which hour, and where in the day one is.</summary>
+    private sealed partial class DayStrip : Control
+    {
+        public const float Wide = 480, Tall = 62;
+        private const float Edge = 14, From = 6, To = 22;
+        public required SteamGame Game;
+
+        private static float At(double hour) => Edge + (float)((hour - From) / (To - From)) * (Wide - 2 * Edge);
+
+        public override void _Process(double delta) => QueueRedraw();
+
+        public override void _Draw()
+        {
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, C.Edge);
+            for (int hour = (int)From; hour <= To; hour += 2) Ui.Write(this, new Vector2(At(hour) - 6, 16), $"{hour}", 12, C.Dim);
+            var signed = Game.Customers.Where(c => c.Signed || Game.IsOffered(c)).ToList();
+            float tall = Math.Min(9, 36f / Math.Max(1, signed.Count));
+            for (int i = 0; i < signed.Count; i++)
+            {
+                var c = signed[i];
+                foreach (var (from, to) in c.Def.Hours)
+                {
+                    var box = new Rect2(At(from / 3600.0), 22 + i * tall, At(to / 3600.0) - At(from / 3600.0), tall - 2);
+                    if (!c.Signed) DrawRect(box, C.Dim with { A = 0.45f }, false, 1);
+                    else DrawRect(box, c.Open && !Game.Clock.Paused && Game.Clock.TimeOfDay >= from && Game.Clock.TimeOfDay < to ? ColourOf(c.Service) : C.Accent.Darkened(0.35f));
+                }
+            }
+            float now = At(Game.Clock.TimeOfDay / 3600.0);
+            DrawLine(new(now, 19), new(now, Tall - 4), C.Text, 2);
+        }
+    }
+
+    public static Color ColourOf(Service service) => service switch
+    {
+        Service.Well => C.Good, Service.Short => C.Warn, Service.Badly or Service.Away => C.Bad, _ => C.Dim,
+    };
+
+    // ---- left: what to do next, and the customers ----
+
+    private void MakeAdvice()
+    {
+        _left.AddChild(_advice = Panel("Advice"));
+        var column = Column(6);
+        _advice.AddChild(column);
+        column.AddChild(_adviceHead = Line(Ui.Small, C.Accent, bold: true));
+        column.AddChild(_adviceTitle = Line(Ui.Large, C.Text, bold: true));
+        (_adviceTitle.AutowrapMode, _adviceTitle.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(Inner, 0));
+        column.AddChild(_adviceHow = Ui.RichText(Inner));
+        var buttons = Row(8);
+        column.AddChild(_adviceButtons = buttons);
+        buttons.AddChild(LowButton("Show me", () => ShowAsked?.Invoke(), "eye"));
+        buttons.AddChild(_doIt = LowButton("Do it for me (N)", () => DoAsked?.Invoke(), "wrench"));
+        column.AddChild(_goal = Line(Ui.Small, C.Dim));
+        (_goal.AutowrapMode, _goal.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(Inner, 0));
+    }
+
+    public void Advise(Advice advice)
+    {
+        int good = _game.Customers.Count(c => c.GoodDay);
+        _adviceHead.Text = advice.Urgent ? "AT ONCE" : "NEXT";
+        _adviceHead.AddThemeColorOverride("font_color", advice.Urgent ? C.Bad : C.Accent);
+        if (_adviceTitle.Text != advice.Title) _adviceTitle.Text = advice.Title;
+        if (_adviceHow.Text != advice.How) _adviceHow.Text = advice.How;
+        _adviceHow.Visible = Explains;
+        _adviceButtons.Visible = advice.Where != null || advice.Do != null;
+        _doIt.Visible = advice.Do != null;
+        _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which any {_game.Level.Goal} customers get 95 % of what they want. Today so far: {good}.";
+        _advice.ResetSize();
+    }
+
+    /// <summary>A customer: how they are served now, how today has been, what they think and pay.</summary>
+    private sealed partial class Card : Control
+    {
+        private const float Tall = 62;
+        public required SteamHud Hud;
+        public required Customer Customer;
+        private Button _sign = null!;
+        private bool _hover;
+
+        public override void _Ready()
+        {
+            CustomMinimumSize = new(Wide, Tall);
+            MouseDefaultCursorShape = CursorShape.PointingHand;
+            TooltipText = "Click to go there. Mood grows with good service and falls without it.";
+            MouseEntered += () => _hover = true;
+            MouseExited += () => _hover = false;
+            AddChild(_sign = LowButton("Sign", () => Hud.SignAsked?.Invoke(Customer), size: Ui.Body));
+            Sheet.MakeMain(_sign);
+            (_sign.Position, _sign.Size) = (new(Wide - 78, 14), new(66, 34));
+        }
+
+        public override void _GuiInput(InputEvent e)
+        {
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+            Hud.CustomerClicked?.Invoke(Customer);
+            AcceptEvent();
+        }
+
+        public override void _Process(double delta)
+        {
+            _sign.Visible = Hud._game.IsOffered(Customer);
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            var c = Customer;
+            bool offered = Hud._game.IsOffered(c), known = c.Signed || offered;
+            bool waits = c.Open && Hud._game.Clock.Paused; // for the first steam of all
+            var color = waits ? C.Accent : c.Signed ? ColourOf(c.Service) : offered ? C.Accent : C.Dim with { A = 0.5f };
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), _hover ? C.Panel.Lightened(0.05f) : C.Panel, C.Edge);
+            DrawRect(new Rect2(0, 0, 5, Size.Y), color);
+            Ui.Write(this, new(16, 24), known ? c.Def.Title : "Somebody else, later", Ui.Body, known ? C.Text : C.Dim, bold: known);
+            if (!known) { Ui.Write(this, new(16, 46), "They hear of good service.", Ui.Small, C.Dim); return; }
+            string pays = $"{c.CrownsAnHour:0.0} an hour";
+            if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
+            Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
+            int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
+            string now = waits ? "waits for steam" : c.Service switch
+            {
+                Service.Well => "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %, pays nothing", Service.CutOff => "cut off", Service.Away => "gone for today",
+                _ => NextOpening(c),
+            };
+            Ui.Write(this, new(16, 46), now, Ui.Small, color);
+            if (today >= 0) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
+            Ui.DrawBar(this, new Rect2(16, 53, Wide - 28, 4), c.Mood / 100f, c.Mood >= 60 ? C.Good : c.Mood >= 30 ? C.Warn : C.Bad);
+        }
+
+        private string NextOpening(Customer c)
+        {
+            long now = Hud._game.Clock.TimeOfDay;
+            foreach (var (from, _) in c.Def.Hours)
+                if (from > now) return $"opens {from / 3600:00}:{from / 60 % 60:00}";
+            return "closed for today";
+        }
+    }
+
+    // ---- right: what can be bought ----
+
+    private static readonly Dictionary<string, string> Abouts = new()
+    {
+        ["small_engine"] = "Turns a shaft with steam, from half a bar on, best from two and a half.", ["shaft"] = "Carries the turning of an engine.",
+        ["regulator"] = "Point it at a gauge, then at a machine: it opens and shuts the machine by the gauge.", ["boiler"] = "Stands on a firebox and needs water. Bursts beyond 7 bar, or if it runs dry.",
+        ["firebox"] = "Burns coal and heats the boiler on top of it.", ["ash_pan"] = "Goes in front of a firebox and gathers its ash.", ["safety_valve"] = "On top of a boiler: lets steam out at 4.5 bar.",
+        ["whistle"] = "On top of a boiler. Sounds while it is open.", ["steam_pipe"] = "Carries steam. Click where it begins and where it ends.", ["steam_valve"] = "Goes between two steam pipes. It is built shut.",
+        ["exhaust_heater"] = "On top of a small engine: its exhaust warms the water that goes through.", ["steam_pump"] = "Presses water into a boiler with steam of that boiler.",
+        ["water_pipe"] = "Carries water. Click where it begins and where it ends.", ["pressure_gauge"] = "Reads the pressure of the boiler or pipe it is on.", ["water_glass"] = "Reads how full of water a boiler is.",
+    };
+
+    /// <summary>What there is to buy: whole sets with their places, or single pieces.</summary>
+    /// <param name="chosen">The set whose places are on show.</param>
+    /// <param name="inHand">The single piece in hand.</param>
+    public void Shop(SetDef? chosen, string inHand)
+    {
+        var sets = _game.Sets.Where(s => _game.IsOpen(s) && !_game.IsBuilt(s)).ToList();
+        var things = _game.Things.Values.Where(t => _game.IsUnlocked(t.Name)).ToList();
+        long free = _game.Purse.Free;
+        string key = Pieces ? $"p{inHand}|{string.Join(",", things.Select(t => $"{t.Name}{free >= t.Cost}"))}"
+            : $"s{chosen?.Name}|{string.Join(",", sets.Select(s => $"{s.Name}{_game.CostOf(s)}{Math.Max(0, Math.Ceiling(_game.CostOf(s) - _game.Purse.Crowns))}{_game.IsBegun(s)}"))}";
+        _shop.Visible = Pieces || sets.Count > 0;
+        if (key == _shopKey) return;
+        _shopKey = key;
+        Emptied(_shopRows);
+        _shopRows.AddChild(Head(Pieces ? "SINGLE PIECES, IN CROWNS" : "WHAT TO BUY, IN CROWNS"));
+        if (Pieces)
+        {
+            foreach (var thing in things)
+            {
+                var row = Entry(Cap(SteamDefs.Title(thing.Name)), $"{thing.Cost}", free >= thing.Cost, thing.Name == inHand, () => PieceChosen?.Invoke(thing.Name));
+                row.TooltipText = Abouts.GetValueOrDefault(thing.Name, "");
+                _shopRows.AddChild(row);
+            }
+        }
+        else
+            foreach (var set in sets)
+            {
+                long cost = _game.CostOf(set);
+                _shopRows.AddChild(Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Ceiling(cost - _game.Purse.Crowns):0} short of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set)));
+                var about = Ui.RichText(Inner, Ui.Small);
+                about.Text = set == chosen ? Ui.Tint(C.Accent, "Chalked on the ground: click the piece that glows.") : Ui.Tint(C.Dim, set.About);
+                _shopRows.AddChild(about);
+            }
+        _shop.ResetSize();
+        _right.ResetSize();
+
+        static Label Head(string text)
+        {
+            var head = Line(Ui.Small, C.Accent, bold: true);
+            head.Text = text;
+            return head;
+        }
+        static Button Entry(string text, string price, bool can, bool on, Action click)
+        {
+            var button = LowButton(text, click, size: Ui.Body);
+            (button.ToggleMode, button.Alignment) = (true, HorizontalAlignment.Left);
+            button.SetPressedNoSignal(on);
+            var label = Line(Ui.Body, can ? C.Good : C.Dim, bold: true);
+            (label.Text, label.HorizontalAlignment, label.VerticalAlignment) = (price, HorizontalAlignment.Right, VerticalAlignment.Center);
+            label.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            label.OffsetRight = -10;
+            button.AddChild(label);
+            return button;
+        }
+    }
+
+    // ---- right: the machine that was clicked ----
+
+    /// <summary>A line of buttons for a machine: what it is about, and what can be chosen, of which one may be on.</summary>
+    public sealed record Handle(string Title, params (string Label, bool On, Action Do)[] Choices);
+
+    /// <summary>All about one machine and all that can be done with it; empty for none.</summary>
+    public void About(string text, IReadOnlyList<Handle> handles)
+    {
+        _about.Visible = text.Length > 0;
+        if (_aboutText.Text != text) _aboutText.Text = text;
+        string key = string.Join("|", handles.Select(h => h.Title + string.Join(",", h.Choices.Select(c => c.Label + c.On))));
+        if (key == _aboutKey) return;
+        _aboutKey = key;
+        Emptied(_aboutRows);
+        foreach (var handle in handles)
+        {
+            if (handle.Title.Length > 0)
+            {
+                var title = Line(Ui.Small, C.Dim);
+                title.Text = handle.Title;
+                _aboutRows.AddChild(title);
+            }
+            var row = Row(5);
+            _aboutRows.AddChild(row);
+            foreach (var (label, on, act) in handle.Choices)
+            {
+                var button = LowButton(label, act, size: Ui.Body);
+                (button.ToggleMode, button.SizeFlagsHorizontal) = (true, SizeFlags.ExpandFill);
+                button.SetPressedNoSignal(on);
+                row.AddChild(button);
+            }
+        }
+        _about.ResetSize();
+        _right.ResetSize();
+    }
+
+    // ---- bottom middle: needle, glass, grate ----
+
+    /// <summary>What one always wants to see: the pressure with the range that is good, the water, and the coal.</summary>
+    private sealed partial class Gauges : Control
+    {
+        public const float Wide = 400, Tall = 132;
+        private const float Top = 700, Low = 150, High = 370, Blows = 400;
+        public required SteamGame Game;
+        private float _pressure, _level, _before;
+        private double _since;
+        private int _trend;
+
+        public override void _Process(double delta)
+        {
+            _pressure = Mathf.Lerp(_pressure, Game.Pressure, 1 - Mathf.Exp(-6 * (float)delta));
+            _level = Mathf.Lerp(_level, Game.WaterLevel, 1 - Mathf.Exp(-6 * (float)delta));
+            if ((_since += delta) > 1.5)
+            {
+                _trend = _pressure > _before + 4 ? 1 : _pressure < _before - 4 ? -1 : 0;
+                (_since, _before) = (0, _pressure);
+            }
+            QueueRedraw();
+        }
+
+        private static float Angle(float value) => Mathf.DegToRad(150 + 240 * Mathf.Clamp(value / Top, 0, 1));
+
+        public override void _Draw()
+        {
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, C.Edge);
+            var middle = new Vector2(76, 72);
+            const float r = 54;
+            DrawCircle(middle, r + 5, C.Accent.Darkened(0.45f));
+            DrawCircle(middle, r + 1, new Color(0.93f, 0.88f, 0.76f));
+            DrawArc(middle, r - 6, Angle(Low), Angle(High), 32, new Color(0.25f, 0.55f, 0.28f), 7, true);
+            DrawArc(middle, r - 6, Angle(Blows), Angle(Top), 32, new Color(0.75f, 0.16f, 0.10f), 7, true);
+            var ink = new Color(0.12f, 0.09f, 0.07f);
+            for (int bar = 0; bar <= 7; bar++)
+            {
+                var way = Vector2.FromAngle(Angle(bar * 100));
+                DrawLine(middle + way * (r - 2), middle + way * (r - 12), ink, 1.5f, true);
+                Ui.Write(this, middle + way * (r - 20) + new Vector2(-3, 5), $"{bar}", 12, ink);
+            }
+            var needle = Vector2.FromAngle(Angle(_pressure));
+            DrawLine(middle - needle * 12, middle + needle * (r - 8), ink, 3, true);
+            DrawCircle(middle, 5, C.Accent.Darkened(0.3f));
+
+            Ui.Write(this, new(146, 30), "Pressure", Ui.Small, C.Dim);
+            var color = _pressure > Blows ? C.Bad : _pressure < Low ? C.Warn : C.Good;
+            float x = 146 + Ui.Write(this, new(146, 56), $"{_pressure / 100:0.0} bar", Ui.Large, color, bold: true);
+            Ui.Write(this, new(146, 74), _trend > 0 ? "rises" : _trend < 0 ? "falls" : "steady", Ui.Small, C.Dim);
+            int coal = Game.Of("firebox").Sum(f => Game.CoalOn(f.Entity!)), left = Game.Find("coal") is { } box ? Game.Sim.Machines.CountOf(box, Game.World.EntityDefs["coal"]) : 0;
+            Ui.Write(this, new(146, 98), "On the grate", Ui.Small, C.Dim);
+            Ui.Write(this, new(146, 119), coal == 0 ? "no coal" : coal == 1 ? "1 scuttle" : $"{coal} scuttles", Ui.Body, coal == 0 ? C.Bad : coal < 2 ? C.Warn : C.Text, bold: true);
+            Ui.Write(this, new(248, 98), "In the box", Ui.Small, C.Dim);
+            Ui.Write(this, new(248, 119), $"{left}", Ui.Body, left < 10 ? C.Bad : C.Text, bold: true);
+
+            Ui.Write(this, new(248, 30), "Water", Ui.Small, C.Dim);
+            Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level < 400 ? C.Warn : C.Good, bold: true);
+            var glass = new Rect2(346, 14, 26, 104);
+            DrawRect(glass.Grow(4), C.Accent.Darkened(0.45f));
+            DrawRect(glass, new Color(0.10f, 0.09f, 0.09f));
+            float high = glass.Size.Y * Mathf.Clamp(_level / 1000, 0, 1);
+            DrawRect(new Rect2(glass.Position.X, glass.End.Y - high, glass.Size.X, high), new Color(0.38f, 0.66f, 0.86f));
+            float low = glass.End.Y - glass.Size.Y * 0.25f;
+            DrawLine(new(glass.Position.X - 4, low), new(glass.End.X + 4, low), C.Bad, 2);
+        }
+    }
+
+    // ---- words that come and go ----
+
+    public void Say(string text) => _toast.Say(LastSaid = Cap(text));
+
+    /// <summary>Words beside the mouse; bbcode, empty for none.</summary>
+    public void Hint(string text, Vector2 mouse)
+    {
+        _hintBox.Visible = text.Length > 0 && !SheetShown;
+        if (!_hintBox.Visible) return;
+        if (text != _hintText)
+        {
+            _hint.Text = _hintText = text;
+            _hintBox.ResetSize();
+        }
+        var room = GetViewportRect().Size;
+        var at = mouse + new Vector2(22, 20);
+        if (at.X + _hintBox.Size.X > room.X - 8) at.X = mouse.X - _hintBox.Size.X - 14;
+        if (at.Y + _hintBox.Size.Y > room.Y - 8) at.Y = mouse.Y - _hintBox.Size.Y - 14;
+        _hintBox.Position = at.Round();
+    }
+
+    // ---- sheets ----
+
+    public void CloseSheet() => _sheet.Close();
+    /// <summary>What the first button of the sheet does.</summary>
+    public void Answer() => _answer?.Invoke();
+
+    private void Page(string title, string text, float width, params (string Label, string Icon, Action Do)[] answers)
+    {
+        _answer = answers[0].Do;
+        _sheet.Show(title, text, width, answers);
+    }
+
+    public void ShowIntro() => Page("Banked Fires",
+        "The works beside the wash-house are yours now: one old boiler, a pump that wheezes, and forty crowns.\n\n"
+        + $"{Strong(C.Accent, "Sell steam.")} The wash-house pays by weight for what arrives, but only if there is pressure behind it.\n"
+        + $"{Strong(C.Accent, "Watch two things:")} the needle and the glass, at the bottom of the screen. Too little pressure and nobody pays, too much and it blows away. Never let the water run out.\n"
+        + $"{Strong(C.Accent, "Good service gets around.")} More will want to sign, and what they pay buys bigger machines.\n\n"
+        + "It is half past six. The fire was kept in overnight, and time does not run before the first steam arrives.",
+        780, ("Begin", "play", CloseSheet));
+
+    public void ShowHelp()
+    {
+        string Row(string key, string what) => $"[cell]{Ui.Key(key)}    [/cell][cell]{what}      [/cell]";
+        Page("Help",
+            "[b]Click[/b] a machine to see what it does and to set it. [b]Click[/b] what glows on the ground to build it there.\n\n"
+            + "[table=4]"
+            + Row("Space", "pause") + Row("1 2 3", "speed: normal, twice, four times")
+            + Row("N", "have the next thing done") + Row("O", "advice short or long")
+            + Row("C", "single pieces, or whole sets") + Row("U", "undo what was built last")
+            + Row("K", "take down what is yours") + Row("R", "turn the piece in hand")
+            + Row("W A S D", "move the view") + Row("Wheel", "nearer or farther")
+            + Row("Q E", "turn the view") + Row("Z X", "tilt the view")
+            + Row("F5", "save") + Row("F9", "load")
+            + "[/table]\n\n"
+            + $"{Strong(C.Accent, "The damper")} of the firebox says how fast it burns. A fire is slow: act before the needle is where you want it.\n"
+            + $"{Strong(C.Accent, "At noon")} the coppers shut and want nothing. The fire does not know that.\n"
+            + $"{Strong(C.Accent, "The pump")} runs on steam of the boiler. Without pressure only the filling cock brings water.\n"
+            + $"{Strong(C.Accent, "Pay")} is by amount, from half of what they want on. A good day is 95 %.\n"
+            + $"{Strong(C.Accent, "Speed")} goes back to normal by itself when something new happens.",
+            860, ("Go on", "play", CloseSheet));
+    }
+
+    /// <summary>The page of the day.</summary>
+    public void ShowPage(Action next)
+    {
+        var page = _game.Page;
+        long sum = page.Sold.Sum(s => s.Cents) + page.Spent.Sum(s => s.Cents);
+        string Money(long cents) => Ui.Tint(cents < 0 ? C.Bad : C.Good, $"{cents / 100.0:+0.0;-0.0;0.0}");
+        string text = "[table=3]";
+        foreach (var (title, cents, share) in page.Sold)
+            text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of what they wanted")}[/cell]";
+        foreach (var (what, cents) in page.Spent)
+            text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell] [/cell]";
+        text += $"[cell][b]Together[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
+        text += Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
+        if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
+        int good = _game.Customers.Count(c => c.GoodDay);
+        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The wash-house is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
+        text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
+        Page(_game.Done ? "The works are running" : $"The page of day {page.Day}", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
+    }
+
+    private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", _ => what.ToString() };
+
+    public void ShowLost(Action again, Action anew) => Page("The bailiff",
+        "There is nothing left to pay the coal with, and the town does not help twice.\n\nThe day can be begun once more, as the morning found it.", 640,
+        ("Begin the day again", "rotate-ccw", again), ("Begin the level again", "hammer", anew));
+
+    // ---- per frame ----
+
+    public void Status()
+    {
+        _purse.Text = Crowns(_game.Purse.Cents);
+        _purse.AddThemeColorOverride("font_color", _game.Purse.Cents < 0 ? C.Bad : C.Text);
+        _clock.Text = $"Day {_game.Day}   {_game.Clock.TimeText}";
+    }
+
+    /// <summary>What is on show and where, by name; a script looks whether anything covers anything else.</summary>
+    public IEnumerable<(string Name, Rect2 At)> Panels()
+    {
+        foreach (var (name, box) in new (string, Control)[] { ("status", _status), ("day", _strip), ("shop", _shop), ("machine", _about), ("gauges", _gauges), ("actions", _bar), ("message", _toast), ("advice", _advice) }.Concat(_cards.Select((c, i) => ($"customer {i + 1}", (Control)c))))
+            if (box.IsVisibleInTree()) yield return (name, box.GetGlobalRect());
+    }
+
+    public override void _Process(double delta)
+    {
+        _toast.Muted = SheetShown;
+        foreach (var (button, pace) in _paces) button.SetPressedNoSignal(pace.On?.Invoke() ?? false);
+    }
+}
