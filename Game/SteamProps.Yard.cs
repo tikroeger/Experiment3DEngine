@@ -140,6 +140,38 @@ public static partial class SteamProps
         return model;
     }
 
+    /// <summary>
+    /// A furnace for a flue, on two by two cells and one high: like an <see cref="OldFirebox"/>, but with a cast front, and a slide before the ash pit by which one lets in air
+    /// ("damper"). Its flue goes off at the back of the cell at the right.
+    /// </summary>
+    public static SteamModel Furnace()
+    {
+        var model = new SteamModel { Name = "Furnace" };
+        model.With(Part("Body", b =>
+        {
+            b.Add(ModelKit.Box(Bricks, new(1.96f, 0.96f, 1.86f), 0.02f), new(0, 0.48f, -0.04f));
+            b.Add(ModelKit.Box(Stone, new(2.0f, 0.10f, 1.92f), 0.015f), new(0, 0.05f, -0.03f));
+            b.Add(ModelKit.Box(Iron, new(1.90f, 0.90f, 0.05f), 0.02f), new(0, 0.50f, 0.90f));
+            foreach (float y in new[] { 0.10f, 0.92f }) b.Add(ModelKit.Box(Green, new(1.94f, 0.06f, 0.07f), 0.015f), new(0, y, 0.92f));
+            foreach (float x in new[] { -0.92f, -0.50f, 0.50f, 0.92f }) b.Add(ModelKit.Box(Green, new(0.06f, 0.88f, 0.07f), 0.015f), new(x, 0.51f, 0.92f));
+            foreach (float x in new[] { -0.92f, -0.50f, 0.50f, 0.92f }) foreach (float y in new[] { 0.10f, 0.92f }) b.Add(ModelKit.Disc(Brass, 0.032f, 0.05f, 0.01f, 8), new(x, y, 0.955f), AlongZ);
+            Sunburst(b, new(-0.71f, 0.50f, 0.93f), 0.13f);
+            // The scale beside the slide.
+            b.Add(ModelKit.Box(Brass, new(0.05f, 0.62f, 0.02f), 0.006f), new(0.71f, 0.50f, 0.935f));
+            for (int i = 0; i <= 5; i++) b.Add(ModelKit.Box(b.Paint(Black, 0.6f), new(0.05f, 0.010f, 0.022f), 0.002f), new(0.71f, 0.22f + 0.112f * i, 0.936f));
+            // The collar of the flue.
+            b.Add(ModelKit.Box(Iron, new(0.96f, 0.94f, 0.06f), 0.02f), new(0.5f, 0.5f, -0.97f));
+        }));
+        Hearth(model, new(0, 0.62f, 0.92f), 0.32f);
+        model.With(Part("Slide", b =>
+        {
+            b.Add(ModelKit.Box(Brass, new(0.18f, 0.045f, 0.05f), 0.012f), default);
+            b.Rod(Iron, default, new(0, 0, 0.10f), 0.014f, 8);
+            b.Add(SoftMesh.Ball(Red, 0.035f, 0.035f, 0.035f, 12), new(0, 0, 0.11f));
+        }), (n, s, _) => n.Position = new(0.71f, 0.22f + 0.56f * Mathf.Clamp(s["damper"], 0, 1), 0.955f));
+        return model;
+    }
+
     // ---- engines ----
 
     /// <summary>
@@ -442,10 +474,11 @@ public static partial class SteamProps
     public static Vector3 ChimneyTop(int cells) => new(0, cells + 0.1f, 0);
 
     /// <summary>
-    /// A chimney of so many cells: up to five an iron stack on one cell held by stays, else of brick on two by two, with a damper at its foot that
+    /// A chimney of so many cells: up to five an iron stack on one cell held by stays, else of brick on two by two or more, with a damper at its foot that
     /// "damper" opens. The higher it is, the more bands and the grander its head.
     /// </summary>
-    public static SteamModel Chimney(int cells)
+    /// <param name="wide">Cells of its foot, for one of brick.</param>
+    public static SteamModel Chimney(int cells, int wide = 2)
     {
         var model = new SteamModel { Name = "Chimney" };
         if (cells <= 5)
@@ -465,14 +498,14 @@ public static partial class SteamProps
             Damper(model, 0.42f, 0.47f);
             return model.Smokes(ChimneyTop(cells), 0.21f);
         }
-        float foot = 0.90f, head = Mathf.Lerp(0.62f, 0.52f, Mathf.InverseLerp(6, 18, cells)), baseHigh = Mathf.Min(3f, cells * 0.24f);
+        float grown = wide / 2f, foot = 0.90f * grown, head = Mathf.Lerp(0.62f, 0.52f, Mathf.InverseLerp(6, 18, cells)) * grown, baseHigh = Mathf.Min(3f, cells * 0.24f);
         model.With(Part("Body", b =>
         {
-            b.Add(ModelKit.Box(Bricks, new(1.92f, baseHigh, 1.92f), 0.01f), new(0, baseHigh / 2, 0));
-            b.Add(ModelKit.Box(Stone, new(2.0f, 0.18f, 2.0f), 0.02f), new(0, 0.09f, 0));
-            for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Stone, new(2.04f - 0.12f * i, 0.10f, 2.04f - 0.12f * i), 0.015f), new(0, baseHigh + 0.05f + 0.10f * i, 0));
+            b.Add(ModelKit.Box(Bricks, new(wide - 0.08f, baseHigh, wide - 0.08f), 0.01f), new(0, baseHigh / 2, 0));
+            b.Add(ModelKit.Box(Stone, new(wide, 0.18f, wide), 0.02f), new(0, 0.09f, 0));
+            for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Stone, new(wide + 0.04f - 0.12f * i, 0.10f, wide + 0.04f - 0.12f * i), 0.015f), new(0, baseHigh + 0.05f + 0.10f * i, 0));
             float shaft = baseHigh + 0.30f, neck = cells - 1.1f;
-            var round = Stuff.Of(Laid.Brick, BrickTone, Mortar, 0.35f, 2f / Mathf.Tau * 3); // eighteen bricks round, whatever the taper
+            var round = Stuff.Of(Laid.Brick, BrickTone, Mortar, 0.35f, 2f / Mathf.Tau * 3 * grown); // eighteen bricks round, whatever the taper
             Turned(b, round, default, default, 40, (foot, shaft), (head, neck));
             // Bands of stone and iron, then a head that steps outwards.
             int bands = Mathf.Max(1, (cells - 6) / 3);
@@ -490,7 +523,7 @@ public static partial class SteamProps
             Turned(b, Stone, new(0, neck + 0.10f, 0), default, 40, (head + 0.02f, 0), (head + 0.14f, 0.06f), (head + 0.14f, 0.24f), (head + 0.24f, 0.32f), (head + 0.24f, 0.52f), (head + 0.10f, 0.60f), (head + 0.10f, 1.0f), (head - 0.12f, 1.0f), (head - 0.12f, 0.2f));
             Turned(b, Soot, default, default, 28, (0, neck + 0.75f), (head - 0.12f, neck + 0.75f));
         }));
-        Damper(model, 0.97f, 0.5f);
+        Damper(model, wide / 2f - 0.03f, 0.5f);
         return model.Smokes(ChimneyTop(cells), head * 0.8f);
     }
 
