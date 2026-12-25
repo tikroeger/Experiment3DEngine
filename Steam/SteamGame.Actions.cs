@@ -55,6 +55,9 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
+    /// <summary>Nobody goes down into the yard for fewer scuttles of ash than this; a pan holds 20.</summary>
+    private const int AshTrip = 8;
+
     /// <summary>Every fire gets its coal and every pan is emptied, also those built later.</summary>
     private void TendFires()
     {
@@ -65,7 +68,7 @@ public sealed partial class SteamGame
                 if (!Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, 3, box, fire.Entity!, 2, keep: true);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
-                if (!Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, 0, pan.Entity!, heap, 1, keep: true);
+                if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1);
     }
 
     // ---- customers and the catalogue ----

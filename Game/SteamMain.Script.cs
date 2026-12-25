@@ -19,10 +19,12 @@ public partial class SteamMain
 
     /// <summary>
     /// `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day and a morning with the mouse and quits, with 0 if all went as it should; every picture is also checked for panels
-    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. Such runs save to files of their own.
+    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. Such runs save to files of their own; `--slot=name` gives this
+    /// run (or a player) files of that name, so that two at a time do not write into each other's.
     /// </summary>
     private void ReadArguments()
     {
+        string slot = "";
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
@@ -30,12 +32,14 @@ public partial class SteamMain
             {
                 case "--play": _play = value; break;
                 case "--shots": _shots = value; break;
+                case "--slot": slot = string.Concat(value.Where(char.IsLetterOrDigit)); break;
                 case "--fast": _fast = int.Parse(value); break;
                 case "--bot": _bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.First(p => p.Name == value)); break;
             }
         }
         _scripted = _play != "" || _bot != null;
-        if (_scripted) _savePath = ScriptSave;
+        if (_scripted && slot == "") slot = "script";
+        if (slot != "") (_savePath, _journalPath) = ($"user://steam-{slot}.save", $"user://steam-journal-{slot}.txt");
         if (_play != "") Callable.From(() => { _ = Run(); }).CallDeferred();
     }
 

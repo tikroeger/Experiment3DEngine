@@ -171,7 +171,7 @@ public class SteamTests(ITestOutputHelper output)
     public void NothingIsBoughtOnCreditAndWhatIsLockedSaysSo()
     {
         var game = new SteamGame();
-        var engine = new BuildOrder(new BuildItem("small_engine", new(15, 1, 15), 0));
+        var engine = new BuildOrder(new BuildItem("small_engine", new(14, 1, 13), 0));
         Assert.Equal(BuildReason.NotUnlocked, game.Sim.Building.Build(engine).First);
         Seconds(game, 120, new SteamBot(SteamBot.Idle));
         Assert.True(game.IsUnlocked("small_engine"));
@@ -221,7 +221,7 @@ public class SteamTests(ITestOutputHelper output)
         Assert.False(game.Clock.Paused);
         while (game.Phase == SteamPhase.Day) game.Step();
         long purse = game.Purse.Cents, built = game.Page.Spent.Where(s => s.What == Entry.Built).Sum(s => s.Cents);
-        Assert.True(game.Sim.Building.Build(new BuildOrder(new BuildItem("whistle", new(8, 3, 7), 0))).Ok);
+        Assert.True(game.Sim.Building.Build(new BuildOrder(new BuildItem("whistle", new(8, 5, 7), 0))).Ok);
         Assert.Equal(built - 200, game.Page.Spent.Single(s => s.What == Entry.Built).Cents);
         Assert.Equal(purse - 200, game.Purse.Cents);
         var other = new SteamGame();
