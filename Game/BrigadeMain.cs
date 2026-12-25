@@ -264,6 +264,8 @@ public partial class BrigadeMain : Node3D
         }
     }
 
+    /// <summary>The advice last given, so that the log has each once.</summary>
+    private string _advised = "";
     private BrigadeMeasure? _measure;
     /// <summary>Milliseconds the simulation took since the last frame, while that is measured.</summary>
     private double _stepped;
@@ -291,7 +293,9 @@ public partial class BrigadeMain : Node3D
         bool quiet = _sheets.Shown;
         _plan.Visible = !quiet;
         _toldFirst |= BrigadeAdvice.FirstDone(_game) && !_paused || _game.Seconds > 90;
-        _hud.Advice = quiet ? "" : !_toldFirst ? BrigadeAdvice.FirstOrders(_game, _selected, _paused) : BrigadeAdvice.Next(_game, _selected);
+        string advice = quiet ? "" : !_toldFirst ? BrigadeAdvice.FirstOrders(_game, _selected, _paused) : BrigadeAdvice.Next(_game, _selected);
+        if (_toldFirst && advice.Length > 0 && advice != _advised) Log("= " + (_advised = advice).Replace('\n', ' '));
+        _hud.Advice = advice;
         _hud.Quiet = _marks.Quiet = quiet;
         _hud.Pace = _paused ? "STOPPED (Space)" : Paces[_pace] switch { 1 => "", < 1 => "slow", _ => "fast" };
         UpdateHover();

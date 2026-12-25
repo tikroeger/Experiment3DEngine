@@ -70,16 +70,16 @@ public static class BrigadeAdvice
     {
         if (game.Over) return "";
         if (game.Crew.FirstOrDefault(c => c.State == PersonState.Down && !game.Outside(c.Cell) && !Fetched(game, c)) is { } down)
-            return $"{down.Name} is down, {game.PlaceLabel(down.Cell)}! " + (Free(game, chosen, 3, 2, 1, 0) is { } carrier
+            return $"{down.Name} is down, {game.PlaceLabel(down.Cell)}!\n" + (Free(game, chosen, 3, 2, 1, 0) is { } carrier
                 ? $"{Tell(carrier, chosen, $"click {down.Name}")}: they can still be carried out." : "They can still be carried out by somebody whose hands are free (G puts down).");
         foreach (var p in game.Crew)
             if (p.OnFeet && game.Breath(p) < 40 && game.Mask(p) == 0 && game.DangerAt(p.Cell).Smoke >= 40 && !(p.Way.Count > 0 && game.Outside(p.Way[^1])))
-                return $"{p.Name} is running out of breath. {Tell(p, chosen, "press L")}: out to the engine. Air comes back there.";
+                return $"{p.Name} is running out of breath.\n{Tell(p, chosen, "press L")}: out to the engine. Air comes back there.";
         if (!game.OnHydrant && game.Tank < 20 && !Asked(game, TaskKind.Hydrant) && Free(game, chosen, 1, 3, 2, 0) is { } hand)
-            return $"The tank is nearly empty. {Tell(hand, chosen, "click the red hydrant in the street")}.";
+            return $"The tank is nearly empty.\n{Tell(hand, chosen, "click the red hydrant in the street")}.";
         if (game.Crew.Any(c => c.OnFeet && game.DangerAt(c.Cell).Creaks)) return "The floor that flickers red is about to fall. Get off it!";
         if (OpenToTheFire(game) is { } open)
-            return $"The burning flat stands open to the stairs, {game.DoorPlace(open)}. "
+            return $"The burning flat stands open to the stairs, {game.DoorPlace(open)}.\n"
                 + (Free(game, chosen, 2, 3, 1, 0) is { } near ? $"{Tell(near, chosen, "click its door")}: shut, it holds the smoke back." : "Shut, its door holds the smoke back.");
         if (HotDoor(game) is { } hot)
             return $"Hot door, {game.DoorPlace(hot)}: fire behind it. Shut, it holds for minutes. Open it only with the hose in front.";
@@ -88,18 +88,18 @@ public static class BrigadeAdvice
         {
             // Only who is seen can be clicked on; for the others there is the room.
             string how = game.InSight(waits) ? $"click {waits.Name}" : game.RoomAt(waits.Cell) != null ? "put the mouse on that room and press F" : "click there";
-            return $"{waits.Name} waits for help, {game.PlaceLabel(waits.Cell)}. {Tell(fetcher, chosen, how)}.";
+            return $"{waits.Name} waits for help, {game.PlaceLabel(waits.Cell)}.\n{Tell(fetcher, chosen, how)}.";
         }
         if (game.StillInside.FirstOrDefault(r => r.OnlySaid && r.SaidAt != null) is { SaidAt: { } said } missing && game.RoomAt(said) != null && !Asked(game, TaskKind.Search)
             && Free(game, chosen, 3, 2) is { } searcher && Idle(searcher))
-            return $"{missing.FullName} is said to be still in there, {game.PlaceLabel(said)}. {Tell(searcher, chosen, "put the mouse on that room and press F")}.";
+            return $"{missing.FullName} is said to be still in there, {game.PlaceLabel(said)}.\n{Tell(searcher, chosen, "put the mouse on that room and press F")}.";
         // With nothing left to be done for anybody this comes before how to use the hose; with rooms that nobody has searched after it.
         string end = End(game, chosen);
         if (end.Length > 0 && (game.CanEnd || game.RoomsToSearch == 0)) return end;
         if (game.Holder is { } holder && !game.Spraying && holder.Way.Count == 0)
             return game.Outside(holder.Cell)
-                ? $"The hose is wanted inside. {Tell(holder, chosen, "click a floor from which flames can be seen (R and V show the storeys), and there right click the flames")}."
-                : $"{holder.Name} has the nozzle. {Tell(holder, chosen, "right click something that burns")}: the water goes there.";
+                ? $"The hose is wanted inside.\n{Tell(holder, chosen, "click a floor from which flames can be seen (R and V show the storeys), and there right click the flames")}."
+                : $"{holder.Name} has the nozzle.\n{Tell(holder, chosen, "right click something that burns")}: the water goes there.";
         return end;
     }
 

@@ -79,7 +79,7 @@ public sealed partial class BrigadeGame
             if (r.Saved == r.People) return r.Standing >= 80 ? "" : "Everybody lives. More of the house stands if the hose reaches the fire sooner, with a second one to help and the hydrant connected.";
             if (OpenBlindSeconds > 45) return $"The burning flat stood open to the stairs for {Time(OpenBlindSeconds)} while the hatch was shut: that fills the stairs with smoke from above. Hatch first (O), then the door.";
             if (OpenSeconds > 120 && dead.Any(p => p.HarmedBy == HarmKind.Smoke)) return $"The burning flat stood open to the stairs for {Time(OpenSeconds)}. Shut, its door holds the smoke back while the others are fetched.";
-            if (missed > 0) return $"{missed} of them nobody knew of. The neighbours do not know everybody: search every room (F).";
+            if (missed > 0) return $"{(missed == 1 ? "One" : missed)} of them nobody knew of. The neighbours do not know everybody: search every room (F).";
             return "They were known to be there and nobody came in time. Magda and Finn can each fetch somebody; begin with those above the fire.";
 
             static string Time(int seconds) => $"{seconds / 60}:{seconds % 60:00} minutes";

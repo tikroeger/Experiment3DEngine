@@ -33,7 +33,7 @@ public sealed partial class BrigadeGame
             if (WayFor(who, task, throughLocks: true) is { } locked && FirstLock(who, locked) is { } door)
             {
                 // Magda has the axe for that; the others have to be told to break in.
-                if (who.Profile!.Axe > 1) return Say($"locked: {DoorPlace(door)}. Send Magda, she breaks it in {ForceSeconds:0} seconds, or click the door and I do it, slowly");
+                if (who.Profile!.Axe > 1) return Say($"locked: {DoorPlace(door)}. Send Magda (3), who breaks it in {ForceSeconds:0} seconds, or click the door and I do it, slowly");
                 way = locked;
             }
             else return WayFor(who, task, fearless: true) != null ? Say("the fire is in the way") : Say("there is no way");
@@ -68,7 +68,7 @@ public sealed partial class BrigadeGame
     public Reason WhyNot(Person who, PersonTask task)
     {
         if (Over) return Say("the call is over");
-        if (!who.IsCrew || !who.OnFeet) return Say($"{who.Name} cannot");
+        if (!who.IsCrew || !who.OnFeet) return Say("I cannot");
         var thing = task.Kind is TaskKind.Take or TaskKind.Help || task.Target < 0 ? null : World.Entities.Get(task.Target);
         bool armsFull = who.Carrying >= 0;
         switch (task.Kind)
@@ -81,22 +81,22 @@ public sealed partial class BrigadeGame
                 if (thing == null) return Say("it is gone");
                 return thing.IsOpen ? CanShut(thing) : Say("it is shut");
             case TaskKind.Force:
-                return thing == null ? Say("it is gone") : armsFull ? Say("no hand free") : Holder == who ? Say("not with the nozzle in hand") : Reason.None;
+                return thing == null ? Say("it is gone") : armsFull ? Say("no hand free (G puts down)") : Holder == who ? Say("not with the nozzle in hand (G puts it down)") : Reason.None;
             case TaskKind.Take:
                 var other = _people[task.Target];
-                if (other == who || other.Out || other.State == PersonState.Carried) return Say("not needed");
+                if (other == who || other.Out || other.State == PersonState.Carried) return Say(other == who ? "that is me" : other.State == PersonState.Dead ? "too late" : other.State == PersonState.Carried ? "somebody has them already" : "they are out already");
                 if (IsCarried(other) && armsFull) return Say("can carry only one");
-                return Holder == who ? Say("not with the nozzle in hand") : Reason.None;
+                return Holder == who ? Say("not with the nozzle in hand (G puts it down)") : Reason.None;
             case TaskKind.Nozzle:
-                return Holder != null ? Say($"{Holder.Name} has it") : armsFull ? Say("no hand free") : Reason.None;
+                return Holder != null ? Say($"{Holder.Name} has it") : armsFull ? Say("no hand free (G puts down)") : Reason.None;
             case TaskKind.Help:
-                return Holder == null || Holder == who ? Say("nobody has the nozzle") : armsFull ? Say("no hand free") : Reason.None;
+                return Holder == null || Holder == who ? Say("nobody has the nozzle") : armsFull ? Say("no hand free (G puts down)") : Reason.None;
             case TaskKind.Hydrant:
-                return OnHydrant ? Say("it is connected") : armsFull ? Say("no hand free") : Reason.None;
+                return OnHydrant ? Say("it is connected") : armsFull ? Say("no hand free (G puts down)") : Reason.None;
             case TaskKind.Hatch:
-                return Find("skylight") is not { IsOpen: false } ? Say("it is open") : armsFull ? Say("no hand free") : Reason.None;
+                return Find("skylight") is not { IsOpen: false } ? Say("it is open") : armsFull ? Say("no hand free (G puts down)") : Reason.None;
             case TaskKind.Cut:
-                return WallAt(task) == MaterialTable.Air ? Say("nothing to cut") : armsFull ? Say("no hand free") : Reason.None;
+                return WallAt(task) == MaterialTable.Air ? Say("nothing to cut") : armsFull ? Say("no hand free (G puts down)") : Reason.None;
             case TaskKind.Jump:
                 return thing is { IsOpen: true } ? Reason.None : Say("open the window first");
             default:
@@ -124,7 +124,7 @@ public sealed partial class BrigadeGame
     /// <summary>Out of the house by the best way, with whoever they lead.</summary>
     public Reason GoOut(Person who)
     {
-        if (!who.OnFeet) return Say($"{who.Name} cannot");
+        if (!who.OnFeet) return Say("I cannot");
         if (Outside(who.Cell)) // whoever waits at the engine already need not move, whoever else stands there
             return Near(who.Cell, Pump, 2) && who.Task.Kind == TaskKind.None && who.Path.Count == 0 ? Reason.None : Go(who, Pump);
         if (Go(who, Pump).IsNone) return Reason.None;

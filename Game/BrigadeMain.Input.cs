@@ -326,7 +326,7 @@ public partial class BrigadeMain
                 _asksEnd = true;
                 _sheets.AskEnd(_game);
                 break;
-            case Key.Enter or Key.KpEnter: _hud.Say("The call can be ended when the whole crew is outside."); break;
+            case Key.Enter or Key.KpEnter: _hud.Say("The call can be ended when the whole crew is outside: 5 chooses all four, L gets them out."); break;
         }
     }
 
