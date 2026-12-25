@@ -46,7 +46,7 @@ public sealed class LiquidSource
     public int Level { get; private set; }
     /// <summary><see cref="Level"/> in metres.</summary>
     public double Metres => Level / (double)Metre;
-    /// <summary>Where the liquid at the mouth stands: <see cref="Level"/>, or less than <see cref="Ripple"/> units away from it while that moves.</summary>
+    /// <summary>Where the liquid at the mouth stands: <see cref="Level"/>, or less than <see cref="Ripple"/> units away from it while that moves; further only while it catches up with a jump.</summary>
     public int Shown { get; private set; }
 
     /// <summary>
@@ -88,7 +88,7 @@ public sealed class LiquidSource
     /// <summary>How far along its course the level is, in ticks.</summary>
     public long Elapsed { get; private set; }
 
-    /// <summary>Puts the level somewhere at once and ends its course. The mouth is there at the next step, everything else follows by <see cref="Speed"/>.</summary>
+    /// <summary>Puts the level somewhere at once and ends its course. The mouth goes there by up to a metre a step of the world (10 a second), everything else follows by <see cref="Speed"/>.</summary>
     public void SetLevel(double metres)
     {
         int level = Units(metres);
@@ -148,7 +148,10 @@ public sealed class LiquidSource
             if (!Repeats && Elapsed >= _course[^1].Tick) EndCourse();
         }
         if (Level == Shown || moving && Math.Abs(Level - Shown) < Ripple) return false;
-        Shown = Level;
+        // One layer of cells in a step: a jump of many metres over a wide sea would be too much for one.
+        int layer = (int)Math.Floor(Shown / (double)Metre);
+        Shown = Level > Shown ? Math.Min(Level, (layer + 1) * Metre)
+            : Math.Max(Level, (Shown == layer * Metre ? layer - 1 : layer) * Metre);
         return true;
     }
 

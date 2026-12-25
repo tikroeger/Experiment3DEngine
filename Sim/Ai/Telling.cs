@@ -152,12 +152,17 @@ public sealed partial class NpcDirector
         return true;
     }
 
-    /// <summary>Part of a look: what an NPC hears from its team without anybody having to call out.</summary>
+    /// <summary>
+    /// Part of a look: what an NPC hears from its team without anybody having to call out. It
+    /// hears all of them before it says anything itself: what it brings may be older than what
+    /// the last of them knows, and the first would be left with it.
+    /// </summary>
     internal void HearNews(NpcBrain brain)
     {
         if (brain.Archetype.Tells is not { } by) return;
         List<News>? news = null;
         int team = brain.Agent.Team;
+        _toTell.Clear();
         if (brain.UpToDateWith != team)
         {
             // New on the team, or was not itself for a while: over the radio it gets, and says, what was missed.
@@ -166,7 +171,7 @@ public sealed partial class NpcDirector
             {
                 if (by.AtOnce ? Misses(brain, mate) : !CanBeTold(brain, mate) || !mate.Driven) continue;
                 if (mate.Archetype.Tells!.AtOnce) Merge(mate, brain, ref news);
-                if (by.AtOnce) Merge(brain, mate, ref news);
+                if (by.AtOnce) _toTell.Add(mate);
             }
         }
         if (by.MeetingRange > 0)
@@ -175,10 +180,13 @@ public sealed partial class NpcDirector
                 if (!CanBeTold(brain, mate) || !mate.Driven || brain.DistanceTo(mate.Agent) > by.MeetingRange) continue;
                 if (!Perception.HasLineOfSight(Sim.World, Sim.EyesOf(brain.Agent), Sim.EyesOf(mate.Agent))) continue;
                 Merge(mate, brain, ref news);
-                Merge(brain, mate, ref news);
+                _toTell.Add(mate);
             }
+        foreach (var mate in _toTell) Merge(brain, mate, ref news); // twice to the same one says nothing new
+        _toTell.Clear();
         RaiseTold(news);
     }
+    private readonly List<NpcBrain> _toTell = new();
 
     /// <summary>A team-mate's call: whoever hears it knows what the caller knows.</summary>
     internal void HearReport(NpcBrain brain, in Noise noise, double loudness)

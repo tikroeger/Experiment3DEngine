@@ -53,6 +53,9 @@ namespace Sim.Ai;
 //                    if it is about light (whatever is stated next in earlier layouts); and
 //                    whether a brain is up to date with a team apart from which one, as a
 //                    team may have any number (-1 meant "with none" before).
+//   block version 6: layout 7 — adds, behind the noises, how far the step had got in which the
+//                    file was saved, if noises were being made or heard then (a file of an
+//                    earlier layout does not say: its next step begins with everybody walking on).
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -62,7 +65,7 @@ public sealed partial class NpcDirector
 {
     /// <summary>The name of the block NPC state is saved under.</summary>
     public const string StateKey = "npcs";
-    internal const int BlockVersion = 5;
+    internal const int BlockVersion = 6;
     private const int CurrentLayout = BlockVersion + 1;
 
     private readonly Dictionary<string, NpcArchetype> _archetypes = new(StringComparer.Ordinal);
@@ -215,6 +218,7 @@ public sealed partial class NpcDirector
         public bool TurnSeen, TurnHeard = true;
         public List<Int3> LastCell = new();
         public List<NoiseData> Noises = new();
+        public Rest? Rest;
         public List<BrainData> Brains = new();
         public List<int> Moves = new();
         public List<(int Agent, Gait Gait, GaitProfile Profile, bool Own)> Gaits = new();
@@ -246,8 +250,7 @@ public sealed partial class NpcDirector
         // not begun, so that whoever is active in the loaded game is given a turn and it is ended.
         bool over = _turnSeen == _turnSerial && _turnEnded;
         s.TurnSeen = _turnSeen == _turnSerial && !over;
-        // What was heard in it stays heard; saved in the middle of that, the rest is heard first of all after loading.
-        s.TurnHeard = _turnHeard == _turnSerial && !_turnHearing;
+        s.TurnHeard = _turnHeard == _turnSerial; // saved in the middle of that, Rest says what is still to be heard
         // Thinks and "ended" belong to a turn that has begun. Of one that has not — ended, or left
         // behind when a handler left turn mode — nothing is kept: the next turn starts them at nought.
         if (!s.TurnSeen) (s.TurnThinks, s.TurnEnded) = (0, false);
@@ -258,7 +261,14 @@ public sealed partial class NpcDirector
             s.AgentsNeeded = Math.Max(s.AgentsNeeded, id + 1);
         }
         if (_loaded != null) s.Noises.AddRange(_loaded.Noises); // older than anything made since
-        if (StillSounding() is { } now) s.Noises.Add(Pack(now));
+        s.Rest = _under ?? _owed;
+        if (_alertDue && s.Rest is { } late && _listeners[_heardBy - 1] is { TakingNote: false, Removed: false } heard)
+            s.Rest = late with { AlertOf = heard.Agent.Id };
+        if (StillSounding() is { } now)
+        {
+            s.Noises.Add(Pack(now));
+            if (s.Rest is { } rest) s.Rest = rest with { Due = rest.Due + 1 }; // it had been taken off
+        }
         foreach (var noise in _noises) s.Noises.Add(Pack(noise));
 
         if (_loaded != null)
@@ -361,6 +371,17 @@ public sealed partial class NpcDirector
             if (n.For == null) continue;
             foreach (int id in n.For) w.Write(id);
             w.Write(n.Told);
+        }
+        if (layout >= 7)
+        {
+            w.Write((byte)(s.Rest?.Stage ?? 0)); // 0: saved outside of it
+            if (s.Rest is { } rest)
+            {
+                w.Write((byte)rest.Pace);
+                w.Write(rest.Due);
+                w.Write(rest.Budget);
+                w.Write(rest.AlertOf);
+            }
         }
 
         w.Write(s.Brains.Count);
@@ -579,6 +600,14 @@ public sealed partial class NpcDirector
                 told = ReadFlag(r, "a noise told of");
             }
             s.Noises.Add(new NoiseData(stamp, x, y, z, loudness, kind, source, subject, about, only, told));
+        }
+        if (layout >= 7 && r.ReadByte() is > 0 and var stage)
+        {
+            byte pace = r.ReadByte();
+            int due = r.ReadInt32(), budget = r.ReadInt32();
+            if (stage > (byte)Stage.TurnHearing || pace > (byte)Simulation.Pace.Still) throw Bad($"a step at stage {stage}, pace {pace}");
+            if (due < 0 || budget < 0) throw Bad("a step with less than nothing to hear");
+            s.Rest = new Rest((Simulation.Pace)pace, (Stage)stage, due, budget, ReadAgent(r, true, "a step"));
         }
 
         int last = -1;
@@ -808,7 +837,7 @@ public sealed partial class NpcDirector
         _brains.Clear();
         _moves.Clear();
         _noises.Clear();
-        _sounding = null;
+        (_sounding, _under, _owed) = (null, null, s.Rest);
         _loaded = s; // its noises, brains and queued walks refer to agents: see Resolve
     }
 

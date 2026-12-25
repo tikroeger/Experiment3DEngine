@@ -132,6 +132,29 @@ public sealed partial class World
         Tell(Event.Changed, p);
     }
 
+    /// <summary><see cref="SetFill"/> for a row of 16 cells along X, from the lowest of its chunk on, none of which is a full block. Tells of each cell that changes.</summary>
+    internal void SetFillRow(Chunk c, Int3 first, ushort mat, byte amt)
+    {
+        if (amt == 0) mat = MaterialTable.Air;
+        int at = LocalIndex(first);
+        var mats = c.FillMat.AsSpan(at, Chunk.Size);
+        var amounts = c.FillAmt.AsSpan(at, Chunk.Size);
+        uint changed = 0;
+        for (int x = 0; x < Chunk.Size; x++)
+        {
+            if (mats[x] == mat && amounts[x] == amt) continue;
+            mats[x] = mat;
+            amounts[x] = amt;
+            changed |= 1u << x;
+        }
+        if (changed == 0) return;
+        const uint low = 1, high = 1u << Chunk.Mask;
+        if ((changed & low) != 0) MarkDirty(first, DirtyKind.Fill);
+        if ((changed & ~(low | high)) != 0) MarkDirty(first + new Int3(1, 0, 0), DirtyKind.Fill);
+        if ((changed & high) != 0) MarkDirty(first + new Int3(Chunk.Mask, 0, 0), DirtyKind.Fill);
+        for (; changed != 0; changed &= changed - 1) Tell(Event.Changed, first + new Int3(System.Numerics.BitOperations.TrailingZeroCount(changed), 0, 0));
+    }
+
     /// <summary>Sets or removes (material 0) the thin wall or floor on a cell's low face.</summary>
     public void SetFace(Int3 p, Axis axis, ushort mat)
     {
@@ -255,6 +278,7 @@ public sealed partial class World
             chunk.West = chunk.East = chunk.Below = chunk.Above = chunk.North = chunk.South = null;
         }
         _chunks.Clear();
+        ObstacleVersion++;
         _thermalChunks = 0;
         _gasLayers = 0;
         _extentChunks = -1;
