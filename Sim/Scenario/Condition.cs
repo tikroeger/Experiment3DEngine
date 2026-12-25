@@ -19,7 +19,8 @@ namespace Sim.Scenarios;
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
 /// <c>entity_value(entity, key)</c> read a state value of an entity; <c>trap_is(trap, state)</c>, with
-/// a state of <c>ready acting resting spent disarmed jammed</c>; and any test a game registered, as <c>name()</c>
+/// a state of <c>ready acting resting spent disarmed jammed</c>; <c>reading('gauge')</c> is what a
+/// gauge of the networks shows (<see cref="NetworkSim.AddGauge"/>), 0 if there is none; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
 /// Comparisons <c>== != &lt; &lt;= &gt; &gt;=</c>; <c>and or not</c> (also <c>&amp;&amp; || !</c>) and brackets.
 /// </summary>
@@ -64,7 +65,7 @@ internal sealed class ConditionParser
         "and", "or", "not", "true", "false", "time", "day", "seconds", "ticks", "round", "turn_based", "stage", "outcome",
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
-        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "trap_is",
+        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "trap_is", "reading",
     };
 
     public static bool IsReserved(string name) => Reserved.Contains(name);
@@ -390,6 +391,12 @@ internal sealed class ConditionParser
                 var states = Enum.GetValues<TrapState>().Select(Scenario.StateName).ToArray();
                 if (!states.Contains(wanted)) throw Fail($"a trap is never '{wanted}', but {string.Join(", ", states)}", args[1].At);
                 return new Val(s => s.Sim.TrapNamed(trap) is { } t && Scenario.StateName(t.State) == wanted);
+            }
+            case "reading":
+            {
+                if (args.Count != 1) throw Fail("reading() takes the name of a gauge", at);
+                string gauge = args[0].Text;
+                return new Val(s => (long)s.Sim.GaugeReading(gauge));
             }
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }

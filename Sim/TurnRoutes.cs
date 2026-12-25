@@ -15,10 +15,14 @@ public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Poi
 {
     /// <summary>
     /// What comes after these cells, if the way leads through a lift or another mover; null if one
-    /// walks all of it. An order given in turn-based mode never rides: there this tells which lift
-    /// leads to the goal and where it is boarded, and the order itself is refused.
+    /// walks all of it. In turn-based mode it tells which lift leads to the goal and where it is boarded.
     /// </summary>
     public RideAhead? Ride { get; init; }
+    /// <summary>
+    /// In turn-based mode, with a <see cref="Ride"/>: the order does not get there in this turn, but goes on by itself in later ones, and
+    /// arrives in one of those (<see cref="MoverTurnRules.OrderGoesOn"/>). An order that is only too far to walk does not: it ends at <see cref="Within"/>.
+    /// </summary>
+    public bool LaterTurn { get; init; }
     /// <summary>Seconds until the goal is reached, with all waiting and riding. Null if that cannot be known (<see cref="RideAhead"/>).</summary>
     public double? Expected => Ride == null ? Seconds : Seconds + Ride.Wait + Ride.Travel + Ride.Then?.Expected;
     /// <summary>Action points for all of it.</summary>
@@ -150,7 +154,7 @@ public sealed class TurnRoutes
     public MoveRoute? ToRide(Int3 goal)
     {
         if (Agent == null || _sim.MoversIfAny?.FirstRide(Agent, Start, goal) is not { } first) return null;
-        return To(first.Landing) is { } route ? route with { Ride = first.Ride } : null;
+        return To(first.Landing) is { } route ? route with { Ride = first.Ride, LaterTurn = _sim.MoversIfAny!.InTurns.OrderGoesOn } : null;
     }
 
     internal List<Int3> WayTo(Int3 goal)
@@ -259,8 +263,8 @@ public sealed partial class Simulation
     /// What <see cref="OrderMove"/> would answer, and the way the agent would take, without
     /// ordering anything. In turn-based mode there is a route also if it is not the agent's turn,
     /// or if its points do not get it anywhere; see <see cref="MoveRoute.Within"/>. Where the way leads through a lift,
-    /// the route goes as far as the stop and <see cref="MoveRoute.Ride"/> says what comes then. In turns no order
-    /// does that: the answer is that the goal cannot be reached, and the route is the way to the lift.
+    /// the route goes as far as the stop and <see cref="MoveRoute.Ride"/> says what comes then; in turns the goal is
+    /// reached in a later turn (<see cref="MoveRoute.LaterTurn"/>). A lift is ridden in turns only if one cannot walk there.
     /// </summary>
     public OrderResult PreviewMove(Agent agent, Int3 goal, out MoveRoute? route, int maxExpanded = 20000)
     {
@@ -278,8 +282,19 @@ public sealed partial class Simulation
             var changed = After(agent, standing, Reason.None);
             if (changed.IsNone && route == null)
             {
-                route = search.ToRide(goal);
-                changed = After(agent, standing, Reason.None);
+                if (_movers == null) return why.IsNone ? Reason.Unreachable : why;
+                if (goal == agent.Cell && _movers.IsCarried(agent)) route = new MoveRoute(new[] { goal }, new[] { 0 }, 0, 0); // it is riding, and stays
+                else
+                {
+                    var trip = _movers.RideInTurn(agent, new[] { goal }, out var ride);
+                    if (trip is { } t)
+                    {
+                        route = _movers.RouteInTurn(agent, t, search);
+                        ride = After(agent, standing, _movers.CannotBegin(agent, t));
+                        if (!ride.IsNone && ride != Reason.NotEnoughPoints) route = null;
+                    }
+                    return why.IsNone ? ride : why;
+                }
             }
             if (!changed.IsNone)
             {
@@ -287,7 +302,7 @@ public sealed partial class Simulation
                 return changed;
             }
             if (!why.IsNone) return why;
-            if (route is not { Ride: null }) return Reason.Unreachable;
+            if (route == null) return Reason.Unreachable;
             return route.Within == 0 && route.Cells.Count > 1 ? Reason.NotEnoughPoints : OrderResult.Ok;
         }
         if (_movers?.Preview(agent, goal, maxExpanded, standing, out route) is { } answer) return answer;

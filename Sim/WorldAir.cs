@@ -112,10 +112,12 @@ public sealed partial class World
     /// into empty chunks of that box, creating them; beyond it they are lost, which keeps a
     /// chimney from building chunks into the sky.
     /// </summary>
-    internal bool InExtent(Int3 p)
+    internal bool InExtent(Int3 p) => ChunkInExtent(ChunkOf(p));
+
+    /// <summary><see cref="InExtent"/> for a chunk coordinate.</summary>
+    internal bool ChunkInExtent(Int3 cc)
     {
         if (_extentChunks != _chunks.Count) FindExtent();
-        var cc = ChunkOf(p);
         return cc.X >= _extentMin.X && cc.X <= _extentMax.X
             && cc.Y >= _extentMin.Y && cc.Y <= _extentMax.Y
             && cc.Z >= _extentMin.Z && cc.Z <= _extentMax.Z;
@@ -354,7 +356,18 @@ public sealed partial class World
     /// away. Fill lying on a roof of half blocks is outdoors; the room under it is not.
     /// Cached per column.
     /// </summary>
-    public bool IsExposedToSky(Int3 p) => (_sky ??= new SkyCover(this)).Exposed(p);
+    public bool IsExposedToSky(Int3 p) => Sky.Exposed(p);
+
+    private SkyCover Sky => _sky ??= new SkyCover(this);
+
+    /// <summary>
+    /// For a pass over many cells of a chunk: the height below which cells are under cover, for
+    /// each of its columns (index <c>lx | lz &lt;&lt; Chunk.Bits</c>), or <see cref="CoverUnknown"/>
+    /// where nobody has asked <see cref="IsExposedToSky"/> yet. Always up to date.
+    /// </summary>
+    internal int[] CoverOf(Chunk c) => c.Cover ??= Sky.ColumnsOf(c.Place.X, c.Place.Z);
+
+    internal const int CoverUnknown = int.MaxValue;
 
     /// <summary>
     /// For each column that was asked about, the height below which cells are under cover.
@@ -363,25 +376,43 @@ public sealed partial class World
     private sealed class SkyCover
     {
         private readonly World _world;
-        private readonly Dictionary<long, int> _cover = new();
+        /// <summary>By chunk coordinate (Y is 0), one height per column. An array stays as long as there are chunks in its column: they hold on to it.</summary>
+        private readonly Dictionary<Int3, int[]> _cover = new();
 
         public SkyCover(World world)
         {
             _world = world;
             world.ChangedNow += OnChanged;
-            world.Reloaded += _cover.Clear;
+            world.Reloaded += Forget;
         }
 
-        private static long Key(int x, int z) => ((long)z << 32) | (uint)x;
+        private void Forget()
+        {
+            // Chunks of the new world may hold on to their columns already; those of the old one alone go.
+            var there = new HashSet<Int3>();
+            foreach (var cc in _world._chunks.Keys) there.Add(new Int3(cc.X, 0, cc.Z));
+            foreach (var (place, columns) in _cover)
+                if (there.Contains(place)) Array.Fill(columns, CoverUnknown);
+                else _cover.Remove(place);
+        }
+
+        public int[] ColumnsOf(int cx, int cz)
+        {
+            var key = new Int3(cx, 0, cz);
+            if (!_cover.TryGetValue(key, out var columns))
+            {
+                _cover[key] = columns = new int[Chunk.Size * Chunk.Size];
+                Array.Fill(columns, CoverUnknown);
+            }
+            return columns;
+        }
+
+        private static int Index(int x, int z) => (x & Chunk.Mask) | (z & Chunk.Mask) << Chunk.Bits;
 
         public bool Exposed(Int3 p)
         {
-            long key = Key(p.X, p.Z);
-            if (!_cover.TryGetValue(key, out int cover))
-            {
-                cover = Scan(p.X, p.Z);
-                _cover[key] = cover;
-            }
+            ref int cover = ref ColumnsOf(p.X >> Chunk.Bits, p.Z >> Chunk.Bits)[Index(p.X, p.Z)];
+            if (cover == CoverUnknown) cover = Scan(p.X, p.Z);
             return p.Y >= cover;
         }
 
@@ -408,13 +439,13 @@ public sealed partial class World
 
         private void OnChanged(Int3 p)
         {
-            if (_cover.Count == 0) return;
-            long key = Key(p.X, p.Z);
-            if (!_cover.TryGetValue(key, out int cover)) return;
+            if (!_cover.TryGetValue(new Int3(p.X >> Chunk.Bits, 0, p.Z >> Chunk.Bits), out var columns)) return;
+            ref int cover = ref columns[Index(p.X, p.Z)];
+            if (cover == CoverUnknown) return;
             if (p.Y + 1 < cover) return; // below the cover: cannot change it
             int here = CoverOf(p);
-            if (here > cover) _cover[key] = here;
-            else if (here < cover && (cover == p.Y || cover == p.Y + 1)) _cover.Remove(key); // the cover itself went; rescan on demand
+            if (here > cover) cover = here;
+            else if (here < cover && (cover == p.Y || cover == p.Y + 1)) cover = CoverUnknown; // the cover itself went; rescan on demand
         }
     }
 }

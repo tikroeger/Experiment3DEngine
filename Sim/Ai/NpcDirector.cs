@@ -23,7 +23,21 @@ public sealed partial class NpcDirector
 
     private readonly List<NpcBrain> _brains = new(); // ordered by agent id
     private readonly Queue<NpcBrain> _moves = new();
-    private readonly List<(Noise Noise, long Stamp)> _noises = new(); // oldest first
+    private readonly List<Waiting> _noises = new(); // oldest first
+
+    /// <summary>
+    /// A noise nobody has heard yet; or, from a file saved while it was being heard, one that
+    /// only those are still to hear whose ids are in <paramref name="For"/>, in order. With
+    /// <paramref name="Told"/> the first of them had <see cref="NoiseHeard"/> raised already.
+    /// </summary>
+    private readonly record struct Waiting(Noise Noise, long Stamp, int[]? For = null, bool Told = false);
+
+    // The noise being heard right now, for a file saved by a handler: the first _heardBy of
+    // _listeners have had their turn, the last of these perhaps not to its end.
+    private (Noise Noise, long Stamp)? _sounding;
+    private int _heardBy;
+    /// <summary>What waited at the start of a turn is being heard.</summary>
+    private bool _turnHearing;
     private readonly List<NpcBrain> _listeners = new();
     private readonly List<NpcBrain> _visit = new();
     private readonly List<Int3> _lastCell = new();
@@ -85,6 +99,7 @@ public sealed partial class NpcDirector
         _brains.Clear();
         _moves.Clear();
         _noises.Clear();
+        (_sounding, _turnHearing) = (null, false);
         _lastCell.Clear();
         _gaits.Clear();
         _loaded = null;
@@ -377,7 +392,9 @@ public sealed partial class NpcDirector
         if (turns && _turnHeard != _turnSerial)
         {
             _turnHeard = _turnSerial;
-            DeliverNoises(int.MaxValue);
+            _turnHearing = true;
+            try { DeliverNoises(int.MaxValue); }
+            finally { _turnHearing = false; }
         }
         if (world != _world) return;
 
@@ -444,7 +461,7 @@ public sealed partial class NpcDirector
         if (_turnEnded) return;
         if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
         if (brain.Control == BrainControl.External) return; // the game gives the orders and ends the turn
-        if (active.Moving || active.Work != null) return; // let the order play out
+        if (active.Moving || active.Working) return; // let the order play out
 
         // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.
         if (brain.Enabled && _turnThinks < MaxThinksPerTurn)
@@ -466,8 +483,10 @@ public sealed partial class NpcDirector
                 if (!brain.Removed) RefreshAlert(brain);
                 if (Taken()) return;
             }
-            if (active.Moving || active.Work != null) return;
+            if (active.Moving || active.Working) return;
         }
+        // On its way with a lift: it walks as far as it can in this turn, and only then passes.
+        if (sim.MoversIfAny?.HasPlansInTurn(active) == true) return;
         _turnEnded = true;
         sim.EndTurn();
 
@@ -514,9 +533,9 @@ public sealed partial class NpcDirector
         // (And one report per caller: whoever hears it learns all the caller knows.)
         if (noise.Kind is NoiseKind.Footstep or NoiseKind.Report && noise.Source != null)
             for (int i = 0; i < _noises.Count; i++)
-                if (_noises[i].Noise.Kind == noise.Kind && _noises[i].Noise.Source == noise.Source)
+                if (_noises[i].Noise.Kind == noise.Kind && _noises[i].Noise.Source == noise.Source && _noises[i].For == null)
                 {
-                    _noises[i] = (noise, Clock);
+                    _noises[i] = new(noise, Clock);
                     return;
                 }
 
@@ -528,7 +547,7 @@ public sealed partial class NpcDirector
             _noises.RemoveAt(drop);
             NoisesDropped++;
         }
-        _noises.Add((noise, Clock));
+        _noises.Add(new(noise, Clock));
     }
 
     /// <summary>
@@ -597,9 +616,9 @@ public sealed partial class NpcDirector
         while (budget > 0 && waiting-- > 0 && _noises.Count > 0)
         {
             // Taken off the queue first: handlers below may emit more.
-            var (noise, stamp) = _noises[0];
+            var (noise, stamp, only, told) = _noises[0];
             _noises.RemoveAt(0);
-            if (Clock - stamp > NoiseLifetimeTicks)
+            if (Clock - stamp > NoiseLifetimeTicks && only == null)
             {
                 NoisesDropped++;
                 continue;
@@ -611,7 +630,14 @@ public sealed partial class NpcDirector
             _listeners.Clear();
             foreach (var brain in _brains)
             {
-                if (!brain.Driven || !Listens(brain, noise)) continue;
+                if (!brain.Driven) continue;
+                if (only != null)
+                {
+                    // Who listens was settled when it began to be heard, in the game this one was saved in.
+                    if (Array.BinarySearch(only, brain.Agent.Id) >= 0) _listeners.Add(brain);
+                    continue;
+                }
+                if (!Listens(brain, noise)) continue;
                 var ear = brain.Agent.Cell + Int3.Up;
                 double dx = ear.X - source.X, dy = ear.Y - source.Y, dz = ear.Z - source.Z;
                 double reach = noise.Loudness - brain.Senses.HearingThreshold;
@@ -627,24 +653,40 @@ public sealed partial class NpcDirector
             var field = _listeners.Count > FieldListeners
                 ? Sound.EmitSound(Sim.World, source, noise.Loudness, SoundSettings) : null;
             // A handler may add or remove brains; the list of listeners is ours.
-            for (int i = 0; i < _listeners.Count; i++)
+            try
             {
-                var brain = _listeners[i];
-                if (brain.Removed || !brain.Driven) continue;
-                // Or have whoever made the noise leave, and the others then hear it as nobody's, or not at all.
-                if (WithoutGone(noise) is not { } still) break;
-                noise = still;
-                var ear = brain.Agent.Cell + Int3.Up;
-                double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
-                if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud);
-                if (world != _world) return; // a handler loaded a file
+                for (int i = 0; i < _listeners.Count; i++)
+                {
+                    var brain = _listeners[i];
+                    if (brain.Removed || !brain.Driven) continue;
+                    // Or have whoever made the noise leave, and the others then hear it as nobody's, or not at all.
+                    if (WithoutGone(noise) is not { } still) break;
+                    noise = still;
+                    (_sounding, _heardBy) = ((noise, stamp), i + 1);
+                    var ear = brain.Agent.Cell + Int3.Up;
+                    double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
+                    if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud, told && brain.Agent.Id == only![0]);
+                    if (world != _world) return; // a handler loaded a file
+                }
             }
+            finally { _sounding = null; }
         }
     }
 
-    private void Deliver(NpcBrain brain, in Noise noise, double loudness)
+    /// <summary>The noise that is being heard, for those of its listeners who have not heard it to the end; null if there is none.</summary>
+    private Waiting? StillSounding()
     {
-        brain.Hear(noise, loudness);
+        if (_sounding is not { } now || WithoutGone(now.Noise) is not { } noise) return null;
+        var left = new List<int>();
+        bool told = _listeners[_heardBy - 1].TakingNote;
+        for (int i = told ? _heardBy - 1 : _heardBy; i < _listeners.Count; i++)
+            if (!_listeners[i].Removed) left.Add(_listeners[i].Agent.Id);
+        return left.Count > 0 ? new Waiting(noise, now.Stamp, left.ToArray(), told) : null;
+    }
+
+    private void Deliver(NpcBrain brain, in Noise noise, double loudness, bool told)
+    {
+        brain.Hear(noise, loudness, told);
         if (!brain.Removed) RefreshAlert(brain);
     }
 

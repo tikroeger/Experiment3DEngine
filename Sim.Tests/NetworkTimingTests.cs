@@ -89,6 +89,38 @@ public class NetworkTimingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void FourThousandSegmentsOfSteamInTwentyRoomyNetworksStepWellUnderAMillisecond()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        var net = new NetworkSim(w);
+        PlantKit.AddTo(net.Catalog);
+        ushort pipe = net.Catalog.KindId("steam_pipe");
+        var source = new NetworkNodeDef("source", 10, NetworkPortDef.Out("steam", 4) with { UpTo = 500 });
+        var sink = new NetworkNodeDef("sink", 10, NetworkPortDef.In("steam", 4) with { From = 100, Full = 400 });
+        for (int n = 0; n < 20; n++)
+        {
+            for (int i = 0; i < 200; i++) net.AddSegment(new(i, n / 10 * 3, n % 10 * 3), pipe);
+            net.AddNode(source, new(0, n / 10 * 3, n % 10 * 3));
+            net.AddNode(sink, new(199, n / 10 * 3, n % 10 * 3));
+            net.AddGauge("g" + n, NetworkQuantity.Pressure, new(100, n / 10 * 3, n % 10 * 3), pipe, new NetworkMark(300));
+        }
+        for (int i = 0; i < 2000; i++) net.Step();
+        Thread.Sleep(250);
+        for (int i = 0; i < 500; i++) net.Step();
+        double best = double.MaxValue;
+        for (int b = 0; b < 8; b++)
+        {
+            long from = Stopwatch.GetTimestamp();
+            for (int i = 0; i < 200; i++) net.Step();
+            best = Math.Min(best, Ms(from) / 200);
+        }
+        long allocated = Allocations.Of(() => { for (int i = 0; i < 200; i++) net.Step(); });
+        output.WriteLine($"step: {best * 1000:F1} µs, {allocated} bytes in 200 steps; {net.StateAt(new(0, 0, 0), pipe)}");
+        Assert.Equal(0, allocated);
+        Assert.True(best < 0.5, $"{best} ms per step");
+    }
+
+    [Fact]
     public void LeaksHeatersAndWorldPortsDoNotMakeTheStepAllocateEither()
     {
         // The parts of the step the large scene above does not reach: open ends, intakes, outlets, heat sources.
