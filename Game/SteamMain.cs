@@ -168,6 +168,9 @@ public partial class SteamMain : Node3D
             broken: i => game.Customers[i].Broken, riser: (17.5f, 7.5f), taps: game.Find("town_2") is { } tap ? [new(tap.Cell.X + 0.5f, tap.Cell.Y, tap.Cell.Z + 0.5f)] : null) : SteamScenery.EngineYard(2, 19, 3, 16));
         if (!IsHouse) _stage.AddChild(SteamGoods.Create(game, SteamScenery.GoodsBeside()));
         _stage.AddChild(SteamScenery.Worn(game));
+        float Hour() => game.Clock.TimeOfDay / 3600f;
+        float Pace() => Still || game.Phase != SteamPhase.Day ? 0 : _speed;
+        _stage.AddChild(IsHouse ? SteamScenery.MillLife(Hour, Pace) : SteamScenery.YardLife(Hour, Pace));
         foreach (var at in IsHouse ? [] : Lamps)
         {
             var lamp = SteamHall.LampPost();
