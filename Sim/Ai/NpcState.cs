@@ -47,6 +47,12 @@ namespace Sim.Ai;
 //                    it has noticed or was told, also of things that are in order (as of the
 //                    start in earlier layouts), and whether it is up to date with its team;
 //                    noises of the kind Report.
+//   block version 5: layout 6 — adds, per noise, who is still to hear it, for a file saved
+//                    while it was being heard (everybody in earlier layouts, which did not
+//                    keep such a noise); per thing known, the light level it is judged by,
+//                    if it is about light (whatever is stated next in earlier layouts); and
+//                    whether a brain is up to date with a team apart from which one, as a
+//                    team may have any number (-1 meant "with none" before).
 // A new layout means: raise BlockVersion, write the new fields in Write(), read them in
 // Read() under "layout >= N" (layout = block version + 1 from block version 2 on), and add
 // a fixture test. NOTE for whoever merges the entities branch: it changes this block too
@@ -56,7 +62,7 @@ public sealed partial class NpcDirector
 {
     /// <summary>The name of the block NPC state is saved under.</summary>
     public const string StateKey = "npcs";
-    internal const int BlockVersion = 4;
+    internal const int BlockVersion = 5;
     private const int CurrentLayout = BlockVersion + 1;
 
     private readonly Dictionary<string, NpcArchetype> _archetypes = new(StringComparer.Ordinal);
@@ -86,7 +92,7 @@ public sealed partial class NpcDirector
     // ---- the saved form ----
 
     internal readonly record struct NoiseData(
-        long Stamp, double X, double Y, double Z, double Loudness, byte Kind, int Source, int Subject, Int3? About);
+        long Stamp, double X, double Y, double Z, double Loudness, byte Kind, int Source, int Subject, Int3? About, int[]? For = null, bool Told = false);
 
     internal readonly record struct InterestData(Int3 Cell, byte Kind, int Source, int Serial, long Since);
 
@@ -175,8 +181,8 @@ public sealed partial class NpcDirector
         public long WorkFailedAt;
         public int WorkEntity = -1, WorkWith = -1;
         public string WorkVerb = "";
-        public List<(string Name, bool Broken, long Seen)> Known = new();
-        public int UpToDateWith = -1;
+        public List<(string Name, bool Broken, long Seen, int Level)> Known = new();
+        public int? UpToDateWith;
         public int Agent;
         public string Archetype = "";
         public byte Control;
@@ -214,8 +220,12 @@ public sealed partial class NpcDirector
         public List<(int Agent, Gait Gait, GaitProfile Profile, bool Own)> Gaits = new();
     }
 
-    private static NoiseData Pack(in Noise n, long stamp) => new(
-        stamp, n.Position.X, n.Position.Y, n.Position.Z, n.Loudness, (byte)n.Kind, n.Source?.Id ?? -1, n.Subject?.Id ?? -1, n.About);
+    private static NoiseData Pack(in Waiting waiting)
+    {
+        var n = waiting.Noise;
+        return new(waiting.Stamp, n.Position.X, n.Position.Y, n.Position.Z, n.Loudness, (byte)n.Kind, n.Source?.Id ?? -1, n.Subject?.Id ?? -1,
+            n.About, waiting.For, waiting.Told);
+    }
 
     /// <summary>Everything as it stands now, in the saved form. With a load still pending, its brains are passed on as they came.</summary>
     private Snapshot Capture()
@@ -236,7 +246,8 @@ public sealed partial class NpcDirector
         // not begun, so that whoever is active in the loaded game is given a turn and it is ended.
         bool over = _turnSeen == _turnSerial && _turnEnded;
         s.TurnSeen = _turnSeen == _turnSerial && !over;
-        s.TurnHeard = _turnHeard == _turnSerial; // what was heard in it stays heard: that is the same either way
+        // What was heard in it stays heard; saved in the middle of that, the rest is heard first of all after loading.
+        s.TurnHeard = _turnHeard == _turnSerial && !_turnHearing;
         // Thinks and "ended" belong to a turn that has begun. Of one that has not — ended, or left
         // behind when a handler left turn mode — nothing is kept: the next turn starts them at nought.
         if (!s.TurnSeen) (s.TurnThinks, s.TurnEnded) = (0, false);
@@ -247,7 +258,8 @@ public sealed partial class NpcDirector
             s.AgentsNeeded = Math.Max(s.AgentsNeeded, id + 1);
         }
         if (_loaded != null) s.Noises.AddRange(_loaded.Noises); // older than anything made since
-        foreach (var (noise, stamp) in _noises) s.Noises.Add(Pack(noise, stamp));
+        if (StillSounding() is { } now) s.Noises.Add(Pack(now));
+        foreach (var noise in _noises) s.Noises.Add(Pack(noise));
 
         if (_loaded != null)
         {
@@ -332,9 +344,11 @@ public sealed partial class NpcDirector
         w.Write(s.LastCell.Count);
         foreach (var c in s.LastCell) Write(w, c);
 
-        w.Write(s.Noises.Count);
+        // Layouts before 6 cannot say that only some are still to hear a noise.
+        w.Write(layout >= 6 ? s.Noises.Count : s.Noises.Count(n => n.For == null));
         foreach (var n in s.Noises)
         {
+            if (layout < 6 && n.For != null) continue;
             if (layout >= 2) w.Write(n.Stamp);
             w.Write(n.X); w.Write(n.Y); w.Write(n.Z);
             w.Write(n.Loudness);
@@ -342,6 +356,11 @@ public sealed partial class NpcDirector
             w.Write(n.Source);
             w.Write(n.Subject);
             Write(w, n.About);
+            if (layout < 6) continue;
+            w.Write(n.For?.Length ?? 0); // 0: everybody
+            if (n.For == null) continue;
+            foreach (int id in n.For) w.Write(id);
+            w.Write(n.Told);
         }
 
         w.Write(s.Brains.Count);
@@ -408,13 +427,15 @@ public sealed partial class NpcDirector
                 w.Write(b.WorkWith);
                 if (layout >= 5)
                 {
-                    w.Write(b.UpToDateWith);
+                    if (layout >= 6) w.Write(b.UpToDateWith.HasValue);
+                    w.Write(b.UpToDateWith ?? -1);
                     w.Write(b.Known.Count); // in order of name
-                    foreach (var (name, broken, seen) in b.Known)
+                    foreach (var (name, broken, seen, level) in b.Known)
                     {
                         w.Write(name);
                         w.Write(broken);
                         w.Write(seen);
+                        if (layout >= 6) w.Write((short)level);
                     }
                 }
                 else
@@ -544,7 +565,20 @@ public sealed partial class NpcDirector
             byte kind = r.ReadByte();
             if (kind > (byte)(layout >= 5 ? NoiseKind.Report : NoiseKind.Alarm)) throw Bad($"noise kind {kind}");
             int source = ReadAgent(r, true, "a noise"), subject = ReadAgent(r, true, "a noise");
-            s.Noises.Add(new NoiseData(stamp, x, y, z, loudness, kind, source, subject, ReadCellOrNone(r, "a noise's subject place")));
+            var about = ReadCellOrNone(r, "a noise's subject place");
+            int[]? only = null;
+            bool told = false;
+            if (layout >= 6 && ReadCount(r, 4, "listeners") is > 0 and int listeners)
+            {
+                only = new int[listeners];
+                for (int k = 0; k < listeners; k++)
+                {
+                    only[k] = ReadAgent(r, false, "a listener");
+                    if (k > 0 && only[k] <= only[k - 1]) throw Bad("listeners are not in order, one each");
+                }
+                told = ReadFlag(r, "a noise told of");
+            }
+            s.Noises.Add(new NoiseData(stamp, x, y, z, loudness, kind, source, subject, about, only, told));
         }
 
         int last = -1;
@@ -640,7 +674,13 @@ public sealed partial class NpcDirector
                 if (b.Work == 0 && (b.WorkPending || b.WorkStarted || b.WorkProgress || b.WorkFailed || b.WorkFailedAt != 0 || b.WorkCell != default))
                     throw Bad("the state of a job without a job");
                 if (b.WorkPending && b.MovePending) throw Bad("a walk and a job asked for at once");
-                if (layout >= 5) b.UpToDateWith = r.ReadInt32();
+                if (layout >= 5)
+                {
+                    bool? with = layout >= 6 ? ReadFlag(r, "up to date with a team") : null;
+                    int team = r.ReadInt32();
+                    if (with == false && team != -1) throw Bad("a team in the place of none");
+                    if (with ?? team != -1) b.UpToDateWith = team;
+                }
                 for (int k = ReadCount(r, layout >= 5 ? 10 : 1, "noticed expectations"); k > 0; k--)
                 {
                     string name = r.ReadString();
@@ -649,7 +689,9 @@ public sealed partial class NpcDirector
                     long asOf = layout >= 5 ? r.ReadInt64() : 0;
                     if (asOf < -1 || asOf > s.Clock) throw Bad("something noticed in the future");
                     if (!broken && asOf < 0) throw Bad("something known neither to be nor not to be in order");
-                    b.Known.Add((name, broken, asOf));
+                    int level = layout >= 6 ? r.ReadInt16() : Known.AnyLevel;
+                    if (level is < Known.AnyLevel or > 255) throw Bad($"light level {level}");
+                    b.Known.Add((name, broken, asOf, level));
                 }
             }
 
@@ -766,6 +808,7 @@ public sealed partial class NpcDirector
         _brains.Clear();
         _moves.Clear();
         _noises.Clear();
+        _sounding = null;
         _loaded = s; // its noises, brains and queued walks refer to agents: see Resolve
     }
 
@@ -800,8 +843,8 @@ public sealed partial class NpcDirector
         _noises.Clear();
         foreach (var n in s.Noises)
             if (n.Source < 0 || n.Kind == (byte)NoiseKind.Other || AgentOf(n.Source) != null) // see WithoutGone
-                _noises.Add((new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp));
-        foreach (var (noise, _) in since) Enqueue(noise);
+                _noises.Add(new(new Noise(new Vec3d(n.X, n.Y, n.Z), n.Loudness, (NoiseKind)n.Kind, AgentOf(n.Source), AgentOf(n.Subject), n.About), n.Stamp, n.For, n.Told));
+        foreach (var waiting in since) Enqueue(waiting.Noise);
 
         foreach (var data in s.Brains)
         {

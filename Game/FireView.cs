@@ -319,9 +319,6 @@ public sealed partial class FireView : Node3D
 
     private Axis AxisOf(FireInfo info) => info.Target.Part == FirePart.Entity ? _world.Entities.Get(info.Target.EntityId)?.Axis ?? Axis.X : info.Target.Axis;
 
-    /// <summary>The cell a fire is in: for a wall, floor or door that burns on one side only, the one on that side.</summary>
-    private Int3 PlaceOf(FireInfo info) => info.Side == FaceSide.Negative ? new FaceRef(info.Cell, AxisOf(info)).Opposite : info.Cell;
-
     /// <summary>From such a thing towards the side that burns; zero for all that burns on every side.</summary>
     private Vector3 Towards(FireInfo info)
     {
@@ -333,9 +330,9 @@ public sealed partial class FireView : Node3D
     private bool IsShown(FireInfo info)
     {
         var t = info.Target;
-        var c = info.Cell;
+        var c = t.IsFace ? t.Cell : info.Cell; // (that of the fire may be on the other side of a wall)
         bool oneSide = info.Side != FaceSide.Both;
-        if (oneSide && Shows != null && !Shows(PlaceOf(info))) return false;
+        if (oneSide && Shows != null && !Shows(info.Cell)) return false;
         switch (t.Part)
         {
             case FirePart.Block:
@@ -393,11 +390,12 @@ public sealed partial class FireView : Node3D
         // A flame is wider than a wall is thick: on one side only, it stands so far out that nothing of it shows on the other.
         var to = Towards(info);
         float apart = to == Vector3.Zero ? 0.05f : 0.05f + 0.55f * look.Width;
-        var c = info.Target.Part == FirePart.FaceY ? PlaceOf(info) : info.Cell;
+        // A wall is where its target says; the fire on it may be in the cell on the other side. A floor burns from below or above.
+        var c = info.Target.Part is FirePart.FaceX or FirePart.FaceZ ? info.Target.Cell : info.Cell;
         var corner = new Vector3(c.X, c.Y, c.Z);
         // Inside a fire flames stay hot up to their ends; only at its upper edge do they cool to tips.
-        float goesOn = Math.Min(_crowd.GetValueOrDefault(c + Int3.Up), 1);
-        float ceiling = Ceiling(info.Target.Part == FirePart.Block ? c + Int3.Up : c);
+        float goesOn = Math.Min(_crowd.GetValueOrDefault(info.Cell + Int3.Up), 1);
+        float ceiling = Ceiling(info.Target.Part == FirePart.Block ? c + Int3.Up : info.Cell);
         int n = 0;
         switch (info.Target.Part)
         {
@@ -603,7 +601,7 @@ public sealed partial class FireView : Node3D
             _middles.Clear();
             foreach (var info in fires)
             {
-                var cell = PlaceOf(info);
+                var cell = info.Cell;
                 var key = BlockOf(cell);
                 var m = _middles.GetValueOrDefault(key);
                 bool burns = !info.Choked && _blazes[info.Target].Shown;
@@ -921,7 +919,7 @@ public sealed partial class FireView : Node3D
         foreach (var (info, why) in _news)
         {
             if (!IsShown(info)) continue;
-            var place = PlaceOf(info);
+            var place = info.Cell;
             var at = new Vector3(place.X + 0.5f, place.Y + 0.4f, place.Z + 0.5f);
             if (info.Side == FaceSide.Both && info.Target.Part is FirePart.FaceX) at.X -= 0.5f;
             if (info.Side == FaceSide.Both && info.Target.Part is FirePart.FaceZ) at.Z -= 0.5f;
@@ -963,7 +961,7 @@ public sealed partial class FireView : Node3D
         if (_time < blaze.NextWisp) return;
         ulong turn = blaze.Seed + (ulong)(_time * 10);
         blaze.NextWisp = (float)_time + 0.7f + Random(turn, 0);
-        var c = PlaceOf(blaze.Info);
+        var c = blaze.Info.Cell;
         _puffs.Add(new Vector3(c.X + Random(turn, 1), c.Y + 0.7f, c.Z + Random(turn, 2)), _style.Smoke with { A = _style.Smoke.A * 0.7f }, 0.30f, 1.1f, 2.2f);
     }
 }

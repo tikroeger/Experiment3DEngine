@@ -119,6 +119,122 @@ public class FireWallTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ItsLightMovesWithTheDoorAndIsTheSameAfterALoad(bool fromTheStairs)
+    {
+        var sim = Flat(out var door);
+        sim.Lights.Ambient = 0;
+        var (lit, dark) = fromTheStairs ? (Stairs, Inside) : (Inside, Stairs);
+        sim.Fire.Ignite(FireTarget.Of(door), lit);
+        FireScenes.Steps(sim, 3);
+        for (int i = 0; i < 4; i++)
+        {
+            bool open = i % 2 == 1;
+            Open(door, open);
+            // At once, not only when some fire starts or ends.
+            Assert.True(sim.Lights.LightAt(lit) > 100);
+            Assert.Equal(open, sim.Lights.LightAt(dark) > 0);
+            var again = Load(Save(sim));
+            Assert.Equal(again.Fire.Lights, sim.Fire.Lights);
+            for (int x = 1; x <= 8; x++)
+            for (int z = 1; z <= 4; z++) Assert.Equal(again.Lights.LightAt(new(x, 1, z)), sim.Lights.LightAt(new(x, 1, z)));
+            FireScenes.Steps(sim, 2);
+        }
+    }
+
+    [Fact]
+    public void AThinWallPutIntoTheOpenDoorwayMovesTheLightToo()
+    {
+        var sim = Flat(out var door);
+        sim.Lights.Ambient = 0;
+        sim.Fire.Ignite(FireTarget.Of(door), Inside);
+        Open(door, true);
+        for (int y = 1; y <= 2; y++) sim.World.SetFace(new(5, y, 2), Axis.X, sim.World.Materials.Id("steel"));
+        Assert.Equal(FaceSide.Negative, sim.Fire.FireAt(FireTarget.Of(door))!.Value.Side);
+        Assert.True(sim.Lights.LightAt(Inside) > 100);
+        Assert.Equal(0, sim.Lights.LightAt(Stairs));
+    }
+
+    [Theory]
+    [InlineData(FaceSide.Negative)]
+    [InlineData(FaceSide.Positive)]
+    public void AFireIsInTheCellOnTheSideThatBurnsAndLightsOthersFromThere(FaceSide side)
+    {
+        var sim = Flat(out var door, wall: "panel");
+        var (lit, step) = side == FaceSide.Negative ? (Inside, new Int3(1, 0, 0)) : (Stairs, Int3.Zero);
+        var told = new List<FireInfo>();
+        sim.Fire.Ignited += told.Add;
+        sim.Fire.Extinguished += (f, _) => told.Add(f);
+        var t = FireTarget.Of(door);
+        Assert.True(sim.Fire.Ignite(t, lit));
+        Assert.Equal((side, lit), (sim.Fire.FireAt(t)!.Value.Side, sim.Fire.FireAt(t)!.Value.Cell));
+
+        // Held to the wall beside it, it lights that on the same side.
+        var beside = FireTarget.Face(new(5, 1, 3), Axis.X);
+        Assert.True(sim.Fire.IgniteWith(door, beside));
+        Assert.Equal((side, new Int3(5, 1, 3) - step), (sim.Fire.FireAt(beside)!.Value.Side, sim.Fire.FireAt(beside)!.Value.Cell));
+
+        // Who stands at it hears that it is there, and not behind the door.
+        var someone = sim.Spawn("someone", lit);
+        sim.Hazards.Define("person", new HazardLimits { Flames = 1 });
+        sim.Hazards.SetKind(someone, "person");
+        var from = new List<Int3>();
+        sim.Hazards.Exposed += h => { if (h.Kind == HazardKind.Fire) from.Add(h.Source); };
+        FireScenes.Steps(sim, 1);
+        Assert.Equal(lit, Assert.Single(from));
+
+        // Open it burns on both sides, and then the cell is the door's own.
+        Open(door, true);
+        Assert.Equal((FaceSide.Both, Stairs), (sim.Fire.FireAt(t)!.Value.Side, sim.Fire.FireAt(t)!.Value.Cell));
+        Open(door, false);
+        Assert.Equal(lit, sim.Fire.Fires.Single(f => f.Target == t).Cell);
+        Assert.Equal(lit, Load(Save(sim)).Fire.FireAt(t)!.Value.Cell);
+        sim.Fire.Extinguish(t);
+        Assert.Equal(new[] { lit, new Int3(5, 1, 3) - step, lit }, told.Select(f => f.Cell));
+        Assert.All(told, f => Assert.Equal(side, f.Side));
+    }
+
+    [Fact]
+    public void AFireOnBothSidesLightsADoorBesideItOnBoth()
+    {
+        var sim = Flat(out var door);
+        var w = sim.World;
+        w.EntityDefs.Add(w.EntityDefs["flat door"] with { Name = "torn door", Burn = Slow with { BurnsThrough = 0, HeatStepC = 0, Gives = Array.Empty<GasYield>() }, FuelUnits = 200 });
+        for (int y = 1; y <= 2; y++) w.SetFace(new(5, y, 3), Axis.X, MaterialTable.Air);
+        var other = w.Entities.SpawnOnFace("torn door", new(5, 1, 3), Axis.X)!;
+        Assert.True(sim.Fire.Ignite(other));
+        var t = FireTarget.Of(door);
+        for (int i = 0; i < 200 && !sim.Fire.IsBurning(t); i++) FireScenes.Steps(sim, 1);
+        Assert.Equal(FaceSide.Both, sim.Fire.FireAt(t)!.Value.Side);
+    }
+
+    [Theory]
+    [InlineData(50)]
+    [InlineData(33)]
+    [InlineData(7)]
+    [InlineData(100)]
+    public void ItComesThroughAtTheStepInWhichThatMuchHasBurnt(int through)
+    {
+        // 63 units at a quarter of one a step, whether or not there is air behind it that gets hot.
+        foreach (bool air in new[] { true, false })
+        {
+            var sim = Empty(through);
+            var w = sim.World;
+            w.SetSolidBox(new(0, 0, 0), new(5, 2, 2), w.Materials.Id("steel"));
+            w.SetSolid(new(2, 1, 1), MaterialTable.Air);
+            if (air) w.SetSolid(new(3, 1, 1), MaterialTable.Air);
+            w.SetFace(new(3, 1, 1), Axis.X, w.Materials.Id("panel"));
+            w.Materials.Override(w.Materials[w.Materials.Id("panel")] with { Burn = Slow with { BurnsThrough = through, Gives = Array.Empty<GasYield>() } });
+            var t = FireTarget.Face(new(3, 1, 1), Axis.X);
+            Assert.True(sim.Fire.Ignite(t, new Int3(2, 1, 1)));
+            int age = 0;
+            for (; sim.Fire.FireAt(t) is { Side: not FaceSide.Both }; age++) FireScenes.Steps(sim, 1);
+            Assert.Equal((63 * 4 * through + 99) / 100, age);
+        }
+    }
+
+    [Theory]
     [InlineData("heat")]
     [InlineData("flame")]
     public void AFireOnTheOtherSideOpensThatSideEarlier(string what)
@@ -291,6 +407,7 @@ public class FireWallTests
                 var random = new Random(seed);
                 var sim = Flat(out var door, through: 40, wall: "panel", shell: seed % 2 == 0 ? "plaster" : "steel");
                 int id = door.Id;
+                sim.Lights.Ambient = 0;
                 for (int i = 0; i < 160; i++)
                 {
                     var c = new Int3(random.Next(1, 9), random.Next(1, 4), random.Next(1, 5));
@@ -304,6 +421,11 @@ public class FireWallTests
                     else if (what == 8) sim.World.SetGas(c, sim.World.Materials.Id("smoke"), 0);
                     for (int n = random.Next(1, 14); n > 0; n--) sim.Step();
                     if (saving && i % 3 == 0) sim = Load(Save(sim), through: 40);
+                    if (saving || i % 5 != 0) continue;
+                    // What is lit follows from what burns, whatever led there.
+                    var again = Load(Save(sim), through: 40);
+                    for (int x = 1; x <= 8; x++)
+                    for (int z = 1; z <= 4; z++) Assert.Equal(again.Lights.LightAt(new(x, 1, z)), sim.Lights.LightAt(new(x, 1, z)));
                 }
                 Assert.True(sim.Fire.UnitsBurnt > 0);
                 return Save(sim);
