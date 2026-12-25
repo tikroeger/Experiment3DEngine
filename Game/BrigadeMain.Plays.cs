@@ -32,8 +32,8 @@ public partial class BrigadeMain
     /// <summary>Doors shut, the hatch open, the hose on the stairs, everybody fetched; with a quick save and load on the way.</summary>
     private async Task PlayWell()
     {
-        await Frames(20);
         _sheets.ShowArrival(_game);
+        await Frames(20);
         await Shot("good-1-arrival");
         await Click(new Vector2(800, 900));
         if (_sheets.Shown) throw new InvalidOperationException("the sheet did not go away");
@@ -43,8 +43,7 @@ public partial class BrigadeMain
         await Click(new Vector2(800, 900));
 
         // The first orders, all while time stands still.
-        await Press(Key.Space);
-        if (!_paused) throw new InvalidOperationException("time did not stop");
+        if (!_paused || _game.Seconds > 1) throw new InvalidOperationException("time does not wait for the first orders");
         await ClickGround(0, _game.NozzleCell);
         if (_game.People[0].Task.Kind != TaskKind.Nozzle) throw new InvalidOperationException("Jory does not go for the nozzle");
         if (!await ClickThing(1, _game.Find("hydrant_1")!, "connect")) throw new InvalidOperationException("the mouse cannot find the hydrant");
@@ -194,9 +193,10 @@ public partial class BrigadeMain
     /// <summary>All doors open and nobody at the hose, until the house is lost.</summary>
     private async Task PlayToLose()
     {
-        await Frames(20);
         _sheets.ShowArrival(_game);
+        await Frames(20);
         await Click(new Vector2(800, 900));
+        await Press(Key.Space);
         // Magda opens every door there is, and nobody shuts one.
         await Press(Key.Key5);
         await Press(Key.T);
@@ -234,13 +234,12 @@ public partial class BrigadeMain
         if (_game.Options.Call != "easy") throw new InvalidOperationException("1 did not choose the easy call");
         await Click(new Vector2(800, 900));
         await Shot("tour-2-easy");
-        await Press(Key.Space);
         await Press(Key.Key4);
         await ShowFloorOf(new Int3(12, 1, 12));
         var door = _game.Find("s1.right_door")!;
         await LookAt(new Vector3(door.Cell.X, door.Cell.Y, door.Cell.Z + 0.5f));
         await Click(_camera.UnprojectPosition(new Vector3(door.Cell.X, door.Cell.Y + 0.4f, door.Cell.Z + 0.5f)), MouseButton.Right);
-        if (!_menu.Visible) throw new InvalidOperationException("a right click opened no menu");
+        if (!_menu.Visible) throw new InvalidOperationException($"a right click opened no menu: thing {PointedThing?.Def.Name}, person {_pointer.Person != null}, cell {_pointer.Cell}, choices {Choices().Count}, floor {ShownFloor}, closed {_closed}, sheet {_sheets.Shown}, over controls {Pointer.OverControls(_layer, _mouse)}");
         await Shot("tour-3-menu");
         await Click(new Vector2(_menu.Position.X + 40, _menu.Position.Y + 16));
         if (_game.People[3].Task.Kind != TaskKind.Open) throw new InvalidOperationException("the menu gave no order");

@@ -12,6 +12,10 @@ public partial class BrigadeMain
 
     private Vector2 _mouse;
     private Pointer _pointer = null!;
+    /// <summary>The door whose board is pointed at, where the pointer itself sees only the floor beside it.</summary>
+    private Entity? _door;
+    private Entity? PointedThing => _pointer.Thing ?? _door;
+    private bool OnGround => _pointer.OnGround && _door == null;
     /// <summary>The list of calls or the question whether to end is answered by keys; other sheets close with anything.</summary>
     private bool _asksEnd;
 
@@ -37,12 +41,22 @@ public partial class BrigadeMain
         bool idle = _sheets.Shown || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
-        _things.Highlight = _pointer.Thing?.Id;
-        var goal = _pointer.OnGround ? _pointer.Standing() : null;
-        _cursor.Visible = goal != null && !(_pointer.Person != null || _pointer.Thing != null);
+        _door = idle || _pointer.Thing != null || _pointer.Person != null ? null : _doors.Pick(_pointer.From, _pointer.Along);
+        _things.Highlight = PointedThing?.Id;
+        var goal = OnGround ? _pointer.Standing() : null;
+        _cursor.Visible = goal != null && Storey() == null && !(_pointer.Person != null || PointedThing != null);
         if (goal is { } cell) _cursor.Position = new Vector3(cell.X + 0.5f, Nav.FeetHeight(_world, cell), cell.Z + 0.5f);
         _cursor.Color = WalkHere;
         _hud.Hint(idle ? "" : HintFor(goal), _mouse);
+    }
+
+    /// <summary>From outside a click on the house looks into the storey that is pointed at. Its doors to the street are doors all the same.</summary>
+    private int? Storey()
+    {
+        if (!_closed || _pointer.Person != null || PointedThing is { } e && !_game.IsWindow(e) || _pointer.Point is not { } at) return null;
+        var house = _game.House;
+        if (at.X < house.Min.X - 0.3f || at.X > house.Max.X + 1.3f || at.Z < house.Min.Z - 0.3f || at.Z > house.Max.Z + 1.3f || at.Y < house.Min.Y + 0.05f) return null;
+        return Math.Clamp((int)((at.Y - house.Min.Y) / 3), 0, _game.Call.Storeys - 1);
     }
 
     private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";
@@ -51,12 +65,14 @@ public partial class BrigadeMain
     private string HintFor(Int3? goal)
     {
         string text = "";
+        if (Storey() is { } storey)
+            return $"{Capital(StoreyName(storey))}\nclick: look inside{(Chosen.Contains(_game.Holder) ? Tint("#73bfff", "\nright click: water here") : "")}";
         if (_pointer.Person is { } view && _game.PersonOf(view.Agent) is { } person)
         {
             text = person.IsCrew ? $"{NameOf(person)}, {person.Profile!.Trade}" : $"{person.FullName}: {StateOf(person)}";
             if (person.IsCrew && person.OnFeet && !_selected.Contains(person.Id)) text += Tint("#a8adb8", "\nclick: choose");
         }
-        else if (_pointer.Thing is { } thing) text = Capital(BrigadeGame.Label(thing)) + DoorState(thing);
+        else if (PointedThing is { } thing) text = Capital(BrigadeGame.Label(thing)) + DoorState(thing);
         if (Best() is { } best)
             text += (text.Length > 0 ? "\n" : "") + (best.WhyNot.IsNone ? $"{NameOf(best.Who)}: {best.Label}{(best.Note.Length > 0 ? Tint("#a8adb8", "  - " + best.Note) : "")}" : $"{best.Label}: {Tint("#ff9a80", best.WhyNot.Text ?? "")}");
         if (Aim() is { } at && Chosen.Contains(_game.Holder) && _game.Holder is { } holder)
@@ -113,7 +129,7 @@ public partial class BrigadeMain
             }
             return list;
         }
-        if (_pointer.Thing is { } e)
+        if (PointedThing is { } e)
         {
             if (_game.IsDoor(e) || _game.IsWindow(e))
             {
@@ -153,7 +169,7 @@ public partial class BrigadeMain
     private Choice? Best()
     {
         var all = Choices();
-        if (_pointer.OnGround) return all.FirstOrDefault(c => c.Label == "take the nozzle" && c.WhyNot.IsNone);
+        if (OnGround) return all.FirstOrDefault(c => c.Label == "take the nozzle" && c.WhyNot.IsNone);
         return all.FirstOrDefault(c => c.WhyNot.IsNone && _selected.Contains(c.Who.Id)) ?? all.FirstOrDefault(c => _selected.Contains(c.Who.Id));
     }
 
@@ -164,7 +180,7 @@ public partial class BrigadeMain
     }
 
     /// <summary>Where the water would be sent: what is pointed at, or the place on the wall or floor there.</summary>
-    private Int3? Aim() => _pointer.Thing is { } e ? e.Cell : _pointer.Person is { } p ? p.Agent.Cell : _pointer.Cell;
+    private Int3? Aim() => PointedThing is { } e ? e.Cell : _pointer.Person is { } p ? p.Agent.Cell : _pointer.Cell;
 
     // ---- the mouse ----
 
@@ -175,6 +191,7 @@ public partial class BrigadeMain
             Select(mate.Id, more);
             return;
         }
+        if (Storey() is { } storey) { _floor = storey; return; }
         if (Best() is { } best)
         {
             Do(best);
@@ -236,7 +253,8 @@ public partial class BrigadeMain
         if (_game.Over || _sheets.Choosing) return;
         _asksEnd = false;
         _sheets.Close();
-        if (_game.Seconds < 1) _hud.Say("The nozzle lies at the back of the engine: with Jory chosen (1), click it. Then send Finn (4) in to search.");
+        // Time stands still until the first orders are given: see BrigadeAdvice.
+        if (_game.Seconds < 1) _paused = true;
     }
 
     private void KeyPressed(InputEventKey key)

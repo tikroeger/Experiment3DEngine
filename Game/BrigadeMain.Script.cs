@@ -32,7 +32,7 @@ public partial class BrigadeMain
         {
             if (arg.StartsWith("--call=", StringComparison.Ordinal)) call = arg["--call=".Length..];
             if (arg.StartsWith("--seed=", StringComparison.Ordinal)) _seedAsked = ulong.Parse(arg["--seed=".Length..]);
-            hands &= !(arg.StartsWith("--play=", StringComparison.Ordinal) || arg.StartsWith("--shot=", StringComparison.Ordinal) || arg.StartsWith("--bot", StringComparison.Ordinal));
+            hands &= !(arg.StartsWith("--play=", StringComparison.Ordinal) || arg.StartsWith("--shot=", StringComparison.Ordinal) || arg.StartsWith("--bot", StringComparison.Ordinal) || arg.StartsWith("--measure", StringComparison.Ordinal));
         }
         if (!hands) _seedAsked ??= ScriptSeed;
         return call == null && hands ? null : new BrigadeOptions { Call = call ?? "middle", Seed = NewSeed() };
@@ -44,7 +44,7 @@ public partial class BrigadeMain
     /// <c>-- --play=good|lost|tour [--shots=folder] [--fast=n]</c> plays a call by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; <c>--save=path</c> names another.
     /// <c>--bot=careful</c> has an automatic player play. <c>--shot=/path.png [--frames=n]</c> takes a picture and quits;
-    /// <c>--ahead=seconds</c> plays on before anything is drawn; <c>--floor=n --who=n --yaw= --pitch= --zoom= --look=x,y,z</c> set the view.
+    /// <c>--measure=frames</c> says where the time of a frame goes; <c>--ahead=seconds</c> plays on before anything is drawn; <c>--floor=n --who=n --yaw= --pitch= --zoom= --look=x,y,z</c> set the view.
     /// </summary>
     private void ReadArguments()
     {
@@ -68,6 +68,7 @@ public partial class BrigadeMain
                         _game.Step();
                     }
                     break;
+                case "--measure": _measure = new BrigadeMeasure(int.Parse(value), GetViewport().GetViewportRid()); break;
                 case "--floor": _floor = int.Parse(value); break;
                 case "--who": Select(int.Parse(value) - 1); break;
                 case "--yaw": _camera.Yaw = float.Parse(value); break;
@@ -79,7 +80,7 @@ public partial class BrigadeMain
                     break;
             }
         }
-        _scripted = play != "" || _shotPath != null || _bot != null;
+        _scripted = play != "" || _shotPath != null || _bot != null || _measure != null;
         if (_scripted) _savePath = ScriptSave;
         if (save != "") _savePath = save;
         if (play != "") _ = Run(play);
@@ -182,7 +183,7 @@ public partial class BrigadeMain
         {
             var spot = _camera.UnprojectPosition(at + new Vector3(side, up, side));
             await Point(spot);
-            if (_pointer.Thing != thing || Best() is not { } best || !best.Label.Contains(offers, StringComparison.Ordinal)) continue;
+            if (PointedThing != thing || Best() is not { } best || !best.Label.Contains(offers, StringComparison.Ordinal)) continue;
             await Click(spot);
             return true;
         }

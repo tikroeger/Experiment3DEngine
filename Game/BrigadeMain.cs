@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Brigade;
@@ -20,9 +21,12 @@ public partial class BrigadeMain : Node3D
     private static readonly Look NightLook = Look.Night with
     {
         Name = "brigade",
-        AmbientEnergy = 0.62f, Saturation = 0.95f, Contrast = 1.05f, Weather = null,
+        AmbientEnergy = 0.60f, Saturation = 1.0f, Contrast = 1.05f, Weather = null,
         Fog = null,
     };
+
+    /// <summary>Strong light and long reach, so that a burning room lights its walls and people; the glow in the air is that of <see cref="BrigadeGlow"/>.</summary>
+    private static readonly FireStyle Blaze = new() { ShadowLights = 3, LightEnergy = 5.5f, LightReach = 3, LightColor = new Color(1f, 0.55f, 0.20f), Brightness = 2.3f, Halo = 0, Flicker = 0.28f, Flames = new FlameLook(new Color(1f, 0.52f, 0.10f)) { Width = 0.62f } };
 
     private BrigadeGame _game = null!;
     /// <summary>Everything that belongs to the call on show; another call replaces it.</summary>
@@ -34,6 +38,10 @@ public partial class BrigadeMain : Node3D
     private FireView _fire = null!;
     private GasView _gas = null!;
     private BrigadeEffects _effects = null!;
+    private BrigadeRooms _rooms = null!;
+    private BrigadeGlow _glow = null!;
+    private BrigadePlan _plan = null!;
+    private BrigadeDoors _doors = null!;
     private LookRig _look = null!;
     private IsoCamera _camera = null!;
     private CanvasLayer _layer = null!;
@@ -43,8 +51,11 @@ public partial class BrigadeMain : Node3D
     private GroundMarker _cursor = null!, _aim = null!;
     private ChoiceMenu _menu = null!;
     private readonly List<AgentView> _people = new();
+    private readonly List<ShaderMaterial> _outlines = new();
     private readonly SortedSet<int> _selected = new();
     private bool _peopleStale, _endShown, _highWalls;
+    /// <summary>The first orders have been given, or it is too late for them.</summary>
+    private bool _toldFirst;
 
     private static readonly double[] Paces = { 0.25, 0.5, 1, 2 };
     private int _pace = 2;
@@ -59,6 +70,9 @@ public partial class BrigadeMain : Node3D
     public override void _Ready()
     {
         _look = LookRig.AddTo(this, NightLook);
+        // What is brighter than white shines beyond its edges. Only this game needs it, so it is set here and not in the look.
+        if (_look.GetChildren().OfType<WorldEnvironment>().FirstOrDefault()?.Environment is { } air)
+            (air.GlowEnabled, air.GlowIntensity, air.GlowStrength, air.GlowBloom, air.GlowHdrThreshold) = (true, 0.55f, 1.0f, 0, 1.1f);
         _camera = new IsoCamera { Name = "Camera", Yaw = 28, Pitch = 42, SizeGoal = 21 };
         AddChild(_camera);
         _cursor = GroundMarker.Create(WalkHere, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
@@ -118,22 +132,30 @@ public partial class BrigadeMain : Node3D
             PersonMargin = 0.14f,
         };
 
-        _fire = FireView.Create(sim, _view, new FireStyle { ShadowLights = 3, LightEnergy = 2.2f });
+        _fire = FireView.Create(sim, _view, Blaze);
         _stage.AddChild(_fire);
-        _gas = new GasView { Name = "GasView", Thickness = 0.62f, Ambient = new Color(2.5f, 2.2f, 2.05f) };
+        _gas = new GasView { Name = "GasView", Thickness = 1.15f, Ambient = new Color(0.95f, 0.86f, 0.82f) };
         _stage.AddChild(_gas);
         _gas.Init(_world, _view);
 
-        _fog = FogView.Create(sim, new FogStyle { UnseenCover = 0.86f, Unseen = new Color(0.035f, 0.04f, 0.075f), RememberedCover = 0.42f });
+        _fog = FogView.Create(sim, new FogStyle { UnseenCover = 0.74f, Unseen = new Color(0.035f, 0.04f, 0.075f), RememberedCover = 0.42f });
         _stage.AddChild(_fog);
         _fog.Eyes = a => _game.PersonOf(a) is { IsCrew: true, OnFeet: true };
         _fog.Range = 14;
         _fog.FogOfWar = true;
-        _fire.Shows = c => _fog.WasSeen(c) || _game.Outside(c);
+        // A fire is seen through the windows from the street, so it is no secret in which room one burns.
+        // From outside the windows show it (BrigadeGlow); the flames themselves would lick through the outer walls, as they do not
+        // know what stands beside a burning bed.
+        _fire.Shows = c => !_closed || _game.Outside(c);
         _fire.NodeOf = e => _things.NodeOf(e.Id);
 
         _effects = BrigadeEffects.Create(_game, _view, _people);
         _stage.AddChild(_effects);
+        _rooms = new BrigadeRooms(_game);
+        _glow = BrigadeGlow.Create(_game, _view, _rooms, _fire);
+        _stage.AddChild(_glow);
+        _doors = BrigadeDoors.Create(_game, _view);
+        _stage.AddChild(_doors);
 
         foreach (var child in _layer.GetChildren()) if (child != _sheets) child.QueueFree();
         _marks = new BrigadeMarks { Game = _game, Camera = _camera, People = _people, OnFloor = IsOnFloor, Selected = _selected.Contains };
@@ -142,13 +164,17 @@ public partial class BrigadeMain : Node3D
         _hud.Selected = _selected.Contains;
         _hud.Picked += i => Select(i, more: Input.IsKeyPressed(Key.Shift));
         _layer.AddChild(_hud);
+        _plan = BrigadePlan.Create(_game, _rooms);
+        _plan.Picked += floor => _floor = floor;
+        _layer.AddChild(_plan);
+        _plan.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.KeepSize, 12);
         _layer.MoveChild(_sheets, -1);
 
         _game.Told += n => _hud.Say(n.Text, n.Bad);
         sim.AgentsRestored += () => _peopleStale = true;
         _selected.Clear();
         _selected.Add(0);
-        (_floor, _endShown, _paused, _pace, _owed) = (null, false, false, 2, 0);
+        (_floor, _endShown, _paused, _pace, _owed, _toldFirst) = (null, false, false, 2, 0, false);
         ShowPeople();
         _camera.Target = new Vector3(18, 2, 16);
         _cameraFloor = -1;
@@ -160,13 +186,15 @@ public partial class BrigadeMain : Node3D
         _peopleStale = false;
         foreach (var view in _people) view.QueueFree();
         _people.Clear();
+        _outlines.Clear();
         foreach (var p in _game.People)
         {
             var view = AgentView.Create(p.Agent, Colors.White, _world, BrigadeProps.OutfitOf(p));
             _stage.AddChild(view);
             _people.Add(view);
+            _outlines.Add(BrigadeGlow.Outline(view, p.IsCrew ? BrigadeProps.CrewColors[p.Id] : new Color(1f, 0.95f, 0.82f)));
             // Each of the crew has a lamp at the belt.
-            if (p.IsCrew) view.AddChild(new OmniLight3D { Position = new Vector3(0, 1.7f, 0.5f), OmniRange = 4.5f, LightEnergy = 0.9f, LightSpecular = 0.1f, LightColor = new Color(1f, 0.88f, 0.68f) });
+            if (p.IsCrew) view.AddChild(new OmniLight3D { Position = new Vector3(0, 1.7f, 0.5f), OmniRange = 5.5f, LightEnergy = 1.3f, LightSpecular = 0.1f, LightColor = new Color(1f, 0.88f, 0.68f) });
         }
     }
 
@@ -221,12 +249,20 @@ public partial class BrigadeMain : Node3D
         for (; _owed >= 1 && !_game.Over; _owed--)
         {
             _bot?.Act(_game);
+            if (_measure == null) { _game.Step(); continue; }
+            long start = Stopwatch.GetTimestamp();
             _game.Step();
+            _stepped += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         }
     }
 
+    private BrigadeMeasure? _measure;
+    /// <summary>Milliseconds the simulation took since the last frame, while that is measured.</summary>
+    private double _stepped;
+
     public override void _Process(double delta)
     {
+        long began = Stopwatch.GetTimestamp();
         if (_peopleStale) ShowPeople();
         var leader = Leader;
         _ownFloor = leader != null && !_game.Outside(leader.Cell) ? FloorOf(leader.Cell) : _ownFloor;
@@ -240,8 +276,14 @@ public partial class BrigadeMain : Node3D
             bool seen = p.IsCrew || p.State is PersonState.Safe or PersonState.Carried || p.SeenAt >= 0 && _game.Sim.Time / Simulation.MaterialInterval - p.SeenAt < 12;
             view.Visible = seen && !_view.IsHidden(cell) && (_game.Outside(cell) || !_closed);
             view.Selected = p.IsCrew && _selected.Contains(p.Id);
+            if (view.Visible) BrigadeGlow.Show(_outlines[p.Id], _game.Outside(cell) ? 0 : 0.12f + 0.75f * Math.Min(1, _game.DangerAt(cell).Smoke / 110f));
         }
+        _rooms.Update(delta);
+        (_glow.Closed, _glow.Storey, _glow.Paused, _plan.Shown) = (_closed, ShownFloor, _paused || _sheets.Shown, _closed ? -1 : ShownFloor);
         bool quiet = _sheets.Shown;
+        _plan.Visible = !quiet;
+        _toldFirst |= BrigadeAdvice.FirstDone(_game) && !_paused || _game.Seconds > 90;
+        _hud.Advice = quiet ? "" : !_toldFirst ? BrigadeAdvice.FirstOrders(_game, _paused) : BrigadeAdvice.Next(_game);
         _hud.Quiet = _marks.Quiet = quiet;
         _hud.Pace = _paused ? "STOPPED (Space)" : Paces[_pace] switch { 1 => "", < 1 => "slow", _ => "fast" };
         UpdateHover();
@@ -254,6 +296,17 @@ public partial class BrigadeMain : Node3D
             _sheets.ShowEnd(_game, _game.Result!);
         }
         RunAutomation();
+        if (_measure == null) return;
+        _measure.Add("6 this game's own views", Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+        _measure.Add("2 simulation", _stepped);
+        _measure.Add("3 meshing the house", _view.LastFrameMs);
+        _measure.Add("4 smoke", _gas.LastFrameMs);
+        _measure.Add("5 flames", _fire.LastFrameMs);
+        _stepped = 0;
+        if (!_measure.Frame()) return;
+        GD.Print(_measure.Table());
+        GD.Print($"at the end: {_game.Seconds:0} s of {_game.Call.Name}, {_game.Sim.Fire.BurningCount} fires, {_gas.VolumeCount} volumes of smoke, {_glow.PuffCount} puffs, {_fire.LightCount} fire lights");
+        GetTree().Quit();
     }
 
     /// <summary>The house is seen from outside, roof and all: nobody chosen is in it and no floor was asked for.</summary>

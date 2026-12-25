@@ -35,6 +35,8 @@ public partial class BrigadeMarks : Control
     {
         if (Quiet) return;
         foreach (var e in Game.World.Entities.All) if (Game.IsDoor(e) && OnFloor(e.Cell)) Door(e);
+        if (Game.Holder == null && Game.HoseUsed < 1) Sign(Game.NozzleCell, "nozzle");
+        if (!Game.OnHydrant && Game.Find("hydrant_1") is { } hydrant) Sign(hydrant.Cell, "hydrant");
         foreach (var p in Game.Residents) Resident(p);
         foreach (var p in Game.Crew) CrewSign(p);
     }
@@ -43,15 +45,15 @@ public partial class BrigadeMarks : Control
 
     private void Door(Entity e)
     {
-        string felt = e.Get(BrigadeKeys.Felt).AsText;
-        bool old = Game.Sim.Tick - e.Get(BrigadeKeys.FeltAt).AsNumber > 60 * 60;
-        if (e.IsOpen || !e.IsLocked && (felt.Length == 0 || old)) return;
-        var at = On(new Vector3(e.Cell.X, e.Cell.Y + 1.2f, e.Cell.Z) + (e.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0)));
+        string felt = BrigadeDoors.FeltOn(Game, e);
+        if (e.IsOpen || !e.IsLocked && felt.Length == 0) return;
+        var at = On(new Vector3(e.Cell.X, e.Cell.Y + 1.55f, e.Cell.Z) + (e.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0)));
         DrawCircle(at, 11, Back, antialiased: true);
-        if (felt.Length > 0 && !old)
+        if (felt.Length > 0)
         {
             // A hand: palm and fingers.
             var tone = felt == "hot" ? Hot : felt == "warm" ? Warm : Cold;
+            if (felt == "hot") Text(at + new Vector2(0, -15), "HOT", 14, Hot);
             DrawCircle(at + new Vector2(0, 2.5f), 4.2f, tone, antialiased: true);
             for (int i = 0; i < 4; i++) DrawLine(at + new Vector2(-3.3f + 2.2f * i, 1), at + new Vector2(-4.2f + 2.8f * i, i is 0 or 3 ? -5 : -7), tone, 1.7f, true);
             DrawLine(at + new Vector2(3, 4), at + new Vector2(7, 0.5f), tone, 1.7f, true);
@@ -59,6 +61,15 @@ public partial class BrigadeMarks : Control
         }
         DrawRect(new Rect2(at + new Vector2(-4.5f, -1), new Vector2(9, 7)), BrigadeHud.Paper);
         DrawArc(at + new Vector2(0, -1), 3.2f, Mathf.Pi, Mathf.Tau, 10, BrigadeHud.Paper, 1.8f, true);
+    }
+
+    /// <summary>The two things in the street that have to be found first.</summary>
+    private void Sign(Int3 cell, string word)
+    {
+        if (!OnFloor(cell)) return;
+        var at = On(new Vector3(cell.X + 0.5f, cell.Y + 1.5f, cell.Z + 0.5f)) + new Vector2(0, -3 * Mathf.Abs(Mathf.Sin(Time.GetTicksMsec() * 0.003f)));
+        DrawColoredPolygon(new[] { at + new Vector2(-6, -8), at + new Vector2(6, -8), at }, BrigadeHud.Gold);
+        Text(at + new Vector2(0, -13), word, 14, BrigadeHud.Gold);
     }
 
     private void Resident(Person p)

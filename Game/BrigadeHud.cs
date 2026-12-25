@@ -18,6 +18,9 @@ public partial class BrigadeHud : Control
     private RichTextLabel _list = null!, _log = null!, _hint = null!;
     private PanelContainer _listBox = null!, _logBox = null!, _hintBox = null!;
     private Label _keys = null!;
+    private PanelContainer _adviceBox = null!;
+    private RichTextLabel _advice = null!;
+    private string _adviceText = "";
     private StateBar _state = null!;
     private readonly List<CrewCard> _cards = new();
     private readonly List<(string Text, bool Bad, double Until)> _lines = new();
@@ -107,6 +110,11 @@ public partial class BrigadeHud : Control
         _keys.AddThemeColorOverride("font_color", new Color(0.80f, 0.81f, 0.86f));
         AddChild(_keys);
 
+        (_adviceBox, _advice) = TextBox(this, 16, 0, 10, Gold with { A = 0.55f });
+        _adviceBox.GrowHorizontal = GrowDirection.Both;
+        _adviceBox.GrowVertical = GrowDirection.Begin;
+        _adviceBox.Visible = false;
+
         (_hintBox, _hint) = TextBox(this, 15, 0, 8);
     }
 
@@ -135,6 +143,21 @@ public partial class BrigadeHud : Control
         if (at.X + _hintBox.Size.X > room.X - 8) at.X = mouse.X - _hintBox.Size.X - 14;
         if (at.Y + _hintBox.Size.Y > room.Y - 8) at.Y = mouse.Y - _hintBox.Size.Y - 14;
         _hintBox.Position = at;
+    }
+
+    /// <summary>What to do next, above the cards of the crew. Bbcode, empty for none.</summary>
+    public string Advice
+    {
+        set
+        {
+            _adviceBox.Visible = value.Length > 0 && !Quiet;
+            if (value == _adviceText) return;
+            _advice.Text = _adviceText = value;
+            _adviceBox.ResetSize();
+            _adviceBox.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom, LayoutPresetMode.KeepSize);
+            _adviceBox.OffsetTop -= 138;
+            _adviceBox.OffsetBottom -= 138;
+        }
     }
 
     public string KeyLine { set { if (_keys.Text != value) _keys.Text = value; } }
