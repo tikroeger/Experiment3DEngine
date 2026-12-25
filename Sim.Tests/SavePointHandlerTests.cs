@@ -92,10 +92,11 @@ public class SavePointHandlerTests
             sim.AtSavePoint(() => done++);
         }
         var sc = sim.Scenario;
+        var nerves = new Nerves(sim, kit);
         var parts = new object[]
         {
             sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers, sim.Flights, sim.Rolling, sim.Traps,
-            sim.Machines, sim.Building, sim.Crew, sim.Sight, sim.Spirits,
+            sim.Machines, sim.Building, sim.Crew, sim.Sight, sim.Spirits, sim.Forces, sim.Rooms, nerves,
             sim.Npcs!, sim.Structure, kit.Stats, kit.Effects, kit.Chance.CreateDeck("deck"), sc, sc.State, sc.Zones, sc.Triggers, sc.Objectives, sc.Timers,
         };
         var types = ListenToAll(parts, Heard);
@@ -204,6 +205,21 @@ public class SavePointHandlerTests
         Do(() => { sim.Spirits.Hide(ghost); sim.Spirits.Hide(ghost, false); });
         Do(() => Assert.True(sim.Spirits.LayToRest(ghost)));
 
+        // Forces, rooms and nerves.
+        Entity penny = null!;
+        Do(() => { sim.Forces.Register(new Force("unrest") { Lifts = 20, Reach = 6 }); penny = w.Entities.Spawn("coin", new(28, 1, 26))!; });
+        Do(() => Assert.Equal(Reason.None, sim.Forces.Lift("unrest", (ForceSource)new Int3(27, 1, 26), penny, 1)));
+        Do(() => Assert.True(sim.Forces.Drop(penny)));
+        const string box = "level 1\nsize 2 2 2\nlegend\n# = solid stone\nend\n";
+        Do(() => sim.Rooms.Define("nook", new(27, 6, 26), "a", [new("a", LevelReader.Read(box)), new("b", LevelReader.Read(box + "box # 0,0,0..1,0,0\n"))]));
+        Do(() => Assert.Equal(Reason.None, sim.Rooms.Exchange("nook", "b")));
+        Do(() =>
+        {
+            nerves.Register(new NerveProfile("crew") { Reactions = [new("shaking", Fixed.Of(5), Fixed.Of(2))] });
+            nerves.Add(sim.Agents[0], "crew");
+        });
+        Do(() => nerves.Frighten(sim.Agents[0], Fixed.Of(9)));
+
         // The rules.
         var one = RuleOwner.Game;
         Do(() =>
@@ -245,7 +261,7 @@ public class SavePointHandlerTests
             "MachineSim.StatusChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
             "NetworkSim.SegmentDestroyed", "FireSim.Ignited", "FireSim.Extinguished",
             "Simulation.AgentSpawned", "Simulation.AgentTakenOut", "Simulation.AgentLeft", "Simulation.Interacted", "Simulation.WorkFailed", "Simulation.NoiseEmitted",
-            "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted", "SpiritSim.HiddenChanged", "SpiritSim.Rested",
+            "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted", "SpiritSim.HiddenChanged", "SpiritSim.Rested", "ForceSim.Happened", "RoomSim.Exchanged", "Nerves.Reacts",
             "NpcDirector.StimulusNoticed", "NpcDirector.AlertChanged", "NpcDirector.BehaviourChanged", "NpcDirector.GaveUp",
             "Stats.Changed", "Stats.ValueChanged", "Stats.Depleted", "Stats.Restored", "Stats.Filled", "Stats.ThresholdCrossed", "Effects.Applied", "Effects.Expired", "Deck.Drawn", "Deck.Reshuffled",
             "Scenario.EventRaised", "Scenario.Resolved", "StateStore.FlagChanged", "StateStore.CounterChanged", "StateStore.TextChanged", "TriggerSet.Fired", "TimerSet.Fired",

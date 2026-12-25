@@ -277,6 +277,7 @@ public sealed partial class FallSim
 
     private bool Holds(Entity e)
     {
+        if (_sim.ForcesIfAny?.KeepsUp(e) == true) return true;
         foreach (var c in World.Entities.CellsOf(e))
         {
             if (c.Y != e.Cell.Y) continue;

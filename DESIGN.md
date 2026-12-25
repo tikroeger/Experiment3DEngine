@@ -1509,15 +1509,47 @@ A play begins again when the lamp is switched on, and for one that shines as it 
 
 **Seen when.** `Seen` is a list of circumstances (`SeenIf`), of which one has to hold: `By` a tag of the viewer, `Through` a thing in the viewer's hand with that value `reveals`, `InMirror`, `MinLight`, `MaxLight`, `Within`, with a `Strength`. No list: as anybody. An empty one: never. A mirror is a thing on a wall with `mirror`: the look is reflected exactly, and must meet the glass. `Spirits.Hide` makes it vanish for everybody while it goes on doing what it does. NPCs, views and rules get the same answer.
 
-**Traces.** A `Traceless` one makes no footsteps, does not weigh on ice, and `Agent.LeavesTraces` is false: whatever notices steps (plates, prints, traps) is to ask that. Rules ask `agent.traceless`.
+**Traces.** A `Traceless` one makes no footsteps, does not weigh on ice, and sets off no plates and wires (section 28); `Agent.LeavesTraces` is false, for whatever else notices steps, such as prints. Rules ask `agent.traceless`.
 
 **Bound.** `Tie` holds it to a thing, wherever that is carried, or to a zone. If the thing is taken away, it can only come nearer. `RestsWithoutIt` and `RestsIn` lay it to rest when the thing is destroyed or brought to a zone: it leaves the simulation, `Spirits.Rested` and the scenario event `Raises` are raised. `Spirits.LayToRest` does it for any other reason.
 
 **Behaviours.** `Haunt` drifts about what it is bound to; `Stalk` follows somebody at a distance and moves away from where anybody would see it; `Apparition` shows itself in front of somebody and is gone; `Drawn` goes to, or away from, light, people and noises. They work for solid agents too, apart from `Apparition`.
 
+### Nerves (`Sim.Rules.Nerves`)
+
+A kit on top of the rules toolkit: `new Nerves(sim, rulesKit)`, a `NerveProfile` as data, `nerves.Add(agent, "crew")`. Fear is the pool `fear` of the toolkit, so modifiers, effects and displays work with it as with any other; the attribute `fearfulness` is a factor on what frightens (not on what calms).
+
+**Sources** (`NerveSource`) do something per second for as long as they last (above 0 frightens, below 0 calms), and may shock when they begin, again only after `Again` seconds without. Causes: `Dark`, `Light`, `Cold`, `Alone`, `Company`, `Near` a thing (a fire, a charm), `Sees` a thing or somebody, `Hears`, `Panic` of others, `Always`. Seeing goes by the rule for everybody, so a ghost seen in the mirror frightens whoever looks into it and nobody else.
+
+**Reactions** begin at one height of fear and end at a lower one: `Reacts(agent, reaction, begins)`, and a tag for as long as they last, by which rules, watches and behaviours can go. That somebody stutters, refuses, runs, freezes or faints is up to the game.
+
+**Time.** Everybody is looked at twice a second. In turns, whoever takes turns is looked at when their own turn ends, for as long as a turn stands for (`RulesKit.TurnTicks`): neither thinking nor somebody else's long walk frightens anybody. Noises shock at once, in both.
+
+**One after the other, and all at once.** Whoever is frightened reacts when the rules toolkit has told all it had to, those frightened first before the others, and all of it before `Frighten` or `EmitNoise` returns. So a scream may go through a crowd of any size; only handlers that frighten and calm by turns for more than 100,000 reactions are stopped with an exception. Who has still to react is in the save (block `nerves`, version 2; 1 is read).
+
+### Forces (`Simulation.Forces`)
+
+What moves things without hands: `Forces.Register(new Force("unrest") { Lifts = 20, Reach = 6 })`. A force comes from somebody, a thing or a cell, and works within its reach of that, through walls: `Lift`, `Carry` to a cell, `Shake`, `Drop`, `Throw` at a point or somebody, and `Use` for doors and switches (`hard` slams them) and whatever else the game teaches it (`Forces.Teach("play", …)`). Each answers with a `Reason`: too heavy, out of reach, held by somebody.
+
+**In the air a thing is where it is.** While it is held it stays an ordinary thing in cells, only higher up: it is seen, shines, blocks and can be taken from there, and falling (section 24) leaves it alone. It goes from cell to cell where it fits, round walls and shut doors, and stops where somebody stands in its way. Thrown and dropped it flies (section 28), with the force as the cause. What rolls (a ball, a boulder) stops rolling when a force takes it, and while it hangs it neither rolls nor can be pushed.
+
+**It lets go** when where it comes from is gone or too far away, when the thing gets too heavy, or when somebody takes it. While a player thinks everything hangs still. Forces are rules of the game; what they hold is in the save (block `forces`).
+
+### Rooms that change (`Simulation.Rooms`)
+
+A room is a box of the level with several variants, each a level fragment of the size of that box: `Rooms.Define("corridor", at, first: "short", [new("short", a), new("long", b)])`, where the first is stamped into the level under the same name (`stamp corridor_short 4,1,2 as=corridor`). `Rooms.Exchange("corridor", "long")` puts the other one there. A corridor that has got longer is a box in which the wall stands further back. The things of a variant are named as in a stamp, `corridor.lamp`; with `sharedNames: true` (in the file `names=shared`) they keep their names, and one rule speaks of the lamps of all shapes of the room.
+
+**Nothing in it is lost.** Things in the box, also what people left there, are put away with the variant that goes, and stand where they stood when it comes back. So do its cells, with every hole dug into them and the snow on the floor. What somebody carries stays with them.
+
+**Safe for people.** Normally nobody may be in the box. With `withPeople` they may, if everybody can stand in the new variant where they stand now and finish the step they are taking; this is tried in a copy of the place first, so a refusal has changed nothing. Lifts, and things that fly or roll through, are in the way as well, and so is a thing that stands or hangs half in the box: a wide gate of which one half is in the wall beside it, a door that begins a storey below. Somebody taken out of the game is not in the way. `unseenBy: Viewers.Team(0)` refuses while one of them sees into it.
+
+**What is refused, and why.** `WhyNot` and `Exchange` give the same answer. `Reason.NoRoom`: also if a door that was put away finds a picture hung in its place from outside; things on a floor whose place is taken go to the nearest free cells of the room, a door has only the one. `Reason.PipeInTheWay`: the new variant is solid where a pipe, shaft or wire of `Networks` runs that is not made to lie in walls; pipes belong to the level and not to the room, so they are neither torn nor put away. `Reason.NameTaken`: the game has a zone, marker or route with the name of one of the new variant. Should an exchange fail in the middle all the same, the old room is put back as it was.
+
+**One change.** Cells, things, zones, markers and routes are exchanged together, and nobody is told before all of it is there, of the zones and markers neither: whoever hears of one finds the whole new room, may save, and may throw (that comes out of `Exchange` when all have been told, and the exchange stands). Structure, networks, light and ways follow from it as from any other change. Zones and markers of a variant are there only while it is. In the save: which variant is there and what is put away (block `rooms`, materials by name).
+
 ### What a view reads
 
-After a load as well: `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
+After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes`; `Nerves.FearOf` and `ReactionsOf`; `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
 
 ### Decided, and left out
 
@@ -1525,4 +1557,4 @@ A dark cell is not seen by people although NPCs, by default, still make out a te
 
 **Inside the news.** `Sight.Changed` and `Spirits.Rested` are told in the middle of a step, one after the other. A file saved in a handler holds what has been told until then; the watches and ghosts that would have had their turn later in the same step have it at their next look (six ticks later), and the world's part of that step is not made up for. The same goes for those left over when a handler throws. Whoever wants to save because of such news does it with `Simulation.AtSavePoint` (section 13): that comes when the step is over, and the game goes on from it exactly.
 
-Next: forces that move things by themselves, exchanging parts of a level while playing, and a kit for the nerves of people.
+Forces and rooms have no actions of their own in scenario files; a game registers one (`Scenario.RegisterAction`). Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them. Traps written in the fragment of a variant do not come with it: the level or the game adds them.

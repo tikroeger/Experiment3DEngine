@@ -128,7 +128,11 @@ public sealed class RulesKit
         {
             _delivering = false;
         }
+        if (Loads == loads) Settled?.Invoke();
     }
+
+    /// <summary>For the engine: all events of a change have been told, those that handlers caused as well.</summary>
+    internal event Action? Settled;
 
     /// <summary>A kit that the game steps itself with <see cref="Advance"/>, saved with <paramref name="world"/> under <paramref name="key"/>.</summary>
     public RulesKit(World world, ulong seed = 0, string key = DefaultKey)
