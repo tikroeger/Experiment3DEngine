@@ -364,7 +364,7 @@ public static class LevelReader
             }
             foreach (var (name, line, col) in body.References)
                 if (!body.Level!.HasName(name))
-                    throw Error(line, col, $"'@{name}' refers to nothing: there is no marker, zone or route named '{name}'{Known(body.Level)}");
+                    throw Error(line, col, $"'@{name}' refers to nothing: there is no marker, zone, route or object named '{name}'{Known(body.Level)}");
             if (body.PrefabName == null && !_prefabFile) CheckTraps(body);
         }
 
@@ -805,7 +805,7 @@ public static class LevelReader
 
         private void ParseStamp(Level level, List<Token> toks)
         {
-            const string usage = "stamp <prefab> <x>,<y>,<z> [rot=0|90|180|270] [mirror=x|z] [as=<prefix>] [mode=merge|replace]";
+            const string usage = "stamp <prefab> <x>,<y>,<z> [rot=0|90|180|270] [mirror=x|z] [as=<prefix>] [names=own|shared] [mode=merge|replace]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             var nameTok = toks[1];
             var prefab = FindPrefab(nameTok);
@@ -813,6 +813,8 @@ public static class LevelReader
             int turns = 0;
             bool mirror = false;
             string? prefix = null;
+            Token? names = null;
+            bool shared = false;
             var mode = StampMode.Merge;
             foreach (var (key, value, t) in Pairs(null, toks, 3, usage))
             {
@@ -831,17 +833,22 @@ public static class LevelReader
                         if (!IsName(value)) throw Error(t, $"'{value}' cannot be used as a name prefix");
                         prefix = value;
                         break;
+                    case "names":
+                        shared = value switch { "own" => false, "shared" => true, _ => throw Error(t, $"expected names=own (objects are renamed as the prefix says) or names=shared (they keep their names), found '{value}'") };
+                        names = t;
+                        break;
                     case "mode":
                         mode = value switch { "merge" => StampMode.Merge, "replace" => StampMode.Replace, _ => throw Error(t, $"expected mode=merge or mode=replace, found '{value}'") };
                         break;
                     default:
-                        throw Error(t, $"unknown stamp setting '{key}'; expected rot, mirror, as or mode");
+                        throw Error(t, $"unknown stamp setting '{key}'; expected rot, mirror, as, names or mode");
                 }
             }
+            if (names is { } given && prefix == null) throw Error(given, "names= goes with as=<prefix>; without a prefix nothing is renamed");
             StampResult result;
             try
             {
-                result = level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix);
+                result = level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix, shared);
             }
             catch (ArgumentException ex)
             {

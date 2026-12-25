@@ -202,7 +202,7 @@ public class TrapFuzzTests
         sim.OrderMove(a, new(5, 1, 5));
         for (int i = 0; i < 60; i++) sim.Step();
         Assert.DoesNotContain(sim.World.CollectState(), b => b.Key == TrapSim.StateKey);
-        Assert.Null(sim.World.DangerFor);
+        Assert.Null(sim.World.WayCost);
         // A plate alone needs no block either.
         sim.Entities.Spawn("plate", new(8, 1, 8));
         sim.Step();

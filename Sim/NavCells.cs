@@ -5,7 +5,7 @@ namespace Sim;
 /// <summary>A step out of a cell, as a search for a way sees it.</summary>
 /// <param name="To">The cell entered, by its number (<see cref="NavCells.CellOf"/>).</param>
 /// <param name="Cost">What it adds to the way, opening doors included.</param>
-/// <param name="Thing">There is an entity on the way through, or a moving body: what it asks for has to be asked of it.</param>
+/// <param name="Thing">There is an entity on the way through, or a moving body: what it asks for has to be asked of it. Or it is a leap, with a price of its own.</param>
 internal readonly record struct NavStep(int To, float Cost, bool Diagonal, bool Thing);
 
 /// <summary>
@@ -60,7 +60,7 @@ internal sealed class NavCells
     private Page[] _pages = new Page[16];
     private int _count;
     private readonly Dictionary<Int3, Page> _at = new();
-    private readonly NavStep[] _steps = new NavStep[16];
+    private readonly NavStep[] _steps = new NavStep[16 + 12] /* and leaps */;
     /// <summary>What the search has yet to look at.</summary>
     public readonly PriorityQueue<int, float> Queue = new();
     private int _found;
@@ -328,6 +328,12 @@ internal sealed class NavCells
             int b = At(a, dx, 0, dz);
             if (CanStep(a, b, dx, 0, dz)) _steps[n++] = new(b, Nav.Sqrt2 * Ground(b), true, false);
         }
+        if (_mover?.Leap is { } leap)
+            foreach (var d in Nav.Leaps)
+            {
+                int b = At(a, d.X, d.Y, d.Z);
+                if ((Judge(b) & Stands) != 0 && Nav.CanLeap(_world, CellOf(a), CellOf(b), _ignoreFill, _wadeBonus)) _steps[n++] = new(b, leap.Cost, false, true);
+            }
         return _steps.AsSpan(0, n);
     }
 
@@ -407,6 +413,20 @@ internal sealed class NavCells
                 if (_found >= most) return false;
                 Find(n);
             }
+            if (_mover?.Leap == null) continue;
+            foreach (var d in Nav.Leaps)
+            {
+                int n = At(c, -d.X, -d.Y, -d.Z);
+                if ((_pages[n >> LocalBits].Info[n & LocalMask] & Flooded) != 0 || (Judge(n) & Firm) == 0
+                    || !Nav.CanLeap(_world, CellOf(n), CellOf(c), _ignoreFill, _wadeBonus)) continue;
+                if (n == from)
+                {
+                    met = true;
+                    return false;
+                }
+                if (_found >= most) return false;
+                Find(n);
+            }
         }
         return true;
     }
@@ -423,7 +443,7 @@ internal sealed class NavCells
     public List<Int3>? Search(Int3 start, Int3 goal, int maxExpanded)
     {
         int first = NumberOf(start), last = NumberOf(goal), expanded = 0;
-        var danger = _mover == null ? null : _world.DangerFor;
+        var ways = _mover == null ? null : _world.WayCost;
         Reach(first, 0, Nowhere);
         Queue.Enqueue(first, Nav.Heuristic(start, goal));
         while (Queue.TryDequeue(out int current, out float priority))
@@ -437,12 +457,7 @@ internal sealed class NavCells
                 // (Whatever makes a cell dearer for somebody, or closes it to them, belongs here: the
                 // sum only has to be no less than what the ground costs, or the way found is not the cheapest.)
                 float cost = g + step.Cost;
-                if (danger != null && danger(_mover!, CellOf(step.To)) is > 0 and var worth)
-                {
-                    // Who is sent into it goes; nobody passes through what they never enter.
-                    if (worth != TrapDef.Never) cost += worth;
-                    else if (step.To != last) continue;
-                }
+                if (ways != null && !Ways.Enters(ways, _mover!, CellOf(current), CellOf(step.To), step.To == last, ref cost)) continue;
                 if (Reach(step.To, cost, current)) Queue.Enqueue(step.To, cost + Nav.Heuristic(CellOf(step.To), goal));
             }
         }

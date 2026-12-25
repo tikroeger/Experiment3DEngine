@@ -203,12 +203,15 @@ public sealed partial class Simulation
             return rides || found.Way != null ? Reason.None : Reason.Unreachable;
         }
         List<Int3>? best = null;
+        float least = 0;
         foreach (var spot in spots)
         {
             // The cell the agent is already in will do even if snow has slid into it since.
             if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
             var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
-            if (path != null && (best == null || path.Count < best.Count)) best = path;
+            if (path == null) continue;
+            float length = Ways.Length(World.WayCost, agent, path);
+            if (best == null || length < least) (best, least) = (path, length);
         }
         plan = new WorkPlan(best, null, null);
         return best == null ? Reason.Unreachable : Reason.None;
@@ -320,7 +323,7 @@ public sealed partial class Simulation
         });
         if (spots.Count == 0) return taken ? Reason.Occupied : Reason.Unreachable;
         foreach (var spot in spots)
-            if (agent.ActionPoints >= 0 && reach.CostSoFar(spot) is { } cost && cost < bestCost) (cheapest, bestCost) = (spot, cost);
+            if (agent.ActionPoints >= 0 && reach.RankSoFar(spot) is { } rank && rank < bestCost) (cheapest, bestCost) = (spot, rank);
         // Too far for this turn: towards the nearest.
         cheapest ??= TurnSearch(start, int.MaxValue, spots, agent.WadeBonus, agent).Reached;
         if (cheapest is not { } chosen) return Reason.Unreachable;

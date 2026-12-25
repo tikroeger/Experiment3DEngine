@@ -159,6 +159,8 @@ public sealed partial class MoverSim
             if (Get(t.Mover) is not { } m) return LookAgain(agent, ref t);
             if (agent.Cell != t.Landing)
             {
+                // What it knows of the place has changed since its last turn: it was not sent there, only through there.
+                if (_sim.Shuns(agent, t.Landing) && !_sim.Shuns(agent, agent.Cell)) return LookAgain(agent, ref t);
                 if (TriedTooOften(agent, ref t, out bool over)) return !over;
                 var standing = _sim.StandingOf(agent);
                 var walk = _sim.WalkInTurn(agent, standing.Start, t.Landing);

@@ -150,11 +150,12 @@ public sealed partial class TrapSim
         foreach (var agent in _sim.Agents)
         {
             if (agent.Path is not { } path || !Knows(agent, trap)) continue;
-            for (int i = agent.Next + 1; i < path.Count; i++)
+            // The step somebody is in the middle of they finish; whoever still stands before it need not take it.
+            for (int i = Simulation.InStep(agent) ? agent.Next + 1 : agent.Next; i < path.Count; i++)
                 if (DangerFor(agent, path[i]) > 0) { _rethink.Add(agent.Id); break; }
         }
     }
 
-    /// <summary>Asked when an agent goes on from a cell of its way.</summary>
+    /// <summary>Asked when an agent goes on from a cell of its way, or sets out from one it has waited in.</summary>
     internal bool ThinksAgain(Agent agent) => _rethink.Count > 0 && _rethink.Remove(agent.Id);
 }
