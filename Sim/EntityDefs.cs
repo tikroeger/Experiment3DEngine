@@ -141,6 +141,10 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? HeatConductivity { get; init; }
 
+    private readonly int _insulation = 1;
+    /// <summary>How many times less heat gets past it than <see cref="HeatConductivity"/> says; as <see cref="MaterialDef.Insulation"/>.</summary>
+    public int Insulation { get => _insulation; init => _insulation = ThermalSim.CheckInsulation(value); }
+
     /// <summary>A lamp: lights its surroundings to this many metres while placed in the world or carried in hand (and switched on, if it has an "on" state); 0 for none. In a bag it is dark. See <see cref="Simulation.Lights"/>.</summary>
     public int LightRadius { get; init; }
     /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>

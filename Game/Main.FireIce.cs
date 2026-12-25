@@ -41,6 +41,8 @@ public partial class Main
             BlocksMovement = true, Burn = Flammability.Wood, FuelUnits = 200,
         });
         _entityView.Models.Register("firewood", new EntityModel(FireWood));
+        _world.EntityDefs.Add(_world.EntityDefs["door"] with { Name = "wooden door", Burn = Flammability.Wood, FuelUnits = 60 });
+        _entityView.Models.Register("wooden door", _entityView.Models.For(_world.EntityDefs["door"]));
 
         _fireView = FireView.Create(_sim, _view);
         AddChild(_fireView);

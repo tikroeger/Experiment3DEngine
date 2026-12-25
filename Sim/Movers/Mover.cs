@@ -235,7 +235,8 @@ public sealed class Mover
     // Cells and faces it holds in MoverClaims at the moment.
     internal readonly List<Int3> ClaimedCells = new();
     internal readonly List<Int3> ClaimedOpaque = new();
-    internal readonly List<FaceRef> ClaimedFaces = new();
+    internal readonly List<(Int3 Cell, ushort Material)> ClaimedHalfBlocks = new(); // each of them in ClaimedCells too
+    internal readonly List<(FaceRef Face, ushort Material)> ClaimedFaces = new();
 
     /// <summary>
     /// <see cref="World.BuiltVersion"/> and <see cref="EntityStore.BlockingVersion"/> when it last found the

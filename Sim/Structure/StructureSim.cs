@@ -503,7 +503,7 @@ public sealed partial class StructureSim
                         continue;
                     }
                     // A mover on its way takes no damage, but what is inside or behind it is shielded.
-                    if (_world.Claims is { } claims && (claims.Opaque(n) || claims.Face(new FaceRef(low, (Axis)a)))) continue;
+                    if (_world.Claims is { } claims && (claims.Opaque(n) || (a == 1 ? claims.Floor(low) : claims.Face(new FaceRef(low, (Axis)a))))) continue;
                     if (_blastCells.Add(n)) _blastQueue.Enqueue(n);
                 }
             }

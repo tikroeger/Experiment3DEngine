@@ -907,6 +907,7 @@ public sealed partial class MoverSim
             m.Fill.Clear();
             m.ClaimedCells.Clear();
             m.ClaimedOpaque.Clear();
+            m.ClaimedHalfBlocks.Clear();
             m.ClaimedFaces.Clear();
             SetDeck(m, true);
         }
@@ -1199,6 +1200,7 @@ public sealed partial class MoverSim
         }
         m.ClaimedCells.Clear();
         m.ClaimedOpaque.Clear();
+        m.ClaimedHalfBlocks.Clear();
         m.ClaimedFaces.Clear();
         if (claimed)
         {
@@ -1223,7 +1225,7 @@ public sealed partial class MoverSim
     private void Report(Mover m)
     {
         foreach (var c in m.ClaimedCells) World.Tell(World.Event.Blocking, c);
-        foreach (var f in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
+        foreach (var (f, _) in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
     }
 
     /// <summary>The cells a body on the way is in: those around where it is now and, during a step, those it is moving into.</summary>
@@ -1231,6 +1233,7 @@ public sealed partial class MoverSim
     {
         m.ClaimedCells.Clear();
         m.ClaimedOpaque.Clear();
+        m.ClaimedHalfBlocks.Clear();
         m.ClaimedFaces.Clear();
         var d = step ? m.Direction : Int3.Zero;
         var taken = new HashSet<Int3>();
@@ -1244,14 +1247,18 @@ public sealed partial class MoverSim
         }
         var origin = m.Origin;
         foreach (var c in m.Body.Cells)
-            if (c.Shape == CellShape.Full && m.SolidAt.ContainsKey(c.Offset)) m.ClaimedOpaque.Add(origin + c.Offset);
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset)) continue;
+            if (c.Shape == CellShape.Full) m.ClaimedOpaque.Add(origin + c.Offset);
+            else m.ClaimedHalfBlocks.Add((origin + c.Offset, c.Material));
+        }
         var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
         bool up = d.X + d.Y + d.Z > 0;
         for (int i = 0; i < m.Body.Faces.Count; i++)
         {
             if (m.FaceState[i] == Mover.Broken) continue;
             var f = m.Body.Faces[i];
-            m.ClaimedFaces.Add(new FaceRef(origin + f.Offset, f.Axis));
+            m.ClaimedFaces.Add((new FaceRef(origin + f.Offset, f.Axis), f.Material));
             if (step && f.Axis == axis) Take(up ? o + f.Offset : o + d + f.Offset);
         }
     }
