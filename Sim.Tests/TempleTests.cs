@@ -133,16 +133,19 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal("sure hands", sim.ActionOn(oren.Agent, game.Find("pedestal")!, VerbNames.Disarm).Note);
         Use(game, 0, "pedestal", VerbNames.Disarm);
         Assert.Equal(1, curse.Fired);
-        Until(game, () => ilka.Down && oren.Down, 60, "the wall");
-        Until(game, () => !ilka.Down && !oren.Down, 90, "the wall to go back and both coming round");
-        Until(game, () => game.Find("idol")!.Placement == EntityPlacement.Cells, 5, "the idol");
-        Until(game, () => sim.World.IsFullSolid(new(22, 3, 7)), 60, "the wall at home");
-        // Neither is shut in for good, and it can still be won. The sand behind the slab can be waded through.
-        Assert.True(sim.OrderMove(ilka.Agent, new(26, 3, 12)));
-        Use(game, 0, "slab_lever", VerbNames.Toggle);
+        bool ilkaHit = false, orenHit = false;
+        Until(game, () => { ilkaHit |= ilka.Down; orenHit |= oren.Down; return ilkaHit && orenHit; }, 60, "the wall");
+        Until(game, () => !ilka.Down && !oren.Down, 10, "both coming round, soon and not in the way of the wall");
+        Assert.All(game.Party, w => Assert.True(w.Agent.Cell.Z > 13));
+        Until(game, () => game.Find("idol")!.Placement == EntityPlacement.Cells, 90, "the wall at home and the idol");
+        Assert.All(game.Party, w => Assert.False(w.Down));
+        Assert.True(sim.World.IsFullSolid(new(22, 3, 7)));
+        // Neither is shut out for good, and it can still be won. The sand behind the slab can be waded through.
+        Go(game, 1, new(29, 3, 18));
         Until(game, () => sim.World.IsFullSolid(new(27, 6, 13)), 10, "the slab");
-        Go(game, 0, new(26, 3, 17));
-        Go(game, 0, new(26, 3, 9));
+        Go(game, 0, new(27, 3, 12));
+        Use(game, 0, "slab_lever", VerbNames.Toggle);
+        Go(game, 1, new(26, 3, 9));
         Use(game, 0, "idol", VerbNames.Take);
         Use(game, 1, "gate_lever", VerbNames.Toggle);
         Go(game, 1, new(36, 3, 9));

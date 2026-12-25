@@ -84,7 +84,7 @@ public class TrapSlideTests
         sim.Traps.SetOff(trap);
         Run(sim, 60 * 8);
         Assert.Equal(new Int3(7, 1, 4), a.Cell);
-        Assert.InRange(crushed, 2, 5); // told again every second
+        Assert.Equal(1, crushed);
         Assert.Equal(MaterialTable.Air, w.GetSolid(new(2, 2, 4)));
         sim.Teleport(a, new(1, 1, 8));
         Run(sim, 180);
@@ -142,6 +142,154 @@ public class TrapSlideTests
             Run(other, 200);
             Assert.True(MoverTestWorld.Save(sim).AsSpan().SequenceEqual(MoverTestWorld.Save(other)), $"saved at {at}");
         }
+    }
+
+    /// <summary>The example of DESIGN.md, section 28.3.</summary>
+    [Fact]
+    public void The_hatch_of_the_example_drops_who_steps_on_its_plate_and_shuts_again()
+    {
+        var sim = Cellar();
+        sim.Entities.Spawn("plate", new(4, 5, 4));
+        Add(sim, "slide hatch 4,5,4..5,5,5 by=-2,0,0 side=down drops=true\nwait 2s\nmove hatch home", "trap hatch when=plate hidden=true reset=5s\n");
+        var a = sim.Spawn("a", new(1, 5, 4));
+        int crushed = 0;
+        sim.Movers.Crushed += (_, _) => crushed++;
+        sim.OrderMove(a, new(9, 5, 4));
+        MoverTestWorld.Until(sim, () => a.Cell.Y == 1);
+        Run(sim, 300);
+        Assert.Equal((0, "home"), (crushed, sim.Movers.Find("hatch")!.CurrentStop));
+        Assert.True(Nav.IsStandable(sim.World, new(4, 5, 4)));
+    }
+
+    /// <summary>A corridor at the end of which somebody stands, and a wall that closes on them.</summary>
+    private static (Simulation Sim, Agent Agent) Press(string more = "")
+    {
+        var w = TrapTests.Room();
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(2, 1, 4), new(2, 2, 4), stone);
+        w.SetSolidBox(new(3, 1, 3), new(7, 2, 3), stone);
+        w.SetSolidBox(new(3, 1, 5), new(7, 2, 5), stone);
+        w.SetSolidBox(new(7, 1, 4), new(7, 2, 4), stone);
+        var sim = new Simulation(w);
+        Add(sim, "slide press 2,1,4..2,2,4 by=4,0,0 speed=2" + more, "trap t\n");
+        return (sim, sim.Spawn("a", new(6, 1, 4)));
+    }
+
+    [Fact]
+    public void Whom_it_presses_is_told_once_for_every_closing_also_after_a_load()
+    {
+        var (sim, a) = Press();
+        int crushed = 0;
+        sim.Movers.Crushed += (_, on) => { Assert.Equal(a.Id, on.AgentId); crushed++; };
+        sim.Traps.SetOff(sim.Traps.Find("t")!);
+        Run(sim, 600);
+        Assert.Equal(1, crushed);
+        var press = sim.Movers.Find("press")!;
+        Assert.False(press.InGrid);
+
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), () => TrapTests.Room(1));
+        other.Movers.Crushed += (_, _) => Assert.Fail("told again after the load");
+        Run(sim, 200);
+        Run(other, 200);
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+
+        // It goes back, and closes again: that is told again.
+        Assert.True(sim.Movers.Reverse(press));
+        MoverTestWorld.Until(sim, () => press.InGrid);
+        Assert.Equal(1, crushed);
+        sim.Traps.SetOff(sim.Traps.Find("t")!);
+        Run(sim, 400);
+        Assert.Equal(2, crushed);
+        // Turned round and sent again before it has arrived anywhere: again.
+        Assert.True(sim.Movers.Reverse(press));
+        Run(sim, 40);
+        Assert.False(press.InGrid);
+        Assert.True(sim.Movers.Reverse(press));
+        Run(sim, 400);
+        Assert.Equal(3, crushed);
+    }
+
+    [Fact]
+    public void A_mover_no_trap_has_made_tells_it_every_second_as_before()
+    {
+        var (sim, _) = Press();
+        ushort stone = sim.World.Materials.Id("stone");
+        sim.World.SetSolidBox(new(2, 1, 4), new(2, 2, 4), MaterialTable.Air);
+        var own = sim.Movers.Add(new MoverSpec("own", MoverBody.Block(new(1, 2, 1), stone), new MoverPoint[] { new(new(2, 1, 4), "a", 0), new(new(6, 1, 4), "b", 0) })
+            { OnAgent = MoverRule.PushOrCrush, MaxHoldTicks = 0 })!;
+        int crushed = 0;
+        sim.Movers.Crushed += (_, _) => crushed++;
+        sim.Movers.GoTo(own, "b");
+        Run(sim, 600);
+        Assert.InRange(crushed, 5, 10);
+    }
+
+    /// <summary>A wall of two blocks standing free, with pictures on its four sides: they go along, but for the one ahead, which comes down.</summary>
+    [Theory]
+    [InlineData("0,2,0", 4), InlineData("0,0,4", 3), InlineData("0,0,-3", 3), InlineData("4,0,0", 3), InlineData("-2,0,0", 3)]
+    public void What_hangs_on_a_wall_goes_with_it(string by, int along)
+    {
+        var w = TrapTests.Room();
+        w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
+        var sim = new Simulation(w);
+        // At the height of the upper block, so that they hang on nothing else.
+        (Int3 Cell, Axis Axis, FaceSide Side)[] places =
+            [(new(6, 2, 5), Axis.X, FaceSide.Positive), (new(5, 2, 5), Axis.X, FaceSide.Negative), (new(5, 2, 6), Axis.Z, FaceSide.Positive), (new(5, 2, 5), Axis.Z, FaceSide.Negative)];
+        var pictures = places.Select(p =>
+        {
+            var e = sim.Entities.Create("painting");
+            Assert.True(sim.Entities.PlaceOnFace(e, p.Cell, p.Axis, p.Side));
+            return e;
+        }).ToArray();
+        // One on a wall near by that stays.
+        w.SetSolid(new(9, 2, 9), w.Materials.Id("wood"));
+        var stays = sim.Entities.Create("painting");
+        Assert.True(sim.Entities.PlaceOnFace(stays, new(9, 2, 9), Axis.X, FaceSide.Negative));
+
+        var trap = Add(sim, $"slide wall 5,1,5..5,2,5 by={by} speed=4\nwait 3s\nmove wall home", "trap t\n");
+        var way = trap.Def.Do[0].By;
+        sim.Traps.SetOff(trap);
+        Run(sim, 45);
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), () => TrapTests.Room(1));
+        Run(sim, 100);
+        Run(other, 100);
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        Assert.Equal(along, pictures.Count(p => p.Placement == EntityPlacement.Face));
+        for (int i = 0; i < 4; i++)
+            if (pictures[i].Placement == EntityPlacement.Face) Assert.Equal(places[i].Cell + way, pictures[i].Cell);
+            else Assert.Equal((EntityPlacement.Cells, 1), (pictures[i].Placement, pictures[i].Cell.Y));
+        Assert.Equal((EntityPlacement.Face, new Int3(9, 2, 9)), (stays.Placement, stays.Cell));
+        Run(sim, 300);
+        for (int i = 0; i < 4; i++)
+            if (pictures[i].Placement == EntityPlacement.Face) Assert.Equal(places[i].Cell, pictures[i].Cell);
+    }
+
+    [Fact]
+    public void Two_traps_that_slide_one_name_have_to_agree()
+    {
+        const string A = "slide x 3,1,3..3,2,4 by=4,0,0", Same = "slide x 3,1,3..3,2,3;3,1,4..3,2,4 by=4,0,0 speed=4", Other = "slide x 6,1,6 by=4,0,0";
+        TrapDef Def(string name, string line) => TrapText.ReadTrap($"trap {name}\n{line}\nend", default);
+        var sim = new Simulation(TrapTests.Room());
+        sim.Traps.Add(Def("one", A));
+        sim.Traps.Add(Def("two", Same));
+        foreach (string line in new[] { Other, A + " side=e", A + " speed=1", A + " drops=true", "slide x 3,1,3..3,2,4 by=3,0,0", "slide y 1,1,1 by=1,0,0\nslide y 1,1,2 by=1,0,0" })
+        {
+            var e = Assert.Throws<ArgumentException>(() => sim.Traps.Add(Def("three", line)));
+            Assert.Contains("trap 'three'", e.Message);
+            if (line.Contains(" x ")) Assert.Contains("trap 'one'", e.Message);
+        }
+        Assert.Equal(2, sim.Traps.Count);
+
+        string text = $"level 1\nsize 12 4 12\ntrap one\n  {A}\nend\ntrap two\n  {Other}\nend\n";
+        var wrong = Assert.Throws<LevelFormatException>(() => LevelReader.Read(text, new LevelReadOptions { Materials = MaterialTables.CreateFlammable(), NewWorld = m => new World(m, TrapTests.Defs()) }));
+        Assert.Equal(6, wrong.Line);
+        Assert.Contains("trap 'two' and trap 'one'", wrong.Message);
+
+        // A scenario's, against each other and against those there are.
+        var scenario = Assert.Throws<Sim.Scenarios.ScenarioDataException>(() => new Sim.Scenarios.Scenario(sim).LoadJson(
+            """{ "traps": [ { "name": "three", "do": ["slide x 6,1,6 by=4,0,0"] } ] }"""));
+        Assert.Contains("trap 'three' and trap 'one'", scenario.Message);
+        Assert.Equal(2, sim.Traps.Count);
     }
 
     [Theory]

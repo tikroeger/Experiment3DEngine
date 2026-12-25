@@ -328,7 +328,10 @@ public sealed partial class EntityStore : IWorldBlockers
     /// Would the entity type fit with its lowest corner at <paramref name="origin"/>? Not inside
     /// full solids, and a type that blocks movement not where another such entity already is.
     /// </summary>
-    public bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation = 0, Entity? ignore = null)
+    public bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation = 0, Entity? ignore = null) => CanPlaceInCells(def, origin, rotation, ignore, null);
+
+    /// <param name="gone">Things taken to be there no more, for looking ahead.</param>
+    internal bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation, Entity? ignore, IReadOnlyCollection<Entity>? gone)
     {
         if (def.FaceMounted && !def.Carriable) return false;
         var cells = new List<Int3>();
@@ -339,7 +342,7 @@ public sealed partial class EntityStore : IWorldBlockers
             if (_world.IsFullSolid(c) || _world.ClaimedByMover(c)) return false;
             if (!solid || !_byCell.TryGetValue(c, out var list)) continue;
             foreach (var other in list)
-                if (other != ignore && other.Def.BlocksMovement && !other.Def.FaceMounted) return false;
+                if (other != ignore && other.Def.BlocksMovement && !other.Def.FaceMounted && (gone == null || !gone.Contains(other))) return false;
         }
         return true;
     }
@@ -505,6 +508,56 @@ public sealed partial class EntityStore : IWorldBlockers
         list.Remove(e);
         if (list.Count == 0) index.Remove(key);
     }
+
+    // The faces have a map per chunk beside the index, in which those that a moving body claims are entered too.
+    // These two are taken for them instead of the general ones above.
+    private void Add(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
+    {
+        Add<FaceRef>(index, face, e);
+        NoteFace(face, true);
+    }
+
+    private void Drop(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
+    {
+        Drop<FaceRef>(index, face, e);
+        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Face(face) == true);
+    }
+
+    /// <summary>A moving body has come to hold a face (<see cref="MoverClaims"/>), or nobody holds it any more.</summary>
+    internal void NoteClaim(FaceRef face, bool claimed) => NoteFace(face, claimed || _byFace.ContainsKey(face));
+
+    private readonly Dictionary<Int3, FaceMap> _faceMaps = new();
+    /// <summary>Goes up when a chunk gets the first face for its map or loses the last.</summary>
+    internal int FaceMapsVersion { get; private set; } = 1;
+
+    private void NoteFace(FaceRef face, bool taken)
+    {
+        var cc = World.ChunkOf(face.Cell);
+        if (!_faceMaps.TryGetValue(cc, out var map))
+        {
+            if (!taken) return;
+            _faceMaps[cc] = map = new FaceMap();
+            FaceMapsVersion++;
+        }
+        map.Set(World.LocalIndex(face.Cell), face.Axis, taken);
+        if (map.Count > 0) return;
+        _faceMaps.Remove(cc);
+        FaceMapsVersion++;
+    }
+
+    /// <summary>Which faces in a chunk have an entity or the wall or floor of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
+    internal FaceMap? FacesIn(Chunk chunk)
+    {
+        if (chunk.FaceMapSeen != FaceMapsVersion)
+        {
+            chunk.FaceMap = FacesIn(chunk.Place);
+            chunk.FaceMapSeen = FaceMapsVersion;
+        }
+        return chunk.FaceMap;
+    }
+
+    /// <summary>As <see cref="FacesIn(Chunk)"/>, for a chunk that need not exist.</summary>
+    internal FaceMap? FacesIn(Int3 chunk) => _faceMaps.GetValueOrDefault(chunk);
 
     /// <summary>Enters an entity into the index that goes with its placement.</summary>
     private void Attach(Entity e, bool quiet = false)
@@ -769,6 +822,10 @@ public sealed partial class EntityStore : IWorldBlockers
         _all.Clear();
         _byCell.Clear();
         _byFace.Clear();
+        _faceMaps.Clear();
+        FaceMapsVersion++;
+        if (_world.Claims is { } claims)
+            foreach (var f in claims.Faces) NoteFace(f, true);
         _heldBy.Clear();
         _inside.Clear();
         _blocking = 0;
@@ -794,5 +851,26 @@ public sealed partial class EntityStore : IWorldBlockers
             catch (Exception e) { World.Note(e, ref errors); }
         }
         World.Throw(errors);
+    }
+}
+
+/// <summary>For one chunk, the faces that have something on them that is not in the grid, an entity or a part of a moving body: a bit per cell for each axis, 16 cells along X in a row.</summary>
+internal sealed class FaceMap
+{
+    private const int Rows = Chunk.Size * Chunk.Size;
+    private readonly ushort[] _bits = new ushort[3 * Rows];
+
+    public int Count { get; private set; }
+
+    /// <summary>The cells of a row (<c>lz | ly &lt;&lt; Chunk.Bits</c>) with something on their low face along the axis, bit 0 for lx = 0.</summary>
+    public uint Row(Axis axis, int row) => _bits[(int)axis * Rows + row];
+
+    public void Set(int cell, Axis axis, bool taken)
+    {
+        ref ushort row = ref _bits[(int)axis * Rows + (cell >> Chunk.Bits)];
+        ushort bit = (ushort)(1 << (cell & Chunk.Mask));
+        if ((row & bit) != 0 == taken) return;
+        row ^= bit;
+        Count += taken ? 1 : -1;
     }
 }

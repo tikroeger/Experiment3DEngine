@@ -92,7 +92,12 @@ public sealed class TempleGame
         };
         Sim.Movers.Crushed += (mover, block) =>
         {
-            if (Sim.AgentById(block.AgentId) is { } agent) Hurt(agent, 1, mover.Name == "slab" ? "is under the slab" : "is crushed by the wall");
+            if (Sim.AgentById(block.AgentId) is { } agent)
+            {
+                // Told once for each closing: nobody gets out from between two walls by themselves.
+                if (mover.Name == "slab") Hurt(agent, 1, "is under the slab");
+                else Hurt(agent, Explorer.MaxHearts, "is caught between the walls");
+            }
             // What stands in the way of a wall does not last. The idol is not lost with it, see Step.
             else if (World.Entities.Get(block.EntityId) is { } thing)
             {
@@ -150,14 +155,20 @@ public sealed class TempleGame
         if (Sim.Tick % 30 != 0) return;
         // Wherever it was lost, without it there would be no end.
         var middle = World.Markers["camp.5"].Cell;
-        if (Find(Idol) is { Placement: EntityPlacement.None } idol && Sim.Flights.Of(idol) == null && Nav.IsStandable(World, middle, ignoreFill: true))
+        if (Find(Idol) is { Placement: EntityPlacement.None } idol && Sim.Flights.Of(idol) == null && !WallIsOut && Nav.IsStandable(World, middle, ignoreFill: true))
+        {
             World.Entities.PlaceInCells(idol, middle);
+            Said?.Invoke("The wall is back in its place. The idol lies on the floor of its room.");
+        }
         if (Party.All(w => !w.Down && IsOutside(w.Agent.Cell)) && Party.Any(w => World.Entities.HeldBy(w.Agent).Any(e => e.Def.Name == Idol)))
         {
             Won = true;
             Said?.Invoke("Both are out, and the idol with them.");
         }
     }
+
+    /// <summary>The wall of the last room has left its place, or is on its way.</summary>
+    public bool WallIsOut => Sim.Movers.Find("press") is { CurrentStop: not "home" };
 
     private bool IsOutside(Int3 cell) => World.Zones.FirstAt(cell, "goal") != null;
 
@@ -176,7 +187,9 @@ public sealed class TempleGame
     {
         string camp = World.Zones.FirstAt(who.Agent.Cell, "part")?.Data.Ref("camp") ?? "camp.1";
         var place = World.Markers[camp].Cell;
-        if (!Nav.IsStandable(World, place, ignoreFill: true)) return; // while the wall stands there
+        // In front of the wall, or where it will come back to, nobody would last: outside the room then.
+        if (camp == "camp.5" && WallIsOut) place = World.Markers["camp.4"].Cell;
+        if (!Nav.IsStandable(World, place, ignoreFill: true)) return;
         var free = new[] { place, place + new Int3(0, 0, -1), place + new Int3(1, 0, 0), place + new Int3(-1, 0, 0) }
             .FirstOrDefault(c => Nav.IsStandable(World, c) && Sim.OccupantOf(c) == null, place);
         who.Hearts = Explorer.MaxHearts;

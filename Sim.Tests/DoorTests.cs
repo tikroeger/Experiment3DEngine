@@ -239,9 +239,9 @@ public class DoorTests
         Assert.NotNull(Nav.FindPath(w, inside, outside));
 
         door.Set(StateKeys.Locked, true);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var watch = WorkTime.StartNew();
         for (int i = 0; i < 20; i++) Assert.Null(Nav.FindPath(w, outside, inside, maxExpanded: int.MaxValue));
-        Assert.True(watch.ElapsedMilliseconds < 200, $"20 refused searches took {watch.ElapsedMilliseconds} ms");
+        Assert.True(watch.Milliseconds < 200, $"20 refused searches took {watch.Milliseconds} ms");
 
         // With the key the same search goes through, in both directions of the check.
         var sim = new Simulation(w);

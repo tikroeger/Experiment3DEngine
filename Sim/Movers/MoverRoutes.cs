@@ -198,7 +198,9 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
                 {
                     if (!CanBoard(cells, riding, outside, deck, agent, gettingOff: true)) continue;
                     float cost = g + Boarding / 2;
-                    if (ways == null || Ways.Enters(ways, agent, null, outside, outside == goal, ref cost)) Reach(cells.NumberOf(outside), node, cost);
+                    // Who knows of a trap goes round it also at a lift, where one gets on and off.
+                    if (ways == null || Ways.Enters(ways, agent, null, deck, deck == goal, ref cost) && Ways.Enters(ways, agent, null, outside, outside == goal, ref cost))
+                        Reach(cells.NumberOf(outside), node, cost);
                 }
                 continue;
             }
@@ -210,7 +212,11 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             var cell = cells.CellOf(node);
             if (!_doors.TryGetValue(cell, out var doors)) continue;
             foreach (var (hub, deck) in doors)
-                if (hub.Beside < float.PositiveInfinity && CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) Board(hub, node, g + Boarding / 2);
+            {
+                if (!(hub.Beside < float.PositiveInfinity) || !CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) continue;
+                float cost = g + Boarding / 2;
+                if (ways == null || Ways.Enters(ways, agent, null, deck, deck == goal, ref cost)) Board(hub, node, cost);
+            }
         }
         return null;
 
