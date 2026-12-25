@@ -61,7 +61,7 @@ public sealed partial class MoverSim
         public int Again;
         /// <summary>What it is on its way to do there; null if it only wants to get there.</summary>
         public WorkOrder? Job;
-        /// <summary>Just read from a file: <see cref="Job"/> is the one the agent has; see <see cref="Link"/>.</summary>
+        /// <summary>Just read from a file: <see cref="Job"/> is the one the agent has, but is not known yet; see <see cref="Link"/>.</summary>
         public bool ForWork;
         /// <summary>Tells an agent's trips apart; not saved.</summary>
         public long Number;
@@ -127,8 +127,8 @@ public sealed partial class MoverSim
         {
             var t = _trips[id];
             if (!t.ForWork && t.Job == null) continue;
-            t.ForWork = true;
             t.Job = _sim.AgentById(id)?.Work;
+            t.ForWork = t.Job == null; // else it is as good as one that was never in a file, whatever becomes of it
             if (t.Job is { } job) job.Away = true;
             _trips[id] = t;
         }
@@ -326,7 +326,13 @@ public sealed partial class MoverSim
             default:
                 if (agent.Path != null) return true; // still stepping onto it
                 if (MoverUnder(agent) != m && !(m.InGrid && m.DeckSet.Contains(agent.Cell - m.Origin))) return Replan(agent, ref t);
-                if (!m.InGrid) return true;
+                if (!m.InGrid)
+                {
+                    // However long the ride is: only while it stands between two stops, stopped or held up, does this count. It gives
+                    // up its order then, and stays where it is.
+                    t.Waited = m.Running && m.Velocity > 0 ? 0 : t.Waited + 1;
+                    return t.Waited <= MaxTripWait || GiveUp(agent, t, Reason.WaitedTooLong);
+                }
                 if (t.To >= 0 && m.At != t.To)
                 {
                     if (!m.Running) return Replan(agent, ref t);
@@ -337,6 +343,8 @@ public sealed partial class MoverSim
                 }
                 // It has not set out yet. If it does not get away, the agent walks after all.
                 if (t.To < 0 && m.At == t.From && ++t.Waited <= CarriedOffWait) return true;
+                // Carried off on the way to another place on the deck: that has come along too.
+                if (t.Job == null && t.To < 0 && t.From >= 0 && m.DeckSet.Contains(t.Goal - m.Points[t.From].Cell)) t.Goal += m.Origin - m.Points[t.From].Cell;
                 return Replan(agent, ref t);
         }
     }

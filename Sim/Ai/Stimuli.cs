@@ -31,6 +31,8 @@ public sealed class Expectation
     /// </summary>
     public bool Noticed => Known.Broken;
     internal Known Known = null!;
+    /// <summary>The light level it is judged by (<see cref="NpcBrain.ExpectLight"/>), or <see cref="Known.NoLevel"/>.</summary>
+    internal int Level = Known.NoLevel;
 }
 
 // Stimuli: things that draw an NPC's attention without being an enemy or a queued noise — a
@@ -219,12 +221,15 @@ public sealed partial class NpcBrain
     /// The difference shows however dark the place is, from as far as in full light: a lamp
     /// that is out, a window without a light behind it. For how light a place is, see <see cref="ExpectLight"/>.
     /// </param>
-    public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1, bool inDark = false)
+    public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1, bool inDark = false) =>
+        Expect(name, cell, asExpected, strength, inDark, Known.NoLevel);
+
+    private Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength, bool inDark, int level)
     {
         Numbers.Name(name, nameof(name));
         ArgumentNullException.ThrowIfNull(asExpected);
         if (double.IsNaN(strength)) throw new ArgumentOutOfRangeException(nameof(strength), strength, "Must be a number");
-        var expectation = new Expectation(name, cell, asExpected, strength, inDark) { Known = KnownOf(name) };
+        var expectation = new Expectation(name, cell, asExpected, strength, inDark) { Known = KnownBy(name, level), Level = level };
         for (int i = 0; i < _expectations.Count; i++)
         {
             if (_expectations[i].Name != name) continue;
@@ -247,9 +252,12 @@ public sealed partial class NpcBrain
     /// (<see cref="LightMap.FixedLightAt"/>), or a guard's own lantern would hide from it that the lamps are
     /// out. Take an open cell under the lamp or in the middle of the room; inside a solid one it is always dark.
     /// Without a light map (<see cref="NpcDirector.Light"/>) every place is lit.
+    ///
+    /// Guards of a team may be given different levels under one name: what is too dark for one
+    /// is not for the other, so they go by their own eyes there and tell only those of the same level.
     /// </summary>
     public Expectation ExpectLight(string name, Int3 cell, byte atLeast = LitLevel, double strength = 1) =>
-        Expect(name, cell, () => (Director.Light?.FixedLightAt(cell) ?? 255) >= atLeast, strength, inDark: true);
+        Expect(name, cell, () => (Director.Light?.FixedLightAt(cell) ?? 255) >= atLeast, strength, inDark: true, level: atLeast);
 
     /// <summary>Drops an expectation. Returns false if there was none of that name.</summary>
     public bool StopExpecting(string name)
@@ -269,7 +277,7 @@ public sealed partial class NpcBrain
             var e = _expectations[i];
             if (!Sees(e.Cell, e.Strength, e.InDark)) continue;
             bool asExpected = e.AsExpected();
-            if (Removed || _epoch != epoch) return; // the game's function reset or removed the brain
+            if (Interrupted(epoch)) return; // the game's function reset, removed or took over the brain
             var known = e.Known;
             if (Archetype.Tells != null) known.Seen = Director.Clock;
             if (known.Broken != asExpected) continue; // as it knew
@@ -283,7 +291,7 @@ public sealed partial class NpcBrain
             if (shout is { } noise && !Agent.Gone) Sim.RaiseNoise(noise);
             if (world != Director.WorldSerial) return;
             Director.RaiseTold(told);
-            if (Removed || _epoch != epoch) return;
+            if (Interrupted(epoch)) return; // what is found is told, but this one looks no further
         }
     }
 }

@@ -324,4 +324,59 @@ public class MoverWorkTests
             Assert.Equal(open.Count, agents.Count(a => a.Job != null));
         }
     }
+
+    [Fact]
+    public void ToldOnlyToWalkAfterLoadingOneWhoWasOnTheWayToAJobArrives()
+    {
+        // At the lift for a job, and held up there by somebody in the way: another order then takes over the trip as it is.
+        int tried = 0;
+        var goal = new Int3(16, 6, 9);
+        for (int seed = 0; seed < 12; seed++)
+        {
+            var random = new Random(seed);
+            var (sim, _, a, stove, _) = House();
+            for (int i = 0; i < 5; i++) sim.Spawn($"o{i}", new(3 + random.Next(2), 1, 2 + 2 * i));
+            foreach (var one in sim.Agents) Assert.True(sim.OrderInteract(one, stove, VerbNames.Toggle));
+            Agent? held = null;
+            for (int i = 0; i < 900 && held == null; i++)
+            {
+                sim.Step();
+                held = sim.Agents.FirstOrDefault(x => sim.Movers.TripOf(x)?.Stage == TripStage.Boarding && x.Path != null && x.Waiting);
+            }
+            if (held == null) continue;
+            tried++;
+            sim = Load(Save(sim));
+            held = sim.AgentById(held.Id)!;
+            Assert.True(sim.OrderMove(held, goal));
+            Until(sim, () => held.Cell == goal, 4000);
+        }
+        Assert.True(tried > 5);
+    }
+
+    [Fact]
+    public void AJobEndsWhenItsLiftStandsBetweenTwoStopsForGood()
+    {
+        var (sim, lift, a, stove, news) = House();
+        Assert.True(sim.OrderInteract(a, stove, VerbNames.Toggle));
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Riding && !lift.InGrid);
+        Run(sim, 30);
+        sim.Movers.Stop(lift);
+        Run(sim, MoverSim.MaxTripWait + 60);
+        Assert.Null(a.Job);
+        Assert.Equal($"failed interact: {Reason.WaitedTooLong}", Assert.Single(news));
+        Assert.Contains(a.Id, lift.Riders);
+    }
+
+    [Fact]
+    public void PlacesFarApartAreFoundAsOneWouldBe()
+    {
+        const int size = 260;
+        var sim = new Simulation(Floor(size));
+        AddLift(sim, 6);
+        var a = sim.Spawn("a", new(size / 2, 1, size / 2));
+        var spots = new Int3[] { new(1, 1, 1), new(size - 2, 1, size - 2), new(1, 1, size - 2) };
+        sim.Jobs.Register(new JobDef("look") { Spots = (_, _, _, into) => into.AddRange(spots), Complete = (_, _, _) => JobResult.Finished });
+        Assert.True(sim.OrderWork(a, "look", spots[0]));
+        Assert.InRange(sim.Movers.LastSearch, 1, 2000);
+    }
 }

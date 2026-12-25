@@ -128,8 +128,11 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     internal bool Busy { get; private set; }
 
     private readonly HashSet<Int3> _goals = new();
-    /// <summary>The box around the goals: what is left to go is reckoned to that.</summary>
+    /// <summary>The box around the goals: what is left to go is reckoned to that. Not if they lie far apart, or the search would look at all there is between them.</summary>
     private Int3 _goalMin, _goalMax;
+    private readonly List<Int3> _farGoals = new();
+    /// <summary>Places round one thing are closer together than this.</summary>
+    private const int Together = 12;
 
     private Way? Search(Agent agent, Int3 start, IReadOnlyList<Int3> goals, int maxExpanded, Mover? without)
     {
@@ -145,6 +148,12 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             _goals.Add(goal);
         }
         if (_goals.Count == 0) return null;
+        _farGoals.Clear();
+        if (_goalMax.X - _goalMin.X + _goalMax.Y - _goalMin.Y + _goalMax.Z - _goalMin.Z > Together)
+        {
+            foreach (var goal in goals) if (_goals.Contains(goal)) _farGoals.Add(goal);
+            maxExpanded *= Math.Min(_farGoals.Count, 8); // each would have as much if it were the only one
+        }
         Expanded = 0;
         _enclosed = null;
         bool closed = Flood(agent, start, Nav.PenCheckCells, out bool onFoot);
@@ -338,7 +347,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         if (_ride.GetLength(0) < _hubs.Count || _ride.GetLength(1) < widest) _ride = new float[_hubs.Count, widest];
         foreach (var hub in _hubs)
         {
-            hub.Inside = !DoorInside(hub) ? float.PositiveInfinity : Boarding / 2 + Gap(_goalMin, _goalMax, hub.Min, hub.Max);
+            hub.Inside = !DoorInside(hub) ? float.PositiveInfinity : Boarding / 2 + ToGoal(hub.Min, hub.Max);
             for (int j = 0; j < hub.Count; j++)
             {
                 long ticks = hub.Mover.Running && hub.Mover != _without ? MoverSim.RideTicks(hub.Mover, hub.Point, _hubs[hub.First + j].Point) : -1;
@@ -370,9 +379,18 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     /// <summary>No way from the cell to a goal is cheaper than this, by foot or with movers.</summary>
     private float Remaining(Int3 c)
     {
-        float least = _enclosed == null || _enclosed.Contains(c) ? Distance(c, _goalMin, _goalMax) : float.PositiveInfinity;
+        float least = _enclosed == null || _enclosed.Contains(c) ? ToGoal(c, c) : float.PositiveInfinity;
         foreach (var hub in _hubs)
             if (hub.Beside < least) least = Math.Min(least, Distance(c, hub.Min, hub.Max) + hub.Beside);
+        return least;
+    }
+
+    /// <summary>Lower bound of the walk from a box to the nearest goal.</summary>
+    private float ToGoal(Int3 min, Int3 max)
+    {
+        if (_farGoals.Count == 0) return Gap(min, max, _goalMin, _goalMax);
+        float least = float.PositiveInfinity;
+        foreach (var goal in _farGoals) least = Math.Min(least, Gap(min, max, goal, goal));
         return least;
     }
 
