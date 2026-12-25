@@ -317,14 +317,19 @@ public sealed class PlantSite
     public void Do(Step step, bool given = false)
     {
         var check = Sim.Building.Build(new BuildOrder(ItemsOf(step)) { Quiet = given });
-        if (!check.Ok) throw new CannotBuild(step.Def, step.Corners[0], check);
+        if (!check.Ok) throw new CannotBuild(check);
     }
 
     /// <summary>Something that a list of steps or a task wants to build, and why it cannot be.</summary>
-    public sealed class CannotBuild(string def, Int3 cell, BuildCheck check) : InvalidOperationException($"{def} at {cell}: {check.First}")
+    public sealed class CannotBuild : InvalidOperationException
     {
-        public string Def => def;
-        public BuildCheck Check => check;
+        /// <summary>What speaks against the order; null if it is something else, which the message says.</summary>
+        public BuildCheck? Check { get; }
+        /// <summary>The first of its things that cannot be built, or simply the first if it is about all of them, as the price is.</summary>
+        public BuildItem? Item => Check?.Items.Where((_, i) => !Check.Why[i].IsNone).Concat(Check.Items).FirstOrDefault();
+
+        public CannotBuild(BuildCheck check) : base($"{check.Items.Where((_, i) => !check.Why[i].IsNone).Concat(check.Items).FirstOrDefault()}: {check.First}") => Check = check;
+        public CannotBuild(string words) : base(words) { }
     }
 
     public void Regulate()

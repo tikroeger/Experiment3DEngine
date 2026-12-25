@@ -491,7 +491,14 @@ public sealed partial class PlantHud : Control
 
     // ---- words that come and go ----
 
-    public void Say(string text) => _toast.Say(Cap(text));
+    public void Say(string text)
+    {
+        _toast.Say(Cap(text));
+        Told?.Invoke(Cap(text));
+    }
+
+    /// <summary>A line was shown; for scripts that read what a player does.</summary>
+    public event Action<string>? Told;
 
     /// <summary>Words beside the mouse; bbcode, empty for none.</summary>
     public void Hint(string text, Vector2 mouse)

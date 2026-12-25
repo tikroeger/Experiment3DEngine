@@ -15,7 +15,7 @@ public partial class PlantMain
     private string? _shotPath, _shots;
 
     /// <summary>
-    /// `-- --play=screens|build|tour|trouble|tasks|hands [--shots=folder]` (or `--play=remote`, see PlantMain.Remote.cs) plays by itself and quits, with 0 if all went as it should: goes through the sheets, the menu and the buttons, builds and starts the small plant, looks around in the finished one,
+    /// `-- --play=screens|build|tour|trouble|tasks|hands|beginner [--shots=folder]` (or `--play=remote`, see PlantMain.Remote.cs) plays by itself and quits, with 0 if all went as it should: goes through the sheets, the menu and the buttons, builds and starts the small plant, looks around in the finished one,
     /// lets things go wrong, or has everything on the lists of what is worth trying done, by the key for it (tasks) or as a player would (hands). Runs of this kind save to a file of their own. Wherever a picture is due, it is also checked that no panel covers another. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--tell` prints the state of every machine and pipe.
     /// `--finished` begins with the finished plant; `--ahead=seconds` runs on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
@@ -84,6 +84,7 @@ public partial class PlantMain
             else if (play == "tasks") await PlayTasks();
             else if (play == "hands") await PlayHands();
             else if (play == "remote") await PlayRemote();
+            else if (play == "beginner") await PlayBeginner();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"plant script '{play}': done");
             code = 0;
