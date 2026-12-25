@@ -185,7 +185,7 @@ public partial class OperaMain
         {
             await Press(Key.Enter);
             if (_game.Phase != Phase.Show) throw new InvalidOperationException("the doors stay shut");
-            if (_speed == 1) for (int i = 0; i < 2; i++) await Press(Key.F);
+            await SpeedUp();
             bool shot = false;
             while (_game.Phase == Phase.Show)
             {
@@ -205,9 +205,20 @@ public partial class OperaMain
         if (_game.Won) throw new InvalidOperationException("it was to be lost, and was won");
     }
 
+    /// <summary>As fast as it goes. While a lesson stands only the click that puts it away is heard.</summary>
+    private async Task SpeedUp()
+    {
+        for (int i = 0; _speed < 4; i++)
+        {
+            if (i > 10) throw new InvalidOperationException("F does not make it faster");
+            if (_held != null) await Click(new Vector2(800, 990));
+            else await Press(Key.F);
+        }
+    }
+
     private async Task PlayEvening()
     {
-        while (_speed < 4) await Press(Key.F);
+        await SpeedUp();
         bool saved = false, shot = false;
         int wait = 0;
         while (_game.Phase == Phase.Show)
