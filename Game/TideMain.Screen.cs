@@ -48,6 +48,22 @@ public partial class TideMain
         Must(new FileInfo(path).Length > 1000 && !File.Exists(path + ".new"), "F5 writes the file and leaves nothing beside it");
         await ClickGround(new Int3(20, 4, 12));
         await Until("everybody in the hall", Idle, 30);
+        // Shut by one of three who are chosen, and nobody walks through it afterwards.
+        await ClickGround(new Int3(20, 4, 20));
+        await Until("everybody down the hall", Idle, 30);
+        var cellar = _game.Find("cellar_door");
+        if (!cellar.IsOpen)
+        {
+            await Together(cellar, VerbNames.Open);
+            await ClickGround(new Int3(20, 4, 20));
+            await Until("everybody down the hall again", Idle, 30);
+        }
+        await Press(Key.M); // an open door has a sign only if all signs are asked for
+        await Together(cellar, VerbNames.Close);
+        await Press(Key.M);
+        double shut = _game.Seconds;
+        await Until("ten seconds", () => _game.Seconds > shut + 10, 20);
+        Must(!cellar.IsOpen, "a door that is shut with all three chosen stays shut");
         var ines = _game.Party[0];
         await ClickGround(new Int3(18, 4, 15));
         await Until("everybody in the cellar", () => Idle() && _game.Party.All(m => m.Agent.Cell.Y < 4), 40);

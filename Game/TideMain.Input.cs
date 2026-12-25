@@ -178,11 +178,11 @@ public partial class TideMain
             _hud.Say(refused.Why.Text is { Length: > 0 } why ? $"{who.First}: {why}." : Turns ? $"{who.First} cannot get there and do that with {who.Agent.ActionPoints} action points." : $"{who.First} finds no way there. Is a door jammed, or the water too deep?");
     }
 
-    /// <summary>The same, and the rest of those chosen come along, and the light with them.</summary>
+    /// <summary>The same, and the rest of those chosen come along, and the light with them. Not to a door that is shut: they would walk through it and leave it open.</summary>
     private void DoTogether(Member who, TideAction action)
     {
         Do(who, action);
-        if (action.Thing is { Placement: not EntityPlacement.Held } && _selected.Count > 1 && _selected.Contains(who.Index)) _game.GoWith(Chosens, who);
+        if (action.Thing is { Placement: not EntityPlacement.Held } && action.Verb != VerbNames.Close && _selected.Count > 1 && _selected.Contains(who.Index)) _game.GoWith(Chosens, who);
     }
 
     private void LeftClick()
