@@ -26,6 +26,7 @@ public enum BotStyle
 /// </summary>
 public sealed partial class TideBot(BotStyle style)
 {
+    /// <summary>What somebody is about. The things and people in it may be those of another game (<see cref="Copy"/>): compare their ids.</summary>
     private sealed record Job(string Name, Int3 At, Entity? Thing, string Verb, Member? Other = null, Entity? Item = null);
 
     private readonly HashSet<string> _seenRooms = new(), _done = new();

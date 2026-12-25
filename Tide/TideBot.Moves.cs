@@ -29,7 +29,7 @@ public sealed partial class TideBot
         {
             if (other == who || other.State is not (MemberState.Down or MemberState.Frightened) && other.Wounds >= 2.5 || !other.Alive || other.State == MemberState.Away) continue;
             if (other.State == MemberState.Frightened && !Near(who, other, 4)) continue;
-            if (_doing.Any(d => d?.Other == other)) continue;
+            if (_doing.Any(d => d?.Other?.Index == other.Index)) continue;
             var can = game.ActionsFor(who, other).Where(a => a.Possible).ToList();
             string[] wanted = other.State switch
             {
@@ -71,7 +71,7 @@ public sealed partial class TideBot
             Start(game, who, new("name the one who called", place.Cell, place, TideVerbs.NameOne + answer.Who));
             return _doing[who.Index] != null;
         }
-        if (game.Able.MinBy(m => Way(m, relic)) != who || _doing.Any(d => d?.Thing == relic)) return false;
+        if (game.Able.MinBy(m => Way(m, relic)) != who || _doing.Any(d => d?.Thing?.Id == relic.Id)) return false;
         if (game.RelicOf(who.Agent) is { } wrong) Try(game, who, wrong, TideVerbs.SetDown);
         if (relic.Placement != EntityPlacement.Cells) return false;
         Start(game, who, new($"fetch {game.Label(relic)}", relic.Cell, relic, VerbNames.Take));

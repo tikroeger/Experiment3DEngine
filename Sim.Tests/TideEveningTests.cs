@@ -91,6 +91,32 @@ public class TideEveningTests
         Assert.True(compared >= 3);
     }
 
+    /// <summary>The copied bot remembers things of the first game; it has to know them again in the other. In this evening that decided what it did.</summary>
+    [Fact]
+    public void A_copied_bot_decides_in_the_loaded_game_as_the_first_does_in_its_own()
+    {
+        var game = new TideGame(new TideOptions { Seed = 15 });
+        var other = new TideGame(new TideOptions { Seed = 99 });
+        var bot = new TideBot(BotStyle.Careful);
+        for (int i = 1; i < 60 * 420 && !game.Over; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            if (i % 967 != 0) continue;
+            double at = game.Seconds;
+            other.Load(new MemoryStream(Save(game)));
+            var copy = bot.Copy();
+            for (int k = 0; k < 900 && !game.Over; k++, i++)
+            {
+                bot.Act(game);
+                game.Step();
+                copy.Act(other);
+                other.Step();
+            }
+            Assert.True(Save(game).AsSpan().SequenceEqual(Save(other)), $"parted after a save at {at:0} s");
+        }
+    }
+
     /// <summary>
     /// Somebody who clicks about without a plan. What it does hangs on the evening's seed and the tick alone, so two games
     /// that are the same get the same orders, and nothing has to be remembered across a save.
@@ -98,7 +124,7 @@ public class TideEveningTests
     private static void Fumble(TideGame game, int seed)
     {
         if (game.Sim.Tick % 20 != 0) return;
-        var random = new Random(HashCode.Combine(seed, 17) ^ (int)game.Sim.Tick);
+        var random = new Random(seed * 7919 ^ (int)game.Sim.Tick);
         bool turns = game.Sim.Mode == TimeMode.TurnBased;
         foreach (var who in game.Able.ToArray())
         {
