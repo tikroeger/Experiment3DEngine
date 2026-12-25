@@ -312,6 +312,35 @@ public class FireWallTests
         }
     }
 
+    [Fact]
+    public void ReadyMadeWoodHoldsAFireBackAndClothDoesNot()
+    {
+        foreach (var (name, holds) in new[] { ("wood", true), ("cloth", false) })
+        {
+            var sim = Flat(out _, wall: name);
+            var t = FireTarget.Face(new(5, 1, 4), Axis.X);
+            Assert.True(sim.Fire.Ignite(t, new Int3(4, 1, 4)));
+            FireScenes.Steps(sim, 3);
+            Assert.Equal(holds ? FaceSide.Negative : FaceSide.Both, sim.Fire.FireAt(t)!.Value.Side);
+            Assert.Equal(holds, sim.World.GetTemperature(new(5, 1, 4)) < 100);
+        }
+    }
+
+    /// <summary>A file from before there were sides: what burnt on both of them then does so still.</summary>
+    [Fact]
+    public void InAFileWithoutSidesWoodThatBurnsGoesOnBurningOnBoth()
+    {
+        var sim = Flat(out _, wall: "wood");
+        var t = FireTarget.Face(new(5, 1, 4), Axis.X);
+        Assert.True(sim.Fire.Ignite(t, new Int3(4, 1, 4)));
+        FireScenes.Steps(sim, 3);
+        var old = Load(OldFormats.Write(sim.World, 5, sim.World.CollectState().Where(b => b.Key != "fire sides").ToArray()));
+        Assert.Equal(FaceSide.Both, old.Fire.FireAt(t)!.Value.Side);
+        FireScenes.Steps(old, 5);
+        Assert.Equal(1, old.Fire.ExposureAt(new(5, 1, 4)).Flames);
+        Assert.True(old.World.GetTemperature(new(5, 1, 4)) > 300);
+    }
+
     // ---- heat through insulated walls ----
 
     private static World Pair(string wall, int warm, int cool)

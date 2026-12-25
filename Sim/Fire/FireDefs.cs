@@ -67,8 +67,8 @@ public sealed record Flammability(int IgniteC)
 
     // Ready-made kinds of fuel, to use as they are or to vary with "with".
 
-    /// <summary>Beams, boards, furniture.</summary>
-    public static readonly Flammability Wood = new(300) { Ash = "ash", UnitsPerAsh = 12 };
+    /// <summary>Beams, boards, furniture. Thin walls, floors and shut doors of it hold a fire back for 60 percent of their life.</summary>
+    public static readonly Flammability Wood = new(300) { Ash = "ash", UnitsPerAsh = 12, BurnsThrough = 60 };
     /// <summary>Curtains, carpets, paper: catches at once and is soon gone.</summary>
     public static readonly Flammability Cloth = new(230) { BurnRate = 10, CatchSteps = 4, FlameC = 600, Gives = new[] { new GasYield("smoke", 12) } };
     /// <summary>Lamp oil: spreads over its whole surface within a second, and water does not put it out.</summary>
