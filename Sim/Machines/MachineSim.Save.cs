@@ -8,6 +8,7 @@ namespace Sim;
 //     int count of connections, a bool each: the piece of pipe is its own
 //     int node id or -1; int count, media kept while taken up: name, int units
 //     string run under way or "", int progress, long runs done
+//       (without a run the progress is how many steps it has stood still; in version 1 always 0)
 //     ingredients, products, goods in the run: int count, then int name, int number each
 //     int loose units taken in, int loose units to pour out
 //     int goods in the grip of an arm or -1, int how many, int steps left of its way
@@ -20,7 +21,7 @@ namespace Sim;
 public sealed partial class MachineSim
 {
     internal const string StateKey = "machines";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
     private const long MaxLedger = 1L << 60;
 
     private void Clear()
@@ -86,11 +87,11 @@ public sealed partial class MachineSim
         }
     }
 
-    internal static void Check(World world, BinaryReader r, int version) => Read(world, null!, r); // only looked at
+    internal static void Check(World world, BinaryReader r, int version) => Read(world, null!, r, version); // only looked at
 
     private Action Prepare(BinaryReader r, int version)
     {
-        var (machines, ledger) = Read(_world, this, r);
+        var (machines, ledger) = Read(_world, this, r, version);
         return () =>
         {
             Clear();
@@ -108,7 +109,7 @@ public sealed partial class MachineSim
         if (!ok) throw new InvalidDataException($"World file has a damaged block of machines: {what}");
     }
 
-    private static (List<Machine>, List<(int, long[])>) Read(World world, MachineSim owner, BinaryReader r)
+    private static (List<Machine>, List<(int, long[])>) Read(World world, MachineSim owner, BinaryReader r, int version)
     {
         var goods = GoodsNames.Read(world.EntityDefs, r);
         var machines = new List<Machine>();
@@ -138,7 +139,7 @@ public sealed partial class MachineSim
             goods.Read(r, m.In);
             goods.Read(r, m.Out);
             goods.Read(r, m.Taken);
-            Require(m.Progress >= 0 && m.RunsDone is >= 0 and <= MaxLedger && (m.RunName.Length > 0 || (m.Progress <= Machine.Rests && m.Taken.Kinds == 0)), "a run");
+            Require(m.Progress >= 0 && m.RunsDone is >= 0 and <= MaxLedger && (m.RunName.Length > 0 || (m.Progress <= (version == 1 ? 0 : Machine.Rests) && m.Taken.Kinds == 0)), "a run");
             m.LooseIn = r.ReadInt32();
             m.LooseOut = r.ReadInt32();
             Require(m.LooseIn >= 0 && m.LooseOut >= 0, "loose material");

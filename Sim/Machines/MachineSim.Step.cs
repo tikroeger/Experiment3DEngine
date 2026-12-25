@@ -169,7 +169,7 @@ public sealed partial class MachineSim
         return null;
     }
 
-    /// <summary>How a machine does whose node has a recipe of its own.</summary>
+    /// <summary>The networks' <see cref="NetworkSim.TopologyRevision"/> when the pieces of the machines were last looked at.</summary>
     private int _topology = -1;
 
     /// <summary>What works in fits and starts, like a pump behind a condenser or an ash pan, runs until it has stood still for a while; otherwise it would tell of itself several times a second.</summary>
@@ -184,6 +184,7 @@ public sealed partial class MachineSim
         return ran;
     }
 
+    /// <summary>How a machine does whose node has a recipe of its own.</summary>
     private void ReadNode(Machine m)
     {
         var node = m.NodeFound!;

@@ -587,8 +587,14 @@ public sealed partial class MachineSim
             NameNode(m);
             return;
         }
-        // (A node keeps how it is set when it is only shifted.)
+        // A node keeps how it is set, its name and what governs it when it is only shifted. (Right after a load the networks may not have read theirs yet.)
+        if (m.Joined && m.NodeId >= 0 && m.NodeFound == null)
+        {
+            _networks().LoadPendingState();
+            FindNode(m);
+        }
         var before = m.NodeFound;
+        var governed = before == null ? null : _networks().ControlsOf(before);
         if (m.Joined) Leave(m, gone: false);
         if (!stands)
         {
@@ -602,6 +608,7 @@ public sealed partial class MachineSim
             node.Throttle = before.Throttle;
             node.Opening = before.Opening;
             node.Name ??= before.Name;
+            _networks().HandOn(governed!, node);
         }
         if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
     }
