@@ -241,6 +241,13 @@ public sealed record NetworkExpansionDef(int Steam, int Work, int Exhaust)
     public int Quality { get; init; } = 500;
     /// <summary>The pressure behind it, with nothing being 0 and ordinary air 100, below which it gains nothing more: a piston has no use for steam that thin, a turbine has.</summary>
     public int LeastBehind { get; init; } = 50;
+    /// <summary>
+    /// Over how many degrees the steam can fall in it, from boiling at the pressure before it to boiling at the one behind it; of what is beyond only half is of use. One cylinder that
+    /// goes from very hot to very cold in every stroke wets its own walls; two or three in a row share the fall. 0 for no limit, as in a turbine.
+    /// </summary>
+    public int Span { get; init; }
+    /// <summary>When it is to give less than it could, its steam is throttled, and so weaker: it needs more of it for the same work than an engine that lets in less at full pressure.</summary>
+    public bool Throttled { get; init; }
 }
 
 /// <summary>
@@ -522,7 +529,7 @@ public sealed class NetworkCatalog
             || def.Ports[pump.In].Medium != def.Ports[pump.Out].Medium || def.Ports[pump.In].Amount != def.Ports[pump.Out].Amount))
             throw new ArgumentException($"Node definition '{def.Name}': an air pump has an input, and an output of as much of the same");
         if (def.Expansion is { } fall && (def.Ram != null || def.AirPump != null || Of(fall.Steam) != NetworkPortRole.Input || Of(fall.Work) != NetworkPortRole.Output || Of(fall.Exhaust) != NetworkPortRole.Output
-            || fall.Work == fall.Exhaust || def.Ports[fall.Steam].Medium != def.Ports[fall.Exhaust].Medium || def.UsesHeat < 1 || fall.Quality is < 1 or > 1000 || fall.LeastBehind is < 1 or > 100))
+            || fall.Work == fall.Exhaust || def.Ports[fall.Steam].Medium != def.Ports[fall.Exhaust].Medium || def.UsesHeat < 1 || fall.Quality is < 1 or > 1000 || fall.LeastBehind is < 1 or > 100 || fall.Span is < 0 or > 1000))
             throw new ArgumentException($"Node definition '{def.Name}': an engine has an input for steam, an output for it and another for work, and says what heat the work costs");
         if (def.Fire is { } fire && (def.Ram != null || def.AirPump != null || def.Expansion != null || Of(fire.Heat) != NetworkPortRole.Output || Of(fire.Flue) != NetworkPortRole.Output || fire.Heat == fire.Flue
             || def.Ports[fire.Heat].Medium != def.Ports[fire.Flue].Medium || !FlueAt(fire.Flue) || fire.Air is < 1 or > 1_000_000 || def.Rises < 1
