@@ -173,8 +173,10 @@ public partial class OperaMain
             await Shot($"win-{_game.EveningIndex + 1}-morning");
             if (_game.EveningIndex == 0)
             {
-                await Point(_hud.LineAt("gas"));
-                if (!_hud.HintNow.Contains(Capital(Weak.Of("gas").Name))) throw new InvalidOperationException("the list does not tell of the thing the mouse is on");
+                // The real mouse reaches the panels too, and may take the place of the script's for a moment.
+                for (int i = 0; i < 10 && _hovered != "gas"; i++) await Point(_hud.LineAt("gas") + new Vector2(i, 0));
+                await Frames(2);
+                if (!_hud.HintNow.Contains(Capital(Weak.Of("gas").Name))) throw new InvalidOperationException($"the list does not tell of the thing the mouse is on, but '{_hud.HintNow}' with {_hovered ?? "no line"}");
                 await Shot("win-list");
                 await Point(new Vector2(800, 300));
             }
