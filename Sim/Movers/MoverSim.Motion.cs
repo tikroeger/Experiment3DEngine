@@ -652,7 +652,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < look.Count; i++)
             foreach (var e in store.At(look[i]))
             {
-                if (_with.Contains(e.Id) || e.Cell.Y != look[i].Y || AttachedTo(e.Id) != null) continue;
+                if (_with.Contains(e.Id) || e.Cell.Y != look[i].Y || AttachedTo(e.Id) != null || CarriedByOther(m, e)) continue; // (as with agents: who has it keeps it, such as a thin floor that slides over this one)
                 var cells = store.CellsOf(e);
                 if (!cells.TrueForAll(c => c.Y != e.Cell.Y || on2.Contains(c))) continue;
                 _with.Add(e.Id);
@@ -879,6 +879,7 @@ public sealed partial class MoverSim
         return StepResult.Done;
     }
 
+    /// <summary>Does another mover on its way carry a thing or push it? It is on one at a time.</summary>
     private bool CarriedByOther(Mover m, Entity e)
     {
         foreach (var other in _movers.Values)
