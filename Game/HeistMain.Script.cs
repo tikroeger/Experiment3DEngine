@@ -129,15 +129,18 @@ public partial class HeistMain
 
     private async Task Point(Vector2 at)
     {
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
+
+    /// <summary>Events come in pixels of the window, whatever the size of words.</summary>
+    private Vector2 OnWindow(Vector2 at) => GetWindow().GetFinalTransform() * at;
 
     private async Task Click(Vector2 at, MouseButton which = MouseButton.Left)
     {
         await Point(at);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
 
@@ -336,6 +339,13 @@ public partial class HeistMain
         await Shot("tour-loaded");
         await Press(Key.B);
         await Shot("tour-walls");
+
+        // Leaving asks first, and one can stay.
+        await Press(Key.Escape);
+        await ClickButton("Quit");
+        await ClickButton("Stay");
+        await ClickButton("Go on");
+        if (Covered) throw new InvalidOperationException("staying did not lead back to the game");
 
         // Starting again keeps what the player wants to see of the guards' view.
         while (_coneMode != 1) await Press(Key.V);
