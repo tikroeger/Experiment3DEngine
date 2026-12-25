@@ -112,6 +112,8 @@ public sealed partial class SteamSheet : Node3D
 
     private void Person(Color coat, float x, float z, float turn) => Put(CharacterModel.Create(Worker(coat)), x, 1, z, turn);
 
+    private void Person(Outfit who, float x, float z, float turn) => Put(CharacterModel.Create(who), x, 1, z, turn);
+
     /// <summary>Dark clothes and a light neckerchief, by which one finds people among dark machines.</summary>
     private static Outfit Worker(Color coat) => Outfits.Plain(coat) with { Scarf = new(0.86f, 0.78f, 0.62f), ScarfStripe = new(0.62f, 0.16f, 0.10f), Hat = HatStyle.FlatCap, HatColor = coat.Lightened(0.12f) };
 
@@ -166,8 +168,8 @@ public sealed partial class SteamSheet : Node3D
         var turn = new Basis(Vector3.Up, Mathf.Pi / 2);
         Put(SteamProps.Wires(SteamProps.LineLeaves.Select(p => board + p).ToArray(), SteamProps.PoleHolds.Select(p => pole + turn * p).ToArray()), 0, 0, 0);
         Put(PlantProps.CoalHeap(), 17.6f, 1, 9.8f);
-        Person(new(0.30f, 0.20f, 0.13f), 12.4f, 9.5f, 200);
-        Person(new(0.10f, 0.14f, 0.20f), 2.6f, 8.2f, 120);
+        Person(SteamCrew.Emil, 12.4f, 9.5f, 200);
+        Person(SteamCrew.Ada, 2.6f, 8.2f, 120);
     }
 
     private void BuildRoom()
@@ -228,8 +230,8 @@ public sealed partial class SteamSheet : Node3D
         const float under = 6.2f;
         Put(SteamProps.SteamPipe(0.12f, stop, new(5.6f, stop.Y, stop.Z), new(5.6f, under, stop.Z), new(5.6f, under, chest.Z), new(chest.X, under, chest.Z), chest), 0, 0, 0);
 
-        Person(new(0.30f, 0.20f, 0.13f), 4.6f, 8.9f, 200);
-        Person(new(0.10f, 0.14f, 0.20f), 14.6f, 8.6f, 250);
+        Person(SteamCrew.Ada, 4.6f, 8.9f, 200);
+        Person(SteamCrew.Emil, 14.6f, 8.6f, 250);
         Put(PlantProps.CoalHeap(), 1.8f, 1, 10.6f);
         Put(PlantProps.CoalHeap(), 2.6f, 1, 11.4f, 70);
         Put(PlantProps.CoalCart(), 5.6f, 1, 11.0f, 30);
