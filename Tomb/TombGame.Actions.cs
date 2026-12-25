@@ -8,7 +8,7 @@ namespace Tomb;
 // hidden, and not listed.
 public sealed partial class TombGame
 {
-    private static readonly Reason NotStrong = new("not strong enough"), NothingFits = new("nothing of that weight"), NoHeart = new("no heart");
+    private static readonly Reason NotStrong = new("not strong enough"), NothingFits = new("nothing of that weight"), NoHeart = new("no heart"), NotAlone = new("not alone");
 
     private void RegisterVerbs()
     {
@@ -91,12 +91,10 @@ public sealed partial class TombGame
         verbs.SetTerms(TombVerbs.Depart, new()
         {
             Label = (_, _) => "Ride home",
-            Note = (_, use) =>
-            {
-                string missing = string.Join(" and ", Up.Where(IsInside).Select(w => w.Name));
-                return missing.Length > 0 ? $"LEAVES {missing} BEHIND" : "that is the end of the day";
-            },
-            Refusal = (_, _) => Aboard(Find("heart")) ? Reason.None : NoHeart.Saying("not without the Queen's Heart"),
+            Note = (_, _) => "that is the end of the day",
+            // Nobody is left behind by a click: whoever is still up in there can still come out.
+            Refusal = (_, _) => !Aboard(Find("heart")) ? NoHeart.Saying("not without the Queen's Heart")
+                : Up.FirstOrDefault(IsInside) is { } late ? NotAlone.Saying($"not without {late.Name}, who is still in the tomb") : Reason.None,
         });
     }
 

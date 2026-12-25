@@ -393,6 +393,18 @@ public class TombTests
     }
 
     [Fact]
+    public void TheCamelWaitsForWhoeverIsStillInTheTomb()
+    {
+        var game = NewGame();
+        Assert.False(Offer(game, Nessa(game), "camel", TombVerbs.Depart).Possible); // no Heart
+        Assert.True(game.World.Entities.PutInto(game.Find("camel"), game.Find("heart")));
+        Put(game, Bo(game), 21, 14);
+        Assert.Contains("Bo", Offer(game, Nessa(game), "camel", TombVerbs.Depart).Refusal.Text);
+        Put(game, Bo(game), 22, 6);
+        Assert.True(Offer(game, Nessa(game), "camel", TombVerbs.Depart).Possible);
+    }
+
+    [Fact]
     public void WhatSomebodyCarriedCanBeFetchedWhenTheyFall()
     {
         var game = NewGame();

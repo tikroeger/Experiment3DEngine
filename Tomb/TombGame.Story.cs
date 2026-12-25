@@ -123,7 +123,7 @@ public sealed partial class TombGame
         if (Over) return ("", null);
         var heart = Find("heart");
         if (Aboard(heart)) return Closing || !Find("slab").IsOpen ? ("The Heart is on the camel. Everybody out, and ride home!", "camel")
-            : ("The Heart is on the camel. Ride home, or go back for more: the mask in the Room of Sand, the gold in the treasury.", "camel");
+            : ("The Heart is on the camel. Ride home, or go back for more: the mask in the Room of Sand, the gold in the treasury, and what stands about in the other rooms.", "camel");
         if (Closing) return ("OUT! Out of the way of the boulder: it takes the way along the west side. Loads slow you down (X drops one).", "slab");
         if (heart.Placement == EntityPlacement.Held) return ("Bring the Heart to the camel. Mind what it does to your weight: the plates of the West Way carry less than 100 kg.", "camel");
         if (!Find("hall_plate").IsOn && !Up.Any(BehindGate)) return Find("block").Placement == EntityPlacement.Held
@@ -132,7 +132,9 @@ public sealed partial class TombGame
         if (heart.Placement != EntityPlacement.Contained) return ("The Heart lies on the ground. Pick it up!", "heart");
         if (!Up.Any(w => Carried(w).Any(e => e.Def.Name == TombDefs.Sandbag)) && World.Entities.ContentsOf(Find("heart_stand")).All(e => e.Def.Name != TombDefs.Sandbag))
             return ("The Heart lies on a scale. Take a bag of sand from the store (west of the hall) along, to put in its place.", "bag1");
-        return ("The Queen's Heart lies in the burial chamber. Through the gate, west along the gallery (walk, do not run), then south and round: or past the thorns in the east.", "heart_stand");
+        if (Up.FirstOrDefault(w => World.Zones.Contains("burial", w.Agent.Cell) && Carried(w).Any(e => e.Def.Name == TombDefs.Sandbag)) is { } there)
+            return ($"Click on the pedestal with {there.Name}: the bag of sand goes there, and the Heart comes along.", "heart_stand");
+        return ("The Queen's Heart lies in the burial chamber. Through the gate, west along the gallery (walk, do not run), then south and round; or past the thorns in the east.", "heart_stand");
     }
 
     private bool BehindGate(Explorer who) => IsInside(who) && who.Agent.Cell.Z >= 19;

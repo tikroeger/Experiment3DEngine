@@ -244,7 +244,7 @@ public partial class TombMain
         await Shot("sand-1");
         await Ticks(10 * 60);
         await Shot("sand-2");
-        await Until("the end", () => _game.Over, 90);
+        await Until("the end", () => _game.Over, 70);
         await Frames(10);
         await Shot("lost");
     }
@@ -260,6 +260,8 @@ public partial class TombMain
         await Use(0, "bag1", VerbNames.Take);
         await Use(1, "hall_plate", TombVerbs.Weigh);
         await Until("the gate", () => _game.Find("inner_gate").IsOpen, 5);
+        await Walk(1, 21, 13);
+        await Walk(1, 23, 6);
         await Walk(0, 21, 17);
         await Walk(0, 21, 20);
         await Walk(0, 13, 21);
