@@ -118,6 +118,18 @@ public class FillOnStepsTests
         Assert.Equal(0, ChunkMesher.StairDirection(w, new(8, 2, 7)));
     }
 
+    [Fact]
+    public void AFloorBesideAFlightThatRunsPastIsNoStep()
+    {
+        // The flight climbs along the wall under a floor and arrives at its height.
+        var w = Stairs(0.2f, out _);
+        ushort stone = w.GetSolid(new(8, 2, 4));
+        w.SetSolidBox(new(0, 1, 0), new(15, 2, 3), stone);
+        Assert.Equal(-1, ChunkMesher.StairDirection(w, new(7, 2, 3)));
+        Assert.Equal(-1, ChunkMesher.StairDirection(w, new(8, 2, 3)));
+        for (int x = 5; x <= 8; x++) Assert.Equal(0, ChunkMesher.StairDirection(w, new(x, x < 7 ? 1 : 2, 4)));
+    }
+
     [Theory]
     [InlineData(0.06f)]
     [InlineData(0.2f)]

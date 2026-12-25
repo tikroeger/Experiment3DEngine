@@ -14,7 +14,7 @@ public sealed class PlantVoices
     public Dictionary<string, string> VoiceOf { get; } = new(StringComparer.Ordinal)
     {
         ["steam_pump"] = "steam_pump", ["engine"] = "steam_engine", ["open_engine"] = "steam_engine", ["condensing_engine"] = "steam_engine",
-        ["slide_engine"] = "steam_engine", ["fast_engine"] = "steam_engine", ["mill_engine"] = "great_engine", ["high_cylinder"] = "great_engine", ["middle_cylinder"] = "great_engine", ["low_cylinder"] = "great_engine",
+        ["slide_engine"] = "steam_engine", [LargeMachines.Upright] = "steam_engine", ["fast_engine"] = "steam_engine", ["mill_engine"] = "great_engine", ["high_cylinder"] = "great_engine", ["middle_cylinder"] = "great_engine", ["low_cylinder"] = "great_engine",
         ["turbine"] = "turbine", ["condensing_turbine"] = "turbine", ["great_turbine"] = "turbine", ["air_pump"] = "shaft_pump", ["flue_fan"] = "fan", ["great_generator"] = "dynamo", ["belt_drive"] = "belt", ["line_belt"] = "belt", ["storey_belt"] = "belt", ["great_belt"] = "belt", ["furnace"] = "fire",
         ["cornish_boiler"] = "boiler", ["lancashire_boiler"] = "boiler", ["water_tube_boiler"] = "boiler",
         ["generator"] = "dynamo", ["firebox"] = "fire", ["boiler"] = "boiler", ["safety_valve"] = "safety_valve", ["old_safety_valve"] = "safety_valve", ["whistle"] = "whistle",

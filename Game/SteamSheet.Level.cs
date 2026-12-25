@@ -36,6 +36,7 @@ public sealed partial class SteamSheet
             Step();
             if (crew && i % 60 == 0) _game.Hire();
         }
+        if (Skip > 0) GD.Print($"day {_game.Day}, {_game.Clock.TimeOfDay / 3600.0:0.0} h: " + string.Join(", ", _game.Customers.Where(c => c.Signed).Select(c => $"{c.Name} now {c.Share / 10} %, made {SteamGoods.Made(c, _game.Clock.TimeOfDay):0.00}")));
         if (OS.GetCmdlineUserArgs().Contains("--ail")) Ail(600);
         if (OS.GetCmdlineUserArgs().Contains("--turned")) Turned();
         if (OS.GetCmdlineUserArgs().Contains("--vacuum")) Vacuum();
@@ -48,6 +49,7 @@ public sealed partial class SteamSheet
         if (!_plain) _stage!.AddChild(Daylight.Create(_look, () => hour is { } h ? (long)(h * 3600) : _game?.Clock.TimeOfDay ?? 0));
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.Worn(_game));
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
+        if (!_plain && _tried.Count == 0) _stage.AddChild(SteamGoods.Create(_game, SteamScenery.GoodsBeside()));
         foreach (var engine in _tried.Where(e => e.Def.Name is "condensing_engine" or "condensing_turbine"))
         {
             var wall = SteamProps.ShaftOut();

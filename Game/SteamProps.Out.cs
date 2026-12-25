@@ -41,12 +41,12 @@ public static partial class SteamProps
     /// An enamel sign on two irons, by which one tells the outlets apart: "mark" 1 to <see cref="Marks"/> picks its colour, and a shape with it, for those who do not
     /// tell colours apart. With 0 there is none.
     /// </summary>
-    private static SteamModel Marked(this SteamModel model, Vector3 at)
+    private static SteamModel Marked(this SteamModel model, Vector3 at, float size = 1)
     {
         for (int i = 1; i <= Marks; i++)
         {
             int mark = i;
-            model.With(Part($"Mark{i}", b =>
+            var sign = Part($"Mark{i}", b =>
             {
                 foreach (int s in new[] { -1, 1 }) b.Rod(Iron, new(s * 0.17f, -0.28f, -0.02f), new(s * 0.17f, 0, -0.02f), 0.012f, 6);
                 b.Add(ModelKit.Box(Iron, new(0.50f, 0.40f, 0.025f), 0.02f), default);
@@ -63,9 +63,55 @@ public static partial class SteamProps
                     case 5: foreach (float turn in new[] { 0f, 90f }) b.Add(ModelKit.Box(white, new(0.24f, 0.07f, 0.012f), 0.002f), new(0, 0, z), new(0, 0, turn)); break;
                     default: foreach (float y in new[] { -0.06f, 0.06f }) b.Add(ModelKit.Box(white, new(0.26f, 0.065f, 0.012f), 0.002f), new(0, y, z)); break;
                 }
-            }, at), (n, s, _) => n.Visible = Mathf.RoundToInt(s["mark"]) == mark);
+            }, at);
+            sign.Scale = Vector3.One * size;
+            model.With(sign, (n, s, _) => n.Visible = Mathf.RoundToInt(s["mark"]) == mark);
         }
         return model;
+    }
+
+    /// <summary>The sign of a customer on a post of its own, for the place where their goods stand. It is to be shown with "mark".</summary>
+    public static SteamModel MarkPost()
+    {
+        var model = new SteamModel { Name = "MarkPost" };
+        model.With(Part("Post", b =>
+        {
+            b.Add(ModelKit.Box(Iron, new(0.30f, 0.05f, 0.30f), 0.015f), new(0, 0.025f, 0));
+            b.Rod(Iron, new(0, 0, -0.03f), new(0, 1.30f, -0.03f), 0.03f, 10);
+            b.Add(SoftMesh.Ball(Brass, 0.045f, 0.045f, 0.045f, 12), new(0, 1.80f, -0.03f));
+        }));
+        return model.Marked(new(0, 1.50f, 0), 1.2f);
+    }
+
+    /// <summary>
+    /// Two globes of opal glass by which one sees from afar how a customer is served: bright and steady while they get what they want, a dull ember that flickers
+    /// while they get too little, dark while they want nothing. "wanted" and "served" as for <see cref="TwoHands"/>.
+    /// </summary>
+    private static SteamModel Globes(this SteamModel model, params Vector3[] at)
+    {
+        var glass = new StandardMaterial3D { Roughness = 0.35f, EmissionEnabled = true };
+        var light = new OmniLight3D { LightColor = new(1f, 0.76f, 0.42f), OmniRange = 3.0f, LightSpecular = 0.2f, Position = at[0].Lerp(at[^1], 0.5f) + new Vector3(0, 0, 0.45f) };
+        model.AddChild(light);
+        float glow = 0;
+        return model.With(Part("Globes", b =>
+        {
+            foreach (var p in at)
+            {
+                b.Add(ModelKit.Turned(Brass, 16, 30, (0.05f, 0), (0.075f, 0.02f), (0.045f, 0.06f), (0.055f, 0.10f)), p);
+                b.Add(SoftMesh.Ball(glass, 0.125f, 0.125f, 0.125f, 20), p + Vector3.Up * 0.21f);
+                b.Add(ModelKit.Turned(Brass, 12, 30, (0.035f, 0), (0.02f, 0.05f), (0, 0.06f)), p + Vector3.Up * 0.325f);
+            }
+        }), (_, s, t) =>
+        {
+            float wanted = s["wanted"], share = wanted < 0.02f ? 0 : Mathf.Clamp(s["served"] / wanted, 0, 1);
+            // Full from nineteen parts in twenty on, as they are content from there; below it falls off fast, so that one sees it.
+            float goal = wanted < 0.02f ? 0 : share >= 0.94f ? 1 : 0.08f + 0.22f * share + 0.05f * Mathf.Sin(t * 11) * Mathf.Sin(t * 2.3f);
+            glow = Mathf.Lerp(glow, goal, 0.08f);
+            var hue = new Color(0.85f, 0.22f, 0.06f).Lerp(new(1f, 0.78f, 0.42f), Mathf.Clamp(glow * 1.3f, 0, 1));
+            glass.AlbedoColor = new Color(0.17f, 0.15f, 0.125f).Lerp(hue, Mathf.Clamp(glow * 1.6f, 0, 1));
+            (glass.Emission, glass.EmissionEnergyMultiplier) = (hue, 1.5f * glow);
+            (light.Visible, light.LightEnergy) = (glow > 0.4f, 1.5f * glow);
+        });
     }
 
     /// <summary>
@@ -100,7 +146,7 @@ public static partial class SteamProps
         }, new(0, axis, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
         // Dial and sign look the way the shaft comes from, for from there one sees the outlet, whichever way it is turned.
         var front = new SteamModel { Name = "Front", RotationDegrees = new(0, -90, 0) };
-        front.With(Part("Dial", b => Counter(b, new(0, 1.40f, 0.02f), 0.19f, "SHAFT"))).TwoHands(new(0, 1.40f, 0.02f), 0.19f).Marked(new(0, 2.26f, -0.14f));
+        front.With(Part("Dial", b => Dial(b, new(0, 1.34f, 0.02f), 0.23f, good: -1, red: false))).TwoHands(new(0, 1.34f, 0.02f), 0.23f).Marked(new(0, 2.68f, -0.14f), 1.6f).Globes(new(-0.38f, 1.97f, -0.16f), new(0.38f, 1.97f, -0.16f));
         return model.Also(front).Bearing(new(-0.17f, axis, 0), 0.105f, 0.17f);
     }
 

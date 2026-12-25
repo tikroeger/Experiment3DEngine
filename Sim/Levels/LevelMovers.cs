@@ -264,6 +264,8 @@ public static class LevelMovers
                 made.Add((o, first));
             }
             CheckStops(level, o, Hoist, first!.Points);
+            if (spec.Crank == 0 && level.Objects.FirstOrDefault(x => x.Data.Ref(Hoist) == name && OnlyACrank(x.Type)) is { } idle)
+                throw Wrong(idle, $"the hoist '{name}' has no crank= that it could turn, as in crank=true");
             try { sim.Hoists.Add(spec); }
             catch (ArgumentException e) { throw Wrong(o, e.Message); }
         }
@@ -274,6 +276,9 @@ public static class LevelMovers
         }
         foreach (var (from, _) in made)
             if (from != o) early.Add(from);
+
+        // (What is a brake lever as well has something to do at any hoist.)
+        bool OnlyACrank(string type) => sim.World.EntityDefs.TryGet(type, out var def) && def.Verb(HoistSim.CrankVerb) != null && def.Verb(HoistSim.BrakeVerb) == null;
 
         // One of the level that has not had its turn yet has it now.
         Mover Listed(string key, string called)

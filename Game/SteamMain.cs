@@ -40,6 +40,9 @@ public partial class SteamMain : Node3D
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
     private PlantVoices _voices = null!;
+    private MillFloors _floors = null!;
+    /// <summary>When the alarm bell last rang, in ms.</summary>
+    private ulong _rung;
     private readonly List<Warning> _warnings = new();
     private BuildCursor _cursor = null!;
     private SteamMarks _marks = null!;
@@ -161,6 +164,7 @@ public partial class SteamMain : Node3D
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
         _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
             outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f)) : SteamScenery.EngineYard(2, 19, 3, 16));
+        if (!IsHouse) _stage.AddChild(SteamGoods.Create(game, SteamScenery.GoodsBeside()));
         _stage.AddChild(SteamScenery.Worn(game));
         foreach (var at in IsHouse ? [] : Lamps)
         {
@@ -179,6 +183,7 @@ public partial class SteamMain : Node3D
         _sounds = SoundStage.AddTo(_stage, _camera);
         _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
         _voices.VoiceOf[SteamDefs.SmallEngine] = _voices.VoiceOf[SteamDefs.NewEngine] = "steam_engine";
+        _floors = new MillFloors(game, (voice, source, at) => _sounds.Add(voice, source, new Vector3(at.X, at.Y, at.Z)));
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
         _stage.AddChild(_belts = BeltView.Create(_sim, _machines.MeshOf));
@@ -228,7 +233,12 @@ public partial class SteamMain : Node3D
         if (news.Text != "") _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;
-        if (news.Bad) _sounds.Ring("ui_warning");
+        // Four floors may break in the same moment: one bell for them, not four on top of each other.
+        if (news.Bad && Time.GetTicksMsec() - _rung > 1000)
+        {
+            _sounds.Ring("ui_warning");
+            _rung = Time.GetTicksMsec();
+        }
         if (news.Bad || news.Calls) SlowDown(news.Text);
     }
 
@@ -447,6 +457,7 @@ public partial class SteamMain : Node3D
 
         (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, _speed);
         _voices.Step(delta * pace);
+        _floors.Step(still ? 0 : delta);
         // Whoever clicks a machine puts an ear to it.
         _sounds.Focus(_selected is { Alive: true } heard ? _voices.Of(heard.Id) : null);
 
@@ -530,6 +541,7 @@ public partial class SteamMain : Node3D
         string sound = w.Condition switch
         {
             SteamGame.Joint => w.Strength < 500 ? "a thin hiss" : "a broad hiss",
+            MillFloors.Snapped => "threads snapping",
             SteamGame.Bearing => w.Strength < 450 ? "a chirp, once a turn" : "a squeal without end",
             _ => SoundStage.Bank.Conditions[w.Condition].Title.ToLowerInvariant(),
         };

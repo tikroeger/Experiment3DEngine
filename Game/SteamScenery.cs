@@ -31,6 +31,10 @@ public static partial class SteamScenery
         return root;
     }
 
+    /// <summary>Where the goods of the four neighbours of the <see cref="EngineYard"/> lie, over the low wall at its right.</summary>
+    public static Vector3[] GoodsBeside(float east = 19, float north = 3) =>
+        new Vector3[] { new(east + 2.3f, 1, north + 2.2f), new(east + 2.1f, 1, north + 5.4f), new(east + 2.1f, 1, north + 8.1f), new(east + 2.3f, 1, north + 12.2f) };
+
     /// <summary>
     /// The same street around an engine yard that sells its power to the trades beside it. On the right, over the low wall, lies what they live by: timber of the joinery, bales of the weavers, reels of paper for
     /// the printers, and a horse of the merry-go-round that waits for new paint.
@@ -38,12 +42,10 @@ public static partial class SteamScenery
     public static Node3D EngineYard(float west = 2, float east = 19, float north = 3, float south = 16)
     {
         var root = Street(west, east, north, south, "TIMBER & TURNERY", Bales(0.36f, (0, 0, 0.30f, 8), (0.02f, 0, -0.32f, -6), (0, 1, 0, 14)));
-        Put(root, Boards(3.6f, 6, 5), east + 2.5f, north + 2.6f, 84);
-        Put(root, Boards(3.0f, 3, 4), east + 4.3f, north + 3.0f, 88);
-        Put(root, SawHorses(), east + 2.6f, north + 5.9f, 12);
-        Put(root, Bales(0.62f, (0, 0, 0, 4), (1.12f, 0, 0.06f, -5), (0.10f, 0, 0.92f, -3), (1.15f, 0, 0.98f, 8), (0.55f, 1, 0.42f, 12)), east + 1.8f, north + 7.7f, -8);
-        Put(root, Reels(), east + 1.9f, north + 10.7f, 20);
-        Put(root, RoundaboutHorse(), east + 4.6f, north + 9.6f, 205);
+        // What they work with. What they make of it grows beside it over the day: see SteamGoods.
+        Put(root, SawHorses(), east + 5.0f, north + 1.2f, 12);
+        Put(root, Boards(3.0f, 3, 4), east + 6.9f, north + 3.0f, 88);
+        Put(root, Reels(), east + 5.0f, north + 7.8f, 20);
         return root;
     }
 
@@ -333,20 +335,21 @@ public static partial class SteamScenery
     }
 
     /// <summary>Sawn boards along X, dried in the air: layer on layer with laths between them, on bearers, the ends not quite in line.</summary>
-    private static Node3D Boards(float length, int layers, int across)
+    /// <param name="bearers">Lies on the ground on thick ones; without, on laths on top of another layer.</param>
+    private static Node3D Boards(float length, int layers, int across, bool bearers = true)
     {
         var b = new ModelBuilder();
         var tones = new[] { new Color(0.37f, 0.285f, 0.195f), new Color(0.31f, 0.235f, 0.16f), new Color(0.42f, 0.335f, 0.235f) };
         const float wide = 0.24f, thick = 0.075f, gap = 0.055f;
         float deep = across * (wide + 0.03f);
-        foreach (float x in new[] { -0.36f, 0, 0.36f }) b.Add(ModelKit.Box(Timber, new(0.14f, 0.16f, deep + 0.1f), 0.01f), new(x * length, 0.08f, 0));
+        foreach (float x in new[] { -0.36f, 0, 0.36f }) b.Add(ModelKit.Box(Timber, bearers ? new(0.14f, 0.16f, deep + 0.1f) : new(0.06f, gap, deep), 0.004f), new(x * length, bearers ? 0.08f : 0.16f - gap / 2, 0));
         for (int layer = 0; layer < layers; layer++)
         {
             float y = 0.16f + layer * (thick + gap);
             for (int i = 0; i < across; i++)
             {
                 int n = layer * across + i;
-                if (layer == layers - 1 && i % 3 == 2) continue; // some have been fetched
+                if (layers > 1 && layer == layers - 1 && i % 3 == 2) continue; // some have been fetched
                 float off = 0.16f * (Mathf.PosMod(n * 0.618f, 1) - 0.5f);
                 b.Add(ModelKit.Box(b.Paint(tones[(n * 7 + n / 3) % 3], 0.9f), new(length + off, thick, wide), 0.006f), new(off / 2, y + thick / 2, (i + 0.5f) * (wide + 0.03f) - deep / 2));
             }
@@ -420,16 +423,14 @@ public static partial class SteamScenery
     }
 
     /// <summary>A horse of a merry-go-round on its brass pole, in a stand of planks. It looks along +X.</summary>
-    private static Node3D RoundaboutHorse()
+    private static Node3D RoundaboutHorse(bool stand = true)
     {
         var b = new ModelBuilder();
         var coat = b.Paint(new(0.78f, 0.72f, 0.61f), 0.35f);
         var mane = b.Paint(new(0.50f, 0.33f, 0.14f), 0.5f);
         var red = Stuff.Enamel(SteamProps.Oxblood, 0.35f);
         var green = b.Paint(SteamProps.MarkTone(4).Darkened(0.2f), 0.5f);
-        foreach (float turn in new[] { 0f, 90f }) b.Add(ModelKit.Box(Timber, new(1.3f, 0.12f, 0.16f), 0.01f), new(0, 0.06f, 0), new(0, turn, 0));
-        b.Rod(Brass, new(0, 0.10f, 0), new(0, 2.35f, 0), 0.032f, 14);
-        b.Add(SoftMesh.Ball(Brass, 0.06f, 0.06f, 0.06f, 14), new(0, 2.37f, 0));
+        if (stand) HorseStand(b);
         // Body, breast and rump; the neck rises to the head.
         b.Add(SoftMesh.Ball(coat, 0.50f, 0.25f, 0.21f, 24), new(0, 1.22f, 0));
         b.Add(SoftMesh.Ball(coat, 0.25f, 0.27f, 0.21f, 20), new(0.32f, 1.26f, 0));
