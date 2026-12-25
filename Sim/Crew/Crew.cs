@@ -101,6 +101,8 @@ public sealed partial class Crew
     /// the first would come up again before the last has had its turn; but no longer than that.
     /// </summary>
     private const int ManyAvoided = 40, AvoidForLongest = 1000;
+    /// <summary>Goods with so few places that are left alone do not wait for the many places of others. (That and the half of its time a worker spends on the many leave some for what can be done.)</summary>
+    private const int FewAvoided = 15;
     /// <summary>The most orders given in a world step; the others get theirs with the next.</summary>
     private const int OrdersPerStep = 2;
     /// <summary>After so many who have looked in vain for a way with a load the others wait for the next step.</summary>
@@ -257,8 +259,36 @@ public sealed partial class Crew
     {
         bool oneOfMany = !w.Delivers && (w.Task == CrewTask.Supply || w.Task == CrewTask.Haul && HaulById(w.TaskId)?.From.IsAnywhere == true);
         int steps = oneOfMany ? AmongMany(w.Avoid.Count(a => a.Kind == CrewTask.None)) : AvoidFor;
+        if (steps > AvoidFor && IsOfFew(w)) steps = AvoidFor;
         w.Avoid.Add(w.Task is CrewTask.Haul or CrewTask.Supply && !w.Delivers ? (CrewTask.None, 0, w.Source, steps) : (w.Task, w.TaskId, default, steps));
         w.Release();
+    }
+
+    /// <summary>
+    /// Is what the worker did not get one of the goods of which it leaves alone only a few places? Together with all goods that have no more of them there may be <see cref="FewAvoided"/>:
+    /// if each good went by its own places alone, a few goods would fill all its time, and what comes after them would never have its turn.
+    /// </summary>
+    private bool IsOfFew(CrewWorker w)
+    {
+        var places = new Dictionary<int, (int Count, int Last)> { [w.Good] = (1, -1) };
+        for (int i = 0; i < w.Avoid.Count; i++)
+        {
+            if (w.Avoid[i] is not { Kind: CrewTask.None, Source: var place }) continue;
+            if (place.Cell is { } cell)
+            {
+                foreach (var e in _world.Entities.At(cell)) if (_world.Entities.IsPlainGoods(e)) At(i, _world.EntityDefs.IndexOf(e.Def.Name));
+            }
+            else if (MachineAt(place) is { } m)
+                for (int k = 0; k < m.Out.Kinds; k++) At(i, m.Out[k].Good);
+        }
+        int same = places[w.Good].Count;
+        return places.Values.Sum(p => p.Count <= same ? p.Count : 0) <= FewAvoided;
+
+        void At(int place, int good) // several stacks in a cell are one place
+        {
+            var (count, last) = places.GetValueOrDefault(good, (0, -1));
+            if (last != place) places[good] = (count + 1, place);
+        }
     }
 
     /// <summary>What several workers who look for something to do in the same step need to find out only once. Never kept longer.</summary>
