@@ -49,6 +49,8 @@ public sealed class BrigadeBot(BotStyle style)
         bool giveUp = game.Standing < BrigadeGame.LostBelow + 5;
         foreach (var p in game.Crew)
         {
+            // Orders that are only written down are given one at a time: the next depends on what came of the last.
+            if (game.WishTaken) return;
             if (!p.OnFeet) continue;
             if (Escape(game, p, giveUp)) continue;
             if (Style.Hoses && p.Id <= 1) { if (p.Id == 0) Hose(game, p); else Help(game, p); }

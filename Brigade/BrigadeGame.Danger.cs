@@ -196,6 +196,7 @@ public sealed partial class BrigadeGame
         {
             if (PersonOf(f.Agent) is not { } p || f.Millimetres < HarmlessFall) return;
             Tell($"{p.Name} has fallen through the floor!", f.To, bad: true);
+            Remember($"{p.Name} fell through the floor", f.To, bad: true);
             int points = FallDamage * f.Millimetres / 3000;
             Hurt(p, points);
             if (p.Carrying >= 0) Hurt(_people[p.Carrying], points);

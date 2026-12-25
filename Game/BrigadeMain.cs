@@ -170,7 +170,11 @@ public partial class BrigadeMain : Node3D
         _plan.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.KeepSize, 12);
         _layer.MoveChild(_sheets, -1);
 
-        _game.Told += n => _hud.Say(n.Text, n.Bad);
+        _game.Told += n =>
+        {
+            _hud.Say(n.Text, n.Bad);
+            Log("- " + n.Text);
+        };
         sim.AgentsRestored += () => _peopleStale = true;
         _selected.Clear();
         _selected.Add(0);

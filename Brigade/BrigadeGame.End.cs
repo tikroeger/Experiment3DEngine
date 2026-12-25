@@ -67,6 +67,7 @@ public sealed partial class BrigadeGame
     public bool EndCall()
     {
         if (!CanEnd) return false;
+        if (Dictated(new(null, WishKind.EndCall))) return true;
         CountStanding();
         Finish(Residents.All(r => r.Out) ? "Everybody is accounted for." : "The crew has left. Not everybody was out.");
         return true;

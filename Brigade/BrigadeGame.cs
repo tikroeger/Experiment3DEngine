@@ -32,6 +32,7 @@ public readonly record struct Notice(long Tick, string Text, Int3 At, bool Bad);
 ///   Body     breath and health
 ///   House    what the residents do by themselves, who sees and hears whom
 ///   End      when it is over and what it was worth
+///   Story    what will be told about it afterwards
 ///   Save     saving and loading
 /// </summary>
 public sealed partial class BrigadeGame
@@ -140,6 +141,7 @@ public sealed partial class BrigadeGame
         foreach (var p in _people) Suffer(p);
         LookAround();
         ThinkForResidents();
+        KeepTheStory();
         CheckEnd();
     }
 

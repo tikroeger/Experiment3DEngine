@@ -27,15 +27,33 @@ public sealed partial class BrigadeGame
             if (WayFor(who, task, throughLocks: true) is { } locked && FirstLock(who, locked) is { } door)
             {
                 // Magda has the axe for that; the others have to be told to break in.
-                if (who.Profile!.Axe > 1) return Say($"locked: {DoorPlace(door)}. It has to be forced");
+                if (who.Profile!.Axe > 1) return Say($"locked: {DoorPlace(door)}. Send Magda, she breaks it in {ForceSeconds:0} seconds, or click the door and I do it, slowly");
                 way = locked;
             }
             else return WayFor(who, task, fearless: true) != null ? Say("the fire is in the way") : Say("there is no way");
         }
+        if (Dictated(new(who, WishKind.Order, task))) return Reason.None;
         if (who.Task.Kind == TaskKind.Help && Helper == who) Helper = null;
         (who.Task, who.Path, who.Busy, who.Feeling) = (task, way, 0, false);
         if (task.Kind == TaskKind.Help) Helper = who;
         return Reason.None;
+    }
+
+    /// <summary>
+    /// While this is set orders are looked at as always, and refused if they cannot be done, but then only told here and
+    /// not carried out: so a script can have a bot decide and give its orders by mouse, as a player has to. It answers whether the order was taken
+    /// down; one that changes nothing need not be.
+    /// </summary>
+    public Func<Wish, bool>? Dictation { get => _dictation; set => (_dictation, WishTaken) = (value, false); }
+    private Func<Wish, bool>? _dictation;
+    /// <summary>An order was taken down since <see cref="Dictation"/> was set. Whoever gives orders should wait for what comes of it.</summary>
+    public bool WishTaken { get; private set; }
+
+    private bool Dictated(Wish wish)
+    {
+        if (_dictation == null) return false;
+        WishTaken |= _dictation(wish);
+        return true;
     }
 
     private static Reason Say(string text) => Reason.Refused.Saying(text);
@@ -109,6 +127,7 @@ public sealed partial class BrigadeGame
 
     public void Halt(Person who)
     {
+        if (Dictated(new(who, WishKind.Halt))) return;
         if (Helper == who) Helper = null;
         (who.Task, who.Busy, who.Feeling) = (PersonTask.None, 0, false);
         who.Path.Clear();
@@ -116,7 +135,7 @@ public sealed partial class BrigadeGame
     }
 
     public void SetCrawling(Person who, bool on) { if (who.IsCrew) who.Crawls = on; }
-    public void SetShutsDoors(Person who, bool on) { if (who.IsCrew) who.ShutsDoors = on; }
+    public void SetShutsDoors(Person who, bool on) { if (who.IsCrew && !Dictated(new(who, on ? WishKind.ShutDoors : WishKind.LeaveDoors))) who.ShutsDoors = on; }
 
     /// <summary>Lays down whoever is carried, and lets go of those who are led.</summary>
     public void LetGo(Person who)

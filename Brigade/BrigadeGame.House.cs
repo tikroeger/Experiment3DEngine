@@ -143,6 +143,7 @@ public sealed partial class BrigadeGame
     private void GotOut(Person p)
     {
         p.State = PersonState.Safe;
+        Remember($"{p.FullName} {(p.Leader is >= 0 and < 4 ? $"was led out by {_people[p.Leader].Name}" : "walked out")}", p.Cell);
         p.Leader = -1;
         p.Task = PersonTask.None;
         p.Crawls = false;
@@ -171,6 +172,7 @@ public sealed partial class BrigadeGame
         if (other.IsCrew) return;
         other.State = PersonState.Safe;
         Tell($"{other.FullName} is out, and alive", c);
+        Remember($"{other.FullName} was carried out by {carrier.Name}", c);
     }
 
     // ---- who sees whom ----

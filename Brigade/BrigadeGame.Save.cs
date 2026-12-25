@@ -7,7 +7,7 @@ namespace Brigade;
 public sealed partial class BrigadeGame
 {
     private const string SaveKey = "brigade";
-    private const int SaveVersion = 1;
+    private const int SaveVersion = 2;
     private const uint FileMark = 0x31475242; // "BRG1"
 
     /// <summary>
@@ -17,7 +17,7 @@ public sealed partial class BrigadeGame
     /// </summary>
     private void SetUpSaving()
     {
-        World.AttachState(SaveKey, SaveVersion, WriteState, (r, _) => ReadState(r));
+        World.AttachState(SaveKey, SaveVersion, WriteState, (r, version) => ReadState(r, version));
         World.Loaded += () =>
         {
             IndexNames();
@@ -68,9 +68,11 @@ public sealed partial class BrigadeGame
             w.Write(e.Title); w.Write(e.Why);
             foreach (int n in new[] { e.Saved, e.People, e.CrewLost, e.Standing, e.Soaked, e.Points, e.Best, e.Seconds }) w.Write(n);
         }
+        // Since version 2:
+        WriteStory(w);
     }
 
-    private Action ReadState(BinaryReader r)
+    private Action ReadState(BinaryReader r, int version)
     {
         if (r.ReadInt32() != _people.Count) throw new InvalidDataException("The save is of another household");
         var set = new List<Action>();
@@ -115,9 +117,11 @@ public sealed partial class BrigadeGame
         CallResult? result = null;
         if (r.ReadBoolean())
             result = new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+        var story = version >= 2 ? ReadStory(r) : null;
         return () =>
         {
             foreach (var one in set) one();
+            story?.Invoke();
             Refill(_notices, notices);
             Refill(_searched, searched);
             Refill(_creaking, creaking);

@@ -60,13 +60,16 @@ public partial class BrigadeSheets : Control
     {
         string words = string.Join("\n", game.Setup.Words.Select(w => $"   \"{w.Text}\""));
         string crew = string.Join("\n", game.Crew.Select(c => $"   {Key($"{c.Id + 1}")} {Tint(BrigadeProps.CrewColors[c.Id], $"{c.Name}, {c.Profile!.Trade}.")} {c.Profile.About}"));
-        Show(Title(game.Call.Title) + $"{game.Call.Text} In the street people in nightshirts are all talking at once:\n\n{words}\n\n{crew}\n\n"
+        Show(Title(game.Call.Title) + $"{game.Call.Text} In the street people in nightshirts are all talking at once:\n\n{words}\n   {Tint(Bad, $"From the street you see fire: {Burning(game)}.")}\n\n{crew}\n\n"
             + $"{Tint(Gold, "People first.")} Click somebody to fetch them out. Search rooms ({Key("F")}): children hide, and neighbours do not know everything.\n"
             + $"{Tint(Gold, "Every door is a decision.")} A shut door holds fire and smoke back for minutes. An open one feeds them. The hose keeps its doors open.\n"
             + $"{Tint(Gold, "Smoke fills the stairs from above.")} Open the hatch over the stairs ({Key("O")}) and it goes out there.\n"
             + $"{Tint(Gold, "Get out in time.")} Boards that flicker red are about to fall, and the stairs are the only way.\n\n"
-            + $"{Key("Space")} stops time, and you can give orders while it stands.   {Key("H")} all keys.\n\n[center]{Tint(Good, "Click to begin")}[/center]");
+            + $"{Key("Space")} stops time, and you can give orders while it stands.   {Key("H")} all keys.\n\n[center]{Tint(Good, "Click to begin: time stands still until you have given the first orders")}[/center]");
     }
+
+    /// <summary>"kitchen, second floor, left", for each room in which it began: the windows show it.</summary>
+    public static string Burning(BrigadeGame game) => string.Join("; ", game.Setup.Burning.Select(b => game.PlaceLabel(game.World.Zones[b].Bounds.Min)));
 
     public void ShowHelp(BrigadeGame game) => Show(Title("Help")
         + $"{Key("Left click")}  go there, or do what the words beside the mouse say      {Key("Right click")}  everything that can be done there\n"
@@ -95,17 +98,33 @@ public partial class BrigadeSheets : Control
             + $"{Tint(Good, "Enter: end the call")}      {Tint(Dim, "anything else: go on")}[/center]");
     }
 
+    /// <summary>What happened, what it was worth and why, and the way to another try.</summary>
     public void ShowEnd(BrigadeGame game, CallResult r)
     {
-        string text = Title(r.Title) + $"[center]{r.Why}[/center]\n\n";
-        foreach (var p in game.Residents)
+        string text = Title(r.Title) + $"[center]{r.Why} {r.Saved} of {r.People} saved, {r.Standing}% of the house stands, {r.Seconds / 60}:{r.Seconds % 60:00} minutes.   {Tint(Gold, $"{r.Points} of {r.Best} points")}[/center]\n\n";
+        var saved = game.Residents.Where(p => Fine(p)).ToList();
+        if (saved.Count > 0) text += $"{Tint(Good, "Saved:")} {string.Join(", ", saved.Select(p => p.FullName))}\n";
+        foreach (var p in game.Residents.Where(p => !Fine(p)))
         {
-            bool fine = p.State == PersonState.Safe || p.State != PersonState.Dead && game.Sim.Fire.BurningCount == 0;
-            text += $"   {Tint(fine ? Good : Bad, fine ? "saved" : "lost")}   {p.FullName}, {CallSetup.FlatLabel(p.Flat)}{(fine || p.Found || p.Reported ? "" : Tint(Dim, "  - nobody knew"))}\n";
+            string how = p.State == PersonState.Dead ? $"died of {BrigadeGame.Cause(p)}" : "left behind";
+            text += $"{Tint(Bad, "Lost:")} {p.FullName}, {CallSetup.FlatLabel(p.Flat)}, {how}{(p.Found || p.Reported ? "" : Tint(Dim, " - nobody knew"))}\n";
         }
-        text += $"\n   {(r.CrewLost == 0 ? Tint(Good, "The whole crew came home.") : Tint(Bad, $"{r.CrewLost} of the crew did not come home."))}\n";
-        text += $"   {r.Standing}% of the house stands. {(r.Soaked > 60 ? "What did not burn is wet through." : r.Soaked > 15 ? "Some of it is wet." : "Hardly anything is wet.")}\n   It took {r.Seconds / 60}:{r.Seconds % 60:00} minutes.\n";
-        text += $"\n[center][font_size=26]{Tint(Gold, $"{r.Points} of {r.Best}")}[/font_size]\n\n{Tint(Good, "R: another night at this house")}      {Tint(Dim, "F8: other call      F9: back to the last quick save")}[/center]";
-        Show(text);
+        text += r.CrewLost == 0 ? Tint(Good, "The whole crew came home.") + "\n" : Tint(Bad, $"{r.CrewLost} of the crew did not come home.") + "\n";
+        text += Tint(Dim, r.Soaked > 60 ? "What did not burn is wet through." : r.Soaked > 15 ? "Some of it is wet." : "Hardly anything is wet.") + "\n\n";
+
+        // Not everything fits: what went wrong comes first, and the rest fills up.
+        var told = game.Story.Select((n, i) => (Notice: n, Index: i)).OrderByDescending(n => n.Notice.Bad).ThenBy(n => n.Index).Take(StoryLines).OrderBy(n => n.Index).Select(n => n.Notice).ToList();
+        if (told.Count > 0) text += Tint(Gold, "HOW IT WENT") + "\n";
+        foreach (var n in told)
+        {
+            int at = Math.Max(0, (int)game.SecondsOf(n));
+            text += $"   {Tint(Dim, $"{at / 60}:{at % 60:00}")}   {(n.Bad ? Tint(new Color(1f, 0.66f, 0.55f), n.Text) : n.Text)}\n";
+        }
+        if (game.Lesson is { Length: > 0 } lesson) text += $"\n{Tint(Gold, "What made the difference:")} {lesson}\n";
+        Show(text + $"\n[center]{Tint(Good, "R: the same night again      N: another night at this house")}\n{Tint(Dim, "F8: other call      F9: back to the last quick save")}[/center]");
+
+        bool Fine(Person p) => p.State == PersonState.Safe || p.State != PersonState.Dead && game.Sim.Fire.BurningCount == 0;
     }
+
+    private const int StoryLines = 12;
 }

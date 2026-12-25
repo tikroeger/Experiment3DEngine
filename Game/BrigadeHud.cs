@@ -190,7 +190,7 @@ public partial class BrigadeHud : Control
     /// <summary>Who is thought to be in there: what was said in the street, and what the crew has found out since.</summary>
     private void UpdateList()
     {
-        string text = Tint(Gold, "IN THE HOUSE") + "\n";
+        string text = Tint(Gold, "IT BEGAN IN THE") + $" {Tint(Bad, BrigadeSheets.Burning(_game))}\n\n{Tint(Gold, "IN THE HOUSE")}\n";
         var flats = _game.Setup.Words.Where(w => w.Count > 0).Select(w => w.Flat).Concat(_game.Residents.Where(r => r.Found || r.Reported).Select(r => r.Flat))
             .Distinct().OrderByDescending(f => f, StringComparer.Ordinal);
         foreach (string flat in flats)

@@ -26,10 +26,16 @@ public partial class BrigadeMain
         return true;
     }
 
-    private static bool Idle(Person p) => p.OnFeet && p.Task.Kind == TaskKind.None && p.Way.Count == 0 && p.Busy == 0;
-    private bool HandsFull(Person p) => p.Carrying >= 0 || _game.Residents.Any(r => r.Leader == p.Id);
+    // The careful bot decides and the mouse and the keys do it: the bot's orders are only written down (BrigadeGame.Dictation), time stops, and
+    // the hand looks for the place on the screen where the same order is given.
+    private readonly BrigadeBot _head = new(BotStyle.Careful);
+    private readonly List<Wish> _wishes = new();
+    private int _done, _missed;
 
-    /// <summary>Doors shut, the hatch open, the hose on the stairs, everybody fetched; with a quick save and load on the way.</summary>
+    /// <summary>
+    /// The first orders one after the other as the list on the screen says, and then a whole call as the careful bot would have it: doors shut, the hatch
+    /// open, the hose on the stairs, everybody fetched; with a quick save and load on the way.
+    /// </summary>
     private async Task PlayWell()
     {
         _sheets.ShowArrival(_game);
@@ -50,17 +56,19 @@ public partial class BrigadeMain
         await Press(Key.Key3);
         await Press(Key.O);
         if (_game.People[2].Task.Kind != TaskKind.Hatch) throw new InvalidOperationException("Magda does not go for the hatch");
-        await Manage();
+        await Obey();
+        if (!BrigadeAdvice.FirstDone(_game)) throw new InvalidOperationException("the list of first orders is not done with");
         await Press(Key.Space);
 
         bool saved = false;
-        for (int round = 0; round < 400 && !_game.Over; round++)
+        while (!_game.Over && _game.Seconds < BrigadeTrials.LongestSeconds)
         {
-            await Until(() => _game.Crew.Any(Wants), 6);
+            if (!await Until(() => Decide() || !saved && _game.Seconds > 60, 60)) continue;
+            await Press(Key.Space);
+            await Obey();
+            await Press(Key.Space);
             if (_game.Over) break;
-            await Press(Key.Space);
-            await Manage();
-            await Press(Key.Space);
+            if (_paused) throw new InvalidOperationException("Space does not let time go on");
             if (_game.Find("skylight") is { IsOpen: true } hatch && _shotsTaken.Add("hatch")) { await ShowFloorOf(hatch.Cell); await Shot("good-4-hatch"); }
             if (_game.Spraying && !_game.Outside(_game.NozzleCell) && _shotsTaken.Add("water"))
             {
@@ -79,27 +87,141 @@ public partial class BrigadeMain
                 saved = true;
                 await SaveAndLoad();
             }
-            if (AllFetched() && _game.Standing > 0)
-            {
-                foreach (var p in _game.Crew.Where(c => c.OnFeet).ToList()) { await Press(Key.Key1 + p.Id); await Press(Key.L); }
-                await Until(() => _game.CanEnd, 60);
-                await Shot("good-7-outside");
-                await Press(Key.Enter);
-                await Shot("good-8-question");
-                await Press(Key.Enter);
-            }
         }
         await Frames(10);
         await Shot("good-9-end");
+        GD.Print($"{_done} orders given by mouse and keys, {_missed} not");
         if (_game.Result is not { } r || r.Saved * 10 < r.People * 7 || r.CrewLost > 0) throw new InvalidOperationException($"not a good night: {_game.Result}");
-        await Press(Key.R);
-        if (_game.Over || !_sheets.Shown) throw new InvalidOperationException("R did not start again");
-
-        bool AllFetched() => _game.Residents.All(r => r.Out || !r.Found && !r.Reported) && _world.Zones.All.Where(z => z.HasTag("room")).All(z => _game.Searched.Contains(z.Name) || GivenUp(z));
-        bool Wants(Person p) => Idle(p) && (p.Id > 1 || !_game.Spraying && Again("idle hose", 3));
+        if (_missed * 5 > _done) throw new InvalidOperationException($"{_missed} orders could not be given by hand, {_done} could");
+        GD.Print(r);
+        await AnotherTry();
     }
 
-    private bool GivenUp(Zone room) => _triedAt.Keys.Count(k => k.StartsWith(room.Name + "#", StringComparison.Ordinal)) >= 4;
+    /// <summary>From the last sheet: the same night again, and it is the same.</summary>
+    private async Task AnotherTry()
+    {
+        var before = _game;
+        await Press(Key.R);
+        if (_game == before || _game.Over || !_sheets.Shown || _game.Options != before.Options) throw new InvalidOperationException("R did not start the same night again");
+    }
+
+    /// <summary>Has the bot something to order? It is asked at most once for a tick.</summary>
+    private bool Decide()
+    {
+        if (_game.Sim.Tick == _askedAt && _askedOf == _game) return _wishes.Count > 0;
+        (_askedAt, _askedOf) = (_game.Sim.Tick, _game);
+        return Ask();
+    }
+
+    private long _askedAt = -1;
+    private BrigadeGame? _askedOf;
+
+    private bool Ask()
+    {
+        _wishes.Clear();
+        _game.Dictation = w =>
+        {
+            if (Needless(w)) return false;
+            _wishes.Add(w);
+            return true;
+        };
+        try { _head.Act(_game); }
+        finally { _game.Dictation = null; }
+        return _wishes.Count > 0;
+    }
+
+    /// <summary>What is so already, or was tried a moment ago, needs no hand.</summary>
+    private bool Needless(Wish w) => w.Kind switch
+    {
+        WishKind.Water when w.Task.Target >= 0 => _game.SprayAt is { } now && (now == w.Task.Cell || Apart(now, w.Task.Cell) < 3 && _game.Sim.Fire.Fires.Any(f => !f.Choked && Apart(f.Cell, now) < 3)) || !Again("water", 0.8),
+        WishKind.Water => _game.SprayAt == null,
+        WishKind.Halt => w.Who!.Way.Count == 0 && w.Who.Task.Kind == TaskKind.None,
+        WishKind.ShutDoors => w.Who!.ShutsDoors,
+        WishKind.LeaveDoors => !w.Who!.ShutsDoors,
+        WishKind.Order => _triedAt.TryGetValue(Named(w), out double at) && _game.Seconds - at < 3,
+        _ => false,
+    };
+
+    private static string Named(Wish w) => $"{w.Who!.Id} {w.Task}";
+
+    /// <summary>Carries out what is wished, and asks again until nothing more is. Time stands still meanwhile.</summary>
+    private async Task Obey()
+    {
+        Log($"asked at tick {_game.Sim.Tick}, {_wishes.Count} wishes");
+        for (int i = 0; i < 12; i++)
+        {
+            foreach (var wish in _wishes.ToList())
+            {
+                bool well = await Carry(wish);
+                if (well) _done++; else _missed++;
+                Log($"{(well ? "did" : "MISSED")} {wish.Kind} {wish.Who?.Name} {wish.Task}");
+                if (wish.Kind == WishKind.Order) _triedAt[Named(wish)] = _game.Seconds;
+                if (_game.Over) return;
+            }
+            if (!Ask()) return;
+        }
+    }
+
+    private static int Apart(Int3 a, Int3 b) => Math.Abs(a.X - b.X) + Math.Abs(a.Z - b.Z) + 3 * Math.Abs(a.Y - b.Y);
+
+    /// <summary>One order by mouse or key. True if it was taken as it was meant.</summary>
+    private async Task<bool> Carry(Wish wish)
+    {
+        var who = wish.Who;
+        if (who != null) await Press(Key.Key1 + who.Id);
+        var task = wish.Task;
+        switch (wish.Kind)
+        {
+            case WishKind.Halt or WishKind.Water when wish.Kind == WishKind.Halt || task.Target < 0:
+                await Press(Key.Backspace);
+                return who!.Way.Count == 0;
+            case WishKind.Water:
+                await ClickGround(who!.Id, task.Cell, MouseButton.Right);
+                return _game.SprayAt is { } at && Math.Abs(at.X - task.Cell.X) + Math.Abs(at.Z - task.Cell.Z) < 3 && FloorOf(at) == FloorOf(task.Cell);
+            case WishKind.ShutDoors or WishKind.LeaveDoors:
+                await Press(Key.T);
+                return who!.ShutsDoors == (wish.Kind == WishKind.ShutDoors);
+            case WishKind.EndCall:
+                await Press(Key.Enter);
+                await Shot("good-8-question");
+                await Press(Key.Enter);
+                return _game.Over;
+        }
+        var thing = task.Kind is TaskKind.Take or TaskKind.Help || task.Target < 0 ? null : _world.Entities.Get(task.Target);
+        switch (task.Kind)
+        {
+            case TaskKind.Go when _game.Outside(task.Cell) && (task.Cell == _game.Pump || !_game.Outside(who!.Cell)): await Press(Key.L); break;
+            case TaskKind.Go or TaskKind.Nozzle: await ClickGround(who!.Id, task.Cell); break;
+            case TaskKind.Hatch: await Press(Key.O); break;
+            case TaskKind.Search: await SearchRoom(who!, _world.Zones[task.Zone]); break;
+            case TaskKind.Help: await ClickPerson(who!.Id, _game.People[task.Target]); break;
+            case TaskKind.Take:
+                // Whoever is only reported, or out of sight again, cannot be clicked on: the room is searched.
+                var other = _game.People[task.Target];
+                if (_people[other.Id].Visible && await ClickPerson(who!.Id, other) && who.Task.Kind == TaskKind.Take) break;
+                return _game.RoomAt(other.Cell) is { } there && await SearchRoom(who!, there);
+            case TaskKind.Hydrant: await ClickThing(who!.Id, thing!, "connect"); break;
+            case TaskKind.Open: await ClickThing(who!.Id, thing!, "open"); break;
+            case TaskKind.Shut: await ClickThing(who!.Id, thing!, "shut"); break;
+            case TaskKind.Force or TaskKind.Jump: await Choose(who!, thing!, task.Kind == TaskKind.Jump ? "jump" : _game.IsWindow(thing!) ? "smash" : "break"); break;
+            default: return false;
+        }
+        return who!.Task.Kind == task.Kind || task.Kind == TaskKind.Search && who.Task.Kind != TaskKind.None;
+    }
+
+    /// <summary>What a left click does not do at once stands in the menu of the right one.</summary>
+    private async Task Choose(Person who, Entity thing, string what)
+    {
+        if (await ClickThing(who.Id, thing, what)) return;
+        if (!await FindThing(thing)) return;
+        await Click(_mouse, MouseButton.Right);
+        if (!_menu.Visible) return;
+        int line = Enumerable.Range(0, _menu.ItemCount).FirstOrDefault(i => !_menu.IsItemDisabled(i) && _menu.GetItemText(i).StartsWith($"{who.Name}: {what}", StringComparison.Ordinal), -1);
+        if (line < 0) { _menu.Hide(); return; }
+        float high = _menu.Size.Y / (float)_menu.ItemCount;
+        await Click(new Vector2(_menu.Position.X + 40, _menu.Position.Y + high * (line + 0.5f)));
+        if (_menu.Visible) _menu.Hide();
+    }
 
     private async Task SaveAndLoad()
     {
@@ -112,80 +234,21 @@ public partial class BrigadeMain
         await Press(Key.Space);
     }
 
-    /// <summary>Gives everybody who stands about something to do, by clicks. Time stands still meanwhile.</summary>
-    private async Task Manage()
-    {
-        foreach (var p in _game.Crew.Where(Idle).ToList())
-        {
-            if (_game.Breath(p) < 45 && _game.Mask(p) == 0 && !_game.Outside(p.Cell) || HandsFull(p))
-            {
-                await Press(Key.Key1 + p.Id);
-                await Press(Key.L);
-                continue;
-            }
-            if (p.Id == 0) await ManageHose(p);
-            else if (p.Id == 1) await ManageHelper();
-            else if (!_game.Outside(p.Cell) || _game.Breath(p) > 90) await ManageSearcher(p);
-        }
-    }
-
-    private async Task ManageHelper()
-    {
-        if (_game.Holder is { } holder && _game.Helper == null && Again("help", 4)) await ClickPerson(1, holder);
-    }
-
-    /// <summary>To where one can see it burn, and water on it.</summary>
-    private async Task ManageHose(Person p)
-    {
-        if (_game.Holder == null) { await ClickGround(0, _game.NozzleCell); return; }
-        if (_game.Holder != p) return;
-        var burning = _game.Sim.Fire.Fires.Where(f => !f.Choked).Select(f => f.Cell).Distinct().ToList();
-        var near = burning.Where(f => _game.Stream(p.Cell, f, _game.SprayReach).Arrives).OrderBy(f => Apart(f, p.Cell)).ToList();
-        if (near.Count > 0 && !_game.Outside(p.Cell))
-        {
-            await ClickGround(0, near[0], MouseButton.Right);
-            if (_game.SprayAt == null) _game.Spray(near[0]);
-            return;
-        }
-        if (!Again("hose", 3)) return;
-        if (_game.FindWay(p, c => !_game.Outside(c) && _game.DangerAt(c) is { Hot: < 120, Flames: 0 } && burning.Any(f => Apart(f, c) < 7 && _game.Stream(c, f, _game.SprayReach).Arrives)) is { Count: > 0 } way)
-            await ClickGround(0, way[^1]);
-        else if (_game.Setup.Burning.Select(b => _game.Find(b[..b.IndexOf('_')] + "_door")).FirstOrDefault(d => d is { IsOpen: false }) is { } door) await ClickThing(0, door, "open");
-    }
-
-    private static int Apart(Int3 a, Int3 b) => Math.Abs(a.X - b.X) + Math.Abs(a.Z - b.Z) + 3 * Math.Abs(a.Y - b.Y);
-
-    private async Task ManageSearcher(Person p)
-    {
-        foreach (var r in _game.Residents.Where(r => !r.Out && (r.Found || r.Reported) && r.State != PersonState.Carried && r.Leader < 0).OrderBy(r => Apart(r.Cell, p.Cell)).ToList())
-        {
-            if (_game.Crew.Any(c => c.Task.Kind == TaskKind.Take && c.Task.Target == r.Id) || !Again($"take {r.Id} {p.Id}", 8)) continue;
-            // Whoever is only reported cannot be clicked on: they are looked for.
-            bool visible = _people[r.Id].Visible || r.SeenAt >= 0;
-            if (visible && await ClickPerson(p.Id, r) && !Idle(p)) return;
-            if (_game.RoomAt(r.Cell) is { } there && await SearchRoom(p, there)) return;
-        }
-        var rooms = _world.Zones.All.Where(z => z.HasTag("room") && !_game.Searched.Contains(z.Name) && _game.Crew.All(c => c.Task.Zone != z.Name) && !_game.Setup.Burning.Contains(z.Name))
-            .OrderByDescending(z => _game.Setup.Words.Any(w => w.Count > 0 && z.Name.StartsWith(w.Flat, StringComparison.Ordinal))).ThenByDescending(z => z.Bounds.Min.Y).ThenBy(z => z.Name, StringComparer.Ordinal).ToList();
-        foreach (var room in rooms.Where(z => Again($"{z.Name}#{(int)_game.Seconds / 15}", 15)).Take(3))
-        {
-            if (await SearchRoom(p, room)) return;
-            var door = _game.Find(room.Name[..room.Name.IndexOf('_')] + "_door");
-            if (door is { IsLocked: true } && await ClickThing(p.Id, door, "break")) return;
-        }
-        if (!_game.Outside(p.Cell)) await Press(Key.L);
-    }
-
     /// <summary>The mouse on the floor of a room, and F.</summary>
     private async Task<bool> SearchRoom(Person p, Zone room)
     {
         if (room.Cells().Where(c => c.Y == room.Bounds.Min.Y && Nav.IsStandable(_world, c)).OrderBy(c => c.X + c.Z).ToList() is not { Count: > 0 } floor) return false;
         await Press(Key.Key1 + p.Id);
-        var cell = floor[floor.Count / 2];
-        await ShowFloorOf(cell);
-        var place = new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f);
-        await LookAt(place);
-        await Point(_camera.UnprojectPosition(place));
+        await ShowFloorOf(floor[0]);
+        for (int i = 0; i < floor.Count; i++)
+        {
+            // From the middle outwards, until the mouse is on this room and not on a wall before it.
+            var cell = floor[(floor.Count / 2 + (i % 2 == 0 ? i / 2 : floor.Count - 1 - i / 2)) % floor.Count];
+            var place = new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f);
+            await LookAt(place);
+            await Point(_camera.UnprojectPosition(place));
+            if (_pointer.Cell is { } at && _game.RoomAt(at) == room) break;
+        }
         await Press(Key.F);
         return p.Task.Kind == TaskKind.Search;
     }

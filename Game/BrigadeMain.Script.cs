@@ -17,6 +17,7 @@ public partial class BrigadeMain
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
     private string? _shotPath, _shots;
+    private bool _logs;
     private BrigadeBot? _bot;
     private ulong? _seedAsked;
 
@@ -38,13 +39,13 @@ public partial class BrigadeMain
         return call == null && hands ? null : new BrigadeOptions { Call = call ?? "middle", Seed = NewSeed() };
     }
 
-    private const ulong ScriptSeed = 3;
+    private const ulong ScriptSeed = 5;
 
     /// <summary>
     /// <c>-- --play=good|lost|tour [--shots=folder] [--fast=n]</c> plays a call by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; <c>--save=path</c> names another.
     /// <c>--bot=careful</c> has an automatic player play. <c>--shot=/path.png [--frames=n]</c> takes a picture and quits;
-    /// <c>--measure=frames</c> says where the time of a frame goes; <c>--ahead=seconds</c> plays on before anything is drawn; <c>--floor=n --who=n --yaw= --pitch= --zoom= --look=x,y,z</c> set the view.
+    /// <c>--log</c> writes out what happens; <c>--measure=frames</c> says where the time of a frame goes; <c>--ahead=seconds</c> plays on before anything is drawn; <c>--floor=n --who=n --yaw= --pitch= --zoom= --look=x,y,z</c> set the view.
     /// </summary>
     private void ReadArguments()
     {
@@ -68,6 +69,7 @@ public partial class BrigadeMain
                         _game.Step();
                     }
                     break;
+                case "--log": _logs = true; break;
                 case "--measure": _measure = new BrigadeMeasure(int.Parse(value), GetViewport().GetViewportRid()); break;
                 case "--floor": _floor = int.Parse(value); break;
                 case "--who": Select(int.Parse(value) - 1); break;
@@ -80,6 +82,8 @@ public partial class BrigadeMain
                     break;
             }
         }
+        // Without a screen (godot --headless) the window is tiny, and the sheets would cover all of it.
+        if (DisplayServer.GetName() == "headless") GetTree().Root.Size = new Vector2I(1600, 1000);
         _scripted = play != "" || _shotPath != null || _bot != null || _measure != null;
         if (_scripted) _savePath = ScriptSave;
         if (save != "") _savePath = save;
@@ -111,6 +115,14 @@ public partial class BrigadeMain
             await Shot("failed");
         }
         GetTree().Quit(code);
+    }
+
+    /// <summary>One line about where everybody is and what they are at, with <c>--log</c>.</summary>
+    private void Log(string what)
+    {
+        if (!_logs) return;
+        GD.Print($"{_game.Seconds,6:0.0} {what} | {string.Join("  ", _game.Crew.Select(c => $"{c.Name} {c.Task.Kind}{(c.Way.Count > 0 ? ">" + c.Way.Count : "")} {c.Cell} b{_game.Breath(c)} h{_game.Health(c)}{(c.Carrying >= 0 ? " +" + _game.People[c.Carrying].Name : "")}"))}"
+            + $" | safe {_game.Residents.Count(r => r.State == PersonState.Safe)}/{_game.Residents.Count()} rooms {_game.Searched.Count} fires {_game.Sim.Fire.BurningCount} stands {_game.Standing}");
     }
 
     // ---- what a hand does ----
@@ -157,8 +169,8 @@ public partial class BrigadeMain
     private async Task LookAt(Vector3 place)
     {
         _camera.CenterOn(place);
-        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
-        await Frames(2);
+        _camera._Process(2); // the view glides there; nobody is watching
+        await Frames(1);
     }
 
     /// <summary>Shows the floor a cell is on, the way a player pages to it.</summary>
@@ -173,6 +185,14 @@ public partial class BrigadeMain
     private async Task<bool> ClickThing(int who, Entity thing, string offers)
     {
         await Press(Key.Key1 + who);
+        if (!await FindThing(thing, offers)) return false;
+        await Click(_mouse);
+        return true;
+    }
+
+    /// <summary>Moves the mouse about until it points at a thing, and the words beside it offer what is meant.</summary>
+    private async Task<bool> FindThing(Entity thing, string offers = "")
+    {
         await ShowFloorOf(thing.Cell);
         var size = thing.Size;
         var at = new Vector3(thing.Cell.X, thing.Cell.Y, thing.Cell.Z) + (thing.Placement != EntityPlacement.Face ? new Vector3(size.X / 2f, 0, size.Z / 2f)
@@ -181,11 +201,8 @@ public partial class BrigadeMain
         foreach (float up in new[] { 0.3f, 0.7f, 1.1f, 0.1f, 1.5f })
         foreach (float side in new[] { 0f, 0.25f, -0.25f })
         {
-            var spot = _camera.UnprojectPosition(at + new Vector3(side, up, side));
-            await Point(spot);
-            if (PointedThing != thing || Best() is not { } best || !best.Label.Contains(offers, StringComparison.Ordinal)) continue;
-            await Click(spot);
-            return true;
+            await Point(_camera.UnprojectPosition(at + new Vector3(side, up, side)));
+            if (PointedThing == thing && (offers == "" || Best() is { } best && best.Label.Contains(offers, StringComparison.Ordinal))) return true;
         }
         return false;
     }
@@ -210,13 +227,34 @@ public partial class BrigadeMain
         return false;
     }
 
+    /// <summary>
+    /// Chooses somebody and clicks on the floor of a cell (for water it may be what stands there), where nothing else is in the way of the mouse. What the house hides from here is looked
+    /// at from the other side, as with Q and E.
+    /// </summary>
     private async Task ClickGround(int who, Int3 cell, MouseButton button = MouseButton.Left)
     {
         await Press(Key.Key1 + who);
         await ShowFloorOf(cell);
-        var place = new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f);
-        await LookAt(place);
-        await Click(_camera.UnprojectPosition(place), button);
+        float yaw = _camera.Yaw;
+        foreach (float turned in new[] { 0f, 180f, 90f, -90f })
+        {
+            _camera.Yaw = yaw + turned;
+            await LookAt(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f));
+            foreach (var (x, z) in new[] { (0.5f, 0.5f), (0.25f, 0.25f), (0.75f, 0.75f), (0.25f, 0.75f), (0.75f, 0.25f) })
+            {
+                await Point(_camera.UnprojectPosition(new Vector3(cell.X + x, cell.Y + (button == MouseButton.Right ? 0 : 0.02f), cell.Z + z)));
+                bool there = button == MouseButton.Right ? Aim() is { } at && Math.Abs(at.X - cell.X) + Math.Abs(at.Z - cell.Z) < 2 && FloorOf(at) == FloorOf(cell) : OnGround && Storey() == null && _pointer.Standing() is { } stand && stand.X == cell.X && stand.Z == cell.Z && Math.Abs(stand.Y - cell.Y) < 2;
+                if (!there)
+                {
+                    Log($"not at {cell} with the mouse at {_mouse}: over controls {Pointer.OverControls(_layer, _mouse)}, thing {PointedThing?.Def.Name}, person {_pointer.Person != null}, cell {_pointer.Cell}, storey {Storey()}");
+                    continue;
+                }
+                await Click(_mouse, button);
+                _camera.Yaw = yaw;
+                return;
+            }
+        }
+        _camera.Yaw = yaw;
     }
 
     private async Task Shot(string name)

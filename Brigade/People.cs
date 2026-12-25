@@ -21,6 +21,8 @@ public enum PersonState : byte
     Dead,
 }
 
+public enum HarmKind : byte { None, Smoke, Heat, Flames, Blow }
+
 /// <summary>What somebody of the crew is good at. Data, like the numbers in <see cref="BrigadeDefs"/>.</summary>
 public sealed record CrewProfile(string Name, string Trade, string About)
 {
@@ -107,6 +109,8 @@ public sealed class Person
     public long CalledAt { get; internal set; } = -1;
     /// <summary>When somebody of the crew last heard them, without knowing who or where exactly; -1 for never.</summary>
     public long HeardAt { get; internal set; } = -1;
+    /// <summary>What took health from them last: what they died of, if they died.</summary>
+    public HarmKind HarmedBy { get; internal set; }
     /// <summary>Where a resident who thinks has no way out waits for help: at the window.</summary>
     internal bool Waits;
 

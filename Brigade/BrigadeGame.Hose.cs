@@ -108,6 +108,7 @@ public sealed partial class BrigadeGame
     public Reason Spray(Int3? at)
     {
         if (Holder == null) return Say("nobody has the nozzle");
+        if (Dictated(new(Holder, WishKind.Water, new(TaskKind.None, at ?? default, at == null ? -1 : 0)))) return Reason.None;
         SprayAt = at;
         if (at == null) SprayHits = null;
         return Reason.None;

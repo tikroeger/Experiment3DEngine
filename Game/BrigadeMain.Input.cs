@@ -72,7 +72,7 @@ public partial class BrigadeMain
             text = person.IsCrew ? $"{NameOf(person)}, {person.Profile!.Trade}" : $"{person.FullName}: {StateOf(person)}";
             if (person.IsCrew && person.OnFeet && !_selected.Contains(person.Id)) text += Tint("#a8adb8", "\nclick: choose");
         }
-        else if (PointedThing is { } thing) text = Capital(BrigadeGame.Label(thing)) + DoorState(thing);
+        else if (PointedThing is { } thing) text = (_game.IsDoor(thing) ? $"{Capital(BrigadeGame.Label(thing))} of {_game.DoorPlace(thing)}" : Capital(BrigadeGame.Label(thing))) + DoorState(thing);
         if (Best() is { } best)
             text += (text.Length > 0 ? "\n" : "") + (best.WhyNot.IsNone ? $"{NameOf(best.Who)}: {best.Label}{(best.Note.Length > 0 ? Tint("#a8adb8", "  - " + best.Note) : "")}" : $"{best.Label}: {Tint("#ff9a80", best.WhyNot.Text ?? "")}");
         if (Aim() is { } at && Chosen.Contains(_game.Holder) && _game.Holder is { } holder)
@@ -197,7 +197,13 @@ public partial class BrigadeMain
             Do(best);
             return;
         }
-        if (_pointer.Person != null || _pointer.Standing() is not { } goal) return;
+        if (_pointer.Person != null) return;
+        if (!SomebodyListens()) return;
+        if (_pointer.Standing() is not { } goal)
+        {
+            if (_pointer.Point != null) _hud.Say("Nobody can stand there.", true);
+            return;
+        }
         foreach (var p in Chosen.ToList())
         {
             var why = _game.Go(p, goal);
@@ -212,12 +218,17 @@ public partial class BrigadeMain
         {
             var why = _game.Spray(at);
             if (!why.IsNone) _hud.Say($"{holder.Name}: {why.Text}", true);
+            else if (!_game.Stream(holder.Cell, at, _game.SprayReach).Arrives) _hud.Say($"{holder.Name}: the water does not get there, I have to go nearer.", true);
             return;
         }
         var choices = Choices();
         if (_pointer.Cell is { } cell && _game.Holder is { } nozzle)
             choices.Add(new(nozzle, "water here", Reason.None, () => _game.Spray(cell)));
-        if (choices.Count == 0) return;
+        if (choices.Count == 0)
+        {
+            _hud.Say("There is nothing to be done there. A left click on the floor sends somebody.");
+            return;
+        }
         _menu.Open(_mouse + new Vector2(4, 4), choices.Select<Choice, (string, Action?)>(c =>
             ($"{c.Who.Name}: {c.Label}{(c.Note.Length > 0 ? $"  -  {c.Note}" : "")}{(c.WhyNot.IsNone ? "" : $"  ({c.WhyNot.Text})")}", c.WhyNot.IsNone ? () => Do(c) : null)));
     }
@@ -247,6 +258,14 @@ public partial class BrigadeMain
         }
     }
 
+    /// <summary>Is anybody chosen who can still be told something? If not, says so.</summary>
+    private bool SomebodyListens()
+    {
+        if (Chosen.Any()) return true;
+        _hud.Say(Leader is { } gone ? $"{gone.Name} cannot do anything any more. Choose somebody else (1 to 4)." : "Choose somebody first: 1 to 4.", true);
+        return false;
+    }
+
     private void CloseSheet()
     {
         // The result stays, and a call has to be chosen.
@@ -260,6 +279,7 @@ public partial class BrigadeMain
     private void KeyPressed(InputEventKey key)
     {
         if (_sheets.Shown && SheetKey(key.Keycode)) return;
+        if (key.Keycode is Key.C or Key.T or Key.L or Key.F or Key.O or Key.G or Key.Backspace && !SomebodyListens()) return;
         switch (key.Keycode)
         {
             case >= Key.Key1 and <= Key.Key4: Select((int)(key.Keycode - Key.Key1), key.ShiftPressed); break;
@@ -270,6 +290,7 @@ public partial class BrigadeMain
             case Key.C:
                 bool crawl = Chosen.Any(p => !p.Crawls);
                 foreach (var p in Chosen) _game.SetCrawling(p, crawl);
+                _hud.Say(crawl ? "Crawling: slow, but there is more air near the floor." : "On their feet again.");
                 break;
             case Key.T:
                 bool shut = Chosen.Any(p => !p.ShutsDoors);
@@ -284,7 +305,8 @@ public partial class BrigadeMain
             case Key.G:
                 foreach (var p in Chosen.ToList())
                     if (_game.Holder == p) _game.DropNozzle();
-                    else _game.LetGo(p);
+                    else if (p.Carrying >= 0 || _game.Residents.Any(r => r.Leader == p.Id)) _game.LetGo(p);
+                    else _hud.Say($"{p.Name} has nothing to put down.");
                 break;
             case Key.Backspace: foreach (var p in Chosen.ToList()) _game.Halt(p); break;
             case Key.Tab: _floor = null; break;
@@ -317,7 +339,8 @@ public partial class BrigadeMain
         }
         if (_game.Over)
         {
-            if (key == Key.R) Begin(_game.Options with { Seed = NewSeed() });
+            if (key == Key.R) Begin(_game.Options);
+            if (key == Key.N) Begin(_game.Options with { Seed = NewSeed() });
             return true;
         }
         bool end = _asksEnd && key is Key.Enter or Key.KpEnter;

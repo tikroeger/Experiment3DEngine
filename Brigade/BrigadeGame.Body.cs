@@ -52,13 +52,16 @@ public sealed partial class BrigadeGame
         }
         else Rules.Stats.Change(breath, Fixed.One * 9 / 10);
         if (breath.IsEmpty) harm += p.IsCrew ? 60 : 100;
+        (long worst, var by) = (harm, HarmKind.Smoke);
 
         int bears = p.IsCrew ? 140 : 110;
         int hot = low ? (here.Hot + (int)World.GetTemperature(cell)) / 2 : here.Hot; // near the floor it is cooler
-        if (hot > bears) harm += Math.Min(300, (hot - bears) * (p.IsCrew ? 7 : 10) / 10);
-        harm += Math.Min(4, (int)here.Flames) * (p.IsCrew ? 25 : 45);
+        long heat = hot > bears ? Math.Min(300, (hot - bears) * (p.IsCrew ? 7 : 10) / 10) : 0, flames = Math.Min(4, (int)here.Flames) * (p.IsCrew ? 25 : 45);
+        if (heat > worst) (worst, by) = (heat, HarmKind.Heat);
+        if (flames > worst) by = HarmKind.Flames;
+        harm += heat + flames;
 
-        if (harm > 0) Harm(p, Fixed.One * harm / 100);
+        if (harm > 0) Harm(p, Fixed.One * harm / 100, by);
         else if (p.IsCrew && p.OnFeet && Outside(cell)) Rest(p, health, mask);
         if (p.State is PersonState.Down or PersonState.Carried && harm == 0 && !breath.IsEmpty && p.IsCrew && Outside(cell)) Rules.Stats.Change(life, Fixed.One / 10);
     }
@@ -72,11 +75,12 @@ public sealed partial class BrigadeGame
     }
 
     /// <summary>A blow, a fall: so many points at once.</summary>
-    private void Hurt(Person p, int points) => Harm(p, Fixed.Of(points));
+    private void Hurt(Person p, int points) => Harm(p, Fixed.Of(points), HarmKind.Blow);
 
-    private void Harm(Person p, long amount)
+    private void Harm(Person p, long amount, HarmKind by)
     {
         if (p.Out) return;
+        p.HarmedBy = by;
         var (health, _, life, _) = _bodies[p.Id];
         if (!health.IsEmpty)
         {
@@ -100,7 +104,11 @@ public sealed partial class BrigadeGame
         (p.Task, p.Busy, p.Feeling, p.DoorBehind, p.Crawls) = (PersonTask.None, 0, false, -1, false);
         p.Path.Clear();
         Sim.Stop(p.Agent);
-        if (p.IsCrew) Tell($"{p.Name} is down! {Capital(PlaceLabel(p.Cell))}", p.Cell, bad: true);
+        if (p.IsCrew)
+        {
+            Tell($"{p.Name} is down! {Capital(PlaceLabel(p.Cell))}", p.Cell, bad: true);
+            Remember($"{p.Name} went down, {PlaceLabel(p.Cell)}: {Cause(p)}", p.Cell, bad: true);
+        }
         else if (WorldSteps - p.SeenAt < 5 && p.SeenAt >= 0) Tell($"{p.Name} has collapsed", p.Cell, bad: true);
     }
 
@@ -112,9 +120,20 @@ public sealed partial class BrigadeGame
             PutDown(carrier);
         }
         p.State = PersonState.Dead;
+        Remember($"{p.FullName} died, {PlaceLabel(p.Cell)}: {Cause(p)}", p.Cell, bad: true);
         if (p.IsCrew) Tell($"{p.Name} is dead.", p.Cell, bad: true);
         else if (p.Found) Tell($"{p.FullName} is dead.", p.Cell, bad: true);
     }
+
+    /// <summary>What somebody was hurt by last, in words.</summary>
+    public static string Cause(Person p) => p.HarmedBy switch
+    {
+        HarmKind.Smoke => "smoke",
+        HarmKind.Heat => "the heat",
+        HarmKind.Flames => "the flames",
+        HarmKind.Blow => "a fall or a blow",
+        _ => "nobody knows of what",
+    };
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }
