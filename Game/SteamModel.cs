@@ -40,7 +40,7 @@ public sealed class SteamSigns
     }
 
     /// <summary>The big end of the connecting rod has play: the engine jerks at each end of its stroke.</summary>
-    public float Knock => Seen("loose_big_end");
+    public float Knock => Mathf.Max(Seen("loose_big_end"), Seen("knock"));
     /// <summary>How far beyond its proper speed it is, 0 to 1: then belts ripple and the exhaust blows thick, so that one need not look at the governor.</summary>
     public float Racing => Mathf.Clamp((Speed - 0.80f) / 0.20f, 0, 1);
     /// <summary>

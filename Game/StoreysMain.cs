@@ -8,7 +8,7 @@ using Sim;
 /// <summary>
 /// Shows the fixture for floors, walkways, large machines and tight places (<see cref="StoreysSite"/>); a tool, not a game. <c>godot-mono --path Game storeys.tscn</c>.
 /// 1 to 4 choose somebody, a click sends them, Page Up and Page Down cut the building open floor by floor, V cuts it open upright at the near wall, then in front of who is chosen (X: the other way), Home goes to the hall and End to the ship; the camera as everywhere.
-/// <c>-- --play=walk</c> sends everybody round and quits, with 0 if all arrive; <c>--shot=/path.png</c> takes a picture, with <c>--look=x,y,z --zoom= --cut= --section=room|person --who=</c>.
+/// <c>-- --play=walk</c> sends everybody round and quits, with 0 if all arrive; <c>--shot=/path.png</c> takes a picture, with <c>--look=x,y,z --zoom= --yaw= --pitch= --skip=SECONDS --cut= --section=room|person --who=</c>.
 /// </summary>
 public partial class StoreysMain : Node3D
 {
@@ -32,6 +32,7 @@ public partial class StoreysMain : Node3D
     private Upright _upright;
     private Axis? _across;
     private string? _shot;
+    private SteamView _steam = null!;
 
     public override void _Ready()
     {
@@ -47,11 +48,13 @@ public partial class StoreysMain : Node3D
         AddChild(things);
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
+        SteamProps.Register(models);
         things.Init(_site.World, _view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         var puffs = SoftPuffs.Create(420);
         AddChild(puffs);
-        AddChild(_pipes = PipeView.Create(_sim, _view, puffs));
+        AddChild(_pipes = PipeView.Create(_sim, _view, puffs, SteamProps.Pipes));
         AddChild(_machines = MachineView.Create(_sim, things, _pipes, puffs));
+        AddChild(_steam = SteamView.Create(_sim, things, _pipes, puffs));
         foreach (var agent in _sim.Agents)
         {
             var coat = Coats[agent.Id % Coats.Length];
@@ -74,6 +77,9 @@ public partial class StoreysMain : Node3D
                 case "--zoom": _camera.SizeGoal = _camera.Size = numbers[0]; break;
                 case "--cut": Cut((int)numbers[0]); break;
                 case "--section": (_upright, _across) = (value.StartsWith("person") ? Upright.Person : Upright.Room, value.Split('-')[^1] switch { "x" => Axis.X, "z" => Axis.Z, _ => null }); break;
+                case "--yaw": _camera.Yaw = numbers[0]; break;
+                case "--pitch": _camera.Pitch = numbers[0]; break;
+                case "--skip": for (int i = 0; i < numbers[0] * 60; i++) _sim.Step(); break;
                 case "--who": Choose((int)numbers[0] - 1); break;
             }
         }
@@ -123,7 +129,7 @@ public partial class StoreysMain : Node3D
         if (_upright == Upright.Room) _view.OpenRoom(who.X > 23 ? Ship : Hall, _across);
         else if (_upright == Upright.Person) _view.OpenInFrontOf(who, _across);
         foreach (var view in _people) view.Visible = !_view.IsHidden(view.Agent.Cell);
-        _machines.Between = Mathf.Min(1, (_sim.Tick % every + (float)Engine.GetPhysicsInterpolationFraction()) / every);
+        _machines.Between = _steam.Between = Mathf.Min(1, (_sim.Tick % every + (float)Engine.GetPhysicsInterpolationFraction()) / every);
         if (_shot == null || ++_frames != 60) return;
         using var picture = GetViewport().GetTexture().GetImage();
         picture.SavePng(_shot);

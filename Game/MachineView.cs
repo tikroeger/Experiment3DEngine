@@ -149,7 +149,7 @@ public sealed partial class MachineView : Node3D
         {
             // Torn open, not pressed: the whole one is hidden and there again once it is mended.
             foreach (var part in p.Whole.GetChildren().OfType<Node3D>()) part.Visible = !m.Broken;
-            if (m.Broken) p.Whole.AddChild(PlantModels.TornBoiler());
+            if (m.Broken) p.Whole.AddChild(m.Def.Name == LargeMachines.Boiler && SteamView.ModelIn(p.Whole) != null ? SteamProps.TornDrumBoiler() : PlantModels.TornBoiler());
             else if (p.Whole.GetNodeOrNull("Torn") is { } torn)
             {
                 p.Whole.RemoveChild(torn);

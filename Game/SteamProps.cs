@@ -44,6 +44,9 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        // From storey to storey.
+        Machine(Sim.LargeMachines.Engine, FlywheelEngine);
+        Machine(Sim.LargeMachines.Boiler, () => Turned(DrumBoiler()));
         // The way of the smoke.
         Machine("furnace", () => Turned(Furnace()));
         Machine("short_chimney", () => Chimney(4));
