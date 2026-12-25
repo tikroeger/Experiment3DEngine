@@ -33,7 +33,7 @@ Each level is a place of its own with its own purse, about 30 to 50 minutes **(t
 
 | # | Tier | Level, who pays | Map | New equipment | What goes wrong | The money problem |
 |---|---|---|---|---|---|---|
-| 1 | 0 | **The wash-house.** Steam for coppers and baths, a shaft for the mangles | Yard with a shed and a well, one storey | Firebox, boiler, steam pump, small engine, regulator, exhaust heater | Hissing joint, dry boiler, dry bearing | Little money: relief, growth or thrift? |
+| 1 | 0 | **The wash-house.** Steam for coppers and baths, a shaft for the mangles | Yard with a brick platform for the boiler, two metres high | Firebox, boiler, steam pump, small engine, regulator, exhaust heater | Hissing joint, dry boiler, dry bearing | Little money: relief, growth or thrift? |
 | 2 | 1 | **Monday morning.** A weaving mill pays by loom and hour, for *even* speed | Mill of three floors, engine below | Shell boilers (slow, large), chimney, governor and flywheel, belts and ropes | Two fires starve on one chimney, a rope slips, speed sags and cloth is spoiled | Big things must be bought before they earn |
 | 3 | 2 | **The waterworks.** The town pays per cubic metre, day and night, a fixed price | River bank, engine house, tower | Condenser and air pump, compound engine, economiser, softener | Air leak eats the vacuum, scale, river rises | Pay is fixed, coal gets dearer: thrift is the only profit |
 | 4 | 2 | **The mail steamer.** The post pays for hours saved | Ship of four decks, bunkers, no outside | Surface condenser, triple expansion, two pumps for each duty | The telegraph rings: *full ahead*, *stop*. Salt in the boiler; a machine must be mended while the ship runs | The coal on board is all there is |
@@ -43,6 +43,21 @@ Each level is a place of its own with its own purse, about 30 to 50 minutes **(t
 | 8 | 4 | **The exhibition.** All customers of the game for seven days | A large hall, built from nothing | No new machines: everything, freely combined | One unit *will* have to stop. Does the town notice? | Free: the player's masterpiece |
 
 Room for a story: a customer is a load with a day curve and a mood, and nothing says that it lives above ground. The waste heat already has a line on the page of the day. Neither the rules nor the levels depend on it.
+
+**Height and narrowness** are there for what they do, not for looks; what does nothing stays out, for every metre costs somebody's time. What they do is always one of these: the *way* people have to go, what is within *reach*, what has to be *lifted* and what *falls* by itself, and *draught*, which grows with the height of a chimney.
+
+| # | Height | What it does in play | Narrowness |
+|---|---|---|---|
+| 1 | The boiler stands on a platform, two metres above the yard | Coal comes at the height of the fire door; ash falls over the edge into a pan and is fetched in loads, a few times a day. Steam goes over people's heads, water has to climb | None: this is the level to learn in |
+| 2 | Engine and boilers in the cellar, three floors of looms, a flywheel through two of them | The rope drive passes on power upwards, each floor costs some of it; the bearing of the flywheel is oiled from a gallery, not from the floor; the chimney's height decides how many fires it can feed | The pit of the flywheel: one person, and only while it stands |
+| 3 | River below, engine house on the bank, tower above | Every metre up to the tower is pressure the pump must give, every metre down to the river makes it harder to draw; when the river rises it reaches the condenser first | The well shaft: a ladder, nothing large can be carried |
+| 4 | Four decks: bunkers and stokehold at the bottom, gratings above | Coal falls down, ash has to be hoisted; heat rises, so the upper gratings are hard to work on; cylinder heads are reached from the middle grating only | Everywhere: gangways for one, who meets somebody waits; a bunker empties from the front to the back, and the way grows longer |
+| 5 | Cellar and floors of a town house | Coal comes down a chute from the street, ash goes up again; battery fumes gather in the cellar unless something draws them off | The cellar: what is bought must fit through the hatch |
+| 6 | Mains under the street | A burst main is under the pavement: one digs or goes through the crawlway; condensate runs back only downhill | The crawlway: one person, no large load |
+| 7 | Turbine floor over the condenser cellar, bunkers above the grates | Coal is lifted once by a belt and then falls: bunker, grate, ash belt. A turbine is served from its floor, its condenser from below | Ash tunnel under the grates |
+| 8 | The player's own | All of it | – |
+
+Levels 2 to 8 are a plan **(t)**: ladders, gratings, crawlways and work places at a height are being built in `Sim/`.
 
 **Order of building:** 1, then 3 or 2 (whichever part of the simulation is ready first), 5, 7, then 4, 6 and 8. Each is played by PLAYTESTER and by a bot before the next begins.
 
@@ -86,9 +101,9 @@ As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs
 
 | Bot | Done after | Purse then | What the last day brought, less coal and wages | Mood of its customers |
 |---|---|---|---|---|
-| greedy | day 3 | 34 | 58 | 100, 100, 70, 100 |
-| thrifty | day 3 | 27 | 37 | 100, 100, 100 |
-| cautious | day 4 | 66 | 58 | 100, 100, 62, 100 |
+| greedy | day 3 | 29 | 54 | 100, 100, 55, 100 |
+| thrifty | day 3 | 23 | 38 | 100, 100, 81 |
+| cautious | day 4 | 60 | 54 | 100, 100, 60, 95 |
 | forgetful: lets the fire go out on day 1 | by day 5 | – | – | – |
 | does nothing after day 1 | never | grows by 17 a day | 17 | 100, 100 |
 

@@ -6,12 +6,13 @@ namespace Steam;
 
 /// <summary>A level as data: who pays for what, what there is to buy and what has to be done first. Read from <c>Levels/steam-*.json</c>.</summary>
 /// <param name="Purse">Crowns at the beginning.</param>
+/// <param name="Edition">Goes up whenever something on the map moves: saves of another edition are refused.</param>
 /// <param name="Limit">So far below zero the purse may go.</param>
 /// <param name="Scuttle">What a scuttle of coal costs (10 units of the simulation, 25 kg).</param>
 /// <param name="Wage">For each worker, each day after their first.</param>
 /// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue)
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1)
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 

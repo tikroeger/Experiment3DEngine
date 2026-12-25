@@ -1,6 +1,7 @@
 {
   "name": "The wash-house",
   "map": "steam-washhouse.level",
+  "edition": 2,
   "purse": 40,
   "limit": 60,
   "scuttle": 0.5,
@@ -8,7 +9,7 @@
   "customers": [
     { "name": "copper_1", "title": "First copper", "type": "copper", "at": "18,1,4", "wants": 4, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
     { "name": "copper_2", "title": "Second copper", "type": "copper", "at": "18,1,7", "wants": 3, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
-    { "name": "mangles", "title": "Mangles", "type": "mangle", "at": "19,1,15", "wants": 3, "from": 150, "times": [ "08:00-18:00" ], "price": 0.2, "per": 75, "sold": "power" },
+    { "name": "mangles", "title": "Mangles", "type": "mangle", "at": "19,1,13", "wants": 3, "from": 150, "times": [ "08:00-18:00" ], "price": 0.2, "per": 75, "sold": "power" },
     { "name": "baths", "title": "Bath-house", "type": "bath", "at": "18,1,10", "wants": 8, "from": 30, "times": [ "14:00-21:00" ], "price": 16, "per": 8000, "sold": "steam" }
   ],
   "offers": [
@@ -22,38 +23,38 @@
     {
       "name": "engine", "title": "Steam engine", "about": "Turns a shaft, and the mangles pay for that. It drinks a third of what one fire can boil.",
       "pieces": [
-        { "thing": "small_engine", "at": "15,1,15" },
-        { "thing": "shaft", "at": "17,1,15 18,1,15" },
-        { "thing": "steam_pipe", "at": "17,2,13 14,2,13 14,2,15 14,1,15" }
+        { "thing": "small_engine", "at": "14,1,13" },
+        { "thing": "shaft", "at": "16,1,13 18,1,13" },
+        { "thing": "steam_pipe", "at": "13,4,8 13,4,13 13,1,13" }
       ]
     },
     {
       "name": "regulators", "title": "Two regulators", "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
       "pieces": [
-        { "thing": "regulator", "at": "6,1,11", "gauge": "boiler", "sets": "fire", "target": 300, "band": 60 },
-        { "thing": "regulator", "at": "6,1,12", "gauge": "glass", "sets": "pump", "target": 600, "band": 100 }
+        { "thing": "regulator", "at": "3,3,4", "gauge": "boiler", "sets": "fire", "target": 300, "band": 60 },
+        { "thing": "regulator", "at": "4,3,4", "gauge": "glass", "sets": "pump", "target": 600, "band": 100 }
       ]
     },
     {
       "name": "boiler", "title": "Second boiler", "about": "Twice the steam, and up to twice the coal. Enough for the bath-house as well.",
       "pieces": [
-        { "thing": "firebox", "at": "5,1,7", "name": "fire_2" },
-        { "thing": "boiler", "at": "5,2,7" },
-        { "thing": "ash_pan", "at": "5,1,6" },
-        { "thing": "safety_valve", "at": "5,3,8" }
+        { "thing": "firebox", "at": "6,3,7", "turn": 2, "name": "fire_2" },
+        { "thing": "boiler", "at": "6,4,7" },
+        { "thing": "ash_pan", "at": "7,1,9" },
+        { "thing": "safety_valve", "at": "6,5,8" }
       ]
     },
     {
       "name": "heater", "title": "Exhaust heater", "about": "Warms the boiler's water with what the engine puffs away: a fifth more steam from the same coal.", "needs": [ "engine" ],
       "pieces": [
-        { "thing": "exhaust_heater", "at": "15,2,15" },
-        { "thing": "water_pipe", "at": "8,1,12 15,1,12 15,1,14 15,2,14" }
+        { "thing": "exhaust_heater", "at": "14,2,13" },
+        { "thing": "water_pipe", "at": "12,1,10 12,1,12 14,1,12 14,2,12" }
       ]
     },
     {
       "name": "third_regulator", "title": "Third regulator", "about": "Holds the second fire at 3 bar as well.", "needs": [ "boiler", "regulators" ],
       "pieces": [
-        { "thing": "regulator", "at": "6,1,13", "gauge": "boiler", "sets": "fire_2", "target": 300, "band": 60 }
+        { "thing": "regulator", "at": "5,3,4", "gauge": "boiler", "sets": "fire_2", "target": 300, "band": 60 }
       ]
     }
   ],
@@ -61,7 +62,7 @@
     {
       "heading": "Power",
       "things": [
-        { "name": "small_engine", "cost": 45, "after": { "copper_1": 60 } },
+        { "name": "small_engine", "cost": 42, "after": { "copper_1": 60 } },
         { "name": "shaft", "cost": 1, "after": { "copper_1": 60 } }
       ]
     },
@@ -86,7 +87,7 @@
     {
       "heading": "Water",
       "things": [
-        { "name": "exhaust_heater", "cost": 14, "drawing": 8 },
+        { "name": "exhaust_heater", "cost": 19, "drawing": 8 },
         { "name": "steam_pump", "cost": 12, "after": { "copper_1": 300 } },
         { "name": "water_pipe", "cost": 1 }
       ]
