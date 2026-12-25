@@ -78,6 +78,7 @@ public static partial class SteamProps
         Machine("belt_drive", () => LevelBelt(3, 0.32f, 0.20f));
         Machine("great_belt", () => LevelBelt(5, 0.43f, 0.34f));
         Machine("line_belt", () => HangingBelt(3, 0.27f, 0.15f));
+        Machine("storey_belt", () => HangingBelt(4, 0.27f, 0.15f));
         // Where power goes out of the plant.
         Machine("power_shaft", ShaftOut);
         Machine("power_belt", BeltOut);
