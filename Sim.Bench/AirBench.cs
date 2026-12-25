@@ -23,11 +23,13 @@ public static class AirBench
         new("a leak fills a closed room", 400, Leak),
         new("smoke spreads in a large hall", 400, () => Hall("smoke", 20)),
         new("steam spreads and condenses in a hall", 400, () => Hall("steam", 20)),
-        new("a hot room cools", 400, HotRoom),
+        new("a hot room cools", 400, () => HotRoom()),
         new("64 fires and chimneys in a town", 300, () => Town(sources: true)),
         new("a cloud of 4 000 cells burns off", 150, BurningCloud),
         new("a big cloud at rest", 400, CloudAtRest),
         new("a town where nothing happens", 400, () => Town(sources: false)),
+        new("a hot room behind insulated walls", 400, () => HotRoom(insulation: 20)),
+        new("four big hot cabins side by side", 60, HotCabins),
     };
 
     public static void Run(string? only = null)
@@ -165,21 +167,46 @@ public static class AirBench
         return (sim, null);
     }
 
-    private static (Simulation, Action<int>?) HotRoom()
+    private static (Simulation, Action<int>?) HotRoom(int insulation = 0)
     {
         var sim = Hall();
         var w = sim.World;
-        Room(w, new(30, 1, 30), 24, 6);
+        if (insulation > 0) w.Materials.Add(new("plaster", MaterialKind.Solid, 0.9f, 0.9f, 0.9f) { Conductivity = 1, Insulation = insulation });
+        if (insulation > 0) Room(w, new(30, 1, 30), 24, 6, "plaster", "plaster");
+        else Room(w, new(30, 1, 30), 24, 6);
         for (int y = 1; y < 7; y++)
         for (int z = 30; z < 54; z++)
         for (int x = 30; x < 54; x++) w.SetTemperature(new(x, y, z), 400);
         return (sim, null);
     }
 
-    /// <summary>A room of thin walls and a thin ceiling, with a shut door in the middle of each of two walls.</summary>
-    private static void Room(World w, Int3 at, int side, int height)
+    /// <summary>Four cabins of 18 × 10 × 18 in a row, halted between two stops: neighbours have a wall in common.</summary>
+    private static (Simulation, Action<int>?) HotCabins()
     {
-        ushort brick = w.Materials.Id("brick"), wood = w.Materials.Id("wood");
+        var w = new World(Table()) { AmbientTemperature = 10 };
+        ushort stone = w.Materials.Id("stone"), wood = w.Materials.Id("wood"), glass = w.Materials.Id("glass");
+        w.SetSolidBox(new(0, 0, 0), new(Size - 1, 0, Size - 1), stone);
+        w.SetSolidBox(new(1, 31, 1), new(1, 31, 1), stone); // makes the world 32 high
+        var sim = new Simulation(w);
+        for (int i = 0; i < 4; i++)
+        {
+            var at = new Int3(20 + 18 * i, 2, 40);
+            var cabin = MoverBody.Cabin(new(18, 10, 18), wood, i % 2 == 0 ? wood : glass);
+            sim.Movers.Add(new MoverSpec("cabin " + i, cabin, new MoverPoint[] { new(at, "down"), new(at with { Y = 14 }, "up") })
+                { Schedule = MoverSchedule.BackAndForth, Speed = 1000 });
+        }
+        for (int i = 0; i < 90; i++) sim.Step(); // only the air goes on from here
+        if (sim.Movers.All.Count(m => !m.InGrid) != 4) throw new InvalidOperationException("the cabins are not on their way");
+        for (int y = 2; y < 16; y++)
+        for (int z = 40; z < 58; z++)
+        for (int x = 20; x < 92; x++) w.SetTemperature(new(x, y, z), 200 + (x * 7 + y * 13 + z * 29) % 41);
+        return (sim, null);
+    }
+
+    /// <summary>A room of thin walls and a thin ceiling, with a shut door in the middle of each of two walls.</summary>
+    private static void Room(World w, Int3 at, int side, int height, string walls = "brick", string ceiling = "wood")
+    {
+        ushort brick = w.Materials.Id(walls), wood = w.Materials.Id(ceiling);
         for (int i = 0; i < side; i++)
         for (int y = 0; y < height; y++)
         {
