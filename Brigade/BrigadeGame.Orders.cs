@@ -20,7 +20,13 @@ public sealed partial class BrigadeGame
     {
         var why = WhyNot(who, task);
         if (!why.IsNone) return why;
-        if (task.Kind == TaskKind.Go && Nav.SnapToStandable(World, task.Cell, 2) is { } cell) task = task with { Cell = cell };
+        if (task.Kind == TaskKind.Go && Nav.SnapToStandable(World, task.Cell, 2) is { } cell)
+        {
+            var mate = WhoStandsAt(who, cell);
+            if (mate != null) cell = Beside(who, cell) ?? cell;
+            if (mate != null && cell == who.Cell && who.Task.Kind == TaskKind.None && who.Path.Count == 0 && !who.Agent.Moving) return Say($"{mate.Name} stands there, and I am beside them");
+            task = task with { Cell = cell };
+        }
         if (WayFor(who, task) is not { } way)
         {
             if (task.Kind is TaskKind.Force or TaskKind.Open) return Say("no way to it");
@@ -119,7 +125,8 @@ public sealed partial class BrigadeGame
     public Reason GoOut(Person who)
     {
         if (!who.OnFeet) return Say($"{who.Name} cannot");
-        if (Outside(who.Cell)) return Go(who, Pump);
+        if (Outside(who.Cell)) // whoever waits at the engine already need not move, whoever else stands there
+            return Near(who.Cell, Pump, 2) && who.Task.Kind == TaskKind.None && who.Path.Count == 0 ? Reason.None : Go(who, Pump);
         if (Go(who, Pump).IsNone) return Reason.None;
         // Not all the way to the engine, then at least to the open air.
         return WayOut(who) is { Count: > 0 } way ? Go(who, way[^1]) : Say("there is no way out!");
@@ -172,6 +179,28 @@ public sealed partial class BrigadeGame
                 break;
         }
         return FindWay(who, goal, task.Kind == TaskKind.Search ? null : task.Cell, throughLocks, fearless);
+    }
+
+    /// <summary>Who else of the crew stands in a cell, or is on the way to stand there; null if it is free. Two in one cell could not be told apart.</summary>
+    public Person? WhoStandsAt(Person who, Int3 cell) => Crew.FirstOrDefault(c => c != who && c.OnFeet
+        && (c.Path.Count > 0 ? c.Task.Kind == TaskKind.Go && c.Path[^1] == cell : (c.Agent.Moving ? c.Agent.Goal ?? c.Cell : c.Cell) == cell));
+
+    /// <summary>The nearest free cell to one that is taken, on the same side of every door and wall; null if there is none within three steps.</summary>
+    private Int3? Beside(Person who, Int3 taken)
+    {
+        var seen = new List<Int3> { taken };
+        var around = new List<(Int3 Cell, float Cost)>();
+        for (int i = 0; i < seen.Count; i++)
+        {
+            Nav.Neighbours(World, seen[i], around, ignoreFill: true, mover: who.Agent);
+            foreach (var (next, _) in around)
+            {
+                if (seen.Contains(next) || !Near(next, taken, 3) || DoorBetween(seen[i], next) != null || !Dares(Courage.Crew, DangerAt(next))) continue;
+                if (WhoStandsAt(who, next) == null) return next;
+                seen.Add(next);
+            }
+        }
+        return null;
     }
 
     private Entity? FirstLock(Person who, List<Int3> way)

@@ -205,5 +205,5 @@ public sealed partial class BrigadeGame
         if (FindWay(p, c => Near(c, at, 1), at) is { Count: > 0 } way) p.Path = way.Take(3).ToList();
     }
 
-    internal static bool Near(Int3 a, Int3 b, int within) => Math.Abs(a.X - b.X) <= within && Math.Abs(a.Z - b.Z) <= within && Math.Abs(a.Y - b.Y) <= 1;
+    public static bool Near(Int3 a, Int3 b, int within) => Math.Abs(a.X - b.X) <= within && Math.Abs(a.Z - b.Z) <= within && Math.Abs(a.Y - b.Y) <= 1;
 }

@@ -181,10 +181,10 @@ public sealed class BrigadeBot(BotStyle style)
         if (game.Outside(p.Cell))
         {
             // Better from inside, near to it, than through a window from the street.
-            if (game.FindWay(p, c => !game.Outside(c) && game.DangerAt(c) is { Hot: < 125, Flames: 0 } && burning.Any(f => Within(c, f, 5) && game.Stream(c, f, 5).Arrives)) is { Count: > 0 } inside && game.Go(p, inside[^1]).IsNone) return;
+            if (game.FindWay(p, c => !game.Outside(c) && game.DangerAt(c) is { Hot: < 125, Flames: 0 } && burning.Any(f => Within(c, f, 5) && game.Stream(c, f, 5).Arrives) && game.WhoStandsAt(p, c) == null) is { Count: > 0 } inside && game.Go(p, inside[^1]).IsNone) return;
             _notBefore["inside"] = game.Sim.Tick + 900;
         }
-        if (game.FindWay(p, c => game.DangerAt(c) is { Hot: < 115, Flames: 0 } && burning.Any(f => Within(c, f, reach) && game.Stream(c, f, game.SprayReach).Arrives)) is { Count: > 0 } way) { game.Go(p, way[^1]); return; }
+        if (game.FindWay(p, c => game.DangerAt(c) is { Hot: < 115, Flames: 0 } && burning.Any(f => Within(c, f, reach) && game.Stream(c, f, game.SprayReach).Arrives) && game.WhoStandsAt(p, c) == null) is { Count: > 0 } way) { game.Go(p, way[^1]); return; }
         var from = p.Cell;
         foreach (var door in game.World.Entities.All.Where(e => game.IsDoor(e) && !e.IsOpen && e.Get(BrigadeKeys.Felt).AsText != "cold").OrderBy(e => Far(from, e.Cell)).ToList())
         {

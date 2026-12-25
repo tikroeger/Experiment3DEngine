@@ -443,6 +443,39 @@ public class BrigadeTests
     }
 
     [Fact]
+    public void WhoIsSentToWhereAMateStandsGoesBesideThem()
+    {
+        var game = Quiet();
+        Person jory = Jory(game), pell = Pell(game);
+        var room = game.World.Zones["s1.right_front"];
+        foreach (var e in game.World.Entities.All.Where(game.IsDoor)) e.Set(StateKeys.Locked, false);
+        // In every corner of the room, also where a wall or a door is next to it.
+        foreach (var cell in room.Cells().Where(c => c.Y == room.Bounds.Min.Y && Nav.IsStandable(game.World, c)).Where((_, i) => i % 5 == 0).ToList())
+        {
+            Put(game, pell, cell);
+            Put(game, jory, game.Pump);
+            Assert.Equal(pell, game.WhoStandsAt(jory, cell));
+            Assert.True(game.Go(jory, cell).IsNone);
+            Assert.True(RunUntil(game, () => Idle(jory)));
+            Assert.NotEqual(cell, jory.Cell);
+            Assert.True(BrigadeGame.Near(jory.Cell, cell, 1), $"{jory.Cell} is not beside {cell}");
+            Assert.True(room.Contains(jory.Cell));
+            // Once more, and there is no better place: that is said.
+            var why = game.Go(jory, cell);
+            Assert.False(why.IsNone);
+            Assert.Contains("Pell", why.Text);
+        }
+        // All four to one place: four places.
+        foreach (var c in game.Crew.ToList()) Assert.True(game.Go(c, room.Bounds.Min + new Int3(2, 0, 2)).IsNone || Idle(c));
+        Assert.True(RunUntil(game, () => game.Crew.All(Idle)));
+        Assert.Equal(4, game.Crew.Select(c => c.Cell).Distinct().Count());
+        foreach (var c in game.Crew.ToList()) Assert.True(game.GoOut(c).IsNone);
+        Assert.True(RunUntil(game, () => game.Crew.All(Idle)));
+        Assert.Equal(4, game.Crew.Select(c => c.Cell).Distinct().Count());
+        Assert.All(game.Crew, c => Assert.True(BrigadeGame.Near(c.Cell, game.Pump, 2)));
+    }
+
+    [Fact]
     public void ACarefulBotSavesMoreThanOneThatDoesNothing()
     {
         var nothing = BrigadeTrials.Run("easy", 2, BotStyle.Nothing, out _);
