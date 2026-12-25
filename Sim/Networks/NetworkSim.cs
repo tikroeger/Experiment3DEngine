@@ -234,6 +234,8 @@ public sealed partial class NetworkSim
         public long Heat;
         public bool Stale = true; // Phase is to be worked out again
         public FluidPhase Phase;
+        /// <summary>Kinds that hold a vacuum: the air in it, in 1/1000 of what one unit of volume holds at 1/100 bar.</summary>
+        public long Air;
         // Kinds with a speed: Content is the energy.
         public bool Spins;
         public long Fly; // what the flywheels on it hold at the rated speed
@@ -353,6 +355,7 @@ public sealed partial class NetworkSim
         var net = NewNet(Catalog.RootOf(kind));
         net.Segs.Add(seg.Id);
         if (net.Fluid != null && def.Shell > 0) BringShell(net, cell);
+        if (def.HoldsVacuum) net.Air += (long)def.VolumePerCell * Air * AirGrain; // it is open while it is being fitted
         seg.Net = net.Id;
         Link(seg);
         Touch();
@@ -665,6 +668,7 @@ public sealed partial class NetworkSim
         }
         a.Content += b.Content;
         a.Heat += b.Heat;
+        a.Air += b.Air;
         a.Creaks |= b.Creaks;
         a.Frozen |= b.Frozen;
         a.Dry |= b.Dry;
@@ -718,6 +722,8 @@ public sealed partial class NetworkSim
         own.Content = share;
         own.Heat = heat;
         net.Heat -= heat;
+        own.Air = net.Air / (net.Segs.Count + 1);
+        net.Air -= own.Air;
         net.Changed(shape: true);
         s.Net = own.Id;
         s.Index = 0;

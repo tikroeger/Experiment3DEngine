@@ -193,14 +193,14 @@ public sealed partial class NetworkSim
                 if (port.Role == NetworkPortRole.Input && node.Levels[p] < port.Amount) most = 0;
                 continue;
             }
-            if (node.Def.Ram?.In == p) continue; // it goes without, all the faster
+            if (node.Def.Ram?.In == p || node.Def.AirPump?.In == p) continue; // it goes without
             if (node.Segs[p] < 0) return 0;
             int reading = ReadingAt(node, p);
             if (port.Role == NetworkPortRole.Input)
             {
                 bool plain = _nets[_segs[node.Segs[p]]!.Net] is { Fluid: null, Spins: false };
                 if (plain) most = most * reading / 1000; // how well those are served who are on it
-                else if (port.From > 0 && reading < port.From) most = 0;
+                else if (port.From > 0 && reading < port.From - port.Lifts) most = 0;
                 else most = Share(most, reading, port);
             }
             // (Not of a shaft: that it turns as fast as it should is no lack of strength.)

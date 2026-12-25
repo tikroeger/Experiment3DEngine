@@ -28,6 +28,11 @@ public static class PlantKit
     /// <summary>A bare steam pipe, that warms the rooms it runs through.</summary>
     public static readonly NetworkKindDef SteamPipe = new("steam_pipe", Steam)
         { Substance = Water, VolumePerCell = 40, Capacity = 400, LeakRate = 40, HeatLoss = 4, Shell = 8, Stands = 1200, StandsBlast = 250 };
+    /// <summary>
+    /// A wide, tight pipe for steam that has done its work, and the condenser it leads to: holds a vacuum, and stands next to no pressure. A little air always gets in at its joints.
+    /// The more of it there is, the more steam it can turn to water at a time, and the longer it takes to fill when nobody pumps it out. It joins no other steam pipe; a valve does.
+    /// </summary>
+    public static readonly NetworkKindDef ExhaustPipe = SteamPipe with { Name = "exhaust_pipe", VolumePerCell = 160, Shell = 40, HeatLoss = 1, Stands = 150, HoldsVacuum = true, AirLeak = 40 };
     /// <summary>One that is wrapped up and loses a quarter of that. It joins the bare one.</summary>
     public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1, VariantOf = "steam_pipe" };
     /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
@@ -77,6 +82,25 @@ public static class PlantKit
             NetworkPortDef.Out(Rotation, 20) with { Offset = new(1, 0, 0), UpTo = upTo, Flywheel = 4000 },
             (exhaustToWorld ? NetworkPortDef.Outlet(Steam, 8) : NetworkPortDef.Out(Steam, 8) with { UpTo = from }) with { Offset = new(0, 1, 0) })
         { UsesHeat = 40, Rises = 50, Falls = 100 };
+
+    /// <summary>
+    /// An engine whose work depends on the pressure behind it as well: with its exhaust in the open it does as well as it can with what the boiler gives, and with a good vacuum there
+    /// (<see cref="ExhaustPipe"/>, <see cref="SurfaceCondenser"/>, <see cref="AirPump"/>) it makes a third to a half more of the same steam. Ports as <see cref="Engine"/>.
+    /// </summary>
+    /// <param name="quality">How much it gets of what would be possible at best, 0-1000: better valves, more cylinders.</param>
+    /// <param name="leastBehind">The emptiest that is still of use to it; 50 for one with pistons, 3 for a turbine.</param>
+    public static NetworkNodeDef ExpansionEngine(string name = "condensing_engine", int maxCycles = 4, int from = 60, int full = 350, int quality = 600, int leastBehind = 50)
+    {
+        var engine = Engine(name, maxCycles, from, full) with { UsesHeat = 80, Expansion = new(0, 1, 2) { Quality = quality, LeastBehind = leastBehind } };
+        return engine.With(1, engine.Ports[1] with { Amount = 40 }).With(2, engine.Ports[2] with { UpTo = 60 });
+    }
+
+    /// <summary>A turbine that lives by the vacuum behind it: every bit more is worth having.</summary>
+    public static NetworkNodeDef ExpansionTurbine(string name = "condensing_turbine", int maxCycles = 8, int quality = 700)
+    {
+        var turbine = ExpansionEngine(name, maxCycles, 300, 900, quality, 3) with { UsesHeat = 120, Rises = 200, Falls = 400 };
+        return turbine.With(1, turbine.Ports[1] with { Amount = 60, Flywheel = 12_000 });
+    }
 
     /// <summary>The same as a turbine: more for the steam, but only at high pressure, and slow to get going (20 s) and to stop (40 s).</summary>
     public static NetworkNodeDef Turbine(string name = "turbine", int maxCycles = 8, bool exhaustToWorld = false) =>
@@ -135,6 +159,18 @@ public static class PlantKit
     public static NetworkNodeDef Condenser(string name = "condenser", int rate = 600) =>
         new(name, 0, NetworkPortDef.Through(Heat, new(-1, 0, 0)), NetworkPortDef.Through(Heat, new(1, 0, 0))) { Link = new(rate) { OneWay = true, Holds = 95 } };
 
+    /// <summary>A large condenser for the exhaust of an engine. The steam goes to water in the <see cref="ExhaustPipe"/> on its left; the colder the water on its right, the emptier it gets there.</summary>
+    public static NetworkNodeDef SurfaceCondenser(string name = "surface_condenser", int rate = 5000) => Condenser(name, rate);
+
+    /// <summary>
+    /// An air pump: draws condensate and air out of the condenser on its left and gives the water, still warm, to the pipe on its right. Without it air gathers, and the vacuum is gone in a minute or two.
+    /// </summary>
+    public static NetworkNodeDef AirPump(string name = "air_pump", string drive = Rotation, int maxCycles = 8) =>
+        new(name, maxCycles,
+            NetworkPortDef.In(Water, 1) with { Offset = new(-1, 0, 0), Lifts = 100 },
+            NetworkPortDef.Out(Water, 1) with { Offset = new(1, 0, 0), UpTo = 200 },
+            NetworkPortDef.In(drive, 1)) { AirPump = new(0, 1, 1) };
+
     /// <summary>A cooling tower: warm water from the left comes out cooler on the right. Needs the open sky above it.</summary>
     public static NetworkNodeDef CoolingTower(string name = "cooling_tower", int maxCycles = 40) =>
         new(name, maxCycles, NetworkPortDef.In(Water, 1) with { Offset = new(-1, 0, 0) }, NetworkPortDef.Out(Water, 1) with { Offset = new(1, 0, 0), UpTo = 300 }) { Cools = 60 };
@@ -190,6 +226,22 @@ public static class PlantKit
         foreach (var machine in Machines)
             if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
     }
+
+    /// <summary>
+    /// Adds what a plant with a vacuum needs, on top of <see cref="AddTo"/>: the <see cref="ExhaustPipe"/> and the <see cref="CondensingMachines"/>. By itself, because
+    /// every save names all kinds of pipe there are.
+    /// </summary>
+    public static void AddCondensingTo(NetworkCatalog catalog)
+    {
+        AddTo(catalog);
+        if (!catalog.TryKindId(ExhaustPipe.Name, out _)) catalog.AddKind(ExhaustPipe);
+        foreach (var machine in CondensingMachines)
+            if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
+    }
+
+    /// <summary>The machines <see cref="AddCondensingTo"/> adds.</summary>
+    public static readonly IReadOnlyList<NetworkNodeDef> CondensingMachines = new[]
+        { ExpansionEngine(), ExpansionTurbine(), SurfaceCondenser(), AirPump(), AirPump("electric_air_pump", Power) };
 
     /// <summary>The machines <see cref="AddTo"/> adds.</summary>
     public static readonly IReadOnlyList<NetworkNodeDef> Machines = new[]

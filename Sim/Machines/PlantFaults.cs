@@ -28,13 +28,26 @@ public static class PlantFaults
         Leaks = 1, LeakPort = 1, MendBelow = 20,
     };
 
-    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint };
+    /// <summary>
+    /// A joint of the condenser that lets air in. Nothing comes out and nothing drips: the vacuum gets worse, day after day, and the engine wants more coal. It can be tightened while everything runs.
+    /// </summary>
+    public static readonly FaultDef AirLeak = new("air_leak")
+    {
+        On = new[] { "surface_condenser" },
+        Causes = new[] { FaultCause.Reading(NetworkQuantity.Pressure, port: 0, at: -20, full: -95, minutes: 45) },
+        Leaks = 3, LeakPort = 0, MendPerUnit = 200,
+    };
+
+    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak };
+
+    /// <summary>What else has bearings in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>).</summary>
+    private static readonly string[] MoreBearings = { "condensing_engine", "condensing_turbine", "air_pump" };
 
     /// <summary>Adds all of them, each to those of its machines that there are.</summary>
     public static void AddTo(Simulation sim)
     {
         foreach (var fault in All)
-            if (sim.Machines.Faults.DefOf(fault.Name) == null && fault.On.Where(m => sim.Machines.DefOf(m) != null).ToArray() is { Length: > 0 } on)
+            if (sim.Machines.Faults.DefOf(fault.Name) == null && (fault == DryBearing ? fault.On.Concat(MoreBearings) : fault.On).Where(m => sim.Machines.DefOf(m) != null).ToArray() is { Length: > 0 } on)
                 sim.Machines.Faults.Add(fault with { On = on });
     }
 }
