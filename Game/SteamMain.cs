@@ -49,7 +49,7 @@ public partial class SteamMain : Node3D
 
     /// <summary>Something to read covers the works, and they wait.</summary>
     private bool Covered => _hud.SheetShown || _pause.Open;
-    private bool Still => _paused || Covered;
+    private bool Still => _paused || Covered || _frozen;
 
     public override void _Ready()
     {
