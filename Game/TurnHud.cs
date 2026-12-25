@@ -20,6 +20,8 @@ public partial class TurnHud : Control
 
     /// <summary>Colour of a character's chip.</summary>
     public Func<Agent, Color> ColorOf { get; set; } = a => Color.FromHsv(a.Id * 0.381966f % 1, 0.55f, 0.85f);
+    /// <summary>The short name on a character's chip; by default the first word of a name that is too long.</summary>
+    public Func<Agent, string>? NameOf { get; set; }
     /// <summary>Characters who are not shown in the order, or not by name; by default all are.</summary>
     public Func<Agent, bool>? Conceals { get; set; }
     /// <summary>The most characters in the strip; what comes later is only counted.</summary>
@@ -114,11 +116,12 @@ public partial class TurnHud : Control
             float dot = first ? 11 : 8;
             var middle = new Vector2(box.Position.X + dot + 7, box.Position.Y + box.Size.Y / 2);
             DrawCircle(middle, dot, first ? Colors.White : color, antialiased: true);
-            string name = first && hiddenActive ? "?" : agent.Name;
+            string name = first && hiddenActive ? "?" : NameOf?.Invoke(agent) ?? agent.Name;
             string initial = name.Length > 0 ? name[..1] : "?";
             var letter = ThemeDB.FallbackFont.GetStringSize(initial, fontSize: (int)(dot * 1.4f));
             Write(middle + new Vector2(-letter.X / 2, dot * 0.5f), initial, (int)(dot * 1.4f), first ? color.Darkened(0.4f) : new Color(0.08f, 0.08f, 0.1f));
             float textX = middle.X + dot + 6;
+            if (Ui.Regular.GetStringSize(name, fontSize: first ? 18 : 15).X > box.End.X - textX - 4) name = name.Split(' ')[0];
             Write(new Vector2(textX, box.Position.Y + box.Size.Y / 2 + 5), name, first ? 18 : 15, Colors.White, box.End.X - textX - 4);
             x += size.X + Gap;
         }

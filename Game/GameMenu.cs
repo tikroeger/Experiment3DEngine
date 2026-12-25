@@ -36,6 +36,8 @@ public sealed partial class GameMenu : Control
     public Action? Load { get; init; }
     public Action? Help { get; init; }
     public Action? Restart { get; init; }
+    /// <summary>The game asks by itself before it starts again; else the menu does.</summary>
+    public bool RestartAsks { get; init; }
 
     public override void _Ready()
     {
@@ -77,7 +79,7 @@ public sealed partial class GameMenu : Control
         Row("Save", "save", "F5", Save);
         Row("Load the last save", "folder-open", "F9", Load);
         Row("Help", "circle-question-mark", "H", Help);
-        Row("Start again", "rotate-ccw", "F8", Restart);
+        Row("Start again", "rotate-ccw", "F8", Restart == null ? null : AskRestart);
         Row("Settings", "settings", "", Settings);
         Row("Other games", "log-out", "", () => Leave(() => GetTree().ChangeSceneToFile(StartScreen.Path)));
         Row("Quit", "door-open", "", () => Leave(() => GetTree().Quit()));
@@ -86,6 +88,17 @@ public sealed partial class GameMenu : Control
 
     /// <summary>Is there nothing to lose, as before the first step or after the end? Then leaving asks no question.</summary>
     public Func<bool>? NothingToLose { get; init; }
+
+    private void AskRestart()
+    {
+        if (RestartAsks || NothingToLose?.Invoke() == true) Restart!();
+        else
+            _sheet.Show("Start again?", "[center]This one is given up.[/center]", 460, ("Stay", "undo-2", Pause), ("Start again", "rotate-ccw", () =>
+            {
+                _sheet.Close();
+                Restart!();
+            }));
+    }
 
     private void Leave(Action go)
     {
@@ -144,7 +157,7 @@ public sealed partial class GameMenu : Control
     public bool KeyPressed(Key key)
     {
         if (!Open) return false;
-        var act = key switch { Key.F5 => Save, Key.F9 => Load, Key.H or Key.F1 => Help, Key.F8 => Restart, _ => null };
+        var act = key switch { Key.F5 => Save, Key.F9 => Load, Key.H or Key.F1 => Help, Key.F8 when Restart != null => AskRestart, _ => null };
         if (act != null || key is Key.Escape or Key.P) Close();
         act?.Invoke();
         return true;
