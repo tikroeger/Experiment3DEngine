@@ -59,11 +59,12 @@
       ]
     },
     "boiler": {
-      "about": "'boiling' is how hard it boils; 'near_limit' is 0 at three quarters of what it stands and 1000 when it gives way.",
+      "about": "'boiling' is how hard it boils; 'near_limit' is 0 at three quarters of what it stands and 1000 when it gives way. All that is well steps back for that.",
+      "hushes": { "near_limit": [[40, -2], [450, -9], [1000, -14]] },
       "layers": [
         { "sound": "boiler_simmer", "loud": -18, "level": { "boiling": [[50, -14], [500, -3], [1000, 2]], "low_water": [[0, 0], [1000, -12]] }, "rate": { "boiling": [[0, 0.9], [1000, 1.15]] } },
         { "sound": "boiler_crackle", "at": [0, 0.7, 1.1, 2.4, 2.65, 4.1, 5.2, 6.1], "every": 7, "clock": { "low_water": [[80, 0.7], [450, 3.5], [1000, 9]] }, "level": { "low_water": [[80, -22], [150, -16], [450, -6], [800, 0]] }, "warns": true },
-        { "sound": "boiler_creak", "at": [0, 1.3, 4.1], "every": 6, "clock": { "near_limit": [[40, 0.4], [450, 0.9], [1000, 2.4]] }, "level": { "near_limit": [[40, -14], [150, -8], [450, 2], [800, 5], [1000, 6]] }, "rate": { "near_limit": [[0, 1.1], [1000, 0.85]] }, "warns": true }
+        { "sound": "boiler_creak", "at": [0, 1.3, 4.1], "every": 6, "clock": { "near_limit": [[40, 0.5], [450, 2.2], [1000, 5]] }, "level": { "near_limit": [[40, -14], [150, -8], [450, 5], [800, 8], [1000, 9]] }, "rate": { "near_limit": [[0, 1.1], [1000, 0.85]] }, "warns": true }
       ]
     },
     "safety_valve": {
@@ -99,6 +100,7 @@
     "starved":       { "title": "Fire short of air", "hint": "A lazy, low rumble", "band": "55-210 Hz", "rhythm": "a slow, uneven flutter" },
     "too_much_air":  { "title": "Too much air", "hint": "The flue howls", "band": "420-800 Hz, one tone", "rhythm": "none: a held tone" },
     "low_water":     { "title": "Low water", "hint": "Dry cracks, more and more of them", "band": "2.8-10 kHz, very short", "rhythm": "by no beat; one a second at 150, four at 450, ten at 1000" },
-    "near_limit":    { "title": "Near its limit", "hint": "The plates creak", "band": "180-1000 Hz", "rhythm": "by no beat; seconds apart, then closer" }
+    "near_limit":    { "title": "Near its limit", "hint": "The plates creak", "band": "180-1000 Hz", "rhythm": "by no beat; seconds apart, then one after the other, and everything else steps back" },
+    "blowing":       { "title": "Steam blowing", "hint": "A roar at the valve", "band": "broad", "rhythm": "none: a pop, and then it does not stop" }
   }
 }

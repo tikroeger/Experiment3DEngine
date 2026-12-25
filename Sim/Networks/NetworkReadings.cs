@@ -74,6 +74,8 @@ public enum NetworkQuantity : byte
     Satisfied,
     /// <summary>Units handed to machines on the last step.</summary>
     Flow,
+    /// <summary>How hard a flue draws, in tenths of a millimetre of water; <see cref="NetworkSim.GoodDraught"/> is right.</summary>
+    Draught,
 }
 
 /// <summary>A reading at which something is told: when the gauge comes up to it (<see cref="NetworkAlarmKind.MarkReached"/>) and when it has fallen a twentieth below it again.</summary>

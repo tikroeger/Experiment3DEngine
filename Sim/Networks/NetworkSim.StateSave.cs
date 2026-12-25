@@ -165,7 +165,7 @@ public sealed partial class NetworkSim
             int value = r.ReadInt32();
             var marks = new (NetworkMark, bool)[Count(r, 7)];
             for (int m = 0; m < marks.Length; m++) marks[m] = (new NetworkMark(r.ReadInt32(), Text(), Text()), Flag(r));
-            if (name.Length == 0 || !names.Add(name) || quantity > (byte)NetworkQuantity.Flow || marks.Length > 1000) Bad("an impossible gauge");
+            if (name.Length == 0 || !names.Add(name) || quantity > (byte)NetworkQuantity.Draught || marks.Length > 1000) Bad("an impossible gauge");
             s.Gauges[i] = (name, (NetworkQuantity)quantity, cell, kind, value, marks);
         }
         s.NextControl = r.ReadInt32();
