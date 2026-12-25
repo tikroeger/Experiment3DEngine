@@ -48,7 +48,7 @@ public sealed partial class Simulation
         }
     }
 
-    internal bool TearsPipes(Int3 cell) => _networks?.WouldBeTorn(cell) ?? false;
+    internal bool TearsPipes(Int3 cell) => _networks?.WouldBeTorn(cell, _machines) ?? false;
 
     /// <summary>What a gauge showed at the end of the last step of the networks; 0 if there is none of that name. In conditions of a scenario: <c>reading('name')</c>.</summary>
     public int GaugeReading(string gauge) => _networks?.Shown(gauge) ?? 0;

@@ -851,11 +851,11 @@ public sealed partial class NetworkSim
     }
 
     /// <summary>Would something solid put into this cell tear a segment?</summary>
-    internal bool WouldBeTorn(Int3 cell)
+    internal bool WouldBeTorn(Int3 cell, MachineSim? except)
     {
         if (_crushable == 0) return false;
         for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
-            if (!Catalog.Kinds[kind].Embedded && _byCell.ContainsKey((cell, kind))) return true;
+            if (!Catalog.Kinds[kind].Embedded && _byCell.ContainsKey((cell, kind)) && except?.IsConnection(cell, kind) != true) return true;
         return false;
     }
 

@@ -62,6 +62,8 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason NoRoom = new("no room");
     /// <summary>A pipe, shaft or wire runs where something solid is to come, which would tear it.</summary>
     public static readonly Reason PipeInTheWay = new("pipe in the way");
+    /// <summary>A belt runs where something solid would be.</summary>
+    public static readonly Reason BeltInTheWay = new("belt in the way");
     /// <summary>Something else has a name that is needed.</summary>
     public static readonly Reason NameTaken = new("name taken");
 

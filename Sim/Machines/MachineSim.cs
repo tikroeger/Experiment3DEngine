@@ -586,9 +586,7 @@ public sealed partial class MachineSim
         try
         {
             if (_unbound) Bind();
-            // First all of them leave, then they settle: of two that move at once none may take the other's pieces, about to go, for somebody else's.
-            foreach (int id in _stale)
-                if (_byId.GetValueOrDefault(id) is { Joined: true } m && _world.Entities.Get(id) is var e && (e == null || (m.Type != null && !StandsAsBefore(m, e)))) Depart(m);
+            DepartAll();
             while (_stale.Count > 0)
             {
                 int id = _stale.Min;
@@ -606,6 +604,20 @@ public sealed partial class MachineSim
             _networks().TellDestroyed(gone);
         }
         if (_world.LoadCount == loads) TellNews();
+    }
+
+    /// <summary>First all of them leave, then they settle: of two that move at once none may take the other's pieces, about to go, for somebody else's.</summary>
+    private void DepartAll()
+    {
+        foreach (int id in _stale)
+            if (_byId.GetValueOrDefault(id) is { Joined: true } m && _world.Entities.Get(id) is var e && (e == null || (m.Type != null && !StandsAsBefore(m, e)))) Depart(m);
+    }
+
+    /// <summary>In the middle of a change: the pieces of machines that have been taken up go at once, so that what is put in their place does not burst them. The rest follows when the change is whole.</summary>
+    internal void LeaveNow()
+    {
+        if (_unbound) Bind();
+        DepartAll();
     }
 
     /// <summary>After a load or a new definition: finds the entity and the type of every record, and what does not agree.</summary>

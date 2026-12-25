@@ -122,7 +122,7 @@ public sealed class RoomSim
     /// Gives a room another variant. <see cref="Reason.None"/> if it has it now; otherwise nothing has changed:
     /// <see cref="Reason.AlreadyDone"/>, <see cref="Reason.Occupied"/> (people, lifts, things in the air),
     /// <see cref="Reason.InView"/>, <see cref="Reason.NoRoom"/> (something stands or hangs half in and half out of the box, or a thing of the new variant, or one that
-    /// was put away with it, has no room), <see cref="Reason.PipeInTheWay"/> (the new variant is solid where a pipe runs) or <see cref="Reason.NameTaken"/> (the game has
+    /// was put away with it, has no room), <see cref="Reason.PipeInTheWay"/> or <see cref="Reason.BeltInTheWay"/> (the new variant is solid where one runs) or <see cref="Reason.NameTaken"/> (the game has
     /// a zone, marker or route with the name of one of the new variant). An exception of a handler comes out of here when all have been told; the exchange stands then.
     /// </summary>
     public Reason Exchange(string room, string variant, bool withPeople = false, Viewers? unseenBy = null)
@@ -146,6 +146,7 @@ public sealed class RoomSim
             try
             {
                 foreach (var e in things) World.Entities.Unplace(e);
+                _sim.MachinesIfAny?.LeaveNow(); // before anything solid comes where their pieces are
                 names = TakeNames(r, r.Variants.GetValueOrDefault(before), owed);
                 if (kept != null) there = kept.Things.Where(s => World.Entities.Get(s.Thing) is { Placement: EntityPlacement.None }).ToList();
                 stands = Build(World, r, variant, kept, id => World.Entities.Get(id), owed);
@@ -245,7 +246,11 @@ public sealed class RoomSim
         var kept = _states.GetValueOrDefault(room)?.Away.GetValueOrDefault(variant);
         if (!Build(trial, r, variant, kept, id => World.Entities.Get(id) is { Placement: EntityPlacement.None } e ? Double(trial, e) : null, new())) return Reason.NoRoom;
         foreach (var c in r.Box.Cells())
-            if (_sim.TearsPipes(c) && trial.IsFullSolid(c)) return Reason.PipeInTheWay;
+        {
+            if (!trial.IsFullSolid(c)) continue;
+            if (_sim.TearsPipes(c)) return Reason.PipeInTheWay; // (what a machine has laid itself goes with it)
+            if (_sim.BeltsIfAny?.Has(c) == true) return Reason.BeltInTheWay;
+        }
         foreach (var (a, from, to) in people)
             if (!Holds(a, from) || !Holds(a, to) || from != to && !a.OffTheGround && !Nav.CanStep(trial, from, to, ignoreFill: true)) return Reason.Occupied;
         return Reason.None;
