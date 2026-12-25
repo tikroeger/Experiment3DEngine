@@ -53,12 +53,22 @@ void vertex() {
 	up = NORMAL;
 }
 
+// Where the world is cut open upright: dark and flat, hatched aslant as in a drawing, in the tone of what is cut. Light falls on it only a little, for it
+// is no surface of anything. The lines keep their distance on the screen, not in the world.
+vec3 section(vec3 tone, float pixel) {
+	float apart = 0.34 * exp2(ceil(log2(max(pixel * 13.0 / 0.34, 1.0))));
+	float off = abs(fract(dot(at, vec3(1.0)) / apart) - 0.5) * apart * 0.7071, wide = max(0.011, 0.75 * pixel);
+	float line = 1.0 - smoothstep(wide, wide + pixel, off);
+	return mix(tone * 0.035 + vec3(0.020, 0.013, 0.009), tone * 0.095 + vec3(0.050, 0.036, 0.026), line * 0.75);
+}
+
 void fragment() {
 	ALBEDO = linear(COLOR.rgb);
 	ROUGHNESS = 0.9;
 	float most = max(COLOR.r, max(COLOR.g, COLOR.b));
 	vec3 tone = COLOR.rgb / max(most, 0.001);
-	for (int i = 0; i < grains; i++) {
+	bool cut = COLOR.a < 0.5;
+	for (int i = 0; i < (cut ? 0 : grains); i++) {
 		if (distance(tone, grain_colour[i]) > 0.012) continue;
 		vec4 shape = grain_shape[i];
 		float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
@@ -88,5 +98,12 @@ void fragment() {
 		ALBEDO = own;
 		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (vec3(crumb.y - 0.5, 0.0, fract(crumb.y * 7.0) - 0.5) * 0.16 * fine));
 		break;
+	}
+	if (cut) {
+		vec3 drawn = section(linear(tone), 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y));
+		ALBEDO = drawn * 0.5;
+		EMISSION = drawn * 0.6;
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
 	}
 }

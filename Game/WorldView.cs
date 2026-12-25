@@ -309,6 +309,9 @@ public partial class WorldView : Node3D
         if (_colors.Length < vertexCount) _colors = new Color[Math.Max(vertexCount, 2 * _colors.Length)];
         var rgb = CollectionsMarshal.AsSpan(data.Colors);
         for (int i = 0, k = 0; i < vertexCount; i++, k += 3) _colors[i] = new Color(rgb[k], rgb[k + 1], rgb[k + 2]);
+        // No alpha tells the shader that this is a section.
+        foreach (int first in data.Slices)
+            for (int i = first; i < first + 4; i++) _colors[i].A = 0;
 
         // Godot copies what it is given.
         using var arrays = new Godot.Collections.Array();
