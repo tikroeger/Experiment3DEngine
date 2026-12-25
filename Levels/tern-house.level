@@ -1,0 +1,271 @@
+level 1
+name "Tern House"
+size 42 15 41
+origin 0,-2,-6
+ambient 9
+set look=dusk
+
+// A house on a tidal rock. North (low z) is the causeway to the mainland and the front door; the sea is all
+// around, and it rises. How high it stands when is in Tide/TideGame.Water.cs; the names here (name=) are what
+// tern-house.json and the code refer to, label= is what the player reads.
+//
+//   cellar (y 1)              ground floor (y 4)                upper floor (y 7)
+//   store | boat cellar       kitchen | hall | library          study   | landing | studio
+//                             cellar stairs                     nursery |         | lamp room
+//                             chapel  |      | winter garden
+//
+// The cellar is open to the sea in the east. From there the water climbs the cellar stairs (door in the hall),
+// and later stands against the front door and the glass of the winter garden. The roof walk (y 10) is reached
+// from the landing.
+
+material rock kind=solid color=0.27,0.28,0.31
+material seabed kind=solid color=0.20,0.22,0.22
+material turf kind=solid color=0.24,0.31,0.22
+material step kind=solid color=0.40,0.40,0.41
+material flags kind=solid color=0.34,0.35,0.37
+material boards kind=solid color=0.44,0.30,0.20
+material dark_boards kind=solid color=0.33,0.23,0.17
+material tiles kind=solid color=0.55,0.56,0.52
+material carpet kind=solid color=0.44,0.19,0.20
+material facade kind=solid color=0.52,0.50,0.46
+material plaster kind=solid color=0.50,0.52,0.47
+material brick kind=solid color=0.42,0.28,0.24
+material slate kind=solid color=0.22,0.25,0.30
+material oak kind=solid color=0.40,0.26,0.16
+material iron kind=solid color=0.20,0.21,0.24
+material water kind=liquid color=0.07,0.20,0.24 wade=140
+
+legend
+r = solid rock
+b = solid seabed
+t = solid turf
+s = solid step
+f = floor boards
+d = floor dark_boards
+i = floor tiles
+g = floor flags
+c = floor carpet
+l = floor slate
+end
+
+// ---- the edge of the world, which holds the sea in; not to be seen ----
+object sea_edge_x 0,-2,-6 face=n
+object sea_edge_x 0,-2,34 face=s
+object sea_edge_z 0,-2,-6 face=w
+object sea_edge_z 41,-2,-6 face=e
+
+// ---- the sea bed and the rock ----
+box b 0,-2,-6..41,-2,34
+box r 3,-1,1..39,-1,32
+box r 4,0,3..38,1,31
+box r 5,2,5..37,2,29
+box r 6,3,6..36,3,28
+box t 7,3,7..35,3,27
+box s 18,3,6..22,3,8
+// The causeway, already awash, and the steps up from it.
+box s 19,-1,-6..21,0,2
+stairs step 19,1,0 s 6
+stairs step 20,1,0 s 6
+stairs step 21,1,0 s 6
+box s 19,1,6..21,3,6
+
+// ---- the cellar, cut into the rock, and the boat channel ----
+box . 10,1,10..30,3,23
+box g 10,1,10..30,1,23
+box . 31,1,18..39,3,20
+wall brick 10,1,10..30,3,23 around
+wall brick 17,1,10..17,3,23 w
+wall none 30,1,18..30,3,20 e
+
+// ---- walls ----
+wall facade 10,4,9..31,9,24 around
+wall plaster 17,4,9..17,9,24 w
+wall plaster 24,4,9..24,9,24 e
+wall plaster 10,4,15..16,6,15 n
+wall plaster 10,4,15..16,6,15 s
+wall plaster 25,4,16..31,6,16 n
+wall plaster 10,7,16..16,9,16 n
+wall plaster 25,7,16..31,9,16 n
+
+// ---- floors ----
+box d 10,4,9..16,4,14
+box g 10,4,15..16,4,15
+box g 10,4,16..16,4,24
+box c 17,4,9..24,4,24
+box f 25,4,9..31,4,15
+box i 25,4,16..31,4,24
+box f 10,7,9..16,7,15
+box d 10,7,16..16,7,24
+box c 17,7,9..24,7,24
+box f 25,7,9..31,7,15
+box d 25,7,16..31,7,24
+box l 10,10,9..31,10,24
+
+// ---- stairs, each with its hole in the floor above ----
+stairs step 10,1,15 e 6
+box . 10,4,15..15,4,15
+stairs oak 24,4,14 s 6
+box . 24,7,14..24,7,19
+wall oak 24,7,14..24,7,18 w
+wall oak 24,7,14..24,7,14 n
+stairs oak 17,7,14 s 6
+box . 17,10,14..17,10,19
+wall slate 17,10,14..17,10,18 e
+wall slate 17,10,14..17,10,14 n
+wall slate 10,10,9..31,10,24 around
+
+// ---- doors: holds= is how much higher the water may stand on one side, in centimetres ----
+object oak_door 20,4,9 face=n cut=true name=front_door label="front door"
+object oak_door 17,1,21 face=w cut=true name=boat_door label="boat cellar door"
+object oak_door 17,4,15 face=w cut=true name=cellar_door label="cellar door"
+object oak_door 17,4,11 face=w cut=true name=kitchen_door label="kitchen door"
+object oak_door 17,4,21 face=w cut=true name=chapel_door label="chapel door"
+object oak_door 25,4,12 face=w cut=true name=library_door label="library door"
+object oak_door 25,4,21 face=w cut=true name=garden_door label="winter garden door"
+object glass_door 31,4,20 face=e cut=true name=glass_door label="garden's glass door" style=boiler
+object oak_door 17,7,11 face=w cut=true name=study_door label="study door"
+object oak_door 17,7,22 face=w cut=true name=nursery_door label="nursery door"
+object oak_door 25,7,12 face=w cut=true name=studio_door label="studio door"
+object oak_door 25,7,22 face=w cut=true name=lamp_door label="lamp room door"
+
+// ---- windows ----
+object window 12,5,9 face=n cut=true
+object window 15,5,9 face=n cut=true
+object window 27,5,9 face=n cut=true
+object window 30,5,9 face=n cut=true
+object window 10,5,19 face=w cut=true
+object window 10,5,22 face=w cut=true
+object window 27,5,24 face=s cut=true
+object window 29,5,24 face=s cut=true
+object window 31,5,18 face=e cut=true
+object window 31,5,22 face=e cut=true
+object window 20,5,24 face=s cut=true
+object window 12,8,9 face=n cut=true
+object window 19,8,9 face=n cut=true
+object window 22,8,9 face=n cut=true
+object window 28,8,9 face=n cut=true
+object window 10,8,20 face=w cut=true
+object window 13,8,24 face=s cut=true
+object window 21,8,24 face=s cut=true
+object window 31,8,12 face=e cut=true
+object window 31,8,18 face=e cut=true
+object window 31,8,21 face=e cut=true
+object window 28,8,24 face=s cut=true
+
+// ---- light: wall lamps, most of them dry, and oil to find ----
+object wall_lamp 19,4,24 face=s name=hall_lamp label="hall lamp" on=true oil=200
+object wall_lamp 16,4,18 face=e name=chapel_lamp label="chapel lamp" oil=60
+object wall_lamp 25,4,10 face=w name=library_lamp label="library lamp" oil=0
+object wall_lamp 27,4,16 face=n name=garden_lamp label="garden lamp" oil=0
+object wall_lamp 13,4,14 face=s name=kitchen_lamp label="kitchen lamp" oil=60
+object wall_lamp 23,1,23 face=s name=cellar_lamp label="cellar lamp" oil=90
+object wall_lamp 20,7,24 face=s name=landing_lamp label="landing lamp" oil=60
+object wall_lamp 16,7,13 face=e name=study_lamp label="study lamp" oil=0
+object wall_lamp 16,7,19 face=e name=nursery_lamp label="nursery lamp" oil=0
+object wall_lamp 25,7,10 face=w name=studio_lamp label="studio lamp" oil=0
+object wall_lamp 28,7,16 face=n name=lamp_room_lamp label="lamp room's wall lamp" oil=60
+object lantern 12,4,11 name=lantern_3 label="kitchen lantern" oil=120
+object oil_can 11,1,12 name=oil_cellar label="can of oil"
+object oil_can 11,4,14 name=oil_kitchen label="can of oil"
+object oil_can 30,7,17 name=oil_lamp_room label="can of oil"
+
+// ---- where the tide can be bound ----
+object binding_place 13,4,23 name=place_0 which=0 label="altar"
+object binding_place 29,4,22 name=place_1 which=1 label="dry fountain"
+object binding_place 13,7,21 name=place_2 which=2 label="cradle"
+object binding_place 28,7,20 name=place_3 which=3 label="great lamp"
+object flare_box 27,10,12 name=flare label="flare box"
+
+// ---- furniture; what has "search" can be gone through, and may hold something ----
+object rowing_boat 27,1,12 facing=s label="rowing boat" search=true
+object barrel 12,1,10 search=true
+object barrel 13,1,10
+object wine_rack 15,1,10
+object wine_rack 16,1,13 label="wine rack" search=true
+object crate 10,1,22 search=true
+object crate 20,1,10
+object crate 21,1,10 search=true
+object barrel 18,1,16
+object stove 10,4,10
+object long_table 13,4,11 label="kitchen table" search=true
+object wine_rack 16,4,14 label="pantry shelf" search=true
+object clock 18,4,9 label="tall clock" search=true
+object small_table 23,4,9 label="hall table" search=true
+object armchair 21,4,24
+object pew 11,4,18
+object pew 14,4,18 search=true
+object pew 11,4,20 search=true
+object pew 14,4,20
+object bookcase 26,4,15 search=true
+object bookcase 28,4,15
+object bookcase 30,4,15 search=true
+object armchair 28,4,11
+object globe 31,4,9
+object lectern 26,4,9 search=true
+object plant_pot 25,4,16
+object plant_pot 31,4,16 label="dead fern" search=true
+object plant_pot 25,4,24 label="dead palm" search=true
+object plant_pot 31,4,24
+object plant_pot 28,4,18
+object plant_pot 26,4,19
+object study_desk 12,7,10 label="desk" search=true
+object bookcase 10,7,14
+object bookcase 10,7,12 search=true
+object globe 16,7,9
+object bed 11,7,23 label="child's bed" search=true
+object rocking_horse 15,7,17 label="rocking horse" search=true
+object wardrobe 10,7,16 search=true
+object armchair 23,7,24
+object small_table 18,7,9 label="side table" search=true
+object easel 28,7,12 search=true
+object bed 31,7,14 search=true
+object wardrobe 31,7,9 search=true
+object crate 26,7,24 search=true
+object barrel 27,7,24 search=true
+
+object painting 14,5,14 face=s motif=1
+object painting 22,5,24 face=s motif=2
+object painting 16,5,23 face=e motif=0
+object painting 28,5,15 face=s motif=3
+object painting 14,8,15 face=s motif=2
+object painting 17,8,24 face=s motif=1
+object painting 30,8,15 face=s motif=0
+
+// ---- where clues can lie, and where the four things can stand ----
+marker clue_store 14,1,20 facing=n
+marker clue_wine 12,1,17 facing=n
+marker clue_boat 24,1,12 facing=n
+marker clue_kitchen 15,4,10 facing=n
+marker clue_hall 23,4,12 facing=n
+marker clue_chapel 11,4,22 facing=n
+marker clue_library 30,4,13 facing=n
+marker clue_garden 27,4,22 facing=n
+marker clue_study 13,7,13 facing=n
+marker clue_landing 21,7,10 facing=n
+marker clue_nursery 11,7,18 facing=n
+marker clue_studio 29,7,10 facing=n
+marker clue_lamp_room 30,7,23 facing=n
+marker relic_hall 22,4,24
+marker relic_chapel 10,4,24
+marker relic_library 25,4,14
+marker relic_study 15,7,10
+marker relic_studio 26,7,14
+marker relic_nursery 15,7,24
+
+// ---- places the rules know ----
+zone house 10,1,9..31,9,24 tags=inside
+zone roof 10,10,9..31,11,24 tags=room label="roof"
+zone store 10,1,10..16,3,23 tags=room label="cellar store"
+zone boat_cellar 17,1,10..30,3,23 tags=room label="boat cellar"
+zone cellar_stairs 10,4,15..16,6,15 tags=room label="cellar stairs"
+zone kitchen 10,4,9..16,6,14 tags=room label="kitchen"
+zone chapel 10,4,16..16,6,24 tags=room label="chapel"
+zone hall 17,4,9..24,6,24 tags=room label="hall"
+zone library 25,4,9..31,6,15 tags=room label="library"
+zone winter_garden 25,4,16..31,6,24 tags=room label="winter garden"
+zone study 10,7,9..16,9,15 tags=room label="study"
+zone nursery 10,7,16..16,9,24 tags=room label="nursery"
+zone landing 17,7,9..24,9,24 tags=room label="landing"
+zone studio 25,7,9..31,9,15 tags=room label="studio"
+zone lamp_room 25,7,16..31,9,24 tags=room label="lamp room"
+route party 20,4,7:s 19,4,7:s 21,4,7:s
