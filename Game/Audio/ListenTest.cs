@@ -75,7 +75,11 @@ public sealed class ListenTest
     public int Now { get; private set; }
     public bool Over => Now >= Rounds.Count;
 
-    public ListenTest(int seed)
+    /// <summary>Whether a machine can have this at all. The joint may sit beside either.</summary>
+    public static bool CanBe(string machine, string condition) => condition switch { "draws_air" => machine == "steam_pump", "dry_bearing" or "knock" => machine == "steam_engine", _ => true };
+
+    /// <param name="practice">Without the faint ones.</param>
+    public ListenTest(int seed, bool practice = false)
     {
         Seed = seed;
         var random = new Random(seed);
@@ -98,7 +102,7 @@ public sealed class ListenTest
         faults.AddRange(more.Take(Count - well.Count - faults.Count));
         Shuffle(faults);
         // The same fault twice comes in two strengths, because their number runs on through the faults put in order.
-        var strengths = Strengths.ToList();
+        var strengths = Strengths.Skip(practice ? 1 : 0).ToList();
         Shuffle(strengths);
         var rounds = well.Select(m => new ListenRound(m, "", 0)).ToList();
         int n = 0;
