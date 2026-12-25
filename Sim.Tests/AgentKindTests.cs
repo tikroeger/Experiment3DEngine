@@ -284,6 +284,35 @@ public class AgentKindTests
         Assert.Empty(sim.Agents);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TagsOfKindsInCodeAreThereAfterALoad(bool scenario)
+    {
+        Simulation New(bool asked)
+        {
+            var level = LevelReader.Read(House + "prefab open\nsize 3 3 2\nend prefab\nprefab shut\nsize 3 3 2\nwall brick 1,0,0..1,2,1 e\nend prefab\nroom niche 2,1,2 open=open shut=shut\n",
+                new LevelReadOptions { NewWorld = m => new World(m, Defs()) });
+            var s = new Simulation(level.World);
+            LevelEntities.Spawn(level);
+            s.Rooms.Define(level);
+            s.Kinds.Define(new AgentKind("guest") { Tags = ["guests"] });
+            if (asked) _ = s.Scenario;
+            return s;
+        }
+        var sim = New(true);
+        sim.Kinds.Spawn("guest", new(3, 1, 8), facing: Math.PI);
+        Assert.NotEqual(Reason.None, sim.Rooms.ExchangeWhenPossible("niche", "shut", unseenBy: Viewers.Tagged("guests")));
+        var other = New(scenario);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        foreach (var s in new[] { sim, other })
+        {
+            for (int i = 0; i < 30; i++) s.Step();
+            Assert.Equal("open", s.Rooms.Current("niche")); // somebody looks
+            Assert.True(s.Scenario.HasTag(s.Agents[0], "guests"));
+        }
+    }
+
     [Fact]
     public void WhoSavesBecauseSomebodyCameHasThemWhole()
     {

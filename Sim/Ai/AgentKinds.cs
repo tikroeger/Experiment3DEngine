@@ -87,6 +87,8 @@ public sealed class AgentKinds
         _kinds[kind.Name] = kind with { Tags = kind.Tags.ToArray(), Behaviours = kind.Behaviours.ToArray(), Stats = new SortedDictionary<string, long>(kind.Stats.ToDictionary(), StringComparer.Ordinal) };
         // Known by name at once, so that a file with agents of the kind finds it.
         if (kind.Behaviours.Count > 0) _sim.EnableNpcs().Register(MindOf(kind));
+        // Tags are kept by the scenario, which has to be there before a file with tags is loaded.
+        if (kind.Tags.Count > 0) _ = _sim.Scenario;
     }
 
     private static NpcArchetype MindOf(AgentKind kind) => kind.Mind with { Name = kind.Name, Behaviours = kind.Behaviours.Select(b => b.Behaviour).ToArray() };
