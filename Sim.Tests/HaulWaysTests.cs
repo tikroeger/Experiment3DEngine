@@ -112,7 +112,7 @@ public class HaulWaysTests
         return sim;
     }
 
-    private static int PlayTurns(Simulation sim, Agent hand, int turns)
+    private static int PlayTurns(Simulation sim, Agent hand, int turns, bool always = false)
     {
         int taken = 0;
         var held = false;
@@ -123,8 +123,8 @@ public class HaulWaysTests
             if (now && !held) taken++;
             held = now;
         }
-        sim.EnterTurnMode();
-        for (int turn = 0; turn < turns && sim.Crew.HasWork(hand); turn++)
+        if (sim.Mode != TimeMode.TurnBased) sim.EnterTurnMode();
+        for (int turn = 0; turn < turns && (always || sim.Crew.HasWork(hand)); turn++)
         {
             for (int i = 0; i < 20 && sim.ActiveAgent == hand && sim.Crew.Work(hand); i++)
                 for (int k = 0; k < 400 && (hand.Work != null || hand.Moving) && sim.ActiveAgent == hand; k++) Step();
@@ -217,5 +217,159 @@ public class HaulWaysTests
             loaded.Step();
         }
         Assert.Equal(HeightEdgeTests.Save(sim), HeightEdgeTests.Save(loaded));
+    }
+
+    // ---- waiting ----
+
+    /// <summary>Planks walled in one by one in a block from x 5, wanted from anywhere by the first haul, and coal of its own in a cell (3, 1, 6) that is still open.</summary>
+    internal static Simulation Walled(int planks)
+    {
+        var w = new World(MaterialTable.CreateDefault(), HeightEdgeTests.Defs());
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(70, 0, 60), stone);
+        w.SetSolidBox(new(5, 1, 4), new(66, 3, 56), stone);
+        var sim = new Simulation(w);
+        for (int i = 0; i < planks; i++)
+        {
+            Int3 at = new(6 + i % 30 * 2, 1, 5 + i / 30 * 2);
+            w.SetSolidBox(at, at + new Int3(0, 2, 0), 0);
+            w.Entities.PlaceInCells(sim.Entities.Create("plank"), at);
+        }
+        sim.Crew.Add(w.EntityDefs["plank"], 1, default, new Int3(1, 1, 2));
+        sim.Crew.Enlist(sim.Spawn("w", new(2, 1, 20)));
+        return sim;
+    }
+
+    /// <summary>An urgent haul from a cell that is shut in for a second. Ticks until it is done, from when it is wanted.</summary>
+    internal static int UrgentCoal(Simulation sim, Int3 from)
+    {
+        ushort stone = sim.World.Materials.Id("stone");
+        void Wall(ushort what)
+        {
+            foreach (var d in new Int3[] { new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1), new(1, 0, 1), new(1, 0, -1), new(-1, 0, 1), new(-1, 0, -1) })
+                sim.World.SetSolidBox(from + d, from + d + new Int3(0, 2, 0), what);
+        }
+        sim.World.Entities.PlaceInCells(sim.Entities.Create("stone"), from);
+        Wall(stone);
+        int id = sim.Crew.Add(sim.World.EntityDefs["stone"], 1, from, new Int3(1, 1, 30), priority: 9).Id;
+        int ticks = 0;
+        for (; ticks < 20_000 && sim.Crew.HaulById(id) != null; ticks++)
+        {
+            if (ticks == 60) Wall(0);
+            sim.Step();
+        }
+        return ticks;
+    }
+
+    /// <summary>However much a worker leaves alone, what is wanted from one place, and only shut in for a moment, is fetched as soon as with nothing else about.</summary>
+    [Fact]
+    public void ManyPlacesLeftAloneDoNotMakeAnUrgentHaulWait()
+    {
+        int Ticks(int planks)
+        {
+            var sim = Walled(planks);
+            for (int i = 0; i < 9000; i++) sim.Step();
+            return UrgentCoal(sim, new(2, 1, 40));
+        }
+        int few = Ticks(1);
+        Assert.InRange(Ticks(300), 0, few + 2 * 50 * Simulation.MaterialInterval);
+    }
+
+    /// <summary>Nor if it is wanted from a place that has been left alone for long because of a haul from anywhere.</summary>
+    [Fact]
+    public void AHaulThatNamesItsPlaceDoesNotWaitForThoseFromAnywhere()
+    {
+        var sim = Walled(300);
+        for (int i = 0; i < 9000; i++) sim.Step();
+        var hand = sim.Crew.Workers[0];
+        var place = hand.Avoid.Where(a => a.Kind == CrewTask.None).MaxBy(a => a.Steps);
+        Assert.True(place.Steps > 100);
+        var cell = place.Source.Cell!.Value;
+        sim.World.SetSolidBox(new(3, 1, cell.Z), new(cell.X, 3, cell.Z), 0);
+        sim.Crew.Add(sim.World.EntityDefs["plank"], 1, cell, new Int3(1, 1, cell.Z), priority: 9);
+        for (int i = 0; i < 20 * Simulation.MaterialInterval; i++) sim.Step();
+        Assert.Equal((CrewTask.Haul, 2), (hand.Task, hand.TaskId));
+    }
+
+    /// <summary>Block version 1 has the same form. What is avoided for longer than it knew is damage there.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(300, false)]
+    public void AnOlderBlockLoads(int planks, bool good)
+    {
+        var sim = Walled(planks);
+        for (int i = 0; i < 3000; i++) sim.Step();
+        var block = sim.World.CollectState().Single(b => b.Key == "crew");
+        Assert.Equal(2, block.Version);
+        void Read(int version)
+        {
+            using var r = new BinaryReader(new MemoryStream(block.Bytes));
+            Crew.Check(sim.World, r, version);
+        }
+        Read(2);
+        if (good) Read(1);
+        else Assert.Throws<InvalidDataException>(() => Read(1));
+    }
+
+    // ---- rides with a price, with no ladder about ----
+
+    /// <summary>What a ride nobody can pay would be needed for stays where it is, in the box or in its cell, and is brought when the ride has become cheap.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NothingIsTakenOutForARideNobodyCanPay(bool box)
+    {
+        var sim = PlantWorld.New();
+        var w = sim.World;
+        for (int z = 1; z < 8; z++)
+            for (int x = 11; x < 15; x++) w.SetFace(new(x, 4, z), Axis.Y, w.Materials.Id("stone"));
+        sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(1, 1, w.Materials.Id("wood")), [new(new(10, 1, 3), "low"), new(new(10, 4, 3), "high")]));
+        int price = 1000;
+        sim.Movers.InTurns.RidePoints = (_, _) => price;
+        var ore = sim.Good("ore");
+        Int3 at = new(5, 1, 5);
+        HaulPlace from = at;
+        Entity? chest = null;
+        if (box)
+        {
+            from = chest = sim.Entities.Spawn("box", at)!;
+            Assert.Equal(20, sim.Machines.Put(chest, ore, 20));
+        }
+        else sim.Entities.LayDown(ore, 20, at);
+        int There() => chest != null ? sim.Machines.CountOf(chest, ore) : w.Entities.At(at).Where(e => e.Def == ore).Sum(w.Entities.CountOf);
+        var hand = sim.Spawn("w", new(6, 1, 7));
+        hand.TakesTurns = true;
+        sim.Crew.Enlist(hand);
+        sim.Crew.Add(ore, 2, from, new Int3(12, 4, 3));
+        PlayTurns(sim, hand, 20, always: true);
+        Assert.Equal(20, There());
+        Assert.Empty(sim.Entities.HeldBy(hand));
+        price = 2;
+        PlayTurns(sim, hand, 30, always: true);
+        Assert.Empty(sim.Crew.Hauls);
+        Assert.Equal(18, There());
+    }
+
+    // ---- many for which a search gives up ----
+
+    /// <summary>So many hauls to behind the wall, too far for a search, and a last one that can be done.</summary>
+    internal static Simulation ManyFar(int hauls, int hands)
+    {
+        var sim = Plain(110, 10, lift: false);
+        for (int i = 1; i < hauls; i++) sim.Crew.Add(sim.World.EntityDefs["plank"], 1, default, new Int3(150 + i / 30 * 3, 1, 139 - i % 30));
+        sim.Crew.Add(sim.World.EntityDefs["plank"], 1, default, new Int3(122, 1, 140), priority: -1);
+        for (int i = 1; i < hands; i++) sim.Crew.Enlist(sim.Spawn("w" + i, new(126, 1, 140 + i)));
+        return sim;
+    }
+
+    [Theory]
+    [InlineData(25, 1)]
+    [InlineData(80, 1)]
+    [InlineData(40, 12)]
+    public void HoweverManyAreTooFarTheOneThatCanBeDoneIsDone(int hauls, int hands)
+    {
+        var sim = ManyFar(hauls, hands);
+        for (int i = 0; i < 5000 && sim.Crew.Hauls.Count > hauls; i++) sim.Step();
+        Assert.Equal(hauls, sim.Crew.Hauls.Count);
     }
 }

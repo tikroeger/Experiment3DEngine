@@ -1,6 +1,6 @@
 namespace Sim;
 
-// The state block "crew", written only if there are workers or ever was a haul:
+// The state block "crew", version 2, written only if there are workers or ever was a haul. Version 1 is the same, but nothing in it is avoided for more than 50 steps.
 //
 //   int count, names of the goods that occur; int number of the next haul
 //   int count, hauls by number: int id, player, good, count, bool keeps, place from, place to, int priority, long brought
@@ -10,7 +10,7 @@ namespace Sim;
 public sealed partial class Crew
 {
     internal const string StateKey = "crew";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
 
     private void Clear()
     {
@@ -92,11 +92,11 @@ public sealed partial class Crew
         if (!ok) throw new InvalidDataException($"World file has a damaged block of hauling: {what}");
     }
 
-    internal static void Check(World world, BinaryReader r, int version) => Read(world, r);
+    internal static void Check(World world, BinaryReader r, int version) => Read(world, r, version);
 
     private Action Prepare(BinaryReader r, int version)
     {
-        var (next, hauls, workers) = Read(_world, r);
+        var (next, hauls, workers) = Read(_world, r, version);
         return () =>
         {
             Clear();
@@ -106,7 +106,7 @@ public sealed partial class Crew
         };
     }
 
-    private static (int, List<Haul>, List<CrewWorker>) Read(World world, BinaryReader r)
+    private static (int, List<Haul>, List<CrewWorker>) Read(World world, BinaryReader r, int version)
     {
         var goods = GoodsNames.Read(world.EntityDefs, r);
         int next = r.ReadInt32();
@@ -141,7 +141,7 @@ public sealed partial class Crew
                 int id = r.ReadInt32();
                 var source = ReadPlace(r, anywhere: true);
                 int steps = r.ReadInt32();
-                Require(kind <= CrewTask.Build && steps is >= 1 and <= AvoidForLongest, "what a worker avoids");
+                Require(kind <= CrewTask.Build && steps >= 1 && steps <= (version < 2 ? AvoidFor : AvoidForLongest), "what a worker avoids");
                 o.Avoid.Add((kind, id, source, steps));
             }
             workers.Add(o);

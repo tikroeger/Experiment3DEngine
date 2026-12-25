@@ -524,6 +524,43 @@ internal sealed class NavCells
         return null;
     }
 
+    /// <summary>
+    /// Is there a way to any of some cells? One search for all of them: it looks at what a <see cref="Search(Int3, Int3, int)"/> for each of them would, and at a little more
+    /// round about.
+    /// </summary>
+    public bool Leads(Int3 start, HashSet<Int3> goals, int maxExpanded)
+    {
+        GaveUp = false;
+        int first = NumberOf(start), expanded = 0;
+        var ways = _mover == null ? null : _world.WayCost;
+        bool body = _mover?.Spirit != null;
+        Reach(first, 0, Nowhere);
+        Queue.Enqueue(first, Left(start));
+        while (Queue.TryDequeue(out int current, out float priority))
+        {
+            var at = CellOf(current);
+            if (goals.Contains(at)) return true;
+            float g = CostTo(current);
+            if (priority > g + Left(at) + 0.0001f) continue; // stale queue entry
+            if (GaveUp = ++expanded > maxExpanded) return false;
+            foreach (ref readonly var step in StepsFrom(current))
+            {
+                float cost = g + step.Cost;
+                var to = CellOf(step.To);
+                if (ways != null && !Ways.Enters(ways, _mover!, at, to, goals.Contains(to), ref cost)) continue;
+                if (Reach(step.To, cost, current)) Queue.Enqueue(step.To, cost + Left(to));
+            }
+        }
+        return false;
+
+        float Left(Int3 c)
+        {
+            float least = float.PositiveInfinity;
+            foreach (var goal in goals) least = Math.Min(least, Nav.Heuristic(c, goal, body));
+            return least;
+        }
+    }
+
     /// <summary>All cells the search has come to.</summary>
     public HashSet<Int3> ComeTo()
     {

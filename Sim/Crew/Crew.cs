@@ -96,13 +96,16 @@ public sealed partial class Crew
 {
     /// <summary>World steps between two looks for something to do, and until something that did not work is tried again.</summary>
     private const int LookEvery = 5, AvoidFor = 50;
-    /// <summary>With more than this that a worker avoids, each further thing is left alone longer, or the first would come up again before the last has had its turn; but no longer than that.</summary>
+    /// <summary>
+    /// If a worker avoids more than so many places of goods that may come from anywhere, or tasks for which a search has given up, it leaves each further one alone for longer, or
+    /// the first would come up again before the last has had its turn; but no longer than that.
+    /// </summary>
     private const int ManyAvoided = 40, AvoidForLongest = 1000;
     /// <summary>The most orders given in a world step; the others get theirs with the next.</summary>
     private const int OrdersPerStep = 2;
     /// <summary>After so many who have looked in vain for a way with a load the others wait for the next step.</summary>
     private const int MostInVain = 3;
-    /// <summary>After so many searches for a way with a load that have given up, a worker leaves the other tasks for its next look.</summary>
+    /// <summary>After so many searches for a way with a load that have given up, a worker leaves the other tasks for the next step.</summary>
     private const int MostGivenUp = 2;
 
     private readonly Simulation _sim;
@@ -207,7 +210,7 @@ public sealed partial class Crew
             if (_look is { InVain: >= MostInVain } && (_sim.Tick / Simulation.MaterialInterval + w.AgentId) % 16 != 0) continue;
             try
             {
-                if (!Choose(agent, w)) w.Pause = LookEvery;
+                if (!Choose(agent, w)) w.Pause = _look is { LeftOut: true } ? 0 : LookEvery; // what it has left out comes next
                 else if (!brain)
                 {
                     orders++;
@@ -248,9 +251,12 @@ public sealed partial class Crew
 
     private bool Avoids(CrewWorker w, CrewTask kind, int id) => w.Avoid.Exists(a => a.Kind == kind && a.Id == id && a.Kind != CrewTask.None);
 
-    private static void Shun(CrewWorker w)
+    private static int AmongMany(int avoided) => avoided <= ManyAvoided ? AvoidFor : Math.Min(2 * avoided, AvoidForLongest);
+
+    private void Shun(CrewWorker w)
     {
-        int steps = w.Avoid.Count <= ManyAvoided ? AvoidFor : Math.Min(2 * w.Avoid.Count, AvoidForLongest);
+        bool oneOfMany = !w.Delivers && (w.Task == CrewTask.Supply || w.Task == CrewTask.Haul && HaulById(w.TaskId)?.From.IsAnywhere == true);
+        int steps = oneOfMany ? AmongMany(w.Avoid.Count(a => a.Kind == CrewTask.None)) : AvoidFor;
         w.Avoid.Add(w.Task is CrewTask.Haul or CrewTask.Supply && !w.Delivers ? (CrewTask.None, 0, w.Source, steps) : (w.Task, w.TaskId, default, steps));
         w.Release();
     }
@@ -275,8 +281,8 @@ public sealed partial class Crew
         public readonly Dictionary<int, List<HaulPlace>> Near = new();
         /// <summary>For it: where it can stand to take something from a place.</summary>
         public readonly Dictionary<HaulPlace, HashSet<Int3>> Beside = new();
-        /// <summary>Tasks for which it could bring nothing from anywhere, because of the way.</summary>
-        public readonly List<(CrewTask Kind, int Id)> NoWay = new();
+        /// <summary>Tasks for which it could bring nothing from anywhere, because of the way; and whether a search has given up on it.</summary>
+        public readonly List<(CrewTask Kind, int Id, bool GaveUp)> NoWay = new();
         /// <summary>It has left out tasks, as it had searched enough.</summary>
         public bool LeftOut;
 
@@ -310,8 +316,9 @@ public sealed partial class Crew
             bool any = Choose(agent, w, look);
             if (look.Ways is { } ways) look.InVain += ways.Searched > 0 ? MostInVain : look.NoWay.Count > 0 ? 1 : 0;
             // (Not if it is about the same plan after all: something else can be brought there, or it can be built.)
-            foreach (var (kind, id) in look.NoWay)
-                if (!(any && w.TaskId == id && w.Task == CrewTask.Haul == (kind == CrewTask.Haul)) && !Avoids(w, kind, id)) w.Avoid.Add((kind, id, default, AvoidFor));
+            foreach (var (kind, id, gaveUp) in look.NoWay)
+                if (!(any && w.TaskId == id && w.Task == CrewTask.Haul == (kind == CrewTask.Haul)) && !Avoids(w, kind, id))
+                    w.Avoid.Add((kind, id, default, gaveUp ? AmongMany(w.Avoid.Count(a => a.Kind != CrewTask.None)) : AvoidFor));
             if (any) return true;
             if (look.LeftOut && !_stepping) return Choose(agent, w); // who asks now wants to know now; what was in vain is left alone this time
             if (w.Avoid.Count == 0 && !look.TooHeavy) look.Nothing.Add(w.Player);
@@ -421,8 +428,8 @@ public sealed partial class Crew
             return false;
         }
         if (from.IsAnywhere && look.NoneOf.Contains(good)) return false;
-        var ways = _world.Climbs == null && agent.Crawl == null ? null : look.Ways ??= new LoadWays(_sim, agent);
-        int most = 0;
+        var ways = _world.Climbs == null && agent.Crawl == null && !LoadWays.Pays(_sim, agent) ? null : look.Ways ??= new LoadWays(_sim, agent);
+        int most = 0, before = ways?.GaveUp ?? 0;
         bool noWay = false;
         if (ways != null && ways.Matters(def, count))
         {
@@ -472,7 +479,7 @@ public sealed partial class Crew
         }
         if (most <= 0)
         {
-            if (noWay) look.NoWay.Add(haul != null ? (CrewTask.Haul, haul.Id) : (CrewTask.Supply, site!.Id));
+            if (noWay) look.NoWay.Add((haul != null ? CrewTask.Haul : CrewTask.Supply, haul?.Id ?? site!.Id, ways!.GaveUp > before));
             else if (from.IsAnywhere) look.NoneOf.Add(good);
             return false;
         }
@@ -481,7 +488,9 @@ public sealed partial class Crew
 
         int Left(HaulPlace place)
         {
-            if (w.Avoid.Exists(a => a.Kind == CrewTask.None && a.Source == place)) return 0;
+            // (What is left alone for longer is so only for those that may come from anywhere.)
+            bool named = haul?.From.IsAnywhere == false;
+            if (w.Avoid.Exists(a => a.Kind == CrewTask.None && a.Source == place && (!named || a.Steps <= AvoidFor))) return 0;
             int left = ReadyAt(place, good);
             if (left > 0)
                 foreach (var o in _workers) if (o != w && o.Task != CrewTask.None && !o.Delivers && o.Good == good && o.Source == place) left -= o.Count;
