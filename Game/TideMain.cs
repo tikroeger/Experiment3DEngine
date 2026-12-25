@@ -105,7 +105,7 @@ public partial class TideMain : Node3D
             People = _people,
             Things = _things,
             // Furniture that is only in the way does not matter; a click there is a click on the floor beside it.
-            Matters = e => _fog.WasSeen(e.Cell) && Offer(e) != null,
+            Matters = e => Knows(e) && Offer(e) != null,
             PersonMargin = 0.12f,
         };
 
@@ -351,16 +351,20 @@ public partial class TideMain : Node3D
         if (at.X < screen.X * 0.25f || at.X > screen.X * 0.75f || at.Y < screen.Y * 0.2f || at.Y > screen.Y * 0.75f) _camera.CenterOn(FeetOf(who.Agent));
     }
 
+    /// <summary>Has the party seen this thing? Tall furniture hides the very cell it stands in, so the floor in front of it counts too.</summary>
+    private bool Knows(Entity e) => _fog.WasSeen(e.Cell) || _game.Sim.InteractionSpots(e).Any(_fog.WasSeen);
+
     /// <summary>Small signs over the things near the chosen ones that something can be done with.</summary>
     private void UpdateMarks()
     {
         if (_marksIn-- > 0) return;
         _marksIn = 10;
         _marks.Marks.Clear();
+        _marked.Clear();
         if (Paused || Leader is not { } leader) return;
         foreach (var e in _world.Entities.All)
         {
-            if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || !IsShown(e.Cell) || !_fog.WasSeen(e.Cell)) continue;
+            if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || !IsShown(e.Cell) || !Knows(e)) continue;
             double far = Math.Max(Math.Abs(e.Cell.X - leader.Agent.X), Math.Abs(e.Cell.Z - leader.Agent.Z));
             bool precious = e.Def.Name is TideDefs.Clue or TideDefs.Relic or TideDefs.Place or TideDefs.OilCan;
             if (far > (_allMarks || precious ? 100 : 8) || Offer(e) is not { } offer) continue;
@@ -370,6 +374,7 @@ public partial class TideMain : Node3D
                 : e.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
             float up = e.Placement == EntityPlacement.Face ? 0.9f : Math.Min(e.Size.Y, 2) + 0.35f;
             _marks.Marks.Add((_camera, at + new Vector3(0, up, 0), e.Get(TideKeys.Jammed).AsBool, offer.Action.Possible, precious, false));
+            _marked.Add((e, at + new Vector3(0, up, 0)));
         }
     }
 

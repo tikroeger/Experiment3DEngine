@@ -172,12 +172,16 @@ public partial class TideMain
         var at = new Vector3(thing.Cell.X, thing.Cell.Y, thing.Cell.Z) + (thing.Placement != EntityPlacement.Face ? new Vector3(size.X / 2f, 0, size.Z / 2f)
             : thing.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
         await LookAt(at);
+        await Frames(12);
+        // Its sign first, then the thing itself.
+        var spots = _marked.Where(m => m.Thing == thing).Select(m => m.At).ToList();
         foreach (float up in new[] { 0.5f, 0.05f, 0.8f, 1.2f, 0.3f, 1.6f })
-        foreach (float side in new[] { 0f, 0.25f, -0.25f })
+        foreach (float side in new[] { 0f, 0.25f, -0.25f }) spots.Add(at + new Vector3(side, up, side));
+        foreach (var place in spots)
         {
-            var spot = _camera.UnprojectPosition(at + new Vector3(side, up, side));
+            var spot = _camera.UnprojectPosition(place);
             await Point(spot);
-            if (_pointed != thing || _pointer.Person != null) continue;
+            if (_pointed != thing || _person != null) continue;
             if (Offer(thing) is var (who, action) && action.Verb == verb && action.Possible)
             {
                 await Click(spot);
@@ -192,7 +196,7 @@ public partial class TideMain
             await PressInMenu(Key.Enter);
             return choices[line].Who;
         }
-        throw new InvalidOperationException($"the mouse cannot find the {_game.Label(thing)} at {thing.Cell}");
+        throw new InvalidOperationException($"the mouse cannot find the {_game.Label(thing)} at {thing.Cell}, shown {IsShown(thing.Cell)}, seen {Knows(thing)}, offered {Offer(thing)?.Action.Label ?? "nothing"}, now at {_pointed}");
     }
 
     /// <summary>A popup menu is a window of its own, which gets its keys itself.</summary>

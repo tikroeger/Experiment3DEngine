@@ -13,8 +13,13 @@ public partial class TideMain
 
     private Vector2 _mouse;
     private Pointer _pointer = null!;
-    private Entity? _pointed => _pointer.Thing;
-    private Member? PointedMember => _game.MemberOf(_pointer.Person?.Agent);
+    private Entity? _pointed => _onMark ?? _pointer.Thing;
+    private AgentView? _person => _onMark == null ? _pointer.Person : null;
+    /// <summary>The thing whose sign the mouse is on. Signs come before everything else: somebody may well stand in front of the thing.</summary>
+    private Entity? _onMark;
+    private readonly List<(Entity Thing, Vector3 At)> _marked = new();
+    private bool OnGround => _onMark == null && _pointer.OnGround;
+    private Member? PointedMember => _game.MemberOf(_person?.Agent);
 
     /// <summary>Whoever of the chosen comes first; the one the view follows.</summary>
     private Member? Leader => _selected.Count == 0 ? null : _game.Party[_selected.Min()];
@@ -54,10 +59,12 @@ public partial class TideMain
         bool idle = Paused || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
+        _onMark = idle ? null : _marked.Where(m => m.Thing.Placement is EntityPlacement.Cells or EntityPlacement.Face)
+            .Select(m => (m.Thing, Far: _camera.UnprojectPosition(m.At).DistanceTo(_mouse))).Where(m => m.Far < 14).OrderBy(m => m.Far).FirstOrDefault().Thing;
         _things.Highlight = _pointed?.Id;
         var goal = Goal();
         _cursor.Visible = false;
-        bool ground = goal != null && _pointer.OnGround;
+        bool ground = goal != null && OnGround;
         _turns.PointAt(Turns && ground ? goal : null);
         if (ground && !Turns)
         {
@@ -94,7 +101,7 @@ public partial class TideMain
 
     private string HintFor(Int3? goal)
     {
-        if (_pointer.Person is { } person)
+        if (_person is { } person)
         {
             if (PointedMember is not { } mate) return HintForDrowned(person.Agent);
             var help = Helps(mate).FirstOrDefault();
@@ -104,7 +111,7 @@ public partial class TideMain
         }
         if (_pointed is not { } thing || Offer(thing) is not var (who, action))
         {
-            if (goal is not { } cell || !_pointer.OnGround) return "";
+            if (goal is not { } cell || !OnGround) return "";
             double depth = _game.DepthAt(cell);
             return depth < 0.15 ? "" : Tint("#8fc8ff", $"water {depth:0.0} m deep") + (depth > 0.62 ? "\n" + Tint("#ff9a80", "puts out a lamp in the hand" + (depth < 0.97 ? ", but not Berit's" : "")) : "");
         }
@@ -180,7 +187,7 @@ public partial class TideMain
             return;
         }
         // Whoever clicks on one of them does not want to walk up to it.
-        if (_pointer.Person != null || Goal() is not { } goal) return;
+        if (_person != null || Goal() is not { } goal) return;
         if (Turns)
         {
             if (_turns.Waiting == null) _hud.Say("The Drowned are moving.");

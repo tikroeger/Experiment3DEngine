@@ -197,7 +197,7 @@ public partial class TideHud : Control
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
         + "Searching and reading need light. Emlyn does both in half the time and deciphers best; Ines keeps calm, dresses wounds and steadies the frightened; "
         + "Berit forces jammed doors without breaking them and wades deepest. Two together do better at any test than one.\n"
-        + "Doors stay open behind you. Shut ones hold the sea until it stands a man's height against them, and the Drowned until they have beaten them in. "
+        + "Doors stay open behind you. Shut ones hold the sea until it stands a person's height against them, and the Drowned until they have beaten them in. "
         + "Water over the knee puts out a lamp on the floor, water to the waist one in the hand. A place under deep water cannot be used any more.\n"
         + "In the dark nerve runs out, faster alone. At zero somebody runs, and comes to a moment later. Without wounds left somebody is down, and drowns if left in the water.\n\n"
         + $"[center]{Tint(Dim, $"Evening {_game.Seed}: the answer and where things lie are different every time")}\n{Tint(Good, "Click to go on")}[/center]");
