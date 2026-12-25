@@ -66,7 +66,9 @@ public sealed partial class SteamGame
     {
         if (Phase == SteamPhase.Lost || Sim.Machines.Of(thing) is not { Def: { } def } m || !m.Broken && m.Damage == 0) return NotNow;
         Purse.Book(Entry.Built, -100L * MendCost(thing));
-        Sim.Machines.Mend(thing, def.HitPoints);
+        _townMends = true;
+        try { Sim.Machines.Mend(thing, def.HitPoints); }
+        finally { _townMends = false; }
         return Reason.None;
     }
 
@@ -255,7 +257,7 @@ public sealed partial class SteamGame
             if (IsSent(thing) && OpeningAsked(thing) == 0) return new("The valve is being shut", "A moment.", thing.Cell);
             if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 })
             {
-                if (!idle && !bad) { if (Knows(Joint)) continue; return new("A hiss: do you hear it?", what + " It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty: and it takes twenty seconds: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
+                if (!idle && !bad) { if (Knows(Joint)) continue; return new("A hiss: do you hear it?", what + $" It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty{(_workers.Count > 0 ? $", and that takes {SecondsToMend(fault)} seconds by now" : "")}: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
                 return new("Tighten the joint", (known ? "" : what + " ") + (_customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + "Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
             }
             return WhyNotCare(thing, fault.Def) == NotEmpty ? new("The pipe empties", $"Still {Leaking(thing, fault.Def) / 100.0:0.0} bar in it. Under {(fault.Def.MendBelow + 10) / 100.0:0.0} the joint can be tightened.", thing.Cell)

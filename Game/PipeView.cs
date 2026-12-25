@@ -222,10 +222,10 @@ public sealed partial class PipeView : Node3D
             bool straight = arms is NetworkSides.AlongX or NetworkSides.AlongY or NetworkSides.AlongZ;
             if (!straight || look.OnFloor) Add(kind.Name, 1, look, new(Basis.Identity, at), s.Network, default);
             if (look.Stands == null) continue;
-            bool turns = !straight && count > 1, alongZ = arms == NetworkSides.AlongZ;
+            bool turns = !straight && count > 1, alongZ = (arms & ~NetworkSides.AlongZ) == NetworkSides.None, upright = (arms & NetworkSides.AlongY) != NetworkSides.None;
             if (turns) Add(kind.Name, 3, look, new(Basis.Identity, at), s.Network, default);
-            // A bearing under every second piece, and under every case.
-            if ((turns || straight && arms != NetworkSides.AlongY && ((alongZ ? s.Cell.Z : s.Cell.X) & 1) == 0) && _sim.World.IsFullSolid(s.Cell + Int3.Down) && !_sim.Entities.At(s.Cell).Any())
+            // A bearing under every second piece, under every case and at an open end.
+            if ((turns || !upright && (count == 1 || straight && ((alongZ ? s.Cell.Z : s.Cell.X) & 1) == 0)) && _sim.World.IsFullSolid(s.Cell + Int3.Down) && !_sim.Entities.At(s.Cell).Any())
                 Add(kind.Name, 2, look, new(alongZ ? new Basis(Vector3.Up, Mathf.Pi / 2) : Basis.Identity, at), s.Network, default);
         }
         foreach (var batch in _batches.Values)

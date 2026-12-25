@@ -107,9 +107,9 @@ public static class PlantKit
     public static NetworkNodeDef BeltDrive(string name, int rate, Int3 far, int to = 1, int from = 1) =>
         new(name, 0, NetworkPortDef.Through(Rotation, far), NetworkPortDef.Through(Rotation, far.X != 0 ? new(0, 0, 1) : new(1, 0, 0))) { Link = new(rate) { GearTo = to, GearFrom = from, Slips = true } };
 
-    /// <summary>The belts of <see cref="AddWorksTo"/>: to a shaft three cells away at the same height, and down from a line shaft under the ceiling, three metres up; and a broad one for a great engine.</summary>
+    /// <summary>The belts of <see cref="AddWorksTo"/>: to a shaft three cells away at the same height, and down from a line shaft under the ceiling, three metres up; a broad one for a great engine; and one from the storey above, if floors are four metres apart. That one asks for no hole in the floor: a level should leave one.</summary>
     public static readonly IReadOnlyList<NetworkNodeDef> Belts = new[]
-        { BeltDrive("belt_drive", 120, new(-3, 0, 0)), BeltDrive("line_belt", 60, new(0, 3, 0)), BeltDrive("great_belt", 600, new(-5, 0, 0)) };
+        { BeltDrive("belt_drive", 120, new(-3, 0, 0)), BeltDrive("line_belt", 60, new(0, 3, 0)), BeltDrive("great_belt", 600, new(-5, 0, 0)), BeltDrive("storey_belt", 60, new(0, 4, 0)) };
 
     // ---- boilers and engines of the later years; for AddWorksTo ----
 
@@ -272,6 +272,14 @@ public static class PlantKit
     public static NetworkNodeDef Generator(string name = "generator", int maxCycles = 40) =>
         new(name, maxCycles, NetworkPortDef.In(Rotation, 1) with { From = 200, Full = 280 }, NetworkPortDef.Out(Power, 1));
 
+    /// <summary>
+    /// What a hoist takes its force from (<see cref="HoistSpec.Node"/>): on the shaft in its cell, from 100 turns on and in full from 280. A cycle lifts
+    /// <see cref="HoistSim.UnitLifts"/>; it asks only for what the hoist needs at the moment, and for nothing while that stands. <paramref name="maxCycles"/> is how strong
+    /// it is: with more on the rope than that lifts at full speed it goes slower. With <see cref="Power"/> as its <paramref name="drive"/> it is an electric one.
+    /// </summary>
+    public static NetworkNodeDef Winch(string name = "winch", string drive = Rotation, int maxCycles = 8) =>
+        drive == Rotation ? NetworkNodeDef.Load(name, drive, maxCycles, from: 100, full: 280) : NetworkNodeDef.Load(name, drive, maxCycles);
+
     // ---- moving water ----
 
     /// <summary>
@@ -406,6 +414,17 @@ public static class PlantKit
         foreach (var machine in DraughtMachines)
             if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
     }
+
+    /// <summary>Adds what hoists are driven by, on top of <see cref="AddTo"/>: the <see cref="HoistMachines"/>. By itself, for games that have hoists.</summary>
+    public static void AddHoistsTo(NetworkCatalog catalog)
+    {
+        AddTo(catalog);
+        foreach (var machine in HoistMachines)
+            if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
+    }
+
+    /// <summary>The machines <see cref="AddHoistsTo"/> adds.</summary>
+    public static readonly IReadOnlyList<NetworkNodeDef> HoistMachines = new[] { Winch(), Winch("electric_winch", Power) };
 
     /// <summary>The machines <see cref="AddDraughtTo"/> adds. A short chimney serves one furnace, a chimney four to six, a tall one twenty.</summary>
     public static readonly IReadOnlyList<NetworkNodeDef> DraughtMachines = new[]

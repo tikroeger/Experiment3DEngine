@@ -22,6 +22,8 @@ public sealed partial class SteamGame
     private readonly SortedDictionary<string, int> _cured = new(StringComparer.Ordinal);
     /// <summary>The cold start has been told; the engine has been seen at work.</summary>
     private bool _spat, _turned;
+    /// <summary>The town's fitter is at it just now: nobody of the works has learnt anything by that.</summary>
+    private bool _townMends;
     /// <summary>Faults the player has put an ear to.</summary>
     private readonly SortedSet<string> _listened = new(StringComparer.Ordinal);
 
@@ -57,7 +59,11 @@ public sealed partial class SteamGame
             }
             if (now == FaultStage.Seen) Say(fault.Name == Joint ? "Steam stands over the joint behind the main valve." : "The bearing smokes!", e.Cell, true);
             if (now == FaultStage.Broken) Record(fault.Name == Joint ? "The joint behind the main valve has blown out: the valve is useless until it is mended." : $"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
-            if (now != FaultStage.None || before is FaultStage.None or FaultStage.Broken) return;
+        };
+        // Only what is put right for good counts, not what can merely no longer be heard: that comes back within the hour.
+        Sim.Machines.Faults.Mended += (m, fault) =>
+        {
+            if (m.Entity is not { } e || _townMends) return;
             _cured[fault.Name] = Cured(fault.Name) + 1;
             string who = Mending(e) is { } hand ? $"{hand.Name} has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
             Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? $"{who} oiled the bearing. From now on somebody goes there without being told, when it is quiet; at a busy hour you still have to say so." : $"{who} oiled the bearing.", e.Cell);
@@ -85,6 +91,9 @@ public sealed partial class SteamGame
     private Agent? Mending(Entity thing) => Sim.Agents.FirstOrDefault(a => a.Job is { } job && job.Name == JobNames.Mend && job.Target.Entity == thing);
     /// <summary>The player is still left to listen: nothing is said of it yet.</summary>
     public bool IsHushed(string fault) => _hush.ContainsKey(fault);
+
+    /// <summary>Seconds of work, without the way there, until a fault as bad as this one is gone.</summary>
+    public static int SecondsToMend(MachineFault fault) => (int)Math.Ceiling((fault.Value + fault.Def.MendPerUnit - 1) / fault.Def.MendPerUnit * fault.Def.MendCost.Seconds);
 
     /// <summary>Has a fault put right: by the stoker, or by the player as long as there is none.</summary>
     public Reason Care(Entity thing, string fault)

@@ -252,6 +252,9 @@ public sealed class Mover
     /// <summary>Cells where a game has put something solid while this body was claiming them, between two cells.</summary>
     internal readonly List<Int3> BuiltInto = new();
 
+    /// <summary>The hoist whose rope it hangs on (<see cref="HoistSim"/>), or null: then it goes by itself.</summary>
+    public Hoist? Hoist { get; internal set; }
+
     internal bool IsLoop => Spec.Schedule == MoverSchedule.Loop;
 
     internal bool StopsAt(int point)
