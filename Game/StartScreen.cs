@@ -46,6 +46,8 @@ public sealed partial class StartScreen : Control
         var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         row.AddThemeConstantOverride("separation", 12);
         row.AddChild(Ui.Button("Settings", () => GameMenu.ShowSettings(_sheet, _sheet.Close), "settings"));
+        // No game, so it has no card.
+        row.AddChild(Ui.Button("Listening room", () => GetTree().ChangeSceneToFile(ListenMain.Path), "volume-2"));
         row.AddChild(Ui.Button("Quit", () => GetTree().Quit(), "door-open"));
         column.AddChild(row);
         _sheet = Sheet.Create();
