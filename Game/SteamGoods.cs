@@ -24,7 +24,7 @@ public sealed partial class SteamGoods : Node3D
             var node = new Node3D { Position = at[i] };
             goods.AddChild(node);
             var sign = SteamProps.MarkPost();
-            sign.Position = game.Customers[i].Name == "fair" ? new(-0.2f, 0, 3.6f) : new(-1.25f, 0, 1.05f); // the horses stand in a long row
+            sign.Position = game.Customers[i].Name == "fair" ? new(-1.45f, 0, -1.3f) : new(-1.25f, 0, 1.05f); // before the first horse
             var signs = new SteamSigns();
             signs["mark"] = i + 1;
             node.AddChild(sign);

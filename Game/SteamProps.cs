@@ -88,7 +88,7 @@ public static partial class SteamProps
         Machine("electric_winch", () => Winch(true));
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
-        Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));
+        Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.13f, 0.27f, 0.42f)));
         static Node3D Turned(SteamModel model)
         {
             model.RotationDegrees = new(0, 180, 0);

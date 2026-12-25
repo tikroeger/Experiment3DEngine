@@ -21,7 +21,7 @@ public static partial class SteamScenery
                 Put(root, Boards(3.0f, 1, 5, bearers: piece == 0), 0, 0, 90 + piece * 5 % 3 - 1, piece * 0.13f);
                 break;
             case "fair":
-                float z = piece / 2 * 1.7f - 2.5f;
+                float z = piece / 2 * 1.2f - 1.8f;
                 if (piece % 2 == 1) Put(root, RoundaboutHorse(stand: false), 0, z, 205, 0);
                 else
                 {
