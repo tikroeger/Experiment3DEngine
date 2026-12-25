@@ -58,6 +58,8 @@ public partial class TombMain
         _scriptLooks = true;
         try
         {
+            // Without a window Godot makes do with one of 64 by 64, and clicks would land elsewhere.
+            if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
             await Frames(30);
             await (play switch
             {
@@ -212,7 +214,7 @@ public partial class TombMain
     {
         GD.Print($"{name}: {Engine.GetFramesPerSecond()} frames a second, longest frame {_longest * 1000:0} ms since the last");
         _longest = 0;
-        if (_shots == null) return;
+        if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tomb-{name}.png"));
