@@ -311,6 +311,7 @@ public sealed partial class SteamSheet : Node3D
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
         float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
         _shot = args.GetValueOrDefault("--shot");
+        if (_shot != null) Scripted.Begin();
         _measures = args.ContainsKey("--measure");
         if (_plain = args.ContainsKey("--plain")) Light();
         _panel.Visible = _shot == null || args.ContainsKey("--words");
