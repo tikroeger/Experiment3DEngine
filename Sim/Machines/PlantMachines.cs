@@ -32,6 +32,13 @@ public static class PlantMachines
 
     private static readonly HashSet<string> OnTop = new() { "safety_valve", "whistle", "electric_heater" };
 
+    /// <summary>What a machine works on right below it, or stands on in every plant: the building cursor finds the place by it. All but the boiler can do nothing elsewhere.</summary>
+    private static readonly Dictionary<string, string[]> Below = new()
+    {
+        [Boiler] = new[] { "firebox" }, ["safety_valve"] = new[] { Boiler, "steam_pipe" }, ["whistle"] = new[] { Boiler, "steam_pipe" },
+        ["electric_heater"] = new[] { Boiler, Tank, "water_pipe", "thin_water_pipe", "steam_pipe", "radiator" }, ["well"] = new[] { PlantKit.Water },
+    };
+
     /// <summary>
     /// A machine out of a node whose ports are given for a single cell, as in <see cref="PlantKit"/>: ports in its own cell stay in the
     /// first cell of the footprint, those beside it move out to beside the footprint, however large that is.
@@ -137,6 +144,7 @@ public static class PlantMachines
         void Offer(BuildDef def)
         {
             if (def.Form == BuildForm.Stands) def = def with { Keeps = Kept };
+            if (Below.TryGetValue(def.Name, out var below)) def = def with { SitsOn = below, OnlyThere = def.Name != Boiler };
             if (sim.Building.DefOf(def.Name) == null && (build == null ? def : build(def)) is { } made) sim.Building.Add(made);
         }
     }

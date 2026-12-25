@@ -173,6 +173,8 @@ public sealed partial class Builder
                 why = BuildReason.Unsupported;
             if (why.IsNone && LacksConnection(k, site.Item, new Along()))
                 why = BuildReason.NotConnected;
+            if (why.IsNone && k.Def.OnlyThere && !Sits(k, site.Item, new Along()))
+                why = BuildReason.NotOnItsPlace;
             if (why.IsNone && PlaceOne(k, site.Item, news) is { } thing)
             {
                 if (site.Blueprint != 0 && _sim.Structure.GetBlueprint(site.Blueprint) is { } plan)

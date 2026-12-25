@@ -51,6 +51,13 @@ public sealed record BuildDef(string Name, BuildForm Form, string Thing)
     public bool Floats { get; init; }
     /// <summary>For machines: only where a pipe of the right kind already meets every one of its connections.</summary>
     public bool NeedsConnection { get; init; }
+    /// <summary>
+    /// For what stands: what it belongs on top of. One of these has to be in the cell below each of its lowest ones: an entity type, a kind of the networks (a variant of it or
+    /// a machine filled with it will do), or a material, of which it wants the surface: a well on "water". A cursor looks for such a place near the pointer (<see cref="Builder.Sits"/>).
+    /// </summary>
+    public IReadOnlyList<string> SitsOn { get; init; } = Array.Empty<string>();
+    /// <summary>It would do nothing anywhere else than on what it <see cref="SitsOn"/>, so it is built and moved only there.</summary>
+    public bool OnlyThere { get; init; }
     /// <summary>For pipes: the sides it joins on when not turned.</summary>
     public NetworkSides Sides { get; init; } = NetworkSides.All;
     /// <summary>For belts: where the piece hands on, and whether it splits.</summary>
@@ -121,6 +128,8 @@ public static class BuildReason
     public static readonly Reason Unsupported = new("unsupported");
     /// <summary>A connection that has to be there is not.</summary>
     public static readonly Reason NotConnected = new("not connected");
+    /// <summary>It works only on top of something (<see cref="BuildDef.SitsOn"/>), and that is not there.</summary>
+    public static readonly Reason NotOnItsPlace = new("not on its place");
     /// <summary>Not all that the plan needs has been brought.</summary>
     public static readonly Reason NotSupplied = new("not supplied");
     public static readonly Reason TooExpensive = new("too expensive");

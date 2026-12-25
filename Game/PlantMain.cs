@@ -196,9 +196,20 @@ public partial class PlantMain : Node3D
         }
         catch (PlantSite.CannotBuild not)
         {
-            _hud.Say($"{PlantSite.Title(not.Def)}: {BuildCursor.Why(not.Check)}. " + (not.Check.First == BuildReason.TooExpensive
-                ? "A lathe uses up iron as well; what you take down gives some back" : "F8: the empty yard, F7: the finished plant, both as new"));
+            _hud.Say(InWords(not));
         }
+    }
+
+    /// <summary>What keeps a task from being done for the player, and what to do so that it can be.</summary>
+    private string InWords(PlantSite.CannotBuild not)
+    {
+        if (not is not { Check: { } check, Item: { } item }) return not.Message;
+        if (check.First == BuildReason.TooExpensive) return $"{BuildCursor.Why(check)}. A lathe uses up iron as well";
+        string what = PlantSite.Title(item.Def);
+        if (_cursor.InTheWay(check) is { } there) return $"There is no room for the {what}: {there} is in the way. Take it down (K), then press N again";
+        if (check.First == BuildReason.OutOfBounds) return $"There is no room for the {what}: the yard ends there. Take the firebox down (K) and put it farther in";
+        if (check.First == BuildReason.AgentInTheWay) return $"Somebody stands where the {what} goes. Wait a moment, then press N again";
+        return $"{what}: {_cursor.Refusal(check)}";
     }
 
     private void OnAlarm(NetworkAlarm alarm)
