@@ -171,6 +171,32 @@ public class SectionTests
         Assert.True(found > 0, "nothing was cut");
     }
 
+    /// <summary>Dirt gathers where something upright meets the ground: the feet of blocks and walls are named, higher faces are not, and the first two corners are the lower ones.</summary>
+    [Fact]
+    public void FeetAreWhereUprightFacesMeetTheGround()
+    {
+        var w = new World(MaterialTable.CreateDefault(), EntityDefTable.CreateDefault());
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(15, 0, 15), stone);
+        w.SetSolidBox(new(4, 1, 4), new(5, 3, 5), stone); // a pillar three high
+        for (int y = 1; y <= 2; y++) w.SetFace(new(10, y, 8), Axis.X, stone); // a piece of wall two high
+        var lows = new System.Collections.Generic.List<float>();
+        foreach (var cc in w.Chunks.Keys)
+        {
+            var m = ChunkMesher.BuildStructure(w, cc, Cutaway.None);
+            foreach (int first in m.Feet)
+            {
+                float low = m.Positions[3 * first + 1];
+                Assert.Equal(low, m.Positions[3 * first + 4]);
+                Assert.True(m.Positions[3 * first + 7] > low && m.Positions[3 * first + 10] > low);
+                Assert.Equal(0f, m.Normals[3 * first + 1]);
+                lows.Add(low);
+            }
+        }
+        Assert.All(lows, low => Assert.Equal(1f, low));
+        Assert.Equal(8 + 2 + 6, lows.Count); // the pillar's eight, both sides of the wall, three sides of each of its two posts
+    }
+
     [Fact]
     public void OnlyUprightPlanes() => Assert.Throws<ArgumentException>(() => Section.Before(Someone, Axis.Y, ViewSide.Any));
 }
