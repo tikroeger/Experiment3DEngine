@@ -13,8 +13,8 @@ namespace Sim;
 public sealed class HoistSim
 {
     public const string SystemName = "hoists";
-    /// <summary>In <see cref="StepPhase.AfterWorld"/>: when the networks have stepped and told of it, before the machines.</summary>
-    public const int SystemOrder = -10;
+    /// <summary>In <see cref="StepPhase.AfterWorld"/>: when the networks have stepped and told of it and ice has formed, before the machines.</summary>
+    public const int SystemOrder = -5;
 
     /// <summary>
     /// The verb for the lever of a brake: lets it go if it is on, and puts it on if it is not. The entity type or the instance says in the value "hoist"
