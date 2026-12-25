@@ -20,6 +20,9 @@ uniform vec4 storey_in = vec4(-1e6, -1e6, 1e6, 1e6); // the building it is in: l
 uniform float spread = 0.55; // how far a large face varies in tone, darkest to palest
 uniform float filth = 0.85;  // how dirty the foot of a wall is, 0 to 1
 
+// How far a lift or a vehicle has gone since it set out: its grain and its clouds go with it.
+instance uniform vec3 gone = vec3(0.0);
+
 varying vec3 at;
 varying vec3 up;
 
@@ -56,7 +59,7 @@ vec2 lumps(vec3 p) {
 }
 
 void vertex() {
-	at = VERTEX;
+	at = VERTEX - gone;
 	up = NORMAL;
 }
 
@@ -67,6 +70,11 @@ vec3 section(vec3 tone, float pixel) {
 	float off = abs(fract(dot(at, vec3(1.0)) / apart) - 0.5) * apart * 0.7071, wide = max(0.011, 0.75 * pixel);
 	float line = 1.0 - smoothstep(wide, wide + pixel, off);
 	return mix(tone * 0.035 + vec3(0.020, 0.013, 0.009), tone * 0.095 + vec3(0.050, 0.036, 0.026), line * 0.75);
+}
+
+// Broad clouds of tone, squeezed upwards by so much.
+float clouds(float coarse, float fine) {
+	return noise(at * vec3(0.23, coarse, 0.23) + 11.0) * 0.6 + noise(at * vec3(0.9, fine, 0.9) + 3.0) * 0.4;
 }
 
 void fragment() {
@@ -114,16 +122,22 @@ void fragment() {
 	}
 	if (!cut && !loose) {
 		// No large face is of one tone: broad clouds, on upright faces drawn out downwards as rain and soot run.
-		float cloud = noise(at * vec3(0.23, mix(0.23, 0.09, upright), 0.23) + 11.0) * 0.6 + noise(at * vec3(0.9, mix(0.9, 0.22, upright), 0.9) + 3.0) * 0.4;
+		// On a rounded edge the two are blended, not their widths: that would draw stripes there, the finer the higher up.
+		float cloud = upright < 1.0 ? clouds(0.23, 0.9) : 0.0;
+		if (upright > 0.0) cloud = mix(cloud, clouds(0.09, 0.22), upright);
 		ALBEDO *= 1.0 + spread * (cloud - 0.5);
 		// Walls are a little deeper in tone, floors trodden and dusty, so that one is told from the other where both are of one material.
 		float grey = dot(ALBEDO, vec3(0.30, 0.55, 0.15));
 		ALBEDO = mix(mix(ALBEDO, vec3(grey) * vec3(1.10, 1.02, 0.92), 0.08 * step(0.98, up.y)), ALBEDO * 0.86, upright);
 		// Splashes and dust at the foot, higher here and lower there.
-		float high = foot * (0.75 + 0.5 * noise(at * vec3(1.3, 0.0, 1.3))) + 0.12 * (noise(at * 7.0) - 0.5);
-		float grime = smoothstep(0.30, 1.0, high) * filth;
-		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.34, 0.32, 0.31), grime);
-		ROUGHNESS = mix(ROUGHNESS, 0.95, grime);
+		if (foot > 0.0) {
+			float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+			float crumbs = pixel < 0.06 ? (noise(at * 7.0) - 0.5) * (1.0 - smoothstep(0.02, 0.06, pixel)) : 0.0;
+			float high = foot * (0.75 + 0.5 * noise(at * vec3(1.3, 0.0, 1.3))) + 0.12 * crumbs;
+			float grime = smoothstep(0.30, 1.0, high) * filth;
+			ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.34, 0.32, 0.31), grime);
+			ROUGHNESS = mix(ROUGHNESS, 0.95, grime);
+		}
 	}
 	if (cut) {
 		vec3 drawn = section(linear(tone), 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y));
@@ -132,15 +146,15 @@ void fragment() {
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.0;
 	}
-	if (storey.z > 0.0 && at.x > storey_in.x && at.z > storey_in.y && at.x < storey_in.z && at.z < storey_in.w) {
+	if (storey.z > 0.0 && (at.x + gone.x) > storey_in.x && (at.z + gone.z) > storey_in.y && (at.x + gone.x) < storey_in.z && (at.z + gone.z) < storey_in.w) {
 		// A floor hangs just below its storey and belongs to it.
-		float own = step(storey.x - 0.14, at.y) * step(at.y, storey.y - 0.14), back = storey.z * (1.0 - own);
+		float own = step(storey.x - 0.14, (at.y + gone.y)) * step((at.y + gone.y), storey.y - 0.14), back = storey.z * (1.0 - own);
 		ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.30, 0.55, 0.15))) * vec3(0.42, 0.44, 0.50), 0.8 * back);
 		if (cut) {
 			EMISSION *= 1.0 - 0.6 * back;
 			// Along its floor a line of brass, over all that is cut, as the line in a drawing from which heights are measured.
 			float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y), wide = max(0.05, 1.6 * pixel);
-			float line = storey.z * (1.0 - smoothstep(wide, wide + pixel, abs(at.y - storey.x + 0.06)));
+			float line = storey.z * (1.0 - smoothstep(wide, wide + pixel, abs((at.y + gone.y) - storey.x + 0.06)));
 			ALBEDO = mix(ALBEDO, vec3(0.45, 0.28, 0.09), line);
 			EMISSION = mix(EMISSION, vec3(0.62, 0.37, 0.11), line);
 		}

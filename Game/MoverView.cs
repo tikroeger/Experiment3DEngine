@@ -32,6 +32,8 @@ public sealed partial class MoverView : Node3D
         /// <summary>The body alone, at <see cref="At"/>.</summary>
         public World Shape = null!;
         public Int3 At, MeshAt;
+        /// <summary>Where it was when first drawn. Its grain is reckoned from there, so that it does not slip when the mesh is made anew on the way.</summary>
+        public Int3? Home;
         public int Version;
         public Cutaway Cut;
         /// <summary>Set while the picture changes over: the cells where the world has to be drawn anew, what of it, and since when.</summary>
@@ -267,6 +269,8 @@ public sealed partial class MoverView : Node3D
     private void Mesh(Body body, Cutaway cut)
     {
         (body.Cut, body.MeshAt) = (cut, body.At);
+        var home = body.Home ??= body.At;
+        var gone = new Vector3(body.At.X - home.X, body.At.Y - home.Y, body.At.Z - home.Z);
         foreach (var part in new[] { body.Structure, body.Fill })
             foreach (var child in part.GetChildren()) child.QueueFree();
         foreach (var cc in body.Shape.Chunks.Keys)
@@ -277,7 +281,10 @@ public sealed partial class MoverView : Node3D
 
         void Add(Node3D part, MeshData data, bool loose = false)
         {
-            if (_view.MeshOf(data, loose) is { } mesh) part.AddChild(new MeshInstance3D { Mesh = mesh });
+            if (_view.MeshOf(data, loose) is not { } mesh) return;
+            var shown = new MeshInstance3D { Mesh = mesh };
+            part.AddChild(shown);
+            shown.SetInstanceShaderParameter("gone", gone);
         }
     }
 
