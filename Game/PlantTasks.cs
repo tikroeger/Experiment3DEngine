@@ -104,7 +104,7 @@ public sealed class PlantTasks
     private static PlantSite.Step Lay(string def, params Int3[] corners) => new(def, corners);
 
     /// <summary>The smallest plant that runs by itself, a group of steps for each task. The engine puffs its steam into the open, so it needs no condenser.</summary>
-    private static readonly PlantSite.Step[][] First =
+    public static readonly PlantSite.Step[][] First =
     {
         new[] { One("firebox", 12, 1, 20, name: "fire"), One("boiler", 12, 2, 20), One("safety_valve", 12, 3, 21) },
         new[] { One("well", 12, 1, 25), One("hand_pump", 12, 2, 22, 3), Lay("water_pipe", new(12, 1, 24), new(12, 1, 23), new(12, 2, 23)) },

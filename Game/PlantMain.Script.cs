@@ -15,8 +15,8 @@ public partial class PlantMain
     private string? _shotPath, _shots;
 
     /// <summary>
-    /// `-- --play=build|tour|trouble|tasks [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
-    /// lets things go wrong, or has everything on the lists of what is worth trying done. Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
+    /// `-- --play=build|tour|trouble|tasks|hands [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
+    /// lets things go wrong, or has everything on the lists of what is worth trying done, by the key for it (tasks) or as a player would (hands). Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--tell` prints the state of every machine and pipe.
     /// `--finished` begins with the finished plant; `--ahead=seconds` runs on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
     /// </summary>
@@ -35,6 +35,9 @@ public partial class PlantMain
                 case "--frames": _shotFrame = int.Parse(value); break;
                 case "--ahead": _site.Run(Number()); break;
                 case "--tell":
+                    _camera.ForceUpdateTransform();
+                    foreach (var e in _sim.Entities.All)
+                        if (e.Def.Name == "box") GD.Print($"box {e.Get(InstrumentKeys.Name).AsText} on the screen at {_camera.UnprojectPosition(Middle(e))}");
                     foreach (var m in _sim.Machines.All)
                         GD.Print($"{m.Entity?.Def.Name} {m.Entity?.Cell} {m.Status} {m.For} cycles={m.Node?.LastCycles}/{m.Node?.Def.MaxCycles} open={m.Node?.Opening} runs={m.RunsDone} reads={(m.Gauge is { } g ? _sim.Networks.Read(g) : 0)}");
                     foreach (var net in _sim.Networks.Networks)
@@ -71,6 +74,7 @@ public partial class PlantMain
             else if (play == "tour") await PlayTour();
             else if (play == "trouble") await PlayTrouble();
             else if (play == "tasks") await PlayTasks();
+            else if (play == "hands") await PlayHands();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"plant script '{play}': done");
             code = 0;
@@ -355,6 +359,78 @@ public partial class PlantMain
         await Key_(Key.Key3);
         await Seconds(300);
         if (_tasks.IsRuin || !_sim.Machines.Of(_site.Named("generator"))!.Runs) throw new InvalidOperationException("The first plant does not go on by itself");
+    }
+
+    /// <summary>Opens the menu of a thing with the right button and takes the line that begins like this.</summary>
+    private async Task Menu(Entity e, string label, string? shot = null)
+    {
+        await ClickThing(e, MouseButton.Right);
+        await Frames(3);
+        if (shot != null) await Shot(shot);
+        int line = Enumerable.Range(0, _menu.ItemCount).FirstOrDefault(i => _menu.GetItemText(i).StartsWith(label, StringComparison.Ordinal), -1);
+        if (!_menu.Visible || line < 0) throw new InvalidOperationException($"The menu of {e.Def.Name} has no line '{label}': {string.Join(", ", Enumerable.Range(0, _menu.ItemCount).Select(_menu.GetItemText))}");
+        _menu.Hide();
+        _menu.EmitSignal(PopupMenu.SignalName.IndexPressed, line);
+        await Frames(3);
+    }
+
+    private Entity First(string type) => _sim.Entities.All.First(e => e.Def.Name == type);
+
+    /// <summary>All that the two lists propose, done with mouse and keys as their words say.</summary>
+    private async Task PlayHands()
+    {
+        async Task Came(int which, double seconds)
+        {
+            await Until(_tasks.All[which].Title, () => _tasks.IsDone(which), seconds);
+            GD.Print($"by hand: {_tasks.All[which].Title}");
+        }
+        await Key_(Key.F7);
+        await Seconds(1);
+        await Menu(First("steam_valve"), "Shut it at once", "50-menu");
+        await Came(0, 60);
+        await Menu(First("steam_valve"), "Open it at once");
+        await BuildStep(new PlantSite.Step("whistle", new Int3[] { new(10, 3, 18) }));
+        await Menu(First("whistle"), "Open it at once");
+        await Came(1, 20);
+        await Menu(First("whistle"), "Shut it at once");
+        await BuildStep(new PlantSite.Step("lathe", new Int3[] { new(19, 1, 16) }), "51-second-lathe");
+        await Menu(_site.Named("depot"), "Have iron brought");
+        await ClickThing(_sim.Entities.At(new(19, 1, 16)).First(e => e.Def.Name == "lathe"));
+        await Came(2, 90);
+        await Menu(First("firebox"), "Open it at once");
+        await Came(3, 90);
+        await Menu(First("steam_valve"), "Shut it at once");
+        await Key_(Key.K);
+        await ClickThing(First("safety_valve"));
+        await Key_(Key.Escape);
+        await Came(4, 120);
+
+        await Key_(Key.F8);
+        await Seconds(1);
+        foreach (var step in PlantTasks.First[0]) await BuildStep(step);
+        await Came(0, 5);
+        foreach (var step in PlantTasks.First[1]) await BuildStep(step);
+        await Came(1, 60);
+        await Menu(_site.Named("coal"), "Have coal brought");
+        await ClickThing(First("firebox"));
+        await Came(2, 60);
+        foreach (var step in PlantTasks.First[3]) await BuildStep(step);
+        await Menu(First("steam_valve"), "Open it at once");
+        foreach (var step in PlantTasks.First[4]) await BuildStep(step);
+        await Menu(_site.Named("depot"), "Have iron brought");
+        await ClickThing(First("lathe"));
+        foreach (var step in PlantTasks.First[5]) await BuildStep(step);
+        await Came(3, 200);
+        await Came(4, 60);
+        await Until("3 bar", () => _sim.Machines.Of(First("pressure_gauge"))?.Gauge is { } g && _sim.Networks.Read(g) >= 300, 60);
+        await ClickThing(First(PlantMachines.Regulator));
+        await ClickThing(First("pressure_gauge"));
+        await ClickThing(First("firebox"));
+        await Came(5, 5);
+        await Shot("52-by-hand");
+        await Key_(Key.Key3);
+        await Seconds(300);
+        if (_tasks.IsRuin || !_sim.Machines.Of(First("generator"))!.Runs) throw new InvalidOperationException("What was built by hand does not go on by itself");
     }
 
     /// <summary>What it looks like when things go wrong: the safety valve blows, a pipe bursts, a boiler goes up.</summary>

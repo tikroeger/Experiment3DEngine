@@ -58,13 +58,20 @@ public partial class PlantMain : Node3D
         AddChild(_menu);
         bool finished = OS.GetCmdlineUserArgs().Contains("--finished");
         Begin(finished ? PlantSite.Finished() : PlantSite.Empty());
-        if (finished) LookAtPlant();
+        LookAtAll();
         ReadArguments();
         if (!_scripted) _hud.Say(finished ? "Click on a machine to read about it, right click for what can be done with it" : "Choose something from the list and click where it should stand");
     }
 
-    /// <summary>The whole of the small plant, beside the list.</summary>
-    private void LookAtPlant() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(16.2f, 1, 19.2f), 17, 17);
+    /// <summary>The whole of the yard with its boxes, clear of the list and the strip of keys.</summary>
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(16, 1, 19.5f), 20.5f, 20.5f);
+
+    /// <summary>Another yard, as new, and the view as at the start.</summary>
+    private void BeginAnew(PlantSite site)
+    {
+        Begin(site);
+        LookAtAll();
+    }
 
     /// <summary>Shows a yard in place of the one there was.</summary>
     private void Begin(PlantSite site)

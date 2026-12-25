@@ -70,7 +70,7 @@ public partial class PlantMain
         if (_sim.Machines.Of(e) is not { } m) return words;
         if (m.Gauge is { } gauge) return $"{words}  {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}";
         string trouble = MachineView.Trouble(m);
-        return trouble != "" ? $"{words}\n[color=#ffcf70]{trouble}[/color]" : m.Runs ? $"{words}\n[color=#9fe8a8]runs[/color]" : words;
+        return trouble != "" ? $"{words}\n[color=#ffcf70]{trouble}[/color]" : m.Runs ? $"{words}\n[color=#9fe8a8]runs[/color]" : MachineView.Rests(m) ? $"{words}\n[color=#a8adb8]rests: nobody wants more[/color]" : words;
     }
 
     private static string TitleOf(Entity e) => e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name && name.AsText.Replace('_', ' ') != PlantSite.Title(e.Def.Name)
@@ -84,6 +84,7 @@ public partial class PlantMain
         string trouble = MachineView.Trouble(m);
         if (trouble != "") lines.Add($"[color=#ffcf70]{trouble}[/color]");
         else if (m.Runs) lines.Add(m.Length > 0 ? $"[color=#9fe8a8]makes {m.Running!.Name}, {m.Progress * 100 / m.Length} %[/color]" : "[color=#9fe8a8]runs[/color]");
+        else if (MachineView.Rests(m)) lines.Add("[color=#a8adb8]rests: nobody wants more[/color]");
         if (m.Gauge is { } gauge) lines.Add($"reads {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}");
         if (m.Control is { } control) lines.Add($"holds {control.Gauge.Name} at {MachineView.Words(control.Gauge.Quantity, control.Target)} with {control.Node.Name}");
         if (m.Node is { } node)
@@ -148,8 +149,10 @@ public partial class PlantMain
             Offer(regulator ? "Hold less" : "Shut a quarter", () => { ByHand(); Order(e, PlantHands.OpenLess); });
             if (m?.Node is { } node)
             {
-                if (node.Opening < PlantSite.Open) Offer("Open it at once", () => { ByHand(); node.Opening = PlantSite.Open; });
-                if (node.Opening > 0) Offer("Shut it at once", () => { ByHand(); node.Opening = 0; });
+                // As long as a regulator holds it, it may be open now and shut in a moment.
+                bool held = PlantTasks.Holder(_sim, m) != null;
+                if (held || node.Opening < PlantSite.Open) Offer("Open it at once", () => { ByHand(); node.Opening = PlantSite.Open; });
+                if (held || node.Opening > 0) Offer("Shut it at once", () => { ByHand(); node.Opening = 0; });
             }
         }
         if (e.Def.Verb(VerbNames.Toggle) != null) Offer(m?.Status == MachineStatus.Off ? "Switch on" : "Switch off", () => { if (m != null && !regulator) _sim.Machines.Switch(e, m.Status == MachineStatus.Off); else Order(e, VerbNames.Toggle); });
@@ -242,8 +245,8 @@ public partial class PlantMain
             case Key.H: _hud.TasksShown = !_hud.TasksShown; break;
             case Key.F5: QuickSave(); break;
             case Key.F9: QuickLoad(); break;
-            case Key.F7: Begin(PlantSite.Finished()); break;
-            case Key.F8: Begin(PlantSite.Empty()); break;
+            case Key.F7: BeginAnew(PlantSite.Finished()); break;
+            case Key.F8: BeginAnew(PlantSite.Empty()); break;
         }
     }
 }

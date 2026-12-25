@@ -272,10 +272,14 @@ public sealed partial class MachineView : Node3D
         NetworkQuantity.Pressure => $"{value / 100.0:0.0} bar", NetworkQuantity.Temperature => $"{value} °C", NetworkQuantity.Speed => $"{value} rpm", _ => $"{value / 10.0:0} %",
     };
 
+    /// <summary>A pump, a well or a generator that nobody wants anything of at the moment. That is no trouble.</summary>
+    public static bool Rests(Machine m) => m.Status == MachineStatus.Blocked && !m.Broken && m.Def?.Recipes.Count == 0 && m.Entity?.Def.Name is ("well" or "pump" or "electric_pump" or "hand_pump" or "generator");
+
     /// <summary>What there is to say about a machine that does not do its work, and nothing about others.</summary>
     public static string Trouble(Machine m) => m.Status switch
     {
         _ when m.Broken => "broken",
+        _ when Rests(m) => "",
         MachineStatus.Waits when m.Def?.Reads != null => "nothing to read",
         MachineStatus.Waits when m.Def?.Regulates == true => m.For == "gauge" ? "point it at a gauge" : m.For == "machine" ? "point it at a machine" : "no target",
         MachineStatus.Waits => m.For == "" ? "waits" : $"needs {m.For.Replace('_', ' ')}",
@@ -286,7 +290,7 @@ public sealed partial class MachineView : Node3D
     };
 
     /// <summary>What one does not know at sight has its name over it.</summary>
-    private static readonly HashSet<string> Named = new() { "engine", "open_engine", "turbine", "generator", "condenser", "cooling_tower", "lathe", "well", "steam_valve", "firebox" };
+    private static readonly HashSet<string> Named = new() { "engine", "open_engine", "turbine", "generator", "condenser", "cooling_tower", "lathe", "well", "steam_valve" };
 
     /// <summary>Words over everything that has something to say: readings, what is held, what is missing.</summary>
     public IEnumerable<Tag> Tags()
@@ -305,14 +309,14 @@ public sealed partial class MachineView : Node3D
             }
             if (m.Control is { } control)
             {
-                yield return new(top, $"{control.Node.Name}: holds {Words(control.Gauge.Quantity, control.Target)}", new(0.66f, 0.94f, 0.70f));
+                yield return new(top, $"{control.Node.Name}: holds {Words(control.Gauge.Quantity, control.Target)}", new(0.66f, 0.94f, 0.70f), 0); // three of them side by side hide each other from afar
                 continue;
             }
             string trouble = Trouble(m);
             // A pump or well that has nothing to do at the moment is no trouble; near by it is told all the same.
-            if (trouble != "") yield return new(top, trouble, m.Broken ? new(1f, 0.40f, 0.32f) : new(1f, 0.80f, 0.36f), m.Broken ? 2 : m.Def?.Recipes.Count > 0 || m.Def?.Regulates == true || m.Def?.Reads != null ? 1 : 0);
+            if (trouble != "") yield return new(top, m.Def?.Recipes.Count > 0 ? $"{PlantSite.Title(e.Def.Name)}: {trouble}" : trouble, m.Broken ? new(1f, 0.40f, 0.32f) : new(1f, 0.80f, 0.36f), m.Broken ? 2 : m.Def?.Recipes.Count > 0 || m.Def?.Regulates == true || m.Def?.Reads != null ? 1 : 0);
             else if (m.Def is { Slots: > 0, Recipes.Count: 0, Intake: null, Outlet: null } && e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name) yield return new(top, name.AsText, new(0.86f, 0.88f, 0.92f));
-            else if (Named.Contains(e.Def.Name)) yield return new(top, PlantSite.Title(e.Def.Name), new(0.70f, 0.74f, 0.82f));
+            else if (Named.Contains(e.Def.Name)) yield return new(top, e.Get(InstrumentKeys.Name).AsText == "main" ? "main valve" : PlantSite.Title(e.Def.Name), new(0.70f, 0.74f, 0.82f));
         }
         foreach (var net in _sim.Networks.Networks)
             if (_sim.Networks.TryGetState(net.Id, out var state) && (state.Creaking || state.Dry || state.Blocked))
