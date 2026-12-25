@@ -494,9 +494,13 @@ internal sealed class NavCells
         return found;
     }
 
+    /// <summary>The last search ended because it had looked at as many cells as it may, not because there was nothing left.</summary>
+    public bool GaveUp { get; private set; }
+
     /// <summary>A*. See <see cref="Nav.FindPath"/>.</summary>
     public List<Int3>? Search(Int3 start, Int3 goal, int maxExpanded)
     {
+        GaveUp = false;
         int first = NumberOf(start), last = NumberOf(goal), expanded = 0;
         var ways = _mover == null ? null : _world.WayCost;
         bool body = _mover?.Spirit != null;
@@ -507,7 +511,7 @@ internal sealed class NavCells
             if (current == last) return WayTo(last);
             float g = CostTo(current);
             if (priority > g + Nav.Heuristic(CellOf(current), goal, body) + 0.0001f) continue; // stale queue entry
-            if (++expanded > maxExpanded) return null;
+            if (GaveUp = ++expanded > maxExpanded) return null;
             foreach (ref readonly var step in StepsFrom(current))
             {
                 // (Whatever makes a cell dearer for somebody, or closes it to them, belongs here: the
@@ -518,45 +522,6 @@ internal sealed class NavCells
             }
         }
         return null;
-    }
-
-    /// <summary>
-    /// Can one get from a cell to any of some others? It goes straight for them and does not look for the best way, so a yes costs little more than the
-    /// way is long. A no does if they are shut in, and else means that everything has been seen that there is, or as much as it may.
-    /// </summary>
-    public bool Leads(Int3 start, HashSet<Int3> goals, int maxExpanded, out Learned learned)
-    {
-        learned = default;
-        if (goals.Contains(start)) return true;
-        if (ClosedOff(start, goals, Nav.PenCheckCells, out bool met))
-        {
-            learned = new(Found(), Around: true, ForAll: false);
-            return false;
-        }
-        var ways = _mover == null ? null : _world.WayCost;
-        if (met && ways == null) return true;
-        int first = NumberOf(start), expanded = 0;
-        Reach(first, 0, Nowhere);
-        Queue.Enqueue(first, 0);
-        while (Queue.TryDequeue(out int current, out _))
-        {
-            if (++expanded > maxExpanded) break;
-            foreach (ref readonly var step in StepsFrom(current))
-            {
-                var to = CellOf(step.To);
-                bool goal = goals.Contains(to);
-                float cost = 0;
-                if (ways != null && !Ways.Enters(ways, _mover!, CellOf(current), to, goal, ref cost)) continue;
-                if (goal) return true;
-                if (!Reach(step.To, 0, current)) continue;
-                float left = float.MaxValue;
-                foreach (var g in goals) left = Math.Min(left, Nav.Heuristic(to, g));
-                Queue.Enqueue(step.To, left);
-            }
-        }
-        // (Into some cells one goes only if one is sent there.)
-        learned = new(ComeTo(), Around: false, ForAll: expanded <= maxExpanded && ways == null);
-        return false;
     }
 
     /// <summary>All cells the search has come to.</summary>

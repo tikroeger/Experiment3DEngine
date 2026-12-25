@@ -96,10 +96,14 @@ public sealed partial class Crew
 {
     /// <summary>World steps between two looks for something to do, and until something that did not work is tried again.</summary>
     private const int LookEvery = 5, AvoidFor = 50;
+    /// <summary>With more than this that a worker avoids, each further thing is left alone longer, or the first would come up again before the last has had its turn; but no longer than that.</summary>
+    private const int ManyAvoided = 40, AvoidForLongest = 1000;
     /// <summary>The most orders given in a world step; the others get theirs with the next.</summary>
     private const int OrdersPerStep = 2;
     /// <summary>After so many who have looked in vain for a way with a load the others wait for the next step.</summary>
     private const int MostInVain = 3;
+    /// <summary>After so many searches for a way with a load that have given up, a worker leaves the other tasks for its next look.</summary>
+    private const int MostGivenUp = 2;
 
     private readonly Simulation _sim;
     private readonly World _world;
@@ -244,8 +248,9 @@ public sealed partial class Crew
 
     private bool Avoids(CrewWorker w, CrewTask kind, int id) => w.Avoid.Exists(a => a.Kind == kind && a.Id == id && a.Kind != CrewTask.None);
 
-    private void Shun(CrewWorker w, int steps = AvoidFor)
+    private static void Shun(CrewWorker w)
     {
+        int steps = w.Avoid.Count <= ManyAvoided ? AvoidFor : Math.Min(2 * w.Avoid.Count, AvoidForLongest);
         w.Avoid.Add(w.Task is CrewTask.Haul or CrewTask.Supply && !w.Delivers ? (CrewTask.None, 0, w.Source, steps) : (w.Task, w.TaskId, default, steps));
         w.Release();
     }
@@ -272,6 +277,8 @@ public sealed partial class Crew
         public readonly Dictionary<HaulPlace, HashSet<Int3>> Beside = new();
         /// <summary>Tasks for which it could bring nothing from anywhere, because of the way.</summary>
         public readonly List<(CrewTask Kind, int Id)> NoWay = new();
+        /// <summary>It has left out tasks, as it had searched enough.</summary>
+        public bool LeftOut;
 
         /// <summary>How much all who were choosing have searched in vain: 1 for each who found no way for something, <see cref="MostInVain"/> for one who had to look over the whole map.</summary>
         public int InVain;
@@ -279,7 +286,7 @@ public sealed partial class Crew
         /// <summary>The next one is choosing.</summary>
         public void Next()
         {
-            TooHeavy = false;
+            TooHeavy = LeftOut = false;
             NoneOf.Clear();
             Ways = null;
             Near.Clear();
@@ -306,6 +313,7 @@ public sealed partial class Crew
             foreach (var (kind, id) in look.NoWay)
                 if (!(any && w.TaskId == id && w.Task == CrewTask.Haul == (kind == CrewTask.Haul)) && !Avoids(w, kind, id)) w.Avoid.Add((kind, id, default, AvoidFor));
             if (any) return true;
+            if (look.LeftOut && !_stepping) return Choose(agent, w); // who asks now wants to know now; what was in vain is left alone this time
             if (w.Avoid.Count == 0 && !look.TooHeavy) look.Nothing.Add(w.Player);
             return false;
         }
@@ -418,14 +426,29 @@ public sealed partial class Crew
         bool noWay = false;
         if (ways != null && ways.Matters(def, count))
         {
+            if (ways.GaveUp >= MostGivenUp)
+            {
+                look.LeftOut = true;
+                return false;
+            }
             // With that in its hands it does not get everywhere it gets to without: the nearest place from which it does.
             var goals = ways.Places(site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load));
             if (!from.IsAnywhere) most = Takes(from);
             else
                 foreach (var place in Near(agent, look, good))
                 {
-                    if ((most = Takes(place)) <= 0) continue;
-                    from = place;
+                    int gaveUp = ways.GaveUp;
+                    var chosen = place;
+                    if ((most = Takes(place)) <= 0)
+                    {
+                        if (ways.GaveUp == gaveUp) continue;
+                        // Too far to be found. Of the others the one nearest to where it is to go has the best chance; if there is no way from there either, that is that.
+                        var others = Near(agent, look, good).Where(p => p != place && Left(p) > 0).ToList();
+                        if (others.Count == 0) break;
+                        chosen = others.MinBy(p => goals.Min(g => Nav.Heuristic(p.Cell ?? _world.Entities.Get(p.EntityId)!.Cell, g)));
+                        most = Takes(chosen);
+                    }
+                    if (most > 0) from = chosen;
                     break;
                 }
 
@@ -535,11 +558,12 @@ public sealed partial class Crew
         if (w.Task == CrewTask.None) return Reason.NothingToDo;
         int loads = _world.LoadCount;
         w.Ordered = true;
+        _sim.NeverEnoughPoints = false;
         var answer = Order(agent, w);
         if (answer || _world.LoadCount != loads) return answer;
         w.Ordered = false;
-        // Not enough points left is no reason to do something else next turn.
-        if (answer.Why != Reason.NotEnoughPoints && answer.Why != Reason.NotYourTurn) Shun(w);
+        // Not enough points left is no reason to do something else next turn, unless there will never be enough.
+        if ((answer.Why != Reason.NotEnoughPoints || _sim.NeverEnoughPoints) && answer.Why != Reason.NotYourTurn) Shun(w);
         return answer;
     }
 

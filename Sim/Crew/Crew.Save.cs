@@ -141,7 +141,7 @@ public sealed partial class Crew
                 int id = r.ReadInt32();
                 var source = ReadPlace(r, anywhere: true);
                 int steps = r.ReadInt32();
-                Require(kind <= CrewTask.Build && steps is >= 1 and <= AvoidFor, "what a worker avoids");
+                Require(kind <= CrewTask.Build && steps is >= 1 and <= AvoidForLongest, "what a worker avoids");
                 o.Avoid.Add((kind, id, source, steps));
             }
             workers.Add(o);
