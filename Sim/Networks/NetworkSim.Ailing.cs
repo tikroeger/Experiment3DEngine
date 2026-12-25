@@ -95,8 +95,11 @@ public sealed partial class NetworkSim
     /// <param name="slowed">0–1000: by how much slower it is.</param>
     /// <param name="drag">Energy a step it takes out of its shaft for nothing at the rated speed, in 1/1000.</param>
     /// <param name="leak">What escapes from the pipe at a port at 1 bar, in 1/1000 of a unit a step.</param>
-    internal void SetAiling(NetworkNode node, int slowed, int drag, int leak, int leakPort)
+    /// <param name="wasted">0–1000: what is lost of what it should make.</param>
+    /// <param name="choked">0–1000: what a grate holds back of the air.</param>
+    internal void SetAiling(NetworkNode node, int slowed, int drag, int leak, int leakPort, int wasted = 0, int choked = 0)
     {
+        (node.Wasted, node.Choked) = (Math.Clamp(wasted, 0, 1000), Math.Clamp(choked, 0, 1000));
         (node.Slowed, node.Drag, node.Leak, node.LeakPort) = (Math.Clamp(slowed, 0, 1000), Math.Max(0, drag), Math.Max(0, leak), Math.Clamp(leakPort, 0, node.Ports.Length - 1));
         _ailing |= node.Drag > 0 || node.Leak > 0;
     }
