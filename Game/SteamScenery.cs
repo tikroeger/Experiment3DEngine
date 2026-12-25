@@ -33,7 +33,7 @@ public static partial class SteamScenery
 
     /// <summary>Where the goods of the four neighbours of the <see cref="EngineYard"/> lie, over the low wall at its right.</summary>
     public static Vector3[] GoodsBeside(float east = 19, float north = 3) =>
-        new Vector3[] { new(east + 2.3f, 1, north + 2.2f), new(east + 2.1f, 1, north + 5.4f), new(east + 2.1f, 1, north + 8.1f), new(east + 2.3f, 1, north + 12.2f) };
+        new Vector3[] { new(east + 2.3f, 1, north + 2.2f), new(east + 2.1f, 1, north + 5.4f), new(east + 2.1f, 1, north + 8.1f), new(east + 2.3f, 1, north + 11.3f) };
 
     /// <summary>
     /// The same street around an engine yard that sells its power to the trades beside it. On the right, over the low wall, lies what they live by: timber of the joinery, bales of the weavers, reels of paper for

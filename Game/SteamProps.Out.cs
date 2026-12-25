@@ -77,10 +77,19 @@ public static partial class SteamProps
         model.With(Part("Post", b =>
         {
             b.Add(ModelKit.Box(Iron, new(0.30f, 0.05f, 0.30f), 0.015f), new(0, 0.025f, 0));
-            b.Rod(Iron, new(0, 0, -0.03f), new(0, 1.30f, -0.03f), 0.03f, 10);
-            b.Add(SoftMesh.Ball(Brass, 0.045f, 0.045f, 0.045f, 12), new(0, 1.80f, -0.03f));
+            b.Rod(Iron, new(0, 0, -0.03f), new(0, 1.96f, -0.03f), 0.03f, 10);
         }));
-        return model.Marked(new(0, 1.50f, 0), 1.2f);
+        // A lantern over the sign, so that it can be read in the dark as well.
+        var glass = new StandardMaterial3D { AlbedoColor = new(0.95f, 0.72f, 0.40f), Roughness = 0.4f, EmissionEnabled = true, Emission = new(1f, 0.66f, 0.30f), EmissionEnergyMultiplier = 1.1f };
+        model.With(Part("Lantern", b =>
+        {
+            b.Rod(Iron, new(0, 1.95f, -0.03f), new(0, 2.08f, 0.02f), 0.018f, 8);
+            b.Rod(Iron, new(0, 2.08f, 0.02f), new(0, 2.08f, 0.30f), 0.018f, 8);
+            b.Add(ModelKit.Turned(Green, 20, 30, (0.04f, 0.10f), (0.15f, 0), (0.14f, 0), (0.03f, 0.08f)), new(0, 2.00f, 0.30f));
+            b.Add(SoftMesh.Ball(glass, 0.055f, 0.065f, 0.055f, 14), new(0, 1.98f, 0.30f));
+        }));
+        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.74f, 0.42f), OmniRange = 1.7f, LightEnergy = 1.5f, LightSpecular = 0.1f, Position = new(0, 1.92f, 0.42f) }, glass));
+        return model.Marked(new(0, 1.60f, 0), 1.7f);
     }
 
     /// <summary>The sign of a customer alone, for a wall that faces +Z, about half a metre wide times <paramref name="size"/>.</summary>
