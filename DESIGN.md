@@ -1354,6 +1354,17 @@ A burst segment is gone, as if destroyed: its neighbours leak, the more the high
 - `PlantHands.AddTo(sim)`: the entity types `handwheel` (verbs `open_more`, `open_less`; state `sets=<name of the machine>`, `turn=<step>`) and `lever` (`toggle`), and the job `mend_pipe` on a cell, which also puts back a segment that is gone if the order names its kind.
 - `Alarm` tells everything in the order it happened, as the engine system `networks` when the step of the world is whole. What is waiting is saved, `SegmentDestroyed` of a burst too, which comes after its `Alarm`. A handler that throws keeps nobody from hearing.
 
+### Customers, meters and books
+
+What a game pays for and what it draws at the end of a day. Prices, days and names of customers are the game's; here is only counted.
+
+- **A customer** is `NetworkNodeDef.Load(name, medium, most, from, full)`, on any medium: power, rotation, steam, heat, water. Its `Throttle` is what it wants in a step, set as often as one likes and saved; `Enabled = false` cuts it off (it then wants nothing), `Priority` says who comes first. It is `OnDemand`: it asks for what it uses in the step and hoards nothing, so a shortage shows at once. Pumps the plant lives by need a higher priority than its customers, or a shortage starves the plant itself.
+- **A meter** (`Networks.Meter(node, port)`) counts units `Wanted`, `Delivered` and `Good`, the last being what came while the reading at the port was between `GoodFrom` and `GoodTo`: a loom at 80 % of its speed spoils cloth. Totals only grow; a bill is the difference of two. `Asks`, `Gets`, `Served` and `Reading` are of the last step. It works at any port that takes or gives, so also for what a generator makes. It goes along when the machine is moved, and goes when the machine goes.
+- **Reserve:** `Networks.CouldRun(node)`, 0 to 1000: how fast it could run at once with things as they are. The fires say whether that would last.
+- **Books of the machines** (`Networks.KeepsBooks = true`): `BookOf(node)` and `BookOf("engine")` say what heat a machine or all of its kind, also those no longer there, `Fired`, `Brought`, `Worked`, let `Away` and `Passed` on; `RoomHeat(kind)` what pipes gave to the rooms. Together they are `HeatBooks`, but for what leaked, burst or was taken away with a pipe.
+
+They are in a block of their own, `networks.books`, only if there is a meter or the books are kept.
+
 ### In a level
 
 `LevelNetworks.Register(factories, sim)` reads `pipe`, `machine`, `gauge` and `control`. The plant of the tests (`Sim.Tests/PlantTests.cs`), a closed circuit from coal to light:

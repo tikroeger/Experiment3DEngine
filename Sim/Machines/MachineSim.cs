@@ -17,6 +17,7 @@ public sealed class Machine
     /// <summary>While it is being put elsewhere: the node it had, and what governed that.</summary>
     internal NetworkNode? NodeBefore;
     internal NetworkControl[]? Governed;
+    internal NetworkMeter[]? Metered;
     internal int NodeId = -1;
     internal NetworkNode? NodeFound;
     /// <summary>What its media buffers held when it was taken up, until it stands again.</summary>
@@ -644,6 +645,7 @@ public sealed partial class MachineSim
             if (m.Joined) Depart(m);
             m.NodeBefore = null;
             m.Governed = null;
+            m.Metered = null;
             m.Entity = null;
             m.Status = MachineStatus.Away;
             Unwire(m);
@@ -669,8 +671,8 @@ public sealed partial class MachineSim
             return;
         }
         if (m.Joined) Depart(m);
-        var (before, governed) = (m.NodeBefore, m.Governed);
-        (m.NodeBefore, m.Governed) = (null, null);
+        var (before, governed, metered) = (m.NodeBefore, m.Governed, m.Metered);
+        (m.NodeBefore, m.Governed, m.Metered) = (null, null, null);
         if (!stands)
         {
             SetStatus(m, MachineStatus.Away);
@@ -684,6 +686,7 @@ public sealed partial class MachineSim
             node.Opening = before.Opening;
             node.Name ??= before.Name;
             _networks().HandOn(governed!, node);
+            _networks().HandOn(metered!, node);
         }
         if (m.Broken) SetStatus(m, MachineStatus.Broken);
         else if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
@@ -714,7 +717,7 @@ public sealed partial class MachineSim
             _networks().LoadPendingState(); // right after a load the networks may not have read theirs yet
             FindNode(m);
             LookForLost(m);
-            if ((m.NodeBefore = m.NodeFound) is { } node) m.Governed = _networks().ControlsOf(node);
+            if ((m.NodeBefore = m.NodeFound) is { } node) (m.Governed, m.Metered) = (_networks().ControlsOf(node), _networks().MetersOf(node));
         }
         Leave(m, gone);
     }

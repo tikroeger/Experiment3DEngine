@@ -124,6 +124,7 @@ public sealed partial class NetworkSim
         {
             _pending = null;
             _pendingMore = null;
+            _pendingBooks = null;
             Reset();
         };
         world.AttachState(StateKey, SaveVersion,
@@ -138,6 +139,7 @@ public sealed partial class NetworkSim
                 };
             });
         AttachMore(world);
+        AttachBooks(world);
     }
 
     /// <summary>
@@ -150,15 +152,18 @@ public sealed partial class NetworkSim
     {
         if (_pending is not { } state) return;
         var more = _pendingMore;
+        var books = _pendingBooks;
         _pending = null;
         _pendingMore = null;
+        _pendingBooks = null;
         Place(state, more);
+        if (books != null) ResolveBooks(books);
     }
 
     /// <summary>
     /// Writes the complete network state to a stream of its own: segments with their ids, networks
     /// and what is in the pipes, open ends, nodes with their buffers, the step counter and the
-    /// ledgers. The statistics of the last step are not saved; the next step fills them in again.
+    /// ledgers. The statistics of the last step are not saved; the next step fills them in again. Meters and the books of single machines are only in the file of a world.
     /// </summary>
     public void Write(BinaryWriter w)
     {
@@ -191,6 +196,7 @@ public sealed partial class NetworkSim
         }
         _pending = null;
         _pendingMore = null;
+        _pendingBooks = null;
         Place(state, more);
     }
 
@@ -677,6 +683,7 @@ public sealed partial class NetworkSim
     {
         foreach (var node in _nodes) StopHeating(node);
         ResetMore();
+        ResetBooks();
         Tick = 0;
         _segs.Clear();
         _freeSegs.Clear();

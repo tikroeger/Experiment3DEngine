@@ -92,6 +92,7 @@ public sealed partial class NetworkSim
         world.StatePreparing += () => (state, more) = (null, null);
         world.CheckStateWithoutOwner(StateKey, SaveVersion, (r, version) => state = Parse(r, version));
         world.CheckStateWithoutOwner(MoreStateKey, MoreStateVersion, (r, version) => more = ParseMore(r, version));
+        world.CheckStateWithoutOwner(BooksKey, BooksVersion, (r, _) => ParseBooks(r));
         world.StatePrepared += () =>
         {
             var (s, m) = (state, more);
