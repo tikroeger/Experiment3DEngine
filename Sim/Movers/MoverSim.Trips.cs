@@ -224,7 +224,13 @@ public sealed partial class MoverSim
             default:
                 if (agent.Path != null) return true; // still stepping onto it
                 if (MoverUnder(agent) != m && !(m.InGrid && m.DeckSet.Contains(agent.Cell - m.Origin))) return Replan(agent, ref t);
-                if (!m.InGrid) return true;
+                if (!m.InGrid)
+                {
+                    // However long the ride is: only while it stands between two stops, stopped or held up, does this count. It gives
+                    // up its order then, and stays where it is.
+                    t.Waited = m.Running && m.Velocity > 0 ? 0 : t.Waited + 1;
+                    return t.Waited <= MaxTripWait || GiveUp(agent, t, Reason.WaitedTooLong);
+                }
                 if (t.To >= 0 && m.At != t.To)
                 {
                     if (!m.Running) return Replan(agent, ref t);

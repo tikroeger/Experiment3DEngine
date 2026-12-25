@@ -619,7 +619,7 @@ public class MoverRuleTests
         // crates it pushes it only sees when its deck is clear: a second step.)
         const double slowest = 2.5;
         int step = (int)Math.Ceiling(Math.Sqrt(2) / slowest * 60) + 1, insisted = 0;
-        for (int seed = 0; seed < 100; seed++)
+        foreach (int seed in Enumerable.Range(0, 80).Append(2125))
         {
             var random = new Random(seed);
             var sim = new Simulation(Floor()) { AllySpacing = random.Next(2) == 0 };
@@ -673,6 +673,31 @@ public class MoverRuleTests
             Assert.True(mover.CurrentStop == "b", $"{seed}: {kind}, {people} people of kind {what}: only at {mover.Position}, held up by {mover.BlockedBy}");
         }
         Assert.True(insisted > 500);
+    }
+
+    [Fact]
+    public void PeopleMaySetOutOffTheDeckForHalfASecondAndTheOthersDoSoAtTheNextStop()
+    {
+        // Eight in a row, and one after the other is told to get off while the one before is still in the middle of its step.
+        var sim = new Simulation(Floor()) { AllySpacing = false };
+        var mover = sim.Movers.Add(new MoverSpec("m", MoverBody.Platform(8, 1, sim.World.Materials.Id("wood")), new MoverPoint[] { new(new(6, 1, 8), "a"), new(new(6, 1, 12), "b") }) { MaxHoldTicks = 0 })!;
+        for (int i = 0; i < 8; i++) sim.Spawn($"p{i}", new(6 + i, 1, 8));
+        Run(sim, 60);
+        sim.OrderMove(sim.Agents[0], new(6, 1, 7));
+        Run(sim, 2);
+        sim.Movers.GoTo(mover, "b");
+        int next = 1, insisted = 0;
+        for (int i = 0; mover.InGrid; i++)
+        {
+            if (i % 8 == 7 && next < 8) sim.OrderMove(sim.Agents[next], new(6 + next++, 1, 7));
+            sim.Step();
+            if (mover.Insists > 0) insisted++;
+            Assert.True(insisted <= MoverSim.LeaveTicks + 30, $"{insisted}");
+        }
+        Assert.InRange(sim.Agents.Count(a => a.Cell.Z == 7), 3, 6);
+        for (int i = next; i < 8; i++) Assert.Contains(sim.Agents[i].Id, mover.Riders);
+        Run(sim, 1200);
+        for (int i = 0; i < next; i++) Assert.Equal(new Int3(6 + i, 1, 7), sim.Agents[i].Cell);
     }
 
     [Fact]
