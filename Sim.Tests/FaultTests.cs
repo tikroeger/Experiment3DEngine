@@ -120,6 +120,43 @@ public class FaultTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>Silent is not mended: the news that nothing can be heard any more comes with the first unit of the job, and that it is mended with the last. Who stops in between has not cured anything.</summary>
+    [Fact]
+    public void AFaultIsMendedWhenTheJobIsDoneAndNotWhenItFallsSilent()
+    {
+        var sim = PlantBuildTests.Yard();
+        PlantFaults.AddTo(sim);
+        var faults = sim.Machines.Faults;
+        faults.Add(new FaultDef("loose nut") { On = new[] { "generator" }, MendPerUnit = 50, MendCost = new(2, 2), Breaks = true });
+        var dynamo = PlantBuildTests.Put(sim, "generator", new(5, 1, 5));
+        var fitter = sim.Spawn("fitter", new(7, 1, 7));
+        long start = 0;
+        var told = new List<(string What, double After)>();
+        faults.StageChanged += (_, f, before, now) => { if (f.Name == "loose nut") told.Add(($"{before}-{now}", (sim.Tick - start) / 60.0)); };
+        faults.Mended += (m, f) => told.Add(($"{m.Entity!.Def.Name} {f.Name} mended", (sim.Tick - start) / 60.0));
+        Assert.True(faults.Set(dynamo, "loose nut", 240));
+        start = sim.Tick;
+        Assert.True(sim.OrderWork(fitter, JobNames.Mend, dynamo, data: "loose nut"));
+        for (int i = 0; i < 1800 && told.Count < 3; i++) sim.Step();
+        Assert.Equal(new[] { "None-Heard", "Heard-None", "generator loose nut mended" }, told.Select(t => t.What));
+        Assert.InRange(told[2].After - told[1].After, 7.9, 8.2); // 240, 190, 140, 90, 40, 0: four more of 2 s
+        Assert.Equal(0, faults.Value(dynamo, "loose nut"));
+
+        told.Clear();
+        Assert.True(faults.Set(dynamo, "loose nut", 90)); // never heard
+        Assert.Equal(90, faults.Mend(dynamo, "loose nut", 1000));
+        Assert.Equal(new[] { "generator loose nut mended" }, told.Select(t => t.What));
+        Assert.Equal(0, faults.Mend(dynamo, "loose nut", 1000)); // nothing to mend, no news
+        Assert.True(faults.Set(dynamo, "loose nut", 90) && faults.Set(dynamo, "loose nut", 0)); // set and not mended
+        Assert.Single(told);
+
+        told.Clear();
+        Assert.True(faults.Set(dynamo, "loose nut", 1000));
+        Assert.True(sim.Machines.Of(dynamo)!.Broken);
+        Assert.True(sim.Machines.Mend(dynamo, 100_000) > 0); // the repair does away with what broke it
+        Assert.Equal(new[] { "None-Broken", "Broken-None", "generator loose nut mended" }, told.Select(t => t.What));
+    }
+
     [Fact]
     public void AValveOpenedFastIntoAColdPipeStartsALeakThatGrowsAndOneOpenedSlowlyDoesNot()
     {
