@@ -175,8 +175,7 @@ public sealed partial class TempleHud : Control
     public void ShowEnd(bool canLoad)
     {
         long seconds = _game.WonAt / 60;
-        string text = "[center]Both are out, and the idol with them.\n\n"
-            + $"Time: [b]{seconds / 60}:{seconds % 60:00}[/b]\n"
+        string text = $"[center]Time: [b]{seconds / 60}:{seconds % 60:00}[/b]\n"
             + string.Join("\n", _game.Party.Select(w => $"{Ui.Tint(TrapsMain.PartyColors[w.Index], w.Name)}: {w.Hearts} of {Explorer.MaxHearts} hearts left")) + "[/center]";
         var answers = new List<(string, string, Action)> { ("Play again", "rotate-ccw", () => Again?.Invoke()) };
         if (canLoad) answers.Add(("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
