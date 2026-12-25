@@ -15,6 +15,9 @@ namespace Sim.Scenarios;
 //                          or, if nobody does, who put it there
 //   "<handle>.status"      it is a machine and does something else than before; Value is 1 if it
 //                          runs now, Text the status ("runs", "waits", "blocked", "broken", "off")
+//   "<handle>.fault"       something wrong with a machine can be noticed more, or less, than before
+//                          (MachineFaults); Text its name, Value the stage: 0 not at all,
+//                          1 heard, 2 seen, 3 broken
 //   "<handle>.removed"     it is gone for good; Agent who did it
 //   "<handle>:<verb>"      an agent did something to it (Simulation.Interacted: a lever used,
 //                          a chest opened by hand); Agent is who did it
@@ -72,6 +75,7 @@ public sealed partial class Scenario
         // not from inside Spawn: the game has not set the newcomer's team or tags yet.
         Sim.AgentSpawned += agent => Note(new ScenarioEvent(ScenarioEventKind.Tag, PresentTag, agent.Id, 1, 0));
         Sim.MachineStatusNoted += m => PostEntity(m.Entity!, "status", -1, m.Runs ? 1 : 0, StatusName(m.Status));
+        Sim.FaultNoted += (m, fault, now) => PostEntity(m.Entity!, "fault", -1, (long)now, fault.Name);
         Sim.GoodsMadeNoted += (good, ever) => PostCount("made:" + good.Name, ever);
         Sim.BuiltNoted += (def, ever) => PostCount("built:" + def, ever);
         Sim.Interacted += (agent, e, verb) =>

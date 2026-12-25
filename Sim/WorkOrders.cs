@@ -582,6 +582,7 @@ public sealed partial class Simulation
         jobs.Register(LoadJob);
         jobs.Register(UnloadJob);
         jobs.Register(RepairJob);
+        jobs.Register(MendJob);
         jobs.Register(TakeOffJob);
         jobs.Register(PickUpJob);
         jobs.Register(PutDownJob);

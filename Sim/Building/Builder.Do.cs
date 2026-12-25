@@ -420,7 +420,11 @@ public sealed partial class Builder
                 if (PlaceOne(_known[again[i].Item.Def], again[i].Item, news) is not { } thing) GiveBack(player, again[i].Goods, again[i].Item.Cell, news);
                 else if (thing.Entity is { } back)
                 {
-                    if (again[i].Id != 0) Rename(again[i].Id, back.Id);
+                    if (again[i].Id != 0)
+                    {
+                        Rename(again[i].Id, back.Id);
+                        _sim.MachinesIfAny?.Faults.Return(again[i].Id, back);
+                    }
                     if (again[i].Wear is { } wear) _sim.Machines.Wear(back, wear);
                 }
             }

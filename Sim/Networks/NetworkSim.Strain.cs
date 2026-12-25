@@ -404,16 +404,28 @@ public sealed partial class NetworkSim
     {
         Settle();
         if (!Catalog.TryKindId(gauge.Kind, out ushort kind) || !_byCell.TryGetValue(Key(gauge.Cell, kind), out int id)) return 0;
-        var net = _nets[_segs[id]!.Net]!;
-        switch (gauge.Quantity)
+        return Read(_nets[_segs[id]!.Net]!, gauge.Quantity, gauge.Cell.Y);
+    }
+
+    /// <summary>What a gauge at a port of a machine would show at this moment; null if the port is on nothing.</summary>
+    internal int? ReadingOf(NetworkNode node, int port, NetworkQuantity quantity)
+    {
+        Settle();
+        if (_orderDirty) RebuildOrder();
+        return node.Segs[port] < 0 ? null : Read(_nets[_segs[node.Segs[port]]!.Net]!, quantity, node.Cell.Y + node.Ports[port].Offset.Y);
+    }
+
+    private int Read(Net net, NetworkQuantity quantity, int y)
+    {
+        switch (quantity)
         {
-            case NetworkQuantity.Pressure: return net.Fluid != null ? Math.Max(0, PressureAt(net, FluidPart.Liquid, gauge.Cell.Y)) : 0;
+            case NetworkQuantity.Pressure: return net.Fluid != null ? Math.Max(0, PressureAt(net, FluidPart.Liquid, y)) : 0;
             case NetworkQuantity.Temperature: return net.Fluid != null ? (int)Math.Floor(PhaseOf(net).Units / (double)World.TemperatureScale) : 0;
             case NetworkQuantity.Satisfied: return Stats(net).Satisfied;
             case NetworkQuantity.Flow: return (int)Math.Min(net.Delivered, int.MaxValue);
         }
         TryGetState(net.Id, out var state);
-        return gauge.Quantity switch { NetworkQuantity.Speed => state.Speed, NetworkQuantity.Level => state.Level, _ => state.Strain };
+        return quantity switch { NetworkQuantity.Speed => state.Speed, NetworkQuantity.Level => state.Level, _ => state.Strain };
     }
 
     /// <summary>Has a gauge set a machine or valve from the next step on. Several controls on one node: the last added has its way.</summary>

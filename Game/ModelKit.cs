@@ -115,6 +115,45 @@ public static class ModelKit
         InnerRadius = radius - thickness / 2, OuterRadius = radius + thickness / 2, Rings = 20, RingSegments = 8, Material = material,
     };
 
+    /// <summary>
+    /// A shape turned on a lathe around the upright axis, with sharp edges: rims, pulleys, covers, columns, lamp shades. The outline is listed
+    /// as (radius, height), upwards on the outside; coming back down on the inside makes it hollow.
+    /// </summary>
+    /// <param name="soft">Neighbouring pieces of the outline that meet at less than this many degrees are shaded as one curve.</param>
+    public static ArrayMesh Turned(Material material, int sides, float soft, params (float R, float Y)[] outline)
+    {
+        var points = new List<Vector3>();
+        var normals = new List<Vector3>();
+        var indices = new List<int>();
+        Vector2 Out(int i)
+        {
+            if (i < 0 || i > outline.Length - 2) return Vector2.Zero;
+            var way = new Vector2(outline[i + 1].R - outline[i].R, outline[i + 1].Y - outline[i].Y).Normalized();
+            return new Vector2(way.Y, -way.X);
+        }
+        float close = Mathf.Cos(Mathf.DegToRad(soft));
+        for (int s = 0; s + 1 < outline.Length; s++)
+        {
+            var own = Out(s);
+            if (own == Vector2.Zero) continue;
+            for (int end = 0; end < 2; end++)
+            {
+                var other = Out(end == 0 ? s - 1 : s + 1);
+                var n = soft > 0 && own.Dot(other) > close ? (own + other).Normalized() : own;
+                var (r, y) = outline[s + end];
+                for (int i = 0; i <= sides; i++)
+                {
+                    var way = Vector2.FromAngle(Mathf.Tau * i / sides);
+                    points.Add(new(way.X * r, y, way.Y * r));
+                    normals.Add(new(way.X * n.X, n.Y, way.Y * n.X));
+                }
+            }
+            int first = points.Count - 2 * (sides + 1), above = first + sides + 1;
+            for (int i = 0; i < sides; i++) indices.AddRange(new[] { first + i, first + i + 1, above + i, first + i + 1, above + i + 1, above + i });
+        }
+        return Triangles(material, points, normals, indices);
+    }
+
     /// <summary>Raised letters, readable from +Z and centred on the origin.</summary>
     /// <param name="height">Rough height of a capital letter in metres.</param>
     public static TextMesh Text(Material material, string text, float height) => new()
@@ -160,6 +199,11 @@ public static class ModelKit
             indices.AddRange(new[] { last, last + i, last + next });
         }
 
+        return Triangles(material, points, normals, indices);
+    }
+
+    private static ArrayMesh Triangles(Material material, List<Vector3> points, List<Vector3> normals, List<int> indices)
+    {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();

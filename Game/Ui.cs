@@ -56,7 +56,7 @@ public static class Ui
         theme.SetColor("default_color", "RichTextLabel", c.Text);
         foreach (string size in new[] { "normal_font_size", "bold_font_size", "italics_font_size" }) theme.SetFontSize(size, "RichTextLabel", Body);
         theme.SetColor("font_color", "Label", c.Text);
-        theme.SetStylebox("panel", "PanelContainer", Box(c.Panel, 12, c.Edge));
+        theme.SetStylebox("panel", "PanelContainer", Frame(c.Panel));
         theme.SetStylebox("panel", "PopupMenu", Box(c.Panel with { A = 0.97f }, 8, c.Edge));
         theme.SetStylebox("hover", "PopupMenu", Box(c.Raised, 4));
         theme.SetConstant("v_separation", "PopupMenu", 10);
@@ -96,11 +96,14 @@ public static class Ui
         return box;
     }
 
+    /// <summary>What a panel with words on it stands in: a <see cref="Box"/> with a thin edge, or the frame of the style.</summary>
+    public static StyleBox Frame(Color color, int margin = 12) => Style.Deco ? DecoFrame.Of(color, Colours.Edge, margin) : Box(color, margin, Colours.Edge);
+
     /// <summary>A panel with rich text in it, as wide as said or, for 0, as its longest line. It lets clicks through.</summary>
     public static (PanelContainer Box, RichTextLabel Text) TextBox(float width, int margin = 12, int size = Body)
     {
         var box = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        box.AddThemeStyleboxOverride("panel", Box(Colours.Panel, margin, Colours.Edge));
+        box.AddThemeStyleboxOverride("panel", Frame(Colours.Panel, margin));
         var text = RichText(width, size);
         box.AddChild(text);
         return (box, text);
