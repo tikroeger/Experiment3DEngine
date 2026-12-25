@@ -252,6 +252,19 @@ public sealed record NetworkNodeDef
     /// gives off there, in percent: a cooling tower. Under the open sky it is gone; under a roof it warms the cell, which takes far less.
     /// </summary>
     public int Cools { get; init; }
+    /// <summary>
+    /// Its inputs ask in each step only for what it is set to use in that step, not for what would fill their buffers. For customers: what they
+    /// are short of is then seen in the same step (<see cref="NetworkMeter"/>), and one turned down asks for less at once.
+    /// </summary>
+    public bool OnDemand { get; init; }
+
+    /// <summary>
+    /// A customer: something that uses up to so many units of a medium in a step, and as many as its <see cref="NetworkNode.Throttle"/> says at the moment, which a game
+    /// sets as often as it likes. Switched off (<see cref="NetworkNode.Enabled"/>) it wants nothing; <see cref="NetworkNode.Priority"/> says who is served first.
+    /// </summary>
+    /// <param name="from">The reading below which it gets nothing (<see cref="NetworkPortDef.From"/>), and <paramref name="full"/> that from which it gets all.</param>
+    public static NetworkNodeDef Load(string name, string medium, int most, int from = 0, int full = 0) =>
+        new(name, most, NetworkPortDef.In(medium, 1) with { From = from, Full = full }) { OnDemand = true };
 
     /// <summary>
     /// The same machine turned clockwise, as seen from above, by quarter turns about its own cell. Named after it with "@1"
@@ -266,7 +279,7 @@ public sealed record NetworkNodeDef
         return new NetworkNodeDef($"{Name}@{turns}", MaxCycles, ports)
         {
             Priority = Priority, NeedsHeat = NeedsHeat, HeatsTo = HeatsTo, HeatOffset = Turn(HeatOffset, turns),
-            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools,
+            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand,
         };
     }
 
