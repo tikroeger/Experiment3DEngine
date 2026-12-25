@@ -21,6 +21,9 @@ public sealed class Machine
     internal bool SwitchedOn = true;
     internal int LooseIn, LooseOut;
     internal bool Wrecked;
+    /// <summary>What it is in the networks, if it is a gauge or a regulator.</summary>
+    internal string GaugeName = "";
+    internal int ControlId = -1;
     /// <summary>What an arm holds; steps left of the way it is on; and is it on the way back?</summary>
     internal int ArmGood = -1, ArmHas, ArmSteps, Filter = -1;
 
@@ -71,6 +74,10 @@ public sealed class Machine
     /// take up what is theirs with the first step or <see cref="NetworkSim.LoadPendingState"/>; it is null until then, too.
     /// </summary>
     public NetworkNode? Node => NodeFound ?? _owner.LookUpNode(this);
+    /// <summary>What it shows, if it is a gauge and there is something to read. After a load as with <see cref="Node"/>.</summary>
+    public NetworkGauge? Gauge => _owner.FindGauge(this);
+    /// <summary>How it regulates, if it is a regulator that has a gauge, a machine and a target. Change it with <see cref="MachineSim.Regulate"/>. After a load as with <see cref="Node"/>.</summary>
+    public NetworkControl? Control => _owner.FindControl(this);
 
     public override string ToString() => $"{Entity?.ToString() ?? "gone#" + Id}: {Status}{(For.Length > 0 ? " " + For : "")}";
 }
@@ -150,7 +157,7 @@ public sealed partial class MachineSim
         var store = world.Entities;
         store.Now += (what, e, key) =>
         {
-            if (what == World.Event.State && key != StateKeys.On && key != StateKeys.Recipe && key != StateKeys.Filter) return;
+            if (what == World.Event.State && key != StateKeys.On && key != StateKeys.Recipe && key != StateKeys.Filter && (key == null || !InstrumentKeys.Matters(key))) return;
             if (_types.ContainsKey(e.Def.Name) || _byId.ContainsKey(e.Id)) _stale.Add(e.Id);
         };
         store.Added += _ => Refresh();
@@ -225,6 +232,8 @@ public sealed partial class MachineSim
             (type.ArmBack, type.ArmThere) = (steps / 2, steps - steps / 2);
             type.ArmDrive = Media(def.Name, arm.Drive, NetworkPortRole.Input, ports);
         }
+        if ((def.Reads != null || def.Regulates) && (def.Reads != null && def.Regulates || def.Slots > 0 || def.Recipes.Count > 0 || def.Node != null || def.Arm != null || def.Vessel != null || def.Connections.Count > 0 || def.Intake != null || def.Outlet != null))
+            throw new ArgumentException($"Machine '{def.Name}' is a gauge or a regulator; it can be nothing else besides");
         if (def.Accepts.Count > 0) type.Accepts = def.Accepts.Select(g => Good(def.Name, g)).ToHashSet();
         if (def.Intake != null) type.IntakeGood = BulkGood(def, def.Intake);
         if (def.Outlet != null) type.OutletGood = BulkGood(def, def.Outlet);
@@ -508,7 +517,7 @@ public sealed partial class MachineSim
     /// </summary>
     internal void Refresh()
     {
-        if ((_stale.Count == 0 && !_unbound) || !_world.IsWhole || _world.BeingLoaded) return;
+        if ((_stale.Count == 0 && !_unbound && !_unwired) || !_world.IsWhole || _world.BeingLoaded) return;
         int loads = _world.LoadCount;
         _world.BeginChange();
         try
@@ -519,7 +528,9 @@ public sealed partial class MachineSim
                 int id = _stale.Min;
                 _stale.Remove(id);
                 Look(id);
+                _unwired = true;
             }
+            Wire();
         }
         finally { _world.EndChange(); }
         while (_torn.Count > 0 && _world.LoadCount == loads)
@@ -535,6 +546,7 @@ public sealed partial class MachineSim
     private void Bind()
     {
         _unbound = false;
+        _unwired = true;
         var store = _world.Entities;
         foreach (var m in _all)
         {
@@ -562,6 +574,7 @@ public sealed partial class MachineSim
             if (m.Entity != null || m.Joined) Leave(m, gone: true);
             m.Entity = null;
             m.Status = MachineStatus.Away;
+            Unwire(m);
             Abort(m);
             if (m.ArmHas > 0) m.Out.Add(m.ArmGood, m.ArmHas);
             (m.ArmGood, m.ArmHas, m.ArmSteps) = (-1, 0, 0);

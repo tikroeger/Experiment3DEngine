@@ -67,15 +67,16 @@ public class PlantMachineTests
                 var sim = Yard();
                 string name = node.Name;
                 var at = new Int3(10, sim.Building.DefOf(name)!.Floats ? 3 : 1, 10);
-                var ahead = sim.Building.Connections(name, at, turn);
+                var ahead = sim.Building.Connections(name, at, turn).Where(c => !c.World).ToList();
                 Assert.True(ahead.Count > 0 && ahead.All(c => !c.Joined), name);
                 foreach (var c in ahead)
                 {
                     var cell = c.Cell + Ways.Single(w => w.Side == c.Side).Way;
+                    Assert.Equal(cell, c.Beyond);
                     string kind = sim.Networks.Catalog.TryKindId(c.Kind, out _) ? c.Kind : c.Kind switch { "water" => "water_pipe", "rotation" => "shaft", _ => "steam_pipe" };
                     sim.Networks.AddSegment(cell, sim.Networks.Catalog.KindId(kind));
                 }
-                var joined = sim.Building.Connections(name, at, turn);
+                var joined = sim.Building.Connections(name, at, turn).Where(c => !c.World).ToList();
                 Assert.True(joined.All(c => c.Joined), $"{name} turned {turn}: {string.Join(", ", joined.Where(c => !c.Joined))}");
                 int pipes = sim.Networks.SegmentCount;
                 var e = Put(sim, name, at, turn);

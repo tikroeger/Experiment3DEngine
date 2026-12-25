@@ -8,7 +8,7 @@ namespace Sim.Levels;
 /// <list type="bullet">
 /// <item><c>object pipe 3,1,4 kind=steam_pipe to=9;1;4,9;1;8</c>: segments from the cell to
 /// each cell of the list in turn, every stretch along one axis. (Semicolons inside a cell, commas between them.) Without <c>to</c> one segment. In a
-/// prefab, which may be put anywhere and turned, <c>facing=n run=f4,r2,u1</c> says the same as steps: forward, back, left, right, up, down. A segment of the kind that is there already stays. <c>put=water units=400 celsius=60</c> fills something in.</item>
+/// prefab, which may be put anywhere and turned, <c>facing=n run=f4,r2,u1</c> says the same as steps: forward, back, left, right, up, down. A segment of the kind that is there already stays. With <c>sides=run</c> the pieces join only one another, so that the run can be led past other pipes; machines take from it as from any. <c>put=water units=400 celsius=60</c> fills something in.</item>
 /// <item><c>object machine 5,1,4 type=engine name=e1 facing=e open=250 throttle=2 priority=1 off=true</c></item>
 /// <item><c>object gauge 3,1,4 name=p1 kind=steam_pipe shows=pressure marks=800:high:normal,1000:danger</c>:
 /// each mark a reading, the event at reaching it, and the one at falling below again. <c>shows</c> is a <see cref="NetworkQuantity"/>.</item>
@@ -29,7 +29,7 @@ public static class LevelNetworks
 
     private static void BuildPipe(NetworkSim net, LevelObject o)
     {
-        Only(o, "kind", "to", "run", "put", "units", "celsius");
+        Only(o, "kind", "to", "run", "sides", "put", "units", "celsius");
         ushort kind = Kind(net, o);
         // Everything is checked before the first segment is laid.
         var cells = new List<Int3> { o.Cell };
@@ -60,8 +60,19 @@ public static class LevelNetworks
         int units = Number(o, "units", 0);
         if (put != null && units <= 0) throw Wrong(o, "put= needs units=");
         if (put != null && !net.Catalog.HasMedium(put)) throw Wrong(o, $"there is no medium '{put}'");
+        if (o.Data.Text("sides") is not (null or "run")) throw Wrong(o, $"sides={o.Data.Text("sides")} should be sides=run, or be left out");
+        var sides = new Dictionary<Int3, NetworkSides>();
+        if (o.Data.ContainsKey("sides"))
+            for (int i = 1; i < cells.Count; i++)
+            {
+                var way = cells[i] - cells[i - 1];
+                var (on, back) = way.X != 0 ? (NetworkSides.XPos, NetworkSides.XNeg) : way.Y != 0 ? (NetworkSides.YPos, NetworkSides.YNeg) : (NetworkSides.ZPos, NetworkSides.ZNeg);
+                if (way.X + way.Y + way.Z < 0) (on, back) = (back, on);
+                sides[cells[i - 1]] = sides.GetValueOrDefault(cells[i - 1]) | on;
+                sides[cells[i]] = sides.GetValueOrDefault(cells[i]) | back;
+            }
         foreach (var cell in cells)
-            if (net.NetworkAt(cell, kind) < 0 && !net.AddSegment(cell, kind)) throw Wrong(o, $"no '{o.Data.Text("kind")}' can be laid in {CellText.Of(cell)}");
+            if (net.NetworkAt(cell, kind) < 0 && !net.AddSegment(cell, kind, sides.TryGetValue(cell, out var only) ? only : NetworkSides.All)) throw Wrong(o, $"no '{o.Data.Text("kind")}' can be laid in {CellText.Of(cell)}");
         if (put != null && net.Put(o.Cell, kind, put, units, o.Data.ContainsKey("celsius") ? Number(o, "celsius", 0) : null) < units)
             throw Wrong(o, $"there is no room for {units} units of '{put}'");
     }

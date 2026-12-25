@@ -22,8 +22,13 @@ public sealed partial class MachineSim
         {
             // Only after something was laid, taken away or burst has anybody to see whether its own pieces are there.
             bool relaid = false;
-            if (_all.Exists(static m => m.Own.Length > 0) && _networks() is { HasPendingState: false } nets && nets.TopologyRevision != _topology)
+            if (_all.Exists(static m => m.Own.Length > 0 || IsInstrument(m)) && _networks() is { HasPendingState: false } nets && nets.TopologyRevision != _topology)
                 (relaid, _topology) = (true, nets.TopologyRevision);
+            if (relaid)
+            {
+                _unwired = true; // a pipe that a gauge was waiting for
+                Wire();
+            }
             for (int i = 0; i < _all.Count; i++)
             {
                 if (relaid && _all[i].Joined && _all[i].Type != null) LookForLost(_all[i]);
@@ -76,6 +81,7 @@ public sealed partial class MachineSim
         if (!m.SwitchedOn) { SetStatus(m, MachineStatus.Off); return; }
 
         if (type.ArmThere > 0) { StepArm(m, type); return; }
+        if (IsInstrument(m)) { ReadInstrument(m); return; }
         bool moved = false;
         if (type.Def.FromBelts) moved |= TakeFromBelts(m, type);
         if (type.IntakeGood >= 0) moved |= TakeIn(m, type);
@@ -83,6 +89,8 @@ public sealed partial class MachineSim
         if (type.OwnCycle) { ReadNode(m); return; }
         if (type.Recipes.Length == 0)
         {
+            // An empty boiler asks for water before anybody lights a fire under it.
+            if (type.Def.Vessel != null && _networks().Lacks(m.Cell, type.Parts[^1].Kind) is { } liquid) { SetStatus(m, MachineStatus.Waits, liquid); return; }
             SetStatus(m, StillRuns(m, moved) ? MachineStatus.Runs : MachineStatus.Idle);
             return;
         }

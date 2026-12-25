@@ -164,7 +164,7 @@ public sealed partial class NetworkSim
             var phase = PhaseOf(net);
             int gauge = Gauge(net), stands = Stands(net);
             state = new(net.Id, gauge, phase.Units / (float)World.TemperatureScale, 0, (int)(phase.Liquid * 1000 / Volume(net)), phase.Liquid, phase.Gas,
-                phase.Ice, stands, Strain(gauge, stands), net.Wear, weakest.Cell, net.Creaks, Blocked(net, phase));
+                phase.Ice, stands, Strain(gauge, stands), net.Wear, weakest.Cell, net.Creaks, Blocked(net, phase), net.Dry);
         }
         else if (net.Spins)
         {
@@ -175,6 +175,16 @@ public sealed partial class NetworkSim
         else state = new(net.Id, 0, 0, 0, Stats(net).Fill, 0, 0, 0, 0, 0, net.Wear, weakest.Cell, false);
         return true;
     }
+
+    /// <summary>What a boiler (a kind that stands only so much heat) has next to none of: the name of its liquid. Null if it has enough, or there is none, or the networks have yet to read their file.</summary>
+    internal string? Lacks(Int3 cell, ushort kind)
+    {
+        if (_pending != null || Catalog.Kinds[kind].StandsHeat == 0 || !_byCell.TryGetValue(Key(cell, kind), out int id)) return null;
+        var net = _nets[_segs[id]!.Net]!;
+        return net.Fluid != null && (net.Dry || IsLow(net, PhaseOf(net))) ? net.Fluid.Def.Liquid : null;
+    }
+
+    private bool IsLow(Net net, in FluidPhase phase) => phase.Liquid * 1000 < Volume(net) * DryBelow;
 
     /// <summary>The state of the network a segment belongs to; one with Network -1 if there is none.</summary>
     public NetworkState StateAt(Int3 cell, ushort kind) =>
@@ -202,14 +212,14 @@ public sealed partial class NetworkSim
         var cell = node.Cell + port.Offset;
         ushort medium = node.Mediums[p];
         foreach (ushort kind in Catalog.KindsOfMedium(medium))
-            if (Fits(kind) && _byCell.TryGetValue((cell, kind), out int id)) return id;
+            if (Fits(kind) && _byCell.TryGetValue(Key(cell, kind), out int id)) return id;
         if (Catalog.PartOf(medium) is not { Part: not FluidPart.None } part) return -1;
         for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
             if (Catalog.SubstanceOf(kind) is { } holds && (holds == part.Of || part.Part == FluidPart.Heat && holds.Def.Heat == port.Medium)
-                && Fits(kind) && _byCell.TryGetValue((cell, kind), out int id)) return id;
+                && Fits(kind) && _byCell.TryGetValue(Key(cell, kind), out int id)) return id;
         return -1;
 
-        bool Fits(ushort kind) => (port.Kind == null || Catalog.Kinds[kind].Name == port.Kind)
+        bool Fits(ushort kind) => (port.Kind == null || Catalog.IsKin(kind, port.Kind))
             // Tanks of these kinds are segments, not stores of a node.
             && !(port.Role == NetworkPortRole.Storage && (Catalog.SubstanceOf(kind) != null || Catalog.Kinds[kind].RatedSpeed > 0));
     }
@@ -217,7 +227,7 @@ public sealed partial class NetworkSim
     /// <summary>Would a port take a segment of a kind, if there is one in its cell? For whoever wants to know before a machine is there.</summary>
     internal bool Plugs(NetworkPortDef port, ushort kind)
     {
-        if (port.World || (port.Kind != null && Catalog.Kinds[kind].Name != port.Kind) || !Catalog.HasMedium(port.Medium)) return false;
+        if (port.World || (port.Kind != null && !Catalog.IsKin(kind, port.Kind)) || !Catalog.HasMedium(port.Medium)) return false;
         ushort medium = Catalog.MediumId(port.Medium);
         if (Catalog.MediumOfKind(kind) == medium) return true;
         return Catalog.PartOf(medium) is { Part: not FluidPart.None } part && Catalog.SubstanceOf(kind) is { } holds
@@ -620,6 +630,7 @@ public sealed partial class NetworkSim
             var target = NewNet(net.Kind);
             target.Creaks = net.Creaks;
             target.Frozen = net.Frozen;
+            target.Dry = net.Dry;
             Fill(target, _parts[i]);
             _splitInto.Add(target);
         }

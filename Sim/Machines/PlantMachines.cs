@@ -7,12 +7,21 @@ namespace Sim;
 /// entity type of that name first, and sets prices with the last argument of <see cref="AddTo"/>.
 ///
 /// For all of them, facing north: what goes in comes from the left (west), what comes out leaves on the right, in the front row at the bottom.
+/// Valves and taps with a handwheel are built shut. Gauges and regulators are there too: a gauge reads what is in its cell or in front of it, a regulator is
+/// pointed at a gauge and at what it is to set (<see cref="MachineSim.Point"/>).
 /// Ports reach into the cell beside the footprint and take whatever pipe, boiler or tank is there. Wires and shafts
 /// of what is driven are laid by the machine in its own first cell.
 /// </summary>
 public static class PlantMachines
 {
     public const string Boiler = "boiler", Tank = "tank", Hopper = "coal_hopper", AshPan = "ash_pan";
+    public const string PressureGauge = "pressure_gauge", WaterGlass = "water_glass", Thermometer = "thermometer", Tachometer = "tachometer", PowerMeter = "power_meter", Regulator = "regulator";
+
+    /// <summary>They hang on or beside what they read, turned to it.</summary>
+    private static readonly (string Name, NetworkQuantity Reads)[] Gauges =
+    {
+        (PressureGauge, NetworkQuantity.Pressure), (WaterGlass, NetworkQuantity.Level), (Thermometer, NetworkQuantity.Temperature), (Tachometer, NetworkQuantity.Speed), (PowerMeter, NetworkQuantity.Satisfied),
+    };
 
     /// <summary>Sizes of those that are larger than one cell.</summary>
     private static readonly Dictionary<string, Int3> Sizes = new()
@@ -71,7 +80,7 @@ public static class PlantMachines
             if (sim.Machines.DefOf(node.Name) == null)
             {
                 catalog.TryNode(node.Name, out var known); // a game's own of that name
-                var def = Around(known ?? node, node.Name, type.Size, OnTop.Contains(node.Name)) with { HitPoints = 100, Opening = node.Name == "whistle" ? 0 : 1000 };
+                var def = Around(known ?? node, node.Name, type.Size, OnTop.Contains(node.Name)) with { HitPoints = 100, Opening = IsShut(node) ? 0 : 1000 };
                 // Its coal lies on the grate in its first cell. What people bring waits in the machine and slides down as it burns.
                 if (node.Name == "firebox" && fuel != null)
                     def = def with { Slots = 1, Accepts = new[] { fuel }, FromBelts = true, Outlet = new BulkPort(fuel, default, 32) { UpTo = 100 } };
@@ -106,14 +115,44 @@ public static class PlantMachines
                 sim.Machines.Add(new MachineDef(AshPan) { Slots = 1, Accepts = new[] { ash }, Intake = new BulkPort(ash, default, 32), HitPoints = 100 });
             Offer(new BuildDef(AshPan, BuildForm.Stands, AshPan) { AllowsFill = true });
         }
+        PlantHands.AddTypes(sim.World.EntityDefs);
+        PlantHands.AddVerbs(sim);
+        foreach (string hand in new[] { PlantHands.Handwheel, PlantHands.Lever })
+            Offer(new BuildDef(hand, BuildForm.Stands, hand) { Floats = true });
+        foreach (var (name, reads) in Gauges)
+        {
+            TypeOf(sim, name, false, false);
+            if (sim.Machines.DefOf(name) == null) sim.Machines.Add(new MachineDef(name) { Reads = reads });
+            Offer(new BuildDef(name, BuildForm.Stands, name) { Floats = true });
+        }
+        TypeOf(sim, Regulator, false, true);
+        if (sim.Machines.DefOf(Regulator) == null) sim.Machines.Add(new MachineDef(Regulator) { Regulates = true });
+        Offer(new BuildDef(Regulator, BuildForm.Stands, Regulator) { Floats = true });
+        // By hand a regulator is set to hold more or less: by its state "turn", or a twentieth.
+        sim.Verbs.Register(Regulator, PlantHands.OpenMore, (s, _, e, _) => Shift(s, e, 1));
+        sim.Verbs.Register(Regulator, PlantHands.OpenLess, (s, _, e, _) => Shift(s, e, -1));
         foreach (var kind in new[] { PlantKit.WaterPipe, PlantKit.ThinWaterPipe, PlantKit.SteamPipe, PlantKit.WrappedSteamPipe, PlantKit.Radiator, PlantKit.Shaft, PlantKit.Wire })
             Offer(new BuildDef(kind.Name, BuildForm.Pipe, kind.Name));
 
         void Offer(BuildDef def)
         {
+            if (def.Form == BuildForm.Stands) def = def with { Keeps = Kept };
             if (sim.Building.DefOf(def.Name) == null && (build == null ? def : build(def)) is { } made) sim.Building.Add(made);
         }
     }
+
+    private static readonly string[] Kept = { StateKeys.Recipe, StateKeys.On, InstrumentKeys.Name, InstrumentKeys.Gauge, InstrumentKeys.Sets, InstrumentKeys.Target, InstrumentKeys.Band, InstrumentKeys.Above, PlantHands.Turn };
+
+    private static bool Shift(Simulation sim, Entity regulator, int way)
+    {
+        if (regulator.Get(InstrumentKeys.Target).Kind != EntityValueKind.Number) return sim.Refuse(PlantHands.NoMachine);
+        double target = regulator.Get(InstrumentKeys.Target).AsNumber, step = regulator.Get(PlantHands.Turn).AsNumber is >= 1 and var turn ? Math.Floor(turn) : Math.Max(1, Math.Floor(Math.Abs(target) / 20));
+        regulator.Set(InstrumentKeys.Target, Math.Clamp(target + way * step, 0, 1_000_000));
+        return true;
+    }
+
+    /// <summary>A valve or tap that one opens by hand is built shut. What has no handwheel (one-way, safety valve, trap) would never open, and machines have their valves for that.</summary>
+    private static bool IsShut(NetworkNodeDef node) => node.Name is "steam_valve" or "water_valve" or "reducing_valve" or "radiator_valve" or "tap" or "whistle";
 
     /// <summary>Is there something to open and shut by hand?</summary>
     private static bool Opens(NetworkNodeDef node) => node.Name is not ("safety_valve" or "steam_trap" or "condenser" or "well" or "generator" or "one_way_valve" or "cooling_tower");

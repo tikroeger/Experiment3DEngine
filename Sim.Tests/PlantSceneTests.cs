@@ -11,7 +11,7 @@ namespace Sim.Tests;
 /// </summary>
 public class PlantSceneTests(ITestOutputHelper output)
 {
-    private const int Iron = 320;
+    private const int Iron = 400;
 
     private static Simulation Site()
     {
@@ -80,27 +80,30 @@ public class PlantSceneTests(ITestOutputHelper output)
         Lay(sim, "steam_pipe", (13, 2, 10), (13, 1, 10), (14, 1, 10));
         Do(sim, One("engine", 15, 1, 10, name: "engine"), One("generator", 17, 1, 10, name: "generator"));
         Lay(sim, "wrapped_steam_pipe", (15, 2, 10), (15, 2, 12), (15, 1, 12), (16, 1, 12));
-        Lay(sim, "wrapped_steam_pipe", (14, 2, 11), (13, 2, 11));
+        Lay(sim, "wrapped_steam_pipe", (15, 3, 12), (15, 3, 13), (10, 3, 13), (10, 2, 13)); // over the supply and round it, for steam pipes join wherever they touch
         Lay(sim, "wrapped_steam_pipe", (14, 1, 12), (14, 1, 12));
         Do(sim, One("condenser", 17, 1, 12), One("electric_pump", 21, 1, 12, name: "cooling"), One("cooling_tower", 23, 1, 12));
         Lay(sim, "water_pipe", (20, 1, 12), (19, 1, 12), (19, 1, 14), (25, 1, 14), (25, 1, 12));
         Lay(sim, "water_pipe", (22, 1, 12), (22, 1, 12));
-        Do(sim, One("electric_pump", 12, 2, 11, 2, "feed"), One("electric_pump", 14, 1, 11, 1, "drain"));
+        Do(sim, One("electric_pump", 10, 2, 12, 3, "feed"), One("electric_pump", 14, 1, 11, 1, "drain"));
         Do(sim, One("one_way_valve", 11, 2, 12, 3, "fill"));
         Lay(sim, "water_pipe", (18, 1, 14), (11, 1, 14), (11, 2, 14), (11, 2, 13));
         Do(sim, One("well", 12, 1, 17));
         Lay(sim, "water_pipe", (12, 1, 16), (12, 1, 15));
-        Lay(sim, "wire", (12, 1, 11), (12, 0, 11), (21, 0, 11), (21, 0, 12));
+        Lay(sim, "wire", (10, 1, 12), (10, 0, 12), (10, 0, 11), (21, 0, 11), (21, 0, 12));
         Lay(sim, "wire", (17, 0, 10), (17, 0, 10));
         Lay(sim, "wire", (19, 0, 10), (19, 0, 9));
         Do(sim, One("lathe", 19, 1, 9, name: "lathe"));
 
-        var net = sim.Networks;
-        var pressure = net.AddGauge("boiler", NetworkQuantity.Pressure, new(10, 2, 10), net.Catalog.KindId("boiler"));
-        var glass = net.AddGauge("glass", NetworkQuantity.Level, new(10, 2, 10), net.Catalog.KindId("boiler"));
-        net.AddControl(pressure, net.FindNode("fire")!, 700, 150);
-        net.AddControl(glass, net.FindNode("feed")!, 700, 50);
-        net.AddControl(glass, net.FindNode("fill")!, 600);
+        // In front of the boiler and turned to it; then a regulator each for the fire, the feed pump and the first filling.
+        Do(sim, One("pressure_gauge", 10, 2, 9, 2, "boiler"), One("water_glass", 11, 2, 9, 2, "glass"));
+        foreach (var (z, gauge, sets, target, band) in new[] { (12, "boiler", "fire", 700, 150), (13, "glass", "feed", 700, 50), (14, "glass", "fill", 600, 0) })
+        {
+            Do(sim, One("regulator", 8, 1, z, name: "sets " + sets));
+            var regulator = Named(sim, "sets " + sets);
+            Assert.True(sim.Machines.Point(regulator, Named(sim, gauge)).IsNone && sim.Machines.Point(regulator, Named(sim, sets)).IsNone);
+            sim.Machines.Regulate(regulator, target, band);
+        }
     }
 
     private void Tell(Simulation sim, string when)
@@ -135,15 +138,14 @@ public class PlantSceneTests(ITestOutputHelper output)
     public void A_bot_builds_a_plant_and_runs_it()
     {
         var sim = Site();
-        var dear = sim.Building.Check(new BuildOrder(Enumerable.Range(0, 20).Select(i => One("engine", 2 + 3 * (i % 8), 1, 22 + i / 8 * 2)).ToArray()));
+        var dear = sim.Building.Check(new BuildOrder(Enumerable.Range(0, 24).Select(i => One("engine", 2 + 3 * (i % 8), 1, 22 + i / 8 * 2)).ToArray()));
         Assert.Equal(BuildReason.TooExpensive, dear.First);
-        Assert.Equal(new GoodsAmount("iron", 20 * 20 - Iron), Assert.Single(dear.Missing));
+        Assert.Equal(new GoodsAmount("iron", 24 * 20 - Iron), Assert.Single(dear.Missing));
 
         Build(sim);
         long paid = Iron - sim.Building.Funds!.Has(0, "iron");
-        Assert.InRange(paid, 150, 250);
+        Assert.InRange(paid, 150, 300);
         var boss = sim.Spawn("boss", new Int3(13, 1, 7));
-        Hand(sim, boss, "main", PlantHands.OpenLess, 4);
         int byHand = Orders(sim).Id;
         var news = new SortedDictionary<string, int>(StringComparer.Ordinal);
         sim.Machines.StatusChanged += m => news[m.Entity!.ToString()] = news.GetValueOrDefault(m.Entity.ToString()) + 1;

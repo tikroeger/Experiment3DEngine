@@ -161,7 +161,7 @@ public sealed partial class NetworkSim
     public void Write(BinaryWriter w)
     {
         var more = _pending != null ? _pendingMore : SnapshotMore();
-        w.Write(more is { IsEmpty: false } ? StreamWithMore : SaveVersion);
+        w.Write(more is { IsEmpty: false } ? StreamWithNewerMore : SaveVersion);
         WriteBody(w, _pending ?? Snapshot());
         if (more is { IsEmpty: false }) WriteMore(w, more);
     }
@@ -174,14 +174,14 @@ public sealed partial class NetworkSim
     public void Read(BinaryReader r)
     {
         int version = r.ReadInt32();
-        if (version is not (LegacyInnerVersion or SaveVersion or StreamWithMore))
+        if (version is not (LegacyInnerVersion or SaveVersion or StreamWithMore or StreamWithNewerMore))
             throw new InvalidDataException($"Unsupported network save version {version}");
         SavedState state;
         SavedMore? more = null;
         try
         {
             state = ParseBody(r, version);
-            if (version == StreamWithMore) CheckAgainst(state, more = ParseMore(r));
+            if (version >= StreamWithMore) CheckAgainst(state, more = ParseMore(r, version == StreamWithMore ? 1 : MoreStateVersion));
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -397,7 +397,7 @@ public sealed partial class NetworkSim
         s.Segs = new SavedSeg[_segs.Count];
         for (int i = 0; i < _segs.Count; i++)
             if (_segs[i] is { } seg)
-                s.Segs[i] = new SavedSeg { Present = true, Cell = seg.Cell, Kind = seg.Kind, Mask = seg.Mask, OpenEnds = seg.OpenEnds, Closed = seg.Closed, Net = seg.Net };
+                s.Segs[i] = new SavedSeg { Present = true, Cell = seg.Cell, Kind = Catalog.RootOf(seg.Kind), Mask = seg.Mask, OpenEnds = seg.OpenEnds, Closed = seg.Closed, Net = seg.Net };
         s.FreeSegs = _freeSegs.ToArray();
         s.Nets = new long[_nets.Count];
         for (int i = 0; i < _nets.Count; i++) s.Nets[i] = _nets[i]?.Content ?? -1;
@@ -523,13 +523,18 @@ public sealed partial class NetworkSim
         Array.Fill(netKind, -1);
         foreach (var seg in s.Segs)
             if (seg.Present) netKind[seg.Net] = seg.Kind;
+        // Of two in one cell that have become variants of one another since, only the first has room.
+        var taken = new HashSet<(Int3, ushort)>();
+        var crowded = new HashSet<int>();
+        foreach (var seg in s.Segs)
+            if (seg.Present && kindMap[seg.Kind] >= 0 && !taken.Add(Key(seg.Cell, (ushort)kindMap[seg.Kind]))) crowded.Add(seg.Net);
         var dropped = new List<int>();
         for (int n = 0; n < s.Nets.Length; n++)
         {
             Net? net = null;
-            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0)
+            if (s.Nets[n] >= 0 && kindMap[netKind[n]] >= 0 && !crowded.Contains(n))
             {
-                ushort kind = (ushort)kindMap[netKind[n]];
+                ushort kind = Catalog.RootOf((ushort)kindMap[netKind[n]]);
                 net = new Net { Id = n, Kind = kind, Fluid = Catalog.SubstanceOf(kind), Spins = Catalog.Kinds[kind].RatedSpeed > 0 };
                 ResolveContent(net, s.Nets[n], more);
             }
@@ -555,9 +560,9 @@ public sealed partial class NetworkSim
             Seg? seg = null;
             if (saved.Present && _nets[saved.Net] is { } net)
             {
-                seg = new Seg { Id = i, Cell = saved.Cell, Kind = net.Kind, Mask = saved.Mask, OpenEnds = saved.OpenEnds, Closed = saved.Closed, Net = net.Id, Index = net.Segs.Count };
+                seg = new Seg { Id = i, Cell = saved.Cell, Kind = (ushort)kindMap[saved.Kind], Mask = saved.Mask, OpenEnds = saved.OpenEnds, Closed = saved.Closed, Net = net.Id, Index = net.Segs.Count };
                 net.Segs.Add(i);
-                _byCell[(seg.Cell, seg.Kind)] = i;
+                _byCell[Key(seg.Cell, seg.Kind)] = i;
                 _segCount++;
                 if (!Catalog.Kinds[seg.Kind].Embedded) _crushable++;
                 for (int d = 0; d < 6; d++)
@@ -578,11 +583,18 @@ public sealed partial class NetworkSim
             for (int d = 0; d < 6; d++)
             {
                 if ((seg.Mask & (1 << d)) == 0) continue;
-                if (!_byCell.TryGetValue((seg.Cell + Dirs[d], seg.Kind), out int other)) continue;
+                if (!_byCell.TryGetValue(Key(seg.Cell + Dirs[d], seg.Kind), out int other)) continue;
                 var o = _segs[other]!;
                 if (!o.Closed && (o.Mask & (1 << (d ^ 1))) != 0 && o.Net == seg.Net) seg.Links |= (byte)(1 << d);
             }
         }
+
+        // Kinds that were strangers when this was saved and are variants of one another now join.
+        foreach (var seg in _segs)
+            if (seg != null && Catalog.RootOf(seg.Kind) != seg.Kind) Link(seg);
+        if (more != null)
+            foreach (var (id, name) in more.Variants)
+                if (_segs[id] is { } seg && Catalog.TryKindId(name, out ushort kind) && Catalog.RootOf(kind) == Catalog.RootOf(seg.Kind)) seg.Kind = kind;
 
         foreach (var net in _nets)
         {

@@ -116,6 +116,14 @@ public sealed record MachineDef(string Name)
     /// <summary>It is an arm, a loader, a crane: it moves goods and makes none.</summary>
     public ArmDef? Arm { get; init; }
 
+    /// <summary>
+    /// It is a gauge and shows this of the pipe, boiler or shaft in its own cell, or else in the cell it is turned to (<see cref="Machine.Gauge"/>). Rules
+    /// ask for it by the entity's name, <c>reading('name')</c>. It can be nothing else besides.
+    /// </summary>
+    public NetworkQuantity? Reads { get; init; }
+    /// <summary>It is a regulator: goes by a gauge and sets a machine or valve (<see cref="Machine.Control"/>), which its states name (<see cref="InstrumentKeys"/>) and <see cref="MachineSim.Point"/> chooses. It can be nothing else besides.</summary>
+    public bool Regulates { get; init; }
+
     /// <summary>Damage it stands before it is broken; 0 for one that cannot be damaged.</summary>
     public int HitPoints { get; init; }
     /// <summary>It does not stay as a broken machine that can be mended: when the hit points are gone, so is it.</summary>

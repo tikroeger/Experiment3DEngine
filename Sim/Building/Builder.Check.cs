@@ -92,7 +92,7 @@ public sealed partial class Builder
         }
         // Pipes come last, but a machine may insist on them.
         foreach (int i in sequence)
-            if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { Def.NeedsConnection: true } k && Connections(k, items[i], along).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined)))
+            if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { Def.NeedsConnection: true } k && Connections(k, items[i], along).Where(c => !c.World).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined)))
                 why[i] = BuildReason.NotConnected;
 
         for (int i = 0; i < why.Length && check.First.IsNone; i++) check.First = why[i];
@@ -150,7 +150,7 @@ public sealed partial class Builder
     {
         var def = k.Def;
         if (def.IsPiece) along.Pieces[PieceOf(def.Form, item)] = (k.Id, def.Form != BuildForm.Slab);
-        else if (def.Form == BuildForm.Pipe) along.Pipes[(item.Cell, k.Id)] = Turning.Sides(def.Sides, item.Rotation);
+        else if (def.Form == BuildForm.Pipe) along.Pipes[(item.Cell, _sim.Networks.Catalog.RootOf(k.Id))] = Turning.Sides(def.Sides, item.Rotation);
         else if (def.Form == BuildForm.Belt) along.Belts.Add(item.Cell);
         else if (def.Form == BuildForm.Stands)
         {
@@ -199,7 +199,7 @@ public sealed partial class Builder
         }
         if (def.Form == BuildForm.Pipe)
         {
-            if (along.Pipes.ContainsKey((item.Cell, k.Id))) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;
+            if (along.Pipes.ContainsKey((item.Cell, _sim.Networks.Catalog.RootOf(k.Id)))) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;
             if (_sim.Networks.TryGetSegment(item.Cell, k.Id, out _)) return BuildReason.NoSpace;
             return !_sim.Networks.Catalog.Kinds[k.Id].Embedded && FullAt(item.Cell, along) ? BuildReason.NoSpace : Reason.None;
         }
@@ -277,7 +277,10 @@ public sealed partial class Builder
 
     // ---- connections ----
 
-    /// <summary>Where the pipes of a machine would come in if it stood there, and whether one is there: for the picture of what is about to be built.</summary>
+    /// <summary>
+    /// Everything a machine would take in or give out if it stood there, side by side: what, which way, through which cell, and whether something
+    /// is there for it already. For the picture of what is about to be built. A gauge says what it would read.
+    /// </summary>
     public IReadOnlyList<BuildConnection> Connections(string def, Int3 cell, int rotation = 0) =>
         _known.TryGetValue(def, out var k) ? Connections(k, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
 
@@ -292,36 +295,76 @@ public sealed partial class Builder
     {
         var list = new List<BuildConnection>();
         if (k.Entity == null || _sim.MachinesIfAny?.DefOf(k.Entity.Name) is not { } machine) return list;
+        var size = k.Entity.Size;
+        if (machine.Reads is { } quantity)
+        {
+            var found = _sim.Machines.Watched(item.Cell, item.Rotation, quantity);
+            var cell = found?.Cell ?? item.Cell + Turning.Ahead(item.Rotation);
+            string what = MachineSim.NameOf(quantity);
+            list.Add(new BuildConnection(found is { } f ? _sim.Networks.Catalog.Kinds[f.Kind].Name : what, item.Cell, SideTo(cell - item.Cell), found != null, NetworkPortRole.Input, what, cell));
+            return list;
+        }
         foreach (var c in machine.Connections)
         {
             ushort kind = _sim.Networks.Catalog.KindId(c.Kind);
-            var cell = item.Cell + Turning.Cell(c.Cell, k.Entity.Size, item.Rotation);
+            var cell = item.Cell + Turning.Cell(c.Cell, size, item.Rotation);
+            var role = machine.Node == null ? c.Role : RoleOf(machine.Node, c.Port);
+            string medium = _sim.Networks.Catalog.Kinds[kind].Medium;
             var sides = Turning.Sides(c.Sides, item.Rotation);
             foreach (var (side, way, back) in Ways)
             {
                 if ((sides & side) == 0) continue;
                 bool joined = _sim.Networks.TryGetSegment(cell + way, kind, out var pipe) ? !pipe.Closed && (pipe.Sides & back) != 0
-                    : along.Pipes.TryGetValue((cell + way, kind), out var planned) && (planned & back) != 0;
-                list.Add(new BuildConnection(c.Kind, cell, side, joined));
+                    : along.Pipes.TryGetValue((cell + way, _sim.Networks.Catalog.RootOf(kind)), out var planned) && (planned & back) != 0;
+                list.Add(new BuildConnection(c.Kind, cell, side, joined, role, medium, cell + way));
             }
+        }
+        if (machine.Intake is { } takes) Open(takes.Good, takes.Cell, NetworkPortRole.Input, _world.EntityDefs[takes.Good].Bulk);
+        if (machine.Outlet is { } gives) Open(gives.Good, gives.Cell, NetworkPortRole.Output, null);
+        if (machine.Arm is { } arm)
+        {
+            Open("", arm.From, NetworkPortRole.Input, null);
+            Open("", arm.To, NetworkPortRole.Output, null);
         }
         if (machine.Node == null) return list;
         // Ports of its own node that are not laid by a connection reach out of it, into pipes and vessels alike.
         for (int p = 0; p < machine.Node.Ports.Count; p++)
         {
             var port = machine.Node.Ports[p];
-            if (port.World || machine.Connections.Any(c => c.Port == p)) continue;
-            var size = k.Entity.Size;
+            if (port.World)
+            {
+                Open(port.Medium, port.Offset, RoleOf(machine.Node, p), _sim.Networks.Catalog.HasMedium(port.Medium) ? _sim.Networks.Catalog.Mediums[_sim.Networks.Catalog.MediumId(port.Medium)].Material : null);
+                continue;
+            }
+            if (machine.Connections.Any(c => c.Port == p)) continue;
             var inside = new Int3(Math.Clamp(port.Offset.X, 0, size.X - 1), Math.Clamp(port.Offset.Y, 0, size.Y - 1), Math.Clamp(port.Offset.Z, 0, size.Z - 1));
-            var way = port.Offset - inside;
-            var side = NetworkSides.None;
-            foreach (var w in Ways) if (w.Way == way) side = Turning.Sides(w.Side, item.Rotation);
             var there = item.Cell + Turning.Cell(port.Offset, size, item.Rotation);
             bool joined = false;
             for (ushort kind = 0; kind < _sim.Networks.Catalog.Kinds.Count && !joined; kind++)
-                joined = _sim.Networks.Plugs(port, kind) && (_sim.Networks.TryGetSegment(there, kind, out _) || along.Pipes.ContainsKey((there, kind)));
-            list.Add(new BuildConnection(port.Kind ?? port.Medium, item.Cell + Turning.Cell(inside, size, item.Rotation), side, joined));
+                joined = _sim.Networks.Plugs(port, kind) && (_sim.Networks.TryGetSegment(there, kind, out _) || along.Pipes.ContainsKey((there, _sim.Networks.Catalog.RootOf(kind))));
+            var from = item.Cell + Turning.Cell(inside, size, item.Rotation);
+            list.Add(new BuildConnection(port.Kind ?? port.Medium, from, SideTo(there - from), joined, RoleOf(machine.Node, p), port.Medium, there));
         }
         return list;
+
+        // What goes into or comes out of the open world.
+        void Open(string what, Int3 offset, NetworkPortRole role, string? material)
+        {
+            var inside = new Int3(Math.Clamp(offset.X, 0, size.X - 1), Math.Clamp(offset.Y, 0, size.Y - 1), Math.Clamp(offset.Z, 0, size.Z - 1));
+            var from = item.Cell + Turning.Cell(inside, size, item.Rotation);
+            var there = item.Cell + Turning.Cell(offset, size, item.Rotation);
+            bool ready = role == NetworkPortRole.Input && material != null ? _world.GetFill(there) is var (mat, amount) && amount > 0 && _world.Materials[mat].Name == material : !FullAt(there, along);
+            list.Add(new BuildConnection(what, from, SideTo(there - from), ready, role, what, there, World: true));
+        }
     }
+
+    private static NetworkSides SideTo(Int3 way)
+    {
+        foreach (var w in Ways) if (w.Way == way) return w.Side;
+        return NetworkSides.None;
+    }
+
+    /// <summary>Which way a port goes. Of the two ends of a passage that lets nothing back the first is the way in.</summary>
+    private static NetworkPortRole RoleOf(NetworkNodeDef node, int port) => node.Ports[port].Role != NetworkPortRole.Through ? node.Ports[port].Role
+        : node.Link!.OneWay || node.Ports[1].World ? port == 0 ? NetworkPortRole.Input : NetworkPortRole.Output : NetworkPortRole.Through;
 }

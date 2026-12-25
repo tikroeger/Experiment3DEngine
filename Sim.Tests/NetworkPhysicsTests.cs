@@ -244,12 +244,14 @@ public class NetworkPhysicsTests
         var net = Net();
         ushort boiler = Lay(net, "boiler", new(0, 0, 0));
         net.AddNode(Fire, new(0, 0, 0));
-        int creaks = 0, bursts = 0;
-        net.Alarm += a => { if (a.What == NetworkAlarmKind.Creaking) creaks++; if (a.What == NetworkAlarmKind.Burst) bursts++; };
-        while (creaks == 0 && net.Tick < 1000) net.Step();
-        Assert.InRange(net.StateAt(new(0, 0, 0), boiler).Celsius, 400, 420);
-        Steps(net, 300);
-        Assert.Equal((1, 1), (creaks, bursts));
+        var told = new List<(NetworkAlarmKind What, float At, long Tick)>();
+        net.Alarm += a => told.Add((a.What, a.What == NetworkAlarmKind.Burst ? 0 : net.StateAt(new(0, 0, 0), boiler).Celsius, net.Tick));
+        Steps(net, 1300);
+        // First that there is no water in it, then that it gets too hot, each of them once, and long before it goes.
+        Assert.Equal(new[] { NetworkAlarmKind.Dry, NetworkAlarmKind.Creaking, NetworkAlarmKind.Burst }, told.Select(t => t.What));
+        Assert.InRange(told[0].At, 100, 120);
+        Assert.InRange(told[1].At, 300, 320);
+        Assert.True(told[2].Tick - told[0].Tick > 150, string.Join(", ", told));
         Books(net);
     }
 

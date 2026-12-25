@@ -145,6 +145,7 @@ public sealed partial class Builder
     /// </summary>
     public BuildCheck Build(BuildOrder order)
     {
+        order = Rename(order);
         var check = Check(order, out var prices, null);
         if (!check.Ok) return check;
         long points = 0;
@@ -192,6 +193,30 @@ public sealed partial class Builder
         check.Built = built;
         check.Sites = sites;
         return check;
+    }
+
+    /// <summary>What is copied gets names of its own, and what in the same order spoke of the originals speaks of the copies.</summary>
+    private BuildOrder Rename(BuildOrder order)
+    {
+        if (!order.Items.Any(i => i.Copied && i.State.Count > 0)) return order;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var given = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var site in _sites) foreach (var (key, value) in site.Item.State) if (key == InstrumentKeys.Name) given.Add(value.AsText);
+        foreach (var item in order.Items)
+            foreach (var (key, value) in item.State)
+                if (item.Copied && key == InstrumentKeys.Name && value.AsText is { Length: > 0 } old && !names.ContainsKey(old))
+                {
+                    bool taken = given.Contains(old) || _world.Entities.All.Any(e => e.Get(InstrumentKeys.Name).AsText == old);
+                    given.Add(names[old] = taken ? _sim.Machines.FreeName(old, given) : old);
+                }
+        if (names.Count == 0) return order;
+        return order with
+        {
+            Items = order.Items.Select(i => !i.Copied || i.State.Count == 0 ? i : i with
+            {
+                State = i.State.Select(s => s.Key is InstrumentKeys.Name or InstrumentKeys.Gauge or InstrumentKeys.Sets && names.TryGetValue(s.Value.AsText, out var now) ? (s.Key, (EntityValue)now) : s).ToArray(),
+            }).ToArray(),
+        };
     }
 
     private static long PointsFor(BuildDef def) => (long)def.Work.Bounded.ActionPoints * def.Units;

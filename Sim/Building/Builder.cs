@@ -301,7 +301,7 @@ public sealed partial class Builder
     private bool Stands(Known k, BuildItem item)
     {
         if (k.Def.IsEntity) return false;
-        if (k.Def.Form == BuildForm.Pipe) return Nets is { } nets && nets.TryGetSegment(item.Cell, k.Id, out _)
+        if (k.Def.Form == BuildForm.Pipe) return Nets is { } nets && nets.TryGetSegment(item.Cell, k.Id, out var pipe) && pipe.Kind == k.Id
             && _sim.MachinesIfAny?.IsConnection(item.Cell, k.Id) != true;
         if (k.Def.Form == BuildForm.Belt)
             return _sim.BeltsIfAny is { } belts && belts.TryGet(item.Cell, out var belt)
