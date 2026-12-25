@@ -807,7 +807,7 @@ public class LiquidSourceTests
         Assert.Equal([(5, 3, true)], seen);
         var sea = Assert.Single(sim.Liquids.All);
         Assert.Equal((5, 3, true, LiquidSource.Units(1.5)), (sea.Speed, sea.Course.Count, sea.Repeats, sea.Level));
-        Assert.Equal(2 * 4 * 5, heard);
+        Assert.Equal(4 * 5, heard); // the one layer that is wet
         Assert.Equal(sea.Given, Total(sim));
     }
 
