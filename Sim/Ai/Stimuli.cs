@@ -174,21 +174,7 @@ public sealed partial class NpcBrain
     public double NoticeabilityOf(Int3 cell) => NoticeabilityOf(cell, inDark: false);
 
     /// <param name="inDark">Whether the place shows however dark it is: as if it lay in full light.</param>
-    private double NoticeabilityOf(Int3 cell, bool inDark)
-    {
-        var cfg = Senses;
-        var eye = Sim.EyesOf(Agent);
-        var point = Vec3d.CentreOf(cell);
-        double dx = point.X - eye.X, dy = point.Y - eye.Y, dz = point.Z - eye.Z;
-        double d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
-        bool near = d2 <= cfg.ProximityRange * cfg.ProximityRange;
-        if (!Perception.InViewCone(eye, Agent.Facing, near ? 2 * Math.PI : cfg.FovRadians, cfg.ViewRange, point)) return 0;
-        if (!Perception.CanSeeCell(World, eye, cell)) return 0;
-        byte light = inDark ? (byte)255 : Director.Light?.LightAt(cell) ?? 255;
-        if (light < cfg.MinLight && !near) return 0;
-        return Perception.Noticeability(Math.Sqrt(d2), cfg.ViewRange, light, cfg.DarkNoticeability);
-    }
+    private double NoticeabilityOf(Int3 cell, bool inDark) => Sim.NoticeabilityOf(Agent, Senses, cell, inDark);
 
     /// <summary>Does something of the given conspicuousness (0 to 1) at a cell catch this NPC's eye?</summary>
     internal bool Sees(Int3 cell, double strength, bool inDark = false)

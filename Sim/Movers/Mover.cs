@@ -41,6 +41,12 @@ public sealed class Mover
     public MoverSpec Spec { get; }
     public MoverBody Body => Spec.Body;
     public IReadOnlyList<MoverPoint> Points => Spec.Points;
+
+    /// <summary>
+    /// For how long it stays at a stop. One that people may ride on and that waits for nobody stays for a tick at least:
+    /// in that they can take a step, and without it nobody would ever get on, or off from the middle of its deck.
+    /// </summary>
+    internal int WaitAt(int point) => Math.Max(Points[point].WaitTicks, Spec is { Carries: true, Rideable: true, MaxHoldTicks: 0 } ? 1 : 0);
     /// <summary>False once it was removed.</summary>
     public bool Alive { get; internal set; } = true;
 

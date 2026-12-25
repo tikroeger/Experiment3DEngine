@@ -140,12 +140,12 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     {
         _without = without;
         int wade = agent.WadeBonus;
-        if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
+        if (agent.Spirit == null && !Nav.IsStandable(World, start, ignoreFill: true)) return null;
         _goals.Clear();
         foreach (var goal in goals)
         {
             if (goal == start) return new Way(new List<Int3> { start });
-            if (!Nav.IsStandable(World, goal, wadeBonus: wade)) continue;
+            if (!Nav.IsStandable(World, goal, wadeBonus: wade, mover: agent)) continue;
             (_goalMin, _goalMax) = _goals.Count == 0 ? (goal, goal) : (Least(_goalMin, goal), Most(_goalMax, goal));
             _goals.Add(goal);
         }
@@ -300,7 +300,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     {
         var m = hub.Mover;
         int wade = agent.WadeBonus;
-        if (!Nav.IsStandable(World, outside, ignoreFill: !gettingOff, wadeBonus: wade)) return false;
+        if (!Nav.IsStandable(World, outside, ignoreFill: !gettingOff, wadeBonus: wade, mover: agent)) return false;
         if (m.InGrid && m.At == hub.Point)
             return gettingOff ? Nav.CanStep(World, deck, outside, false, wade, agent) : Nav.CanStep(World, outside, deck, false, wade, agent);
 
@@ -443,7 +443,7 @@ public sealed partial class MoverSim
                 return sum;
             }
             long here = m.Offset == 0 ? Travel(m.At, from) : Travel(m.Toward, from) + (m.SegmentLength - m.Offset) / top;
-            return here + Travel(from, to) + m.Points[from].WaitTicks;
+            return here + Travel(from, to) + m.WaitAt(from);
         }
 
         // On a schedule: follow it until it has been to both.
@@ -463,7 +463,7 @@ public sealed partial class MoverSim
             if (!m.Points[at].IsStop) continue;
             if (been && at == to) return time;
             been |= at == from;
-            time += m.Points[at].WaitTicks + starting;
+            time += m.WaitAt(at) + starting;
         }
         return -1;
     }

@@ -1,0 +1,209 @@
+level 1
+name "The temple of traps"
+size 40 10 21
+ambient 24
+
+// A small temple in the sand for two people, to show what the engine can do with things that fly and roll and with traps
+// (DESIGN.md, section 28). One goes in at the west, along the north side, down the long corridor, and comes out at
+// the east; about five minutes. Played in Game/traps.tscn; the rules are in Game/TempleGame.cs.
+//
+// Everybody walks at y = 3. Below are two metres of ground for the pits, above four metres of room.
+//
+//   west   hall (darts) - spikes - corridor (boulder, hole)
+//                                     |
+//                                   pit room - slab - room of the idol (closing wall, sand) - gate   east
+
+material sandstone kind=solid color=0.80,0.68,0.47
+material paving kind=solid color=0.71,0.60,0.43
+material desert kind=solid color=0.88,0.75,0.51
+// What moves is of another stone than what stands.
+material granite kind=solid color=0.44,0.42,0.38
+material dark kind=solid color=0.42,0.35,0.27
+
+material warning kind=solid color=0.55,0.20,0.13
+
+legend
+a = solid warning
+b = solid dark
+d = solid desert
+g = solid granite
+p = solid paving
+s = solid sandstone
+h = solid sandstone slab
+w = solid wood
+r = floor sandstone
+end
+
+box b 0,0,0..39,0,20
+box d 0,1,0..39,2,20
+
+// The floors of the rooms.
+box p 6,2,3..13,2,6
+box p 14,2,4..17,2,5
+box p 18,2,0..19,2,19
+box p 20,2,9..20,2,9
+box p 17,2,12..17,2,12
+box p 20,2,15..29,2,19
+box p 27,2,13..27,2,14
+box p 22,2,7..33,2,12
+
+// The walls, room by room, and the openings between them.
+wall sandstone 6,3,3..13,6,6 around
+wall sandstone 14,3,4..17,6,5 n s
+wall sandstone 18,3,0..19,6,19 around
+wall sandstone 20,3,9..20,6,9 around
+wall sandstone 17,3,12..17,6,12 around
+wall sandstone 20,3,15..29,6,19 around
+wall sandstone 27,3,13..27,6,14 e w
+wall sandstone 22,3,7..33,6,12 around
+wall none 6,3,4..6,5,5 w
+wall none 13,3,4..13,5,5 e
+wall none 18,3,4..18,5,5 w
+wall none 19,3,9..19,5,9 e
+wall none 18,3,12..18,5,12 w
+wall none 19,3,18..19,5,19 e
+wall none 27,3,14..27,6,14 s
+wall none 27,3,13..27,6,13 n
+wall none 33,3,9..33,4,9 e
+
+// The roof, all at one height, so that the whole temple opens when somebody is in it.
+box r 6,7,3..13,7,6
+box r 14,7,4..17,7,5
+box r 18,7,0..19,7,19
+box r 20,7,9..20,7,9
+box r 17,7,12..17,7,12
+box r 20,7,15..29,7,19
+box r 27,7,13..27,7,14
+box r 22,7,7..33,7,12
+
+// ---- outside ----
+
+marker start.1 2,3,4 facing=e
+marker start.2 2,3,6 facing=e
+// Where the hints of the game point to.
+marker hint.way_in 5,3,4
+marker hint.spikes 15,3,4
+marker hint.corridor 18,3,5
+marker hint.corner 19,3,18
+marker hint.far 27,3,17
+marker hint.out 36,3,9
+zone outside 34,3,0..39,6,20 tags=goal
+
+// Whoever is hurt too badly in one of these parts comes round at its camp.
+marker camp.1 3,3,5 facing=e
+marker camp.2 12,3,4 facing=e
+marker camp.3 20,3,19 facing=e
+marker camp.4 27,3,17 facing=n
+marker camp.5 29,3,9 facing=e
+zone part.hall 0,1,0..13,6,20 tags=part camp=@camp.1
+zone part.corridor 14,1,0..20,6,14 18,1,15..19,6,17 tags=part camp=@camp.2
+zone part.pit 18,1,18..19,6,19 20,1,15..25,6,19 tags=part camp=@camp.3
+zone part.slab 26,1,13..29,6,19 tags=part camp=@camp.4
+zone part.idol 22,1,7..33,6,12 tags=part camp=@camp.5
+object guardian 5,3,2 facing=s
+object guardian 5,3,6 facing=s
+object stone 3,3,3
+object stone 4,3,8
+object stone 1,3,8
+object jar 5,3,9
+object jar 6,3,8
+
+// ---- the hall: two plates nobody sees, and darts from both walls ----
+
+object plate 10,3,4 name=hall_plate
+object plate 10,3,5 name=hall_plate
+object brazier 7,3,3
+object brazier 13,3,6
+object jar 13,3,3
+object jar 12,3,3
+
+trap darts when=hall_plate delay=0.15s reset=2s hidden=true data.disarm=2 data.label="darts in the walls"
+  shoot dart 10,3,6;9,4,6;11,4,6 dir=n speed=15
+  wait 0.25s
+  shoot dart 9,3,3;11,3,3;10,4,3 dir=s speed=15
+end
+
+// ---- spikes in a rhythm: everybody sees them ----
+
+
+trap spikes every=3s phase=1s area=16,3,4..16,3,5 avoid=20 data.label="spikes"
+  strike 16,3,4..16,3,5 strength=300 for=1.1s
+end
+
+// ---- the corridor: the boulder that chases one is also what fills the hole at the end ----
+
+box s 18,3,0..19,3,1
+box h 18,3,2..19,3,2
+box . 18,1,16..19,2,17
+object boulder 18,4,0 name=boulder held=true
+object wire 18,3,10 name=corridor_wire
+object stone 17,3,12
+marker niche.north 20,3,9
+marker niche.south 17,3,12
+
+trap boulder when=corridor_wire delay=0.4s once=true hidden=true data.label="a wire at the height of the ankles"
+  noise 18,4,1 loudness=30
+  roll boulder dir=s speed=3
+end
+
+// ---- the pit: one leaps over it and pulls the lever that raises the bridge for the other ----
+
+box . 25,1,15..25,2,19
+box w 25,1,17..25,1,18
+box h 21,2,15
+box . 22,2,15..24,2,15
+box h 23,1,15
+box . 24,1,15
+object planks 25,2,17
+object switch 29,3,16 face=e name=bridge_lever
+object pillar 20,3,15
+object jar 29,3,19
+
+trap bridge when=bridge_lever avoid=0 data.label="a bridge"
+  slide bridge 25,1,17..25,1,18 by=0,1,0 speed=0.8
+back
+  move bridge home
+end
+
+// ---- the slab: it hangs as long as somebody stands on the plate, or the lever behind it is pulled ----
+
+box g 27,3,13..27,4,13
+object plate 29,3,18 name=slab_plate
+object switch 28,3,12 face=s name=slab_lever
+
+trap slab when=slab_plate,slab_lever avoid=0 data.label="a stone slab"
+  slide slab 27,3,13..27,4,13 by=0,2,0 speed=2.5
+back
+  move slab home
+end
+
+// ---- the room of the idol: whoever takes it has to be quick ----
+
+// Twice as high as a person would hide those it is after.
+box g 22,3,7..22,3,12
+box a 22,4,7..22,4,12
+// The grooves it runs in tell beforehand that something moves here.
+box b 23,2,8..33,2,8
+box b 23,2,11..33,2,11
+object pedestal 27,3,9 name=pedestal holds=idol holds.1.name=idol
+marker pedestal 27,3,9
+object brazier 33,3,7
+object switch 33,3,11 face=e name=gate_lever
+object gate 34,3,9 face=w name=east_gate locked=true
+
+trap gate when=gate_lever avoid=0 data.label="the east gate"
+  set east_gate locked=false open=true
+back
+  set east_gate open=false locked=true
+end
+
+// The pedestal feels the weight of the idol. Nobody can get at the spring: it can only be known of.
+trap curse when=!pedestal delay=0.5s once=true hidden=true area=26,3,8..28,3,10 avoid=0 data.label="a spring under the idol"
+  set gate_lever on=false
+  set slab_lever on=false
+  noise 27,3,9 loudness=30
+  slide press 22,3,7..22,4,12 by=11,0,0 speed=0.45
+  pour sand 27,6,14 amount=3 for=10s
+  wait 32s
+  move press home
+end

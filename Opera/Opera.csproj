@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sim/Sim.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The house is data and travels inside the library. -->
+    <EmbeddedResource Include="../Levels/opera-house.level" LogicalName="opera-house.level" />
+  </ItemGroup>
+</Project>

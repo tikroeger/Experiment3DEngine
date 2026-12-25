@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
 namespace Sim;
 
 /// <summary>
@@ -11,6 +14,34 @@ public sealed class MeshData
     public readonly List<float> Normals = new();
     public readonly List<float> Colors = new();
     public readonly List<int> Indices = new();
+
+    /// <summary>Empties it. The memory stays, for the next mesh.</summary>
+    public void Clear()
+    {
+        Positions.Clear();
+        Normals.Clear();
+        Colors.Clear();
+        Indices.Clear();
+    }
+
+    /// <summary>A number that is the same for equal meshes and, as good as always, another one for any other.</summary>
+    public ulong Fingerprint()
+    {
+        ulong print = 14695981039346656037;
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Positions)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Normals)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Colors)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Indices)));
+        return print;
+
+        void Mix(ReadOnlySpan<byte> bytes)
+        {
+            print = (print ^ (ulong)bytes.Length) * 1099511628211;
+            var whole = MemoryMarshal.Cast<byte, ulong>(bytes);
+            foreach (ulong part in whole) print = BitOperations.RotateLeft((print ^ part) * 0x9E3779B97F4A7C15, 29);
+            foreach (byte b in bytes[(whole.Length * 8)..]) print = (print ^ b) * 1099511628211;
+        }
+    }
 
     public int VertexCount => Positions.Count / 3;
     public int TriangleCount => Indices.Count / 3;
@@ -85,6 +116,21 @@ public static class ChunkMesher
         return mesh;
     }
 
+    /// <summary>The same into a mesh used before, whose memory is used again. What was in it is gone.</summary>
+    public static void BuildFill(MeshData into, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
+    {
+        into.Clear();
+        AddFill(into, world, chunkCoord, cut, skirts);
+    }
+
+    /// <summary>For tests: with level surfaces drawn cell by cell in small faces, as all others are.</summary>
+    internal static MeshData BuildFillInSmallFaces(World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
+    {
+        var mesh = new MeshData();
+        AddFill(mesh, world, chunkCoord, cut, skirts, wholeFaces: false);
+        return mesh;
+    }
+
     // The same with the cut given as a level and a box of lowered walls, see Cutaway.From.
 
     public static MeshData Build(World world, Int3 chunkCoord, int cutY = int.MaxValue, WallCut? wallCut = null) =>
@@ -120,29 +166,66 @@ public static class ChunkMesher
         }
     }
 
-    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false)
+    /// <summary>The mesher of this thread while it is not at work. Its working memory is too large to be made anew for every chunk.</summary>
+    [ThreadStatic] private static FillMesher? _idle;
+
+    private static void AddFill(MeshData mesh, World world, Int3 chunkCoord, Cutaway cut, bool skirts = false, bool wholeFaces = true)
     {
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
         const int margin = FillMesher.Margin;
         cut = cut.Within(baseX - margin, baseZ - margin, baseX + Chunk.Mask + margin, baseZ + Chunk.Mask + margin);
-        var fill = new FillMesher(world, mesh, cut, chunkCoord, skirts);
+        var fill = _idle ?? new FillMesher();
+        _idle = null; // if something is thrown it is not used again
+        fill.Begin(world, mesh, cut, chunkCoord, skirts, wholeFaces);
         int end = cut.Area == null ? cut.Y : int.MaxValue;
 
         for (int ly = 0; ly < Chunk.Size && baseY + ly < end; ly++)
         {
+            if (!fill.AnyNear(baseY + ly)) continue;
             fill.BeginLayer(baseY + ly);
+            bool inside = ly < Chunk.Mask && cut.Area == null && baseY + ly + 1 < end;
             for (int lz = 0; lz < Chunk.Size; lz++)
-            for (int lx = 0; lx < Chunk.Size; lx++)
             {
-                int i = Chunk.Index(lx, ly, lz);
-                var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
-                if (cut.IsHidden(p)) continue;
-                if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
-                else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
+                int row = Chunk.Index(0, ly, lz);
+                // Most rows are deep in water, up in the air or inside the ground. Quick to rule out here; the mesher would come
+                // to the same result cell by cell.
+                if (inside && IsDeep(chunk, row) || ly > 0 && IsOpenAir(chunk, row) || IsRock(chunk, row)) continue;
+                for (int lx = 0; lx < Chunk.Size; lx++)
+                {
+                    int i = row + lx;
+                    var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
+                    if (cut.IsHidden(p)) continue;
+                    if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
+                    else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
+                }
             }
+            fill.EndLayer();
         }
+        fill.Release();
+        _idle = fill;
     }
+
+    /// <summary>From a cell of a chunk to the one above it.</summary>
+    private const int Above = 1 << (2 * Chunk.Bits);
+
+    /// <summary>Is every cell of a row filled so far that it carries the fill lying on it, with nothing in between?</summary>
+    private static bool IsDeep(Chunk c, int row) =>
+        !c.FillAmt.AsSpan(row, Chunk.Size).ContainsAnyInRange((byte)0, (byte)(FillMesher.EnoughToCarry - 1))
+        && !c.FillAmt.AsSpan(row + Above, Chunk.Size).Contains((byte)0)
+        && !c.FaceY.AsSpan(row + Above, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)
+        && !c.Solid.AsSpan(row + Above, Chunk.Size).ContainsAnyExcept(MaterialTable.Air);
+
+    /// <summary>Is a row empty, without any ground under it?</summary>
+    private static bool IsOpenAir(Chunk c, int row) =>
+        !c.FillAmt.AsSpan(row, Chunk.Size).ContainsAnyExcept((byte)0)
+        && !c.Solid.AsSpan(row, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)
+        && !c.FaceY.AsSpan(row, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)
+        && !c.Solid.AsSpan(row - Above, Chunk.Size).ContainsAnyExcept(MaterialTable.Air);
+
+    /// <summary>Is a row of whole blocks? They hold no fill.</summary>
+    private static bool IsRock(Chunk c, int row) =>
+        !c.Solid.AsSpan(row, Chunk.Size).Contains(MaterialTable.Air) && !c.Shape.AsSpan(row, Chunk.Size).ContainsAnyExcept((byte)CellShape.Full);
 
     /// <summary>Height of the fill surface inside its cell, 0–1.</summary>
     public static float FillTop(byte amt, bool onSlab)
@@ -267,6 +350,8 @@ public static class ChunkMesher
             }
             if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
             if (!slab && !open) return;
+            // A floor lying on the block has its top in the same plane.
+            if (!slab && Visible(above) && world.GetFace(above, Axis.Y) != MaterialTable.Air) return;
 
             float x0 = p.X + (nx ? Bevel : 0f), x1 = p.X + 1 - (px ? Bevel : 0f);
             float z0 = p.Z + (nz ? Bevel : 0f), z1 = p.Z + 1 - (pz ? Bevel : 0f);
@@ -529,6 +614,7 @@ public static class ChunkMesher
         {
             float y0 = p.Y - FloorThickness, y1 = p.Y;
             BoxFace(PosY, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R, mat.G, mat.B);
+            if (Occludes(p + Int3.Down)) return; // on a block: its sides are where those of the block are
             foreach (int f in SideFaces)
             {
                 bool continues = world.GetFace(p + Dirs[f], Axis.Y) != MaterialTable.Air;

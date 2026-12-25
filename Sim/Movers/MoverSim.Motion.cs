@@ -257,7 +257,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut || a.Path is not { } path) continue;
+            if (!a.InTheWay || a.Path is not { } path) continue;
             if (Stepping(a) ? BodyOf(a).Meets(deck, o, up: 1) : _insisted < LeaveTicks && deck.Contains(a.Cell - o) && !deck.Contains(path[a.Next] - o)) return true;
         }
         return false;
@@ -270,7 +270,7 @@ public sealed partial class MoverSim
     /// </summary>
     internal bool KeepsOut(Agent agent, Int3 to)
     {
-        if (!_anyInsists || agent.Cell == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
+        if (!_anyInsists || !agent.InTheWay || agent.Cell == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
         var stand = Sweep.Standing(agent);
         var step = Sweep.Step(World, agent, to);
         foreach (int id in _ids)
@@ -283,8 +283,17 @@ public sealed partial class MoverSim
             if (InWay(m, step) && !(mayLeave && InWay(m, stand) && !InWay(m, Sweep.Standing(World, to)))) return true;
         }
         return false;
+    }
 
-        static bool InWay(Mover m, Sweep body) => body.Meets(m.KeepClear, Int3.Zero) || body.CutBy(m.KeepClearFaces) != null;
+    private static bool InWay(Mover m, Sweep body) => body.Meets(m.KeepClear, Int3.Zero) || body.CutBy(m.KeepClearFaces) != null;
+
+    /// <summary>Would a step take an agent out from before a mover that insists? It was asked to go, or goes by itself.</summary>
+    internal bool GetsOutOfTheWay(Agent agent, Int3 to)
+    {
+        if (!_anyInsists) return false;
+        foreach (int id in _ids)
+            if (_movers[id] is { Insists: > 0, Running: true } m && InWay(m, Sweep.Standing(agent)) && !InWay(m, Sweep.Standing(World, to))) return true;
+        return false;
     }
 
     /// <summary>The cells an agent is in, those of its step included if it is in the middle of one.</summary>
@@ -294,18 +303,18 @@ public sealed partial class MoverSim
     /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
     /// agent counts as being in the cell it walks to from half way on, when some of it is still
     /// where it came from; and a diagonal step brushes the two cells beside it. One that falls or
-    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out.
+    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out, or has a body that things pass through.
     /// </summary>
     private readonly record struct Sweep(int X0, int Y0, int Z0, int X1, int Y1, int Z1)
     {
         public static Sweep Of(Agent a)
         {
-            if (a.TakenOut) return new Sweep(0, 0, 0, -1, -1, -1);
+            if (!a.InTheWay) return new Sweep(0, 0, 0, -1, -1, -1);
             return Of(a, a.Path is { } path && a.Held == 0 ? path[a.Next] : a.Cell); // (one that is held back stands)
         }
 
         /// <summary>In the middle of its cell, whatever it is about to do.</summary>
-        public static Sweep Standing(Agent a) => a.TakenOut ? new Sweep(0, 0, 0, -1, -1, -1) : Of(a, a.Cell);
+        public static Sweep Standing(Agent a) => !a.InTheWay ? new Sweep(0, 0, 0, -1, -1, -1) : Of(a, a.Cell);
 
         private static Sweep Of(Agent a, Int3 to)
         {
@@ -364,7 +373,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             // (Stepping off frees the deck: let it walk on.)
-            if (!a.TakenOut && a.Path is { } path && path.Count > a.Next + 1 && m.DeckSet.Contains(path[a.Next] - o) && _sim.TakesTurnsNow(a)) _sim.CutToStep(a);
+            if (!a.TakenOut && !a.OffTheGround && a.Path is { } path && path.Count > a.Next + 1 && m.DeckSet.Contains(path[a.Next] - o) && _sim.TakesTurnsNow(a)) _sim.CutToStep(a);
         }
     }
 
@@ -378,7 +387,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut || a.Path is not { } path || Stepping(a)) continue;
+            if (a.TakenOut || a.OffTheGround || a.Path is not { } path || Stepping(a)) continue;
             if (!deck.Contains(a.Cell - o))
             {
                 if (a.Held == 0 && path[a.Next] != a.Cell && Sweep.Step(World, a, path[a.Next]).Meets(deck, o)) a.Held = 1;
@@ -624,7 +633,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             var offset = a.Cell - o;
-            if (!Boards(a) || a.TakenOut || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
+            if (!Boards(a) || a.TakenOut || a.OffTheGround || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
             if (!_agentOn.TryGetValue(a.Id, out int on)) SeatAgent(m, a, offset);
             else if (on == m.Id) Reseat(m, a);
         }
@@ -643,7 +652,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < look.Count; i++)
             foreach (var e in store.At(look[i]))
             {
-                if (_with.Contains(e.Id) || e.Cell.Y != look[i].Y || AttachedTo(e.Id) != null) continue;
+                if (_with.Contains(e.Id) || e.Cell.Y != look[i].Y || AttachedTo(e.Id) != null || CarriedByOther(m, e)) continue; // (as with agents: who has it keeps it, such as a thin floor that slides over this one)
                 var cells = store.CellsOf(e);
                 if (!cells.TrueForAll(c => c.Y != e.Cell.Y || on2.Contains(c))) continue;
                 _with.Add(e.Id);
@@ -824,16 +833,20 @@ public sealed partial class MoverSim
     /// <summary>The way ahead is closed to it, or the mover comes from above: an agent makes room to the side.</summary>
     private bool StepAside(Mover m, Int3 o, Int3 d, Agent a)
     {
+        Int3? taken = null;
         foreach (var s in Sideways)
         {
             if (s == d || s + d == Int3.Zero) continue;
             var to = a.Cell + s;
             if (InFront(to) || World.ClaimedByMover(to) || World.ClaimedByMover(to + Int3.Up)) continue;
             if (NoRoom(m, o, a.Cell, s, onSlab: false) != null || !Nav.IsStandable(World, to, ignoreFill: true)) continue;
+            if (_sim.IsOccupied(to, a)) { taken ??= to; continue; } // only if there is no other place
             _sim.ForceStep(a, to);
             return true;
         }
-        return false;
+        if (taken is not { } place) return false;
+        _sim.ForceStep(a, place);
+        return true;
     }
 
     private StepResult PushEntity(Mover m, Int3 o, Int3 d, Entity e, Int3 at)
@@ -866,6 +879,7 @@ public sealed partial class MoverSim
         return StepResult.Done;
     }
 
+    /// <summary>Does another mover on its way carry a thing or push it? It is on one at a time.</summary>
     private bool CarriedByOther(Mover m, Entity e)
     {
         foreach (var other in _movers.Values)
@@ -1028,9 +1042,63 @@ public sealed partial class MoverSim
                     else spots[best] = spots[--n];
                 }
             }
-            if (!placed) return false;
+            if (!placed) return World.Materials[mat].Kind == MaterialKind.Liquid && Displace(m, from, mat, amt);
         }
         return true;
+    }
+
+    /// <summary>How many cells of a body of liquid are looked at for one with room.</summary>
+    private const int DisplaceSearch = 4096;
+    private readonly List<Int3> _displaced = new();
+    private readonly HashSet<Int3> _displacedSeen = new();
+
+    /// <summary>
+    /// Liquid that finds no room beside the body, because that is under liquid too: it gets past the body, and comes up at the nearest place
+    /// that hangs together with it and has room. False if there is none, as in a tank that is full; the rest then stays where it is.
+    /// </summary>
+    private bool Displace(Mover m, Int3 from, ushort mat, int amt)
+    {
+        _displaced.Clear();
+        _displacedSeen.Clear();
+        _displaced.Add(from);
+        _displacedSeen.Add(from);
+        for (int head = 0; head < _displaced.Count && head < DisplaceSearch; head++)
+        {
+            var c = _displaced[head];
+            for (int k = 0; k < 6; k++)
+            {
+                var to = c + (k == 0 ? Int3.Up : k == 5 ? Int3.Down : Sideways[k - 1]);
+                if (_displacedSeen.Contains(to) || Shut(m, c, to)) continue;
+                _displacedSeen.Add(to);
+                int owner = World.Claims?.OwnerOf(to) ?? 0;
+                if (owner != 0 && owner != m.Id) continue;
+                var (there, has) = World.GetFill(to);
+                if (has > 0 && there != mat) continue;
+                bool own = owner == m.Id || m.ClaimedCells.Contains(to);
+                if (!own && has < 255 && (has > 0 || to.Y > c.Y))
+                {
+                    int fits = Math.Min(amt, 255 - has);
+                    World.SetFill(to, mat, (byte)(has + fits));
+                    amt -= fits;
+                    World.SetFill(from, mat, (byte)amt);
+                    if (amt == 0) return true;
+                    has += (byte)fits;
+                }
+                if (own || has > 0) _displaced.Add(to);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Does anything but the mover itself keep fill from passing between two cells?</summary>
+    private bool Shut(Mover m, Int3 a, Int3 b)
+    {
+        if (World.IsFullSolid(b) && !(m.InGrid && m.SolidAt.ContainsKey(b - m.Origin))) return true;
+        var face = FaceRef.Between(a, b);
+        bool own = m.InGrid && m.FaceAt.TryGetValue(new FaceRef(face.Cell - m.Origin, face.Axis), out int i) && m.FaceState[i] == Mover.Owned && SharesFace(m, face, out _) == null;
+        if (!own && World.GetFace(face.Cell, face.Axis) != MaterialTable.Air) return true;
+        if (face.Axis == Axis.Y && World.GetSolid(face.Cell) != MaterialTable.Air && !World.IsFullSolid(face.Cell)) return true;
+        return ShutOn(m, face) != null;
     }
 
     /// <summary>The columns beside the body, within reach, that nothing solid cuts off from a cell.</summary>
@@ -1349,10 +1417,18 @@ public sealed partial class MoverSim
                 var (mat, amt) = World.GetFill(c);
                 if (amt == 0 || _onDeck.Exists(f => f.Offset == c - o)) break;
                 if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
+                if (c != o + k && World.Materials[mat].Kind == MaterialKind.Liquid && !RoofOver(m, k)) break; // it is under water, and does not lift all that stands over it
                 _onDeck.Add((c - o, mat, amt));
             }
         }
         return _onDeck;
+    }
+
+    private static bool RoofOver(Mover m, Int3 k)
+    {
+        for (int y = k.Y + 1; y <= MoverBody.MaxOffset; y++)
+            if (m.FaceAt.ContainsKey(new FaceRef(k with { Y = y }, Axis.Y)) || m.SolidAt.ContainsKey(k with { Y = y })) return true;
+        return false;
     }
 
     private readonly List<(Int3 Offset, ushort Material, byte Amount)> _onDeck = new();
@@ -1401,7 +1477,7 @@ public sealed partial class MoverSim
         }
         PutIntoGrid(m);
         m.Requests.Remove(m.At);
-        m.Wait = m.Points[m.At].WaitTicks;
+        m.Wait = m.WaitAt(m.At);
         m.Hold = m.Retry = m.CrushWait = 0;
         m.BlockedBy = null;
         Note(m, MoverEventKind.Arrived, m.Points[m.At].Stop);

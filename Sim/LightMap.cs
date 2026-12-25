@@ -6,12 +6,14 @@ namespace Sim;
 /// exactly what blocks sight.
 ///
 /// Each light keeps its own small field. A change to the world near a light only
-/// marks that light stale; the field is recomputed the next time it is asked for.
+/// marks that light stale; the field is begun anew the next time it is asked for, and
+/// each cell of it is worked out when somebody first asks about that cell. So a lamp in
+/// falling snow costs a line of sight for each cell looked at, not one for each it lights.
 /// The map listens to <see cref="World.Changed"/>, so call <see cref="Dispose"/>
 /// when it is no longer needed, and <see cref="InvalidateAll"/> after replacing
 /// the world's content wholesale (loading a save does not raise Changed).
 ///
-/// A light somebody carries moves with every step. Its field is only worked out when much of
+/// A light somebody carries moves with every step. Its field is only begun when much of
 /// it is asked for; until then each cell asked about is looked at by itself, with the same
 /// result. So a guard's torch costs a few lines of sight per cell walked, not a field.
 /// </summary>
@@ -26,9 +28,13 @@ public sealed class LightMap : IDisposable
         public int Radius;
         public byte Intensity;
         public byte[]? Field;
+        /// <summary>A bit for each cell of the field that has been worked out since it was begun.</summary>
+        public ulong[] Known = Array.Empty<ulong>();
         public bool Stale = true;
         /// <summary>Who carries it; null for one that stands where it was put.</summary>
         public Agent? Bearer;
+        /// <summary>How it lives, if it does: the field is that of its full strength.</summary>
+        public LightPlays.Playing? Play;
         /// <summary>While <see cref="Stale"/>: how many cells were looked at one by one since it was here.</summary>
         public int Asked;
     }
@@ -39,6 +45,9 @@ public sealed class LightMap : IDisposable
     private readonly Dictionary<Int3, List<Light>> _byChunk = new();
     /// <summary>Lists out of use, so that lights on the move need no new ones.</summary>
     private readonly Stack<List<Light>> _spare = new();
+    /// <summary>Fields of lights that are gone, for the next of the same size: a lamp switched off and on, or taken down and put up, needs no new one.</summary>
+    private readonly List<(byte[] Field, ulong[] Known)> _spareFields = new();
+    private const int MostSpareFields = 8;
     private int _nextId = 1;
     /// <summary>Lamps count downwards, so that the ids a game gets do not depend on them.</summary>
     private int _nextLampId = -1;
@@ -56,7 +65,7 @@ public sealed class LightMap : IDisposable
         _world.ChangedNow += OnWorldChanged;
         // A door opening or closing changes what a light reaches just as a wall does.
         _world.Entities.BlockingChangedNow += OnWorldChanged;
-        _world.Entities.Reset += InvalidateAll;
+        _world.Entities.ResetNow += InvalidateAll;
     }
 
     /// <summary>Light present everywhere, including inside closed rooms (0–255).</summary>
@@ -81,7 +90,7 @@ public sealed class LightMap : IDisposable
 
     public int Count => _lights.Count;
 
-    /// <summary>How many light fields have been computed so far; for tests and profiling.</summary>
+    /// <summary>How many light fields have been begun so far; for tests and profiling.</summary>
     public int Recomputes { get; private set; }
 
     /// <summary>
@@ -108,10 +117,23 @@ public sealed class LightMap : IDisposable
         return id;
     }
 
+    /// <summary>Lets a lamp's light follow a play (null: burn steadily). No change of the map: a share is taken off when somebody asks.</summary>
+    internal void Follow(int id, LightPlays.Playing? play)
+    {
+        if (_lights.TryGetValue(id, out var light)) light.Play = play;
+    }
+
+    private static int Now(Light light, int level) => light.Play == null || level == 0 ? level : level * light.Play.Share >> 8;
+
     public bool RemoveLight(int id)
     {
         if (!_lights.Remove(id, out var light)) return false;
         Index(light, add: false);
+        if (light.Field != null)
+        {
+            if (_spareFields.Count == MostSpareFields) _spareFields.RemoveAt(0);
+            _spareFields.Add((light.Field, light.Known));
+        }
         Version++;
         return true;
     }
@@ -205,7 +227,7 @@ public sealed class LightMap : IDisposable
         if (who.Lamps is not { Ids.Count: > 0 } lamps || lamps.Map != this) return LightAt(cell);
         int total = Ambient + FromLights(cell, carried: true, who);
         var reader = new CellReader(_world);
-        foreach (int id in lamps.Ids) total += Level(ref reader, _lights[id], CarriedLamps.PlaceOf(standing), cell);
+        foreach (int id in lamps.Ids) total += Now(_lights[id], Level(ref reader, _lights[id], CarriedLamps.PlaceOf(standing), cell));
         return (byte)Math.Min(total, 255);
     }
 
@@ -227,12 +249,19 @@ public sealed class LightMap : IDisposable
                 {
                     light.Asked++;
                     var reader = new CellReader(_world);
-                    total += Level(ref reader, light, light.Cell, cell);
+                    total += Now(light, Level(ref reader, light, light.Cell, cell));
                     continue;
                 }
-                Compute(light);
+                Begin(light);
             }
-            total += light.Field![(dx + r) + (dz + r) * side + (dy + r) * side * side];
+            int i = (dx + r) + (dz + r) * side + (dy + r) * side * side;
+            if ((light.Known[i >> 6] >> i & 1) == 0)
+            {
+                var reader = new CellReader(_world);
+                light.Field![i] = Level(ref reader, light, light.Cell, cell);
+                light.Known[i >> 6] |= 1UL << i;
+            }
+            total += Now(light, light.Field![i]);
         }
         return total;
     }
@@ -241,7 +270,7 @@ public sealed class LightMap : IDisposable
     {
         _world.ChangedNow -= OnWorldChanged;
         _world.Entities.BlockingChangedNow -= OnWorldChanged;
-        _world.Entities.Reset -= InvalidateAll;
+        _world.Entities.ResetNow -= InvalidateAll;
     }
 
     private void OnWorldChanged(Int3 p)
@@ -290,21 +319,17 @@ public sealed class LightMap : IDisposable
         }
     }
 
-    private void Compute(Light light)
+    /// <summary>A new field for a light, of which nothing is known yet.</summary>
+    private void Begin(Light light)
     {
-        int r = light.Radius, side = 2 * r + 1;
-        var field = light.Field;
-        if (field == null || field.Length != side * side * side) field = new byte[side * side * side];
-        else Array.Clear(field);
-
-        var reader = new CellReader(_world);
-        var c = light.Cell;
-        for (int dy = -r; dy <= r; dy++)
-        for (int dz = -r; dz <= r; dz++)
-        for (int dx = -r; dx <= r; dx++)
-            field[(dx + r) + (dz + r) * side + (dy + r) * side * side] = Level(ref reader, light, c, new Int3(c.X + dx, c.Y + dy, c.Z + dz));
-
-        light.Field = field;
+        int side = 2 * light.Radius + 1, cells = side * side * side;
+        if (light.Field == null && _spareFields.FindIndex(f => f.Field.Length == cells) is >= 0 and var i)
+        {
+            (light.Field, light.Known) = _spareFields[i];
+            _spareFields.RemoveAt(i);
+        }
+        if (light.Field == null) (light.Field, light.Known) = (new byte[cells], new ulong[cells + 63 >> 6]);
+        else Array.Clear(light.Known);
         light.Stale = false;
         Recomputes++;
     }

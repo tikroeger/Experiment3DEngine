@@ -133,7 +133,7 @@ public sealed partial class MoverSim
         _ids.Add(m.Id);
         _byName.Add(m.Name, m);
         _layout++;
-        m.Wait = m.Points[m.At].WaitTicks;
+        m.Wait = m.WaitAt(m.At);
         World.BeginChange();
         try { PutIntoGrid(m); }
         finally { World.EndChange(); }
@@ -195,12 +195,12 @@ public sealed partial class MoverSim
     /// wall, a lever inside. It then goes where the mover goes and is never in its way. (What
     /// merely stands on the deck rides along without this.) But it needs room as what rides does,
     /// and holds the mover up where there is none. False if the mover is not at a stop, or the
-    /// entity is not placed on the mover or right beside its body, or fixed to one already.
+    /// entity is not placed on the mover or right beside its body, or fixed to one already, or on its way with another.
     /// </summary>
     public bool Attach(Mover m, Entity e)
     {
         if (!Holds(m) || !m.InGrid || !e.Alive || World.Entities.Get(e.Id) != e) return false;
-        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null) return false;
+        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null || CarriedByOther(m, e)) return false;
         NoticeBroken(m);
         if (!Beside(m, e, m.Origin)) return false;
         m.Attached.Add(e.Id);
@@ -442,6 +442,22 @@ public sealed partial class MoverSim
         }
     }
 
+    /// <summary>The mover at a stop of whose body the block in a cell is, or null: the building's, or what somebody has put where a part of it has broken off.</summary>
+    internal Mover? OwnerOfBlock(Int3 cell)
+    {
+        foreach (var m in _movers.Values)
+            if (m.InGrid && m.SolidAt.TryGetValue(cell - m.Origin, out int i) && m.Body.Cells[i] is var c && World.GetSolid(cell) == c.Material && World.GetShape(cell) == c.Shape) return m;
+        return null;
+    }
+
+    /// <summary>The same of a thin wall or floor. One that a mover only shares with the building is the building's.</summary>
+    internal Mover? OwnerOfFace(FaceRef f)
+    {
+        foreach (var m in _movers.Values)
+            if (m.InGrid && m.FaceAt.TryGetValue(new FaceRef(f.Cell - m.Origin, f.Axis), out int i) && m.FaceState[i] == Mover.Owned && World.GetFace(f.Cell, f.Axis) == m.Body.Faces[i].Material) return m;
+        return null;
+    }
+
     /// <summary>The mover whose body on the way claims a cell, or null.</summary>
     public Mover? MoverIn(Int3 cell) => World.Claims?.OwnerOf(cell) is int id and > 0 ? Get(id) : null;
 
@@ -525,7 +541,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut) continue;
+            if (a.TakenOut || a.OffTheGround) continue;
             _agentOn.TryGetValue(a.Id, out int was);
             if (was != 0 && _movers.TryGetValue(was, out var on) && !on.InGrid) continue; // on the way: see Carry
             int now = _deckAt.GetValueOrDefault(a.Cell);
