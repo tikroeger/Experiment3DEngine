@@ -100,6 +100,9 @@ public partial class HeistHud : Control
     // ---- sheets ----
 
     public bool SheetShown => _sheet.Visible;
+    /// <summary>The page that tells how it ended is up, and not the help over it.</summary>
+    public bool EndShown => SheetShown && _end;
+    private bool _end;
 
     public void CloseSheet() => _sheet.Close();
 
@@ -108,6 +111,7 @@ public partial class HeistHud : Control
 
     public void ShowIntro()
     {
+        _end = false;
         string crew = string.Join("\n", _game.Crew.Select(c => $"{Ui.Key((c.Index + 1).ToString())}  {Tint(HeistProps.CrewColors[c.Index], $"[b]{c.Name}[/b], {c.Profile.Role}.")} {c.Profile.Good}"));
         _sheet.Show("The Lantern Street Museum",
             "Half past two at night. Upstairs in the strongroom lies the [b]Comet Crown[/b]. The key to the strongroom is in the guards' desk "
@@ -121,6 +125,7 @@ public partial class HeistHud : Control
 
     public void ShowHelp()
     {
+        _end = false;
         string Row(string key, string what) => $"[cell]{Key(key)}    [/cell][cell]{what}      [/cell]";
         _sheet.Show("Help",
             $"[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there.\n\n"
@@ -146,6 +151,7 @@ public partial class HeistHud : Control
     /// <param name="canLoad">Is there a save to go back to?</param>
     public void ShowEnd(HeistResult r, bool canLoad)
     {
+        _end = true;
         string List(IReadOnlyList<string> names) => names.Count == 0 ? "nobody" : string.Join(", ", names);
         string text = $"[center]{r.Reason}[/center]\n\n";
         text += $"In the van: {(r.Loot.Count == 0 ? "nothing" : Tint(C.Accent, string.Join(", ", r.Loot)))}\nGot away: {Tint(C.Good, List(r.Escaped))}\n";

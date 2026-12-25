@@ -64,7 +64,7 @@ public partial class PlantMain : Node3D
         AddChild(_menu);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = () => _hud.AskForYard(finished: false) });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => _hud.AskForYard(finished: false), RestartAsks = true });
         bool finished = OS.GetCmdlineUserArgs().Contains("--finished");
         Begin(finished ? PlantSite.Finished() : PlantSite.Empty());
         LookAtAll();
@@ -257,21 +257,15 @@ public partial class PlantMain : Node3D
 
     // ---- saving ----
 
-    private void QuickSave()
+    private bool QuickSave()
     {
-        // Beside the old one first: if the disk is full or the game is killed meanwhile, that is still there.
-        string path = ProjectSettings.GlobalizePath(_savePath), beside = path + ".new";
-        try
-        {
-            using (var file = File.Create(beside)) _site.Save(file);
-            File.Move(beside, path, overwrite: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        if (!SaveFile.Write(_savePath, _site.Save))
         {
             _hud.Say("The yard could not be saved");
-            return;
+            return false;
         }
         _hud.Say("Saved. F9 comes back to here");
+        return true;
     }
 
     private void QuickLoad()
@@ -289,7 +283,7 @@ public partial class PlantMain : Node3D
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
-            _hud.Say("That save is damaged or from another version");
+            _pause.Tell("Not loaded", "That save is damaged or from another version.");
         }
     }
 

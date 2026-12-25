@@ -249,13 +249,13 @@ public partial class HeistMain
         switch (key.Keycode)
         {
             case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
-                StartAgain();
+                _pause.AskRestart();
                 return;
             case Key.F9:
                 QuickLoad();
                 return;
         }
-        if (_game.Over)
+        if (_game.Over && (_hud.EndShown || !_hud.SheetShown))
         {
             if (key.Keycode == Key.Escape) _pause.Pause();
             return;

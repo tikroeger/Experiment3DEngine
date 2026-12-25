@@ -139,7 +139,7 @@ public partial class TideMain
         var before = _game;
         await Until("a second", () => _game.Seconds >= 1.5, 5);
         await Press(Key.F8);
-        Must(_game == before && heard.Contains("F8"), "F8 once only asks");
+        Must(_game == before && _pause.AsksToRestart, "F8 once only asks");
         await Press(Key.F8);
         Must(_game != before && _hud.SheetShown, "F8 twice starts another evening");
         Must(_layer.GetChildren().Select(c => c.GetType()).SequenceEqual([typeof(HeistMarks), typeof(TideHud), typeof(TurnHud), typeof(TideNotebook)]), "the turn strip lies over the rest in the second evening as well");

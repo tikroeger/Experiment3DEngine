@@ -67,7 +67,7 @@ public partial class HauntMain : Node3D
         _seed = SeedAsked();
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = StartAgain, NothingToLose = () => _game.Over || _game.Seconds < 1 });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
@@ -313,19 +313,16 @@ public partial class HauntMain : Node3D
         _hud.ShowIntro();
     }
 
-    private void QuickSave()
+    private bool QuickSave()
     {
-        if (_game.Over) return;
-        using var memory = new MemoryStream();
-        _game.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        if (file == null)
+        if (_game.Over) return false;
+        if (!SaveFile.Write(_savePath, _game.Save))
         {
             _hud.Say(null, "The game could not be saved.");
-            return;
+            return false;
         }
-        file.StoreBuffer(memory.ToArray());
         _hud.Say(null, "Saved. F9 comes back to here.");
+        return true;
     }
 
     private void QuickLoad()
@@ -342,7 +339,7 @@ public partial class HauntMain : Node3D
         }
         catch (Exception e) when (e is InvalidDataException or IOException) // all that Load throws for a bad file
         {
-            _hud.Say(null, "That save is damaged or from another version.");
+            _pause.Tell("Not loaded", "That save is damaged or from another version.");
             return;
         }
         _hud.CloseSheet();
@@ -390,7 +387,8 @@ public partial class HauntMain : Node3D
             _hud.Hush(); // whatever somebody was still about to say
             _endIn -= delta;
         }
-        else if (!_endShown && (_endIn -= delta) < 0)
+        // Also after the help, if that was asked for from the menu.
+        else if ((!_endShown || !_hud.SheetShown && !_pause.Open) && (_endIn -= delta) < 0)
         {
             _endShown = true;
             _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));

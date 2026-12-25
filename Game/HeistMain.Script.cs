@@ -350,6 +350,8 @@ public partial class HeistMain
         // Starting again keeps what the player wants to see of the guards' view.
         while (_coneMode != 1) await Press(Key.V);
         await Press(Key.F8);
+        if (!_pause.AsksToRestart && _game.Seconds >= 1) throw new InvalidOperationException("F8 starts again without asking");
+        if (_pause.Open) await Press(Key.F8);
         if (_sight.Cones != ConeMode.All) throw new InvalidOperationException("the guards' view was lost when starting again");
     }
 

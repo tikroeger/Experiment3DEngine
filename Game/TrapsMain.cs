@@ -82,7 +82,7 @@ public partial class TrapsMain : Node3D
         AddChild(_menu);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = StartAgain, NothingToLose = () => _game.Won || _game.Sim.Tick < 40 });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
@@ -160,7 +160,7 @@ public partial class TrapsMain : Node3D
 
     private void StartAgain()
     {
-        (_againUntil, _paused) = (0, false);
+        _paused = false;
         Begin();
         _hud.ShowIntro();
     }
@@ -213,23 +213,20 @@ public partial class TrapsMain : Node3D
 
     // ---- saving ----
 
-    private void QuickSave()
+    private bool QuickSave()
     {
         if (_game.Won)
         {
             _hud.Say("It is won. There is nothing left to save.");
-            return;
+            return false;
         }
-        using var memory = new MemoryStream();
-        _game.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        if (file == null)
+        if (!SaveFile.Write(_savePath, _game.Save))
         {
             _hud.Say("The game could not be saved.");
-            return;
+            return false;
         }
-        file.StoreBuffer(memory.ToArray());
         _hud.Say("Saved. F9 comes back to here.");
+        return true;
     }
 
     private void QuickLoad()

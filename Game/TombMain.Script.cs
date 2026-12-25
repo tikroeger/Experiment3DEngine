@@ -171,7 +171,7 @@ public partial class TombMain
         Expect(!_game.Party.Any(w => w.Running), "R does not make them walk again");
         var day = _game;
         await Press(Key.F8);
-        Expect(_game == day && !Covered, "F8 begins again without asking");
+        Expect(_game == day && _pause.AsksToRestart, "F8 begins again without asking");
         await Press(Key.F8);
         Expect(_game != day && _hud.SheetShown, "F8 twice does not begin again");
         await ClickButton("Begin");

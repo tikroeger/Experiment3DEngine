@@ -99,7 +99,7 @@ public partial class BrigadeMain : Node3D
         _layer.AddChild(_sheets);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _sheets.ShowHelp(_game), Restart = ShowCalls });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _sheets.ShowHelp(_game), Restart = ShowCalls, NothingToLose = () => _standIn || _game.Over, RestartAsks = true });
         var asked = Asked();
         _standIn = asked == null;
         Show(new BrigadeGame(asked ?? new BrigadeOptions { Seed = NewSeed() }));
@@ -228,23 +228,20 @@ public partial class BrigadeMain : Node3D
         else _hud.Say(text, bad);
     }
 
-    private void QuickSave()
+    private bool QuickSave()
     {
         if (_standIn || _game.Over)
         {
             Report(_standIn ? "Choose a call first: there is nothing to save yet." : "The call is over: there is nothing left to save.");
-            return;
+            return false;
         }
-        using var memory = new MemoryStream();
-        _game.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        if (file == null)
+        if (!SaveFile.Write(_savePath, _game.Save))
         {
             Report("The call could not be saved.", true);
-            return;
+            return false;
         }
-        file.StoreBuffer(memory.ToArray());
         _hud.Say("Saved. F9 comes back to here.");
+        return true;
     }
 
     private void QuickLoad()
@@ -329,7 +326,8 @@ public partial class BrigadeMain : Node3D
         UpdateHover();
         _aim.Visible = _game.SprayAt is { } at && !_view.IsHidden(at) && !quiet;
         if (_game.SprayAt is { } spray) _aim.Position = new Vector3(spray.X + 0.5f, spray.Y + 0.02f, spray.Z + 0.5f);
-        if (_game.Over && !_endShown)
+        // The help may have been asked for from the menu: then back to how it ended.
+        if (_game.Over && (!_endShown || !_sheets.Shown && !_pause.Open))
         {
             _endShown = true;
             _sheets.ShowEnd(_game, _game.Result!, HasSave);
