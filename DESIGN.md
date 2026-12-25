@@ -1274,11 +1274,13 @@ A kit on top of the rules toolkit: `new Nerves(sim, rulesKit)`, a `NerveProfile`
 
 **Time.** Everybody is looked at twice a second. In turns, whoever takes turns is looked at when their own turn ends, for as long as a turn stands for (`RulesKit.TurnTicks`): neither thinking nor somebody else's long walk frightens anybody. Noises shock at once, in both.
 
+**One after the other, and all at once.** Whoever is frightened reacts when the rules toolkit has told all it had to, those frightened first before the others, and all of it before `Frighten` or `EmitNoise` returns. So a scream may go through a crowd of any size; only handlers that frighten and calm by turns for more than 100,000 reactions are stopped with an exception. Who has still to react is in the save (block `nerves`, version 2; 1 is read).
+
 ### Forces (`Simulation.Forces`)
 
 What moves things without hands: `Forces.Register(new Force("unrest") { Lifts = 20, Reach = 6 })`. A force comes from somebody, a thing or a cell, and works within its reach of that, through walls: `Lift`, `Carry` to a cell, `Shake`, `Drop`, `Throw` at a point or somebody, and `Use` for doors and switches (`hard` slams them) and whatever else the game teaches it (`Forces.Teach("play", …)`). Each answers with a `Reason`: too heavy, out of reach, held by somebody.
 
-**In the air a thing is where it is.** While it is held it stays an ordinary thing in cells, only higher up: it is seen, shines, blocks and can be taken from there, and falling (section 24) leaves it alone. It goes from cell to cell where it fits, round walls and shut doors, and stops where somebody stands in its way. Thrown and dropped it flies (section 28), with the force as the cause.
+**In the air a thing is where it is.** While it is held it stays an ordinary thing in cells, only higher up: it is seen, shines, blocks and can be taken from there, and falling (section 24) leaves it alone. It goes from cell to cell where it fits, round walls and shut doors, and stops where somebody stands in its way. Thrown and dropped it flies (section 28), with the force as the cause. What rolls (a ball, a boulder) stops rolling when a force takes it, and while it hangs it neither rolls nor can be pushed.
 
 **It lets go** when where it comes from is gone or too far away, when the thing gets too heavy, or when somebody takes it. While a player thinks everything hangs still. Forces are rules of the game; what they hold is in the save (block `forces`).
 

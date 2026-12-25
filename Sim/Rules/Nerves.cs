@@ -128,16 +128,32 @@ public sealed class Nerves
     private readonly Dictionary<string, NerveProfile> _profiles = new(StringComparer.Ordinal);
     private readonly SortedDictionary<int, State> _states = new();
     private readonly List<int> _scratch = new();
+    /// <summary>
+    /// Those whose fear is another, in the order it became so. They react when the rules toolkit has told all it had to: not as handlers in the
+    /// middle of that, or a scream that goes from one to the next would be taken for handlers that set each other off without end.
+    /// </summary>
+    private readonly Queue<int> _toReact = new();
+    private bool _reacting;
 
     public Nerves(Simulation sim, RulesKit kit, string key = DefaultKey)
     {
         (_sim, _kit) = (sim, kit);
-        kit.Stats.Changed += (stat, _, _) => { if (stat.Name == FearStat && stat.Owner.Kind == OwnerKind.Agent) React(stat.Owner.Id); };
-        sim.World.Reloaded += _states.Clear;
-        sim.World.AttachOptionalState(key, 1, Save, (r, _) =>
+        kit.Stats.Changed += (stat, _, _) => { if (stat.Name == FearStat && stat.Owner.Kind == OwnerKind.Agent) _toReact.Enqueue(stat.Owner.Id); };
+        kit.Settled += ReactAll;
+        sim.World.Reloaded += () =>
         {
-            var saved = Read(r);
-            return () => { _waiting = saved; Settle(); };
+            _states.Clear();
+            _toReact.Clear();
+        };
+        sim.World.AttachOptionalState(key, 2, Save, (r, version) => // 2: who has still to react
+        {
+            var (saved, toReact) = Read(r, version);
+            return () =>
+            {
+                _waiting = saved;
+                Settle();
+                foreach (int id in toReact) _toReact.Enqueue(id);
+            };
         });
         sim.World.Loaded += () => { Settle(); _waiting = null; };
         sim.AddSystem(key, StepPhase.AfterAgents, SystemOrder, info => Step(info.Elapsed));
@@ -200,6 +216,7 @@ public sealed class Nerves
 
     private void Step(int elapsed)
     {
+        ReactAll(); // what a file saved by a handler still had to do, or one that threw has kept from being done
         if (elapsed <= 0 || _states.Count == 0) return;
         _scratch.Clear();
         foreach (var (id, state) in _states)
@@ -318,25 +335,52 @@ public sealed class Nerves
         }
         if (shocked == null) return;
         int loads = _sim.World.LoadCount;
+        using var _ = _kit.Begin(); // one change: whoever hears of the first, all are frightened
         foreach (var (id, shock) in shocked)
             if (_sim.World.LoadCount == loads && _sim.AgentById(id) is { } agent) Frighten(agent, shock);
     }
 
     // ---- reactions ----
 
-    /// <summary>Its fear is another: what begins, what ends. One after the other, each told when it is so.</summary>
-    private void React(int id)
+    /// <summary>All whose fear is another react, and those whom that frightens. Each is in the queue until it is done, so that a save made by a handler has it.</summary>
+    private void ReactAll()
     {
-        int loads = _sim.World.LoadCount;
+        if (_reacting || _toReact.Count == 0) return;
+        _reacting = true;
+        int loads = _sim.World.LoadCount, told = 0;
+        try
+        {
+            while (_sim.World.LoadCount == loads && _toReact.TryPeek(out int id))
+            {
+                told += React(id);
+                if (_sim.World.LoadCount != loads) return;
+                _toReact.Dequeue();
+                if (told <= RulesKit.MaxCascadeEvents) continue;
+                _toReact.Clear();
+                throw new InvalidOperationException($"Handlers of reactions keep frightening and calming agents by turns (more than {RulesKit.MaxCascadeEvents} reactions from one change)");
+            }
+        }
+        finally { _reacting = false; }
+    }
+
+    /// <summary>Its fear is another: what begins, what ends. One after the other, each told when it is so. Returns how many there were.</summary>
+    private int React(int id)
+    {
+        int loads = _sim.World.LoadCount, told = 0;
         for (int i = 0; _sim.World.LoadCount == loads && _states.TryGetValue(id, out var state) && _profiles.TryGetValue(state.Profile, out var profile)
             && Next(state, profile) is { } next; i++)
         {
             if (i >= RulesKit.MaxCascade + profile.Reactions.Count)
+            {
+                _toReact.Clear();
                 throw new InvalidOperationException($"Handlers of the reaction '{next.Name}' keep frightening and calming the agent by turns");
+            }
             bool begins = !state.Active.Contains(next.Name);
             if (begins) state.Active.Add(next.Name); else state.Active.Remove(next.Name);
+            told++;
             Tell(state.Agent, next, begins);
         }
+        return told;
     }
 
     private NerveReaction? Next(State state, NerveProfile profile)
@@ -393,9 +437,11 @@ public sealed class Nerves
             w.Write(s.Shocks.Count);
             foreach (var (source, by, last) in s.Shocks) { w.Write(source); w.Write(by); w.Write(last); }
         }
+        w.Write(_toReact.Count);
+        foreach (int id in _toReact) w.Write(id);
     }
 
-    private static List<Saved> Read(BinaryReader r)
+    private static (List<Saved> States, List<int> ToReact) Read(BinaryReader r, int version)
     {
         var saved = new List<Saved>();
         for (int n = Count(r), last = -1; n > 0; n--)
@@ -416,7 +462,9 @@ public sealed class Nerves
             }
             saved.Add(new Saved(id, profile, active, shocks));
         }
-        return saved;
+        var toReact = new List<int>();
+        for (int k = version < 2 ? 0 : Count(r); k > 0; k--) toReact.Add(r.ReadInt32());
+        return (saved, toReact);
 
         static int Count(BinaryReader r) => r.ReadInt32() is var n && n >= 0 && n <= r.BaseStream.Length ? n : throw Damaged();
         static InvalidDataException Damaged() => new("The nerves of agents are damaged");
