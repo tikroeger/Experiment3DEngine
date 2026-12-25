@@ -184,7 +184,7 @@ public sealed partial class Simulation
         Advance(agent);
         if (!landed || World.LoadCount != loads || agent.Gone) return true;
         _npcs?.Landed(agent, leap.Rules.Loudness);
-        if (World.LoadCount == loads) Leapt?.Invoke(agent, leap.From, leap.To);
+        if (World.LoadCount == loads) using (World.Telling()) Leapt?.Invoke(agent, leap.From, leap.To);
         return true;
     }
 
