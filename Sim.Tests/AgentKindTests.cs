@@ -314,6 +314,33 @@ public class AgentKindTests
     }
 
     [Fact]
+    public void WhatAGameMakesInCodeItDoesNotFindInItsFile()
+    {
+        static (Simulation Sim, Nerves Nerves) Game()
+        {
+            var (s, _, n) = Make();
+            s.Forces.Register(new Force("storm") { Lifts = double.PositiveInfinity });
+            s.Forces.Register(new Force("breeze"));
+            n.Register(new NerveProfile("lonely") { Sources = [new(NerveCause.Alone, 5) { Within = double.PositiveInfinity }] });
+            s.Kinds.Define(new AgentKind("keeper") { Tags = ["staff"], Nerves = "lonely" });
+            return (s, n);
+        }
+        const string rules = """
+            , "triggers": [ { "name": "t", "on": { "event": "x" }, "do": [ { "bring": "keeper", "to": "gate" }, { "force": "breeze", "lift": "ring" } ] } ] }
+            """;
+        var (sim, _) = Game();
+        sim.Scenario.LoadJson(Everything.TrimEnd()[..^1] + rules);
+        string json = sim.Scenario.ToJson();
+        Assert.DoesNotContain("storm", json);
+        var (again, nerves) = Game();
+        again.Scenario.LoadJson(json);
+        Assert.Equal(json, again.Scenario.ToJson());
+        Assert.NotNull(again.Forces.Find("wind"));
+        Assert.NotNull(nerves.ProfileNamed("guest"));
+        Assert.Equal(4, again.Kinds.All.Count);
+    }
+
+    [Fact]
     public void WhoSavesBecauseSomebodyCameHasThemWhole()
     {
         var (sim, level, nerves) = Make(Everything, "object guest 3,1,3 name=wren\nobject guest 6,1,6 name=osk\n");

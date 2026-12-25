@@ -1581,7 +1581,7 @@ The action takes `unseenBy` (a tag) and `withPeople`, and without `waits` does n
 
 ### As data (`Simulation.Kinds`)
 
-Forces, nerves and kinds of agents are sections of a scenario file, checked like the rest of it, with the place of every fault, and written back by `ToJson`:
+Forces, nerves and kinds of agents are sections of a scenario file, checked like the rest of it, with the place of every fault, and written back by `ToJson` (those that came from a file; what a game defines in code, perhaps with a lift without limit that no file can say, it defines again itself, as its watches):
 
 ```json
 "forces": [ { "name": "unrest", "lifts": 5, "reach": 9 } ],
