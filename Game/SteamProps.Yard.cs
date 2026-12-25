@@ -35,6 +35,7 @@ public static partial class SteamProps
         door.Position = at + new Vector3(-tube * 0.68f, 0, 0.03f);
         model.With(door, (n, s, _) => n.Rotation = new(0, -1.9f * Mathf.SmoothStep(0, 1, s.Door), 0));
         FireLight(model, at + new Vector3(0, -0.05f, 0.7f), 3.2f);
+        model.FireMouth(at + new Vector3(0, tube * 0.3f, 0.03f), tube);
         static bool Lit(Node3D n, SteamSigns s, float t)
         {
             Burn(n, s.Heat, t, 3.2f);
@@ -167,7 +168,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Rust, new(0.14f, 0.28f, 0.22f), 0.015f), new(x - 0.25f, head + 0.09f, 0));
             Turned(b, Brass, new(x, head - 0.19f, 0), default, 16, (0.04f, 0), (0.055f, 0.01f), (0.055f, 0.05f));
             Pipe(b, Copper, 0.045f, new(x - 0.27f, head, 0.08f), new(x - 0.46f, head, 0.08f), new(x - 0.46f, 0.5f, 0.08f), new(-1f, 0.5f, 0.08f));
-        }), (n, s, _) => n.Position = new Vector3(0.006f, 0.010f, 0.004f) * s.Knock * Jerk(s.Turn));
+        }), (n, s, _) => n.Position = s.Shake * 0.6f);
         model.With(Part("Wheel", b =>
         {
             Flywheel(b, 0.38f, wheel, 0.14f, 6);
@@ -230,7 +231,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(b.Paint(new(0.006f, 0.005f, 0.005f), 1), new(0.26f, 0.012f, 2 * Mathf.Min(reach, 0.49f)), 0.01f), new(wheelX, 0.008f, shaftZ));
             foreach (int s in new[] { -1, 1 }) b.Add(ModelKit.Box(Brass, new(0.025f, 0.03f, 2 * Mathf.Min(reach, 0.49f)), 0.006f), new(wheelX + s * 0.14f, 0.012f, shaftZ));
             Turned(b, paint, new(governor.X - 0.43f, 0, governor.Z), default, 18, (0.09f, 0), (0.09f, 0.05f), (0.035f, 0.12f), (0.03f, 0.62f), (0.05f, 0.66f), (0, 0.66f));
-        }), (n, s, _) => n.Position = new Vector3(0.006f, 0.003f, 0.009f) * s.Knock * Jerk(s.Turn));
+        }), (n, s, _) => n.Position = s.Shake * 0.6f);
         model.With(Part("Wheel", b =>
         {
             Flywheel(b, wheelX, Mathf.Min(wheel, 0.49f + shaftHigh * 0.8f), 0.16f, 6);
@@ -292,7 +293,8 @@ public static partial class SteamProps
 
     /// <summary>
     /// A small steam pump on one cell, 1.3 high: steam in the cylinder at the top, water in the one at the bottom, and between them, in the open, the rod
-    /// that both share. "stroke" moves it; with "runs_empty" it races without water, shakes and spits. Water runs along X at half a metre, steam comes in from behind.
+    /// that both share. "stroke" moves it; with "runs_empty" it races without water, shakes and spits. Water runs along X at half a metre, from -X to +X; steam comes in from
+    /// behind at half a metre too, and goes up out of a short pipe, a puff for each stroke.
     /// </summary>
     public static SteamModel SteamPump()
     {
@@ -326,7 +328,9 @@ public static partial class SteamProps
             Turned(b, Steel, new(0, 1.235f, 0), default, 32, (0.21f, 0), (0.21f, 0.04f), (0.13f, 0.055f), (0.05f, 0.085f), (0, 0.085f));
             Studs(b, Brass, new(0, 1.28f, 0), Vector3.Up, 0.175f, 10, 0.013f);
             b.Add(ModelKit.Box(Green, new(0.17f, 0.24f, 0.12f), 0.015f), new(0, 1.10f, -0.22f));
-            Pipe(b, Copper, 0.045f, new(0, 1.10f, -0.27f), new(0, 1.10f, -0.5f));
+            Pipe(b, Copper, 0.045f, new(0, 1.10f, -0.27f), new(0, 1.10f, -0.38f), new(0, 0.5f, -0.38f), new(0, 0.5f, -0.5f));
+            b.Rod(Copper, new(0.10f, 1.20f, -0.22f), new(0.10f, 1.40f, -0.22f), 0.030f, 12); // the spent steam
+            b.Rod(Brass, new(0.10f, 1.38f, -0.22f), new(0.10f, 1.41f, -0.22f), 0.042f, 14);
             Oiler(b, new(-0.10f, 1.31f, 0));
         }), (n, s, t) => n.Position = Shake(s, t));
         model.With(Part("Rod", b =>
@@ -337,7 +341,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Red, new(0.26f, 0.035f, 0.05f), 0.01f), new(-0.10f, 0, 0));
             b.Add(SoftMesh.Ball(Brass, 0.03f, 0.03f, 0.03f, 10), new(-0.24f, 0, 0));
         }), (n, s, t) => n.Position = new Vector3(0, rodAt + travel * (s.Stroke - 0.5f), 0) + Shake(s, t));
-        return model.Joint("runs_empty", new(-0.42f, 0.62f, 0), 0.10f).Joint("leaking_gland", new(0.06f, 0.92f, 0.05f), 0.12f);
+        return model.Exhaust(new(0.10f, 1.44f, -0.22f)).Joint("runs_empty", new(-0.42f, 0.62f, 0), 0.10f).Joint("leaking_gland", new(0.06f, 0.92f, 0.05f), 0.12f);
     }
 
     /// <summary>A stop valve in a steam pipe along X, on one cell: "opening" lifts and turns its wheel, "leaking_joint" lets steam out at its flange.</summary>

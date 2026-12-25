@@ -41,6 +41,13 @@ public sealed class SteamSigns
 
     /// <summary>The big end of the connecting rod has play: the engine jerks at each end of its stroke.</summary>
     public float Knock => Seen("loose_big_end");
+    /// <summary>How far beyond its proper speed it is, 0 to 1: then the whole engine shakes on its bed, so that one need not look at the governor.</summary>
+    public float Racing => Mathf.Clamp((Speed - 0.80f) / 0.20f, 0, 1);
+    /// <summary>How the frame of an engine jumps at this moment, in metres for one of the size of a room.</summary>
+    public Vector3 Shake => new Vector3(0.012f, 0.004f, 0.016f) * Knock * SteamModel.Jerk(Turn) + new Vector3(0.010f * Mathf.Cos(Turn), 0.014f * Mathf.Abs(Mathf.Sin(Turn)), 0.018f * Mathf.Sin(Turn)) * Racing;
+    /// <summary>How starved of air a fire is, 0 to 1: it smokes out of its door.</summary>
+    public float Choking => Fire <= 0.02f ? 0 : Mathf.Clamp((0.32f - Air) / 0.22f, 0, 1);
+
     /// <summary>How much burns. What colour it has depends on the air as well.</summary>
     public float Fire => this["fire"];
     /// <summary>0.5 is just right; with less the fire is dark and lazy, with more pale and thin.</summary>
@@ -99,7 +106,12 @@ public sealed partial class SteamModel : Node3D
                         for (int i = 0; i < 1 + (int)(4 * leak); i++)
                             puffs.Add(GlobalTransform * (at + new Vector3(0.10f * (i % 3 - 1), 0.05f * (i % 2), 0)), new Color(0.93f, 0.90f, 0.86f, 0.18f + 0.40f * leak), 0.22f + 0.40f * leak, 0.5f + 0.9f * leak, 0.7f + 0.5f * leak, 0.02f * i);
         _last = signs.Turn;
-        if (puffs != null) Joints(signs, puffs);
+        if (puffs != null)
+        {
+            Joints(signs, puffs);
+            Mouths(signs, puffs);
+            Exhausts(signs, puffs);
+        }
         if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
         _puffed = _time;
         float soot = Mathf.Clamp(signs["smoke"], 0, 1);
@@ -129,6 +141,43 @@ public sealed partial class SteamModel : Node3D
     {
         _joints.Add(new(fault, at, new(0.93f, 0.90f, 0.86f), radius, 1.5f, 1.1f, 0.05f));
         return this;
+    }
+
+    /// <summary>Where the spent steam of a pump goes out, with a puff each time "stroke" begins anew.</summary>
+    public SteamModel Exhaust(Vector3 at)
+    {
+        _exhausts.Add(at);
+        return this;
+    }
+
+    private readonly List<Vector3> _exhausts = new();
+    private float _stroke;
+
+    private void Exhausts(SteamSigns signs, SoftPuffs puffs)
+    {
+        float stroke = Mathf.PosMod(signs["stroke"], 1);
+        if (stroke < _stroke - 0.3f)
+            foreach (var at in _exhausts)
+                for (int i = 0; i < 3; i++) puffs.Add(GlobalTransform * (at + Vector3.Up * 0.06f * i), new Color(0.93f, 0.90f, 0.86f, 0.55f), 0.17f + 0.04f * i, 0.9f, 0.9f, 0.03f * i);
+        _stroke = stroke;
+    }
+
+    /// <summary>A fire door, out of which smoke rolls when the fire gets too little air. It is paler than soot, or nobody would see it before a black boiler in a dark room.</summary>
+    public SteamModel FireMouth(Vector3 at, float wide)
+    {
+        _mouths.Add((at, wide));
+        return this;
+    }
+
+    private readonly List<(Vector3 At, float Wide)> _mouths = new();
+    private float _rolled;
+
+    private void Mouths(SteamSigns signs, SoftPuffs puffs)
+    {
+        if (signs.Choking <= 0 || _time - _rolled < 0.16f) return;
+        _rolled = _time;
+        foreach (var (at, wide) in _mouths)
+            puffs.Add(GlobalTransform * (at + new Vector3(wide * 0.35f * Mathf.Sin(_time * 5), 0, 0.10f)), new Color(0.23f, 0.195f, 0.175f, 0.80f * signs.Choking), 0.25f + wide * 1.5f, 2.6f, 3.0f);
     }
 
     private sealed record Place(string Fault, Vector3 At, Color Tone, float Radius, float Rise, float Seconds, float Every)

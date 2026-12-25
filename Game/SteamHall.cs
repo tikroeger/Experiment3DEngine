@@ -22,6 +22,16 @@ public static class SteamHall
         Shine = new ShineLook(new Color(1f, 0.66f, 0.34f), new Color(0.20f, 0.11f, 0.065f), 2.6f),
     };
 
+    /// <summary>The same place out of doors at dusk: light enough that black smoke stands out against the sky, since one reads the fire by it.</summary>
+    public static readonly Look Dusk = Light with
+    {
+        Name = "steam dusk",
+        BackgroundTop = new Color(0.20f, 0.19f, 0.25f), BackgroundBottom = new Color(0.46f, 0.27f, 0.17f),
+        AmbientAbove = new Color(0.60f, 0.54f, 0.58f), AmbientBelow = new Color(0.42f, 0.24f, 0.16f), AmbientEnergy = 0.46f,
+        Sun = new SunLook(Elevation: 24, Heading: 62, new Color(1f, 0.62f, 0.38f), Energy: 0.75f) { ShadowBlur = 2f },
+        Fog = new FogLook(new Color(0.26f, 0.17f, 0.13f), Strength: 0.30f, Near: 0, Far: 40),
+    };
+
     /// <summary>What walls and floors are made of, by name: "hall_tile" on the floor, "green_tile" low on walls, "hall_wall" above, "stokehold" where coal lies, "hall_boards".</summary>
     public static void AddMaterials(MaterialTable table)
     {
@@ -88,6 +98,42 @@ public static class SteamHall
         var lamp = b.Build("Pendant");
         lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         lamp.AddChild(Shine(new(0, -drop - 0.30f, 0), 9.5f, energy, shadows));
+        return lamp;
+    }
+
+    /// <summary>An iron girder along X with rivets and slanting ties, to carry lamps, shafts and pipes. The origin is the middle of its lower edge.</summary>
+    public static Node3D Girder(float length, float high = 0.34f)
+    {
+        var b = new ModelBuilder();
+        foreach (float y in new[] { 0.025f, high - 0.025f }) b.Add(ModelKit.Box(Green, new(length, 0.05f, 0.18f), 0.008f), new(0, y, 0));
+        int fields = Mathf.Max(2, Mathf.RoundToInt(length / 0.55f));
+        for (int i = 0; i < fields; i++)
+        {
+            float a = -length / 2 + length * i / fields, e = a + length / fields;
+            b.Rod(Green, new(a, i % 2 == 0 ? 0.05f : high - 0.05f, 0), new(e, i % 2 == 0 ? high - 0.05f : 0.05f, 0), 0.022f, 6);
+            b.Add(ModelKit.Disc(Brass, 0.022f, 0.20f, 0.006f, 8), new(a, i % 2 == 0 ? 0.03f : high - 0.03f, 0), new(90, 0, 0));
+        }
+        return b.Build("Girder");
+    }
+
+    /// <summary>A street lamp for a yard: fluted iron post, ladder bar, lantern with a stepped roof.</summary>
+    public static Node3D LampPost(float high = 3.4f, float energy = 2.8f, bool shadows = false)
+    {
+        var b = new ModelBuilder();
+        Turned(b, Iron, 0, 24, (0.20f, 0), (0.20f, 0.10f), (0.15f, 0.14f), (0.13f, 0.62f), (0.15f, 0.66f), (0.07f, 0.74f), (0.05f, high - 0.62f), (0.09f, high - 0.55f), (0.09f, high - 0.50f), (0, high - 0.50f));
+        Turned(b, Brass, 0.70f, 24, (0.05f, 0), (0.085f, 0), (0.085f, 0.03f), (0.05f, 0.03f));
+        b.Rod(Iron, new(-0.26f, high - 0.72f, 0), new(0.26f, high - 0.72f, 0), 0.016f, 8);
+        foreach (int s in new[] { -1, 1 }) b.Add(SoftMesh.Ball(Brass, 0.03f, 0.03f, 0.03f, 10), new(s * 0.26f, high - 0.72f, 0));
+        b.Add(ModelKit.Turned(b.Paint(new Color(1f, 0.80f, 0.50f), 0.4f, 2.2f), 6, 0, (0, high - 0.49f), (0.11f, high - 0.49f), (0.18f, high - 0.12f), (0, high - 0.12f)), default);
+        for (int i = 0; i < 6; i++)
+        {
+            var way = Vector3.Right.Rotated(Vector3.Up, -i * Mathf.Tau / 6);
+            b.Rod(Iron, way * 0.115f + Vector3.Up * (high - 0.50f), way * 0.188f + Vector3.Up * (high - 0.11f), 0.012f, 5);
+        }
+        b.Add(ModelKit.Turned(Iron, 6, 0, (0.23f, high - 0.12f), (0.23f, high - 0.08f), (0.15f, high - 0.03f), (0.15f, high + 0.01f), (0.07f, high + 0.06f), (0.07f, high + 0.10f), (0, high + 0.16f)), default);
+        var lamp = b.Build("LampPost");
+        lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        lamp.AddChild(Shine(new(0, high - 0.30f, 0), 9.5f, energy, shadows));
         return lamp;
     }
 
