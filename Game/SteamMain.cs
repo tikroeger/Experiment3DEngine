@@ -494,7 +494,8 @@ public partial class SteamMain : Node3D
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + new Vector3(-0.2f, 0.95f, 0), "filling cock", Ui.Colours.Text, 1));
             foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
             // From far off they would lie over each other: then only what the card speaks of and what the mouse is near has its name.
-            if (_camera.Size > 22) _machineTags.RemoveAll(t => t.Text != "main valve" && !IsNear(t.At));
+            // And in the small yard from the second day on: by then one knows what a boiler is, and nine names stood round two of them.
+            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && !IsNear(t.At));
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
             foreach (var agent in _sim.Agents)
@@ -504,9 +505,10 @@ public partial class SteamMain : Node3D
                 var name = new Tag(feet + Vector3.Up * 2.1f, agent.Name, Ui.Colours.Text, 1);
                 _machineTags.Add(UnderPanel(name, lines: 2) ? name with { At = feet + Vector3.Down * 0.2f } : name);
             }
-            foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
+            var turns = new HashSet<int>(); // engines on one shaft turn alike: the number is written once
+            foreach (string name in new[] { SteamDefs.NewEngine, SteamDefs.SmallEngine })
                 foreach (var engine in _game.Of(name))
-                    if (!engine.Broken && engine.Node != null) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
+                    if (!engine.Broken && engine.Node != null && (turns.Add(_sim.Networks.Reading(engine.Node, 1)) || IsNear(Middle(engine.Entity!)))) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
             foreach (var c in _game.Customers)
                 if (SignOf(c) is { Text.Length: > 0 } sign) _machineTags.Add(sign);
             _machineTags.RemoveAll(t => UnderPanel(t));
