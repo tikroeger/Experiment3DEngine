@@ -373,7 +373,7 @@ public static class PlantModels
         return PropKit.Root("Generator", b.Build("Body"),
             Part("Spin", new(-0.42f, 0.5f, 0), s =>
             {
-                Lying(s, ModelKit.Disc(s.Paint(Copper, 0.3f), 0.18f, 0.09f, 0.02f), default);
+                Lying(s, ModelKit.Disc(s.Paint(Steel, 0.3f), 0.18f, 0.09f, 0.02f), default);
                 s.Add(ModelKit.Box(s.Paint(Cream, 0.4f), new(0.10f, 0.12f, 0.05f), 0.01f), new(0, 0.13f, 0));
             }),
             Glow(new(1f, 0.86f, 0.30f), new(0, 1.05f, 0), m => SoftMesh.Ball(m, 0.09f, 0.10f, 0.09f, 12)));

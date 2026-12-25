@@ -17,6 +17,7 @@ public sealed class PlantTasks
     public sealed record Task(string Title, string How, Func<Int3?> Where, Func<bool> Done, Action Do);
 
     private readonly PlantSite _site;
+    private const string Tried = "tried";
     private readonly bool[] _done;
 
     public string Heading { get; }
@@ -41,6 +42,10 @@ public sealed class PlantTasks
             : "Build one yourself from the list on the left: water and fire make steam, steam makes power, power drives a lathe.";
         All = finished ? Trials() : FirstPlant();
         _done = new bool[All.Count];
+        // What was ticked is written on a box, and so it is in the save.
+        int tried = Find("depot") is { } box && box.Get(Tried) is { Kind: EntityValueKind.Number } mark ? (int)mark.AsNumber : 0;
+        for (int i = 0; i < _done.Length; i++) _done[i] = (tried >> i & 1) != 0;
+        IsRuin = Of("boiler").Any(m => m.Broken);
         Sim.Networks.Alarm += a => IsRuin |= a.What == NetworkAlarmKind.Burst && Sim.Networks.Catalog.Kinds[a.Kind].Name == "boiler";
     }
 
@@ -50,6 +55,7 @@ public sealed class PlantTasks
         bool news = false;
         for (int i = 0; i < _done.Length; i++)
             if (!_done[i] && All[i].Done()) news = _done[i] = true;
+        if (news) Find("depot")?.Set(Tried, Enumerable.Range(0, _done.Length).Sum(i => _done[i] ? 1 << i : 0));
         return news;
     }
 

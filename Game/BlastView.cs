@@ -29,12 +29,14 @@ public sealed partial class BlastView : Node3D
         view.AddChild(view._puffs = SoftPuffs.Create(700));
         IsoCamera.IgnoreHeight(view);
         sim.Networks.Alarm += view.OnAlarm;
+        sim.Flights.Happened += view.OnFlight;
         return view;
     }
 
     public override void _ExitTree()
     {
         _sim.Networks.Alarm -= OnAlarm;
+        _sim.Flights.Happened -= OnFlight;
         if (_shakes > 0) (_camera.HOffset, _camera.VOffset) = (0, 0);
     }
 
@@ -43,7 +45,7 @@ public sealed partial class BlastView : Node3D
         _time += delta;
         if (Pace > 0 && _sim.Flights.Count > 0 && _time >= _trail)
         {
-            _trail = _time + 0.06;
+            _trail = _time + 0.03;
             Trails();
         }
         if ((_look -= delta) <= 0)
@@ -66,8 +68,16 @@ public sealed partial class BlastView : Node3D
         {
             if (flight.Cause != "boiler") continue;
             bool ember = flight.Thing.Def.Name == PlantSite.Ember;
-            _puffs.Add(new((float)flight.Position.X, (float)flight.Position.Y, (float)flight.Position.Z), ember ? new Color(Fire, 0.7f) : Grey, ember ? 0.16f : 0.30f, 0.25f, ember ? 0.5f : 1.1f);
+            _puffs.Add(new((float)flight.Position.X, (float)flight.Position.Y, (float)flight.Position.Z), ember ? new Color(Fire, 0.45f) : Grey, ember ? 0.13f : 0.30f, ember ? 0.05f : 0.25f, ember ? 0.22f : 1.1f);
         }
+    }
+
+    /// <summary>A coal hisses where it comes down.</summary>
+    private void OnFlight(FlightNews news)
+    {
+        if (news is not { Kind: FlightNewsKind.Landed, Type: PlantSite.Ember }) return;
+        for (int i = 0; i < 5; i++)
+            _puffs.Add(new((float)news.Point.X + 0.7f * Mathf.Sin(i * 2.4f), (float)news.Point.Y + 0.2f, (float)news.Point.Z + 0.7f * Mathf.Cos(i * 2.4f)), new Color(Steam, 0.5f), 0.6f + 0.1f * i, 1.6f, 1.5f, delay: 0.06f * i);
     }
 
     // ---- the ground ----
@@ -136,7 +146,11 @@ public sealed partial class BlastView : Node3D
         // Steam rolls away along the ground.
         for (int i = 0; i < 26; i++)
             for (int ring = 0; ring < 2; ring++)
-                _puffs.Add(at + Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 26 + ring) * (2.2f + 1.7f * ring) + Vector3.Down * 1.0f, Steam, 0.95f, 0.5f, 1.5f, delay: 0.05f + 0.10f * ring);
+            {
+                float odd = Mathf.PosMod(i * 0.618f + ring * 0.31f, 1); // no two alike, so that it is no string of balls
+                _puffs.Add(at + Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 26 + ring + odd * 0.3f) * (1.6f + 1.7f * ring + 1.3f * odd) + Vector3.Down * (1.1f - 0.5f * odd), new Color(Steam, 0.35f + 0.3f * odd),
+                    0.7f + 0.9f * odd, 0.3f + 0.7f * odd, 1.0f + 0.9f * odd, delay: 0.03f + 0.10f * ring + 0.06f * odd);
+            }
         Flash(at);
         Sparks(at);
     }
@@ -154,7 +168,7 @@ public sealed partial class BlastView : Node3D
         AddChild(light);
         var fade = CreateTween().SetParallel();
         fade.TweenProperty(ball, "scale", Vector3.One * 3.4f, 0.28).SetTrans(Tween.TransitionType.Expo).SetEase(Tween.EaseType.Out);
-        fade.TweenProperty(paint, "albedo_color", new Color(1f, 0.45f, 0.12f, 0), 0.42);
+        fade.TweenProperty(paint, "albedo_color", new Color(1f, 0.42f, 0.08f, 0), 0.75).SetEase(Tween.EaseType.In);
         fade.TweenProperty(light, "light_energy", 0.0, 1.3).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
         fade.Chain().TweenCallback(Callable.From(() =>
         {

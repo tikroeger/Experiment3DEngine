@@ -348,6 +348,7 @@ public sealed partial class MachineView : Node3D
             else if (Named.Contains(e.Def.Name)) 
             {
                 bool main = e.Get(InstrumentKeys.Name).AsText == "main";
+                if (e.Def.Name == "steam_valve") top.Y += 0.85f; // over its wheel and not across it
                 yield return new(top, main ? "main valve" : PlantSite.Title(e.Def.Name), main ? new(1f, 0.83f, 0.40f) : new(0.70f, 0.74f, 0.82f));
             }
         }

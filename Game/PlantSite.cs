@@ -106,10 +106,14 @@ public sealed class PlantSite
         sim.Building.Bounds = (new(0, 0, 0), new(Size - 1, 12, Size - 1));
         sim.Building.Funds = new BoxFunds(sim, _ => sim.Entities.All.Where(e => e.Get(InstrumentKeys.Name).AsText == "depot"));
         sim.Networks.Alarm += alarm => Shatter(sim, alarm);
-        // Nothing burns in the air; coals flare up where they come down.
+        // Nothing burns in the air; coals flare up where they come down, and boil away what the boiler has spilled there.
         sim.Flights.Happened += news =>
         {
-            if (news is { Kind: FlightNewsKind.Landed, Type: Ember, Thing: { } coal }) sim.Fire.Ignite(coal);
+            if (news is { Kind: FlightNewsKind.Landed, Type: Ember, Thing: { } coal })
+            {
+                Dry(w, news.Cell);
+                sim.Fire.Ignite(coal);
+            }
         };
         return new PlantSite(sim);
     }
@@ -143,6 +147,21 @@ public sealed class PlantSite
         }
     }
 
+    private static void Dry(World w, Int3 around)
+    {
+        ushort water = w.Materials.Id("water");
+        for (int y = -1; y <= 1; y++)
+            for (int x = -3; x <= 3; x++)
+                for (int z = -3; z <= 3; z++)
+                {
+                    var cell = around + new Int3(x, y, z);
+                    if (x * x + z * z <= 10 && !Pond(cell) && w.GetFill(cell) is { Amt: > 0 } fill && fill.Mat == water) w.SetFill(cell, water, 0);
+                }
+    }
+
+    /// <summary>The hole in the yard that is water from the start.</summary>
+    private static bool Pond(Int3 cell) => cell is { X: >= 11 and <= 15, Z: >= 25 and <= 29 } && !((cell.X is 11 or 15) && (cell.Z is 25 or 29));
+
     private static bool Covers(Entity e, Int3 cell) =>
         cell.X >= e.Cell.X && cell.X < e.Cell.X + e.Size.X && cell.Y >= e.Cell.Y && cell.Y < e.Cell.Y + e.Size.Y && cell.Z >= e.Cell.Z && cell.Z < e.Cell.Z + e.Size.Z;
 
@@ -164,7 +183,7 @@ public sealed class PlantSite
         for (int x = 11; x <= 15; x++)
             for (int z = 25; z <= 29; z++)
             {
-                if ((x is 11 or 15) && (z is 25 or 29)) continue;
+                if (!Pond(new(x, 0, z))) continue;
                 w.SetSolid(new(x, 0, z), MaterialTable.Air);
                 w.SetFill(new(x, 0, z), w.Materials.Id("water"), 255);
             }

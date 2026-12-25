@@ -501,6 +501,7 @@ public partial class PlantMain
         // All that stays is there after a load as well.
         QuickSave();
         QuickLoad();
+        if (!_tasks.IsRuin || !_tasks.IsDone(4)) throw new InvalidOperationException("After a load the boiler is whole, or what was tried is forgotten");
         await Seconds(1);
         await Shot("37-after-a-load");
         _ = gauge;
