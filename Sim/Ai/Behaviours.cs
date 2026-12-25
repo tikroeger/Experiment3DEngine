@@ -491,7 +491,7 @@ public sealed class Flee : Behaviour
         {
             if (cost == 0 || c == _dead) continue;
             double d = Math.Sqrt((c.X + 0.5 - tx) * (c.X + 0.5 - tx) + (c.Z + 0.5 - tz) * (c.Z + 0.5 - tz));
-            if (d <= distance + 0.5 || d * Nav.OrthogonalStepPoints <= cost) continue;
+            if (d <= distance + 0.5 || d * Nav.OrthogonalStepPoints <= cost || brain.Sim.Shuns(me, c)) continue;
             bool open = cost > budget - Nav.DiagonalStepPoints;
             if (best is { } b)
             {

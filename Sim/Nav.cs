@@ -202,6 +202,7 @@ public static partial class Nav
     /// </summary>
     public static int StepPoints(World w, Int3 from, Int3 to, Agent? mover = null)
     {
+        if (mover?.Leap is { } leap && IsLeap(from, to)) return leap.Points;
         int points = StepPoints(from.X != to.X && from.Z != to.Z, MoveCost(w, to, mover));
         // Opening a closed door on the way costs what its "open" (and "unlock") verbs cost.
         if (w.Blockers != null && Portal(w, from, to, mover, out _, out int extra)) points += extra;
@@ -235,6 +236,9 @@ public static partial class Nav
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
             if (CanStep(w, a, b, ignoreFill, wadeBonus, mover)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
+        if (mover?.Leap is not { } leap) return;
+        foreach (var d in Leaps)
+            if (CanLeap(w, a, a + d, ignoreFill, wadeBonus, mover)) result.Add((a + d, leap.Cost));
     }
 
     /// <summary>
@@ -261,11 +265,16 @@ public static partial class Nav
     /// <summary>How many cells around a goal are explored to find out whether it is shut in.</summary>
     public const int PenCheckCells = 256;
 
-    /// <summary>What the way between two cells costs at least.</summary>
-    internal static float Heuristic(Int3 a, Int3 b)
+    /// <summary>
+    /// What the way between two cells costs at least. For people half a cell more for each level: a stair goes up and along in one step, so
+    /// this is a little too much, and with several stairs to choose from a way may be up to half a cell a level longer than the shortest.
+    /// One with a body of its own (<see cref="AgentBody"/>) may go up anywhere, so for it the estimate is never too high and the way always the cheapest.
+    /// </summary>
+    internal static float Heuristic(Int3 a, Int3 b, bool body = false)
     {
         int dx = Math.Abs(a.X - b.X), dz = Math.Abs(a.Z - b.Z), dy = Math.Abs(a.Y - b.Y);
-        return Math.Max(dx, dz) + (Sqrt2 - 1) * Math.Min(dx, dz) + dy * 0.5f;
+        float level = Math.Max(dx, dz) + (Sqrt2 - 1) * Math.Min(dx, dz);
+        return body ? Math.Max(level, dy) : level + dy * 0.5f;
     }
 
     /// <summary>

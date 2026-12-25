@@ -450,7 +450,7 @@ public sealed partial class MoverSim
     private List<Int3>? PlaceOnDeck(Mover m, Agent agent, out bool full)
     {
         var o = m.Origin;
-        var free = new List<(int Danger, int Far, Int3 Cell)>();
+        var free = new List<(float Danger, int Far, Int3 Cell)>();
         bool shunned = false, occupied = false;
         foreach (var k in m.Deck)
         {
@@ -459,8 +459,8 @@ public sealed partial class MoverSim
             bool taken = false;
             foreach (var a in _sim.Agents)
                 taken |= a != agent && a.InTheWay && (a.Cell == c || (a.Path is { } p && p[^1] == c));
-            int danger = World.DangerFor?.Invoke(agent, c) ?? 0;
-            if (danger == TrapDef.Never) shunned = true;
+            float danger = 0;
+            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, agent.Cell, c, isGoal: false, ref danger)) shunned = true;
             else if (taken) occupied = true;
             else free.Add((danger, Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
         }

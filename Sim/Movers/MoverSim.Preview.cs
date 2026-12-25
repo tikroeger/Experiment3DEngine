@@ -113,13 +113,17 @@ public sealed partial class MoverSim
     {
         (Int3 Place, double Seconds)? best = null;
         int most = -1;
+        float least = 0;
         foreach (var (k, way) in WayOnDeck(m, at, landing, agent))
         {
             if (m.Agents.Exists(t => t.Offset == k && t.Id != agent.Id)) continue;
             var c = at + k;
             int far = Math.Abs(c.X - landing.X) + Math.Abs(c.Z - landing.Z) + 4 * Math.Abs(c.Y - landing.Y) + (Math.Abs(c.Y - landing.Y) <= 1 ? 1000 : 0);
-            if (far < most || (far == most && Compare(k, best!.Value.Place) > 0)) continue;
-            (most, best) = (far, (k, way.Seconds));
+            float danger = 0;
+            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, landing, c, isGoal: false, ref danger)) continue;
+            bool level = far >= 1000;
+            if (best is { } b && (level != most >= 1000 ? !level : danger != least ? danger > least : far < most || (far == most && Compare(k, b.Place) > 0))) continue;
+            (most, least, best) = (far, danger, (k, way.Seconds));
         }
         return best;
     }

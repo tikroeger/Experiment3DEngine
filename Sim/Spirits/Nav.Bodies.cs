@@ -100,7 +100,13 @@ public static partial class Nav
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
             if (Steps(w, a, b, s, ignoreFill, wadeBonus)) result.Add((b, Sqrt2 * MoveCost(w, b, mover)));
         }
-        if (!s.Body.Floats) return;
+        if (!s.Body.Floats)
+        {
+            if (mover.Leap is not { } leap) return;
+            foreach (var d in Leaps)
+                if (CanLeap(w, a, a + d, ignoreFill, wadeBonus, mover)) result.Add((a + d, leap.Cost));
+            return;
+        }
         for (int dy = -1; dy <= 1; dy += 2)
         {
             var b = new Int3(a.X, a.Y + dy, a.Z);

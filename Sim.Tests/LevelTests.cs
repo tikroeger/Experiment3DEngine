@@ -292,7 +292,7 @@ public class LevelTests(ITestOutputHelper output)
         yield return Case(head + "route r @nobody\n", 7, 9, "'@nobody' refers to nothing: there is no marker named 'nobody' above this line (nothing is named yet)");
         yield return Case(head + "route r 0,0,0:q\n", 7, 9, "expected a direction");
         yield return Case(head + "marker here 0,0,0\nobject guard 0,0,0 home=@here post=@there\n", 8, 31,
-            "'@there' refers to nothing: there is no marker, zone or route named 'there' (names: here)");
+            "'@there' refers to nothing: there is no marker, zone, route or object named 'there' (names: here)");
         yield return Case(head + "zone a 0,0,0 next=@b,@c\nzone b 1,0,0\n", 7, 14, "'@c' refers to nothing");
         yield return Case(head + "object lamp 0,0,0 face=left\n", 7, 19, "expected face=n, e, s, w, up or down, found 'left'");
         yield return Case(head + "object lamp 0,0,0 note=\"never closed\n", 7, 24, "this quote is never closed");

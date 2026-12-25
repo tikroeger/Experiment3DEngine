@@ -75,8 +75,8 @@ public class SpiritSearchTests
                     var least = Cheapest(w, from, to, who);
                     Assert.Equal(least == null, way == null);
                     if (way == null) { none++; continue; }
-                    // (The search reckons half a cell for each level there is still to go, which a step that also goes up does not cost.)
-                    Assert.InRange(CostOf(w, way, who), least!.Value - 0.01f, least.Value + 0.01f + 0.5f * 3);
+                    // (For people the search reckons half a cell for each level there is still to go, which a stair does not cost: Nav.Heuristic.)
+                    Assert.InRange(CostOf(w, way, who), least!.Value - 0.01f, least.Value + 0.01f + (who == ghost ? 0 : 0.5f * 3));
                     ways++;
                     if (who == ghost && !(Cheapest(w, from, to, solid) <= least.Value + 0.01f)) others++;
                 }

@@ -254,6 +254,46 @@ public class SavePointHandlerTests
         Assert.Empty(expected.Except(told));
     }
 
+    /// <summary>A landing is told in the middle of a step only, so the test above never hears of it. What is asked for then is done after that step.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void AFileAskedForAtALandingGoesOnAsTheGameDoes(bool turns)
+    {
+        var sim = Hall(out _);
+        sim.World.SetSolidBox(new(12, 0, 0), new(12, 0, 30), MaterialTable.Air);
+        AddGuard(sim, new(16, 1, 8));
+        var a = sim.Spawn("a", new(10, 1, 5));
+        a.Leap = new LeapRules();
+        if (turns)
+        {
+            sim.EnterTurnMode(new[] { a });
+            for (int i = 0; i < 10 && sim.ActiveAgent != a; i++) sim.Step();
+        }
+        byte[]? file = null, then = null;
+        int told = 0;
+        sim.Leapt += (_, _, _) =>
+        {
+            told++;
+            Assert.True(sim.UnderWay);
+            sim.AtSavePoint(() => file = LoadFixTests.Saved(sim.World));
+            Assert.Null(file);
+        };
+        Assert.True(sim.OrderMove(a, new(14, 1, 5)));
+        for (int i = 0; i < 200 && file == null; i++)
+        {
+            sim.Step();
+            then = LoadFixTests.Saved(sim.World);
+        }
+        Assert.Equal(1, told);
+        Assert.Equal(then, file);
+
+        var other = Hall(out _);
+        LoadFixTests.Load(other.World, file!);
+        for (int i = 0; i < 60; i++) { sim.Step(); other.Step(); }
+        Assert.Equal(new Int3(14, 1, 5), a.Cell);
+        Assert.Equal(LoadFixTests.Saved(sim.World), LoadFixTests.Saved(other.World));
+    }
+
     /// <summary>The file holds the call whole, not as far as it had got when it was asked for.</summary>
     [Theory]
     [InlineData("explosion")] [InlineData("stimulus")] [InlineData("reset")] [InlineData("level")] [InlineData("plant")]

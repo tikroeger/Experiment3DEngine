@@ -34,7 +34,6 @@ public sealed partial class Builder
         _ = Nets; // pipes that came with a file count
 
         // What the game has to say about it comes first: from then on nothing can change under our hands.
-        int loads = _world.LoadCount;
         var priceOf = new Dictionary<string, (Reason Why, List<GoodsAmount> Price)>(StringComparer.Ordinal);
         for (int i = 0; i < items.Count; i++)
         {
@@ -45,16 +44,11 @@ public sealed partial class Builder
             }
             if (!priceOf.TryGetValue(items[i].Def, out var about))
             {
-                var locked = moving == null && !order.Quiet && Unlocked?.Invoke(order.Player, k.Def) == false ? BuildReason.NotUnlocked : Reason.None;
+                var locked = moving == null && !order.Quiet && Unlocked != null && !_world.Ask(Unlocked, order.Player, k.Def) ? BuildReason.NotUnlocked : Reason.None;
                 priceOf.Add(items[i].Def, about = (locked, Price(order.Player, k.Def).ToList()));
             }
             (why[i], prices[i]) = about;
-            if (why[i].IsNone && Rule != null && !order.Quiet) why[i] = Rule(order.Player, items[i]);
-        }
-        if (_world.LoadCount != loads)
-        {
-            check.First = Reason.Cancelled;
-            return check;
+            if (why[i].IsNone && Rule != null && !order.Quiet) why[i] = _world.Ask(Rule, order.Player, items[i]);
         }
 
         var along = new Along { Ignore = moving };
@@ -116,7 +110,7 @@ public sealed partial class Builder
             foreach (var (good, count) in prices[i])
             {
                 if (Funds == null || order.Quiet || (order.AsPlan && IsGoods(good))) continue;
-                if (!has.TryGetValue(good, out long had)) has[good] = had = Funds.Has(order.Player, good);
+                if (!has.TryGetValue(good, out long had)) has[good] = had = Has(order.Player, good);
                 long needs = sum.GetValueOrDefault(good) + count;
                 if (needs <= had) continue;
                 short_ = true;
