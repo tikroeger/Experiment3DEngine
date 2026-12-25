@@ -378,6 +378,7 @@ public sealed partial class MoverSim
                 Simulation.StayPut(a);
                 if (goal is { } g && g != a.Cell && a.Work == null) CarryOnLater(a, g);
             }
+            else if (a.Held == 0) a.Held = 1; // it stays, on what is left there
         }
     }
 
