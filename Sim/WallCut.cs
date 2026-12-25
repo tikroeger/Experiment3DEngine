@@ -79,6 +79,46 @@ public static class ViewSides
 }
 
 /// <summary>
+/// An upright plane between two rows of columns, and everything on the viewer's side of it left out from top to bottom:
+/// the world as in a drawing that shows a house cut open, with all its floors, shafts and cellars at once.
+/// </summary>
+/// <param name="Across">The axis the plane stands across: X or Z.</param>
+/// <param name="At">The plane is at the low side of the columns with this number.</param>
+/// <param name="High">The viewer is on the side of the higher numbers, so the columns from <see cref="At"/> on are left out; otherwise those before it.</param>
+public readonly record struct Section(Axis Across, int At, bool High)
+{
+    /// <summary>The plane right in front of someone, as seen from a side: they and what is behind them stays.</summary>
+    /// <param name="across">X or Z. For a long narrow room the axis across it, so that one sees its length.</param>
+    /// <param name="side">From where the camera looks. <see cref="ViewSide.Any"/> counts as from the high side.</param>
+    public static Section Before(Int3 cell, Axis across, ViewSide side)
+    {
+        if (across == Axis.Y) throw new ArgumentException("A section stands upright, so it is across X or Z.", nameof(across));
+        bool high = side == ViewSide.Any || (across == Axis.X ? side.HighX() : side.HighZ());
+        int at = across == Axis.X ? cell.X : cell.Z;
+        return new Section(across, high ? at + 1 : at, high);
+    }
+
+    /// <summary>The plane at the near end of a room, so that only its wall and what is outside go and all that is in it stays.</summary>
+    /// <param name="room">The columns inside, without walls built of blocks.</param>
+    public static Section Before(Footprint room, Axis across, ViewSide side)
+    {
+        bool high = side == ViewSide.Any || (across == Axis.X ? side.HighX() : side.HighZ());
+        return Before(high ? new Int3(room.MaxX, 0, room.MaxZ) : new Int3(room.MinX, 0, room.MinZ), across, side);
+    }
+
+    /// <summary>Is a column left out?</summary>
+    public bool Hides(int x, int z) => (Across == Axis.X ? x : z) >= At == High;
+
+    /// <summary>The same for someone who only looks at these columns, so that two of them are equal if they look the same there. Null if nothing there is left out.</summary>
+    internal Section? Within(int minX, int minZ, int maxX, int maxZ)
+    {
+        var (min, max) = Across == Axis.X ? (minX, maxX) : (minZ, maxZ);
+        int at = Math.Clamp(At, min, max + 1);
+        return at == (High ? max + 1 : min) ? null : this with { At = at };
+    }
+}
+
+/// <summary>
 /// What a viewer leaves out so that one can look into a building: everything at or above level
 /// <see cref="Y"/>, and thin walls from level <see cref="WallY"/> up, where they stand knee-high.
 /// With an <see cref="Area"/> this applies only to the columns of one building, otherwise to the
@@ -92,6 +132,15 @@ public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint
 {
     /// <summary>Everything is shown.</summary>
     public static readonly Cutaway None = new(int.MaxValue);
+
+    /// <summary>An upright cut besides, or null. By itself, <c>None with { Front = … }</c>, it shows all floors of what is behind it.</summary>
+    public Section? Front { get; init; }
+
+    private bool FrontHides(int x, int z) => Front is { } f && f.Hides(x, z);
+
+    /// <summary>Walls right at the plane go too: they are what one could not see through.</summary>
+    private bool FrontHidesWall(Int3 p, Axis axis) =>
+        Front is { } f && (f.Hides(p.X, p.Z) || (axis == Axis.X ? f.Hides(p.X - 1, p.Z) : f.Hides(p.X, p.Z - 1)));
 
     /// <summary>
     /// The cut for someone standing in <paramref name="cell"/>: under a ceiling, everything above
@@ -127,16 +176,16 @@ public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint
     public WallCut Walls => Area is { } a ? new WallCut(WallY, a.MinX, a.MinZ, a.MaxX + 1, a.MaxZ + 1) : WallCut.None;
 
     /// <summary>Is everything in this cell hidden: its block, its fill and the thin floor under it?</summary>
-    public bool IsHidden(Int3 p) => p.Y >= Y && Covers(p.X, p.Z);
+    public bool IsHidden(Int3 p) => p.Y >= Y && Covers(p.X, p.Z) || FrontHides(p.X, p.Z);
 
     /// <summary>Is the thin wall on this cell's low face along X or Z not drawn at all?</summary>
-    public bool IsWallHidden(Int3 p, Axis axis) => (p.Y >= Y || p.Y > WallY && !Stands(p, axis)) && BelongsToWall(p, axis);
+    public bool IsWallHidden(Int3 p, Axis axis) => (p.Y >= Y || p.Y > WallY && !Stands(p, axis)) && BelongsToWall(p, axis) || FrontHidesWall(p, axis);
 
     /// <summary>Is the thin wall on this cell's low face along X or Z drawn knee-high?</summary>
-    public bool IsWallLow(Int3 p, Axis axis) => p.Y == WallY && p.Y < Y && BelongsToWall(p, axis) && !Stands(p, axis);
+    public bool IsWallLow(Int3 p, Axis axis) => p.Y == WallY && p.Y < Y && BelongsToWall(p, axis) && !Stands(p, axis) && !FrontHidesWall(p, axis);
 
     /// <summary>Is that wall lowered or hidden, so that it should not stop a mouse click?</summary>
-    public bool IsWallOpen(Int3 p, Axis axis) => (p.Y >= Y || p.Y >= WallY && !Stands(p, axis)) && BelongsToWall(p, axis);
+    public bool IsWallOpen(Int3 p, Axis axis) => (p.Y >= Y || p.Y >= WallY && !Stands(p, axis)) && BelongsToWall(p, axis) || FrontHidesWall(p, axis);
 
     /// <summary>Is a column part of the area that is cut?</summary>
     public bool Covers(int x, int z) => Area == null || Area.Contains(x, z);
@@ -158,15 +207,20 @@ public readonly record struct Cutaway(int Y, int WallY = int.MaxValue, Footprint
     internal int WallLevelAt(int x, int z, Axis axis)
     {
         var p = new Int3(x, WallY, z);
+        if (FrontHidesWall(p, axis)) return int.MinValue;
         return !BelongsToWall(p, axis) ? int.MaxValue : WallY >= Y || Stands(p, axis) ? Y : WallY;
     }
 
     /// <summary>The lowest hidden level of a column.</summary>
-    internal int LevelAt(int x, int z) => Y != int.MaxValue && Covers(x, z) ? Y : int.MaxValue;
+    internal int LevelAt(int x, int z) => FrontHides(x, z) ? int.MinValue : Y != int.MaxValue && Covers(x, z) ? Y : int.MaxValue;
 
     /// <summary>The same cut for someone who only looks at these columns: nothing, if it is all elsewhere.</summary>
-    internal Cutaway Within(int minX, int minZ, int maxX, int maxZ) =>
-        Area is { } a && (a.MinX > maxX || a.MaxX < minX || a.MinZ > maxZ || a.MaxZ < minZ) ? None : this;
+    internal Cutaway Within(int minX, int minZ, int maxX, int maxZ)
+    {
+        bool elsewhere = Area is { } a && (a.MinX > maxX || a.MaxX < minX || a.MinZ > maxZ || a.MaxZ < minZ);
+        if (Front == null) return elsewhere ? None : this;
+        return (elsewhere ? None : this) with { Front = Front.Value.Within(minX, minZ, maxX, maxZ) };
+    }
 }
 
 /// <summary>A set of columns, such as the ground plan of a building. Equal if it holds the same columns.</summary>

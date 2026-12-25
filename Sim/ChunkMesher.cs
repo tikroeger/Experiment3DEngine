@@ -192,7 +192,7 @@ public static class ChunkMesher
         {
             if (!fill.AnyNear(baseY + ly)) continue;
             fill.BeginLayer(baseY + ly);
-            bool inside = ly < Chunk.Mask && cut.Area == null && baseY + ly + 1 < end;
+            bool inside = ly < Chunk.Mask && cut.Area == null && cut.Front == null && baseY + ly + 1 < end;
             for (int lz = 0; lz < Chunk.Size; lz++)
             {
                 int row = Chunk.Index(0, ly, lz);
@@ -312,7 +312,7 @@ public static class ChunkMesher
     /// </summary>
     internal static bool SlicedBeside(World w, in Cutaway cut, Int3 p)
     {
-        if (cut.Area == null || p.Y < cut.Y) return false;
+        if (cut.Front == null && (cut.Area == null || p.Y < cut.Y)) return false;
         foreach (int f in SideFaces)
             if (cut.IsHidden(p + Dirs[f]) && w.IsFullSolid(p + Dirs[f])) return true;
         return false;
@@ -597,11 +597,24 @@ public static class ChunkMesher
             float x0 = p.X - WallHalf, x1 = p.X + WallHalf, z0 = p.Z - WallHalf, z1 = p.Z + WallHalf;
             float top = p.Y + height;
 
+            if (cut.Front is { } front)
+            {
+                // Where a wall runs on through an upright cut, its end is a slice like all the others.
+                Vector3 Side(Int3 q, Axis axis, float shown) => new Vector3(mat.R, mat.G, mat.B) * (shown == 0f && front.Across != axis && HasWall(q, axis) ? CutCapShade : 1f);
+                if (za < height) Face(PosX, Side(p, Axis.Z, za));
+                if (zb < height) Face(NegX, Side(west, Axis.Z, zb));
+                if (xa < height) Face(PosZ, Side(p, Axis.X, xa));
+                if (xb < height) Face(NegZ, Side(north, Axis.X, xb));
+                void Face(int f, Vector3 c) => BoxFace(f, x0, p.Y, z0, x1, top, z1, c.X, c.Y, c.Z);
+            }
+            else
+            {
             // A side is hidden where a wall segment of the same height runs off in that direction.
             if (za < height) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
             if (zb < height) BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
             if (xa < height) BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
             if (xb < height) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            }
 
             bool low = height < 1f;
             Int3 up = p + Int3.Up, westUp = west + Int3.Up, northUp = north + Int3.Up;
