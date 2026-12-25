@@ -166,32 +166,22 @@ public sealed partial class NetworkSim
 
     /// <summary>
     /// As <see cref="Reading"/>, but for a wire whether anything feeds it, 1000 or 0, also while nobody asks and however little is left over for one more. It goes by what
-    /// the machines did on the last step and what is in them, which is saved, and foresees nothing: a dynamo that has stood still for long counts until what is left in its outlet is drawn.
+    /// the machines do and what is in them, which is saved: one that ran on the last step, has something in it or is at work on its next cycle. Nothing is foreseen: a dynamo that
+    /// has stood still for long counts until what is left in its outlet is drawn.
     /// </summary>
-    /// <param name="every">
-    /// Of a wire: how many steps the slowest machine on it that is switched on and open takes from one cycle to the next, whether it feeds it just now or not; 0 if there
-    /// is none. In between it may seem that there is nothing.
-    /// </param>
-    /// <param name="fed">The same of those that feed it just now.</param>
-    internal int SupplyAt(NetworkNode node, int port, out int every, out int fed)
+    internal int SupplyAt(NetworkNode node, int port)
     {
-        (every, fed) = (0, 0);
         Settle();
         if (_orderDirty) RebuildOrder();
         if (node.Segs[port] < 0 || _segs[node.Segs[port]] is not { } seg) return 0;
         if (_nets[seg.Net] is not { Spins: false, Fluid: null } wire) return ReadingAt(node, port);
-        bool any = wire.Content > 0;
-        for (int i = wire.OutStart; i < wire.InStart; i++)
+        bool fed = wire.Content > 0;
+        for (int i = wire.OutStart; i < wire.InStart && !fed; i++)
         {
             var (feeds, p) = (_order[i].Node, _order[i].Port);
-            if (!feeds.Enabled) continue;
-            int steps = i < wire.StoStart ? StepsForOne(feeds) : 0;
-            every = Math.Max(every, steps);
-            if (feeds.Levels[p] == 0 && (i >= wire.StoStart || feeds.LastCycles == 0)) continue;
-            any = true;
-            fed = Math.Max(fed, steps);
+            fed = feeds.Enabled && (feeds.Levels[p] > 0 || i < wire.StoStart && (feeds.LastCycles > 0 || AtWork(feeds)));
         }
-        return any ? 1000 : 0;
+        return fed ? 1000 : 0;
     }
 
     /// <summary>Is what a port sits on one that neither turns nor holds a substance? False if there is nothing.</summary>
@@ -202,18 +192,21 @@ public sealed partial class NetworkSim
         return node.Segs[port] >= 0 && _segs[node.Segs[port]] is { } seg && _nets[seg.Net] is { Spins: false, Fluid: null };
     }
 
+    /// <summary>What is further off than so many steps, ten minutes, nobody waits for.</summary>
+    private const int LongestWait = 6000;
+
     /// <summary>
-    /// How many steps a machine takes from one cycle to the next, as it is set and as slow as faults make it; while it is still getting going, at most. 0 if it is shut. Faults are
-    /// not in the save of the networks but set again before the first step after a load, so this is for the step only.
+    /// Is a machine that needs several steps for a cycle on its way to the next one? It turns, has all it needs for it, and will not take for ever. This goes by the pace it has, in which
+    /// its opening and its faults are already.
     /// </summary>
-    private static int StepsForOne(NetworkNode node)
+    private static bool AtWork(NetworkNode node)
     {
-        var def = node.Def;
-        if (node.Throttle == 0 || node.Opening == 0) return 0;
-        if (KeepsNoPace(node)) return 1;
-        int aim = AimOf(node);
-        long due = (long)aim * def.MaxCycles / Math.Max(1, def.Period); // what comes to it in a step; see Paced
-        return due == 0 ? 0 : (int)((FullPace + due - 1) / due) + (node.Pace < aim ? def.Rises : 0);
+        if (node.Throttle == 0 || node.Opening == 0) return false;
+        long due = (long)node.Pace * node.Def.MaxCycles / Math.Max(1, node.Def.Period); // what comes to it in a step; see Paced
+        if (node.Due + due * LongestWait < FullPace) return false;
+        for (int p = 0; p < node.Ports.Length; p++)
+            if (node.Ports[p].Role is NetworkPortRole.Input or NetworkPortRole.Output && Able(node, p) == 0) return false;
+        return true;
     }
 
     private int ReadingAt(NetworkNode node, int p)

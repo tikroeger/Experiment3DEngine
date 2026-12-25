@@ -71,8 +71,7 @@ public class HoistFixTests(ITestOutputHelper output)
             Assert.Equal(sim.Hoists.CanGo(h, 1, 0), copy.Hoists.CanGo(copy.Hoists.Find("coal")!, 1, 0));
         }
         output.WriteLine($"refused for {refused} ticks");
-        // Until the next step of the world; and a source that stood still for two steps gives its next unit so much later.
-        Assert.InRange(refused, 0, ticks > 66 || how == "source" ? 6 : 0);
+        Assert.Equal(0, refused);
         Assert.True(Save(sim).AsSpan().SequenceEqual(Save(copy)));
 
         void Switch(bool on)
@@ -83,10 +82,7 @@ public class HoistFixTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>
-    /// However often and for however long it is switched off and cut: with all of it there, it has power as long as the source gives anything. Only what the source
-    /// gave while the wire was cut nobody at the winch knows of: then it may be until the next time.
-    /// </summary>
+    /// <summary>However often and for however long it is switched off and cut: with all of it there, it has power as long as the source is at work.</summary>
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -98,16 +94,13 @@ public class HoistFixTests(ITestOutputHelper output)
         Until(sim, () => source.TotalCycles > 0, 6 * 210);
         var cell = new Int3(6, 1, 15);
         var copies = new Queue<Simulation>();
-        long unseen = -1;
         int asked = 0;
         for (int n = 0; n < 60; n++)
         {
             bool cut = rng.Next(2) == 0;
             int gap = rng.Next(1, 90), on = rng.Next(12, 200);
             foreach (var s in copies.Append(sim)) Switch(s, cut, false);
-            long given = source.TotalCycles;
             Go(gap, false);
-            if (cut && source.TotalCycles > given) unseen = source.TotalCycles;
             foreach (var s in copies.Append(sim)) Switch(s, cut, true);
             Go(on, true);
             if (copies.Count == 3) Assert.True(Save(sim).AsSpan().SequenceEqual(Save(copies.Dequeue())), $"round {n}");
@@ -122,7 +115,7 @@ public class HoistFixTests(ITestOutputHelper output)
             {
                 sim.Step();
                 foreach (var c in copies) c.Step();
-                if (!whole || t < Simulation.MaterialInterval || source.TotalCycles == unseen) continue;
+                if (!whole) continue;
                 asked++;
                 Assert.True(sim.Hoists.CanGo(h, 1, 0));
             }
@@ -175,40 +168,102 @@ public class HoistFixTests(ITestOutputHelper output)
         Assert.InRange(last, 54, later ? 186 : 66);
     }
 
-    /// <summary>A block as it was written before it said how long ago there was power.</summary>
+    private static NetworkNode Beside(Simulation sim, NetworkNodeDef def, int x) => sim.Networks.AddNode(sim.Networks.Catalog.AddNode(def), new(x, 1, 15));
+
+    /// <summary>A source that goes on slowly is power, whatever else feeds the wire now and then and stops again.</summary>
     [Theory]
-    [InlineData(1, 7, 0, 7)]
-    [InlineData(2, 7, 0, 7)]
-    [InlineData(2, 0, 6000, 0)]
-    [InlineData(3, 7, 43, 50)]
-    public void AnOlderBlockIsRead(int version, int lasts, int without, int every)
+    [InlineData("store", 1)]
+    [InlineData("store", 5)]
+    [InlineData("dynamo", 60)]
+    [InlineData("dynamo", 6)]
+    public void ASlowSourceIsNotForgottenForWhatComesBetween(string what, int number)
     {
-        var saved = Assert.Single(HoistSim.Read(new BinaryReader(new MemoryStream(Block(version, lasts, 43, 50))), version));
-        Assert.Equal((lasts, 5, without, every, 11L), (saved.PowerLasts, saved.BlockLasts, saved.Without, saved.Every, saved.Paid));
+        var (sim, h, _, _) = Electric(600);
+        var nets = sim.Networks;
+        nets.RemoveNode(nets.Nodes.Single(n => n.Def.Name == "source"));
+        var source = Beside(sim, new("large source", 1, NetworkPortDef.Out(PlantKit.Power, 50)) { Period = 600 }, 2);
+        NetworkNode? dynamo = null, filler = null;
+        if (what == "store")
+        {
+            // Another fills it now and then, so that the last that feeds is the store.
+            Beside(sim, new("store", 0, NetworkPortDef.Store(PlantKit.Power, 500)), 3);
+            filler = Beside(sim, new("filler", 200, NetworkPortDef.Out(PlantKit.Power, 1)), 5);
+            nets.Nodes.Single(n => n.Def.Name == "user").Throttle = number;
+        }
+        else dynamo = Beside(sim, new("small dynamo", 1, NetworkPortDef.Out(PlantKit.Power, 1)), 3);
+        if (dynamo != null) dynamo.Enabled = false;
+        Until(sim, () => source.TotalCycles > 0, 6 * 610);
+        int refused = 0;
+        for (int t = 0; t < 14_400; t++)
+        {
+            if (dynamo != null) dynamo.Enabled = t % 900 < number;
+            if (filler != null) filler.Enabled = t % 1800 < 6;
+            sim.Step();
+            if (!sim.Hoists.CanGo(h, 1, 0)) refused++;
+        }
+        output.WriteLine($"refused for {refused} of 14400 ticks");
+        Assert.Equal(0, refused);
     }
 
-    [Fact]
-    public void ADamagedOneIsNot()
+    /// <summary>Its coal is at an end, and it takes long to come to rest: it turns, but there will be no next cycle.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void OneThatRunsDownWithoutFuelGivesNothingMore(int period)
     {
-        foreach (var (without, every) in new[] { (-1, 1), (6001, 1), (1, -1), (1, 6001) })
-            Assert.Throws<InvalidDataException>(() => HoistSim.Read(new BinaryReader(new MemoryStream(Block(3, 7, without, every))), 3));
-        byte[] good = Block(3, 7, 6000, 6000);
-        Assert.Single(HoistSim.Read(new BinaryReader(new MemoryStream(good)), 3));
-        for (int n = 0; n < good.Length; n++)
-            Assert.True(Record.Exception(() => HoistSim.Read(new BinaryReader(new MemoryStream(good[..n])), 3)) is EndOfStreamException or InvalidDataException, $"cut at {n}");
+        var (sim, h, _, _) = Electric(600);
+        var nets = sim.Networks;
+        nets.RemoveNode(nets.Nodes.Single(n => n.Def.Name == "source"));
+        var coal = new Coal { Left = 50 };
+        nets.Environment = coal;
+        var burner = Beside(sim, new("burner", 1, NetworkPortDef.Intake("coal", 1), NetworkPortDef.Out(PlantKit.Power, 1)) { Period = period, Falls = 400 }, 2);
+        Run(sim, 6);
+        for (int i = 0; coal.Left > 0 || burner.Level(0) > 0; i++)
+        {
+            Assert.True(i < 12_000 && sim.Hoists.CanGo(h, 1, 0), $"{i}");
+            sim.Step();
+        }
+        int last = 0;
+        for (int t = 1; t <= 6000; t++)
+        {
+            sim.Step();
+            if (sim.Hoists.CanGo(h, 1, 0)) last = t;
+        }
+        output.WriteLine($"yes until tick {last}, it turns at {burner.Speed} of 1000");
+        Assert.InRange(last, 48, 72);
     }
 
-    private static byte[] Block(int version, int lasts, int without, int every)
+    private sealed class Coal : INetworkEnvironment
     {
-        var file = new MemoryStream();
-        var w = new BinaryWriter(file);
-        w.Write(1); w.Write("coal"); w.Write("cage"); w.Write(false);
-        w.Write(60_000L); w.Write(0L); w.Write(5_000L); w.Write(20); w.Write(false); w.Write(true); w.Write("w");
-        if (version >= 2) w.Write(0L);
-        w.Write(false);
-        w.Write(11L); w.Write(2L); w.Write(4); w.Write(9L); w.Write(lasts); w.Write(5);
-        if (version >= 3) { w.Write(without); w.Write(every); }
-        return file.ToArray();
+        public int Left;
+        public int Take(Int3 cell, NetworkMediumDef medium, int max)
+        {
+            int taken = Math.Min(Left, max);
+            Left -= taken;
+            return taken;
+        }
+        public int Emit(Int3 cell, NetworkMediumDef medium, int amount) => 0;
+    }
+
+    /// <summary>The slow one gave and goes off. What stays is quicker and gives nothing: that keeps nothing up either.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void NorDoesAQuickOneThatGivesNothing(int period)
+    {
+        var (sim, h, _, source) = Electric(600);
+        Beside(sim, new("idle", 1, NetworkPortDef.Intake("coal", 1), NetworkPortDef.Out(PlantKit.Power, 1)) { Period = period }, 3);
+        Until(sim, () => source.TotalCycles > 0, 6 * 610);
+        Run(sim, 6);
+        source.Enabled = false;
+        int last = 0;
+        for (int t = 1; t <= 6000; t++)
+        {
+            sim.Step();
+            if (sim.Hoists.CanGo(h, 1, 0)) last = t;
+        }
+        output.WriteLine($"yes until tick {last}");
+        Assert.InRange(last, 48, 66);
     }
 
     // ---- the crank beside a drive that gives nothing ----

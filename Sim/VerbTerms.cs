@@ -107,9 +107,6 @@ public sealed partial class VerbRegistry
         _conditions[handler] = whyNot;
     }
 
-    /// <summary>Has the game a handler of its own for it?</summary>
-    internal bool IsOwn(EntityDef def, string verb) => Find(def, verb) is { } handler && !_conditions.ContainsKey(handler);
-
     /// <summary>What a built-in verb has against it; <see cref="Reason.None"/> also if only trying will tell, as with a game's handlers.</summary>
     internal Reason Condition(Simulation sim, in VerbUse use) =>
         Find(use.Target.Def, use.Verb) is { } handler && _conditions.TryGetValue(handler, out var whyNot)

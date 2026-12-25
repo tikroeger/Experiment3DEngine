@@ -48,16 +48,9 @@ public static class LevelMovers
     public static LevelObjectFactories Register(LevelObjectFactories factories, Simulation sim)
     {
         var early = new HashSet<LevelObject>(); // movers built before their turn, for a hoist
-        bool looked = false;
         return factories
-            .Register(Mover, (level, o) => { Look(level); if (!early.Remove(o)) BuildMover(level, sim, o); })
-            .Register(Hoist, (level, o) => { Look(level); BuildHoist(level, sim, o, early); });
-
-        void Look(Level level)
-        {
-            if (!looked) CheckCranks(level, sim);
-            looked = true;
-        }
+            .Register(Mover, (level, o) => { if (!early.Remove(o)) BuildMover(level, sim, o); })
+            .Register(Hoist, (level, o) => BuildHoist(level, sim, o, early));
     }
 
     // ---- turning with a prefab ----
@@ -271,7 +264,7 @@ public static class LevelMovers
                 made.Add((o, first));
             }
             CheckStops(level, o, Hoist, first!.Points);
-            if (spec.Crank == 0 && level.Objects.FirstOrDefault(x => x.Data.Ref(Hoist) == name && CrankOf(sim, x) is { } def && def.Verb(HoistSim.BrakeVerb) == null) is { } idle)
+            if (spec.Crank == 0 && level.Objects.FirstOrDefault(x => x.Data.Ref(Hoist) == name && OnlyACrank(x.Type)) is { } idle)
                 throw Wrong(idle, $"the hoist '{name}' has no crank= that it could turn, as in crank=true");
             try { sim.Hoists.Add(spec); }
             catch (ArgumentException e) { throw Wrong(o, e.Message); }
@@ -283,6 +276,9 @@ public static class LevelMovers
         }
         foreach (var (from, _) in made)
             if (from != o) early.Add(from);
+
+        // (What is a brake lever as well has something to do at any hoist.)
+        bool OnlyACrank(string type) => sim.World.EntityDefs.TryGet(type, out var def) && def.Verb(HoistSim.CrankVerb) != null && def.Verb(HoistSim.BrakeVerb) == null;
 
         // One of the level that has not had its turn yet has it now.
         Mover Listed(string key, string called)
@@ -303,27 +299,6 @@ public static class LevelMovers
         body.Cells.Select(c => (c.Offset.X, c.Offset.Z)).Concat(body.Faces.Where(f => f.Axis == Axis.Y).Select(f => (f.Offset.X, f.Offset.Z))).Distinct().Count();
 
     // ---- what belongs to them ----
-
-    /// <summary>The type of an object that is a crank as hoists mean it; null for anything else, also where the game has a handler of its own for the verb.</summary>
-    private static EntityDef? CrankOf(Simulation sim, LevelObject o) =>
-        sim.World.EntityDefs.TryGet(o.Type, out var def) && def.Verb(HoistSim.CrankVerb) != null && !sim.Verbs.IsOwn(def, HoistSim.CrankVerb) ? def : null;
-
-    /// <summary>In a level with movers or hoists a crank says which hoist it is for (or its type does), and that is not the name of a mover.</summary>
-    private static void CheckCranks(Level level, Simulation sim)
-    {
-        foreach (var thing in level.Objects)
-        {
-            if (CrankOf(sim, thing) is not { } def) continue;
-            if (thing.Data.Ref(Hoist) is not { Length: > 0 } name)
-            {
-                if (def.Properties.ContainsKey(Hoist) || def.InitialState.ContainsKey(Hoist)) continue;
-                throw Wrong(thing, "a crank needs hoist=, as in hoist=@coal");
-            }
-            if (Named(Mover) && !Named(Hoist)) throw Wrong(thing, $"hoist={name} names a mover, not a hoist");
-
-            bool Named(string type) => level.Objects.Any(x => x.Type == type && x.Data.Text("name") == name);
-        }
-    }
 
     /// <summary>A button, lever or crank of the level that belongs to it and names a stop names one it has.</summary>
     private static void CheckStops(Level level, LevelObject o, string key, IReadOnlyList<MoverPoint> points)
