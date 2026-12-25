@@ -186,9 +186,10 @@ public sealed class Level
             if (facing == null && turnsByDefault && transform.MapFacing(0) is var f and not 0) facing = f;
             objects.Add(new LevelObject(o.Type, covered.Min, facing, o.Face is { } s ? transform.MapSide(s) : null, Data(o)) { Line = o.Line });
         }
+        var slides = prefab.Traps.SelectMany(TrapText.Slides).ToHashSet(StringComparer.Ordinal);
         var traps = prefab.Traps.Select(t => TrapText.Moved(t, Rename(t.Name),
             box => Box3.Of(TurnedCell(box.Min), TurnedCell(box.Max)), transform.MapFacing, transform.MapSide,
-            name => spoken.Contains(name) ? Rename(name) : name, name => prefab.HasTrap(name) ? Rename(name) : name) with { Data = NamedData.Renamed(t.Data, Rename) }).ToList();
+            name => spoken.Contains(name) ? Rename(name) : name, name => prefab.HasTrap(name) ? Rename(name) : name, name => slides.Contains(name) ? Rename(name) : name) with { Data = NamedData.Renamed(t.Data, Rename) }).ToList();
         Int3 TurnedCell(Int3 world) => transform.MapCell(world - origin, size) + at;
 
         World src = prefab.World, dst = World;

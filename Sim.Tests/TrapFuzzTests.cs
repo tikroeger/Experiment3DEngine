@@ -16,6 +16,8 @@ public class TrapFuzzTests
         "trap sand when=w,!idol need=2 uses=3 known=1\npour sand 9,1,9..10,1,9 amount=30 for=1s\ngas smoke 4,1,4 amount=60\nnoise 4,1,4 loudness=12\nend",
         "trap thief when=idol:taken once=true\ntrap ball setoff\nignite 13,1,13\nwait 1s\nbreak 5,1,11 damage=20\ntrap thief arm\nend",
         "trap wall when=p3 reset=2s\nexplode 11,1,2 radius=2 power=40\ntrap darts jam\nwait 2s\ntrap darts arm\nend",
+        "trap press when=p2 reset=1s\nslide press 3,1,-1..5,2,-1 by=0,0,5 speed=2\nback\nmove press home\nend",
+        "trap hatch every=4s phase=1s area=8,1,8..9,1,9\nslide hatch 8,0,8..9,0,9 by=0,-3,0 drops=true\nwait 2s\nmove hatch home\nend",
     };
 
     private static Simulation New(int seed)
@@ -72,6 +74,8 @@ public class TrapFuzzTests
     internal static void Watch(Simulation sim, List<string> told)
     {
         sim.Traps.Happened += n => told.Add($"{sim.Tick} trap {n.Kind} {n.Trap.Name} {n.Trap.State} {n.Agent?.Id}");
+        sim.Movers.Happened += n => told.Add($"{sim.Tick} mover {n.Name} {n.Stop} {n.Agent?.Id} {n.Entity?.Id} {n.Block}");
+        sim.Falls.Landed += f => told.Add($"{sim.Tick} landed {f.Agent?.Id} {f.Entity?.Id} {f.Millimetres}");
         RollingTests.Watch(sim, told);
         FlightTests.Watch(sim, told);
         sim.Hazards.Exposed += e => { if (e.Kind == HazardKind.Impact) told.Add($"{sim.Tick} hit {e.Agent.Id} {e.Cause} {e.ThingType} {e.Strength}"); };

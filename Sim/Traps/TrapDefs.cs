@@ -72,6 +72,14 @@ public enum TrapEffectKind : byte
     Trap,
     /// <summary>wait &lt;time&gt;: what follows comes later.</summary>
     Wait,
+    /// <summary>
+    /// slide &lt;name&gt; &lt;cells&gt; by=&lt;x&gt;,&lt;y&gt;,&lt;z&gt; [side=n|e|s|w|up|down] [speed=&lt;m/s&gt;] [drops=true]: makes a mover of the blocks
+    /// that stand in the cells, or of the thin walls or floors on one side of them, and sends it off. A slab that falls, a wall that closes, a trapdoor.
+    /// Whom it presses is told in <see cref="MoverSim.Crushed"/>.
+    /// </summary>
+    Slide,
+    /// <summary>move &lt;mover&gt; home|out|&lt;stop&gt;|start|stop|reverse: orders to a mover, also one that a trap has made.</summary>
+    Move,
 }
 
 /// <summary>One thing a trap does, plain data; written as a line of text (see <see cref="TrapEffectKind"/> and <see cref="Read"/>).</summary>
@@ -95,7 +103,11 @@ public sealed record TrapEffect(TrapEffectKind Kind)
     public IReadOnlyList<(string Key, EntityValue Value)> State { get; init; } = Array.Empty<(string, EntityValue)>();
     /// <summary>For break: only the wall or floor on this side of each cell.</summary>
     public Side? Side { get; init; }
-    /// <summary>For trap: what to do with it.</summary>
+    /// <summary>For slide: how far, along one axis.</summary>
+    public Int3 By { get; init; }
+    /// <summary>For slide: a trapdoor. What stands on it is left behind, and falls.</summary>
+    public bool Drops { get; init; }
+    /// <summary>For trap: what to do with it; for move: where to.</summary>
     public string Order { get; init; } = "";
 
     /// <summary>

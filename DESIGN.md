@@ -1171,10 +1171,30 @@ end
 | `strike <cells> strength= [for=]` | blades, spikes: a blow to each who is there or comes in, once each |
 | `pour <material> <cells> amount= [for=]`, `gas <gas> <cells> amount= [for=]` | sand, water, gas, once or in every world step |
 | `ignite`, `break [side=] [damage=]`, `explode radius= power=`, `noise loudness=` | |
+| `slide <name> <cells> by=<x>,<y>,<z> [side=] [speed=] [drops=true]` | parts of the building move: a slab that falls, a wall that closes, a trapdoor (below) |
+| `move <mover> home\|out\|<stop>\|start\|stop\|reverse` | sends a mover, one that a trap has made or any other |
 | `trap <name> setoff\|arm\|disarm\|jam` | one trap works another |
 | `wait <time>` | |
 
 Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone above. `back` begins what it does when the signs have ceased. A prefab takes its traps along, turned; with `as=west` the trap is `west.<name>`, and so are the names of the fragment's own plates and doors that its traps speak of. Every mistake is an error with line and column, also a name no object has. The reader puts traps into `Level.Traps`; `LevelTraps.Set(level, sim)`, after the objects are spawned, hands them to the simulation.
+
+**Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. If there is no room for a mover (water in the cells of a wall), all stays as it is.
+
+```
+trap hatch when=plate reset=5s
+  slide hatch 4,1,4..5,1,5 by=0,-3,0 side=down drops=true
+  wait 2s
+  move hatch home
+end
+
+trap press when=idol:taken once=true
+  slide press 2,1,3..2,3,5 by=5,0,0 speed=0.5
+end
+```
+
+It pushes people and things before it, and presses on those that cannot give way. Whom, and again every second, is told in `Movers.Crushed` with the mover, whose name is the one in the line; what that does to them is the game's rule, and `Hazards` does not tell it a second time.
+
+`drops=true` is for trapdoors: it leaves behind what stands on it, which then falls. An ordinary mover with `Carries = false` waits until whoever is just stepping onto it has done so, by default up to 600 ticks, and a trapdoor that is set off by the first step onto it would open late. All that a trap makes has `MaxHoldTicks = 0`, so it opens within about 18 ticks. **Who builds a trapdoor as a mover of their own has to set that themselves.**
 
 **In a scenario** the section `traps` takes the same settings, and the same lines in `do` and `back`. `{"trap": "darts", "becomes": "setoff"}` is a source (`setoff stuck back ready armed disarmed jammed notdisarmed found`), `{"trap": "darts", "order": "setoff"}` an action (`setoff arm disarm jam`, `reveal` to the event's agent, `mark` for everybody), `trap_is(darts, disarmed)` a condition. So a timer, a zone, a counter or a word spoken sets off a trap through a rule, and conditions no trap has are the scenario's.
 
@@ -1195,7 +1215,7 @@ Decisions:
 - *What a save holds counts*: traps are saved with their definition (optional block `traps`, version 1). A scenario adds only those a save does not know. Hooks are the game's and set at every start.
 - *There is no removing* a trap: a disarmed one is out of the way.
 
-Not covered: lines of their own for slabs that fall, walls that close and trapdoors (a game sends a mover from `Traps.Happened` until then), a sense of its own for sound (a rule hears noise), traps that move with a machine, and NPCs who set or repair traps by themselves (the orders are there for a game's jobs).
+Not covered: a sense of its own for sound (a rule hears noise), traps that move with a machine, and NPCs who set or repair traps by themselves (the orders are there for a game's jobs).
 
 ## 29. Steam and pressure
 
