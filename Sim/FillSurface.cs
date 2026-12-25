@@ -41,9 +41,12 @@ internal static class FillSurface
     {
         while (height - foot.Y < 1f && ContinuesInto(w, foot, cut) && w.GetFill(foot + Int3.Down).Amt > 0) foot += Int3.Down;
         float ground = foot.Y + (IsSlab(w, foot) ? 0.5f : 0f), depth = height - ground;
-        if (depth >= 1f || w.Materials[w.GetFill(top).Mat].Kind == MaterialKind.Liquid || FillMesher.StairsUnder(w, foot) < 0) return 0f;
+        if (depth >= 1f || w.Materials[w.GetFill(top).Mat].Kind == MaterialKind.Liquid || IsDust(w, top) || FillMesher.StairsUnder(w, foot) < 0) return 0f;
         return Math.Min(FillMesher.StairDrop(depth), Math.Max(depth - 0.01f, 0f));
     }
+
+    private static bool IsDust(World w, Int3 top) => w.GetFill(top + Int3.Down) is { Amt: > 0 } below
+        && FillMesher.IsDust(w.Materials[w.GetFill(top).Mat], w.Materials[below.Mat], ChunkMesher.FillTop(w.GetFill(top).Amt, IsSlab(w, top)));
 
     private static bool IsSlab(World w, Int3 p) => w.GetSolid(p) != MaterialTable.Air && w.GetShape(p) == CellShape.Slab;
 

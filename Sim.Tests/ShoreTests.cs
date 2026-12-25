@@ -172,6 +172,56 @@ public class ShoreTests
         foreach (float x in new[] { 8.5f, 8.75f, 9f, 9.25f, 9.5f }) Assert.True(IsOpen(w, x, 7.5f, level), $"at {x}");
     }
 
+    [Theory]
+    [InlineData("snow", 1)]
+    [InlineData("snow", 10)]
+    [InlineData("sand", 1)]
+    public void ADustingOnTheWaterDoesNotCloseADitch(string dust, int units)
+    {
+        var w = Ground();
+        Fill(w, "snow", 0, 31, (_, _) => 230);
+        Fill(w, "water", 8, 8, (_, _) => 200);
+        w.SetFill(new(8, 2, 7), w.Materials.Id(dust), (byte)units);
+        // Grains have no blue at all, dusted water has some yellow.
+        var m = ChunkMesher.BuildFill(w, Int3.Zero);
+        foreach (float z in new[] { 5.5f, 6.5f, 7f, 7.5f, 8f, 8.5f, 9.5f })
+        {
+            float water = 0, grains = 0;
+            for (int i = 0; i < m.Positions.Count; i += 3)
+                if (MathF.Abs(m.Positions[i] - 8.5f) < 0.01f && MathF.Abs(m.Positions[i + 2] - z) < 0.01f)
+                    if (m.Colors[i + 2] > 0.1f) water = Math.Max(water, m.Positions[i + 1]); else grains = Math.Max(grains, m.Positions[i + 1]);
+            Assert.True(water > 1.7f && grains < water, $"at {z}: water at {water}, grains at {grains}");
+        }
+        // It is seen as colour, and is as high as both together.
+        Assert.Equal(1 + (200 + units) / 255f, 10 - GridRaycast.Cast(w, 8.5, 10, 7.5, 0, -1, 0, 100)!.Value.Distance, 0.005);
+    }
+
+    [Fact]
+    public void SnowGatheringOnWaterTurnsItWhiteWithoutAJump()
+    {
+        var w = Ground();
+        Fill(w, "water", 0, 31, (_, _) => 200);
+        float before = Yellow(), first = before;
+        for (int snow = 1; snow <= 40; snow++)
+        {
+            Fill(w, "snow", 0, 31, (_, _) => snow, y: 2);
+            float now = Yellow();
+            Assert.InRange(now - before, -0.001f, 0.07f);
+            before = now;
+        }
+        Assert.Equal(0f, first, 0.001f);
+        Assert.Equal(1f, before, 0.001f);
+
+        float Yellow()
+        {
+            var m = ChunkMesher.BuildFill(w, Int3.Zero);
+            for (int i = 0; i < m.Positions.Count; i += 3) if (m.Positions[i] == 8 && m.Positions[i + 2] == 8 && m.Normals[i + 1] > 0.9f) return m.Colors[i];
+            // The flat surface is one large face: any of its points will do.
+            for (int i = 0; i < m.Positions.Count; i += 3) if (m.Normals[i + 1] > 0.9f) return m.Colors[i];
+            throw new InvalidOperationException("nothing drawn");
+        }
+    }
+
     [Fact]
     public void AWideShoreReachesOverTheWaterAlsoInTheCornersOfAPond()
     {

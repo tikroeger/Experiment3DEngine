@@ -61,7 +61,10 @@ internal sealed class FillMesher
         /// <summary>False if there is no ground within reach.</summary>
         public bool Valid;
         public bool HasFill, Liquid;
-        /// <summary>For wet snow, see <see cref="IsFilm"/>: the liquid, and its share in the colour. Such a column counts as snow.</summary>
+        /// <summary>
+        /// For wet snow, see <see cref="IsFilm"/>: the liquid, and its share in the colour. Such a column counts as snow.
+        /// The other way round for a liquid with a dusting on it, see <see cref="IsDust"/>: that column counts as the liquid.
+        /// </summary>
         public ushort Film;
         public float Wet;
         /// <summary>A block sliced by the cut. Nothing is drawn on top of it, so no surface may lean onto it.</summary>
@@ -1228,6 +1231,11 @@ internal sealed class FillMesher
             wet = thick / (thick + 0.5f * FillOf(top + Int3.Down) / 255f);
             (film, mat) = (mat, under);
         }
+        else if (top.Y > foot.Y && IsDust(world.Materials[mat], world.Materials[MaterialOf(top + Int3.Down)], thick))
+        {
+            wet = thick / DustDepth;
+            (film, mat) = (mat, MaterialOf(top + Int3.Down));
+        }
         height -= gaps;
         float ground = foot.Y + (IsSlab(foot) ? 0.5f : 0f);
         return AlongStairs(new Column
@@ -1309,6 +1317,16 @@ internal sealed class FillMesher
     /// </summary>
     private static bool IsFilm(MaterialDef upper, MaterialDef lower, float depth) =>
         depth < FilmDepth && upper.Kind == MaterialKind.Liquid && lower is { Kind: MaterialKind.Granular, Floats: true, Rigid: false };
+
+    /// <summary>Up to this depth snow or sand on a liquid only colours it, the more the thicker it lies.</summary>
+    private const float DustDepth = 0.06f;
+
+    /// <summary>
+    /// Is this a mere dusting on a liquid? As a surface of grains it would lean on the banks and close a whole ditch, with a
+    /// single flake of snow. Not on ice, which carries snow like the ground does.
+    /// </summary>
+    public static bool IsDust(MaterialDef upper, MaterialDef lower, float depth) =>
+        depth < DustDepth && upper is { Kind: MaterialKind.Granular, Rigid: false } && lower.Kind == MaterialKind.Liquid;
 
     // ---- cells: the same answers as the world gives, without looking the chunk up each time ----
 
