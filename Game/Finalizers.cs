@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
@@ -15,9 +16,9 @@ using Godot;
 public sealed partial class Finalizers : Node
 {
     private int _seen;
-    private int _waits;
-    private double _all, _worst;
-    /// <summary>`--finalizers` prints at the end what the waiting has cost.</summary>
+    /// <summary>What each wait has cost, in ms, when it was, and how much there was to destroy.</summary>
+    private readonly List<(double Cost, double At, long Things)> _waits = new();
+    /// <summary>`--finalizers` prints at the end how long the game has waited, and when longest.</summary>
     private readonly bool _tells = OS.GetCmdlineUserArgs().Contains("--finalizers");
 
     public override void _Ready() => (ProcessMode, ProcessPriority) = (ProcessModeEnum.Always, int.MinValue);
@@ -26,15 +27,16 @@ public sealed partial class Finalizers : Node
     {
         int count = GC.CollectionCount(0);
         if (count == _seen) return;
-        long from = Stopwatch.GetTimestamp();
+        long things = _tells ? GC.GetGCMemoryInfo().FinalizationPendingCount : 0, from = Stopwatch.GetTimestamp();
         GC.WaitForPendingFinalizers();
         _seen = count;
-        double ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
-        (_waits, _all, _worst) = (_waits + 1, _all + ms, Math.Max(_worst, ms));
+        if (_tells) _waits.Add((Stopwatch.GetElapsedTime(from).TotalMilliseconds, Time.GetTicksMsec() / 1000.0, things));
     }
 
     public override void _ExitTree()
     {
-        if (_tells) GD.Print(FormattableString.Invariant($"finalizers: {GC.CollectionCount(0)} collections, waited {_waits} times, {_all / Math.Max(1, _waits):0.00} ms each, at worst {_worst:0.00} ms"));
+        if (_tells && _waits.Count > 0)
+            GD.Print(FormattableString.Invariant($"finalizers: {GC.CollectionCount(0)} collections, waited {_waits.Count} times, {_waits.Average(w => w.Cost):0.00} ms each; longest: ")
+                + string.Join(", ", _waits.OrderByDescending(w => w.Cost).Take(6).Select(w => FormattableString.Invariant($"{w.Cost:0.0} ms for {w.Things} at {w.At:0} s"))));
     }
 }
