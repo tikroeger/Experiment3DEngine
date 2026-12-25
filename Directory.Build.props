@@ -1,0 +1,7 @@
+<Project>
+  <!-- Whoever starts the game from the editor or a shell runs a Debug build. It is optimised as well, since a large world takes two to six times as long otherwise.
+       To step through code with a debugger, build with -p:Optimize=false. -->
+  <PropertyGroup>
+    <Optimize Condition="'$(Optimize)' == ''">true</Optimize>
+  </PropertyGroup>
+</Project>

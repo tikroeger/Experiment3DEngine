@@ -88,6 +88,14 @@ public sealed record MaterialDef(
     /// </summary>
     public byte Conductivity { get; init; } = 2;
 
+    private readonly int _insulation = 1;
+    /// <summary>
+    /// How many times less heat gets through than <see cref="Conductivity"/> says, 1 (the default) to
+    /// <see cref="ThermalSim.MaxInsulation"/>: a wall as thick as so many of the plain one,
+    /// for when conductivity 1 is still too much. See <see cref="ThermalSim"/>.
+    /// </summary>
+    public int Insulation { get => _insulation; init => _insulation = ThermalSim.CheckInsulation(value); }
+
     /// <summary>Fill: what it turns into above a temperature (snow to water).</summary>
     public PhaseChange? Melt { get; init; }
     /// <summary>Fill: which gas it turns into above a temperature (water to steam).</summary>
