@@ -140,7 +140,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     {
         _without = without;
         int wade = agent.WadeBonus;
-        if (agent.Spirit == null && !Nav.IsStandable(World, start, ignoreFill: true)) return null;
+        if (agent.Spirit == null && !Nav.IsStandable(World, start, ignoreFill: true, mover: agent)) return null;
         _goals.Clear();
         foreach (var goal in goals)
         {

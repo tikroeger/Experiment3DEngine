@@ -299,7 +299,7 @@ public sealed class LiquidSources
             void Next(Int3 to)
             {
                 if (!box.Contains(to) || found.Contains(to) || _world.GetFill(to) is not (var mat, > 0 and var amount) || mat != source.Liquid) return;
-                if (to.Y == c.Y ? _world.WallBetween(c, to) || _world.Blockers != null && _world.Entities.FaceBlocksMovement(FaceRef.Between(c, to)) : Floor(to.Y > c.Y ? to : c)) return;
+                if (to.Y == c.Y ? _materials.Walled(c, to, source.Liquid) : Floor(source, to.Y > c.Y ? to : c)) return;
                 found.Add(to);
                 all.Add(new(to, source, amount));
             }
@@ -640,11 +640,11 @@ public sealed class LiquidSources
         if (to.Y > from.Y)
         {
             // Up out of a full cell, into an empty one as well.
-            if (fromAmount < Full || _ice.LidIn(from) > 0 || Floor(to)) return;
+            if (fromAmount < Full || _ice.LidIn(from) > 0 || Floor(source, to)) return;
         }
         else if (to.Y < from.Y)
         {
-            if (amount == 0 || Floor(from)) return;
+            if (amount == 0 || Floor(source, from)) return;
         }
         else
         {
@@ -655,7 +655,7 @@ public sealed class LiquidSources
                 _looked.Add(to + Int3.Down);
                 if (!Stands(source, to) || IceUnder(to)) return;
             }
-            if (_materials.HoldsLiquid(from, to)) return;
+            if (_materials.HoldsLiquid(from, to, source.Liquid)) return;
         }
         if (_world.ClaimedByMover(to) || InOpenMouth(to)) return;
         _body.Add(to);
@@ -715,7 +715,7 @@ public sealed class LiquidSources
         if (!_flooded.Contains(to) || _ebbing.Contains(to) || _body.Contains(to)) return;
         _looked.Add(to);
         if (Solid(from) || Solid(to)) return;
-        if (to.Y > from.Y ? Floor(to) : _materials.HoldsLiquid(from, to)) return;
+        if (to.Y > from.Y ? Floor(source, to) : _materials.HoldsLiquid(from, to, source.Liquid)) return;
         foreach (var other in _sources) if (other != source && other.Open && other.Liquid == source.Liquid && to.Y <= other.TopY) return;
         _ebbing.Add(to);
         _queue.Add(to);
@@ -746,12 +746,12 @@ public sealed class LiquidSources
 
     private bool Solid(Int3 c) => FullSolid(c) || _world.ClaimedByMover(c);
 
-    private bool Floor(Int3 c) => _world.HoldsFillUp(c);
+    private bool Floor(LiquidSource source, Int3 c) => _world.HoldsFillUp(c, source.Liquid);
 
     /// <summary>Is there something under the liquid of a cell that it stands on? (Other fill carries it like the ground, as for <see cref="MaterialSim"/>.)</summary>
     private bool Stands(LiquidSource source, Int3 c)
     {
-        if (Floor(c)) return true;
+        if (Floor(source, c)) return true;
         var below = c + Int3.Down;
         if (Solid(below)) return true;
         var (mat, amount) = Fill(below);
@@ -764,7 +764,7 @@ public sealed class LiquidSources
         if (!_world.Materials.CanFreeze) return false;
         var below = c + Int3.Down;
         var (mat, amount) = Fill(below);
-        return amount > 0 && (_world.Materials[mat].Rigid ? !_world.OnFirmGround(below) : _ice.LidIn(below) > 0) && !Floor(c);
+        return amount > 0 && (_world.Materials[mat].Rigid ? !_world.OnFirmGround(below) : _ice.LidIn(below) > 0) && !_world.HoldsFillUp(c);
     }
 
     // ---- saving ----

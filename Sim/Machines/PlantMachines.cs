@@ -188,7 +188,7 @@ public static class PlantMachines
         }
     }
 
-    private static readonly string[] Kept = { StateKeys.Recipe, StateKeys.On, InstrumentKeys.Name, InstrumentKeys.Gauge, InstrumentKeys.Sets, InstrumentKeys.Target, InstrumentKeys.Band, InstrumentKeys.Above, PlantHands.Turn };
+    internal static readonly string[] Kept = { StateKeys.Recipe, StateKeys.On, InstrumentKeys.Name, InstrumentKeys.Gauge, InstrumentKeys.Sets, InstrumentKeys.Target, InstrumentKeys.Band, InstrumentKeys.Above, PlantHands.Turn };
 
     private static bool Shift(Simulation sim, Entity regulator, int way)
     {
@@ -217,7 +217,7 @@ public static class PlantMachines
         return defs.Add(new EntityDef(name) { Size = Sizes.GetValueOrDefault(name, new(1, 1, 1)), BlocksMovement = blocks, Verbs = verbs });
     }
 
-    private static NetworkNode? NodeOf(Simulation sim, Entity e)
+    internal static NetworkNode? NodeOf(Simulation sim, Entity e)
     {
         sim.Networks.LoadPendingState();
         return sim.Machines.Of(e)?.Node;

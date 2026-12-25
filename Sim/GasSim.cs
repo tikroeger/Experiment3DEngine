@@ -367,10 +367,10 @@ public sealed class GasSim
         if (cells == 0) return;
 
         // The faces to the upper neighbours. Upwards, a half block closes the bottom of its cell just as a thin floor does.
-        uint openX = ~((solid | CellRows.NonZero(chunk.FaceX, first)) >> 1);
-        if (east != null && (IsFullSolid(east, first) || east.FaceX[first] != MaterialTable.Air)) openX &= ~LastCell;
-        uint openY = above == null ? ~0u : ~(CellRows.NonZero(above.Solid, first + toAbove) | CellRows.NonZero(above.FaceY, first + toAbove));
-        uint openZ = south == null ? ~0u : ~(CellRows.FullSolid(south, first + toSouth) | CellRows.NonZero(south.FaceZ, first + toSouth));
+        uint openX = ~((solid | CellRows.Closed(chunk.FaceX, first, _world.Materials)) >> 1);
+        if (east != null && (IsFullSolid(east, first) || _world.Materials.Closes(east.FaceX[first]))) openX &= ~LastCell;
+        uint openY = above == null ? ~0u : ~(CellRows.NonZero(above.Solid, first + toAbove) | CellRows.Closed(above.FaceY, first + toAbove, _world.Materials));
+        uint openZ = south == null ? ~0u : ~(CellRows.FullSolid(south, first + toSouth) | CellRows.Closed(south.FaceZ, first + toSouth, _world.Materials));
         // A cell brim-full of snow, sand or water has no room: gas can leave it but not enter.
         uint room = ~CellRows.Are(chunk.FillAmt, first, 255) & 0xFFFF;
         uint roomX = room >> 1 | (east == null || east.FillAmt[first] != 255 ? LastCell : 0);

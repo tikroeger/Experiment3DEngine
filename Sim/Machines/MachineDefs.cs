@@ -109,6 +109,9 @@ public sealed record MachineDef(string Name)
     /// </summary>
     public string? Vessel { get; init; }
 
+    /// <summary>The cells <see cref="Vessel"/> fills, as at rotation 0, if not all: the drum on top of a tall boiler, which has its fire in <see cref="Node"/>. Null: all.</summary>
+    public IReadOnlyList<Int3>? VesselCells { get; init; }
+
     /// <summary>Takes loose material in: a hopper.</summary>
     public BulkPort? Intake { get; init; }
     /// <summary>Pours loose material out: a chute.</summary>

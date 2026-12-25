@@ -141,7 +141,9 @@ public sealed partial class Simulation
     }
 
     /// <summary>All that an order to work asks and looks for, changing nothing but the job's own cost.</summary>
-    private Reason PlanWork(Agent agent, WorkOrder job, out WorkPlan plan)
+    private Reason PlanWork(Agent agent, WorkOrder job, out WorkPlan plan) => AtItsPlace(job, PlanWay(agent, job, out plan));
+
+    private Reason PlanWay(Agent agent, WorkOrder job, out WorkPlan plan)
     {
         plan = default;
         if (NotWorking(agent) is { IsNone: false } not) return not;
@@ -215,7 +217,7 @@ public sealed partial class Simulation
             if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus, agent)) continue;
             var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
             if (path == null) continue;
-            float length = Ways.Length(World.WayCost, agent, path);
+            float length = Ways.Length(World, agent, path);
             if (best == null || length < shortest || (length == shortest && i < chosen)) (best, shortest, chosen) = (path, length, i);
         }
         plan = new WorkPlan(best, null, null);
@@ -360,9 +362,17 @@ public sealed partial class Simulation
             else into.Add(target.Cell);
             if (target.Kind == JobTargetKind.Face) into.Add(target.Face.Opposite);
         }
-        else if (target.Entity is { } e) into.AddRange(InteractionSpots(e));
+        else if (target.Entity is { } e) into.AddRange(PlacesFor(job) == null ? InteractionSpots(e) : InteractionSpots(e, job.Name == JobNames.Interact ? job.Data.AsText : job.Name, job.Data.AsText));
         else if (target.Kind == JobTargetKind.Face) AddFaceSpots(target.Face, FaceSide.Both, into);
         else AddSpotsBeside(target.Cell, into);
+        if (World.Climbs != null) LeaveOutPerches(job, into);
+    }
+
+    /// <summary>Nobody works hanging on a ladder, or on steep stairs. Something done in passing (<see cref="JobNames.Interact"/>) they do from there if there is no other place for it.</summary>
+    private void LeaveOutPerches(WorkOrder job, List<Int3> spots)
+    {
+        if (job.Name == JobNames.Interact && !spots.Exists(c => !Nav.IsPerch(World, c) && Nav.IsStandable(World, c, ignoreFill: true))) return;
+        spots.RemoveAll(c => Nav.IsPerch(World, c));
     }
 
     /// <summary>Is the agent, where it stands now, able to do the job? Also turns it to face the work.</summary>
@@ -447,7 +457,11 @@ public sealed partial class Simulation
         using (World.As(null)) WorkFailed?.Invoke(agent, job, why);
     }
 
-    private void FailWork(Agent agent, Reason why) => TellFailed(agent, TakeWork(agent, why), why);
+    private void FailWork(Agent agent, Reason why)
+    {
+        why = AtItsPlace(agent.Work, why);
+        TellFailed(agent, TakeWork(agent, why), why);
+    }
 
     /// <summary>One tick of an agent that has arrived and is at its job.</summary>
     private void StepWork(Agent agent, WorkOrder job)
@@ -645,9 +659,17 @@ public sealed partial class Simulation
 
     /// <summary>A thin wall, a shut door or a window between two neighbouring cells: no reaching through.</summary>
     private bool Walled(Int3 beside, Int3 target) =>
-        World.WallBetween(beside, target) || (World.Blockers != null && World.Entities.FaceBlocksMovement(FaceRef.Between(beside, target)));
+        World.WallBetween(beside, target) || (World.Blockers != null && World.Entities.FaceShuts(FaceRef.Between(beside, target)));
 
     /// <summary>The cells from which one reaches a cell: beside it, at most one level up or down, with nothing solid between.</summary>
+    internal List<Int3> SpotsBeside(Int3 cell)
+    {
+        var spots = new List<Int3>();
+        AddSpotsBeside(cell, spots);
+        return spots;
+    }
+
+    /// <summary>The same, added to a list.</summary>
     private void AddSpotsBeside(Int3 cell, List<Int3> into)
     {
         foreach (var (dx, dz) in Around)

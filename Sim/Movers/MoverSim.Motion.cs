@@ -656,15 +656,15 @@ public sealed partial class MoverSim
         for (int i = 0; i < look.Count; i++)
             foreach (var e in store.At(look[i]))
             {
-                if (_with.Contains(e.Id) || e.Cell.Y != look[i].Y || AttachedTo(e.Id) != null || CarriedByOther(m, e)) continue; // (as with agents: who has it keeps it, such as a thin floor that slides over this one)
+                if (_with.Contains(e.Id) || !FallSim.StandsIn(e, look[i]) || AttachedTo(e.Id) != null || CarriedByOther(m, e)) continue; // (as with agents: who has it keeps it, such as a thin floor that slides over this one)
                 var cells = store.CellsOf(e);
-                if (!cells.TrueForAll(c => c.Y != e.Cell.Y || on2.Contains(c))) continue;
+                if (!cells.TrueForAll(c => !FallSim.StandsIn(e, c) || on2.Contains(c))) continue;
                 _with.Add(e.Id);
                 m.Entities.Add(new Mover.Thing { Id = e.Id, Offset = e.Cell - o });
                 if (!e.Def.BlocksMovement || e.Def.FaceMounted) continue;
                 int top = cells.Max(c => c.Y);
                 foreach (var c in cells)
-                    if (c.Y == top && on2.Add(c + Int3.Up)) look.Add(c + Int3.Up);
+                    if ((e.Def.Shape == null ? c.Y == top : !cells.Contains(c + Int3.Up)) && on2.Add(c + Int3.Up)) look.Add(c + Int3.Up);
             }
         m.Entities.Sort(static (a, b) => a.Id.CompareTo(b.Id));
     }

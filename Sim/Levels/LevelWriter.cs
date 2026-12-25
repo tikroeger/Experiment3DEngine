@@ -339,6 +339,8 @@ public static class LevelWriter
                 if (old.Conductivity != def.Conductivity) parts.Add(Conductivity(def));
                 if (old.Insulation != def.Insulation) parts.Add(Inv($"insulation={def.Insulation}"));
                 if (old.Drain != def.Drain) parts.Add(Inv($"drain={def.Drain}"));
+                if (old.Grated != def.Grated) parts.Add("grated=" + (def.Grated ? "true" : "false"));
+                if (old.Sifts != def.Sifts) parts.Add("sifts=" + (def.Sifts ? "true" : "false"));
                 if (parts.Count == 0) continue;
             }
             else
@@ -352,6 +354,8 @@ public static class LevelWriter
                 if (def.Conductivity != fresh.Conductivity) parts.Add(Conductivity(def));
                 if (def.Insulation != fresh.Insulation) parts.Add(Inv($"insulation={def.Insulation}"));
                 if (def.Drain != fresh.Drain) parts.Add(Inv($"drain={def.Drain}"));
+                if (def.Grated) parts.Add("grated=true");
+                if (def.Sifts) parts.Add("sifts=true");
             }
             sb.Append("material ").Append(MaterialName(def)).Append(' ').Append(string.Join(" ", parts)).Append('\n');
         }

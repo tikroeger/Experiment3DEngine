@@ -218,7 +218,7 @@ public sealed partial class MachineSim
         {
             var c = def.Connections[i];
             if (!_networks().Catalog.TryKindId(c.Kind, out type.Kinds[i])) throw new ArgumentException($"Machine '{def.Name}': the networks know no kind '{c.Kind}'");
-            if (!Within(c.Cell, entity.Size)) throw new ArgumentException($"Machine '{def.Name}': the connection for '{c.Kind}' lies outside its footprint");
+            if (!EntityStore.Covers(entity, c.Cell)) throw new ArgumentException($"Machine '{def.Name}': the connection for '{c.Kind}' lies outside its footprint");
             for (int k = 0; k < i; k++)
                 if (def.Connections[k].Kind == c.Kind && def.Connections[k].Cell == c.Cell)
                     throw new ArgumentException($"Machine '{def.Name}' has two connections for '{c.Kind}' in one cell; one with several sides does that");
@@ -227,13 +227,16 @@ public sealed partial class MachineSim
         if (def.Vessel != null)
         {
             if (!_networks().Catalog.TryKindId(def.Vessel, out ushort vessel)) throw new ArgumentException($"Machine '{def.Name}': the networks know no kind '{def.Vessel}'");
-            var cells = new List<(Int3, ushort, NetworkSides)>();
-            for (int y = 0; y < entity.Size.Y; y++)
-                for (int z = 0; z < entity.Size.Z; z++)
-                    for (int x = 0; x < entity.Size.X; x++) cells.Add((new(x, y, z), vessel, NetworkSides.All));
+            var filled = new List<Int3>();
+            if (def.VesselCells is { } some) filled.AddRange(some);
+            else EntityStore.Footprint(entity, default, 0, filled);
+            if (filled.Count == 0 || filled.Distinct().Count() != filled.Count || filled.Exists(c => !EntityStore.Covers(entity, c)))
+                throw new ArgumentException($"Machine '{def.Name}' is filled with '{def.Vessel}' in no cell, in one twice or in one that is not its own");
+            var cells = filled.Select(c => (c, vessel, NetworkSides.All));
             if (type.Kinds.Contains(vessel)) throw new ArgumentException($"Machine '{def.Name}' is filled with '{def.Vessel}' and has a connection of that kind too");
             type.Parts = type.Parts.Concat(cells).ToArray();
         }
+        else if (def.VesselCells != null) throw new ArgumentException($"Machine '{def.Name}' says where it is filled and not with what");
         var ports = PortsOf(def, type);
         type.Recipes = def.Recipes.Select(r => Resolve(def, r, ports)).ToArray();
         for (int i = 0; i < type.Recipes.Length; i++)
@@ -269,8 +272,6 @@ public sealed partial class MachineSim
         _unbound = true;
         return def;
     }
-
-    private static bool Within(Int3 c, Int3 size) => c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < size.X && c.Y < size.Y && c.Z < size.Z;
 
     private int Good(string who, string name)
     {
@@ -923,7 +924,7 @@ public sealed partial class MachineSim
                 for (int ring = 0; ring <= 1 && left > 0; ring++)
                     for (int z = -ring; z < size.Z + ring && left > 0; z++)
                         for (int x = -ring; x < size.X + ring && left > 0; x++)
-                            left -= _world.Entities.SpawnGoods(defs.All[good], m.Cell + new Int3(x, 0, z), left);
+                            left -= _world.Entities.SpawnGoods(defs.All[good], m.Cell + new Int3(x, FootLevel(m), z), left);
                 stock.Add(good, left - count);
             }
         // What was not yet, or no longer, a whole one of the goods lies there loose as it was.
@@ -941,9 +942,11 @@ public sealed partial class MachineSim
             for (int z = -ring; z < size.Z + ring; z++)
                 for (int x = -ring; x < size.X + ring; x++)
                     for (int n = Math.Min(left, byte.MaxValue); n > 0; n /= 2)
-                        while (n <= left && _materials.Deposit(m.Cell.X + x, m.Cell.Z + z, m.Cell.Y, mat, n)) left -= n;
+                        while (n <= left && _materials.Deposit(m.Cell.X + x, m.Cell.Z + z, m.Cell.Y + FootLevel(m), mat, n)) left -= n;
         return units - left;
     }
+
+    private static int FootLevel(Machine m) => m.Type == null ? 0 : EntityStore.FootLevel(m.Type.Entity);
 
     // ---- telling ----
 

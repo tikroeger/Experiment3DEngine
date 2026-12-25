@@ -114,6 +114,11 @@ public partial class CharacterModel : Node3D
     /// it as far as needed.
     /// </summary>
     public Vector3? ReachTo { get; set; }
+    /// <summary>Is it on a ladder, a hand's reach before it, instead of on its feet? Hands and feet then go from rung to rung as it rises.</summary>
+    public bool Climbing { get; set; }
+    /// <summary>Is it on hands and knees, in a place one cell high?</summary>
+    public bool Crawling { get; set; }
+    private float _climb, _rungs, _crawl, _creep;
     private Vector3 _reachAt;
     private float _reach;
     private bool _reaching;
@@ -188,6 +193,19 @@ public partial class CharacterModel : Node3D
             pose.Lean += _work * (0.16f + 0.04f * Mathf.Sin(_clock * 7));
             pose.Hips.Z += _work * 0.02f * Mathf.Sin(_clock * 7);
         }
+        _climb = Mathf.MoveToward(_climb, Climbing ? 1 : 0, dt / 0.2f);
+        if (_climb > 0)
+        {
+            _rungs = Mathf.PosMod(_rungs + risen / _outfit.Size, 2 * ClimbModels.Rung);
+            pose = Pose.Lerp(pose, OnRungs(), Mathf.SmoothStep(0, 1, _climb));
+            (ground, risen) = (null, 0);
+        }
+        _crawl = Mathf.MoveToward(_crawl, Crawling ? 1 : 0, dt / 0.35f);
+        if (_crawl > 0)
+        {
+            _creep = (_creep + moved / 0.44f) % 1;
+            pose = Pose.Lerp(pose, OnHandsAndKnees(), Mathf.SmoothStep(0, 1, _crawl));
+        }
         ShowTools(job);
         ReachOut(ref pose, dt);
 
@@ -253,6 +271,48 @@ public partial class CharacterModel : Node3D
             FootPitchR = pitchR,
             HandL = new Vector3(armX, handY - rise * ahead, handZ - swing * ahead),
             HandR = new Vector3(-armX, handY + rise * ahead, handZ + swing * ahead),
+        };
+    }
+
+    /// <summary>On a ladder: the left hand and the right foot stay on their rungs while the other two take the next but one, and then the other way round.</summary>
+    private Pose OnRungs()
+    {
+        float phase = _rungs / (2 * ClimbModels.Rung);
+        // What holds on stays at its height in the world, so it goes down as the body goes up.
+        static float Along(float p) => ClimbModels.Rung * (p < 0.5f ? 0.5f - 2 * p : 2 * p - 1.5f);
+        float one = Along(phase), two = Along((phase + 0.5f) % 1), z = ClimbModels.Reach / _outfit.Size;
+        return new Pose
+        {
+            Hips = new Vector3(0, -0.02f, 0.02f),
+            Lean = 0.05f,
+            Nod = -0.15f,
+            Turn = 0.10f * (one - two),
+            FootL = new Vector3(0.10f, 0.20f + two, z - 0.14f),
+            FootR = new Vector3(-0.10f, 0.20f + one, z - 0.14f),
+            HandL = new Vector3(0.16f, 1.22f + one, z - 0.03f),
+            HandR = new Vector3(-0.16f, 1.22f + two, z - 0.03f),
+        };
+    }
+
+    /// <summary>The left hand goes ahead with the right knee, and then the other way round; what is on the ground stays where it is. Nothing of it is higher than a metre.</summary>
+    private Pose OnHandsAndKnees()
+    {
+        // On the ground for half of the time, going back by as much as the body gets on.
+        static (float Z, float Y) Limb(float p) => p < 0.5f ? (0.11f - 0.44f * p, 0) : (-0.11f + 0.44f * (p - 0.5f), 0.05f * Mathf.Sin(Mathf.Tau * (p - 0.5f)));
+        var (one, two) = (Limb(_creep), Limb((_creep + 0.5f) % 1));
+        return new Pose
+        {
+            Hips = new Vector3(0, -0.36f, -0.17f),
+            Lean = 1.32f,
+            Nod = -0.45f,
+            Turn = 0.4f * (two.Z - one.Z),
+            FootL = new Vector3(0.10f, two.Y, two.Z - 0.52f),
+            FootR = new Vector3(-0.10f, one.Y, one.Z - 0.52f),
+            FootPitchL = 1.1f,
+            FootPitchR = 1.1f,
+            HandL = new Vector3(0.17f, 0.05f + one.Y, 0.26f + one.Z),
+            HandR = new Vector3(-0.17f, 0.05f + two.Y, 0.26f + two.Z),
+            ToolTip = Mathf.Pi / 2,
         };
     }
 

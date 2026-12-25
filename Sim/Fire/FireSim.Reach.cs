@@ -38,14 +38,14 @@ public sealed partial class FireSim
         return chunk.FillAmt[i] != 255 && (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full);
     }
 
-    /// <summary>Is there nothing on the face between two neighbouring cells: no thin wall or floor, no half block's underside, nothing shut?</summary>
+    /// <summary>Is there nothing on the face between two neighbouring cells: no thin wall or floor but a grating, no half block's underside, nothing shut?</summary>
     private bool FaceOpen(Int3 a, Int3 b)
     {
         var face = FaceRef.Between(a, b);
         if (_cursor.Find(face.Cell) is { } chunk)
         {
             int i = World.LocalIndex(face.Cell);
-            if (chunk.Faces(face.Axis)[i] != MaterialTable.Air) return false;
+            if (_world.Materials.Closes(chunk.Faces(face.Axis)[i])) return false;
             if (face.Axis == Axis.Y && chunk.Solid[i] != MaterialTable.Air && chunk.Shape[i] == (byte)CellShape.Slab) return false;
         }
         return _world.Blockers is not { } blockers || blockers.FaceGasPassage(face.Cell, face.Axis) >= 256;
