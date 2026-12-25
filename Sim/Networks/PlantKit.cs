@@ -87,6 +87,29 @@ public static class PlantKit
         return new(name, 1, ports) { Period = plain.Period, Rises = plain.Rises, Falls = plain.Falls, Fire = new(1, ports.Length - 1, smoke == null ? -1 : ports.Length - 2) };
     }
 
+    /// <summary>
+    /// Where what a plant makes leaves it: a shaft through the wall, a line on a pole, a pipe under the street. Who uses it is nobody's business here. Its opening is how much is wanted just now, its flow what was
+    /// delivered. From a shaft that turns too slowly it gets less, so demand that comes all at once is felt by the engine. For a game's own machines; in no set.
+    /// </summary>
+    /// <param name="most">What is wanted at most, a step.</param>
+    public static NetworkNodeDef Demand(string name, string medium, int most) =>
+        new(name, most, medium == Rotation ? NetworkPortDef.In(Rotation, 1) with { From = 200, Full = 280 } : NetworkPortDef.In(medium, 1));
+
+    // ---- belts; for AddWorksTo ----
+
+    /// <summary>
+    /// A leather belt from one shaft to another, over pulleys. Cheap, quiet, and it reaches where no gear does; but it only holds by friction, so a machine that jams or is too much for it makes it slip and squeal and
+    /// harms nothing else. How far it is open is how far it is on the fixed pulley: shut, the machine stands and the shaft turns on.
+    /// </summary>
+    /// <param name="rate">What it carries at full speed, in energy a step.</param>
+    /// <param name="far">From the shaft it takes to its own cell. The driven shaft is in the cell to its right.</param>
+    public static NetworkNodeDef BeltDrive(string name, int rate, Int3 far, int to = 1, int from = 1) =>
+        new(name, 0, NetworkPortDef.Through(Rotation, far), NetworkPortDef.Through(Rotation, new(1, 0, 0))) { Link = new(rate) { GearTo = to, GearFrom = from, Slips = true } };
+
+    /// <summary>The belts of <see cref="AddWorksTo"/>: to a shaft three cells away at the same height, and down from a line shaft under the ceiling, three metres up; and a broad one for a great engine.</summary>
+    public static readonly IReadOnlyList<NetworkNodeDef> Belts = new[]
+        { BeltDrive("belt_drive", 120, new(-3, 0, 0)), BeltDrive("line_belt", 60, new(0, 3, 0)), BeltDrive("great_belt", 600, new(-5, 0, 0)) };
+
     // ---- boilers and engines of the later years; for AddWorksTo ----
 
     /// <summary>A steam pipe of drilled steel, for more than 12 bar. It joins the ordinary one only through a valve or a machine.</summary>
@@ -153,7 +176,7 @@ public static class PlantKit
     }
 
     /// <summary>All machines <see cref="AddWorksTo"/> adds.</summary>
-    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400));
+    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400)).Concat(Belts);
 
     /// <summary>A chimney at the end of a flue, which comes from the left. Its opening is the damper that all its fires share.</summary>
     public static NetworkNodeDef Chimney(string name, int height, int draws) =>

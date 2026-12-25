@@ -1423,9 +1423,15 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 `steel_steam_pipe` stands 20 bar and joins the ordinary pipe only through a machine or a valve. A burst boiler is known by the `Blast` of its kind, not by its name.
 
+### Belts, and where the power goes
+
+**A belt** (`NetworkLinkDef.Slips`; `belt_drive`, `line_belt` from a shaft 3 m overhead, `great_belt`, all in the third set) is a clutch that holds by friction. It pulls with a force and not with a power: at half the speed it carries half. Asked for more it slips: the shaft behind it falls back, what drives it hardly notices, and the difference is lost. `NetworkNode.Slips` (0 to 1000) says how much. Once it slips it has hardly any pull, so less load is not enough: it has to be taken off for a moment (shut the belt, open it again). A gear in its place drags the engine down.
+
+**Where the power goes:** a plant ends at its edge. `PlantKit.Demand(name, medium, most)` is a shaft through the wall, a line on a pole or a pipe under the street; its opening is how much is wanted just now. A shaft that turns too slowly delivers less, so demand that comes all at once is felt by the engine: 150 wanted of one that makes 100 pull it from 299 down to 221 turns.
+
 ### What goes wrong: faults
 
-A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has seven ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has eight ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
 
 Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Leaks`), a fault can waste what an engine makes of its steam, a fire of its coal or an economiser of the smoke (`Wastes`), and hold back the air at a grate (`Chokes`). Both work through the physics, so the signs are real ones. The four that go with the later machines, each with another way to be found and put right:
 
@@ -1435,6 +1441,8 @@ Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Le
 | `soot` | economiser, superheater | 40 minutes in a hot flue | feed water stays cooler, the flue hotter | at any time |
 | `knock` | engines with pistons | 150 minutes, or 6 when racing | heard twice in every turn; at last the engine is wrecked | engine standing |
 | `scale` | fired boilers | 300 minutes | no sound: more coal, a hotter flue; at worst half the heat is lost | fire out and the boiler below 60 °C |
+
+A fifth, `slipping_belt`, is that of the belts: 90 minutes of running stretch one, 5 minutes of slipping burn it, and then it flies off.
 
 `MendBelow` on a port for heat is a temperature. So scale is what a second boiler is for.
 

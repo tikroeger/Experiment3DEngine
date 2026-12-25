@@ -197,6 +197,11 @@ public sealed record NetworkLinkDef(int Rate)
     /// <summary>Between shafts: the second turns this many times for <see cref="GearFrom"/> turns of the first.</summary>
     public int GearTo { get; init; } = 1;
     public int GearFrom { get; init; } = 1;
+    /// <summary>
+    /// A belt, not teeth: it holds by friction. <see cref="Rate"/> is what it carries at the rated speed of its shaft, at half the speed half of that. Asked for more it slips
+    /// (<see cref="NetworkNode.Slips"/>): the shaft behind it falls back, and what the speeds then differ by is lost.
+    /// </summary>
+    public bool Slips { get; init; }
 }
 
 /// <summary>
