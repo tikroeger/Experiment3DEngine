@@ -1431,7 +1431,7 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 ### Belts, and where the power goes
 
-**A belt** (`NetworkLinkDef.Slips`; `belt_drive`, `line_belt` from a shaft 3 m overhead, `great_belt`, all in the third set) is a clutch that holds by friction. It pulls with a force and not with a power: at half the speed it carries half. Asked for more it slips: the shaft behind it falls back, what drives it hardly notices, and the difference is lost. `NetworkNode.Slips` (0 to 1000) says how much. Once it slips it has hardly any pull, so less load is not enough: it has to be taken off for a moment (shut the belt, open it again). A gear in its place drags the engine down.
+**A belt** (`NetworkLinkDef.Slips`; `belt_drive`, `line_belt` from a shaft 3 m overhead, `great_belt`, all in the third set; it runs across its two parallel shafts) is a clutch that holds by friction. It pulls with a force and not with a power: at half the speed it carries half. Asked for more it slips: the shaft behind it falls back, what drives it hardly notices, and the difference is lost. `NetworkNode.Slips` (0 to 1000) says how much. Once it slips it has hardly any pull, so less load is not enough: it has to be taken off for a moment (shut the belt, open it again). A gear in its place drags the engine down.
 
 **Where the power goes:** a plant ends at its edge. `PlantKit.Demand(name, medium, most)` is a shaft through the wall, a line on a pole or a pipe under the street; its opening is how much is wanted just now. A shaft that turns too slowly delivers less, so demand that comes all at once is felt by the engine: 150 wanted of one that makes 100 pull it from 299 down to 221 turns.
 

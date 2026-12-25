@@ -102,9 +102,9 @@ public static class PlantKit
     /// harms nothing else. How far it is open is how far it is on the fixed pulley: shut, the machine stands and the shaft turns on.
     /// </summary>
     /// <param name="rate">What it carries at full speed, in energy a step.</param>
-    /// <param name="far">From the shaft it takes to its own cell. The driven shaft is in the cell to its right.</param>
+    /// <param name="far">Where the shaft it takes from is, seen from its own cell. A belt runs across its two shafts: from the side the driven one goes on at the back, from above to the right.</param>
     public static NetworkNodeDef BeltDrive(string name, int rate, Int3 far, int to = 1, int from = 1) =>
-        new(name, 0, NetworkPortDef.Through(Rotation, far), NetworkPortDef.Through(Rotation, new(1, 0, 0))) { Link = new(rate) { GearTo = to, GearFrom = from, Slips = true } };
+        new(name, 0, NetworkPortDef.Through(Rotation, far), NetworkPortDef.Through(Rotation, far.X != 0 ? new(0, 0, 1) : new(1, 0, 0))) { Link = new(rate) { GearTo = to, GearFrom = from, Slips = true } };
 
     /// <summary>The belts of <see cref="AddWorksTo"/>: to a shaft three cells away at the same height, and down from a line shaft under the ceiling, three metres up; and a broad one for a great engine.</summary>
     public static readonly IReadOnlyList<NetworkNodeDef> Belts = new[]
