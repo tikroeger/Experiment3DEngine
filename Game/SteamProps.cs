@@ -78,10 +78,13 @@ public static partial class SteamProps
         Machine("belt_drive", () => LevelBelt(3, 0.32f, 0.20f));
         Machine("great_belt", () => LevelBelt(5, 0.43f, 0.34f));
         Machine("line_belt", () => HangingBelt(3, 0.27f, 0.15f));
+        Machine("storey_belt", () => HangingBelt(4, 0.27f, 0.15f));
         // Where power goes out of the plant.
         Machine("power_shaft", ShaftOut);
         Machine("power_belt", BeltOut);
         Machine("power_line", LineOut);
+        Machine("winch", () => Winch(false));
+        Machine("electric_winch", () => Winch(true));
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
         Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));

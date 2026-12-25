@@ -46,6 +46,25 @@ public sealed partial class SteamSheet
             wall.Position = new(engine.Cell.X + engine.Size.X + 1.5f, 1, engine.Cell.Z + 0.5f);
             _stage.AddChild(wall);
         }
+        // The steam comes through a wall, and the water that has been steam runs into a tank.
+        foreach (var e in _tried)
+        {
+            var b = new ModelBuilder();
+            if (e.Def.Name is "condensing_engine" or "condensing_turbine")
+            {
+                b.Add(ModelKit.Box(Stuff.Of(Laid.Brick, new(0.35f, 0.175f, 0.12f), new(0.17f, 0.12f, 0.095f), 0.7f), new(0.80f, 1.5f, 0.98f), 0.01f), new(-0.60f, 0.75f, 0.5f));
+                b.Add(ModelKit.Box(Stuff.Enamel(SteamProps.Black, 0.4f), new(0.88f, 0.07f, 1.06f), 0.02f), new(-0.60f, 1.53f, 0.5f));
+            }
+            else if (e.Def.Name == "electric_air_pump")
+            {
+                b.Add(ModelKit.Disc(Stuff.Enamel(SteamProps.Bottle, 0.3f), 0.30f, 0.74f, 0.03f, 32), new(0.5f, 0.37f, 1.60f));
+                foreach (float y in new[] { 0.10f, 0.66f }) b.Add(ModelKit.Disc(Stuff.Metal(new(0.90f, 0.64f, 0.27f), 0.24f), 0.315f, 0.05f, 0.01f, 32), new(0.5f, y, 1.60f));
+            }
+            else continue;
+            var box = b.Build("End");
+            box.Position = new(e.Cell.X, 1, e.Cell.Z);
+            _stage.AddChild(box);
+        }
         // The cooling water comes from the river, through a box of bricks at the end of each pipe.
         foreach (var condenser in _tried.Where(e => e.Def.Name == "surface_condenser"))
         {

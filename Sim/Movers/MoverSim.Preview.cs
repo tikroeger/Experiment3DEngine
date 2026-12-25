@@ -209,11 +209,11 @@ public sealed partial class MoverSim
     /// <summary>
     /// When, in ticks from now, a mover will have come for an agent that is at the stop from tick
     /// <paramref name="arrived"/> on (or, if <paramref name="onDeck"/>, has finished its step on the mover, which waits for that), and when it will be where the agent gets off. Null if it cannot be known: it is stopped or held
-    /// up, or somebody else is about to send it somewhere.
+    /// up, hangs on a rope, or somebody else is about to send it somewhere.
     /// </summary>
     private (long Come, long There)? Foresee(Mover m, Agent agent, int from, int to, long arrived, bool onDeck, long boarding, Dictionary<Mover, (Mover Ghost, long Now)> ghosts)
     {
-        if (!m.Running || m.BlockedBy != null || m.Docking || arrived > MostForeseen) return null;
+        if (!m.Running || m.BlockedBy != null || m.Docking || arrived > MostForeseen || m.Hoist != null) return null; // (how fast a hoist goes depends on what will be on it)
         bool called = m.Spec.Schedule == MoverSchedule.OnDemand;
         if (called)
             foreach (var t in _trips.Values)

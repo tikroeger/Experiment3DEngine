@@ -118,11 +118,11 @@ public partial class SteamMain
         if (m.Broken || m.Damage > 0) rows.Add(new("The town's fitter does it at once:", ($"Mend it, {_game.MendCost(e)} crowns", false, () => Act($"Mend the {title}", () => _game.Mend(e)))));
         // The heater sits on the old engine and hides it: whoever clicks there may mean what is under it.
         var under = e.Def.Name == SteamDefs.Heater ? _game.World.Entities.At(e.Cell + new Int3(0, -1, 0)).FirstOrDefault(u => u.Def.Name == SteamDefs.SmallEngine) : null;
-        foreach (var (thing, fault) in _game.Ails().Where(a => a.Thing == e || a.Thing == under))
+        foreach (var (ill, fault) in _game.Ails().Where(a => a.Thing == e || a.Thing == under))
         {
-            bool busy = _game.InCare(thing);
+            bool busy = _game.InCare(ill);
             (string how, string what) = fault.Name == SteamGame.Joint ? ("With the valve shut and the pipe empty:", "Tighten the joint") : ("It may go on running meanwhile:", "Oil the bearing");
-            rows.Add(new(how, (busy ? "Somebody sees to it" : what, busy, () => Act(what, () => _game.Care(thing, fault.Name)))));
+            rows.Add(new(how, (busy ? "Somebody sees to it" : what, busy, () => Act(what, () => _game.Care(ill, fault.Name)))));
         }
         if (e.Def.Name == "firebox") rows.Add(new("", ("Shovel coal", false, () => Act("Shovel coal", () => _game.Stoke(e)))));
         if (m.Def?.Regulates == true && m.Control is { } control)

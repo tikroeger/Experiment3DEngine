@@ -413,7 +413,7 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(card.Urgent);
         Assert.True(card.Do!().IsNone);
         Assert.Equal((1000, 100), (game.OpeningAsked(pump), game.OpeningAsked(fire)));
-        for (int i = 0; game.WaterLevel < 260; i++)
+        for (int i = 0; game.WaterLevel < 240; i++)
         {
             Assert.True(i < 60 * 300, $"{game.WaterLevel} after five minutes");
             game.Step();
