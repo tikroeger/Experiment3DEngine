@@ -93,6 +93,11 @@ public partial class HauntMain
             else if (play == "idle") await DoNothing();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"haunt script '{play}': {_game.Ending} at {_game.Story.Clock.TimeText}, {_game.Seconds:0} s; {Engine.GetFramesPerSecond()} frames a second");
+            if (play == "settled")
+            {
+                await ClickButton("Another night");
+                if (_game.Over || !_hud.SheetShown) throw new InvalidOperationException("no other night began");
+            }
             code = 0;
         }
         catch (Exception e)
@@ -142,6 +147,13 @@ public partial class HauntMain
         await Frames(2);
     }
 
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
     /// <summary>Moves the view to a place, as a player would before clicking there.</summary>
     private async Task LookTo(Vector3 place)
     {
@@ -178,7 +190,7 @@ public partial class HauntMain
     /// <summary>Looks for a thing with the mouse until it lights up, checks what the words beside the mouse offer, and clicks.</summary>
     private async Task ClickThing(string name, string verb)
     {
-        if (_hud.SheetShown) await Click(new Vector2(800, 900));
+        if (_hud.SheetShown) await Press(Key.Enter);
         var thing = _game.Find(name) ?? throw new InvalidOperationException($"there is no {name}");
         var outer = Outer(thing);
         var size = outer.Size;
@@ -202,6 +214,7 @@ public partial class HauntMain
 
     private async Task Shot(string name)
     {
+        if (name != "failed") CheckLayout(name);
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
         await Frames(12);
@@ -209,11 +222,23 @@ public partial class HauntMain
         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"haunt-{name}.png"));
     }
 
+    /// <summary>No panel lies on another or runs out of the picture.</summary>
+    private void CheckLayout(string when)
+    {
+        var panels = _hud.Panels.ToList();
+        var picture = GetViewport().GetVisibleRect();
+        foreach (var (name, at) in panels)
+        {
+            if (!picture.Encloses(at)) throw new InvalidOperationException($"{when}: the {name} runs out of the picture: {at}");
+            if (panels.FirstOrDefault(p => p.Name != name && p.At.Intersects(at)) is { Name: { } other }) throw new InvalidOperationException($"{when}: the {name} and the {other} overlap");
+        }
+    }
+
     private async Task Read(string shot)
     {
         await Until("a paper: " + shot, () => _hud.SheetShown, 10);
         await Shot(shot);
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
     }
 
     // ---- whole nights ----
@@ -221,17 +246,49 @@ public partial class HauntMain
     private async Task DoNothing()
     {
         await Frames(40);
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
+        await LookRound();
         await Until("a hint", () => _adviceGiven, AdviceAfter + 30);
         if (!_hud.Saying.Contains(_game.Advice.Words, StringComparison.Ordinal)) throw new InvalidOperationException($"'{_hud.Saying}' is shown, not the hint");
         await Shot("20-hint");
+    }
+
+    /// <summary>The help, the menu and its pages, and turn mode; the night stands still behind all that is to be read.</summary>
+    private async Task LookRound()
+    {
+        await Press(Key.H);
+        await Shot("21-help");
+        await Press(Key.Escape);
+        if (Covered) throw new InvalidOperationException("Escape did not close the help");
+        await Press(Key.Escape);
+        double before = _game.Seconds;
+        if (!_pause.Open) throw new InvalidOperationException("Escape did not open the menu");
+        await Frames(60);
+        await Shot("22-menu");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        if (_game.Seconds != before) throw new InvalidOperationException("the night went on behind the menu");
+        await Press(Key.Escape);
+        if (Covered) throw new InvalidOperationException("the menu did not go away");
+        await Frames(30);
+        if (_game.Seconds <= before) throw new InvalidOperationException("the night did not go on after the menu");
+        await Press(Key.P);
+        await ClickButton("Help");
+        if (!_hud.SheetShown || _pause.Open) throw new InvalidOperationException("the menu did not open the help");
+        await ClickButton("Go on");
+
+        await Press(Key.T);
+        if (!Turns) throw new InvalidOperationException("T did not begin turn mode");
+        await Shot("23-turns");
+        await Press(Key.T);
+        if (Turns) throw new InvalidOperationException("T did not end turn mode");
     }
 
     private async Task PlayToSettled()
     {
         await Frames(40);
         await Shot("01-intro");
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
         await Shot("02-start");
 
         // The kitchen, all three; and out again.
