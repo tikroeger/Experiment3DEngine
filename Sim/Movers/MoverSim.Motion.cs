@@ -562,15 +562,14 @@ public sealed partial class MoverSim
     private static bool Crushes(MoverRule rule) => rule is MoverRule.Crush or MoverRule.PushOrCrush;
     private static bool Pushes(MoverRule rule) => rule is MoverRule.Push or MoverRule.PushOrCrush;
 
-    private static bool Same(MoverBlock a, MoverBlock b) => a.Kind == b.Kind && a.AgentId == b.AgentId && a.EntityId == b.EntityId && a.Rider == b.Rider;
-
     private StepResult Hold(Mover m, MoverBlock block, bool crush)
     {
-        bool same = m.BlockedBy is { } b && Same(b, block);
+        var before = m.BlockedBy;
+        bool same = before is { } b && b.Kind == block.Kind && b.AgentId == block.AgentId && b.EntityId == block.EntityId && b.Rider == block.Rider;
         m.BlockedBy = block;
         if (!same)
         {
-            m.CrushWait = 0;
+            if (before != null || m.Hoist == null) m.CrushWait = 0; // (one that hung without power a while has forgotten what was there, not when it last pressed)
             Note(m, MoverEventKind.Blocked, block: block);
         }
         if (crush && m.CrushWait == 0)
