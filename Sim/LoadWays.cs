@@ -16,11 +16,15 @@ internal sealed class LoadWays
     private readonly bool _full;
     private readonly int _free;
     private readonly bool _walks;
+    /// <summary>On its turn, and rides may cost points: then the way makes a difference with any load, as there may be a ride it can never pay.</summary>
+    private readonly bool _pays;
+    /// <summary>The last question came upon something it can never pay.</summary>
+    private bool _tooDear;
     private readonly List<Known> _known = new();
 
     /// <summary>
     /// What a search in vain has shown for whoever is allowed on so many kinds of ladders, or on fewer. Either all cells one gets to from where it began; or, if it is
-    /// <paramref name="Around"/> the goals, all from which one gets to them. <paramref name="For"/>: only for these goals, null for any.
+    /// <paramref name="Around"/> the goals, all from which one gets to them. <paramref name="For"/>: only for goals among these, null for any.
     /// </summary>
     private readonly record struct Known(int Allowed, HashSet<Int3> Cells, HashSet<Int3>? For, bool Around);
 
@@ -34,15 +38,21 @@ internal sealed class LoadWays
         _has = sim.Entities.CarriedWeight(agent);
         _free = Allowed(null, 0);
         _walks = !agent.OffTheGround;
+        _pays = Pays(sim, agent);
     }
 
     private World World => _sim.World;
 
-    /// <summary>How many searches had to look at all there is to see: those are the dear ones.</summary>
-    public int Searched { get; private set; }
+    /// <summary>May rides cost the agent action points now?</summary>
+    public static bool Pays(Simulation sim, Agent agent) => sim.MoversIfAny?.InTurns.RidePoints != null && sim.GoesByTurns(agent);
 
-    /// <summary>Does it make a difference to the way whether the agent has so many of these with it? If not, nor do fewer.</summary>
-    public bool Matters(EntityDef good, int count) => _walks && Allowed(good, count) != _free;
+    /// <summary>How many searches had to look at all there is to see, or as much as they may: those are the dear ones.</summary>
+    public int Searched { get; private set; }
+    /// <summary>How many of them have not seen everything, or found a ride that is too dear: they have shown nothing for other places.</summary>
+    public int GaveUp { get; private set; }
+
+    /// <summary>Is there a reason to ask for the way with so many of these? If not, nor is there with fewer.</summary>
+    public bool Matters(EntityDef good, int count) => _walks && (_pays || Allowed(good, count) != _free);
 
     /// <summary>On how many kinds of ladders and the like one may get with so many. Nothing else about a load makes a difference to the way.</summary>
     private int Allowed(EntityDef? good, int count)
@@ -74,6 +84,8 @@ internal sealed class LoadWays
         Int3? start = null;
         if (Gets(count, out bool there)) return count;
         if (!there) return count;
+        // If it gets there no better without the load, only what can never be paid is a reason to leave it.
+        if (Allowed(good, count) == _free) return _tooDear ? 0 : count;
         if (good.Unwieldy || good.Weight <= 0) return 0;
         int tried = count;
         foreach (double limit in _limits.OrderDescending())
@@ -87,13 +99,13 @@ internal sealed class LoadWays
 
         bool Gets(int n, out bool there)
         {
-            there = true;
+            (there, _tooDear) = (true, false);
             int allowed = Allowed(good, n);
             if (Knows(allowed, from, to)) return false;
             start ??= Start(from);
             if (start is not { } s) return there = false;
             _agent.Burden = (good, n);
-            try { return Leads(s, to, allowed); }
+            try { return Goes(s, to, allowed) != null; }
             finally { _agent.Burden = null; }
         }
     }
@@ -102,15 +114,8 @@ internal sealed class LoadWays
     private Int3? Start(HashSet<Int3> from)
     {
         var at = Simulation.RouteStart(_agent);
-        if (from.Contains(at)) return at;
-        var nearest = from.OrderBy(c => Nav.Heuristic(at, c));
-        if (_sim.MoversIfAny?.MoverUnder(_agent) is { InGrid: false }) return nearest.First(); // where it will get off is not known yet
-        foreach (var spot in nearest)
-        {
-            var one = new HashSet<Int3> { spot };
-            if (!Knows(_free, [at], one) && Leads(at, one, _free)) return spot;
-        }
-        return null;
+        if (_sim.MoversIfAny?.MoverUnder(_agent) is { InGrid: false } && !from.Contains(at)) return from.MinBy(c => Nav.Heuristic(at, c)); // where it will get off is not known yet
+        return Knows(_free, [at], from) ? null : Goes(at, from, _free);
     }
 
     /// <summary>Is it known that no way leads from any of some cells to any of the others?</summary>
@@ -118,33 +123,113 @@ internal sealed class LoadWays
     {
         // (Overlaps goes through the set it is given: that has to be the small one.)
         foreach (var k in _known)
-            if (k.Allowed >= allowed && (k.For == null || to.IsSubsetOf(k.For)) && (k.Around ? !k.Cells.Overlaps(from) : from.IsSubsetOf(k.Cells) && !k.Cells.Overlaps(to))) return true;
+            if (k.Allowed >= allowed && (k.For == null || to.IsSubsetOf(k.For))
+                && (k.Around ? to.IsSubsetOf(k.Cells) && !k.Cells.Overlaps(from) : from.IsSubsetOf(k.Cells) && !k.Cells.Overlaps(to))) return true;
         return false;
     }
 
-    private bool Leads(Int3 start, HashSet<Int3> goals, int allowed)
+    /// <summary>
+    /// Where an order to one of some cells would bring the agent from a cell; null if nowhere. These are the searches that orders use (<see cref="Simulation.OrderWork"/>), with
+    /// the same limits: what is said here is what the order comes to.
+    /// </summary>
+    private Int3? Goes(Int3 start, HashSet<Int3> goals, int allowed)
     {
+        if (goals.Contains(start)) return start;
+        bool inTurns = _sim.GoesByTurns(_agent);
         Learned learned = default;
-        if (_sim.MoversIfAny?.Leads(_agent, start, goals, TurnRoutes.MaxCells, all: Searched > 0, out learned) is not { } leads)
+        var end = inTurns ? InTurn(start, goals, out learned) : null;
+        if (end == null && !learned.TooDear)
         {
-            var cells = NavCells.Open(World, ignoreFill: false, _agent.WadeBonus, _agent);
-            try { leads = cells.Leads(start, goals, TurnRoutes.MaxCells, out learned); }
-            finally { cells.Close(); }
-        }
-        if (learned.Cells is { } seen)
-        {
-            _known.Add(new Known(allowed, seen, learned.ForAll ? null : goals, learned.Around));
-            if (!learned.Around)
+            if (_sim.MoversIfAny is { } movers && movers.FindWay(_agent, start, goals, out var way, out var seen))
             {
-                Searched++;
-                _sim.LongLoadSearches++;
+                learned = seen;
+                end = way?.End;
+                if (inTurns && way != null && (way.Mover == null || movers.TooDear(_agent, way))) (end, learned) = (null, new Learned { TooDear = true });
+            }
+            else if (!inTurns) end = OnFoot(start, goals, out learned);
+        }
+        if (end != null) return end;
+        _tooDear = learned.TooDear;
+        if (learned.Partly || learned.TooDear) GaveUp++;
+        else if (learned.Cells is { } cells) _known.Add(new Known(allowed, cells, learned.For, learned.Around));
+        if (learned.Partly || learned.TooDear || learned is { Cells: not null, Around: false })
+        {
+            Searched++;
+            _sim.LongLoadSearches++;
+        }
+        return null;
+    }
+
+    private Int3? InTurn(Int3 start, HashSet<Int3> goals, out Learned learned)
+    {
+        learned = default;
+        var cells = NavCells.Open(World, ignoreFill: false, _agent.WadeBonus, _agent);
+        try
+        {
+            if (cells.ClosedOff(start, goals, Nav.PenCheckCells, out _))
+            {
+                learned = new(cells.Found(), null, Around: true, Partly: false);
+                return null;
             }
         }
-        return leads;
+        finally { cells.Close(); }
+        var (routes, reached) = _sim.TurnSearch(start, int.MaxValue, goals.ToArray(), _agent.WadeBonus, _agent);
+        if (reached is not { } end)
+        {
+            learned = new(routes.Costs().Keys.ToHashSet(), World.WayCost != null ? goals : null, Around: false, routes.GaveUp);
+            return null;
+        }
+        // A single step that takes more than it ever has it cannot take.
+        var way = routes.WayTo(end);
+        for (int i = 1; i < way.Count; i++)
+            if (Nav.StepPoints(World, way[i - 1], way[i], _agent) > _agent.MaxActionPoints)
+            {
+                learned = new Learned { TooDear = true };
+                return null;
+            }
+        return end;
+    }
+
+    /// <summary>
+    /// So many cells one search for all goals may look at, where the order looks at <see cref="TurnRoutes.MaxCells"/> for each. It needs up to some 3 % more than the order's best.
+    /// With much more than that it would find ways that the order then looks for in vain, once for each goal.
+    /// </summary>
+    private const int ForAllGoals = TurnRoutes.MaxCells + TurnRoutes.MaxCells / 25;
+
+    private Int3? OnFoot(Int3 start, HashSet<Int3> goals, out Learned learned)
+    {
+        learned = default;
+        if (_agent.Spirit == null && !Nav.IsStandable(World, start, ignoreFill: true, mover: _agent)) return null;
+        // The order searches for each goal by itself, which is dear if there is no way. So first one search for all of them.
+        var cells = NavCells.Open(World, ignoreFill: false, _agent.WadeBonus, _agent);
+        try
+        {
+            if (cells.ClosedOff(start, goals, Nav.PenCheckCells, out _))
+            {
+                learned = new(cells.Found(), null, Around: true, Partly: false);
+                return null;
+            }
+            if (!cells.Leads(start, goals, ForAllGoals))
+            {
+                // (Into some cells one goes only if one is sent there: for others of these it has shown nothing.)
+                learned = cells.GaveUp ? new(null, null, Around: false, Partly: true) : new(cells.ComeTo(), World.WayCost != null ? goals : null, Around: false, Partly: false);
+                return null;
+            }
+        }
+        finally { cells.Close(); }
+        // What counts is what the order says.
+        var way = _sim.WayOnFoot(_agent, start, goals.ToArray(), goal => Nav.FindPath(World, start, goal, wadeBonus: _agent.WadeBonus, mover: _agent));
+        if (way == null) learned = new(null, null, Around: false, Partly: true);
+        return way?[^1];
     }
 }
 
 /// <summary>What there is to learn from a search that has found no way.</summary>
 /// <param name="Cells">All cells it has come to; or if <paramref name="Around"/> all cells from which one gets to the goals, the start not among them. Null if there is nothing to learn.</param>
-/// <param name="ForAll">It has come to all cells one can get to, so it has shown the same for every goal that is not among them. Else it looked for its own goals only.</param>
-internal readonly record struct Learned(HashSet<Int3>? Cells, bool Around, bool ForAll);
+/// <param name="For">It holds only for goals among these; null: for any.</param>
+/// <param name="Partly">It has given up before it had seen everything, so there may be a way after all, from the same place or from another.</param>
+internal readonly record struct Learned(HashSet<Int3>? Cells, HashSet<Int3>? For, bool Around, bool Partly)
+{
+    /// <summary>There is a way, but on its turn the agent never has the points for some part of it.</summary>
+    public bool TooDear { get; init; }
+}

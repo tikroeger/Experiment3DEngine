@@ -172,6 +172,7 @@ public sealed partial class Simulation
         if (spots == null)
         {
             // No walking, it just takes the time.
+            NeverEnoughPoints |= InTurns(agent) && points > agent.MaxActionPoints;
             return InTurns(agent) && agent.ActionPoints < points ? Reason.NotEnoughPoints : Reason.None;
         }
         var standing = StandingOf(agent);
@@ -195,6 +196,9 @@ public sealed partial class Simulation
         return changed.IsNone ? After(agent, standing, why) : changed;
     }
 
+    /// <summary>An order has come upon something that costs more points than the agent ever has, so it is no use to wait for the next turn. Whoever wants to know sets it to false before (<see cref="Crew"/>).</summary>
+    internal bool NeverEnoughPoints { get; set; }
+
     private Reason WayToWork(Agent agent, Int3 start, List<Int3> spots, out WorkPlan plan)
     {
         // Where there are lifts to ride, the way may lead through them (Sim/Movers/MoverSim.Trips.cs).
@@ -204,8 +208,17 @@ public sealed partial class Simulation
             plan = rides ? new WorkPlan(null, null, found) : new WorkPlan(found.Way?.Walk, null, null);
             return rides || found.Way != null ? Reason.None : Reason.Unreachable;
         }
-        // The shortest way, what the game adds to it included; among equals to the first of the spots. The nearest as the crow flies are looked
-        // at first: no way is shorter than that, so most of the others need no search.
+        plan = new WorkPlan(WayOnFoot(agent, start, spots, spot => Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent)), null, null);
+        return plan.Path == null ? Reason.Unreachable : Reason.None;
+    }
+
+    /// <summary>
+    /// The shortest way to one of some cells, what the game adds to it included; among equals to the first of them. The nearest as the crow flies are looked
+    /// at first: no way is shorter than that, so most of the others need no search.
+    /// </summary>
+    /// <param name="find">The way to one of them.</param>
+    internal List<Int3>? WayOnFoot(Agent agent, Int3 start, IReadOnlyList<Int3> spots, Func<Int3, List<Int3>?> find)
+    {
         List<Int3>? best = null;
         float shortest = 0;
         int chosen = -1;
@@ -215,13 +228,11 @@ public sealed partial class Simulation
             var spot = spots[i];
             // The cell the agent is already in will do even if snow has slid into it since.
             if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus, agent)) continue;
-            var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
-            if (path == null) continue;
+            if (find(spot) is not { } path) continue;
             float length = Ways.Length(World, agent, path);
             if (best == null || length < shortest || (length == shortest && i < chosen)) (best, shortest, chosen) = (path, length, i);
         }
-        plan = new WorkPlan(best, null, null);
-        return best == null ? Reason.Unreachable : Reason.None;
+        return best;
     }
 
     /// <summary>Where a job can be done from, for one on its way to it. Empty if nowhere, or if the agent has it no more.</summary>
@@ -337,6 +348,7 @@ public sealed partial class Simulation
 
         if (chosen == start)
         {
+            NeverEnoughPoints |= points > agent.MaxActionPoints;
             if (agent.ActionPoints < points) return Reason.NotEnoughPoints;
             (path, costs) = (new List<Int3> { start }, new List<int> { 0 });
             return Reason.None;

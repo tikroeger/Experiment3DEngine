@@ -10,7 +10,7 @@ namespace Sim.Tests;
 /// </summary>
 public class HeightEdgeTests
 {
-    private static EntityDefTable Defs()
+    internal static EntityDefTable Defs()
     {
         var defs = LadderTests.Defs();
         defs.Add(new EntityDef("plate") { Senses = new SenseRules { Weight = 30 } });
@@ -254,7 +254,7 @@ public class HeightEdgeTests
         Assert.Equal(4, sim.Crew.Hauls.Count);
     }
 
-    private static Simulation LoadedAs(Simulation sim)
+    internal static Simulation LoadedAs(Simulation sim)
     {
         var bytes = Save(sim);
         var loaded = new Simulation(new World(MaterialTable.CreateDefault(), Defs()));
@@ -263,7 +263,7 @@ public class HeightEdgeTests
         return loaded;
     }
 
-    private static byte[] Save(Simulation sim)
+    internal static byte[] Save(Simulation sim)
     {
         using var ms = new MemoryStream();
         WorldSerializer.Save(sim.World, ms);
