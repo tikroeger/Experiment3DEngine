@@ -1,0 +1,44 @@
+{
+  // The rules of the tomb. The game reports what happens; what it means is decided here.
+  // "call" runs one of the game's own actions, see TombGame.Story.cs.
+  "clock": { "rate": 12, "day": 1, "time": "15:36" },
+  "timers": [
+    { "name": "dusk", "after": "12m", "start": true },
+    { "name": "closing", "after": "75s" }
+  ],
+  "objectives": [
+    { "name": "open_gate", "title": "Open the stone gate: its plate wants 60 kg" },
+    { "name": "take_heart", "title": "Find the Queen's Heart in the burial chamber" },
+    { "name": "bring_heart", "title": "Bring the Heart to the camel" }
+  ],
+  "triggers": [
+    { "name": "in_hall", "on": { "enter": "hall" }, "once": true,
+      "do": [ { "call": "say", "arg": "The plate by the columns shows sixty strokes: sixty kilograms. Nessa is too light for it." } ] },
+    { "name": "gate_opens", "on": { "entity": "inner_gate", "state": "open", "becomes": true }, "once": true,
+      "do": [ { "objective": "open_gate", "state": "done" },
+              { "call": "say", "arg": "The gate stays open while there is weight on the plate. Bo could leave the granite block from the store there." } ] },
+    { "name": "in_gallery", "on": { "enter": "gallery" }, "once": true,
+      "do": [ { "call": "say", "arg": "West: a floor that looks too clean. East: thorns of bronze, up and down. Nessa sees loose slabs in time, if she walks." } ] },
+    { "name": "at_west_way", "on": { "enter": "west_way" }, "once": true,
+      "do": [ { "call": "say", "arg": "Plates across the whole way, with a hundred strokes: whoever weighs more had better go by the thorns in the east." } ] },
+    { "name": "in_burial", "on": { "enter": "burial" }, "once": true,
+      "do": [ { "call": "say", "arg": "The Queen's Heart! Its pedestal is a scale. Something of the same weight should lie there when it goes." } ] },
+    { "name": "in_treasury", "on": { "enter": "treasury" }, "once": true,
+      "do": [ { "call": "say", "arg": "Gold. The shelf gives a little: one bar may not be missed." } ] },
+
+    { "name": "mask_taken", "on": { "trap": "sand", "becomes": "setoff" },
+      "do": [ { "call": "say", "arg": "The gate falls shut and sand pours in! The lever outside opens it, or Bo's shoulder from within." } ] },
+    { "name": "sand_gate_up", "on": { "entity": "sand_gate", "state": "open", "becomes": true },
+      "do": [ { "call": "say", "arg": "The gate is up. Out!" } ] },
+
+    { "name": "heart_taken", "on": { "entity": "heart", "state": "placement", "becomes": "held" }, "once": true,
+      "do": [ { "objective": "take_heart", "state": "done" }, { "call": "heart_taken" } ] },
+    { "name": "woken", "on": { "trap": "wake", "becomes": "setoff" },
+      "do": [ { "start": "closing" }, { "call": "say", "arg": "The tomb wakes! A boulder is coming, and the entrance is closing. RUN!" } ] },
+    { "name": "closed", "on": { "timer": "closing" },
+      "do": [ { "entity": "slab", "state": "open", "to": false }, { "entity": "slab", "state": "locked", "to": true }, { "call": "sealed" } ] },
+
+    { "name": "back_at_camp", "on": { "enter": "camp" }, "do": [ { "call": "stow" } ] },
+    { "name": "dusk", "on": { "timer": "dusk" }, "do": [ { "call": "dusk" } ] }
+  ]
+}

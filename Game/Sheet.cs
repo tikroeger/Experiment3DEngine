@@ -8,6 +8,8 @@ using Godot;
 public sealed partial class Sheet : Control
 {
     private PanelContainer? _page;
+    private ScrollContainer _scroll = null!;
+    private Control _body = null!;
 
     public static Sheet Create()
     {
@@ -40,7 +42,12 @@ public sealed partial class Sheet : Control
         column.AddThemeConstantOverride("separation", 20);
         _page.AddChild(column);
         if (title.Length > 0) column.AddChild(Ui.Heading(title));
-        column.AddChild(body);
+        // As tall as what is in it, but never taller than the picture: then it scrolls, and the buttons stay in reach.
+        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(width, 0) };
+        _body = body;
+        body.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _scroll.AddChild(body);
+        column.AddChild(_scroll);
         if (answers.Length > 0)
         {
             var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -58,6 +65,24 @@ public sealed partial class Sheet : Control
         _page.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         (_page.GrowHorizontal, _page.GrowVertical) = (GrowDirection.Both, GrowDirection.Both);
         Visible = true;
+        Fit();
+    }
+
+    /// <summary>Text knows its height only once it is laid out, and the window may change.</summary>
+    private void Fit()
+    {
+        if (_page == null) return;
+        float others = _page.GetCombinedMinimumSize().Y - _scroll.GetCombinedMinimumSize().Y;
+        float tall = Mathf.Min(_body.GetCombinedMinimumSize().Y, GetViewportRect().Size.Y - others - 2 * Ui.Margin);
+        if (Mathf.IsEqualApprox(_scroll.CustomMinimumSize.Y, tall)) return;
+        _scroll.CustomMinimumSize = _scroll.CustomMinimumSize with { Y = tall };
+        _page.ResetSize();
+        _page.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (Visible) Fit();
     }
 
     /// <summary>The colour of the game on the button that is meant.</summary>

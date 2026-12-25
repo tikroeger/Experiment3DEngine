@@ -122,6 +122,29 @@ public partial class PropGallery : Node3D
             new("cat jar", 0.5f, 0.5f, () => MysteryProps.CanopicJar(2)),
             new("idol", 0.6f, 0.6f, () => MuseumProps.Idol()),
         }),
+        ("Expedition", new Exhibit[]
+        {
+            new("camel", 1.2f, 2, () => TombProps.Camel()),
+            new("packed camel", 1.2f, 2, () => TombProps.Camel(6)),
+            new("tent", 3, 3, () => TombProps.Tent()),
+            new("palm", 2.4f, 2.4f, () => TombProps.Palm()),
+            new("obelisk", 1, 1, () => TombProps.Obelisk()),
+            new("scale", 1, 1, () => TombProps.ScaleStand()),
+            new("wide scale", 2, 1, () => TombProps.ScaleStand(2)),
+            new("weighing plate", 1, 1, () => TombProps.WeighingPlate(60)),
+            new("loose slab", 1, 1, () => TombProps.LooseSlab()),
+            new("stone gate", 2, 0.4f, () => TombProps.StoneGate(2, 2)),
+            new("entrance slab", 2, 0.4f, () => TombProps.StoneGate(2, 2, sealing: true)),
+            new("granite block", 0.8f, 0.8f, () => TombProps.GraniteBlock()),
+            new("sandbag", 0.6f, 0.6f, () => TombProps.Sandbag()),
+            new("heart scarab", 0.7f, 0.5f, () => TombProps.HeartScarab()),
+            new("golden mask", 0.6f, 0.5f, () => TombProps.GoldenMask()),
+            new("lapis cat", 0.5f, 0.5f, () => TombProps.SittingCat()),
+            new("sistrum", 0.5f, 0.6f, () => TombProps.Sistrum()),
+            new("alabaster jar", 0.5f, 0.5f, () => TombProps.StoneJar()),
+            new("gold bar", 0.5f, 0.4f, () => TombProps.GoldBar()),
+            new("amulet", 0.4f, 0.4f, () => TombProps.Amulet()),
+        }),
     };
 
     /// <summary>The types with models that move, with their footprints; the last set.</summary>

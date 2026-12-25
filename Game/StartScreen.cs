@@ -72,7 +72,7 @@ public sealed partial class StartScreen : Control
         try
         {
             await Click(b => b.Text == "Settings");
-            await Click(b => b.Text == "Very large");
+            await Click(b => b.Text == "Small");
             await Click(b => b.Text == "Normal");
             if (UiSettings.TextSize != 1) throw new InvalidOperationException("the size of words was not set");
             await Click(b => b.Text == "Large");

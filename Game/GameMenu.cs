@@ -79,9 +79,30 @@ public sealed partial class GameMenu : Control
         Row("Help", "circle-question-mark", "H", Help);
         Row("Start again", "rotate-ccw", "F8", Restart);
         Row("Settings", "settings", "", Settings);
-        Row("Other games", "log-out", "", () => GetTree().ChangeSceneToFile(StartScreen.Path));
-        Row("Quit", "door-open", "", () => GetTree().Quit());
+        Row("Other games", "log-out", "", () => Leave(() => GetTree().ChangeSceneToFile(StartScreen.Path)));
+        Row("Quit", "door-open", "", () => Leave(() => GetTree().Quit()));
         _sheet.Show("Paused", rows, 380);
+    }
+
+    /// <summary>Is there nothing to lose, as before the first step or after the end? Then leaving asks no question.</summary>
+    public Func<bool>? NothingToLose { get; init; }
+
+    private void Leave(Action go)
+    {
+        if (NothingToLose?.Invoke() == true)
+        {
+            go();
+            return;
+        }
+        var answers = new List<(string, string, Action)> { ("Stay", "undo-2", Pause) };
+        if (Save != null)
+            answers.Add(("Save and leave", "save", () =>
+            {
+                Save();
+                go();
+            }));
+        answers.Add(("Leave", "door-open", go));
+        _sheet.Show("Leave the game?", $"[center]{(Save != null ? "What you have not saved is lost." : "This game cannot be saved yet: you will start from the beginning next time.")}[/center]", 560, answers.ToArray());
     }
 
     public void Settings() => ShowSettings(_sheet, Pause);
