@@ -260,7 +260,7 @@ public partial class TideMain
     private void Lamp(params string[] verbs)
     {
         if (!Chosens.Any(m => _game.LampOf(m) != null)) _hud.Say(Leader is { } dark ? $"{dark.First} has no lantern." : "Nobody there has a lantern.");
-        else if (_game.WithLantern(Chosens, verbs) is var (who, action)) Do(who, action);
+        else if (_game.WithLantern(_selected.Order().Select(i => _game.Party[i]), verbs) is var (who, action)) Do(who, action);
         else if (verbs.Contains(TideVerbs.Douse)) _hud.Say("Choose one (1 2 3) to put a lantern out.");
     }
 

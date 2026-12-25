@@ -118,6 +118,51 @@ public class TideEveningTests
     }
 
     /// <summary>
+    /// Whenever two of them are about the same stuck door, turns begin. The orders are partly from before the save and partly
+    /// from after it; the copy must still see that they are the same, and leave the door to the same one as the first bot does.
+    /// </summary>
+    [Fact]
+    public void A_copied_bot_knows_that_two_are_about_the_same()
+    {
+        var game = new TideGame(new TideOptions { Seed = 7, Drowned = false });
+        for (int i = 0; i < 3; i++) game.Sim.Teleport(game.Party[i].Agent, new Int3(19 + i, 4, 14));
+        foreach (string room in new[] { "library", "kitchen", "chapel", "garden", "cellar", "nursery", "studio", "study", "lamp" }) game.Find(room + "_door").Set(TideKeys.Jammed, true);
+        for (int i = 0; i < 60; i++) game.Step();
+        var other = new TideGame(new TideOptions { Seed = 99, Drowned = false });
+        var (bot, copy) = (new TideBot(BotStyle.Guesser), new TideBot(BotStyle.Guesser));
+        int met = 0;
+        for (int i = 0; i < 60 * 120; i++)
+        {
+            if (i % 60 == 0)
+            {
+                Assert.True(i == 0 || Save(game).AsSpan().SequenceEqual(Save(other)), $"parted at {game.Seconds:0} s: {Doing(bot)} and {Doing(copy)}");
+                if (i % 300 == 0)
+                {
+                    other.Load(new MemoryStream(Save(game)));
+                    copy = bot.Copy();
+                }
+            }
+            if (game.Sim.Mode == TimeMode.RealTime && SameJob())
+            {
+                met++;
+                foreach (var g in new[] { game, other })
+                {
+                    foreach (var who in g.Party) g.Sim.Stop(who.Agent);
+                    g.Sim.EnterTurnMode();
+                }
+            }
+            bot.Act(game);
+            game.Step();
+            copy.Act(other);
+            other.Step();
+        }
+        Assert.True(met > 0, "no two were ever about the same");
+
+        bool SameJob() => game.Party.Select(bot.Doing).Where(d => d != "").GroupBy(d => d).Any(d => d.Count() > 1);
+        string Doing(TideBot b) => string.Join(", ", game.Party.Select(b.Doing));
+    }
+
+    /// <summary>
     /// Somebody who clicks about without a plan. What it does hangs on the evening's seed and the tick alone, so two games
     /// that are the same get the same orders, and nothing has to be remembered across a save.
     /// </summary>

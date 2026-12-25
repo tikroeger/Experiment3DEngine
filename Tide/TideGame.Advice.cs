@@ -32,10 +32,11 @@ public sealed partial class TideGame
         return null;
     }
 
-    /// <summary>Somebody is down and nobody has them in hand; null if not. Stands beside the advice, and does not hide it.</summary>
+    /// <summary>Somebody is down and nobody carries them: what to do, or who is helping already; null if not. Whoever has no help comes first. Stands beside the advice, and does not hide it.</summary>
     public string? Emergency()
     {
-        if (Party.FirstOrDefault(m => m.State == MemberState.Down && m.CarriedBy < 0) is not { } down) return null;
+        if (Party.Where(m => m.State == MemberState.Down && m.CarriedBy < 0).OrderBy(m => HelperOf(m) != null).FirstOrDefault() is not { } down) return null;
+        if (HelperOf(down) is { } helper) return $"{down.First} is down: {helper.First} is helping";
         bool close = SeaLevel > 1 + 3 * FloorOf(down.Agent.Cell.Y) - 1;
         return $"{down.First} is down: click on {down.First} or the card to help{(close ? ", the water is close!" : "")}";
     }
