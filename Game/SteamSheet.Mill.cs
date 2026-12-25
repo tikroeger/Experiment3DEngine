@@ -14,6 +14,8 @@ public sealed partial class SteamSheet
         _stage!.AddChild(Daylight.Create(_look, () => (long)(hour * 3600)));
         // How the floors of the mill are served, for pictures `--served=1/0.7/0.3/0`.
         float[] served = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--served="))?[9..].Split('/').Select(a => a.ToFloat()).ToArray() ?? Array.Empty<float>();
+        float turns = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--turns="))?[8..].ToFloat() ?? 230; // what the great dial shows
+        bool breaks = OS.GetCmdlineUserArgs().Contains("--broke");
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
@@ -38,7 +40,16 @@ public sealed partial class SteamSheet
         _stage!.AddChild(view);
         view.Init(world);
         _stage.AddChild(SteamScenery.MillHouse(2, 21, 1, 16, new SteamScenery.Storey[] { new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21)) }, new[] { 5.5f, 8.5f, 11.5f, 14.5f },
-            outletHigh: 11, stairs: new SteamScenery.Stair[] { new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6) }, line: (5, 18, 11.5f, 2.5f), served: i => i < served.Length ? served[i] : 1));
+            outletHigh: 11, stairs: new SteamScenery.Stair[] { new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6) }, line: (5, 18, 11.5f, 2.5f), served: i => i < served.Length ? served[i] : 1,
+            dial: new(200, () => turns, () => turns < 200), broken: i => i == 1 && breaks && _frames > 40 ? 1 : 0, // `--broke`: after a moment threads break on the second floor
+             riser: (17.5f, 7.5f), taps: new Vector3[] { new(10.5f, 5, 5.5f) }));
+        Put(SteamProps.TownMain(), 10.5f, 5, 5.5f);
+        var steel = new ModelBuilder(); // the shafts, which the game draws
+        var bright = Stuff.Metal(new(0.55f, 0.56f, 0.58f), 0.3f);
+        steel.Rod(bright, new(5, 11.5f, 2.5f), new(18, 11.5f, 2.5f), 0.07f);
+        steel.Rod(bright, new(17.5f, 11.5f, 2.5f), new(17.5f, 11.5f, 7.5f), 0.07f);
+        steel.Rod(bright, new(17.5f, 5.5f, 7.5f), new(17.5f, 11.5f, 7.5f), 0.07f);
+        _stage.AddChild(steel.Build("Shafts"));
         foreach (float x in new[] { 5.5f, 8.5f, 11.5f, 14.5f }) Put(SteamProps.ShaftOut(), x, 11, 1.5f, 90);
 
         Put(SteamProps.MillBoiler(1), 7, 1, 13.4f);

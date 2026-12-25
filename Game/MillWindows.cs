@@ -11,10 +11,14 @@ public sealed partial class MillWindows : Node3D
     /// <summary>What part of a floor's windows is lit, 0 to 1; all of them, if this is not set.</summary>
     public Func<int, float>? Served { get; init; }
 
+    /// <summary>How often threads broke on a floor today. When it goes up, the whole floor is dark for <see cref="Dark"/> seconds.</summary>
+    public Func<int, int>? Broken { get; init; }
+    private const float Dark = 3;
+
     /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
     private const float Enough = 0.95f;
 
-    private readonly List<(ShaderMaterial Glass, float Share)> _rows = new();
+    private readonly List<(ShaderMaterial Glass, float Share, int Broken, float Dark)> _rows = new();
     private static Shader? _shader;
 
     /// <summary>The glass of the next floor. Windows stand every <paramref name="bay"/> metres, one of them at 0.</summary>
@@ -23,7 +27,7 @@ public sealed partial class MillWindows : Node3D
         var glass = new ShaderMaterial { Shader = _shader ??= new Shader { Code = Code } };
         glass.SetShaderParameter("bay", bay);
         glass.SetShaderParameter("row", number);
-        _rows.Add((glass, Goal(number)));
+        _rows.Add((glass, Goal(number), int.MaxValue, 0)); // what broke before one looked is no news
         glass.SetShaderParameter("share", Goal(number));
         return glass;
     }
@@ -34,11 +38,13 @@ public sealed partial class MillWindows : Node3D
     {
         for (int i = 0; i < _rows.Count; i++)
         {
-            var (glass, share) = _rows[i];
-            float next = Mathf.MoveToward(share, Goal(i), 0.45f * (float)delta);
-            if (next == share) continue;
-            glass.SetShaderParameter("share", next);
-            _rows[i] = (glass, next);
+            var (glass, share, broken, dark) = _rows[i];
+            int now = Broken?.Invoke(i) ?? 0;
+            dark = now > broken ? Dark : Mathf.Max(0, dark - (float)delta);
+            // They go out at a blow, and come back one after the other.
+            float next = dark > 0 ? Mathf.MoveToward(share, 0, 5 * (float)delta) : Mathf.MoveToward(share, Goal(i), 0.45f * (float)delta);
+            if (next != share) glass.SetShaderParameter("share", next);
+            _rows[i] = (glass, next, now, dark);
         }
     }
 
