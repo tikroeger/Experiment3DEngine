@@ -142,7 +142,11 @@ public sealed partial class Simulation
             }
             if (!Nav.CanGo(World, agent.Cell, target, agent.WadeBonus, agent))
             {
-                if (InTurns(agent)) ReplanTurn(agent);
+                if (InTurns(agent))
+                {
+                    GiveBackStep(agent); // it was paid for with the order, and nothing has come of it
+                    ReplanTurn(agent);
+                }
                 else Replan(agent);
                 return false;
             }

@@ -702,6 +702,13 @@ public sealed partial class Simulation
         agent.ActionPoints = Math.Max(0, agent.ActionPoints - agent.StepCosts[agent.Next]);
     }
 
+    /// <summary>The opposite of <see cref="ChargeStep"/>, for a step that has not begun and never will.</summary>
+    private static void GiveBackStep(Agent agent)
+    {
+        if (agent.FreeMove || agent.StepCosts == null) return;
+        agent.ActionPoints = (int)Math.Min(int.MaxValue, (long)agent.ActionPoints + agent.StepCosts[agent.Next]);
+    }
+
     /// <summary>Cuts a route short after the step in progress, or after the first later cell nobody else holds.</summary>
     private void StopTurn(Agent agent)
     {

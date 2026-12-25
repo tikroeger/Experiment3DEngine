@@ -572,6 +572,7 @@ public sealed partial class NpcDirector
     /// <summary>Somebody has come down after a leap.</summary>
     internal void Landed(Agent agent, double louder)
     {
+        Resolve(must: false); // agents move before the director's first step after a load
         int i = Sim.IndexFrom(agent.Id);
         if (i < _lastCell.Count && Sim.Agents[i] == agent) _lastCell[i] = agent.Cell;
         double loudness = Math.Min(Sim.FootstepsOf(agent) * louder, double.MaxValue);
