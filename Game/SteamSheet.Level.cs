@@ -27,8 +27,7 @@ public sealed partial class SteamSheet
         _game = new SteamGame();
         _bot = new SteamBot(SteamBot.Thrifty);
         _ails = false;
-        var sim = _game.Sim;
-        PlantFaults.AddTo(sim);
+        var sim = _game.Sim; // it brings its faults with it
         for (int i = 0; i < Skip * 60; i++) Step();
         if (OS.GetCmdlineUserArgs().Contains("--ail")) Ail(600);
         if (OS.GetCmdlineUserArgs().Contains("--turned")) Turned();
@@ -37,7 +36,7 @@ public sealed partial class SteamSheet
         var view = new WorldView { Name = "WorldView" };
         _stage!.AddChild(view);
         view.Init(_game.World);
-        if (!_plain) _stage.AddChild(SteamScenery.Washhouse());
+        if (!_plain) _stage.AddChild(SteamScenery.EngineYard());
         var people = new List<AgentView>();
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
@@ -88,7 +87,7 @@ public sealed partial class SteamSheet
         var sim = _game!.Sim;
         var net = sim.Networks;
         PlantMachines.AddTo(sim, condensing: true);
-        PlantFaults.AddTo(sim);
+        sim.Machines.Faults.Add(PlantFaults.AirLeak);
         var c = net.Catalog;
         ushort Kind(string name) => c.KindId(name);
         ushort boiler = c.AddKind(PlantKit.Boiler with { Name = "great_boiler", VolumePerCell = 20_000 });
@@ -171,7 +170,7 @@ public sealed partial class SteamSheet
             if (_frames < 60 && _steam.SignsOf(e) is { } s) GD.Print($"{e.Def.Name}: speed {s.Speed:0.00} pressure {s.Pressure:0.00} vacuum {s["vacuum"]:0.00} turn {s.Turn:0.0}");
         long time = _game.Clock.TimeOfDay;
         string rows = string.Join("\n", _game.Sim.Machines.All.Where(m => m.Entity != null && _steam.SignsOf(m.Entity) != null).Select(m => $"{SteamDefs.Title(m.Entity!.Def.Name)}  {Ui.Tint(Ui.Colours.Dim, About(m))}"));
-        _words.Text = $"{Ui.Tint(Ui.Colours.Accent, $"The wash-house, day {_game.Day}, {time / 3600}:{time / 60 % 60:00}")}\n\n{rows}\n\n"
+        _words.Text = $"{Ui.Tint(Ui.Colours.Accent, $"The engine yard, day {_game.Day}, {time / 3600}:{time / 60 % 60:00}")}\n\n{rows}\n\n"
             + $"{Ui.Key("SPACE")} pause   {Ui.Key("F")} fast   {Ui.Key("B")} let pump and valve go bad\n{Ui.Key("R")} save and load   {Ui.Key("K")} wreck or mend\n{Ui.Key("TAB")} next page   {Ui.Key("Q E")} turn";
     }
 
