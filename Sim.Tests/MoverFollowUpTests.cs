@@ -260,7 +260,7 @@ public class MoverFollowUpTests
     /// A ditch, too wide to step across, that only the deck of a lift bridges while it is down; and stairs that lead down from the upper floor on
     /// the far side, so that one gets across with a ride as well.
     /// </summary>
-    private static (Simulation Sim, Mover Lift) Ditch()
+    internal static (Simulation Sim, Mover Lift) Ditch()
     {
         var (sim, lift) = Lift();
         var w = sim.World;

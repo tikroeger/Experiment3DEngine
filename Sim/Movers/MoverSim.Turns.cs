@@ -202,7 +202,7 @@ public sealed partial class MoverSim
 
     /// <summary>
     /// The mover stands at the agent's stop and is full. That counts once a round, however often it looks, and only if all who are on it are
-    /// there to stay: while one of them is getting on or off, rides to somewhere or does a job there, there will be room yet.
+    /// there to stay: while one of them is getting on or off or rides to somewhere, there will be room yet.
     /// </summary>
     private void NoteFull(ref Trip t, Mover m)
     {
@@ -217,7 +217,7 @@ public sealed partial class MoverSim
     private bool WillGo(Agent a)
     {
         if (a.Path != null) return true;
-        if (!_trips.TryGetValue(a.Id, out var t)) return a.Work != null;
+        if (!_trips.TryGetValue(a.Id, out var t)) return false; // (a job is done in its own turn, in which no round goes by)
         return t.Stage != TripStage.Waiting || Get(t.Mover) is not { InGrid: true } other || other.At != t.From;
     }
 
