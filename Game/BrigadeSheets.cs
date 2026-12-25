@@ -91,11 +91,11 @@ public partial class BrigadeSheets : Control
 
     public void AskEnd(BrigadeGame game)
     {
-        int known = game.Residents.Count(r => !r.Out && (r.Found || r.Reported));
+        int known = game.StillInside.Count();
         int rooms = game.World.Zones.All.Count(z => z.HasTag("room")) - game.Searched.Count;
         Show(Title("Is everybody out?")
-            + $"[center]{(known > 0 ? Tint(Bad, $"{known} people are known to be still inside.") : "Nobody is known to be still inside.")}\n"
-            + $"{(rooms > 0 ? $"{rooms} rooms were never searched." : "Every room was searched.")}\n\nWhoever is left in there is given up.\n\n"
+            + $"[center]{(known > 0 ? Tint(Bad, known == 1 ? $"{game.StillInside.First().FullName} is known to be still inside." : $"{known} people are known to be still inside.") : "Nobody is known to be still inside.")}\n"
+            + $"{(rooms > 0 ? rooms == 1 ? "One room was never searched." : $"{rooms} rooms were never searched." : "Every room was searched.")}\n\nWhoever is left in there is given up.\n\n"
             + $"{Tint(Good, "Enter: end the call")}      {Tint(Dim, "anything else: go on")}[/center]");
     }
 

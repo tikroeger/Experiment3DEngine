@@ -90,12 +90,29 @@ public static class BrigadeAdvice
             string how = game.InSight(waits) ? $"click {waits.Name}" : game.RoomAt(waits.Cell) != null ? "put the mouse on that room and press F" : "click there";
             return $"{waits.Name} waits for help, {game.PlaceLabel(waits.Cell)}. {Tell(fetcher, chosen, how)}.";
         }
+        // With nothing left to be done for anybody this comes before how to use the hose; with rooms that nobody has searched after it.
+        string end = End(game, chosen);
+        if (end.Length > 0 && (game.CanEnd || game.RoomsToSearch == 0)) return end;
         if (game.Holder is { } holder && !game.Spraying && holder.Way.Count == 0)
             return game.Outside(holder.Cell)
                 ? $"The hose is wanted inside. {Tell(holder, chosen, "click a floor from which flames can be seen (R and V show the storeys), and there right click the flames")}."
                 : $"{holder.Name} has the nozzle. {Tell(holder, chosen, "right click something that burns")}: the water goes there.";
-        if (game.CanEnd && game.Seconds > 60 && game.Residents.All(r => r.Out || !r.Found && !r.Reported)) return "The crew is outside. If you think that everybody is out: Enter ends the call.";
-        return "";
+        return end;
+    }
+
+    /// <summary>When nobody is known to be in there any more: how the call is ended, and what is to be gained by staying. Otherwise "".</summary>
+    private static string End(BrigadeGame game, IReadOnlyCollection<int> chosen)
+    {
+        if (game.Seconds < 60 || game.StillInside.Any()) return "";
+        if (!game.NobodyMissing)
+            return game.CanEnd ? "The crew is outside, but not everybody the neighbours spoke of was found. Search on (F), or press Enter to end the call and give them up." : "";
+        string who = game.Residents.Any(r => r.Found && r.State == PersonState.Dead) ? "Nobody alive is known to be still inside."
+            : game.Residents.Any(r => r.State == PersonState.Safe) ? "Everybody you know of is safe." : "You know of nobody who is still inside.";
+        int rooms = game.RoomsToSearch;
+        string search = rooms == 0 ? "" : $" But {(rooms == 1 ? "one room was" : $"{rooms} rooms were")} never searched (F), and neighbours do not know everything.";
+        bool all = game.Crew.All(c => !c.OnFeet || chosen.Contains(c.Id));
+        string how = game.CanEnd ? "Enter ends the call." : $"To end the call: {(all ? "" : "press 5 for all four, then ")}press L to get out, and Enter once all are outside.";
+        return $"{who}{search}\n{how}\nStaying at the fire saves more of the house ({game.Standing}% stands), and that counts too. When the fire is out the call ends by itself.";
     }
 
     /// <summary>Has somebody been told to fetch them?</summary>

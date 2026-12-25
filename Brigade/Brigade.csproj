@@ -6,6 +6,9 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Sim.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Sim/Sim.csproj" />
   </ItemGroup>
   <ItemGroup>

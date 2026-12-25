@@ -63,6 +63,19 @@ public sealed partial class BrigadeGame
     /// <summary>Is everybody of the crew in the street, or beyond being ordered? Then the call can be ended.</summary>
     public bool CanEnd => !Over && Crew.All(c => c.State == PersonState.Dead || c.State != PersonState.Carried && Outside(c.Cell));
 
+    /// <summary>Those of the house of whom the crew knows, by its own eyes or from the neighbours, and does not know that they are out, or dead.</summary>
+    public IEnumerable<Person> StillInside => Residents.Where(r => (r.Found || r.Reported) && r.State != PersonState.Safe && (r.State != PersonState.Dead || !r.Found));
+
+    /// <summary>Rooms nobody has looked through and in which somebody could still be alive.</summary>
+    public int RoomsToSearch => _rooms.Count(z => !_searched.Contains(z.Name) && !_burntOut.Contains(z.Name));
+
+    /// <summary>
+    /// Has everybody been accounted for of whom the crew has heard: found, or not there though every room of the flat was searched? It goes by what
+    /// can be known. Of somebody whom nobody has mentioned it says nothing: for that there is <see cref="RoomsToSearch"/>.
+    /// </summary>
+    public bool NobodyMissing => !StillInside.Any() && Setup.Words.All(w => w.Count <= Residents.Count(r => r.Flat == w.Flat && (r.Found || r.Reported))
+        || _rooms.All(z => !z.Name.StartsWith(w.Flat + "_", StringComparison.Ordinal) || _searched.Contains(z.Name)));
+
     /// <summary>"Is everybody out?" The player says yes. Whoever is still in there is given up.</summary>
     public bool EndCall()
     {

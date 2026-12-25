@@ -355,6 +355,43 @@ public class BrigadeTests
     }
 
     [Fact]
+    public void NobodyIsMissingWhenAllOfWhomTheNeighboursSpokeAreAccountedFor()
+    {
+        // A night on which the neighbours are sure of somebody in a flat where nobody is at home.
+        var game = Enumerable.Range(0, 60).Select(i => Quiet("middle", (ulong)i)).First(g => g.Setup.Words.Any(w => w.Count > 0 && g.Residents.All(r => r.Flat != w.Flat)));
+        string empty = game.Setup.Words.First(w => w.Count > 0 && game.Residents.All(r => r.Flat != w.Flat)).Flat;
+        foreach (var e in game.World.Entities.All.Where(game.IsDoor)) e.Set(StateKeys.Locked, false);
+        Assert.False(game.NobodyMissing);
+        foreach (var r in game.Residents.ToList()) { r.State = PersonState.Up; Put(game, r, game.Pump); }
+        Assert.True(RunUntil(game, () => game.Residents.All(r => r.State == PersonState.Safe), 5));
+        Assert.Empty(game.StillInside);
+        Assert.False(game.NobodyMissing);
+        int before = game.RoomsToSearch;
+        foreach (var room in game.World.Zones.All.Where(z => z.Name.StartsWith(empty + "_")).ToList())
+        {
+            Assert.False(game.NobodyMissing);
+            Assert.True(game.Search(Finn(game), room).IsNone);
+            Assert.True(RunUntil(game, () => game.Searched.Contains(room.Name)), room.Name);
+        }
+        Assert.True(game.NobodyMissing);
+        Assert.Equal(before - 3, game.RoomsToSearch);
+    }
+
+    [Fact]
+    public void WhoIsOnlyReportedCountsAsInsideUntilSomebodyHasSeenThem()
+    {
+        var game = Quiet("middle", 3);
+        var who = game.Residents.First();
+        Assert.DoesNotContain(who, game.StillInside);
+        who.Reported = true;
+        Assert.Contains(who, game.StillInside);
+        who.State = PersonState.Dead; // which nobody can know
+        Assert.Contains(who, game.StillInside);
+        who.Found = true;
+        Assert.DoesNotContain(who, game.StillInside);
+    }
+
+    [Fact]
     public void ACarefulBotSavesMoreThanOneThatDoesNothing()
     {
         var nothing = BrigadeTrials.Run("easy", 2, BotStyle.Nothing, out _);
