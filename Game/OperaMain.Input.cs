@@ -32,6 +32,7 @@ public partial class OperaMain
 
     private void ConnectHud()
     {
+        _hud.EyesOn = EyesOn;
         _hud.ToolPicked += PickTool;
         _hud.ActPicked += act => _act = act;
         _hud.LightPicked += light => _game.SetHouseLight(light);

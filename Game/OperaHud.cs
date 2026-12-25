@@ -17,6 +17,8 @@ public partial class OperaHud : Control
     /// <summary>What the scene knows and the rules do not.</summary>
     public readonly record struct View(Tool Tool, int Act, int? Chosen, bool Pointing, bool Paused, int Speed, string? Held);
     public View State;
+    /// <summary>How many see a cell at this moment.</summary>
+    public Func<Int3, int> EyesOn { get; set; } = _ => 0;
 
     private OperaGame _game = null!;
     private RichTextLabel _left = null!, _right = null!, _hint = null!, _log = null!, _sheet = null!, _guide = null!, _lesson = null!;
@@ -509,6 +511,7 @@ public partial class OperaHud : Control
         public override void _Draw()
         {
             bool morning = Game.Phase == Phase.Building;
+            if (!morning) DrawString(font, new Vector2(222, 13), "eyes on it", fontSize: 11, modulate: Dim);
             _keys = Game.InPlay.ToArray();
             CustomMinimumSize = new Vector2(268, 20 + _keys.Length * High);
             var font = ThemeDB.FallbackFont;
@@ -554,6 +557,11 @@ public partial class OperaHud : Control
                     else if (cue.Cue != null) Text(160, y + 15, $"needed: {cue.Left:0} s", Gold, 12);
                     else if (broken) Text(160, y + 15, guard?.Done > 0 ? "being mended" : "done", Bad, 12);
                     else if (guard != null) Text(160, y + 15, guard.First, OperaModels.HandColors[guard.Index], 12);
+                    if (sign || broken || key == Weak.Singer) continue;
+                    int eyes = Hud.EyesOn(Game.PlaceOf(key));
+                    var there = new Vector2(252, y + High / 2f);
+                    if (eyes > 0) Text(there.X - font.GetStringSize(eyes.ToString(), fontSize: 13).X / 2, y + 15, eyes.ToString(), Good, 13);
+                    else DrawArc(there, 5.5f, 0, Mathf.Tau, 20, Blue, 1.5f, true);
                 }
             }
         }

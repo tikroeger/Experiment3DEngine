@@ -282,6 +282,12 @@ public sealed partial class OperaGame
         b.Last = now;
         if (++b.Ticks == SignAt) TellSign(s);
         if (b.Ticks < Tonight.WorkSeconds * TicksPerSecond) return;
+        // It looks round now and then; at the very moment it looks once more.
+        if (WatcherOf(s) != null)
+        {
+            b.Ticks--;
+            return;
+        }
         var weak = Weak.Of(s.Target);
         var cell = PlaceOf(s.Target);
         var why = Explain(cell, s.Target);
@@ -298,6 +304,11 @@ public sealed partial class OperaGame
     {
         if (!Unseen(s, now)) return;
         if (++s.Timer < SnuffSeconds * TicksPerSecond) return;
+        if (WatcherOf(s) != null)
+        {
+            s.Timer--;
+            return;
+        }
         var lamp = World.Entities.Get(s.Lamp)!;
         var why = Explain(lamp.Cell, null);
         lamp.Set(StateKeys.On, false);

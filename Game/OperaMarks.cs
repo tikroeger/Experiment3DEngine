@@ -322,10 +322,12 @@ public partial class OperaMarks : Control
                 DrawLine(ahead, ahead + back.Rotated(-0.5f), color, 3, true);
             }
         }
-        // Beside the place, towards the middle of the window, so that it never leaves it.
+        if (Main.LastWhyIsSmall) return;
+        // Beside the house, where it covers nothing, with a line to the place.
         var room = GetViewportRect().Size;
-        const int wide = 330;
-        var box = new Vector2(to.X < room.X / 2 ? to.X + 46 : to.X - 46 - wide, Mathf.Clamp(to.Y - 40, 120, room.Y - 260));
+        const int wide = 290;
+        var box = new Vector2(room.X - wide - 14, Math.Max(room.Y * 0.36f, 300));
+        DrawLine(new Vector2(box.X, box.Y + 20), to + (new Vector2(box.X, box.Y + 20) - to).Normalized() * 28, new Color(OperaHud.Bad, 0.7f), 1.5f, true);
         var font = ThemeDB.FallbackFont;
         float high = font.GetMultilineStringSize(why.Text, width: wide - 24, fontSize: 15).Y;
         DrawRect(new Rect2(box, new Vector2(wide, high + 46)), Back);

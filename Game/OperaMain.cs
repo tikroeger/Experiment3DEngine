@@ -54,6 +54,8 @@ public partial class OperaMain : Node3D
     public Tool ToolInHand => _tool;
     public Why? LastWhy => _why;
     public string LastWhyTitle => _whyTitle;
+    /// <summary>It was only a lamp: the lines are enough.</summary>
+    public bool LastWhyIsSmall => _whySmall;
     /// <summary>How many see a cell right now; up to a tenth of a second old.</summary>
     public int EyesOn(Int3 cell) => _sight.CountAt(cell);
 
@@ -169,6 +171,7 @@ public partial class OperaMain : Node3D
     private Why? _why;
     private double _whyLeft;
     private string _whyTitle = "";
+    private bool _whySmall;
     /// <summary>Things a player is told the first time they happen, with the time standing still.</summary>
     private readonly HashSet<string> _told = new();
 
@@ -178,8 +181,10 @@ public partial class OperaMain : Node3D
         switch (n.Kind)
         {
             case NewsKind.Deed when n.Why != null:
-                (_why, _whyLeft, _whyTitle) = (n.Why, n.Text.StartsWith("A lamp") ? 3.5 : 7, n.Text);
-                if (!n.Text.StartsWith("A lamp")) Teach("deed");
+                bool small = n.Text.StartsWith("A lamp", StringComparison.Ordinal);
+                if (small && _why != null && !_whySmall) break; // what matters more stays
+                (_why, _whyLeft, _whyTitle, _whySmall) = (n.Why, small ? 3 : 8, n.Text, small);
+                if (!small) Teach("deed");
                 break;
             case NewsKind.Sign: Teach("sign"); break;
             case NewsKind.Cue: Teach("cue"); break;

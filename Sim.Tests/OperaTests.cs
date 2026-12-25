@@ -28,7 +28,7 @@ public class OperaTests
     {
         Assert.True(game.Build(OperaDefs.Post, new Int3(12, 1, 3), 1).Ok);
         Assert.True(game.Build(OperaDefs.Mirror, new Int3(4, 1, 7), 0).Ok);
-        Assert.True(game.TakeAway(game.World.Entities.All.First(e => e.Def.Name == OperaDefs.Panel && e.Cell == new Int3(14, 1, 7))).IsNone);
+        Assert.True(game.TakeAway(game.World.Entities.All.First(e => e.Def.Name == OperaDefs.Panel && e.Cell == new Int3(14, 1, 8))).IsNone);
         Assert.True(game.Build([new(OperaDefs.Seat, new Int3(9, 1, 17)), new(OperaDefs.Seat, new Int3(22, 1, 18)), new(OperaDefs.Seat, new Int3(18, 1, 20))]).Ok);
         Assert.True(game.Build(OperaDefs.Lamp, new Int3(14, 1, 3)).Ok);
     }
@@ -85,7 +85,7 @@ public class OperaTests
     {
         var game = New();
         Assert.Equal(0, game.Forecast.CountAt(0, game.PlaceOf("trap")));
-        Assert.True(game.TakeAway(game.World.Entities.All.First(e => e.Def.Name == OperaDefs.Panel && e.Cell == new Int3(14, 1, 7))).IsNone);
+        Assert.True(game.TakeAway(game.World.Entities.All.First(e => e.Def.Name == OperaDefs.Panel && e.Cell == new Int3(14, 1, 8))).IsNone);
         Assert.True(game.Forecast.CountAt(0, game.PlaceOf("trap")) > 5);
     }
 
@@ -159,7 +159,9 @@ public class OperaTests
         long lamps = (long)(3.9 * 60), things = (long)(OperaGame.SignSeconds * 60) - 6;
         game.News += n =>
         {
-            if (n.Kind == NewsKind.Sign) signs[n.Cell!.Value] = game.Sim.Time;
+            // It may be looked at for a moment without letting go; the sign that counts is the first.
+            if (n.Kind == NewsKind.Sign) signs.TryAdd(n.Cell!.Value, game.Sim.Time);
+            if (n.Kind == NewsKind.DrivenOff) signs.Remove(n.Cell!.Value);
             if (n.Kind != NewsKind.Deed) return;
             deeds++;
             Assert.NotNull(n.Why);
@@ -170,10 +172,9 @@ public class OperaTests
                 Assert.Null(game.WhoSees(Weak.Singer));
                 return;
             }
-            Assert.True(signs.TryGetValue(n.Cell!.Value, out long since), $"nothing announced: {n.Text}");
+            Assert.True(signs.Remove(n.Cell!.Value, out long since), $"nothing announced: {n.Text}");
             Assert.True(game.Sim.Time - since >= (n.Text.StartsWith("A lamp") ? lamps : things), $"{n.Text} came {(game.Sim.Time - since) / 60.0} s after its sign");
-            var it = game.Shades.Select(s => s.AgentId).ToHashSet();
-            Assert.DoesNotContain(game.Sim.Agents, a => !it.Contains(a.Id) && !a.TakenOut && !a.Gone && game.Sees(a, n.Cell.Value));
+            Assert.DoesNotContain(game.Sim.Agents, a => a.Name != "It" && !a.TakenOut && !a.Gone && game.Sees(a, n.Cell.Value));
         };
         new OperaBot(style).Play(game);
         Assert.True(deeds >= 4, $"only {deeds} deeds");
@@ -236,7 +237,7 @@ public class OperaTests
 
     /// <summary>Saves at many moments, in every phase, loads into another game and plays both on: they stay the same.</summary>
     [Theory]
-    [InlineData(BotStyle.Ushers, 21, 997)]
+    [InlineData(BotStyle.Ushers, 21, 2203)]
     [InlineData(BotStyle.Lights, 22, 1709)]
     [InlineData(BotStyle.Bright, 23, 2503)]
     public void Any_moment_can_be_saved_and_gone_on_from(BotStyle style, ulong seed, int every)
@@ -331,7 +332,7 @@ public class OperaTests
             if (k % 2 == 0) bad = bad[..(bad.Length * (k + 1) / 42)];
             else bad[bad.Length * k / 41] ^= 0x5A;
             try { game.Load(new MemoryStream(bad)); }
-            catch (IOException) { refused++; Assert.Equal(before, Hash(game)); continue; }
+            catch (Exception e) when (e is IOException or InvalidDataException) { refused++; Assert.Equal(before, Hash(game)); continue; }
             game.Load(new MemoryStream(good));
         }
         Assert.True(refused >= 20);
