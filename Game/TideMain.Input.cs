@@ -9,7 +9,9 @@ using Tide;
 // What the mouse points at, what a click there does, and the keys.
 public partial class TideMain
 {
-    private static readonly Color WalkHere = new(0.45f, 1f, 0.65f), WadeHere = new(0.45f, 0.75f, 1f);
+    private static Color WalkHere => Ui.Colours.Walk;
+    /// <summary>Where the way ends in water.</summary>
+    private static readonly Color WadeHere = new(0.45f, 0.75f, 1f);
 
     private Vector2 _mouse;
     private Pointer _pointer = null!;
@@ -103,8 +105,8 @@ public partial class TideMain
 
     private static double Far(Member who, Entity e) => Math.Abs(who.Agent.X - e.Cell.X) + Math.Abs(who.Agent.Z - e.Cell.Z) + 4 * Math.Abs(who.Agent.Y - e.Cell.Y);
 
-    private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";
-    private static string Named(Member who) => $"[color=#{TideProps.PartyColors[who.Index].ToHtml(false)}]{who.First}[/color]";
+    private static string Tint(Color color, string text) => Ui.Tint(color, text);
+    private static string Named(Member who) => Tint(TideProps.PartyColors[who.Index], who.First);
 
     private string HintFor(Int3? goal)
     {
@@ -112,7 +114,7 @@ public partial class TideMain
         {
             if (PointedMember is not { } mate) return HintForDrowned(person.Agent);
             var help = Helps(mate).FirstOrDefault();
-            string more = $"\n{Tint("#a8adb8", $"wounds {mate.Wounds:0} of {mate.Profile.Wounds}, nerve {mate.Nerve:0} of {mate.Profile.Nerve}  -  right click: what can be done")}";
+            string more = $"\n{Tint(Ui.Colours.Dim, $"health {mate.Wounds:0} of {mate.Profile.Wounds}, nerve {mate.Nerve:0} of {mate.Profile.Nerve}  -  right click: what can be done")}";
             if (mate.State != MemberState.Well && help.Action != null) return $"{Named(help.Who)}: {help.Action.Label}{Price(help.Action, 0)}{more}";
             return $"{mate.Name}, {mate.Profile.Role}{more}";
         }
@@ -121,10 +123,10 @@ public partial class TideMain
             if (goal is not { } cell || !OnGround) return "";
             if (Meant(cell) != cell) return "Down into the cellar";
             double depth = _game.DepthAt(cell);
-            return depth < 0.15 ? "" : Tint("#8fc8ff", $"water {depth:0.0} m deep") + (depth > 0.62 ? "\n" + Tint("#ff9a80", "puts out a lamp in the hand" + (depth < 0.97 ? ", but not Berit's" : "")) : "");
+            return depth < 0.15 ? "" : Tint(TideHud.Sea, $"water {depth:0.0} m deep") + (depth > 0.62 ? "\n" + Tint(Ui.Colours.Bad, "puts out a lamp in the hand" + (depth < 0.97 ? ", but not Berit's" : "")) : "");
         }
-        if (!action.Possible) return $"{Capital(_game.Label(thing))}\n{Tint("#ff9a80", action.WhyNot!)}";
-        if (Naming(action)) return $"{Named(who)}: Bind the tide here with {Lore.Name(Question.What, TideGame.WhichOf(_game.RelicOf(who.Agent)!))} and name the one who called\n{Tint("#a8adb8", $"click: choose whom  -  {action.Note}")}";
+        if (!action.Possible) return $"{Capital(_game.Label(thing))}\n{Tint(Ui.Colours.Bad, action.WhyNot!)}";
+        if (Naming(action)) return $"{Named(who)}: Bind the tide here with {Lore.Name(Question.What, TideGame.WhichOf(_game.RelicOf(who.Agent)!))} and name the one who called\n{Tint(Ui.Colours.Dim, $"click: choose whom  -  {action.Note}")}";
         return $"{Named(who)}: {action.Label}{Price(action, Choices(thing).Count - 1)}";
     }
 
@@ -134,7 +136,7 @@ public partial class TideMain
     {
         if (_game.Npcs.BrainOf(one) is not { } brain) return "";
         var prey = _game.Party.FirstOrDefault(m => m.Able && brain.PerceptOf(m.Agent) is { Detected: true });
-        return $"One of the Drowned: {(prey == null ? Tint("#cfd4b0", "feels nobody yet") : Tint("#ff5a4a", $"is after {prey.First}"))}\n{Tint("#a8adb8", "does not enter light, and light takes it apart")}";
+        return $"One of the Drowned: {(prey == null ? Tint(Ui.Colours.Good, "feels nobody yet") : Tint(Ui.Colours.Bad, $"is after {prey.First}"))}\n{Tint(Ui.Colours.Dim, "does not enter light, and light takes it apart")}";
     }
 
     private string Price(TideAction action, int more)
@@ -144,7 +146,7 @@ public partial class TideMain
         else if (action.Cost.Seconds >= 1) notes.Add($"{action.Cost.Seconds:0.#} s");
         if (action.Note.Length > 0) notes.Add(action.Note);
         if (more > 0) notes.Add($"right click: {more} more");
-        return notes.Count == 0 ? "" : "\n" + Tint("#a8adb8", string.Join("  -  ", notes));
+        return notes.Count == 0 ? "" : "\n" + Tint(Ui.Colours.Dim, string.Join("  -  ", notes));
     }
 
     private static string Capital(string text) => char.ToUpperInvariant(text[0]) + text[1..];
@@ -293,13 +295,15 @@ public partial class TideMain
     private void CloseSheet()
     {
         _hud.CloseSheet();
-        if (_game.Seconds < 1) _hud.Say("Click the marked place behind the front door to go in. All three are chosen and stay together.");
+        if (_game.Over) _endShown = false; // the help was asked for from the menu: back to how it ended
+        else if (_game.Seconds < 1) _hud.Say("Click the marked floor to go in. A right click shows everything that can be done with a thing.");
     }
 
     private ulong _giveUpUntil;
 
     private void KeyPressed(InputEventKey key)
     {
+        if (_pause.KeyPressed(key.Keycode)) return;
         switch (key.Keycode)
         {
             case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
@@ -311,14 +315,17 @@ public partial class TideMain
                     return;
                 }
                 _giveUpUntil = 0;
-                Begin();
-                _hud.ShowIntro();
+                StartAgain();
                 return;
             case Key.F9:
                 QuickLoad();
                 return;
         }
-        if (_game.Over) return;
+        if (_game.Over && (_hud.EndShown || !_hud.SheetShown))
+        {
+            if (key.Keycode == Key.Escape) _pause.Pause();
+            return;
+        }
         if (_hud.SheetShown)
         {
             if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P) CloseSheet();
@@ -333,27 +340,77 @@ public partial class TideMain
         {
             case Key.Key1 or Key.Key2 or Key.Key3: Select((int)(key.Keycode - Key.Key1)); break;
             case Key.Key4 or Key.Key0: SelectAll(); break;
-            case Key.N: _book.Open(); break;
-            case Key.L: Lamp(TideVerbs.Light, TideVerbs.Douse); break;
-            case Key.O: Lamp(TideVerbs.Fill); break;
+            case Key.N: OpenBook(); break;
+            case Key.L: LightLantern(); break;
+            case Key.O: PourOil(); break;
             case Key.G: Lamp(TideVerbs.SetDown); break;
-            case Key.V: _showLit = !_showLit; _litIn = 0; break;
-            case Key.M: _allMarks = !_allMarks; _marksIn = 0; break;
+            case Key.V: ShowLit(); break;
+            case Key.M: MarkAll(); break;
             case Key.B: _highWalls = !_highWalls; break;
-            case Key.F when !_scripted: _speed = _speed > 1 ? 1 : 3; break;
-            case Key.Tab: _otherFloor = (_shownFloor + 1) % 4; break;
+            case Key.F: Faster(); break;
+            case Key.Tab: NextFloor(); break;
             case Key.Space:
                 _otherFloor = null;
                 if (Leader is { } leader) _camera.CenterOn(FeetOf(leader.Agent));
                 break;
             case Key.Enter or Key.KpEnter:
-                if (_turns.Waiting == null) break;
-                if (key.ShiftPressed) _passRound = _game.Sim.Round;
-                _game.Sim.EndTurn();
+                EndTurn(all: key.ShiftPressed);
                 break;
             case Key.F5: QuickSave(); break;
             case Key.H or Key.F1: _hud.ShowHelp(); break;
-            case Key.P: _hud.ShowPause(); break;
+            case Key.P or Key.Escape: _pause.Pause(); break;
         }
+    }
+
+    // ---- what keys and buttons do ----
+
+    private GameAction[] Actions() => new GameAction[]
+    {
+        new("All three", "4", "users", "Choose all three: they go together.", SelectAll) { On = () => _selected.Count > 1, Shown = () => !Turns },
+        new("Lantern", "L", "lamp", "Light a lantern. With one of them chosen, also put it out.", LightLantern)
+        {
+            On = () => Leader is { } who && _game.LampOf(who) is { IsOn: true }, Possible = () => Chosens.Any(m => _game.LampOf(m) != null),
+        },
+        new("Pour oil", "O", "droplets", "Pour a flask of oil into the lantern that has the least.", PourOil)
+        {
+            Possible = () => _game.Flasks > 0 && Chosens.Any(m => _game.LampOf(m) != null), Count = () => $"{_game.Flasks}",
+        },
+        new("Notebook", "N", "book-open", "What the clues say, and who, what and where. Time stands still.", OpenBook) { Count = () => $"{_game.Known.Count()}" },
+        new("Light", "V", "eye", "Show the floor that is light enough to keep the Drowned off.", ShowLit) { On = () => _showLit || Turns },
+        new("Marks", "M", "sparkles", "Mark everything on this floor that can be used.", MarkAll) { On = () => _allMarks, Shown = () => !Turns },
+        new("Floor", "Tab", "layers", "Look at the next floor. Space goes back to whoever is chosen.", NextFloor) { NameNow = () => FloorNames[_shownFloor], On = () => _otherFloor is { } other && other != _leaderFloor },
+        new("Faster", "F", "fast-forward", "Three times as fast, and back.", Faster) { On = () => _speed > 1 && !_scripted, Shown = () => !Turns },
+        new("Menu", "Esc", "menu", "Pause, save, load, help and settings.", () => _pause.Pause()),
+        new("End all", "Shift Enter", "fast-forward", "End the turns of all three for this round.", () => EndTurn(all: true)) { Shown = () => Turns, Possible = () => _turns.Waiting != null },
+        new("End turn", "Enter", "skip-forward", "The next in the order takes their turn.", () => EndTurn(all: false)) { Shown = () => Turns, Possible = () => _turns.Waiting != null, Main = true },
+    };
+
+    private void LightLantern() => Lamp(TideVerbs.Light, TideVerbs.Douse);
+    private void PourOil() => Lamp(TideVerbs.Fill);
+    private void OpenBook() => _book.Open();
+    private void NextFloor() => _otherFloor = (_shownFloor + 1) % 4;
+
+    private void ShowLit()
+    {
+        _showLit = !_showLit;
+        _litIn = 0;
+    }
+
+    private void MarkAll()
+    {
+        _allMarks = !_allMarks;
+        _marksIn = 0;
+    }
+
+    private void Faster()
+    {
+        if (!_scripted) _speed = _speed > 1 ? 1 : 3;
+    }
+
+    private void EndTurn(bool all)
+    {
+        if (_turns.Waiting == null) return;
+        if (all) _passRound = _game.Sim.Round;
+        _game.Sim.EndTurn();
     }
 }

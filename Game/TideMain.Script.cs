@@ -29,6 +29,7 @@ public partial class TideMain
 
     /// <summary>
     /// `-- --play=win|lost|flare|find|screen [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
+    /// `--play=load --save=path` goes on from a copy of that save, to see whether one of an earlier version still loads.
     /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.
     /// `--bot=careful|hasty|guesser|fleer` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--ahead=seconds` plays on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view;
@@ -102,12 +103,13 @@ public partial class TideMain
             _hud.ShowIntro();
             await Frames(30);
             await Shot(play + "-intro");
-            await Click(new Vector2(800, 900));
+            await Press(Key.Enter);
             if (play == "win") await PlayToWin();
             else if (play == "lost") await PlayToLose();
             else if (play == "flare") await PlayToFlee();
             else if (play == "find") await FindEverything();
             else if (play == "screen") await CheckTheScreen();
+            else if (play == "load") await GoOnFromSave();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"tide script '{play}': {_game.Result}; {Engine.GetFramesPerSecond()} frames a second");
             code = 0;
@@ -167,9 +169,12 @@ public partial class TideMain
         await Frames(2);
     }
 
+    /// <summary>Events come in pixels of the window, whatever the size of words.</summary>
+    private Vector2 OnWindow(Vector2 at) => GetWindow().GetFinalTransform() * at;
+
     private async Task Point(Vector2 at)
     {
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
 
@@ -177,8 +182,23 @@ public partial class TideMain
     {
         await Point(at);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
+    }
+
+    /// <summary>A button of the sheet or menu on show.</summary>
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>A button of the bar at the bottom right.</summary>
+    private async Task ClickAction(string name)
+    {
+        var button = _hud.FindChildren("*", "Control", owned: false).Cast<Control>().Single(b => b.Name == name && b.GetParent() is ActionBar && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
     }
 
     /// <summary>Turns to the right floor and moves the view to a place, as a player would before clicking there.</summary>
@@ -303,7 +323,7 @@ public partial class TideMain
         await Shot("win-start");
         await Press(Key.H);
         await Shot("win-help");
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
         await ClickGround(new Int3(20, 4, 12));
         await Until("everybody in the hall", () => Idle() && _game.Party.All(m => m.Agent.Cell.Z >= 9), 30);
         await Together(_game.Find("front_door"), VerbNames.Close);
@@ -342,9 +362,8 @@ public partial class TideMain
             await Press(Key.N);
             if (!_book.Visible) throw new InvalidOperationException("N opened no notebook");
             // Ring a name and cross another out, as a player who has thought about it.
-            var page = GetViewport().GetVisibleRect().Size / 2;
-            for (int i = 0; i < 2; i++) await Click(page + new Vector2(150, -390 + 24 + 30 + 20 + 49 * _game.Puzzle.Answer.Who));
-            await Click(page + new Vector2(150, -390 + 24 + 30 + 20 + 49 * ((_game.Puzzle.Answer.Who + 1) % 4)));
+            for (int i = 0; i < 2; i++) await Click(_book.PlaceOf(Question.Who, _game.Puzzle.Answer.Who));
+            await Click(_book.PlaceOf(Question.Who, (_game.Puzzle.Answer.Who + 1) % 4));
             if (_game.MarkOf(Question.Who, _game.Puzzle.Answer.Who) != 2) throw new InvalidOperationException("the notebook took no mark");
             await Shot("win-notebook");
             await Press(Key.N);
