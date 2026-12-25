@@ -11,9 +11,9 @@ public sealed partial class MillWindows : Node3D
     /// <summary>What part of a floor's windows is lit, 0 to 1; all of them, if this is not set.</summary>
     public Func<int, float>? Served { get; init; }
 
-    /// <summary>How often threads broke on a floor today. When it goes up, the whole floor is dark for <see cref="Dark"/> seconds.</summary>
+    /// <summary>How often threads broke on a floor today. When it goes up, all its windows flare up red and then stay dark, for <see cref="Dark"/> seconds together.</summary>
     public Func<int, int>? Broken { get; init; }
-    private const float Dark = 3;
+    private const float Dark = 4, Red = 1.1f;
 
     /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
     private const float Enough = 0.95f;
@@ -43,6 +43,7 @@ public sealed partial class MillWindows : Node3D
             dark = now > broken ? Dark : Mathf.Max(0, dark - (float)delta);
             // They go out at a blow, and come back one after the other.
             float next = dark > 0 ? Mathf.MoveToward(share, 0, 5 * (float)delta) : Mathf.MoveToward(share, Goal(i), 0.45f * (float)delta);
+            glass.SetShaderParameter("alarm", Mathf.Clamp((dark - (Dark - Red)) / Red, 0, 1));
             if (next != share) glass.SetShaderParameter("share", next);
             _rows[i] = (glass, next, now, dark);
         }
@@ -51,6 +52,7 @@ public sealed partial class MillWindows : Node3D
     private const string Code = """
         shader_type spatial;
         uniform float share = 1.0;
+        uniform float alarm = 0.0;
         uniform float bay = 2.3;
         uniform float row = 0.0;
         uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
@@ -67,8 +69,9 @@ public sealed partial class MillWindows : Node3D
             on *= 1.0 - weak * (0.35 + 0.35 * sin(TIME * 13.0 + n * 5.0) * sin(TIME * 3.1 + n * 2.0));
             // Behind the glass belts and looms go to and fro.
             on *= 0.95 + 0.05 * sin(TIME * 7.0 + n * 2.4 + at.x * 3.0);
+            float red = alarm * (0.65 + 0.35 * sin(TIME * 24.0));
             ALBEDO = mix(glass, light * 0.6, on);
-            EMISSION = light * on * 0.34;
+            EMISSION = mix(light * on * 0.34, vec3(0.75, 0.035, 0.012), red);
             ROUGHNESS = mix(0.35, 0.7, on);
         }
         """;
