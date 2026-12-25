@@ -403,11 +403,11 @@ public sealed partial class FireSim
         return flames;
     }
 
-    /// <summary>What an agent is exposed to: the hotter of the two cells its body is in, and the flames at either.</summary>
+    /// <summary>What an agent is exposed to: the hotter of the two cells its body is in (one while it crawls), and the flames at either.</summary>
     public HeatExposure ExposureOf(Agent agent)
     {
         var feet = ExposureAt(agent.Cell);
-        var head = ExposureAt(agent.Cell + Int3.Up);
+        var head = ExposureAt(Nav.HeadIn(_world, agent.Cell, agent));
         return new HeatExposure(Math.Max(feet.Celsius, head.Celsius), Math.Max(feet.Flames, head.Flames));
     }
 

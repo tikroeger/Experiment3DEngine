@@ -8,10 +8,6 @@ using Sim;
 // Runs without a hand on the mouse: single pictures, and everything the yard shows, by clicks and keys that go the same way as the player's.
 public partial class HoistsMain
 {
-    /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = Scripted.Device;
-
-    private bool _scripted;
     private int _frames, _shotFrame = 40;
     private string? _shotPath, _shots;
 
@@ -42,8 +38,11 @@ public partial class HoistsMain
                     break;
             }
         }
-        _scripted = play != "" || _shotPath != null;
-        if (_scripted) _savePath = ScriptSave;
+        if (play != "" || _shotPath != null)
+        {
+            Scripted.Begin();
+            _savePath = ScriptSave;
+        }
         if (play != "") _ = Run(play);
     }
 
@@ -56,7 +55,6 @@ public partial class HoistsMain
 
     private async Task Run(string play)
     {
-        Scripted.Begin();
         int code = 1;
         try
         {
@@ -100,17 +98,17 @@ public partial class HoistsMain
 
     private async Task Press(Key key)
     {
-        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = pressed });
+        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = Scripted.Device, Keycode = key, Pressed = pressed });
         await Frames(2);
     }
 
     private async Task ClickAt(Vector3 place)
     {
         var at = GetWindow().GetFinalTransform() * _camera.UnprojectPosition(place);
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = Scripted.Device, Position = at, GlobalPosition = at });
         await Frames(2);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = Scripted.Device, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = at, GlobalPosition = at });
         await Frames(2);
     }
 
@@ -126,7 +124,7 @@ public partial class HoistsMain
     {
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await Frames(2);
+        await Frames(1);
         GetViewport().Picture().SavePng(Path.Combine(_shots, $"hoists-{name}.png"));
     }
 

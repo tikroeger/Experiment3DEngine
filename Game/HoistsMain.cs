@@ -46,7 +46,7 @@ public partial class HoistsMain : Node3D
         Ui.Use(UiStyle.Plant, this);
         _iron = OS.GetCmdlineUserArgs().Contains("--iron");
         LookRig.AddTo(this, _iron ? SteamHall.Light : Look.Neutral);
-        _camera = new IsoCamera { Name = "Camera", Yaw = 235, SizeGoal = 17, Target = new Vector3(7, 4, 10) };
+        _camera = new IsoCamera { Name = "Camera", Yaw = 235, SizeGoal = 18, Target = new Vector3(8.3f, 4, 8.2f) };
         AddChild(_camera);
         _spot = GroundMarker.Create(Ui.Colours.Walk, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
         AddChild(_spot);
@@ -110,7 +110,21 @@ public partial class HoistsMain : Node3D
         var b = new ModelBuilder();
         var iron = b.Paint(new Color(0.30f, 0.33f, 0.37f), 0.6f);
         b.Add(ModelKit.Box(iron, new(0.80f, 0.55f, 0.80f), 0.06f), new(0, 0.42f, 0));
-        b.Add(ModelKit.Box(b.Paint(new Color(0.06f, 0.06f, 0.07f), 0.9f), new(0.70f, 0.16f, 0.70f), 0.08f, 0.07f, 0.6f), new(0, 0.74f, 0));
+        b.Add(ModelKit.Box(b.Paint(new Color(0.045f, 0.045f, 0.05f), 0.9f), new(0.70f, 0.16f, 0.70f), 0.08f, 0.07f, 0.6f), new(0, 0.72f, 0));
+        // Lumps that catch the light, and a bright rim: else it is a black hole.
+        var rng = new Random(5);
+        var coals = new[] { b.Paint(new Color(0.13f, 0.13f, 0.145f), 0.25f), b.Paint(new Color(0.21f, 0.21f, 0.23f), 0.3f), b.Paint(new Color(0.08f, 0.08f, 0.09f), 0.3f) };
+        for (int i = 0; i < 30; i++)
+        {
+            float x = (float)rng.NextDouble() * 0.60f - 0.30f, z = (float)rng.NextDouble() * 0.60f - 0.30f, size = 0.11f + 0.08f * (float)rng.NextDouble();
+            b.Add(ModelKit.Box(coals[i % 3], new Vector3(1, 0.8f, 0.9f) * size, size * 0.2f), new(x, 0.80f + 0.12f * (1 - (x * x + z * z) / 0.18f), z), new(i * 37 % 60, i * 71 % 90, i * 53 % 60));
+        }
+        var rim = b.Paint(new Color(0.46f, 0.49f, 0.53f), 0.4f);
+        foreach (int s in new[] { -1, 1 })
+        {
+            b.Add(ModelKit.Box(rim, new(0.86f, 0.05f, 0.06f), 0.01f), new(0, 0.69f, s * 0.40f));
+            b.Add(ModelKit.Box(rim, new(0.06f, 0.05f, 0.86f), 0.01f), new(s * 0.40f, 0.69f, 0));
+        }
         foreach (float x in new[] { -0.28f, 0.28f })
         foreach (float z in new[] { -0.36f, 0.36f }) b.Add(ModelKit.Disc(iron, 0.14f, 0.06f), new(x, 0.14f, z), new(90, 0, 0));
         return b.Build("Tub");
@@ -141,7 +155,7 @@ public partial class HoistsMain : Node3D
     private static string InWords(HoistState state) => state switch
     {
         HoistState.Resting => "rests", HoistState.Moving => "moves", HoistState.Braked => "the brake is on", HoistState.Stopped => "stopped", HoistState.Blocked => "something is in the way",
-        HoistState.Balanced => "both weigh the same", HoistState.NoPower => "the shaft does not turn", _ => state.ToString(),
+        HoistState.Balanced => "both weigh the same", HoistState.NoPower => "the shaft turns too slowly or not at all", _ => state.ToString(),
     };
 
     private string Words()
@@ -178,6 +192,8 @@ public partial class HoistsMain : Node3D
         _tags.Tags.Clear();
         foreach (var m in _sim.Movers.All)
             _tags.Tags.Add(new(new Vector3((float)m.X, (float)m.Y - 0.3f, (float)m.Z + 1), Kilos(_sim.Movers.LoadOf(m)), Ui.Colours.Text, 2));
+        foreach (var e in _sim.Entities.All)
+            if (e.Def.Name == HoistsSite.Lever) _tags.Tags.Add(new(new Vector3(e.Cell.X, e.Cell.Y + 1.3f, e.Cell.Z + 0.5f), _site.Baskets.Braked ? "brake of the baskets: on" : "brake of the baskets: off", Ui.Colours.Text, 3));
         Hover();
         RunAutomation();
     }
@@ -222,7 +238,7 @@ public partial class HoistsMain : Node3D
     public override void _Input(InputEvent e)
     {
         // While a script plays, a hand on the real mouse must not get in its way.
-        if (_scripted && e.Device != ScriptDevice)
+        if (Scripted.Foreign(e))
         {
             GetViewport().SetInputAsHandled();
             return;

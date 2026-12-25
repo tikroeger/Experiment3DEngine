@@ -210,7 +210,7 @@ public sealed partial class TrapSim
                 var agent = agents[i];
                 if (!agent.Present || !agent.LeavesTraces) continue;
                 Feel(agent, agent.Cell, head: false);
-                Feel(agent, agent.Cell + Int3.Up, head: true);
+                if (_sim.HeadOf(agent) is var above && above != agent.Cell) Feel(agent, above, head: true);
             }
             foreach (var sensor in _sensors)
             {

@@ -345,7 +345,7 @@ public sealed class MaterialTable
             Soak = new("water", Units: 1, Yield: 4, BelowC: 0),
             Floats = true, Quenches = true, UnitWeight = 975,
         });
-        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true, UnitWeight = 6_300, Sifts = true });
+        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true, Sifts = true, UnitWeight = 6_300 });
         // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.
         t.Add(new("water", MaterialKind.Liquid, 0.16f, 0.38f, 0.74f)
         {

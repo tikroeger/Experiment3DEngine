@@ -672,5 +672,5 @@ public sealed partial class MoverSim
         }
     }
 
-    private static bool Touches(Agent a, Int3 cell) => Sweep.Of(a).Contains(cell);
+    private bool Touches(Agent a, Int3 cell) => Sweep.Of(World, a).Contains(cell);
 }

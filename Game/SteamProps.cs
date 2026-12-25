@@ -46,8 +46,6 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
-        Machine("winch", () => Winch(false));
-        Machine("electric_winch", () => Winch(true));
         // The boilers and engines of later years.
         Machine("cornish_boiler", () => Turned(MillBoiler(1, plant: true)));
         Machine("lancashire_boiler", () => Turned(MillBoiler(2, plant: true)));
@@ -84,6 +82,8 @@ public static partial class SteamProps
         Machine("power_shaft", ShaftOut);
         Machine("power_belt", BeltOut);
         Machine("power_line", LineOut);
+        Machine("winch", () => Winch(false));
+        Machine("electric_winch", () => Winch(true));
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
         Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));

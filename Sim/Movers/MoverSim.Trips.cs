@@ -215,6 +215,13 @@ public sealed partial class MoverSim
         long Far(Int3 c) => Math.Abs((long)c.X - agent.Cell.X) + Math.Abs((long)c.Y - agent.Cell.Y) + Math.Abs((long)c.Z - agent.Cell.Z);
     }
 
+    /// <summary>Is there a way for the agent from a cell to any of some others, on foot and with movers? Null if there is nothing to ride on. See <see cref="MoverRoutes.Leads"/>.</summary>
+    internal bool? Leads(Agent agent, Int3 start, HashSet<Int3> goals, int maxExpanded, bool all, out Learned learned)
+    {
+        learned = default;
+        return _movers.Count == 0 ? null : Routes()?.Leads(agent, start, goals, maxExpanded, all, out learned);
+    }
+
     /// <summary>Sends the agent on its way to a job it has been given.</summary>
     internal void SetOut(Agent agent, in ToWork to, WorkOrder job)
     {

@@ -6,6 +6,8 @@ public sealed partial class FlightSim
 {
     /// <summary>A person, for something that flies: a square column this wide to either side of the middle, and this high.</summary>
     internal const long BodyHalfWidth = 3 * UnitsPerCell / 10, BodyHeight = 7 * UnitsPerCell / 4;
+    /// <summary>How far up an agent can be hit.</summary>
+    internal static long HeightOf(Simulation sim, Agent agent) => sim.IsCrawling(agent) ? Units(Simulation.LowBack) : BodyHeight;
     /// <summary>1 m/s in units a tick: what goes up again more slowly stays lying.</summary>
     private const long RestSpeed = 60_000;
 
@@ -214,7 +216,7 @@ public sealed partial class FlightSim
             var enter = new Part(0, 1);
             var leave = Part.Whole;
             if (!Within(b.X, dx, x - BodyHalfWidth, x + BodyHalfWidth, ref enter, ref leave)
-                || !Within(b.Y, dy, y, y + BodyHeight, ref enter, ref leave)
+                || !Within(b.Y, dy, y, y + HeightOf(_sim, a), ref enter, ref leave)
                 || !Within(b.Z, dz, z - BodyHalfWidth, z + BodyHalfWidth, ref enter, ref leave)) continue;
             if (first != null && !enter.Before(at)) continue;
             if (b.Hit != null && b.Hit.Contains(a.Id)) continue;

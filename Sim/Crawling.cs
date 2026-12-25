@@ -8,6 +8,15 @@ public static partial class Nav
     public static bool IsCrawlway(World w, Int3 c) =>
         w.GetSolid(c) == MaterialTable.Air && !(w.Blockers is { } blockers && blockers.BlocksCellMovement(c)) && !OnStairs(w, c) && Supported(w, c) && !BodyFits(w, c + Int3.Up);
 
+    // How much of somebody there is in a cell: whoever asks where a body is asks these.
+
+    /// <summary>Would somebody be on hands and knees in a cell, and so in no other than that? Also under a hatch that is shut right over it.</summary>
+    internal static bool LiesLow(World w, Int3 c, Agent? who) =>
+        who?.Crawl != null && who.Spirit == null && (IsCrawlway(w, c) || w.Blockers != null && w.Entities.FaceBlocksMovement(c + Int3.Up, Axis.Y) && !IsPerch(w, c) && !IsSlab(w, c));
+
+    /// <summary>The cell somebody's head is in who has their feet in this one.</summary>
+    internal static Int3 HeadIn(World w, Int3 feet, Agent? who) => LiesLow(w, feet, who) ? feet : feet + Int3.Up;
+
     /// <summary>What keeps somebody from crawling with what they carry.</summary>
     internal static Reason WhyNotCrawl(World w, Agent mover) => mover.Crawl is { } rules ? WhyNotWith(w, rules, mover) : Reason.CannotCrawl;
 
@@ -37,15 +46,21 @@ public static partial class Nav
 
 public sealed partial class Simulation
 {
-    /// <summary>Height of the eyes of one who crawls.</summary>
-    private const double LowEyes = 0.6;
+    /// <summary>Height of the eyes, of the hands and of the highest point of one who crawls, above the ground, in metres.</summary>
+    internal const double LowEyes = 0.6, LowHands = 0.4, LowBack = 0.8;
 
     /// <summary>What keeps somebody from getting into a low place with what they carry now; <see cref="Reason.None"/> if nothing does, or if one can stand there.</summary>
     public Reason WhyNotCrawl(Agent agent, Int3 cell) =>
         agent.Gone ? Reason.AgentAway : agent.Spirit == null && Nav.IsCrawlway(World, cell) ? Nav.WhyNotCrawl(World, agent) : Reason.None;
 
     /// <summary>Is somebody on hands and knees?</summary>
-    public bool IsCrawling(Agent agent) => agent.Crawl != null && agent.Spirit == null && Nav.IsCrawlway(World, agent.Cell);
+    public bool IsCrawling(Agent agent) => Nav.LiesLow(World, agent.Cell, agent);
+
+    /// <summary>The cell an agent's head is in: the one above its feet or, while it crawls, the same.</summary>
+    public Int3 HeadOf(Agent agent) => Nav.HeadIn(World, agent.Cell, agent);
+
+    /// <summary>A height above the feet of one who stands, or the one that goes with it while the agent crawls.</summary>
+    internal double HeightOn(Agent agent, double standing, double low) => IsCrawling(agent) ? low : standing;
 
     private const string CrawlsKey = "simulation.crawls";
 

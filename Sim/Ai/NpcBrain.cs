@@ -807,7 +807,7 @@ public sealed partial class NpcBrain
     private List<Int3>? _chunkScratch;
 
     private double NoticeabilityAt(Vec3d feet, Agent? who = null, Int3 standing = default) =>
-        Sim.NoticeabilityAt(Agent, Senses, feet, who, standing);
+        Sim.NoticeabilityAt(Agent, Senses, feet, who, standing, low: Nav.LiesLow(World, standing, who));
 
     /// <summary>Looks around: updates what is known about every enemy. <paramref name="dt"/> is the time since the last look.</summary>
     internal void Sense(double dt)
