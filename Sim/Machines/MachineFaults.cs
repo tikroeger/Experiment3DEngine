@@ -71,7 +71,7 @@ public sealed class MachineFaults
     public FaultDef Add(FaultDef def)
     {
         if (def.Name.Length == 0 || _byName.ContainsKey(def.Name)) throw new ArgumentException($"There is a fault '{def.Name}' already, or it has no name");
-        if (def.HeardAt < 1 || def.SeenAt < def.HeardAt || def.SeenAt > Most || def.Slows is < 0 or > 1000 || def.Drags is < 0 or > 100_000 || def.Leaks is < 0 or > 100_000 || def.MendPerUnit < 1)
+        if (def.HeardAt < 1 || def.SeenAt < def.HeardAt || def.SeenAt > Most || def.Slows is < 0 or > 1000 || def.Drags is < 0 or > 100_000 || def.Wastes is < 0 or > 1000 || def.Chokes is < 0 or > 1000 || def.Leaks is < 0 or > 100_000 || def.MendPerUnit < 1)
             throw new ArgumentException($"Fault '{def.Name}' has a number out of range");
         if (def.On.Count == 0) throw new ArgumentException($"Fault '{def.Name}' befalls no machine");
         foreach (string type in def.On)
@@ -80,6 +80,8 @@ public sealed class MachineFaults
             foreach (var cause in def.Causes)
                 if (cause.Kind is FaultCauseKind.Reading or FaultCauseKind.ColdStart && (node == null || cause.Port < 0 || cause.Port >= node.Ports.Count || node.Ports[cause.Port].World))
                     throw new ArgumentException($"Fault '{def.Name}': '{type}' has no port {cause.Port} on a pipe, shaft or wire");
+            if (def.Wastes > 0 && node is not ({ Expansion: not null } or { Fire: not null } or { Link: not null }) || def.Chokes > 0 && node?.Fire == null)
+                throw new ArgumentException($"Fault '{def.Name}': '{type}' is no engine, fire or heater that could waste something, or no fire that could choke");
             if (def.Leaks > 0 && (node == null || def.LeakPort < 0 || def.LeakPort >= node.Ports.Count || node.Ports[def.LeakPort].World))
                 throw new ArgumentException($"Fault '{def.Name}': '{type}' has no port {def.LeakPort} on a pipe that could leak");
         }
@@ -183,7 +185,7 @@ public sealed class MachineFaults
         if (Find(m, fault) is not { } ail || ail.Amount == 0) return Reason.NothingToDo;
         var def = ail.Def!;
         if (def.MendStanding && Pace(m) > 0) return MachineReason.Running;
-        if (def.MendBelow >= 0 && m.Joined && m.Node is { } node && _networks().Reading(node, def.LeakPort) > def.MendBelow) return MachineReason.UnderPressure;
+        if (def.MendBelow >= 0 && m.Joined && m.Node is { } node && _networks().Reading(node, def.LeakPort) > def.MendBelow) return node.Parts?[def.LeakPort].Part == FluidPart.Heat ? MachineReason.TooHot : MachineReason.UnderPressure;
         return Reason.None;
     }
 
@@ -281,18 +283,20 @@ public sealed class MachineFaults
     internal void Apply(Machine m)
     {
         if (m.Ails.Length == 0 || m.NodeFound is not { } node) return;
-        long slowed = 0, drag = 0, leak = 0;
+        long slowed = 0, drag = 0, leak = 0, wasted = 0, choked = 0;
         int port = 0;
         foreach (var a in m.Ails)
         {
             if (a.Def is not { } def || a.Amount == 0) continue;
             slowed += def.Slows * (long)a.Value / Most;
             drag += def.Drags * (long)a.Value;
+            wasted += def.Wastes * (long)a.Value / Most;
+            choked += def.Chokes * (long)a.Value / Most;
             if (def.Leaks == 0) continue;
             leak += def.Leaks * (long)a.Value;
             port = def.LeakPort;
         }
-        _networks().SetAiling(node, (int)Math.Min(slowed, 1000), (int)Math.Min(drag, int.MaxValue), (int)Math.Min(leak, int.MaxValue), port);
+        _networks().SetAiling(node, (int)Math.Min(slowed, 1000), (int)Math.Min(drag, int.MaxValue), (int)Math.Min(leak, int.MaxValue), port, (int)Math.Min(wasted, 1000), (int)Math.Min(choked, 1000));
     }
 
     // ---- machines coming and going ----
@@ -467,4 +471,5 @@ public static class MachineReason
     public static readonly Reason Running = new("it runs");
     /// <summary>There is pressure on it.</summary>
     public static readonly Reason UnderPressure = new("under pressure");
+    public static readonly Reason TooHot = new("too hot");
 }

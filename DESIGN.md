@@ -1425,7 +1425,18 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 ### What goes wrong: faults
 
-A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has two ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has seven ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+
+Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Leaks`), a fault can waste what an engine makes of its steam, a fire of its coal or an economiser of the smoke (`Wastes`), and hold back the air at a grate (`Chokes`). Both work through the physics, so the signs are real ones. The four that go with the later machines, each with another way to be found and put right:
+
+| Fault | On | Comes in, at full work | What tells it | Put right |
+|---|---|---|---|---|
+| `choked_grate` | furnaces and fired boilers | 18 minutes | the fire gets less air though the draught is good; smoke | at any time, quickly |
+| `soot` | economiser, superheater | 40 minutes in a hot flue | feed water stays cooler, the flue hotter | at any time |
+| `knock` | engines with pistons | 150 minutes, or 6 when racing | heard twice in every turn; at last the engine is wrecked | engine standing |
+| `scale` | fired boilers | 300 minutes | no sound: more coal, a hotter flue; at worst half the heat is lost | fire out and the boiler below 60 °C |
+
+`MendBelow` on a port for heat is a temperature. So scale is what a second boiler is for.
 
 - **Causes** are data too, add up, and there is no chance in them: `Running` (by the speed of its shaft), `Standing`, `Always`, `RunningEmpty`, `Reading` (something at a port is too high or too low) and `ColdStart` (driven hard while the iron is still cold; `Faults.Warmth` says how warm it is). Each says in how many minutes it alone would take the machine from nothing to broken; `From` and `UpTo` keep it to a part of the way, so a shock can begin a leak that then grows by itself, and never tears the pipe off.
 - **Fair warning:** a definition that could get from heard to broken in less than 40 seconds, with all causes at once, is refused unless it says `Sudden`.

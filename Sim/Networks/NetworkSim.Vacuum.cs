@@ -100,7 +100,7 @@ public sealed partial class NetworkSim
         int cold = of.BoilsAt(Math.Max(behind, fall.LeastBehind));
         if (hot <= cold) return 0;
         int over = fall.Span == 0 ? 0 : Math.Max(0, hot - cold - fall.Span * World.TemperatureScale);
-        long can = (long)((Int128)pool * fall.Quality * (hot - cold - over + over / 2) / (hot + Substance.Zero) / 1000);
+        long can = (long)((Int128)pool * (fall.Quality * (1000 - node.Wasted) / 1000) * (hot - cold - over + over / 2) / (hot + Substance.Zero) / 1000);
         long amount = node.Ports[fall.Work].Amount, cost = (long)node.Def.UsesHeat * unit;
         _made = (int)Math.Min(can * amount / cost, cycles * amount);
         return Math.Min(pool, _made * cost / amount);

@@ -519,7 +519,7 @@ public sealed partial class NetworkSim
             if (!blows) return;
         }
         if (a == b || node.Opening == 0) return;
-        long most = Math.Max(1, (long)link.Rate * node.Opening / NetworkNode.Wide), flow = 0;
+        long most = Math.Max(1, (long)link.Rate * (1000 - node.Wasted) / 1000 * node.Opening / NetworkNode.Wide), flow = 0;
         if (a.Spins)
         {
             if (b is not { Spins: true }) return;
