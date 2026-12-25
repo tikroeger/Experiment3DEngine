@@ -267,7 +267,7 @@ public class BoilerBurstTests
         Assert.Equal(3, said.Count); // that it is dry, that it creaks, that it has burst: each once, and time enough between them
         Assert.Contains("running dry", said[0].Text);
         Assert.Contains("creaks", said[1].Text);
-        Assert.Equal("The boiler has burst!", said[2].Text);
+        Assert.StartsWith("The boiler has burst! It was fired without water.", said[2].Text);
         Assert.True(said[2].Hour - said[0].Hour > 1, string.Join(", ", said));
         Assert.True(said[2].Hour < 18, string.Join(", ", said));
         Assert.Equal(0, game.Pressure);
