@@ -141,7 +141,9 @@ public sealed partial class Simulation
     }
 
     /// <summary>All that an order to work asks and looks for, changing nothing but the job's own cost.</summary>
-    private Reason PlanWork(Agent agent, WorkOrder job, out WorkPlan plan)
+    private Reason PlanWork(Agent agent, WorkOrder job, out WorkPlan plan) => AtItsPlace(job, PlanWay(agent, job, out plan));
+
+    private Reason PlanWay(Agent agent, WorkOrder job, out WorkPlan plan)
     {
         plan = default;
         if (NotWorking(agent) is { IsNone: false } not) return not;
@@ -360,7 +362,7 @@ public sealed partial class Simulation
             else into.Add(target.Cell);
             if (target.Kind == JobTargetKind.Face) into.Add(target.Face.Opposite);
         }
-        else if (target.Entity is { } e) into.AddRange(InteractionSpots(e));
+        else if (target.Entity is { } e) into.AddRange(PlacesFor(job) == null ? InteractionSpots(e) : InteractionSpots(e, job.Name == JobNames.Interact ? job.Data.AsText : job.Name, job.Data.AsText));
         else if (target.Kind == JobTargetKind.Face) AddFaceSpots(target.Face, FaceSide.Both, into);
         else AddSpotsBeside(target.Cell, into);
         if (World.Climbs != null) LeaveOutPerches(job, into);
@@ -455,7 +457,11 @@ public sealed partial class Simulation
         using (World.As(null)) WorkFailed?.Invoke(agent, job, why);
     }
 
-    private void FailWork(Agent agent, Reason why) => TellFailed(agent, TakeWork(agent, why), why);
+    private void FailWork(Agent agent, Reason why)
+    {
+        why = AtItsPlace(agent.Work, why);
+        TellFailed(agent, TakeWork(agent, why), why);
+    }
 
     /// <summary>One tick of an agent that has arrived and is at its job.</summary>
     private void StepWork(Agent agent, WorkOrder job)

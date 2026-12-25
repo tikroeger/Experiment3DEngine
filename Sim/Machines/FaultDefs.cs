@@ -87,6 +87,9 @@ public sealed record FaultDef(string Name)
 
     // ---- mending ----
 
+    /// <summary>The <see cref="WorkPlace"/> of the machine where it is mended, by name. Machines that have none of that name are mended from anywhere around them. Null, the default: all are, or where they say for <see cref="JobNames.Mend"/>.</summary>
+    public string? Place { get; init; }
+
     /// <summary>What one unit of the job takes off, and how long that takes.</summary>
     public int MendPerUnit { get; init; } = 250;
     public WorkCost MendCost { get; init; } = new(2, 2);

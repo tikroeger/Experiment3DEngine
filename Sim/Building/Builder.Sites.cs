@@ -245,9 +245,11 @@ public sealed partial class Builder
         // In the way of itself: a block, a machine. One stands in the cell of a pipe or beside a wall.
         bool fills = k.Def.Form is BuildForm.Block or BuildForm.Slab || (k.Def.Form == BuildForm.Stands && k.Entity!.BlocksMovement);
         if (!fills) into.AddRange(cells);
-        foreach (var c in cells)
+        var feet = k.Entity?.Foundation == null ? null : new List<Int3>();
+        if (feet != null) EntityStore.Feet(k.Entity!, site.Item.Cell, site.Item.Rotation, feet);
+        foreach (var c in feet ?? cells)
         {
-            if (c.Y != site.Item.Cell.Y) continue;
+            if (feet == null && c.Y != site.Item.Cell.Y) continue;
             for (int d = 0; d < 4; d++)
                 for (int dy = 0; dy < 4; dy++)
                 {

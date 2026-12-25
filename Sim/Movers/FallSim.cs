@@ -281,12 +281,21 @@ public sealed partial class FallSim
         return false;
     }
 
+    /// <summary>Is this one of the cells an entity stands on something with?</summary>
+    internal static bool StandsIn(Entity e, Int3 cell)
+    {
+        if (e.Def.Foundation == null) return cell.Y == e.Cell.Y;
+        var feet = new List<Int3>();
+        EntityStore.Feet(e.Def, e.Cell, e.Rotation, feet);
+        return feet.Contains(cell);
+    }
+
     private bool Holds(Entity e)
     {
         if (_sim.ForcesIfAny?.KeepsUp(e) == true) return true;
         foreach (var c in World.Entities.CellsOf(e))
         {
-            if (c.Y != e.Cell.Y) continue;
+            if (!StandsIn(e, c)) continue;
             if (Floor(c) || OnEntity(c, e) || World.ClaimedByMover(c) || World.ClaimedByMover(c + Int3.Down)) return true;
         }
         if (e.Def.Climb != null && World.Entities.ClimbHolds(e.Def, e.Cell, e.Rotation, e)) return true;
@@ -305,7 +314,7 @@ public sealed partial class FallSim
                 foreach (var e in World.Entities.At(at))
                 {
                     // (What rolls falls by itself, see RollSim, and lies still while it is wedged.)
-                    if (e.Placement != EntityPlacement.Cells || e.Def.Rolls != null || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
+                    if (e.Placement != EntityPlacement.Cells || e.Def.Rolls != null || !StandsIn(e, at) || _entities.ContainsKey(e.Id) || Holds(e)) continue;
                     long y = e.Cell.Y * Unit;
                     _entityIdsStale = true;
                     _entities[e.Id] = new Faller { Id = e.Id, From = e.Cell, Cell = e.Cell, FromY = y, Y = y };

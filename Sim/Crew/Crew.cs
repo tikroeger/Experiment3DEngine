@@ -404,7 +404,7 @@ public sealed partial class Crew
         }
         count = Math.Min(count, there);
         if (count <= 0) return false;
-        if (_world.Climbs != null && (count = _sim.MostOnTheWay(agent, def, count, SpotsAt(from), site != null ? SpotsAt(site) : SpotsAt(haul!.To))) == 0)
+        if (_world.Climbs != null && (count = _sim.MostOnTheWay(agent, def, count, SpotsAt(from, JobNames.Unload), site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load))) == 0)
         {
             look.TooHeavy = true;
             return false;
@@ -423,10 +423,10 @@ public sealed partial class Crew
     }
 
     /// <summary>Where one stands to take something from a place or bring it there.</summary>
-    private List<Int3> SpotsAt(HaulPlace place)
+    private List<Int3> SpotsAt(HaulPlace place, string job)
     {
         if (place.Cell is { } cell) return _sim.SpotsBeside(cell);
-        return _world.Entities.Get(place.EntityId) is { } e ? _sim.InteractionSpots(e) : new();
+        return _world.Entities.Get(place.EntityId) is { } e ? _sim.InteractionSpots(e, job) : new();
     }
 
     private List<Int3> SpotsAt(BuildSite site)

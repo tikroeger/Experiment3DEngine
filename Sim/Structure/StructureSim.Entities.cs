@@ -246,10 +246,9 @@ public sealed partial class StructureSim
     private bool Carried(Entity e, Int3 origin, List<Int3> cells)
     {
         cells.Clear();
-        EntityStore.Footprint(e.Def, origin, e.Rotation, cells);
+        EntityStore.Feet(e.Def, origin, e.Rotation, cells);
         foreach (var c in cells)
         {
-            if (c.Y != origin.Y) continue;
             if (_world.HasFloorIn(c)) return true;
             var below = c + Int3.Down;
             if (_world.IsFullSolid(below)) return true;
@@ -292,7 +291,7 @@ public sealed partial class StructureSim
         int top = from.Y + e.Size.Y - 1;
         foreach (var c in cells)
         {
-            if (c.Y != top) continue;
+            if (e.Def.Shape == null ? c.Y != top : cells.Contains(c + Int3.Up)) continue;
             foreach (var above in store.At(c + Int3.Up))
                 if (above != e)
                 {
@@ -317,6 +316,6 @@ public sealed partial class StructureSim
         if (!piece.IsFace) return store.At(piece.Cell).Count > 0;
         foreach (var e in store.OnFace(piece.Cell, piece.Axis))
             if (e.Side == FaceSide.Both) return true;
-        return false;
+        return store.RunsThroughShape(new FaceRef(piece.Cell, piece.Axis));
     }
 }

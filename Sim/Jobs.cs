@@ -29,6 +29,8 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason Unreachable = new("unreachable");
     /// <summary>Too far away from where the agent stands, or something is in between.</summary>
     public static readonly Reason OutOfReach = new("out of reach");
+    /// <summary>The place of the thing where that is done (<see cref="WorkPlace"/>) cannot be got to: it wants a platform, or a ladder to it. <see cref="Simulation.WorkPlacesOf"/> says which.</summary>
+    public static readonly Reason WorkPlaceOutOfReach = new("work place out of reach");
     /// <summary>Somebody else holds the cell.</summary>
     public static readonly Reason Occupied = new("occupied");
     /// <summary>Somebody would see it happen who must not.</summary>

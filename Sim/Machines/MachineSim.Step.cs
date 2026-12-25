@@ -99,11 +99,16 @@ public sealed partial class MachineSim
         if (type.Def.FromBelts) moved |= TakeFromBelts(m, type);
         if (type.IntakeGood >= 0) moved |= TakeIn(m, type);
         if (type.OutletGood >= 0) moved |= PourOut(m, type);
-        if (type.OwnCycle) { ReadNode(m); return; }
+        if (type.OwnCycle)
+        {
+            if (type.Def.VesselCells != null && _networks().Lacks(PartCell(m, type.Parts.Length - 1), type.Parts[^1].Kind) is { } dry) { SetStatus(m, MachineStatus.Waits, dry); return; }
+            ReadNode(m);
+            return;
+        }
         if (type.Recipes.Length == 0)
         {
             // An empty boiler asks for water before anybody lights a fire under it.
-            if (type.Def.Vessel != null && _networks().Lacks(m.Cell, type.Parts[^1].Kind) is { } liquid) { SetStatus(m, MachineStatus.Waits, liquid); return; }
+            if (type.Def.Vessel != null && _networks().Lacks(PartCell(m, type.Parts.Length - 1), type.Parts[^1].Kind) is { } liquid) { SetStatus(m, MachineStatus.Waits, liquid); return; }
             SetStatus(m, StillRuns(m, moved) ? MachineStatus.Runs : MachineStatus.Idle);
             return;
         }
@@ -329,6 +334,7 @@ public sealed partial class MachineSim
             {
                 var into = cell + Turning.Ahead(piece.Rotation) - m.Cell;
                 if (into.X < 0 || into.Z < 0 || into.X >= size.X || into.Z >= size.Z) return false;
+                if (type.Entity.Shape != null && !_world.Entities.At(cell + Turning.Ahead(piece.Rotation)).Contains(m.Entity!)) return false;
             }
             int good = belts.Take(cell, g => RoomFor(m, g) > 0);
             return good >= 0 && Put(m, good, 1) == 1;

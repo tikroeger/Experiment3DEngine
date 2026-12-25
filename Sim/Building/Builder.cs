@@ -209,6 +209,13 @@ public sealed partial class Builder
         _ => new(1, 1, 1),
     };
 
+    /// <summary>
+    /// The work places a thing would have if it stood there (<see cref="EntityDef.WorkPlaces"/>), and which of them this agent, or anybody at all, could get to as the world is now.
+    /// For the picture of what is about to be built: nothing is refused for it, the platform can come afterwards. For what stands there see <see cref="Simulation.WorkPlacesOf"/>.
+    /// </summary>
+    public IReadOnlyList<WorkPlaceView> WorkPlaces(string def, Int3 cell, int rotation = 0, Agent? by = null) =>
+        _known.TryGetValue(def, out var k) && k.Def.Form == BuildForm.Stands ? _sim.WorkPlacesAt(k.Entity!, cell, rotation, by) : Array.Empty<WorkPlaceView>();
+
     // ---- what stands there ----
 
     /// <summary>The things at a cell that can be taken down, copied or (if they are entities) moved: what stands in it, its pipes, its block, and what is on its own side of its north, west and lower faces.</summary>

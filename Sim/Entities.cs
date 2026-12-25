@@ -303,11 +303,54 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>The cells an entity of a type would occupy. A face-mounted type lying about as an item takes one cell.</summary>
     public static void Footprint(EntityDef def, Int3 origin, int rotation, List<Int3> into)
     {
+        if (def.Shape is { } shape)
+        {
+            for (int i = 0; i < shape.Count; i++) into.Add(origin + Turning.Cell(shape[i], def.Size, rotation));
+            return;
+        }
         var size = def.FaceMounted ? new Int3(1, 1, 1) : Turned(def, rotation);
         for (int y = 0; y < size.Y; y++)
         for (int z = 0; z < size.Z; z++)
         for (int x = 0; x < size.X; x++)
             into.Add(new Int3(origin.X + x, origin.Y + y, origin.Z + z));
+    }
+
+    /// <summary>Is this one of the cells of a type, both as at rotation 0 from its lowest corner?</summary>
+    internal static bool Covers(EntityDef def, Int3 c) =>
+        def.Shape is { } shape ? shape.Contains(c) : c.X >= 0 && c.Y >= 0 && c.Z >= 0 && c.X < def.Size.X && c.Y < def.Size.Y && c.Z < def.Size.Z;
+
+    /// <summary>Of the cells an entity of a type would occupy those with which it stands on something: <see cref="EntityDef.Foundation"/>, or the lowest row.</summary>
+    internal static void Feet(EntityDef def, Int3 origin, int rotation, List<Int3> into)
+    {
+        if (def.Foundation is { } feet)
+        {
+            for (int i = 0; i < feet.Count; i++) into.Add(origin + Turning.Cell(feet[i], def.Size, rotation));
+            return;
+        }
+        var cells = new List<Int3>();
+        Footprint(def, origin, rotation, cells);
+        foreach (var c in cells) if (c.Y == origin.Y) into.Add(c);
+    }
+
+    /// <summary>How far above its lowest corner a type stands on the floor.</summary>
+    internal static int FootLevel(EntityDef def) => def.Foundation is { } feet ? feet.Min(c => c.Y) : 0;
+
+    /// <summary>Do a wall, a floor or something mounted in one run between two of these cells?</summary>
+    private bool IsCutThrough(List<Int3> cells)
+    {
+        foreach (var c in cells)
+            for (var axis = Axis.X; axis <= Axis.Z; axis++)
+                if (cells.Contains(new FaceRef(c, axis).Opposite) && (_world.GetFace(c, axis) != MaterialTable.Air || OnFace(c, axis).Count > 0)) return true;
+        return false;
+    }
+
+    /// <summary>Would something in this face run through the middle of a thing with a <see cref="EntityDef.Shape"/>?</summary>
+    internal bool RunsThroughShape(FaceRef face)
+    {
+        if (!_world.EntityDefs.AnyShaped) return false;
+        foreach (var e in At(face.Cell))
+            if (e.Def.Shape != null && At(face.Opposite).Contains(e)) return true;
+        return false;
     }
 
     /// <summary>The faces an entity of a type would cover, starting from the low face of <paramref name="cell"/>.</summary>
@@ -339,6 +382,7 @@ public sealed partial class EntityStore : IWorldBlockers
         if (def.FaceMounted && !def.Carriable) return false;
         var cells = new List<Int3>();
         Footprint(def, origin, rotation, cells);
+        if (def.Shape != null && IsCutThrough(cells)) return false;
         bool solid = def.BlocksMovement && !def.FaceMounted;
         foreach (var c in cells)
         {

@@ -188,6 +188,11 @@ public sealed partial class Builder
     private static List<Int3> CellsOf(Known k, BuildItem item)
     {
         var cells = new List<Int3>();
+        if (k.Def.Form == BuildForm.Stands)
+        {
+            EntityStore.Footprint(k.Entity!, item.Cell, item.Rotation, cells);
+            return cells;
+        }
         var size = SizeOf(k, item.Rotation);
         for (int y = 0; y < size.Y; y++)
         for (int z = 0; z < size.Z; z++)
@@ -290,9 +295,11 @@ public sealed partial class Builder
         if (k.Def.Floats) return Reason.None;
         if (type.Climb != null && store.ClimbHolds(type, item.Cell, item.Rotation, along.Ignore, c => FloorIn(c, along) || FullAt(c + Int3.Down, along),
             (c, turn) => along.Climbs.TryGetValue(c, out int planned) && planned == turn)) return Reason.None;
-        foreach (var c in cells)
+        var feet = new List<Int3>();
+        EntityStore.Feet(type, item.Cell, item.Rotation, feet);
+        foreach (var c in feet)
         {
-            if (c.Y != item.Cell.Y || FloorIn(c, along)) continue;
+            if (FloorIn(c, along)) continue;
             var below = c + Int3.Down;
             if (FullAt(below, along) || along.Bodies.Contains(below)) continue;
             bool carried = false;
@@ -332,12 +339,12 @@ public sealed partial class Builder
     private bool Sits(Known k, BuildItem item, Along along)
     {
         if (k.Def.SitsOn.Count == 0) return false;
-        var size = SizeOf(k, item.Rotation);
-        for (int z = 0; z < size.Z; z++)
-        for (int x = 0; x < size.X; x++)
+        var feet = new List<Int3>();
+        EntityStore.Feet(k.Entity!, item.Cell, item.Rotation, feet);
+        foreach (var c in feet)
         {
             bool on = false;
-            foreach (string name in k.Def.SitsOn) on = on || IsBelow(name, item.Cell + new Int3(x, 0, z), along);
+            foreach (string name in k.Def.SitsOn) on = on || IsBelow(name, c, along);
             if (!on) return false;
         }
         return true;
