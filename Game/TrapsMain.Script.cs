@@ -49,8 +49,11 @@ public partial class TrapsMain
         if (play != "") _ = Run(play);
     }
 
+    private double _longest;
+
     private void RunAutomation()
     {
+        _longest = Math.Max(_longest, GetProcessDeltaTime());
         if (_shotPath == null || ++_frames != _shotFrame) return;
         GetViewport().GetTexture().GetImage().SavePng(_shotPath);
         GetTree().Quit();
@@ -175,6 +178,8 @@ public partial class TrapsMain
 
     private async Task Shot(string name)
     {
+        GD.Print($"{name}: {Engine.GetFramesPerSecond()} frames a second, longest frame {_longest * 1000:0} ms since the last");
+        _longest = 0;
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

@@ -295,6 +295,8 @@ public partial class TrapsMain : Node3D
         }
         else if (_world.Markers.TryGet(name, out var marker) && !_view.IsHidden(marker.Cell)) at = new Vector3(marker.Cell.X + 0.5f, Nav.FeetHeight(_world, marker.Cell), marker.Cell.Z + 0.5f);
         else return;
+        // Whoever is aiming there already has found it, and wants to see it.
+        if (_plan is { } plan && FeetDistance(plan.Path.Points[^1], at) < 1.3f) return;
         _goal.Position = at;
         _goal.ArrowHeight = high;
         _goal.Visible = true;
@@ -321,6 +323,8 @@ public partial class TrapsMain : Node3D
         if (at.X < screen.X * 0.28f || at.X > screen.X * 0.72f || at.Y < screen.Y * 0.28f || at.Y > screen.Y * 0.72f)
             _camera.Target = _camera.Target.Lerp(FeetOf(who.Agent), 0.05f);
     }
+
+    private static float FeetDistance(Vec3d a, Vector3 b) => new Vector2((float)a.X - b.X, (float)a.Z - b.Z).Length();
 
     private static Vector3 FeetOf(Agent a) => new((float)a.X, (float)a.Y, (float)a.Z);
 }
