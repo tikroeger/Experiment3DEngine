@@ -185,20 +185,22 @@ public sealed partial class TideGame
     // ---- where they go ----
 
     private readonly Dictionary<Int3, Int3> _from = new();
-    private readonly Queue<(Int3 Cell, int Steps)> _next = new();
+    private readonly PriorityQueue<(Int3 Cell, int Steps), (int Way, int Turn)> _next = new();
     private readonly List<(Int3 Cell, float Cost)> _around = new();
 
     /// <summary>
-    /// Looks through all cells one of them can get to, nearest first, and ends where <paramref name="good"/> says so: true
-    /// is the goal, null no way through. Its own search, because the engine's cannot be told to keep out of the light.
+    /// Looks through all cells one of them can get to, nearest first, or first those that lie <paramref name="towards"/> a
+    /// place, and ends where <paramref name="good"/> says so: true is the goal, null no way through. Its own search, because
+    /// the engine's cannot be told to keep out of the light.
     /// </summary>
-    private Int3? Search(Agent one, Func<Int3, bool?> good, int farthest = FarthestStep)
+    private Int3? Search(Agent one, Func<Int3, bool?> good, int farthest = FarthestStep, Int3? towards = null)
     {
+        int turn = 0;
         _from.Clear();
         _next.Clear();
         _from[one.Cell] = one.Cell;
-        _next.Enqueue((one.Cell, 0));
-        while (_next.TryDequeue(out var at))
+        _next.Enqueue((one.Cell, 0), default);
+        while (_next.TryDequeue(out var at, out _))
         {
             if (at.Steps >= farthest) continue;
             Nav.Neighbours(World, at.Cell, _around, wadeBonus: one.WadeBonus, mover: one);
@@ -209,7 +211,7 @@ public sealed partial class TideGame
                 if (verdict == null) continue;
                 _from[n] = at.Cell;
                 if (verdict == true) return n;
-                _next.Enqueue((n, at.Steps + 1));
+                _next.Enqueue((n, at.Steps + 1), (at.Steps + 1 + (towards is { } goal ? Off(n, goal) : 0), ++turn));
             }
         }
         return null;
@@ -243,7 +245,7 @@ public sealed partial class TideGame
             int off = Off(c, place);
             if (off < least) (best, least) = (c, off);
             return off <= 1;
-        });
+        }, towards: place);
         var goal = there ?? best;
         return goal == start ? null : FirstStepTo(goal, start);
     }
@@ -284,6 +286,6 @@ public sealed partial class TideGame
     {
         var place = who.Agent.Cell;
         if (Npcs.IsAdjacent(one, who.Agent)) return true;
-        return Search(one, c => IsLit(c) ? null : Math.Abs(c.X - place.X) + Math.Abs(c.Z - place.Z) <= 1 && Math.Abs(c.Y - place.Y) <= 1, ThreatSteps) != null;
+        return Search(one, c => IsLit(c) ? null : Math.Abs(c.X - place.X) + Math.Abs(c.Z - place.Z) <= 1 && Math.Abs(c.Y - place.Y) <= 1, ThreatSteps, place) != null;
     }
 }

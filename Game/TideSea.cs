@@ -61,6 +61,8 @@ public partial class TideSea : Node3D
 
     public override void _Ready()
     {
+        Game.World.Changed += OnChanged;
+        Game.World.Entities.BlockingChanged += OnDoor;
         // Below everything the fog and the marks on the floor lay over it.
         _paint = new ShaderMaterial { Shader = new Shader { Code = Code }, RenderPriority = 1 };
         AddChild(new MeshInstance3D { Mesh = _mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -89,9 +91,22 @@ public partial class TideSea : Node3D
     public override void _Process(double delta)
     {
         _far.Position = new Vector3(0, (float)Game.SeaLevel, 0);
-        if ((_wait -= delta) > 0) return;
-        _wait = 0.15;
+        if ((_wait -= delta) > 0 || !_stale && View.Cut == _cut) return;
+        (_wait, _stale, _cut) = (0.15, false, View.Cut);
         Rebuild();
+    }
+
+    /// <summary>Has any water, wall or door changed since the face was last made?</summary>
+    private bool _stale = true;
+    private Cutaway _cut;
+
+    private void OnChanged(Int3 _) => _stale = true;
+    private void OnDoor(Int3 _) => _stale = true;
+
+    public override void _ExitTree()
+    {
+        Game.World.Changed -= OnChanged;
+        Game.World.Entities.BlockingChanged -= OnDoor;
     }
 
     private bool Wet(Int3 c) => Game.World.GetFill(c).Amt >= Thin && !View.IsHidden(c);
@@ -100,7 +115,9 @@ public partial class TideSea : Node3D
     private float Top(Int3 c)
     {
         float amount = Game.World.GetFill(c).Amt / 255f, floor = (float)Nav.FeetHeight(Game.World, c) - c.Y;
-        return c.Y + (floor is > 0.4f and < 0.6f ? 0.5f + amount * 0.5f : amount) + 0.02f;
+        float top = (floor is > 0.4f and < 0.6f ? 0.5f + amount * 0.5f : amount) + 0.02f;
+        // Under a ceiling it must not come out of the floor above.
+        return c.Y + (top > 0.99f && Game.World.HasFloorIn(c + Int3.Up) ? 0.99f : top);
     }
 
     private void Rebuild()

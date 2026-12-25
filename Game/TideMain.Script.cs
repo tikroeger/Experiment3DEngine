@@ -15,6 +15,7 @@ public partial class TideMain
 
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
+    private string _play = "";
     private string? _shotPath, _shots;
     private TideBot? _bot;
 
@@ -35,13 +36,13 @@ public partial class TideMain
     /// </summary>
     private void ReadArguments()
     {
-        string play = "", save = "";
+        string save = "";
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
             switch (arg.Split('=')[0])
             {
-                case "--play": play = value; break;
+                case "--play": _play = value; break;
                 case "--save": save = value; break;
                 case "--shots": _shots = value; break;
                 case "--fast": _speed = int.Parse(value); break;
@@ -70,10 +71,10 @@ public partial class TideMain
                 case "--help": _hud.ShowHelp(); break;
             }
         }
-        _scripted = play != "" || _shotPath != null || _bot != null || _measure > 0;
+        _scripted = _play != "" || _shotPath != null || _bot != null || _measure > 0;
         if (_scripted) _savePath = ScriptSave;
         if (save != "") _savePath = save;
-        if (play != "") _ = Run(play);
+        if (_play != "") _ = Run(_play);
     }
 
     private void RunAutomation(double delta)
@@ -93,6 +94,8 @@ public partial class TideMain
     private async Task Run(string play)
     {
         int code = 1;
+        // Without a window the screen is a stamp of 64 by 64; the clicks need room.
+        if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
         try
         {
             _hud.ShowIntro();
@@ -111,6 +114,7 @@ public partial class TideMain
             GD.PrintErr($"tide script '{play}' FAILED at {_game.Seconds:0} s: {e.Message}");
             await Shot(play + "-failed");
         }
+        PrintTimes();
         GetTree().Quit(code);
     }
 
@@ -123,6 +127,7 @@ public partial class TideMain
 
     private async Task Until(string what, Func<bool> done, double seconds = 60)
     {
+        _doing = what;
         double end = _game.Seconds + seconds;
         ulong stuck = Time.GetTicksMsec() + 150_000;
         while (!done())
@@ -216,7 +221,7 @@ public partial class TideMain
 
     private async Task Shot(string name)
     {
-        if (_shots == null) return;
+        if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

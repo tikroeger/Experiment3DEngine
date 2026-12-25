@@ -23,8 +23,12 @@ public sealed partial class TideGame
     /// <summary>How fast a room fills that the sea has just got into: a hand's breadth in a second.</summary>
     private const int Welling = 2;
 
-    /// <summary>A room is full a hand's breadth under its ceiling: water as high as the floor above would show through it.</summary>
-    private const int UnderCeiling = Metre - 8;
+    /// <summary>
+    /// A room is full a finger's breadth under its ceiling: water as high as the floor above would show through it. Not
+    /// more than that: from a difference of 4 on the engine's water flows, and the full sea beside a full cellar would run
+    /// into it for ever, with every ripple of it drawn anew.
+    /// </summary>
+    private const int UnderCeiling = Metre - 3;
 
     private ushort _water;
     private Int3 _low, _high;
