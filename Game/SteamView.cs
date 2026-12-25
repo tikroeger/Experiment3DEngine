@@ -148,7 +148,8 @@ public sealed partial class SteamView : Node3D
     {
         float burns = node.Speed / 1000f * (0.35f + 0.65f * node.Opening / 1000f);
         s.Signs["fire"] = Mathf.MoveToward(s.Signs.Fire, burns, 0.4f * dt);
-        int fuel = _sim.World.GetFill(e.Cell).Amt;
+        int fuel = 0; // the grate lies in another corner of it depending on how it is turned
+        foreach (var cell in _sim.World.Entities.CellsOf(e)) fuel += _sim.World.GetFill(cell).Amt;
         if (s.Fuel >= 0 && fuel > s.Fuel) s.Tended = 1.6f;
         s.Fuel = fuel;
         s.Tended -= dt;

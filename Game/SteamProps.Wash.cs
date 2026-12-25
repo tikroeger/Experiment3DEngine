@@ -128,7 +128,9 @@ public static partial class SteamProps
         float went = 0, last = 0;
         model.With(Part("Spin", b =>
         {
-            b.Rod(Steel, new(-1.0f, 0, 0), new(-0.56f, 0, 0), 0.04f, 14);
+            // Out to the middle of the next cell, where a shaft that comes from there ends.
+            b.Rod(Steel, new(-1.5f, 0, 0), new(-0.56f, 0, 0), 0.055f, 16);
+            b.Rod(Brass, new(-1.06f, 0, 0), new(-0.98f, 0, 0), 0.09f, 20);
             b.Add(ModelKit.Disc(Red, 0.17f, 0.07f, 0.012f, 28), new(-0.60f, 0, 0), AlongX);
             for (int i = 0; i < 5; i++) b.Add(ModelKit.Disc(Brass, 0.022f, 0.09f, 0.005f, 8), new Vector3(-0.60f, 0, 0) + Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 5) * 0.11f, AlongX);
         }, new(0, 0.5f, 0)), (n, s, _) =>
