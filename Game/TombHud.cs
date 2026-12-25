@@ -6,30 +6,33 @@ using Sim;
 using Sim.Scenarios;
 using Tomb;
 
-/// <summary>What stands on the screen in the tomb: the two with their wounds and what they weigh, the time, what was said, advice, a hint at the mouse, and a sheet at the start and the end.</summary>
+/// <summary>
+/// What stands on the screen in the tomb: what to try next, the time and the loot, what just happened, the two with their wounds
+/// and what they weigh, a hint at the mouse, and the sheets for the beginning, the help and the end. It reads the game and changes nothing.
+/// </summary>
 public sealed partial class TombHud : Control
 {
-    private const float SaySeconds = 8, CardWide = 270, CardHigh = 96;
-    private static readonly Color Ink = new(0.13f, 0.09f, 0.06f, 0.86f), Pale = new(0.98f, 0.94f, 0.86f), Dim = new(0.76f, 0.70f, 0.60f), Heart = new(0.95f, 0.30f, 0.26f), Gold = new(1f, 0.82f, 0.36f), Warn = new(1f, 0.52f, 0.36f);
+    private static UiColours C => Ui.Colours;
 
     private TombGame _game = null!;
-    private readonly List<(string Text, double Until)> _said = new();
-    private readonly RichTextLabel _hint = new() { BbcodeEnabled = true, FitContent = true, AutowrapMode = TextServer.AutowrapMode.Off, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-    private readonly List<Control> _cards = new();
-    private readonly Panel _next = new() { MouseFilter = MouseFilterEnum.Ignore };
-    private readonly Label _advice = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = MouseFilterEnum.Ignore, Position = new Vector2(12, 27) };
-    private readonly Label _keys = new() { MouseFilter = MouseFilterEnum.Ignore };
-    private readonly Control _sheet = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-    private (string Title, Color Paint, List<(string Left, string Right)> Lines, string Foot) _page = ("", Colors.White, new(), "");
-    private double _now;
-    private readonly (int Hearts, double Until)[] _hurt = new (int, double)[2];
+    private RichTextLabel _goals = null!, _hint = null!;
+    private PanelContainer _goalsBox = null!, _hintBox = null!;
+    private Toast _toast = null!;
+    private Sheet _sheet = null!;
+    private DayBar _day = null!;
+    private readonly List<Card> _cards = new();
+    private string _goalsText = "", _hintText = "";
 
-    /// <summary>Show what the player could try next.</summary>
+    /// <summary>Say what the player could try next, not only what the day is about.</summary>
     public bool Advises { get; set; } = true;
     public Func<int, bool> Selected { get; set; } = _ => false;
+    /// <summary>What the buttons at the bottom right do; to be set before this goes on show.</summary>
+    public IReadOnlyList<GameAction> Actions { get; set; } = Array.Empty<GameAction>();
+    /// <summary>A card was clicked, and a thing on a card.</summary>
     public event Action<int>? Picked;
     public event Action<int, Entity>? DropAsked;
-    public bool Paused { get; set; }
+    /// <summary>Asked for by the buttons of the last sheet.</summary>
+    public event Action? Again, LoadAsked;
     /// <summary>The line said last, for scripts.</summary>
     public string LastSaid { get; private set; } = "";
     /// <summary>A sheet lies over the game, which waits.</summary>
@@ -39,270 +42,253 @@ public sealed partial class TombHud : Control
     {
         var hud = new TombHud { Name = "Hud", _game = game, MouseFilter = MouseFilterEnum.Ignore };
         hud.SetAnchorsPreset(LayoutPreset.FullRect);
-        foreach (var who in game.Party)
-        {
-            var card = new Control { Position = new Vector2(16, 16 + who.Index * (CardHigh + 8)), Size = new Vector2(CardWide, CardHigh), MouseFilter = MouseFilterEnum.Stop, TooltipText = $"{who.Profile.Good}\nClick: choose {who.Name}. Click on a thing carried: put it down." };
-            card.Draw += () => hud.DrawCard(card, who);
-            card.GuiInput += e =>
-            {
-                if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click) return;
-                if (hud.ItemAt(who, click.Position) is { } item) hud.DropAsked?.Invoke(who.Index, item);
-                else hud.Picked?.Invoke(who.Index);
-            };
-            hud._cards.Add(card);
-            hud.AddChild(card);
-        }
-        hud._next.Position = new Vector2(16, 24 + 2 * (CardHigh + 8));
-        hud._next.AddThemeStyleboxOverride("panel", Box(Ink, 9, 0));
-        var title = new Label { Text = "What next?   (H hides this)", Position = new Vector2(12, 6), MouseFilter = MouseFilterEnum.Ignore };
-        title.AddThemeFontSizeOverride("font_size", 13);
-        title.AddThemeColorOverride("font_color", Gold);
-        hud._advice.AddThemeFontSizeOverride("font_size", 15);
-        hud._advice.AddThemeColorOverride("font_color", Pale);
-        hud._next.AddChild(title);
-        hud._next.AddChild(hud._advice);
-        hud.AddChild(hud._next);
-        hud._keys.Text = "Click: walk, use   Right click: all choices   1, 2, 3: Nessa, Bo, both   R: run   X: drop the heaviest   P: pause   F1: help";
-        hud._keys.AddThemeFontSizeOverride("font_size", 15);
-        hud._keys.AddThemeColorOverride("font_color", Pale);
-        hud._keys.AddThemeStyleboxOverride("normal", Box(Ink with { A = 0.7f }, 7, 8));
-        hud.AddChild(hud._keys);
-        hud._hint.AddThemeStyleboxOverride("normal", Box(Ink, 7, 8));
-        hud._hint.AddThemeColorOverride("default_color", Pale);
-        hud.AddChild(hud._hint);
-        hud._sheet.SetAnchorsPreset(LayoutPreset.FullRect);
-        hud._sheet.Draw += hud.DrawSheet;
-        hud.AddChild(hud._sheet);
         return hud;
     }
 
-    public void Say(string text)
+    public override void _Ready()
     {
-        LastSaid = text;
-        _said.Add((text, _now + SaySeconds));
-        if (_said.Count > 4) _said.RemoveAt(0);
-    }
+        (_goalsBox, _goals) = Ui.TextBox(330);
+        _goalsBox.Position = new Vector2(Ui.Margin, Ui.Margin);
+        AddChild(_goalsBox);
 
-    public void Hint(string text, Vector2 at)
-    {
-        _hint.Visible = text.Length > 0;
-        if (!_hint.Visible) return;
-        if (_hint.Text != text)
+        _day = new DayBar { Game = _game, MouseFilter = MouseFilterEnum.Ignore };
+        _day.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _day.Position = new Vector2(-DayBar.Wide / 2, Ui.Margin);
+        _day.Size = new Vector2(DayBar.Wide, DayBar.Tall);
+        AddChild(_day);
+
+        foreach (var who in _game.Party)
         {
-            _hint.Text = text;
-            _hint.ResetSize();
+            var card = new Card { Hud = this, Who = who, MouseDefaultCursorShape = CursorShape.PointingHand, TooltipText = $"{who.Profile.Good}\nA click on a thing carried puts it down." };
+            card.SetAnchorsPreset(LayoutPreset.BottomLeft);
+            card.Position = new Vector2(Ui.Margin, -Ui.Margin + Ui.Gap - (Card.Tall + Ui.Gap) * (_game.Party.Count - who.Index));
+            card.Size = new Vector2(Card.Wide, Card.Tall);
+            AddChild(card);
+            _cards.Add(card);
         }
-        var size = GetViewportRect().Size;
-        _hint.Position = new Vector2(Mathf.Min(at.X + 18, size.X - _hint.Size.X - 8), Mathf.Min(at.Y + 18, size.Y - _hint.Size.Y - 8)).Round();
+        AddChild(ActionBar.Create(Actions));
+        AddChild(_toast = Toast.Create(Ui.Margin + DayBar.Tall + Ui.Gap));
+        (_hintBox, _hint) = Ui.TextBox(0, 9);
+        AddChild(_hintBox);
+        AddChild(_sheet = Sheet.Create());
     }
 
-    // ---- the sheet ----
+    public void Say(string text) => _toast.Say(LastSaid = text);
 
-    public void ShowIntro()
+    /// <summary>Words beside the mouse: what a click there does. Empty for none. Bbcode.</summary>
+    public void Hint(string text, Vector2 mouse)
     {
-        if (_game.Over) return;
-        _page = ("The Tomb of the Weighing Queen", Gold, new()
+        _hintBox.Visible = text.Length > 0 && !SheetShown;
+        if (!_hintBox.Visible) return;
+        if (text != _hintText)
         {
-            ("She weighed everybody who came before her. Her tomb still does.", ""),
-            ("", ""),
-            ("Bring the Queen's Heart to the camel before dusk, and what else you can carry.", ""),
-            ("Every plate, shelf and pedestal in there is a scale. Whoever takes something away", ""),
-            ("had better leave the same weight in its place.", ""),
-            ("", ""),
-            ("Nessa, 50 kg", "sees loose slabs if she walks, wedges them, carries 24 kg"),
-            ("Bo, 90 kg", "carries 64 kg, a granite block too, lifts shut gates"),
-            ("", ""),
-            ("Click", "walk, take, use: what a click does is said at the mouse"),
-            ("Right click", "all choices; on a person: hand over, put down"),
-            ("1, 2, 3", "Nessa, Bo, both"),
-            ("R, X", "run or walk; drop the heaviest thing"),
-            ("Arrows, Q E, wheel", "look about;  C: to the chosen one;  B: walls"),
-            ("F5, F9, F8", "save, load, begin again;  P: pause;  H: advice"),
-        }, "Click to begin");
-        ShowSheet();
-    }
-
-    public void ShowEnd()
-    {
-        if (_game.Result is not { } result) return;
-        var lines = new List<(string, string)> { (result.Reason, ""), ("", "") };
-        foreach (var (what, points) in result.Lines) lines.Add((char.ToUpper(what[0]) + what[1..], points.ToString("+0;-0")));
-        if (result.Won) lines.Add(("Together", result.Score.ToString()));
-        lines.Add(("", ""));
-        lines.Add((result.Rank, ""));
-        lines.Add(($"Home: {(result.Home.Count > 0 ? string.Join(", ", result.Home) : "nobody")}{(result.Lost.Count > 0 ? $"     Lost: {string.Join(", ", result.Lost)}" : "")}", ""));
-        _page = (result.Won ? "Home before dark" : "The tomb keeps it", result.Won ? Gold : Warn, lines, "F8: once more     F9: back to the last save");
-        ShowSheet();
-    }
-
-    private void ShowSheet()
-    {
-        _sheet.Visible = true;
-        _sheet.QueueRedraw();
-    }
-
-    public void CloseSheet() => _sheet.Visible = false;
-
-    private void DrawSheet()
-    {
-        var font = ThemeDB.FallbackFont;
-        var size = GetViewportRect().Size;
-        const float wide = 760, row = 25;
-        float high = 118 + _page.Lines.Count * row + 40;
-        var at = ((size - new Vector2(wide, high)) / 2).Round();
-        _sheet.DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.03f, 0.02f, 0.45f));
-        _sheet.DrawStyleBox(Box(Ink with { A = 0.95f }, 16, 0), new Rect2(at, new Vector2(wide, high)));
-        _sheet.DrawString(font, at + new Vector2(36, 62), _page.Title, fontSize: 36, modulate: _page.Paint);
-        float y = at.Y + 104;
-        foreach (var (left, right) in _page.Lines)
-        {
-            _sheet.DrawString(font, new Vector2(at.X + 36, y), left, fontSize: 17, modulate: right.Length > 0 ? Gold : Pale);
-            _sheet.DrawString(font, new Vector2(at.X + 246, y), right, fontSize: 17, modulate: Pale);
-            y += row;
+            _hint.Text = _hintText = text;
+            _hintBox.ResetSize();
         }
-        _sheet.DrawString(font, new Vector2(at.X + 36, y + 12), _page.Foot, fontSize: 16, modulate: Dim);
+        var room = GetViewportRect().Size;
+        var at = mouse + new Vector2(20, 18);
+        if (at.X + _hintBox.Size.X > room.X - 8) at.X = mouse.X - _hintBox.Size.X - 14;
+        if (at.Y + _hintBox.Size.Y > room.Y - 8) at.Y = mouse.Y - _hintBox.Size.Y - 14;
+        _hintBox.Position = at.Round();
+    }
+
+    // ---- sheets ----
+
+    public void CloseSheet() => _sheet.Close();
+
+    private static string Strong(Color color, string text) => Ui.Tint(color, $"[b]{text}[/b]");
+
+    public void ShowIntro() => _sheet.Show("The Tomb of the Weighing Queen",
+        "She weighed everybody who came before her. Her tomb still does.\n\n"
+        + "Bring the [b]Queen's Heart[/b] to the camel before dusk, and whatever else you can carry.\n\n"
+        + $"{Ui.Key("1")}  {Strong(TombMain.PartyColors[0], "Nessa, 50 kg.")} Sees loose slabs if she walks, and wedges them. Carries 24 kg.\n"
+        + $"{Ui.Key("2")}  {Strong(TombMain.PartyColors[1], "Bo, 90 kg.")} Carries 64 kg, even a granite block. Lifts gates that have fallen shut.\n\n"
+        + $"{Strong(C.Accent, "Everything is a scale.")} Plates, shelves and pedestals feel weight. If you take something away, leave the same weight in its place.\n"
+        + $"{Strong(C.Accent, "Point before you click.")} The words beside the mouse say what a click does, and whether a scale will feel it.",
+        820, ("Begin", "play", CloseSheet));
+
+    public void ShowHelp()
+    {
+        string Row(string key, string what) => $"[cell]{Ui.Key(key)}    [/cell][cell]{what}      [/cell]";
+        _sheet.Show("Help",
+            "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there; on a person, to hand things over.\n\n"
+            + "[table=4]"
+            + Row("1 2", "choose Nessa or Bo") + Row("3", "both")
+            + Row("R", "run or walk") + Row("T", "put down the heaviest thing")
+            + Row("O", "advice on or off") + Row("B", "walls up or down")
+            + Row("W A S D", "move the view") + Row("Space", "back to whoever is chosen")
+            + Row("Q E", "turn the view") + Row("Wheel", "nearer or farther")
+            + Row("F5", "save") + Row("F9", "load")
+            + "[/table]\n\n"
+            + $"{Strong(C.Accent, "Weight")} is what a body weighs and all it carries. The number on a plate says when it goes down.\n"
+            + $"{Strong(C.Accent, "Loose slabs")} shoot darts. Nessa sees them five paces ahead at a walk, half as far at a run.\n"
+            + $"{Strong(C.Accent, "If the tomb wakes,")} a boulder comes and the entrance closes. Loads slow you down.\n"
+            + $"{Strong(C.Accent, "Three wounds")} and somebody is lost. Resting at the camp heals.\n"
+            + $"{Strong(C.Accent, "The camel")} takes the loot from whoever comes near. With the Heart on it, click it to ride home.",
+            820, ("Go on", "play", CloseSheet));
+    }
+
+    /// <param name="canLoad">Is there a save to go back to?</param>
+    public void ShowEnd(bool canLoad)
+    {
+        if (_game.Result is not { } r) return;
+        static string List(IReadOnlyList<string> names) => names.Count == 0 ? "nobody" : string.Join(", ", names);
+        string text = $"[center]{r.Reason}[/center]\n\nHome: {Ui.Tint(C.Good, List(r.Home))}\n";
+        if (r.Lost.Count > 0) text += $"Lost: {Ui.Tint(C.Bad, List(r.Lost))}\n";
+        text += $"Time: {r.Seconds / 60}:{r.Seconds % 60:00}\n";
+        if (r.Lines.Count > 0)
+        {
+            text += "\n[table=2]";
+            foreach (var (what, points) in r.Lines) text += $"[cell][right]{Ui.Tint(points < 0 ? C.Bad : C.Good, $"{points:+0;-0}")}    [/right][/cell][cell]{char.ToUpper(what[0]) + what[1..]}[/cell]";
+            text += "[/table]\n";
+        }
+        text += $"\n[center][font_size=28]{Strong(C.Accent, r.Won ? $"{r.Score} points: {r.Rank}" : r.Rank)}[/font_size][/center]";
+        var answers = new List<(string, string, Action)> { ("Play again", "rotate-ccw", () => Again?.Invoke()) };
+        if (canLoad) answers.Add(("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
+        _sheet.Show(r.Won ? "Home before dark" : "The tomb keeps it", text, 620, answers.ToArray());
     }
 
     // ---- per frame ----
 
     public override void _Process(double delta)
     {
-        _now += delta;
-        _said.RemoveAll(s => s.Until <= _now);
-        _keys.ResetSize();
-        _keys.Position = new Vector2(16, GetViewportRect().Size.Y - _keys.Size.Y - 14);
-        string advice = Advises && !SheetShown ? _game.Advice().Text : "";
-        _next.Visible = advice.Length > 0;
-        if (_next.Visible)
-        {
-            _advice.Text = advice;
-            _advice.Size = new Vector2(CardWide - 24, 0);
-            _next.Size = new Vector2(CardWide, 27 + _advice.GetCombinedMinimumSize().Y + 10);
-        }
-        foreach (var who in _game.Party)
-        {
-            ref var h = ref _hurt[who.Index];
-            h = (who.Hearts, who.Hearts < h.Hearts ? _now + 1.2 : h.Until);
-        }
-        foreach (var card in _cards) card.QueueRedraw();
-        QueueRedraw();
+        _toast.Muted = SheetShown;
+        UpdateGoals();
+        _day.QueueRedraw();
+        foreach (var card in _cards) card.Tick(delta);
     }
 
-    public override void _Draw()
+    private void UpdateGoals()
     {
-        var font = ThemeDB.FallbackFont;
-        var size = GetViewportRect().Size;
-        float y = 22;
-        foreach (var (text, until) in _said)
-        {
-            float alpha = Mathf.Clamp((float)(until - _now), 0, 1);
-            float wide = font.GetStringSize(text, fontSize: 16).X;
-            var box = new Rect2(Mathf.Round(Mathf.Clamp((size.X - wide) / 2 - 12, CardWide + 28, Mathf.Max(CardWide + 28, size.X - wide - 32))), y, wide + 24, 27);
-            if (box.Position.X + box.Size.X > size.X - 250) box.Position = new Vector2(CardWide + 28, y + 0);
-            DrawStyleBox(Box(Ink with { A = Ink.A * alpha }, 7, 0), box);
-            DrawString(font, box.Position + new Vector2(12, 19), text, fontSize: 16, modulate: Pale with { A = alpha });
-            y += 31;
-        }
-        DrawGoals(font, size);
-        if (Paused) Banner(font, "Paused   -   P: go on", size.Y * 0.72f, Gold);
-        else if (_game.Closing) Banner(font, $"The entrance closes in {Math.Ceiling(_game.UntilClosed):0} s", size.Y * 0.80f, _game.UntilClosed < 20 && _now % 0.6 < 0.3 ? Pale : Warn);
+        var all = _game.Story.Objectives.All;
+        string advice = Advises ? _game.Advice().Text : "";
+        string text = $"[font_size={Ui.Small}]{Strong(_game.Closing ? C.Bad : C.Accent, "NEXT")}[/font_size]\n";
+        if (advice.Length > 0) text += advice;
+        else text += $"[b]{all.FirstOrDefault(o => o.State != ObjectiveState.Done)?.Title ?? "Ride home: click the camel"}[/b]";
+        text += $"\n[font_size={Ui.Small}]{Ui.Tint(C.Dim, $"{all.Count(o => o.State == ObjectiveState.Done)} of {all.Count()} goals done")}[/font_size]";
+        if (text == _goalsText) return;
+        _goals.Text = _goalsText = text;
+        _goalsBox.ResetSize();
     }
 
-    private void Banner(Font font, string text, float y, Color color)
+    /// <summary>How long until dusk, or until the entrance is shut, and what the loot on the camel is worth.</summary>
+    private sealed partial class DayBar : Control
     {
-        float broad = font.GetStringSize(text, fontSize: 26).X;
-        var place = new Vector2(Mathf.Round((GetViewportRect().Size.X - broad) / 2), y);
-        DrawStyleBox(Box(Ink, 9, 0), new Rect2(place - new Vector2(20, 32), new Vector2(broad + 40, 48)));
-        DrawString(font, place, text, fontSize: 26, modulate: color);
-    }
+        public const float Wide = 480, Tall = 66;
+        /// <summary>As in tomb.json, for how full the bar is.</summary>
+        private const double Day = 12 * 60, Shutting = 75;
+        public required TombGame Game;
 
-    private void DrawGoals(Font font, Vector2 size)
-    {
-        const float wide = 236;
-        var loot = _game.World.Entities.All.Where(e => TombGame.IsLoot(e) && _game.Aboard(e)).ToList();
-        var goals = _game.Story.Objectives.All.ToList();
-        var at = new Vector2(size.X - wide - 16, 16);
-        DrawStyleBox(Box(Ink, 9, 0), new Rect2(at, new Vector2(wide, 62 + goals.Count * 21)));
-        int left = (int)Math.Ceiling(_game.UntilDusk);
-        DrawString(font, at + new Vector2(14, 24), $"Dusk in {left / 60}:{left % 60:00}", fontSize: 17, modulate: left < 120 ? Warn : Gold);
-        float y = at.Y + 47;
-        foreach (var goal in goals)
+        public override void _Draw()
         {
-            bool done = goal.State == ObjectiveState.Done;
-            DrawString(font, new Vector2(at.X + 14, y), $"{(done ? "+" : "-")} {Short(goal.Name)}", fontSize: 14, modulate: done ? Dim : Pale);
-            y += 21;
-        }
-        DrawString(font, new Vector2(at.X + 14, y), $"On the camel: {loot.Sum(e => e.Get(TombKeys.Worth).AsNumber):0} points", fontSize: 14, modulate: Pale);
-    }
-
-    private static string Short(string goal) => goal switch { "open_gate" => "Open the stone gate", "take_heart" => "Take the Queen's Heart", _ => "Bring it to the camel" };
-
-    // ---- the cards ----
-
-    private const float ItemsY = 70;
-
-    private IEnumerable<(Entity Item, Rect2 Box, string Text)> ItemsOf(Explorer who)
-    {
-        var font = ThemeDB.FallbackFont;
-        float x = 12;
-        foreach (var item in _game.Carried(who))
-        {
-            string text = $"{Brief(item)} {_game.World.Entities.WeightOf(item):0}";
-            float wide = font.GetStringSize(text, fontSize: 12).X + 12;
-            yield return (item, new Rect2(x, ItemsY, wide, 20), text);
-            x += wide + 4;
+            bool closing = Game.Closing;
+            double left = Math.Max(0, closing ? Game.UntilClosed : Game.UntilDusk);
+            var color = closing || left < 60 ? C.Bad : left < 180 ? C.Warn : C.Accent;
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, closing ? color : C.Edge, closing ? 2 : 1);
+            float x = 16 + Ui.Write(this, new Vector2(16, 33), closing ? "The entrance shuts in" : "Dusk in", Ui.Body, closing ? color : C.Dim);
+            int whole = (int)Math.Ceiling(left);
+            Ui.Write(this, new Vector2(x + 9, 34), closing ? $"{whole} s" : $"{whole / 60}:{whole % 60:00}", Ui.Large, color, bold: true);
+            string worth = $"{Game.World.Entities.All.Where(e => TombGame.IsLoot(e) && Game.Aboard(e)).Sum(e => e.Get(TombKeys.Worth).AsNumber):0}";
+            Ui.WriteRight(this, new Vector2(Size.X - 16, 34), worth, Ui.Large, C.Text, bold: true);
+            Ui.WriteRight(this, new Vector2(Size.X - 25 - Ui.Bold.GetStringSize(worth, fontSize: Ui.Large).X, 33), closing ? "Loot" : "On the camel", Ui.Body, C.Dim);
+            Ui.DrawBar(this, new Rect2(16, 46, Size.X - 32, 8), (float)(left / (closing ? Shutting : Day)), color);
         }
     }
 
-    private static string Brief(Entity item) => item.Def.Name switch { TombDefs.Heart => "Heart", TombDefs.Sandbag => "sand", TombDefs.GoldBar => "gold", _ => item.Def.Name };
-
-    private Entity? ItemAt(Explorer who, Vector2 at) => who.Down ? null : ItemsOf(who).FirstOrDefault(i => i.Box.HasPoint(at)).Item;
-
-    private void DrawCard(Control card, Explorer who)
+    /// <summary>One of the two: wounds, weight, load, and what is carried.</summary>
+    private sealed partial class Card : Control
     {
-        var font = ThemeDB.FallbackFont;
-        var color = TombMain.PartyColors[who.Index];
-        var style = Box(Ink, 9, 0);
-        if (Selected(who.Index))
+        public const float Wide = 320, Tall = 122;
+        private const float Edge = 16, ItemsY = 88, ItemsTall = 24;
+        public required TombHud Hud;
+        public required Explorer Who;
+        private bool _hover;
+        private int _hearts;
+        private double _hurt;
+
+        public override void _Ready()
         {
-            style.BorderColor = color;
-            style.SetBorderWidthAll(2);
+            MouseEntered += () => _hover = true;
+            MouseExited += () => _hover = false;
         }
-        style.BgColor = Ink.Lerp(Heart, 0.75f * Mathf.Clamp((float)(_hurt[who.Index].Until - _now), 0, 1));
-        card.DrawStyleBox(style, new Rect2(Vector2.Zero, card.Size));
-        card.DrawCircle(new Vector2(29, 31), 17, who.Down ? color.Darkened(0.6f) : color, antialiased: true);
-        card.DrawString(font, new Vector2(23, 38), who.Name[..1], fontSize: 19, modulate: Ink with { A = 1 });
-        card.DrawString(font, new Vector2(56, 25), who.Down ? $"{who.Name} is lost" : who.Name, fontSize: 16, modulate: Pale);
-        if (who.Down) return;
-        for (int i = 0; i < Explorer.MaxHearts; i++) DrawHeart(card, new Vector2(120 + i * 18, 20), i < who.Hearts ? Heart : new Color(1, 1, 1, 0.16f));
-        string state = who.Chokes ? "NO AIR" : who.Running ? "runs" : "";
-        card.DrawString(font, new Vector2(CardWide - 62, 25), state, fontSize: 14, modulate: who.Chokes ? Warn : Dim);
-        // What every plate feels, in the largest letters of all.
-        string sum = who.Load > 0 ? $"{who.Profile.Body:0} + {who.Load:0} = " : "";
-        card.DrawString(font, new Vector2(56, 50), sum, fontSize: 15, modulate: Dim);
-        card.DrawString(font, new Vector2(56 + font.GetStringSize(sum, fontSize: 15).X, 51), $"{who.Weight:0} kg", fontSize: 21, modulate: Gold);
-        var bar = new Rect2(56, 58, CardWide - 70, 5);
-        card.DrawRect(bar, new Color(1, 1, 1, 0.14f));
-        card.DrawRect(bar with { Size = new Vector2(bar.Size.X * (float)Math.Min(1, who.Load / who.Profile.Carries), 5) }, color);
-        foreach (var (item, box, text) in ItemsOf(who))
+
+        public void Tick(double delta)
         {
-            card.DrawStyleBox(Box(TombGame.IsLoot(item) ? new Color(0.50f, 0.36f, 0.10f) : new Color(0.34f, 0.28f, 0.22f), 5, 0), box);
-            card.DrawString(font, box.Position + new Vector2(6, 14), text, fontSize: 12, modulate: Pale);
+            _hurt = Who.Hearts < _hearts ? 1.2 : Math.Max(0, _hurt - delta);
+            _hearts = Who.Hearts;
+            QueueRedraw();
         }
-    }
 
-    private static void DrawHeart(Control on, Vector2 at, Color color)
-    {
-        on.DrawCircle(at + new Vector2(-3, -2), 3.8f, color, antialiased: true);
-        on.DrawCircle(at + new Vector2(3, -2), 3.8f, color, antialiased: true);
-        on.DrawColoredPolygon(new[] { at + new Vector2(-6.5f, -0.4f), at + new Vector2(6.5f, -0.4f), at + new Vector2(0, 6.8f) }, color);
-    }
+        public override void _GuiInput(InputEvent e)
+        {
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click) return;
+            if (!Who.Down && Items().FirstOrDefault(i => i.Box.HasPoint(click.Position)).Item is { } item) Hud.DropAsked?.Invoke(Who.Index, item);
+            else Hud.Picked?.Invoke(Who.Index);
+            AcceptEvent();
+        }
 
-    private static StyleBoxFlat Box(Color color, int radius, float margin)
-    {
-        var box = new StyleBoxFlat { BgColor = color, AntiAliasing = true };
-        box.SetCornerRadiusAll(radius);
-        box.SetContentMarginAll(margin);
-        return box;
+        /// <summary>What is carried, the heaviest first, as far as there is room; the last place then says how many more.</summary>
+        private IEnumerable<(Entity? Item, Rect2 Box, string Text)> Items()
+        {
+            const float more = 40;
+            var entities = Hud._game.World.Entities;
+            var carried = Hud._game.Carried(Who).OrderByDescending(entities.WeightOf).ToList();
+            float x = Edge;
+            for (int i = 0; i < carried.Count; i++)
+            {
+                string text = $"{Brief(carried[i])} {entities.WeightOf(carried[i]):0}";
+                float wide = Ui.Regular.GetStringSize(text, fontSize: Ui.Small).X + 14;
+                if (x + wide > Wide - Edge - (i < carried.Count - 1 ? more : 0))
+                {
+                    yield return (null, new Rect2(x, ItemsY, more - 4, ItemsTall), $"+{carried.Count - i}");
+                    yield break;
+                }
+                yield return (carried[i], new Rect2(x, ItemsY, wide, ItemsTall), text);
+                x += wide + 4;
+            }
+        }
+
+        private static string Brief(Entity item) => item.Def.Name switch { TombDefs.Heart => "Heart", TombDefs.Sandbag => "sand", TombDefs.GoldBar => "gold", var name => name.Replace('_', ' ') };
+
+        public override void _Draw()
+        {
+            var color = TombMain.PartyColors[Who.Index];
+            bool selected = Hud.Selected(Who.Index) && !Who.Down;
+            var back = selected ? C.Raised : _hover && !Who.Down ? C.Panel.Lightened(0.08f) : C.Panel;
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), back.Lerp(C.Bad with { A = 0.95f }, 0.6f * (float)Math.Min(1, _hurt)), selected ? color : C.Edge, selected ? 2 : 1);
+            Ui.DrawNumber(this, new Vector2(29, 29), 13, $"{Who.Index + 1}", Who.Down ? C.Dim : color);
+            Ui.Write(this, new Vector2(51, 36), Who.Name, Ui.Large, Who.Down ? C.Dim : C.Text, bold: true);
+            if (Who.Down)
+            {
+                Ui.Write(this, new Vector2(Edge, 76), "Lost", Ui.Large, C.Bad, bold: true);
+                return;
+            }
+            for (int i = 0; i < Explorer.MaxHearts; i++) DrawHeart(new Vector2(Wide - 24 - (Explorer.MaxHearts - 1 - i) * 22, 29), i < Who.Hearts ? C.Bad : new Color(1, 1, 1, 0.16f));
+            string state = Who.Chokes ? "No air!" : Who.Running ? "Running" : "";
+            Ui.Write(this, new Vector2(136, 35), state, Ui.Small, Who.Chokes ? C.Bad : C.Dim, bold: Who.Chokes);
+            // What every plate feels, in the largest letters of all.
+            string sum = Who.Load > 0 ? $"{Who.Profile.Body:0} + {Who.Load:0} =" : "Weighs";
+            float x = Edge + Ui.Write(this, new Vector2(Edge, 65), sum, Ui.Body, C.Dim);
+            Ui.Write(this, new Vector2(x + 7, 66), $"{Who.Weight:0} kg", Ui.Large, C.Accent, bold: true);
+            Ui.WriteRight(this, new Vector2(Wide - Edge, 65), $"carries {Who.Load:0} of {Who.Profile.Carries:0}", Ui.Small, C.Dim);
+            Ui.DrawBar(this, new Rect2(Edge, 75, Wide - 2 * Edge, 5), (float)Math.Min(1, Who.Load / Who.Profile.Carries), color);
+            foreach (var (item, box, text) in Items())
+            {
+                Ui.DrawBox(this, box, item != null && TombGame.IsLoot(item) ? C.Accent.Darkened(0.68f) : C.Raised.Lightened(0.06f), item != null && TombGame.IsLoot(item) ? C.Accent with { A = 0.5f } : C.Edge);
+                Ui.Write(this, box.Position + new Vector2(7, 17), text, Ui.Small, C.Text);
+            }
+        }
+
+        private void DrawHeart(Vector2 at, Color color)
+        {
+            // One outline, so that a pale heart shows no seams.
+            var points = new Vector2[28];
+            for (int i = 0; i < points.Length; i++)
+            {
+                float t = i * Mathf.Tau / points.Length;
+                points[i] = at + 0.55f * new Vector2(16 * Mathf.Pow(Mathf.Sin(t), 3), -(13 * Mathf.Cos(t) - 5 * Mathf.Cos(2 * t) - 2 * Mathf.Cos(3 * t) - Mathf.Cos(4 * t)));
+            }
+            DrawColoredPolygon(points, color);
+        }
     }
 }

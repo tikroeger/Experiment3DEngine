@@ -121,6 +121,51 @@ public partial class TombMain
         await Frames(2);
     }
 
+    /// <summary>Clicks a button of a sheet or the menu by its words.</summary>
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+        await Frames(3);
+    }
+
+    /// <summary>Clicks one of the buttons at the bottom right, counted from the left.</summary>
+    private async Task ClickAction(int which)
+    {
+        var bar = (Control)_hud.FindChild("ActionBar", owned: false);
+        await Click(bar.GetChild<Control>(which).GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>The sheets, the menu and the buttons do what they say, and time stands still behind them.</summary>
+    private async Task TryTheScreen()
+    {
+        _hud.ShowIntro();
+        await Frames(3);
+        double before = _game.Seconds;
+        await Shot("intro");
+        await ClickButton("Begin");
+        Expect(!Covered, "the intro did not go away");
+        await Press(Key.H);
+        await Shot("help");
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        await Shot("menu");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        Expect(_hud.SheetShown && !_pause.Open, "Help in the menu did not open the help");
+        await ClickButton("Go on");
+        Expect(!Covered, "the menu did not go away");
+        Expect(_game.Seconds < before + 0.5 * _speed, "the day went on behind the menu");
+        await ClickAction(0);
+        Expect(_selected.Count == 2, "the button does not choose both");
+        await ClickAction(1);
+        Expect(_game.Party.All(w => w.Running), "the button does not make them run");
+        await Press(Key.R);
+        Expect(!_game.Party.Any(w => w.Running), "R does not make them walk again");
+    }
+
     private async Task LookAt(int x, int z, float zoom = 14)
     {
         var place = Middle(x, z);
@@ -187,10 +232,6 @@ public partial class TombMain
     {
         await LookAt(21, 6, 17);
         await Shot("camp");
-        _hud.ShowIntro();
-        await Frames(3);
-        await Shot("intro");
-        _hud.CloseSheet();
         _fog.FogOfWar = false;
         await LookAt(21, 24, 44);
         await Shot("whole");
@@ -258,10 +299,15 @@ public partial class TombMain
     private async Task PlayClicks()
     {
         await Shot("start");
+        await TryTheScreen();
         await Walk(0, 21, 12);
         await Walk(1, 15, 14);
         await Walk(1, 12, 14);
         await Use(1, "block", VerbNames.Take);
+        await Use(0, "bag1", VerbNames.Take);
+        // Down with it by a click on the card, and up again.
+        await Click(new Vector2(40, GetViewport().GetVisibleRect().Size.Y - 2 * 130 + 88 + 12 - 8));
+        Expect(_game.Party[0].Load == 0, "a click on the card does not put the sand down");
         await Use(0, "bag1", VerbNames.Take);
         await Use(1, "hall_plate", TombVerbs.Weigh);
         await Until("the gate", () => _game.Find("inner_gate").IsOpen, 5);

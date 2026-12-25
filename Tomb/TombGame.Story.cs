@@ -131,7 +131,7 @@ public sealed partial class TombGame
         var heart = Find("heart");
         if (Aboard(heart)) return Closing || !Find("slab").IsOpen ? ("The Heart is on the camel. Everybody out, and ride home!", "camel")
             : ("The Heart is on the camel. Ride home, or go back for more: the mask in the Room of Sand, the gold in the treasury, and what stands about in the other rooms.", "camel");
-        if (Closing) return ("OUT! Out of the way of the boulder: it takes the way along the west side. Loads slow you down (X drops one).", "slab");
+        if (Closing) return ("OUT! Out of the way of the boulder: it takes the way along the west side. Loads slow you down (T puts one down).", "slab");
         if (heart.Placement == EntityPlacement.Held) return ("Bring the Heart to the camel. Mind what it does to your weight: the plates of the West Way carry less than 100 kg.", "camel");
         if (!Find("hall_plate").IsOn && !Up.Any(BehindGate)) return Find("block").Placement == EntityPlacement.Held
             ? ("Set the granite block on the plate: click on the plate with Bo.", "hall_plate")

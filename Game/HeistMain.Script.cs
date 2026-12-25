@@ -141,6 +141,13 @@ public partial class HeistMain
         await Frames(2);
     }
 
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
     /// <summary>Moves the view to a place, as a player would before clicking there.</summary>
     private async Task LookAt(Vector3 place)
     {
@@ -200,11 +207,24 @@ public partial class HeistMain
     {
         await Frames(30);
         await Shot("intro");
-        await Click(new Vector2(800, 700));
+        await Press(Key.Enter);
         await Shot("start");
         await Press(Key.H);
         await Shot("help");
-        await Click(new Vector2(800, 500));
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        await Shot("menu-pause");
+        double before = _game.Seconds;
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        await Press(Key.Escape);
+        await Press(Key.P);
+        await Press(Key.H); // as written beside its row
+        if (!_hud.SheetShown || _pause.Open) throw new InvalidOperationException("H in the menu did not open the help");
+        if (_game.Seconds > before + 0.2) throw new InvalidOperationException("the evening went on behind the menu");
+        await Press(Key.Escape);
+        if (Covered) throw new InvalidOperationException("the menu did not go away");
 
         // Aim a coin and think better of it.
         await Press(Key.T);

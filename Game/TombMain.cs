@@ -19,7 +19,7 @@ public partial class TombMain : Node3D
     /// <summary>A place in the tomb, to open the building at.</summary>
     private static readonly Int3 InTheTomb = new(21, 1, 14);
 
-    public static readonly Color[] PartyColors = { new(0.98f, 0.62f, 0.30f), new(0.42f, 0.74f, 1f) };
+    public static readonly Color[] PartyColors = { UiColours.Party[1], UiColours.Party[0] };
 
     private static readonly Outfit[] Clothes =
     {
@@ -59,23 +59,30 @@ public partial class TombMain : Node3D
     private TombHud _hud = null!;
     private GroundMarker _cursor = null!, _goal = null!;
     private ChoiceMenu _menu = null!;
+    private GameMenu _pause = null!;
+    /// <summary>Something to read or choose covers the game, and it waits.</summary>
+    private bool Covered => _hud.SheetShown || _pause.Open;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
     private bool _peopleStale, _highWalls;
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Tomb, this);
         _look = LookRig.AddTo(this, Afternoon);
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 17 };
         AddChild(_camera);
-        _cursor = GroundMarker.Create(WalkHere, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
+        _cursor = GroundMarker.Create(Ui.Colours.Walk, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
         AddChild(_cursor);
-        _goal = GroundMarker.Create(new Color(1f, 0.80f, 0.28f), new Vector2(0.8f, 0.8f), corner: 0.4f, fill: 0.15f, arrowHeight: 1.7f, reach: 0.3f);
+        _goal = GroundMarker.Create(Ui.Colours.Accent, new Vector2(0.8f, 0.8f), corner: 0.4f, fill: 0.15f, arrowHeight: 1.7f, reach: 0.3f);
         AddChild(_goal);
         _layer = new CanvasLayer();
         AddChild(_layer);
         _menu = new ChoiceMenu();
         AddChild(_menu);
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
@@ -124,6 +131,10 @@ public partial class TombMain : Node3D
         _hud.Selected = _selected.Contains;
         _hud.Picked += Select;
         _hud.DropAsked += (who, item) => Drop(_game.Party[who], item);
+        _hud.Actions = Actions();
+        // The sheet goes with the display, so not while its button is being pressed.
+        _hud.Again += () => Callable.From(StartAgain).CallDeferred();
+        _hud.LoadAsked += QuickLoad;
         _layer.AddChild(_hud);
 
         _game.Said += _hud.Say;
@@ -150,6 +161,13 @@ public partial class TombMain : Node3D
         }
     }
 
+    private void StartAgain()
+    {
+        _endShown = false;
+        Begin();
+        _hud.ShowIntro();
+    }
+
     // ---- saving ----
 
     private void QuickSave()
@@ -164,7 +182,7 @@ public partial class TombMain : Node3D
             return;
         }
         file.StoreBuffer(memory.ToArray());
-        _hud.Say("Saved. F9 goes back to here.");
+        _hud.Say("Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
@@ -193,7 +211,7 @@ public partial class TombMain : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_paused || _hud.SheetShown) return;
+        if (Covered) return;
         for (int i = 0; i < _speed && !_game.Over; i++)
         {
             _bot?.Act(_game);
@@ -216,11 +234,10 @@ public partial class TombMain : Node3D
         }
         UpdateHover();
         PointAtGoal();
-        _hud.Paused = _paused;
         if (_game.Over && !_hud.SheetShown && !_endShown)
         {
             _endShown = true;
-            _hud.ShowEnd();
+            _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));
         }
         if (!_game.Over) _endShown = false;
         RunAutomation();
