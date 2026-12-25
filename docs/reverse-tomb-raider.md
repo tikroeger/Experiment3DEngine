@@ -19,7 +19,7 @@ Working title **Put It Back**. Status: draft to react to, 2026-12-25. Nothing of
 7. What to leave out
 8. The smallest playable slice
 9. What the foundation has, nearly has and lacks
-10. Open questions
+10. Decided, and still open
 
 ---
 
@@ -74,7 +74,7 @@ Example from the existing tomb: the spiked plates of the West Way go down at 100
 
 ### 1.5 The crew
 
-Three go on each job, chosen from those one has. Wren, Bram and Odile exist; the Tomb's Nessa and Bo would be merged with Wren and Bram.
+Three go on each job, chosen from those one has. Wren, Bram and Odile exist; the Tomb's Nessa and Bo are merged with Wren and Bram.
 
 | | Weighs | Carries | Climbs without a rest **(t)** | Good at |
 |---|---|---|---|---|
@@ -1013,11 +1013,17 @@ Each purchase must be **a new verb**, not a larger number.
 
 ---
 
-## 10. Open questions
+## 10. Decided, and still open
 
-1. **One crew for both halves?** I have assumed so. It saves teaching the player twice and lets rope and weight carry over. Two crews would mean stronger contrast.
-2. **Is the shelf the right temptation?** Selling is out: the story is the return. In its place stands the wish to bring home more than one is paid for (section 4.3).
-3. **How dangerous?** I have assumed: nobody dies, nothing slips by chance, wounds and capture are the worst.
-4. **Turns.** Should the tomb have single steps as well when things get tight (rising water), or is that only for the guards?
-5. **Which place first?** The Queen's tomb, because most of it exists, or the Drowned Stair, because it is the better picture?
-6. **The Queen's look.** The present tomb looks very much like ancient Egypt. For an invented people I would move it away from that: same weights, other shapes. Is that worth the work?
+**Decided**
+
+- **Nothing is sold.** The story is the return of stolen goods (1.4, 4.3).
+- **One crew does both halves,** the heist and the return (1.5). The explorers of the present tomb are merged into it.
+- **Nobody dies, and nobody slips by chance.** Wounds, capture and being out for this job are the worst (2.0, section 6).
+- **The Queen's tomb comes first,** the Drowned Stair second. Much of the tomb exists already; weight is the one idea that the house and the tomb share, so a single object of 14 kg teaches both halves; and the cave needs water that is exchanged between two shafts as well as rope, so two new things at once. The cave is the better picture and should be what one gets to see at the end of the first job.
+
+**Still open**
+
+1. **Turns.** Should the return have single steps as well when things get tight (rising water, a falling slab), or is that only for the guards? I would allow both.
+2. **Is the shelf the right temptation?** It stands in the place of selling: the wish to bring home more than one is paid for (4.3).
+3. **The Queen's look.** The present tomb looks very much like ancient Egypt. For an invented people I would move it away from that: same weights, other shapes. Is that worth the work?
