@@ -243,6 +243,67 @@ public class MoverAirTests
         }
     }
 
+    /// <summary>
+    /// Many faces with two walls on them, of bodies that start, stop, go for good and are loaded: every face lets through
+    /// what the best of all that hold it at the moment does, as the bodies themselves say.
+    /// </summary>
+    [Fact]
+    public void EveryFaceKnowsTheBestOfAllBodiesThatHoldIt()
+    {
+        var random = new Random(8);
+        int common = 0, unlike = 0;
+        for (int round = 0; round < 4; round++)
+        {
+            var w = Hall();
+            var sim = new Simulation(w);
+            string[] kinds = { "wood", "plaster", "iron", "glass" };
+            for (int i = 0; i < 5; i++)
+            {
+                var at = new Int3(1 + 2 * i, 2, 2);
+                Assert.NotNull(sim.Movers.Add(new MoverSpec("m" + i, MoverBody.Cabin(new(2, 3, 4), w.Materials.Id(kinds[random.Next(4)]), w.Materials.Id(kinds[(i + round) % 4])),
+                    new MoverPoint[] { new(at, "down", 12), new(at with { Y = 18 }, "up", 12) }) { Schedule = MoverSchedule.BackAndForth, Speed = 4000 }));
+            }
+            for (int i = 0; i < 240; i++)
+            {
+                sim.Step();
+                if (random.Next(15) == 0 && sim.Movers.Find("m" + random.Next(5)) is { } m)
+                {
+                    if (random.Next(6) == 0) sim.Movers.Remove(m, leaveBody: false);
+                    else if (random.Next(3) == 0) sim.Movers.Stop(m);
+                    else sim.Movers.Start(m);
+                }
+                if (i % 100 == 60) sim = Load(Save(sim), Hall);
+                Check(sim);
+            }
+        }
+        Assert.True(common > 1000 && unlike > 500, $"{common} faces in common, {unlike} of them of two materials");
+
+        void Check(Simulation sim)
+        {
+            var w = sim.World;
+            var held = new Dictionary<FaceRef, List<ushort>>();
+            foreach (var m in sim.Movers.All)
+                foreach (var (f, material) in m.ClaimedFaces.Concat(m.ClaimedHalfBlocks.Select(h => (new FaceRef(h.Cell, Axis.Y), h.Material))))
+                    (held.TryGetValue(f, out var list) ? list : held[f] = new()).Add(material);
+            for (int y = 1; y <= 23; y++)
+            for (int z = 1; z <= 7; z++)
+            for (int x = 1; x <= 12; x++)
+            for (var axis = Axis.X; axis <= Axis.Z; axis++)
+            {
+                var f = new FaceRef(new(x, y, z), axis);
+                int best = int.MaxValue;
+                if (held.TryGetValue(f, out var by))
+                {
+                    best = by.Min(id => ThermalSim.ShareOf(w.Materials[id].Conductivity, w.Materials[id].Insulation));
+                    if (by.Count > 1) common++;
+                    if (by.Distinct().Count() > 1) unlike++;
+                }
+                Assert.Equal(best, w.Claims?.HeatShare(f, w.Materials) ?? int.MaxValue);
+                Assert.Equal(by != null, w.Claims?.Closes(f) == true);
+            }
+        }
+    }
+
     /// <summary>A fire under a lift does not warm what is above its deck while it goes up, no more than at a stop.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public void HeatStaysUnderADeckOnItsWay(bool halfBlocks)
