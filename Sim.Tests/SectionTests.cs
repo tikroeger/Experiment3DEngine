@@ -122,6 +122,31 @@ public class SectionTests
         Assert.False(cut.IsWallHidden(far, across));
     }
 
+    /// <summary>What is drawn as a section is where the plane goes through something: in the plane, facing the viewer. Without a cut there is none.</summary>
+    [Theory, MemberData(nameof(Planes))]
+    public void SlicesLieInThePlaneAndFaceTheViewer(Axis across, ViewSide side)
+    {
+        var w = DemoWorld.Create();
+        var section = Section.Before(Someone, across, side);
+        int found = 0;
+        foreach (var cc in w.Chunks.Keys)
+        {
+            Assert.Empty(ChunkMesher.BuildStructure(w, cc, Cutaway.None).Slices);
+            var m = ChunkMesher.BuildStructure(w, cc, Cut(section));
+            int axis = across == Axis.X ? 0 : 2;
+            foreach (int first in m.Slices)
+            {
+                found++;
+                for (int i = first; i < first + 4; i++)
+                {
+                    Assert.InRange(m.Positions[3 * i + axis], section.At - ChunkMesher.WallHalf - 0.001f, section.At + ChunkMesher.WallHalf + 0.001f);
+                    Assert.Equal(section.High ? 1f : -1f, m.Normals[3 * i + axis]);
+                }
+            }
+        }
+        Assert.True(found > 0, "nothing was cut");
+    }
+
     [Fact]
     public void OnlyUprightPlanes() => Assert.Throws<ArgumentException>(() => Section.Before(Someone, Axis.Y, ViewSide.Any));
 }
