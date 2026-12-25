@@ -79,6 +79,10 @@ public sealed record FaultDef(string Name)
     public int Slows { get; init; }
     /// <summary>Energy a step that it takes out of the machine's shaft at its rated speed: the engine has to work for it.</summary>
     public int Drags { get; init; }
+    /// <summary>What share is lost of what the machine makes of its steam, of the heat of its fire or of the smoke, 0–1000. For engines with an expansion, fires on a flue, and what passes heat on; no other knows what that is.</summary>
+    public int Wastes { get; init; }
+    /// <summary>What share of the air a fire's grate holds back, 0–1000. Only for fires on a flue: another is <see cref="Slows"/>.</summary>
+    public int Chokes { get; init; }
     /// <summary>Units a step that escape at a pressure of 1 bar from the pipe at <see cref="LeakPort"/>.</summary>
     public int Leaks { get; init; }
     public int LeakPort { get; init; }
@@ -92,7 +96,7 @@ public sealed record FaultDef(string Name)
     public WorkCost MendCost { get; init; } = new(2, 2);
     /// <summary>The machine has to stand still for it.</summary>
     public bool MendStanding { get; init; }
-    /// <summary>The pressure where it leaks (<see cref="LeakPort"/>) has to be down to this; -1: may be anything. Nobody opens a joint under steam.</summary>
+    /// <summary>The pressure where it leaks (<see cref="LeakPort"/>) has to be down to this, or the temperature if that port is one for heat; -1: may be anything. Nobody opens a joint under steam, or climbs into a hot boiler.</summary>
     public int MendBelow { get; init; } = -1;
 
     /// <summary>

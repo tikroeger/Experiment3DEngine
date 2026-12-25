@@ -150,7 +150,7 @@ public partial class TrapsMain
     {
         if (zoom is { } size) _camera.SizeGoal = size;
         _camera.CenterOn(place);
-        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        for (double left = 5; left > 0 && (_camera.Focus - place).Length() > 0.05f; left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(2);
     }
 
