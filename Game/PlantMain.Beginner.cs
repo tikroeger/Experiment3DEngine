@@ -12,8 +12,11 @@ public partial class PlantMain
     private async Task PlayBeginner()
     {
         var wrong = new List<string>();
+        int checks = 0;
+        long Iron() => _sim.Building.Funds!.Has(0, PlantSite.Money);
         void Check(string what, bool good, string found)
         {
+            checks++;
             GD.Print($"{(good ? "good " : "WRONG")} {what}: {found}");
             if (!good) wrong.Add(what);
         }
@@ -30,6 +33,8 @@ public partial class PlantMain
         foreach (var (x, z) in pond)
         {
             await Pick("well");
+            if (work == 0) await Move(Seen(x, 1, z));
+            if (work == 0) await Shot("61-well-in-hand");
             await Click(Seen(x, 1, z));
             await Key_(Key.Escape);
             await Seconds(3);
@@ -58,13 +63,19 @@ public partial class PlantMain
                 else said.Add(_cursor.Text.Split('\n')[^1]);
             }
         Check("a boiler wherever one points at the top of the firebox", asked > 0 && taken == asked, $"{taken} of {asked} taken; else {string.Join(" | ", said)}");
+        await Shot("62-boiler-in-hand");
         await Key_(Key.Escape);
 
-        // What can do nothing there is not sold.
-        await Pick("safety_valve");
-        await Move(Seen(18.5f, 1, 14.5f));
-        Check("no safety valve on the bare ground", _cursor.Check is not { Ok: true }, _cursor.Check is { Ok: true } ? "it can be bought" : "refused");
-        await Key_(Key.Escape);
+        // What can do nothing there is not sold, and it is said where it goes.
+        foreach (var (piece, words) in new[] { ("safety_valve", "Put it on top of a boiler or a steam pipe"), ("whistle", "Put it on top of a boiler or a steam pipe"), ("electric_heater", "Put it on top of a boiler, a tank, "), ("well", "Put it on the water") })
+        {
+            long had = Iron();
+            await Pick(piece);
+            await Click(Seen(18.5f, 1, 14.5f));
+            if (piece == "safety_valve") await Shot("63-refused");
+            Check($"no {PlantSite.Title(piece)} on the bare ground", _cursor.Check is not { Ok: true } && Iron() == had && _cursor.Text.Contains(words), $"{had - Iron()} iron paid; {_cursor.Text.Split('\n')[^1]}");
+            await Key_(Key.Escape);
+        }
 
         // "Do it for me" helps whoever has put the firebox beside the place its author thought of.
         for (int i = 0; i < 2; i++)
@@ -74,6 +85,37 @@ public partial class PlantMain
         }
         Check($"'Do it for me' with the firebox at {fire.Cell.X},{fire.Cell.Z}", _tasks.IsDone(0) && _tasks.IsDone(1), $"steps done: {Enumerable.Range(0, _tasks.All.Count).Count(_tasks.IsDone)} of the first 2");
         await Shot("60-beginner");
-        if (wrong.Count > 0) throw new InvalidOperationException($"{wrong.Count} of 4 do not go: {string.Join("; ", wrong)}");
+
+        // The valve goes to the boiler from wherever one points at that, beside one that is there already.
+        var boiler = Of("boiler").Single();
+        await Pick("safety_valve");
+        (taken, asked) = (0, 0);
+        for (float x = -0.1f; x < 2.2f; x += 0.45f)
+            for (float y = 2.2f; y < 3.1f; y += 0.4f)
+            {
+                await Move(Seen(boiler.Cell.X + x, y, boiler.Cell.Z + 0.5f));
+                if (_things.Pick(_pointer.From, _pointer.Along) != boiler) continue;
+                asked++;
+                if (_cursor.Check is { Ok: true } && _cursor.Cell is { Y: 3 }) taken++;
+            }
+        Check("a safety valve wherever one points at the boiler", asked > 0 && taken == asked, $"{taken} of {asked} taken");
+        await Key_(Key.Escape);
+
+        // Where there is no room it says what is in the way, and nothing of beginning anew.
+        await Key_(Key.F8);
+        await Key_(Key.Enter);
+        await Pick("firebox");
+        await Click(Seen(20.5f, 1, 20.5f));
+        await Key_(Key.Escape);
+        await Pick("box");
+        await Click(Seen(20.9f, 2, 20.9f));
+        await Key_(Key.Escape);
+        string heard = "";
+        _hud.Told += text => heard = text;
+        long before = Iron();
+        await Key_(Key.N);
+        await Shot("64-no-room");
+        Check("'Do it for me' without room says what is in the way", heard.Contains("the box is in the way") && Iron() == before, heard);
+        if (wrong.Count > 0) throw new InvalidOperationException($"{wrong.Count} of {checks} do not go: {string.Join("; ", wrong)}");
     }
 }
