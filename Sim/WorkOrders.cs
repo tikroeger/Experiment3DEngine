@@ -160,7 +160,7 @@ public sealed partial class Simulation
         foreach (var spot in spots)
         {
             // The cell the agent is already in will do even if snow has slid into it since.
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus, agent)) continue;
             var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
             if (path != null && (best == null || path.Count < best.Count)) best = path;
         }
@@ -178,7 +178,7 @@ public sealed partial class Simulation
         bool taken = false;
         spots.RemoveAll(spot =>
         {
-            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) return true;
+            if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus, agent)) return true;
             bool held = IsOccupied(spot, agent);
             taken |= held;
             return held;

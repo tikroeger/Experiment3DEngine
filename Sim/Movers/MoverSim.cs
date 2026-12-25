@@ -519,7 +519,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut) continue;
+            if (a.TakenOut || a.OffTheGround) continue;
             _agentOn.TryGetValue(a.Id, out int was);
             if (was != 0 && _movers.TryGetValue(was, out var on) && !on.InGrid) continue; // on the way: see Carry
             int now = _deckAt.GetValueOrDefault(a.Cell);

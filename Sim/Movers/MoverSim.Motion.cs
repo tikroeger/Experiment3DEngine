@@ -215,7 +215,7 @@ public sealed partial class MoverSim
     internal bool KeepsOut(Agent agent, Int3 to)
     {
         var from = agent.Cell;
-        if (!_anyInsists || from == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
+        if (!_anyInsists || !agent.InTheWay || from == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
         foreach (int id in _ids)
         {
             var m = _movers[id];
@@ -253,13 +253,13 @@ public sealed partial class MoverSim
     /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
     /// agent counts as being in the cell it walks to from half way on, when some of it is still
     /// where it came from; and a diagonal step brushes the two cells beside it. One that falls or
-    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out.
+    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out, or has a body that things pass through.
     /// </summary>
     private readonly record struct Sweep(int X0, int Y0, int Z0, int X1, int Y1, int Z1)
     {
         public static Sweep Of(Agent a)
         {
-            if (a.TakenOut) return new Sweep(0, 0, 0, -1, -1, -1);
+            if (!a.InTheWay) return new Sweep(0, 0, 0, -1, -1, -1);
             var c = a.Cell;
             const double r = 0.3;
             var to = a.Path is { } path && a.Held == 0 ? path[a.Next] : c; // (one that is held back stands)
@@ -298,7 +298,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut || a.Path is not { } path || path.Count == a.Next + 1 || (a.Held > 0 && !m.DeckSet.Contains(a.Cell - o))) continue;
+            if (a.TakenOut || a.OffTheGround || a.Path is not { } path || path.Count == a.Next + 1 || (a.Held > 0 && !m.DeckSet.Contains(a.Cell - o))) continue;
             bool onto = m.DeckSet.Contains(path[a.Next] - o);
             if (!onto && !m.DeckSet.Contains(a.Cell - o)) continue;
             if (!onto) continue; // stepping off: this step frees the deck, let it walk on
@@ -535,7 +535,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             var offset = a.Cell - o;
-            if (a.Path != null || a.TakenOut || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
+            if (a.Path != null || a.TakenOut || a.OffTheGround || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
             if (!_agentOn.TryGetValue(a.Id, out int on)) SeatAgent(m, a, offset);
             else if (on == m.Id) Reseat(m, a);
         }

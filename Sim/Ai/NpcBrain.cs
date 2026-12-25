@@ -633,7 +633,7 @@ public sealed partial class NpcBrain
         {
             int x = centre.X + Random(2 * radius + 1) - radius;
             int z = centre.Z + Random(2 * radius + 1) - radius;
-            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus) is { } c
+            if (Nav.SnapToStandable(World, new Int3(x, centre.Y, z), 1, Agent.WadeBonus, Agent) is { } c
                 && Math.Abs((long)c.X - centre.X) <= radius && Math.Abs((long)c.Z - centre.Z) <= radius) return c;
         }
         return null;
@@ -658,15 +658,9 @@ public sealed partial class NpcBrain
     /// very close), with a clear line to its head or body, scaled by distance, by the light it
     /// stands in and by how easily it is seen (<see cref="Simulation.VisibilityOf"/>).
     /// </summary>
-    public double NoticeabilityOf(Agent other)
-    {
-        if (!other.Present) return 0; // nobody sees one who is not there
-        double n = NoticeabilityAt(Sim.FeetOf(other));
-        return n > 0 ? Seen(n, Sim.VisibilityOf(other)) : 0;
-    }
+    public double NoticeabilityOf(Agent other) => Sim.NoticeabilityOf(Agent, Senses, other);
 
-    /// <summary>Noticeability of anybody, made that of somebody who is seen more or less easily.</summary>
-    private static double Seen(double noticeability, double visibility) => Math.Min(noticeability * visibility, 1);
+    private static double Seen(double noticeability, double visibility) => Simulation.Seen(noticeability, visibility);
 
     /// <summary>
     /// How noticeable somebody standing in the middle of a cell would be to this NPC right
@@ -676,10 +670,12 @@ public sealed partial class NpcBrain
     /// is seen as easily as anybody; for a certain one ask <see cref="NoticeabilityAt(Int3, Agent)"/>.
     /// Whether one can stand in the cell is not looked at.
     /// </summary>
-    public double NoticeabilityAt(Int3 cell) => NoticeabilityAt(FeetIn(cell));
+    public double NoticeabilityAt(Int3 cell) =>
+        NoticeabilityAt(FeetIn(cell, null));
 
-    /// <summary>Where the feet are of somebody who stands in the middle of a cell, or rides there on a mover.</summary>
-    private Vec3d FeetIn(Int3 cell) => new(cell.X + 0.5, Sim.MoversIfAny?.DeckFeet(cell) ?? Nav.FeetHeight(World, cell), cell.Z + 0.5);
+    /// <summary>Where the feet of somebody are who stands in a cell, or rides in it on a mover; whoever floats does neither.</summary>
+    private Vec3d FeetIn(Int3 cell, Agent? who) =>
+        new(cell.X + 0.5, (who is { OffTheGround: true } ? null : Sim.MoversIfAny?.DeckFeet(cell)) ?? Nav.FeetHeight(World, cell), cell.Z + 0.5);
 
     /// <summary>
     /// How noticeable <paramref name="who"/> would be to this NPC if it stood in the middle of
@@ -688,8 +684,8 @@ public sealed partial class NpcBrain
     /// </summary>
     public double NoticeabilityAt(Int3 cell, Agent who)
     {
-        double n = NoticeabilityAt(FeetIn(cell), who, cell);
-        return n > 0 ? Seen(n, Sim.VisibilityOf(who)) : 0;
+        double n = NoticeabilityAt(FeetIn(cell, who), who, cell);
+        return n > 0 ? Seen(n, Sim.VisibilityOf(who) * Sim.SeenShare(Agent, who, cell)) : 0;
     }
 
     /// <summary>Would this NPC see somebody standing in the middle of this cell right now? See <see cref="NoticeabilityAt(Int3)"/>.</summary>
@@ -763,7 +759,7 @@ public sealed partial class NpcBrain
                 {
                     var cell = m.Origin + k;
                     if (Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue; // in the list already
-                    double n = Seen(NoticeabilityAt(FeetIn(cell), who, cell), visibility);
+                    double n = who == null ? NoticeabilityAt(cell) : NoticeabilityAt(cell, who);
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }
@@ -797,8 +793,8 @@ public sealed partial class NpcBrain
                     if (!(here != null && (here.FaceY[i] != MaterialTable.Air || MayCarry(here, i))
                         || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
-                    if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
-                    double n = Seen(NoticeabilityAt(FeetIn(cell), who, cell), visibility);
+                    if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus, mover: who)) continue;
+                    double n = Seen(NoticeabilityAt(FeetIn(cell, who), who, cell), who?.Spirit == null ? visibility : visibility * Sim.SeenShare(me, who, cell));
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }
@@ -807,32 +803,8 @@ public sealed partial class NpcBrain
 
     private List<Int3>? _chunkScratch;
 
-    /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
-    private double NoticeabilityAt(Vec3d feet, Agent? who = null, Int3 standing = default)
-    {
-        var (x, y, z) = feet;
-        var cfg = Senses;
-        var me = Agent;
-        if (!me.Present) return 0; // taken out or gone: it watches nothing
-        var (from, eye) = (Sim.FeetOf(me), Sim.EyesOf(me));
-        double dx = x - from.X, dy = y - from.Y, dz = z - from.Z;
-        double d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
-        double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;
-
-        var head = new Vec3d(x, y + Perception.EyeHeight, z);
-        if (!Perception.InViewCone(eye, me.Facing, fov, cfg.ViewRange, head)) return 0;
-        var seen = head;
-        if (!Perception.HasLineOfSight(World, eye, head))
-        {
-            seen = new Vec3d(x, y + 0.8, z);
-            if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
-        }
-        var map = Director.Light;
-        byte light = map == null ? (byte)255 : who == null ? map.LightAt(seen.Cell) : map.LightIfAt(seen.Cell, who, standing);
-        if (light < cfg.MinLight && d2 > cfg.ProximityRange * cfg.ProximityRange) return 0;
-        return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light, cfg.DarkNoticeability);
-    }
+    private double NoticeabilityAt(Vec3d feet, Agent? who = null, Int3 standing = default) =>
+        Sim.NoticeabilityAt(Agent, Senses, feet, who, standing);
 
     /// <summary>Looks around: updates what is known about every enemy. <paramref name="dt"/> is the time since the last look.</summary>
     internal void Sense(double dt)

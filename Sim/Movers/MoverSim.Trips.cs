@@ -94,7 +94,7 @@ public sealed partial class MoverSim
     /// </summary>
     internal OrderResult? Order(Agent agent, Int3 goal, int maxExpanded)
     {
-        if (_movers.Count == 0) return null;
+        if (_movers.Count == 0 || agent.OffTheGround) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
             // Nobody walks on a moving mover: it does so at the next stop.
@@ -285,7 +285,7 @@ public sealed partial class MoverSim
             if (!Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus)) continue;
             bool taken = false;
             foreach (var a in _sim.Agents)
-                taken |= a != agent && !a.TakenOut && (a.Cell == c || (a.Path is { } p && p[^1] == c));
+                taken |= a != agent && a.InTheWay && (a.Cell == c || (a.Path is { } p && p[^1] == c));
             if (!taken) free.Add((Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
         }
         // Farthest first on the agent's own level, so that the entrance stays free. Not onto the roof.

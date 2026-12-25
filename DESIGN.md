@@ -1408,3 +1408,61 @@ So a small works runs by hand first: a haul with `keep` for each thing a machine
 **Decided.** Goods are entity types and not a table of their own, so that everything that can be made can also lie about, be carried, stolen and locked away. Machines are entities with a record beside them, not a new sort of thing, so that verbs, blocking, levels and the scenario work as they are. The networks were not given footprints; a machine lays its own ends of pipe instead, which needed no change to how they solve. Belts are cells and not entities, because there are thousands of them and nothing to know about one that is not in the piece. A plan checks only what will not change by itself, everything else when it is finished.
 
 Not yet: machines that a fire or an explosion damages by itself; the turn of a hatch that is not square in a copied print; doing again what was undone; belts that need drive or carry people (a mover does that); workers who repair machines by themselves; a haul that says which of several workers is to do it.
+
+## 31. Haunting: the unseen, living light, ghosts
+
+What houses need in which something is wrong. All of it is general: the engine knows no ghosts, only bodies that pass through walls, lamps that flicker, and who sees what.
+
+**What was there already** (`HauntingPossibleTests`): doors that shut by themselves (a rule sets `open` to false), cold spots (a thing with a negative `HeatSource`), a lamp that goes out (`on`), sounds from nowhere (`EmitNoise` without a source), an apparition that comes and goes (`TakeOut`, `BringBack`). Fear can be a pool of the rules toolkit; nothing raises it by itself. Missing were: who sees something now, light between on and off, and everything about bodies that are not solid.
+
+### The unseen (`Simulation.Sight`)
+
+**One rule for seeing.** What an NPC notices used to be worked out in its brain. It is now a function of the simulation (`Simulation.NoticeabilityOf(viewer, agent or cell)`), and brains, rules and views all ask that. An agent sees with the senses of its brain or, without one, with `Simulation.PeoplesSenses` (half a circle, 24 m, nothing in light below 8 beyond arm's length), which a game may replace.
+
+**Asking.** `Sight.Sees(agent, target)`, `Sight.WhoSees(group, target)`, `Sight.AnyoneSees(group, target)`. A group is `Viewers`: a team, tags of scenario logic, certain agents, everybody. A target is a cell, a zone (any cell of it), a thing, things by name, an agent, agents by tag. A thing on a wall is seen from the sides it can be seen from, one in somebody's hands with its bearer, one in a chest not at all. Whoever asks right before acting pays only then.
+
+**Watches.** `Sight.Watch(new("doll", Viewers.Team(0), doll) { After = 60 })` looks every six ticks of simulated time, spread over the ticks, and tells when it changes (`Sight.Changed`, one watch at a time, right after its look). `After` is for how long nobody may have seen the thing before that is told, so that a glance over the shoulder does not count. `UnseenFor(name)` says for how long nobody has. **What nobody has seen yet is not out of sight:** until somebody has seen the thing once, the watch says nothing and `UnseenFor` is 0, so a doll waits until it has been met. `NeverSeenCounts` (`"neverSeenCounts": true`) counts from the beginning of the watch instead, for "nobody has found it for ten minutes". Watches a game makes while playing are in the save, definition and all; those of a level's rules are there after any load.
+
+**By rules alone** a doll moves while nobody looks:
+
+```json
+"watches": [ { "name": "doll", "by": "party", "thing": "doll", "after": "2s" } ],
+"triggers": [ { "name": "creep", "on": { "sight": "doll", "becomes": false }, "if": "not can_see(party, doll)",
+                "do": [ { "move": "doll", "to": "nursery" } ] } ]
+```
+
+A watch has `by` (a tag or a list of them) and one of `thing`, `zone`, `tagged`, `cell`. Conditions: `in_sight(watch)`, `out_of_sight(watch)` in seconds, `can_see(tag, thing)` right now. The action `move` puts a thing into the cell of a marker, turned as the marker says; without room nothing happens. The place it goes to is not looked at: watch it as well if that matters.
+
+### Living light (`Simulation.LightPlays`)
+
+A lamp whose state value `play` names a `LightPlay` follows it, wherever it stands or whoever carries it: `play=flicker` in a level. There are `flicker`, `failing`, `breathing`, `dimming`, `dying` and `returning`; a game registers its own: phases, each from one share of the strength to another in so many ticks, with or without random jumps, once or over and over.
+
+**A function of time.** How bright a lamp is follows from the play, when it began and the lamp's id; nothing is done from tick to tick. The light map keeps the field of full strength and takes the share off when asked, so `LightMap.Version` stands still, and NPCs, watches, ghosts and `can_see` go by the light there is at the moment. It costs nothing until somebody asks. Time is `Simulation.Time`: while a player thinks, the light stands still for the rules.
+
+**In a row.** `LightPlays.PlayRow("corridor", "dying", from, apart)`, or the action `{ "lamps": "corridor", "play": "dying", "from": "stairs", "apart": "0.4s" }`: the nearest to the marker first. Until its turn comes a lamp is as at the start of the play: one that is to go out still burns.
+
+A play begins again when the lamp is switched on. That a play has ended with the lamp dark does not switch it off: `on` stays what it is, and `Simulation.Shines` says so; how much it shines says `LightPlays.ShareOf`. In the save is when each lamp began (block `lights.plays`), not the plays, which are rules of the game; an unknown one burns steadily.
+
+### Ghosts (`Simulation.Spirits`)
+
+`Spirits.SetBody(agent, new AgentBody { Walls = true, Floors = true, Things = true, Floats = true, Traceless = true })`. An agent with a body stays an agent, with orders, turns, a team, a brain and hands. What is different goes through the same functions as for everybody (`Nav`, `NoticeabilityOf`), so that orders, turn routes, previews and behaviours need nothing special.
+
+**Ways.** `Walls` (thin and thick), `Floors` (one cell thick; not down into the ground, or nothing could be shut out), `Things` (doors, furniture and people, none of which it opens or is in the way of), `Floats` (no ground needed, up and down). `StoppedBy` names what holds it all the same: things with the value `ward`, zones with the tag, materials. A ward bars three cells up and down as well, so nothing floats over a line of salt or passes below it, and the next storey is not concerned. `MaxLight` keeps it out of light, but never in it: it may always go where it is darker. Whoever floats does not fall, is not carried by lifts (section 24) and takes none, and nobody with `Things` holds one up. Whoever floats is not held by the edge of the map either; `Tie.Zone` does that.
+
+**Seen when.** `Seen` is a list of circumstances (`SeenIf`), of which one has to hold: `By` a tag of the viewer, `Through` a thing in the viewer's hand with that value `reveals`, `InMirror`, `MinLight`, `MaxLight`, `Within`, with a `Strength`. No list: as anybody. An empty one: never. A mirror is a thing on a wall with `mirror`: the look is reflected exactly, and must meet the glass. `Spirits.Hide` makes it vanish for everybody while it goes on doing what it does. NPCs, views and rules get the same answer.
+
+**Traces.** A `Traceless` one makes no footsteps, does not weigh on ice, and `Agent.LeavesTraces` is false: whatever notices steps (plates, prints, traps) is to ask that. Rules ask `agent.traceless`.
+
+**Bound.** `Tie` holds it to a thing, wherever that is carried, or to a zone. If the thing is taken away, it can only come nearer. `RestsWithoutIt` and `RestsIn` lay it to rest when the thing is destroyed or brought to a zone: it leaves the simulation, `Spirits.Rested` and the scenario event `Raises` are raised. `Spirits.LayToRest` does it for any other reason.
+
+**Behaviours.** `Haunt` drifts about what it is bound to; `Stalk` follows somebody at a distance and moves away from where anybody would see it; `Apparition` shows itself in front of somebody and is gone; `Drawn` goes to, or away from, light, people and noises. They work for solid agents too, apart from `Apparition`.
+
+### What a view reads
+
+After a load as well: `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
+
+### Decided, and left out
+
+A dark cell is not seen by people although NPCs, by default, still make out a tenth: a doll that moves when the light fails is what this is for. Zones are looked at cell by cell from the nearest box on, up to the range of sight, which is dear for big ones that nobody sees; watch the doorway instead. Reflections are not counted by `NpcBrain.WatchedCells` and `NoticeabilityAt(cell, who)`. Ambient light and lights a game adds itself do not play. Views do not draw any of it yet.
+
+Next: forces that move things by themselves, exchanging parts of a level while playing, and a kit for the nerves of people.

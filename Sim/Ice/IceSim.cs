@@ -709,7 +709,7 @@ public sealed partial class IceSim
         _load.Clear();
         for (int i = 0; i < agents.Count; i++)
         {
-            if (agents[i].TakenOut) continue; // holds no cell, as for navigation and construction
+            if (agents[i].TakenOut || !agents[i].LeavesTraces) continue; // holds no cell, as for navigation and construction
             if (!_world.IceUnder(agents[i].Cell, out var cell, out int thickness, out _) || thickness is < CarriesGrains or int.MaxValue) continue;
             long key = CellKey.Pack(cell);
             _load[key] = _load.TryGetValue(key, out var l) ? (l.Count + 1, l.First) : (1, agents[i]);

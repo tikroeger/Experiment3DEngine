@@ -41,6 +41,8 @@ public enum ScenarioEventKind : byte
     Progress,
     /// <summary>Something happened to a trap. Name is the trap, Value the <see cref="TrapNewsKind"/>, Text its name in lower case (see Scenario.Traps.cs).</summary>
     Trap,
+    /// <summary>Something came into the sight of those who watch for it (Value 1, Agent who saw it) or went out of it (0). Name is the watch. See <see cref="SightSim"/>.</summary>
+    Seen,
 }
 
 /// <summary>Something that happened, with a small payload. Agent is an agent id, or -1.</summary>
@@ -48,7 +50,7 @@ public readonly record struct ScenarioEvent(ScenarioEventKind Kind, string Name,
 
 public enum ScenarioOutcome : byte { None, Won, Lost }
 
-internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap }
+internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap, Watch, Marker }
 
 /// <summary>Answers whether a name of some kind exists: the live scenario, or a scenario plus a file being checked.</summary>
 internal interface INames
@@ -397,12 +399,15 @@ public sealed partial class Scenario : INames
     /// Does an agent carry a tag? "team:N" is a tag every agent of team N has, "present" one
     /// that every agent has who is in play and not taken out.
     /// </summary>
-    public bool HasTag(Agent agent, string tag)
+    public bool HasTag(Agent agent, string tag) => BuiltInTag(agent, tag) ?? State.IsTagged(agent.Id, tag);
+
+    /// <summary>Whether an agent has one of the tags nobody sets; null for any other tag.</summary>
+    internal static bool? BuiltInTag(Agent agent, string tag)
     {
         if (tag == PresentTag) return agent.Present;
         if (tag.StartsWith("team:", StringComparison.Ordinal))
             return int.TryParse(tag.AsSpan(5), out int team) && agent.Team == team;
-        return State.IsTagged(agent.Id, tag);
+        return null;
     }
 
     bool INames.Has(NameKind kind, string name) => kind switch
@@ -413,6 +418,8 @@ public sealed partial class Scenario : INames
         // After a load the world is the save's: a zone may have gone in play, and the rules about it are set up all the same.
         NameKind.Zone => Sim.World.Zones.Has(name) || (_loadPending && _zonesNamedWhilePending.Add(name) | true),
         NameKind.Probe => Probes.Find(name) != null,
+        NameKind.Watch => Sim.SightIfAny?.Find(name) != null,
+        NameKind.Marker => Sim.World.Markers.Has(name) || _loadPending,
         NameKind.Timer => Timers.Find(name) is { FromSave: false },
         NameKind.Trigger => Triggers.Find(name) != null,
         NameKind.Objective => Objectives.Find(name) != null,
@@ -514,6 +521,10 @@ public sealed partial class Scenario : INames
         if (!_loading) Enqueue(e);
         _quietNext = false;
     }
+
+    /// <summary>A watch of <see cref="Simulation.Sight"/> has something to tell.</summary>
+    internal void Saw(SightWatch watch, bool seen) =>
+        PostFromSim(new ScenarioEvent(ScenarioEventKind.Seen, watch.Name, watch.By, seen ? 1 : 0, seen ? 0 : 1));
 
     /// <summary>What was noted is being told now.</summary>
     private void HandleNoted()

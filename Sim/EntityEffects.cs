@@ -65,6 +65,7 @@ public sealed partial class Simulation
         var store = World.Entities;
         store.Now += (what, e, key) =>
         {
+            LampNews(what, e, key);
             if (what != World.Event.State || key == StateKeys.On) RefreshEffects(e);
         };
         store.Reset += () =>
@@ -76,6 +77,7 @@ public sealed partial class Simulation
                 PutOut(old.Light, old.Bearer);
                 Resolve(old.Cell, old.Heat, old.Gas);
             }
+            FindLightPlays();
             foreach (var e in store.All) RefreshEffects(e);
         };
         Fire.LampChanged = RefreshEffects;
@@ -85,6 +87,7 @@ public sealed partial class Simulation
             foreach (var e in store.All)
                 if (e.Def.ShinesAsItBurns || e.Placement == EntityPlacement.None && e.Def.IsLamp) RefreshEffects(e);
         };
+        FindLightPlays();
         foreach (var e in store.All) RefreshEffects(e);
     }
 
@@ -158,6 +161,7 @@ public sealed partial class Simulation
             if (bearer.Lamps?.Map != _lights) bearer.Lamps = new CarriedLamps(_lights);
             bearer.Lamps!.Ids.Add(id);
             _effects[e.Id] = (place, null, MaterialTable.Air, 0, id, bearer);
+            if (_lightPlays?.Of(e) is { } carried) _lights.Follow(id, carried);
             return;
         }
         if (flying is { } passing)
@@ -175,6 +179,7 @@ public sealed partial class Simulation
             gas = mat;
         int light = 0;
         if (radius > 0) light = _lights!.AddLamp(cell, radius, intensity);
+        if (light != 0 && _lightPlays?.Of(e) is { } play) _lights!.Follow(light, play);
         if (heat == null && gas == MaterialTable.Air && light == 0) return;
         _effects[e.Id] = (cell, heat, gas, gas == MaterialTable.Air ? 0 : e.Def.GasPerStep, light, null);
         Resolve(cell, heat, gas);
