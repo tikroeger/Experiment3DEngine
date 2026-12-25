@@ -162,7 +162,7 @@ public sealed partial class TrapSim
         foreach (var agent in _sim.Agents)
         {
             Int3? at = null;
-            if (agent.Present)
+            if (agent.InTheWay)
                 foreach (var box in effect.Cells)
                     if (box.Contains(agent.Cell)) at = agent.Cell;
                     else if (box.Contains(agent.Cell + Int3.Up)) at ??= agent.Cell + Int3.Up;

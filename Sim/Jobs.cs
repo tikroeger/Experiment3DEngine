@@ -31,6 +31,8 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason OutOfReach = new("out of reach");
     /// <summary>Somebody else holds the cell.</summary>
     public static readonly Reason Occupied = new("occupied");
+    /// <summary>Somebody would see it happen who must not.</summary>
+    public static readonly Reason InView = new("in view");
 
     /// <summary>The target has nothing (left) to be worked on: no snow in the cell.</summary>
     public static readonly Reason NothingToDo = new("nothing to do");

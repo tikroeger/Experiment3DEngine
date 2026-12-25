@@ -218,14 +218,18 @@ public sealed partial class Simulation
     private void WatchLightPlays() =>
         OnDemand(LightPlays.StateKey, LightPlays.StateVersion, () => _lightPlays != null, () => _ = LightPlays, static (reader, _) => LightPlays.Read(reader));
 
-    internal static bool GivesLight(EntityDef def) => def.LightRadius > 0;
+    internal static bool GivesLight(EntityDef def) => def.IsLamp;
 
-    /// <summary>Where a thing is: its own cell, or that of who carries it or what holds it.</summary>
+    /// <summary>Where a thing is: its own cell, or that of who carries it or what holds it, or where it flies.</summary>
     internal Int3 PlaceOf(Entity e)
     {
         for (int i = 0; i < 16 && e.Placement == EntityPlacement.Contained && World.Entities.Get(e.HolderId) is { } holder; i++) e = holder;
+        if (FlyingIn(e) is { } passing) return passing;
         return e.Placement == EntityPlacement.Held && AgentById(e.HolderId) is { } bearer ? bearer.Cell : e.Cell;
     }
+
+    /// <summary>The cell a thing in flight is passing; null if it does not fly.</summary>
+    internal Int3? FlyingIn(Entity e) => e.Placement == EntityPlacement.None ? _flights?.CellOf(e.Id) : null;
 
     /// <summary>Something about a lamp has changed; before its light is worked out anew.</summary>
     private void LampNews(World.Event what, Entity e, string? key)

@@ -320,7 +320,7 @@ public sealed partial class HazardSim
     {
         int feet = int.MinValue;
         foreach (var agent in _sim.Agents)
-            if (agent.Present && agent.Cell.X == from.X && agent.Cell.Z == from.Z && agent.Cell.Y + 1 < from.Y) feet = Math.Max(feet, agent.Cell.Y);
+            if (agent.InTheWay && agent.Cell.X == from.X && agent.Cell.Z == from.Z && agent.Cell.Y + 1 < from.Y) feet = Math.Max(feet, agent.Cell.Y);
         if (feet == int.MinValue) return;
         for (int y = from.Y; y > feet + 1; y--)
         {
@@ -333,7 +333,7 @@ public sealed partial class HazardSim
         }
         foreach (var agent in _sim.Agents)
         {
-            if (!agent.Present || agent.Cell != new Int3(from.X, feet, from.Z)) continue;
+            if (!agent.InTheWay || agent.Cell != new Int3(from.X, feet, from.Z)) continue;
             if (LimitsOf(agent)?.Debris is not { } least || size < Math.Max(least, 1)) continue;
             if (Waiting(agent.Id) is { } before) before.Strength = (int)Math.Min((long)before.Strength + size, int.MaxValue);
             else _due.Enqueue(new Due { Id = agent.Id, Kind = HazardKind.Debris, Phase = HazardPhase.Struck, Strength = size, Source = from });

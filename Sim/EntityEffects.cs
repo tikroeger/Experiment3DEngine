@@ -166,7 +166,12 @@ public sealed partial class Simulation
         }
         if (flying is { } passing)
         {
-            if (radius > 0) _effects[e.Id] = (passing, null, MaterialTable.Air, 0, _lights!.AddLamp(passing, radius, intensity), null);
+            if (radius > 0)
+            {
+                int passingLight = _lights!.AddLamp(passing, radius, intensity);
+                _effects[e.Id] = (passing, null, MaterialTable.Air, 0, passingLight, null);
+                if (_lightPlays?.Of(e) is { } passingPlay) _lights.Follow(passingLight, passingPlay);
+            }
             return;
         }
         if (SwitchedOff(e)) return;

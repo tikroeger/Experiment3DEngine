@@ -142,7 +142,7 @@ public sealed partial class RollSim
             foreach (var small in store.At(c).ToArray())
                 if (small != e && !small.Def.BlocksMovement && small.Def.BreaksFrom is { } least && strength >= least) Break(roll, small, strength, c);
         foreach (var agent in _sim.Agents)
-            if (agent.Present && (cells.Contains(agent.Cell) || cells.Contains(agent.Cell + Int3.Up)))
+            if (agent.InTheWay && (cells.Contains(agent.Cell) || cells.Contains(agent.Cell + Int3.Up)))
                 _due.Enqueue(new Due { What = DueKind.Aside, Type = "", Agent = agent.Id, Thing = e.Id });
         Entered?.Invoke(roll);
         return true;
@@ -184,7 +184,7 @@ public sealed partial class RollSim
         var e = roll.Thing;
         var cells = _world.Entities.CellsOf(e);
         foreach (var agent in _sim.Agents)
-            if (agent.Present && (cells.Contains(agent.Cell) || cells.Contains(agent.Cell + Int3.Up))) return; // not on top of somebody
+            if (agent.InTheWay && (cells.Contains(agent.Cell) || cells.Contains(agent.Cell + Int3.Up))) return; // not on top of somebody
         Note(new Due { Kind = RollNewsKind.Filled }, roll, 0);
         var above = e.Cell + new Int3(0, e.Size.Y, 0);
         foreach (var c in cells)
@@ -326,7 +326,7 @@ public sealed partial class RollSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            bool near = a.Present && Math.Abs((long)a.Cell.X - b.At.X) <= 5 && Math.Abs((long)a.Cell.Z - b.At.Z) <= 5;
+            bool near = a.InTheWay && Math.Abs((long)a.Cell.X - b.At.X) <= 5 && Math.Abs((long)a.Cell.Z - b.At.Z) <= 5;
             bool touched = false;
             if (near)
             {
