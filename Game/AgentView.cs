@@ -30,6 +30,32 @@ public partial class AgentView : Node3D
         set => _ring.Visible = value;
     }
 
+    /// <summary>The colour in which their shape shows through whatever stands before them, so that they are found in a house of several floors. Null for not at all.</summary>
+    public Color? Found
+    {
+        get => _found;
+        set
+        {
+            if (_found == value) return;
+            _found = value;
+            ShaderMaterial? shape = null;
+            if (value is { } tone)
+            {
+                shape = new ShaderMaterial { Shader = GD.Load<Shader>("res://found.gdshader") };
+                shape.SetShaderParameter("tone", tone);
+            }
+            Cover(_figure);
+            _ring.MaterialOverlay = shape;
+
+            void Cover(Node node)
+            {
+                if (node is MeshInstance3D mesh) mesh.MaterialOverlay = shape;
+                foreach (var child in node.GetChildren()) Cover(child);
+            }
+        }
+    }
+    private Color? _found;
+
     /// <summary>What the figure carries; may be changed at any time.</summary>
     public HeldTool? Tool
     {
