@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Godot;
 using Sim;
 
@@ -23,15 +24,20 @@ public partial class WorldView : Node3D
     private sealed class ChunkView
     {
         public MeshInstance3D? Structure, Fill;
+        /// <summary>Of the fill that is shown, see <see cref="MeshData.Fingerprint"/>.</summary>
+        public ulong FillShown;
         /// <summary>What still has to be rebuilt, and since when.</summary>
         public DirtyKind Pending;
         public double Since;
-        public double FillBuilt = double.NegativeInfinity;
+        public double FillBuilt = double.NegativeInfinity, StructureBuilt = double.NegativeInfinity;
     }
 
     private readonly Dictionary<Int3, ChunkView> _chunks = new();
-    private readonly HashSet<Int3> _pending = new();
+    private readonly HashSet<Int3> _pending = new(), _urgent = new();
     private readonly List<(float Rank, Int3 Chunk)> _order = new();
+    /// <summary>Fill is redrawn all the time while it moves, so its mesh is built in the same memory every time.</summary>
+    private readonly MeshData _fill = new();
+    private Color[] _colors = Array.Empty<Color>();
     private Material _material = null!;
     private World _world = null!;
     private MeshTracker _tracker = null!;
@@ -120,6 +126,38 @@ public partial class WorldView : Node3D
     /// </summary>
     public void SetCut(int cutY, WallCut? wallCut = null) => SetCut(Cutaway.From(cutY, wallCut));
 
+    /// <summary>The time in seconds that <see cref="IsCurrent"/> goes by.</summary>
+    public double Now => _time;
+
+    /// <summary>
+    /// Do the meshes around these cells show the world as it was at a time, or later? For views that draw something themselves
+    /// until it is part of the world, or from when it no longer is. To be asked after this node's turn in the frame.
+    /// </summary>
+    /// <param name="kind">The meshes asked about: blocks and walls, loose fill, or both.</param>
+    public bool IsCurrent(Int3 min, Int3 max, double since, DirtyKind kind = DirtyKind.All)
+    {
+        Int3 a = World.ChunkOf(min), b = World.ChunkOf(max);
+        for (int y = a.Y; y <= b.Y; y++)
+        for (int z = a.Z; z <= b.Z; z++)
+        for (int x = a.X; x <= b.X; x++)
+        {
+            if (!_chunks.TryGetValue(new Int3(x, y, z), out var view)) continue;
+            if ((view.Pending & kind & DirtyKind.Structure) != 0 && view.StructureBuilt <= since) return false;
+            if ((view.Pending & kind & DirtyKind.Fill) != 0 && view.FillBuilt <= since) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Rebuilds what is out of date around these cells in the next frame, before anything else and whatever it costs.</summary>
+    public void Hurry(Int3 min, Int3 max)
+    {
+        Int3 a = World.ChunkOf(min), b = World.ChunkOf(max);
+        for (int y = a.Y; y <= b.Y; y++)
+        for (int z = a.Z; z <= b.Z; z++)
+        for (int x = a.X; x <= b.X; x++)
+            _urgent.Add(new Int3(x, y, z));
+    }
+
     private void Request(Int3 cc, DirtyKind kind)
     {
         if (!_chunks.TryGetValue(cc, out var view)) _chunks[cc] = view = new ChunkView();
@@ -146,24 +184,34 @@ public partial class WorldView : Node3D
             Request(cc, kind);
             if ((kind & DirtyKind.Structure) != 0) _opened = null;
         }
-        if (_pending.Count == 0) return 0;
+        if (_pending.Count == 0)
+        {
+            _urgent.Clear();
+            return 0;
+        }
 
         var focus = Focus();
         _order.Clear();
         foreach (var cc in _pending)
         {
             var view = _chunks[cc];
+            if (_urgent.Contains(cc))
+            {
+                _order.Add((float.NegativeInfinity, cc));
+                continue;
+            }
             if (view.Pending == DirtyKind.Fill && _time - view.FillBuilt < FillInterval) continue;
             var centre = new Vector3(cc.X + 0.5f, cc.Y + 0.5f, cc.Z + 0.5f) * Chunk.Size;
             _order.Add((centre.DistanceTo(focus) - (float)(_time - view.Since) * MetresPerSecondWaiting, cc));
         }
+        _urgent.Clear();
         _order.Sort(static (a, b) => a.Rank.CompareTo(b.Rank));
 
         // The first frame shows the whole world at once.
         double budget = _first ? double.PositiveInfinity : _cutChanged ? CutBudgetMs : BudgetMs;
         long start = Stopwatch.GetTimestamp();
         int done = 0;
-        while (done < _order.Count && (done == 0 || Stopwatch.GetElapsedTime(start).TotalMilliseconds < budget))
+        while (done < _order.Count && (done == 0 || _order[done].Rank == float.NegativeInfinity || Stopwatch.GetElapsedTime(start).TotalMilliseconds < budget))
             Rebuild(_order[done++].Chunk);
         _first = false;
         if (done == _order.Count) _cutChanged = false;
@@ -182,10 +230,17 @@ public partial class WorldView : Node3D
     {
         var view = _chunks[cc];
         if ((view.Pending & DirtyKind.Structure) != 0)
+        {
             view.Structure = Show(view.Structure, ChunkMesher.BuildStructure(_world, cc, Cut), cc, "Structure");
+            view.StructureBuilt = _time;
+        }
         if ((view.Pending & DirtyKind.Fill) != 0)
         {
-            view.Fill = Show(view.Fill, ChunkMesher.BuildFill(_world, cc, Cut, skirts: true), cc, "Fill");
+            ChunkMesher.BuildFill(_fill, _world, cc, Cut, skirts: true);
+            // Much of what is asked for looks as before: the change was near, but not near enough.
+            ulong print = _fill.Fingerprint();
+            if (view.Fill == null || print != view.FillShown) view.Fill = Show(view.Fill, _fill, cc, "Fill");
+            view.FillShown = print;
             view.FillBuilt = _time;
         }
         view.Pending = default;
@@ -196,35 +251,11 @@ public partial class WorldView : Node3D
     /// <summary>Puts new geometry into a mesh instance, creating or removing it as needed.</summary>
     private MeshInstance3D? Show(MeshInstance3D? instance, MeshData data, Int3 cc, string name)
     {
-        if (data.Indices.Count == 0)
+        if (MeshOf(data) is not { } mesh)
         {
             instance?.QueueFree();
             return null;
         }
-
-        int vertexCount = data.VertexCount;
-        var positions = new Vector3[vertexCount];
-        var normals = new Vector3[vertexCount];
-        var colors = new Color[vertexCount];
-        for (int i = 0; i < vertexCount; i++)
-        {
-            int k = i * 3;
-            positions[i] = new Vector3(data.Positions[k], data.Positions[k + 1], data.Positions[k + 2]);
-            normals[i] = new Vector3(data.Normals[k], data.Normals[k + 1], data.Normals[k + 2]);
-            colors[i] = new Color(data.Colors[k], data.Colors[k + 1], data.Colors[k + 2]);
-        }
-
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = positions;
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
-        arrays[(int)Mesh.ArrayType.Color] = colors;
-        arrays[(int)Mesh.ArrayType.Index] = data.Indices.ToArray();
-
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        mesh.SurfaceSetMaterial(0, _material);
-
         if (instance == null)
         {
             instance = new MeshInstance3D { Name = $"{name}_{cc.X}_{cc.Y}_{cc.Z}" };
@@ -232,5 +263,28 @@ public partial class WorldView : Node3D
         }
         instance.Mesh = mesh;
         return instance;
+    }
+
+    /// <summary>A mesh from the mesher, with the material of the world. Null if it is empty.</summary>
+    public ArrayMesh? MeshOf(MeshData data)
+    {
+        if (data.Indices.Count == 0) return null;
+        int vertexCount = data.VertexCount;
+        if (_colors.Length < vertexCount) _colors = new Color[Math.Max(vertexCount, 2 * _colors.Length)];
+        var rgb = CollectionsMarshal.AsSpan(data.Colors);
+        for (int i = 0, k = 0; i < vertexCount; i++, k += 3) _colors[i] = new Color(rgb[k], rgb[k + 1], rgb[k + 2]);
+
+        // Godot copies what it is given.
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Positions)));
+        arrays[(int)Mesh.ArrayType.Normal] = Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Normals)));
+        arrays[(int)Mesh.ArrayType.Color] = Variant.CreateFrom(_colors.AsSpan(0, vertexCount));
+        arrays[(int)Mesh.ArrayType.Index] = Variant.CreateFrom(CollectionsMarshal.AsSpan(data.Indices));
+
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        mesh.SurfaceSetMaterial(0, _material);
+        return mesh;
     }
 }
