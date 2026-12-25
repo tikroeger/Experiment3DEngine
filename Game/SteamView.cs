@@ -181,7 +181,7 @@ public sealed partial class SteamView : Node3D
                 if (s.Shaft is { } shaft && _pipes.AngleAt(shaft) is { } angle) signs.Turn = angle;
             }
             // The dial of an engine is made for what it needs.
-            else if (def.Medium == PlantKit.Steam && def.Role == NetworkPortRole.Input && def.Full > 0 && e.Def.Name is ("condensing_engine" or "condensing_turbine" or LargeMachines.Engine))
+            else if (def.Medium == PlantKit.Steam && def.Role == NetworkPortRole.Input && def.Full > 0 && e.Def.Name is ("condensing_engine" or "condensing_turbine" or LargeMachines.Engine or LargeMachines.Upright))
                 Go("pressure", Mathf.Clamp(0.60f * _sim.Networks.Reading(node, port) / def.Full, 0, 1), 0.5f);
             else if (def.Medium == PlantKit.Heat && def.Role == NetworkPortRole.Output && !def.World && (node.Def.Fire?.Heat == port || m.Def?.Name is "firebox" or LargeMachines.Boiler)) Fire(e, s, node, dt);
         }
