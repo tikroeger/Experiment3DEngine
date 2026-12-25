@@ -14,8 +14,8 @@ public static class SteamDefs
     public const int Scuttle = 10;
 
     public const string SmallEngine = "small_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", Cock = "filling_cock";
-    /// <summary>What the heater wins for the water out of one stroke of the engine under it: two thirds of what its 8 units of exhaust still hold.</summary>
-    public const int HeaterGives = 200;
+    /// <summary>What the heater wins for the water out of one stroke of the engine under it: two thirds of what its 9 units of exhaust still hold.</summary>
+    public const int HeaterGives = 225;
     private const string Exhaust = "exhaust";
 
     public static EntityDefTable Entities()
@@ -64,11 +64,11 @@ public static class SteamDefs
             Connections = [new(PlantKit.WaterPipe.Name, default, NetworkSides.All) { Port = 1 }], HitPoints = 100,
         });
         sim.Machines.Add(new MachineDef("box") { Slots = 40 });
-        // The first engine puffs into the open and needs twice the steam of the sandbox's for the same work.
+        // The first engine puffs into the open and needs more than twice the steam of the sandbox's for the same work: so much that one boiler cannot serve three customers, not even on a day that begins with a full one.
         sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(SmallEngine, 2,
-            NetworkPortDef.In(PlantKit.Steam, 8) with { Offset = new(-1, 0, 0), From = 50, Full = 250 },
+            NetworkPortDef.In(PlantKit.Steam, 9) with { Offset = new(-1, 0, 0), From = 50, Full = 250 },
             NetworkPortDef.Out(PlantKit.Rotation, 10) with { Offset = new(1, 0, 0), UpTo = 300, Flywheel = 4000 },
-            NetworkPortDef.Outlet(PlantKit.Steam, 8) with { Offset = new(0, 1, 0) }) { UsesHeat = 20, Rises = 50, Falls = 100 }, SmallEngine, new(2, 1, 1)) with { HitPoints = 100 });
+            NetworkPortDef.Outlet(PlantKit.Steam, 9) with { Offset = new(0, 1, 0) }) { UsesHeat = 20, Rises = 50, Falls = 100 }, SmallEngine, new(2, 1, 1)) with { HitPoints = 100 });
         // Water from the street, at two bar: it fills no boiler that is under steam.
         sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(TownMain, 40, NetworkPortDef.Out(PlantKit.Water, 1) with { UpTo = 200 }), TownMain, new(1, 1, 1)));
         foreach (var kind in level.Customers.GroupBy(c => c.Type))

@@ -1,9 +1,9 @@
 using Godot;
 
-/// <summary>What the player has set for all games: how large words are, the window and how sharp the picture is. Kept in a file.</summary>
+/// <summary>What the player has set for all games: how large words are, the window, how sharp the picture is and how loud it is. Kept in a file.</summary>
 public static class UiSettings
 {
-    private const string Path = "user://settings.cfg", Section = "screen";
+    private const string Path = "user://settings.cfg", Section = "screen", Sound = "sound";
     private static bool _read, _windowSet, _asked;
     private static Window? _window;
 
@@ -14,6 +14,11 @@ public static class UiSettings
     public static bool FullScreen { get; private set; }
     /// <summary>Every pixel of a fine display worked out, instead of the world a little coarser and the words sharp.</summary>
     public static bool FullSharpness { get; private set; }
+    /// <summary>How loud everything is, and of that the machines and the music: 0 is off, 5 is full.</summary>
+    public const int Loudest = 5;
+    public static int LoudAll { get; private set; } = 4;
+    public static int LoudMachines { get; private set; } = 4;
+    public static int LoudMusic { get; private set; } = 3;
 
     /// <summary>`--words=0..2` tries a size of words out, also in a scripted run; nothing is kept.</summary>
     private static void Read()
@@ -30,6 +35,8 @@ public static class UiSettings
         TextSize = Mathf.Clamp(file.GetValue(Section, "text_size", 1).AsInt32(), 0, TextSizes.Length - 1);
         FullScreen = file.GetValue(Section, "full_screen", false).AsBool();
         FullSharpness = file.GetValue(Section, "full_sharpness", false).AsBool();
+        int Loud(string key, int otherwise) => Mathf.Clamp(file.GetValue(Sound, key, otherwise).AsInt32(), 0, Loudest);
+        (LoudAll, LoudMachines, LoudMusic) = (Loud("all", LoudAll), Loud("machines", LoudMachines), Loud("music", LoudMusic));
     }
 
     public static void Set(Window window, int? textSize = null, bool? fullScreen = null, bool? fullSharpness = null)
@@ -39,11 +46,28 @@ public static class UiSettings
         FullScreen = fullScreen ?? FullScreen;
         FullSharpness = fullSharpness ?? FullSharpness;
         Apply(window, windowToo: fullScreen != null);
+        Keep();
+    }
+
+    /// <summary>How loud it is to be. Heard at once.</summary>
+    public static void SetLoud(int? all = null, int? machines = null, int? music = null)
+    {
+        Read();
+        (LoudAll, LoudMachines, LoudMusic) = (all ?? LoudAll, machines ?? LoudMachines, music ?? LoudMusic);
+        SoundBuses.Apply();
+        Keep();
+    }
+
+    private static void Keep()
+    {
         if (Ui.Scripted || _asked) return;
         using var file = new ConfigFile();
         file.SetValue(Section, "text_size", TextSize);
         file.SetValue(Section, "full_screen", FullScreen);
         file.SetValue(Section, "full_sharpness", FullSharpness);
+        file.SetValue(Sound, "all", LoudAll);
+        file.SetValue(Sound, "machines", LoudMachines);
+        file.SetValue(Sound, "music", LoudMusic);
         file.Save(Path);
     }
 

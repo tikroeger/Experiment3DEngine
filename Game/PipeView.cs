@@ -51,7 +51,7 @@ public sealed partial class PipeView : Node3D
     public static PipeLook LookOf(string kind) => Looks.GetValueOrDefault(kind) ?? Fallback;
 
     /// <summary>Turns a second on the screen for each turn a second of the shaft: at full speed the spokes would seem to stand still.</summary>
-    public const float SlowMotion = 0.28f;
+    public const float SlowMotion = (float)PlantVoices.SlowMotion;
 
     public static readonly (NetworkSides Side, Int3 Way, NetworkSides Back)[] Ways =
     {

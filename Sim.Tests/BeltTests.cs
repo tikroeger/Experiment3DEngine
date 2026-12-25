@@ -435,6 +435,7 @@ public class BeltTests
     }
 }
 
+[Collection("Timing")]
 public class BeltTimingTests
 {
     /// <summary>Six thousand pieces with some twenty thousand goods, moving and queued.</summary>

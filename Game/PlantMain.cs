@@ -28,6 +28,8 @@ public partial class PlantMain : Node3D
     private MachineView _machines = null!;
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
+    private SoundStage _sounds = null!;
+    private PlantVoices _voices = null!;
     private BuildCursor _cursor = null!;
     private Pointer _pointer = null!;
     private GroundMarker _spot = null!;
@@ -111,6 +113,8 @@ public partial class PlantMain : Node3D
         _stage.AddChild(_machines);
         _blasts = BlastView.Create(_sim, _camera);
         _stage.AddChild(_blasts);
+        _sounds = SoundStage.AddTo(_stage, _camera);
+        _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, _view));
         _belts = BeltView.Create(_sim, _machines.MeshOf);
@@ -313,6 +317,10 @@ public partial class PlantMain : Node3D
         float between = Mathf.Min(1, (_sim.Tick % every + (Still ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
         (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
         (_machines.Between, _belts.Between) = (between, between);
+        (_sounds.Hall.Paused, _sounds.Hall.Fast) = (Still, _speed);
+        _voices.Step(delta * pace);
+        // Whoever clicks a machine puts an ear to it.
+        _sounds.Focus(_selected is { Alive: true } heard ? _voices.Of(heard.Id) : null);
 
         UpdateHover();
         if ((_words -= delta) <= 0)
