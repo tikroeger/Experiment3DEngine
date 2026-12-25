@@ -201,7 +201,7 @@ public partial class HauntHud : Control
     public void ShowEnd()
     {
         var end = Papers.Endings.GetValueOrDefault(_game.Ending) ?? new(_game.Ending, "");
-        Sheet(Title(end.Title) + end.Text + $"\n\n[center]{Tint(Dim, $"{_game.Story.Clock.TimeText}, after {(int)_game.Seconds / 60} minutes")}[/center]\n\n"
+        Sheet(Title(end.Title) + end.Text + $"\n\n[center]{Tint(Dim, $"{_game.Story.Clock.TimeText}, after {Math.Max(1, (int)Math.Round(_game.Seconds / 60)) switch { 1 => "one minute", var m => $"{m} minutes" }}")}[/center]\n\n"
             + $"[center]{Tint(Good, "R: another night")}      {Tint(Dim, "F9: back to the last quick save")}[/center]");
     }
 

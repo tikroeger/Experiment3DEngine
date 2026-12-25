@@ -156,6 +156,15 @@ public partial class HauntMain
         await Until($"{agent.Name} at {x},{z}", () => !agent.Moving && Math.Abs(agent.Cell.X - x) + Math.Abs(agent.Cell.Z - z) <= 1);
     }
 
+    /// <summary>Sends somebody to the parlour; whoever has panicked goes by themselves.</summary>
+    private async Task ToTheFire(Key who, int x, int z)
+    {
+        await Press(who);
+        var agent = Leader!;
+        await ClickGround(x, 1, z);
+        await Until($"{agent.Name} at the fire", () => !agent.Moving && _world.Zones.Contains("fireside", agent.Cell));
+    }
+
     /// <summary>Looks for a thing with the mouse until it lights up, checks what the words beside the mouse offer, and clicks.</summary>
     private async Task ClickThing(string name, string verb)
     {
@@ -192,7 +201,7 @@ public partial class HauntMain
 
     private async Task Read(string shot)
     {
-        await Until("a paper: " + shot, () => _hud.SheetShown, 5);
+        await Until("a paper: " + shot, () => _hud.SheetShown, 10);
         await Shot(shot);
         await Click(new Vector2(800, 900));
     }
@@ -221,6 +230,7 @@ public partial class HauntMain
         await Read("06-book");
         await Shot("07-study");
         await Press(Key.F5);
+        await ToTheFire(Key.Key1, 24, 7); // she left her lamp in the kitchen, and it is dark in there
 
         // Imre takes the mirror and holds it to the card.
         await Press(Key.Key3);
@@ -247,10 +257,9 @@ public partial class HauntMain
         {
             var he = _game.Lodger!.Cell;
             _game.Sim.OrderMove(_game.Visitors[2], new Int3(Math.Clamp(he.X - 2, 5, 19), 1, he.Z));
-            await Until("a step", () => _game.Story.State.Flag("key_left") || !_game.Visitors[2].Moving);
+            await Until("a step", () => _game.SeesLodger || !_game.Visitors[2].Moving);
             await Frames(10);
         }
-        await Shot("12-him");
         await ClickThing(HauntDefs.RoomKey, VerbNames.Take);
         await Read("13-key");
         await Press(Key.N);
@@ -258,19 +267,22 @@ public partial class HauntMain
         await Press(Key.N);
 
         // The fourth door.
-        await Walk(Key.Key1, 24, 7);
-        await Walk(Key.Key2, 23, 8);
-        for (int i = 0; i < 6 && _game.Sim.Rooms.Current("passage") != "let"; i++)
+        await ToTheFire(Key.Key1, 24, 7);
+        await ToTheFire(Key.Key2, 23, 8);
+        for (int i = 0; i < 6 && !_game.Story.State.Flag("door_known"); i++)
         {
             await Walk(Key.Key3, 8, 5);
             await Until("a while", () => _game.Sim.Rooms.Current("passage") == "let", 8);
             await Walk(Key.Key3, 13, 10);
         }
         await Shot("15-door");
+        await Press(Key.Key3);
         await ClickThing(HauntDefs.LodgerTable, HauntVerbs.Settle);
         while (!_game.Over) await Frames(1);
-        await Frames(20);
-        await Shot("16-end");
+        await Frames(90);
+        await Shot("16-lamps");
+        for (int i = 0; i < 1000 && !_hud.SheetShown; i++) await Frames(1);
+        await Shot("17-end");
         if (_game.Ending != "settled") throw new InvalidOperationException($"it ended as {_game.Ending}");
     }
 }

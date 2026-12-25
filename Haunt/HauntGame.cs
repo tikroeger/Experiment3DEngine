@@ -151,7 +151,12 @@ public sealed partial class HauntGame
             if (step.TimeAdvances && InHand(who) is { } lamp && lamp.Def.Name == HauntDefs.OilLamp) Tremble(who, lamp);
             if (IsPanicked(who)) RunToTheFire(who);
         }
+        // A lamp that has gone out is out: the play only says how it looks on the way.
+        foreach (var lamp in _wallLamps ??= World.Entities.All.Where(e => e.Def.Name == "lamp").ToArray())
+            if (lamp.IsOn && lamp.Get(StateKeys.Play).AsText == Guttering && Sim.LightPlays.ShareOf(lamp) == 0) lamp.Set(StateKeys.On, false);
     }
+
+    private Entity[]? _wallLamps;
 
     private void Tremble(Agent who, Entity lamp)
     {
@@ -203,7 +208,11 @@ public sealed partial class HauntGame
     private static readonly string[] Needed = [HauntDefs.KitchenTable, HauntDefs.Dresser, HauntDefs.Pile, HauntDefs.CoatStand, HauntDefs.Piano, HauntDefs.Hearth, HauntDefs.RentBook];
 
     /// <summary>The engine saves all of it: the game keeps nothing of its own.</summary>
-    private void SetUpSaving() => World.Loaded += () => _visitors = new();
+    private void SetUpSaving()
+    {
+        World.Loaded += () => (_visitors, _wallLamps) = (new(), null);
+        Sim.Rooms.Exchanged += (_, _) => _wallLamps = null;
+    }
 
     public void Save(Stream stream) => WorldSerializer.Save(World, stream);
 

@@ -42,6 +42,7 @@ public partial class HauntMain : Node3D
     private ChoiceMenu _menu = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
+    private double _endIn;
     private bool _peopleStale, _endShown, _highWalls;
     private Agent? _lastActive;
     private readonly Dictionary<(int Id, string Key), EntityValue> _lastSeen = new();
@@ -105,6 +106,18 @@ public partial class HauntMain : Node3D
         _dark.FogOfWar = true;
         _dark.Darkness = true;
 
+        // His room is not to be seen coming, so it stays covered until one of the three has seen that it is there.
+        var lodging = _world.Zones["lodging"].Boxes[0];
+        Vector3 low = new(lodging.Min.X, lodging.Min.Y - 0.1f, lodging.Min.Z - 0.2f), high = new(lodging.Max.X + 1.2f, lodging.Max.Y + 0.6f, lodging.Max.Z + 1.2f);
+        _curtain = new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = high - low, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.004f, 0.005f, 0.012f) } },
+            Position = (low + high) / 2, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
+        };
+        IsoCamera.IgnoreHeight(_curtain);
+        _stage.AddChild(_curtain);
+        _things.Shows = e => !HidesRoom || e.Placement == EntityPlacement.Held || !lodging.Contains(e.Cell) && e != _game.Find("fourth_door");
+
         _hud = HauntHud.Create(_game);
         _hud.Mouse = () => _mouse;
         _hud.Selected = _selected.Contains;
@@ -156,9 +169,13 @@ public partial class HauntMain : Node3D
         _faded = 0;
     }
 
+    private MeshInstance3D _curtain = null!;
+    private bool HidesRoom => _game.Sim.Rooms.Current("passage") == "let" && !_game.Story.State.Flag("door_known");
+
     // ---- what the shared view does not show yet ----
 
     private float _faded;
+    private bool _himShown;
 
     /// <summary>Him: there while somebody sees him in the glass, and gone slowly.</summary>
     private void ShowLodger(float dt)
@@ -167,6 +184,11 @@ public partial class HauntMain : Node3D
         _faded = Mathf.MoveToward(_faded, _game.SeesLodger ? 1 : 0, dt / (_game.SeesLodger ? 0.35f : 1.2f));
         view.Visible = _faded > 0;
         if (view.Visible) Fade(view, 1 - 0.72f * _faded);
+        if (_faded >= 1 && _shots != null && !_himShown)
+        {
+            _himShown = true;
+            GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, "haunt-him.png"));
+        }
     }
 
     private static void Fade(Node node, float transparency)
@@ -190,7 +212,7 @@ public partial class HauntMain : Node3D
             float full = fire ? HauntProps.FireEnergy : oil ? HauntProps.OilEnergy : EntityProps.LampEnergy * 1.5f;
             float share = e.Def.Name == "lamp" && !e.IsOn ? 0 : _game.Sim.LightPlays.ShareOf(e) / 256f;
             if (fire) share *= 0.88f + 0.12f * (float)(Math.Sin(beat * 9.1) * Math.Sin(beat * 5.3 + 1) + 0.4 * Math.Sin(beat * 17.7));
-            light.Visible = share > 0.01f;
+            light.Visible = share > 0.01f && !(HidesRoom && _curtain.Visible && e.Get(HauntKeys.Name).AsText == "lodger_lamp");
             light.LightEnergy = full * share;
             if (node.FindChild("Lit", owned: false) is Node3D lit) lit.Visible = share > 0.25f;
         }
@@ -279,13 +301,16 @@ public partial class HauntMain : Node3D
         _look.Indoors = _view.OpenBuildingAround(GroundFloor, !_highWalls);
         foreach (var view in _people)
             if (_game.IsVisitor(view.Agent)) view.Selected = _selected.Contains(HauntProps.IndexOf(_game, view.Agent));
+        _curtain.Visible = HidesRoom;
         ShowLodger((float)delta);
         ShowLight();
         UpdateHover();
         _hud.KeyLine = Turns
             ? "TURN BY TURN\nEnter: end turn   T: back to real time\nH: help"
             : "1 2 3  choose, 4 all   X: put down   N: notebook\nT: turn by turn   Space: go to\nF5 save   F9 load   H: help";
-        if (_game.Over && !_endShown)
+        // A moment to see it before one reads it: he goes, and every lamp is lit.
+        if (!_game.Over) _endIn = 5;
+        else if (!_endShown && (_endIn -= delta) < 0)
         {
             _endShown = true;
             _hud.ShowEnd();

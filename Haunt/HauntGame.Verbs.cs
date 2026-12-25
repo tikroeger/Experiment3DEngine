@@ -44,7 +44,7 @@ public sealed partial class HauntGame
         });
         verbs.Register(HauntVerbs.Relight, (_, _, lamp, _) =>
         {
-            lamp.Set(StateKeys.Play, "");
+            Light(lamp);
             return true;
         });
         verbs.Register(HauntVerbs.LookThrough, (_, agent, stand, _) =>
@@ -74,6 +74,12 @@ public sealed partial class HauntGame
         });
         verbs.Register(HauntVerbs.Burn, (_, _, _, _) => false);
         verbs.Register(HauntVerbs.Leave, (_, _, _, _) => false);
+    }
+
+    private static void Light(Entity lamp)
+    {
+        lamp.Set(StateKeys.Play, "");
+        if (!lamp.IsOn) lamp.Set(StateKeys.On, true);
     }
 
     private static string OnTable(Entity table) => table.Get(HauntKeys.OnTable).AsText;
@@ -131,7 +137,7 @@ public sealed partial class HauntGame
                 ? use.Target.Get(HauntKeys.Empty).AsBool ? NotNow.Hiding() : If(OnTable(Find(HauntDefs.KitchenTable)!) != Table.China, NotNow.Saying("first the china on the table"))
                 : If(OnTable(use.Target) != Table.Bare, NotNow.Hiding()), PutsDown);
         Terms(HauntVerbs.Stack, _ => "Put the crate with the others", use => InHand(use.Agent)?.Def.Name == HauntDefs.Crate ? Reason.None : Missing.Saying("this is where everything for the van goes"));
-        Terms(HauntVerbs.Relight, _ => "Light the lamp again", use => If(Sim.LightPlays.ShareOf(use.Target) == 0, NotNow.Hiding()));
+        Terms(HauntVerbs.Relight, _ => "Light the lamp again", use => If(!use.Target.IsOn, NotNow.Hiding()));
         Terms(HauntVerbs.LookThrough, _ => "Look through the coats", _ => If(!Story.State.Flag("coat_found"), NotNow.Hiding()));
         Terms(HauntVerbs.Play, _ => "Play what is on the piano", use => If(!use.Target.Get(HauntKeys.Turned).AsBool, NotNow.Hiding()));
         Terms(HauntVerbs.Read, use => use.Target.Def.Name == HauntDefs.Piano ? "Read the last page" : "Read the card at the fourth place",
