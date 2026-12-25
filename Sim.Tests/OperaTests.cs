@@ -297,6 +297,46 @@ public class OperaTests
         }
     }
 
+    /// <summary>Whoever saves because of something that is told, the game's news or an event of the engine, asks for the next save point and gets a whole tick.</summary>
+    [Theory]
+    [InlineData(BotStyle.Nothing, 3)]
+    [InlineData(BotStyle.Ushers, 11)]
+    public void What_is_saved_because_of_the_news_goes_on_the_same(BotStyle style, ulong seed)
+    {
+        var game = New(seed);
+        var bot = new OperaBot(style);
+        var other = New(99);
+        var saves = new List<(string Why, byte[] File)>();
+        var had = new Dictionary<string, int>();
+        void Save(string why)
+        {
+            had[why] = had.GetValueOrDefault(why) + 1;
+            if (had[why] > 3) return;
+            game.Sim.AtSavePoint(() =>
+            {
+                using var file = new MemoryStream();
+                game.Save(file);
+                saves.Add((why, file.ToArray()));
+            });
+        }
+        game.News += n => Save($"news {n.Kind}");
+        game.World.Entities.Changed += _ => Save("a thing changed");
+        game.World.Entities.BlockingChanged += _ => Save("a way changed");
+        for (int i = 0; !game.Over && game.EveningIndex < 3 && i < 60 * 60 * 25; i++)
+        {
+            if (game.Phase == Phase.Building) { bot.Morning(game); saves.Clear(); game.StartShow(); }
+            else if (game.Phase == Phase.Show) { bot.Act(game); saves.Clear(); game.Step(); }
+            else { game.NextMorning(); saves.Clear(); }
+            foreach (var (why, file) in saves)
+            {
+                other.Load(new MemoryStream(file));
+                Assert.True(Hash(other) == Hash(game), $"saved because of {why}, evening {game.EveningIndex + 1}, {game.Part} {game.PartTicks}: not the game that went on");
+            }
+            saves.Clear();
+        }
+        Assert.True(had.Count >= 8, $"only {string.Join(", ", had.Keys)}");
+    }
+
     [Fact]
     public void In_the_morning_saving_keeps_what_was_built_and_what_can_be_undone()
     {
