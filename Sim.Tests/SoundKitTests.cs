@@ -301,6 +301,46 @@ public class SoundKitTests
         room.Run(2);
         Assert.Equal(usual[0], Gains()[0], 2);
         Assert.NotSame(near, far);
+
+        // By itself the ear comes back after a while, also if a scene goes on asking for it.
+        for (int i = 0; i < (int)SoundHall.Listens + 2; i++)
+        {
+            room.Hall.Focus(far);
+            room.Run(1);
+        }
+        Assert.Null(room.Hall.Focused);
+        Assert.Equal(usual[0], Gains()[0], 2);
+    }
+
+    [Fact]
+    public void WhatWarnsIsNeverTurnedDownAndCanMakeTheOthersStepBack()
+    {
+        var bank = SoundBank.Read(Bank, """
+            { "voices": { "it": { "hushes": { "danger": [[100, -6], [1000, -12]] }, "layers": [
+              { "sound": "hum", "level": { "well": [[1, 0]] } }, { "sound": "hum", "level": { "danger": [[100, 0]] }, "warns": true } ] } } }
+            """);
+        var room = new Room();
+        var (well, ill) = (new MachineValues(), new MachineValues());
+        well.Set("well", 1000);
+        var good = room.Hall.Add(bank.Voices["it"], well);
+        var bad = room.Hall.Add(bank.Voices["it"], ill, (3, 0, 0));
+        room.Run(2);
+        float usual = room.Out.Loops.Values.Single().Gain;
+        var warnings = new List<Warning>();
+        room.Hall.Warnings(warnings);
+        Assert.Empty(warnings);
+        ill.Set("danger", 1000);
+        room.Run(3);
+        var gains = room.Out.Loops.Values.Select(l => l.Gain).OrderBy(g => g).ToArray();
+        Assert.Equal(usual * MachineVoice.Gain(-12), gains[0], 2);
+        Assert.Equal(usual, gains[1], 2);
+        room.Hall.Warnings(warnings);
+        var warning = Assert.Single(warnings);
+        Assert.Equal((bad, "danger", 1000), (warning.Machine, warning.Condition, warning.Strength));
+        Assert.True(warning.Pan > 0 && warning.Gain > 0.5f);
+        room.Hall.Focus(good);
+        room.Run(2);
+        Assert.Equal(usual, room.Out.Loops.Values.Max(l => l.Gain), 2);
     }
 
     [Fact]
