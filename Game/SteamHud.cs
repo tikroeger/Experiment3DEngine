@@ -465,7 +465,13 @@ public sealed partial class SteamHud : Control
     public void About(string text, IReadOnlyList<Handle> handles)
     {
         _about.Visible = text.Length > 0;
-        if (_aboutText.Text != text) _aboutText.Text = text;
+        if (_aboutText.Text != text)
+        {
+            _aboutText.Text = text;
+            _about.ResetSize();
+        }
+        // Always, and not only for new buttons: a thing without any may be the first that is clicked.
+        _about.OffsetTop = _about.OffsetBottom = _bar.GetGlobalRect().Position.Y - GetViewportRect().Size.Y - Ui.Gap;
         string key = string.Join("|", handles.Select(h => h.Title + string.Join(",", h.Choices.Select(c => c.Label + c.On))));
         if (key == _aboutKey) return;
         _aboutKey = key;
@@ -489,7 +495,6 @@ public sealed partial class SteamHud : Control
             }
         }
         _about.ResetSize();
-        _about.OffsetTop = _about.OffsetBottom = _bar.GetGlobalRect().Position.Y - GetViewportRect().Size.Y - Ui.Gap;
     }
 
     // ---- bottom middle: needle, glass, grate ----
