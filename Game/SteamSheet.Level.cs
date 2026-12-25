@@ -5,7 +5,7 @@ using Godot;
 using Sim;
 using Steam;
 
-// The third page: the wash-house as the game has it, played by a bot, to see the models follow real machines.
+// The last page: the wash-house as the game has it, played by a bot, to see the models follow real machines.
 public sealed partial class SteamSheet
 {
     private SteamGame? _game;
@@ -72,7 +72,7 @@ public sealed partial class SteamSheet
         long time = _game.Clock.TimeOfDay;
         string rows = string.Join("\n", _game.Sim.Machines.All.Where(m => m.Entity != null && _steam.SignsOf(m.Entity) != null).Select(m => $"{SteamDefs.Title(m.Entity!.Def.Name)}  {Ui.Tint(Ui.Colours.Dim, About(m))}"));
         _words.Text = $"{Ui.Tint(Ui.Colours.Accent, $"The wash-house, day {_game.Day}, {time / 3600}:{time / 60 % 60:00}")}\n\n{rows}\n\n"
-            + $"{Ui.Key("SPACE")} pause   {Ui.Key("F")} fast   {Ui.Key("B")} let pump and valve go bad\n{Ui.Key("TAB")} hall, yard, level   {Ui.Key("Q E")} turn";
+            + $"{Ui.Key("SPACE")} pause   {Ui.Key("F")} fast   {Ui.Key("B")} let pump and valve go bad\n{Ui.Key("TAB")} next page   {Ui.Key("Q E")} turn";
     }
 
     private string About(Machine m)
