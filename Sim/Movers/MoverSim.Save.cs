@@ -21,7 +21,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 3; // 3: whether it insists on going
+    internal const int StateVersion = 3; // 3: whether it insists on going, and what it keeps clear
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 

@@ -35,7 +35,11 @@ public sealed partial class MoverSim
                 CutShort(m);
                 if (StillStepping(m))
                 {
-                    StopInsisting(m); // on the way ahead, if it did
+                    // The way ahead is kept clear as well, or it would have to wait there next.
+                    _front.Clear();
+                    _frontList.Clear();
+                    _sliding.Clear();
+                    if (Pushes(m.Spec.OnAgent)) Structure(m, m.BaseCell, m.Direction);
                     Insist(m);
                     return;
                 }
@@ -223,9 +227,16 @@ public sealed partial class MoverSim
     /// <summary>For how long the mover whose turn it is has been insisting so far.</summary>
     private int _insisted;
 
-    private void Insist(Mover m) => m.Insists = Math.Min(_insisted, LeaveTicks) + 1;
+    /// <summary>It waits for one more tick, and what it has found to be ahead of it is kept clear.</summary>
+    private void Insist(Mover m)
+    {
+        m.Insists = Math.Min(_insisted, LeaveTicks) + 1;
+        KeepNothingClear(m);
+        m.KeepClear.UnionWith(_front);
+        m.KeepClearFaces.AddRange(_sliding);
+    }
 
-    private static void StopInsisting(Mover m)
+    private static void KeepNothingClear(Mover m)
     {
         m.KeepClear.Clear();
         m.KeepClearFaces.Clear();
@@ -804,9 +815,6 @@ public sealed partial class MoverSim
             walking = true;
         }
         if (!walking) return StepResult.Done;
-        StopInsisting(m);
-        m.KeepClear.UnionWith(_front);
-        m.KeepClearFaces.AddRange(_sliding);
         Insist(m);
         return StepResult.Wait;
     }

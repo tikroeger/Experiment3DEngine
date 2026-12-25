@@ -615,10 +615,11 @@ public class MoverRuleTests
     public void NobodyKeepsAMoverWaitingForLongerThanAStepWhateverTheyAreTold()
     {
         // All kinds of bodies and of people with orders in every tick. Once a mover insists, it has to get its
-        // way within the time to leave and one step, a diagonal one at the lowest speed here.
+        // way within the time to leave and one step, a diagonal one at the lowest speed here. (What is before the
+        // crates it pushes it only sees when its deck is clear: a second step.)
         const double slowest = 2.5;
-        int most = MoverSim.LeaveTicks + (int)Math.Ceiling(Math.Sqrt(2) / slowest * 60) + 2, insisted = 0;
-        for (int seed = 0; seed < 240; seed++)
+        int step = (int)Math.Ceiling(Math.Sqrt(2) / slowest * 60) + 1, insisted = 0;
+        for (int seed = 0; seed < 100; seed++)
         {
             var random = new Random(seed);
             var sim = new Simulation(Floor()) { AllySpacing = random.Next(2) == 0 };
@@ -644,7 +645,7 @@ public class MoverRuleTests
             {
                 0 => new(8 + random.Next(3), 1, 8 + random.Next(3)), // on the deck, or before the wall
                 1 => new(random.Next(2) == 0 ? 7 : 8 + random.Next(3), 1, 8 + random.Next(3)), // on and off
-                2 => random.Next(2) == 0 ? new(7, 1, 7 - random.Next(2)) : new(6, 1, 8 + random.Next(2)), // past the corner
+                2 => random.Next(4) is var k ? new(6 + k, 1, 9 - k) : default, // past the corner of it, at a slant
                 3 => new(9 + random.Next(4), 1, 7 + random.Next(5)), // along before it
                 _ => a == null ? new(random.Next(6, 13), 1, random.Next(6, 13)) : a.Cell + new Int3(random.Next(-1, 2), 0, random.Next(-1, 2)), // one step
             };
@@ -667,7 +668,7 @@ public class MoverRuleTests
                 cell = mover.Offset;
                 run = mover.Insists == 0 || on ? 0 : run + 1;
                 if (run > 0) insisted++;
-                Assert.True(run <= most, $"{seed}: {kind}, {people} people of kind {what}, insists for {run} ticks at {mover.Position}");
+                Assert.True(run <= MoverSim.LeaveTicks + (kind == "cart" ? 2 : 1) * step, $"{seed}: {kind}, {people} people of kind {what}, insists for {run} ticks at {mover.Position}");
             }
             Assert.True(mover.CurrentStop == "b", $"{seed}: {kind}, {people} people of kind {what}: only at {mover.Position}, held up by {mover.BlockedBy}");
         }

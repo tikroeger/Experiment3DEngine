@@ -493,7 +493,7 @@ public sealed partial class MoverSim
                     m.Insists = 0;
                     if (!Resting(m)) StepMover(m);
                     if (m.Insists > 0) _anyInsists = true;
-                    else StopInsisting(m);
+                    else KeepNothingClear(m);
                 }
                 TrackAgents();
             }
