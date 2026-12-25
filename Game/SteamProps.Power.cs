@@ -64,6 +64,7 @@ public static partial class SteamProps
         var points = new List<Vector3>();
         var normals = new List<Vector3>();
         var uvs = new List<Vector2>();
+        var free2 = new List<Vector2>();
         var indices = new List<int>();
         for (int i = 0; i < path.Count; i++)
         {
@@ -73,6 +74,7 @@ public static partial class SteamProps
                 points.Add(new(a.X + s * wide / 2, path[i].At.Y, path[i].At.X));
                 normals.Add(new(0, path[i].Out.Y, path[i].Out.X));
                 uvs.Add(new(s < 0 ? 0 : 1, length));
+                free2.Add(new(path[i].Loose, length));
             }
             if (i > 0) indices.AddRange(new[] { 2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i });
         }
@@ -82,19 +84,43 @@ public static partial class SteamProps
         arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
         arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
+        arrays[(int)Mesh.ArrayType.TexUV2] = free2.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);
-        var paint = new StandardMaterial3D { AlbedoTexture = Leather(), Roughness = 0.55f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        var paint = new ShaderMaterial { Shader = _beltCode ??= new Shader { Code = BeltShader } };
+        paint.SetShaderParameter("leather", Leather());
         mesh.SurfaceSetMaterial(0, paint);
         float all = length;
-        return new SteamModel { Name = "Belt" }.With(new MeshInstance3D { Name = "Leather", Mesh = mesh }, (n, s, t) =>
+        return new SteamModel { Name = "Belt" }.With(new MeshInstance3D { Name = "Leather", Mesh = mesh, ExtraCullMargin = 0.3f }, (n, s, t) =>
         {
             // A turn about X carries +Z downwards, against the way the belt is listed.
-            paint.Uv1Offset = new(0, Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s.Seen("loose_belt")), 1), 0);
-            n.Position = new((0.03f * s.Seen("loose_belt") + 0.02f * s.Racing) * Mathf.Sin(t * 31), 0, 0);
+            paint.SetShaderParameter("run", Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s.Seen("loose_belt")), 1));
+            paint.SetShaderParameter("clock", t % 1000);
+            paint.SetShaderParameter("slack", 0.14f * s.Seen("loose_belt"));
+            paint.SetShaderParameter("ripple", 0.075f * s.Racing);
         });
     }
+
+    private static Shader? _beltCode;
+
+    /// <summary>Between the pulleys a slack belt swings slowly as a whole; one that runs too fast ripples in short quick waves. UV2 is how free it is there, and metres along it.</summary>
+    private const string BeltShader = """
+        shader_type spatial;
+        render_mode cull_disabled;
+        uniform sampler2D leather : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+        uniform float run = 0.0;
+        uniform float clock = 0.0;
+        uniform float slack = 0.0;
+        uniform float ripple = 0.0;
+        void vertex() {
+            VERTEX += NORMAL * UV2.x * (slack * sin(clock * 7.0) + ripple * sin(UV2.y * 5.5 - clock * 34.0));
+        }
+        void fragment() {
+            ALBEDO = texture(leather, UV + vec2(0.0, run)).rgb;
+            ROUGHNESS = 0.55;
+        }
+        """;
 
     /// <summary>
     /// A shaft along X that hangs under a ceiling, with pulleys on it. It turns with the engine: <paramref name="ratio"/> times as fast, as the belt between

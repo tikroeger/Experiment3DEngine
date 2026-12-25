@@ -233,7 +233,7 @@ public static class PlantModels
         return PropKit.Root("Heater", b.Build("Body"), Glow(new(1f, 0.42f, 0.16f), new(0, 0.36f, 0), m => ModelKit.Ring(m, 0.22f, 0.07f)));
     }
 
-    private static Node3D SafetyValve()
+    internal static Node3D SafetyValve()
     {
         var b = new ModelBuilder();
         var brass = b.Paint(Brass, 0.3f);
