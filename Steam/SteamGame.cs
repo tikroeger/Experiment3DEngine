@@ -240,7 +240,6 @@ public sealed partial class SteamGame
         Purse.Book(Entry.Coal, -(long)Math.Round((Math.Max(0, missing) + banked) * Level.Scuttle * 100));
         Purse.Book(Entry.Wages, -(long)Math.Round(_workers.Count(w => w.Since < Day) * Level.Wage * 100));
         if (!Done && _customers.Count(c => c.GoodDay) >= Level.Goal) Done = true;
-        Page = PageNow();
         Phase = SteamPhase.Night;
         if (Purse.Cents >= -Purse.Limit) return;
         if (Helped)
@@ -251,11 +250,10 @@ public sealed partial class SteamGame
         Helped = true;
         Purse.Owed = -Purse.Cents;
         Purse.Book(Entry.Town, -Purse.Cents);
-        Page = PageNow();
     }
 
-    /// <summary>What the day was: all of it out of what is kept anyway, so it is the same after a load.</summary>
-    public DayPage Page { get; private set; } = new(0, [], [], [], 0);
+    /// <summary>What the day has been so far. It is made of what is kept anyway, whenever somebody looks: so it also has what is bought in the evening, and is the same after a load.</summary>
+    public DayPage Page => PageNow();
 
     private DayPage PageNow()
     {
@@ -266,7 +264,7 @@ public sealed partial class SteamGame
         // What a copper or a bath uses is steam that leaves the pipes, as the exhaust is; what was sold is known from the customers.
         long sold = Math.Min(vented, _customers.Where(c => c.Def.Sold == "steam").Sum(c => c.GotToday) * 285 * 32);
         return new(Day,
-            _customers.Where(c => c.Signed).Select(c => (c.Def.Title, c.CentsToday, c.WantedToday == 0 ? 1000 : (int)(c.GotToday * 1000 / c.WantedToday))).ToList(),
+            _customers.Where(c => c.WantedToday > 0).Select(c => (c.Def.Title, c.CentsToday, (int)(c.GotToday * 1000 / c.WantedToday))).ToList(),
             Enum.GetValues<Entry>().Where(e => e != Entry.Sold && Purse.Today(e) != 0).Select(e => (e, Purse.Today(e))).ToList(),
             [("sold as steam", sold), ("into work", worked), ("into the room", Math.Max(0, rooms)), ("into the air", Math.Max(0, vented - sold))], fired);
     }

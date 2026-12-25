@@ -82,7 +82,6 @@ public sealed partial class SteamGame
         string? missing = _customers.Select(c => c.Name).Append("coal").FirstOrDefault(name => Find(name) == null);
         if (missing != null) throw GoneBack(new KeyNotFoundException($"There is no '{missing}' in it"));
         Sim.Networks.LoadPendingState();
-        if (Phase != SteamPhase.Day) Page = PageNow();
 
         InvalidDataException GoneBack(Exception why)
         {
