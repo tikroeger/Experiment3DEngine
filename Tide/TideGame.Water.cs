@@ -23,6 +23,9 @@ public sealed partial class TideGame
     /// <summary>How fast a room fills that the sea has just got into: a hand's breadth in a second.</summary>
     private const int Welling = 2;
 
+    /// <summary>A room is full a hand's breadth under its ceiling: water as high as the floor above would show through it.</summary>
+    private const int UnderCeiling = Metre - 8;
+
     private ushort _water;
     private Int3 _low, _high;
     /// <summary>The open sea: for every column its lowest cell above ground.</summary>
@@ -141,6 +144,7 @@ public sealed partial class TideGame
         while (_spreading.TryDequeue(out var c))
         {
             int amount = World.GetFill(c).Amt, wanted = Amount(_level, c.Y);
+            if (World.HasFloorIn(c + Int3.Up)) wanted = Math.Min(wanted, UnderCeiling);
             // The engine lets a thin film lie; and what hangs in the air falls first.
             if (amount != wanted && (wanted > amount ? Stands(c) : true))
             {

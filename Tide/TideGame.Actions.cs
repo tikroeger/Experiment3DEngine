@@ -68,14 +68,14 @@ public sealed partial class TideGame
         Sim.Verbs.SetTerms(VerbNames.Take, new VerbTerms
         {
             Label = (_, u) => $"Take the {Label(u.Target)}",
-            Note = (_, u) => u.Target.Def.Name == TideDefs.OilCan ? $"{FlasksInCan} flasks of oil" : u.Target.Def.Name == TideDefs.Lantern ? $"{OilIn(u.Target)} s of oil" : "one of the four things",
+            Note = (_, u) => u.Target.Def.Name == TideDefs.OilCan ? "one flask of oil" : u.Target.Def.Name == TideDefs.Lantern ? $"{OilIn(u.Target)} s of oil" : "one of the four things",
             Refusal = (_, u) => u.Target.Placement == EntityPlacement.Held ? Never : Reason.None,
         });
         Sim.Verbs.Register(TideDefs.OilCan, VerbNames.Take, (_, agent, can, _) =>
         {
             Rules.Stats.Change(_oil, Fixed.Of(FlasksInCan));
             World.Entities.Remove(can);
-            Say($"{agent.Name[..agent.Name.IndexOf(' ')]} finds {FlasksInCan} flasks of oil.");
+            Say($"{agent.Name[..agent.Name.IndexOf(' ')]} finds a flask of oil.");
             return true;
         });
         Register(TideVerbs.SetDown, u => $"Set the {Label(u.Target)} down", _ => "here", u => u.Target.Placement == EntityPlacement.Held ? Reason.None : Never,
