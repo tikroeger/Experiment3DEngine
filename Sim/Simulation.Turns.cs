@@ -32,6 +32,7 @@ public enum BystanderRule : byte
 // - An order is priced when it is given. A move, or the way to a job, that costs too much is
 //   cut down to the part that can be paid for, and never ends on a cell another agent holds (walking through one is fine).
 //   Points are taken off step by step as the agent sets out for each cell.
+// - An order whose way leads through a lift goes on over the turns: see Movers/MoverSim.Turns.cs.
 // - Step() still runs every frame, so motion plays out as in real time. Snow, sand, water and
 //   weather advance only on ticks during which somebody is moving or shovelling, plus
 //   RoundSettleSteps material steps between rounds. Idle ticks change nothing at all, so the
@@ -94,7 +95,7 @@ public sealed partial class Simulation
     /// <summary>Ticks of turn-based mode during which somebody was acting; the clock the material simulation runs on there.</summary>
     public long ActionTicks { get; private set; }
 
-    /// <summary>Is anybody moving or shovelling right now, or falling? In turn-based mode the world only advances while this is true.</summary>
+    /// <summary>Is anybody moving or shovelling right now, or falling? (Not one who only waits for a lift or rides on one.) In turn-based mode the world only advances while this is true.</summary>
     public bool ActionInProgress
     {
         get
@@ -380,7 +381,7 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Ends the current agent's turn and starts the next one. If the agent is still acting it
-    /// stops at the next free cell on its way. After the last agent of a round the world
+    /// stops at the next free cell on its way; an order that leads through a lift goes on in its next turn. After the last agent of a round the world
     /// settles for <see cref="RoundSettleSteps"/> material steps and a new round begins.
     /// Called from a handler of one of the turn events it is carried out after the event has
     /// been dealt with, not inside it; from a system, when its phase is over; while the world
