@@ -305,15 +305,15 @@ public sealed partial class IceSim
         Wake(p + Int3.Up);
         Wake(p + Int3.Down);
         // Where the weather does nothing, what lay idle under the sky freezes or thaws once it has a roof.
-        if (_world.CoverAt(p) != ColumnCover.None && _ambientRate().Num == 0) WakeBelow(p);
+        if (_world.SkyCoverAt(p) != ColumnCover.None && _ambientRate().Num == 0) WakeBelow(p);
         if (_sheets.Count > 0) WakeBeside(p);
     }
 
     private void WakeBelow(Int3 roof)
     {
-        for (var c = _world.CoverAt(roof) == ColumnCover.Block ? roof + Int3.Down : roof; c.Y >= Math.Max(MaterialSim.KillY, roof.Y - MaxRoof); c += Int3.Down)
+        for (var c = _world.SkyCoverAt(roof) == ColumnCover.Block ? roof + Int3.Down : roof; c.Y >= Math.Max(MaterialSim.KillY, roof.Y - MaxRoof); c += Int3.Down)
         {
-            var cover = _world.CoverAt(c);
+            var cover = _world.SkyCoverAt(c);
             if (cover == ColumnCover.Block) return;
             Wake(c);
             if (cover == ColumnCover.Floor && c != roof) return;
@@ -694,8 +694,8 @@ public sealed partial class IceSim
                 _ => new Int3(c.X, c.Y, c.Z - 1),
             };
             if (k >= 0 && _world.IsFullSolid(to)) continue;
-            if (k == 0 && (_world.HasFloorIn(to) || _world.Blockers != null && _world.Entities.FaceBlocksMovement(to, Axis.Y))) continue;
-            if (k > 0 && _materials.HoldsLiquid(c, to)) continue;
+            if (k == 0 && _world.HoldsFillUp(to, sheet.Liquid)) continue;
+            if (k > 0 && _materials.HoldsLiquid(c, to, sheet.Liquid)) continue;
             var (toMat, toAmt) = _world.GetFill(to);
             if (toAmt != 0 && toMat != sheet.Liquid) continue;
             int fits = Math.Min(less, 255 - toAmt);

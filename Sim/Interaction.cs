@@ -91,7 +91,7 @@ public sealed partial class Simulation
             {
                 var beside = new Int3(c.X + dx, c.Y, c.Z + dz);
                 if (cells.Contains(beside)) continue;
-                if (World.WallBetween(beside, c) || store.FaceBlocksMovement(FaceRef.Between(beside, c))) continue;
+                if (World.WallBetween(beside, c) || store.FaceShuts(FaceRef.Between(beside, c))) continue;
                 for (int dy = -1; dy <= 1; dy++)
                 {
                     var spot = new Int3(beside.X, c.Y + dy, beside.Z);

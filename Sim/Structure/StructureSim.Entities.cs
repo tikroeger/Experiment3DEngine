@@ -210,7 +210,10 @@ public sealed partial class StructureSim
         piece.Part == PiecePart.FaceY ? piece.Cell.Y <= bottom : piece.Cell.Y < bottom;
 
     /// <summary>Does anything hold an entity that is mounted on a face?</summary>
-    private bool Held(Entity e) => WouldHold(_world.Entities.FacesOf(e), e.Side, e.Cell.Y, null) || e.Def.Climb != null && _world.Entities.ClimbHangs(_world.Entities.FacesOf(e), e.Side, e, faces => WouldHold(faces, e.Side, e.Cell.Y, null));
+    private bool Held(Entity e) => WouldHold(_world.Entities.FacesOf(e), e.Side, Under(e.Def, e.Cell.Y), null) || e.Def.Climb != null && _world.Entities.ClimbHangs(_world.Entities.FacesOf(e), e.Side, e, faces => WouldHold(faces, e.Side, e.Cell.Y, null));
+
+    /// <summary>The level below which nothing holds something in an opening: a door hangs in its frame. But a railing stands on the floor.</summary>
+    internal static int Under(EntityDef def, int cellY) => def.ReachOver ? int.MinValue : cellY;
 
     /// <summary>Would something hold a thing mounted on these faces? <paramref name="along"/>: pieces to be placed along with it.</summary>
     internal bool WouldHold(List<FaceRef> faces, FaceSide side, int bottom, Dictionary<Piece, (ushort Mat, bool Full)>? along)

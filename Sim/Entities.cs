@@ -686,7 +686,7 @@ public sealed partial class EntityStore : IWorldBlockers
     private int? PassagePoints(Agent? mover, Entity e, string verb) =>
         mover != null && PassageTerms != null ? _world.Ask(PassageTerms, mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
 
-    /// <summary>True if something on the face stops a body (or a reaching arm) right now, openable or not.</summary>
+    /// <summary>True if something on the face stops a body right now, openable or not.</summary>
     public bool FaceBlocksMovement(Int3 cell, Axis axis) => FaceBlocksMovement(new FaceRef(cell, axis));
 
     public bool FaceBlocksMovement(FaceRef face)
@@ -695,6 +695,16 @@ public sealed partial class EntityStore : IWorldBlockers
         if (!_byFace.TryGetValue(face, out var list)) return false;
         foreach (var e in list)
             if (e.Def.BlocksMovement && e.Blocking) return true;
+        return false;
+    }
+
+    /// <summary>The same for a reaching arm, and for fill: not by something low, as a railing (<see cref="EntityDef.ReachOver"/>).</summary>
+    internal bool FaceShuts(FaceRef face)
+    {
+        if (_world.Claims is { } claims && claims.Face(face)) return true;
+        if (!_byFace.TryGetValue(face, out var list)) return false;
+        foreach (var e in list)
+            if (e.Def.BlocksMovement && !e.Def.ReachOver && e.Blocking) return true;
         return false;
     }
 

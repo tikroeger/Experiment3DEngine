@@ -225,6 +225,11 @@ public sealed record EntityDef(string Name)
     public ClimbRules? Climb { get; init; }
     /// <summary>Too bulky to take along on a ladder or steep stairs, however light it is.</summary>
     public bool Unwieldy { get; init; }
+    /// <summary>
+    /// A railing or a low bar at the edge of a cell, one high: nobody walks through it, but one reaches, sees and throws over it, and what lies there runs under it.
+    /// False, the default: what is in the way of a body on a face is in the way of a hand too.
+    /// </summary>
+    public bool ReachOver { get; init; }
     /// <summary>In the floor: while it is shut one stands and walks on it as on the floor around it, a hatch. False, the default: it only closes the gap.</summary>
     public bool Carries { get; init; }
 
@@ -303,6 +308,8 @@ public sealed class EntityDefTable
             throw new ArgumentException($"Entity type '{def.Name}' is climbed: it does not block movement or roll, and steep stairs are one cell large and not mounted on a face");
         if (def.Carries && !(def.FaceMounted && def.BlocksMovement))
             throw new ArgumentException($"Entity type '{def.Name}' carries: it has to be mounted on a face and block movement");
+        if (def.ReachOver && !(def.FaceMounted && def.BlocksMovement && !def.BlocksSight && def.Size.Y == 1))
+            throw new ArgumentException($"Entity type '{def.Name}' is reached over: it has to be mounted on a face, block movement but not sight, and be one cell high");
         _index[def.Name] = _defs.Count;
         _defs.Add(def);
         AnyRolls |= def.Rolls != null;

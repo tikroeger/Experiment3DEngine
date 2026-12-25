@@ -166,6 +166,15 @@ public sealed record MaterialDef(
     /// </summary>
     public byte Drain { get; init; }
 
+    /// <summary>
+    /// Solid: as a thin floor (or thin wall) it is a grating. It carries whoever walks on it, stops what is thrown and is in the way of a hand as any other, but light, sight, sound,
+    /// gas, heat and air pass as if it were not there, and so do liquids and what <see cref="Sifts"/>. It is no roof: what lies under it is under the open sky if the grating is.
+    /// False, the default for every material. A block or half block of it is an ordinary one.
+    /// </summary>
+    public bool Grated { get; init; }
+    /// <summary>Granular: fine enough to fall through a grating (<see cref="Grated"/>), as ash and sand do. False, the default: it comes to lie on it, as snow does.</summary>
+    public bool Sifts { get; init; }
+
     // ---- structure: damage, debris and support (see StructureSim) ----
 
     /// <summary>
@@ -235,6 +244,15 @@ public sealed class MaterialTable
     public bool CanFreeze { get; private set; }
     /// <summary>Is any material slippery?</summary>
     public bool AnySlippery { get; private set; }
+    /// <summary>Is any material <see cref="MaterialDef.Grated"/>? If not, nothing asks which.</summary>
+    internal bool AnyGrated { get; private set; }
+
+    /// <summary>Does a thin wall or floor of this material shut the opening, for light, sound, gas and heat? Not if there is none, or it is a grating.</summary>
+    internal bool Closes(ushort face) => face != Air && !(AnyGrated && _defs[face].Grated);
+
+    /// <summary>Does a thin wall or floor of this material hold a fill back? A grating lets liquids through, and what is fine enough.</summary>
+    internal bool Holds(ushort face, ushort fill) =>
+        face != Air && !(AnyGrated && _defs[face].Grated && _defs[fill] is { } def && (def.Kind == MaterialKind.Liquid || def.Sifts));
     public MaterialDef this[ushort id] => _defs[id];
 
     public ushort Add(MaterialDef def)
@@ -268,6 +286,7 @@ public sealed class MaterialTable
         Version++;
         CanFreeze = _defs.Exists(static d => d.Freeze != null);
         AnySlippery = _defs.Exists(static d => d.Slippery > 0);
+        AnyGrated = _defs.Exists(static d => d.Grated);
     }
 
     /// <summary>Takes back the materials added last, down to a count: for undoing a setup that failed half-way, before anything uses them.</summary>
@@ -283,6 +302,11 @@ public sealed class MaterialTable
 
     public ushort Id(string name) => _byName[name];
     public bool TryId(string name, out ushort id) => _byName.TryGetValue(name, out id);
+
+    /// <summary>
+    /// An iron grating, for walkways and platforms (<see cref="MaterialDef.Grated"/>). Not in the default table, whose materials every save lists: a game that wants it adds it.
+    /// </summary>
+    public static MaterialDef Grating { get; } = new("grating", MaterialKind.Solid, 0.33f, 0.35f, 0.38f) { Grated = true, Conductivity = 20, HitPoints = 150, Span = 6 };
 
     public static MaterialTable CreateDefault()
     {
@@ -313,7 +337,7 @@ public sealed class MaterialTable
             Soak = new("water", Units: 1, Yield: 4, BelowC: 0),
             Floats = true, Quenches = true,
         });
-        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true });
+        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true, Sifts = true });
         // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.
         t.Add(new("water", MaterialKind.Liquid, 0.16f, 0.38f, 0.74f)
         {

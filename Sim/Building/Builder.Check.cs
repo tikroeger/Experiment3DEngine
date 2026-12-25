@@ -314,7 +314,7 @@ public sealed partial class Builder
             if (side == FaceSide.Both ? _world.GetFace(f.Cell, f.Axis) != MaterialTable.Air || along.Pieces.ContainsKey(Piece.Face(f.Cell, f.Axis)) || (FullAt(f.Cell, along) && FullAt(f.Opposite, along))
                 : FullAt(side == FaceSide.Positive ? f.Cell : f.Opposite, along)) return BuildReason.NoSpace;
         }
-        return order.AsPlan || k.Def.Floats || _sim.Structure.WouldHold(faces, side, item.Cell.Y, along.Pieces)
+        return order.AsPlan || k.Def.Floats || _sim.Structure.WouldHold(faces, side, StructureSim.Under(k.Entity!, item.Cell.Y), along.Pieces)
             || k.Entity!.Climb != null && _world.Entities.ClimbHangs(faces, side, along.Ignore, on => _sim.Structure.WouldHold(on, side, item.Cell.Y, along.Pieces), f => along.Rungs.Contains((f, side)))
             ? Reason.None : BuildReason.Unsupported;
     }

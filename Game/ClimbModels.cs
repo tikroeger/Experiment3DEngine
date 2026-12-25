@@ -4,7 +4,7 @@ using Sim;
 
 /// <summary>
 /// Plain models for everything one climbs (<see cref="EntityDef.Climb"/>) that has no model of its own: a ladder on a wall, a free one, steep
-/// stairs. One piece is a metre high and goes on in the next. Where the rungs are the figures know as well: <see cref="CharacterModel.Climbing"/>.
+/// stairs; and railings (<see cref="EntityDef.ReachOver"/>). One piece is a metre high and goes on in the next. Where the rungs are the figures know as well: <see cref="CharacterModel.Climbing"/>.
 /// </summary>
 public static class ClimbModels
 {
@@ -42,6 +42,26 @@ public static class ClimbModels
         }
         return Turned(b.Build("SteepStairs"), shape);
     }) { Variant = (e, _) => e.Rotation & 1 };
+
+    /// <summary>A post at each end, a bar at 1 m, one half way up and a toe board. If it can be opened it is a gate and swings.</summary>
+    public static readonly EntityModel Railing = new(shape =>
+    {
+        var b = new ModelBuilder();
+        var iron = b.Paint(shape.Tint ?? new Color(0.30f, 0.32f, 0.35f), 0.55f);
+        float half = shape.Size.X / 2, top = Mathf.Min(1, shape.Height);
+        for (float x = -half; x <= half + 0.01f; x += 1) b.Rod(iron, new(x, 0, 0), new(x, top, 0), 0.022f);
+        foreach (float y in new[] { 0.5f, 0.98f }) if (y < top) b.Rod(iron, new(-half, y, 0), new(half, y, 0), 0.020f);
+        b.Add(ModelKit.Box(iron, new(shape.Size.X, 0.10f, 0.012f), 0.004f), new(0, 0.05f, 0));
+        var body = b.Build("Rail");
+        body.Position = new(half, 0, 0); // hangs on its end
+        var hinge = new Node3D { Name = "Hinge", Position = new(-half, 0, 0) };
+        hinge.AddChild(body);
+        return PropKit.Root("Railing", hinge);
+    })
+    {
+        CanBeCut = true,
+        Motions = new Motion[] { new("Hinge", e => e.IsOpen ? 1 : 0, 0.5f, (hinge, t, _) => hinge.Rotation = new(0, -1.5f * t, 0)) },
+    };
 
     public static EntityModel For(EntityDef def) => def.Climb is { Slopes: true } ? SteepStairs : Ladder;
 

@@ -653,7 +653,7 @@ public sealed partial class Simulation
 
     /// <summary>A thin wall, a shut door or a window between two neighbouring cells: no reaching through.</summary>
     private bool Walled(Int3 beside, Int3 target) =>
-        World.WallBetween(beside, target) || (World.Blockers != null && World.Entities.FaceBlocksMovement(FaceRef.Between(beside, target)));
+        World.WallBetween(beside, target) || (World.Blockers != null && World.Entities.FaceShuts(FaceRef.Between(beside, target)));
 
     /// <summary>The cells from which one reaches a cell: beside it, at most one level up or down, with nothing solid between.</summary>
     internal List<Int3> SpotsBeside(Int3 cell)
