@@ -8,7 +8,7 @@ public sealed class LightRig
 {
     /// <summary>For how light the hall is kept, and by act (0 to 2, 3 for the pauses): the chandelier.</summary>
     private static readonly int[,] Hall = { { 0, 0, 0, 200 }, { 105, 105, 70, 200 }, { 200, 200, 180, 200 } };
-    private static readonly (int Light, int Reach)[] Stage = [(200, 13), (235, 14), (110, 9), (120, 10)];
+    private static readonly (int Light, int Reach)[] Stage = [(210, 17), (240, 18), (110, 9), (120, 10)];
     public const int Pause = 3;
     private static readonly Int3 HallAt = new(15, 3, 17), StageAt = new(15, 3, 11);
 

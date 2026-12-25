@@ -136,6 +136,7 @@ public sealed partial class OperaGame
         if (Phase != Phase.Bill) return;
         var b = _bills[^1];
         ClearHouse();
+        _cues.Clear();
         EveningIndex++;
         Finding = "";
         var open = Relic.All.Where(r => r != Heart && !_ruledOut.Contains(r.Key)).ToArray();

@@ -214,7 +214,7 @@ public sealed partial class OperaGame
     }
 }
 
-public enum NewsKind : byte { Act, Sign, Deed, Mended, DrivenOff, Noise, Glimpse, Fled, Trouble, Looms, Averted, Happened, Rested, Info }
+public enum NewsKind : byte { Act, Cue, CueDone, Sign, Deed, Mended, DrivenOff, Noise, Glimpse, Fled, Trouble, Looms, Averted, Happened, Rested, Info }
 
 /// <summary>Something that has happened, with where, and for a deed why nobody saw it.</summary>
 public sealed record OperaNews(NewsKind Kind, string Text, Int3? Cell, Why? Why);

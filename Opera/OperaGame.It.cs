@@ -18,26 +18,38 @@ public enum Doing : byte
     Wait,
 }
 
+/// <summary>It, in one of the places where it is. From the third evening on it is strong enough to be in two at once, at the gala in three.</summary>
+public sealed class Shade
+{
+    public required int Index { get; init; }
+    public int AgentId { get; internal set; }
+    internal double X, Z;
+    public Doing Doing { get; internal set; }
+    /// <summary>The thing it is after, "" for none.</summary>
+    public string Target { get; internal set; } = "";
+    /// <summary>Or the lamp, -1 for none.</summary>
+    public int Lamp { get; internal set; } = -1;
+    internal int Timer, SeenFor;
+    /// <summary>The voice it will throw once it is there, to turn away those who look: from where.</summary>
+    internal Int3? ThrowAt;
+}
+
 public sealed partial class OperaGame
 {
     /// <summary>How fast it drifts, in metres a second.</summary>
     private const double DriftSpeed = 3.0;
-    private const double SnuffSeconds = 4, WaitSeconds = 5, HomeSeconds = 5;
+    private const double SnuffSeconds = 4, WaitSeconds = 5;
     /// <summary>For how long a thing may be looked at before it lets go of it.</summary>
     private const double SeenSeconds = 1.2;
     /// <summary>How long what it has begun at a thing stays begun.</summary>
     private const double KeepsSeconds = 45;
     /// <summary>How long the last moment lasts, in which everything can still be saved.</summary>
-    public const double LoomSeconds = 16;
+    public const double LoomSeconds = 18;
     private const int LookEvery = 6;
+    /// <summary>So long before a deed is done one can see that it is coming, never less and never more: before that there is nothing to see.</summary>
+    public const double SignSeconds = 5;
 
-    private int _itId = -1;
-    private double _itX, _itZ;
-    private string _target = "";
-    private int _targetLamp = -1;
-    private int _timer, _seenFor;
-    /// <summary>The voice it will throw once it is there, to turn away those who look: from where.</summary>
-    private Int3? _throwAt;
+    private readonly Shade[] _shades = [new() { Index = 0 }, new() { Index = 1 }, new() { Index = 2 }];
     private long _voiceNext, _glimpseNext;
     private sealed class Begun
     {
@@ -62,27 +74,32 @@ public sealed partial class OperaGame
     /// <summary>The thing in the hall that stirs beside the true one, while it is at home.</summary>
     private string _alsoStirs = "";
 
-    public Agent It => Sim.AgentById(_itId)!;
-    public Doing Doing { get; private set; }
-    /// <summary>The thing it is at work on right now, for all to see who look at the picture: the sign. Null if there is none.</summary>
-    public string? Sign => Phase == Phase.Show && Doing == Doing.Work && _seenFor == 0 ? _target : null;
-    /// <summary>The lamp it is putting out right now.</summary>
-    public Entity? SignLamp => Phase == Phase.Show && Doing == Doing.Snuff && _seenFor == 0 ? World.Entities.Get(_targetLamp) : null;
+    /// <summary>It, wherever it is this evening.</summary>
+    public IEnumerable<Shade> Shades => _shades.Take(Tonight.Places);
+    public Agent AgentOf(Shade s) => Sim.AgentById(s.AgentId)!;
+    private bool IsIt(Agent a)
+    {
+        foreach (var s in _shades) if (s.AgentId == a.Id) return true;
+        return false;
+    }
+    /// <summary>The things it is at work on right now, for all to see who look at the picture: the signs.</summary>
+    public IEnumerable<string> Signs => Phase != Phase.Show ? [] : Shades.Where(ShowsItself).Select(s => s.Target);
+    private bool ShowsItself(Shade s) => s.Doing == Doing.Work && s.SeenFor == 0 && At(s.Target).Ticks >= SignAt;
+    private int SignAt => (int)((Tonight.WorkSeconds - SignSeconds) * TicksPerSecond);
+    /// <summary>The lamps it is putting out right now.</summary>
+    public IEnumerable<Entity> SignLamps => Phase != Phase.Show ? [] : Shades.Where(s => s.Doing == Doing.Snuff && s.SeenFor == 0).Select(s => World.Entities.Get(s.Lamp)!);
     /// <summary>How far it is with a thing, 0 to 1.</summary>
     public double ProgressOf(string key) => _begun.TryGetValue(key, out var b) ? Math.Min(1, b.Ticks / (Tonight.WorkSeconds * TicksPerSecond)) : 0;
     /// <summary>Seconds left of the last moment; null if things do not stand that badly.</summary>
     public double? Looming => _loomTicks < 0 ? null : _loomTicks / (double)TicksPerSecond;
     /// <summary>Two things in the hall that stir while It is at home: one is what it is bound to.</summary>
-    public IReadOnlyList<string> Stirring => Phase == Phase.Show && Doing == Doing.Home && AtHome ? (string.CompareOrdinal(Heart.Key, _alsoStirs) < 0 ? [Heart.Key, _alsoStirs] : [_alsoStirs, Heart.Key]) : [];
-    private bool AtHome
+    public IReadOnlyList<string> Stirring => Phase == Phase.Show && Shades.Any(AtHome) ? (string.CompareOrdinal(Heart.Key, _alsoStirs) < 0 ? [Heart.Key, _alsoStirs] : [_alsoStirs, Heart.Key]) : [];
+    private bool AtHome(Shade s)
     {
-        get
-        {
-            var c = RelicOf(Heart.Key).Cell;
-            return Math.Abs(_itX - c.X - 0.5) < 0.2 && Math.Abs(_itZ - c.Z - 0.5) < 0.2;
-        }
+        var c = RelicOf(Heart.Key).Cell;
+        return s.Doing == Doing.Home && Math.Abs(s.X - c.X - 0.5) < 0.2 && Math.Abs(s.Z - c.Z - 0.5) < 0.2;
     }
-    /// <summary>For how long it has been held with all eyes on it, 0 to 1. Only at the gala.</summary>
+    /// <summary>For how long it has been held with all eyes on it, 0 to 1. Only in the last act of the gala.</summary>
     public double Held => _bound / (BindSeconds * TicksPerSecond);
     public const double BindSeconds = 3;
     /// <summary>So many eyes it takes.</summary>
@@ -90,20 +107,25 @@ public sealed partial class OperaGame
 
     private void SetUpIt()
     {
-        var agent = Sim.Spawn("It", Marker("it"));
-        Sim.Spirits.SetBody(agent, new AgentBody { Walls = true, Floors = true, Things = true, Floats = true, Traceless = true, Seen = [new SeenIf { InMirror = true }] });
-        _itId = agent.Id;
+        foreach (var s in _shades)
+        {
+            var agent = Sim.Spawn("It", Marker("it"));
+            Sim.Spirits.SetBody(agent, new AgentBody { Walls = true, Floors = true, Things = true, Floats = true, Traceless = true, Seen = [new SeenIf { InMirror = true }] });
+            s.AgentId = agent.Id;
+        }
         FindThings();
     }
 
     private void BeginIt()
     {
         var home = RelicOf(Heart.Key).Cell;
-        (_itX, _itZ) = (home.X + 0.5, home.Z + 0.5);
-        Sim.Teleport(It, home);
-        Doing = Doing.Home;
-        _timer = 12 * TicksPerSecond;
-        (_seenFor, _loomTicks, _bound, _target, _targetLamp, _throwAt) = (0, -1, 0, "", -1, null);
+        foreach (var s in _shades)
+        {
+            (s.X, s.Z) = (home.X + 0.5, home.Z + 0.5);
+            Sim.Teleport(AgentOf(s), home);
+            (s.Doing, s.Timer, s.SeenFor, s.Target, s.Lamp, s.ThrowAt) = (Doing.Home, (12 + 7 * s.Index) * TicksPerSecond, 0, "", -1, null);
+        }
+        (_loomTicks, _bound) = (-1, 0);
         _voiceNext = Sim.Time + 25 * TicksPerSecond;
         _glimpseNext = 0;
         _begun.Clear();
@@ -121,12 +143,12 @@ public sealed partial class OperaGame
     /// <summary>Everybody who has eyes in the house, It and those who left apart.</summary>
     private IEnumerable<Agent> Eyes()
     {
-        foreach (var a in Sim.Agents) if (IsHere(a) && a.Id != _itId) yield return a;
+        foreach (var a in Sim.Agents) if (IsHere(a) && !IsIt(a)) yield return a;
     }
 
     private Agent? WhoSees(Int3 cell)
     {
-        foreach (var a in Sim.Agents) if (IsHere(a) && a.Id != _itId && Sees(a, cell)) return a;
+        foreach (var a in Sim.Agents) if (IsHere(a) && !IsIt(a) && Sees(a, cell)) return a;
         return null;
     }
 
@@ -135,7 +157,7 @@ public sealed partial class OperaGame
     {
         if (key != Weak.Singer) return WhoSees(PlaceOf(key));
         var singer = Singer;
-        foreach (var a in Sim.Agents) if (IsHere(a) && a.Id != _itId && a.Id != _singerId && Sim.Sight.Sees(a, singer)) return a;
+        foreach (var a in Sim.Agents) if (IsHere(a) && !IsIt(a) && a.Id != _singerId && Sim.Sight.Sees(a, singer)) return a;
         return null;
     }
 
@@ -161,125 +183,145 @@ public sealed partial class OperaGame
         }
         if (now % 30 == 0) LookForGlimpses(now);
         StepBinding();
-        if (Phase != Phase.Show) return;
-        switch (Doing)
+        foreach (var s in _shades)
         {
-            case Doing.Home:
-                if (!DriftTo(RelicOf(Heart.Key).Cell) || _sated) break;
-                if (--_timer <= 0) Choose();
-                break;
-            case Doing.Wait:
-                if (--_timer <= 0) Choose();
-                break;
-            case Doing.Drift:
-                if (!DriftTo(_targetLamp >= 0 ? World.Entities.Get(_targetLamp)!.Cell : PlaceOf(_target))) break;
-                (_seenFor, _timer) = (0, 0);
-                Doing = _targetLamp >= 0 ? Doing.Snuff : Doing.Work;
-                if (_throwAt is { } at) ThrowVoice(at);
-                if (WatcherOfTarget() == null) TellSign();
-                break;
-            case Doing.Work: WorkOn(now); break;
-            case Doing.Snuff: SnuffOn(now); break;
+            if (Phase != Phase.Show || s.Index >= Tonight.Places) return;
+            Step(s, now);
         }
     }
 
-    private bool DriftTo(Int3 cell)
+    private void Step(Shade s, long now)
     {
-        double dx = cell.X + 0.5 - _itX, dz = cell.Z + 0.5 - _itZ, far = Math.Sqrt(dx * dx + dz * dz), step = DriftSpeed / TicksPerSecond;
-        if (far > step) (_itX, _itZ) = (_itX + dx / far * step, _itZ + dz / far * step);
-        else (_itX, _itZ) = (cell.X + 0.5, cell.Z + 0.5);
-        var at = new Int3((int)Math.Floor(_itX), FloorY, (int)Math.Floor(_itZ));
-        if (It.Cell != at) Sim.Teleport(It, at);
+        switch (s.Doing)
+        {
+            case Doing.Home:
+                if (!DriftTo(s, RelicOf(Heart.Key).Cell) || _sated) break;
+                if (--s.Timer <= 0) Choose(s);
+                break;
+            case Doing.Wait:
+                if (--s.Timer <= 0) Choose(s);
+                break;
+            case Doing.Drift:
+                if (!DriftTo(s, PlaceOf(s))) break;
+                (s.SeenFor, s.Timer) = (0, 0);
+                s.Doing = s.Lamp >= 0 ? Doing.Snuff : Doing.Work;
+                bool calls = s.ThrowAt != null;
+                if (s.ThrowAt is { } at) ThrowVoice(s, at);
+                if (s.Lamp < 0)
+                {
+                    var b = At(s.Target);
+                    if (now - b.Last > KeepsSeconds * TicksPerSecond) b.Ticks = 0;
+                    // However far it had got before: there is always a sign for so long.
+                    // While heads are turned it does what it had time to prepare: only the sign is left of the work.
+                    b.Ticks = calls ? SignAt - 1 : Math.Min(b.Ticks, SignAt - 1);
+                    b.Last = now;
+                }
+                if (s.Lamp >= 0 && WatcherOf(s) == null) TellSign(s);
+                break;
+            case Doing.Work: WorkOn(s, now); break;
+            case Doing.Snuff: SnuffOn(s, now); break;
+        }
+    }
+
+    private Int3 PlaceOf(Shade s) => s.Lamp >= 0 ? World.Entities.Get(s.Lamp)!.Cell : PlaceOf(s.Target);
+
+    private bool DriftTo(Shade s, Int3 cell)
+    {
+        double dx = cell.X + 0.5 - s.X, dz = cell.Z + 0.5 - s.Z, far = Math.Sqrt(dx * dx + dz * dz), step = DriftSpeed / TicksPerSecond;
+        if (far > step) (s.X, s.Z) = (s.X + dx / far * step, s.Z + dz / far * step);
+        else (s.X, s.Z) = (cell.X + 0.5, cell.Z + 0.5);
+        var at = new Int3((int)Math.Floor(s.X), FloorY, (int)Math.Floor(s.Z));
+        if (AgentOf(s).Cell != at) Sim.Teleport(AgentOf(s), at);
         return far <= step;
     }
 
-    private Agent? WatcherOfTarget() => _targetLamp >= 0 ? WhoSees(World.Entities.Get(_targetLamp)!.Cell) : WhoSees(_target);
+    private Agent? WatcherOf(Shade s) => s.Lamp >= 0 ? WhoSees(PlaceOf(s)) : WhoSees(s.Target);
 
-    private void TellSign() => Tell(NewsKind.Sign, _targetLamp >= 0 ? "A lamp flickers." : Capital(Weak.Of(_target).Sign) + ".", _targetLamp >= 0 ? World.Entities.Get(_targetLamp)!.Cell : PlaceOf(_target));
+    private void TellSign(Shade s) => Tell(NewsKind.Sign, s.Lamp >= 0 ? "A lamp flickers." : Capital(Weak.Of(s.Target).Sign) + ".", PlaceOf(s));
 
     private Begun At(string key) => _begun.TryGetValue(key, out var b) ? b : _begun[key] = new();
 
     /// <summary>One look at whether anybody looks. False: it is seen, and holds still or lets go.</summary>
-    private bool Unseen(long now)
+    private bool Unseen(Shade s, long now)
     {
-        if (now % LookEvery != 0) return _seenFor == 0;
-        if (WatcherOfTarget() is not { } who)
+        if (now % LookEvery != 0) return s.SeenFor == 0;
+        if (WatcherOf(s) is not { } who)
         {
-            if (_seenFor > 0) TellSign();
-            _seenFor = 0;
+            if (s.SeenFor > 0 && (s.Lamp >= 0 || ShowsItself(s) || At(s.Target).Ticks >= SignAt)) TellSign(s);
+            s.SeenFor = 0;
             return true;
         }
-        _seenFor += LookEvery;
-        if (_seenFor < SeenSeconds * TicksPerSecond) return false;
+        s.SeenFor += LookEvery;
+        if (s.SeenFor < SeenSeconds * TicksPerSecond) return false;
         // Nobody has noticed anything if it had not begun.
-        bool begun = _targetLamp >= 0 ? _timer > 30 : At(_target).Ticks > 30;
-        var cell = _targetLamp >= 0 ? World.Entities.Get(_targetLamp)!.Cell : PlaceOf(_target);
-        if (_targetLamp < 0) At(_target).NotBefore = now + 10 * TicksPerSecond;
+        bool begun = s.Lamp >= 0 ? s.Timer > 30 : At(s.Target).Ticks > SignAt;
+        var cell = s.Lamp >= 0 ? World.Entities.Get(s.Lamp)!.Cell : PlaceOf(s.Target);
+        if (s.Lamp < 0) At(s.Target).NotBefore = now + 10 * TicksPerSecond;
         if (begun)
         {
             _bill!.Foiled++;
-            Tell(NewsKind.DrivenOff, $"{Capital(NameOf(who))} looks at {(_targetLamp >= 0 ? "the lamp" : Weak.Of(_target).Name)}. It lets go.", cell);
+            Tell(NewsKind.DrivenOff, $"{Capital(NameOf(who))} looks at {(s.Lamp >= 0 ? "the lamp" : Weak.Of(s.Target).Name)}. It lets go.", cell);
         }
-        Rest(3);
+        Rest(s, 3);
         return false;
     }
 
-    private void Rest(double seconds, bool home = false)
+    private void Rest(Shade s, double seconds, bool home = false)
     {
-        Doing = home ? Doing.Home : Doing.Wait;
+        s.Doing = home ? Doing.Home : Doing.Wait;
         if (home) StirAnother();
-        _timer = (int)(seconds * TicksPerSecond);
-        (_seenFor, _targetLamp, _target, _throwAt) = (0, -1, "", null);
+        s.Timer = (int)(seconds * TicksPerSecond);
+        (s.SeenFor, s.Lamp, s.Target, s.ThrowAt) = (0, -1, "", null);
     }
 
-    private void WorkOn(long now)
+    private void WorkOn(Shade s, long now)
     {
-        if (_target == Weak.Singer && !DriftTo(Singer.Cell)) { } // it keeps behind her
-        var b = At(_target);
-        if (!Unseen(now)) return;
-        if (now - b.Last > KeepsSeconds * TicksPerSecond) b.Ticks = 0;
+        if (s.Target == Weak.Singer && !DriftTo(s, Singer.Cell)) { } // it keeps behind her
+        var b = At(s.Target);
+        if (!Unseen(s, now)) return;
         b.Last = now;
-        if (++b.Ticks < Tonight.WorkSeconds * TicksPerSecond) return;
-        var weak = Weak.Of(_target);
-        var cell = PlaceOf(_target);
-        var why = Explain(cell, _target);
+        if (++b.Ticks == SignAt) TellSign(s);
+        if (b.Ticks < Tonight.WorkSeconds * TicksPerSecond) return;
+        var weak = Weak.Of(s.Target);
+        var cell = PlaceOf(s.Target);
+        var why = Explain(cell, s.Target);
         b.Ticks = 0;
-        SetBroken(_target, true);
+        SetBroken(s.Target, true);
         _bill!.Deeds++;
         Applause = Math.Max(0, Applause - 2);
         Tell(NewsKind.Deed, $"{weak.Done}.", cell, why);
-        Rest(Tonight.RestSeconds, home: true);
+        Rest(s, Tonight.RestSeconds, home: true);
         CheckLooming();
     }
 
-    private void SnuffOn(long now)
+    private void SnuffOn(Shade s, long now)
     {
-        if (!Unseen(now)) return;
-        if (++_timer < SnuffSeconds * TicksPerSecond) return;
-        var lamp = World.Entities.Get(_targetLamp)!;
+        if (!Unseen(s, now)) return;
+        if (++s.Timer < SnuffSeconds * TicksPerSecond) return;
+        var lamp = World.Entities.Get(s.Lamp)!;
         var why = Explain(lamp.Cell, null);
         lamp.Set(StateKeys.On, false);
         Applause = Math.Max(0, Applause - 1);
         _bill!.Snuffed++;
         Tell(NewsKind.Deed, "A lamp has gone out.", lamp.Cell, why);
         Frighten(lamp.Cell, 4);
-        Rest(1);
+        Rest(s, 1);
     }
 
-    private void ThrowVoice(Int3 at)
+    private void ThrowVoice(Shade s, Int3 at)
     {
-        _throwAt = null;
+        s.ThrowAt = null;
         _voiceNext = Sim.Time + (long)(Tonight.VoiceSeconds * TicksPerSecond);
         Bang(at, $"Something falls over in {RoomAt(at)}. Heads turn.");
     }
 
     // ---- what it will do next ----
 
-    private void Choose()
+    private void Choose(Shade s)
     {
         if (_loomTicks >= 0)
         {
-            Rest(2);
+            Rest(s, 2);
             return;
         }
         long now = Sim.Time;
@@ -288,7 +330,7 @@ public sealed partial class OperaGame
         var watched = new List<string>();
         foreach (string key in Purpose.Things)
         {
-            if (IsBroken(key) || _begun.TryGetValue(key, out var b) && now < b.NotBefore) continue;
+            if (IsBroken(key) || Shades.Any(o => o != s && o.Target == key) || _begun.TryGetValue(key, out var b) && now < b.NotBefore) continue;
             if (key == Weak.Singer && World.Zones.Contains("stage", Singer.Cell)) continue;
             var cell = PlaceOf(key);
             if (WhoSees(key) != null)
@@ -296,41 +338,42 @@ public sealed partial class OperaGame
                 watched.Add(key);
                 continue;
             }
-            double dx = cell.X + 0.5 - _itX, dz = cell.Z + 0.5 - _itZ, cost = Math.Sqrt(dx * dx + dz * dz) + Npcs.NextRandom(600) / 100.0;
+            double dx = cell.X + 0.5 - s.X, dz = cell.Z + 0.5 - s.Z, cost = Math.Sqrt(dx * dx + dz * dz) + Npcs.NextRandom(600) / 100.0;
             if (cost < least) (best, least) = (key, cost);
         }
         if (best != null)
         {
-            Go(best, null);
+            Go(s, best, null);
             return;
         }
-        foreach (string key in watched)
+        // Where the fewest look a noise is most likely to turn them all away.
+        foreach (string key in watched.OrderBy(k => k == Weak.Singer ? 0 : Eyes().Count(a => Sees(a, PlaceOf(k)))).ToArray())
         {
             if (now >= _voiceNext && key != Weak.Singer && WhereToCall(PlaceOf(key)) is { } at)
             {
-                Go(key, at);
+                Go(s, key, at);
                 return;
             }
             if (key != Weak.Singer && LampToPutOut(PlaceOf(key)) is { } lamp)
             {
-                (Doing, _targetLamp, _target, _throwAt) = (Doing.Drift, lamp.Id, "", null);
+                (s.Doing, s.Lamp, s.Target, s.ThrowAt) = (Doing.Drift, lamp.Id, "", null);
                 return;
             }
         }
         // Nothing to be had. Mischief: any lamp nobody sees. What is dark now, nobody will see later.
         if (Npcs.NextRandom(3) == 0)
         {
-            var lamps = World.Entities.All.Where(e => e.Def.Name == OperaDefs.Lamp && e.IsOn && WhoSees(e.Cell) == null).ToArray();
+            var lamps = World.Entities.All.Where(e => e.Def.Name == OperaDefs.Lamp && e.IsOn && !Shades.Any(o => o.Lamp == e.Id) && WhoSees(e.Cell) == null).ToArray();
             if (lamps.Length > 0)
             {
-                (Doing, _targetLamp, _target, _throwAt) = (Doing.Drift, lamps[Npcs.NextRandom(lamps.Length)].Id, "", null);
+                (s.Doing, s.Lamp, s.Target, s.ThrowAt) = (Doing.Drift, lamps[Npcs.NextRandom(lamps.Length)].Id, "", null);
                 return;
             }
         }
-        Rest(WaitSeconds);
+        Rest(s, WaitSeconds);
     }
 
-    private void Go(string key, Int3? call) => (Doing, _target, _targetLamp, _throwAt) = (Doing.Drift, key, -1, call);
+    private void Go(Shade s, string key, Int3? call) => (s.Doing, s.Target, s.Lamp, s.ThrowAt) = (Doing.Drift, key, -1, call);
 
     private static readonly string[] CallsFrom = ["singer_room", "door", "hand1", "hand2", "hand3"];
 
@@ -340,7 +383,8 @@ public sealed partial class OperaGame
         var lookers = Eyes().Where(a => Sees(a, cell)).ToArray();
         int reach = NoiseReach;
         int light = Sim.Lights.LightAt(cell);
-        foreach (var at in CallsFrom.Select(Marker).Concat(_things.Values.Select(id => World.Entities.Get(id)!.Cell).OrderBy(FloorIndex)))
+        // Best close behind them: that frightens them as well.
+        foreach (var at in CallsFrom.Select(Marker).Concat(_things.Values.Select(id => World.Entities.Get(id)!.Cell)).OrderBy(c => lookers.Sum(a => Vec3d.CentreOf(a.Cell).DistanceTo(Vec3d.CentreOf(c)))).ThenBy(FloorIndex))
         {
             if (!lookers.All(a => Near(a, at, reach) && Looking.At(World, Mirrors(), Eye.Of(Sim, a) with { Facing = Towards(a, at) }, cell, light) < Glance.Seen)) continue;
             if (WhoSees(at) == null) return at;
@@ -400,7 +444,7 @@ public sealed partial class OperaGame
     private double? UsualFacing(Agent a)
     {
         foreach (var g in _guests) if (g.AgentId == a.Id) return g.Seated ? UsualGaze(g) : null;
-        foreach (var (id, facing) in _ushers) if (id == a.Id) return facing;
+        foreach (var u in _ushers) if (u.AgentId == a.Id) return u.Leaving ? null : u.Facing;
         foreach (var h in _hands) if (h.AgentId == a.Id && h.HasLook && !a.Moving) return h.Looks;
         return null;
     }
@@ -422,7 +466,7 @@ public sealed partial class OperaGame
         _loomTicks = -1;
         Applause = Math.Min(100, Applause + 3);
         Tell(NewsKind.Averted, "That was close. It draws back.");
-        Rest(6, home: true);
+        foreach (var s in Shades) Rest(s, 6, home: true);
     }
 
     private void Happens()
@@ -445,7 +489,7 @@ public sealed partial class OperaGame
                 }
         // It has what it wanted; the rest of the evening is quiet.
         _sated = true;
-        Rest(1000, home: true);
+        foreach (var s in Shades) Rest(s, 1000, home: true);
     }
 
     private bool _sated;
@@ -455,29 +499,37 @@ public sealed partial class OperaGame
     /// <summary>In a mirror one sees it itself. That is worth knowing the next morning, and it does not like it.</summary>
     private void LookForGlimpses(long now)
     {
-        if (now < _glimpseNext || Mirrors().Count == 0 || Doing == Doing.Home) return;
-        foreach (var a in Eyes())
+        if (now < _glimpseNext || Mirrors().Count == 0) return;
+        foreach (var s in Shades)
         {
-            if (!Sim.Sight.Sees(a, It)) continue;
-            _glimpseNext = now + 20 * TicksPerSecond;
-            _bill!.Glimpsed++;
-            Tell(NewsKind.Glimpse, $"{Capital(NameOf(a))} has seen something in the mirror, in {RoomAt(It.Cell)}!", It.Cell);
-            Rest(6);
-            return;
+            if (s.Doing == Doing.Home) continue;
+            var it = AgentOf(s);
+            foreach (var a in Eyes())
+            {
+                if (!Sim.Sight.Sees(a, it)) continue;
+                _glimpseNext = now + 20 * TicksPerSecond;
+                _bill!.Glimpsed++;
+                Tell(NewsKind.Glimpse, $"{Capital(NameOf(a))} has seen something in the mirror, in {RoomAt(it.Cell)}!", it.Cell);
+                Rest(s, 6);
+                return;
+            }
         }
     }
 
-    /// <summary>At the gala: with it at home, all eyes on what it is bound to, for three seconds.</summary>
+    /// <summary>In the last act of the gala it can be laid to rest.</summary>
+    public bool CanBind => EveningIndex == Evening.All.Count - 1 && Part == Part.ActThree;
+
+    /// <summary>In the last act of the gala: with it at home, all eyes on what it is bound to, for three seconds.</summary>
     private void StepBinding()
     {
-        if (EveningIndex != Evening.All.Count - 1 || _lime.Light == 0 || Doing != Doing.Home || !AtHome) 
+        if (!CanBind || _lime.Light == 0 || !Shades.Any(AtHome))
         {
             _bound = 0;
             return;
         }
         var home = RelicOf(Heart.Key).Cell;
         if (Math.Abs(home.X - _lime.Cell.X) > 1 || Math.Abs(home.Z - _lime.Cell.Z) > 1) return;
-        _timer = Math.Max(_timer, 2); // it cannot leave while they look
+        foreach (var s in Shades) if (s.Doing == Doing.Home) s.Timer = Math.Max(s.Timer, 2); // it cannot leave while they look
         if (Sim.Time % LookEvery == 0) _eyesOnIt = Eyes().Count(a => Sees(a, home));
         if (_eyesOnIt < BindEyes) return;
         if (++_bound < BindSeconds * TicksPerSecond) return;

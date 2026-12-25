@@ -22,14 +22,26 @@ public sealed class Guest
     internal double Turned = double.NaN;
 }
 
+/// <summary>Somebody who is paid to look at one place. Not made of iron either: whoever hears it fall and creak beside them three times goes home.</summary>
+public sealed class Usher
+{
+    public required int AgentId { get; init; }
+    public required double Facing { get; init; }
+    public int Fright { get; internal set; }
+    public bool Leaving { get; internal set; }
+    public bool Gone { get; internal set; }
+}
+
 public sealed partial class OperaGame
 {
+    /// <summary>So many frights and somebody leaves.</summary>
+    public const int Enough = 3;
+
     private static readonly int[] PartSeconds = [22, 45, 12, 45, 12, 45, 4];
     public static int SecondsOf(Part part) => PartSeconds[(int)part];
 
     private readonly List<Guest> _guests = new();
-    /// <summary>Ushers by the post they stand at.</summary>
-    private readonly List<(int AgentId, double Facing)> _ushers = new();
+    private readonly List<Usher> _ushers = new();
     private LightRig _rig = new();
     private int _singerId = -1;
     private bool _singerScared;
@@ -46,7 +58,7 @@ public sealed partial class OperaGame
     public int Applause { get; private set; }
     public IReadOnlyList<Guest> Guests => _guests;
     public Agent Singer => Sim.AgentById(_singerId)!;
-    public IEnumerable<Agent> Ushers => _ushers.Select(u => Sim.AgentById(u.AgentId)!);
+    public IReadOnlyList<Usher> Ushers => _ushers;
     /// <summary>Does the patron's party come tonight?</summary>
     public bool PatronHere => EveningIndex >= 1 && !_patronLost;
     private bool _patronLost;
@@ -61,6 +73,7 @@ public sealed partial class OperaGame
         Phase = Phase.Show;
         Part = Part.Doors;
         PartTicks = 0;
+        Spares = SparesEachEvening;
         Applause = 72 - (HouseLight == HouseLight.Lit ? 20 : HouseLight == HouseLight.Half ? 8 : 0) - 4 * OpenGaps;
         _guests.Clear();
         _coming.Clear();
@@ -73,7 +86,7 @@ public sealed partial class OperaGame
             var brain = Npcs.Add(agent, StaffKind);
             brain.Control = BrainControl.External;
             brain.Face(FacingOf(post.Rotation));
-            _ushers.Add((agent.Id, FacingOf(post.Rotation)));
+            _ushers.Add(new() { AgentId = agent.Id, Facing = FacingOf(post.Rotation) });
         }
         Sim.Teleport(Singer, Marker("singer_room"));
         BeginIt();
@@ -91,6 +104,7 @@ public sealed partial class OperaGame
         StepLime();
         StepGuests();
         StepHands();
+        StepCues();
         StepIt();
         if (Phase == Phase.Show && PartTicks >= SecondsOf(Part) * TicksPerSecond) NextPart();
     }
@@ -132,13 +146,7 @@ public sealed partial class OperaGame
                 2 => "Act two. The orchestra plays loud: a noise turns only the heads nearby.",
                 _ => "Act three. The stage is dark but for the aria: what no lamp lights, nobody sees.",
             });
-            foreach (var weak in Weak.All)
-                if (weak.Cue == Act && IsBroken(weak.Key))
-                {
-                    Applause -= 9;
-                    _bill!.Mishaps++;
-                    Tell(NewsKind.Trouble, $"The act needs {weak.Name}, and it fails. The audience hisses.", PlaceOf(weak.Key));
-                }
+            SetCues();
             if (_singerScared)
             {
                 Applause -= 6;
@@ -148,11 +156,69 @@ public sealed partial class OperaGame
         }
         else
         {
+            _cues.Clear();
             Applause += 5;
             Sim.OrderMove(Singer, Marker("singer_room"));
             Tell(NewsKind.Act, Part == Part.Curtain ? "The curtain falls." : "A pause. Everybody looks about, and Ilaria goes to her room.");
         }
         Applause = Math.Clamp(Applause, 0, 100);
+    }
+
+    // ---- what the piece asks for ----
+
+    /// <summary>Somebody has to be at a machine of the stage, for a moment and in time.</summary>
+    public sealed class Cue
+    {
+        public required string Thing { get; init; }
+        /// <summary>Ticks into the act: when it is called for and when it is too late.</summary>
+        public required int From { get; init; }
+        public required int Until { get; init; }
+        public int Done { get; internal set; }
+        public bool Over { get; internal set; }
+    }
+
+    public const double CueSeconds = 14, CueWork = 2;
+    private readonly List<Cue> _cues = new();
+    /// <summary>What the piece asks for right now, and for how many more seconds.</summary>
+    public IEnumerable<(Cue Cue, double Left)> Cues => _cues.Where(c => !c.Over && PartTicks >= c.From).Select(c => (c, (c.Until - PartTicks) / (double)TicksPerSecond));
+
+    private static readonly string[] Machines = Weak.All.Where(w => w.Cue.Length > 0).Select(w => w.Key).ToArray();
+
+    private void SetCues()
+    {
+        _cues.Clear();
+        int n = Tonight.Cues;
+        string last = "";
+        for (int i = 0; i < n; i++)
+        {
+            var open = Machines.Where(m => m != last).ToArray();
+            last = open[Npcs.NextRandom(open.Length)];
+            int from = (int)((6 + i * 34.0 / n + Npcs.NextRandom(6)) * TicksPerSecond);
+            _cues.Add(new() { Thing = last, From = from, Until = from + (int)(CueSeconds * TicksPerSecond) });
+        }
+    }
+
+    private void StepCues()
+    {
+        foreach (var c in _cues)
+        {
+            if (c.Over || PartTicks < c.From) continue;
+            var weak = Weak.Of(c.Thing);
+            if (PartTicks == c.From) Tell(NewsKind.Cue, $"{Capital(weak.Name)}: {weak.Cue}!", PlaceOf(c.Thing));
+            if (!IsBroken(c.Thing) && _hands.Any(h => h.Task == HandTask.Tend && h.Thing == c.Thing && IsThere(h)) && ++c.Done >= CueWork * TicksPerSecond)
+            {
+                c.Over = true;
+                Applause = Math.Min(100, Applause + 2);
+                Tell(NewsKind.CueDone, $"{Capital(weak.Name)}: just in time.", PlaceOf(c.Thing));
+            }
+            else if (PartTicks >= c.Until)
+            {
+                c.Over = true;
+                Applause = Math.Max(0, Applause - 9);
+                _bill!.Mishaps++;
+                Tell(NewsKind.Trouble, $"Nobody was at {weak.Name}. The audience hisses.", PlaceOf(c.Thing));
+            }
+        }
     }
 
     // ---- the guests ----
@@ -175,12 +241,19 @@ public sealed partial class OperaGame
             g.Seated = true;
             Turn(agent, GazeOf(g, now), ref g.Turned);
         }
-        for (int i = 0; i < _ushers.Count; i++)
+        foreach (var u in _ushers)
         {
-            var (id, facing) = _ushers[i];
+            if (u.Gone) continue;
+            var agent = Sim.AgentById(u.AgentId)!;
+            if (agent.Moving) continue;
+            if (u.Leaving)
+            {
+                u.Gone = true;
+                Sim.TakeOut(agent);
+                continue;
+            }
             double was = double.NaN;
-            var agent = Sim.AgentById(id)!;
-            Turn(agent, Hears(agent) && now < _noise.StaffUntil ? Towards(agent, _noise.Cell) : facing, ref was);
+            Turn(agent, Hears(agent) && now < _noise.StaffUntil ? Towards(agent, _noise.Cell) : u.Facing, ref was);
         }
     }
 
@@ -204,8 +277,11 @@ public sealed partial class OperaGame
         return now < _noise.GuestsUntil && Hears(agent) ? Towards(agent, _noise.Cell) : UsualGaze(g);
     }
 
-    /// <summary>Is somebody near enough to the last noise to turn round for it?</summary>
-    private bool Hears(Agent agent) => Near(agent, _noise.Cell, _noise.Reach);
+    /// <summary>
+    /// Does somebody turn round for the last noise? Whoever is near enough does, but for one in three, who has not heard it or knows better.
+    /// So one pair of eyes is easily turned away, and many are not.
+    /// </summary>
+    private bool Hears(Agent agent) => Near(agent, _noise.Cell, _noise.Reach) && (agent.Id * 7 + _noise.GuestsUntil / 7) % 3 != 0;
     private static bool Near(Agent agent, Int3 cell, double within)
     {
         double dx = agent.X - cell.X - 0.5, dz = agent.Z - cell.Z - 0.5;
@@ -214,7 +290,7 @@ public sealed partial class OperaGame
 
     /// <summary>How far a noise turns heads: everywhere in the quiet act, not far through the orchestra.</summary>
     public int NoiseReach => Part switch { Part.ActOne => 40, Part.ActTwo => 9, Part.ActThree => 16, _ => 12 };
-    public const int GuestsTurnSeconds = 6, StaffTurnSeconds = 3;
+    public const int GuestsTurnSeconds = 6, StaffTurnSeconds = 6;
 
     /// <summary>A bang somewhere. Everybody who hears it looks there, and nobody looks at the other end.</summary>
     private void Bang(Int3 cell, string text)
@@ -234,13 +310,25 @@ public sealed partial class OperaGame
         foreach (var g in _guests)
         {
             if (g.Leaving || !g.Seated || !Near(Sim.AgentById(g.AgentId)!, cell, within)) continue;
-            if (++g.Fright < 3) continue;
+            if (++g.Fright < Enough) continue;
             g.Leaving = true;
-            Sim.OrderMove(Sim.AgentById(g.AgentId)!, Marker("door"));
             Applause = Math.Max(0, Applause - 1);
             _bill!.Fled++;
-            Tell(NewsKind.Fled, "Somebody has had enough and leaves. Two eyes fewer.", g.Seat);
+            RunOff(g.AgentId, "Somebody has had enough and leaves. Two eyes fewer.");
         }
+        foreach (var u in _ushers)
+        {
+            if (u.Leaving || !Near(Sim.AgentById(u.AgentId)!, cell, within) || ++u.Fright < Enough) continue;
+            u.Leaving = true;
+            RunOff(u.AgentId, "An usher throws down the cap and runs.");
+        }
+    }
+
+    private void RunOff(int id, string text)
+    {
+        var agent = Sim.AgentById(id)!;
+        Tell(NewsKind.Fled, text, agent.Cell);
+        Sim.OrderMove(agent, Marker("door"));
     }
 
     // ---- the lime light in the player's hand ----
@@ -283,7 +371,7 @@ public sealed partial class OperaGame
     private void ClearHouse()
     {
         foreach (var g in _guests) Sim.Despawn(Sim.AgentById(g.AgentId)!);
-        foreach (var (id, _) in _ushers) Sim.Despawn(Sim.AgentById(id)!);
+        foreach (var u in _ushers) Sim.Despawn(Sim.AgentById(u.AgentId)!);
         _guests.Clear();
         _ushers.Clear();
         _coming.Clear();

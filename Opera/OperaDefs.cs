@@ -34,7 +34,7 @@ public static class OperaDefs
         t.Add(new EntityDef(Seat));
         t.Add(new EntityDef(Post));
         t.Add(new EntityDef(Lamp) { LightRadius = LampRadius, LightIntensity = LampLight, InitialState = Is((StateKeys.On, true)) });
-        t.Add(new EntityDef(Mirror) { FaceMounted = true, Size = new(2, 2, 1), Properties = Is((StateKeys.Mirror, true)) });
+        t.Add(new EntityDef(Mirror) { FaceMounted = true, Size = new(3, 2, 1), Properties = Is((StateKeys.Mirror, true)) });
         t.Add(new EntityDef(Panel) { FaceMounted = true, Size = new(2, 3, 1), BlocksMovement = true, BlocksSight = true });
         foreach (string thing in new[] { "music_desk", "lime_light", "gas_cock", "trap_lever", "hoist", "box_bell", "stove", "portrait", "winch", "anchor", "counterweight", "dressing_glass", "call_board" })
             t.Add(new EntityDef(thing));
@@ -48,14 +48,14 @@ public static class OperaDefs
     public static readonly IReadOnlyList<BuildDef> Buildings =
     [
         Costs(Seat, BuildForm.Stands, 8),
-        Costs(Post, BuildForm.Stands, 10),
+        Costs(Post, BuildForm.Stands, 14),
         Costs(Lamp, BuildForm.Stands, 16),
-        Costs(Mirror, BuildForm.OnWall, 34),
+        Costs(Mirror, BuildForm.OnWall, 24),
         Costs(Panel, BuildForm.InWall, 12),
     ];
 
     /// <summary>What it costs again every evening.</summary>
-    public static int Upkeep(string building) => building switch { Post => 13, Lamp => 3, _ => 0 };
+    public static int Upkeep(string building) => building switch { Post => 20, Lamp => 3, _ => 0 };
 }
 
 /// <summary>A thing it can lay hands on.</summary>
@@ -63,18 +63,18 @@ public static class OperaDefs
 /// <param name="Name">With its article, as in "the winch".</param>
 /// <param name="Sign">What one sees while it is at work there.</param>
 /// <param name="Done">What has happened when it is through.</param>
-/// <param name="Cue">The act that needs it whole, 0 for none.</param>
-public sealed record Weak(string Key, string Name, string Sign, string Done, string Mended, int Cue = 0)
+/// <param name="Cue">What somebody has to do there when the piece asks for it, "" if it never does.</param>
+public sealed record Weak(string Key, string Name, string Sign, string Done, string Mended, string Cue = "")
 {
     public const string Singer = "singer";
 
     public static readonly IReadOnlyList<Weak> All =
     [
-        new("desk", "the music desk", "the pages turn by themselves", "The last pages of the score are gone", "the score is whole again", 2),
-        new("lime", "the lime light", "the lime light hisses and sinks", "The lime light has gone out", "the lime light burns again", 3),
-        new("gas", "the gas cock", "the gas cock creeps round", "Somebody has turned the gas down", "the gas is up again", 2),
-        new("trap", "the trap lever", "the trap lever trembles", "The trapdoor hangs loose", "the trapdoor is bolted again", 3),
-        new("hoist", "the scenery hoist", "the ropes of the hoist sway", "The scenery hangs askew", "the scenery hangs straight again", 1),
+        new("desk", "the music desk", "the pages turn by themselves", "The last pages of the score are gone", "the score is whole again", "turn the pages"),
+        new("lime", "the lime light", "the lime light hisses and sinks", "The lime light has gone out", "the lime light burns again", "follow her with the light"),
+        new("gas", "the gas cock", "the gas cock creeps round", "Somebody has turned the gas down", "the gas is up again", "turn the gas for the storm"),
+        new("trap", "the trap lever", "the trap lever trembles", "The trapdoor hangs loose", "the trapdoor is bolted again", "let the ghost of the play rise"),
+        new("hoist", "the scenery hoist", "the ropes of the hoist sway", "The scenery hangs askew", "the scenery hangs straight again", "change the scenery"),
         new("bell", "the bell of the box", "the bell of the box twitches", "The bell of the box rings and rings", "the bell is still again"),
         new("stove", "the cloakroom stove", "the stove door swings", "The cloakroom is full of soot", "the stove draws again"),
         new("portrait", "the patron's portrait", "the portrait slides on its nail", "The patron's portrait hangs with its face to the wall", "the portrait hangs as it should"),
@@ -138,15 +138,17 @@ public enum HouseLight : byte { Dark, Half, Lit }
 /// <param name="WorkSeconds">How long it has to be unseen at a thing.</param>
 /// <param name="VoiceSeconds">How long before it can throw its voice again.</param>
 /// <param name="RestSeconds">How long it stays with what it is bound to after a deed.</param>
+/// <param name="Cues">How often in an act the piece needs somebody at one of the machines.</param>
+/// <param name="Places">In how many places it is at once.</param>
 /// <param name="Prices">Factor on the price of a seat, in percent.</param>
-public sealed record Evening(string Name, string News, double WorkSeconds, double VoiceSeconds, double RestSeconds, int Rent, int Prices, params string[] Plots)
+public sealed record Evening(string Name, string News, double WorkSeconds, double VoiceSeconds, double RestSeconds, int Cues, int Places, int Rent, int Prices, params string[] Plots)
 {
     public static readonly IReadOnlyList<Evening> All =
     [
-        new("The opening night", "Five things in this house can be tampered with. Three of them are enough for It.", 10, 40, 9, 90, 100, "aria"),
-        new("The patron's evening", "Alderman Quill has taken the box, and pays 60 pounds for every evening the party stays. Things in the bar, the cloakroom and the foyer are in play now.", 9, 34, 8, 105, 105, "box", "aria"),
-        new("The new machinery", "The winch of the chandelier has been moved into the east wing, and Ilaria has a room of her own. If the chandelier falls or Ilaria goes, the house is lost.", 9, 30, 7, 120, 110, "chandelier", "singer"),
-        new("The critic", "A critic sits in the hall tonight. What the town thinks of the house changes twice as much.", 8, 26, 6, 135, 115, "aria", "box", "chandelier", "singer"),
-        new("The gala", "Everybody who counts will come, at gala prices. Get through this evening and the season is saved.", 7.5, 24, 6, 150, 150, "chandelier", "singer"),
+        new("The opening night", "Five things in this house can be tampered with. Three of them are enough for It.", 10, 34, 9, 1, 1, 95, 100, "aria"),
+        new("The patron's evening", "Alderman Quill has taken the box, and pays 60 pounds for every evening the party stays. Things in the bar, the cloakroom and the foyer are in play now.", 9, 26, 8, 1, 1, 115, 105, "box", "aria"),
+        new("The new machinery", "The winch of the chandelier has been moved into the east wing, and Ilaria has a room of her own. If the chandelier falls or Ilaria goes, the house is lost.", 8.5, 18, 6, 2, 2, 140, 110, "chandelier", "singer"),
+        new("The critic", "A critic sits in the hall tonight. What the town thinks of the house changes twice as much.", 7.5, 13, 5, 2, 2, 165, 115, "aria", "box", "chandelier", "singer"),
+        new("The gala", "Everybody who counts will come, at gala prices. Get through this evening and the season is saved.", 7, 10, 4, 2, 3, 190, 150, "chandelier", "singer"),
     ];
 }

@@ -15,6 +15,8 @@ public enum BotStyle : byte
     Ushers,
     /// <summary>The same with mirrors, lamps and gaps in the walls, so that the guests see it themselves. No ushers.</summary>
     Mirrors,
+    /// <summary>Neither ushers nor mirrors: the hall kept lit, gaps in the walls, lamps, and seats at the sides from which one sees into the wings.</summary>
+    Bright,
     /// <summary>Whatever covers most for its price.</summary>
     Clever,
 }
@@ -24,14 +26,15 @@ public sealed class OperaBot(BotStyle style)
 {
     public BotStyle Style { get; } = style;
     /// <summary>How long it takes to notice a sign and give an order, in ticks. A person who looks about needs about this long.</summary>
-    public int Reaction { get; init; } = 100;
+    public int Reaction { get; init; } = 180;
     /// <summary>Whether it sends anybody about in the evening.</summary>
     public bool Tends { get; init; } = true;
     /// <summary>Whether it points the lime light, for what cannot be got at otherwise and at the gala.</summary>
     public bool Points { get; init; } = true;
 
-    private string? _sign;
-    private int _since, _loomSince;
+    /// <summary>For how long each sign has been there, by thing or lamp.</summary>
+    private readonly Dictionary<string, int> _signs = new();
+    private int _loomSince;
 
     /// <summary>One whole season. Returns how it ended.</summary>
     public Ending Play(OperaGame game, Action<OperaGame>? eachEvening = null)
@@ -73,6 +76,7 @@ public sealed class OperaBot(BotStyle style)
                 Seat(game, game.Money - 5, game.Demand);
                 return;
         }
+        if (Style == BotStyle.Bright) game.SetHouseLight(HouseLight.Half);
         // What an evening costs has to stay in the purse, less what it is sure to bring.
         Seat(game, game.Money / 2, Math.Min(game.Demand, game.Expected().Count + 8));
         for (int i = 0; i < 12 && CoverOne(game); i++) { }
@@ -108,7 +112,8 @@ public sealed class OperaBot(BotStyle style)
         for (int act = 0; act < 3; act++)
         {
             int n = game.Forecast.CountAt(act, cell);
-            sum += n == 0 ? 0 : 1 + Math.Min(n - 1, 4) * 0.05;
+            // Half of it is worth something too: eyes without light, light without eyes.
+            sum += n == 0 ? game.Forecast.DarkAt(act, cell) > 0 ? 0.35 : game.Forecast.LightAt(act, cell) >= OperaGame.GuestEyes.MinLight ? 0.12 : 0 : 1 + Math.Min(n - 1, 2) * 0.2;
         }
         return sum;
     }
@@ -166,16 +171,19 @@ public sealed class OperaBot(BotStyle style)
 
     private IEnumerable<BuildItem> Ideas(OperaGame game)
     {
-        var things = game.InPlay.Where(k => k != Weak.Singer && Cover(game, k) < 3).Select(game.PlaceOf).ToArray();
+        bool ushers = Style is BotStyle.Ushers or BotStyle.Clever, mirrors = Style is BotStyle.Mirrors or BotStyle.Clever;
+        var things = game.InPlay.Where(k => k != Weak.Singer && Cover(game, k) < 4.1).Select(game.PlaceOf).ToArray();
         for (int i = 0; i < OperaGame.FloorCells; i++)
         {
             var cell = OperaGame.FloorCell(i);
             if (!game.IsInside(cell)) continue;
             int near = things.Length == 0 ? 99 : things.Min(t => Math.Abs(t.X - cell.X) + Math.Abs(t.Z - cell.Z));
             if (near <= 3 && (cell.X + cell.Z) % 2 == 0) yield return new(OperaDefs.Lamp, cell);
-            if (Style != BotStyle.Mirrors && near <= 8 && (cell.X + 2 * cell.Z) % 5 == 0)
+            if (ushers && near <= 8 && (cell.X + 2 * cell.Z) % 5 == 0)
                 for (int r = 0; r < 4; r++) yield return new(OperaDefs.Post, cell, r);
-            if (Style != BotStyle.Ushers && near <= 6 && (cell.X + cell.Z) % 2 == 0)
+            // From a seat at the side one sees into the wing across.
+            if (Style != BotStyle.Ushers && game.Seats().Count() < game.Demand && cell.Z >= OperaGame.FirstRow && cell.X is 8 or 9 or 10 or 21 or 22 or 23) yield return new(OperaDefs.Seat, cell);
+            if (mirrors && near <= 6 && (cell.X + cell.Z) % 2 == 0)
                 for (int r = 0; r < 4; r++) yield return new(OperaDefs.Mirror, cell, r);
         }
     }
@@ -189,13 +197,17 @@ public sealed class OperaBot(BotStyle style)
     {
         if (!Tends || game.Phase != Phase.Show) return;
         if (Points) PointAt(game);
-        string? sign = game.Sign ?? (game.SignLamp is { } l ? $"lamp{l.Id}" : null);
-        _since = sign != null && sign == _sign ? _since + 1 : 0;
-        _sign = sign;
-        if (_since == Reaction && Free(game, sign!.StartsWith("lamp") ? game.SignLamp!.Cell : game.PlaceOf(sign)) is { } goes)
+        var signs = game.Signs.Select(k => (Key: k, Lamp: (Entity?)null)).Concat(game.SignLamps.Select(l => (Key: $"lamp{l.Id}", Lamp: (Entity?)l))).ToArray();
+        foreach (string gone in _signs.Keys.Where(k => signs.All(x => x.Key != k)).ToArray()) _signs.Remove(gone);
+        foreach (var (key, lamp) in signs)
         {
-            if (game.SignLamp is { } lamp) game.SendToLamp(goes, lamp);
-            else game.SendToThing(goes, sign);
+            int since = _signs[key] = _signs.GetValueOrDefault(key) + 1;
+            if (since < Reaction || (since - Reaction) % 60 != 0) continue;
+            // Somebody may be on the way already.
+            if (game.Hands.Any(h => lamp != null ? h.Task == HandTask.Relight && h.LampId == lamp.Id : h.Task == HandTask.Tend && h.Thing == key)) continue;
+            if (Free(game, lamp?.Cell ?? game.PlaceOf(key)) is not { } goes) continue;
+            if (lamp != null) game.SendToLamp(goes, lamp);
+            else game.SendToThing(goes, key);
             return;
         }
         if (game.Sim.Time % 60 != 0) return;
@@ -203,15 +215,32 @@ public sealed class OperaBot(BotStyle style)
         if (_loomSince == 2)
         {
             // Whatever they are at: one of the things has to be put right now.
-            var pairs = game.Hands.SelectMany(h => game.Purpose.Things.Where(game.IsBroken).Select(k => (h, k)));
-            var (hand, key) = pairs.OrderBy(p => Far(game, p.h, game.PlaceOf(p.k))).First();
-            game.SendToThing(hand, key);
+            var pairs = game.Hands.SelectMany(h => game.Purpose.Things.Where(k => game.IsBroken(k) && game.CanMend(k)).Select(k => (Hand: h, Key: k))).ToArray();
+            if (pairs.Length > 0)
+            {
+                var (hand, key) = pairs.OrderBy(p => Far(game, p.Hand, game.PlaceOf(p.Key))).First();
+                game.SendToThing(hand, key);
+                return;
+            }
+        }
+        // What the piece asks for comes before keeping an eye on things.
+        foreach (var (cue, left) in game.Cues)
+            if (left < OperaGame.CueSeconds - 1 && (!game.IsBroken(cue.Thing) || game.CanMend(cue.Thing)) && !game.Hands.Any(h => h.Task == HandTask.Tend && h.Thing == cue.Thing) && Free(game, game.PlaceOf(cue.Thing)) is { } called)
+            {
+                game.SendToThing(called, cue.Thing);
+                return;
+            }
+        if (game.IsBroken(Weak.Singer) && !game.Hands.Any(h => h.Task == HandTask.Tend && h.Thing == Weak.Singer) && Free(game, game.Singer.Cell) is { } comforts)
+        {
+            // The last spare part is kept for the worst moment; for Ilaria none is needed.
+            game.SendToThing(comforts, Weak.Singer);
             return;
         }
-        foreach (var weak in Weak.All)
-            if (game.IsBroken(weak.Key) && !game.Hands.Any(h => h.Task == HandTask.Tend && h.Thing == weak.Key) && Free(game, game.PlaceOf(weak.Key)) is { } free)
+        // Whoever has been frightened twice will run the third time.
+        foreach (var u in game.Ushers)
+            if (u is { Leaving: false, Fright: OperaGame.Enough - 1 } && game.Sim.AgentById(u.AgentId)!.Cell is var stands && !game.Hands.Any(h => h.Task == HandTask.Calm && h.Target == stands) && Free(game, stands) is { } calms)
             {
-                game.SendToThing(free, weak.Key);
+                game.SendToCalm(calms, stands);
                 return;
             }
         foreach (var e in game.World.Entities.All)
@@ -227,7 +256,7 @@ public sealed class OperaBot(BotStyle style)
 
     private static Hand? Free(OperaGame game, Int3 cell) =>
         game.Hands.Where(h => h.Task == HandTask.Idle
-                || h.Task == HandTask.Tend && !game.AgentOf(h).Moving && !game.IsBroken(h.Thing)
+                || h.Task == HandTask.Tend && !game.AgentOf(h).Moving && !(game.IsBroken(h.Thing) && game.CanMend(h.Thing)) && !game.Cues.Any(c => c.Cue.Thing == h.Thing)
                 || h.Task == HandTask.Relight && !game.AgentOf(h).Moving && game.World.Entities.Get(h.LampId) is { IsOn: true })
             .OrderBy(h => Far(game, h, cell)).FirstOrDefault();
 
@@ -235,7 +264,7 @@ public sealed class OperaBot(BotStyle style)
     {
         if (!game.WhyNotLime().IsNone) return;
         // At the gala: two things stir. The one that is not ruled out is it.
-        if (game.EveningIndex == Evening.All.Count - 1 && game.Stirring is { Count: 2 } stirring && game.PartTicks % 60 == 0)
+        if (game.CanBind && game.Stirring is { Count: 2 } stirring && game.PartTicks % 60 == 0)
         {
             var open = stirring.Where(k => !game.RuledOut.Contains(k)).ToArray();
             if (open.Length == 1) game.PointLime(game.RelicOf(open[0]).Cell);

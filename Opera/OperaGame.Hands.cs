@@ -28,7 +28,7 @@ public sealed class Hand
 
 public sealed partial class OperaGame
 {
-    public const double MendSeconds = 4, RelightSeconds = 1.5, CalmSeconds = 3;
+    public const double MendSeconds = 8, RelightSeconds = 1.5, CalmSeconds = 3;
     public const double CalmReach = 4.5;
 
     private readonly Hand[] _hands =
@@ -139,7 +139,7 @@ public sealed partial class OperaGame
             var agent = AgentOf(hand);
             if (hand.Task == HandTask.Tend && hand.Thing == Weak.Singer) FollowSinger(hand, agent);
             if (agent.Moving) continue;
-            bool at = Math.Abs(agent.Cell.X - hand.Target.X) + Math.Abs(agent.Cell.Z - hand.Target.Z) <= 2;
+            bool at = IsThere(hand);
             if (hand.Task != HandTask.Idle && hand.Task != HandTask.Walk && at)
             {
                 Npcs.BrainOf(agent)!.FaceCell(hand.Target);
@@ -161,13 +161,16 @@ public sealed partial class OperaGame
         }
     }
 
+    /// <summary>Has somebody got to where the work is?</summary>
+    public bool IsThere(Hand hand) => AgentOf(hand) is { Moving: false } a && Math.Abs(a.Cell.X - hand.Target.X) + Math.Abs(a.Cell.Z - hand.Target.Z) <= 2;
+
     /// <summary>True while there is something to do, which keeps them from turning round for a noise.</summary>
     private bool WorkAt(Hand hand)
     {
         double seconds;
         switch (hand.Task)
         {
-            case HandTask.Tend when IsBroken(hand.Thing): seconds = MendSeconds; break;
+            case HandTask.Tend when IsBroken(hand.Thing) && CanMend(hand.Thing): seconds = MendSeconds; break;
             case HandTask.Relight when World.Entities.Get(hand.LampId) is { IsOn: false }: seconds = RelightSeconds; break;
             case HandTask.Calm: seconds = CalmSeconds; break;
             default: return false; // it is all right: keep an eye on it
@@ -178,6 +181,7 @@ public sealed partial class OperaGame
         {
             case HandTask.Tend:
                 SetBroken(hand.Thing, false);
+                if (hand.Thing != Weak.Singer) Spares--;
                 _bill!.Repairs += hand.Thing == Weak.Singer ? 0 : RepairCosts;
                 Tell(NewsKind.Mended, $"{hand.First}: {Weak.Of(hand.Thing).Mended}.", PlaceOf(hand.Thing));
                 CheckLooming();
@@ -188,14 +192,21 @@ public sealed partial class OperaGame
                 break;
             default:
                 foreach (var g in _guests) if (!g.Leaving && Near(Sim.AgentById(g.AgentId)!, hand.Target, CalmReach)) g.Fright = 0;
-                Tell(NewsKind.Mended, $"{hand.First} has calmed the guests.", hand.Target);
+                foreach (var u in _ushers) if (!u.Leaving && Near(Sim.AgentById(u.AgentId)!, hand.Target, CalmReach)) u.Fright = 0;
+                Tell(NewsKind.Mended, $"{hand.First} has calmed them down.", hand.Target);
                 hand.Task = HandTask.Idle;
                 break;
         }
         return true;
     }
 
-    public const int RepairCosts = 3;
+    public const int RepairCosts = 5;
+
+    /// <summary>What It has done stays done until the morning, but for as many things as there are spare parts for: one each evening.</summary>
+    public int Spares { get; private set; }
+    public const int SparesEachEvening = 1;
+    /// <summary>Can this be put right tonight? Ilaria needs no spare part, only somebody who stays with her for a while.</summary>
+    public bool CanMend(string key) => key == Weak.Singer || Spares > 0;
 
     private void FollowSinger(Hand hand, Agent agent)
     {
