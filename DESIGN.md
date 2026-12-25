@@ -641,6 +641,8 @@ Every mistake throws `LevelFormatException` with file, line and column, what was
 
 A prefab is a fragment that is stamped into a level, possibly turned. It is defined in the same file (`prefab <name>` … `end prefab`, with its own `size` and any of the statements above) or is a level file of its own, `<name>.level` next to the level or in `prefabs/` (`LevelReadOptions.Prefabs` for other sources).
 
+**`prefab <name> from <prefab>`** begins as another prefab is, size and all, and its lines say only what is different: cells and walls are written over, a zone, marker or route of the same name replaces the one there was, and `without object <type or name> [<cell>]`, `without zone|marker|route <name>` take something out. Once read it is a prefab like any other. It is meant above all for the variants of a room (section 31): a lamp both have is two lamps, one in each.
+
 `stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [mode=merge|replace]`
 
 - The cell is the lowest corner of where the fragment ends up, after turning. `rot` is clockwise seen from above; `mirror=x` swaps east and west and is applied before the turn.
@@ -791,7 +793,7 @@ The parts:
 | `autoResolve` | true or false |
 | `triggers` | `name`, `on`, `if`, `do`, `once` or `max`, `cooldown`, `priority`, `enabled` |
 | `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`; `sight` (a watch) and `room` with `becomes` (section 31). Optionally `becomes` (true or false for flags and tags), or for counters, probes and progress `risesTo` / `fallsTo` |
-| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `move`+`to` or `move`+`along`, `lamps`, `room`, `force` (section 31), `call`+`arg`, `win`, `lose` |
+| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `move`+`to` or `move`+`along`, `lamps`, `room`, `force`, `bring`+`to`, `takeAway` (section 31), `call`+`arg`, `win`, `lose` |
 
 Lengths of time are a number of seconds or a text: `"30s"`, `"0.5s"`, `"5m"`, `"2h"`, `"90t"` (ticks), `"00:20"`.
 
@@ -1210,6 +1212,8 @@ object guard 2,1,2 route=@rounds
 
 `name`, `tie` (another zone or thing), `route`, `post` and the stats of the kind can be its own.
 
+**While playing** a rule brings somebody to a marker and takes everybody with a tag away for good: `{ "bring": "ghost", "to": "attic", "name": "lodger", "tie": "rent_book" }` (`name` and `tie` may be left out), `{ "takeAway": "visitors" }`. If somebody stands there, whoever needs a floor comes beside them; without room, or if what they are tied to is gone, nobody comes. In code `Kinds.Bring`, `Scenario.TakeAway`.
+
 **What only code can do** is reached by a name: `Kinds.RegisterBehaviour("night_watch", () => new StayWhile { Needed = … })`; a file may use it and change its simple settings.
 
 **What there has to be before the file is read**: `EnableNpcs` for behaviours, a `RulesKit` for stats, `Nerves` for nerves. The file does not make them, because their seeds and settings are the game's; it says so if one is missing. The first toolkit and the first nerves of a simulation are the ones meant.
@@ -1230,4 +1234,4 @@ After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes
 
 A dark cell is not seen by people although NPCs, by default, still make out a tenth: a doll that moves when the light fails is what this is for. Zones are looked at cell by cell from the nearest box on, up to the range of sight, which is dear for big ones that nobody sees; watch the doorway instead. Reflections are not counted by `NpcBrain.WatchedCells` and `NoticeabilityAt(cell, who)`. Ambient light and lights a game adds itself do not play. Views do not draw any of it yet.
 
-Types of things and plays of light are written in code, not in files, and no rule brings somebody of a kind into being. Tags are known to scenario logic: a game that asks for them after a load without ever having used `sim.Scenario` is told that nobody has any. Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them.
+Types of things and plays of light are written in code, not in files. Tags are known to scenario logic: a game that asks for them after a load without ever having used `sim.Scenario` is told that nobody has any. Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them.

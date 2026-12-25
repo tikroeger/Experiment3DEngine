@@ -84,7 +84,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, MoveEntity, PlayLights, MoveAlong, ExchangeRoom, CallOffRoom, UseForce,
+    SetEntity, ToggleEntity, MoveEntity, PlayLights, MoveAlong, ExchangeRoom, CallOffRoom, UseForce, Bring, TakeAway,
 }
 
 /// <summary>
@@ -110,6 +110,8 @@ public sealed class TriggerAction
     public string? Key { get; private init; }
     /// <summary>For <see cref="ActionKind.UseForce"/>: what is to be done.</summary>
     public ForceOrder? Order { get; private init; }
+    /// <summary>For <see cref="ActionKind.Bring"/>: what it is tied to, if not to what its kind says.</summary>
+    public string? Tie { get; private init; }
 
     public static TriggerAction SetFlag(string flag, bool value = true) => new(ActionKind.Set, flag) { SetKind = StateKind.Flag, Value = value ? 1 : 0 };
     public static TriggerAction SetCounter(string counter, long value) => new(ActionKind.Set, counter) { SetKind = StateKind.Counter, Value = value };
@@ -155,6 +157,13 @@ public sealed class TriggerAction
         new(ActionKind.ExchangeRoom, room) { Text = variant, Key = unseenBy, Value = (withPeople ? 1 : 0) | (waits ? 2 : 0) };
     /// <summary>A room that waits to be exchanged stays as it is.</summary>
     public static TriggerAction CallOffRoom(string room) => new(ActionKind.CallOffRoom, room);
+    /// <summary>
+    /// Brings somebody of a kind to a marker, or beside it if somebody is there (<see cref="AgentKinds.Bring"/>), under a name (null: that of the kind), and tied to
+    /// another zone or thing than the kind says, if <paramref name="tie"/> names one.
+    /// </summary>
+    public static TriggerAction Bring(string kind, string marker, string? name = null, string? tie = null) => new(ActionKind.Bring, kind) { Key = marker, Text = name, Tie = tie };
+    /// <summary>Takes everybody with a tag out of the game for good. What they carry is put down.</summary>
+    public static TriggerAction TakeAway(string tag) => new(ActionKind.TakeAway, tag);
     /// <summary>Lets a force do something (<see cref="ForceSim.Do"/>).</summary>
     public static TriggerAction UseForce(ForceOrder order) => new(ActionKind.UseForce, (order ?? throw new ArgumentNullException(nameof(order))).Thing) { Order = order };
     /// <summary>
@@ -203,6 +212,8 @@ public sealed class TriggerAction
                 break;
             case ActionKind.CallOffRoom: s.Sim.Rooms.CallOff(Target); break;
             case ActionKind.UseForce: s.Sim.Forces.Do(Order!); break;
+            case ActionKind.Bring: s.Sim.Kinds.Bring(Target, Key!, Text, Tie); break;
+            case ActionKind.TakeAway: s.TakeAway(Target); break;
             case ActionKind.PlayLights:
                 s.Sim.LightPlays.PlayRow(Target, Text!, Key != null && s.Sim.World.Markers.TryGet(Key, out var from) ? from.Cell : null, Value);
                 break;
@@ -242,6 +253,9 @@ public sealed class TriggerAction
                 return Need(NameKind.Room, "room") ?? (names.Has(NameKind.Room, Target + "." + Text) ? null : $"the room '{Target}' has no variant '{Text}'")
                     ?? (Key == null ? null : Scenario.NameProblem(Key, "tag"));
             case ActionKind.CallOffRoom: return Need(NameKind.Room, "room");
+            case ActionKind.Bring:
+                return Need(NameKind.Kind, "kind") ?? (names.Has(NameKind.Marker, Key ?? "") ? null : $"unknown marker '{Key}'") ?? (Text == null ? null : Scenario.NameProblem(Text, "person"));
+            case ActionKind.TakeAway: return Target.Length == 0 ? "take whom away? A tag is needed" : null;
             case ActionKind.UseForce:
                 if (Order!.Problem() is { } problem) return problem;
                 if (!names.Has(NameKind.Force, Order.Force)) return $"unknown force '{Order.Force}'";

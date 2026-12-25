@@ -163,6 +163,25 @@ public sealed class AgentKinds
         return _sim.World.LoadCount != loads || agent.Gone ? null : agent;
     }
 
+    /// <summary>
+    /// Somebody of a kind comes to a marker, looking as it says: for rules (<c>{ "bring": "ghost", "to": "attic" }</c>). Whoever needs a floor comes to the
+    /// nearest free place there if somebody is in theirs. Null, and nothing happens, if there is none, or what it is tied to is not there.
+    /// </summary>
+    public Agent? Bring(string kind, string marker, string? name = null, string? tiedTo = null)
+    {
+        if (Find(kind) is not { } k || !_sim.World.Markers.TryGet(marker, out var at)) return null;
+        string? thing = tiedTo ?? k.TiedTo;
+        if (thing != null && !(tiedTo != null && _sim.World.Zones.Has(tiedTo)) && _sim.Scenario.FindEntity(thing) == null || tiedTo != null && k.Body == null) return null;
+        var cell = at.Cell;
+        if (k.Body is not { Floats: true })
+        {
+            var free = Nav.NearbyStandable(_sim.World, cell, 9).Where(c => !_sim.Agents.Any(a => a.InTheWay && a.Cell == c)).Take(1).ToArray();
+            if (free.Length == 0) return null;
+            cell = free[0];
+        }
+        return Spawn(kind, cell, name, at.Facing is { } degrees ? Facing.ToRadians(degrees) : null, tiedTo);
+    }
+
     private AgentBody? BodyOf(AgentKind k, string? tiedTo)
     {
         if (tiedTo != null && k.Body == null) throw new ArgumentException($"'{k.Name}' has no body that could be tied to anything", nameof(tiedTo));

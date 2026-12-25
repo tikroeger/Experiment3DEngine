@@ -10,6 +10,7 @@ namespace Sim.Scenarios;
 
 internal sealed partial class ScenarioReader
 {
+    private readonly List<AgentKind> _people = new();
     private readonly HashSet<string> _reactions = new(StringComparer.Ordinal);
 
     private double? Number(JsonElement obj, string key, string where)

@@ -208,8 +208,7 @@ internal sealed partial class ScenarioReader(Scenario s)
             foreach (var (e, where) in Items(root, "forces")) if (ReadForceKind(e, where) is { } f) forces.Add(f);
             var nerves = new List<Rules.NerveProfile>();
             foreach (var (e, where) in Items(root, "nerves")) if (ReadNerves(e, where) is { } n) nerves.Add(n);
-            var kinds = new List<AgentKind>();
-            foreach (var (e, where) in Items(root, "kinds")) if (ReadKind(e, where) is { } k) kinds.Add(k);
+            foreach (var (e, where) in Items(root, "kinds")) if (ReadKind(e, where) is { } k) _people.Add(k);
             var clock = ReadClock(root);
             var probes = new List<Probe>();
             foreach (var (e, where) in Items(root, "probes")) if (ReadProbe(e, where) is { } p) probes.Add(p);
@@ -230,7 +229,7 @@ internal sealed partial class ScenarioReader(Scenario s)
             // Everything checked out: add it. Nothing below can fail.
             foreach (var f in forces) s.Sim.Forces.Register(f);
             foreach (var n in nerves) s.Sim.NervesOfFiles!.Register(n);
-            foreach (var k in kinds) s.Sim.Kinds.Define(k);
+            foreach (var k in _people) s.Sim.Kinds.Define(k);
             if (s.LoadPending)
             {
                 // Rules set up after a load: where the clock stands and how fast it runs is the save's
@@ -660,7 +659,7 @@ internal sealed partial class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "move", "lamps", "room", "force" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "move", "lamps", "room", "force", "bring", "takeAway" };
     private static readonly string[] ForceActs = Enum.GetNames<ForceAct>().Select(n => n.ToLowerInvariant()).ToArray();
 
     private TriggerAction? ReadAction(JsonElement e, string where)
@@ -678,7 +677,7 @@ internal sealed partial class ScenarioReader(Scenario s)
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
             "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "move" => ["to", "along"], "room" => ["becomes", "withPeople", "unseenBy", "waits", "callOff"],
-            "force" => [.. ForceActs, "by", "from", "at", "to", "height", "for", "verb", "hard"], "lamps" => ["play", "from", "apart"], _ => [],
+            "force" => [.. ForceActs, "by", "from", "at", "to", "height", "for", "verb", "hard"], "lamps" => ["play", "from", "apart"], "bring" => ["to", "name", "tie"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -757,6 +756,16 @@ internal sealed partial class ScenarioReader(Scenario s)
                 if (Str(e, "becomes", where, required: true) is not { } variant) return null;
                 return TriggerAction.ExchangeRoom(target, variant, Bool(e, "withPeople", where) ?? false, Str(e, "unseenBy", where), Bool(e, "waits", where) ?? false);
             case "force": return ReadForce(e, target, where);
+            case "bring":
+                // {"bring": "ghost", "to": "attic", "name": "lodger", "tie": "rent_book"}
+                if (Str(e, "to", where, required: true) is not { } there) return null;
+                if (Str(e, "tie", where) is { } tie && (_people.Find(k => k.Name == target) ?? s.Sim.KindsIfAny?.Find(target)) is { Body: null })
+                {
+                    Err(where, $"'{target}' has no body that could be tied to '{tie}'");
+                    return null;
+                }
+                return TriggerAction.Bring(target, there, Str(e, "name", where), Str(e, "tie", where));
+            case "takeAway": return TriggerAction.TakeAway(target);
             case "lamps":
                 // {"lamps": "corridor_lamp", "play": "dying", "from": "stairs", "apart": "0.4s"}
                 if (Str(e, "play", where, required: true) is not { } play) return null;
@@ -1064,6 +1073,13 @@ internal static partial class ScenarioWriter
                 w.WriteString("room", a.Target);
                 w.WriteBoolean("callOff", true);
                 break;
+            case ActionKind.Bring:
+                w.WriteString("bring", a.Target);
+                w.WriteString("to", a.Key);
+                if (a.Text != null) w.WriteString("name", a.Text);
+                if (a.Tie != null) w.WriteString("tie", a.Tie);
+                break;
+            case ActionKind.TakeAway: w.WriteString("takeAway", a.Target); break;
             case ActionKind.UseForce:
                 var o = a.Order!;
                 w.WriteString("force", o.Force);

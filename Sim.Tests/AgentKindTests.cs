@@ -21,7 +21,7 @@ public class AgentKindTests
         public override void Update(NpcBrain brain, double dt) { }
     }
 
-    private static (Simulation Sim, Level Level, Nerves Nerves) Make(string? json = null, string people = "", World? into = null)
+    private static (Simulation Sim, Level Level, Nerves Nerves) Make(string? json = null, string people = "")
     {
         var level = LevelReader.Read(House + people, new LevelReadOptions { NewWorld = m => new World(m, Defs()) });
         var sim = new Simulation(level.World);
@@ -155,6 +155,9 @@ public class AgentKindTests
     [InlineData("""{ "kinds": [ { "name": "k", "body": { "walls": 1 } } ] }""", "kinds[0] 'k'.body", "true or false")]
     [InlineData("""{ "kinds": [ { "name": "k", "tags": [ "team:3" ] } ] }""", "kinds[0] 'k'", "cannot be set")]
     [InlineData("""{ "kinds": [ { "name": "k", "stats": { "fear": 3 } } ] }""", "kinds[0] 'k'", "belongs to the nerves")]
+    [InlineData("""{ "triggers": [ { "name": "t", "on": { "event": "x" }, "do": [ { "bring": "k", "to": "gate" } ] } ] }""", "triggers[0] 't'.do[0]", "unknown kind 'k'")]
+    [InlineData("""{ "kinds": [ { "name": "k" } ], "triggers": [ { "name": "t", "on": { "event": "x" }, "do": [ { "bring": "k", "to": "door" } ] } ] }""", "triggers[0] 't'.do[0]", "unknown marker 'door'")]
+    [InlineData("""{ "kinds": [ { "name": "k" } ], "triggers": [ { "name": "t", "on": { "event": "x" }, "do": [ { "bring": "k", "to": "gate", "tie": "ring" } ] } ] }""", "triggers[0] 't'.do[0]", "no body that could be tied")]
     [InlineData("""{ "watches": [ { "name": "w", "by": "x", "thing": "ring", "neverSeenCounts": 1 } ] }""", "watches[0] 'w'", "'neverSeenCounts' must be true or false")]
     public void MistakesHaveTheirPlace_AndNothingIsAdded(string json, string where, string message)
     {
@@ -193,5 +196,43 @@ public class AgentKindTests
         Assert.Contains(message, ex.Message);
         Assert.Contains("line ", ex.Message);
         Assert.Empty(sim.Agents);
+    }
+
+    [Fact]
+    public void RulesBringSomebodyAndTakeThemAway()
+    {
+        const string rules = """
+            , "triggers": [
+              { "name": "come", "on": { "event": "come" }, "do": [ { "bring": "shade", "to": "gate", "name": "lodger", "tie": "attic" }, { "bring": "guest", "to": "gate" }, { "bring": "guest", "to": "gate", "name": "second" } ] },
+              { "name": "seen", "on": { "tag": "paying", "becomes": true }, "do": [ { "raise": "arrived" } ] },
+              { "name": "go", "on": { "event": "go" }, "do": [ { "takeAway": "guests" } ] } ] }
+            """;
+        string json = Everything.TrimEnd()[..^1] + rules;
+        var (sim, _, nerves) = Make(json);
+        Assert.Equal(sim.Scenario.ToJson(), Make(sim.Scenario.ToJson()).Sim.Scenario.ToJson());
+        int arrived = 0;
+        sim.Scenario.EventRaised += e => { if (e.Name == "arrived") arrived++; };
+        sim.Scenario.Raise("come");
+        sim.Step();
+        Assert.Equal(["lodger", "guest", "second"], sim.Agents.Select(a => a.Name));
+        var (lodger, guest, second) = (sim.Agents[0], sim.Agents[1], sim.Agents[2]);
+        Assert.Equal((new Int3(4, 1, 4), "attic", -Math.PI / 2), (lodger.Cell, lodger.Body!.Tie!.Zone, lodger.Facing));
+        Assert.NotEqual(guest.Cell, second.Cell); // one place each
+        Assert.True(nerves.Has(second));
+        for (int i = 0; i < 10; i++) sim.Step();
+        Assert.Equal(2, arrived);
+        // In a save as anybody else.
+        var (other, _, _) = Make(json);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        foreach (var s in new[] { sim, other })
+        {
+            s.Scenario.Raise("go");
+            for (int i = 0; i < 100; i++) s.Step();
+            Assert.Equal("lodger", Assert.Single(s.Agents).Name);
+        }
+        Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(other.World));
+        // What it would be tied to is not there: nobody comes.
+        sim.World.Entities.Remove(sim.Scenario.FindEntity("ring")!);
+        Assert.Null(sim.Kinds.Bring("shade", "gate"));
     }
 }

@@ -140,6 +140,18 @@ public sealed partial class Scenario
         return Sim.World.Entities.PlaceInCells(e, place.Cell, rotation);
     }
 
+    /// <summary>Takes everybody with a tag out of the game for good (<see cref="Simulation.Despawn"/>); what they carry is put down. Says how many.</summary>
+    public int TakeAway(string tag)
+    {
+        int gone = 0, loads = Sim.World.LoadCount;
+        foreach (var a in Sim.Agents.Where(a => HasTag(a, tag)).ToArray())
+        {
+            if (Sim.Despawn(a)) gone++;
+            if (Sim.World.LoadCount != loads) break;
+        }
+        return gone;
+    }
+
     /// <summary>
     /// Puts the first entity with the handle a stretch further along a route: to the point after the one it is at, or to the first if it is
     /// at none. At the end it stays, unless the route has <c>loop=true</c>. Where there is no room it stays as well.
