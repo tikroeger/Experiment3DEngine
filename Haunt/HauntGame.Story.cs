@@ -57,7 +57,8 @@ public sealed partial class HauntGame
         {
             if (reaction.Name == Panicked && begins) Say(who, "No. No, no. I am going to the fire.");
             else if (reaction.Name == Panicked) Say(who, "I am all right. Give me a moment. I am all right.");
-            else if (reaction.Name == Shaken && begins) Say(who, "My hands will not keep still. I should sit by the fire for a while.");
+            else if (reaction.Name == Shaken && begins) Say(who, "My hands will not keep still. " + (Mood(who) is not { Worse: true, Words: var why } ? "" : why.Contains("dark") ? "It is too dark here. " : why.Contains("alone") ? "I do not like to be alone here. " : "")
+                + "I should sit by the fire for a while.");
         };
         story.LoadJson(Resource(LevelName + ".json"));
     }

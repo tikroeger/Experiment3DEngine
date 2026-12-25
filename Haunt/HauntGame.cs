@@ -134,6 +134,26 @@ public sealed partial class HauntGame
 
     public double Fear(Agent agent) => Nerves.FearOf(agent) / (double)Fixed.One;
     public bool IsShaken(Agent agent) => Nerves.IsIn(agent, Shaken);
+    /// <summary>
+    /// Why somebody grows more afraid where they are, or what calms them there, in a few words for the player; "" if nothing does either.
+    /// Both can be so: then it is what counts for more.
+    /// </summary>
+    public (string Words, bool Worse) Mood(Agent who)
+    {
+        var all = Nerves.WorkingOn(who);
+        bool worse = all.Sum(s => s.PerSecond) > 0;
+        return (string.Join(", ", all.Where(s => worse ? s.PerSecond > 0 : s.PerSecond < 0).OrderByDescending(s => Math.Abs(s.PerSecond)).Take(2).Select(s => s.Cause switch
+        {
+            NerveCause.Dark => "in the dark",
+            NerveCause.Alone => "alone",
+            NerveCause.Sees => "sees him",
+            NerveCause.Panic => "beside somebody in panic",
+            NerveCause.Near => "by the fire",
+            NerveCause.Company => "in company",
+            _ => "",
+        }).Where(w => w.Length > 0)), worse);
+    }
+
     /// <summary>Takes no orders and runs to the fire.</summary>
     public bool IsPanicked(Agent agent) => Nerves.IsIn(agent, Panicked);
 

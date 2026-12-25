@@ -79,8 +79,8 @@ public partial class HauntHud : Control
             int index = i;
             var card = new Card { Game = _game, Index = i, Hud = this };
             card.SetAnchorsPreset(LayoutPreset.BottomLeft);
-            card.Position = new Vector2(14, -14 - 104 * (3 - i));
-            card.Size = new Vector2(210, 98);
+            card.Position = new Vector2(14, -14 - 122 * (3 - i));
+            card.Size = new Vector2(210, 116);
             card.Clicked += () => Picked?.Invoke(index);
             AddChild(card);
             _cards.Add(card);
@@ -201,7 +201,7 @@ public partial class HauntHud : Control
         + $"{Key("W A S D")}  move the view      {Key("Q  E")}  turn it      {Key("Mouse wheel")}  nearer or farther\n"
         + $"{Key("Space")}  back to whoever is chosen      {Key("B")}  walls up or down\n"
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
-        + "The bar on a card is fear. Darkness and being alone raise it; company helps, and the fire in the parlour helps most. "
+        + "The bar on a card is fear, and the words under it say why it rises (orange) or what calms (green). Darkness and being alone raise it; company helps, and the fire in the parlour helps most. "
         + "Whoever is shaken works slowly. Whoever panics runs to the fire." + GoOn());
 
     public void ShowPause() => Sheet(Title("Paused") + GoOn().TrimStart('\n'));
@@ -266,6 +266,16 @@ public partial class HauntHud : Control
         public required int Index;
         public event Action? Clicked;
 
+        private (string Words, bool Worse) _mood;
+        private double _moodAge = 1;
+
+        public override void _Process(double delta)
+        {
+            // Not every frame: it takes a look at everything in the house.
+            if ((_moodAge += delta) < 0.25) return;
+            (_moodAge, _mood) = (0, Game.Mood(Game.Visitors[Index]));
+        }
+
         public override void _GuiInput(InputEvent e)
         {
             if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
@@ -290,11 +300,14 @@ public partial class HauntHud : Control
             DrawRect(new Rect2(14, 42, Size.X - 28, 5), new Color(1, 1, 1, 0.10f));
             DrawRect(new Rect2(14, 42, (Size.X - 28) * fear, 5), tone);
 
+            // Why, or what helps; what calms is of no interest to the calm.
+            if (_mood.Worse || fear > 0) DrawString(font, new Vector2(14, 63), _mood.Words, HorizontalAlignment.Left, Size.X - 28, 13, _mood.Worse ? new Color(0.94f, 0.62f, 0.30f) : Good);
+
             var held = Game.World.Entities.HeldBy(who);
             string hand = Game.InHand(who) is { } e ? HauntGame.Label(e) : "one hand free";
-            DrawString(font, new Vector2(14, 67), hand, HorizontalAlignment.Left, Size.X - 28, 14, Game.InHand(who) != null ? Paper : Dim);
+            DrawString(font, new Vector2(14, 84), hand, HorizontalAlignment.Left, Size.X - 28, 14, Game.InHand(who) != null ? Paper : Dim);
             string pockets = string.Join(", ", held.Where(h => !HauntDefs.NeedsHand(h)).Select(HauntGame.Label));
-            DrawString(font, new Vector2(14, 87), pockets.Length > 0 ? pockets : Doing(who), HorizontalAlignment.Left, Size.X - 28, 13, pockets.Length > 0 ? Gold : Dim);
+            DrawString(font, new Vector2(14, 104), pockets.Length > 0 ? pockets : Doing(who), HorizontalAlignment.Left, Size.X - 28, 13, pockets.Length > 0 ? Gold : Dim);
         }
 
         private string Doing(Agent who) => who.Working ? "busy ..." : who.Moving ? "walking" : Game.RoomAt(who.Cell);

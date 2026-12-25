@@ -36,6 +36,24 @@ public class HauntTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ItIsSaidWhySomebodyIsAfraidAndWhatHelps()
+    {
+        var game = new HauntGame();
+        var (nell, tobit, imre) = (game.Visitors[0], game.Visitors[1], game.Visitors[2]);
+        Assert.Equal(("in company", false), game.Mood(imre));
+        foreach (var lamp in game.World.Entities.All.Where(e => e.Def.Name == "lamp").ToArray()) lamp.Set(StateKeys.On, false);
+        game.Sim.Teleport(imre, new(22, 1, 14)); // the study, with nothing in the hand
+        game.Step();
+        Assert.Equal(("in the dark, alone", true), game.Mood(imre));
+        double before = game.Fear(imre);
+        for (int i = 0; i < 120; i++) game.Step();
+        Assert.True(game.Fear(imre) > before);
+        game.Sim.Teleport(imre, new(24, 1, 7));
+        game.Step();
+        Assert.Equal(("by the fire", false), game.Mood(imre));
+    }
+
+    [Fact]
     public void TheNightCanBePlayedTurnByTurn_AndSavedInTheMiddle()
     {
         var game = new HauntGame();
