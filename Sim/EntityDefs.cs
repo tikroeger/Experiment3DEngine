@@ -116,6 +116,18 @@ public sealed record EntityDef(string Name)
     /// along the wall and Y the height; on a floor face: X by Z.
     /// </summary>
     public Int3 Size { get; init; } = new(1, 1, 1);
+    /// <summary>
+    /// The cells it takes up at rotation 0, from its lowest corner, if that is not the whole box of <see cref="Size"/>: a wheel, an arch, a gantry. What it leaves
+    /// free one walks and builds in. The box is no larger than they need. No wall or floor runs through it: where it reaches from storey to storey there has to be an opening. Null, the default: the box.
+    /// </summary>
+    public IReadOnlyList<Int3>? Shape { get; init; }
+    /// <summary>
+    /// Those of its cells that need something under them, if that is not the lowest row: the bed of an engine whose wheel hangs in a pit. One works around these if nothing
+    /// else is said (<see cref="WorkPlaces"/>). Null, the default: the lowest row.
+    /// </summary>
+    public IReadOnlyList<Int3>? Foundation { get; init; }
+    /// <summary>Where one stands for this or that, for things so large that it matters. None, the default: around it on the floor.</summary>
+    public IReadOnlyList<WorkPlace> WorkPlaces { get; init; } = Array.Empty<WorkPlace>();
 
     /// <summary>Sits on a face between cells (door, window, switch, painting, vent) instead of occupying cells.</summary>
     public bool FaceMounted { get; init; }
@@ -218,6 +230,21 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? FeelsBlast { get; init; }
 
+    /// <summary>
+    /// One gets up and down on it (see <see cref="ClimbRules"/>): a ladder on a wall, on the side of a machine or standing free, or steep stairs. Null, the default: one does not.
+    /// It is in nobody's way.
+    /// </summary>
+    public ClimbRules? Climb { get; init; }
+    /// <summary>Too bulky to take along on a ladder or steep stairs, however light it is.</summary>
+    public bool Unwieldy { get; init; }
+    /// <summary>
+    /// A railing or a low bar at the edge of a cell, one high: nobody walks through it, but one reaches, sees and throws over it, and what lies there runs under it.
+    /// False, the default: what is in the way of a body on a face is in the way of a hand too.
+    /// </summary>
+    public bool ReachOver { get; init; }
+    /// <summary>In the floor: while it is shut one stands and walks on it as on the floor around it, a hatch. False, the default: it only closes the gap.</summary>
+    public bool Carries { get; init; }
+
     /// <summary>How it flies when it is thrown or shot, and what then becomes of it (see <see cref="FlightSim"/>). Null, the default: like a stone. Anything can be thrown.</summary>
     public FlightRules? Flies { get; init; }
     /// <summary>
@@ -240,8 +267,8 @@ public sealed record EntityDef(string Name)
     public IReadOnlyDictionary<string, EntityValue> InitialState { get; init; } = NoValues;
 
     public bool IsContainer => Slots > 0;
-    /// <summary>Can get in the way of anything at all.</summary>
-    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0 || GasPassage < 256 || HeatConductivity != null;
+    /// <summary>Can get in the way of anything at all, or opens a way: where it stands matters to whoever looks for one.</summary>
+    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0 || GasPassage < 256 || HeatConductivity != null || Climb != null;
 
     public VerbDef? Verb(string name)
     {
@@ -271,6 +298,12 @@ public sealed class EntityDefTable
     internal bool AnyRolls { get; private set; }
     /// <summary>Is there a type with <see cref="EntityDef.Senses"/>?</summary>
     internal bool AnySenses { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.Carries"/>?</summary>
+    internal bool AnyCarries { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.Shape"/>?</summary>
+    internal bool AnyShaped { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.WorkPlaces"/>?</summary>
+    internal bool AnyWorkPlaces { get; private set; }
     public EntityDef this[string name] => _byName[name];
 
     public EntityDef Add(EntityDef def)
@@ -287,13 +320,53 @@ public sealed class EntityDefTable
             throw new ArgumentException($"Entity type '{def.Name}' senses nothing: give a weight, crossing or light");
         if (def.Senses is { Weight: not > 0 and not null })
             throw new ArgumentException($"Entity type '{def.Name}' senses a weight, which has to be more than 0");
+        if (def.Climb is { } climb && (def.BlocksMovement || def.Rolls != null || climb.Slopes && (def.FaceMounted || def.Size != new Int3(1, 1, 1))))
+            throw new ArgumentException($"Entity type '{def.Name}' is climbed: it does not block movement or roll, and steep stairs are one cell large and not mounted on a face");
+        if (def.Carries && !(def.FaceMounted && def.BlocksMovement))
+            throw new ArgumentException($"Entity type '{def.Name}' carries: it has to be mounted on a face and block movement");
+        if (def.ReachOver && !(def.FaceMounted && def.BlocksMovement && !def.BlocksSight && def.Size.Y == 1))
+            throw new ArgumentException($"Entity type '{def.Name}' is reached over: it has to be mounted on a face, block movement but not sight, and be one cell high");
+        if (WhyNotShaped(def) is { } wrong) throw new ArgumentException($"Entity type '{def.Name}' {wrong}");
         _index[def.Name] = _defs.Count;
         _defs.Add(def);
         AnyRolls |= def.Rolls != null;
         AnySenses |= def.Senses != null;
+        AnyCarries |= def.Carries;
+        AnyShaped |= def.Shape != null;
+        AnyWorkPlaces |= def.WorkPlaces.Count > 0;
         AnyFeelsBlast |= def.FeelsBlast != null;
         _byName[def.Name] = def;
         return def;
+    }
+
+    /// <summary>What is wrong with the cells it takes up, stands on or is worked at; null if nothing is.</summary>
+    private static string? WhyNotShaped(EntityDef def)
+    {
+        if (def.Shape == null && def.Foundation == null && def.WorkPlaces.Count == 0) return null;
+        if (def.FaceMounted || def.Rolls != null || def.Climb != null) return "has a shape, a foundation or work places: only things that stand in cells and neither roll nor are climbed have those";
+        if (def.Shape is { } shape)
+        {
+            if (shape.Count == 0 || shape.Distinct().Count() != shape.Count) return "has a shape without cells, or with one twice";
+            if (shape.Min(c => c.X) != 0 || shape.Min(c => c.Y) != 0 || shape.Min(c => c.Z) != 0 || new Int3(shape.Max(c => c.X) + 1, shape.Max(c => c.Y) + 1, shape.Max(c => c.Z) + 1) != def.Size)
+                return "has a shape that does not fill its size from corner to corner";
+        }
+        if (def.Foundation is { } feet)
+        {
+            if (feet.Count == 0 || feet.Distinct().Count() != feet.Count) return "has a foundation without cells, or with one twice";
+            foreach (var c in feet)
+                if (!EntityStore.Covers(def, c) || EntityStore.Covers(def, c + Int3.Down)) return $"stands on {c}, which is none of its cells, or one with another of them below";
+        }
+        for (int i = 0; i < def.WorkPlaces.Count; i++)
+        {
+            var place = def.WorkPlaces[i];
+            if (string.IsNullOrEmpty(place.Name) || def.WorkPlaces.Take(i).Any(p => p.Name == place.Name)) return "has a work place without a name, or two of one name";
+            if (!EntityStore.Covers(def, place.At)) return $"has the work place '{place.Name}' in a cell that is not its own";
+            foreach (var c in place.From)
+                if (Math.Abs(c.X - place.At.X) + Math.Abs(c.Z - place.At.Z) != 1 || Math.Abs(c.Y - place.At.Y) > 1 || def.BlocksMovement && (EntityStore.Covers(def, c) || EntityStore.Covers(def, c + Int3.Up)))
+                    return $"has the work place '{place.Name}' done from {c}, which is not beside it or not free";
+            if (place.From.Count == 0 && !new Int3[] { new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1) }.Any(d => !EntityStore.Covers(def, place.At + d))) return $"has the work place '{place.Name}' in its middle, where nobody gets to";
+        }
+        return null;
     }
 
     public bool TryGet(string name, out EntityDef def) => _byName.TryGetValue(name, out def!);

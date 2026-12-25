@@ -793,7 +793,8 @@ public sealed partial class NpcBrain
                     // Most cells are air above air: one look at the arrays tells that nobody stands there.
                     int i = Chunk.Index(x, y, z);
                     if (!(here != null && (here.FaceY[i] != MaterialTable.Air || MayCarry(here, i))
-                        || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
+                        || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z)))
+                        || world.Climbs != null && Nav.IsPerch(world, new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz)))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
                     if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus, mover: who)) continue;
                     double n = Seen(NoticeabilityAt(FeetIn(cell, who), who, cell), who?.Spirit == null ? visibility : visibility * Sim.SeenShare(me, who, cell));

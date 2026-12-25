@@ -70,6 +70,7 @@ public static partial class Nav
     {
         if (mover?.OffTheGround == true) return false;
         if (!IsLeap(a, b) || !IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill, wadeBonus)) return false;
+        if (w.Climbs != null && (IsPerch(w, a) || IsPerch(w, b))) return false;
         if (!ignoreFill && w.GetFill(a).Amt > MostFillToLeap) return false;
         float from = FeetHeight(w, a), to = FeetHeight(w, b);
         if (Math.Abs(to - from) > 2 * MaxStep + 0.001f) return false;

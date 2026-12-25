@@ -39,11 +39,11 @@ internal struct CellReader
 
     public bool ChunkExists(int x, int y, int z) => ChunkAt(x, y, z) != null;
 
-    /// <summary>True if there is a thin wall or floor on the cell's low face along the axis.</summary>
+    /// <summary>True if there is a thin wall or floor on the cell's low face along the axis, other than a grating.</summary>
     public bool Face(int x, int y, int z, Axis axis)
     {
         var c = ChunkAt(x, y, z);
-        return c != null && c.Faces(axis)[Index(x, y, z)] != MaterialTable.Air;
+        return c != null && _materials.Closes(c.Faces(axis)[Index(x, y, z)]);
     }
 
     /// <summary>A thin wall or floor on the face, or an entity there that cannot be seen through (a closed door).</summary>

@@ -28,6 +28,7 @@
     <!-- The rules of the trap showcase and the yard of the plant sandbox know nothing of Godot, so they can be played here as well. -->
     <Compile Include="..\Game\TempleGame.cs" Link="TempleGame.cs" />
     <Compile Include="..\Game\PlantSite.cs" Link="PlantSite.cs" />
+    <Compile Include="..\Game\StoreysSite.cs" Link="StoreysSite.cs" />
     <Compile Include="..\Game\PlantTasks.cs" Link="PlantTasks.cs" />
     <!-- So does all of the sound kit but the players themselves. -->
     <Compile Include="..\Game\Audio\IMachineSound.cs" Link="Audio\IMachineSound.cs" />

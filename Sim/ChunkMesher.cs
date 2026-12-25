@@ -57,6 +57,8 @@ public static class ChunkMesher
     /// <summary>Half the visual thickness of a thin wall, and the full thickness of a thin floor.</summary>
     public const float WallHalf = 0.12f;
     public const float FloorThickness = 0.12f;
+    /// <summary>How far the beams under a grating (<see cref="MaterialDef.Grated"/>) reach down.</summary>
+    public const float GratingBeams = 0.18f;
     /// <summary>Height of a wall that has been lowered so it does not hide what is behind it.</summary>
     public const float LowWallHeight = 0.3f;
 
@@ -618,15 +620,39 @@ public static class ChunkMesher
         /// <summary>Thin floor hanging just below the bottom plane of the cell, so its top is level with y.</summary>
         public void EmitFloor(Int3 p, MaterialDef mat)
         {
+            if (mat.Grated)
+            {
+                EmitGrating(p, mat);
+                return;
+            }
             float y0 = p.Y - FloorThickness, y1 = p.Y;
             BoxFace(PosY, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R, mat.G, mat.B);
             if (Occludes(p + Int3.Down)) return; // on a block: its sides are where those of the block are
             foreach (int f in SideFaces)
             {
-                bool continues = world.GetFace(p + Dirs[f], Axis.Y) != MaterialTable.Air;
+                bool continues = world.Materials.Closes(world.GetFace(p + Dirs[f], Axis.Y));
                 if (continues && Visible(p + Dirs[f])) continue;
                 float k = continues ? CutCapShade : 0.8f;
                 BoxFace(f, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R * k, mat.G * k, mat.B * k);
+            }
+        }
+
+        /// <summary>Flat bars with a thin one across every quarter of a metre, on two beams per cell.</summary>
+        private void EmitGrating(Int3 p, MaterialDef mat)
+        {
+            const float bar = 0.018f, high = 0.05f;
+            for (int i = 0; i < 10; i++) Bar(p.X, p.Z + (i + 0.5f) / 10 - bar / 2, p.X + 1, p.Z + (i + 0.5f) / 10 + bar / 2, high, false);
+            for (int i = 0; i < 4; i++) Bar(p.X + (i + 0.5f) / 4 - bar / 2, p.Z, p.X + (i + 0.5f) / 4 + bar / 2, p.Z + 1, 0.02f, true);
+            Bar(p.X, p.Z, p.X + 0.05f, p.Z + 1, GratingBeams, true);
+            Bar(p.X + 0.95f, p.Z, p.X + 1, p.Z + 1, GratingBeams, true);
+
+            void Bar(float x0, float z0, float x1, float z1, float deep, bool alongZ)
+            {
+                float y0 = p.Y - deep, y1 = p.Y;
+                BoxFace(PosY, x0, y0, z0, x1, y1, z1, mat.R, mat.G, mat.B);
+                foreach (int f in SideFaces)
+                    if (Dirs[f].X != 0 == alongZ) BoxFace(f, x0, y0, z0, x1, y1, z1, mat.R * 0.8f, mat.G * 0.8f, mat.B * 0.8f);
+                BoxFace(NegY, x0, y0, z0, x1, y1, z1, mat.R * 0.6f, mat.G * 0.6f, mat.B * 0.6f);
             }
         }
 

@@ -25,7 +25,9 @@ internal sealed class NavCells
     private const ushort Judged = 512, Firm = 1024, Stands = 2048;
     /// <summary>Marks of the search itself, which stay when the cells are looked at afresh.</summary>
     private const ushort Flooded = 4096, Reached = 8192;
-    private const ushort InTheWay = Full | Slab | Floor | Blocked;
+    /// <summary>A ladder is there, or steep stairs, on which one stands as on a half block.</summary>
+    private const ushort Rung = 16384, Stairs = 32768;
+    private const ushort InTheWay = Full | Slab | Floor | Blocked | Stairs;
 
     private const int LocalBits = 3 * Chunk.Bits, LocalMask = Chunk.Volume - 1;
     /// <summary>The memory for so many chunks is kept for the next search.</summary>
@@ -54,13 +56,14 @@ internal sealed class NavCells
     private bool _ignoreFill;
     private int _wadeBonus;
     private EntityStore? _things; // null if there is no entity or moving body in the way of anything
+    private EntityStore? _climbs; // null if there is no ladder
     private int _look;
     private (long Ground, int Materials) _seen; // how much had changed in the world by then
 
     private Page[] _pages = new Page[16];
     private int _count;
     private readonly Dictionary<Int3, Page> _at = new();
-    private readonly NavStep[] _steps = new NavStep[16 + 12] /* and leaps */;
+    private readonly NavStep[] _steps = new NavStep[16 + 2 + 12] /* and up, down and leaps */;
     private List<(Int3 Cell, float Cost)>? _asked; // for one with a body of its own
     /// <summary>What the search has yet to look at.</summary>
     public readonly PriorityQueue<int, float> Queue = new();
@@ -90,12 +93,12 @@ internal sealed class NavCells
         Queue.Clear();
         _found = 0;
         _mover = null;
-        _things = null;
+        _things = _climbs = null;
         Interlocked.Exchange(ref _world.SpareNavCells, this);
     }
 
     /// <summary>Nothing of a world is held on to.</summary>
-    internal bool IsEmpty => _mover == null && _things == null && _at.Count == 0
+    internal bool IsEmpty => _mover == null && _things == null && _climbs == null && _at.Count == 0
         && Array.TrueForAll(_pages, p => p == null || p.Chunk == null && Array.TrueForAll(p.Beside, b => b == null));
 
     /// <summary>
@@ -114,6 +117,7 @@ internal sealed class NavCells
     {
         _look++;
         _things = _world.Blockers != null ? _world.Entities : null;
+        _climbs = _world.Climbs;
         _seen = (_world.WayVersion, _world.Materials.Version);
     }
 
@@ -215,6 +219,11 @@ internal sealed class NavCells
             if (_things.BlocksCellMovement(c)) info |= Blocked;
             if (_things.AnythingOn(new FaceRef(c, Axis.X))) info |= ThingX;
             if (_things.AnythingOn(new FaceRef(c, Axis.Z))) info |= ThingZ;
+            if (_climbs != null)
+            {
+                if (_climbs.LadderIn(c) != null) info |= Rung;
+                if (_climbs.SteepStairsIn(c) != null) info |= Stairs;
+            }
         }
         page.Info[i] = (ushort)info;
         return info;
@@ -226,7 +235,7 @@ internal sealed class NavCells
         int i = cell & LocalMask;
         int info = Info(cell) | Judged;
         if ((info & (Full | Blocked)) == 0 && (Info(At(cell, 0, 1, 0)) & InTheWay) == 0
-            && ((info & Slab) != 0 ? (Info(At(cell, 0, 2, 0)) & InTheWay) == 0 : (info & Floor) != 0 || Carried(cell)))
+            && ((info & (Slab | Stairs)) != 0 ? (Info(At(cell, 0, 2, 0)) & InTheWay) == 0 : (info & Floor) != 0 || Carried(cell) || ByLadder(cell)))
         {
             info |= Firm;
             var materials = _world.Materials;
@@ -249,7 +258,19 @@ internal sealed class NavCells
         if ((Info(below) & Full) != 0) return true;
         var (mat, amt) = Fill(below);
         return amt == 255 && _world.Materials[mat].Kind == MaterialKind.Granular
-            || _world.Materials.CanFreeze && _world.IceCarries(CellOf(cell));
+            || _world.Materials.CanFreeze && _world.IceCarries(CellOf(cell))
+            || _things != null && _world.EntityDefs.AnyCarries && _things.CarriesOver(CellOf(cell));
+    }
+
+    /// <summary>Is there a ladder in the cell or just below, to hold on to?</summary>
+    private bool ByLadder(int cell) => _climbs != null && ((Info(cell) | Info(At(cell, 0, -1, 0))) & Rung) != 0;
+
+    /// <summary>As <see cref="Nav.IsPerch"/>, of a cell one can be in.</summary>
+    private bool Hangs(int cell)
+    {
+        if (_climbs == null) return false;
+        int info = Info(cell);
+        return (info & Stairs) != 0 || (info & (Slab | Floor)) == 0 && ByLadder(cell) && !Carried(cell);
     }
 
     private (ushort Mat, byte Amt) Fill(int cell) =>
@@ -270,6 +291,7 @@ internal sealed class NavCells
     {
         int from = Judge(a), to = Judge(b);
         if ((from & Firm) == 0 || (to & Stands) == 0) return No;
+        if (_climbs != null && (((from | to) & Stairs) != 0 || Hangs(b))) return Ask;
         if (Math.Abs(2 * dy + ((to & Slab) != 0 ? 1 : 0) - ((from & Slab) != 0 ? 1 : 0)) > 1) return No;
 
         // The faces belong to the cells of the higher coordinate, from the feet of the lower cell to the head in the upper one.
@@ -284,13 +306,15 @@ internal sealed class NavCells
     private int Diagonal(int a, int b, int dx, int dz)
     {
         int viaX = At(a, dx, 0, 0), viaZ = At(a, 0, 0, dz), can;
+        if (Hangs(a)) return No;
         if ((can = Leg(a, viaX, dx, 0, 0)) != Yes || (can = Leg(viaX, b, 0, 0, dz)) != Yes) return can;
         return (can = Leg(a, viaZ, 0, 0, dz)) != Yes ? can : Leg(viaZ, b, dx, 0, 0);
     }
 
     private bool CanStep(int a, int b, int dx, int dy, int dz)
     {
-        if (_mover?.Spirit != null) return AskWhetherOneCan(a, b);
+        if (_mover?.Spirit != null || dx == 0 && dz == 0) return AskWhetherOneCan(a, b);
+        if (_mover?.Crawl != null && (Judge(a) & Judge(b) & Firm) == 0) return AskWhetherOneCan(a, b);
         int can = dx != 0 && dz != 0 ? Diagonal(a, b, dx, dz) : Leg(a, b, dx, dy, dz);
         return can == Ask ? AskWhetherOneCan(a, b) : can == Yes;
     }
@@ -306,7 +330,8 @@ internal sealed class NavCells
     public ReadOnlySpan<NavStep> StepsFrom(int a)
     {
         if (_mover?.Spirit != null) return AskForSteps(a);
-        if ((Judge(a) & Firm) == 0) return default;
+        bool crawls = _mover?.Crawl != null;
+        if ((Judge(a) & Firm) == 0 && !crawls) return default;
         int n = 0;
         for (int side = 0; side < 4; side++)
         {
@@ -315,10 +340,11 @@ internal sealed class NavCells
             {
                 int b = At(a, dx, dy, dz);
                 int can = Leg(a, b, dx, dy, dz);
+                if (crawls && can == No && PerhapsLow(a, b)) can = Ask;
                 if (can == Yes) _steps[n++] = new(b, PageOf(b).Ground![b & LocalMask], false, false);
                 else if (can == Ask && AskWhetherOneCan(a, b))
                 {
-                    float cost = Ground(b);
+                    float cost = _climbs == null && !crawls ? Ground(b) : Nav.StepCost(_world, CellOf(a), CellOf(b), _mover);
                     if (Nav.Portal(_world, CellOf(a), CellOf(b), _mover, out float extra, out _)) cost += extra;
                     Asked();
                     _steps[n++] = new(b, cost, false, true);
@@ -331,6 +357,15 @@ internal sealed class NavCells
             int b = At(a, dx, 0, dz);
             if (CanStep(a, b, dx, 0, dz)) _steps[n++] = new(b, Nav.Sqrt2 * Ground(b), true, false);
         }
+        if (_climbs != null)
+            for (int dy = -1; dy <= 1; dy += 2)
+            {
+                int b = At(a, 0, dy, 0);
+                if ((Info(dy > 0 ? a : b) & Rung) == 0 || (Judge(b) & Stands) == 0 || !AskWhetherOneCan(a, b)) continue;
+                Nav.Portal(_world, CellOf(a), CellOf(b), _mover, out float extra, out _);
+                Asked();
+                _steps[n++] = new(b, Nav.StepCost(_world, CellOf(a), CellOf(b), _mover) + extra, false, true);
+            }
         if (_mover?.Leap is { } leap)
             foreach (var d in Nav.Leaps)
             {
@@ -339,6 +374,9 @@ internal sealed class NavCells
             }
         return _steps.AsSpan(0, n);
     }
+
+    /// <summary>May a step begin or end in a place one cell high? To be asked of one who crawls, where it is none that can be walked.</summary>
+    private bool PerhapsLow(int a, int b) => (Judge(a) & Judge(b) & Firm) == 0 && ((Judge(b) & Firm) != 0 || (Info(b) & (Full | Slab | Blocked)) == 0);
 
     /// <summary>
     /// For one with a body of its own (<see cref="AgentBody"/>), which goes through what others do not and keeps out of
@@ -418,7 +456,7 @@ internal sealed class NavCells
             for (int dz = -1; dz <= 1; dz++)
             for (int dy = -1; dy <= 1; dy++)
             {
-                if (dx == 0 && dz == 0 && _mover?.Spirit is not { Body.Floats: true }) continue;
+                if (dx == 0 && dz == 0 && _mover?.Spirit is not { Body.Floats: true } && (_climbs == null || dy == 0)) continue;
                 if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
                 int n = At(c, dx, dy, dz);
                 if ((_pages[n >> LocalBits].Info[n & LocalMask] & Flooded) != 0 || !CanStep(n, c, -dx, -dy, -dz)) continue;

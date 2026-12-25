@@ -195,7 +195,7 @@ public sealed partial class FlightSim
     }
 
     private static bool Stops(Entity e, Ghosts? ghosts) =>
-        (e.Def.StopsThrown ?? (e.Def.BlocksMovement && (e.Placement == EntityPlacement.Face || !e.Def.FaceMounted)))
+        (e.Def.StopsThrown ?? (e.Def.BlocksMovement && !e.Def.ReachOver && (e.Placement == EntityPlacement.Face || !e.Def.FaceMounted)))
         && e.Blocking && !(ghosts != null && ghosts.Things.Contains(e));
 
     private static bool IsGone(Ghosts? ghosts, Piece piece) => ghosts != null && ghosts.Pieces.Contains(piece);
