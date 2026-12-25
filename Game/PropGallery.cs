@@ -202,7 +202,7 @@ public partial class PropGallery : Node3D
             OpenAll();
         }
         if (_frames != (_toggle ? 250 : 20)) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 

@@ -95,7 +95,7 @@ public partial class BrigadeMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -320,7 +320,6 @@ public partial class BrigadeMain
         if (check) NothingOverlaps(name);
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"brigade-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"brigade-{name}.png"));
     }
 }

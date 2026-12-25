@@ -153,8 +153,7 @@ public partial class SteamMain
         await Frames(12);
         if (check) Apart(name);
         if (_shots == null || DisplayServer.GetName() == "headless") return;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     /// <summary>No panel covers another or is cut off by the edge.</summary>

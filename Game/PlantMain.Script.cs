@@ -67,7 +67,7 @@ public partial class PlantMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -163,8 +163,7 @@ public partial class PlantMain
         await Frames(12);
         Apart(name);
         if (_shots == null) return;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     /// <summary>No panel covers another or is cut off by the edge.</summary>

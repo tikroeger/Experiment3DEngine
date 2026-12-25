@@ -123,7 +123,7 @@ public partial class OperaMain
             MeasureEnd();
         }
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -419,7 +419,6 @@ public partial class OperaMain
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"opera-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"opera-{name}.png"));
     }
 }

@@ -88,7 +88,7 @@ public partial class TideMain
             MeasureEnd();
         }
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -263,8 +263,7 @@ public partial class TideMain
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tide-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"tide-{name}.png"));
     }
 
     private bool Idle() => !Turns && _game.Able.All(m => m.Agent is { Moving: false, InteractTarget: null, Job: null });

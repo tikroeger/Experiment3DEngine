@@ -244,8 +244,7 @@ public partial class TombMain
         _longest = 0;
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tomb-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"tomb-{name}.png"));
     }
 
     private static void Expect(bool what, string otherwise)
