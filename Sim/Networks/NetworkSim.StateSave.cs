@@ -5,13 +5,14 @@ namespace Sim;
 // games without have the same saves as ever.
 //
 //   long × 5: the books of heat (fired, brought, worked, to rooms, vented)
-//   networks:  int slot, long heat, byte flags (1 creaks, 2 frozen), byte mass (if it holds a substance, its content in the
+//   networks:  int slot, long heat, byte flags (1 creaks, 2 frozen, from version 2 on 4 dry), byte mass (if it holds a substance, its content in the
 //              other block is a mass, and this that of one unit of its own medium: 1 for a gas; otherwise 0)
 //   wear:      int segment, ushort wear
 //   nodes:     int id, int opening, int pace, long due, bool blowing, text name (empty: none), heat of every port's buffer
 //   gauges:    name, byte quantity, cell, kind, int value; marks: int at, two texts (empty: none), bool above
 //   int next control; controls: int id, int gauge (place in the list), int node, int target, int band, bool opens above, bool enabled
 //   news still to be told: byte what (255: a burst was told, and SegmentDestroyed is still to come), cell, kind, int value, int node, int gauge, int mark, byte sides, int segment
+//   from version 2 on, variants: int segment, text name of its kind; the other block has them as the kind they are a variant of
 //
 // Each list begins with its length; networks, segments, nodes and controls are in ascending order. It is
 // checked in the two stages of the other block (NetworkSim.Save.cs): what refers to a slot of it is
@@ -19,10 +20,10 @@ namespace Sim;
 public sealed partial class NetworkSim
 {
     internal const string MoreStateKey = "networks.state";
-    internal const int MoreStateVersion = 1;
+    internal const int MoreStateVersion = 2;
     /// <summary>In a stream of its own: the layout number if the second part follows the first.</summary>
-    private const int StreamWithMore = 4;
-    private const byte CreaksFlag = 1, FrozenFlag = 2;
+    private const int StreamWithMore = 4, StreamWithNewerMore = 5;
+    private const byte CreaksFlag = 1, FrozenFlag = 2, DryFlag = 4;
 
     private sealed class SavedMore
     {
@@ -34,6 +35,7 @@ public sealed partial class NetworkSim
         public int NextControl;
         public (int Id, int Gauge, int Node, int Target, int Band, bool Above, bool Enabled)[] Controls = Array.Empty<(int, int, int, int, int, bool, bool)>();
         public (News News, string Kind)[] News = Array.Empty<(News, string)>();
+        public (int Seg, string Kind)[] Variants = Array.Empty<(int, string)>();
 
         /// <summary>What it says of a network; nothing if it does not name it. (They are in ascending order.)</summary>
         public (long Heat, byte Flags, byte Mass) Of(int net)
@@ -50,7 +52,7 @@ public sealed partial class NetworkSim
         }
 
         public bool IsEmpty => (Fired | Brought | Worked | Room | Vented) == 0 && NextControl == 0
-            && Nets.Length + Wear.Length + Nodes.Length + Gauges.Length + Controls.Length + News.Length == 0;
+            && Nets.Length + Wear.Length + Nodes.Length + Gauges.Length + Controls.Length + News.Length + Variants.Length == 0;
     }
 
     private SavedMore? _pendingMore;
@@ -68,9 +70,9 @@ public sealed partial class NetworkSim
                 var more = _pending != null ? _pendingMore : SnapshotMore();
                 if (more is { IsEmpty: false }) WriteMore(w, more);
             },
-            (r, _) =>
+            (r, version) =>
             {
-                var more = _fileMore = ParseMore(r);
+                var more = _fileMore = ParseMore(r, version);
                 return () => _pendingMore = more;
             });
         (_fileState, _fileMore) = (null, null); // blocks that were waiting have been compared by CheckWaiting
@@ -89,7 +91,7 @@ public sealed partial class NetworkSim
         SavedMore? more = null;
         world.StatePreparing += () => (state, more) = (null, null);
         world.CheckStateWithoutOwner(StateKey, SaveVersion, (r, version) => state = Parse(r, version));
-        world.CheckStateWithoutOwner(MoreStateKey, MoreStateVersion, (r, _) => more = ParseMore(r));
+        world.CheckStateWithoutOwner(MoreStateKey, MoreStateVersion, (r, version) => more = ParseMore(r, version));
         world.StatePrepared += () =>
         {
             var (s, m) = (state, more);
@@ -108,7 +110,7 @@ public sealed partial class NetworkSim
         var networks = world.UnclaimedState(StateKey);
         try
         {
-            CheckAgainst(networks is { } n && n.Version <= SaveVersion ? Parse(Reader(n.Bytes), n.Version) : null, ParseMore(Reader(more.Bytes)));
+            CheckAgainst(networks is { } n && n.Version <= SaveVersion ? Parse(Reader(n.Bytes), n.Version) : null, ParseMore(Reader(more.Bytes), more.Version));
         }
         catch (Exception e) when (e is not InvalidDataException)
         {
@@ -118,7 +120,7 @@ public sealed partial class NetworkSim
         static BinaryReader Reader(byte[] bytes) => new(new MemoryStream(bytes, writable: false), System.Text.Encoding.UTF8);
     }
 
-    private static SavedMore ParseMore(BinaryReader r)
+    private static SavedMore ParseMore(BinaryReader r, int version)
     {
         const long most = 1L << 60;
         // (The books may hold anything: they are only added to, and what one save writes the next has to read.)
@@ -129,7 +131,7 @@ public sealed partial class NetworkSim
             s.Nets[i] = (r.ReadInt32(), Signed(), r.ReadByte(), r.ReadByte());
             var (net, heat, flags, mass) = s.Nets[i];
             if (net < 0 || i > 0 && net <= s.Nets[i - 1].Net) Bad("heat of networks out of order");
-            if (flags > 3 || flags + mass == 0 || heat != 0 && mass == 0) Bad("a network with impossible flags");
+            if (flags > (version == 1 ? 3 : 7) || flags + mass == 0 || heat != 0 && mass == 0) Bad("a network with impossible flags");
         }
         s.Wear = new (int, int)[Count(r, 6)];
         for (int i = 0; i < s.Wear.Length; i++)
@@ -180,10 +182,19 @@ public sealed partial class NetworkSim
             string kind = r.ReadString();
             var news = new News((NetworkAlarmKind)what, cell, 0, r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadByte(), r.ReadInt32());
             bool mark = news.What is NetworkAlarmKind.MarkReached or NetworkAlarmKind.MarkLeft;
-            if (what > (byte)NetworkAlarmKind.MarkLeft && news.What != Gone || news.Node < -1 || news.Segment < -1 || news.Sides > 63
+            if ((what > (byte)(version == 1 ? NetworkAlarmKind.MarkLeft : NetworkAlarmKind.Dry) && news.What != Gone) || news.Node < -1 || news.Segment < -1 || news.Sides > 63
                 || (mark ? news.Gauge < 0 || news.Gauge >= s.Gauges.Length || news.Mark < 0 || news.Mark >= s.Gauges[news.Gauge].Marks.Length : news.Gauge != -1 || news.Mark != -1))
                 Bad("impossible news");
             s.News[i] = (news, kind);
+        }
+        if (version > 1)
+        {
+            s.Variants = new (int, string)[Count(r, 5)];
+            for (int i = 0; i < s.Variants.Length; i++)
+            {
+                s.Variants[i] = (r.ReadInt32(), r.ReadString());
+                if (s.Variants[i].Seg < 0 || i > 0 && s.Variants[i].Seg <= s.Variants[i - 1].Seg || s.Variants[i].Kind.Length == 0) Bad("variants out of order");
+            }
         }
         if (s.IsEmpty) Bad("a block that says nothing");
         return s;
@@ -209,6 +220,8 @@ public sealed partial class NetworkSim
             if (net >= s.Nets.Length || s.Nets[net] < 0) Bad("heat of a network that is not there");
         foreach (var (seg, _) in more.Wear)
             if (seg >= s.Segs.Length || !s.Segs[seg].Present) Bad("wear of a segment that is not there");
+        foreach (var (seg, _) in more.Variants)
+            if (seg >= s.Segs.Length || !s.Segs[seg].Present) Bad("the kind of a segment that is not there");
         var ports = s.Nodes.ToDictionary(n => n.Id, n => n.Ports.Length);
         foreach (var node in more.Nodes)
             if (!ports.TryGetValue(node.Id, out int count) || node.Heats.Length != 0 && node.Heats.Length != count) Bad("a node that is not there, or has other ports");
@@ -221,7 +234,7 @@ public sealed partial class NetworkSim
         var s = new SavedMore { Fired = _fired, Brought = _brought, Worked = _worked, Room = _room, Vented = _vented, NextControl = _nextControlId };
         if (Catalog.AnyPhysical)
             s.Nets = _nets.Where(n => n != null && (n.Fluid != null || n.Creaks || n.Frozen))
-                .Select(n => (n!.Id, n.Heat, (byte)((n.Creaks ? CreaksFlag : 0) | (n.Frozen ? FrozenFlag : 0)),
+                .Select(n => (n!.Id, n.Heat, (byte)((n.Creaks ? CreaksFlag : 0) | (n.Frozen ? FrozenFlag : 0) | (n.Dry ? DryFlag : 0)),
                     (byte)(n.Fluid == null ? 0 : ForLiquid(n) ? n.Fluid.PerLiquid : 1))).ToArray();
         s.Wear = _segs.Where(g => g is { Wear: > 0 }).Select(g => (g!.Id, g.Wear)).ToArray();
         s.Nodes = _nodes.Where(n => n.Opening != NetworkNode.Wide || n.Pace != 0 || n.Due != 0 || n.Blowing || !string.IsNullOrEmpty(n.Name) || HoldsSubstance(n))
@@ -229,6 +242,7 @@ public sealed partial class NetworkSim
         s.Gauges = _gauges.Select(g => (g.Name, g.Quantity, g.Cell, g.Kind, g.Value, g.Marks.Select((m, i) => (m, g.Above[i])).ToArray())).ToArray();
         s.Controls = _controls.Select(c => (c.Id, _gauges.IndexOf(c.Gauge), c.Node.Id, c.Target, c.Band, c.OpensAbove, c.Enabled)).ToArray();
         s.News = _news.Select(n => (n, Catalog.Kinds[n.Kind].Name)).ToArray();
+        s.Variants = _segs.Where(g => g != null && Catalog.RootOf(g.Kind) != g.Kind).Select(g => (g!.Id, Catalog.Kinds[g.Kind].Name)).ToArray();
         return s;
     }
 
@@ -271,6 +285,8 @@ public sealed partial class NetworkSim
             w.Write((byte)n.What); Write(w, n.Cell); w.Write(kind);
             w.Write(n.Value); w.Write(n.Node); w.Write(n.Gauge); w.Write(n.Mark); w.Write(n.Sides); w.Write(n.Segment);
         }
+        w.Write(s.Variants.Length);
+        foreach (var (seg, kind) in s.Variants) { w.Write(seg); w.Write(kind); }
     }
 
     // ---- putting it in place, from Resolve ----
@@ -281,6 +297,7 @@ public sealed partial class NetworkSim
         var (heat, flags, mass) = more?.Of(net.Id) ?? default;
         net.Creaks = (flags & CreaksFlag) != 0;
         net.Frozen = (flags & FrozenFlag) != 0;
+        net.Dry = (flags & DryFlag) != 0;
         net.Content = saved;
         if (net.Fluid != null && mass > 0)
         {

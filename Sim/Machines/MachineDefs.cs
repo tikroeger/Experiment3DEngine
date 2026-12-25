@@ -48,7 +48,11 @@ public sealed record MachineConnection(string Kind, Int3 Cell, NetworkSides Side
 /// <param name="Good">The kind of goods.</param>
 /// <param name="Cell">The cell as the machine stands at rotation 0; it may lie outside its footprint, as in front of a chute. Things hold no material up, so what is poured onto a hopper lies in the hopper's own cell, and that is the one to name.</param>
 /// <param name="UnitsPerStep">The most it moves in a world step; a cell holds 255.</param>
-public sealed record BulkPort(string Good, Int3 Cell, int UnitsPerStep = 32);
+public sealed record BulkPort(string Good, Int3 Cell, int UnitsPerStep = 32)
+{
+    /// <summary>For a chute: it pours only as long as less than this lies in the cell, so that a grate is not buried. 0: until nothing more fits.</summary>
+    public int UpTo { get; init; }
+}
 
 /// <summary>
 /// Takes goods from one cell and puts them into another: out of a machine (what it has made), a box, a belt or a stack that lies there,
@@ -79,6 +83,8 @@ public sealed record MachineDef(string Name)
     public int Slots { get; init; }
     /// <summary>What a box accepts; empty for anything.</summary>
     public IReadOnlyList<string> Accepts { get; init; } = Array.Empty<string>();
+    /// <summary>What comes to the end of a belt that runs against it, or drops onto it from above, goes in by itself if there is room: a hopper. Others need an arm.</summary>
+    public bool FromBelts { get; init; }
 
     /// <summary>Of every ingredient it takes in enough for so many runs.</summary>
     public int HoldsRuns { get; init; } = 2;
@@ -89,9 +95,19 @@ public sealed record MachineDef(string Name)
     /// <summary>
     /// A network node with a recipe of its own (a boiler, an engine, a pump), which then has the
     /// machine's place, switch and damage. The <see cref="MachineConnection.Port"/> of the connections
-    /// says which of its ports is where; the others, and its heat cell, keep their offsets and turn with it.
+    /// says which of its ports is where; the others, and its heat cell, keep their offsets and turn with it. A port
+    /// outside the footprint plugs into whatever pipe, boiler or tank is in that cell.
     /// </summary>
     public NetworkNodeDef? Node { get; init; }
+
+    /// <summary>How far its node is open when it is newly built, 0 to 1000 (<see cref="NetworkNode.Opening"/>).</summary>
+    public int Opening { get; init; } = 1000;
+
+    /// <summary>
+    /// A kind of the networks that fills every cell of its footprint: a boiler, a tank. It is open to all sides, so
+    /// ports of machines beside it plug straight in, and two side by side are one. Moved, it is emptied; bursts it, it is <see cref="MachineStatus.Broken"/>, and mending it closes it again.
+    /// </summary>
+    public string? Vessel { get; init; }
 
     /// <summary>Takes loose material in: a hopper.</summary>
     public BulkPort? Intake { get; init; }
@@ -99,6 +115,14 @@ public sealed record MachineDef(string Name)
     public BulkPort? Outlet { get; init; }
     /// <summary>It is an arm, a loader, a crane: it moves goods and makes none.</summary>
     public ArmDef? Arm { get; init; }
+
+    /// <summary>
+    /// It is a gauge and shows this of the pipe, boiler or shaft in its own cell, or else in the cell it is turned to (<see cref="Machine.Gauge"/>). Rules
+    /// ask for it by the entity's name, <c>reading('name')</c>. It can be nothing else besides.
+    /// </summary>
+    public NetworkQuantity? Reads { get; init; }
+    /// <summary>It is a regulator: goes by a gauge and sets a machine or valve (<see cref="Machine.Control"/>), which its states name (<see cref="InstrumentKeys"/>) and <see cref="MachineSim.Point"/> chooses. It can be nothing else besides.</summary>
+    public bool Regulates { get; init; }
 
     /// <summary>Damage it stands before it is broken; 0 for one that cannot be damaged.</summary>
     public int HitPoints { get; init; }
@@ -153,3 +177,7 @@ public static class Turning
     /// <summary>One step in the direction something faces: 0 north (−z), 1 east, 2 south, 3 west.</summary>
     public static Int3 Ahead(int rotation) => (rotation & 3) switch { 0 => new(0, 0, -1), 1 => new(1, 0, 0), 2 => new(0, 0, 1), _ => new(-1, 0, 0) };
 }
+
+/// <summary>What a machine has suffered: what is kept of it while it is not there, so that it comes back as it was.</summary>
+/// <param name="Lost">Per part: has it burst? Empty if none has.</param>
+internal sealed record MachineWear(int Damage, bool Broken, bool[] Lost);

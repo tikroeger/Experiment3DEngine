@@ -21,7 +21,7 @@ public class PlantTests(ITestOutputHelper output)
         object pipe 0,2,0 kind=boiler to=1;2;0,1;2;1,0;2;1 put=water units=1000 celsius=90
         object pipe 3,2,0 kind=steam_pipe to=5;2;0
         object pipe 6,3,0 kind=wrapped_steam_pipe to=8;3;0
-        object pipe 6,3,0 kind=wrapped_steam_pipe to=6;3;1,3;3;1,3;2;1
+        object pipe 6,3,0 kind=wrapped_steam_pipe to=6;3;1,3;3;1,3;2;1 sides=run
         object pipe 10,3,0 kind=water_pipe to=11;3;0 put=water units=30
         object pipe 13,3,0 kind=water_pipe put=water units=20
         object pipe 15,3,0 kind=water_pipe to=15;3;2,10;3;2,10;3;0 put=water units=200

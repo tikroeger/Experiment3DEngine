@@ -958,4 +958,25 @@ public class NetworkTests
         Assert.Equal(a.Item1, b.Item1);
         Assert.Equal(a.Item2, b.Item2);
     }
+
+    [Fact]
+    public void A_wire_that_fell_in_two_tells_the_state_of_both_halves()
+    {
+        var net = new NetworkSim();
+        net.Catalog.AddMedium(new NetworkMediumDef("electricity"));
+        ushort wire = net.Catalog.AddKind(new NetworkKindDef("wire", "electricity"));
+        for (int x = 0; x < 6; x++) net.AddSegment(new(x, 0, 0), wire);
+        for (int cut = 0; cut < 6; cut++)
+        {
+            Assert.True(net.TryGetState(net.NetworkAt(new(cut, 0, 0), wire), out _)); // somebody has looked
+            net.RemoveSegment(new(cut, 0, 0), wire);
+            for (int x = 0; x < 6; x++)
+            {
+                int id = net.NetworkAt(new(x, 0, 0), wire);
+                Assert.Equal(x != cut, net.TryGetState(id, out var state));
+                if (x != cut) Assert.Equal((id, id), (state.Network, net.NetworkAt(state.WeakSpot, wire)));
+            }
+            net.AddSegment(new(cut, 0, 0), wire);
+        }
+    }
 }

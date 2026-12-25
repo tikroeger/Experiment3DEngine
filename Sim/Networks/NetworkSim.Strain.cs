@@ -8,6 +8,8 @@ public sealed partial class NetworkSim
     public const int Broken = 1000;
     /// <summary>Share of what it stands from which a network creaks, and below which it is quiet again, in thousandths.</summary>
     private const int CreaksFrom = 750, QuietBelow = 650;
+    /// <summary>Something that stands only so much heat is dry with less liquid than this in it, in thousandths of its room, and no longer with that much.</summary>
+    private const int DryBelow = 100, WetFrom = 150;
 
     /// <summary>Sets off the explosion of a boiler: cell, radius, power. <see cref="Simulation.Networks"/> hands it to the structure, where it goes off in the same step.</summary>
     public Action<Int3, int, int>? Explosion { get; set; }
@@ -37,7 +39,7 @@ public sealed partial class NetworkSim
         {
             if (_nets[n] is not { } net) continue;
             var kind = Catalog.Kinds[net.Kind];
-            int reading, wear = 0;
+            int reading, wear = 0, heat = 0;
             bool frost = false;
             if (net.Fluid != null)
             {
@@ -54,11 +56,22 @@ public sealed partial class NetworkSim
                 {
                     net.Frozen = blocked;
                     LookAtShape(net);
-                    Note(new News(blocked ? NetworkAlarmKind.Frozen : NetworkAlarmKind.Thawed, _segs[net.Weakest]!.Cell, net.Kind, phase.Ice));
+                    Note(new News(blocked ? NetworkAlarmKind.Frozen : NetworkAlarmKind.Thawed, _segs[net.Weakest]!.Cell, _segs[net.Weakest]!.Kind, phase.Ice));
                 }
                 reading = Gauge(net);
-                if (kind.StandsHeat > 0 && phase.Units > (long)kind.StandsHeat * World.TemperatureScale)
-                    wear += 1 + (phase.Units / World.TemperatureScale - kind.StandsHeat) / 8;
+                if (kind.StandsHeat > 0)
+                {
+                    // Long before it glows: with water in it it never gets far beyond boiling.
+                    if (!net.Dry && phase.Units >= 100 * World.TemperatureScale && IsLow(net, phase))
+                    {
+                        net.Dry = true;
+                        LookAtShape(net);
+                        Note(new News(NetworkAlarmKind.Dry, _segs[net.Weakest]!.Cell, _segs[net.Weakest]!.Kind, phase.Units / World.TemperatureScale));
+                    }
+                    else if (net.Dry && (phase.Units < 90 * World.TemperatureScale || phase.Liquid * 1000 >= Volume(net) * WetFrom)) net.Dry = false;
+                    heat = Strain(Math.Max(0, phase.Units), kind.StandsHeat * World.TemperatureScale);
+                    if (heat > 1000) wear += 1 + (phase.Units / World.TemperatureScale - kind.StandsHeat) / 8;
+                }
                 if (!kind.StandsFrost && phase.Ice >= 1000 && phase.Liquid * 2 >= Volume(net))
                 {
                     frost = wear == 0;
@@ -82,18 +95,18 @@ public sealed partial class NetworkSim
 
             int stands = Stands(net), strain = Strain(reading, stands);
             if (stands > 0 && reading > stands) wear += (int)Math.Min(2 + 50L * (reading - stands) / stands, Broken);
-            if (wear > 0 || strain >= CreaksFrom)
+            if (wear > 0 || strain >= CreaksFrom || heat >= CreaksFrom)
             {
                 LookAtShape(net);
                 var seg = _segs[net.Weakest]!;
                 if (!net.Creaks)
                 {
                     net.Creaks = true;
-                    Note(new News(NetworkAlarmKind.Creaking, seg.Cell, net.Kind, strain));
+                    Note(new News(NetworkAlarmKind.Creaking, seg.Cell, seg.Kind, Math.Max(strain, heat)));
                 }
                 if (wear > 0) WearDown(net, seg, wear, strain, frost);
             }
-            else if (strain < QuietBelow) net.Creaks = false;
+            else if (strain < QuietBelow && heat < QuietBelow) net.Creaks = false;
         }
     }
 
@@ -158,7 +171,7 @@ public sealed partial class NetworkSim
     public int Put(Int3 cell, ushort kind, string medium, int units, int? celsius = null, bool beyond = false)
     {
         RequireLoaded();
-        if (units <= 0 || !_byCell.TryGetValue((cell, kind), out int id)) return 0;
+        if (units <= 0 || !_byCell.TryGetValue(Key(cell, kind), out int id)) return 0;
         var net = _nets[_segs[id]!.Net]!;
         ushort m = Catalog.MediumId(medium);
         if (net.Fluid == null)
@@ -226,13 +239,13 @@ public sealed partial class NetworkSim
     public bool Damage(Int3 cell, ushort kind, int wear)
     {
         RequireLoaded();
-        if (wear <= 0 || !_byCell.TryGetValue((cell, kind), out int id)) return false;
+        if (wear <= 0 || !_byCell.TryGetValue(Key(cell, kind), out int id)) return false;
         var seg = _segs[id]!;
         var net = _nets[seg.Net]!;
         _world?.BeginChange();
         try { WearDown(net, seg, wear, StrainOf(net), frost: false); }
         finally { _world?.EndChange(); }
-        bool broke = !_byCell.ContainsKey((cell, kind));
+        bool broke = !_byCell.ContainsKey(Key(cell, kind));
         if (broke) TellDue();
         return broke;
     }
@@ -251,8 +264,9 @@ public sealed partial class NetworkSim
             foreach (var (cell, strength) in cells)
                 for (ushort kind = 0; kind < Catalog.Kinds.Count; kind++)
                 {
-                    int stands = Catalog.Kinds[kind].StandsBlast;
-                    if (stands == 0 || !_byCell.TryGetValue((cell, kind), out int id)) continue;
+                    if (Catalog.RootOf(kind) != kind || !_byCell.TryGetValue((cell, kind), out int id)) continue;
+                    int stands = Catalog.Kinds[_segs[id]!.Kind].StandsBlast;
+                    if (stands == 0) continue;
                     int wear = (int)Math.Min((long)strength * Broken / stands, Broken);
                     if (wear == 0) continue;
                     var net = _nets[_segs[id]!.Net]!;
@@ -272,7 +286,7 @@ public sealed partial class NetworkSim
     public int Repair(Int3 cell, ushort kind, int wear = Broken)
     {
         RequireLoaded();
-        if (wear <= 0 || !_byCell.TryGetValue((cell, kind), out int id)) return 0;
+        if (wear <= 0 || !_byCell.TryGetValue(Key(cell, kind), out int id)) return 0;
         var seg = _segs[id]!;
         int off = Math.Min(wear, seg.Wear);
         seg.Wear -= off;
@@ -284,7 +298,7 @@ public sealed partial class NetworkSim
     public int WearOf(Int3 cell, ushort kind)
     {
         Settle();
-        return _byCell.TryGetValue((cell, kind), out int id) ? _segs[id]!.Wear : 0;
+        return _byCell.TryGetValue(Key(cell, kind), out int id) ? _segs[id]!.Wear : 0;
     }
 
     /// <summary>The oldest node of that name.</summary>
@@ -318,6 +332,9 @@ public sealed partial class NetworkSim
     private int _nextControlId;
 
     public IReadOnlyList<NetworkGauge> Gauges { get { Settle(); return _gauges; } }
+
+    /// <summary>Goes up whenever a gauge is added or taken away. Not saved.</summary>
+    internal int GaugeRevision { get; private set; }
     public IReadOnlyList<NetworkControl> Controls { get { Settle(); return _controls; } }
 
     /// <summary>
@@ -334,7 +351,19 @@ public sealed partial class NetworkSim
         gauge.Value = Read(gauge);
         for (int i = 0; i < gauge.Above.Length; i++) gauge.Above[i] = gauge.Value >= gauge.Marks[i].At;
         _gauges.Add(gauge);
+        GaugeRevision++;
         Needed?.Invoke();
+        return gauge;
+    }
+
+    /// <summary>A gauge that is hung elsewhere or renamed: a new one in its place, with its marks and with the controls that go by it.</summary>
+    internal NetworkGauge Regauge(NetworkGauge old, string name, Int3 cell, ushort kind)
+    {
+        var gauge = new NetworkGauge(name, old.Quantity, cell, Catalog.Kinds[kind].Name, old.Marks);
+        gauge.Value = Read(gauge);
+        for (int i = 0; i < gauge.Above.Length; i++) gauge.Above[i] = gauge.Value >= gauge.Marks[i].At;
+        _gauges[_gauges.IndexOf(old)] = gauge;
+        foreach (var control in _controls) if (control.Gauge == old) control.Gauge = gauge;
         return gauge;
     }
 
@@ -363,6 +392,7 @@ public sealed partial class NetworkSim
         int place = _gauges.IndexOf(gauge);
         if (place < 0) return false;
         _gauges.RemoveAt(place);
+        GaugeRevision++;
         for (int n = _news.Count; n > 0; n--) // what waits names gauges by their place
             if (_news.Dequeue() is var news && news.Gauge != place) _news.Enqueue(news.Gauge > place ? news with { Gauge = news.Gauge - 1 } : news);
         _controls.RemoveAll(c => c.Gauge == gauge);
@@ -373,7 +403,7 @@ public sealed partial class NetworkSim
     public int Read(NetworkGauge gauge)
     {
         Settle();
-        if (!Catalog.TryKindId(gauge.Kind, out ushort kind) || !_byCell.TryGetValue((gauge.Cell, kind), out int id)) return 0;
+        if (!Catalog.TryKindId(gauge.Kind, out ushort kind) || !_byCell.TryGetValue(Key(gauge.Cell, kind), out int id)) return 0;
         var net = _nets[_segs[id]!.Net]!;
         switch (gauge.Quantity)
         {

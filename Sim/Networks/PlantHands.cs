@@ -25,13 +25,26 @@ public static class PlantHands
     /// <summary>Adds the entity types, unless there are some of their names, and registers verbs and job. After a load as well, like all definitions.</summary>
     public static void AddTo(Simulation sim)
     {
-        var defs = sim.World.EntityDefs;
+        AddTypes(sim.World.EntityDefs);
+        sim.Verbs.Register(OpenMore, (s, _, wheel, _) => Set(s, wheel, StepOf(wheel)));
+        sim.Verbs.Register(OpenLess, (s, _, wheel, _) => Set(s, wheel, -StepOf(wheel)));
+        AddVerbs(sim);
+        AddJob(sim);
+    }
+
+    internal static void AddTypes(EntityDefTable defs)
+    {
         if (!defs.TryGet(Handwheel, out _))
             defs.Add(new EntityDef(Handwheel) { Verbs = new VerbDef[] { new(OpenMore, 1, 1), new(OpenLess, 1, 1) } });
         if (!defs.TryGet(Lever, out _))
             defs.Add(new EntityDef(Lever) { Verbs = new VerbDef[] { new(VerbNames.Toggle, 0.5, 1) } });
-        sim.Verbs.Register(OpenMore, (s, _, wheel, _) => Set(s, wheel, StepOf(wheel)));
-        sim.Verbs.Register(OpenLess, (s, _, wheel, _) => Set(s, wheel, -StepOf(wheel)));
+    }
+
+    /// <summary>What the handwheel and the lever themselves do.</summary>
+    internal static void AddVerbs(Simulation sim)
+    {
+        sim.Verbs.Register(Handwheel, OpenMore, (s, _, wheel, _) => Set(s, wheel, StepOf(wheel)));
+        sim.Verbs.Register(Handwheel, OpenLess, (s, _, wheel, _) => Set(s, wheel, -StepOf(wheel)));
         sim.Verbs.Register(Lever, VerbNames.Toggle, (s, _, lever, _) =>
         {
             if (Machine(s, lever) is not { } node) return s.Refuse(NoMachine);
@@ -39,6 +52,10 @@ public static class PlantHands
             if (lever.Alive) lever.Set(StateKeys.On, node.Opening > 0);
             return true;
         });
+    }
+
+    private static void AddJob(Simulation sim)
+    {
         sim.Jobs.Register(new JobDef(MendPipe)
         {
             Seconds = (_, _, _) => 2,
@@ -50,18 +67,21 @@ public static class PlantHands
                 var cell = order.Target.Cell;
                 if (Missing(s, order, out ushort made)) networks.AddSegment(cell, made);
                 else
-                    for (ushort kind = 0; kind < networks.Catalog.Kinds.Count; kind++) networks.Repair(cell, kind, MendedPerUnit);
+                    for (ushort kind = 0; kind < networks.Catalog.Kinds.Count; kind++)
+                        if (networks.Catalog.RootOf(kind) == kind) networks.Repair(cell, kind, MendedPerUnit);
                 return Worn(s, order) ? JobResult.Continue : JobResult.Finished;
             },
         });
     }
 
-    private static int StepOf(Entity wheel) => wheel.Get(Turn).AsNumber is >= 1 and var step ? (int)Math.Min(step, NetworkNode.Wide) : 250;
+    internal static int StepOf(Entity wheel) => wheel.Get(Turn).AsNumber is >= 1 and var step ? (int)Math.Min(step, NetworkNode.Wide) : 250;
     private static NetworkNode? Machine(Simulation sim, Entity control) => sim.Networks.FindNode(control.Get(Sets).AsText);
 
-    private static bool Set(Simulation sim, Entity wheel, int by)
+    private static bool Set(Simulation sim, Entity wheel, int by) => Open(sim, Machine(sim, wheel), by);
+
+    internal static bool Open(Simulation sim, NetworkNode? node, int by)
     {
-        if (Machine(sim, wheel) is not { } node) return sim.Refuse(NoMachine);
+        if (node == null) return sim.Refuse(NoMachine);
         int before = node.Opening;
         node.Opening = before + by;
         return node.Opening != before || sim.Refuse(Reason.AlreadyDone);

@@ -1,0 +1,155 @@
+using Sim;
+using static Sim.Tests.PlantWorld;
+
+namespace Sim.Tests;
+
+/// <summary>The machines of the plant kit with footprints: placed, turned, joined, moved, taken down, burst and mended.</summary>
+public class PlantBuildTests
+{
+    internal static EntityDefTable Goods()
+    {
+        var defs = EntityDefTable.CreateDefault();
+        VerbDef[] take = { new(VerbNames.Take, 0.2, 1) }, box = { new(VerbNames.Load, 0.5, 1), new(VerbNames.Unload, 0.5, 1) };
+        defs.Add(new EntityDef("coal") { Carriable = true, Weight = 1, Stack = 50, Bulk = "coal", BulkUnits = 51, Verbs = take });
+        defs.Add(new EntityDef("ash") { Carriable = true, Weight = 1, Stack = 50, Bulk = "ash", BulkUnits = 51, Verbs = take });
+        foreach (string good in new[] { "iron", "part" }) defs.Add(new EntityDef(good) { Carriable = true, Weight = 1, Stack = 100, Verbs = take });
+        defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = box });
+        defs.Add(new EntityDef("arm") { BlocksMovement = true });
+        defs.Add(new EntityDef("lathe") { Size = new(2, 1, 1), BlocksMovement = true, Verbs = box });
+        return defs;
+    }
+
+    internal static Simulation Yard(int size = 24, bool costs = false)
+    {
+        var w = new World(MaterialTables.CreateFlammable(), Goods());
+        w.SetSolidBox(new(0, -1, 0), new(size - 1, 0, size - 1), w.Materials.Id("stone"));
+        return Define(new Simulation(w) { WeatherArea = (0, 0, size - 1, size - 1, 8) }, costs);
+    }
+
+    internal static Simulation Define(Simulation sim, bool costs)
+    {
+        int Price(string name) => sim.Networks.Catalog.TryKindId(name, out _) && name is not ("boiler" or "tank") ? 1 : name is "boiler" or "engine" or "generator" ? 20 : 8;
+        BuildDef Priced(BuildDef d) => costs ? d with { Cost = new GoodsAmount[] { new("iron", Price(d.Name)) } } : d;
+        PlantMachines.AddTo(sim, build: Priced);
+        PlantHands.AddTo(sim);
+        sim.Machines.Add(new MachineDef("box") { Slots = 6 });
+        sim.Machines.Add(new MachineDef("arm") { Arm = new ArmDef(new(0, 0, 1), new(0, 0, -1)) });
+        sim.Machines.Add(new MachineDef("lathe")
+        {
+            Connections = new MachineConnection[] { new("wire", default, NetworkSides.All) },
+            Recipes = new Recipe[] { new("part") { In = new GoodsAmount[] { new("iron", 1) }, Out = new GoodsYield[] { new("part", 1) }, Drive = new MediumAmount[] { new("power", 8) }, Seconds = 3 } },
+        });
+        sim.Belts.AddKind(new BeltDef("belt"));
+        foreach (string s in new[] { "box", "arm", "lathe" }) sim.Building.Add(Priced(new BuildDef(s, BuildForm.Stands, s)));
+        sim.Building.Add(Priced(new BuildDef("belt", BuildForm.Belt, "belt")));
+        return sim;
+    }
+
+    internal static Entity Put(Simulation sim, string what, Int3 cell, int rotation = 0)
+    {
+        var check = sim.Building.Build(new BuildOrder(new BuildItem(what, cell, rotation)));
+        Assert.True(check.Ok, $"{what} at {cell}: {check.First}");
+        return sim.Entities.All.Last(e => e.Def.Name == what);
+    }
+
+    private static readonly (NetworkSides Side, Int3 Way)[] Ways =
+    {
+        (NetworkSides.None, default), (NetworkSides.XNeg, new(-1, 0, 0)), (NetworkSides.XPos, new(1, 0, 0)), (NetworkSides.YNeg, new(0, -1, 0)),
+        (NetworkSides.YPos, new(0, 1, 0)), (NetworkSides.ZNeg, new(0, 0, -1)), (NetworkSides.ZPos, new(0, 0, 1)),
+    };
+
+    [Fact]
+    public void Every_machine_can_be_built_turned_joined_moved_and_taken_down()
+    {
+        foreach (var node in PlantKit.Machines)
+            for (int turn = 0; turn < 4; turn++)
+            {
+                var sim = Yard();
+                string name = node.Name;
+                var at = new Int3(10, sim.Building.DefOf(name)!.Floats ? 3 : 1, 10);
+                var ahead = sim.Building.Connections(name, at, turn).Where(c => !c.World).ToList();
+                Assert.True(ahead.Count > 0 && ahead.All(c => !c.Joined), name);
+                foreach (var c in ahead)
+                {
+                    var cell = c.Cell + Ways.Single(w => w.Side == c.Side).Way;
+                    Assert.Equal(cell, c.Beyond);
+                    string kind = sim.Networks.Catalog.TryKindId(c.Kind, out _) ? c.Kind : c.Kind switch { "water" => "water_pipe", "rotation" => "shaft", _ => "steam_pipe" };
+                    sim.Networks.AddSegment(cell, sim.Networks.Catalog.KindId(kind));
+                }
+                var joined = sim.Building.Connections(name, at, turn).Where(c => !c.World).ToList();
+                Assert.True(joined.All(c => c.Joined), $"{name} turned {turn}: {string.Join(", ", joined.Where(c => !c.Joined))}");
+                int pipes = sim.Networks.SegmentCount;
+                var e = Put(sim, name, at, turn);
+                sim.Steps(1);
+                void Plugged(Entity m)
+                {
+                    var n = sim.Machines.Of(m)!.Node!;
+                    for (int p = 0; p < n.PortCount; p++) Assert.True(n.Def.Ports[p].World || n.Connected(p), $"{name} turned {turn}: port {p}");
+                }
+                Plugged(e);
+                Assert.True(sim.Building.Move(e, at + new Int3(-6, 0, -6), turn).Ok, name);
+                Assert.True(sim.Building.Move(e, at, turn).Ok, name);
+                sim.Steps(1);
+                Plugged(e);
+                Assert.True(sim.Building.TakeDown(new[] { sim.Building.ThingOf(e)! }).Ok, name);
+                Assert.Equal((pipes, 0), (sim.Networks.SegmentCount, sim.Networks.Nodes.Count));
+                Assert.True(sim.Building.Undo().IsNone, name);
+                sim.Steps(1);
+                Plugged(sim.Entities.All.Single(x => x.Def.Name == name));
+            }
+    }
+
+    [Fact]
+    public void Numbers_are_those_of_the_kit()
+    {
+        foreach (var node in PlantKit.Machines)
+        {
+            var mine = PlantMachines.Around(node, node.Name, new(3, 2, 2)).Node!;
+            Assert.Equal(node.Ports.Select(p => p with { Offset = default }), mine.Ports.Select(p => p with { Offset = default }));
+            Assert.Equal((node.MaxCycles, node.Period, node.Rises, node.Falls, node.UsesHeat, node.Cools, node.Link), (mine.MaxCycles, mine.Period, mine.Rises, mine.Falls, mine.UsesHeat, mine.Cools, mine.Link));
+        }
+    }
+
+    [Fact]
+    public void A_boiler_that_burst_is_broken_until_it_is_mended()
+    {
+        var sim = Yard();
+        var a = Put(sim, "boiler", new(4, 1, 4));
+        Put(sim, "boiler", new(6, 1, 4));
+        ushort kind = sim.Networks.Catalog.KindId("boiler");
+        Assert.Equal(sim.Networks.NetworkAt(new(4, 1, 4), kind), sim.Networks.NetworkAt(new(7, 1, 5), kind)); // side by side they are one
+        sim.Networks.DestroySegment(new(4, 1, 5), kind);
+        sim.Steps(1);
+        var m = sim.Machines.Of(a)!;
+        Assert.Equal((MachineStatus.Broken, 7), (m.Status, sim.Networks.SegmentCount));
+        var twin = Define(new Simulation(new World(MaterialTables.CreateFlammable(), Goods())) { WeatherArea = sim.WeatherArea }, false);
+        WorldSerializer.LoadInto(twin.World, new MemoryStream(Bytes(sim)));
+        foreach (var s in new[] { sim, twin })
+        {
+            s.Machines.Mend(s.Entities.Get(a.Id)!, 100);
+            s.Steps(2);
+            Assert.Equal(8, s.Networks.SegmentCount);
+        }
+        Same(sim, twin);
+    }
+
+    [Fact]
+    public void Coal_brought_to_the_firebox_burns_and_the_pan_takes_the_ash()
+    {
+        var sim = Yard();
+        var fire = Put(sim, "firebox", new(10, 1, 10), 1);
+        Put(sim, "boiler", new(10, 2, 10), 1);
+        Put(sim, "safety_valve", new(10, 3, 10));
+        // Turned to the east its first cell is the one at the back on that side.
+        var pan = Put(sim, "ash_pan", new(12, 1, 10));
+        ushort kind = sim.Networks.Catalog.KindId("boiler");
+        Assert.Equal(1000, sim.Networks.Put(new(10, 2, 10), kind, "water", 1000));
+        sim.Machines.Put(fire, sim.Good("coal"), 5);
+        sim.Steps(1500);
+        Assert.True(sim.Networks.StateAt(new(10, 2, 10), kind).Celsius > 100, $"{sim.Networks.StateAt(new(10, 2, 10), kind)}");
+        Assert.Equal(1, sim.Machines.CountOf(pan, sim.Good("ash")));
+        var agent = sim.Spawn("a", new Int3(9, 1, 10));
+        Assert.Equal(InteractResult.Done, sim.Interact(agent, fire, PlantHands.OpenLess));
+        Assert.Equal(750, sim.Machines.Of(fire)!.Node!.Opening);
+    }
+}

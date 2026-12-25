@@ -72,6 +72,9 @@ public sealed record BuildItem(string Def, Int3 Cell, int Rotation = 0)
     /// <summary>State values the entity begins with: a recipe, a filter.</summary>
     public IReadOnlyList<(string Key, EntityValue Value)> State { get; init; } = Array.Empty<(string, EntityValue)>();
 
+    /// <summary>It comes out of a <see cref="BuildPrint"/>: names in it are those of the original.</summary>
+    internal bool Copied { get; init; }
+
     public override string ToString() => $"{Def} at {Cell.X},{Cell.Y},{Cell.Z}" + (Rotation == 0 ? "" : $" turned {Rotation}");
 }
 
@@ -168,9 +171,13 @@ public sealed record BuiltThing(BuildDef Def, BuildItem Item, Entity? Entity);
 
 /// <summary>A connection of a machine as it would stand.</summary>
 /// <param name="Cell">The cell of the machine it is in.</param>
-/// <param name="Side">The side it opens to.</param>
-/// <param name="Joined">Something of its kind meets it there.</param>
-public readonly record struct BuildConnection(string Kind, Int3 Cell, NetworkSides Side, bool Joined);
+/// <param name="Side">The side it opens to; the pipe has to be in the cell beyond. None if it has to be in <paramref name="Cell"/> itself.</param>
+/// <param name="Joined">Something of its kind meets it there. If it is <paramref name="World"/>: the material is there, or there is room to let it out.</param>
+/// <param name="Role">Which way it goes: in, out, or both (<see cref="NetworkPortRole.Storage"/>, <see cref="NetworkPortRole.Through"/>).</param>
+/// <param name="Medium">What goes there: "steam", "water", "rotation"; the kind of goods of a chute, hopper or arm (empty for an arm: any).</param>
+/// <param name="Beyond">The cell the pipe has to be in, or the material: what to mark on the ground.</param>
+/// <param name="World">No pipe, but the open world: the coal on the grate, the ash in front of it, smoke, a pond, what an arm takes and puts down.</param>
+public readonly record struct BuildConnection(string Kind, Int3 Cell, NetworkSides Side, bool Joined, NetworkPortRole Role, string Medium, Int3 Beyond, bool World = false);
 
 /// <summary>
 /// Who pays, and gets back. A game says what a player has: boxes in a depot (<see cref="BoxFunds"/>), a purse. Names are those in <see cref="BuildDef.Cost"/>.
@@ -270,7 +277,7 @@ public sealed class BuildPrint
             // The two far corners of its box, turned; the lower of them is where it goes.
             var a = Turning.Cell(item.Cell, Size, rotation);
             var b = Turning.Cell(item.Cell + size - new Int3(1, 1, 1), Size, rotation);
-            placed[i] = item with { Cell = origin + new Int3(Math.Min(a.X, b.X), item.Cell.Y, Math.Min(a.Z, b.Z)), Rotation = (item.Rotation + rotation) & 3 };
+            placed[i] = item with { Cell = origin + new Int3(Math.Min(a.X, b.X), item.Cell.Y, Math.Min(a.Z, b.Z)), Rotation = (item.Rotation + rotation) & 3, Copied = true };
         }
         return placed;
     }

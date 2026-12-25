@@ -14,9 +14,10 @@ namespace Sim;
 /// <param name="WeakSpot">Where that is: where it creaks, and will burst.</param>
 /// <param name="Creaking">It gives warning: near the limit, or wearing.</param>
 /// <param name="Blocked">There is so much ice in it that nothing liquid flows (<see cref="NetworkSim.BlockedByIce"/>).</param>
+/// <param name="Dry">A boiler that is hot and has next to no water in it (<see cref="NetworkAlarmKind.Dry"/>).</param>
 public readonly record struct NetworkState(
     int Network, int Pressure, float Celsius, int Speed, int Level, long Liquid, long Gas, int Ice,
-    int Stands, int Strain, int Wear, Int3 WeakSpot, bool Creaking, bool Blocked = false);
+    int Stands, int Strain, int Wear, Int3 WeakSpot, bool Creaking, bool Blocked = false, bool Dry = false);
 
 /// <summary>Where heat came from and went; see <see cref="NetworkSim.HeatBooks"/>.</summary>
 /// <param name="Held">In pipes and in the buffers of machines.</param>
@@ -29,7 +30,7 @@ public readonly record struct NetworkHeatBooks(long Held, long Fired, long Broug
 
 public enum NetworkAlarmKind : byte
 {
-    /// <summary>A network is near the limit of what it stands, or beyond. The cell is its weak spot, the value its strain.</summary>
+    /// <summary>A network is near the limit of what it stands, or beyond. The cell is its weak spot, the value its strain; if it is the heat that is too much (<see cref="NetworkKindDef.StandsHeat"/>), its temperature as a share of that.</summary>
     Creaking,
     /// <summary>A segment has burst and is gone. The value is the strain it burst at (1000 is the limit).</summary>
     Burst,
@@ -42,6 +43,11 @@ public enum NetworkAlarmKind : byte
     /// <summary>A gauge has passed one of its marks, upwards or downwards; the value is the reading.</summary>
     MarkReached,
     MarkLeft,
+    /// <summary>
+    /// Something that stands only so much heat (<see cref="NetworkKindDef.StandsHeat"/>), a boiler, has got to 100 °C with less than a tenth of
+    /// its room filled with liquid: if the fire goes on it will glow and burst. The value is its temperature. Told once, until there is water in it again or it has cooled down.
+    /// </summary>
+    Dry,
 }
 
 /// <summary>Something a network has to tell; see <see cref="NetworkSim.Alarm"/>.</summary>
@@ -103,7 +109,7 @@ public sealed class NetworkControl
     internal NetworkControl(int id, NetworkGauge gauge, NetworkNode node) => (Id, Gauge, Node) = (id, gauge, node);
 
     public int Id { get; }
-    public NetworkGauge Gauge { get; }
+    public NetworkGauge Gauge { get; internal set; }
     public NetworkNode Node { get; internal set; }
     /// <summary>At this reading and above it is shut.</summary>
     public int Target { get; set; }
