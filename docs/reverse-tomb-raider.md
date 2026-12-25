@@ -19,7 +19,7 @@ Working title **Put It Back**. Status: draft to react to, 2026-12-25. Nothing of
 7. What to leave out
 8. The smallest playable slice
 9. What the foundation has, nearly has and lacks
-10. Open questions
+10. Decided, and still open
 
 ---
 
@@ -68,12 +68,13 @@ Example from the existing tomb: the spiked plates of the West Way go down at 100
 - Only invented peoples, each with its own thought and not a costume: people who weigh, people who listen, people who tie knots.
 - On each return somebody of that people comes along, the **Keeper**. The Keeper is a full member of the party, with a voice: knows songs, signs and customs, may say no, and is never there to be rescued.
 - The dead are not loot and not monsters. Bodies are not searched. Grave goods that lie there stay there.
+- **Nothing is ever sold**, neither the object nor anything else out of a house. The story is the return of stolen goods; there is no button for anything else. *(Decided.)*
 - No people pays for what is its own. Where the money comes from is section 4.
 - Things that belong to the museum's own town, such as the bronze Harbourmaster in the present heist, are not stolen. Leaving the right things is part of knowing one's trade.
 
 ### 1.5 The crew
 
-Three go on each job, chosen from those one has. Wren, Bram and Odile exist; the Tomb's Nessa and Bo would be merged with Wren and Bram.
+Three go on each job, chosen from those one has. Wren, Bram and Odile exist; the Tomb's Nessa and Bo are merged with Wren and Bram.
 
 | | Weighs | Carries | Climbs without a rest **(t)** | Good at |
 |---|---|---|---|---|
@@ -90,7 +91,7 @@ Three go on each job, chosen from those one has. Wren, Bram and Odile exist; the
 | The advice panel says the solution before the puzzle has been seen. The first text in the tomb: the plate wants 60 kg, Bo would have to stay, *the granite block in the store weighs 60 kg*. | There is nothing left to find out. See the hint ladder in 3.1. |
 | A pedestal says beforehand what a theft would set off, and the right swap stands first in the menu. | The same: kind, but it plays the game for you. |
 | The careful bot needs 75 s for the tomb, the script 104 s for the museum. | The straight way is very short. Depth has to come from *how*, not from more rooms. |
-| Both end in points. | Points buy nothing, so greed has no taste. That is the third topic. |
+| Both end in points. | Points buy nothing, so no decision costs anything. That is the third topic. |
 
 What is good and should stay: weight as one idea for a whole place; light as the main rule of the heist; the switch to turns when a guard has seen somebody; three clearly different people; loot counts only when it is out.
 
@@ -638,9 +639,9 @@ This has to be answered honestly, or the whole second half is charity work and t
 | Source | Who pays, and why | Share |
 |---|---|---|
 | **The Return Fund** | Rich people with a bad conscience, a newspaper, two universities. A third at once, the rest when it is home | About nine tenths |
-| **House money** | What a crooked collector should not have in his safe either: cash, bribe lists, unpaid wages. Never things that belong to a people | About a twentieth |
-| **The story** | Photographs and the diary sold to the newspaper. Good money, but the next house has read it | Up to the player |
-| **The dealer** | Buys the object itself. Pays more than the Fund ever will | See 4.3 |
+| **The story** | The newspaper pays for photographs and for the tale of the return, if the Keeper agrees to what is told. The next house reads it too | About a twentieth |
+
+The money is enough to live on and never enough for everything. **What makes it scarce is not greed but the opposite: there is always more to bring home than one is paid for** (section 4.3).
 
 **Three quantities, no more**
 
@@ -679,13 +680,14 @@ Each person has a bag for **12 kg**. It is packed on one page, with weights and 
 
 What is not in the bag is missing *at a certain place*, and one knows why. That is why rope is sold by the metre.
 
-#### Greed inside the house
+#### The second thing on the wall
 
-On the way to the Heart one passes the safe. The game never says "optional loot". It shows an open window of time and a second thing.
+On the way to the Heart one passes a rattle of silver in a glass case. It belongs to the same Queen, and nobody has asked for it. The game never says "optional". It shows an open window of time and a second thing that is far from home.
 
-- **House money** lies where it hurts: one storey further, on the wrong side of the hall.
-- **Papers** weigh nothing and cost time: a dig diary is worth nothing in crowns and is half the solution of a tomb.
-- Each extra minute in the house brings heat only if one is noticed. So greed is not punished as such, but it is *exposed*.
+- **A second stolen piece** hangs where it hurts: one storey further, on the wrong side of the hall. It needs room in the bag, metres on the rope, and later a voyage that nobody pays for.
+- **Papers** weigh nothing and cost time: a dig diary is worth nothing in crowns and is half the solution of a tomb. A page of the dealer's books (4.3) tells where the next thing hangs.
+- What belongs to the house itself, money, silver, the family pictures, is not touched. The crew remarks on it, and the menu does not offer it.
+- Each extra minute in the house brings heat only if one is noticed. A good heart is not punished, but it is *exposed*.
 
 #### Heat
 
@@ -697,13 +699,13 @@ On the way to the Heart one passes the safe. The game never says "optional loot"
 | Somebody was seen | +10 |
 | Somebody was caught | +20, and bail of 80 crowns |
 | Rope left hanging | +5, and that house bricks up the way |
-| Sold the story | +15 |
+| The story is in the newspaper | +15 |
 
 Above 40 the houses hire a second guard, above 70 a dog and a night with lamps everywhere. That is shown beforehand on the town map, house by house.
 
 #### The loop of the heist's money (a week or two)
 
-> **Pay for knowledge → pack the bag → take what you came for, and maybe more → the town grows wary → lie low or go on**
+> **Pay for knowledge → pack the bag → take what you came for, and perhaps what else is far from home → the town grows wary → lie low or go on**
 
 *The question it asks each time:* do I buy safety beforehand (visits, plans, a better copy), or do I trust my hands and pay afterwards (heat, bail)? Both are ways to play. The careful one earns less for each job and has fewer lost weeks.
 
@@ -727,6 +729,8 @@ Down there no coin is worth anything. **There the economy is made of metres, hou
 |---|---|---|
 | Brought home | The rest of the fee, times its condition | +1 |
 | **Closed whole** | +50 to 60 | +1 |
+| **A second piece, unpaid** | – | +1 |
+| Home before the feast at which it is missed | – | +1 |
 | Something else put right on the way | – | A song, a sign, a name |
 | Took something out | – | −2, and the Keeper goes home |
 | Rope and tins left lying | – | No trust for "closed whole" |
@@ -753,55 +757,92 @@ The most important minute of the game, and it is silent. The object stands in it
 
 *The question:* how much safety do I leave hanging behind me? Whoever comes out with rope over has gone well, and has it for the next house.
 
-### 4.3 The dealer
+### 4.3 What pulls both ways
 
-After every heist there is a letter on the table. Always the same handwriting, always a number, always more than twice the whole fee.
+Four tensions. All of them are between *good and good*; none asks whether one gives the thing back.
 
-> *"For the opal: twelve hundred, tonight, no questions. You know where I sit. P."*
+#### The shelf
 
-**It must be a true temptation**, so it is a good deal at first sight:
+In every house hangs more than one stolen thing, and the Fund pays for one. What else one brings out stands on the shelf in the loft, each piece with a paper label: what it is, who misses it, how far away they are.
 
-- 1,200 crowns at once, against 225 left over by an honest job.
-- The return falls away: no voyage, no rope, no danger.
+- **Each piece on the shelf is a promise.** It earns nothing. It costs a voyage, or a detour, or weeks of asking whose it is.
+- **It gives trust,** like any other return, and it stands in its place in the end like any other.
+- **The shelf holds four.** With a full shelf one has to leave things hanging that one could have had.
+- **Pieces have tempers here too.** What must stay wet wants care every week; what hums keeps the loft awake.
+- When the heat is above 70 the loft may be searched, announced a week ahead. So a full shelf wants to be brought home *now*, when one can least afford it.
 
-**What it costs, said openly before one signs**
+This is the temptation the game needs: **to promise more than one can keep.** Whoever takes everything along has a shelf full of people who are waiting. Whoever takes only what is paid sees the empty hook in every museum, and remembers.
 
-- That people's trust falls to 0. Their places are shut.
-- The Fund hears of it: half the advance and three quarters of the rest, for the next three jobs.
-- The opal is not gone. It hangs in a new house, better guarded, *because you were the thief and he knows how you work.* One can steal it back. Nobody pays for that.
+#### Quick or whole
 
-So nothing is ever lost for good, and nobody is told off. One can only become somebody who has to break into the same house twice.
+The Fund pays by condition, the people miss their thing on a certain day.
+
+| Way home | Weeks | Crowns | Condition | |
+|---|---|---|---|---|
+| Night train and fast steamer | 1 | dear | −10 % for brittle things | In time for the feast: trust +1 |
+| Mail boat | 1 to 2 | middling | none | Perhaps in time |
+| On foot over the pass with the Keeper | 2 | cheap | −5 % for heavy things | The Keeper tells stories: half a clue for the tomb |
+
+#### Rope to come up, or rope for the next one
+
+Section 4.B: each metre left hanging is safety today, and missing tomorrow. It also spoils "closed whole". Whoever carries a second piece down has less rope from the start.
+
+#### The place just restored, or the next one
+
+After a return one may leave something *there*: 80 crowns for a stair where the rope hung, 60 for a roof over the mouth of the cave, 120 for a room in which the children are shown what the wheel is for. It earns nothing. On later visits it is there: the way down is shorter, somebody waits at the top with tea, and one of the children is a Keeper in the last job. A crown spent there is missing for the winch.
+
+#### The dealer, on the other side
+
+He is the one who sold all of it in the first place: **P.**, a man with beautiful handwriting. One never deals with him; one *reads* him.
+
+- In each house lies a **page of his books**: what he sold, to whom, for how much, and what he told them about where it came from. Pages are clues to the next house, and to whom a piece on the shelf belongs.
+- He notices what is missing, too. He warns his buyers, and by and by they do what he advises: bricked skylights, copies, dogs. That gives the houses' learning (3.A) a face.
+- **Three pages about one owner are proof.** Laid before the newspaper, that owner gives a thing back by themselves: a return without a heist. It earns no fee, and heat falls by 20.
+- The last house is his own, and in it hangs what he never managed to sell, because nobody would tell him what it was. The Keepers of all three peoples come along.
 
 ### 4.4 Example: five jobs in a row
 
-Start: 240 crowns. Running costs 60 a week.
+Start: 240 crowns. Running costs 60 a week. First, somebody who brings home **only what is paid for**:
 
-| Job | Weeks | Fund: at once + at home | Closed whole | House money | Running costs | Kit | Voyage | **Left over** | Bought afterwards | **Purse** |
+| Job | Weeks | Fund: at once + at home | Closed whole | Story | Running costs | Kit | Voyage | **Left over** | Bought afterwards | **Purse** |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Queen's Heart | 3 | 150 + 300 | 50 | 40 | −180 | −70 | −60 | **+230** | Winch 120 | **350** |
-| Tide Opal | 3 | 180 + 320 | – | 60 | −180 | −45 | −110 | **+225** | Bed for a fourth 150 | **425** |
-| Speaking Bell, 60 kg | 4 | 250 + 425 | 60 | 30 | −240 | −110 | −160 | **+255** | Sprung cart 140 | **540** |
-| Heron Idol | 3 | 220 + 380 | 60 | – | −180 | −60 | −130 | **+290** | Map room 180 | **650** |
-| Weather Drum | 4 | 300 + 560 | – | 90 | −240 | −120 | −190 | **+400** | – | **1,050** |
-
-**What the table tells**
+| Queen's Heart (Veshar) | 3 | 150 + 300 | 50 | 40 | −180 | −70 | −60 | **+230** | Winch 120 | **350** |
+| Tide Opal (Ullin) | 3 | 180 + 320 | – | 60 | −180 | −45 | −110 | **+225** | Bed for a fourth 150 | **425** |
+| Speaking Bell, 60 kg (Ullin) | 4 | 250 + 425 | 60 | 30 | −240 | −110 | −160 | **+255** | Sprung cart 140 | **540** |
+| Heron Idol (Karrow) | 3 | 220 + 380 | 60 | – | −180 | −60 | −130 | **+290** | Map room 180 | **650** |
+| Weather Drum (Karrow) | 4 | 300 + 560 | – | 90 | −240 | −120 | −190 | **+400** | – | **1,050** |
 
 - *Opal and Drum:* a rope was left hanging in the shaft, so no "closed whole".
 - *Bell:* chipped in the lift shaft. 85 % of 500 is 425: a knock costs 75 crowns, more than half a sprung cart. So now one buys the cart.
+- *Idol:* no story; the Karrow did not want it told.
 - The fee grows, and so do voyage and kit. What is left over grows slowly on purpose. **What really changes is what one can do:** winch, fourth person, cart, maps.
 
-**The same five jobs, with the opal sold**
+**The same five jobs, and the shelf.** From four of the houses a second piece comes along:
 
-| After job | Honest | Sold the opal |
-|---|---|---|
-| 1 | 350 | 350 |
-| 2 | 425 | **1,415** |
-| 3 | 540 | 1,298 |
-| 4 | 650 | 1,203 |
-| 5 | 1,050 | 1,313 |
-| And stealing the opal back (3 weeks, no fee, −275) | – | **1,038** |
+| Piece | Found with | How it gets home | Costs |
+|---|---|---|---|
+| Silver Rattle (Veshar) | Heart | Same tomb, same day: 10 more crowns of rope | 10 |
+| Wind Knot (Karrow) | Opal | Waits on the shelf until the Idol goes the same way; a box against moths | 20 |
+| Reed Flute (Ullin) | Bell | Nobody goes there again: two weeks and a voyage of its own | 220 |
+| Child's Mask (whose?) | Idol | A week of asking and a page of the dealer's books; it lies on the way of the Drum | 80 |
 
-Whoever sells swims in money for a while and then watches it run away, with a people that does not open its door. Whoever repents stands, after three worse contracts and a job for nothing, about where the honest ones are, in week 20 instead of week 17. **That is intended:** money never forbids one to make it good.
+| After job | Only what is paid | | With the shelf | |
+|---|---|---|---|---|
+| | Purse | Week | Purse | Week |
+| 1 | 350 | 3 | 340 | 3 |
+| 2 | 425 | 6 | 395 | 6 |
+| 3 | 540 | 10 | 290 | 12 |
+| 4 | 650 | 13 | 320 | 16 |
+| 5 | **1,050** | 17 | **720** | 20 |
+| Home again | 5 pieces | | 9 pieces | |
+| Trust: Veshar, Ullin, Karrow | 2, 3, 3 | | 3, 4, 4 | |
+| New door | – | | A fourth people, for whom the mask was the first word in a hundred years | |
+
+**What this tells**
+
+- Generosity costs 330 crowns and three weeks. It is never ruin: just before the last fee there are still 70 crowns in the purse, and that is felt.
+- It pays, but not in money: with trust 4 come winter quarters, four weeks without rent (240 crowns), and one more lesson. So both ways end about equally strong, *one of them rich, the other well known.*
+- The Reed Flute is the real decision: 220 crowns for something nobody would ever have asked about. There should be one such piece in every game, and the game must not say what is right.
 
 ### 4.5 What one spends it on
 
@@ -848,7 +889,7 @@ Each purchase must be **a new verb**, not a larger number.
 | 2. The house by day | 5 | Sly |
 | 3. Packing the bag | 3 | Planning, a bit too sure |
 | 4. **The night** | 15 to 20 | Held breath |
-| 5. The workshop: looking at the object under the lamp; the dealer's letter | 4 | Tender, tempted |
+| 5. The workshop: looking at the object under the lamp; what else stands on the shelf | 4 | Tender, a little ashamed |
 | 6. The voyage (a map, a line, a talk with the Keeper) | 1 | Wide |
 | 7. **The descent** | 15 to 20 | Wonder, then work |
 | 8. It stands in its place | 1 | Still |
@@ -911,12 +952,12 @@ Each purchase must be **a new verb**, not a larger number.
 | Part | What | Size |
 |---|---|---|
 | House | The Glass Court, only its middle: cellar, hall, one gallery, attic, roof. Two ways in (drainpipe, coal hole), two guards | 24 × 16 × 26 m |
-| Puzzles there | A1, the sleeping scale | |
-| Between | One table: the Heart under the lamp, the bag (rope by the metre), the dealer's letter (it can be read; signing ends the slice, with a sentence) | One page |
+| Puzzles there | A1, the sleeping scale. And the Silver Rattle one storey higher, which nobody asked for | |
+| Between | One table: the Heart under the lamp, the bag (rope by the metre), the Silver Rattle, if somebody brought it along: it weighs 3 kg and takes the place of 10 m of rope and a lamp | One page |
 | Tomb | One shaft with B1, one short level with the West Way, the burial chamber, the way out with B5 reduced to b, d and e | 24 × 16 × 20 m |
 | End | The page without points, then the bill | One page |
 
-**Not in it:** more than one job, trust, heat, caves, water, tying on, wear of the object, a fourth person, buying.
+**Not in it:** more than one job, trust, heat, the dealer, caves, water, tying on, wear of the object, a fourth person, buying.
 
 **In four steps, each playable and each with a question**
 
@@ -925,7 +966,7 @@ Each purchase must be **a new verb**, not a larger number.
 | 1 | A bare shaft: rope, grip, section view, plumb line | Can one *read* the depth and plan a climb within 10 s? | Work on the view before anything else |
 | 2 | The hall with one guard below | Does one hold one's breath? | Change the sway, the light, the round; not the number of guards |
 | 3 | B1 without the tomb around it | Do people find it without the third hint, within 8 minutes? | Fewer weights: Wren, Bram and one stone |
-| 4 | Both halves joined, the bag between them | Does anybody say "I should have taken more rope"? | Then the bag is only a form, and the economy needs another start |
+| 4 | Both halves joined, the bag between them | Does anybody say "I should have taken more rope"? Does anybody go back up for the Rattle? | Then the bag is only a form, and the economy needs another start |
 
 **How to measure** (as in the steam game's journal): time to the first rope; longest stretch with nothing new to see or decide (aim: under 60 s, on the rope under 15 s); hints asked for at each step of the ladder; how often the section view is on; metres of rope left over; what people try first at the balance.
 
@@ -972,11 +1013,17 @@ Each purchase must be **a new verb**, not a larger number.
 
 ---
 
-## 10. Open questions
+## 10. Decided, and still open
 
-1. **One crew for both halves?** I have assumed so. It saves teaching the player twice and lets rope and weight carry over. Two crews would mean stronger contrast.
-2. **Should one be able to sell the object at all?** I think the letter on the table makes the game better. It could also spoil the mood.
-3. **How dangerous?** I have assumed: nobody dies, nothing slips by chance, wounds and capture are the worst.
-4. **Turns.** Should the tomb have single steps as well when things get tight (rising water), or is that only for the guards?
-5. **Which place first?** The Queen's tomb, because most of it exists, or the Drowned Stair, because it is the better picture?
-6. **The Queen's look.** The present tomb looks very much like ancient Egypt. For an invented people I would move it away from that: same weights, other shapes. Is that worth the work?
+**Decided**
+
+- **Nothing is sold.** The story is the return of stolen goods (1.4, 4.3).
+- **One crew does both halves,** the heist and the return (1.5). The explorers of the present tomb are merged into it.
+- **Nobody dies, and nobody slips by chance.** Wounds, capture and being out for this job are the worst (2.0, section 6).
+- **The Queen's tomb comes first,** the Drowned Stair second. Much of the tomb exists already; weight is the one idea that the house and the tomb share, so a single object of 14 kg teaches both halves; and the cave needs water that is exchanged between two shafts as well as rope, so two new things at once. The cave is the better picture and should be what one gets to see at the end of the first job.
+
+**Still open**
+
+1. **Turns.** Should the return have single steps as well when things get tight (rising water, a falling slab), or is that only for the guards? I would allow both.
+2. **Is the shelf the right temptation?** It stands in the place of selling: the wish to bring home more than one is paid for (4.3).
+3. **The Queen's look.** The present tomb looks very much like ancient Egypt. For an invented people I would move it away from that: same weights, other shapes. Is that worth the work?
