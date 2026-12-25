@@ -43,7 +43,7 @@ public partial class SteamSheet : Node3D
     private float _stroke;
     private string? _shot;
     private (string Name, float Value)? _told;
-    private bool _measures;
+    private bool _measures, _plain;
     private int _measured;
     private double _processor, _card;
 
@@ -71,15 +71,22 @@ public partial class SteamSheet : Node3D
         _models.Clear();
         _stage.AddChild(_puffs = SoftPuffs.Create(320));
         _yard = yard;
+        Light();
         if (yard)
         {
-            (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (25, 28, 14, new(9.5f, 3.4f, 5f));
+            (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (25, 24, 22, new(9.0f, 7.3f, 5f));
             BuildYard();
             return;
         }
         (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (32, 30, 12.5f, new(8.6f, 2.6f, 5.6f));
         BuildRoom();
         PlaceMachines();
+    }
+
+    private void Light()
+    {
+        var look = _yard ? SteamHall.Dusk : SteamHall.Light;
+        _look.Look = _plain ? look with { Glow = null, Shine = null } : look;
     }
 
     private T Put<T>(T thing, float x, float y, float z, float turn = 0) where T : Node3D
@@ -112,9 +119,9 @@ public partial class SteamSheet : Node3D
         Put(SteamProps.Flue(), 12.5f, 1, 2.5f, 90);
         Put(SteamProps.Flue(corner: true), 13.5f, 1, 2.5f, 180);
         Put(SteamProps.UprightBoiler(1.4f), 15.5f, 1, 2.5f);
-        Put(SteamHall.Pendant(1.2f, 3.2f, shadows: true), 9.5f, 6.4f, 8.8f);
-        Put(SteamHall.Pendant(1.2f, 2.8f), 15.5f, 6.4f, 7.6f);
-        Put(SteamHall.Pendant(1.2f, 2.8f), 4.2f, 6.4f, 7.2f);
+        Put(SteamHall.LampPost(shadows: true), 7.2f, 1, 10.6f);
+        Put(SteamHall.LampPost(), 16.6f, 1, 6.2f);
+        Put(SteamHall.LampPost(), 3.4f, 1, 6.6f);
         Put(SteamProps.OldFirebox(), 14f, 1, 5f);
         Put(SteamProps.OldBoiler(), 14f, 2, 5f);
         // In front what is small.
@@ -161,10 +168,12 @@ public partial class SteamSheet : Node3D
         foreach (float x in new[] { 5.5f, 10f, 14f, 18f }) Put(SteamHall.Pilaster(High), x, 1, 1);
         foreach (float z in new[] { 6.5f, 12f }) Put(SteamHall.Pilaster(High), 1, 1, z, 90);
         Put(SteamHall.Clock(), 10f, 5.35f, 1.12f);
-        Put(SteamHall.Column(High), 7.5f, 1, 1.6f);
-        Put(SteamHall.Pendant(1.3f, shadows: true), 14.6f, 7f, 8.2f);
-        Put(SteamHall.Pendant(1.3f), 9.2f, 7f, 5.4f);
-        Put(SteamHall.Pendant(1.5f, 1.8f), 3.2f, 7f, 10.4f);
+        Put(SteamHall.Column(High - 0.07f), 7.5f, 1, 2.1f);
+        // One girder along the back wall carries the shaft. Lamps stand, since one does not see the roof they would hang from.
+        Put(SteamHall.Girder(Wide - 0.2f), 1 + Wide / 2f, 6.93f, 2.1f);
+        Put(SteamHall.LampPost(3.6f, 3.0f, shadows: true), 16.8f, 1, 10.6f);
+        Put(SteamHall.LampPost(3.6f, 2.6f), 8.6f, 1, 5.2f);
+        Put(SteamHall.LampPost(3.6f, 2.4f), 6.9f, 1, 12.2f);
     }
 
     private void PlaceMachines()
@@ -251,7 +260,7 @@ public partial class SteamSheet : Node3D
         float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
         _shot = args.GetValueOrDefault("--shot");
         _measures = args.ContainsKey("--measure");
-        if (args.ContainsKey("--plain")) _look.Look = SteamHall.Light with { Glow = null, Shine = null };
+        if (_plain = args.ContainsKey("--plain")) Light();
         _panel.Visible = _shot == null || args.ContainsKey("--words");
         if (args.TryGetValue("--state", out var state)) _state = Mathf.Clamp((int)Number(state) - 1, 0, States.Length - 1);
         if (args.TryGetValue("--sign", out var sign) && sign.Split(':') is { Length: 2 } told) _told = (told[0], Number(told[1]));
