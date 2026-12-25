@@ -173,6 +173,7 @@ public sealed partial class Scenario
     /// <summary>Takes everybody with a tag out of the game for good (<see cref="Simulation.Despawn"/>); what they carry is put down. Says how many.</summary>
     public int TakeAway(string tag)
     {
+        using var telling = Sim.World.Telling();
         int gone = 0, loads = Sim.World.LoadCount;
         foreach (var a in Sim.Agents.Where(a => HasTag(a, tag)).ToArray())
         {

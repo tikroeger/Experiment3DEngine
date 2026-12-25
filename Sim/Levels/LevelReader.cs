@@ -335,6 +335,7 @@ public static class LevelReader
                     case "room":
                         NotInPrefab(body, head);
                         ParseRoom(Ensure(body, head), toks);
+                        foreach (var t in body.Level!.Traps) body.Traps.TryAdd(t.Name, (LineNo, toks[1].Col));
                         break;
                     case "zone":
                         ParseZone(body, Ensure(body, head), toks);

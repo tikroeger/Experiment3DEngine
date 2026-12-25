@@ -138,6 +138,8 @@ public sealed class AgentKinds
         if (stats != null)
             foreach (var (stat, value) in stats)
                 if (!k.Stats.ContainsKey(stat) || !Fixed.InRange(value)) throw new ArgumentException($"'{kind}' has no stat '{stat}', or it cannot be {value}", nameof(stats));
+        // Whoever saves because somebody came has them whole in the file.
+        using var telling = _sim.World.Telling();
         int loads = _sim.World.LoadCount;
         var agent = _sim.Spawn(name ?? k.Name, cell);
         if (_sim.World.LoadCount != loads || agent.Gone) return null;
@@ -209,6 +211,7 @@ public sealed class AgentKinds
         ArgumentNullException.ThrowIfNull(level);
         if (level.World != _sim.World) throw new ArgumentException("The level is of another world", nameof(level));
         var rest = new List<LevelObject>();
+        using var telling = _sim.World.Telling();
         int loads = _sim.World.LoadCount;
         foreach (var o in level.ObjectsToBuild())
         {

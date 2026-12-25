@@ -681,7 +681,7 @@ Every mistake throws `LevelFormatException` with file, line and column, what was
 
 A prefab is a fragment that is stamped into a level, possibly turned. It is defined in the same file (`prefab <name>` … `end prefab`, with its own `size` and any of the statements above) or is a level file of its own, `<name>.level` next to the level or in `prefabs/` (`LevelReadOptions.Prefabs` for other sources).
 
-**`prefab <name> from <prefab>`** begins as another prefab is, size and all, and its lines say only what is different: cells and walls are written over, a zone, marker or route of the same name replaces the one there was, and `without object <type or name> [<cell>]`, `without zone|marker|route <name>` take something out. Once read it is a prefab like any other. It is meant above all for the variants of a room (section 31): a lamp both have is two lamps, one in each.
+**`prefab <name> from <prefab>`** begins as another prefab is, size and all, and its lines say only what is different: cells and walls are written over, a zone, marker or route of the same name replaces the one there was, and `without object <type or name> [<cell>]`, `without zone|marker|route <name>` take something out. Once read it is a prefab like any other. It is meant above all for the variants of a room (section 31): a lamp both have is two lamps, one in each. Its traps come along as well; one of them cannot be taken out or written anew.
 
 `stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [names=own|shared] [mode=merge|replace]`
 
@@ -1577,7 +1577,7 @@ room corridor 6,1,4 short=corridor_short long=corridor_long
 
 The action takes `unseenBy` (a tag) and `withPeople`, and without `waits` does nothing while somebody is in the way. The source `room` tells that it has happened, the condition `room_is(corridor, long)` which variant is there. Things put away with a variant are still found by their name, so what two variants share a name for (`music_door`) is reached by the actions that go to all of a name.
 
-**As soon as nobody looks.** `Rooms.ExchangeWhenPossible(…)`, or `waits`, does it now or as soon as nothing keeps it from it: it is tried every six ticks of simulated time, and once a second if it was the copy of the place that said no. `Rooms.WaitsFor(room)` says what for, `CallOff` ends it, and it is in the save. The last word counts: a room waits for one variant at a time, and any other exchange of it ends the waiting.
+**As soon as nobody looks.** `Rooms.ExchangeWhenPossible(…)`, or `waits`, does it now or as soon as nothing keeps it from it: it is tried every six ticks of simulated time, and once a second if it was the copy of the place that said no. `Rooms.WaitsFor(room)` says what for, `CallOff` ends it, and it is in the save. The last word counts: a room waits for one variant at a time, and any other exchange of it ends the waiting. The block `rooms` is version 2 since then; one of version 1 is read as one in which nothing waits.
 
 ### As data (`Simulation.Kinds`)
 
@@ -1597,7 +1597,7 @@ Forces, nerves and kinds of agents are sections of a scenario file, checked like
 
 **The words are those of the code**: every public init property of a behaviour, a body, a tie, a circumstance of being seen and of the senses is a setting, in lower case at the beginning, and what is left out is as in code. Units are people's: metres a second, points with up to three decimals, degrees (`fovDegrees`), a direction as in a level, a cell as `[4, 1, 7]` or the name of a marker. A tie names a `zone` or a `thing`.
 
-**Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to):
+**Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to). Who is told of somebody coming (`AgentSpawned`) hears it before the body, nerves and tags are given; a save asked for there with `AtSavePoint` has them. For instance:
 
 ```level
 object visitor 3,1,8 facing=e name=wren fearfulness=0.7

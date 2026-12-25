@@ -235,4 +235,37 @@ public class AgentKindTests
         sim.World.Entities.Remove(sim.Scenario.FindEntity("ring")!);
         Assert.Null(sim.Kinds.Bring("shade", "gate"));
     }
+
+    [Fact]
+    public void WhoSavesBecauseSomebodyCameHasThemWhole()
+    {
+        var (sim, level, nerves) = Make(Everything, "object guest 3,1,3 name=wren\nobject guest 6,1,6 name=osk\n");
+        var files = new List<byte[]>();
+        void Keep() => sim.AtSavePoint(() => files.Add(ScenarioKit.Saved(sim.World)));
+        sim.AgentSpawned += _ => Keep();
+        sim.AgentLeft += _ => Keep();
+        // Of a level, all; of a rule or a call, that one; and all who are taken away.
+        sim.Kinds.Spawn(level);
+        Same(2);
+        sim.Kinds.Spawn("guest", new(8, 1, 3));
+        Same(1);
+        Assert.NotNull(sim.Kinds.Bring("porter", "gate"));
+        Same(1);
+        Assert.Equal(3, sim.Scenario.TakeAway("guests"));
+        Same(3);
+
+        void Same(int times)
+        {
+            byte[] now = ScenarioKit.Saved(sim.World);
+            sim.Step(); // the save point comes before anything else of it
+            Assert.Equal(times, files.Count);
+            Assert.All(files, f => Assert.True(now.AsSpan().SequenceEqual(f), "saved half way"));
+            var (other, _, _) = Make(Everything);
+            WorldSerializer.LoadInto(other.World, new MemoryStream(files[0]));
+            Assert.Equal(sim.Agents.Select(a => (a.Name, sim.Scenario.HasTag(a, "guests"))), other.Agents.Select(a => (a.Name, other.Scenario.HasTag(a, "guests"))));
+            other.Step();
+            Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(other.World));
+            files.Clear();
+        }
+    }
 }

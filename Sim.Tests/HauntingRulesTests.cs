@@ -272,4 +272,56 @@ public class HauntingRulesTests
         Steps(sim, 60);
         Assert.Equal("shut", sim.Rooms.Current("niche"));
     }
+
+    [Fact]
+    public void AGameSavedBecauseARoomHasChangedGoesOnTheSame()
+    {
+        const string rules = """
+            { "counters": { "n": 0 }, "triggers": [
+              { "name": "go", "on": { "event": "go" }, "do": [ { "room": "niche", "becomes": "shut", "unseenBy": "party", "waits": true } ] },
+              { "name": "shut", "on": { "room": "niche", "becomes": "shut" }, "do": [ { "add": "n", "by": 1 }, { "room": "niche", "becomes": "open", "unseenBy": "party", "waits": true } ] } ] }
+            """;
+        var (sim, who) = Watched(rules);
+        byte[]? file = null;
+        sim.Rooms.Exchanged += (_, v) => { if (v == "shut") sim.AtSavePoint(() => file = ScenarioKit.Saved(sim.World)); };
+        sim.Scenario.Raise("go");
+        Steps(sim, 9);
+        who.Facing = 0;
+        while (file == null) Steps(sim, 1);
+        var other = Make(rules);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(file));
+        for (int i = 0; i < 40; i++)
+        {
+            Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(other.World));
+            Steps(sim, 1);
+            Steps(other, 1);
+        }
+        Assert.Equal(1, other.Scenario.State.Counter("n"));
+        Assert.Equal("open", other.Rooms.Current("niche"));
+    }
+
+    [Theory]
+    [InlineData("", "niche.box")]
+    [InlineData(" names=own", "niche.box")]
+    [InlineData(" names=shared", "box")]
+    public void ThingsInARoomAreNamedAfterItUnlessTheyShareTheirNames(string names, string name)
+    {
+        var level = LevelReader.Read(House.Replace("open=open shut=shut", "shut=shut open=open" + names), new LevelReadOptions { NewWorld = m => new World(m, Defs()) });
+        var sim = new Simulation(level.World);
+        LevelEntities.Spawn(level);
+        sim.Rooms.Define(level);
+        int before = Named(sim, name).Count;
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("niche", "open"));
+        Assert.Equal(before + 1, Named(sim, name).Count);
+        Assert.True(sim.World.Zones.Has("niche.far"));
+    }
+
+    [Fact]
+    public void ATrapInTheFirstShapeOfARoomIsCheckedLikeOthers()
+    {
+        string With(string plate) => House.Replace("object chest 0,0,0 name=box\n", $"object chest 0,0,0 name=box\ntrap pit when={plate}\nnoise 1,1,1 loudness=1\nend\n");
+        var options = new LevelReadOptions { NewWorld = m => new World(m, Defs()) };
+        Assert.Single(LevelReader.Read(With("box"), options).Traps);
+        Assert.Contains("nothing_there", Assert.Throws<LevelFormatException>(() => LevelReader.Read(With("nothing_there"), options)).Message);
+    }
 }
