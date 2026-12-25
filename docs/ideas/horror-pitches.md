@@ -1,6 +1,6 @@
 # Horror and pulp pitches, translated into space and matter
 
-Status: brainstorm, 2026-12-25. Nothing here is decided or built, and **nothing of it begins before the steam game is finished.** The numbers S-01 to S-44 are those of the pitch collection for the card-game campaigns, so each entry can be found there. Titles that borrowed somebody else's names have been changed. What the engine would need for all this is in a second document, `horror-engine.md`; codes such as G1 or T2 point there, codes such as H5 or L2 to `engine-extensions.md`.
+Status: brainstorm, 2026-12-25. Nothing here is decided or built, and **nothing of it begins before the steam game is finished.** The numbers S-01 to S-44 are those of the pitch collection for the card-game campaigns, so each entry can be found there. Titles that borrowed somebody else's names have been changed. What the engine would need for all this is in a second document, `horror-engine.md`; codes such as G1 or T2 point there, codes such as H5 or L2 to `docs/engine-extensions.md`.
 
 What is marked **(measured)** was tried out in throwaway experiments on `main` at 2112ef4. Everything else about how well something would work is judgement.
 

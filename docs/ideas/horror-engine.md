@@ -358,7 +358,7 @@ So the heart of it works. The hitch disappears behind a picture of the building 
 
 # From the earlier proposal
 
-Some pitches also need steps from `engine-extensions.md`: **H5** ropes (S-10, 20, 28), **L2** openings with a rate (S-18, 27), **L5** currents (S-05), and the height of 64 that has been decided (S-03, 04, 10, 19, 28). Combat plays hardly any part: none of the nine larger pitches needs it at its heart.
+Some pitches also need steps from `docs/engine-extensions.md`: **H5** ropes (S-10, 20, 28), **L2** openings with a rate (S-18, 27), **L5** currents (S-05), and the height of 64 that has been decided (S-03, 04, 10, 19, 28). Combat plays hardly any part: none of the nine larger pitches needs it at its heart.
 
 # Order
 
