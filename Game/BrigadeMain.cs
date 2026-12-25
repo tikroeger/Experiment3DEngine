@@ -40,7 +40,6 @@ public partial class BrigadeMain : Node3D
     private BrigadeEffects _effects = null!;
     private BrigadeRooms _rooms = null!;
     private BrigadeGlow _glow = null!;
-    private BrigadePlan _plan = null!;
     private BrigadeDoors _doors = null!;
     private LookRig _look = null!;
     private IsoCamera _camera = null!;
@@ -50,6 +49,11 @@ public partial class BrigadeMain : Node3D
     private BrigadeMarks _marks = null!;
     private GroundMarker _cursor = null!, _aim = null!;
     private ChoiceMenu _menu = null!;
+    private GameMenu _pause = null!;
+    /// <summary>Something to read or choose covers the game, and it waits.</summary>
+    private bool Covered => _sheets.Shown || _pause.Open;
+    /// <summary>No call has been chosen yet: the one on the stage only stands behind the list, and is not to be saved.</summary>
+    private bool _standIn;
     private readonly List<AgentView> _people = new();
     private readonly List<ShaderMaterial> _outlines = new();
     private readonly SortedSet<int> _selected = new();
@@ -69,6 +73,7 @@ public partial class BrigadeMain : Node3D
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Brigade, this);
         _look = LookRig.AddTo(this, NightLook);
         // What is brighter than white shines beyond its edges. Only this game needs it, so it is set here and not in the look.
         if (_look.GetChildren().OfType<WorldEnvironment>().FirstOrDefault()?.Environment is { } air)
@@ -83,14 +88,24 @@ public partial class BrigadeMain : Node3D
         AddChild(_layer);
         _menu = new ChoiceMenu();
         AddChild(_menu);
-        _sheets = new BrigadeSheets { Name = "Sheets" };
+        _sheets = BrigadeSheets.Create();
         _sheets.Chosen += name => Begin(new BrigadeOptions { Call = name, Seed = NewSeed() });
+        _sheets.Closed += CloseSheet;
+        _sheets.EndAsked += EndCall;
+        _sheets.Again += () => Begin(_game.Options);
+        _sheets.Another += () => Begin(_game.Options with { Seed = NewSeed() });
+        _sheets.CallsAsked += ShowCalls;
+        _sheets.LoadAsked += QuickLoad;
         _layer.AddChild(_sheets);
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _sheets.ShowHelp(_game), Restart = ShowCalls });
         var asked = Asked();
+        _standIn = asked == null;
         Show(new BrigadeGame(asked ?? new BrigadeOptions { Seed = NewSeed() }));
         ReadArguments();
         if (_scripted) return;
-        if (asked == null) _sheets.ShowCalls(Godot.FileAccess.FileExists(_savePath));
+        if (asked == null) ShowCalls();
         else _sheets.ShowArrival(_game);
     }
 
@@ -99,6 +114,7 @@ public partial class BrigadeMain : Node3D
     /// <summary>Goes to a call, in place of the one on show.</summary>
     private void Begin(BrigadeOptions options)
     {
+        _standIn = false;
         Show(new BrigadeGame(options));
         _sheets.ShowArrival(_game);
     }
@@ -160,25 +176,24 @@ public partial class BrigadeMain : Node3D
         foreach (var child in _layer.GetChildren()) if (child != _sheets) child.QueueFree();
         _marks = new BrigadeMarks { Game = _game, Camera = _camera, People = _people, OnFloor = IsOnFloor, Selected = _selected.Contains };
         _layer.AddChild(_marks);
-        _hud = BrigadeHud.Create(_game);
+        _hud = BrigadeHud.Create(_game, _rooms);
+        _hud.Actions = Actions();
+        _hud.Mouse = () => _mouse;
         _hud.Selected = _selected.Contains;
         _hud.Picked += i => Select(i, more: Input.IsKeyPressed(Key.Shift));
+        _hud.Plan.Picked += floor => _floor = floor;
         _layer.AddChild(_hud);
-        _plan = BrigadePlan.Create(_game, _rooms);
-        _plan.Picked += floor => _floor = floor;
-        _layer.AddChild(_plan);
-        _plan.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.KeepSize, 12);
         _layer.MoveChild(_sheets, -1);
 
         _game.Told += n =>
         {
-            _hud.Say(n.Text, n.Bad);
+            _hud.Tell(n.Text, n.Bad);
             Log("- " + n.Text);
         };
         sim.AgentsRestored += () => _peopleStale = true;
         _selected.Clear();
         _selected.Add(0);
-        (_floor, _endShown, _paused, _pace, _owed, _toldFirst) = (null, false, false, 2, 0, false);
+        (_floor, _endShown, _paused, _pace, _owed, _toldFirst, _seeking) = (null, false, false, 2, 0, false, false);
         ShowPeople();
         _camera.Target = new Vector3(18, 2, 16);
         _cameraFloor = -1;
@@ -204,11 +219,20 @@ public partial class BrigadeMain : Node3D
 
     // ---- saving ----
 
+    private bool HasSave => Godot.FileAccess.FileExists(_savePath);
+
+    /// <summary>Says something, also while a page covers the messages.</summary>
+    private void Report(string text, bool bad = false)
+    {
+        if (_sheets.Shown) _sheets.ShowTrouble(text);
+        else _hud.Say(text, bad);
+    }
+
     private void QuickSave()
     {
-        if (_game.Over)
+        if (_standIn || _game.Over)
         {
-            _hud.Say("The call is over: there is nothing left to save.");
+            Report(_standIn ? "Choose a call first: there is nothing to save yet." : "The call is over: there is nothing left to save.");
             return;
         }
         using var memory = new MemoryStream();
@@ -216,18 +240,18 @@ public partial class BrigadeMain : Node3D
         using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
         if (file == null)
         {
-            _hud.Say("The call could not be saved.", true);
+            Report("The call could not be saved.", true);
             return;
         }
         file.StoreBuffer(memory.ToArray());
-        _hud.Say("Saved. F9 goes back to here.");
+        _hud.Say("Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
     {
-        if (!Godot.FileAccess.FileExists(_savePath))
+        if (!HasSave)
         {
-            _hud.Say("There is no quick save yet (F5).");
+            Report("There is no save yet. F5 makes one.");
             return;
         }
         BrigadeGame loaded;
@@ -239,10 +263,11 @@ public partial class BrigadeMain : Node3D
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
-            _hud.Say("That save is damaged or from another version.", true);
+            Report("That save is damaged or from another version.", true);
             return;
         }
         _sheets.Close();
+        _standIn = false;
         Show(loaded);
         _hud.Say("Loaded. Time stands still: Space goes on.");
         _paused = true;
@@ -252,7 +277,7 @@ public partial class BrigadeMain : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_sheets.Shown || _paused) return;
+        if (Covered || _paused) return;
         _owed += Paces[_pace] * _speed;
         for (; _owed >= 1 && !_game.Over; _owed--)
         {
@@ -289,23 +314,25 @@ public partial class BrigadeMain : Node3D
             if (view.Visible) BrigadeGlow.Show(_outlines[p.Id], _game.Outside(cell) ? 0 : 0.12f + 0.75f * Math.Min(1, _game.DangerAt(cell).Smoke / 110f));
         }
         _rooms.Update(delta);
-        (_glow.Closed, _glow.Storey, _glow.Paused, _plan.Shown) = (_closed, ShownFloor, _paused || _sheets.Shown, _closed ? -1 : ShownFloor);
-        bool quiet = _sheets.Shown;
-        _plan.Visible = !quiet;
+        (_glow.Closed, _glow.Storey, _glow.Paused, _hud.Plan.Shown) = (_closed, ShownFloor, _paused || Covered, _closed ? -1 : ShownFloor);
+        bool quiet = Covered;
         _toldFirst |= BrigadeAdvice.FirstDone(_game) && !_paused || _game.Seconds > 90;
-        string advice = quiet ? "" : !_toldFirst ? BrigadeAdvice.FirstOrders(_game, _selected, _paused) : BrigadeAdvice.Next(_game, _selected);
-        if (_toldFirst && advice.Length > 0 && advice != _advised) Log("= " + (_advised = advice).Replace('\n', ' '));
-        _hud.Advice = advice;
+        if (_toldFirst)
+        {
+            string advice = BrigadeAdvice.Next(_game, _selected);
+            if (!quiet && advice.Length > 0 && advice != _advised) Log("= " + (_advised = advice).Replace('\n', ' '));
+            _hud.Next = BrigadeAdvice.NextBox(_game, advice);
+        }
+        else _hud.Next = BrigadeAdvice.FirstOrders(_game, _selected, _paused, all: !quiet && _hud.NextOpen);
         _hud.Quiet = _marks.Quiet = quiet;
-        _hud.Pace = _paused ? "STOPPED (Space)" : Paces[_pace] switch { 1 => "", < 1 => "slow", _ => "fast" };
+        _hud.Pace = _paused ? "Stopped" : Paces[_pace] switch { 1 => "", < 1 => "Slow", _ => "Fast" };
         UpdateHover();
         _aim.Visible = _game.SprayAt is { } at && !_view.IsHidden(at) && !quiet;
         if (_game.SprayAt is { } spray) _aim.Position = new Vector3(spray.X + 0.5f, spray.Y + 0.02f, spray.Z + 0.5f);
-        _hud.KeyLine = $"{(_closed ? "From outside" : Capital(StoreyName(ShownFloor)))}\nR V  other floors, Tab  back\nF  search    O  hatch    L  get out\nC  crawl    T  doors    G  put down\nSpace  stop time    , .  slower, faster\nH  help{(_game.CanEnd && _game.Seconds > 20 ? "\nEnter  the crew is out: end the call" : "")}";
         if (_game.Over && !_endShown)
         {
             _endShown = true;
-            _sheets.ShowEnd(_game, _game.Result!);
+            _sheets.ShowEnd(_game, _game.Result!, HasSave);
         }
         RunAutomation();
         if (_measure == null) return;

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Brigade;
 using Sim;
-using static BrigadeHud;
 
 /// <summary>
 /// What somebody who plays for the first time needs to hear next: first the four orders with which every call begins, ticked off as they are
@@ -11,8 +10,9 @@ using static BrigadeHud;
 /// </summary>
 public static class BrigadeAdvice
 {
-    private static string Do(BrigadeGame game, IReadOnlyCollection<int> chosen, bool done, int who, string text) =>
-        $"{(done ? Tint(Good, "done ") : Tint(Gold, "  >   "))} {Tint(done ? Dim : BrigadeProps.CrewColors[who], done ? $"{game.People[who].Name}: {text}" : Tell(game.People[who], chosen, text))}";
+    private static UiColours C => Ui.Colours;
+    private static string Small(string text) => $"[font_size={Ui.Small}]{text}[/font_size]";
+    private static string Head(string text) => Small(Ui.Tint(C.Accent, $"[b]{text}[/b]")) + "\n";
 
     /// <summary>
     /// How to have somebody do a thing: "Press 2 for Pell, then click the red hydrant". An order goes to whoever is chosen, so that has to be said
@@ -40,14 +40,37 @@ public static class BrigadeAdvice
     private static bool Hatch(BrigadeGame game) => game.Find("skylight") is not { IsOpen: false } || Asked(game, TaskKind.Hatch);
     private static bool Search(BrigadeGame game) => game.Searched.Count > 0 || Asked(game, TaskKind.Search) || Asked(game, TaskKind.Force) || Asked(game, TaskKind.Take) || game.Residents.Any(r => r.Leader >= 0 && r.Leader < 4);
 
-    public static string FirstOrders(BrigadeGame game, IReadOnlyCollection<int> chosen, bool stopped) =>
-        Tint(Gold, "FIRST ORDERS") + Tint(Dim, stopped ? "   time stands still" : "") + "\n"
-        + Do(game, chosen, Nozzle(game), 0, "click the brass nozzle behind the engine") + "\n"
-        + Do(game, chosen, Hydrant(game), 1, "click the red hydrant (the tank is soon empty)") + "\n"
-        + Do(game, chosen, Hatch(game), 2, "press O: the hatch over the stairs lets the smoke out") + "\n"
-        + Do(game, chosen, Search(game), 3, "click the house to look inside, put the mouse on a room and press F to search it")
-        + Tint(Bad, $"\nLeave the door of the burning flat shut ({Burning(game)}) until the hatch is open and the hose is before it.")
-        + (stopped ? $"\n{Tint(FirstDone(game) ? Good : Dim, "Space  lets time run")}" : "");
+    /// <summary>The four orders with which every call begins, by the number of who gets them.</summary>
+    private static (bool Done, string Text)[] First(BrigadeGame game) => new[]
+    {
+        (Nozzle(game), "click the brass nozzle behind the engine"),
+        (Hydrant(game), "click the red hydrant (the tank is soon empty)"),
+        (Hatch(game), "press O: the hatch over the stairs lets the smoke out"),
+        (Search(game), "click the house to look inside, put the mouse on a room and press F to search it"),
+    };
+
+    /// <summary>The first orders, for the box at the top left: the next one, or with the mouse on it all four.</summary>
+    public static string FirstOrders(BrigadeGame game, IReadOnlyCollection<int> chosen, bool stopped, bool all)
+    {
+        var orders = First(game);
+        string shut = $"Leave the door of the burning flat shut ({Burning(game)}) until the hatch is open and the hose is before it.";
+        if (all)
+            return Head("FIRST ORDERS") + string.Concat(orders.Select((o, i) => (o.Done ? Ui.Tint(C.Good, $"✓ {game.People[i].Name}: {o.Text}") : Ui.Tint(BrigadeProps.CrewColors[i], Tell(game.People[i], chosen, o.Text))) + "\n"))
+                + Small(Ui.Tint(C.Warn, shut)) + (stopped ? "\n" + Small(Ui.Tint(C.Dim, "Space lets time run.")) : "");
+        int next = Array.FindIndex(orders, o => !o.Done);
+        if (next < 0) return Head("NEXT") + "[b]Press Space: time runs again[/b]\n" + Small(Ui.Tint(C.Dim, "All first orders are given."));
+        return Head("NEXT") + $"[b]{Tell(game.People[next], chosen, orders[next].Text)}[/b]\n"
+            + Small(Ui.Tint(C.Dim, $"{orders.Count(o => o.Done)} of 4 first orders given. Point here for all.")) + "\n" + Small(Ui.Tint(C.Warn, shut));
+    }
+
+    /// <summary>What is most pressing, for the box at the top left, and how far the search is.</summary>
+    public static string NextBox(BrigadeGame game, string advice)
+    {
+        string[] parts = (advice.Length > 0 ? advice : "Get everybody out").Split('\n', 2);
+        int rooms = game.World.Zones.All.Count(z => z.HasTag("room"));
+        return Head("NEXT") + $"[b]{parts[0]}[/b]\n" + (parts.Length > 1 ? parts[1] + "\n" : "")
+            + Small(Ui.Tint(C.Dim, $"{game.Residents.Count(r => r.State == PersonState.Safe)} out, {game.Searched.Count} of {rooms} rooms searched"));
+    }
 
     private static string Burning(BrigadeGame game) => string.Join("; ", game.Setup.Burning.Select(b => CallSetup.FlatLabel(b[..b.IndexOf('_')])));
 
@@ -108,14 +131,14 @@ public static class BrigadeAdvice
     {
         if (game.Seconds < 60 || game.StillInside.Any()) return "";
         if (!game.NobodyMissing)
-            return game.CanEnd ? "The crew is outside, but not everybody the neighbours spoke of was found. Search on (F), or press Enter to end the call and give them up." : "";
+            return game.CanEnd ? "The crew is outside, but somebody is missing.\nNot everybody the neighbours spoke of was found. Search on (F), or press Enter to end the call and give them up." : "";
         string who = game.Residents.Any(r => r.Found && r.State == PersonState.Dead) ? "Nobody alive is known to be still inside."
             : game.Residents.Any(r => r.State == PersonState.Safe) ? "Everybody you know of is safe." : "You know of nobody who is still inside.";
         int rooms = game.RoomsToSearch;
-        string search = rooms == 0 ? "" : $" But {(rooms == 1 ? "one room was" : $"{rooms} rooms were")} never searched (F), and neighbours do not know everything.";
+        string search = rooms == 0 ? "" : $"{(rooms == 1 ? "One room was" : $"{rooms} rooms were")} never searched (F), and neighbours do not know everything.\n";
         bool all = game.Crew.All(c => !c.OnFeet || chosen.Contains(c.Id));
-        string how = game.CanEnd ? "Enter ends the call." : $"To end the call: {(all ? "" : "press 5 for all four, then ")}press L to get out, and Enter once all are outside.";
-        return $"{who}{search}\n{how}\nStaying at the fire saves more of the house ({game.Standing}% stands), and that counts too. When the fire is out the call ends by itself.";
+        string how = game.CanEnd ? "Enter ends the call." : $"To end the call: {(all ? "" : "press 5 for all four, then ")}press L to get out, then Enter.";
+        return $"{who}\n{search}{how}\n{Small(Ui.Tint(C.Dim, "Staying at the fire saves more of the house. When it is out the call ends by itself."))}";
     }
 
     /// <summary>Has somebody been told to fetch them?</summary>

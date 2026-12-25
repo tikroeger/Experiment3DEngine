@@ -42,7 +42,7 @@ public partial class BrigadeMain
     private const ulong ScriptSeed = 5;
 
     /// <summary>
-    /// <c>-- --play=good|lost|tour [--shots=folder] [--fast=n]</c> plays a call by clicks and quits, with 0 if all went as it should.
+    /// <c>-- --play=good|lost|tour|load [--shots=folder] [--fast=n]</c> plays a call by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; <c>--save=path</c> names another.
     /// <c>--bot=careful</c> has an automatic player play. <c>--shot=/path.png [--frames=n]</c> takes a picture and quits;
     /// <c>--log</c> writes out what happens; <c>--measure=frames</c> says where the time of a frame goes; <c>--ahead=seconds</c> plays on before anything is drawn; <c>--floor=n --who=n --yaw= --pitch= --zoom= --look=x,y,z</c> set the view.
@@ -105,6 +105,7 @@ public partial class BrigadeMain
             if (play == "good") await PlayWell();
             else if (play == "lost") await PlayToLose();
             else if (play == "tour") await PlayTour();
+            else if (play == "load") await PlayLoad();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"brigade script '{play}' went as it should");
             code = 0;
@@ -112,7 +113,7 @@ public partial class BrigadeMain
         catch (Exception e)
         {
             GD.PrintErr($"brigade script '{play}' FAILED: {e.Message}");
-            await Shot("failed");
+            await Shot("failed", check: false);
         }
         GetTree().Quit(code);
     }
@@ -163,6 +164,35 @@ public partial class BrigadeMain
         foreach (bool pressed in new[] { true, false })
             Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
         await Frames(2);
+    }
+
+    /// <summary>A button of a page, by its words.</summary>
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>One of the buttons at the bottom right, by its name.</summary>
+    private async Task ClickAction(string name)
+    {
+        var button = _hud.GetNode("ActionBar").GetChildren().OfType<Control>().Single(b => b.Name == name && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>Nothing on the screen covers anything else on it, and all of it is on the picture.</summary>
+    private void NothingOverlaps(string where)
+    {
+        var picture = _hud.GetViewportRect().Grow(1);
+        var panels = (_sheets.Shown ? new[] { ("page", _sheets.PageAt) } : _hud.Panels()).ToList();
+        for (int i = 0; i < panels.Count; i++)
+        {
+            var (name, at) = panels[i];
+            if (!picture.Encloses(at)) throw new InvalidOperationException($"{where}: {name} is not wholly on the picture: {at} of {picture}");
+            foreach (var (other, there) in panels.Skip(i + 1))
+                if (at.Grow(-1).Intersects(there)) throw new InvalidOperationException($"{where}: {name} covers {other}: {at} and {there}");
+        }
     }
 
     /// <summary>Moves the view to a place, as a player would before clicking there.</summary>
@@ -275,11 +305,12 @@ public partial class BrigadeMain
         _camera.Yaw = yaw;
     }
 
-    private async Task Shot(string name)
+    private async Task Shot(string name, bool check = true)
     {
+        await Frames(8);
+        if (check) NothingOverlaps(name);
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await Frames(8);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"brigade-{name}.png"));
     }
