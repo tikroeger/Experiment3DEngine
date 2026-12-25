@@ -30,15 +30,18 @@ Bots, seven days, crowns at the end and the first day on which all four floors w
 | 2 | 1 | Wishes are said and answered in the first hour of the day, several a day; larger ones on days 4 and 5. Only what runs counts as power. "Too little steam for everybody" names the boiler. The evening says what is missing of a half-built set. | to come |
 | 1 | 2 | first version | Won on day 4 with 113 crowns and 100 % for all, and "the house is the best thing the game has shown me". (1) No fight over the places: boiler below, engine in the middle, and neither gets in the other's way. (2) The threads never frighten: at 196 turns nothing broke, and four floors at once cost 4 crowns of 108. (3) Day 4 is empty from 09:19 on. |
 | 2 | 2 | A third thing that wants the cellar: a coal store, coal at half the price. The boiler upstairs is worth it now, for whoever takes on Emil. | to come |
+| 3 | 2 | The boiler upstairs comes with its valve shut. The card says how much steam it has of its own, and when to open. Building it by day had killed the works: from 1.5 bar to 0 in ten seconds, threads broken, -21 crowns that night. | to come |
+| 4 | 2 | Threads strain under 200 turns instead of breaking at 170, hold for ten seconds, and cost 2 crowns a floor instead of 1. A dial for the shaft beside the needle; the card names the floor to cut off, and lets it on again. | to come |
 
 **The coal store, by bots (seven days, with Emil).** Boiler in the cellar and engine on the engine floor: won on day 4, 122 crowns in the purse then, and about 88 more every day. Store in the cellar, boiler on the engine floor, engine on the shaft floor: won on day 4 as well, 48 to 61 crowns then, and about 98 more every day. A lone Ada cannot feed two fires on two floors: with the boiler upstairs she never wins. The card says so and names Emil. Store below and engine in the middle leave a boiler no place at all; that is allowed, and the card says it before and what has to come down after.
+
+**Why 200 turns.** The floors take less the slower the shaft turns, so it settles by itself: at about 203 with three floors on the old engine and a good fire, at 190 to 196 with four. At the old mark of 170 nothing could ever break. By bots that never cut anybody off: no thread on day 1, 6 to 14 crowns a day on days 2 and 3 while the works are too weak, none any more once boiler and engine stand. Whoever follows the card loses none at all.
 
 Found on the way: the stoker went for coal only when one bucket was left, so the upper fire was out for a quarter of the time (now one leaves a bucket earlier for another floor); with two boilers a leaking joint could never be tightened, for the pipe had steam from the other side; and the card had the valve opened before the joint was done.
 
 **Candidates for a round of their own, one at a time:**
 
 
-- *A boiler with its valve delivered shut and a needle of its own:* one warms it alone and joins it when both needles agree. It would give the boiler upstairs a character.
 - *Coal that weighs what it says.* A scuttle is 1 kg in `SteamDefs`, though it stands for 25. So the limits for steep stairs (20 kg) and ladders (10 kg) do not stop coal, and "short ways for people, long ones for coal" is not true yet. Needs a steep stair as the short way, else nothing changes.
 - *A tall engine* that stands in the cellar and is oiled from the engine floor (FOUNDATION builds it: 3 by 2 cells, 6 high, x 4 to 6, z 11 to 12).
 - **Not the hoist.** FOUNDATION measured it in this map: two scuttles from the box to the upper fire and back take 15.8 s by the stairs, 15.9 to 13.1 s with a cage at 1.5 to 3 m/s, and a day earns the same. It would pay where the stairs are a real detour or with loads nobody can carry.

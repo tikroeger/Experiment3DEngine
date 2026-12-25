@@ -39,13 +39,20 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
 
     internal long Wanted, Got, Unpaid;
     internal int BadFor, MoodFor;
-    /// <summary>Seconds, up to <see cref="Steady"/>, for which the shaft has now had its full speed: then the threads run, and break if it sags.</summary>
+    /// <summary>
+    /// Seconds, up to <see cref="Steady"/>, for which the shaft has now had its full speed. Then the threads run, and from there on it counts the seconds, up to
+    /// <see cref="Holds"/> more, which they still hold when the shaft sags. Never <see cref="Steady"/> itself: that is in saves from before they held for a while.
+    /// </summary>
     public int Steadily { get; internal set; }
-    public const int Steady = 3;
+    public const int Steady = 3, Holds = 10;
     /// <summary>How often threads broke today.</summary>
     public int Broken { get; internal set; }
     /// <summary>Do threads run just now that can break?</summary>
     public bool Spins => def.Thread > 0 && Steadily >= Steady;
+    /// <summary>Seconds that running threads still hold on a shaft that is too slow.</summary>
+    public int HoldsFor => Spins ? Steadily - Steady : 0;
+    /// <summary>The turns under which they strain.</summary>
+    public int Breaks => def.Breaks > 0 ? def.Breaks : def.From;
     /// <summary>Seconds of grace that are left.</summary>
     internal int Waits;
     internal Entity? Thing;
@@ -90,7 +97,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void Restore((int Flags, int[] Ints, long[] Longs) from)
     {
         (Late, Signed, CutOff, Away, Open) = ((from.Flags & 16) != 0, (from.Flags & 1) != 0, (from.Flags & 2) != 0, (from.Flags & 4) != 0, (from.Flags & 8) != 0);
-        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6], from.Ints[7], from.Ints[8]);
+        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6], from.Ints[7] == Steady ? Steady + Holds : from.Ints[7], from.Ints[8]);
         (WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid) = (from.Longs[0], from.Longs[1], from.Longs[2], from.Longs[3], from.Longs[4], from.Longs[5]);
     }
 }

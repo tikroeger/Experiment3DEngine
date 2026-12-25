@@ -86,9 +86,10 @@ public sealed partial class SteamHud : Control
         about.AddChild(_aboutText = Ui.RichText(Inner));
         about.AddChild(_aboutRows = Column(6));
         _about.Visible = false;
-        _gauges = new Gauges { Game = _game, MouseFilter = MouseFilterEnum.Ignore, Size = new(Gauges.Wide, Gauges.Tall) };
+        float wide = _game.Customers.Any(c => c.Def.Thread > 0) ? Gauges.WithShaft : Gauges.Wide; // where threads hang on it, the shaft has a dial of its own
+        _gauges = new Gauges { Game = _game, MouseFilter = MouseFilterEnum.Ignore, Size = new(wide, Gauges.Tall) };
         _gauges.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
-        (_gauges.OffsetLeft, _gauges.OffsetRight, _gauges.OffsetTop, _gauges.OffsetBottom) = (-Gauges.Wide / 2, Gauges.Wide / 2, -Ui.Margin - Gauges.Tall, -Ui.Margin);
+        (_gauges.OffsetLeft, _gauges.OffsetRight, _gauges.OffsetTop, _gauges.OffsetBottom) = (-wide / 2, wide / 2, -Ui.Margin - Gauges.Tall, -Ui.Margin);
         AddChild(_gauges);
         (_heardBox, _heard) = Ui.TextBox(0, 8);
         _heardBox.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
@@ -340,10 +341,11 @@ public sealed partial class SteamHud : Control
             string now = waits ? "waits for the shaft" : state == RushState.Agreed ? $"wants more from {rush!.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
+                _ when Hud._game.ThreadsStrain && c.Spins && c.Open => $"threads break in {Math.Max(1, c.HoldsFor)} s",
                 Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
                 _ => NextOpening(c),
             };
-            Ui.Write(this, new(16, 46), now, Ui.Small, color);
+            Ui.Write(this, new(16, 46), now, Ui.Small, now.StartsWith("threads break", StringComparison.Ordinal) ? C.Bad : color);
             if (today >= 0 && (!c.Late || now.Length < 16)) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
             Ui.DrawBar(this, new Rect2(16, 53, Wide - 28, 4), c.Mood / 100f, c.Mood >= 60 ? C.Good : c.Mood >= 30 ? C.Warn : C.Bad);
         }
@@ -521,10 +523,10 @@ public sealed partial class SteamHud : Control
     /// <summary>What one always wants to see: the pressure with the range that is good, the water, and the coal.</summary>
     private sealed partial class Gauges : Control
     {
-        public const float Wide = 400, Tall = 132;
+        public const float Wide = 400, Tall = 132, WithShaft = 532;
         private const float Top = 700, Low = 150, High = 370, Blows = 400;
         public required SteamGame Game;
-        private float _pressure, _level, _before;
+        private float _pressure, _level, _before, _turns;
         private double _since;
         private int _trend;
 
@@ -532,6 +534,7 @@ public sealed partial class SteamHud : Control
         {
             _pressure = Mathf.Lerp(_pressure, Game.Pressure, 1 - Mathf.Exp(-6 * (float)delta));
             _level = Mathf.Lerp(_level, Game.WaterLevel, 1 - Mathf.Exp(-6 * (float)delta));
+            _turns = Mathf.Lerp(_turns, Game.ShaftTurns, 1 - Mathf.Exp(-6 * (float)delta));
             if ((_since += delta) > 1.5)
             {
                 _trend = _pressure > _before + 4 ? 1 : _pressure < _before - 4 ? -1 : 0;
@@ -581,6 +584,26 @@ public sealed partial class SteamHud : Control
             DrawRect(new Rect2(glass.Position.X, glass.End.Y - high, glass.Size.X, high), new Color(0.38f, 0.66f, 0.86f));
             float low = glass.End.Y - glass.Size.Y * 0.25f;
             DrawLine(new(glass.Position.X - 4, low), new(glass.End.X + 4, low), C.Bad, 2);
+            if (Size.X > Wide) DrawShaft(new(458, 60));
+        }
+
+        /// <summary>The turns of the line shaft, with the mark under which threads break.</summary>
+        private void DrawShaft(Vector2 middle)
+        {
+            const float r = 44, most = 300;
+            float At(float turns) => Mathf.DegToRad(150 + 240 * Mathf.Clamp(turns / most, 0, 1));
+            int breaks = Game.Customers.Max(c => c.Def.Thread > 0 ? c.Breaks : 0);
+            bool strains = Game.ThreadsStrain;
+            DrawCircle(middle, r + 5, strains ? C.Bad : C.Accent.Darkened(0.45f));
+            DrawCircle(middle, r + 1, new Color(0.93f, 0.88f, 0.76f));
+            DrawArc(middle, r - 5, At(0), At(breaks), 32, new Color(0.75f, 0.16f, 0.10f), 6, true);
+            DrawArc(middle, r - 5, At(breaks), At(most), 32, new Color(0.25f, 0.55f, 0.28f), 6, true);
+            var ink = new Color(0.12f, 0.09f, 0.07f);
+            for (int mark = 0; mark <= most; mark += 50) DrawLine(middle + Vector2.FromAngle(At(mark)) * (r - 2), middle + Vector2.FromAngle(At(mark)) * (r - (mark % 100 == 0 ? 12 : 8)), ink, 1.5f, true);
+            var needle = Vector2.FromAngle(At(_turns));
+            DrawLine(middle - needle * 9, middle + needle * (r - 7), ink, 3, true);
+            DrawCircle(middle, 4, C.Accent.Darkened(0.3f));
+            Ui.Write(this, middle + new Vector2(-42, 64), $"{_turns:0} turns", Ui.Body, strains ? C.Bad : _turns < breaks + 10 ? C.Warn : C.Good, bold: true);
         }
     }
 

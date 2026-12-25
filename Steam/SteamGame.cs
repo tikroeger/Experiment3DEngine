@@ -275,23 +275,33 @@ public sealed partial class SteamGame
         Record($"{c.Def.Title}: they have had enough for today.", c.Def.Cell, true);
     }
 
-    /// <summary>Threads run once the shaft has had its full speed for some seconds. If it then sags under what they can bear, they break: that costs, and the floor has to come up again.</summary>
+    /// <summary>Turns a minute of the line shaft, as the customers have them.</summary>
+    public int ShaftTurns => _customers.Select(c => c.Node).FirstOrDefault(n => n != null) is { } node ? Math.Max(0, Sim.Networks.Reading(node, 0)) : 0;
+    /// <summary>Do threads run on a shaft that is too slow for them? They hold for some seconds more: time enough to cut a floor off.</summary>
+    public bool ThreadsStrain => _customers.Any(c => c.Spins && c.Open && !c.Away && ShaftTurns < c.Breaks);
+
+    /// <summary>
+    /// Threads run once the shaft has had its full speed for some seconds. If it then sags under what they can bear they strain, and after a while they break: that costs,
+    /// and the floor has to come up again. A shaft that all but stops gives them no time.
+    /// </summary>
     private void MindThreads(Customer c)
     {
         if (c.Def.Thread <= 0 || c.Node is not { } node) return;
+        if (c.CutOff || c.Away) { c.Steadily = 0; return; }
+        const int full = Steam.Customer.Steady + Steam.Customer.Holds;
         int turns = Math.Max(0, Sim.Networks.Reading(node, 0));
-        if (turns >= c.Def.From * 4 / 3) c.Steadily = Math.Min(Steam.Customer.Steady, c.Steadily + 1);
-        else if (turns >= c.Def.From) { if (!c.Spins) c.Steadily = 0; }
-        else
+        if (!c.Spins)
         {
-            if (c.Spins)
-            {
-                c.Broken++;
-                Purse.Book(Entry.Threads, -(long)Math.Round(c.Def.Thread * 100));
-                Record($"{c.Def.Title}: the shaft sagged and the threads broke. That costs {c.Def.Thread:0.#} crowns.", c.Def.Cell, true);
-            }
-            c.Steadily = 0;
+            c.Steadily = turns >= c.Def.From * 4 / 3 ? c.Steadily + 1 : 0;
+            if (c.Spins) c.Steadily = full;
+            return;
         }
+        c.Steadily = turns >= c.Breaks ? Math.Min(full, c.Steadily + 1) : c.Steadily - (turns >= c.Def.From ? 1 : 4);
+        if (c.Steadily > Steam.Customer.Steady) return;
+        c.Steadily = 0;
+        c.Broken++;
+        Purse.Book(Entry.Threads, -(long)Math.Round(c.Def.Thread * 100));
+        Record($"{c.Def.Title}: the shaft sagged and the threads broke. That costs {c.Def.Thread:0.#} crowns.", c.Def.Cell, true);
     }
 
     private void Tell(NetworkAlarm alarm)

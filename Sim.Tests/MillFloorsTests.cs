@@ -72,10 +72,10 @@ public class MillFloorsTests
     public void EveryFloorThatRunsIsHeardAndThreadsThatBreakSnapOnceForAll()
     {
         var game = new SteamGame("steam-mill");
-        var bot = new SteamBot(new("mill", ["spinning", "weaving", "finishing"], []));
+        var bot = new SteamBot(new("mill", ["spinning", "weaving", "finishing"], ["boiler", "engine_mid"])); // the old works alone cannot hold three floors
         var heard = new Heard(game);
         Assert.Empty(heard.Looms);
-        while (!(game.Day == 2 && game.Customers.Count(c => c.Spins) >= 3 && game.Clock.TimeOfDay > 10 * 3600) && game.Day < 4) heard.Step(bot);
+        while (!(game.Day >= 2 && game.Customers.Count(c => c.Spins) >= 3 && game.Clock.TimeOfDay > 10 * 3600) && game.Day < 8) heard.Step(bot);
         heard.Listen(3);
         int running = game.Customers.Count(c => c.Spins && c.Open);
         Assert.True(running >= 3);
