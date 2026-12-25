@@ -215,6 +215,30 @@ public class HoistShaftTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void InTurnsAWayLeadsOverItToo()
+    {
+        var (sim, h, motor, winch) = Driven();
+        var a = sim.Spawn("a", new(5, 1, 5));
+        sim.EnterTurnMode();
+        Assert.True(sim.OrderMove(a, new(10, Top, 5)));
+        for (int i = 0; i < 6000 && a.Cell != new Int3(10, Top, 5); i++)
+        {
+            if (!sim.ActionInProgress && sim.ActiveAgent != null && sim.Movers.TripOf(a) == null) sim.EndTurn();
+            sim.Step();
+        }
+        Assert.Equal(new Int3(10, Top, 5), a.Cell);
+        Assert.True(winch.TotalCycles > 40);
+        // Without power it is no way in turns either.
+        motor.Enabled = false;
+        sim.LeaveTurnMode();
+        Run(sim, 3000);
+        sim.Movers.GoTo(h.Mover, "down");
+        Until(sim, () => h.Mover.CurrentStop == "down");
+        sim.EnterTurnMode();
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, new(3, 1, 5)).Why);
+    }
+
+    [Fact]
     public void WhoWaitsForItGivesUpWhenThePowerIsGone()
     {
         var (sim, h, motor, _) = Driven();
