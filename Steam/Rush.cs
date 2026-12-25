@@ -2,7 +2,7 @@ using Sim;
 
 namespace Steam;
 
-/// <summary>Once in a while a customer wants more than usual for an hour, and asks beforehand. One may say no.</summary>
+/// <summary>Once in a while a customer wants more than usual for an hour, and asks beforehand, mostly in the morning. One may say no.</summary>
 /// <param name="Day">On which day; after the last one they come again in the same order.</param>
 /// <param name="Asks">When they ask, as "14:00". Whoever has not answered when it begins has said no.</param>
 /// <param name="Extra">Units in each step beyond what they want anyway.</param>
@@ -17,61 +17,74 @@ public sealed record RushDef(int Day, string Customer, string Asks, string From,
 
 public enum RushState : byte { None, Asked, Agreed, Refused, On }
 
+/// <summary>A wish of today: what was answered, and how it went. Over is <see cref="RushState.None"/>.</summary>
+public sealed class Wish(RushDef def)
+{
+    public RushDef Def => def;
+    public RushState State { get; internal set; } = RushState.Asked;
+    internal long Wanted, Got, Cents;
+    /// <summary>Still to be answered, to come or going on.</summary>
+    public bool Stands => State is RushState.Asked or RushState.Agreed or RushState.On;
+}
+
 public sealed partial class SteamGame
 {
     /// <summary>What a rush that went well adds to their mood, and one that was promised and missed takes from it.</summary>
     private const int Pleased = 8, LetDown = 15;
-    private RushState _rush;
-    private int _rushOf = -1;
-    private long _rushWanted, _rushGot, _rushCents;
+    private readonly List<Wish> _wishes = [];
 
-    /// <summary>The rush that is asked for, agreed or going on; there is never more than one at a time.</summary>
-    public RushDef? Rush => _rushOf < 0 ? null : Level.Rushes[_rushOf];
-    public RushState RushIs => _rush;
+    /// <summary>All that was asked for today, also what is over or was refused.</summary>
+    public IReadOnlyList<Wish> Wishes => _wishes;
+    /// <summary>What this customer asks for, has been promised or gets just now.</summary>
+    public Wish? WishOf(Customer c) => _wishes.FirstOrDefault(w => w.Stands && w.Def.Customer == c.Name);
+    /// <summary>The first that waits for an answer.</summary>
+    public Wish? Asked => _wishes.FirstOrDefault(w => w.State == RushState.Asked);
+    private bool Rushes => _wishes.Any(w => w.State == RushState.On);
+
     /// <summary>Units a customer wants in a step just now.</summary>
-    public int WantsNow(Customer c) => c.Def.Wants + (_rush == RushState.On && Rush!.Customer == c.Name ? Rush.Extra : 0);
+    public int WantsNow(Customer c) => c.Def.Wants + (WishOf(c) is { State: RushState.On } wish ? wish.Def.Extra : 0);
 
-    public Reason AnswerRush(bool yes)
+    /// <summary>Yes or no to a customer who waits for it.</summary>
+    public Reason Answer(Customer c, bool yes)
     {
-        if (_rush != RushState.Asked || Rush is not { } rush) return NotNow;
-        _rush = yes ? RushState.Agreed : RushState.Refused;
-        Say(yes ? $"Agreed. Be ready at {rush.From}: pressure up, coal on, water in." : $"{Customer(rush.Customer).Def.Title}: another time, then.", Customer(rush.Customer).Def.Cell);
+        if (WishOf(c) is not { State: RushState.Asked } wish) return NotNow;
+        wish.State = yes ? RushState.Agreed : RushState.Refused;
+        Say(yes ? $"Agreed. Be ready at {wish.Def.From}: pressure up, coal on, water in." : $"{c.Def.Title}: another time, then.", c.Def.Cell);
         return Reason.None;
     }
 
-    private void ForgetRush() => (_rush, _rushOf) = (RushState.None, -1);
-
-    /// <summary>Every second.</summary>
+    /// <summary>Every second. What a day brings is said in its first hour, so that there is time to get ready for it, or to say no.</summary>
     private void HurryAlong()
     {
         long now = Clock.TimeOfDay;
-        if (Rush is not { } rush)
+        int today = Level.Rushes.Length == 0 ? 0 : (Day - 1) % Level.Rushes.Max(r => r.Day) + 1;
+        foreach (var asks in Level.Rushes)
         {
-            int today = Level.Rushes.Length == 0 ? 0 : (Day - 1) % Level.Rushes.Max(r => r.Day) + 1;
-            _rushOf = Array.FindIndex(Level.Rushes, r => r.Day == today && now >= r.AsksAt && now < r.BeginsAt && Customer(r.Customer) is { Signed: true, Away: false });
-            if (Rush is not { } asked) return;
-            _rush = RushState.Asked;
-            var who = Customer(asked.Customer).Def;
-            Say($"{who.Title}: {asked.Why}", who.Cell, calls: true);
-            return;
+            if (asks.Day != today || now < asks.AsksAt || now >= asks.BeginsAt || _wishes.Any(w => w.Def == asks || w.Stands && w.Def.Customer == asks.Customer) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
+            _wishes.Add(new(asks));
+            Say($"{who.Def.Title}: {asks.Why}", who.Def.Cell, calls: true);
+            break; // one after the other
         }
-        var c = Customer(rush.Customer);
-        if (now >= rush.EndsAt)
+        foreach (var wish in _wishes)
         {
-            if (_rush == RushState.On)
+            var c = Customer(wish.Def.Customer);
+            if (now >= wish.Def.EndsAt)
             {
-                bool well = _rushWanted > 0 && _rushGot * 1000 >= _rushWanted * 900;
-                c.Mood = Math.Clamp(c.Mood + (well ? Pleased : -LetDown), 0, 100);
-                Record(well ? $"{c.Def.Title}: well done! That rush brought {(c.CentsToday - _rushCents) / 100.0:0.0} crowns." : $"{c.Def.Title}: you had promised. Only {_rushGot * 100 / Math.Max(1, _rushWanted)} % of it came.", c.Def.Cell, !well);
+                if (wish.State == RushState.On)
+                {
+                    bool well = wish.Wanted > 0 && wish.Got * 1000 >= wish.Wanted * 900;
+                    c.Mood = Math.Clamp(c.Mood + (well ? Pleased : -LetDown), 0, 100);
+                    Record(well ? $"{c.Def.Title}: well done! That rush brought {(c.CentsToday - wish.Cents) / 100.0:0.0} crowns." : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came.", c.Def.Cell, !well);
+                }
+                wish.State = RushState.None;
             }
-            ForgetRush();
-        }
-        // Whoever has walked off in the meantime wants nothing any more, and does not hold it against anybody.
-        else if (now >= rush.BeginsAt && _rush == RushState.Asked || c.Away && _rush == RushState.Agreed) _rush = RushState.Refused;
-        else if (now >= rush.BeginsAt && _rush == RushState.Agreed)
-        {
-            (_rush, _rushWanted, _rushGot, _rushCents) = (RushState.On, 0, 0, c.CentsToday);
-            Say($"{c.Def.Title}: the rush begins, until {rush.To}.", c.Def.Cell);
+            // Whoever has walked off in the meantime wants nothing any more, and does not hold it against anybody.
+            else if (now >= wish.Def.BeginsAt && wish.State == RushState.Asked || c.Away && wish.State == RushState.Agreed) wish.State = RushState.Refused;
+            else if (now >= wish.Def.BeginsAt && wish.State == RushState.Agreed)
+            {
+                (wish.State, wish.Wanted, wish.Got, wish.Cents) = (RushState.On, 0, 0, c.CentsToday);
+                Say($"{c.Def.Title}: the rush begins, until {wish.Def.To}.", c.Def.Cell);
+            }
         }
     }
 }

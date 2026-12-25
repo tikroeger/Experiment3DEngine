@@ -64,7 +64,7 @@ public sealed class SteamBot(SteamBot.Plan plan)
             if (game.HolderOf(fire) == null) Turn(game, fire.Entity!, Math.Clamp((340 - pressure) * 10, 0, 1000));
         }
         MindTheJoint(game, pressure);
-        if (game.RushIs == RushState.Asked) game.AnswerRush(pressure > 200);
+        if (game.Asked is { } wish && game.Pressure > 0) game.Answer(game.Customer(wish.Def.Customer), pressure > 200 && game.PeakWith(wish) <= game.Makes);
         foreach (var (thing, fault) in game.Ails().Where(a => a.Fault.Name == SteamGame.Bearing).ToList()) game.Care(thing, fault.Name);
         // A better engine does it all with less steam.
         foreach (var old in game.Of(SteamDefs.SmallEngine).ToList())

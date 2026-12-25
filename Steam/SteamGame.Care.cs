@@ -136,7 +136,7 @@ public sealed partial class SteamGame
         foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing)).ToList()) Care(thing, fault.Name);
         if (SeesToBearings && _errands.Count == 0)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
-                if (Quiet && _rush != RushState.On || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
+                if (Quiet && !Rushes || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
         if (!_turned && _customers.FirstOrDefault(c => c.Served > 0) is { } turns)
         {
             _turned = true;

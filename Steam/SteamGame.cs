@@ -181,7 +181,9 @@ public sealed partial class SteamGame
             bool was = c.Open;
             c.Open = c.Signed && c.Def.OpenAt(Clock.TimeOfDay);
             if (was != c.Open && !c.Away) (c.Open ? opened : shut).Add(c);
-            if (NodeOf(c) is { } node) node.Opening = c.Open && !c.CutOff && !c.Away ? 1000 * WantsNow(c) / node.Def.MaxCycles : 0; // the node rounds up
+            if (NodeOf(c) is not { } node) continue;
+            node.Throttle = node.Def.MaxCycles; // a save has the one of its day, when the largest wish may have been a smaller one
+            node.Opening = c.Open && !c.CutOff && !c.Away ? 1000 * WantsNow(c) / node.Def.MaxCycles : 0; // the node rounds up
         }
         // Nothing is said of the end of a day, whose page says it, nor of what the player has only just signed.
         if (shut.Count > 0 && _customers.Any(c => c.Signed && !c.Away && c.Def.Hours[^1].To > Clock.TimeOfDay))
@@ -232,10 +234,10 @@ public sealed partial class SteamGame
             Say($"{c.Def.Title}: the shaft turns! The day begins.", c.Def.Cell);
         }
         MindThreads(c);
-        bool rush = _rush == RushState.On && Rush!.Customer == c.Name;
-        if (rush) (_rushWanted, _rushGot) = (_rushWanted + wanted, _rushGot + got);
+        var rush = WishOf(c) is { State: RushState.On } wish ? wish : null;
+        if (rush != null) (rush.Wanted, rush.Got) = (rush.Wanted + wanted, rush.Got + got);
         // The day is judged by what they want every day; what a rush asks beyond that is judged by itself.
-        long usual = rush ? wanted * c.Def.Wants / WantsNow(c) : wanted;
+        long usual = rush != null ? wanted * c.Def.Wants / WantsNow(c) : wanted;
         c.WantedToday += usual;
         c.GotToday += Math.Min(got, usual);
         // Over three seconds, so that a pump stroke or an engine that comes and goes does not flicker.
@@ -243,7 +245,7 @@ public sealed partial class SteamGame
         if (c.Share >= Steam.Customer.Half)
         {
             // In cents times units, so that nothing is lost by rounding.
-            c.Unpaid += got * (long)Math.Round(c.Def.Price * 100 * (rush ? Rush!.Pays : 1));
+            c.Unpaid += got * (long)Math.Round(c.Def.Price * 100 * (rush?.Def.Pays ?? 1));
             long cents = c.Unpaid / c.Def.Per;
             if (cents > 0)
             {
@@ -350,7 +352,7 @@ public sealed partial class SteamGame
         foreach (var c in _customers) c.NewDay();
         Purse.NewDay();
         _notes.Clear();
-        ForgetRush();
+        _wishes.Clear();
         _atDawn = Sim.Networks.HeatBooks;
         _heaterAtDawn = Of(SteamDefs.Heater).Sum(m => m.Node!.TotalCycles);
         Phase = SteamPhase.Day;
