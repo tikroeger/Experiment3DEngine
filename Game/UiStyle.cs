@@ -32,6 +32,8 @@ public sealed record UiStyle(string Name, string TitleFont)
     public float TitleScale { get; init; } = 1;
     /// <summary>How round the corners of panels are, in pixels.</summary>
     public int Corner { get; init; } = 10;
+    /// <summary>Panels have stepped corners and a double line of <see cref="UiColours.Edge"/>, see <see cref="DecoFrame"/>.</summary>
+    public bool Deco { get; init; }
 
     public static readonly UiStyle Plain = new("plain", "BebasNeue") { TitleScale = 1.15f };
     public static readonly UiStyle Heist = new("heist", "Limelight") { Corner = 4 };
@@ -56,11 +58,15 @@ public sealed record UiStyle(string Name, string TitleFont)
         TitleScale = 0.85f, Corner = 5,
         Colours = new() { Panel = new(0.085f, 0.070f, 0.055f, 0.92f), Raised = new(0.20f, 0.16f, 0.12f, 0.95f), Accent = new(0.96f, 0.68f, 0.32f), Dim = new(0.77f, 0.72f, 0.65f) },
     };
-    /// <summary>Soot, brass and lamplight.</summary>
+    /// <summary>The steam game: Art Deco in bottle green and brass. Words have 10:1 or more against every panel, dim ones and warnings at least 5:1.</summary>
     public static readonly UiStyle Steam = new("steam", "Limelight")
     {
-        Corner = 3,
-        Colours = new() { Panel = new(0.070f, 0.050f, 0.040f, 0.93f), Raised = new(0.19f, 0.13f, 0.09f, 0.96f), Edge = new(0.80f, 0.58f, 0.28f, 0.35f), Accent = new(0.95f, 0.72f, 0.36f), Text = new(0.96f, 0.92f, 0.83f), Dim = new(0.76f, 0.69f, 0.59f) },
+        Corner = 0, Deco = true,
+        Colours = new()
+        {
+            Panel = new(0.050f, 0.075f, 0.065f, 0.94f), Raised = new(0.10f, 0.16f, 0.135f, 0.96f), Edge = new(0.93f, 0.70f, 0.36f, 0.75f), Accent = new(0.93f, 0.70f, 0.36f),
+            Text = new(0.95f, 0.90f, 0.78f), Dim = new(0.72f, 0.67f, 0.55f), Bad = new(1f, 0.46f, 0.35f),
+        },
     };
     public static readonly UiStyle Temple = new("temple", "MarcellusSC")
     {

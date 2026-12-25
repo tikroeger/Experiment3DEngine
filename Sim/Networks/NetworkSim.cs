@@ -131,6 +131,8 @@ public sealed class NetworkNode
     /// <summary>In 1/1,000,000; and the part of a cycle that is due already, in the same measure.</summary>
     internal int Pace;
     internal long Due;
+    /// <summary>In fine units; see <see cref="NetworkSim.KeepsBooks"/>.</summary>
+    internal NodeBook Book;
     /// <summary>A safety valve that is blowing.</summary>
     public bool Blowing { get; internal set; }
 
@@ -532,6 +534,7 @@ public sealed partial class NetworkSim
             node.Levels[p] = 0;
         }
         node.Owner = null;
+        Retire(node);
         DropControlsOf(node);
         _orderDirty = true;
         return true;

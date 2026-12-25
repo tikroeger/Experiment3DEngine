@@ -3,7 +3,7 @@ using Sim;
 using Steam;
 
 /// <summary>
-/// Plain models for what the steam game has beside the machines of the plant sandbox, until each has one of its own: some of them borrow a model of the sandbox.
+/// Plain models for what the steam game has beside the machines of the plant sandbox, until each has one of its own. The machines proper have theirs from <see cref="SteamProps"/>.
 /// They face north and name their moving parts as <see cref="PlantModels"/> does.
 /// </summary>
 public static class SteamStandIns
@@ -14,8 +14,6 @@ public static class SteamStandIns
     public static void Register(EntityModels models, World world)
     {
         void As(string name, string like) => models.Register(name, models.For(world.EntityDefs[like]));
-        As(SteamDefs.SmallEngine, "open_engine");
-        As(SteamDefs.SteamPump, "pump");
         As(SteamDefs.OldValve, "safety_valve");
         As(SteamDefs.Cock, "water_valve");
         models.Register(SteamDefs.TownMain, PlantModels.Facing(TownMain));

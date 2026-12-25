@@ -1,6 +1,6 @@
 # The steam game: design
 
-Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. Level 1 can be played (`godot-mono --path Game steam.tscn`), without faults and sound and with plain models; bots play it too. Numbers marked **(t)** are targets to be tested, not results.
+Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. Level 1 can be played (`godot-mono --path Game steam.tscn`), without faults and sound, and with plain models for the customers; bots play it too. Numbers marked **(t)** are targets to be tested, not results.
 
 **In a sentence:** you are the engineer. Somebody pays for what your plant delivers, every success brings an offer of more, more needs better machines, and a machine can be *heard* to be unwell before any gauge shows it.
 

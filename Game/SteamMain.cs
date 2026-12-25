@@ -16,8 +16,6 @@ public partial class SteamMain : Node3D
     private string _savePath = PlayerSave;
     private string MorningPath => _savePath.Replace(".save", "-morning.save");
 
-    private static readonly Look HallLook = Look.Neutral with { Name = "steam game" };
-
     private SteamGame _game = null!;
     private Simulation _sim = null!;
     /// <summary>Everything that belongs to the game on show; a load or a new beginning replaces it.</summary>
@@ -25,6 +23,7 @@ public partial class SteamMain : Node3D
     private EntityView _things = null!;
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
+    private SteamView _steam = null!;
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
     private BuildCursor _cursor = null!;
@@ -55,7 +54,8 @@ public partial class SteamMain : Node3D
     public override void _Ready()
     {
         Ui.Use(UiStyle.Steam, this);
-        LookRig.AddTo(this, HallLook);
+        LookRig.AddTo(this, SteamHall.Light);
+        SteamHall.AddMaterials(MaterialTables.CreateFlammable()); // for how brick and tile are laid; the colours stand in the level
         _camera = new IsoCamera { Name = "Camera" };
         AddChild(_camera);
         _layer = new CanvasLayer();
@@ -99,6 +99,7 @@ public partial class SteamMain : Node3D
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
         SteamStandIns.Register(models, game.World);
+        SteamView.Register(models);
         _things.Init(game.World, view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };
 
@@ -106,6 +107,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
+        _stage.AddChild(_steam = SteamView.Create(game, _things, puffs));
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
@@ -302,6 +304,7 @@ public partial class SteamMain : Node3D
         const int every = Simulation.MaterialInterval;
         float between = Mathf.Min(1, (_sim.Tick % every + (still ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
         (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
+        _steam.Pace = pace;
         (_machines.Between, _belts.Between) = (between, between);
         foreach (var agent in _sim.Agents)
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);

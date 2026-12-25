@@ -70,6 +70,7 @@ public sealed partial class NetworkSim
             StepRoom();
             StepStrain();
         }
+        if (_meters.Count > 0) StepMeters();
         if (_gauges.Count > 0) StepGauges();
     }
 
@@ -195,7 +196,12 @@ public sealed partial class NetworkSim
                     if (max > 0)
                     {
                         taken = Math.Clamp(Environment.Take(node.Cell + port.Offset, Catalog.Mediums[node.Mediums[p]], max), 0, max);
-                        if (node.Heats != null) BringIn(node, p, taken, node.Cell + port.Offset);
+                        if (node.Heats != null)
+                        {
+                            var before = Sum();
+                            BringIn(node, p, taken, node.Cell + port.Offset);
+                            Enter(node, before);
+                        }
                         node.Levels[p] += taken;
                         TotalsFor(node.Mediums[p]).Taken += taken;
                     }
@@ -210,6 +216,7 @@ public sealed partial class NetworkSim
         foreach (var node in _nodes)
         {
             var ports = node.Ports;
+            var before = Sum();
             int cycles = 0;
             node.TooCold = false;
             if (node.Enabled && node.HasCycle)
@@ -263,6 +270,7 @@ public sealed partial class NetworkSim
                 }
                 node.Flows[p] = -gone;
             }
+            Enter(node, before);
         }
     }
 
@@ -324,7 +332,7 @@ public sealed partial class NetworkSim
         for (int i = net.InStart; i < net.End; i++)
         {
             var e = _order[i];
-            long w = e.Node.Enabled ? Limit(e.Node.Caps[e.Port] - e.Node.Levels[e.Port], e.Node.Rates[e.Port]) : 0;
+            long w = Room(e.Node, e.Port);
             _want[i] = w;
             demand += w;
         }
