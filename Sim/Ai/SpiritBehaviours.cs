@@ -24,6 +24,8 @@ public sealed class Haunt : Behaviour
     public double PauseMin { get; init; } = 2;
     public double PauseMax { get; init; } = 8;
 
+    protected internal override string? Problem() => NotBelowZero(("radius", Radius), ("height", Height), ("pauseMin", PauseMin), ("pauseMax", PauseMax)) ?? (PauseMin > PauseMax ? "'pauseMin' is more than 'pauseMax'" : null);
+
     public override double Score(NpcBrain brain) => Priority;
     public override void Enter(NpcBrain brain) => _target = null;
     public override void Relocated(NpcBrain brain) => _target = null;
@@ -67,6 +69,8 @@ public sealed class Stalk : Behaviour
     public int Range { get; init; } = 30;
     /// <summary>Seconds between two attempts to find a better place.</summary>
     public double RestSeconds { get; init; } = 1;
+
+    protected internal override string? Problem() => NotBelowZero(("near", Near), ("far", Far), ("range", Range), ("restSeconds", RestSeconds)) ?? (Near > Far ? "'near' is more than 'far'" : null) ?? Scenarios.Scenario.NameProblem(People, "tag");
 
     public override double Score(NpcBrain brain) => brain.Nearest(People, Range) != null ? Priority : 0;
     public override void Enter(NpcBrain brain) => _spot = null;
@@ -122,6 +126,10 @@ public sealed class Apparition : Behaviour
     public double UnseenSeconds { get; init; } = 10;
     /// <summary>Gone at once when somebody is this near, in cells.</summary>
     public double Shy { get; init; } = 2.5;
+
+    protected internal override string? Problem() =>
+        NotBelowZero(("near", Near), ("far", Far), ("hiddenMin", HiddenMin), ("hiddenMax", HiddenMax), ("seenSeconds", SeenSeconds), ("unseenSeconds", UnseenSeconds), ("shy", Shy))
+        ?? (Near > Far ? "'near' is more than 'far'" : HiddenMin > HiddenMax ? "'hiddenMin' is more than 'hiddenMax'" : null) ?? Scenarios.Scenario.NameProblem(People, "tag");
 
     public override double Score(NpcBrain brain) => brain.Agent.Body != null ? Priority : 0;
 
@@ -188,6 +196,8 @@ public sealed class Drawn : Behaviour
     /// <summary>How much better a place has to be before it moves, so that it does not flutter about.</summary>
     public double Margin { get; init; } = 0.1;
 
+    protected internal override string? Problem() => NotBelowZero(("radius", Radius), ("restSeconds", RestSeconds), ("margin", Margin)) ?? Scenarios.Scenario.NameProblem(Whom, "tag");
+
     public override double Score(NpcBrain brain) => Priority;
     public override void Enter(NpcBrain brain) => _target = null;
     public override void Relocated(NpcBrain brain) => _target = null;
@@ -202,7 +212,7 @@ public sealed class Drawn : Behaviour
         }
         if (_rest > 0) return;
         _rest = RestSeconds;
-        var near = People == 0 ? null : brain.Nearest(Whom, 2 * Radius);
+        var near = People == 0 ? null : brain.Nearest(Whom, (int)Math.Min(2L * Radius, int.MaxValue));
         var here = brain.Agent.Cell;
         double best = Liking(brain, here, near) + Margin;
         for (int i = 0; i < 10; i++)
@@ -227,7 +237,7 @@ public sealed class Drawn : Behaviour
     private double Closeness(Int3 a, Int3 b)
     {
         double x = (double)a.X - b.X, y = (double)a.Y - b.Y, z = (double)a.Z - b.Z;
-        return Math.Max(0, 1 - Math.Sqrt(x * x + y * y + z * z) / Math.Max(1, 2 * Radius));
+        return Math.Max(0, 1 - Math.Sqrt(x * x + y * y + z * z) / Math.Max(1, 2.0 * Radius));
     }
 }
 

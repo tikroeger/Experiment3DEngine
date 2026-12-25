@@ -71,7 +71,7 @@ internal sealed class ConditionParser
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name", "agent.traceless",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
         "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "trap_is", "reading",
-        "in_sight", "out_of_sight", "can_see", "level",
+        "in_sight", "out_of_sight", "can_see", "level", "room_is",
     };
 
     public static bool IsReserved(string name) => Reserved.Contains(name);
@@ -420,6 +420,14 @@ internal sealed class ConditionParser
                 if (args.Count != 1) throw Fail("level() takes the name of a liquid source", at);
                 string source = args[0].Text;
                 return new Val(s => s.Sim.LiquidsIfAny?.Find(source) is { } l ? (long)Math.Round(l.Metres * 100) : 0L);
+            }
+            case "room_is":
+            {
+                if (args.Count != 2) throw Fail("room_is() takes a room and one of its variants", at);
+                var (room, variant) = (args[0].Text, args[1].Text);
+                if (!_names.Has(NameKind.Room, room)) throw Fail($"unknown room '{room}'", args[0].At);
+                if (!_names.Has(NameKind.Room, room + "." + variant)) throw Fail($"the room '{room}' has no variant '{variant}'", args[1].At);
+                return new Val(s => s.Sim.RoomsIfAny is { } rooms && rooms.Has(room) && rooms.Current(room) == variant);
             }
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }

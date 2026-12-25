@@ -128,7 +128,11 @@ public sealed class RulesKit
         {
             _delivering = false;
         }
+        if (Loads == loads) Settled?.Invoke();
     }
+
+    /// <summary>For the engine: all events of a change have been told, those that handlers caused as well.</summary>
+    internal event Action? Settled;
 
     /// <summary>A kit that the game steps itself with <see cref="Advance"/>, saved with <paramref name="world"/> under <paramref name="key"/>.</summary>
     public RulesKit(World world, ulong seed = 0, string key = DefaultKey)
@@ -162,6 +166,7 @@ public sealed class RulesKit
     public RulesKit(Simulation sim, ulong seed = 0, string key = DefaultKey, int order = DefaultOrder) : this(sim.World, seed, key)
     {
         _sim = sim;
+        sim.KitOfFiles ??= this;
         // Elapsed is 1 on an ordinary tick, 0 while a player thinks, and a whole world step while
         // the world settles between rounds: the rules clock is the simulation's own time.
         sim.AddSystem(key, StepPhase.AfterAgents, order, info => Advance(info.Elapsed));

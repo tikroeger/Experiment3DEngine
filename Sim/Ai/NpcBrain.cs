@@ -630,6 +630,7 @@ public sealed partial class NpcBrain
     /// <summary>A random standable cell within <paramref name="radius"/> cells (a square) of a cell, or null if a few tries found none.</summary>
     public Int3? RandomCellNear(Int3 centre, int radius)
     {
+        radius = Math.Min(radius, 1 << 20); // more cells than any world has; twice as many are still a number
         for (int i = 0; i < 4; i++)
         {
             int x = centre.X + Random(2 * radius + 1) - radius;

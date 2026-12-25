@@ -150,6 +150,9 @@ public sealed partial class World
     /// in between it looks again if this has changed: something may stand where it is going.
     /// </summary>
     internal int BuiltVersion { get; private set; }
+
+    /// <summary>Something else that no mover passes through was put somewhere: a belt.</summary>
+    internal void NoteBuilt() => BuiltVersion++;
 }
 
 public sealed partial class EntityStore

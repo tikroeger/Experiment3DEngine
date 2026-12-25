@@ -169,6 +169,14 @@ public sealed class ZoneSet
         return true;
     }
 
+    /// <summary><see cref="Remove"/> without telling anybody; <see cref="Tell(string)"/> is then owed.</summary>
+    internal bool Take(string name)
+    {
+        if (!_byName.Remove(name)) return false;
+        Forget();
+        return true;
+    }
+
     /// <summary>Removes every zone, then tells of each; every listener hears every name even if one of them fails.</summary>
     public void Clear() => PlaceEvents.Finish(errors => Tell(Swap([]), errors));
 
@@ -384,6 +392,14 @@ public abstract class NamedSet<T> where T : class
         if (!_byName.Remove(name)) return false;
         _ordered = null;
         Tell(name);
+        return true;
+    }
+
+    /// <summary><see cref="Remove"/> without telling anybody; <see cref="Tell(string)"/> is then owed.</summary>
+    internal bool Take(string name)
+    {
+        if (!_byName.Remove(name)) return false;
+        _ordered = null;
         return true;
     }
 

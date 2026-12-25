@@ -172,7 +172,7 @@ public sealed partial class RollSim
     {
         ArgumentNullException.ThrowIfNull(thing);
         if (Array.IndexOf(Around, direction) < 0) throw new ArgumentException("One step along X or Z", nameof(direction));
-        if (speed <= 0 || thing.Def.Rolls is not { } rules || !Rollable(thing) || !Goes(thing, rules, direction)) return false;
+        if (speed <= 0 || thing.Def.Rolls is not { } rules || !Rollable(thing) || Hangs(thing) || !Goes(thing, rules, direction)) return false;
         long v = Math.Min(speed, rules.TopSpeed) * 60L;
         if (Moving.TryGetValue(thing.Id, out var roll))
         {
@@ -208,6 +208,15 @@ public sealed partial class RollSim
         if (!Moving.TryGetValue(thing.Id, out var roll)) return false;
         Rest(roll);
         return true;
+    }
+
+    /// <summary>A force has hold of it (<see cref="ForceSim"/>) and sees to where it is.</summary>
+    private bool Hangs(Entity e) => _sim.ForcesIfAny?.KeepsUp(e) == true;
+
+    /// <summary>A force takes hold of it: its way is over.</summary>
+    internal void Taken(Entity e)
+    {
+        if (Moving.Remove(e.Id, out var roll)) Note(new Due { Kind = RollNewsKind.Stopped }, roll, 0);
     }
 
     private static bool Rollable(Entity e) => e is { Alive: true, Removing: false, Placement: EntityPlacement.Cells };
@@ -248,7 +257,7 @@ public sealed partial class RollSim
     internal Reason WhyNotPush(Entity thing, Int3 way, int speed)
     {
         var rules = thing.Def.Rolls!;
-        if (!Rollable(thing) || !Goes(thing, rules, way)) return Reason.Refused;
+        if (!Rollable(thing) || Hangs(thing) || !Goes(thing, rules, way)) return Reason.Refused;
         int level = LevelOf(thing);
         if (!Look(thing, thing.Cell, way, level, null, null, out int next)) return Reason.NoRoom;
         if (next < level) return speed > 0 ? Reason.None : Reason.TooHeavy;
@@ -343,7 +352,7 @@ public sealed partial class RollSim
     /// <summary>Does something at rest begin to move by itself: is nothing under it, or is it on a slope with nothing before it?</summary>
     private void LookAt(Entity e)
     {
-        if (e.Get(HeldKey).AsBool || Rides(e)) return;
+        if (e.Get(HeldKey).AsBool || Rides(e) || Hangs(e)) return;
         var rules = e.Def.Rolls!;
         var (by, cause) = _releasedBy.TryGetValue(e.Id, out var who) ? who : (-1, null);
         int level = LevelOf(e);

@@ -52,6 +52,17 @@ public abstract class Behaviour
     /// </summary>
     public virtual void Relocated(NpcBrain brain) { }
 
+    /// <summary>What is wrong with its settings, or null. Asked when a kind of agent is defined (<see cref="AgentKinds.Define"/>), so that a mistake in a file is found there.</summary>
+    protected internal virtual string? Problem() => null;
+
+    /// <summary>For <see cref="Problem"/>: the first of these that is below 0 or no number.</summary>
+    protected static string? NotBelowZero(params ReadOnlySpan<(string Name, double Value)> settings)
+    {
+        foreach (var (name, value) in settings)
+            if (!(value >= 0) || !double.IsFinite(value)) return $"'{name}' must be 0 or more";
+        return null;
+    }
+
     /// <summary>
     /// Writes this behaviour's running state into a save. The default writes every non-public
     /// field of a simple type (numbers, bool, enums, strings, <see cref="Int3"/>, an
@@ -195,6 +206,8 @@ public sealed class Wander : Behaviour
     public double PauseMin { get; init; } = 1;
     public double PauseMax { get; init; } = 4;
 
+    protected internal override string? Problem() => NotBelowZero(("radius", Radius), ("pauseMin", PauseMin), ("pauseMax", PauseMax)) ?? (PauseMin > PauseMax ? "'pauseMin' is more than 'pauseMax'" : null);
+
     public override double Score(NpcBrain brain) => Priority;
 
     public override void Enter(NpcBrain brain) => _target = null;
@@ -239,6 +252,8 @@ public sealed class Investigate : Behaviour
     public double TurnSeconds { get; init; } = 1;
     /// <summary>Seconds after which the walk there is abandoned.</summary>
     public double GiveUpSeconds { get; init; } = 20;
+
+    protected internal override string? Problem() => NotBelowZero(("lookSeconds", LookSeconds), ("turnSeconds", TurnSeconds), ("giveUpSeconds", GiveUpSeconds));
 
     public override double Score(NpcBrain brain) => brain.Interest != null ? Priority : 0;
 
@@ -321,6 +336,8 @@ public sealed class Pursue : Behaviour
     public double CatchCooldown { get; init; } = 1;
 
     public PursuitPhase Phase { get; private set; }
+
+    protected internal override string? Problem() => NotBelowZero(("repathSeconds", RepathSeconds), ("searchSeconds", SearchSeconds), ("searchRadius", SearchRadius), ("catchCooldown", CatchCooldown));
 
     public override double Score(NpcBrain brain) => brain.Threat != null ? Priority : 0;
 
@@ -427,6 +444,8 @@ public sealed class Flee : Behaviour
     public double RepickSeconds { get; init; } = 1;
     public double CalmSeconds { get; init; } = 5;
 
+    protected internal override string? Problem() => NotBelowZero(("safeDistance", SafeDistance), ("stepDistance", StepDistance), ("repickSeconds", RepickSeconds), ("calmSeconds", CalmSeconds));
+
     public override double Score(NpcBrain brain) => brain.Threat != null ? Priority : 0;
 
     public override void Enter(NpcBrain brain)
@@ -526,6 +545,8 @@ public sealed class Follow : Behaviour
     public Agent? Leader { get; init; }
     public int Distance { get; init; } = 2;
     public double RepathSeconds { get; init; } = 0.5;
+
+    protected internal override string? Problem() => NotBelowZero(("distance", Distance), ("repathSeconds", RepathSeconds));
 
     public override double Score(NpcBrain brain) => (brain.Parameters.Leader ?? Leader) is { Gone: false } ? Priority : 0;
 

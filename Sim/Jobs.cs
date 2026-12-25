@@ -31,6 +31,8 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason OutOfReach = new("out of reach");
     /// <summary>Somebody else holds the cell.</summary>
     public static readonly Reason Occupied = new("occupied");
+    /// <summary>Somebody would see it happen who must not.</summary>
+    public static readonly Reason InView = new("in view");
 
     /// <summary>The target has nothing (left) to be worked on: no snow in the cell.</summary>
     public static readonly Reason NothingToDo = new("nothing to do");
@@ -58,6 +60,10 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason HeldBySomebody = new("held by somebody");
     /// <summary>The container is full, or nowhere is left to put it.</summary>
     public static readonly Reason NoRoom = new("no room");
+    /// <summary>A pipe, shaft or wire runs where something solid is to come, which would tear it.</summary>
+    public static readonly Reason PipeInTheWay = new("pipe in the way");
+    /// <summary>Something else has a name that is needed.</summary>
+    public static readonly Reason NameTaken = new("name taken");
 
     /// <summary>The machine or box does not take goods of that kind.</summary>
     public static readonly Reason WrongGoods = new("wrong goods");

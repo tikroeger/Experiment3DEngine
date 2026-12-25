@@ -50,7 +50,11 @@ public sealed partial class Scenario
         entities.Noted += (what, e, key) =>
         {
             if (what == World.Event.State) OnEntityState(e, key!);
-            else if (what == World.Event.Moved) OnEntityMoved(e);
+            else if (what == World.Event.Moved)
+            {
+                NoteOnWay(e);
+                OnEntityMoved(e);
+            }
             else if (what == World.Event.Removed) PostEntity(e, "removed", Acting ?? -1, 1, null);
         };
         entities.StateChanged += (_, _) => HandleNoted();
@@ -166,9 +170,123 @@ public sealed partial class Scenario
     public bool MoveEntity(string handle, string marker)
     {
         if (FindEntity(handle) is not { } e || e.Def.FaceMounted || !Sim.World.Markers.TryGet(marker, out var place)) return false;
-        int rotation = place.Facing is { } degrees ? (int)Math.Round(degrees / 90.0, MidpointRounding.AwayFromZero) & 3 : e.Rotation;
+        int rotation = place.Facing is { } degrees ? QuarterTurns(degrees) : e.Rotation;
         return Sim.World.Entities.PlaceInCells(e, place.Cell, rotation);
     }
+
+    /// <summary>Takes everybody with a tag out of the game for good (<see cref="Simulation.Despawn"/>); what they carry is put down. Says how many. What a listener throws comes when all are gone.</summary>
+    public int TakeAway(string tag)
+    {
+        using var telling = Sim.World.Telling();
+        int gone = 0, loads = Sim.World.LoadCount;
+        List<Exception>? errors = null;
+        foreach (var a in Sim.Agents.Where(a => HasTag(a, tag)).ToArray())
+        {
+            try { if (Sim.Despawn(a)) gone++; }
+            catch (Exception x) { World.Note(x, ref errors); }
+            if (Sim.World.LoadCount != loads) break;
+        }
+        World.Throw(errors);
+        return gone;
+    }
+
+    /// <summary>
+    /// Puts the first entity with the handle a stretch further along a route: to the point after the one it is at, or to the first if it is
+    /// at none. At the end it stays, unless the route has <c>loop=true</c>. Where there is no room it stays as well. On a route that comes
+    /// by a cell several times it is remembered, also in a save, which time this is; whatever was put there otherwise is at the first.
+    /// </summary>
+    public bool MoveEntityAlong(string handle, string route)
+    {
+        if (FindEntity(handle) is not { } e || e.Def.FaceMounted || !Sim.World.Routes.TryGet(route, out var way)) return false;
+        var points = way.Points;
+        int next = 0;
+        if (e.Placement == EntityPlacement.Cells)
+        {
+            if (_onWay.TryGetValue(e.Id, out var known) && known.Route == route && known.Point < points.Count && points[known.Point].Cell == e.Cell) next = known.Point + 1;
+            else
+                for (int i = 0; i < points.Count; i++)
+                    if (points[i].Cell == e.Cell) { next = i + 1; break; }
+        }
+        if (next == points.Count)
+        {
+            if (!way.Data.Flag("loop") || next == 1) return false;
+            next = points[0].Cell == e.Cell ? 1 : 0; // (a route that ends where it begins)
+        }
+        var place = points[next];
+        int times = 0;
+        foreach (var p in points) if (p.Cell == place.Cell) times++;
+        // Kept as soon as it is there, before anybody is told: who saves then has it in the file.
+        _goingAlong = times > 1 ? (e.Id, route, next) : null;
+        int epoch = Epoch;
+        try
+        {
+            if (!Sim.World.Entities.PlaceInCells(e, place.Cell, place.Facing is { } degrees ? QuarterTurns(degrees) : e.Rotation)) return false;
+            if (epoch == Epoch && _goingAlong != null) NoteOnWay(e); // two points in one cell: nothing moved
+            return true;
+        }
+        finally { _goingAlong = null; }
+    }
+
+    // At which point of a route a thing is, by its id: only where the route comes by that cell several times.
+    private readonly SortedDictionary<int, (string Route, int Point)> _onWay = new();
+    private (int Id, string Route, int Point)? _goingAlong;
+
+    /// <summary>A thing is in another place: at a point of its way, or taken off it.</summary>
+    private void NoteOnWay(Entity e)
+    {
+        if (_goingAlong is { } going && going.Id == e.Id)
+        {
+            _onWay[e.Id] = (going.Route, going.Point);
+            _goingAlong = null;
+        }
+        else if (_onWay.Count > 0) _onWay.Remove(e.Id);
+    }
+
+    internal const string WaysKey = "scenario-ways";
+
+    private void AttachWays()
+    {
+        Sim.World.Reloaded += _onWay.Clear;
+        Sim.World.AttachOptionalState(WaysKey, 1, w =>
+        {
+            foreach (int id in _onWay.Keys.ToArray())
+                if (Sim.World.Entities.Get(id) == null) _onWay.Remove(id);
+            if (_onWay.Count == 0) return;
+            w.Write(_onWay.Count);
+            foreach (var (id, (route, point)) in _onWay)
+            {
+                w.Write(id);
+                w.Write(route);
+                w.Write(point);
+            }
+        }, (r, _) =>
+        {
+            var ways = ReadWays(r);
+            return () =>
+            {
+                _onWay.Clear();
+                foreach (var (id, route, point) in ways) _onWay.Add(id, (route, point));
+            };
+        });
+    }
+
+    internal static List<(int Id, string Route, int Point)> ReadWays(BinaryReader r)
+    {
+        int count = ReadCount(r, 10, "things on a route");
+        var ways = new List<(int, string, int)>();
+        for (int i = 0, last = -1; i < count; i++)
+        {
+            int id = r.ReadInt32();
+            string route = ReadName(r, "a route");
+            int point = r.ReadInt32();
+            if (id <= last || point < 0) throw Bad("a thing on a route");
+            last = id;
+            ways.Add((id, route, point));
+        }
+        return ways;
+    }
+
+    private static int QuarterTurns(int degrees) => (int)Math.Round(degrees / 90.0, MidpointRounding.AwayFromZero) & 3;
 
     private readonly Dictionary<string, (Entity? Entity, long Stamp)> _foundEntities = new(StringComparer.Ordinal);
     // Counted up whenever which entity a handle means may have changed.

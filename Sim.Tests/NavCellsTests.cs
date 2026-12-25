@@ -9,11 +9,11 @@ namespace Sim.Tests;
 /// </summary>
 public class NavCellsTests
 {
-    private static List<Int3>? PlainPath(World w, Int3 start, Int3 goal, int most, int wade, Agent? mover)
+    internal static List<Int3>? PlainPath(World w, Int3 start, Int3 goal, int most, int wade, Agent? mover)
     {
-        if (!Nav.IsStandable(w, start, ignoreFill: true)) return null;
+        if (mover?.Body == null && !Nav.IsStandable(w, start, ignoreFill: true)) return null;
         if (start == goal) return new() { start };
-        if (!Nav.IsStandable(w, goal, wadeBonus: wade)) return null;
+        if (!Nav.IsStandable(w, goal, wadeBonus: wade, mover: mover)) return null;
         var open = new PriorityQueue<Int3, float>();
         var best = new Dictionary<Int3, float> { [start] = 0 };
         var from = new Dictionary<Int3, Int3>();
@@ -42,10 +42,10 @@ public class NavCellsTests
         }
         return null;
 
-        float Left(Int3 c) => Nav.Heuristic(c, goal);
+        float Left(Int3 c) => Nav.Heuristic(c, goal, mover?.Body != null);
     }
 
-    private static Dictionary<Int3, int> PlainCosts(World w, Int3 start, int budget, Agent agent)
+    internal static Dictionary<Int3, int> PlainCosts(World w, Int3 start, int budget, Agent agent)
     {
         var cost = new Dictionary<Int3, int> { [start] = 0 };
         var open = new PriorityQueue<Int3, int>();
@@ -67,7 +67,7 @@ public class NavCellsTests
     }
 
     /// <summary>A house of two floors across chunk borders, with doors, stairs, snow and things standing about.</summary>
-    private static Simulation House(Random r)
+    internal static Simulation House(Random r)
     {
         var sim = new Simulation(new World(MaterialTable.CreateDefault()));
         var w = sim.World;
@@ -85,7 +85,7 @@ public class NavCellsTests
         return sim;
     }
 
-    private static void Change(Simulation sim, Random r)
+    internal static void Change(Simulation sim, Random r)
     {
         var w = sim.World;
         var c = new Int3(r.Next(-10, 20), r.Next(4) == 0 ? 4 : 1, r.Next(-10, 20));

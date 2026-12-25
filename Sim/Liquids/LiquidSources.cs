@@ -267,6 +267,86 @@ public sealed class LiquidSources
         return false;
     }
 
+    // ---- when part of the world is put in place of another ----
+
+    /// <summary>Liquid of a source that stands in a cell.</summary>
+    internal readonly record struct Standing(Int3 Cell, LiquidSource Source, byte Amount);
+
+    /// <summary>
+    /// All that sources have standing in a box: in their mouths, and where it has got to from there, also what is cut off by now, and
+    /// what hangs together with it in the box, as the film that runs ahead of it over a dry floor. (It goes by what is in a save, so the
+    /// answer is the same after a load.) Other liquid is not among it.
+    /// </summary>
+    internal List<Standing> StandingIn(Box3 box)
+    {
+        var all = new List<Standing>();
+        if (_sources.Count == 0) return all;
+        // (From one cell further out: it may be just coming in.)
+        var found = new CellSet();
+        foreach (var c in new Box3(box.Min - new Int3(1, 1, 1), box.Max + new Int3(1, 1, 1)).Cells())
+        {
+            if (_world.GetFill(c) is not (var mat, > 0 and var amount) || OwnerOf(c, mat) is not { } source) continue;
+            found.Add(c);
+            all.Add(new(c, source, amount));
+        }
+        for (int head = 0; head < all.Count; head++)
+        {
+            var (c, source, _) = all[head];
+            foreach (var (dx, dz) in Sides) Next(new(c.X + dx, c.Y, c.Z + dz));
+            Next(c + Int3.Up);
+            Next(c + Int3.Down);
+
+            void Next(Int3 to)
+            {
+                if (!box.Contains(to) || found.Contains(to) || _world.GetFill(to) is not (var mat, > 0 and var amount) || mat != source.Liquid) return;
+                if (to.Y == c.Y ? _world.WallBetween(c, to) || _world.Blockers != null && _world.Entities.FaceBlocksMovement(FaceRef.Between(c, to)) : Floor(to.Y > c.Y ? to : c)) return;
+                found.Add(to);
+                all.Add(new(to, source, amount));
+            }
+        }
+        all.RemoveAll(s => !box.Contains(s.Cell));
+        return all;
+    }
+
+    private LiquidSource? OwnerOf(Int3 c, ushort liquid)
+    {
+        bool flooded = _flooded.Contains(c), found = false;
+        LiquidSource? owner = null;
+        foreach (var source in _sources)
+        {
+            if (source.Liquid != liquid) continue;
+            bool mouth = source.Open && source.InMouth(c);
+            if (!mouth && (found || !flooded)) continue;
+            // A mouth before what has only got there, one that is open before one that is shut, and then the highest.
+            if (owner == null || mouth && !found || mouth == found && (source.Open, source.Shown).CompareTo((owner.Open, owner.Shown)) > 0) owner = source;
+            found |= mouth;
+        }
+        return owner;
+    }
+
+    /// <summary>
+    /// Other cells are where it stood: it stands there again as far as there is room, and what there is none for the sources have taken back.
+    /// To liquid of the same kind that came with the new cells it is added; what does not fit into the cell any more is taken back as well.
+    /// </summary>
+    internal void StandAgain(List<Standing> all)
+    {
+        // (Counted when all of it stands: should something that listens in throw before, the room is put back and nothing was taken.)
+        var over = new int[all.Count];
+        for (int i = 0; i < over.Length; i++)
+        {
+            var (c, source, amount) = all[i];
+            var (mat, there) = _world.GetFill(c);
+            if (_world.IsFullSolid(c) || _world.ClaimedByMover(c) || there > 0 && mat != source.Liquid) over[i] = amount;
+            else
+            {
+                int both = Math.Min(there + amount, Full);
+                over[i] = there + amount - both;
+                if (both != there) _world.SetFill(c, source.Liquid, (byte)both);
+            }
+        }
+        for (int i = 0; i < over.Length; i++) all[i].Source.Taken += over[i];
+    }
+
     // ---- ground that takes up liquid ----
 
     /// <summary>Does a source keep the ground under a cell wet, so that it takes up nothing?</summary>

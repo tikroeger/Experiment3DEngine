@@ -70,7 +70,11 @@ public sealed partial class Scenario
     /// </summary>
     public event Action? Loaded;
 
-    private void AttachSave() => Sim.World.AttachState(StateKey, StateVersion, Write, Prepare);
+    private void AttachSave()
+    {
+        Sim.World.AttachState(StateKey, StateVersion, Write, Prepare);
+        AttachWays();
+    }
 
     internal void NoteMismatch(string message) => _mismatches.Add(message);
 
@@ -334,7 +338,7 @@ public sealed partial class Scenario
         for (int i = 0; i < n; i++)
         {
             byte kind = r.ReadByte();
-            if (kind > (byte)ScenarioEventKind.Seen) throw Bad("an event of an unknown kind");
+            if (kind > (byte)ScenarioEventKind.Room) throw Bad("an event of an unknown kind");
             string name = r.ReadString();
             int agent = r.ReadInt32();
             long value = r.ReadInt64(), old = r.ReadInt64();

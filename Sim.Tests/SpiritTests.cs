@@ -16,6 +16,7 @@ public class SpiritTests
         defs.Add(new EntityDef("saltline") { FaceMounted = true, Properties = new Dictionary<string, EntityValue> { [StateKeys.Ward] = "salt" } });
         defs.Add(new EntityDef("mirror") { FaceMounted = true, Size = new(2, 2, 1), Properties = new Dictionary<string, EntityValue> { [StateKeys.Mirror] = true } });
         defs.Add(new EntityDef("lens") { Carriable = true, Weight = 1, Properties = new Dictionary<string, EntityValue> { [StateKeys.Reveals] = "ghosts" } });
+        defs.Add(new EntityDef("plate") { Senses = new SenseRules { Weight = 30 } });
         defs.Add(new EntityDef("lamp1") { LightRadius = 5, LightIntensity = 220 });
         var w = new World(MaterialTable.CreateDefault(), defs);
         w.SetSolidBox(new(0, 0, 0), new(Size - 1, 0, Size - 1), w.Materials.Id("stone"));
@@ -208,9 +209,14 @@ public class SpiritTests
         Assert.Null(sim.OccupantOf(g.Cell));
         sim.World.Zones.Set(new Zone("plate", [Box3.Of(new(6, 1, 12), new(6, 1, 12))]));
         sim.Scenario.LoadJson("""{ "counters": { "clicks": 0 }, "triggers": [ { "name": "p", "on": { "enter": "plate" }, "if": "not agent.traceless", "do": [ { "add": "clicks" } ] } ] }""");
+        var plate = sim.World.Entities.Spawn("plate", new(6, 1, 12))!;
         Walk(sim, g, new(6, 1, 12));
+        Steps(sim, 6);
+        Assert.False(plate.IsOn);
         Assert.Equal(0, sim.Scenario.State.Counter("clicks"));
         Walk(sim, sim.Spawn("s", new(3, 1, 12)), new(6, 1, 12)); // into the ghost, which is in nobody's way
+        Steps(sim, 6);
+        Assert.True(plate.IsOn);
         Assert.Equal(1, sim.Scenario.State.Counter("clicks"));
     }
 

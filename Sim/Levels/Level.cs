@@ -1,5 +1,8 @@
 namespace Sim.Levels;
 
+/// <summary>A part of a level that can be exchanged while playing, as a level file says it: <see cref="RoomSim.Define(Level)"/>. The first variant is the one built into the level.</summary>
+public sealed record LevelRoom(string Name, Int3 At, LevelTransform Transform, IReadOnlyList<RoomVariant> Variants, bool SharedNames = false);
+
 /// <summary>
 /// A level, or a fragment of one (a prefab): a world together with what a game needs to find
 /// its way around it. Zones, markers and routes live in the world (<see cref="World.Zones"/>,
@@ -38,6 +41,8 @@ public sealed class Level
     public IReadOnlyList<LevelObject> Objects => _objects;
     /// <summary>In the order they were placed; no two of one name. <see cref="LevelTraps.Set"/> gives them to a simulation.</summary>
     public IReadOnlyList<TrapDef> Traps => _traps;
+    /// <summary>The parts of it that can be exchanged while playing, in the order the file names them.</summary>
+    public List<LevelRoom> Rooms { get; } = new();
     /// <summary>Free settings for the game: weather, look, music.</summary>
     public SortedDictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
     /// <summary>The symbols the level was written with, reused when it is written again.</summary>
@@ -145,7 +150,14 @@ public sealed class Level
     /// Events about the cells are raised once all cells are there, then zones, markers and
     /// routes follow; if a handler loads a file, the rest is left out.
     /// </summary>
-    public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null, bool sharedNames = false)
+    public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null, bool sharedNames = false) =>
+        Stamp(prefab, at, transform, mode, prefix, sharedNames, cells: true, owed: null);
+
+    /// <summary>
+    /// The same. Without the <paramref name="cells"/> only its zones, markers, routes and objects: for whoever puts other cells there. With a list
+    /// <paramref name="owed"/> nobody is told of the zones, markers and routes: whoever makes a larger change of it does that when all is done.
+    /// </summary>
+    internal StampResult Stamp(Level prefab, Int3 at, LevelTransform transform, StampMode mode, string? prefix, bool sharedNames, bool cells, List<Action>? owed)
     {
         ArgumentNullException.ThrowIfNull(prefab);
         Int3 size = prefab.Bounds.Size, origin = prefab.Bounds.Min;
@@ -216,10 +228,10 @@ public sealed class Level
         int fillLost = 0;
         Int3? firstLost = null;
         int loads = dst.LoadCount;
-        var say = new List<Action>(); // cells first, then the names in them
+        var say = owed ?? new List<Action>(); // cells first, then the names in them
         dst.ChangeAndTell(() => // nobody hears of it while half of it is there
         {
-            for (int y = 0; y < size.Y; y++)
+            for (int y = 0; y < size.Y && cells; y++)
             for (int z = 0; z <= size.Z; z++)
             for (int x = 0; x <= size.X; x++)
             {
@@ -260,7 +272,7 @@ public sealed class Level
             }
             // A roof on the highest layer is the floor of the cells above the box. What the
             // fragment has there comes with it; where it has none, what lies above stays.
-            for (int z = 0; z < size.Z; z++)
+            for (int z = 0; z < size.Z && cells; z++)
             for (int x = 0; x < size.X; x++)
             {
                 var local = new Int3(x, size.Y, z);
@@ -291,18 +303,23 @@ public sealed class Level
             foreach (var o in objects) Add(o);
             foreach (var t in traps) Add(t);
         },
-        () => PlaceEvents.Finish(errors =>
+        () =>
         {
-            // A handler of any of these may load a file, and then the rest is void.
-            foreach (var one in say)
-            {
-                if (dst.LoadCount != loads) return;
-                try { one(); }
-                catch (Exception e) { errors.Add(e); }
-            }
-        }));
+            if (owed == null) TellAll(dst, say, loads);
+        });
         return new StampResult(fillLost, firstLost);
     }
+
+    /// <summary>Says all that is owed, also if a listener fails. One of them may load a file, and then the rest is void.</summary>
+    internal static void TellAll(World world, List<Action> say, int loads) => PlaceEvents.Finish(errors =>
+    {
+        foreach (var one in say)
+        {
+            if (world.LoadCount != loads) return;
+            try { one(); }
+            catch (Exception e) { errors.Add(e); }
+        }
+    });
 
     /// <summary>
     /// How far what an object stands for reaches from its cell, as the level's world knows
