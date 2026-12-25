@@ -7,8 +7,8 @@ using Sim;
 
 /// <summary>
 /// The look of the steam plant on one page: a mill hall with a boiler and an engine at work, to judge light, materials and models, and to try how a
-/// machine shows its state. <c>godot-mono --path Game steamsheet.tscn</c>. In the hall and the yard the keys set the signs directly; the
-/// third page is the first level of the steam game with its machines at work.
+/// machine shows its state. <c>godot-mono --path Game steamsheet.tscn</c>. On most pages the keys set the signs directly; the
+/// last page is the first level of the steam game with its machines at work.
 /// </summary>
 public sealed partial class SteamSheet : Node3D
 {
@@ -33,7 +33,7 @@ public sealed partial class SteamSheet : Node3D
     private readonly SteamSigns _signs = new() { ["fire"] = 0.8f, ["pressure"] = 0.62f };
     private readonly List<SteamModel> _models = new();
     private Node3D? _stage;
-    private enum Page { Hall, Yard, Level }
+    private enum Page { Hall, House, Ship, Yard, Level }
     private Page _page;
     private LookRig _look = null!;
     private SoftPuffs _puffs = null!;
@@ -54,7 +54,7 @@ public sealed partial class SteamSheet : Node3D
         Ui.Use(UiStyle.Steam, this);
         _look = LookRig.AddTo(this, SteamHall.Light);
         _camera = new IsoCamera();
-        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--yard") ? Page.Yard : Page.Hall);
+        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--yard") ? Page.Yard : said.Contains("--house") ? Page.House : said.Contains("--ship") ? Page.Ship : Page.Hall);
         var layer = new CanvasLayer();
         AddChild(layer);
         (_panel, _words) = Ui.TextBox(400);
@@ -65,7 +65,7 @@ public sealed partial class SteamSheet : Node3D
         AddChild(_camera);
     }
 
-    /// <summary>The hall, the yard with everything small and old, or the first level with real machines. TAB goes from one to the next.</summary>
+    /// <summary>The hall, a house of three floors, the engine room of a ship, the yard with everything small and old, or the first level with real machines. TAB goes from one to the next.</summary>
     private void ShowPage(Page page)
     {
         _stage?.QueueFree();
@@ -76,9 +76,11 @@ public sealed partial class SteamSheet : Node3D
         _puffs.Ragged = 1;
         _game = null;
         Light();
-        if (page == Page.Level)
+        if (page is Page.Level or Page.House or Page.Ship)
         {
-            BuildLevel();
+            if (page == Page.Level) BuildLevel();
+            else if (page == Page.House) BuildHouse();
+            else BuildShip();
             return;
         }
         if (page == Page.Yard)
@@ -94,7 +96,7 @@ public sealed partial class SteamSheet : Node3D
 
     private void Light()
     {
-        var look = _page == Page.Hall ? SteamHall.Light : SteamHall.Dusk;
+        var look = _page is Page.Yard or Page.Level ? SteamHall.Dusk : SteamHall.Light;
         _look.Look = _plain ? look with { Glow = null, Shine = null } : look;
     }
 
@@ -220,7 +222,7 @@ public sealed partial class SteamSheet : Node3D
         if (_told is { } one) _signs[one.Name] = one.Value;
         string Row(string name, int i) => i == state ? Ui.Tint(Ui.Colours.Accent, $"{(i + 1) % 10}  {name}") + "\n" + Ui.Tint(Ui.Colours.Dim, "     " + States[i].Look) : i < 10 ? $"{(i + 1) % 10}  {name}" : $"-  {name}";
         _words.Text = string.Join("\n", States.Select((s, i) => Row(s.Name, i)))
-            + $"\n\n{Ui.Key("N")} next   {Ui.Key("TAB")} hall, yard, level\n{Ui.Key("W A S D")} move   {Ui.Key("Q E")} turn   {Ui.Key("Z X")} tilt";
+            + $"\n\n{Ui.Key("N")} next   {Ui.Key("TAB")} next page\n{Ui.Key("W A S D")} move   {Ui.Key("Q E")} turn   {Ui.Key("Z X")} tilt";
     }
 
     public override void _Process(double delta)
@@ -260,7 +262,7 @@ public sealed partial class SteamSheet : Node3D
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.Keycode == Key.Tab)
         {
-            ShowPage((Page)(((int)_page + 1) % 3));
+            ShowPage((Page)(((int)_page + 1) % 5));
             Set(_state);
         }
         if (_page == Page.Level)
@@ -274,7 +276,7 @@ public sealed partial class SteamSheet : Node3D
         else if (number >= 0 && number < 9) Set(number);
     }
 
-    /// <summary>`-- [--yard | --level [--skip=SECONDS] [--ail]] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
+    /// <summary>`-- [--house | --ship | --yard | --level [--skip=SECONDS] [--ail]] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
     private void ReadArguments()
     {
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
