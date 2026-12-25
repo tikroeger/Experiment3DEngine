@@ -52,7 +52,7 @@ public readonly record struct ScenarioEvent(ScenarioEventKind Kind, string Name,
 
 public enum ScenarioOutcome : byte { None, Won, Lost }
 
-internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap, Watch, Marker, Route, Force, ForceVerb, Room, Nerves, Kind }
+internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap, Watch, Marker, Route, Force, ForceVerb, Room, WholeRoom, Nerves, Kind }
 
 /// <summary>Answers whether a name of some kind exists: the live scenario, or a scenario plus a file being checked.</summary>
 internal interface INames
@@ -427,6 +427,7 @@ public sealed partial class Scenario : INames
         NameKind.Nerves => Sim.NervesOfFiles?.ProfileNamed(name) != null,
         NameKind.Kind => Sim.KindsIfAny?.Find(name) != null,
         NameKind.ForceVerb => Sim.Forces.Knows(name),
+        NameKind.WholeRoom => Sim.RoomsIfAny?.Has(name) ?? false,
         // A room, or one of its variants: "corridor" or "corridor.long".
         NameKind.Room => Sim.RoomsIfAny is { } rooms && (rooms.Has(name) || name.LastIndexOf('.') is > 0 and var dot && rooms.Has(name[..dot], name[(dot + 1)..])),
         NameKind.Timer => Timers.Find(name) is { FromSave: false },

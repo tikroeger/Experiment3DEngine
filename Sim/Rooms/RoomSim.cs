@@ -145,6 +145,19 @@ public sealed class RoomSim
     public string Current(string room) => _states.TryGetValue(room, out var s) ? s.Current : Known(room).First;
     public Box3 BoxOf(string room) => Known(room).Box;
 
+    /// <summary>Where a marker of a room is ("corridor.middle"), whichever variant stands: that of the first, or of the others in their order.</summary>
+    internal Int3? MarkerCell(string name)
+    {
+        foreach (var r in _rooms.Values)
+        {
+            if (!name.StartsWith(r.Name + ".", StringComparison.Ordinal)) continue;
+            foreach (string variant in r.Variants.Keys.OrderBy(v => v != r.First).ThenBy(v => v, StringComparer.Ordinal))
+                if (r.Variants[variant] is var prefab && prefab.Markers.TryGet(name[(r.Name.Length + 1)..], out var marker))
+                    return r.Transform.MapCell(marker.Cell - prefab.Bounds.Min, prefab.Bounds.Size) + r.Box.Min;
+        }
+        return null;
+    }
+
     /// <summary>What keeps a room from getting a variant now; <see cref="Reason.None"/> if nothing does. Changes nothing.</summary>
     /// <param name="withPeople">Whether people may be in the box; each has to be able to stand in the new variant where they are.</param>
     /// <param name="unseenBy">Who must not see it: nobody of them may see any cell of the box.</param>
