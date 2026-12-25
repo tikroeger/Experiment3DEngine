@@ -144,7 +144,7 @@ public sealed partial class Crew
     private bool End(Haul haul, bool done)
     {
         if (!Remove(haul)) return false;
-        HaulEnded?.Invoke(haul, done);
+        using (_world.Telling()) HaulEnded?.Invoke(haul, done);
         return true;
     }
 

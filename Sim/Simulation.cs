@@ -723,6 +723,20 @@ public sealed partial class Simulation
     public void Step()
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
+        if (_atSavePoint) throw new InvalidOperationException("What is done at a save point may not call Simulation.Step");
+        List<Exception>? errors = null;
+        ReachSavePoint(ref errors); // asked for by handlers of what the game did since the last step
+        bool inside = _stepping;
+        _stepping = true;
+        try { DoStep(); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        finally { _stepping = inside; }
+        ReachSavePoint(ref errors);
+        World.Throw(errors);
+    }
+
+    private void DoStep()
+    {
         int loads = World.LoadCount;
         using var nobody = World.As(null);
         EndOwedStep();

@@ -54,6 +54,7 @@ public sealed class RulesKit
     // it), may call anything, and what it causes is delivered after what was already noted.
     private readonly Queue<Pending> _pending = new();
     private int _depth;
+    private readonly World _world;
     private bool _delivering;
     private int _caused;
 
@@ -91,6 +92,7 @@ public sealed class RulesKit
 
     private void Deliver()
     {
+        using var telling = _world.Telling();
         _delivering = true;
         _caused = 0;
         int loads = Loads;
@@ -131,6 +133,7 @@ public sealed class RulesKit
     /// <summary>A kit that the game steps itself with <see cref="Advance"/>, saved with <paramref name="world"/> under <paramref name="key"/>.</summary>
     public RulesKit(World world, ulong seed = 0, string key = DefaultKey)
     {
+        _world = world;
         Seed = _firstSeed = seed;
         Stats = new Stats(this);
         Effects = new Effects(this);
@@ -224,7 +227,7 @@ public sealed class RulesKit
     public void Batch(Action changes)
     {
         using var _ = Begin();
-        changes();
+        using (_world.Telling()) changes();
     }
 
     /// <summary>Starts a check of one of an owner's stats, with the stat's own breakdown.</summary>

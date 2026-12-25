@@ -205,7 +205,7 @@ public sealed partial class NpcDirector
         foreach (var (to, from, name, broken) in news)
         {
             if (world != _world) return; // a handler loaded a file
-            if (!to.Removed) NewsTold?.Invoke(to.Agent, from, name, broken);
+            using (Sim.World.Telling()) if (!to.Removed) NewsTold?.Invoke(to.Agent, from, name, broken);
         }
     }
 

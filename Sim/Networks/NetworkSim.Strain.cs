@@ -117,7 +117,7 @@ public sealed partial class NetworkSim
             int of = explodes ? 1 : net.Segs.Count;
             PourOut(net, seg.Cell, phase.Gas / of, phase.Liquid / of);
         }
-        if (explodes) Explosion?.Invoke(seg.Cell, kind.BlastRadius, (int)Math.Clamp((long)kind.Blast * Math.Max(strain, 100) / 1000, 1, 1_000_000));
+        using (_world?.Telling()) if (explodes) Explosion?.Invoke(seg.Cell, kind.BlastRadius, (int)Math.Clamp((long)kind.Blast * Math.Max(strain, 100) / 1000, 1, 1_000_000));
         Take(seg.Cell, seg.Kind, destroyed: true, out _);
     }
 
@@ -475,6 +475,7 @@ public sealed partial class NetworkSim
         int generation = _generation;
         List<Exception>? errors = null;
         _telling = true;
+        using var telling = _world?.Telling();
         try
         {
             // (A handler that breaks something at every news would have no end: the rest is told at the next step.)

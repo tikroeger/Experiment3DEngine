@@ -289,6 +289,7 @@ public sealed class Deck
     /// <summary>Moves the whole discard pile into the draw pile and shuffles it.</summary>
     public void ShuffleDiscardsIn()
     {
+        using var _ = _chance.Kit.Begin();
         foreach (var piece in _discard) piece.Where = Pile.Draw;
         _draw.InsertRange(0, _discard);
         _discard.Clear();

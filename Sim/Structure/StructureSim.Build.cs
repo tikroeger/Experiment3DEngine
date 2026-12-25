@@ -211,7 +211,7 @@ public sealed partial class StructureSim
         blueprint = new Blueprint(_nextBlueprint++, piece, material, shape, required == 0 ? DefaultCost(piece, shape) : required);
         _blueprints[blueprint.Id] = blueprint;
         _planned[piece] = blueprint.Id;
-        BlueprintChanged?.Invoke(blueprint);
+        using (_world.Telling()) BlueprintChanged?.Invoke(blueprint);
         return BuildResult.Ok;
     }
 
@@ -229,7 +229,7 @@ public sealed partial class StructureSim
         if (taken == 0 && bp.Missing > 0) return 0;
         bp.Progress += taken;
         if (bp.Missing == 0) TryComplete(bp, announce: taken > 0);
-        else BlueprintChanged?.Invoke(bp);
+        else using (_world.Telling()) BlueprintChanged?.Invoke(bp);
         return taken;
     }
 
@@ -239,7 +239,7 @@ public sealed partial class StructureSim
         if (!_blueprints.Remove(blueprintId, out var bp)) return 0;
         _planned.Remove(bp.Piece);
         _blocked.Remove(blueprintId);
-        BlueprintCancelled?.Invoke(bp);
+        using (_world.Telling()) BlueprintCancelled?.Invoke(bp);
         return bp.Progress;
     }
 
@@ -251,7 +251,7 @@ public sealed partial class StructureSim
             bool changed = bp.Blocked != result;
             bp.Blocked = result;
             _blocked.Add(bp.Id);
-            if (changed || announce) BlueprintChanged?.Invoke(bp);
+            using (_world.Telling()) if (changed || announce) BlueprintChanged?.Invoke(bp);
             return;
         }
         _blueprints.Remove(bp.Id);
