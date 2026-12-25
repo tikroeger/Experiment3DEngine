@@ -40,11 +40,13 @@ public static partial class SteamProps
         Machine("surface_condenser", SurfaceCondenser);
         Machine("air_pump", () => AirPump(false));
         Machine("electric_air_pump", () => AirPump(true));
-        Machine("copper", WashCopper);
-        Machine("mangle", Mangle);
-        Machine("bath", Baths);
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        // Where power goes out of the plant.
+        Machine("steam_outlet", SteamOut);
+        Machine("power_shaft", ShaftOut);
+        Machine("power_belt", BeltOut);
+        Machine("power_line", LineOut);
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
         Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));
