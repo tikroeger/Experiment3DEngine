@@ -749,6 +749,7 @@ public sealed partial class MoverSim
             m.Fill.Clear();
             m.ClaimedCells.Clear();
             m.ClaimedOpaque.Clear();
+            m.ClaimedHalfBlocks.Clear();
             m.ClaimedFaces.Clear();
             SetDeck(m, true);
         }
@@ -1041,6 +1042,7 @@ public sealed partial class MoverSim
         }
         m.ClaimedCells.Clear();
         m.ClaimedOpaque.Clear();
+        m.ClaimedHalfBlocks.Clear();
         m.ClaimedFaces.Clear();
         if (claimed)
         {
@@ -1073,6 +1075,7 @@ public sealed partial class MoverSim
     {
         m.ClaimedCells.Clear();
         m.ClaimedOpaque.Clear();
+        m.ClaimedHalfBlocks.Clear();
         m.ClaimedFaces.Clear();
         var d = step ? m.Direction : Int3.Zero;
         var taken = new HashSet<Int3>();
@@ -1086,7 +1089,7 @@ public sealed partial class MoverSim
         }
         var origin = m.Origin;
         foreach (var c in m.Body.Cells)
-            if (c.Shape == CellShape.Full && m.SolidAt.ContainsKey(c.Offset)) m.ClaimedOpaque.Add(origin + c.Offset);
+            if (m.SolidAt.ContainsKey(c.Offset)) (c.Shape == CellShape.Full ? m.ClaimedOpaque : m.ClaimedHalfBlocks).Add(origin + c.Offset);
         var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
         bool up = d.X + d.Y + d.Z > 0;
         for (int i = 0; i < m.Body.Faces.Count; i++)
