@@ -186,6 +186,25 @@ public sealed record NetworkLinkDef(int Rate)
 }
 
 /// <summary>
+/// What makes a node a pump with a steam cylinder of its own: the pressure on one port pushes liquid from another into a third. Nothing sets its speed but
+/// what it has to do: it slows down as the drive gets weak or the pressure it works against grows, stands when that is too much, and
+/// races when nothing comes for it to pump (<see cref="NetworkNode.RunsEmpty"/>), which is no use to anybody and costs as much steam.
+/// The recipe's amounts are those of a full stroke; with less in the chamber it moves less. Its chamber is the buffer of <paramref name="In"/>: a few steps' worth.
+/// </summary>
+/// <param name="Drive">The port that drives it, an input.</param>
+/// <param name="In">The port the liquid comes in by, an input, which it also runs without.</param>
+/// <param name="Out">The port it is pushed out by.</param>
+public sealed record NetworkRamDef(int Drive, int In, int Out)
+{
+    /// <summary>The pressure it can push against, as a share of that which drives it: how much larger the steam piston is than the water piston, 1000 being the same.</summary>
+    public int Ratio { get; init; } = 1500;
+    /// <summary>The reading of the drive from which it goes as fast as it can; below in proportion.</summary>
+    public int Full { get; init; } = 400;
+    /// <summary>How fast it goes when it pumps against nothing, as a share of how fast it races when empty.</summary>
+    public int Loaded { get; init; } = 600;
+}
+
+/// <summary>
 /// A machine as data. Each step it runs up to <see cref="MaxCycles"/> cycles; one cycle
 /// takes every input's amount and makes every output's amount, so the ratios are exact.
 /// No inputs = producer, no outputs = consumer, only a storage port = tank or battery.
@@ -258,6 +277,9 @@ public sealed record NetworkNodeDef
     /// </summary>
     public bool OnDemand { get; init; }
 
+    /// <summary>Set: a pump with a steam cylinder of its own.</summary>
+    public NetworkRamDef? Ram { get; init; }
+
     /// <summary>
     /// A customer: something that uses up to so many units of a medium in a step, and as many as its <see cref="NetworkNode.Throttle"/> says at the moment, which a game
     /// sets as often as it likes. Switched off (<see cref="NetworkNode.Enabled"/>) it wants nothing; <see cref="NetworkNode.Priority"/> says who is served first.
@@ -279,7 +301,7 @@ public sealed record NetworkNodeDef
         return new NetworkNodeDef($"{Name}@{turns}", MaxCycles, ports)
         {
             Priority = Priority, NeedsHeat = NeedsHeat, HeatsTo = HeatsTo, HeatOffset = Turn(HeatOffset, turns),
-            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand,
+            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand, Ram = Ram,
         };
     }
 
@@ -402,9 +424,14 @@ public sealed class NetworkCatalog
             if (!ReferenceEquals(old, def)) throw new ArgumentException($"Node definition '{def.Name}' already exists");
             return def;
         }
+        if (def.Ram is { } ram && (Of(ram.Drive) != NetworkPortRole.Input || Of(ram.In) != NetworkPortRole.Input || Of(ram.Out) != NetworkPortRole.Output || ram.Drive == ram.In
+            || def.Ports[ram.In].Medium != def.Ports[ram.Out].Medium || def.Ports[ram.In].Amount != def.Ports[ram.Out].Amount || ram.Ratio < 1 || ram.Full < 1 || ram.Loaded is < 1 or > 1000))
+            throw new ArgumentException($"Node definition '{def.Name}': a ram has a driving input, another input, and an output of as much of the same");
         foreach (var p in def.Ports) MediumId(p.Medium);
         _nodes[def.Name] = def;
         return def;
+
+        NetworkPortRole? Of(int port) => port >= 0 && port < def.Ports.Count ? def.Ports[port].Role : null;
     }
 
     /// <summary>Id of a medium, adding a plain one under that name if it is unknown.</summary>

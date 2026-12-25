@@ -434,7 +434,7 @@ internal sealed class ConditionParser
             case "cells": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Total ?? 0)); }
         }
         // Of machines and building. Not reserved names: a game that has a condition or flag called like one keeps it.
-        if (!_names.Has(NameKind.Condition, name) && name is ("runs" or "status" or "stored" or "made" or "used" or "built"))
+        if (!_names.Has(NameKind.Condition, name) && name is ("runs" or "status" or "stored" or "made" or "used" or "built" or "fault"))
         {
             bool ofGood = name is "made" or "used";
             if (name == "built")
@@ -443,6 +443,14 @@ internal sealed class ConditionParser
                 var (building, buildingAt) = args[0];
                 if (!_names.Has(NameKind.Building, building)) throw Fail($"unknown building '{building}'", buildingAt);
                 return new Val(s => s.Sim.BuildingIfAny?.BuiltEver(building) ?? 0L);
+            }
+            if (name == "fault")
+            {
+                if (args.Count != 2) throw Fail("fault() takes a machine's name and that of a fault", at);
+                var ((ill, _), (fault, faultAt)) = (args[0], args[1]);
+                if (!_names.Has(NameKind.Fault, fault)) throw Fail($"unknown fault '{fault}'", faultAt);
+                _names.UsesEntities();
+                return new Val(s => s.FindMachine(ill) is { } m ? (long)s.Sim.Machines.Faults.Value(m, fault) : 0L);
             }
             if (args.Count != (name == "stored" ? 2 : 1)) throw Fail($"{name}() takes {(ofGood ? "a kind of goods" : name == "stored" ? "a machine's name and a kind of goods" : "a machine's name")}", at);
             var (last, lastAt) = args[^1];

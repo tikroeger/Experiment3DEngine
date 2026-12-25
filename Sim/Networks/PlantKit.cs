@@ -104,6 +104,20 @@ public static class PlantKit
         return drive == null ? new(name, maxCycles, from, to) : new(name, maxCycles, from, to, NetworkPortDef.In(drive, 1));
     }
 
+    /// <summary>
+    /// A steam pump, the kind that stands in the corner of every boiler house and beats: steam from above, water from the left to the right, the spent steam out
+    /// into the cell behind. It needs no shaft, and nothing sets its speed: slow when the steam is weak or the boiler it feeds strong, and racing when
+    /// no water comes. Its opening is its steam valve. Ten cycles are a stroke (<see cref="SteamPumpStroke"/>), about one a second in good order.
+    /// </summary>
+    public static NetworkNodeDef SteamPump(string name = "steam_pump", int maxCycles = 2) =>
+        new(name, maxCycles,
+            NetworkPortDef.In(Steam, 1) with { Offset = new(0, 1, 0), From = 30, Capacity = 4 },
+            NetworkPortDef.In(Water, 4) with { Offset = new(-1, 0, 0), Capacity = 40 },
+            NetworkPortDef.Out(Water, 4) with { Offset = new(1, 0, 0), UpTo = 1100 },
+            NetworkPortDef.Outlet(Steam, 1) with { Offset = new(0, 0, 1), Capacity = 8 })
+        { Ram = new(0, 1, 2), UsesHeat = 4, Rises = 15, Falls = 15 };
+    public const int SteamPumpStroke = 10;
+
     /// <summary>Takes water out of the world in the cell below it and lifts it into the pipe in its own.</summary>
     public static NetworkNodeDef Well(string name = "well", int maxCycles = 8, int upTo = 200) =>
         new(name, maxCycles, NetworkPortDef.Intake(Water, 1) with { Offset = new(0, -1, 0) }, NetworkPortDef.Out(Water, 1) with { UpTo = upTo });
@@ -181,7 +195,7 @@ public static class PlantKit
     public static readonly IReadOnlyList<NetworkNodeDef> Machines = new[]
     {
         Firebox(), ElectricHeater(), Engine(), Engine("open_engine", exhaustToWorld: true), Turbine(), Generator(),
-        Pump(), Pump("electric_pump", Power), Pump("hand_pump", null, 3, 400), Well(), Tap(), Condenser(), CoolingTower(),
+        Pump(), Pump("electric_pump", Power), Pump("hand_pump", null, 3, 400), SteamPump(), Well(), Tap(), Condenser(), CoolingTower(),
         Valve("steam_valve", Steam, 200), Valve("water_valve", Water, 40), Valve("one_way_valve", Water, 40, oneWay: true),
         ReducingValve("reducing_valve", Steam, 200, 200), Fitting("radiator_valve", Steam, "steam_pipe", "radiator", 20),
         Fitting("thin_fitting", Water, "water_pipe", "thin_water_pipe", 40),

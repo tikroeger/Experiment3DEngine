@@ -36,6 +36,7 @@ public sealed partial class MachineSim
         _news.Clear();
         _madeNow.Clear();
         _torn.Clear();
+        Faults.Clear();
         _unbound = true;
     }
 

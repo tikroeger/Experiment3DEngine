@@ -52,7 +52,7 @@ public readonly record struct ScenarioEvent(ScenarioEventKind Kind, string Name,
 
 public enum ScenarioOutcome : byte { None, Won, Lost }
 
-internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap, Watch, Marker, Route, Force, ForceVerb, Room, WholeRoom, Nerves, Kind }
+internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap, Watch, Marker, Route, Force, ForceVerb, Room, WholeRoom, Nerves, Kind, Fault }
 
 /// <summary>Answers whether a name of some kind exists: the live scenario, or a scenario plus a file being checked.</summary>
 internal interface INames
@@ -439,6 +439,7 @@ public sealed partial class Scenario : INames
         NameKind.Evaluator => Probes.HasEvaluator(name),
         NameKind.Building => Sim.BuildingIfAny?.DefOf(name) != null,
         NameKind.Good => Sim.World.EntityDefs.TryGet(name, out var good) && good.Carriable,
+        NameKind.Fault => Sim.MachinesIfAny?.Faults.DefOf(name) != null,
         NameKind.Trap => Sim.TrapNamed(name) != null || _loadPending,
         _ => false,
     };
