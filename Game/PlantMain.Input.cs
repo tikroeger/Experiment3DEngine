@@ -217,7 +217,7 @@ public partial class PlantMain
                 UpdateHover();
                 RightClick();
                 break;
-            case InputEventKey { Pressed: true } key:
+            case InputEventKey { Pressed: true, Echo: false } key:
                 Press(key.Keycode, key.ShiftPressed);
                 break;
         }

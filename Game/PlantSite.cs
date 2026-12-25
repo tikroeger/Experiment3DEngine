@@ -21,6 +21,9 @@ public sealed class PlantSite
 
     private PlantSite(Simulation sim) => Sim = sim;
 
+    /// <summary>Written on the depot if the yard came with a plant in it.</summary>
+    public const string Given = "given";
+
     /// <summary>What flies when a boiler goes up.</summary>
     public const string Plate = "boiler_plate", Shard = "torn_pipe", LostGauge = "lost_gauge", Ember = "glowing_coal";
 
@@ -42,6 +45,11 @@ public sealed class PlantSite
         ["lathe"] = 12, ["belt"] = 1, ["belt_up"] = 1, ["belt_down"] = 1, ["belt_lift"] = 2, ["belt_splitter"] = 2, ["box"] = 4,
         ["pressure_gauge"] = 2, ["water_glass"] = 2, ["thermometer"] = 2, ["tachometer"] = 2, ["power_meter"] = 2, ["handwheel"] = 2, ["lever"] = 2,
     };
+
+    /// <summary>The boxes that are there from the start. Without the depot nothing could be paid any more, not even undoing that, and the others are what the tasks and the crew go by.</summary>
+    private static readonly string[] YardBoxes = { "depot", "coal", "ashes", "store" };
+    /// <summary>Why one of them cannot be taken down.</summary>
+    public static readonly Reason BelongsToYard = new("this box belongs to the yard, what is built is paid and supplied out of it");
 
     // ---- definitions: at every start, also before a load ----
 
@@ -97,7 +105,7 @@ public sealed class PlantSite
             },
         });
         sim.Belts.AddKind(new BeltDef("belt"));
-        foreach (string s in new[] { "box", "arm", "lathe" }) sim.Building.Add(Priced(new BuildDef(s, BuildForm.Stands, s)));
+        foreach (string s in new[] { "box", "arm", "lathe" }) sim.Building.Add(Priced(new BuildDef(s, BuildForm.Stands, s) { Keeps = new[] { StateKeys.Recipe, StateKeys.On, InstrumentKeys.Name } }));
         foreach (var belt in new BuildDef[]
         {
             new("belt", BuildForm.Belt, "belt"), new("belt_up", BuildForm.Belt, "belt") { Way = BeltWay.Up }, new("belt_down", BuildForm.Belt, "belt") { Way = BeltWay.Down },
@@ -105,6 +113,7 @@ public sealed class PlantSite
         }) sim.Building.Add(Priced(belt));
         sim.Building.Bounds = (new(0, 0, 0), new(Size - 1, 12, Size - 1));
         sim.Building.Funds = new BoxFunds(sim, _ => sim.Entities.All.Where(e => e.Get(InstrumentKeys.Name).AsText == "depot"));
+        sim.Building.TakeDownRule = (_, thing) => thing.Entity is { Def.Name: "box" } box && YardBoxes.Contains(box.Get(InstrumentKeys.Name).AsText) ? BelongsToYard : Reason.None;
         sim.Networks.Alarm += alarm => Shatter(sim, alarm);
         // Nothing burns in the air; coals flare up where they come down, and boil away what the boiler has spilled there.
         sim.Flights.Happened += news =>
@@ -281,8 +290,9 @@ public sealed class PlantSite
         for (int i = Math.Min(1, step.Corners.Length - 1); i < step.Corners.Length; i++)
         {
             var (from, to) = (step.Corners[Math.Max(0, i - 1)], step.Corners[i]);
-            foreach (var item in Sim.Building.DefOf(step.Def)!.Form == BuildForm.Belt ? Sim.Building.BeltLine(step.Def, from, to) : Sim.Building.Line(step.Def, from, to, step.Turn))
-                if (!items.Exists(o => o.Cell == item.Cell)) items.Add(item);
+            foreach (var item in Sim.Building.DefOf(step.Def)!.Form == BuildForm.Belt ? Sim.Building.BeltLine(step.Def, from, to, rotation: step.Turn) : Sim.Building.Line(step.Def, from, to, step.Turn))
+                if (items.FindIndex(o => o.Cell == item.Cell) is >= 0 and var corner) items[corner] = item; // a belt has to run on from there
+                else items.Add(item);
         }
         if (step.Name != null) items[0] = items[0] with { State = new (string, EntityValue)[] { (InstrumentKeys.Name, step.Name) } };
         return items;
@@ -292,7 +302,8 @@ public sealed class PlantSite
     public static PlantSite Finished()
     {
         var site = Empty();
-        foreach (var step in SmallPlant) site.Do(step);
+        site.Named("depot").Set(Given, "small");
+        foreach (var step in SmallPlant) site.Do(step, given: true);
         site.Regulate();
         site.OrderHauls();
         site.Run(75);
@@ -302,10 +313,18 @@ public sealed class PlantSite
         return site;
     }
 
-    public void Do(Step step)
+    /// <param name="given">It comes with the yard: nobody pays for it, and it is none of the orders a player can undo.</param>
+    public void Do(Step step, bool given = false)
     {
-        var check = Sim.Building.Build(new BuildOrder(ItemsOf(step)));
-        if (!check.Ok) throw new InvalidOperationException($"{step.Def} at {step.Corners[0]}: {check.First}");
+        var check = Sim.Building.Build(new BuildOrder(ItemsOf(step)) { Quiet = given });
+        if (!check.Ok) throw new CannotBuild(step.Def, step.Corners[0], check);
+    }
+
+    /// <summary>Something that a list of steps or a task wants to build, and why it cannot be.</summary>
+    public sealed class CannotBuild(string def, Int3 cell, BuildCheck check) : InvalidOperationException($"{def} at {cell}: {check.First}")
+    {
+        public string Def => def;
+        public BuildCheck Check => check;
     }
 
     public void Regulate()

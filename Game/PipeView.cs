@@ -97,6 +97,7 @@ public sealed partial class PipeView : Node3D
     private readonly List<(Vector3 At, Vector3 Way, int Net, bool Water)> _leaks = new();
     private readonly Dictionary<int, Color> _shown = new();
     private readonly Dictionary<int, float> _angles = new();
+    private readonly HashSet<int> _turned = new();
     private int _revision = -1, _machines;
     private Cutaway _cut = Cutaway.None;
     private double _look, _leak;
@@ -274,11 +275,13 @@ public sealed partial class PipeView : Node3D
 
     private void Turn(float dt)
     {
+        _turned.Clear();
         foreach (var batch in _batches.Values)
         {
             if (!batch.Turns || batch.Pieces.Count == 0) continue;
+            // The arms and the hubs of one shaft are two batches and turn as one.
             foreach (int net in batch.Pieces.Select(p => p.Net).Distinct())
-                if (_sim.Networks.TryGetState(net, out var state))
+                if (_turned.Add(net) && _sim.Networks.TryGetState(net, out var state))
                     _angles[net] = (_angles.GetValueOrDefault(net) + state.Speed / 60f * SlowMotion * Mathf.Tau * dt * Pace) % Mathf.Tau;
             for (int i = 0; i < batch.Pieces.Count; i++)
             {

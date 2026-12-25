@@ -38,7 +38,7 @@ public sealed partial class BuildCursor : Node3D
     private static ArrayMesh? _arrow, _ball, _plate, _frame;
     private object? _shown, _marked;
     private long _checkedAt;
-    private bool _turnedByHand;
+    private bool _turnedByHand, _idle, _goesOn;
     private Int3? _from;
     private Entity? _source;
     private string _good = "";
@@ -201,6 +201,7 @@ public sealed partial class BuildCursor : Node3D
     {
         Tags.Clear();
         Text = "";
+        _idle = idle;
         Cell = idle ? null : Find();
         _things.HighlightColor = new Color(1f, 0.86f, 0.35f);
         int? outlined = null;
@@ -237,6 +238,7 @@ public sealed partial class BuildCursor : Node3D
 
         IReadOnlyList<BuildItem> items;
         string? cannot = null;
+        _goesOn = false;
         if (IsLine && _from is { } start)
         {
             items = Array.Empty<BuildItem>();
@@ -249,17 +251,18 @@ public sealed partial class BuildCursor : Node3D
         if (!key.Equals(_shown) || _sim.Tick - _checkedAt >= 20 || _sim.Tick < _checkedAt)
         {
             _checkedAt = _sim.Tick;
-            Check = items.Count == 0 ? null : _sim.Building.Check(new BuildOrder(items) { Player = Player });
+            Check = items.Count == 0 ? null : _sim.Building.Check(new BuildOrder(items) { Player = Player, GoesOn = _goesOn });
             _shown = null;
         }
         Show(key, () => Draw(def, items));
         if (def.Form == BuildForm.Stands) Mark((key, _sim.Tick / 30), _sim.Building.Connections(def.Name, items[0].Cell, Quarters), true);
         else Mark(null, Array.Empty<BuildConnection>(), false);
 
-        string size = items.Count > 1 ? $"{items.Count} x {TitleOf(def.Name)}" : TitleOf(def.Name);
+        int fresh = items.Count - (_goesOn ? 1 : 0);
+        string size = fresh > 1 ? $"{fresh} x {TitleOf(def.Name)}" : TitleOf(def.Name);
         Text = $"[b]{size}[/b]" + (Check is { } c ? "  " + Price(c.Cost.Count > 0 ? c.Cost : def.Cost.Select(g => g with { Count = g.Count * items.Count }).ToArray()) : "");
         if (cannot != null) Text += "\n" + Tint(Bad, cannot);
-        else if (Check is { Ok: false } not) Text += "\n" + Tint(Bad, not.First == BuildReason.NoSpace && InTheWay(items) is { } there ? $"{there} is there already" : Why(not));
+        else if (Check is { Ok: false } not) Text += "\n" + Tint(Bad, not.First == BuildReason.NoSpace && InTheWay(_goesOn ? items.Skip(1) : items) is { } there ? $"{there} is there already" : Why(not));
         else if (items.Count == 0) Text += "\n" + Tint(new(0.7f, 0.72f, 0.78f), "point at where it goes");
         else if (Loose(items) is { } loose) Text += "\n" + Tint(new(1f, 0.82f, 0.40f), loose);
         if (Level is { } level) Text += "\n" + Tint(new(0.7f, 0.72f, 0.78f), $"level {level}");
@@ -268,15 +271,22 @@ public sealed partial class BuildCursor : Node3D
     private IReadOnlyList<BuildItem> Items(BuildDef def, Int3 from, Int3 to)
     {
         var list = def.Form == BuildForm.Belt
-            ? _sim.Building.BeltLine(def.Name, from, to, _sim.Building.Defs.FirstOrDefault(d => d.Form == BuildForm.Belt && d.Thing == def.Thing && d.Way == (to.Y > from.Y ? BeltWay.Up : BeltWay.Down))?.Name)
+            ? _sim.Building.BeltLine(def.Name, from, to, _sim.Building.Defs.FirstOrDefault(d => d.Form == BuildForm.Belt && d.Thing == def.Thing && d.Way == (to.Y > from.Y ? BeltWay.Up : BeltWay.Down))?.Name, Quarters)
             : _sim.Building.Line(def.Name, from, to, Quarters);
-        // It goes on from a piece that is there already.
-        bool there = def.Form == BuildForm.Pipe && _sim.Networks.TryGetSegment(from, _sim.Networks.Catalog.KindId(def.Thing), out _) || def.Form == BuildForm.Belt && _sim.Belts.TryGet(from, out _);
+        // It goes on from a piece that is there already; the end of a belt is turned to where the line goes.
+        if (def.Form == BuildForm.Belt && _sim.Belts.TryGet(from, out _))
+        {
+            if (list.Count < 2) return Array.Empty<BuildItem>();
+            if (list[0].Def != def.Name) throw new ArgumentException("The first slope would have to be where there is a belt already");
+            _goesOn = true;
+            return list;
+        }
+        bool there = def.Form == BuildForm.Pipe && _sim.Networks.TryGetSegment(from, _sim.Networks.Catalog.KindId(def.Thing), out _);
         return there ? list.Skip(1).ToArray() : list;
     }
 
     /// <summary>What stands where these would go, if it is something that was built.</summary>
-    private string? InTheWay(IReadOnlyList<BuildItem> items)
+    private string? InTheWay(IEnumerable<BuildItem> items)
     {
         foreach (var item in items)
         {
@@ -331,7 +341,11 @@ public sealed partial class BuildCursor : Node3D
         for (int y = low.Y - 1; y <= high.Y + 6; y++)
             foreach (var t in _sim.Building.At(new(x, y, z)))
                 if (t.Def.Form is BuildForm.Stands or BuildForm.Pipe or BuildForm.Belt && (t.Entity is not { } e || ids.Add(e.Id))) found.Add(t);
-        return found;
+        if (found.Count == 0) return found;
+        // What has to stay is left out, unless it is all there is.
+        var why = _sim.Building.CheckTakeDown(found, Player).Why;
+        var may = found.Where((_, i) => why[i].IsNone).ToList();
+        return may.Count > 0 ? may : found;
     }
 
     private int? PointLink(bool idle)
@@ -369,7 +383,7 @@ public sealed partial class BuildCursor : Node3D
                     return true;
                 }
                 if (Check is not { } check) return true;
-                var done = _sim.Building.Build(new BuildOrder(check.Items) { Player = Player });
+                var done = _sim.Building.Build(new BuildOrder(check.Items) { Player = Player, GoesOn = _goesOn });
                 if (!done.Ok) Said?.Invoke($"{TitleOf(def.Name)}: {Why(done)}.");
                 else if (_from != null) _from = cell; // and on from there
                 _shown = null;
@@ -384,7 +398,8 @@ public sealed partial class BuildCursor : Node3D
                 else
                 {
                     bool box = _sim.Machines.DefOf(target.Def.Name) is { Recipes.Count: 0, Outlet: null };
-                    _sim.Crew.Add(_sim.World.EntityDefs[_good], box ? 0 : 4, source, target, 1, Player, keep: true);
+                    if (!_sim.Crew.Hauls.Any(h => h.Player == Player && h.Good == _good && h.From.EntityId == source.Id && h.To.EntityId == target.Id))
+                        _sim.Crew.Add(_sim.World.EntityDefs[_good], box ? 0 : 4, source, target, 1, Player, keep: true);
                     Said?.Invoke($"{_good} will be brought from {NameOf(source)} to {NameOf(target)}.");
                     Drop();
                 }
@@ -408,7 +423,8 @@ public sealed partial class BuildCursor : Node3D
     public void Release()
     {
         if (Tool != BuildTool.TakeDown || _from == null) return;
-        var things = Marked();
+        // Let go of over a panel: whoever draws there has thought better of it, and does not mean what is behind it.
+        var things = _idle ? Array.Empty<BuiltThing>() : Marked();
         _from = null;
         _shown = null;
         if (things.Count == 0) return;
@@ -428,7 +444,7 @@ public sealed partial class BuildCursor : Node3D
     private static string Tint(Color color, string text) => $"[color=#{new Color(color, 1).Lightened(0.15f).ToHtml(false)}]{text}[/color]";
     private static string Price(IReadOnlyList<GoodsAmount> cost) => string.Join(", ", cost.Select(c => $"{c.Count} {c.Good}"));
 
-    private static string Why(BuildCheck check) => check.First == BuildReason.TooExpensive && check.Missing.Count > 0 ? $"{Price(check.Missing)} missing" : Why(check.First);
+    public static string Why(BuildCheck check) => check.First == BuildReason.TooExpensive && check.Missing.Count > 0 ? $"{Price(check.Missing)} missing" : Why(check.First);
 
     public static string Why(Reason reason) => reason switch
     {

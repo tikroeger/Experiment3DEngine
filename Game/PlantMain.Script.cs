@@ -116,6 +116,13 @@ public partial class PlantMain
         }
     }
 
+    /// <summary>A key that is held: it comes again and again.</summary>
+    private async Task Held(Key key)
+    {
+        for (int i = 0; i < 3; i++) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = true, Echo = true });
+        await Frames(2);
+    }
+
     private async Task Key_(Key key)
     {
         foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = pressed });
@@ -393,6 +400,9 @@ public partial class PlantMain
             GD.Print($"by hand: {_tasks.All[which].Title}");
         }
         await Key_(Key.F7);
+        var yard = _site;
+        await Held(Key.F7);
+        if (_site != yard || _sim.Building.UndoCount(0) != 0) throw new InvalidOperationException("A key that is held is pressed many times, or the finished plant can be undone");
         await Seconds(1);
         await Menu(First("steam_valve"), "Shut it at once", "50-menu");
         await Came(0, 60);
@@ -415,9 +425,12 @@ public partial class PlantMain
         await Seconds(8);
         await Shot("53-wreck");
         GD.Print("broken: " + string.Join(", ", _sim.Machines.All.Where(m => m.Broken).Select(m => m.Entity?.Def.Name)));
+        await PointAtWrecks();
+        await Menu(First("boiler"), "Mend it");
 
         await Key_(Key.F8);
         await Seconds(1);
+        await DrawBelts();
         foreach (var step in PlantTasks.First[0]) await BuildStep(step);
         await Came(0, 5);
         foreach (var step in PlantTasks.First[1]) await BuildStep(step);
@@ -449,6 +462,54 @@ public partial class PlantMain
             Tell();
             throw new InvalidOperationException("What was built by hand does not go on by itself");
         }
+    }
+
+    /// <summary>The mouse goes over something sooty and away again: the soot is there all the while.</summary>
+    private async Task PointAtWrecks()
+    {
+        foreach (var e in _sim.Machines.All.Where(m => m.Broken && m.Def?.Vessel != "boiler").Select(m => m.Entity!).ToList())
+        {
+            var shapes = _things.NodeOf(e.Id)!.FindChildren("*", "MeshInstance3D", owned: false).OfType<MeshInstance3D>().Where(s => s.MaterialOverlay != null).ToList();
+            var soot = shapes.Select(s => s.MaterialOverlay).ToList();
+            if (shapes.Count == 0) throw new InvalidOperationException($"There is no soot on {e}");
+            _things.Highlight = e.Id;
+            if (shapes.All(s => s.MaterialOverlay == soot[0])) throw new InvalidOperationException($"{e} gets no outline");
+            _things.Highlight = null;
+            if (!shapes.Select(s => s.MaterialOverlay).SequenceEqual(soot)) throw new InvalidOperationException($"Pointing at {e} wipes the soot off");
+        }
+        await Frames(1);
+    }
+
+    /// <summary>Belts drawn on from click to click, one piece by itself, and taking down: what has to stay, and thinking better of it over a panel.</summary>
+    private async Task DrawBelts()
+    {
+        await BuildStep(new PlantSite.Step("belt", new Int3[] { new(18, 1, 8), new(21, 1, 8), new(21, 1, 11) }));
+        await BuildStep(new PlantSite.Step("belt", new Int3[] { new(24, 1, 8) }, 3));
+        _sim.Belts.TryGet(new(21, 1, 8), out var corner);
+        _sim.Belts.TryGet(new(24, 1, 8), out var single);
+        if ((corner.Rotation, single.Rotation) != (2, 3)) throw new InvalidOperationException($"The corner runs {corner.Rotation}, the single piece {single.Rotation}");
+
+        await Key_(Key.K);
+        await ClickThing(_site.Named("depot"));
+        _site.Named("depot");
+        // The end of the belt comes to lie behind the list; the button goes down beside it and up over it.
+        var end = new Vector3(21.5f, 1.2f, 11.5f);
+        await LookAt(end, 13);
+        var seen = _camera.UnprojectPosition(end);
+        await LookAt(end + _camera.GlobalBasis.X * ((seen.X - 160) * _camera.Size / GetViewport().GetVisibleRect().Size.Y));
+        seen = _camera.UnprojectPosition(end);
+        if (seen.X > PlantHud.ListWidth - 20) throw new InvalidOperationException($"The belt is at {seen}, not behind the list");
+        await Move(new Vector2(PlantHud.ListWidth + 200, seen.Y));
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = _mouse, GlobalPosition = _mouse });
+            await Frames(2);
+            if (pressed) await Move(seen);
+        }
+        if (!_sim.Belts.TryGet(new(21, 1, 11), out _)) throw new InvalidOperationException("Letting go over the list took down what is behind it");
+        await Key_(Key.Escape);
+        for (int i = 0; i < 4; i++) await Key_(Key.U);
+        if (_sim.Belts.PieceCount != 0) throw new InvalidOperationException("The belts were not undone");
     }
 
     /// <summary>What it looks like when things go wrong: the safety valve blows, a pipe bursts, a boiler goes up.</summary>

@@ -94,6 +94,7 @@ public partial class EntityView : Node3D
     private Cutaway _cut = Cutaway.None;
     private int? _highlight;
     private ShaderMaterial _outline = null!;
+    private readonly Dictionary<Material, Material> _covered = new();
 
     /// <summary>What the types look like. Changing entries has an effect on models not built yet; see <see cref="Rebuild"/>.</summary>
     public EntityModels Models { get; private set; } = null!;
@@ -343,11 +344,8 @@ public partial class EntityView : Node3D
         if (s.Values.Length != motions.Count)
             (s.Values, s.Speeds, s.Goals) = (new float[motions.Count], new float[motions.Count], new float[motions.Count]);
 
-        s.Meshes.Clear();
         s.Light = null;
-        Aabb? bounds = null;
-        Collect(s.Body, Transform3D.Identity);
-        s.Bounds = bounds ?? new Aabb();
+        Gather(s);
         if (s.Light != null)
         {
             var holder = new Node3D();
@@ -357,6 +355,22 @@ public partial class EntityView : Node3D
         }
         ShowPose(s);
         return had;
+    }
+
+    /// <summary>Somebody has put parts into the model of an entity or taken some out: from now on those that are there are what is pointed at and outlined.</summary>
+    public void PartsChanged(int id)
+    {
+        if (!_shown.TryGetValue(id, out var s) || s.Body == null) return;
+        Gather(s);
+        if (_highlight == id) SetOutline(s, true);
+    }
+
+    private static void Gather(Shown s)
+    {
+        s.Meshes.Clear();
+        Aabb? bounds = null;
+        Collect(s.Body!, Transform3D.Identity);
+        s.Bounds = bounds ?? new Aabb();
 
         void Collect(Node node, Transform3D at)
         {
@@ -605,7 +619,26 @@ public partial class EntityView : Node3D
 
     private void SetOutline(Shown s, bool on)
     {
-        foreach (var (node, _) in s.Meshes) node.MaterialOverlay = on ? _outline : null;
+        foreach (var (node, _) in s.Meshes)
+        {
+            var now = node.MaterialOverlay;
+            Material? under = null;
+            bool ours = now != null && (now == _outline || _covered.TryGetValue(now, out under));
+            if (on && !ours) node.MaterialOverlay = Over(now);
+            else if (!on && ours) node.MaterialOverlay = under;
+        }
+    }
+
+    /// <summary>The outline together with what covers a mesh already, soot for instance, which is there alone again afterwards.</summary>
+    private Material Over(Material? cover)
+    {
+        if (cover == null) return _outline;
+        foreach (var (both, under) in _covered)
+            if (under == cover) return both;
+        var made = (Material)cover.Duplicate();
+        made.NextPass = _outline;
+        _covered.Add(made, cover);
+        return made;
     }
 
     /// <summary>The colour of the outline.</summary>

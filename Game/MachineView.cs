@@ -129,7 +129,7 @@ public sealed partial class MachineView : Node3D
     private static readonly StandardMaterial3D Soot = new() { AlbedoColor = new Color(0.03f, 0.025f, 0.02f, 0.78f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1 };
 
     /// <summary>What is broken is pressed together, stands askew and is black, and a boiler is torn open; mended it is as it was.</summary>
-    private static void Wreck(Machine m, Parts p)
+    private void Wreck(Machine m, Parts p)
     {
         p.Wrecked = m.Broken;
         if (m.Def?.Vessel == "boiler")
@@ -137,7 +137,12 @@ public sealed partial class MachineView : Node3D
             // Torn open, not pressed: the whole one is hidden and there again once it is mended.
             foreach (var part in p.Whole.GetChildren().OfType<Node3D>()) part.Visible = !m.Broken;
             if (m.Broken) p.Whole.AddChild(PlantModels.TornBoiler());
-            else p.Whole.GetNodeOrNull("Torn")?.QueueFree();
+            else if (p.Whole.GetNodeOrNull("Torn") is { } torn)
+            {
+                p.Whole.RemoveChild(torn);
+                torn.QueueFree();
+            }
+            _things.PartsChanged(m.Id); // it is mended and taken down by pointing at it
             return;
         }
         float lean = m.Id % 2 == 0 ? 0.16f : -0.13f;
