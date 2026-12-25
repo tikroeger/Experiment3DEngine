@@ -41,7 +41,7 @@ public sealed class MachineFaults
     private readonly List<(int Id, List<(string Name, long Amount, int Warm)> Ails)> _gone = new();
     /// <summary>What a file says, until the machines are brought together with their entities.</summary>
     private SortedDictionary<int, List<(string Name, long Amount, int Warm)>>? _read;
-    private readonly List<(Machine Machine, FaultDef Fault, FaultStage Before, FaultStage Now)> _news = new();
+    private readonly List<(Machine Machine, FaultDef Fault, FaultStage Before, FaultStage Now, bool Mended)> _news = new();
     private bool _telling;
 
     internal MachineFaults(World world, MachineSim machines, Func<NetworkSim> networks)
@@ -57,6 +57,11 @@ public sealed class MachineFaults
 
     /// <summary>A fault has come so far that more can be noticed of it, or has been mended so far that less can. Told once the whole step is done; the last two are the stage before and the one now.</summary>
     public event Action<Machine, FaultDef, FaultStage, FaultStage>? StageChanged;
+    /// <summary>
+    /// A fault is mended for good, down to 0: by the last unit of the job <see cref="JobNames.Mend"/>, by <see cref="Mend"/>, or with the repair of a machine it had broken. That is later than
+    /// <see cref="StageChanged"/> to <see cref="FaultStage.None"/>, which says only that nothing can be noticed any more; whoever stops there hears it again soon. Not told of what heals by itself or is set.
+    /// </summary>
+    public event Action<Machine, FaultDef>? Mended;
     internal Action<Machine, FaultDef, FaultStage>? StageNoted;
 
     // ---- definitions ----
@@ -165,7 +170,10 @@ public sealed class MachineFaults
     {
         if (_machines.Of(machine) is not { } m || Find(m, fault) is not { } ail || ail.Amount == 0) return 0;
         int before = Math.Max(1, ail.Value), off = Math.Clamp(amount, 0, before);
-        Set(machine, fault, before - off);
+        Change(m, ail, (before - off) * Fine);
+        if (ail.Amount == 0) _news.Add((m, ail.Def!, FaultStage.None, FaultStage.None, true));
+        Apply(m);
+        Tell();
         return off;
     }
 
@@ -286,7 +294,7 @@ public sealed class MachineFaults
         var now = ail.Def.StageAt(ail.Value);
         if (now == before) return;
         if (now == FaultStage.Broken && ail.Def.Breaks) _machines.BreakBy(m);
-        _news.Add((m, ail.Def, before, now));
+        _news.Add((m, ail.Def, before, now, false));
         if (m.Entity != null) StageNoted?.Invoke(m, ail.Def, now);
     }
 
@@ -343,7 +351,11 @@ public sealed class MachineFaults
     internal void Repaired(Machine m)
     {
         foreach (var ail in m.Ails)
-            if (ail.Def is { Breaks: true } && ail.Amount >= Most * Fine) Change(m, ail, 0);
+        {
+            if (ail.Def is not { Breaks: true } || ail.Amount < Most * Fine) continue;
+            Change(m, ail, 0);
+            _news.Add((m, ail.Def, FaultStage.None, FaultStage.None, true));
+        }
         Apply(m);
         Tell();
     }
@@ -391,9 +403,13 @@ public sealed class MachineFaults
             for (int i = 0; i < _news.Count && _world.LoadCount == loads; i++) // a handler may add to it
             {
                 if (i > World.MaxAnswers) throw new InvalidOperationException($"Handlers of faults set each other off without end; the last was '{_news[i].Fault.Name}' of {_news[i].Machine}");
-                var (m, fault, before, now) = _news[i];
+                var (m, fault, before, now, mended) = _news[i];
                 if (m.Entity == null) continue;
-                try { StageChanged?.Invoke(m, fault, before, now); }
+                try
+                {
+                    if (mended) Mended?.Invoke(m, fault);
+                    else StageChanged?.Invoke(m, fault, before, now);
+                }
                 catch (Exception e) { World.Note(e, ref errors); }
             }
         }

@@ -168,6 +168,11 @@ public static partial class Nav
             cost = Math.Max(cost, c);
             points = Math.Max(points, p);
         }
+        if (w.Climbs != null && HatchOver(w, b, mover, out float over, out int openOver))
+        {
+            cost += over;
+            points += openOver;
+        }
         return true;
 
         // Not "costs nothing to open" but "nothing shut there at all": a curtain that is free

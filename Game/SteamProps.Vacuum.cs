@@ -134,18 +134,27 @@ public static partial class SteamProps
     }
 
     /// <summary>
-    /// Shows "air_leak" at a flange around X: threads of red wool are tied to it, as the crews did it. They hang while it is tight, and are drawn to the gap and flutter when it takes in air; then pale streaks run
+    /// Shows "air_leak" at a flange around X: ribbons of red cloth are tied to it. They hang while it is tight, and stand out along the pipe and flutter when it takes in air; then pale streaks run
     /// into it from all sides as well. Steam blows out of a leak and this goes in, so the two are not taken for one another.
     /// </summary>
     private static SteamModel DrawsAir(SteamModel model, Vector3 at, float radius)
     {
-        const int threads = 7;
+        const int threads = 5;
         for (int i = 0; i < threads; i++)
         {
-            float angle = Mathf.Lerp(-2.0f, 2.0f, i / (threads - 1f)); // from the top to both sides
+            float angle = Mathf.Lerp(-1.75f, 1.75f, i / (threads - 1f)); // from the top to both sides
             var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
             float own = i * 1.7f;
-            var thread = Part($"Thread{i}", b => PropKit.Curve(b, b.Paint(new(0.75f, 0.10f, 0.07f), 0.9f), 0.011f, default, new(0, -0.07f, 0.008f), new(0, -0.15f, 0)), at + way * (radius + 0.012f));
+            var thread = Part($"Thread{i}", b =>
+            {
+                var cloth = b.Paint(new(0.80f, 0.13f, 0.08f), 0.9f, 0.08f);
+                // A strip in one long wave, broad enough to be seen from above.
+                for (int k = 0; k < 9; k++)
+                {
+                    float slope = 0.026f * 0.75f * Mathf.Cos(k * 0.75f) / 0.045f;
+                    b.Add(ModelKit.Box(cloth, new(0.012f, 0.062f, 0.10f), 0.003f), new(0.026f * Mathf.Sin(k * 0.75f), -0.03f - 0.045f * k, 0), new(0, 0, Mathf.RadToDeg(Mathf.Atan(slope))));
+                }
+            }, at + way * (radius + 0.012f));
             model.With(thread, (n, s, t) =>
             {
                 // Hanging it points down; drawn in it lies along the pipe towards the gap.
@@ -153,19 +162,19 @@ public static partial class SteamProps
                 n.Rotation = new(0, 0, -(1.35f * drawn + (0.05f + 0.22f * drawn) * Mathf.Sin(t * (2 + 21 * drawn) + own)));
             });
         }
-        const int streaks = 9;
+        const int streaks = 14;
         for (int i = 0; i < streaks; i++)
         {
             float angle = Mathf.Tau * i / streaks, own = i * 0.37f;
             var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
             var paint = new StandardMaterial3D { AlbedoColor = new(0.92f, 0.94f, 0.96f, 0), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-            var streak = new MeshInstance3D { Name = $"Streak{i}", Mesh = ModelKit.Box(paint, new(0.006f, 0.24f, 0.006f), 0.002f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+            var streak = new MeshInstance3D { Name = $"Streak{i}", Mesh = SoftMesh.Ball(paint, 0.016f, 0.20f, 0.016f, 10), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
             model.With(streak, (n, s, t) =>
             {
                 float seen = s.Seen("air_leak"), on = Mathf.PosMod(t * (0.9f + 1.3f * seen) + own, 1);
                 n.Visible = seen > 0;
-                paint.AlbedoColor = paint.AlbedoColor with { A = (0.15f + 0.35f * seen) * Mathf.Sin(on * Mathf.Pi) };
-                var from = at + way * (radius + 0.42f) + Vector3.Right * 0.16f;
+                paint.AlbedoColor = paint.AlbedoColor with { A = (0.18f + 0.40f * seen) * Mathf.Sin(on * Mathf.Pi) };
+                var from = at + way * (radius + 0.75f) + Vector3.Right * 0.28f;
                 n.Transform = new(new Basis(Vector3.Right, angle) * new Basis(Vector3.Back, 0.35f), from.Lerp(at + way * (radius + 0.02f), on * on));
             });
         }

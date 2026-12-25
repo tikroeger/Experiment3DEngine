@@ -38,11 +38,11 @@ public sealed partial class Simulation
         foreach (var agent in _agents)
         {
             if (!agent.InTheWay) continue;
-            if (Covers(agent.Cell, cell)) return true;
-            if (agent.Path is { } path && agent.Next < path.Count && Covers(path[agent.Next], cell)) return true;
+            if (Covers(agent, agent.Cell)) return true;
+            if (agent.Path is { } path && agent.Next < path.Count && Covers(agent, path[agent.Next])) return true;
         }
         return false;
 
-        static bool Covers(Int3 feet, Int3 cell) => feet.X == cell.X && feet.Z == cell.Z && (cell.Y == feet.Y || cell.Y == feet.Y + 1);
+        bool Covers(Agent who, Int3 feet) => feet.X == cell.X && feet.Z == cell.Z && (cell.Y == feet.Y || cell.Y == feet.Y + 1 && !Nav.LiesLow(World, feet, who));
     }
 }

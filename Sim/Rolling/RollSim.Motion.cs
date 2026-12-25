@@ -142,7 +142,7 @@ public sealed partial class RollSim
             foreach (var small in store.At(c).ToArray())
                 if (small != e && !small.Def.BlocksMovement && small.Def.BreaksFrom is { } least && strength >= least) Break(roll, small, strength, c);
         foreach (var agent in _sim.Agents)
-            if (agent.InTheWay && (cells.Contains(agent.Cell) || cells.Contains(agent.Cell + Int3.Up)))
+            if (agent.InTheWay && (cells.Contains(agent.Cell) || cells.Contains(_sim.HeadOf(agent))))
                 _due.Enqueue(new Due { What = DueKind.Aside, Type = "", Agent = agent.Id, Thing = e.Id });
         Entered?.Invoke(roll);
         return true;
@@ -184,7 +184,7 @@ public sealed partial class RollSim
         var e = roll.Thing;
         var cells = _world.Entities.CellsOf(e);
         foreach (var agent in _sim.Agents)
-            if (agent.InTheWay && (cells.Contains(agent.Cell) || cells.Contains(agent.Cell + Int3.Up))) return; // not on top of somebody
+            if (agent.InTheWay && (cells.Contains(agent.Cell) || cells.Contains(_sim.HeadOf(agent)))) return; // not on top of somebody
         Note(new Due { Kind = RollNewsKind.Filled }, roll, 0);
         var above = e.Cell + new Int3(0, e.Size.Y, 0);
         foreach (var c in cells)
@@ -332,7 +332,7 @@ public sealed partial class RollSim
             {
                 long ax = FlightSim.Units(a.X), ay = FlightSim.Units(a.Y), az = FlightSim.Units(a.Z);
                 touched = ax + half > x + inset && ax - half < x + size.X * U - inset && az + half > z + inset && az - half < z + size.Z * U - inset
-                    && ay < y + size.Y * U - inset && ay + FlightSim.BodyHeight > y;
+                    && ay < y + size.Y * U - inset && ay + FlightSim.HeightOf(_sim, a) > y;
             }
             if (!touched)
             {

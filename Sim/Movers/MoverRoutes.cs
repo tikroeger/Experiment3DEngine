@@ -122,6 +122,42 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         finally { Busy = false; }
     }
 
+    /// <summary>
+    /// Is there a way at all, on foot and with movers, to any of some cells? The same search; what it has shown if there is none is told, for whoever wants to know the same of
+    /// other places (<see cref="LoadWays"/>).
+    /// </summary>
+    /// <param name="all">If there is none, look at everything there is all the same, if that can be had, so that it answers for every goal.</param>
+    public bool Leads(Agent agent, Int3 start, HashSet<Int3> goals, int maxExpanded, bool all, out Learned learned)
+    {
+        learned = default;
+        var to = goals.ToArray();
+        _learns = true;
+        try
+        {
+            if (Find(agent, start, to, maxExpanded) != null) return true;
+            learned = _learned;
+            if (!all || learned.Cells == null || learned.Around || learned.ForAll || World.WayCost != null) return false;
+            // It has left out what does not lead to these goals.
+            _everywhere = true;
+            if (Find(agent, start, to, maxExpanded) != null) return true;
+            if (_learned.ForAll) learned = _learned;
+            return false;
+        }
+        finally { (_learns, _everywhere, _learned) = (false, false, default); }
+    }
+
+    private bool _learns;
+    /// <summary>Without asking whether the goals are shut in.</summary>
+    private bool _everywhere;
+    private Learned _learned;
+
+    /// <summary>There is no way: to be noted what that has shown.</summary>
+    private Way? None(NavCells cells, bool shutIn, bool all)
+    {
+        if (_learns) _learned = shutIn ? new(_enclosed, Around: true, ForAll: false) : new(cells.ComeTo(), Around: false, ForAll: all && _enclosed == null);
+        return null;
+    }
+
     /// <summary>In the middle of a search.</summary>
     internal bool Busy { get; private set; }
 
@@ -165,8 +201,8 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
 
     private Way? Search(NavCells cells, Agent agent, Int3 start, int maxExpanded)
     {
-        bool closed = Flood(cells, start, Nav.PenCheckCells, out bool onFoot);
-        if (closed && !AnyDoorInside()) return null;
+        bool onFoot = _everywhere, closed = !_everywhere && Flood(cells, start, Nav.PenCheckCells, out onFoot);
+        if (closed && !AnyDoorInside()) return None(cells, shutIn: true, all: false);
         PriceRides(agent);
 
         var open = cells.Queue;
@@ -196,21 +232,21 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
 
         while (open.TryDequeue(out int node, out float priority))
         {
-            if (float.IsPositiveInfinity(priority)) return null; // nothing left that leads anywhere
+            if (float.IsPositiveInfinity(priority)) return None(cells, shutIn: false, all: false); // nothing left that leads anywhere
             var riding = node < 0 ? _hubs[HubOf(node)] : null;
             float g = riding != null ? inside[riding.Index].Cost : cells.CostTo(node);
             float left = riding != null ? riding.Inside : Remaining(cells.CellOf(node));
             if (priority > g + left * Hurry + 0.0001f) continue; // stale queue entry
             if (riding == null && _goals.Contains(cells.CellOf(node))) return Trace(cells, node, inside);
             Expanded++;
-            if (++expanded > maxExpanded) return null;
+            if (++expanded > maxExpanded) return None(cells, shutIn: false, all: false);
             if (expanded == SecondThoughts && !closed && !onFoot)
             {
                 // It takes long. If the goal can only be ridden to, begin again knowing that.
                 closed = Flood(cells, start, EnclosedCells, out onFoot);
                 if (closed)
                 {
-                    if (!AnyDoorInside()) return null;
+                    if (!AnyDoorInside()) return None(cells, shutIn: true, all: false);
                     PriceRides(agent);
                     cells.ForgetWays();
                     Array.Fill(inside, (float.PositiveInfinity, NavCells.Nowhere, -1));
@@ -245,7 +281,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
                     && CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) Board(hub, node, cost);
             }
         }
-        return null;
+        return None(cells, shutIn: false, all: ways == null);
 
         void Board(Hub hub, int via, float g)
         {

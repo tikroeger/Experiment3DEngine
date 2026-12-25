@@ -12,6 +12,8 @@ public sealed partial class FlightSim
 {
     /// <summary>The hand that throws is this far above the feet, in metres.</summary>
     public const double HandHeight = 1.4;
+    /// <summary>Where somebody is aimed at who stands, above their feet.</summary>
+    internal const double ChestHeight = 1.1;
 
     private Func<Agent, Entity, int>? _throwSpeed;
     private WorkCost _throwCost = new(0.6, 2);
@@ -76,7 +78,7 @@ public sealed partial class FlightSim
     /// <summary>How an agent would throw something at somebody, where they stand now: with all their strength. See <see cref="PlanThrow(Agent, Entity, Int3)"/>.</summary>
     public ThrowPlan? PlanThrow(Agent agent, Entity item, Agent target) =>
         target == agent || !target.Present ? null
-        : Plan(agent, item, new Vec3d(target.X, target.Y + 1.1, target.Z), gently: false, (_, met) => met.Agent == target);
+        : Plan(agent, item, new Vec3d(target.X, target.Y + _sim.HeightOn(target, ChestHeight, Simulation.LowHands), target.Z), gently: false, (_, met) => met.Agent == target);
 
     /// <summary>How an agent would throw something at a thing in the world: with all their strength. See <see cref="PlanThrow(Agent, Entity, Int3)"/>.</summary>
     public ThrowPlan? PlanThrow(Agent agent, Entity item, Entity target)
@@ -103,7 +105,7 @@ public sealed partial class FlightSim
         if (!CanFly(item)) return null;
         int most = SpeedFor(agent, item), gravity = RulesOf(item.Def).Gravity;
         if (most <= 0) return null;
-        var from = new Vec3d(agent.X, agent.Y + HandHeight, agent.Z);
+        var from = new Vec3d(agent.X, agent.Y + _sim.HeightOn(agent, HandHeight, Simulation.LowHands), agent.Z);
         int least = LeastSpeed(from, target, gravity);
         if (least > most) return null;
         int rotation = item.Placement is EntityPlacement.Cells or EntityPlacement.Face ? item.Rotation : -1;

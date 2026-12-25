@@ -482,7 +482,7 @@ public sealed partial class RollSim
     private void Aside(Agent agent, Entity thing)
     {
         var cells = _world.Entities.CellsOf(thing);
-        if (!cells.Contains(agent.Cell) && !cells.Contains(agent.Cell + Int3.Up)) return;
+        if (!cells.Contains(agent.Cell) && !cells.Contains(_sim.HeadOf(agent))) return;
         Int3? best = null;
         double least = double.MaxValue;
         int reach = Math.Max(thing.Size.X, thing.Size.Z) + 1;
