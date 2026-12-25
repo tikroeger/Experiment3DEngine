@@ -213,6 +213,25 @@ public class FireIceViewTests
         Assert.Empty(sim.Ice.Cracks);
     }
 
+    [Fact]
+    public void IceFrozenThickerIsNotCrackingAnyMore()
+    {
+        var sim = Pond(-5);
+        while (sim.Ice.LidIn(Pool) < 20) FireScenes.Steps(sim, 1);
+        sim.Spawn("a", Pool + Int3.Up);
+        FireScenes.Steps(sim, 3);
+        Assert.Single(sim.Ice.Cracks);
+        sim.Ice.Freeze(Pool, 5);
+        Assert.Single(sim.Ice.Cracks); // still too thin
+        sim.Ice.Freeze(Pool, 60);
+        Assert.Empty(sim.Ice.Cracks); // at once, not only from the next step of the world on
+        // Thawed thin again, it is too much for it again.
+        sim.Ice.Thaw(Pool, sim.Ice.LidIn(Pool) - 20);
+        Assert.Single(sim.Ice.Cracks);
+        FireScenes.Steps(sim, IceSim.CrackSteps);
+        Assert.Equal(0, sim.Ice.LidIn(Pool));
+    }
+
     // ---- by command ----
 
     [Fact]

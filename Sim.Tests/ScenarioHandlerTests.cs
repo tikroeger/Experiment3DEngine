@@ -487,13 +487,13 @@ public class ScenarioHandlerTests
         long calls = 0;
         sc.RegisterAction("wait", (_, _, _) => { calls++; sc.Clock.Advance(ticks); });
         sc.LoadJson("""{ "timers":[{"name":"t","after":"1s","every":"1s","start":true}], "triggers":[{"name":"doze","on":{"timer":"t"},"do":[{"call":"wait"}]}] }""");
-        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var watch = WorkTime.StartNew();
         for (int i = 0; i < 61; i++) sim.Step();
         // The outside event, the timers of its one wait, and at most the limit of what those set off.
         Assert.InRange(calls, 2, 1 + ticks / 60 + sc.MaxEventsPerStep);
         Assert.True(ticks < 3600 || sc.Overflows > 0);
         Assert.True(sc.Overflows <= calls, $"{sc.Overflows} overflows for {calls} calls: counted per wait, not per timer");
-        Assert.True(watch.Elapsed.TotalSeconds < 5, $"{watch.Elapsed.TotalSeconds:0.0} s");
+        Assert.True(watch.Seconds < 5, $"{watch.Seconds:0.0} s");
         Assert.Equal(0, sc.QueueCount);
     }
 

@@ -174,7 +174,10 @@ public sealed partial class EntityStore : IWorldBlockers
     public event Action<Entity>? Moved;
     /// <summary>Raised when a state value of an entity changed, with its name.</summary>
     public event Action<Entity, string>? StateChanged;
-    /// <summary>Raised for each cell around which what blocks movement, sight or sound may have changed.</summary>
+    /// <summary>
+    /// Raised for each cell around which what blocks movement, sight or sound may have changed. Not by
+    /// loading a save, which raises <see cref="Reset"/>.
+    /// </summary>
     public event Action<Int3>? BlockingChanged;
 
     // As World.ChangedNow: at once, for the engine's own bookkeeping, which may only take note.
@@ -503,8 +506,58 @@ public sealed partial class EntityStore : IWorldBlockers
         if (list.Count == 0) index.Remove(key);
     }
 
+    // The faces have a map per chunk beside the index, in which those that a moving body claims are entered too.
+    // These two are taken for them instead of the general ones above.
+    private void Add(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
+    {
+        Add<FaceRef>(index, face, e);
+        NoteFace(face, true);
+    }
+
+    private void Drop(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
+    {
+        Drop<FaceRef>(index, face, e);
+        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Face(face) == true);
+    }
+
+    /// <summary>A moving body has come to hold a face (<see cref="MoverClaims"/>), or nobody holds it any more.</summary>
+    internal void NoteClaim(FaceRef face, bool claimed) => NoteFace(face, claimed || _byFace.ContainsKey(face));
+
+    private readonly Dictionary<Int3, FaceMap> _faceMaps = new();
+    /// <summary>Goes up when a chunk gets the first face for its map or loses the last.</summary>
+    internal int FaceMapsVersion { get; private set; } = 1;
+
+    private void NoteFace(FaceRef face, bool taken)
+    {
+        var cc = World.ChunkOf(face.Cell);
+        if (!_faceMaps.TryGetValue(cc, out var map))
+        {
+            if (!taken) return;
+            _faceMaps[cc] = map = new FaceMap();
+            FaceMapsVersion++;
+        }
+        map.Set(World.LocalIndex(face.Cell), face.Axis, taken);
+        if (map.Count > 0) return;
+        _faceMaps.Remove(cc);
+        FaceMapsVersion++;
+    }
+
+    /// <summary>Which faces in a chunk have an entity or the wall or floor of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
+    internal FaceMap? FacesIn(Chunk chunk)
+    {
+        if (chunk.FaceMapSeen != FaceMapsVersion)
+        {
+            chunk.FaceMap = FacesIn(chunk.Place);
+            chunk.FaceMapSeen = FaceMapsVersion;
+        }
+        return chunk.FaceMap;
+    }
+
+    /// <summary>As <see cref="FacesIn(Chunk)"/>, for a chunk that need not exist.</summary>
+    internal FaceMap? FacesIn(Int3 chunk) => _faceMaps.GetValueOrDefault(chunk);
+
     /// <summary>Enters an entity into the index that goes with its placement.</summary>
-    private void Attach(Entity e)
+    private void Attach(Entity e, bool quiet = false)
     {
         switch (e.Placement)
         {
@@ -525,7 +578,7 @@ public sealed partial class EntityStore : IWorldBlockers
         {
             _blocking++;
             _world.Blockers = this;
-            RaiseBlockingChanged(e);
+            if (!quiet) RaiseBlockingChanged(e);
         }
     }
 
@@ -751,6 +804,9 @@ public sealed partial class EntityStore : IWorldBlockers
 
     internal int NextId => _nextId;
 
+    /// <summary>How often all entities have been replaced; counts on before anybody hears of it.</summary>
+    internal long Replaced { get; private set; }
+
     internal void Clear()
     {
         if (_all.Count > 0 || _nextId != 1) Restore(new List<Entity>(), 1);
@@ -763,6 +819,10 @@ public sealed partial class EntityStore : IWorldBlockers
         _all.Clear();
         _byCell.Clear();
         _byFace.Clear();
+        _faceMaps.Clear();
+        FaceMapsVersion++;
+        if (_world.Claims is { } claims)
+            foreach (var f in claims.Faces) NoteFace(f, true);
         _heldBy.Clear();
         _inside.Clear();
         _blocking = 0;
@@ -774,8 +834,40 @@ public sealed partial class EntityStore : IWorldBlockers
             e.Store = this;
             _all.Add(e.Id, e);
             _nextId = Math.Max(_nextId, e.Id + 1);
-            Attach(e);
+            Attach(e, quiet: true);
         }
-        Reset?.Invoke();
+        // Nobody is told cell by cell what is in the way now. A handler of the game could take away a chest whose contents
+        // are still to come; and the simulations start afresh with World.Reloaded or have their exact state in the
+        // file: a note would only wake what was at rest, and make chunks around things at the edge.
+        Replaced++;
+        // Everybody hears of it, also after one that fails: the engine's own books hang on it, such as which lamps shine.
+        List<Exception>? errors = null;
+        foreach (var handler in Delegate.EnumerateInvocationList(Reset))
+        {
+            try { handler(); }
+            catch (Exception e) { World.Note(e, ref errors); }
+        }
+        World.Throw(errors);
+    }
+}
+
+/// <summary>For one chunk, the faces that have something on them that is not in the grid, an entity or a part of a moving body: a bit per cell for each axis, 16 cells along X in a row.</summary>
+internal sealed class FaceMap
+{
+    private const int Rows = Chunk.Size * Chunk.Size;
+    private readonly ushort[] _bits = new ushort[3 * Rows];
+
+    public int Count { get; private set; }
+
+    /// <summary>The cells of a row (<c>lz | ly &lt;&lt; Chunk.Bits</c>) with something on their low face along the axis, bit 0 for lx = 0.</summary>
+    public uint Row(Axis axis, int row) => _bits[(int)axis * Rows + row];
+
+    public void Set(int cell, Axis axis, bool taken)
+    {
+        ref ushort row = ref _bits[(int)axis * Rows + (cell >> Chunk.Bits)];
+        ushort bit = (ushort)(1 << (cell & Chunk.Mask));
+        if ((row & bit) != 0 == taken) return;
+        row ^= bit;
+        Count += taken ? 1 : -1;
     }
 }

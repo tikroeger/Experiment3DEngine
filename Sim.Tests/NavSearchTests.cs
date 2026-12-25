@@ -31,9 +31,9 @@ public class NavSearchTests
 
         // A budget far too small to cover the map: only the pen check can answer this.
         Assert.Null(Nav.FindPath(w, outside, inside, maxExpanded: int.MaxValue));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var watch = WorkTime.StartNew();
         for (int i = 0; i < 20; i++) Assert.Null(Nav.FindPath(w, outside, inside, maxExpanded: int.MaxValue));
-        Assert.True(watch.ElapsedMilliseconds < 200, $"20 refused searches took {watch.ElapsedMilliseconds} ms");
+        Assert.True(watch.Milliseconds < 200, $"20 refused searches took {watch.Milliseconds} ms");
 
         // Inside the pen, and out of it once there is a door, paths are found as before.
         Assert.NotNull(Nav.FindPath(w, new Int3(43, 1, 43), inside));
