@@ -62,6 +62,7 @@ public static partial class SteamProps
         Machine("great_generator", GreatGenerator);
         // From storey to storey.
         Machine(Sim.LargeMachines.Engine, FlywheelEngine);
+        Machine(Sim.LargeMachines.Upright, UprightEngine);
         Machine(Sim.LargeMachines.Boiler, () => Turned(DrumBoiler()));
         // The way of the smoke.
         Machine("furnace", () => Turned(Furnace()));

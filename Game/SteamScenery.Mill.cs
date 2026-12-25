@@ -268,14 +268,14 @@ public static partial class SteamScenery
     }
 
     /// <summary>
-    /// The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney. The lowest row belongs to
-    /// the stores and stays dark; each row over it is a floor that takes power, and its windows show how it is served.
+    /// The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney. Each row is
+    /// a floor that takes power, from below, and its windows show how it is served.
     /// </summary>
     private static void Mill(Node3D root, float middle, float front, float ground, int floors, Func<int, float>? served, Func<int, int>? broken)
     {
-        const float wide = 46, storey = 3.7f, deep = 9, bay = 2.3f;
-        const int storeys = 5, signed = 5; // the bay, counted from the middle, that has signs in place of windows
-        float high = storeys * storey + 0.8f;
+        const float wide = 66, storey = 3.7f, deep = 9, bay = 2.3f; // it goes on beyond the picture on both sides
+        const int storeys = 4, signed = 5; // the bay, counted from the middle, that has signs in place of windows
+        float high = storeys * storey + 1.5f;
         var b = new ModelBuilder();
         var wall = Stuff.Of(Laid.Brick, BrickBrown, Joint, 0.8f);
         var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.6f);
@@ -290,8 +290,8 @@ public static partial class SteamScenery
         for (int k = 0; k < storeys; k++)
         {
             float y = 0.5f + k * storey + 1.85f;
-            bool works = k >= 1 && k <= floors;
-            var glass = works ? windows.Row(k - 1, bay) : dark;
+            bool works = k < floors;
+            var glass = works ? windows.Row(k, bay) : dark;
             for (int i = -half; i <= half; i++)
             {
                 float x = i * bay;
@@ -310,8 +310,8 @@ public static partial class SteamScenery
             }
             b.Add(Flat(stone, new(4.5f, 0.16f, 0.12f)), new(tower, 0.5f + k * storey, 0.63f));
             if (!works) continue;
-            Put(root, SteamProps.MarkSign(k, 3.0f), middle + signed * bay, front + 0.2f, 0, ground + y);
-            Put(root, SteamProps.MarkSign(k, 3.0f), middle + tower, front + 0.75f, 0, ground + y);
+            Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + signed * bay, front + 0.2f, 0, ground + y);
+            Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + tower, front + 0.75f, 0, ground + y);
         }
         // The stair tower with the tank for the sprinklers, as every mill had one after enough of them had burnt.
         b.Add(Flat(wall, new(4.4f, high + 4.2f, 4.4f)), new(tower, (high + 4.2f) / 2, -1.6f));

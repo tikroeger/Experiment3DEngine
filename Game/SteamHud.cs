@@ -359,7 +359,7 @@ public sealed partial class SteamHud : Control
             {
                 case 1: DrawCircle(at, 5.5f, white, antialiased: true); break;
                 case 2: Bar(10, 10); break;
-                case 3: Corners(new(-5, -6.5f), new(6, 0), new(-5, 6.5f)); break;
+                case 3: Corners(new(-6.5f, 5), new(0, -6), new(6.5f, 5)); break;
                 case 4: Corners(new(-6.5f, 0), new(0, -6.5f), new(6.5f, 0), new(0, 6.5f)); break;
                 case 5: Bar(12, 4); Bar(4, 12); break;
                 default: Bar(13, 3.5f, -3); Bar(13, 3.5f, 3); break;
