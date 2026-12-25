@@ -122,7 +122,7 @@ public sealed partial class TideGame
             foreach (var item in World.Entities.HeldBy(who.Agent)) list.AddRange(ActionsFor(who, item));
             return list;
         }
-        Offer(Dress, $"Dress {other.First}'s wounds", $"+2 wounds, {who.Dressings} dressings left");
+        Offer(Dress, $"Dress {other.First}'s wounds", $"+2 health, {who.Dressings} {(who.Dressings == 1 ? "dressing" : "dressings")} left");
         Offer(Rouse, $"Bring {other.First} round", $"{Percent(who.Skill(Hurdle.Calm) - 3)} % with Calm {who.Skill(Hurdle.Calm)}");
         Offer(Carry, $"Carry {other.First}", who.Profile.Strength > 3 ? "" : "slow");
         Offer(Steady, $"Steady {other.First}", "+3 nerve");
