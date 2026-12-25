@@ -127,7 +127,7 @@ public partial class SteamMain
 
     private async Task Settle()
     {
-        for (int i = 0; i < 240 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); i++) await Frames(1);
+        for (double left = 5; left > 0 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(3);
     }
 
