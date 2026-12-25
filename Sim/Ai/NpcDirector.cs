@@ -34,8 +34,31 @@ public sealed partial class NpcDirector
     // _listeners have had their turn, the last of these perhaps not to its end.
     private (Noise Noise, long Stamp)? _sounding;
     private int _heardBy;
-    /// <summary>What waited at the start of a turn is being heard.</summary>
-    private bool _turnHearing;
+    /// <summary>What the last of them heard does not show in its alert level yet.</summary>
+    private bool _alertDue;
+    /// <summary>How far the part of a step has got in which noises are made and heard; see <see cref="Owed"/>.</summary>
+    private enum Stage : byte { Steps = 1, Hearing, TurnHearing }
+
+    /// <summary>
+    /// What a step still has to do from there on: so many of the noises waiting first, with so
+    /// many searches, and then all that comes after hearing. Before that, the alert level of the
+    /// NPC with this id, which has just heard something, if it was not brought up to date yet; or -1.
+    /// </summary>
+    private readonly record struct Rest(Simulation.Pace Pace, Stage Stage, int Due, int Budget, int AlertOf = -1);
+
+    /// <summary>Of the step under way; null outside that part of it.</summary>
+    private Rest? _under;
+    /// <summary>Is a file saved right now one whose step is finished after loading?</summary>
+    internal bool MakingOrHearing => _under != null;
+    /// <summary>Of the step a loaded file was saved in.</summary>
+    private Rest? _owed;
+
+    /// <summary>
+    /// Null unless a file was loaded that a handler had saved while noises were made or heard.
+    /// The simulation then finishes that step before it begins the next, so that everybody
+    /// hears from where they stood, and looks and thinks when they would have.
+    /// </summary>
+    internal Simulation.Pace? Owed => _owed?.Pace;
     private readonly List<NpcBrain> _listeners = new();
     /// <summary>The sound all of them are listening to: one spreading serves everybody.</summary>
     private readonly SoundSearch _sound = new();
@@ -99,7 +122,7 @@ public sealed partial class NpcDirector
         _brains.Clear();
         _moves.Clear();
         _noises.Clear();
-        (_sounding, _turnHearing) = (null, false);
+        (_sounding, _under, _owed) = (null, null, null);
         _lastCell.Clear();
         _gaits.Clear();
         _loaded = null;
@@ -365,38 +388,21 @@ public sealed partial class NpcDirector
 
     // ---- the tick ----
 
-    /// <summary>One tick. <paramref name="timePasses"/> is false on turn-based ticks during which nobody acts.</summary>
-    internal void Step(bool timePasses)
+    /// <summary>One tick, or the rest of the one a file was saved in (<see cref="Owed"/>).</summary>
+    internal void Step(Simulation.Pace pace)
     {
         var sim = Sim;
         Resolve(must: true);
         if (_modeStale) (_mode, _modeStale) = (sim.Mode, false);
-        if (sim.Mode != _mode) OnModeChanged();
+        var owed = _owed;
+        _owed = null;
+        if (owed == null && sim.Mode != _mode) OnModeChanged();
         // A handler of anything raised below may load a file: then this step is over.
         int world = _world;
-        TrackFootsteps();
-        if (world != _world) return;
-        if (_brains.Count == 0)
-        {
-            _noises.Clear();
-            return;
-        }
-        if (timePasses) Clock++;
-
-        // Hearing runs on the same clock as seeing. In turn-based mode that clock stands still
-        // while nobody acts, so whatever is still waiting is heard when the next turn starts:
-        // how long a player thinks must not decide what an NPC knows on its turn.
-        bool turns = _mode == TimeMode.TurnBased;
-        if (timePasses) DeliverNoises(MaxSoundsPerTick);
-        if (world != _world) return;
-        if (turns && _turnHeard != _turnSerial)
-        {
-            _turnHeard = _turnSerial;
-            _turnHearing = true;
-            try { DeliverNoises(int.MaxValue); }
-            finally { _turnHearing = false; }
-        }
-        if (world != _world) return;
+        // Until the last noise is heard, a file saved by a handler says how far this has got.
+        try { if (!MakeAndHear(owed ?? new Rest(pace, Stage.Steps, 0, 0)) || world != _world) return; }
+        finally { _under = null; }
+        bool timePasses = pace != Simulation.Pace.Still, turns = _mode == TimeMode.TurnBased;
 
         var mode = _mode;
         if (timePasses && sim.Mode == mode)
@@ -422,6 +428,42 @@ public sealed partial class NpcDirector
 
         if (mode == TimeMode.TurnBased) StepTurn();
         else ServeMoves();
+    }
+
+    /// <summary>Everybody's footsteps, and then whatever is to be heard in this tick, from the given place on. False if there is nobody to think afterwards.</summary>
+    private bool MakeAndHear(Rest rest)
+    {
+        int world = _world;
+        bool timePasses = rest.Pace != Simulation.Pace.Still;
+        if (rest.Stage == Stage.Steps)
+        {
+            _under = rest;
+            TrackFootsteps();
+            if (world != _world) return false;
+            if (_brains.Count == 0)
+            {
+                _noises.Clear();
+                return false;
+            }
+            if (timePasses) Clock++;
+            rest = rest with { Stage = Stage.Hearing, Due = timePasses ? _noises.Count : 0, Budget = Math.Max(MaxSoundsPerTick, 0) };
+        }
+
+        // Hearing runs on the same clock as seeing. In turn-based mode that clock stands still
+        // while nobody acts, so whatever is still waiting is heard when the next turn starts:
+        // how long a player thinks must not decide what an NPC knows on its turn.
+        int late = rest.AlertOf;
+        rest = rest with { AlertOf = -1 };
+        _under = rest;
+        if (late >= 0 && Sim.AgentById(late) is { } heard && BrainOf(heard) is { } brain) RefreshAlert(brain);
+        if (world == _world) DeliverNoises(rest);
+        if (world != _world) return false;
+        if (rest.Stage == Stage.Hearing && _mode == TimeMode.TurnBased && _turnHeard != _turnSerial)
+        {
+            _turnHeard = _turnSerial;
+            DeliverNoises(rest with { Stage = Stage.TurnHearing, Due = _noises.Count, Budget = int.MaxValue });
+        }
+        return world == _world;
     }
 
     private void OnModeChanged()
@@ -606,13 +648,13 @@ public sealed partial class NpcDirector
         };
     }
 
-    private void DeliverNoises(int budget)
+    private void DeliverNoises(Rest round)
     {
-        // Those waiting now: what a handler emits on hearing one waits for the next round.
-        int waiting = _noises.Count;
+        // Those due are the ones that waited when the round began: what a handler emits on hearing one waits for the next.
         int world = _world;
-        while (budget > 0 && waiting-- > 0 && _noises.Count > 0)
+        while (round.Due > 0 && _noises.Count > 0 && (round.Budget > 0 || _noises[0].For != null))
         {
+            round = round with { Due = round.Due - 1 };
             // Taken off the queue first: handlers below may emit more.
             var (noise, stamp, only, told) = _noises[0];
             _noises.RemoveAt(0);
@@ -644,8 +686,13 @@ public sealed partial class NpcDirector
             }
             if (_listeners.Count == 0) continue;
 
-            budget--;
-            SoundSearches++;
+            // (Of one half heard when the game was saved, the search was counted then.)
+            if (only == null)
+            {
+                round = round with { Budget = round.Budget - 1 };
+                SoundSearches++;
+            }
+            _under = round;
             _sound.Forget();
             // A handler may add or remove brains; the list of listeners is ours.
             try
@@ -681,7 +728,9 @@ public sealed partial class NpcDirector
 
     private void Deliver(NpcBrain brain, in Noise noise, double loudness, bool told)
     {
-        brain.Hear(noise, loudness, told);
+        _alertDue = true;
+        try { brain.Hear(noise, loudness, told); }
+        finally { _alertDue = false; }
         if (!brain.Removed) RefreshAlert(brain);
     }
 
