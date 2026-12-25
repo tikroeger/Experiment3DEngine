@@ -238,7 +238,6 @@ public partial class TrapsMain
                 break;
             case Key.P:
                 _paused = !_paused;
-                _hud.Say(_paused ? "Paused." : "It goes on.");
                 break;
             case Key.B:
                 _highWalls = !_highWalls;
@@ -261,7 +260,7 @@ public partial class TrapsMain
                 _hud.Say("Begin again from the start? F8 once more.");
                 break;
             case Key.F8:
-                _againUntil = 0;
+                (_againUntil, _paused) = (0, false);
                 Begin();
                 break;
         }

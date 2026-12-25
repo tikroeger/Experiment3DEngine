@@ -18,12 +18,16 @@ public sealed partial class TempleHud : Control
     private readonly Panel _next = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly Label _advice = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = MouseFilterEnum.Ignore, Position = new Vector2(12, 27) };
     private double _now;
+    /// <summary>For each of the two: hearts when last looked, and until when the card is lit because one was lost.</summary>
+    private readonly (int Hearts, double Until)[] _hurt = new (int, double)[2];
     /// <summary>Show what the player could try next.</summary>
     public bool Advises { get; set; } = true;
 
     public Func<int, bool> Selected { get; set; } = _ => false;
     public event Action<int>? Picked;
     public string KeyLine { set => _keys.Text = value; }
+    /// <summary>Said in the middle of the screen for as long as it is so.</summary>
+    public bool Paused { get; set; }
     /// <summary>The line said last, for scripts.</summary>
     public string LastSaid { get; private set; } = "";
 
@@ -97,6 +101,11 @@ public sealed partial class TempleHud : Control
             _advice.Size = new Vector2(wide - 24, 0);
             _next.Size = new Vector2(wide, 27 + _advice.GetCombinedMinimumSize().Y + 10);
         }
+        foreach (var who in _game.Party)
+        {
+            ref var h = ref _hurt[who.Index];
+            h = (who.Hearts, who.Hearts < h.Hearts ? _now + 1.2 : h.Until);
+        }
         foreach (var card in _cards) card.QueueRedraw();
         QueueRedraw();
     }
@@ -113,6 +122,14 @@ public sealed partial class TempleHud : Control
             DrawStyleBox(Box(Ink with { A = Ink.A * alpha }, 7, 0), box);
             DrawString(font, box.Position + new Vector2(12, 19), text, fontSize: 16, modulate: Pale with { A = alpha });
             y += 31;
+        }
+        if (Paused)
+        {
+            const string stands = "Paused   -   P: go on";
+            float broad = font.GetStringSize(stands, fontSize: 26).X;
+            var place = new Vector2(Mathf.Round((width - broad) / 2), GetViewportRect().Size.Y * 0.72f);
+            DrawStyleBox(Box(Ink, 9, 0), new Rect2(place - new Vector2(20, 32), new Vector2(broad + 40, 48)));
+            DrawString(font, place, stands, fontSize: 26, modulate: Gold);
         }
         if (!_game.Won) return;
         const string done = "The idol is yours";
@@ -135,6 +152,7 @@ public sealed partial class TempleHud : Control
             style.BorderColor = color;
             style.SetBorderWidthAll(2);
         }
+        style.BgColor = Ink.Lerp(Heart, 0.75f * Mathf.Clamp((float)(_hurt[who.Index].Until - _now), 0, 1));
         card.DrawStyleBox(style, new Rect2(Vector2.Zero, card.Size));
         card.DrawCircle(new Vector2(29, 29), 17, who.Down ? color.Darkened(0.6f) : color, antialiased: true);
         card.DrawString(font, new Vector2(24, 36), who.Name[..1], fontSize: 19, modulate: Ink with { A = 1 });

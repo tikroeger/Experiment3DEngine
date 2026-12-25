@@ -248,6 +248,7 @@ public partial class TrapsMain : Node3D
             view.Selected = _game.Of(view.Agent) is { } who && _selected.Contains(who.Index);
         }
         UpdateHover();
+        _hud.Paused = _paused;
         _hud.KeyLine = Turns
             ? "TURN BY TURN   Click: walk, use   F: look for traps (2 AP)   T: throw a stone   Enter: end turn   M: real time\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again"
             : "1, 2, 3: Ilka, Oren, both   Click: walk, use   F: look for traps   T: throw a stone   P: pause   M: turn by turn\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again";

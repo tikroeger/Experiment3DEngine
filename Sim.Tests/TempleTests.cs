@@ -236,6 +236,100 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Until(game, () => game.Won, 20, "the end");
     }
 
+    /// <summary>
+    /// Whatever two people do in there who do not know what they are doing, it can be won afterwards: some way in by reason, then a while of
+    /// orders at random, then to the end by reason again.
+    /// </summary>
+    [Theory]
+    [InlineData(119)]
+    [InlineData(2)]
+    [InlineData(163)]
+    [InlineData(98)]
+    [InlineData(66)]
+    [InlineData(198)]
+    public void Nothing_one_can_do_leaves_no_way_out(int seed)
+    {
+        var game = New();
+        var dice = new Random(seed);
+        Reason(game, dice.Next(48) * 60);
+        for (int i = 0; i < 80 && !game.Won; i++)
+        {
+            Nonsense(game, dice);
+            for (int t = dice.Next(20, 240); t > 0; t--) Step(game);
+        }
+        output.WriteLine("---- and now by reason ----");
+        Reason(game, 900 * 60);
+        Assert.True(game.Won, string.Join(", ", game.Party.Select(w => $"{w.Name} at {w.Agent.Cell}")) + "; idol " + game.Find("idol")!.Placement + "; " + game.Advice());
+    }
+
+    private static void Nonsense(TempleGame game, Random dice)
+    {
+        var sim = game.Sim;
+        var who = game.Party[dice.Next(2)];
+        if (who.Down) return;
+        switch (dice.Next(10))
+        {
+            case < 5:
+                sim.OrderMove(who.Agent, new(dice.Next(0, 40), 3, dice.Next(0, 21)));
+                break;
+            case < 7:
+                var all = sim.Entities.All.SelectMany(e => sim.ActionsOn(who.Agent, e)).Where(a => a.Possible).ToArray();
+                if (all.Length > 0 && all[dice.Next(all.Length)] is var any) sim.OrderInteract(who.Agent, any.Target, any.Verb);
+                break;
+            case 7:
+                game.Search(who);
+                break;
+            default:
+                var near = who.Agent.Cell + new Int3(dice.Next(-6, 7), 0, dice.Next(-6, 7));
+                if (game.StoneOf(who) is { } stone) sim.OrderThrow(who.Agent, stone, near);
+                break;
+        }
+    }
+
+    /// <summary>Plays towards the end from wherever things stand, for so many ticks or until it is won. Care is not taken: who is hurt goes on.</summary>
+    private void Reason(TempleGame game, int ticks)
+    {
+        var sim = game.Sim;
+        for (int t = 0; t < ticks && !game.Won; t++)
+        {
+            Step(game);
+            if (t % 20 != 0) continue;
+            foreach (var who in game.Party)
+            {
+                if (who.Down || who.Agent.Moving || who.Agent.InteractTarget != null || who.Agent.InLeap != null) continue;
+                var mate = game.Party[1 - who.Index];
+                bool On(string name) => game.Find(name)!.IsOn;
+                bool In(Explorer w) => w.Agent.Cell is { X: > 21 and < 34, Z: > 6 and < 13 };
+                bool Behind(Explorer w) => w.Agent.Cell is { X: > 25 and < 30, Z: > 12 and < 20 };
+                bool Out(Explorer w) => w.Agent.Cell.X > 33;
+                bool Move(int x, int z) => who.Agent.Cell == new Int3(x, 3, z) || sim.OrderMove(who.Agent, new(x, 3, z));
+                bool Do(string name, string verb) => sim.OrderInteract(who.Agent, game.Find(name)!, verb);
+                bool closing = game.WallIsOut || sim.Traps.Find("curse")!.State == TrapState.Acting;
+                bool gate = game.Find("east_gate")!.IsOpen;
+                bool idol = game.Party.SelectMany(w => sim.Entities.HeldBy(w.Agent)).Any(e => e.Def.Name == TempleGame.Idol);
+
+                if (closing)
+                {
+                    if (In(who) && !gate) Do("gate_lever", VerbNames.Toggle);
+                    else if (In(who)) Move(36, 9 + who.Index);
+                }
+                else if (game.Find("boulder") != null) Move(18, 11); // over the wire
+                else if (In(who) || Out(who) && gate)
+                {
+                    if (!On("slab_lever") && !In(mate) && !(Out(mate) && gate)) Do("slab_lever", VerbNames.Toggle);
+                    else if (!idol && In(mate) | Out(mate)) { if (!Do("idol", VerbNames.Take)) Move(29, 9 + who.Index); }
+                    else if (idol && !gate) Do("gate_lever", VerbNames.Toggle);
+                    else if (idol) Move(36, 9 + who.Index);
+                }
+                else if (!On("bridge_lever") && who.Index == 0) Do("bridge_lever", VerbNames.Toggle);
+                else if (On("slab_lever")) Move(29, 9 + who.Index);
+                // One on the plate, the other under the slab.
+                else if (Behind(who) && Behind(mate) && who.Index == 0) { if (!Move(27, 12)) Move(28, 17); }
+                else Move(who.Index == 0 ? 28 : 29, who.Index == 0 ? 17 : 18);
+            }
+        }
+    }
+
     [Fact]
     public void A_save_in_front_of_the_boulder_goes_on_the_same()
     {
