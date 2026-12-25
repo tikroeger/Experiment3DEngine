@@ -13,17 +13,20 @@ public partial class SteamSheet : Node3D
 {
     private const int Wide = 18, Deep = 13, High = 6;
 
-    /// <summary>What can be shown, on the number keys.</summary>
+    /// <summary>What can be shown, on the number keys and with N. Faults are at the mark at which nobody should miss them, or beyond.</summary>
     private static readonly (string Name, string Look, (string, float)[] Signs)[] States =
     {
         ("all is well", "bright orange fire, balls of the governor half way out", Array.Empty<(string, float)>()),
         ("too little air", "dark red, lazy fire, black smoke", new[] { ("air", 0.12f), ("smoke", 1f), ("pressure", 0.32f), ("speed", 0.55f) }),
         ("too much air", "pale, white fire", new[] { ("air", 1f), ("smoke", 0f) }),
-        ("the engine knocks", "rod and frame jerk at each end of the stroke", new[] { ("knock", 1f) }),
-        ("the packing leaks", "steam at the piston rod with every stroke", new[] { ("leak", 1f) }),
-        ("it runs away", "balls fly out flat, everything races", new[] { ("speed", 1f), ("knock", 0.35f), ("pressure", 0.93f) }),
+        ("the big end is loose", "rod and frame jerk at each end of the stroke", new[] { ("loose_big_end", 0.8f) }),
+        ("the packing leaks", "steam at the piston rod with every stroke", new[] { ("leaking_gland", 0.8f) }),
+        ("it runs away", "balls fly out flat, everything races", new[] { ("speed", 1f), ("loose_big_end", 0.35f), ("pressure", 0.93f) }),
         ("low water", "glasses nearly empty", new[] { ("level", 0.06f), ("pressure", 0.80f) }),
-        ("it stands still", "steam shut off, fire banked", new[] { ("speed", 0f), ("air", 0.2f), ("fire", 0.5f), ("pressure", 0.45f) }),
+        ("it stands still", "steam shut off, fire banked", new[] { ("speed", 0f), ("air", 0.2f), ("fire", 0.5f), ("pressure", 0.45f), ("opening", 0f) }),
+        ("a bearing runs dry", "smoke at the shaft, and its brass begins to glow", new[] { ("dry_bearing", 0.8f) }),
+        ("a joint leaks", "a plume at the valve (yard)", new[] { ("leaking_joint", 0.7f) }),
+        ("the pump runs empty", "it races, shakes and spits (yard)", new[] { ("runs_empty", 0.8f) }),
     };
 
     private readonly SteamSigns _signs = new() { ["fire"] = 0.8f, ["pressure"] = 0.62f };
@@ -33,22 +36,28 @@ public partial class SteamSheet : Node3D
     private LookRig _look = null!;
     private SoftPuffs _puffs = null!;
     private IsoCamera _camera = null!;
-    private Label _words = null!;
+    private RichTextLabel _words = null!;
+    private PanelContainer _panel = null!;
     private int _state, _frames, _shotAt = 40;
     private double _time;
+    private float _stroke;
     private string? _shot;
-    private bool _measures;
+    private (string Name, float Value)? _told;
+    private bool _measures, _plain;
     private int _measured;
     private double _processor, _card;
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Steam, this);
         _look = LookRig.AddTo(this, SteamHall.Light);
         _camera = new IsoCamera();
         ShowPage(OS.GetCmdlineUserArgs().Contains("--yard"));
         var layer = new CanvasLayer();
         AddChild(layer);
-        layer.AddChild(_words = SceneKit.HudLabel(18));
+        (_panel, _words) = Ui.TextBox(400);
+        _panel.Position = new(18, 18);
+        layer.AddChild(_panel);
         ReadArguments();
         Set(_state);
         AddChild(_camera);
@@ -62,15 +71,22 @@ public partial class SteamSheet : Node3D
         _models.Clear();
         _stage.AddChild(_puffs = SoftPuffs.Create(320));
         _yard = yard;
+        Light();
         if (yard)
         {
-            (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (25, 28, 14, new(9.5f, 3.4f, 5f));
+            (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (25, 24, 22, new(9.0f, 7.3f, 5f));
             BuildYard();
             return;
         }
         (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (32, 30, 12.5f, new(8.6f, 2.6f, 5.6f));
         BuildRoom();
         PlaceMachines();
+    }
+
+    private void Light()
+    {
+        var look = _yard ? SteamHall.Dusk : SteamHall.Light;
+        _look.Look = _plain ? look with { Glow = null, Shine = null } : look;
     }
 
     private T Put<T>(T thing, float x, float y, float z, float turn = 0) where T : Node3D
@@ -103,18 +119,20 @@ public partial class SteamSheet : Node3D
         Put(SteamProps.Flue(), 12.5f, 1, 2.5f, 90);
         Put(SteamProps.Flue(corner: true), 13.5f, 1, 2.5f, 180);
         Put(SteamProps.UprightBoiler(1.4f), 15.5f, 1, 2.5f);
-        Put(SteamHall.Pendant(1.2f, 3.2f, shadows: true), 9.5f, 6.4f, 8.8f);
-        Put(SteamHall.Pendant(1.2f, 2.8f), 15.5f, 6.4f, 7.6f);
-        Put(SteamHall.Pendant(1.2f, 2.8f), 4.2f, 6.4f, 7.2f);
+        Put(SteamHall.LampPost(shadows: true), 7.2f, 1, 10.6f);
+        Put(SteamHall.LampPost(), 16.6f, 1, 6.2f);
+        Put(SteamHall.LampPost(), 3.4f, 1, 6.6f);
         Put(SteamProps.OldFirebox(), 14f, 1, 5f);
         Put(SteamProps.OldBoiler(), 14f, 2, 5f);
         // In front what is small.
         Put(SteamProps.SmallEngine(), 5f, 1, 8f);
         Put(SteamProps.OldEngine(), 9f, 1, 8.5f);
-        Put(SteamProps.HandPump(), 12.5f, 1, 8.5f);
+        Put(SteamProps.HandPump(), 11.5f, 1, 8.5f);
+        Put(SteamProps.SteamPump(), 13.5f, 1, 8.5f);
+        Put(SteamProps.StopValve(), 15.5f, 1, 8.5f);
         Put(SteamProps.UprightBoiler(), 17.5f, 1, 7.5f);
-        Put(PlantProps.CoalHeap(), 16.5f, 1, 9.5f);
-        Person(new(0.30f, 0.20f, 0.13f), 11f, 9.2f, 200);
+        Put(PlantProps.CoalHeap(), 17.6f, 1, 9.8f);
+        Person(new(0.30f, 0.20f, 0.13f), 12.4f, 10.2f, 200);
         Person(new(0.10f, 0.14f, 0.20f), 2.6f, 8.2f, 120);
     }
 
@@ -150,10 +168,12 @@ public partial class SteamSheet : Node3D
         foreach (float x in new[] { 5.5f, 10f, 14f, 18f }) Put(SteamHall.Pilaster(High), x, 1, 1);
         foreach (float z in new[] { 6.5f, 12f }) Put(SteamHall.Pilaster(High), 1, 1, z, 90);
         Put(SteamHall.Clock(), 10f, 5.35f, 1.12f);
-        Put(SteamHall.Column(High), 7.5f, 1, 1.6f);
-        Put(SteamHall.Pendant(1.3f, shadows: true), 14.6f, 7f, 8.2f);
-        Put(SteamHall.Pendant(1.3f), 9.2f, 7f, 5.4f);
-        Put(SteamHall.Pendant(1.5f, 1.8f), 3.2f, 7f, 10.4f);
+        Put(SteamHall.Column(High - 0.07f), 7.5f, 1, 2.1f);
+        // One girder along the back wall carries the shaft. Lamps stand, since one does not see the roof they would hang from.
+        Put(SteamHall.Girder(Wide - 0.2f), 1 + Wide / 2f, 6.93f, 2.1f);
+        Put(SteamHall.LampPost(3.6f, 3.0f, shadows: true), 16.8f, 1, 10.6f);
+        Put(SteamHall.LampPost(3.6f, 2.6f), 8.6f, 1, 5.2f);
+        Put(SteamHall.LampPost(3.6f, 2.4f), 6.9f, 1, 12.2f);
     }
 
     private void PlaceMachines()
@@ -184,9 +204,12 @@ public partial class SteamSheet : Node3D
     private void Set(int state)
     {
         _state = state;
-        foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("smoke", 0.15f), ("pressure", 0.62f), ("level", 0.65f), ("knock", 0f), ("leak", 0f), ("slip", 0f) }) _signs[name] = usual;
+        foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("smoke", 0.15f), ("pressure", 0.62f), ("level", 0.65f), ("opening", 1f), ("loose_big_end", 0f), ("leaking_gland", 0f), ("dry_bearing", 0f), ("leaking_joint", 0f), ("runs_empty", 0f) }) _signs[name] = usual;
         foreach (var (name, value) in States[state].Signs) _signs[name] = value;
-        _words.Text = $"{state + 1}  {States[state].Name}: {States[state].Look}\n" + string.Join("   ", States.Select((s, i) => $"{i + 1} {s.Name}")) + "\nTAB: hall or yard   W A S D: move   Q E: turn   Z X: tilt   wheel: nearer";
+        if (_told is { } one) _signs[one.Name] = one.Value;
+        string Row(string name, int i) => i == state ? Ui.Tint(Ui.Colours.Accent, $"{(i + 1) % 10}  {name}") + "\n" + Ui.Tint(Ui.Colours.Dim, "     " + States[i].Look) : i < 10 ? $"{(i + 1) % 10}  {name}" : $"-  {name}";
+        _words.Text = string.Join("\n", States.Select((s, i) => Row(s.Name, i)))
+            + $"\n\n{Ui.Key("N")} next   {Ui.Key("TAB")} hall or yard\n{Ui.Key("W A S D")} move   {Ui.Key("Q E")} turn   {Ui.Key("Z X")} tilt";
     }
 
     public override void _Process(double delta)
@@ -197,7 +220,8 @@ public partial class SteamSheet : Node3D
         // The stoker opens the first door now and then.
         float round = (float)(_time % 9);
         _signs["door"] = Mathf.Clamp(Mathf.Min(round - 0.2f, 5 - round), 0, 1);
-        _signs["stroke"] = 0.5f - 0.5f * (float)Math.Cos(_time * 4);
+        _stroke += dt * _signs.Speed * (1 + 2.5f * _signs.Seen("runs_empty"));
+        _signs["stroke"] = _stroke % 1;
         _signs["damper"] = _signs.Air;
         foreach (var model in _models) model.Show(_signs, dt, _puffs);
         if (_measures) Measure();
@@ -224,19 +248,22 @@ public partial class SteamSheet : Node3D
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.Keycode == Key.Tab) ShowPage(!_yard);
         int number = (int)key.Keycode - (int)Key.Key1;
-        if (number >= 0 && number < States.Length) Set(number);
+        if (key.Keycode == Key.N) Set((_state + 1) % States.Length);
+        else if (key.Keycode == Key.Key0) Set(9);
+        else if (number >= 0 && number < 9) Set(number);
     }
 
-    /// <summary>`-- [--yard] --shot=/path.png [--state=N] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
+    /// <summary>`-- [--yard] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
     private void ReadArguments()
     {
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
         float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
         _shot = args.GetValueOrDefault("--shot");
         _measures = args.ContainsKey("--measure");
-        if (args.ContainsKey("--plain")) _look.Look = SteamHall.Light with { Glow = null, Shine = null };
-        _words.Visible = _shot == null;
+        if (_plain = args.ContainsKey("--plain")) Light();
+        _panel.Visible = _shot == null || args.ContainsKey("--words");
         if (args.TryGetValue("--state", out var state)) _state = Mathf.Clamp((int)Number(state) - 1, 0, States.Length - 1);
+        if (args.TryGetValue("--sign", out var sign) && sign.Split(':') is { Length: 2 } told) _told = (told[0], Number(told[1]));
         if (args.TryGetValue("--frames", out var frames)) _shotAt = (int)Number(frames);
         if (args.TryGetValue("--yaw", out var yaw)) _camera.Yaw = Number(yaw);
         if (args.TryGetValue("--pitch", out var pitch)) _camera.Pitch = Number(pitch);

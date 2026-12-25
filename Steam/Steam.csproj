@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sim.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sim/Sim.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Maps, customers and prices are data; they travel inside the library, so the game finds them wherever it is started from. -->
+    <EmbeddedResource Include="../Levels/steam-*.level;../Levels/steam-*.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

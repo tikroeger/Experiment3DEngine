@@ -20,7 +20,9 @@ public static partial class SteamProps
             float tone = 0.86f + 0.10f * Mathf.Sin(y * 0.05f) + 0.08f * ((x * 37 + y * 91) % 17 / 17f - 0.5f);
             if (x is < 2 or > wide - 3) tone *= 0.6f;
             int seam = y % (high / 2);
-            if (seam < 14) tone *= seam is < 2 or > 11 ? 0.35f : (x / 4 + seam / 4) % 2 == 0 ? 2.2f : 0.7f;
+            // Two ends that overlap: a dark edge, and a row of pale stitches on each side of it.
+            if (seam is 9 or 10) tone *= 0.35f;
+            else if ((seam is >= 3 and <= 6 or >= 13 and <= 16) && x % 6 is 2 or 3) tone *= 1.9f;
             image.SetPixel(x, y, new Color(0.20f, 0.105f, 0.050f) * tone);
         }
         image.GenerateMipmaps();
@@ -29,7 +31,7 @@ public static partial class SteamProps
 
     /// <summary>
     /// A flat belt over two pulleys whose shafts lie along X. It runs with the first of them: show it the same <see cref="SteamSigns.Turn"/>.
-    /// "slip" lets it flap and lag behind.
+    /// With "loose_belt" it flaps and lags behind.
     /// </summary>
     public static SteamModel Belt(Vector3 a, float radiusA, Vector3 b, float radiusB, float wide)
     {
@@ -89,8 +91,8 @@ public static partial class SteamProps
         return new SteamModel { Name = "Belt" }.With(new MeshInstance3D { Name = "Leather", Mesh = mesh }, (n, s, t) =>
         {
             // A turn about X carries +Z downwards, against the way the belt is listed.
-            paint.Uv1Offset = new(0, Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s["slip"]), 1), 0);
-            n.Position = new(0.03f * s["slip"] * Mathf.Sin(t * 31), 0, 0);
+            paint.Uv1Offset = new(0, Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s.Seen("loose_belt")), 1), 0);
+            n.Position = new((0.03f * s.Seen("loose_belt") + 0.02f * s.Racing) * Mathf.Sin(t * 31), 0, 0);
         });
     }
 

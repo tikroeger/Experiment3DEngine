@@ -1,0 +1,63 @@
+level 1
+name "The wash-house"
+size 34 9 24
+ambient 12
+
+// Level 1 of the steam game. North is low z. To the west the boiler house, open to the sky, with everything for the first steam;
+// to the east the wash-house, whose steam main runs along its west wall. South of it the yard: coal, ashes, and the shaft of
+// the mangles that waits for an engine. Customers, prices and locks are in steam-washhouse.json; the names here are what it refers to.
+
+material cobble kind=solid color=0.36,0.33,0.31
+material soot_brick kind=solid color=0.42,0.24,0.18
+material tiles kind=solid color=0.62,0.60,0.54
+material dirt kind=solid color=0.30,0.25,0.20
+
+legend
+c = solid cobble
+d = solid dirt
+t = solid tiles
+end
+
+box c 0,0,0..33,0,23
+box d 3,0,3..14,0,13
+box t 16,0,3..27,0,13
+
+// Low walls, so that one sees over them. The wash-house has its door to the south.
+wall soot_brick 3,1,3..14,1,3 n
+wall soot_brick 3,1,3..3,1,13 w
+wall soot_brick 16,1,3..27,3,3 n
+wall soot_brick 27,1,3..27,2,13 e
+
+// The old plant. Coal goes on the grate from the west, ash comes out to the north.
+object firebox 7,1,7 name=fire
+object boiler 7,2,7
+object ash_pan 7,1,6 name=pan
+object pressure_gauge 8,2,6 facing=s name=boiler
+object water_glass 7,2,6 facing=s name=glass
+object steam_valve 9,2,7 name=main
+object steam_pipe 10,2,7 facing=e length=7 sides=line
+
+// The steam main along the wall of the wash-house, with a place for each customer.
+object wrapped_steam_pipe 17,2,4 facing=s length=9
+object steam_trap 17,2,3 facing=w name=trap
+
+object old_safety_valve 7,3,8 name=safety
+
+// Water comes from the town at two bar; an old steam pump, driven by the boiler itself, presses it in.
+object town_main 7,1,13 name=town
+object steam_pump 7,2,9 facing=w name=pump
+object water_pipe 7,1,12
+object water_pipe 7,1,11
+object water_pipe 7,1,10
+object water_pipe 7,2,10
+object water_pipe 8,2,10
+// Opened by hand, it fills a boiler that has too little pressure to drive its own pump.
+object filling_cock 8,2,9 facing=w name=cock
+
+object box 4,1,8 name=coal stock=coal:60
+object box 4,1,5 name=ashes
+
+marker foreman 11,1,10
+marker stoker 5,1,9
+marker fitter 12,1,11
+marker boiler 7,2,7

@@ -1,29 +1,29 @@
 # The steam game: design
 
-Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: first draft, 2026-12-25, before the first playable level. Numbers marked **(t)** are targets to be tested, not results.
+Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. The rules of level 1 exist and are played by bots; there is no picture of it yet. Numbers marked **(t)** are targets to be tested, not results.
 
 **In a sentence:** you are the engineer. Somebody pays for what your plant delivers, every success brings an offer of more, more needs better machines, and a machine can be *heard* to be unwell before any gauge shows it.
 
 ## 1. What makes it fun
 
 1. **You choose when it gets harder.** Demand grows because you accept an offer, never behind your back. Greed is the difficulty setting.
-2. **The plant is a body you learn to listen to.** Every fault is heard first, then seen on a gauge, then breaks: at least 40 s between the first and the last **(t)**. Faults follow from hours, load or neglect, never from chance.
+2. **The plant is a body you learn to listen to.** Every fault is heard first, then seen on a gauge, then breaks: at least 40 s between the first and the last **(t)**. One exception, on purpose: a boiler without a safety valve (section 5). Faults follow from hours, load or neglect, never from chance.
 3. **Dirty work, then relief.** Each job is done by hand first, three times at most. Then a person does it, later a machine. What you were busy with yesterday runs by itself today.
 4. **Every tier has another money problem,** so a new tier is a new question and not a larger number (section 3).
 
 ## 2. The loop
 
-**A day** runs from 06:00 to 22:00 in 8 minutes (an hour is 30 s); the night is jumped. Pause at any time; one can build while paused.
+**A day** begins at 06:00 and ends when the last customer shuts, 6 to 8 minutes (an hour is 30 s); the night is jumped. Pause at any time; one can build while paused. An offer may also come in the middle of the day, and one can accept and buy at any hour; before dawn is only the quiet moment for it.
 
 | When | What happens | What the player decides |
 |---|---|---|
 | 06:00, first half minute | Fires are brought up, the first customer waits | How many boilers to light, and how early: coal against being late |
 | The day | Demand follows each customer's curve; coins drop as it is met; one or two moments of trouble | Fire, valves, who goes short; build for the next peak; go and listen |
 | The peak | All want at once | Did I prepare? Whom do I cut off? |
-| 22:00, the page of the day | Earned, coal, wages, and a drawing of where the heat went | – |
-| Before dawn, time stands still | One or two **offers**, and the maker's **catalogue** | What to accept, what to buy |
+| When all have shut, the page of the day | Earned, coal, wages, and a drawing of where the heat went | – |
+| Before dawn, time stands still | The **offers** that are open, and the maker's **catalogue** | What to accept, what to buy |
 
-**Minute by minute** something new to see, hear or decide comes at least every 60 s **(t)**. If a stretch of the day has nothing, it can be run at double or fourfold speed; the clock drops back by itself when something is heard.
+**Minute by minute** something new to see, hear or decide comes at least every 60 s **(t)**. If a stretch of the day has nothing, it can be run at double or fourfold speed. The clock drops back to normal by itself for anything new: a customer opens or shuts, an offer comes, coal runs low, a fault begins. (Only for faults, it would give them away.)
 
 **Listening.** Sounds sit at their machine and grow with the camera's nearness. A fault heard for the first time has no name; whoever finds the spot and sends the right help gets a page in the **logbook** (sound, cause, cure). From then on a caption names that sound when it is near. Wrong help costs time, not the machine. The same captions, with a direction, can be switched on from the start for anyone who does not hear well or plays without sound.
 
@@ -33,7 +33,7 @@ Each level is a place of its own with its own purse, about 30 to 50 minutes **(t
 
 | # | Tier | Level, who pays | Map | New equipment | What goes wrong | The money problem |
 |---|---|---|---|---|---|---|
-| 1 | 0 | **The wash-house.** Steam for coppers and baths, a shaft for the mangles | Yard with a shed and a well, one storey | Firebox, boiler, hand pump, small engine, regulator | Hissing joint, dry boiler, dry bearing | Little money: relief or growth? |
+| 1 | 0 | **The wash-house.** Steam for coppers and baths, a shaft for the mangles | Yard with a shed and a well, one storey | Firebox, boiler, steam pump, small engine, regulator, exhaust heater | Hissing joint, dry boiler, dry bearing | Little money: relief, growth or thrift? |
 | 2 | 1 | **Monday morning.** A weaving mill pays by loom and hour, for *even* speed | Mill of three floors, engine below | Shell boilers (slow, large), chimney, governor and flywheel, belts and ropes | Two fires starve on one chimney, a rope slips, speed sags and cloth is spoiled | Big things must be bought before they earn |
 | 3 | 2 | **The waterworks.** The town pays per cubic metre, day and night, a fixed price | River bank, engine house, tower | Condenser and air pump, compound engine, economiser, softener | Air leak eats the vacuum, scale, river rises | Pay is fixed, coal gets dearer: thrift is the only profit |
 | 4 | 2 | **The mail steamer.** The post pays for hours saved | Ship of four decks, bunkers, no outside | Surface condenser, triple expansion, two pumps for each duty | The telegraph rings: *full ahead*, *stop*. Salt in the boiler; a machine must be mended while the ship runs | The coal on board is all there is |
@@ -65,38 +65,38 @@ A page of the second sort is recommended by the foreman after the trouble it cur
 
 ### Level 1 in numbers
 
-The units agree with the simulation: 1 coal is 2.5 kg, 8 steam are 1 kg, 1 unit of rotation or power a step is 3 kW (4 hp). Today's sandbox plant, measured: 28 coal a minute with nothing to drive, 51 at its best load of 49 kW, which is some 1.3 kg per kWh; beyond that its own electric pumps go short and output *falls*, a lesson worth a level. The first engine here is made twice as wasteful, so that every later one is felt.
+The units agree with the simulation: 1 unit of coal on the grate is 2.5 kg (what people carry and what is paid for is a *scuttle* of 10 such units, 25 kg, 40 to the tonne), 8 units of steam are 1 kg, 1 unit of rotation or power a step is 3 kW (4 hp). Coal costs 20 crowns a tonne, a stoker 6 crowns a day after the first.
 
-| Sold | Price | Coal in it |
+| Customer | Wants | When | Price | A full day |
+|---|---|---|---|---|
+| First copper | 150 kg/h of steam | 06:30–12, 13–18 | 14 crowns a tonne | 22 |
+| Second copper | 110 kg/h | the same | 14 | 16 |
+| Mangles | 12 hp (110 kg/h in the first engine with its shaft) | 08–18 | 0.20 crowns per hp-hour | 24 |
+| Bath-house | 300 kg/h | 14–21 | 16 crowns a tonne | 34 |
+
+One old boiler gives about 340 kg/h, so two coppers are easy and a third customer is too much for it: pressure sinks to about one bar and the mangles go short. **The level is done when any three have been served well for a whole day** (95 % of what they wanted). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit:
+
+| | Costs | Gives |
 |---|---|---|
-| Steam | 14 crowns a tonne | about 4 |
-| Shaft power | 0.20 crowns per hp-hour | about 0.03 |
-| Coal costs | 20 crowns a tonne | |
+| **Growth:** engine, then a second boiler | 54, 46 | the most money, and the bath-house as well |
+| **Thrift:** engine, then a heater that warms the feed water with the engine's exhaust | 54, 33 | a fifth more steam from the same coal, enough for the mangles |
+| **Relief:** regulators for fire and pump first | 20 | hands free from the first day; the engine comes a day later |
 
-One firebox at full fire makes about 360 kg of steam an hour.
+As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs`):
 
-| Customer | Wants | When | A day's pay |
-|---|---|---|---|
-| Copper 1 | 150 kg/h steam | 06:30–12, 13–18 | 22 |
-| Copper 2 | 150 kg/h | the same | 22 |
-| Mangles | 12 hp (90 kg/h in the first engine) | 08–18 | 24 |
-| Baths | 200 kg/h | 15–21 | 17 |
+| Bot | Done after | Purse then | What the last day brought, less coal and wages | Mood of its customers |
+|---|---|---|---|---|
+| greedy | day 3 | 47 | 58 | 100, 100, 100, 100 |
+| thrifty | day 2 | −9 (all of it spent) | 37 | 100, 100, 85 |
+| cautious | day 4 | 79 | 58 | 100, 100, 66, 100 |
+| forgetful: lets the fire go out on day 1 | by day 5 | – | – | – |
+| does nothing after day 1 | never | grows by 17 a day | 17 | 100, 100 |
 
-Worked through with these figures, from 40 crowns, everybody served as far as the boilers reach:
-
-| Day | Customers | Most wanted, kg/h | Pay | Coal | Wages | Bought afterwards | Left |
-|---|---|---|---|---|---|---|---|
-| 1 | copper 1 | 150 | 22 | 8 | – | safety valve and whistle 10 | 44 |
-| 2 | and copper 2 | 300 | 44 | 15 | 6 | engine and shaft 55 | 12 |
-| 3 | and mangles | 390: a little short | 63 | 17 | 6 | **either** second boiler 50 **or** pump 20 and regulator 15 | 2 or 17 |
-| 4 | and baths, with two boilers | 590 | 85 | 25 | 6 | pump and regulator | 21 |
-| 5 | all four, a whole day | 590 | 85 | 25 | 6 | level done | 75 |
-
-So five days, about 40 minutes with the pages between. Day 3 holds the first real decision: *less work or more money.* Whoever takes the baths with one boiler earns 71 instead of 85, and has everybody complaining from three o'clock on. Income grows from level to level by about two to three times **(t)**, prices with it.
+What fills the days: **1** fire, water and the noon break, when both coppers shut, pressure climbs and the old valve blows; the first purchase. **2** a third customer on one boiler; the choice between boiler and heater. **3** the dry bearing; the bath-house and its evening, for those who want more. Whoever has bought relief has an evening peak to prepare for instead.
 
 ## 5. Going under, and being helped up
 
-- **The purse may go below zero** to a limit written on it (level 1: 60). Below it nothing can be bought, but coal still comes.
+- **Coal and wages may take the purse below zero,** to a limit written on it (level 1: 60). Below zero nothing can be bought, but coal still comes.
 - **The first time the limit is passed** the town steps in, once a level: debts paid, and a third of the pay goes to the town until that is settled.
 - **The second time,** or by choice at any time: *begin this day again* or *begin the level again*. Every morning is saved by itself.
 - **A boiler that bursts** costs the day's rest and the rebuilding "as it was" from the plan, in one click, for half the price if the safety valve was there and in order. It is always preceded by sound, needle, safety valve and creaking: over 100 s in today's sandbox, but only some 15 s where there is no safety valve, which is why that is the first thing the player buys. People run; whoever is caught comes back with an arm in a sling after two days.
@@ -104,9 +104,11 @@ So five days, about 40 minutes with the pages between. Day 3 holds the first rea
 
 ## 6. The first ten minutes (level 1)
 
-0:00 cold boiler house, everything for the first steam already stands · 0:40 coal and a match by hand, the fire takes · 1:15 open the valve, first coin · 2:00 the water glass sinks, the hand pump · 3:00 a stoker comes, shovelling is over (the first day is a trial and costs nothing) · 3:30 first offer · 5:00 first thing built: safety valve and whistle, 10 crowns · 7:00 first fault, by ear: a pipe joint hisses, louder as one comes nearer · 8:00 the page of the day · 9:00 two offers for tomorrow.
+0:00 the fire was kept in overnight and the water is warm; the clock stands at 06:30 and waits · 0:10 coal on, damper open; an old steam pump gives its first beats · about 1:00 open the valve, first coin, the day begins · 2:30 a stoker comes, shovelling is over (the first day is a trial and costs nothing) · 3:30 first offer, a second copper, at once · about 4:00 noon: both coppers shut, pressure climbs, the old valve blows · 5:00 the first purchase, one of two one can pay but not both: the engine, or regulators · 5:30 first fault, by ear: a joint hisses, because the valve was opened fast into a cold pipe · 7:00 the coppers shut: the page of the day, and offers for tomorrow.
 
-Measured in play: first coin under 90 s, first decision of one's own under 4 minutes, longest stretch without anything new, and whether the tester wants another day.
+Should the fire go out, the pump stands still as well; a filling cock on the town main brings water into a boiler without pressure. It costs half a day, not the level.
+
+Measured in play: first coin under 90 s; first decision under 4 minutes, with two things one can pay and neither better in everything; longest stretch without anything new (30 s here, 60 s later); refused clicks for each piece placed (0.3 at most); from fault to break at least 40 s of real time; no job by hand more than three times; help sent before or after a gauge or caption showed the fault. What no test can say: whether a dry bearing is recognised by ear, and whether one wants another day.
 
 ## 7. What is left out
 

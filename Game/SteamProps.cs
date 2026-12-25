@@ -87,6 +87,12 @@ public static partial class SteamProps
     {
         Turned(b, Brass, at, AlongZ, 32, (radius, -0.05f), (radius * 1.12f, 0), (radius * 1.12f, 0.03f), (radius, 0.045f), (radius * 0.95f, 0.02f));
         b.Add(ModelKit.Disc(b.Paint(Cream, 0.5f, 0.10f), radius, 0.02f, 0.002f, 32), at + new Vector3(0, 0, 0.012f), AlongZ);
+        for (int i = 0; i < 6; i++) // where it gets dangerous
+        {
+            float angle = Mathf.DegToRad(70 + i * 9);
+            var way = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0);
+            b.Add(ModelKit.Box(b.Paint(new(0.75f, 0.08f, 0.04f), 0.6f, 0.15f), new(radius * 0.17f, radius * 0.20f, 0.006f), 0.002f), at + way * radius * 0.80f + Vector3.Back * 0.022f, new(0, 0, -70 - i * 9));
+        }
         for (int i = 0; i <= 8; i++)
         {
             float angle = Mathf.DegToRad(-120 + i * 30);
@@ -201,7 +207,7 @@ public static partial class SteamProps
             b.Add(Hoop(Brass, 0.075f, 0.04f, 0.05f, 20), new(GovernorX, 0.95f, GovernorZ));
         });
         var model = new SteamModel { Name = "MillEngine" };
-        model.With(body, (n, s, _) => n.Position = new Vector3(0.012f, 0.004f, 0.016f) * s.Knock * Jerk(s.Turn));
+        model.With(body, (n, s, _) => n.Position = s.Shake);
         model.With(Part("Wheel", b =>
         {
             Flywheel(b, WheelX, WheelRadius, 0.50f, 8);
@@ -225,7 +231,7 @@ public static partial class SteamProps
         }), (n, s, _) =>
         {
             var (pin, _, lean) = Crank(s.Turn, Throw, RodLong);
-            n.Position = new Vector3(EngineX, ShaftHigh, ShaftZ) + pin + new Vector3(0, 0.02f * s.Knock * Jerk(s.Turn), 0);
+            n.Position = new Vector3(EngineX, ShaftHigh, ShaftZ) + pin + new Vector3(0, 0.02f * s.Knock * Jerk(s.Turn), 0) + s.Shake * s.Racing;
             n.Rotation = new(lean, 0, 0);
         });
         model.With(Part("Crosshead", b =>
@@ -254,7 +260,8 @@ public static partial class SteamProps
         model.With(Part("EccentricShaft", b => b.Rod(Steel, new(EngineX + 0.05f, 0, 0), new(valveX + 0.06f, 0, 0), 0.05f, 14), new(0, ShaftHigh, ShaftZ)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
         model.With(Governor(), (n, s, _) => Swing(n, s));
         model.GetNode<Node3D>("Governor").Position = new(GovernorX, 1.68f, GovernorZ);
-        return model.Gland(new(EngineX, ShaftHigh + 0.10f, cylinder - 0.76f)).Gland(new(valveX, ShaftHigh, cylinder - 0.42f), 1.2f);
+        return model.Gland(new(EngineX, ShaftHigh + 0.10f, cylinder - 0.76f)).Gland(new(valveX, ShaftHigh, cylinder - 0.42f), 1.2f)
+            .Bearing(new(EngineX - 0.36f, ShaftHigh, ShaftZ), 0.17f, 0.23f);
     }
 
     private static void Oiler(ModelBuilder b, Vector3 at)
@@ -346,7 +353,7 @@ public static partial class SteamProps
         float wide = large ? 2.84f : 1.90f, longOf = large ? 5.45f : 3.60f, back = large ? -2.95f : -1.95f, wall = large ? 1.95f : 1.42f;
         float radius = large ? 1.13f : 0.76f, y = large ? 1.52f : 1.10f, front = back + longOf + (large ? 0.22f : 0.18f), tube = large ? 0.40f : 0.36f;
         var tubes = large ? new[] { -0.52f, 0.52f } : new[] { 0f };
-        float tubeY = y - radius * 0.30f, middle = back + longOf / 2;
+        float glass = large ? 0.42f : 0.30f, tubeY = y - radius * 0.30f, middle = back + longOf / 2;
         var model = new SteamModel { Name = large ? "LancashireBoiler" : "CornishBoiler" };
         model.With(Part("Body", b =>
         {
@@ -386,9 +393,9 @@ public static partial class SteamProps
             }
             // Two water glasses and the pressure between them; the badge above.
             float gauges = y + radius * 0.42f;
-            foreach (float x in new[] { -0.30f, 0.30f }) WaterGlass(b, new(x, gauges, front + 0.06f), 0.36f);
-            Dial(b, new(0, gauges + 0.03f, front + 0.05f), large ? 0.17f : 0.13f);
-            if (large) Sunburst(b, new(0, y + radius * 0.67f, front + 0.012f), 0.22f);
+            foreach (int s in new[] { -1, 1 }) WaterGlass(b, new(s * glass, gauges, front + 0.06f), 0.36f);
+            Dial(b, new(0, gauges + 0.05f, front + 0.05f), large ? 0.27f : 0.17f);
+            if (large) Sunburst(b, new(0, y + radius * 0.74f, front + 0.012f), 0.20f);
             // Plates to stand on, a gutter for the ash.
             b.Add(ModelKit.Box(Stuff.Of(Laid.Plates, new(0.16f, 0.14f, 0.13f), new(0.03f, 0.03f, 0.03f), 0.6f), new(wide, 0.03f, large ? 0.62f : 0.48f), 0.01f), new(0, 0.015f, large ? 2.68f : 1.75f));
             if (large)
@@ -415,8 +422,8 @@ public static partial class SteamProps
             }
         }));
         float gaugeY = y + radius * 0.42f;
-        model.With(Needle(new(0, gaugeY + 0.03f, front + 0.085f), large ? 0.15f : 0.11f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
-        foreach (float x in new[] { -0.30f, 0.30f })
+        model.With(Needle(new(0, gaugeY + 0.05f, front + 0.085f), large ? 0.24f : 0.15f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
+        foreach (float x in new[] { -glass, glass })
         {
             var water = Part("Water", b => b.Add(ModelKit.Disc(b.Paint(new Color(0.14f, 0.45f, 0.62f), 0.1f, 0.5f), 0.022f, 0.36f, 0.004f, 10), new(0, 0.18f, 0)), new(x, gaugeY - 0.18f, front + 0.075f));
             model.With(water, (n, s, t) => n.Scale = new(1, Mathf.Clamp(s.Level + 0.012f * Mathf.Sin(t * 3 + x), 0.02f, 1), 1));
@@ -426,6 +433,7 @@ public static partial class SteamProps
             float x = tubes[i];
             int own = i;
             // Behind the door the coal; below it, between the bars, the pit, which shines on the floor.
+            model.FireMouth(new(x, tubeY + tube * 0.5f, front + 0.05f), tube);
             float doorY = tubeY + tube * 0.22f, pit = tubeY - tube * 0.56f;
             model.With(Ember(m => ModelKit.Box(m, new(tube * 1.24f, tube * 0.76f, 0.02f), 0.02f), new(x, doorY, front + 0.028f), tube * 0.76f), (n, s, t) =>
             {
