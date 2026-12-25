@@ -234,6 +234,8 @@ public partial class PlantMain
         await Pick("turbine");
         await Over(PlantSite.SmallPlant[6].Corners[0]);
         await Shot("08-no-room");
+        GD.Print($"no room: {_cursor.Text}");
+        if (!_cursor.Text.Contains("40 iron") || !_cursor.Text.Contains("is there already")) throw new InvalidOperationException("The cursor does not say the price and what is in the way");
         await Click(_mouse, MouseButton.Right);
         await LookAt(new Vector3(15, 1, 20), 17);
         await Shot("09-built");

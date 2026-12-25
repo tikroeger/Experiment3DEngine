@@ -257,9 +257,9 @@ public sealed partial class BuildCursor : Node3D
         else Mark(null, Array.Empty<BuildConnection>(), false);
 
         string size = items.Count > 1 ? $"{items.Count} x {TitleOf(def.Name)}" : TitleOf(def.Name);
-        Text = $"[b]{size}[/b]" + (Check is { } c ? "  " + Price(c.Cost) : "");
+        Text = $"[b]{size}[/b]" + (Check is { } c ? "  " + Price(c.Cost.Count > 0 ? c.Cost : def.Cost.Select(g => g with { Count = g.Count * items.Count }).ToArray()) : "");
         if (cannot != null) Text += "\n" + Tint(Bad, cannot);
-        else if (Check is { Ok: false } not) Text += "\n" + Tint(Bad, Why(not));
+        else if (Check is { Ok: false } not) Text += "\n" + Tint(Bad, not.First == BuildReason.NoSpace && InTheWay(items) is { } there ? $"{there} is there already" : Why(not));
         else if (items.Count == 0) Text += "\n" + Tint(new(0.7f, 0.72f, 0.78f), "point at where it goes");
         else if (Loose(items) is { } loose) Text += "\n" + Tint(new(1f, 0.82f, 0.40f), loose);
         if (Level is { } level) Text += "\n" + Tint(new(0.7f, 0.72f, 0.78f), $"level {level}");
@@ -273,6 +273,21 @@ public sealed partial class BuildCursor : Node3D
         // It goes on from a piece that is there already.
         bool there = def.Form == BuildForm.Pipe && _sim.Networks.TryGetSegment(from, _sim.Networks.Catalog.KindId(def.Thing), out _) || def.Form == BuildForm.Belt && _sim.Belts.TryGet(from, out _);
         return there ? list.Skip(1).ToArray() : list;
+    }
+
+    /// <summary>What stands where these would go, if it is something that was built.</summary>
+    private string? InTheWay(IReadOnlyList<BuildItem> items)
+    {
+        foreach (var item in items)
+        {
+            var size = _sim.Building.SizeOf(item.Def, item.Rotation);
+            for (int x = 0; x < size.X; x++)
+            for (int y = 0; y < size.Y; y++)
+            for (int z = 0; z < size.Z; z++)
+                foreach (var thing in _sim.Building.At(item.Cell + new Int3(x, y, z)))
+                    if (thing.Def.Form is BuildForm.Stands or BuildForm.Pipe or BuildForm.Belt) return "the " + TitleOf(thing.Def.Name);
+        }
+        return null;
     }
 
     private string? Loose(IReadOnlyList<BuildItem> items)
