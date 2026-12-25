@@ -194,11 +194,13 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
 
             if (riding != null)
             {
+                // One gets off by a deck cell, which stands in what is there, and may still be in what one got on in.
+                var on = cells.CellOf(inside[riding.Index].From);
                 foreach (var (outside, deck) in riding.Doors)
                 {
-                    if (!CanBoard(cells, riding, outside, deck, agent, gettingOff: true)) continue;
                     float cost = g + Boarding / 2;
-                    if (ways == null || Ways.Enters(ways, agent, null, outside, outside == goal, ref cost)) Reach(cells.NumberOf(outside), node, cost);
+                    if (ways != null && !(Ways.Enters(ways, agent, on, deck, deck == goal, ref cost) && Ways.Enters(ways, agent, deck, outside, outside == goal, ref cost))) continue;
+                    if (CanBoard(cells, riding, outside, deck, agent, gettingOff: true)) Reach(cells.NumberOf(outside), node, cost);
                 }
                 continue;
             }
@@ -210,7 +212,11 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             var cell = cells.CellOf(node);
             if (!_doors.TryGetValue(cell, out var doors)) continue;
             foreach (var (hub, deck) in doors)
-                if (hub.Beside < float.PositiveInfinity && CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) Board(hub, node, g + Boarding / 2);
+            {
+                float cost = g + Boarding / 2;
+                if (hub.Beside < float.PositiveInfinity && (ways == null || Ways.Enters(ways, agent, cell, deck, deck == goal, ref cost))
+                    && CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) Board(hub, node, cost);
+            }
         }
         return null;
 

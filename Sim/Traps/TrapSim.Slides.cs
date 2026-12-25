@@ -9,6 +9,19 @@ public sealed partial class TrapSim
     /// <summary>The two stops of what a trap slides: where it was built, and where the trap sends it.</summary>
     public const string Home = "home", Out = "out";
 
+    /// <summary>The movers that traps have made, by id, and whom each has pressed on since it last set out: that is told once.</summary>
+    private readonly SortedDictionary<int, SortedSet<(bool Agent, int Id)>> _pressed = new();
+
+    /// <summary>Called by the movers: does this one press on somebody or something for the first time since it set out? Always true for those no trap has made.</summary>
+    internal bool PressesFirst(Mover mover, in MoverBlock on) =>
+        !_pressed.TryGetValue(mover.Id, out var told) || told.Add(on.AgentId >= 0 ? (true, on.AgentId) : (false, Math.Max(on.EntityId, 0)));
+
+    /// <summary>Called by the movers: this one sets out, arrives or turns round.</summary>
+    internal void ClosesAnew(Mover mover)
+    {
+        if (_pressed.TryGetValue(mover.Id, out var told)) told.Clear();
+    }
+
     private void Slide(TrapEffect effect)
     {
         if (_sim.Movers.Find(effect.Name) is { } there)
@@ -36,13 +49,23 @@ public sealed partial class TrapSim
             Speed = effect.Speed, Carries = !effect.Drops, Rideable = false, MaxHoldTicks = 0, OnAgent = MoverRule.PushOrCrush, OnEntity = MoverRule.PushOrCrush,
         };
         Mover? mover = null;
+        var pieces = cells.ConvertAll(c => Piece.Block(origin + c.Offset));
+        pieces.AddRange(faces.ConvertAll(f => Piece.Face(origin + f.Offset, f.Axis)));
         _world.BeginChange();
         try
         {
+            var hanging = _world.Entities.Count == 0 ? [] : _sim.Structure.HangingOn(pieces);
             foreach (var c in cells) _world.SetSolid(origin + c.Offset, MaterialTable.Air);
             foreach (var f in faces) _world.SetFace(origin + f.Offset, f.Axis, MaterialTable.Air);
+            hanging.RemoveAll(_sim.Structure.IsHeld);
             mover = _sim.Movers.Add(spec);
-            if (mover != null) _sim.Movers.GoTo(mover, Out); // before anybody hears of it, who may throw or load a file
+            if (mover != null)
+            {
+                _pressed[mover.Id] = new();
+                foreach (var e in hanging)
+                    if (IsAhead(e, effect.By) || !_sim.Movers.Attach(mover, e)) _sim.Structure.LetGo(e);
+                _sim.Movers.GoTo(mover, Out); // before anybody hears of it, who may throw or load a file
+            }
         }
         finally
         {
@@ -54,6 +77,10 @@ public sealed partial class TrapSim
             _world.EndChange();
         }
     }
+
+    /// <summary>Is a thing on the side of a wall that goes first? There it would keep the wall from closing.</summary>
+    private static bool IsAhead(Entity e, Int3 way) => e.Side != FaceSide.Both
+        && (e.Axis switch { Axis.X => way.X, Axis.Y => way.Y, _ => way.Z }) is var along and not 0 && along > 0 == (e.Side == FaceSide.Positive);
 
     private void Move(TrapEffect effect)
     {

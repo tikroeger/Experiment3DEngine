@@ -48,22 +48,25 @@ public sealed partial class Simulation
         FindRoom(thing.Def, thing, cell, rotation) is { } spot && World.Entities.PlaceInCells(thing, spot, rotation);
 
     /// <summary>The cell for something that comes down in a cell: that one, or for something that blocks the way the nearest with room and nobody in it.</summary>
-    internal Int3? FindRoom(EntityDef def, Entity? thing, Int3 cell, int rotation)
+    /// <param name="below">From the corner of its cells with the lowest coordinates to the one that comes down in the cell.</param>
+    /// <param name="gone">Things taken to be there no more.</param>
+    internal Int3? FindRoom(EntityDef def, Entity? thing, Int3 cell, int rotation, Int3 below = default, IReadOnlyCollection<Entity>? gone = null)
     {
         bool bulky = def.BlocksMovement && !def.FaceMounted;
-        if (!bulky && World.Entities.CanPlaceInCells(def, cell, rotation, thing)) return cell;
+        if (!bulky && World.Entities.CanPlaceInCells(def, cell - below, rotation, thing)) return cell - below;
         var cells = new List<Int3>();
-        if (Fits(cell)) return cell;
+        if (Fits(cell)) return cell - below;
         // It may have come down on a cell one cannot stand in; then those beside it are looked at.
         var from = Nav.IsStandable(World, cell) ? cell : Nav.SnapToStandable(World, cell);
         if (from is not { } start) return null;
         foreach (var spot in Nav.NearbyStandable(World, start, 64))
-            if (Fits(spot)) return spot;
+            if (Fits(spot)) return spot - below;
         return null;
 
-        bool Fits(Int3 at)
+        bool Fits(Int3 middle)
         {
-            if (!World.Entities.CanPlaceInCells(def, at, rotation, thing)) return false;
+            var at = middle - below;
+            if (!World.Entities.CanPlaceInCells(def, at, rotation, thing, gone)) return false;
             if (!bulky) return true;
             cells.Clear();
             EntityStore.Footprint(def, at, rotation, cells);
