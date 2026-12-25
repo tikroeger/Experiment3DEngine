@@ -107,13 +107,15 @@ public partial class OperaHud : Control
         rightBox.SetAnchorsPreset(LayoutPreset.TopRight);
         (rightBox.OffsetLeft, rightBox.OffsetRight, rightBox.OffsetTop) = (-270, -14, 14);
 
-        // Above: what is to be done, and below it what was said.
+        // Above: what matters most.
         (_guideBox, _guide) = TextBox(17, 620, 10, Gold);
         _guideBox.SetAnchorsPreset(LayoutPreset.CenterTop);
         (_guideBox.OffsetLeft, _guideBox.OffsetRight, _guideBox.OffsetTop) = (-320, 320, 12);
-        (_logBox, _log) = TextBox(16, 620, 9);
-        _logBox.SetAnchorsPreset(LayoutPreset.CenterTop);
-        (_logBox.OffsetLeft, _logBox.OffsetRight, _logBox.OffsetTop) = (-320, 320, 12);
+        // What was said stands on the left below, where no part of the house is.
+        (_logBox, _log) = TextBox(14, 268, 9);
+        _logBox.SetAnchorsPreset(LayoutPreset.BottomLeft);
+        _logBox.GrowVertical = GrowDirection.Begin;
+        (_logBox.OffsetLeft, _logBox.OffsetRight, _logBox.OffsetTop, _logBox.OffsetBottom) = (14, 306, -84, -84);
 
         BuildBars();
 
@@ -250,8 +252,8 @@ public partial class OperaHud : Control
     {
         Heard?.Invoke(text);
         _lines.RemoveAll(l => l.Text == text);
-        _lines.Add((text, 3.5 + text.Length * 0.045));
-        if (_lines.Count > 4) _lines.RemoveAt(0);
+        _lines.Add((text, 5 + text.Length * 0.045));
+        if (_lines.Count > 6) _lines.RemoveAt(0);
     }
 
     public void Say(OperaNews n) => Say(Tint(n.Kind switch
@@ -264,6 +266,11 @@ public partial class OperaHud : Control
     }, n.Text));
 
     public void Forget() => _lines.Clear();
+
+    /// <summary>What nobody saw this evening, and why, for the bill. Not in a save: after loading it begins anew.</summary>
+    public List<string> Unseen { get; } = new();
+
+    private static string Times(int n) => n switch { 0 => "never", 1 => "once", 2 => "twice", _ => $"{n} times" };
 
     /// <summary>Words beside the mouse: what a click there does. Empty for none. Bbcode.</summary>
     public void Hint(string text, Vector2 mouse)
@@ -301,8 +308,11 @@ public partial class OperaHud : Control
         _guideBox.Visible = guide.Length > 0;
         if (Put(_guide, guide)) _guideBox.ResetSize();
         _logBox.Visible = _lines.Count > 0 && !SheetShown;
-        if (Put(_log, string.Join("\n", _lines.Select(l => l.Text)))) _logBox.ResetSize();
-        _logBox.OffsetTop = _guideBox.Visible ? 20 + _guideBox.Size.Y : 12;
+        if (Put(_log, string.Join("\n", _lines.Select(l => l.Text))))
+        {
+            _logBox.ResetSize();
+            (_logBox.OffsetTop, _logBox.OffsetBottom) = (-84 - _logBox.Size.Y, -84);
+        }
         if ((_refreshIn -= delta) > 0) return;
         _refreshIn = 0.15;
         Put(_left, Left());
@@ -322,8 +332,12 @@ public partial class OperaHud : Control
         if (_game.Phase != Phase.Show) return "";
         if (_game.Looming is { } left)
             return Tint(Bad, $"{_game.Purpose.Looms}!  {left:0} s to put one of the things right" + (_game.Spares > 0 || _game.IsBroken(Weak.Singer) ? "." : ", and there is no spare part left."));
+        if (_game.CanBind && _game.Stirring.Count == 0)
+            return Tint(new Color(0.70f, 0.95f, 1f), "The last act: It can be laid to rest.") + (_game.RuledOut.Count >= Relic.All.Count - 1
+                ? $" It lives in {Relic.All.First(r => !_game.RuledOut.Contains(r.Key)).Name}. Wait until that stirs, then point the lime light at it ({Key("L")})."
+                : $" When It rests, two things in the hall stir, and It lives in one of them. Then point the lime light there ({Key("L")}).");
         if (_game.CanBind)
-            return $"{Tint(new Color(0.70f, 0.95f, 1f), "One of the two things that stir is where It lives.")} Point the lime light at it ({Key("L")}): with {OperaGame.BindEyes} pairs of eyes on it for {OperaGame.BindSeconds:0} seconds, It is laid to rest.";
+            return $"{Tint(new Color(0.70f, 0.95f, 1f), "One of the two things that stir is where It lives.")} Point the lime light at it now ({Key("L")}): with {OperaGame.BindEyes} pairs of eyes on it for {OperaGame.BindSeconds:0} seconds, It is laid to rest.";
         return "";
     }
 
@@ -444,7 +458,8 @@ public partial class OperaHud : Control
         int name = b.ReputationAfter - b.ReputationBefore;
         Sheet($"[center]{Tint(faint, $"THE LANTERN STREET COURIER   -   the morning after {_game.Tonight.Name.ToLowerInvariant()}")}\n\n[font_size=38][b]{b.Headline}[/b][/font_size]\n[i]{b.Report}[/i][/center]\n\n"
             + $"[table=2]{Line($"Tickets of {b.Came - b.Fled} guests, applause {b.Applause}", b.Tickets)}{(b.Subsidy > 0 ? Line("The patron", b.Subsidy) : "")}{Line("Rent", -b.Rent)}{Line("Wages", -b.Wages)}{Line("Gas", -b.Gas)}{(b.Repairs > 0 ? Line("Repairs", -b.Repairs) : "")}"
-            + $"{Line("[b]In the till now[/b]", b.After)}[/table]\n\n{what}  {b.Foiled} times it was seen and let go, {b.Deeds} times nobody looked."
+            + $"{Line("[b]In the till now[/b]", b.After)}[/table]\n\n{what} It was seen and let go {Times(b.Foiled)}."
+            + (Unseen.Count > 0 ? "\n\n[b]Where nobody looked[/b]\n" + string.Join("\n", Unseen.TakeLast(5)) + "\n" : "")
             + $"\nThe good name of the house: {b.ReputationAfter} ({Tint(name < 0 ? red : ink, $"{name:+0;-0;0}")})\n\n[center]{Tint(red, "Click to go on")}[/center]", newspaper: true);
     }
 
@@ -473,7 +488,7 @@ public partial class OperaHud : Control
         };
         Sheet(Title(title) + $"[center]{text}[/center]\n\n"
             + (b != null ? $"[center][i]{b.Headline}[/i]\n\nEvening {_game.EveningIndex + 1} of {Evening.All.Count}      £{_game.Money}      good name {_game.Reputation}\n"
-                + $"{_game.Bills.Sum(x => x.Foiled)} times It was seen and let go, {_game.Bills.Sum(x => x.Deeds)} times nobody looked[/center]" : "")
+                + $"It was seen and let go {Times(_game.Bills.Sum(x => x.Foiled))}; nobody looked {Times(_game.Bills.Sum(x => x.Deeds))}[/center]" : "")
             + (_game.Won ? "" : $"\n\n[center]{Tint(Dim, $"It meant to {_game.Purpose.Name}, and it lives in {_game.Heart.Name}.")}[/center]")
             + $"\n\n[center]{Tint(Good, "R: another season")}      {Tint(Dim, "F9: back to the last quick save")}[/center]");
     }
@@ -511,7 +526,7 @@ public partial class OperaHud : Control
         public override void _Draw()
         {
             bool morning = Game.Phase == Phase.Building;
-            if (!morning) DrawString(font, new Vector2(222, 13), "eyes on it", fontSize: 11, modulate: Dim);
+            if (!morning) DrawString(ThemeDB.FallbackFont, new Vector2(222, 13), "eyes on it", fontSize: 11, modulate: Dim);
             _keys = Game.InPlay.ToArray();
             CustomMinimumSize = new Vector2(268, 20 + _keys.Length * High);
             var font = ThemeDB.FallbackFont;

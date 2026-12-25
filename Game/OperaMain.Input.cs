@@ -70,6 +70,8 @@ public partial class OperaMain
     {
         if (_game.Phase != Phase.Building) return;
         _tool = Tool.None;
+        _hud.Unseen.Clear();
+        _hud.Forget();
         _game.StartShow();
         Teach("show");
     }
@@ -168,6 +170,7 @@ public partial class OperaMain
             int n = _game.Forecast.CountAt(act, cell), dark = _game.Forecast.DarkAt(act, cell);
             head += $"\nAct {act + 1}: " + (n > 0 ? Eyes(n) + " it" : dark > 0 ? Tint(OperaHud.Violet, $"{dark} look there, but it is too dark") : Tint(OperaHud.Blue, "nobody will see it"));
         }
+        if (Enumerable.Range(0, 3).Any(act => _game.Forecast.CountAt(act, cell) is 1 or 2)) head += "\n" + Small("one or two are easily made to turn round by a noise");
         return head;
     }
 
@@ -396,7 +399,8 @@ public partial class OperaMain
         if (_game.Phase == Phase.Bill)
         {
             _game.NextMorning();
-            _act = 0;
+            (_act, _why, _whyLeft) = (0, null, 0);
+            _hud.Forget();
             _hud.ShowMorning();
         }
     }

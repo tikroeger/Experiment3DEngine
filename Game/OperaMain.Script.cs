@@ -229,8 +229,9 @@ public partial class OperaMain
                 await Shot($"win-{_game.EveningIndex + 1}-show");
             }
             if (--wait > 0) continue;
-            wait = 8;
+            wait = 4;
             await React();
+            _paused = false;
         }
     }
 
@@ -243,6 +244,8 @@ public partial class OperaMain
         key ??= _game.Cues.Where(c => c.Left < 13 && !Goes(c.Cue.Thing) && (!_game.IsBroken(c.Cue.Thing) || _game.CanMend(c.Cue.Thing))).Select(c => c.Cue.Thing).FirstOrDefault(k => _game.InPlay.Contains(k));
         if (key == null && _game.IsBroken(Weak.Singer) && !Goes(Weak.Singer)) key = Weak.Singer;
         if (key == null) return;
+        // Time stands still for the hand, as it may for a player: how fast the machine draws must not decide the season.
+        _paused = true;
         var at = _marks.SignOf(key);
         await Point(at);
         if (_game.Phase != Phase.Show || _held != null) return;

@@ -184,7 +184,9 @@ public partial class OperaMain : Node3D
                 bool small = n.Text.StartsWith("A lamp", StringComparison.Ordinal);
                 if (small && _why != null && !_whySmall) break; // what matters more stays
                 (_why, _whyLeft, _whyTitle, _whySmall) = (n.Why, small ? 3 : 8, n.Text, small);
-                if (!small) Teach("deed");
+                if (small) break;
+                _hud.Unseen.Add($"{n.Text} {n.Why.Text}");
+                Teach("deed");
                 break;
             case NewsKind.Sign: Teach("sign"); break;
             case NewsKind.Cue: Teach("cue"); break;
@@ -298,6 +300,7 @@ public partial class OperaMain : Node3D
         }
         _hud.CloseSheet();
         _hud.Forget();
+        _hud.Unseen.Clear();
         _sight.Clear();
         _byId.Clear();
         (_tool, _chosen, _pointing, _endShown, _why, _held, _shownForecast) = (Tool.None, null, false, false, null, null, (-1, -1));
