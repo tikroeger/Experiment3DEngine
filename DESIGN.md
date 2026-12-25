@@ -202,7 +202,7 @@ Pipes, shafts and wires are **not** simulated as cell fluids; that would be slow
 
 Temperature, pressure, one-way valves, shafts with momentum and the machines of a steam plant are in section 29; kinds that do not ask for them behave as described here.
 
-Not yet: flow limits per segment rather than per network, belts that carry items, and nodes as entities with a footprint.
+Not yet: flow limits per segment rather than per network, and belts that carry items. Nodes that are entities with a footprint are machines (section 30).
 
 ## 7. Entities
 
@@ -242,7 +242,7 @@ Characters are still `Agent`s in the `Simulation`; everything else that is not t
 - **Handlers.** A handler of any event of the simulation or the entity store may spawn agents, move the agent concerned or change entities; the loops that raise them go by index and re-read what a handler may have changed. An order for an entity ends the moment the entity, or the item to use on it, is removed.
 - **Saving.** Entities with state and inventories are the state block `entities`. Agents (position, route, order under way, action points, team, settings), the factions and the turn-based state are the block `simulation.agents`; a simulation with no agent, team or turn writes that block as a single byte, and such a block leaves the agents of the game it is loaded into alone, as a file from before agents were saved does. Both blocks use the validating form of `World.AttachState`: the whole block is read and checked first (counts, ranges, references between entities, agents and orders, containment cycles, the exact length), and a bad one fails the load with nothing changed. A save taken mid-walk or mid-interaction continues exactly. Loading matches agents by id and keeps the objects a game already holds; agents the file does not know are dropped (`Agent.Gone`). The agent block has version 2, which holds ids; in version 1 an agent's id was its position in the list. Version 3 adds what a job costs; a job from an older file gets its price at its next step. Version 4 adds how easily an agent is seen and heard (as anybody in older files).
 
-Not yet: components (health, AI), entities that move by themselves, pushing, doors that close again, floor hatches as something to walk on or fall through, vertical hatches tested against gas and heat, stacking of identical items.
+Not yet: components (health, AI), entities that move by themselves, pushing, doors that close again, floor hatches as something to walk on or fall through, vertical hatches tested against gas and heat. Identical items stack as goods (section 30).
 
 ## 8. Time: real-time and turn-based
 
@@ -475,7 +475,7 @@ A **piece** (`Piece`) is the block or half block of a cell, or the thin wall or 
 
 **Construction.** `Place(piece, material, shape, flags)` and `Remove(piece, flags)` are the one path for builder games and level scripts. `CanPlace` answers with the first reason against: not a solid material, a shape a face cannot have, outside `Bounds`, occupied, protected, an agent in the way (a block where somebody's feet or head are, a thin floor through somebody's middle), an entity in the way (in the cell of a block, or in the opening a wall would close), fill in the cell of a block, or — where support is on — nothing to hold the piece up. Flags skip single checks (`Force` for scripts skips all but the entity check); a full block built over fill wipes it out and counts it (`FillDestroyed`). `Remove` takes a piece away whole, without debris, and is refused while somebody stands on it. Events: `Placed`, `Removed`.
 
-**Blueprints** are data only: `Plan(piece, material, …)` records what is to be built and how many units of material it needs (default 255 a block, 127 a half block, 63 a face), `Contribute(id, amount)` brings material and returns how much was taken, `Cancel(id)` returns what was brought. When nothing is missing the piece is placed through `Place`; if that is refused for the moment (somebody in the way, fill, no support) the blueprint says why and is tried again every step. Nothing in the engine works on blueprints: an agent's work order, or any game rule, calls `Contribute`.
+**Blueprints** are data only: `Plan(piece, material, …)` records what is to be built and how many units of material it needs (default 255 a block, 127 a half block, 63 a face), `Contribute(id, amount)` brings material and returns how much was taken, `Cancel(id)` returns what was brought. When nothing is missing the piece is placed through `Place`; if that is refused for the moment (somebody in the way, fill, no support) the blueprint says why and is tried again every step. `StructureSim` itself has nobody work on blueprints: any game rule calls `Contribute`, and the plans of section 30 put people to work on them.
 
 **Support** is optional per world (`Enabled`, off by default) and deliberately simple.
 
@@ -1185,3 +1185,51 @@ The block `networks` is unchanged; for a kind with a substance its content is th
 **Cost.** 4 000 segments of steam pipe in 20 networks take about 0.01 to 0.06 ms a step (`Sim.Bench` and the timing test, on a busy machine) and allocate nothing; plain networks take what they took before. The exchange with the rooms does look at an eighth of all segments each step, also when nothing changes.
 
 **Not covered:** one temperature per network, as said; which way it flows inside a network; water hammer; storage ports on kinds with a substance or a speed (a tank is a kind); a cooling tower loses no water; machines in a prefab that is mirrored keep their hand; a fire that wants air; an unwatched steam pipe fills with condensate until a `steam_trap` or pump takes it out, which is meant.
+
+## 30. Machines, goods and building
+
+Things that make something of something, what they make, and how all of it gets into the world: for a power plant and its workshops, but as well for the stage machinery of an opera house or the furniture of a haunted one. `Sim/Machines`, `Sim/Building`; reached as `Simulation.Machines` and `Simulation.Building`, both made at first use and in a save only if there is something to save. The engine knows no machine, no goods and no price; a game adds its definitions again at every start, before the first step, and saves hold their names.
+
+### Goods
+
+**A kind of goods is a carriable entity type.** Lying about or in somebody's hands it is an entity that stands for `count` of them (a state value, at most `EntityDef.Stack`, 1 unless said otherwise; weight counts for each). In a machine or box it is a number beside the type. Only `EntityStore.SpawnGoods`, `Split`, `Merge`, `Machines.Put` and `Take` and the jobs turn one into the other. An entity with anything of its own (a name, a changed state, contents) is not plain goods (`IsPlainGoods`) and is never counted in, because that would be lost.
+
+**Bulk.** Coal and sand stay loose material. A goods type with `Bulk = "coal"` and `BulkUnits` says how much of the material one of it is; a hopper (`MachineDef.Intake`) counts material from a cell into goods, a chute (`Outlet`) pours it out through `MaterialSim`. What is left of a unit is kept in the machine, so the sum is exact. Entities hold no material up, so what falls onto a hopper lies in the hopper's own cell: that is the cell to name.
+
+**Books.** `Machines.Ledger(good)` has what was ever made, used up, taken in and poured out; what there is, is what was put into the world plus made minus used.
+
+### Machines
+
+**An entity type with a `MachineDef` of the same name is a machine**, also one that was in the world before the definition came. It has either recipes, or slots (a box of counted goods, `Accepts` limits what), or a network node of its own that works by itself (a boiler, a turbine), whose state is then only read.
+
+- **Connections** name a kind of the networks, a cell of the footprint and the sides it opens to, for the machine as it stands unturned. When it is put down it lays a piece of that kind into each such cell, open only to those sides, and one node; so it joins whatever pipe meets it, by the ordinary rule of the networks. Moved or taken up, it takes them along and its neighbours are capped, and what its buffers held is kept. Destroyed (`Machines.Destroy`), it leaves open ends that leak. `Node.Priority` and `Throttle` stay when it is only moved.
+- **Recipes** (`Recipe`): goods and media in at the start, goods and media out at the end, `Drive` and `Gives` in every step of the world between, seconds. By-products come with every n-th run (`GoodsYield.Every`), counted, not drawn by lot. Several recipes: the entity's state `recipe` chooses, from the next run on; with one it is that. State `on = false` switches off.
+- **Arms** (`MachineDef.Arm`) move goods from one cell to another: out of what a machine has made, a box or a stack lying there, into a machine that needs them or a box. An arm takes only what there is room for on the other side, so a machine is never fed with what it does not use; the state `filter` narrows it to one kind. `Machine.Swing` is where it is on its way.
+- **What it does** is `Machine.Status` and `Machine.For`: `Runs`, `Waits` (for which goods or medium, or heat), `Blocked` (by what it cannot get rid of), `Broken`, `Off`, `Idle` (nothing chosen), `Away` (carried or nowhere). A run begins only if there will be room for all it makes, so nothing is ever half done; without drive it stands still and goes on later.
+- **Damage**: `Machines.Hit` and `Mend`, `HitPoints`, broken at 0 or gone (`FallsApart`). Nothing damages machines by itself: a game calls `Hit` from explosions, fire or its own rules.
+- **A machine that goes leaves what it held** where it stood, the goods of the run under way included.
+
+**People** use the jobs `load` (the stack given with the order), `unload` (data `"plate:5"`, `"plate"` or nothing) and `repair`, or the verbs `load` and `unload` if the type lists them. Slots and weight limit what they take.
+
+### Building
+
+**What can be built** is a `BuildDef`: a name, a form (`Stands`, `InWall`, `OnWall`, `InFloor`, `Pipe`, `Block`, `Slab`, `Wall`, `Floor`), the entity type, kind of pipe or material, cost, refund in percent, work. All go by cell and quarter turns; for what belongs to a wall the turn says on which side of the cell.
+
+**An order** (`BuildOrder`) is any number of things for one player, by an agent or from above, at once or as a plan, all or nothing or as much as possible (`Partly`). `Check` says for each thing why not (`BuildReason`: space, support, fill, somebody or something in the way, not connected, not unlocked, out of bounds, too expensive; also out of reach, not enough points) and what all costs and is missing. What is in one order counts as there for the rest: pillars, a floor on them, a machine on that and its pipe are one order, in any sequence, and structure is asked for its support as a whole. `Connections` says where pipes would meet a machine and whether they do. `Line` and `Area` make the items for something drawn; `Copy` takes a box as a `BuildPrint` that is put down elsewhere and turned, with the state values the definition `Keeps`.
+
+`Build`, `Move` (contents, run and media stay), `TakeDown` (refund; contents lie there; what stood on it comes down) and `Undo` do it, each as one change. **Undo** goes by player, order by order, up to 64, and is saved. It is all or nothing too: if somebody stands in the way it says so and can be tried again; what is no longer there is passed over.
+
+**The game decides** by hooks: `Funds` (who pays; `BoxFunds` takes goods from boxes; without any, building at once is free and nothing comes back), `Unlocked`, `Rule`, `CostOf`, `Reach`, `Bounds`. An agent who builds at once pays the action points of the work on their turn.
+
+**Plans** (`BuildSite`, `Building.Sites`) ask first for what the thing costs, as far as it is goods, and then for units of work: jobs `supply` and `build` (`Simulation.OrderSupply`, `OrderBuild`), or `Building.Bring` and `WorkAt` for a game's own rule. If something is in the way at the end the site says what (`Blocked`) and is finished as soon as it is gone. For structure there is a blueprint of section 19 underneath, whose progress follows what is brought. Things can be planned to be taken down in the same way; the refund then lies there.
+
+### Scenario, levels, saves, views
+
+- Conditions: `runs(machine)`, `status(machine) == 'blocked'`, `stored(box, plate)`, `made(plate)`, `used(ore)`, `built(press)`. Machines are named as entities are. Events: `{"entity": "old_press", "state": "status", "becomes": true}` when it begins to run, with the status as `event.text`; `{"event": "made:plate"}` once in a world step and `{"event": "built:press"}`, with the number ever as `event.value`. The names are not reserved: a game's own condition of that name goes first.
+- Level text, through `LevelPlant.Spawn(sim, level)` in place of `LevelEntities.Spawn` (with `others:` for the factories of other readers; an object with `kind=` is always theirs): `object press 3,1,4 facing=e recipe=plates stock=ore:4 damage=10 on=false`; `object plate 5,1,5 count=12`; a run of any kind of the networks, `object shaft 0,1,1 facing=e length=6 sides=line` (or `up=3`, `closed=true`); a plan, `object site 5,1,5 facing=e what=press brought=plate:4 priority=3`.
+- Saves: optional blocks `machines` and `building`, version 1, validating form, goods and definitions by name. Unknown goods fail the load; a machine or plan whose definition is missing is kept and waits.
+- A view reads `Machines.All` (`Entity`, `Status`, `For`, `Running`, `Progress` of `Length`, `Damage`, `Node`), `GoodsIn`, `GoodsOut` and `GoodsAtWork`, and `Building.Sites` (`Item`, `Done`, `Units`, `Blocked`, `MissingAt`, `BroughtTo`); all of it is there after a load. Events `StatusChanged`, `Made`, `Built`, `TakenDown`, `SiteChanged`, `SiteEnded` come when the change is whole.
+
+**Decided.** Goods are entity types and not a table of their own, so that everything that can be made can also lie about, be carried, stolen and locked away. Machines are entities with a record beside them, not a new sort of thing, so that verbs, blocking, levels and the scenario work as they are. The networks were not given footprints; a machine lays its own ends of pipe instead, which needed no change to how they solve. A plan checks only what will not change by itself, everything else when it is finished.
+
+Not yet: machines that a fire or an explosion damages by itself; the turn of a hatch that is not square in a copied print; doing again what was undone.
