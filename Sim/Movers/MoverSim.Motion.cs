@@ -1206,7 +1206,7 @@ public sealed partial class MoverSim
     private void ClaimCells(Mover m, bool quiet = false)
     {
         if (m.ClaimedCells.Count + m.ClaimedOpaque.Count + m.ClaimedFaces.Count == 0) return;
-        if (World.Claims == null) World.SetClaims(new MoverClaims());
+        if (World.Claims == null) World.SetClaims(new MoverClaims(World.Entities));
         World.Claims!.Take(m);
         if (!quiet) Report(m);
     }
