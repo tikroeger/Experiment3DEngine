@@ -12,6 +12,7 @@ public sealed partial class Builder
         public readonly HashSet<Int3> Bodies = new();
         public readonly HashSet<FaceRef> Openings = new();
         public readonly Dictionary<(Int3, ushort), NetworkSides> Pipes = new();
+        public readonly HashSet<Int3> Belts = new();
         /// <summary>An entity that is to be moved: its own place is free.</summary>
         public Entity? Ignore;
     }
@@ -150,6 +151,7 @@ public sealed partial class Builder
         var def = k.Def;
         if (def.IsPiece) along.Pieces[PieceOf(def.Form, item)] = (k.Id, def.Form != BuildForm.Slab);
         else if (def.Form == BuildForm.Pipe) along.Pipes[(item.Cell, k.Id)] = Turning.Sides(def.Sides, item.Rotation);
+        else if (def.Form == BuildForm.Belt) along.Belts.Add(item.Cell);
         else if (def.Form == BuildForm.Stands)
         {
             if (k.Entity!.BlocksMovement) foreach (var c in CellsOf(k, item)) along.Bodies.Add(c);
@@ -201,7 +203,15 @@ public sealed partial class Builder
             if (_sim.Networks.TryGetSegment(item.Cell, k.Id, out _)) return BuildReason.NoSpace;
             return !_sim.Networks.Catalog.Kinds[k.Id].Embedded && FullAt(item.Cell, along) ? BuildReason.NoSpace : Reason.None;
         }
-        if (def.Form == BuildForm.Stands && !order.AsPlan && _sim.MoversIfAny is { } movers && cells.Exists(movers.Sweeps)) return BuildReason.MoverInTheWay;
+        if (def.Form is BuildForm.Stands or BuildForm.Belt && !order.AsPlan && _sim.MoversIfAny is { } movers && cells.Exists(movers.Sweeps)) return BuildReason.MoverInTheWay;
+        if (def.Form == BuildForm.Belt)
+        {
+            if (along.Belts.Contains(item.Cell)) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;
+            if (_sim.Belts.TryGet(item.Cell, out _) || FullAt(item.Cell, along)) return BuildReason.NoSpace;
+            if (along.Bodies.Contains(item.Cell)) return BuildReason.EntityInTheWay;
+            foreach (var e in _world.Entities.At(item.Cell)) if (e.Def.BlocksMovement && !e.Def.FaceMounted) return BuildReason.EntityInTheWay;
+            return order.AsPlan || def.Floats || def.Way != BeltWay.Ahead || FloorIn(item.Cell, along) || FullAt(item.Cell + Int3.Down, along) ? Reason.None : BuildReason.Unsupported;
+        }
         return def.Form == BuildForm.Stands ? WhyNotStand(k, item, cells, order, along) : WhyNotHang(k, item, order, along);
     }
 
@@ -221,6 +231,7 @@ public sealed partial class Builder
         foreach (var c in cells)
         {
             if (FullAt(c, along)) return BuildReason.NoSpace;
+            if (type.BlocksMovement && (along.Belts.Contains(c) || _sim.BeltsIfAny?.Has(c) == true)) return BuildReason.NoSpace;
             if (type.BlocksMovement && along.Bodies.Contains(c)) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;
             // No thin wall or floor may run through the middle of it.
             for (var axis = Axis.X; axis <= Axis.Z; axis++)

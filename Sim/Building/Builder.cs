@@ -73,6 +73,11 @@ public sealed partial class Builder
         {
             if (!_sim.Networks.Catalog.TryKindId(def.Thing, out id)) throw new ArgumentException($"Building '{def.Name}': the networks know no kind '{def.Thing}'");
         }
+        else if (def.Form == BuildForm.Belt)
+        {
+            if (_sim.Belts.KindOf(def.Thing) == null) throw new ArgumentException($"Building '{def.Name}': there is no belt '{def.Thing}'");
+            if (def.Splits && def.Way != BeltWay.Ahead) throw new ArgumentException($"Building '{def.Name}': only a flat belt can split");
+        }
         else if (!_world.Materials.TryId(def.Thing, out id) || _world.Materials[id].Kind != MaterialKind.Solid) throw new ArgumentException($"Building '{def.Name}': there is no solid material '{def.Thing}'");
         _known.Add(def.Name, new Known(def, entity, id));
         _defs.Add(def);
@@ -107,6 +112,30 @@ public sealed partial class Builder
                 Limit(items.Count);
                 items.Add(new BuildItem(def, at, rotation));
             }
+        }
+        return items;
+    }
+
+    /// <summary>
+    /// A belt from one cell to another, each piece running to the next, along the longer way first. If the other end is higher or lower the
+    /// last pieces before it are slopes, of the definition <paramref name="slope"/>.
+    /// </summary>
+    public IReadOnlyList<BuildItem> BeltLine(string def, Int3 from, Int3 to, string? slope = null)
+    {
+        var flat = Line(def, from, new(to.X, from.Y, to.Z));
+        int rise = to.Y - from.Y, steps = Math.Abs(rise);
+        if (steps > 0 && (steps >= flat.Count || slope == null || DefOf(slope) is not { Form: BuildForm.Belt } s || s.Way != (rise > 0 ? BeltWay.Up : BeltWay.Down)))
+            throw new ArgumentException($"A belt from {from} to {to} needs {steps} slopes that go {(rise > 0 ? "up" : "down")}, and one cell more", nameof(slope));
+        var items = new BuildItem[flat.Count];
+        int rotation = 0, y = from.Y;
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (i + 1 < items.Length)
+                for (int r = 0; r < 4; r++)
+                    if (Turning.Ahead(r) == flat[i + 1].Cell - flat[i].Cell) rotation = r;
+            bool slopes = i < items.Length - 1 && i >= items.Length - 1 - steps;
+            items[i] = new BuildItem(slopes ? slope! : def, flat[i].Cell with { Y = y }, rotation);
+            if (slopes) y += Math.Sign(rise);
         }
         return items;
     }
@@ -172,10 +201,11 @@ public sealed partial class Builder
         {
             if (def.IsEntity) continue;
             // Of a wall the two sides that are the cell's own; of a pipe the turn it was laid with.
-            for (int r = def.Form == BuildForm.Wall ? 3 : def.Form == BuildForm.Pipe ? TurnOf(_known[def.Name], cell) : 0; r >= 0; r -= def.Form == BuildForm.Wall ? 3 : 4)
+            for (int r = def.Form == BuildForm.Wall ? 3 : def.Form == BuildForm.Pipe ? TurnOf(_known[def.Name], cell)
+                : def.Form == BuildForm.Belt && _sim.BeltsIfAny?.TryGet(cell, out var belt) == true ? belt.Rotation : 0; r >= 0; r -= def.Form == BuildForm.Wall ? 3 : 4)
             {
                 var item = new BuildItem(def.Name, cell, r);
-                if (Stands(_known[def.Name], item) && !into.Exists(t => t.Entity == null && Same(t, def, item))) into.Add(new BuiltThing(def, item, null));
+                if (Stands(_known[def.Name], item) && !into.Exists(t => t.Entity == null && Same(t, def, item))) into.Add(new BuiltThing(def, def.Splits ? item with { State = FiltersAt(cell) } : item, null));
             }
         }
 
@@ -240,6 +270,12 @@ public sealed partial class Builder
         return null;
     }
 
+    private static readonly (string Key, int Turn)[] FilterKeys = { ("filter", 0), ("filter.right", 1), ("filter.left", 3) };
+
+    /// <summary>The filters of a splitter as state values: "filter" ahead, "filter.right" and "filter.left".</summary>
+    private (string, EntityValue)[] FiltersAt(Int3 cell) =>
+        FilterKeys.Where(f => _sim.Belts.FilterOf(cell, f.Turn) != null).Select(f => (f.Key, (EntityValue)_sim.Belts.FilterOf(cell, f.Turn)!.Name)).ToArray();
+
     private static (string, EntityValue)[] StateOf(BuildDef def, Entity e) =>
         def.Keeps.Where(k => e.StateBag.ContainsKey(k)).Select(k => (k, e.Get(k))).ToArray();
 
@@ -267,6 +303,9 @@ public sealed partial class Builder
         if (k.Def.IsEntity) return false;
         if (k.Def.Form == BuildForm.Pipe) return Nets is { } nets && nets.TryGetSegment(item.Cell, k.Id, out _)
             && _sim.MachinesIfAny?.IsConnection(item.Cell, k.Id) != true;
+        if (k.Def.Form == BuildForm.Belt)
+            return _sim.BeltsIfAny is { } belts && belts.TryGet(item.Cell, out var belt)
+                && belt.Kind == k.Def.Thing && belt.Way == k.Def.Way && belt.Splits == k.Def.Splits && belt.Rotation == (item.Rotation & 3);
         var piece = PieceOf(k.Def.Form, item);
         if (_sim.Structure.MaterialAt(piece) != k.Id) return false;
         return piece.IsFace || _world.GetShape(item.Cell) == (k.Def.Form == BuildForm.Slab ? CellShape.Slab : CellShape.Full);

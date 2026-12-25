@@ -60,8 +60,8 @@ public sealed partial class Builder
         return n;
     }
 
-    /// <summary>Takes what a site needs off a stack.</summary>
-    internal void BringFrom(BuildSite site, Entity stack)
+    /// <summary>Takes what a site needs off a stack, and returns how many that were.</summary>
+    internal int BringFrom(BuildSite site, Entity stack)
     {
         int good = _world.EntityDefs.IndexOf(stack.Def.Name), n = Math.Min(site.MissingOf(good), _world.Entities.CountOf(stack));
         if (n > 0)
@@ -70,6 +70,7 @@ public sealed partial class Builder
                 _world.Entities.RemoveGoods(stack, n);
                 Bring(site, good, n, news);
             });
+        return n;
     }
 
     private void Bring(BuildSite site, int good, int n, News news)

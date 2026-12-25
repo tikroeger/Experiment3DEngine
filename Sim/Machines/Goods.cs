@@ -94,6 +94,29 @@ public sealed partial class EntityStore
         return count - left;
     }
 
+    /// <summary>Lays goods down in a cell or as near it as there is room, so that none are lost. Adds the cells they lie in now.</summary>
+    internal void LayDown(EntityDef good, int count, Int3 at, List<Int3>? into = null)
+    {
+        while (count > 0)
+        {
+            var cell = FreeCell(good, at);
+            count -= SpawnGoods(good, cell, count);
+            into?.Add(cell);
+        }
+    }
+
+    /// <summary>The first cell around another, and then above it, where something fits. Above everything there is room.</summary>
+    internal Int3 FreeCell(EntityDef what, Int3 at)
+    {
+        for (int up = 0; ; up++)
+            for (int z = 0; z < 3; z++)
+                for (int x = 0; x < 3; x++)
+                {
+                    var cell = at + new Int3(x == 2 ? -1 : x, up, z == 2 ? -1 : z);
+                    if (CanPlaceInCells(what, cell)) return cell;
+                }
+    }
+
     /// <summary>Takes some off a stack and makes them an entity of their own, which is nowhere yet. The stack itself if all are asked for.</summary>
     public Entity Split(Entity stack, int count)
     {

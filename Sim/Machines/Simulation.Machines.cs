@@ -22,7 +22,7 @@ public sealed partial class Simulation
 
     private MachineSim CreateMachines()
     {
-        var machines = _machines = new MachineSim(World, Materials, () => Networks)
+        var machines = _machines = new MachineSim(World, Materials, () => Networks, () => _belts)
         {
             StatusNoted = m => MachineStatusNoted?.Invoke(m),
             MadeNoted = (good, ever) => GoodsMadeNoted?.Invoke(good, ever),
@@ -45,11 +45,17 @@ public sealed partial class Simulation
             : m.Chosen?.In.Any(g => g.Good == stack.Def.Name) == true ? Reason.NoRoom : Reason.WrongGoods;
     }
 
-    private void LoadGoods(Entity machine, Entity stack) => World.InOneGo(() =>
+    private void LoadGoods(Agent agent, Entity machine, Entity stack)
     {
-        int n = Machines.Put(machine, stack.Def, World.Entities.CountOf(stack));
-        if (n > 0) World.Entities.RemoveGoods(stack, n);
-    });
+        var good = stack.Def;
+        int n = 0;
+        World.InOneGo(() =>
+        {
+            n = Machines.Put(machine, good, World.Entities.CountOf(stack));
+            if (n > 0) World.Entities.RemoveGoods(stack, n);
+        });
+        _crew?.Delivered(agent, machine, good, n);
+    }
 
     /// <summary>What an order to unload comes to: which goods and how many the agent can take now.</summary>
     private Reason WhatToUnload(Agent agent, Entity machine, string wanted, out EntityDef? good, out int count)
@@ -103,6 +109,7 @@ public sealed partial class Simulation
     private void UnloadGoods(Agent agent, Entity machine, string wanted)
     {
         if (!WhatToUnload(agent, machine, wanted, out var good, out int count).IsNone) return;
+        _crew?.Fetched(agent, good!);
         World.InOneGo(() => HandOver(agent, good!, Machines.Take(machine, good!, count)));
     }
 
@@ -111,7 +118,7 @@ public sealed partial class Simulation
         Check = (sim, _, job, phase) => job.Target.Entity is not { } machine ? Reason.NoMachine
             : phase == JobPhase.Order && sim.WhyNotLoad(machine, job.With) == Reason.NoRoom ? Reason.None // there may be by the time one gets there
             : sim.WhyNotLoad(machine, job.With),
-        Complete = (sim, _, job) => { sim.LoadGoods(job.Target.Entity!, job.With!); return JobResult.Finished; },
+        Complete = (sim, agent, job) => { sim.LoadGoods(agent, job.Target.Entity!, job.With!); return JobResult.Finished; },
     };
 
     private static readonly JobDef UnloadJob = new(JobNames.Unload)

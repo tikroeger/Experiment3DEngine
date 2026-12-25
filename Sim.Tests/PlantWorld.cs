@@ -92,6 +92,8 @@ internal static class PlantWorld
         m.Add(new MachineDef("hopper") { Slots = 2, Intake = new BulkPort("coal", new(0, 0, 0), 40), Accepts = new[] { "coal" } });
         m.Add(new MachineDef("chute") { Slots = 2, Outlet = new BulkPort("coal", new(0, 0, -1), 30), Accepts = new[] { "coal" } });
         m.Add(new MachineDef("arm") { Arm = new ArmDef(new(0, 0, 1), new(0, 0, -1)) { Count = 2, Seconds = 0.6 } });
+        sim.Belts.AddKind(new BeltDef("belt"));
+        sim.Belts.AddKind(new BeltDef("fast belt") { Speed = 250 });
         DefineBuildings(sim.Building);
     }
 
@@ -106,6 +108,9 @@ internal static class PlantWorld
         b.Add(new BuildDef("arm", BuildForm.Stands, "arm") { Keeps = new[] { StateKeys.Filter } });
         b.Add(new BuildDef("shaft", BuildForm.Pipe, "shaft"));
         b.Add(new BuildDef("steam pipe", BuildForm.Pipe, "steam pipe"));
+        b.Add(new BuildDef("belt", BuildForm.Belt, "belt"));
+        b.Add(new BuildDef("belt up", BuildForm.Belt, "belt") { Way = BeltWay.Up });
+        b.Add(new BuildDef("splitter", BuildForm.Belt, "belt") { Splits = true });
         b.Add(new BuildDef("block", BuildForm.Block, "brick") { Cost = new GoodsAmount[] { new("ore", 4) } });
         b.Add(new BuildDef("slab", BuildForm.Slab, "brick"));
         b.Add(new BuildDef("wall", BuildForm.Wall, "brick"));
@@ -157,7 +162,7 @@ internal static class PlantWorld
     /// <summary>All there is of a kind of goods, wherever it is.</summary>
     public static long All(Simulation sim, string good)
     {
-        long sum = sim.Machines.Held(sim.Good(good));
+        long sum = sim.Machines.Held(sim.Good(good)) + (sim.BeltsIfAny?.Held(sim.Good(good)) ?? 0);
         foreach (var e in sim.Entities.All)
             if (e.Def.Name == good) sum += sim.Entities.CountOf(e);
         return sum;

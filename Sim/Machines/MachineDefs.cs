@@ -51,8 +51,8 @@ public sealed record MachineConnection(string Kind, Int3 Cell, NetworkSides Side
 public sealed record BulkPort(string Good, Int3 Cell, int UnitsPerStep = 32);
 
 /// <summary>
-/// Takes goods from one cell and puts them into another: out of a machine (what it has made), a box or a stack that lies there,
-/// into a machine (what its recipe needs) or a box. It takes only what there is room for on the other side. The cells are given for
+/// Takes goods from one cell and puts them into another: out of a machine (what it has made), a box, a belt or a stack that lies there,
+/// into a machine (what its recipe needs), a box or onto a belt. It takes only what there is room for on the other side. The cells are given for
 /// rotation 0 and usually lie outside its footprint. The entity's state "filter" names the one kind it is to move.
 /// </summary>
 /// <param name="From">Where it takes.</param>

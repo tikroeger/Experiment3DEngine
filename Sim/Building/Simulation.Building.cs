@@ -59,9 +59,11 @@ public sealed partial class Simulation
             : job.With is not { } stack ? Reason.MissingItem
             : !sim.Entities.IsPlainGoods(stack) || site.Needs.Of(sim.World.EntityDefs.IndexOf(stack.Def.Name)) == 0 ? Reason.WrongGoods
             : site.MissingOf(sim.World.EntityDefs.IndexOf(stack.Def.Name)) == 0 ? Reason.NothingToDo : Reason.None,
-        Complete = (sim, _, job) =>
+        Complete = (sim, agent, job) =>
         {
-            sim.Building.BringFrom(sim.SiteOf(job)!, job.With!);
+            var good = job.With!.Def;
+            int n = sim.Building.BringFrom(sim.SiteOf(job)!, job.With!);
+            sim._crew?.Delivered(agent, job.Target.Cell, good, n);
             return JobResult.Finished;
         },
     };
@@ -72,9 +74,10 @@ public sealed partial class Simulation
         Cost = (sim, _, job) => sim.SiteOf(job) is { } site && sim.Building.DefOf(site.Item.Def) is { } def ? def.Work : new WorkCost(1, 1),
         Check = (sim, _, job, phase) => sim.SiteOf(job) is not { } site ? Reason.TargetGone
             : sim.Building.WhyNotWork(site) is var why && phase == JobPhase.Order && why == BuildReason.NotSupplied ? Reason.None : why,
-        Complete = (sim, _, job) =>
+        Complete = (sim, agent, job) =>
         {
             var site = sim.SiteOf(job)!;
+            sim._crew?.Built(agent);
             sim.Building.WorkAt(site);
             return sim.Building.SiteById(site.Id) == site && site.Done < site.Units ? JobResult.Continue : JobResult.Finished;
         },
