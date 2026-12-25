@@ -13,6 +13,7 @@ public static class Papers
             + "\"He hangs his coat with ours.\"\n"
             + "\"He turns the pages when I play, if I do not look round.\"\n"
             + "\"I lay his place with his card. One has to hold it to the glass.\"\n"
+            + "\"The flame of a lamp goes small when he walks by.\"\n"
             + "\"He has his key on him, always. I have only ever seen him in the mirror.\"\n\n"
             + "And the last line, from the week she died:\n\n"
             + "\"Nobody will give him notice when I am gone. They must call him by his whole name and hand him back his key, or he will go on staying.\""),

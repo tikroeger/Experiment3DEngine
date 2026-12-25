@@ -44,6 +44,8 @@ public sealed partial class HauntGame
         });
         story.RegisterCondition("laid", (_, _, _) => Find(HauntDefs.KitchenTable)?.Get(HauntKeys.OnTable).AsText == Table.Laid);
         story.RegisterCondition("played", (_, _, _) => Find(HauntDefs.Piano)?.Get("played").AsBool == true);
+        story.RegisterCondition("fourth_coat", (_, _, _) => Find(HauntDefs.CoatStand)?.Get(HauntKeys.Coats).AsNumber >= 4);
+        story.RegisterCondition("page_turned", (_, _, _) => Find(HauntDefs.Piano)?.Get(HauntKeys.Turned).AsBool == true);
         story.RegisterCondition("key_taken", (_, _, _) => Visitors.Any(v => Has(v, HauntDefs.RoomKey)));
         story.EventRaised += e =>
         {
@@ -55,7 +57,7 @@ public sealed partial class HauntGame
         {
             if (reaction.Name == Panicked && begins) Say(who, "No. No, no. I am going to the fire.");
             else if (reaction.Name == Panicked) Say(who, "I am all right. Give me a moment. I am all right.");
-            else if (reaction.Name == Shaken && begins) Say(who, "My hands will not keep still.");
+            else if (reaction.Name == Shaken && begins) Say(who, "My hands will not keep still. I should sit by the fire for a while.");
         };
         story.LoadJson(Resource(LevelName + ".json"));
     }
@@ -93,6 +95,51 @@ public sealed partial class HauntGame
     /// <summary>His name as far as it is known: "Ansel ... Whitlow".</summary>
     public string HisName => string.Join(" ", Story.State.Flag("card_read") ? "Ansel" : "...", Story.State.Flag("page_read") ? "Corin" : "...", Story.State.Flag("coat_found") ? "Whitlow" : "...");
     public int PartsOfName => (Story.State.Flag("card_read") ? 1 : 0) + (Story.State.Flag("page_read") ? 1 : 0) + (Story.State.Flag("coat_found") ? 1 : 0);
+
+    /// <summary>
+    /// What to try next: words for one of the three to say, and the name of the thing it is about ("" for none). There is
+    /// always something, so that nobody is left standing in the dark for want of an idea.
+    /// </summary>
+    public (string Words, string Thing) Advice
+    {
+        get
+        {
+            bool Knows(string flag) => Story.State.Flag(flag);
+            Entity table = Find(HauntDefs.KitchenTable)!, piano = Find(HauntDefs.Piano)!;
+            bool crate = Visitors.Any(v => InHand(v)?.Def.Name == HauntDefs.Crate), laid = OnTable(table) == Table.Laid;
+            bool mirror = Visitors.Any(v => Has(v, HauntDefs.HandMirror));
+            // What was put down in his room is gone with it, and comes back with it.
+            (string, string) Fetch(string thing, string words) => Find(thing) is { Placement: not EntityPlacement.None } ? (words, thing) : ("It lies in his room, and his room is gone. Everybody out of the passage, and then come back.", "");
+            string glass = Find(HauntDefs.HandMirror)?.Placement == EntityPlacement.Contained ? "There is a hand mirror on the side table by the fire." : "The hand mirror was put down somewhere.";
+            if (!Knows("seen_table"))
+                return crate ? ("The crate goes to the things for the van, by the front door.", HauntDefs.Pile)
+                    : !Knows("table_cleared") ? ("The china on the kitchen table first.", HauntDefs.KitchenTable)
+                    : !Find(HauntDefs.Dresser)!.Get(HauntKeys.Empty).AsBool ? ("Now the dresser in the kitchen.", HauntDefs.Dresser)
+                    : laid ? ("Let us have one last look round the kitchen.", HauntDefs.KitchenTable)
+                    : ("Everybody out of the kitchen for a moment. Then one last look round it.", "");
+            if (!Knows("book_read")) return ("Averil wrote everything down. Her desk is in the study, at the end of the back passage.", HauntDefs.Desk);
+            if (Knows("key_left") && !Visitors.Any(v => Has(v, HauntDefs.RoomKey))) return Fetch(HauntDefs.RoomKey, "He put something down where he stood. A key, by the look of it.");
+            if (!Knows("card_read"))
+                return !mirror ? Fetch(HauntDefs.HandMirror, "Averil held his card to the glass. " + glass)
+                    : laid ? ("The card on the kitchen table. Whoever has the mirror should look at it.", HauntDefs.KitchenTable)
+                    : ("The table is laid when nobody is in the kitchen. Let us go out and come back.", "");
+            if (!Knows("coat_found"))
+                return Find(HauntDefs.CoatStand)!.Get(HauntKeys.Coats).AsNumber >= 4 ? ("Somebody should go through the coats on the stand.", HauntDefs.CoatStand)
+                    : ("He hangs his coat with ours. But not while one of us looks at the stand.", HauntDefs.CoatStand);
+            if (!Knows("page_read"))
+                return piano.Get(HauntKeys.Turned).AsBool ? ("The page on the piano has been turned. Somebody should read it.", HauntDefs.Piano)
+                    : !piano.Get("played").AsBool ? ("He turns the pages for whoever plays. Somebody should play what is on the piano.", HauntDefs.Piano)
+                    : ("He will not turn the page while one of us looks at the piano. Everybody out of the parlour.", "");
+            if (!Knows("key_left"))
+                return mirror ? ("Whoever has the mirror should walk about. Where a lamp trembles, he is near.", "")
+                    : Fetch(HauntDefs.HandMirror, "Only a mirror shows him. " + glass);
+            if (Sim.Rooms.Current("passage") == "let" && Knows("door_known")) return ("There, the fourth door. Whoever has the key should go in.", HauntDefs.LodgerTable);
+            return ("There is no fourth door while we stand and count. Everybody out of the passage, and then come back.", "");
+        }
+    }
+
+    /// <summary>Somebody other than <paramref name="but"/> who has a thing in view.</summary>
+    private Agent? OnlookerAt(Entity thing, Agent but) => Visitors.FirstOrDefault(v => v != but && Sim.Sight.Sees(v, thing));
 
     /// <summary>How the night ended, by its name in <see cref="Papers.Endings"/>; "" before.</summary>
     public string Ending => Over ? Story.OutcomeReason : "";

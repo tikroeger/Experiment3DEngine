@@ -58,7 +58,7 @@ wall roses 1,1,1..5,3,4 around
 object house_door 4,1,0 face=s cut=true name=fourth_door label="fourth door"
 object lodger_table 2,1,3 name=lodger_table label="table under the lamp"
 object bed 5,1,2 label="bed, neatly made"
-object lamp 3,3,3 face=up name=lodger_lamp label="lamp"
+object lamp 3,2,4 face=s name=lodger_lamp label="lamp"
 end prefab
 
 // ---- the ground ----
@@ -102,12 +102,13 @@ object window 23,2,4 face=n cut=true
 object window 25,2,14 face=e cut=true
 
 // ---- light ----
-object lamp 7,3,7 face=up name=kitchen_lamp label="lamp"
-object lamp 13,3,6 face=up name=hall_lamp label="lamp"
-object lamp 12,3,10 face=up name=passage_lamp label="lamp"
-object lamp 16,3,10 face=up name=passage_lamp label="lamp"
-object lamp 19,3,10 face=up name=passage_lamp label="lamp"
-object lamp 23,3,13 face=up name=study_lamp label="lamp"
+// On the walls, where one can see and reach them.
+object lamp 4,2,7 face=w name=kitchen_lamp label="lamp"
+object lamp 11,2,8 face=w name=hall_lamp label="lamp"
+object lamp 12,2,10 face=n name=passage_lamp label="lamp"
+object lamp 16,2,10 face=n name=passage_lamp label="lamp"
+object lamp 19,2,10 face=n name=passage_lamp label="lamp"
+object lamp 25,2,12 face=e name=study_lamp label="lamp"
 object hearth 25,1,6 facing=w name=hearth label="fire"
 
 // ---- kitchen ----

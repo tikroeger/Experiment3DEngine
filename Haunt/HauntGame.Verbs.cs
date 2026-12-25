@@ -50,14 +50,16 @@ public sealed partial class HauntGame
         verbs.Register(HauntVerbs.LookThrough, (_, agent, stand, _) =>
         {
             if (stand.Get(HauntKeys.Coats).AsNumber >= 4) Story.Raise("coat", agent);
-            else Say(agent, "Your coat, my coat, his coat. That is all of us.");
+            else Say(agent, "Your coat, my coat, his coat. That is all of us."
+                + (!Story.State.Flag("book_read") ? "" : OnlookerAt(stand, agent) is { } other ? $" And it will stay that way while {other.Name} and I stare at it." : " And it will stay that way while I stare at it."));
             return true;
         });
         verbs.Register(HauntVerbs.Play, (_, agent, piano, _) =>
         {
             piano.Set("played", true);
             Sim.EmitNoise(Vec3d.CentreOf(piano.Cell), 5, agent);
-            Say(agent, Story.State.Flag("book_read") ? "That is as far as this page goes. ... I am not looking round." : "Out of tune. The page is worn where she turned it. Or where somebody did.");
+            Say(agent, Story.State.Flag("book_read")
+                ? "That is as far as this page goes. " + (OnlookerAt(piano, agent) is { } other ? $"He will not turn it while {other.Name} looks. Everybody out of here." : "I will go out now, and not look round.") : "Out of tune. The page is worn where she turned it. Or where somebody did.");
             return true;
         });
         verbs.Register(HauntVerbs.Read, (_, agent, e, _) =>
@@ -144,7 +146,7 @@ public sealed partial class HauntGame
             use => use.Target.Def.Name == HauntDefs.Piano
                 ? If(use.Target.Get(HauntKeys.Turned).AsBool && !Story.State.Flag("page_read"), NotNow.Hiding())
                 : OnTable(use.Target) != Table.Laid || Story.State.Flag("card_read") ? NotNow.Hiding()
-                : If(Has(use.Agent, HauntDefs.HandMirror), Missing.Saying("a card stands there. It is blank")));
+                : If(Has(use.Agent, HauntDefs.HandMirror), Missing.Saying(Visitors.FirstOrDefault(v => Has(v, HauntDefs.HandMirror)) is { } holder ? $"a card stands at the fourth place. It is blank. {holder.Name} has the mirror" : "a card stands at the fourth place. It is blank")));
         Terms(HauntVerbs.Settle, _ => "Call him by his name and give back the key",
             use => PartsOfName < 3 ? Unknown.Saying($"his whole name is needed: {HisName}")
                 : Has(use.Agent, HauntDefs.RoomKey) ? Reason.None : Missing.Saying(Visitors.FirstOrDefault(v => Has(v, HauntDefs.RoomKey)) is { } who ? $"{who.Name} has his key" : "his key is needed"));
