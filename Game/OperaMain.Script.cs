@@ -131,6 +131,7 @@ public partial class OperaMain
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         // Without a window the screen is a stamp of 64 by 64; the clicks need room.
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);

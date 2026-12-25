@@ -54,6 +54,7 @@ public partial class SteamMain
 
     private async Task Run()
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         try
         {

@@ -54,6 +54,7 @@ public partial class TombMain
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         _scriptLooks = true;
         try
