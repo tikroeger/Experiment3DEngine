@@ -1,16 +1,16 @@
 # Engine extensions: height, liquids and sand, combat, world size
 
-Status: proposal, 2026-12-25. Nothing of it is built, except where an open branch is named. It was checked against `main` at 152e64b, partly by reading the code and partly by small experiments; what was measured is marked **(measured)**.
+Status: agreed in outline, 2026-12-25; the decisions are in section 7. **Nothing of it is begun before the steam game is finished.** Nothing of it is built, except where an open branch is named. It was checked against `main` at 152e64b, partly by reading the code and partly by small experiments; what was measured is marked **(measured)**.
 
 **In short**
 
 | | Today | Proposal |
 |---|---|---|
-| **1. Height** | Good base. Ladders, gratings, crawling and an upright cut are written but not merged | Merge them; then teach the AI about height; then ropes and climbing |
+| **1. Height** | Good base. Ladders, gratings, crawling and an upright cut are written but not merged | They come with the steam game; then teach the AI about height; then ropes and climbing |
 | **2. Liquids** | Water floods, drains and pours through doors and hatches. All liquids behave exactly like water | Keep the method; add thickness, openings with a rate, layers, and a picture of falling liquid |
-| **Sand and snow** | Walls, corners, doors and glass hold them without a leak | Add weight and pressure, so that too much of it breaks something |
-| **3. Combat** | None. Turns, action points, sight lines, throwing and hunting NPCs exist | A new optional part, `Sim/Combat`, in which cover follows from the building itself |
-| **4. World size** | Aimed at 128 × 128 × 32; not a hard limit | Fix the search for long ways, then 64 high; a larger area only for a game that needs it |
+| **Sand and snow** | Walls, corners, doors and glass hold them without a leak | Leave as it is |
+| **3. Combat** | None. Turns, action points, sight lines, throwing and hunting NPCs exist | A new optional part, `Sim/Combat`: by turns, with a chance to hit that follows from how much of the target is seen, and full damage |
+| **4. World size** | Aimed at 128 × 128 × 32; not a hard limit | **128 × 128 × 64**, and the search for long ways fixed for it; a larger area only for a game that needs it |
 
 Height, liquids and combat belong together: somebody on a gallery sees over low cover, a shove sends them down a shaft, and oil from a burst pipe makes the floor under it slippery, or burns. One test level, the Pump House (section 5), is to show all of it.
 
@@ -33,17 +33,16 @@ Sizes below compare the pieces with each other: **S** small, **M** medium, **L**
 - **NPCs have no answer to somebody they cannot reach.** The same guard without stairs saw the person and then stood still for a minute **(measured)**.
 - No ropes, no climbing of walls, no letting oneself down from an edge.
 - Loads cannot be lowered on a rope, and movers do not feel weight.
-- Harm from a fall is worked out by each game anew.
-- 32 cells of height are little for deep shafts and tombs; see section 4.
+- 32 cells of height are little for deep shafts and tombs; section 4 raises it to 64.
 
 ### Proposal
 
 | Step | What | Size |
 |---|---|---|
-| **H1** | Review and merge #218 and #222 | S |
+| **H1** | #218 and #222 on `main`. They belong to the steam game and go their own way there | S |
 | **H2** | **NPCs and height.** How far up and down somebody looks, as data, with a glance up now and then. After a noise from above they look up. For somebody out of reach there is a choice of behaviours: wait at the foot, cut off the way down, call for help, throw something, give up. A noise through a floor tells the storey and roughly where, not the cell | M |
 | **H3** | **Reading height on the screen.** A plumb line with metres under the pointer, marks for people on hidden storeys, and sight cones that show which storey they reach | M |
-| **H4** | **Edges.** Let oneself down 2 to 3 m, leap down, be pushed over. One shared rule for harm by depth and by what one lands in (water, snow, sludge), which a game can replace | M |
+| **H4** | **Edges.** Let oneself down 2 to 3 m, leap down, be pushed over. The engine tells how deep it was and what they landed in (water, snow, sludge), as it does for falls today; what that does to them is the game's rule | M |
 | **H5** | **Ropes.** A ladder that people bring along: an anchor, a length, up and down, taken away again. Then loads on a rope, by hand or winch | L |
 | **H6** | **Climbing** on faces that are marked for it, with a stock of grip and places to rest | L |
 
@@ -52,6 +51,14 @@ Sizes below compare the pieces with each other: **S** small, **M** medium, **L**
 ---
 
 ## 2. Liquids
+
+### What it is
+
+A simplified model, made for play. Each cell holds an amount of one liquid, which falls, runs sideways and evens out. Every unit is accounted for.
+
+**Barriers count, also when they break.** Walls, floors, shut doors and hatches hold liquid, and when one breaks, is dug out or burns through, the liquid pours through the hole that is really there. Behind a thin brick wall stood 3 m of water, 330 m³ of it, and not a drop came through; when 6 pieces of the wall were broken, 5 m³ came through in the first second, 141 m³ in a minute, and none was lost. Sand 3 m deep only slid out in a heap of 8 m³ **(measured)**.
+
+**It is not a full model of a fluid.** The liquid does not break a barrier by itself: something else has to, such as a blow, an explosion, fire or a trap. It has no pressure, no momentum and no waves.
 
 ### Direct answers
 
@@ -73,11 +80,11 @@ No particles and no real fluid solver. The present method is exact, can be saved
 | Step | What | Size |
 |---|---|---|
 | **L1** | **Thickness as data.** `Flow`: how quickly it evens out. `Stands`: what slope it holds, so sludge lies in a tongue with a steep front. `Film`: how thin it spreads. `Drag`: how much it slows people | M |
-| **L2** | **Openings with a rate.** Grate, drain, burst pipe, tap: litres a second in or out, until a level or an amount. Shut doors may leak, as they do for gas. Deep water can hold a door shut or burst it | M |
+| **L2** | **Openings with a rate.** Grate, drain, burst pipe, tap: litres a second in or out, until a level or an amount. Shut doors may leak, as they do for gas | M |
 | **L3** | **The picture.** Streams from hatches, sheets through doorways, dripping gratings; a gloss for oil, slow bubbles for sludge | M |
 | **L4** | **Layers.** Lighter liquid rises through heavier by changing places. Besides, a thin *film* on any surface (oil on water, slime on stairs), slippery or burning | L |
 | **L5** | **Currents.** Fast liquid pushes people and carries what floats, also over an edge | M |
-| **L6** | **Pressure** for chosen bodies of water, so that joined basins even out. Only when a puzzle needs it | L |
+| **L6** | **Joined basins** that even out, for chosen bodies of water. Only when a puzzle needs it | L |
 
 ### What the kinds would be like
 
@@ -102,12 +109,7 @@ This works, and needs no repair **(all measured)**:
 - Over a wall that is too low it spills, through a doorway it runs and forms a slope, and from a glass box it pours once panes are taken out. Shut doors and windows hold it; the test suite already checks that.
 - The picture agrees: the drawn surface ends inside the wall.
 
-What is missing is **force**. A pane of glass holds back 8 m of sand for ever, a roof carries any amount of snow, and a door opens against a full room.
-
-| Step | What | Size |
-|---|---|---|
-| **G1** | **Weight and pressure.** Sand, snow and liquids press on walls, doors and roofs by depth. Past what a material stands it creaks first, then breaks. A door will not open towards a heap. The same rule serves the water at the door in L2 | M |
-| **G2** | **Buried people.** Whoever is under a slide is stuck until dug out, by one shared rule instead of one for each game | S |
+**Left out on purpose:** weight and pressure. A pane of glass holds back any amount of sand, a roof carries any amount of snow, and a door opens against a full room. The same goes for liquids.
 
 ---
 
@@ -119,9 +121,16 @@ Turns with action points and initiative, exact sight lines, throwing with an exa
 
 ### What is missing
 
-Weapons, attacks, shared rules for wounds, cover, crouching, smoke that hides, reacting in somebody else's turn, and enemies that fight rather than catch.
+Weapons, attacks, cover, crouching, smoke that hides, reacting in somebody else's turn, and enemies that fight rather than catch.
 
-### The main idea: cover is not marked, it is there
+### The rules in short
+
+- **A fight is always by turns.** Everything else, sneaking included, is in real time. Contact switches over, and the end of the fight switches back.
+- **An attack has a chance to hit.** If it hits, it does its full damage; if not, none. Being half hidden makes one harder to hit, never less hurt.
+- **The chance is shown before the click,** with what it is made of.
+- **The engine does not say what becomes of people.** It reports who was hit, by whom, with what and how hard. Whether that is a wound, a fright, a fall or a death is up to each game.
+
+### Cover is not marked, it is there
 
 For every attack the engine asks **how much of the body can be seen**: 15 lines from the eye to points between feet and head. Nobody has to mark cover in a level. A crate, a snow bank or a half-collapsed wall is cover, and stops being cover once it is blown up.
 
@@ -135,14 +144,36 @@ An experiment with today's code, with somebody standing behind a block 1 m high 
 
 So height is an advantage by itself, without a bonus in the rules. To look at 150 places with 4 enemies took about 30 ms in a release build **(measured)**. That is too much for one frame, but fine spread over several while an enemy "thinks".
 
+### The chance to hit
+
+**Chance = aim × share of the body that is seen.**
+
+*Aim* is a percentage from the skill of the attacker and the weapon, less with distance and in the dark. With an aim of 90 %, 4 m away from the person behind the block above:
+
+| Shooter stands | Seen | Chance to hit |
+|---|---|---|
+| on the same floor | 40 % | 36 % |
+| 3 m higher | 80 % | 72 % |
+| 6 m higher | 100 % | 90 % |
+
+- What is not seen at all cannot be shot at.
+- *Hand to hand* cover does not count, only aim.
+- *Explosions* need no roll: they reach whom they reach, weaker with distance and stopped by walls, as today.
+- *A miss* makes its noise and does nothing else, in the first version.
+- *The dice* are part of the save, so loading does not give another result for the same act.
+
+### A first, simple fight
+
+C1 to C4 below, and nothing more: a turn is moving, attacking, shoving, crouching or using something, paid for with action points. Three weapons are enough to try it: something for the hand, something to throw, something to shoot. The enemies come nearer and attack, no more than that. If this is not fun, clever enemies will not save it.
+
 ### Proposal
 
 | Step | What | Size |
 |---|---|---|
 | **C1** | **Exposure**, as above; crouching; leaning out from a corner; smoke and gas that hide. Smoke also helps the stealth games | M |
-| **C2** | **Weapons as data:** in the hand, thrown, shot. Reach, harm, action points, ammunition, noise, what it goes through, and what it does besides: push, burn, wet, stun | M |
-| **C3** | **What a hit means** is chosen by each game: certain, dice, or a card from the deck. Shared outcomes: hurt, down, stunned, fled, taken out | M |
-| **C4** | **The screen:** the line of fire, how much is seen, the likely result *before* the click, and from where one would be seen after a move | M |
+| **C2** | **Weapons as data:** in the hand, thrown, shot. Reach, aim, damage, action points, ammunition, noise, what it goes through, and what it does besides: push, burn, wet, or a name the game gives a meaning to | M |
+| **C3** | **The attack:** the chance as above, the roll, full damage or none, and the news of it. A game may put its own rule in the place of the roll, such as a card from a deck. The engine has no outcomes of its own | M |
+| **C4** | **The screen:** the line of fire, how much is seen, the chance to hit *before* the click, and from where one would be seen after a move | M |
 | **C5** | **Enemies that fight:** find cover, attack, go round the side, hold a stair, fall back, help each other. They weigh places by what they see, what sees them, the way there, height and danger | L |
 | **C6** | **Reactions:** keep watch on a passage and act when somebody moves through it | L |
 
@@ -159,14 +190,14 @@ C6 carries the most risk, since a turn today belongs to one person only and woul
 | Mythos adventure | core: monsters, few shots, retreat |
 | Haunted opera | intruders, mostly driven off |
 | Steam plant | demons, if they come; hoses and steam as weapons |
-| Heist and *Put It Back* | nobody dies: shove, stun, trip, smoke. Exposure and crouching help the stealth |
+| Heist and *Put It Back* | nobody dies there, which is that game's rule: shove, trip, smoke. Exposure and crouching help the stealth |
 | Snow shovelling | snowballs, at most |
 
 ---
 
 ## 4. World size
 
-**Can it be larger?** Yes. **Should it?** Higher, yes. Wider, only for a game that asks for it.
+**Decided: 128 × 128 × 64.** Wider only for a game that asks for it.
 
 Buildings that fill the whole area, a storey every 4 m, with rooms and stairs **(measured, on a busy machine, so rather too slow than too fast; the simulation alone, without Godot)**:
 
@@ -188,8 +219,8 @@ Not measured: Godot's side. There is one shadow map for the whole view, so shado
 
 | Step | What | Size |
 |---|---|---|
-| **W1** | **Long ways.** First search from room to room and storey to storey, then cell by cell. Worth it at today's size | M |
-| **W2** | Aim at **128 × 128 × 64**, once W1 is there and a real level of that height has been measured in Godot | S |
+| **W1** | **Long ways.** First search from room to room and storey to storey, then cell by cell. Needed for 64, and worth it at today's size | M |
+| **W2** | **128 × 128 × 64** as the size to build and test for: benchmarks at that height, and a real level of it measured in Godot. DESIGN.md is changed then | S |
 | **W3** | **256 × 256**, for a street or a harbour, only when a game needs it: shadows, tide and fog measured first | M |
 
 ---
@@ -205,18 +236,28 @@ A small level of its own, not part of any game, to be played in 10 to 15 minutes
 
 ## 6. Order
 
-1. **H1**, merge the height branches: finished work, and the steam game waits for it.
-2. **L1, L2, L3**, thick liquids, openings and their picture: independent of the rest, quickly visible, and of use to the steam game at once (leaks, oil, flooded pits).
-3. **W1**, long ways, then **H2, H3**, NPCs and height.
-4. **C1 to C4**, then **H4**: a first fight against enemies that merely approach and attack. *Playtest here, before going on.*
+0. **The steam game is finished first.** None of the steps below begins before. **H1** is part of that work.
+1. **W1, W2**, long ways and a height of 64.
+2. **H2, H3**, NPCs and height.
+3. **L1, L2, L3**, thick liquids, openings and their picture.
+4. **C1 to C4**, then **H4**: the first, simple fight. *Playtest here, before going on.*
 5. **C5**, enemies that fight. The Pump House is complete.
-6. As games need them: **L4, L5, H5, C6**, and at the very end **H6, L6**. **W2** comes with the first level that is that high. **G1, G2** go well after step 2, and **W3** waits for a game.
+6. As games need them: **L4, L5, H5, C6**, and at the very end **H6, L6, W3**.
+
+If the steam game itself turns out to need one of these, such as oil that leaks, that step is done there.
 
 Every step is opt-in: a game that does not use it plays and saves as before, and pays nothing for it. Each comes with tests, a save that goes on exactly, and something to look at.
 
-## 7. To decide
+## 7. Decided
 
-1. **How should a hit feel?** Recommended: *no dice*. An attack always hits, and the harm depends on how much of the target is seen. The preview is then a promise, and position is everything. The Mythos game can draw cards instead.
-2. **Do people die?** Recommended: the engine only knows "taken out"; each game says what that means.
-3. **Is combat always by turns?** Recommended: yes. Sneaking stays in real time, and contact switches over, as in the heist.
-4. **How much before the steam game?** It has priority. Recommended: steps 1 and 2 now, since they help it, and the rest once its first level is fun.
+By the user, on 2026-12-25:
+
+1. **Hits** go by chance, and a hit does full damage.
+2. **What happens to people** is not for the engine to presuppose.
+3. **Combat is always by turns;** everything else, sneaking included, is in real time.
+4. **The steam game is finished first.**
+5. **Height:** 64 cells.
+6. **Weight and pressure** of sand, snow and liquids are left out.
+7. **Combat** begins with a basic version.
+
+Filled in here, and easy to change: the formula for the chance, that cover does not count hand to hand, that explosions need no roll, that a miss does nothing, and that the steam game may do a step early if it needs it.
