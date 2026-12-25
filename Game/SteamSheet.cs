@@ -33,7 +33,7 @@ public sealed partial class SteamSheet : Node3D
     private readonly SteamSigns _signs = new() { ["fire"] = 0.8f, ["pressure"] = 0.62f };
     private readonly List<SteamModel> _models = new();
     private Node3D? _stage;
-    private enum Page { Hall, House, Ship, Yard, Works, Level }
+    private enum Page { Hall, House, Ship, Yard, Works, Level, Mill }
     private Page _page;
     private LookRig _look = null!;
     private SoftPuffs _puffs = null!;
@@ -54,7 +54,7 @@ public sealed partial class SteamSheet : Node3D
         Ui.Use(UiStyle.Steam, this);
         _look = LookRig.AddTo(this, SteamHall.Light);
         _camera = new IsoCamera();
-        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--works") ? Page.Works : said.Contains("--yard") ? Page.Yard : said.Contains("--house") ? Page.House : said.Contains("--ship") ? Page.Ship : Page.Hall);
+        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--mill") ? Page.Mill : said.Contains("--works") ? Page.Works : said.Contains("--yard") ? Page.Yard : said.Contains("--house") ? Page.House : said.Contains("--ship") ? Page.Ship : Page.Hall);
         var layer = new CanvasLayer();
         AddChild(layer);
         (_panel, _words) = Ui.TextBox(400);
@@ -77,10 +77,11 @@ public sealed partial class SteamSheet : Node3D
         _game = null;
         _works = null;
         Light();
-        if (page is Page.Level or Page.House or Page.Ship or Page.Works)
+        if (page is Page.Level or Page.House or Page.Ship or Page.Works or Page.Mill)
         {
             if (page == Page.Level) BuildLevel();
             else if (page == Page.Works) BuildWorks();
+            else if (page == Page.Mill) BuildMill();
             else if (page == Page.House) BuildHouse();
             else BuildShip();
             return;
@@ -293,7 +294,7 @@ public sealed partial class SteamSheet : Node3D
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.Keycode == Key.Tab)
         {
-            ShowPage((Page)(((int)_page + 1) % 6));
+            ShowPage((Page)(((int)_page + 1) % 7));
             Set(_state);
         }
         if (_page is Page.Level or Page.Works)

@@ -1,0 +1,46 @@
+using System.Linq;
+using Godot;
+using Sim;
+
+// Page seven: the engine house of the second level, on steps. Machines stand in it only to show how large it is.
+public sealed partial class SteamSheet
+{
+    private void BuildMill()
+    {
+        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (20, 30, 22, new(12f, 8.2f, 6f));
+        // Noon, or for pictures `--hour=18.5`.
+        float hour = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--hour="))?[7..].ToFloat() ?? 12;
+        _stage!.AddChild(Daylight.Create(_look, () => (long)(hour * 3600)));
+        var table = MaterialTable.CreateDefault();
+        SteamHall.AddMaterials(table);
+        var world = new World(table, EntityDefTable.CreateDefault());
+        void Box(int z0, int z1, int y0, int y1, string of) => world.SetSolidBox(new(2, y0, z0), new(20, y1, z1), table.Id(of));
+        Box(1, 15, 0, 0, "stokehold");
+        Box(1, 9, 1, 3, "yard_brick");
+        Box(5, 9, 4, 4, "hall_tile");
+        Box(1, 4, 4, 7, "yard_brick");
+        Box(1, 4, 8, 8, "hall_boards");
+        for (int i = 0; i < 8; i++)
+        {
+            // Half a metre a step, as the map's stairs.
+            foreach (var (x, y, z) in new[] { (3, 1, 10), (13, 5, 5) })
+            {
+                int whole = i / 2;
+                if (whole > 0) world.SetSolidBox(new(x + i, y, z), new(x + i, y + whole - 1, z), table.Id("yard_brick"));
+                if (i % 2 == 0) world.SetSolid(new(x + i, y + whole, z), table.Id("yard_brick"), CellShape.Slab);
+                else world.SetSolid(new(x + i, y + whole, z), table.Id("yard_brick"));
+            }
+        }
+        var view = new WorldView();
+        _stage!.AddChild(view);
+        view.Init(world);
+        _stage.AddChild(SteamScenery.MillHouse(2, 21, 1, 16, new SteamScenery.Storey[] { new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21)) }, new[] { 5.5f, 8.5f, 11.5f, 14.5f },
+            outletHigh: 11, stairs: new SteamScenery.Stair[] { new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6) }, line: (5, 18, 11.5f, 2.5f)));
+        foreach (float x in new[] { 5.5f, 8.5f, 11.5f, 14.5f }) Put(SteamProps.ShaftOut(), x, 11, 1.5f, 90);
+
+        Put(SteamProps.MillBoiler(1), 7, 1, 13.4f);
+        Put(SteamProps.SlideEngine(), 6, 5, 8);
+        Put(CharacterModel.Create(SteamCrew.Ada), 9, 1, 15.4f, 180);
+        Put(CharacterModel.Create(SteamCrew.Emil), 16.5f, 5, 9.2f, 200);
+    }
+}

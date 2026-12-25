@@ -79,9 +79,9 @@ public static class SteamDefs
             if (kind.Any(c => c.From != from || c.Sold != "power")) throw new InvalidDataException($"The customers with a '{kind.Key}' should all want power, and the same speed");
             sim.Machines.Add(new MachineDef(kind.Key) { Node = new NetworkNodeDef(kind.Key, most, NetworkPortDef.In(PlantKit.Rotation, 1) with { Offset = new(-1, 0, 0), From = from, Full = from * 4 / 3 }), Opening = 0 });
         }
-        PlantMachines.AddTo(sim, build: d => price(d.Name) is { } cost ? d with { Cost = [new(Crowns, cost)] } : null);
-        if (price(NewEngine) is { } engine) sim.Building.Add(new BuildDef(NewEngine, BuildForm.Stands, NewEngine) { Cost = [new(Crowns, engine)], Keeps = [InstrumentKeys.Name] });
-        if (price(Heater) is { } heater) sim.Building.Add(new BuildDef(Heater, BuildForm.Stands, Heater) { Cost = [new(Crowns, heater)], Floats = true, Keeps = [InstrumentKeys.Name] });
+        PlantMachines.AddTo(sim, build: d => price(d.Name) is { } cost ? d with { Cost = [new(Crowns, cost)], Refund = level.Refund } : null);
+        if (price(NewEngine) is { } engine) sim.Building.Add(new BuildDef(NewEngine, BuildForm.Stands, NewEngine) { Cost = [new(Crowns, engine)], Refund = level.Refund, Keeps = [InstrumentKeys.Name] });
+        if (price(Heater) is { } heater) sim.Building.Add(new BuildDef(Heater, BuildForm.Stands, Heater) { Cost = [new(Crowns, heater)], Refund = level.Refund, Floats = true, Keeps = [InstrumentKeys.Name] });
         PlantHands.AddTo(sim);
     }
 

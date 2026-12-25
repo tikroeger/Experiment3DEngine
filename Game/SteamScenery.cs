@@ -7,7 +7,7 @@ using Steam;
 /// What lies around a level of the steam game. Nothing of it is in the simulation: it is only there to be looked at, stands outside the map's working ground and
 /// throws no shadow on it. A side that the camera looks over is kept low.
 /// </summary>
-public static class SteamScenery
+public static partial class SteamScenery
 {
     private static readonly Color BrickRed = new(0.30f, 0.135f, 0.090f), BrickBrown = new(0.24f, 0.150f, 0.105f), BrickDark = new(0.19f, 0.100f, 0.080f), Joint = new(0.13f, 0.09f, 0.07f);
     private static readonly Color Slate = new(0.10f, 0.105f, 0.125f), Trim = new(0.42f, 0.35f, 0.27f);
