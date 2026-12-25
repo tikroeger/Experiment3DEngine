@@ -45,10 +45,12 @@ public sealed partial class FireView : Node3D
         public Vector3 At, Goal;
         public float Energy, EnergyGoal, Reach, ReachGoal, Seed;
         public bool Wanted;
+        /// <summary>If everything it stands for burns on the same side of walls: towards that side, and where along it they are.</summary>
+        public Vector4 Wall;
     }
 
     private static Shader? _flameCode, _charCode, _haloCode, _scorchCode;
-    private static readonly StringName PBlend = "blend", PGlow = "strength", PBurnt = "burnt", PHot = "hot", PSide = "side";
+    private static readonly StringName PBlend = "blend", PGlow = "strength", PBurnt = "burnt", PHot = "hot", PSide = "side", PWall = "wall";
 
     private Simulation _sim = null!;
     private World _world = null!;
@@ -605,7 +607,9 @@ public sealed partial class FireView : Node3D
                 var key = BlockOf(cell);
                 var m = _middles.GetValueOrDefault(key);
                 bool burns = !info.Choked && _blazes[info.Target].Shown;
-                _middles[key] = (m.Sum + new Vector3(cell.X + 0.5f, cell.Y + 0.9f, cell.Z + 0.5f), m.Count + 1, m.Shown + (burns ? 1 : 0));
+                var wall = WallOf(info);
+                if (m.Count > 0) wall = Common(m.Wall, wall);
+                _middles[key] = (m.Sum + new Vector3(cell.X + 0.5f, cell.Y + 0.9f, cell.Z + 0.5f), m.Count + 1, m.Shown + (burns ? 1 : 0), wall);
             }
             // Lights close to each other are taken together: one that throws shadows looks better than three that shine through walls.
             // A lamp that is lit already stays the one that the others join, so that nothing flips to and fro.
@@ -620,16 +624,17 @@ public sealed partial class FireView : Node3D
                     var at = m.Sum / m.Count;
                     float energy = _style.LightEnergy * light.Intensity / 255f * (0.35f + 0.65f * m.Shown / m.Count), reach = light.Radius + _style.LightReach;
                     if (pass == 0 && (lamp == null || lamp.EnergyGoal <= 0)) continue;
-                    if (Near(at) is { } other)
+                    if (Near(at, m.Wall) is { } other)
                     {
                         float apart = other.Goal.DistanceTo(at), share = energy / (other.EnergyGoal + energy);
                         other.Goal = other.Goal.Lerp(at, share);
                         other.EnergyGoal = Math.Min(Math.Max(other.EnergyGoal, energy) + 0.3f * Math.Min(other.EnergyGoal, energy), 1.4f * _style.LightEnergy);
                         other.ReachGoal = Math.Max(other.ReachGoal, reach + apart * 0.5f);
+                        other.Wall = Common(other.Wall, m.Wall);
                         continue;
                     }
                     if (lamp == null) { _lamps[key] = lamp = NewLamp(key); lamp.At = at; lamp.Reach = reach; }
-                    (lamp.Wanted, lamp.Goal, lamp.EnergyGoal, lamp.ReachGoal) = (true, at, energy, reach);
+                    (lamp.Wanted, lamp.Goal, lamp.EnergyGoal, lamp.ReachGoal, lamp.Wall) = (true, at, energy, reach, m.Wall);
                 }
             _byStrength.Clear();
             foreach (var lamp in _lamps.Values)
@@ -647,12 +652,13 @@ public sealed partial class FireView : Node3D
         foreach (var lamp in _lamps.Values)
             if (!lamp.Wanted) lamp.EnergyGoal = 0;
 
-        Lamp? Near(Vector3 at)
+        // Not one on the other side of a wall: taken together they would be in the wall and shine on both.
+        Lamp? Near(Vector3 at, Vector4 wall)
         {
             Lamp? best = null;
             float distance = _style.LightSpacing;
             foreach (var lamp in _lamps.Values)
-                if (lamp.Wanted && lamp.Goal.DistanceTo(at) is var d && d < distance) (best, distance) = (lamp, d);
+                if (lamp.Wanted && (lamp.Wall == default || wall == default || Along(lamp.Wall) == Along(wall)) && lamp.Goal.DistanceTo(at) is var d && d < distance) (best, distance) = (lamp, d);
             return best;
         }
 
@@ -665,7 +671,20 @@ public sealed partial class FireView : Node3D
         }
     }
 
-    private readonly Dictionary<Int3, (Vector3 Sum, int Count, int Shown)> _middles = new();
+    private static Vector3 Along(Vector4 wall) => new(wall.X, wall.Y, wall.Z);
+
+    private Vector4 WallOf(FireInfo info)
+    {
+        var to = Towards(info);
+        if (to == Vector3.Zero) return default;
+        // The cell on the high side begins at the wall, the one on the low side ends there.
+        float at = to.Dot(new Vector3(info.Cell.X, info.Cell.Y, info.Cell.Z)) - (info.Side == FaceSide.Negative ? 1 : 0);
+        return new(to.X, to.Y, to.Z, at);
+    }
+
+    private static Vector4 Common(Vector4 a, Vector4 b) => Along(a) == Along(b) ? a with { W = Math.Min(a.W, b.W) } : default;
+
+    private readonly Dictionary<Int3, (Vector3 Sum, int Count, int Shown, Vector4 Wall)> _middles = new();
     private readonly List<Lamp> _byStrength = new();
 
     private Lamp NewLamp(Int3 key)
@@ -716,6 +735,7 @@ public sealed partial class FireView : Node3D
             lamp.Halo.Visible = _style.Halo > 0;
             lamp.Halo.Scale = Vector3.One * _style.HaloRadius;
             lamp.HaloPaint.SetShaderParameter("colour", _style.LightColor);
+            lamp.HaloPaint.SetShaderParameter(PWall, lamp.Wall);
             lamp.HaloPaint.SetShaderParameter(PGlow, _style.Halo * strength / Math.Max(_style.LightEnergy, 0.01f));
         }
         foreach (var key in _dark)
@@ -730,6 +750,7 @@ public sealed partial class FireView : Node3D
         render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
         uniform vec3 colour : source_color;
         uniform float strength;
+        uniform vec4 wall; // towards the side that burns, if it is only one, and how far along it the wall is
         uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
         varying vec2 disc;
         varying float middle;
@@ -753,6 +774,12 @@ public sealed partial class FireView : Node3D
                 open += 0.2 * (1.0 - smoothstep(1.3, 2.0, in_front(centre + off * step, INV_PROJECTION_MATRIX)));
             }
             float cover = open * (1.0 - smoothstep(1.0, 2.1, in_front(SCREEN_UV, INV_PROJECTION_MATRIX)));
+            // From behind a wall that burns on its other side only, nothing on this side of it glows, however near the fire is.
+            if (dot(wall.xyz, wall.xyz) > 0.5 && dot(CAMERA_DIRECTION_WORLD, wall.xyz) > 0.0) {
+                vec4 seen = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, textureLod(depth_texture, SCREEN_UV, 0.0).r, 1.0);
+                vec3 there = (INV_VIEW_MATRIX * vec4(seen.xyz / seen.w, 1.0)).xyz;
+                if (dot(there, wall.xyz) < wall.w - 0.02) cover = 0.0;
+            }
             ALBEDO = colour;
             ALPHA = strength * (1.0 - r) * (1.0 - r) * (1.0 + r) * cover;
         }
@@ -907,7 +934,7 @@ public sealed partial class FireView : Node3D
             float dark = smoothstep(0.0, 0.4, pow(gone, 0.6) * 1.6 - 0.45 * broad * (1.0 - gone) - 0.1 * fine);
             float seam = 1.0 - smoothstep(0.0, 0.10, abs(fine - 0.5));
             float ember = clamp(glows * 1.2 - 0.5 * broad, 0.0, 1.0) * seam * (0.75 + 0.25 * sin(TIME * 2.3 + broad * 30.0));
-            ALPHA = clamp(max(dark * char_cover, ember), 0.0, 1.0);
+            ALPHA = clamp(max(dark * char_cover * (behind ? 0.6 : 1.0), ember), 0.0, 1.0);
             ALBEDO = mix(char_colour * (0.7 + 0.6 * fine), ember_colour * (1.0 + ember), ember);
         }
         """;
@@ -923,22 +950,24 @@ public sealed partial class FireView : Node3D
             var at = new Vector3(place.X + 0.5f, place.Y + 0.4f, place.Z + 0.5f);
             if (info.Side == FaceSide.Both && info.Target.Part is FirePart.FaceX) at.X -= 0.5f;
             if (info.Side == FaceSide.Both && info.Target.Part is FirePart.FaceZ) at.Z -= 0.5f;
+            // Under a floor that has not burnt through it stays below and spreads there.
+            float free = Towards(info).Y < 0 ? 0.15f : 1;
             ulong seed = SeedOf(info.Target);
             switch (why)
             {
                 case null:
-                    Cloud(at, seed, _style.Ash, 2, 0.75f, 0.9f, 1.6f);
+                    Cloud(at, seed, _style.Ash, 2, 0.75f, 0.9f * free, 1.6f);
                     break;
                 case FireEnd.Doused:
-                    Cloud(at, seed, _style.Steam, 3, 0.85f, 1.7f, 1.9f);
+                    Cloud(at, seed, _style.Steam, 3, 0.85f, 1.7f * free, 1.9f);
                     break;
                 case FireEnd.NoAir:
-                    Cloud(at, seed, _style.Smoke, 2, 0.6f, 1.1f, 2.4f);
+                    Cloud(at, seed, _style.Smoke, 2, 0.6f, 1.1f * free, 2.4f);
                     break;
                 case FireEnd.Removed:
                     break;
                 default:
-                    Cloud(at, seed, _style.Smoke.Lerp(_style.Steam, 0.4f), 2, 0.6f, 1.2f, 1.8f);
+                    Cloud(at, seed, _style.Smoke.Lerp(_style.Steam, 0.4f), 2, 0.6f, 1.2f * free, 1.8f);
                     break;
             }
         }
@@ -962,6 +991,7 @@ public sealed partial class FireView : Node3D
         ulong turn = blaze.Seed + (ulong)(_time * 10);
         blaze.NextWisp = (float)_time + 0.7f + Random(turn, 0);
         var c = blaze.Info.Cell;
-        _puffs.Add(new Vector3(c.X + Random(turn, 1), c.Y + 0.7f, c.Z + Random(turn, 2)), _style.Smoke with { A = _style.Smoke.A * 0.7f }, 0.30f, 1.1f, 2.2f);
+        bool under = Towards(blaze.Info).Y < 0; // a floor that has not burnt through
+        _puffs.Add(new Vector3(c.X + Random(turn, 1), c.Y + (under ? 0.5f : 0.7f), c.Z + Random(turn, 2)), _style.Smoke with { A = _style.Smoke.A * 0.7f }, 0.30f, under ? 0.15f : 1.1f, 2.2f);
     }
 }
