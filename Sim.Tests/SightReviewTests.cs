@@ -175,4 +175,27 @@ public class SightReviewTests
         Load(into, OldFormats.Write(sim.World, 5, old));
         Assert.Equal(Saved(sim), Saved(into));
     }
+
+    /// <summary>A level whose rules were changed after the save was made: the watch as they state it now is there, and the game can be saved again.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AWatchTheRulesStateOtherwiseThanTheFileCanBeSavedAgain(bool rulesFirst, bool twice)
+    {
+        var (sim, _, _, _) = Two();
+        sim.Scenario.LoadJson(Rules);
+        Steps(sim, 9);
+        var def = sim.Sight.Find("doll")!.Def with { After = 7 };
+        var into = Empty();
+        if (rulesFirst) into.Sight.WatchForRules(def, afterLoad: false);
+        Load(into, Saved(sim));
+        if (!rulesFirst) into.Sight.WatchForRules(def, afterLoad: true);
+        if (twice) into.Sight.WatchForRules(def with { After = 9 }, afterLoad: false);
+        Assert.Equal(twice ? 9 : 7, Assert.Single(into.Sight.Watches).Def.After);
+        byte[] file = Saved(into);
+        Load(into, file);
+        Assert.Equal(file, Saved(into));
+        Assert.Equal(twice ? 9 : 7, Assert.Single(into.Sight.Watches).Def.After);
+    }
 }

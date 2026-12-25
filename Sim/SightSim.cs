@@ -192,8 +192,8 @@ public sealed class SightSim
         if (stated >= 0) _ofRules[stated] = def;
         else _ofRules.Add(def);
         if (afterLoad && _ended.Contains(def.Name)) return;
-        _ended.Remove(def.Name);
         Begin(def, ofRules: true);
+        _ended.Remove(def.Name); // afterwards: one that it replaces is not one the game has ended
     }
 
     /// <summary>The watches that the rules of the level state, also those that the game has ended.</summary>
