@@ -160,6 +160,7 @@ public sealed partial class World
     internal void BeginCommitState(List<(string Key, int Version, byte[] Bytes)> blocks, Dictionary<string, (int Version, byte[] Bytes, Action Commit)> prepared)
     {
         LoadCount++;
+        NoteGroundChange();
         DropHeld(); // it is about cells that are gone
         _unclaimedState.Clear();
         foreach (var (key, version, bytes) in blocks)
@@ -318,6 +319,7 @@ public sealed partial class World
     /// </summary>
     internal bool Tell(Event what, Int3 p)
     {
+        if (what is Event.Changed or Event.Blocking) GroundChanges++;
         (what switch
         {
             Event.Changed => ChangedNow,
