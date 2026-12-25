@@ -234,6 +234,27 @@ public class MoverTurnTests
     }
 
     [Fact]
+    public void WhoRidesMayBeToldToStayOnOrToGoOnFromTheNextStop()
+    {
+        var (sim, lift, a, _) = House();
+        sim.OrderMove(a, Up);
+        Play(sim, () => !lift.InGrid && sim.Movers.TripOf(a)?.Stage == TripStage.Riding);
+        // Only in its own turn, as always.
+        while (sim.ActiveAgent == a) sim.Step();
+        Assert.Equal(Reason.NotYourTurn, sim.OrderMove(a, a.Cell).Why);
+        sim.Movers.InTurns.WaitingEndsTurn = false;
+        while (sim.ActiveAgent != a) sim.EndTurn();
+        Assert.False(lift.InGrid);
+        Assert.Equal(Reason.None, sim.PreviewMove(a, a.Cell, out var route).Why);
+        Assert.True(route is { LaterTurn: false, Ride: null });
+        Assert.True(sim.OrderMove(a, a.Cell));
+        Assert.Null(sim.UnderWayTo(a));
+        Assert.True(sim.PreviewMove(a, Up, out route) && route is { LaterTurn: true, Ride.From: null });
+        Assert.True(sim.OrderMove(a, Up));
+        Play(sim, () => a.Cell.Y == 6 && a.Cell.X > 8);
+    }
+
+    [Fact]
     public void ASaveAtAnyStepGoesOnTheSame()
     {
         var (sim, _, a, _) = House();

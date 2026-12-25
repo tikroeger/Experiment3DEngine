@@ -202,7 +202,7 @@ public sealed partial class Simulation
             if (changed.IsNone && route == null)
             {
                 if (_movers == null) return why.IsNone ? Reason.Unreachable : why;
-                if (goal == agent.Cell && agent.Path == null) route = new MoveRoute(new[] { goal }, new[] { 0 }, 0, 0); // it is riding, and stays
+                if (goal == agent.Cell && _movers.IsCarried(agent)) route = new MoveRoute(new[] { goal }, new[] { 0 }, 0, 0); // it is riding, and stays
                 else
                 {
                     var trip = _movers.RideInTurn(agent, new[] { goal }, out var ride);

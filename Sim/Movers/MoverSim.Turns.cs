@@ -120,8 +120,15 @@ public sealed partial class MoverSim
     /// <summary>The turn is over: does the agent stay on its trip?</summary>
     internal bool OutlivesTurn(Agent agent) => InTurns.OrderGoesOn && _trips.ContainsKey(agent.Id);
 
-    /// <summary>Is there a trip that will still do something in this turn, or end it?</summary>
-    internal bool HasPlansInTurn(Agent agent) => _trips.TryGetValue(agent.Id, out var t) && t.DoneRound != _sim.Round;
+    /// <summary>Is the agent on a mover on its way?</summary>
+    internal bool IsCarried(Agent agent) => MoverUnder(agent) is { InGrid: false };
+
+    /// <summary>
+    /// For the agent whose turn it is: is it on a trip that will still do something in this turn, or end it? Between two parts of
+    /// one it stands for a step of the simulation, and <see cref="Simulation.ActionInProgress"/> is false. For a game that
+    /// ends turns by itself; ending it early does no harm, the trip goes on in the next.
+    /// </summary>
+    public bool HasPlansInTurn(Agent agent) => _trips.TryGetValue(agent.Id, out var t) && t.DoneRound != _sim.Round;
 
     /// <summary>The agent whose turn it is goes on with its trip. In every step, once whatever it does has come to an end.</summary>
     private void StepOwnTurn(ref List<Exception>? errors)

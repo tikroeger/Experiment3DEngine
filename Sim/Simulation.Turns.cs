@@ -685,7 +685,7 @@ public sealed partial class Simulation
         if (why == Reason.Unreachable && _movers != null)
         {
             // Nobody can walk there, but a lift may lead there (Sim/Movers/MoverSim.Turns.cs).
-            if (goal == agent.Cell && agent.Path == null) plan = (new List<Int3> { goal }, new List<int> { 0 }); // it is riding, and stays
+            if (goal == agent.Cell && _movers.IsCarried(agent)) plan = (new List<Int3> { goal }, new List<int> { 0 }); // it is riding, and stays
             else
             {
                 if (_movers.RideInTurn(agent, new[] { goal }, out why) is not { } trip) return why;
