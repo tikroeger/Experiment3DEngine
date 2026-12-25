@@ -274,6 +274,11 @@ The grid is the source of truth for movement. Godot's navigation mesh is not use
 - The same search answers the turn-based question "which cells can I reach with the time I have left".
 - If a game ends up with many agents heading to the same places, add shared flow fields then.
 - Built: `Agent.WadeBonus` raises the fill depth one agent can wade through (boots). Every route, reachable set and step check for an agent uses its own limit. It makes deep fill passable, not faster — `Nav.MoveCost` is the same for everybody — and never opens a cell that is full or has fill above it.
+- Built: **costs of the game's own** (`Simulation.WayCost`, a function of agent and cell): what it is worth, in cells of walking, not to go into a cell. A burning kitchen, thin ice, a street in view of the enemy. `float.PositiveInfinity` is never. Known traps (section 28.3) are the same mechanism, and the two add up.
+  - *Where it counts.* In every search: orders, jobs (also for which side of a thing one works from), groups, NPCs, previews, the way to a lift, in real time and in turns. It changes where people walk, not how fast they are or what a step costs in action points. `ReachableCells` and `PathCost` go by the way that would be taken; a cell they never enter is reachable as the end of a way, not as a part of it.
+  - *Never means never by themselves.* Who is sent right into such a cell goes. Who stands in such cells already may go on through them until out, by the way with the fewest of them, and does not go back in. Without that nobody could leave a room that has caught fire.
+  - *When a way is planned anew.* Before each step the next cell is asked for again, so nobody walks into what has become forbidden meanwhile; they look for another way from where they are, and stop there if there is none. All other changes are the game's to tell: after `WayCostsChanged()` everybody who is on their way looks for the best one again on reaching their next cell. The engine cannot see what the function reads, and asking for all cells of all ways in every tick would cost more than it is worth.
+  - *The function* has to be quick, change nothing, and answer alike for the same state of the game. It is not saved; the game sets it at every start. Who still has to look again is (optional block `simulation.ways`). Without it a search and a step cost nothing more, in time or memory.
 
 ## 10. Perception and AI
 
@@ -304,6 +309,8 @@ Sight, light and sound are pure functions and small services over the world (`Si
 Doors and windows are face entities (section 7): a closed door blocks sight and light and muffles sound by its own amount, a window only stops some sound. A light goes stale when a door within its reach opens or closes.
 
 Not yet: gas reducing sight, and a lower body (crouching behind a low wall: that is another shape for sight and navigation; see "How noticeable somebody is" in section 10 for what there is).
+
+**Looking somewhere.** `OrderLook(agent, cell | thing | agent)` turns somebody on the spot, at once and free of cost in both modes, whoever's turn it is, and also while they work: `Agent.Facing` is what their field of view and all that comes of it go by. (Hearing knows no direction.) They follow what moves, a thing in somebody's hands or in the air as well. It ends when they set out for somewhere or are pushed along, or when what they look at is gone for good; told on the way, they turn on arriving. With `hold: true` it lasts while they walk too, sideways or backwards, until `LookAhead(agent)`: somebody with a hose, a guard who does not let a prisoner out of sight. An NPC's own turning (`brain.Face`) gives way to it. `Agent.Look` tells a view what it is; saved in the optional block `simulation.looks`.
 
 ### What is built: AI
 
@@ -1194,7 +1201,7 @@ It pushes people and things before it, and presses on those that cannot give way
 
 **In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
 
-**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot and on the way to a lift, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it (section 9, costs of the game's own), in real time and in turn mode, on foot and on the way to a lift, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
 
 **Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
 

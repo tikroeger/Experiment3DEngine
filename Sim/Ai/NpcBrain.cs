@@ -606,11 +606,12 @@ public sealed partial class NpcBrain
 
     /// <summary>
     /// Turns to a heading (radians, 0 faces +Z). Ignored while walking, which sets the facing
-    /// itself, and for a heading that is not a finite number: that is no direction to face.
+    /// itself, for somebody who has been told what to look at (<see cref="Simulation.OrderLook"/>), and for a
+    /// heading that is not a finite number: that is no direction to face.
     /// </summary>
     public void Face(double facing)
     {
-        if (!Agent.Moving && double.IsFinite(facing)) Agent.Facing = Math.IEEERemainder(facing, 2 * Math.PI);
+        if (!Agent.Moving && Agent.Look == null && double.IsFinite(facing)) Agent.Facing = Math.IEEERemainder(facing, 2 * Math.PI);
     }
 
     public void FaceTowards(double x, double z)

@@ -54,6 +54,12 @@ public sealed class Agent
     public double Z { get; internal set; }
     /// <summary>Heading in radians around the Y axis; 0 faces +Z.</summary>
     public double Facing { get; internal set; }
+    /// <summary>What it has been told to look at (<see cref="Simulation.OrderLook"/>); null if walking and work turn it as they come.</summary>
+    public LookTarget? Look { get; internal set; }
+    /// <summary>It goes on looking there while it walks.</summary>
+    public bool HoldsLook { get; internal set; }
+    /// <summary>It has stood still since it was told to look there: setting out ends that.</summary>
+    internal bool LookBegun;
 
     public Int3? Goal { get; internal set; }
     public bool Moving => Path != null;
@@ -247,6 +253,7 @@ public sealed partial class Simulation
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         AttachEndedJobs();
         AttachWays();
+        AttachLooks();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -738,6 +745,7 @@ public sealed partial class Simulation
             if (World.LoadCount != loads) return;
             if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
+        if (_anyLooks) TurnToLooks();
         _npcs?.Step(timeAdvances);
         if (World.LoadCount != loads) return;
         RunSystems(StepPhase.AfterAgents, elapsed);
