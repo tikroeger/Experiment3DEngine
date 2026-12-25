@@ -391,7 +391,7 @@ public sealed class ThermalSim
     }
 
     /// <summary>Share (in 1/<see cref="Fine"/>) of the difference that crosses from a cell to its neighbour <paramref name="n"/> one step up an axis, whatever is between them.</summary>
-    /// <param name="door">There is an entity on the face between them, or a part of a moving body, which lets heat through.</param>
+    /// <param name="door">There is an entity or a part of a moving body on the face between them.</param>
     private int ShareBetween(Chunk chunk, int i, Chunk? there, int j, Int3 n, Axis axis, bool door)
     {
         int k = Math.Min(ShareIn(chunk, i), ShareIn(there, j));
@@ -403,7 +403,7 @@ public sealed class ThermalSim
             if (axis == Axis.Y && there.Solid[j] != MaterialTable.Air && there.Shape[j] == (byte)CellShape.Slab)
                 k = Math.Min(k, _shares[there.Solid[j]]);
         }
-        // A shut door or window in an opening holds heat back like a thin wall of its own.
+        // A shut door or window in an opening holds heat back like a thin wall of its own, and so do the walls, floors and half blocks of a body on its way.
         if (door && _world.Blockers is { } blockers) k = Math.Min(k, blockers.FaceHeatShare(n, axis));
         return k;
     }

@@ -721,8 +721,9 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public int FaceHeatShare(Int3 cell, Axis axis)
     {
-        if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return int.MaxValue;
-        int most = int.MaxValue;
+        var face = new FaceRef(cell, axis);
+        int most = _world.Claims?.HeatShare(face, _world.Materials) ?? int.MaxValue;
+        if (_byFace.Count == 0 || !_byFace.TryGetValue(face, out var list)) return most;
         foreach (var e in list)
             if (e.Def.HeatConductivity is { } k && e.Blocking) most = Math.Min(most, ThermalSim.ShareOf(k, e.Def.Insulation));
         return most;

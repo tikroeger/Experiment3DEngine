@@ -862,7 +862,7 @@ Not yet: shovel settings (`ShovelSize`, `ShovelSeconds`, `ThrowReach`) belong to
 **Two states.** This is the one big choice.
 
 - *At a stop* the body is written into the grid as ordinary cells and faces. Navigation, light, water, sound, heat, gas, structural support and the meshes see it without knowing about movers, and agents walk onto it like onto any floor.
-- *On the way* it is in no cell. It has an exact position on its path, and **claims** every cell it touches (`MoverClaims`): both, between two cells. A claimed cell cannot be entered by agents, entities or fill; full cells of the body stop sight and sound and its walls what thin walls stop, at the nearest cell. Its walls, floors and half blocks also hold gas back; full blocks let it pass until the next stop.
+- *On the way* it is in no cell. It has an exact position on its path, and **claims** every cell it touches (`MoverClaims`): both, between two cells. A claimed cell cannot be entered by agents, entities or fill; full cells of the body stop sight and sound and its walls what thin walls stop, at the nearest cell. Its walls, floors and half blocks also hold back gas and heat, heat by their material and its `Insulation`, exactly as they do at a stop; where two bodies have a wall in common, the one that conducts less counts. Gas still passes a body of full cells while it is on its way, because gas in the cells it moves through would need somewhere to go; heat passes it as it passes air.
 
 The alternatives were worse: a body that is always an entity would need every other system to learn about floors that are entities; a body stamped into the grid at every cell of the way would redraw chunks and wake light, heat and water at every cell, jump instead of glide, and could not be between cells at all. So nobody walks, gets on or gets off while it moves; it waits at the stop for whoever is in the middle of a step on or off (`MaxHoldTicks`, then they are stopped where they step and carried off, and go on from the next stop).
 
@@ -905,7 +905,7 @@ What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten
 
 **Cost** (debug build, busy machine): 50 movers standing at stops 0.04 ms a tick, 50 moving 0.4 to 0.5 ms (the test allows 1.5, for a busier one); without movers nothing. An order through a lift on a large floor took 42 ms where the walk to the lift took 9, and looked at about 1,300 cells.
 
-Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; a collapse directly under a passing platform may take an entity off it.
+Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along (a cabin leaves its warm air behind and moves through what is there), full cells on the way hold back neither, and gas in a cell a full block of the body comes to stand in is lost as with any block; a collapse directly under a passing platform may take an entity off it.
 
 ## 25. Fire and ice
 

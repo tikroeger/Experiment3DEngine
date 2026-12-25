@@ -4,7 +4,7 @@ namespace Sim;
 /// The cells that bodies on the move are in. A body between two cells is in both. A claimed
 /// cell cannot be walked into, built upon with entities or filled with snow, sand or water, as
 /// if it were solid; the cells of the body itself also stop sight and sound, and its walls and
-/// floors stop what thin walls stop. Navigation, perception and gas ask through
+/// floors stop what thin walls stop. Navigation, perception, gas and heat ask through
 /// <see cref="World.Blockers"/>, the material simulation through <see cref="World.ClaimedByMover"/>.
 ///
 /// Follows entirely from where the movers are and is not saved. Null in <see cref="World"/>
@@ -18,21 +18,58 @@ internal sealed class MoverClaims(EntityStore store)
     private readonly Dictionary<Int3, int> _cells = new();
     private readonly List<(Int3 Cell, int Mover)> _alsoIn = new();
     private readonly Dictionary<Int3, int> _opaque = new(); // how many hold it
-    private readonly Dictionary<FaceRef, int> _faces = new();
-    private readonly Dictionary<Int3, int> _halfBlocks = new();
+    private readonly Parts _faces = new(), _halfBlocks = new(); // a half block by the bottom of its cell
+
+    /// <summary>Faces with the materials of the parts of bodies that are on them.</summary>
+    private sealed class Parts
+    {
+        private readonly Dictionary<FaceRef, ushort> _one = new();
+        private readonly List<(FaceRef Face, ushort Material)> _more = new(); // on a face that is in _one already
+
+        public int Count => _one.Count;
+        public IEnumerable<FaceRef> Faces => _one.Keys;
+        public bool On(FaceRef face) => _one.ContainsKey(face);
+
+        public void Add(FaceRef face, ushort material)
+        {
+            if (!_one.TryAdd(face, material)) _more.Add((face, material));
+        }
+
+        public void Remove(FaceRef face, ushort material)
+        {
+            if (_more.Remove((face, material))) return;
+            int next = _more.FindIndex(p => p.Face == face);
+            if (next < 0) { _one.Remove(face); return; }
+            _one[face] = _more[next].Material;
+            _more.RemoveAt(next);
+        }
+
+        /// <summary>What the part that conducts heat worst lets through, so that it does not matter in which order they came.</summary>
+        public int HeatShare(FaceRef face, MaterialTable materials)
+        {
+            if (!_one.TryGetValue(face, out ushort one)) return int.MaxValue;
+            int least = Share(one);
+            foreach (var (f, material) in _more) if (f == face) least = Math.Min(least, Share(material));
+            return least;
+
+            int Share(ushort id) => ThermalSim.ShareOf(materials[id].Conductivity, materials[id].Insulation);
+        }
+    }
 
     public bool Empty => _cells.Count == 0 && _opaque.Count == 0 && _faces.Count == 0;
 
     /// <summary>Id of the mover in the cell, 0 if there is none.</summary>
     public int OwnerOf(Int3 cell) => _cells.GetValueOrDefault(cell);
     public bool Opaque(Int3 cell) => _opaque.ContainsKey(cell);
-    public bool Face(FaceRef face) => _faces.ContainsKey(face);
+    public bool Face(FaceRef face) => _faces.On(face);
     /// <summary>Is the bottom of the cell closed: by a floor of a body, or by a half block, which closes it at a stop too?</summary>
     public bool Floor(Int3 cell) => Closes(new FaceRef(cell, Axis.Y));
     /// <summary>Is the face closed for what flows: by a wall or floor of a body, or by a half block standing on it?</summary>
-    public bool Closes(FaceRef face) => _faces.ContainsKey(face) || face.Axis == Axis.Y && _halfBlocks.ContainsKey(face.Cell);
+    public bool Closes(FaceRef face) => _faces.On(face) || _halfBlocks.On(face);
     /// <summary>All faces that <see cref="Closes"/> is true for, some of them perhaps twice. They are in <see cref="EntityStore.FacesIn"/>.</summary>
-    public IEnumerable<FaceRef> Faces => _faces.Keys.Concat(_halfBlocks.Keys.Select(c => new FaceRef(c, Axis.Y)));
+    public IEnumerable<FaceRef> Faces => _faces.Faces.Concat(_halfBlocks.Faces);
+    /// <summary>The most heat that crosses the face, as <see cref="IWorldBlockers.FaceHeatShare"/>.</summary>
+    public int HeatShare(FaceRef face, MaterialTable materials) => Math.Min(_faces.HeatShare(face, materials), _halfBlocks.HeatShare(face, materials));
 
     public void Take(Mover m)
     {
@@ -44,15 +81,13 @@ internal sealed class MoverClaims(EntityStore store)
             _alsoIn.Add((c, Math.Max(other, m.Id)));
         }
         foreach (var c in m.ClaimedOpaque) _opaque[c] = _opaque.GetValueOrDefault(c) + 1;
-        foreach (var f in m.ClaimedFaces)
+        foreach (var (f, material) in m.ClaimedFaces) Add(_faces, f, material);
+        foreach (var (c, material) in m.ClaimedHalfBlocks) Add(_halfBlocks, new FaceRef(c, Axis.Y), material);
+
+        void Add(Parts to, FaceRef f, ushort material)
         {
-            _faces[f] = _faces.GetValueOrDefault(f) + 1;
+            to.Add(f, material);
             store.NoteClaim(f, true);
-        }
-        foreach (var c in m.ClaimedHalfBlocks)
-        {
-            _halfBlocks[c] = _halfBlocks.GetValueOrDefault(c) + 1;
-            store.NoteClaim(new FaceRef(c, Axis.Y), true);
         }
     }
 
@@ -68,22 +103,18 @@ internal sealed class MoverClaims(EntityStore store)
             _alsoIn.Remove((c, next));
             _cells[c] = next;
         }
-        foreach (var c in m.ClaimedOpaque) Less(_opaque, c);
-        foreach (var f in m.ClaimedFaces)
+        foreach (var c in m.ClaimedOpaque)
         {
-            Less(_faces, f);
-            store.NoteClaim(f, Closes(f));
+            if (_opaque.GetValueOrDefault(c) is var n && n > 1) _opaque[c] = n - 1;
+            else _opaque.Remove(c);
         }
-        foreach (var c in m.ClaimedHalfBlocks)
-        {
-            Less(_halfBlocks, c);
-            store.NoteClaim(new FaceRef(c, Axis.Y), Floor(c));
-        }
+        foreach (var (f, material) in m.ClaimedFaces) Less(_faces, f, material);
+        foreach (var (c, material) in m.ClaimedHalfBlocks) Less(_halfBlocks, new FaceRef(c, Axis.Y), material);
 
-        static void Less<T>(Dictionary<T, int> held, T key) where T : notnull
+        void Less(Parts from, FaceRef f, ushort material)
         {
-            if (held.GetValueOrDefault(key) is var n && n > 1) held[key] = n - 1;
-            else held.Remove(key);
+            from.Remove(f, material);
+            store.NoteClaim(f, Closes(f));
         }
     }
 }
