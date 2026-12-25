@@ -41,6 +41,8 @@ public partial class TideMain : Node3D
     private CanvasLayer _layer = null!;
     private TideHud _hud = null!;
     private TideNotebook _book = null!;
+    private TurnHud _strip = null!;
+    private GameMenu _pause = null!;
     private HeistMarks _marks = null!;
     private GroundMarker _cursor = null!;
     private ChoiceMenu _menu = null!;
@@ -55,10 +57,11 @@ public partial class TideMain : Node3D
     /// <summary>The round in which the rest of the party passes.</summary>
     private int _passRound = -1;
 
-    private static readonly string[] FloorNames = { "the cellar", "the ground floor", "upstairs", "the roof" };
+    private static readonly string[] FloorNames = { "Cellar", "Ground", "Upstairs", "Roof" };
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Tide, this);
         _look = LookRig.AddTo(this, DuskLook);
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 21 };
         AddChild(_camera);
@@ -68,6 +71,9 @@ public partial class TideMain : Node3D
         AddChild(_layer);
         _menu = new ChoiceMenu();
         AddChild(_menu);
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
         _seed = SeedAsked();
         Begin();
         ReadArguments();
@@ -131,25 +137,32 @@ public partial class TideMain : Node3D
         _hud = TideHud.Create(_game);
         _hud.Selected = _selected.Contains;
         _hud.Knows = a => a.Team != _game.DrownedTeam || _fog.InView(a.Cell);
+        _hud.ShownFloor = () => _shownFloor;
+        _hud.Covered = () => Paused;
         _hud.Picked += Select;
         _hud.Asked += OpenPockets;
-        _hud.Dismissed += () =>
-        {
-            if (!_game.Over) CloseSheet();
-        };
+        _hud.FloorAsked += floor => _otherFloor = floor;
+        _hud.Actions = Actions();
+        _hud.Closed += CloseSheet;
+        // The sheet goes with the hud, so not while its button is being pressed.
+        _hud.Again += () => Callable.From(StartAgain).CallDeferred();
+        _hud.LoadAsked += QuickLoad;
         _layer.AddChild(_hud);
-        var strip = TurnHud.Create(_turns);
-        strip.ColorOf = a => TideProps.ColorOf(_game, a);
-        strip.Conceals = a => _game.MemberOf(a) is { Able: false };
-        _layer.AddChild(strip);
-        _layer.MoveChild(strip, 1);
+        _strip = TurnHud.Create(_turns);
+        _strip.Room = () => _hud.FreeBelow;
+        _strip.ColorOf = a => TideProps.ColorOf(_game, a);
+        _strip.Conceals = a => _game.MemberOf(a) is { Able: false };
+        _layer.AddChild(_strip);
+        _layer.MoveChild(_strip, 1);
         _marks = new HeistMarks { Name = "Marks" };
         _layer.AddChild(_marks);
         _layer.MoveChild(_marks, 0);
         _book = TideNotebook.Create(_game);
+        _book.Seen = Knows;
+        _book.Closed += _book.Close;
         _layer.AddChild(_book);
 
-        _game.Said += _hud.Say;
+        _game.Said += _hud.Tell;
         _game.Checked += _hud.ShowDraw;
         _game.Story.EventRaised += e =>
         {
@@ -177,7 +190,7 @@ public partial class TideMain : Node3D
     private void PutUpBeacon()
     {
         if (_beacon != null && IsInstanceValid(_beacon)) _beacon.QueueFree();
-        _beacon = GroundMarker.Create(TideHud.Gold, new Vector2(2.6f, 1.6f), corner: 0.4f, fill: 0.2f, arrowHeight: 0.6f);
+        _beacon = GroundMarker.Create(Ui.Colours.Aim, new Vector2(2.6f, 1.6f), corner: 0.4f, fill: 0.2f, arrowHeight: 0.6f);
         _beacon.Position = new Vector3(20.5f, 4, 11);
         _stage.AddChild(_beacon);
     }
@@ -243,6 +256,13 @@ public partial class TideMain : Node3D
 
     // ---- saving ----
 
+    /// <summary>Another evening, with its first page.</summary>
+    private void StartAgain()
+    {
+        Begin();
+        _hud.ShowIntro();
+    }
+
     private void QuickSave()
     {
         if (_game.Over) return;
@@ -258,11 +278,12 @@ public partial class TideMain : Node3D
             _hud.Notice("The game could not be saved.");
             return;
         }
-        _hud.Notice("Saved. F9 goes back to here.");
+        _hud.Notice("Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
     {
+        _book.Close(); // what there is to say stands behind it
         if (!Godot.FileAccess.FileExists(_savePath))
         {
             _hud.Notice("There is no quick save yet (F5).");
@@ -279,7 +300,6 @@ public partial class TideMain : Node3D
             return;
         }
         _hud.CloseSheet();
-        _book.Close();
         _passRound = -1; // it was said about a round that is not played any more
         _endShown = false;
         _lastActive = null;
@@ -290,8 +310,8 @@ public partial class TideMain : Node3D
 
     // ---- per frame ----
 
-    /// <summary>Nothing moves while something is to be read.</summary>
-    private bool Paused => _hud.SheetShown || _book.Visible;
+    /// <summary>Nothing moves while something is to be read or chosen.</summary>
+    private bool Paused => _hud.SheetShown || _book.Visible || _pause.Open;
 
     public override void _PhysicsProcess(double delta)
     {
@@ -331,13 +351,11 @@ public partial class TideMain : Node3D
         Timed("own: marks", UpdateMarks);
         UpdateNames();
         Timed("own: lit", UpdateLit);
-        _hud.KeyLine = Turns
-            ? "TURN BY TURN\nEnter: end turn   Shift+Enter: end all turns\nN: notebook   H: help"
-            : $"Showing {FloorNames[_shownFloor]} (Tab)\n{(_speed > 1 && !_scripted ? "FAST (F)   " : "F: faster   ")}N: notebook   L: lamp   O: pour oil\nF5 save   F9 load   P: pause   H: help";
+        _strip.Visible = !Paused;
         if (_game.Over && !_endShown)
         {
             _endShown = true;
-            _hud.ShowEnd(_game.Result!);
+            _hud.ShowEnd(_game.Result!, canLoad: Godot.FileAccess.FileExists(_savePath));
         }
         RunAutomation(delta);
     }

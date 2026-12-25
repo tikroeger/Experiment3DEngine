@@ -1,24 +1,78 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Sim;
 using Tide;
 
-// The drawn parts of the screen: the house with the sea in it, the cards of the party, and the token drawn for a test.
+// The drawn parts of the screen: the sea in a line, the house with the sea in it, the cards of the party, and the token drawn for a test.
 public partial class TideHud
 {
+    /// <summary>How high the sea stands and where it comes next, in one line.</summary>
+    private partial class SeaBar : Control
+    {
+        public const float Wide = 620, Tall = 48;
+        public required TideGame Game;
+        private static readonly string[] Above = { "the cellar floor", "the ground floor", "the upper floor", "the roof" };
+        private static readonly string[] Next = { "Cellar", "Ground floor", "Upstairs", "Roof" };
+
+        public override void _Draw()
+        {
+            int next = NextFloor(Game);
+            double left = next < 4 ? SecondsTo(Game, next) : 0;
+            bool hurry = !Game.Ebbing && next < 4 && left < 60;
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, hurry ? C.Warn : C.Edge, hurry ? 2 : 1);
+            float x = 16 + Ui.Write(this, new Vector2(16, 31), "The sea", Ui.Body, C.Dim) + 10;
+            var (word, tone) = Game.Ebbing ? ("goes out", C.Good) : next == 0 ? ("is still below the house", Sea) : ($"{Math.Max(0, Game.SeaLevel - (3 * next - 2)):0.0} m above {Above[next - 1]}", Sea);
+            Ui.Write(this, new Vector2(x, 31), word, Ui.Body, tone, bold: true);
+            if (Game.Ebbing || next == 4) return;
+            string when = Roughly(left);
+            Ui.WriteRight(this, new Vector2(Wide - 16, 31), when, Ui.Body, hurry ? C.Warn : C.Text, bold: true);
+            Ui.WriteRight(this, new Vector2(Wide - 16 - Ui.Bold.GetStringSize(when, fontSize: Ui.Body).X - 8, 31), Next[next], Ui.Body, C.Dim);
+        }
+    }
+
     /// <summary>
-    /// The house cut open from the side, with the sea outside and what of it is inside: how much time is left is read from
-    /// this and from the rooms, and from no clock.
+    /// The house cut open from the side: its floors, the sea outside, what of it is inside, and who is where. The floor on show
+    /// is lit up; a click on another shows that one.
     /// </summary>
     private partial class HouseGauge : Control
     {
+        public const float Wide = 392, Tall = 276;
+        private const int West = 10, East = 31, Columns = East - West + 1;
+        private const float Left = 142, Right = Wide - 32, Shore = 16, Metre = 20, Column = (Right - Left) / Columns;
+
         public required TideGame Game;
         public required TideHud Hud;
-        private const int West = 10, East = 31, Columns = East - West + 1;
+        public event Action<int>? Clicked;
+
         private readonly float[,] _inside = new float[3, Columns];
         private double _look;
-        private static readonly string[] Floors = { "cellar", "ground floor", "upstairs", "roof" };
+        private int _hover = -1;
+        private static readonly string[] Floors = { "Cellar", "Ground floor", "Upstairs", "Roof" };
+        /// <summary>The four places where the tide may be bound, each at its end of the house.</summary>
+        private static readonly (string West, string East)[] Places =
+            { ("", ""), (Lore.Places[0].Short, Lore.Places[1].Short), (Lore.Places[2].Short, Lore.Places[3].Short), ("", "") };
+
+        private static float X(double x) => Left + (float)(x - West) * Column;
+        private static float Y(double y) => Tall - 14 - (float)(y - 0.3) * Metre;
+        private static Rect2 Storey(int floor) => new(8, Y(floor == 3 ? 12.5 : 4 + 3 * floor), Wide - 16, floor == 3 ? 2.5f * Metre : 3 * Metre);
+        public Vector2 MiddleOf(int floor) => Storey(floor).GetCenter();
+        private static int FloorAt(Vector2 at) => Enumerable.Range(0, 4).Where(f => Storey(f).HasPoint(at)).DefaultIfEmpty(-1).First();
+
+        public override void _Ready()
+        {
+            TooltipText = "Click a floor to look at it  (Tab: the next)";
+            MouseExited += () => _hover = -1;
+        }
+
+        public override void _GuiInput(InputEvent e)
+        {
+            if (e is InputEventMouse mouse) _hover = FloorAt(mouse.Position);
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+            AcceptEvent();
+            if (_hover >= 0) Clicked?.Invoke(_hover);
+        }
 
         public override void _Process(double delta)
         {
@@ -36,48 +90,80 @@ public partial class TideHud
 
         public override void _Draw()
         {
-            var font = GetThemeDefaultFont();
-            DrawStyleBox(Panel(Ink), new Rect2(Vector2.Zero, Size));
-            const float left = 92, right = 286, bottom = 200, metre = 14.5f;
-            float X(double x) => left + 16 + (float)((x - West) / Columns) * (right - left - 32);
-            float Y(double y) => bottom - (float)y * metre;
-            // The sea on both sides of the house.
-            float sea = Y(Math.Min(Game.SeaLevel, 12.8));
-            var water = new Color(Sea, 0.55f);
-            DrawRect(new Rect2(left, sea, 14, bottom - sea), water);
-            DrawRect(new Rect2(right - 14, sea, 14, bottom - sea), water);
-            for (int f = 0; f < 3; f++)
-            {
-                float floor = Y(1 + 3 * f);
-                for (int x = 0; x < Columns; x++)
-                    if (_inside[f, x] > 0.02f) DrawRect(new Rect2(X(West + x), floor - _inside[f, x] * metre, (right - left - 32) / Columns + 0.5f, _inside[f, x] * metre), water);
-                DrawRect(new Rect2(X(West), Y(4 + 3 * f), X(East + 1) - X(West), 3 * metre), new Color(Paper, 0.45f), false, 1.5f);
-            }
-            DrawLine(new Vector2(left - 4, sea), new Vector2(right + 4, sea), Sea, 2);
-            // The next floor to go under is written brighter.
-            int next = Game.SeaLevel < 4 ? 0 : Game.SeaLevel < 7 ? 1 : Game.SeaLevel < 10 ? 2 : 3;
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, C.Edge);
+            int shown = Hud.ShownFloor(), next = NextFloor(Game);
             for (int f = 0; f < 4; f++)
-                DrawString(font, new Vector2(10, Y(1 + 3 * f) - (f == 3 ? 4 : 15)), Floors[f], fontSize: 13, modulate: f == next ? Sea : f < next ? new Color(Dim, 0.6f) : Paper);
-            foreach (var agent in Game.Sim.Agents.OrderBy(a => a.Team == Game.DrownedTeam ? 0 : 1))
+                if (f == shown || f == _hover) Ui.DrawBox(this, Storey(f).Grow(-1), f == shown ? C.Raised : C.Raised with { A = 0.45f }, f == shown ? C.Accent with { A = 0.7f } : null);
+
+            var water = Sea with { A = 0.42f };
+            float sea = Y(Math.Min(Game.SeaLevel, 12.3)), bed = Tall - 8;
+            foreach (float side in new[] { Left - Shore, Right }) DrawRect(new Rect2(side, sea, Shore, bed - sea), water);
+            for (int f = 0; f < 3; f++)
+            for (int x = 0; x < Columns; x++)
+                if (_inside[f, x] > 0.02f) DrawRect(new Rect2(Left + x * Column, Y(1 + 3 * f) - _inside[f, x] * Metre, Column, _inside[f, x] * Metre), water);
+            // The level goes on behind the walls, so that one sees what they hold back.
+            DrawDashedLine(new Vector2(Left, sea), new Vector2(Right, sea), Sea with { A = 0.6f }, 1.5f, 6);
+            foreach (float side in new[] { Left - Shore, Right }) DrawLine(new Vector2(side, sea), new Vector2(side + Shore, sea), Sea, 3);
+
+            // The house: outer walls, and a thick line for every floor one stands on.
+            var stone = C.Text with { A = 0.75f };
+            foreach (float wall in new[] { Left, Right }) DrawLine(new Vector2(wall, Y(1)), new Vector2(wall, Y(10)), stone, 2);
+            for (int f = 0; f < 4; f++) DrawLine(new Vector2(Left - 1, Y(1 + 3 * f)), new Vector2(Right + 1, Y(1 + 3 * f)), stone, 3);
+
+            for (int f = 0; f < 4; f++)
             {
-                if (agent.TakenOut || !Hud.Knows(agent)) continue;
-                var at = new Vector2(Math.Clamp(X(agent.X), left + 4, right - 4), Y(agent.Y) - 7);
-                DrawCircle(at, 5.5f, new Color(0, 0, 0, 0.6f), antialiased: true);
-                DrawCircle(at, 4.2f, TideProps.ColorOf(Game, agent), antialiased: true);
+                float top = Storey(f).Position.Y;
+                float deep = f < 3 ? Enumerable.Range(0, Columns).Max(x => _inside[f, x]) : 0;
+                var (note, tone) = deep > 2.6f ? ("under water", Sea) : deep > 0.05f ? ($"water {deep:0.0} m", Sea)
+                    : Game.Ebbing || f > next ? ("", C.Dim) : f == next ? (Roughly(SecondsTo(Game, f)), C.Warn) : ("still dry", C.Good);
+                Ui.Write(this, new Vector2(16, top + (note.Length > 0 ? 25 : 35)), Floors[f], Ui.Body, deep > 2.6f ? C.Dim : C.Text, bold: f == shown);
+                if (note.Length > 0) Ui.Write(this, new Vector2(16, top + 44), note.Replace("in about", "sea in").Replace("in under a minute", "sea in < 1 min"), Ui.Small, tone);
+                Ui.Write(this, new Vector2(Left + 7, top + 19), Places[f].West, Ui.Small, C.Dim);
+                Ui.WriteRight(this, new Vector2(Right - 7, top + 19), Places[f].East, Ui.Small, C.Dim);
+                DrawPeople(f);
             }
-            string word = Game.Ebbing ? "the sea goes out" : next == 3 ? "the sea is over the roof" : $"the sea stands {Game.SeaLevel - (1 + 3 * next):0.0} m in the {(next == 1 ? "ground floor" : next == 2 ? "upper floor" : "cellar")}";
-            if (Game.SeaLevel < 1) word = "the sea has not come in yet";
-            DrawString(font, new Vector2(12, 18), word.Replace("in the", Game.SeaLevel >= 4 ? "over the" : "in the"), fontSize: 13, modulate: Sea);
+        }
+
+        private void DrawPeople(int floor)
+        {
+            var there = Game.Sim.Agents.Where(a => !a.TakenOut && Hud.Knows(a) && TideGame.FloorOf(a.Cell.Y) == floor).ToList();
+            float y = Y(1 + 3 * floor) - 12;
+            foreach (var one in there.Where(a => a.Team == Game.DrownedTeam))
+            {
+                var at = new Vector2(Math.Clamp(X(one.X), Left - 8, Right + 8), y);
+                DrawCircle(at, 7.5f, C.Panel, antialiased: true);
+                DrawCircle(at, 6, TideProps.DrownedColor, antialiased: true);
+            }
+            // Side by side where they stand close, so that all numbers can be read.
+            const float step = 20;
+            var ours = there.Where(a => Game.MemberOf(a) != null).OrderBy(a => a.X).ToList();
+            float before = Left - step;
+            for (int i = 0; i < ours.Count; i++)
+            {
+                float x = Math.Clamp(X(ours[i].X), before + step, Right - step * (ours.Count - 1 - i));
+                before = x;
+                DrawCircle(new Vector2(x, y), 10.5f, C.Panel, antialiased: true);
+                Ui.DrawNumber(this, new Vector2(x, y), 9, $"{ours[i].Id + 1}", TideProps.ColorOf(Game, ours[i]));
+            }
         }
     }
 
-    /// <summary>One of the party: wounds, nerve, the lantern and its oil, and what they are doing.</summary>
+    /// <summary>One of the party: health, nerve, the lantern and its oil, and what they are doing.</summary>
     private partial class MemberCard : Control
     {
+        public const float Wide = 300, Tall = 124;
         public required TideGame Game;
         public required TideHud Hud;
         public required int Index;
         public event Action<bool>? Clicked;
+        private bool _hover;
+
+        public override void _Ready()
+        {
+            TooltipText = "Click to choose, again to look there.\nRight click: what this one has with them.";
+            MouseEntered += () => _hover = true;
+            MouseExited += () => _hover = false;
+        }
 
         public override void _GuiInput(InputEvent e)
         {
@@ -89,71 +175,74 @@ public partial class TideHud
         public override void _Draw()
         {
             var who = Game.Party[Index];
-            var font = GetThemeDefaultFont();
             var color = TideProps.PartyColors[Index];
-            bool selected = Hud.Selected(Index), gone = who.State is MemberState.Drowned or MemberState.Away;
-            DrawStyleBox(Panel(selected ? new Color(0.09f, 0.17f, 0.21f, 0.95f) : Ink, border: who.State == MemberState.Down ? Bad : selected ? color : new Color(1, 1, 1, 0.08f)), new Rect2(Vector2.Zero, Size));
-            DrawCircle(new Vector2(22, 23), 11, gone ? Dim : color, antialiased: true);
-            DrawString(font, new Vector2(18, 29), $"{Index + 1}", fontSize: 15, modulate: new Color(0.05f, 0.06f, 0.1f));
-            DrawString(font, new Vector2(40, 22), who.Name, fontSize: 17, modulate: gone ? Dim : Paper);
-            DrawString(font, new Vector2(40, 37), $"{who.Profile.Role}{(who.Profile.Dressings > 0 ? $", {who.Dressings} dressings" : "")}", fontSize: 12, modulate: Dim);
+            bool gone = who.State is MemberState.Drowned or MemberState.Away, down = who.State == MemberState.Down, selected = Hud.Selected(Index) && !gone;
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), selected ? C.Raised : _hover && !gone ? C.Panel.Lightened(0.08f) : C.Panel, down ? C.Bad : selected ? color : C.Edge, down || selected ? 2 : 1);
+            Ui.DrawNumber(this, new Vector2(26, 26), 13, $"{Index + 1}", gone ? C.Dim : color);
+            float x = 48 + Ui.Write(this, new Vector2(48, 33), who.First, Ui.Large, gone ? C.Dim : C.Text, bold: true);
+            Ui.Write(this, new Vector2(x + 12, 32), who.Profile.Role, Ui.Small, C.Dim);
             if (gone)
             {
-                DrawString(font, new Vector2(14, 72), who.State == MemberState.Away ? "in the boat" : "THE SEA HAS TAKEN", fontSize: 16, modulate: who.State == MemberState.Away ? Good : Bad);
+                bool away = who.State == MemberState.Away;
+                Ui.Write(this, new Vector2(16, 78), away ? "In the boat" : "Taken by the sea", Ui.Large, away ? C.Good : C.Bad, bold: true);
                 return;
             }
-            Pips(font, 56, "wounds", who.Wounds, who.Profile.Wounds, Bad);
-            Pips(font, 74, "nerve", who.Nerve, who.Profile.Nerve, new Color(0.62f, 0.78f, 1f));
+            if (who.Profile.Dressings > 0) Ui.WriteRight(this, new Vector2(Wide - 16, 32), $"{who.Dressings} dressing{(who.Dressings == 1 ? "" : "s")}", Ui.Small, C.Dim);
+
+            Level(16, "Health", who.Wounds, who.Profile.Wounds, C.Good);
+            Level(Wide / 2 + 6, "Nerve", who.Nerve, who.Profile.Nerve, Moonlight);
 
             var lamp = Game.LampOf(who);
-            DrawString(font, new Vector2(14, 96), "lantern", fontSize: 12, modulate: Dim);
-            if (lamp == null) DrawString(font, new Vector2(70, 96), "none", fontSize: 13, modulate: Dim);
+            Ui.Write(this, new Vector2(16, 84), "Lantern", Ui.Small, C.Dim);
+            if (lamp == null) Ui.Write(this, new Vector2(76, 84), "none", Ui.Small, C.Dim);
             else
             {
-                float part = (float)TideGame.OilIn(lamp) / TideGame.Holds(lamp);
-                DrawRect(new Rect2(70, 88, 110, 8), new Color(1, 1, 1, 0.12f));
-                DrawRect(new Rect2(70, 88, 110 * part, 8), !lamp.IsOn ? new Color(Dim, 0.7f) : part < 0.15f ? Bad : Gold);
-                DrawString(font, new Vector2(188, 97), lamp.IsOn ? $"{TideGame.OilIn(lamp)} s" : "OUT", fontSize: 13, modulate: lamp.IsOn ? Paper : Bad);
+                int oil = TideGame.OilIn(lamp);
+                float part = (float)oil / TideGame.Holds(lamp);
+                Ui.DrawBar(this, new Rect2(76, 75, Wide - 76 - 66, 8), part, !lamp.IsOn ? C.Dim with { A = 0.6f } : part < 0.15f ? C.Bad : C.Aim);
+                Ui.WriteRight(this, new Vector2(Wide - 16, 84), lamp.IsOn ? $"{oil / 60}:{oil % 60:00}" : oil > 0 ? "out" : "dry", Ui.Small, lamp.IsOn ? C.Text : C.Bad, bold: true);
             }
+
             var (word, tone) = Doing(who);
-            DrawString(font, new Vector2(14, 119), word, HorizontalAlignment.Left, Size.X - 24, 14, tone);
+            float wide = Ui.Write(this, new Vector2(16, 110), word, Ui.Body, tone);
+            string held = string.Join(", ", Game.RelicsOf(who.Agent).Select(Game.Label));
+            if (held.Length > 0) Ui.Write(this, new Vector2(28 + wide, 109), $"has the {held}", Ui.Small, C.Accent, Wide - wide - 40);
         }
 
-        private void Pips(Font font, float y, string name, double have, int most, Color color)
+        /// <summary>How much of something is left: a word, a bar and the number.</summary>
+        private void Level(float x, string name, double have, int most, Color color)
         {
-            DrawString(font, new Vector2(14, y), name, fontSize: 12, modulate: Dim);
-            for (int i = 0; i < most; i++)
-            {
-                var at = new Vector2(76 + i * 17, y - 4);
-                DrawCircle(at, 6, new Color(1, 1, 1, 0.12f), antialiased: true);
-                double part = Math.Clamp(have - i, 0, 1);
-                if (part > 0.05) DrawCircle(at, 6 * (float)Math.Sqrt(part), color, antialiased: true);
-            }
+            float part = (float)have / most, wide = Wide / 2 - 22;
+            var tone = part <= 0.34f ? C.Bad : color;
+            Ui.Write(this, new Vector2(x, 60), name, Ui.Small, C.Dim);
+            Ui.DrawBar(this, new Rect2(x + 47, 51, wide - 47 - 16, 8), part, tone);
+            Ui.WriteRight(this, new Vector2(x + wide, 60), $"{Math.Ceiling(have):0}", Ui.Small, tone, bold: true);
         }
 
         private (string, Color) Doing(Member who)
         {
-            if (who.CarriedBy >= 0) return ($"carried by {Game.Party[who.CarriedBy].First}", Bad);
-            if (who.State == MemberState.Down) return (Game.DepthAt(who.Agent.Cell) > 0.4 ? "DOWN AND DROWNING" : "DOWN", Bad);
-            if (who.State == MemberState.Frightened) return ("terrified, does not listen", Bad);
+            if (who.CarriedBy >= 0) return ($"Carried by {Game.Party[who.CarriedBy].First}", C.Bad);
+            if (who.State == MemberState.Down) return (Game.DepthAt(who.Agent.Cell) > 0.4 ? "Down and drowning" : "Down", C.Bad);
+            if (who.State == MemberState.Frightened) return ("Terrified, does not listen", C.Bad);
             var agent = who.Agent;
-            string held = string.Join(" and the ", Game.RelicsOf(agent).Select(Game.Label));
-            if (held.Length > 0) held = $"  -  has the {held}";
-            if (who.Carrying is { } other) return ($"carries {other.First}", Gold);
+            if (who.Carrying is { } other) return ($"Carries {other.First}", C.Accent);
             string? work = agent.Moving ? null : agent.InteractVerb switch
             {
-                TideVerbs.Search => "searching ...", TideVerbs.Study => "reading ...", TideVerbs.Force => "forcing the door ...", TideVerbs.Fill => "pouring oil ...",
-                { } verb when verb.StartsWith(TideVerbs.NameOne, StringComparison.Ordinal) => "naming ...", _ => agent.Job != null ? "helping ..." : null,
+                TideVerbs.Search => "Searching", TideVerbs.Study => "Reading", TideVerbs.Force => "Forcing the door", TideVerbs.Fill => "Pouring oil",
+                { } verb when verb.StartsWith(TideVerbs.NameOne, StringComparison.Ordinal) => "Naming", _ => agent.Job != null ? "Helping" : null,
             };
-            if (work != null) return (work + held, Gold);
-            if (!Game.IsLit(agent.Cell)) return ((Game.HasCompany(who) ? "in the dark" : "ALONE IN THE DARK") + held, new Color(0.55f, 0.72f, 1f));
-            return ((agent.Moving ? "walking" : "waiting") + held, Paper);
+            if (work != null) return (work, C.Accent);
+            if (!Game.IsLit(agent.Cell)) return Game.HasCompany(who) ? ("In the dark", Moonlight) : ("Alone in the dark", C.Warn);
+            return (agent.Moving ? "Walking" : "Waiting", C.Text);
         }
     }
 
     /// <summary>What came out of the bag for a test of skill, against the chance there was.</summary>
     private partial class DrawCard : Control
     {
+        public const float Wide = 480, Tall = 104;
+        /// <summary>The token is of bone, with a dark face.</summary>
+        private static readonly Color Bone = new(0.80f, 0.76f, 0.66f), Back = new(0.30f, 0.34f, 0.36f), Face = new(0.16f, 0.22f, 0.26f);
         private TideCheck? _check;
         private double _age = 100;
 
@@ -170,20 +259,18 @@ public partial class TideHud
         public override void _Draw()
         {
             if (_check is not { } c) return;
-            var font = GetThemeDefaultFont();
             float turn = (float)Math.Min(_age / 0.35, 1);
-            var tone = c.Success ? Good : Bad;
-            DrawStyleBox(Panel(Ink, border: new Color(tone, turn)), new Rect2(Vector2.Zero, Size));
+            var tone = c.Success ? C.Good : C.Bad;
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, tone with { A = turn }, 2);
             // The token turns over.
-            DrawSetTransform(new Vector2(52, 48), 0, new Vector2(Math.Abs(1 - 2 * turn) * 0.95f + 0.05f, 1));
-            DrawCircle(Vector2.Zero, 34, new Color(0.80f, 0.76f, 0.66f), antialiased: true);
-            DrawCircle(Vector2.Zero, 29, turn < 0.5f ? new Color(0.30f, 0.34f, 0.36f) : new Color(0.16f, 0.22f, 0.26f), antialiased: true);
+            DrawSetTransform(new Vector2(54, Tall / 2), 0, new Vector2(Math.Abs(1 - 2 * turn) * 0.95f + 0.05f, 1));
+            DrawCircle(Vector2.Zero, 36, Bone, antialiased: true);
+            DrawCircle(Vector2.Zero, 31, turn < 0.5f ? Back : Face, antialiased: true);
             if (turn > 0.5f)
             {
-                string sign = c.Token switch { "gull" => "gull", "undertow" => "under", _ => c.Token };
-                int size = sign.Length > 2 ? 18 : 28;
-                float wide = font.GetStringSize(sign, fontSize: size).X;
-                DrawString(font, new Vector2(-wide / 2, size * 0.36f), sign, fontSize: size, modulate: tone);
+                string sign = c.Token == "undertow" ? "under" : c.Token;
+                int size = sign.Length > 2 ? Ui.Body : Ui.Large;
+                Ui.Write(this, new Vector2(-Ui.Bold.GetStringSize(sign, fontSize: size).X / 2, size * 0.36f), sign, size, tone, bold: true);
             }
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
             string what = c.Token switch
@@ -191,9 +278,9 @@ public partial class TideHud
                 "gull" => "The gull: always succeeds.", "undertow" => "The undertow: always fails.",
                 _ => $"{c.Skill} {c.Value} {(c.Modifier < 0 ? "-" : "+")} {Math.Abs(c.Modifier)} = {c.Value + c.Modifier}, needed {c.Difficulty}.",
             };
-            DrawString(font, new Vector2(104, 34), $"{c.Who.First}: {(c.Success ? "it works" : "it fails")}", fontSize: 20, modulate: tone);
-            DrawString(font, new Vector2(104, 58), what, fontSize: 15, modulate: Paper);
-            DrawString(font, new Vector2(104, 80), $"The chance was {c.Percent} %.", fontSize: 13, modulate: Dim);
+            Ui.Write(this, new Vector2(108, 35), $"{c.Who.First}: {(c.Success ? "it works" : "it fails")}", Ui.Large, tone, bold: true);
+            Ui.Write(this, new Vector2(108, 61), what, Ui.Body, C.Text);
+            Ui.Write(this, new Vector2(108, 84), $"The chance was {c.Percent} %.", Ui.Small, C.Dim);
         }
     }
 }
