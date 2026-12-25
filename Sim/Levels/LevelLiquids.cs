@@ -8,7 +8,9 @@ namespace Sim.Levels;
 /// <item><c>object source 0,0,0 name=sea liquid=water zone=@sea level=0.8 speed=2 course=0:0.8,45:1.05,210:2 repeat=true closed=true</c>: a
 /// <see cref="LiquidSource"/> whose mouth are the boxes of the zone. Heights are metres above the bottom of the cells with
 /// Y = 0, also in a prefab that is put higher up. <c>course</c> is a list of second:metres and takes the place of <c>level</c>.
-/// <c>without=@house</c> leaves the boxes of another zone out of the mouth.</item>
+/// <c>without=@house</c> leaves the boxes of another zone out of the mouth. The mouth is full as soon as the object is built, and a mover of full blocks,
+/// a gate for instance, does not go into water: <see cref="Movers.MoverSim.Add"/> gives null. A game that adds some in code
+/// does so before <see cref="Level.Build"/>, or writes <c>closed=true</c> and opens the source after them.</item>
 /// <item><c>object edge 0,0,0 walls=n,e,s,w</c>: these sides of the level hold liquids (<see cref="MaterialSim.LiquidWalls"/>),
 /// all of them without <c>walls</c>. It sets <see cref="MaterialSim.Bounds"/> to those of the level if they are not set yet. Neither is saved:
 /// a game that loads a file sets them itself.</item>
@@ -54,9 +56,7 @@ public static class LevelLiquids
         bool repeat = o.Data.Flag("repeat");
         // Looked at before there is a source, as with it there is water.
         if (LiquidSources.Problem(open, level, course, repeat) is { } wrong) throw Wrong(o, wrong);
-        var source = sim.Liquids.Add(name, liquid, open, level, open: !o.Data.Flag("closed"));
-        source.Speed = speed;
-        if (course.Count > 0) source.Follow(course, repeat);
+        sim.Liquids.Add(name, liquid, open, level, open: !o.Data.Flag("closed"), speed, course.Count > 0 ? course : null, repeat);
     }
 
     private static void BuildEdge(Simulation sim, Level level, LevelObject o)
