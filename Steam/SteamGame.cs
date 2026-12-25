@@ -180,6 +180,7 @@ public sealed partial class SteamGame
         {
             bool was = c.Open;
             c.Open = c.Signed && c.Def.OpenAt(Clock.TimeOfDay);
+            if (!c.Open) c.Steadily = 0; // what stands still cannot break
             if (was != c.Open && !c.Away) (c.Open ? opened : shut).Add(c);
             if (NodeOf(c) is not { } node) continue;
             node.Throttle = node.Def.MaxCycles; // a save has the one of its day, when the largest wish may have been a smaller one
