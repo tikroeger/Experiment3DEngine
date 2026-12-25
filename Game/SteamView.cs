@@ -16,6 +16,8 @@ public sealed partial class SteamView : Node3D
         public SteamModel Model = null!;
         public readonly SteamSigns Signs = new();
         public Int3? Drive, Shaft;
+        /// <summary>Of the open end of an exhaust: whose steam it is.</summary>
+        public Entity? Engine;
         /// <summary>Of a condenser: the pipe with the vacuum before it.</summary>
         public Int3? Before;
         public long CyclesWas, Cycles = -1;
@@ -93,7 +95,21 @@ public sealed partial class SteamView : Node3D
         }
         s.Before = e.Def.Name == "surface_condenser" && _sim.Networks.Catalog.TryKindId(PlantKit.ExhaustPipe.Name, out ushort wide)
             ? _sim.Building.Connections(e.Def.Name, e.Cell, e.Rotation).Select(c => (Int3?)c.Beyond).FirstOrDefault(c => _sim.Networks.NetworkAt(c!.Value, wide) >= 0) : null;
+        if (e.Def.Name == "exhaust_head") s.Engine = Behind(e.Cell);
         foreach (var fault in _sim.Machines.Faults.Defs) s.Signs[fault.Name] = _sim.Machines.Faults.Value(m, fault.Name) / 1000f;
+    }
+
+    /// <summary>The engine whose spent steam goes into the pipe at this cell, or null.</summary>
+    private Entity? Behind(Int3 pipe)
+    {
+        var nets = _sim.Networks;
+        for (ushort kind = 0; kind < nets.Catalog.Kinds.Count; kind++)
+        {
+            if (nets.NetworkAt(pipe, kind) is not (>= 0 and var net)) continue;
+            foreach (var m in _sim.Machines.All)
+                if (m.Node is { Def.Expansion: { } fall } node && nets.NetworkAt(node.Cell + node.Def.Ports[fall.Exhaust].Offset, kind) == net) return m.Entity;
+        }
+        return null;
     }
 
     private void Tell(Machine m, Entity e, Shown s, float dt, bool stepped)
@@ -127,6 +143,14 @@ public sealed partial class SteamView : Node3D
             Go("fire", Mathf.Clamp((warm - 45) / 150, 0, 1), 0.3f);
             Go("smoke", node.Smoke / 1000f, 0.5f);
             Go("damper", node.Opening / 1000f, 0.9f);
+            return;
+        }
+
+        if (e.Def.Name == "exhaust_head")
+        {
+            Go("blows", Mathf.Sqrt(Mathf.Clamp(node.Flow(0) / 480f, 0, 1)), 1.5f); // so that a small engine shows as well
+            signs["strokes"] = s.Engine is { } engine && !engine.Def.Name.Contains("turbine") ? 1 : 0;
+            if (s.Engine is { } by && MachineView.ShaftOf(_sim, _pipes, by) is { } its && _pipes.AngleAt(its) is { } now) signs.Turn = now;
             return;
         }
 

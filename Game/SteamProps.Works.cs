@@ -505,4 +505,21 @@ public static partial class SteamProps
         model.With(Needle(new(-0.92f, 1.70f, 0.435f), 0.155f), (n, s, t) => Point(n, 0.60f * s["served"] + 0.004f * Mathf.Sin(t * 11)));
         return model.Bearing(new(1.24f, axis, 0.02f), 0.15f, 0.26f).Scorches(new(0.28f, axis + 0.80f, 0.02f), 0.30f);
     }
+
+    /// <summary>The open end of an exhaust pipe, up on a roof: a copper drum in the cell of the last piece of pipe that holds back the water, with a thin drain, and open on top.</summary>
+    public static SteamModel ExhaustHead()
+    {
+        var model = new SteamModel { Name = "ExhaustHead" };
+        model.With(Part("Body", b =>
+        {
+            // Wide enough to take the end of a wide exhaust pipe into it, and with a hem below, so that it sits as well on a thin one.
+            Turned(b, Copper, new(0, 0, 0), default, 44, (0.17f, 0.34f), (0.30f, 0.36f), (0.42f, 0.48f), (0.44f, 0.54f), (0.44f, 0.84f), (0.41f, 0.90f), (0.46f, 0.98f), (0.43f, 0.98f), (0.38f, 0.89f), (0, 0.89f));
+            foreach (float y in new[] { 0.55f, 0.83f }) b.Add(Hoop(Brass, 0.452f, 0.42f, 0.030f, 44), new(0, y, 0));
+            for (int i = 0; i < 10; i++) b.Add(ModelKit.Disc(Brass, 0.016f, 0.02f, 0.005f, 8), Vector3.Back.Rotated(Vector3.Up, i * Mathf.Tau / 10) * 0.445f + Vector3.Up * 0.69f, new(90, i * 36, 0));
+            b.Add(ModelKit.Disc(b.Paint(new(0.012f, 0.010f, 0.010f), 1), 0.375f, 0.012f, 0.002f, 36), new(0, 0.896f, 0));
+            // The little water that is held back runs off at the side.
+            Pipe(b, Brass, 0.020f, new(0.34f, 0.44f, 0.20f), new(0.42f, 0.36f, 0.24f), new(0.42f, 0.06f, 0.24f));
+        }));
+        return model.Blows(new(0, 1.02f, 0), 0.28f);
+    }
 }

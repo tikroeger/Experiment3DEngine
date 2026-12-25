@@ -147,6 +147,7 @@ public sealed partial class SteamModel : Node3D
             Exhausts(signs, puffs);
             Wafts(signs, puffs);
             Burns(signs, puffs);
+            Plumes(signs, puffs);
         }
         if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
         _puffed = _time;
@@ -213,6 +214,32 @@ public sealed partial class SteamModel : Node3D
         int i = 0;
         foreach (var (at, radius) in _wafts)
             puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.97f, 0.95f, 0.92f, 0.06f + 0.42f * served), radius * (1.0f + 1.1f * served), 0.4f + 1.5f * served, 2.4f);
+    }
+
+    /// <summary>
+    /// The open end of an exhaust pipe on a roof: "blows" is how much steam comes out. With "strokes" it comes in time with the shaft, twice in a turn, as from an engine with a piston, by which one hears and
+    /// sees from afar how fast it runs; without, in one even plume, as from a turbine.
+    /// </summary>
+    public SteamModel Blows(Vector3 at, float radius)
+    {
+        _blows.Add((at, radius));
+        return this;
+    }
+
+    private readonly List<(Vector3 At, float Radius)> _blows = new();
+    private float _blown, _lastTurn;
+
+    private void Plumes(SteamSigns signs, SoftPuffs puffs)
+    {
+        float much = Mathf.Clamp(signs["blows"], 0, 1), turn = signs.Turn;
+        bool strokes = signs["strokes"] > 0.5f, now = strokes ? turn != _lastTurn && (Passed(_lastTurn, turn, 0) || Passed(_lastTurn, turn, Mathf.Pi)) : _time - _blown > 0.11f;
+        _lastTurn = turn;
+        if (_blows.Count == 0 || much < 0.02f || !now) return;
+        _blown = _time;
+        var tone = new Color(0.95f, 0.92f, 0.88f, (strokes ? 0.30f : 0.16f) + 0.34f * much);
+        foreach (var (at, radius) in _blows)
+            for (int i = 0; i < (strokes ? 3 : 1); i++)
+                puffs.Add(GlobalTransform * (at + new Vector3(0.05f * Mathf.Sin(_time * 7 + i * 2), 0.10f * i, 0.05f * Mathf.Cos(_time * 5 + i))), tone, radius * (0.9f + 1.5f * much), 1.6f + 2.6f * much, 1.1f + 1.3f * much, 0.03f * i);
     }
 
     /// <summary>A winding that gets too hot with "hot_windings": thin brown smoke.</summary>

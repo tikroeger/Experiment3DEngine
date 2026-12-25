@@ -386,6 +386,8 @@ public sealed partial class NetworkSim
             }
             else
             {
+                int straight = part == FluidPart.Gas && _openEnds.Count > 0 && want > 0 ? StraightOut(net, node, p, want) : 0;
+                want -= straight;
                 // One that names no limit fills a pipe as far as it stands, not until it bursts.
                 goes = (int)Math.Min(want, CanEnter(net, part, port.UpTo, node.Cell.Y + port.Offset.Y));
                 if (goes > 0 && port.UpTo == 0)
@@ -394,6 +396,8 @@ public sealed partial class NetworkSim
                     goes = (int)MostToPut(net, part, goes, (int)Math.Clamp(part == FluidPart.Liquid ? each / net.Fluid!.PerLiquid : each - net.Fluid!.Latent, -Substance.Zero, Substance.Hottest));
                 }
                 PutIn(net, goes * PerUnit(node, p), Draw(node, p, goes));
+                (goes, want) = (goes + straight, want + straight);
+                node.Levels[p] += straight; // taken off already
             }
             node.Levels[p] -= goes;
             node.Flows[p] = -goes;
@@ -494,6 +498,50 @@ public sealed partial class NetworkSim
         net.Demand = demand;
         net.Supplied = supplied;
         net.Delivered = given;
+    }
+
+    /// <summary>Nodes with a link that is an <see cref="NetworkLinkDef.OpenEnd"/>, in the order of their ids.</summary>
+    private readonly List<NetworkNode> _openEnds = new();
+
+    /// <summary>Hundredths of a bar an open pipe is filled to before the rest goes straight out: enough for what is warmed by it.</summary>
+    private const int OpenEndFills = 5;
+
+    /// <summary>
+    /// What a machine pushes into a pipe with an open end, beyond what fills it: that goes straight out there, without having to find room in the pipe first, and takes water along that lies in it.
+    /// Taken off the machine already; returns how much. Not if the pipe is full of water or ice.
+    /// </summary>
+    private int StraightOut(Net net, NetworkNode node, int p, int want)
+    {
+        var phase = PhaseOf(net);
+        long volume = Volume(net);
+        if (phase.Liquid >= volume - volume / 32 || phase.Ice > 0) return 0;
+        int gone = 0;
+        ushort gas = Catalog.MediumId(net.Fluid!.Def.Gas);
+        foreach (var end in _openEnds)
+        {
+            if (!end.Enabled || end.Segs[0] < 0 || _segs[end.Segs[0]]!.Net != net.Id) continue;
+            int most = (int)Math.Clamp((long)end.Def.Link!.Rate * end.Opening / NetworkNode.Wide - end.Flows[0], 0, want - gone - Math.Min(want - gone, CanEnter(net, FluidPart.Gas, OpenEndFills, node.Cell.Y)));
+            if (most == 0) continue;
+            var before = Sum();
+            var cell = end.Cell + end.Ports[1].Offset;
+            int goes = Math.Clamp(Environment.Emit(cell, Catalog.Mediums[gas], most), 0, most);
+            if (goes == 0) continue;
+            _vented += Draw(node, p, goes);
+            node.Levels[p] -= goes;
+            TotalsFor(gas).Leaked += goes;
+            Warm(cell, goes, phase.Units);
+            long along = Math.Min(goes / 16 / net.Fluid.PerLiquid, CanLeave(net, FluidPart.Liquid));
+            if (along > 0)
+            {
+                TotalsFor(gas).Leaked += along * net.Fluid.PerLiquid; // as spray, not as a puddle
+                _vented += TakeOut(net, FluidPart.Liquid, along);
+            }
+            Enter(end, before);
+            end.Flows[0] += goes;
+            end.Flows[1] -= goes;
+            gone += goes;
+        }
+        return gone;
     }
 
     // ---- links: valves, clutches, heat exchangers ----

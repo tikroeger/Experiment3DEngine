@@ -52,6 +52,7 @@ public static partial class SteamProps
         Machine("water_tube_boiler", () => Turned(TubeBoiler()));
         Machine("mill_engine", DropValveEngine);
         Machine("fast_engine", FastEngine);
+        Machine("exhaust_head", ExhaustHead);
         Machine("high_cylinder", () => RowCylinder(1));
         Machine("middle_cylinder", () => RowCylinder(2));
         Machine("low_cylinder", () => RowCylinder(3));

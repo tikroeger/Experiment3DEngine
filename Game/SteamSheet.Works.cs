@@ -84,12 +84,11 @@ public sealed partial class SteamSheet
         Turns("overhead", new(15, 4, 13), 200);
         Takes("bench", new(19, 1, 13), 30);
 
-        // The slide engine on a pipe that is kept at pressure.
+        // The slide engine; its steam comes below, with that of the others.
         var engine = Stand("slide_engine", 9, 1, 14);
         foreach (var c in sim.Building.Connections("slide_engine", engine.Cell, 0))
         {
             if (c.Medium == "rotation") for (int i = 0; i < 2; i++) net.AddSegment(c.Beyond + new Int3(0, 0, i), Kind("shaft"));
-            GD.Print($"slide_engine: {c.Medium} {c.Kind} at {c.Cell} beyond {c.Beyond}");
         }
         // In front the later years: boilers with their fires in them, each with a chimney, and the mill engine.
         foreach (var (name, x, boils) in new[] { ("cornish_boiler", 1, 140), ("lancashire_boiler", 7, 165), ("water_tube_boiler", 14, 190) })
@@ -103,7 +102,7 @@ public sealed partial class SteamSheet
         }
         var mill = End(Stand("mill_engine", 19, 1, 23), c => c.Medium == "rotation");
         for (int i = 0; i < 3; i++) net.AddSegment(mill + new Int3(0, 0, i), Kind("shaft"));
-        Turns("mill", mill + new Int3(0, 0, 2), 300);
+        Takes("drive_mill", mill + new Int3(0, 0, 2), 250);
         // Three cylinders over one shaft: what one lets go, the next takes, over the gap and down.
         foreach (var (name, x, z) in new[] { ("high_cylinder", 2, 29), ("middle_cylinder", 5, 29), ("low_cylinder", 8, 29) })
         {
@@ -122,14 +121,13 @@ public sealed partial class SteamSheet
         Stand("generator", 28, 1, 29);
         Takes("drive_fast", new(27, 1, 29), 40);
         // Behind each the open air, or the steam would soon stand still.
-        foreach (var (at, into, boils) in new[] { (new Int3(9, 4, 29), new Int3(1, 2, 29), 190), (new(14, 3, 29), new(13, 1, 29), 190), (new(26, 3, 29), new(25, 1, 29), 160) })
+        foreach (var (at, into, boils) in new[] { (new Int3(9, 4, 29), new Int3(1, 2, 29), 190), (new(14, 3, 29), new(13, 1, 29), 190), (new(26, 3, 29), new(25, 1, 29), 160), (new(19, 3, 23), new(18, 1, 23), 160), (new(9, 3, 14), new(8, 1, 14), 155) })
         {
-            // Not shorter: in a single narrow cell there is no room for what one stroke lets go, and the engine chokes.
-            for (int i = 0; i < 4; i++) net.AddSegment(at + new Int3(0, i, 0), Kind("exhaust_pipe"));
+            net.AddSegment(at, Kind("exhaust_pipe"));
             net.AddSegment(into, endless);
             net.Put(into, endless, "water", 600_000, boils);
-            net.AddNode(new NetworkNodeDef($"fire{at.X}", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), into);
-            net.AddNode(PlantKit.Whistle($"vent{at.X}", 4000), at);
+            net.AddNode(new NetworkNodeDef($"fire{at.X}_{at.Z}", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), into);
+            Stand("exhaust_head", at.X, at.Y, at.Z);
         }
 
         for (int i = 0; i < Math.Max(Skip, 1) * 60; i++) StepWorks();
@@ -182,7 +180,7 @@ public sealed partial class SteamSheet
             "furnace" => $"furnace  air {r.Node!.Air / 10} %, smoke {r.Node.Smoke / 10} %",
             "short_chimney" or "chimney" or "tall_chimney" => $"{r.Thing.Def.Name.Replace('_', ' ')}  damper {r.Node!.Opening / 10} %, smoke {r.Node.Smoke / 10} %",
             "belt_drive" or "great_belt" or "line_belt" => $"{r.Thing.Def.Name.Replace('_', ' ')}  slips {r.Node!.Slips / 10} %, {_works.Networks.Reading(r.Node, 0)} to {_works.Networks.Reading(r.Node, 1)} turns",
-            "high_cylinder" or "middle_cylinder" or "low_cylinder" or "great_turbine" or "fast_engine" => $"{r.Thing.Def.Name.Replace('_', ' ')}  works at {r.Node!.LastCycles} of {r.Node.Def.MaxCycles}, {_works.Networks.Reading(r.Node, 1)} turns",
+            "high_cylinder" or "middle_cylinder" or "low_cylinder" or "great_turbine" or "fast_engine" or "mill_engine" or "slide_engine" => $"{r.Thing.Def.Name.Replace('_', ' ')}  works at {r.Node!.LastCycles} of {r.Node.Def.MaxCycles}, {_works.Networks.Reading(r.Node, 1)} turns",
             _ => "",
         }).Where(row => row != "").ToList();
         if (_shot != null && _frames < 12) rows.ForEach(row => GD.Print(row));

@@ -205,7 +205,7 @@ public static class PlantMachines
     private static bool Burns(NetworkNodeDef node) => node.Name == "firebox" || node.Fire != null;
 
     /// <summary>Is there something to open and shut by hand?</summary>
-    private static bool Opens(NetworkNodeDef node) => node.Name is not ("safety_valve" or "steam_trap" or "condenser" or "well" or "generator" or "great_generator" or "one_way_valve" or "cooling_tower" or "economiser" or "superheater");
+    private static bool Opens(NetworkNodeDef node) => node.Name is not ("safety_valve" or "steam_trap" or "condenser" or "well" or "generator" or "great_generator" or "one_way_valve" or "cooling_tower" or "economiser" or "superheater" or "exhaust_head");
 
     private static EntityDef TypeOf(Simulation sim, string name, bool blocks, bool opens)
     {

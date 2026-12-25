@@ -100,6 +100,49 @@ public class WorksTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The shortest way into the open is the best one, as anybody would expect: with an exhaust head an engine runs behind a single cell of pipe as it does behind twelve. With a mere valve at the end it chokes,
+    /// since no more goes into a pipe in a step than there is room for in it.
+    /// </summary>
+    [Theory]
+    [InlineData("slide_engine")] [InlineData("mill_engine")] [InlineData("fast_engine")] [InlineData("low_cylinder")] [InlineData("great_turbine")]
+    public void AShortExhaustWithAHeadDoesNotChokeAnEngine(string name)
+    {
+        var at = new Dictionary<(string Pipe, int Cells, bool Head), int>();
+        foreach (string pipe in new[] { "steam_pipe", "exhaust_pipe" })
+            foreach (int cells in new[] { 1, 4, 12 })
+                foreach (bool head in new[] { true, false })
+                {
+                    var net = new NetworkSim();
+                    net.KeepsBooks = true;
+                    var c = net.Catalog;
+                    PlantKit.AddWorksTo(c);
+                    ushort first = c.AddKind(PlantKit.WaterTubes with { Name = "endless", VolumePerCell = 1_000_000, Stands = 9000 }), kind = c.KindId(pipe), shaft = c.KindId("shaft");
+                    net.AddSegment(new(-1, 0, 0), first);
+                    net.AddSegment(new(1, 0, 0), shaft);
+                    for (int k = 0; k < cells; k++) net.AddSegment(new(-k, 1, 0), kind);
+                    var engine = net.AddNode(c.Nodes.First(n => n.Name == name), new(0, 0, 0));
+                    int boils = name is "great_turbine" ? 190 : 160;
+                    net.Put(new(-1, 0, 0), first, "water", 600_000, boils);
+                    net.AddNode(new NetworkNodeDef("fire", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), new(-1, 0, 0));
+                    var end = net.AddNode(head ? c.Nodes.First(n => n.Name == "exhaust_head") : PlantKit.Whistle("vent", 4000), new(1 - cells, 1, 0));
+                    net.AddNode(new NetworkNodeDef("load", 100_000, NetworkPortDef.In("rotation", 1) with { From = 250, Full = 300 }), new(1, 0, 0));
+                    for (int i = 0; i < 600; i++) net.Step();
+                    long strokes = engine.TotalCycles;
+                    for (int i = 0; i < 300; i++) net.Step();
+                    at[(pipe, cells, head)] = (int)(engine.TotalCycles - strokes);
+                    var state = net.StateAt(new(0, 1, 0), kind);
+                    output.WriteLine($"{name} {pipe} {cells} {(head ? "head " : "valve")}: {engine.TotalCycles - strokes} of {300 * engine.Def.MaxCycles}, {net.StateAt(new(1, 0, 0), shaft).Speed} turns, behind {state.Pressure}, water {state.Liquid}, out {end.Flow(0)}");
+                    var b = net.HeatBooks;
+                    Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+                }
+        foreach (string pipe in new[] { "steam_pipe", "exhaust_pipe" })
+        {
+            Assert.InRange(at[(pipe, 1, true)], at[(pipe, 12, false)] * 95 / 100, int.MaxValue);
+            Assert.InRange(at[(pipe, 1, true)], at[(pipe, 12, true)] * 95 / 100, at[(pipe, 12, true)] * 105 / 100);
+        }
+    }
+
     /// <summary>Three cylinders built in a row as a player would, turned to every side: one shaft through all of them, and the steam from one to the next and nowhere past it.</summary>
     [Fact]
     public void ThreeCylindersInARowAreOneEngine()
