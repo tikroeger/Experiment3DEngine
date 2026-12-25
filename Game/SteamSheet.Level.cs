@@ -38,6 +38,9 @@ public sealed partial class SteamSheet
         var view = new WorldView { Name = "WorldView" };
         _stage!.AddChild(view);
         view.Init(_game.World);
+        // The hour of the clock, or for pictures `--hour=12.5`.
+        float? hour = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--hour="))?[7..].ToFloat();
+        if (!_plain) _stage!.AddChild(Daylight.Create(_look, () => hour is { } h ? (long)(h * 3600) : _game?.Clock.TimeOfDay ?? 0));
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
         foreach (var engine in _tried.Where(e => e.Def.Name is "condensing_engine" or "condensing_turbine"))
         {
