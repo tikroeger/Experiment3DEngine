@@ -157,6 +157,8 @@ public sealed partial class ListenMain
         {
             await Click(Title(voice));
             Fits();
+            // Whatever follows a speed has one here, or it would stand still and say nothing.
+            Check(_running[0].Machine.Speed > 0 || SoundStage.Bank.Voices[voice].Layers.All(l => l.Clock != null || l.At == null && l.Level.All(r => r.Value != 0)), $"{voice} stands still");
             await Shot("free-" + voice);
         }
         await Click("Back");

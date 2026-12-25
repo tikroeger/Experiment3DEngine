@@ -214,12 +214,13 @@ public partial class PlantMain : Node3D
 
     private void OnAlarm(NetworkAlarm alarm)
     {
-        string what = PlantSite.Title(_sim.Networks.Catalog.Kinds[alarm.Kind].Name);
+        var kind = _sim.Networks.Catalog.Kinds[alarm.Kind];
+        string what = PlantSite.Title(kind.Name);
         string? text = alarm.What switch
         {
-            NetworkAlarmKind.Burst when what == "boiler" => "The boiler has gone up! Right click on the wreck to mend it, or start again from the menu",
+            NetworkAlarmKind.Burst when kind.Blast > 0 => $"The {what} has gone up! Right click on the wreck to mend it, or start again from the menu",
             // The warning at the top says it, for as long as it lasts.
-            NetworkAlarmKind.Creaking or NetworkAlarmKind.Dry when what == "boiler" => null,
+            NetworkAlarmKind.Creaking or NetworkAlarmKind.Dry when kind.Blast > 0 => null,
             NetworkAlarmKind.Burst => _tasks.IsRuin ? null : $"The {what} has burst!", NetworkAlarmKind.Creaking => $"The {what} creaks: too much for it",
             NetworkAlarmKind.Dry => $"The {what} runs dry: draw the fire or let water in", NetworkAlarmKind.Frozen => $"The {what} is frozen",
             NetworkAlarmKind.ValveOpened => "The safety valve blows", _ => null,
@@ -235,13 +236,15 @@ public partial class PlantMain : Node3D
     private void LookForDanger()
     {
         var kinds = _sim.Networks.Catalog;
-        ushort boiler = kinds.KindId("boiler");
-        int hottest = kinds.Kinds[boiler].StandsHeat;
-        double Heat(NetworkState s) => hottest > 0 ? s.Celsius * 1000 / hottest : 0;
+        static double Heat(NetworkState s, int stands) => stands > 0 ? s.Celsius * 1000 / stands : 0;
         NetworkState? worst = null;
+        int hottest = 0;
         foreach (var net in _sim.Networks.Networks)
-            if (net.Kind == boiler && _sim.Networks.TryGetState(net.Id, out var s) && (s.Creaking || s.Dry)
-                && (worst is not { } w || (s.Creaking, Math.Max(s.Strain, Heat(s))).CompareTo((w.Creaking, Math.Max(w.Strain, Heat(w)))) > 0)) worst = s;
+        {
+            if (kinds.Kinds[net.Kind] is not { Blast: > 0, StandsHeat: var stands } || !_sim.Networks.TryGetState(net.Id, out var s) || !s.Creaking && !s.Dry) continue;
+            if (worst is { } w && (s.Creaking, Math.Max(s.Strain, Heat(s, stands))).CompareTo((w.Creaking, Math.Max(w.Strain, Heat(w, hottest)))) <= 0) continue;
+            (worst, hottest) = (s, stands);
+        }
         _danger = null;
         if (worst is not { } bad)
         {
@@ -250,7 +253,7 @@ public partial class PlantMain : Node3D
         }
         var at = new Vector3(bad.WeakSpot.X + 0.5f, bad.WeakSpot.Y + 0.5f, bad.WeakSpot.Z + 0.5f);
         _danger = at;
-        bool hot = bad.Dry || Heat(bad) > bad.Strain;
+        bool hot = bad.Dry || Heat(bad, hottest) > bad.Strain;
         string state = hot ? $"{bad.Celsius:0} of the {hottest} °C it stands" : $"{bad.Pressure / 100.0:0.0} of the {bad.Stands / 100.0:0.0} bar it stands";
         string todo = hot ? "Shut the firebox or let water in." : "Shut the firebox or let steam out.";
         _hud.Warn(bad.Creaking ? "The boiler is about to blow!" : "The boiler runs dry!", $"{state}. {todo}\n{WhereIs(at)}");
