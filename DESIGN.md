@@ -1858,6 +1858,8 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 **Bots.** Careful (one bag, the Heart, home) 1950 points in 75 s of play; Everything (Heart, mask, one bar, all that stands about) 3925 in 166 s without a sound; Greedy (grabs the Heart and runs past the thorns) 1575; Careless is run over and shut in. People need several times as long; dusk is after 12 minutes.
 
-**Scripted runs.** `-- --play=clicks` plays a day by mouse and keys, with a save and a load in it, and ends with 0 if it is won unhurt; `--play=pictures --shots=folder` goes to every room and into every trap; `--bot=careful|everything|greedy|careless` lets a bot play to watch; `--fast=n` speeds all of them up.
+**The screen** is made of the kit (section 11) in `UiStyle.Tomb`. Top left stands `TombGame.Advice`, top middle the time until dusk or until the entrance shuts. The largest number on a card is what a plate would feel; a click on a thing on the card puts it down.
+
+**Scripted runs.** `-- --play=clicks` tries the sheets, the menu and the buttons, then plays a day by mouse and keys, with a save and a load in it, and ends with 0 if it is won unhurt; `--play=pictures --shots=folder` goes to every room and into every trap; `--bot=careful|everything|greedy|careless` lets a bot play to watch; `--fast=n` speeds all of them up.
 
 **Left out:** plates one would not press are still walked round only by whoever is told so (`avoid=0` here, because a way round by weight does not exist in the engine); blades that swing (`TrapView` draws every `strike` as spikes); sound.
