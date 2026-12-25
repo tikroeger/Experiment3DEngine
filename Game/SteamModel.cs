@@ -156,20 +156,23 @@ public sealed partial class SteamModel : Node3D
         foreach (var (at, radius) in _stacks) puffs.Add(GlobalTransform * at, tone, radius * (1.9f + 2.6f * soot), 2.6f + 1.4f * signs.Fire, 2.6f + 1.8f * soot);
     }
 
-    /// <summary>A bearing: with "dry_bearing" it smokes, then its ring glows. <paramref name="radius"/> is that of the brass around the shaft, which lies along X.</summary>
+    /// <summary>
+    /// A bearing: with "dry_bearing" the blue smoke of burnt oil rises from it, unlike the white of steam, so that one sees from afar which machine it is;
+    /// soon its ring glows. <paramref name="radius"/> is that of the brass around the shaft, which lies along X.
+    /// </summary>
     public SteamModel Bearing(Vector3 at, float radius, float wide)
     {
         var paint = new StandardMaterial3D { AlbedoColor = new(0.16f, 0.07f, 0.04f), Roughness = 0.6f, EmissionEnabled = true, Emission = new(1f, 0.16f, 0.03f) };
-        var ring = new MeshInstance3D { Name = "HotBearing", Mesh = ModelKit.Disc(paint, radius * 1.03f, wide * 1.03f, 0.01f, 24), Position = at, RotationDegrees = new(0, 0, 90), Visible = false };
-        var light = new OmniLight3D { LightColor = new(1f, 0.24f, 0.06f), OmniRange = 0.9f + 4 * radius, LightSpecular = 0.3f };
+        var ring = new MeshInstance3D { Name = "HotBearing", Mesh = ModelKit.Disc(paint, radius * 1.10f, wide * 1.10f, 0.01f, 24), Position = at, RotationDegrees = new(0, 0, 90), Visible = false };
+        var light = new OmniLight3D { LightColor = new(1f, 0.24f, 0.06f), OmniRange = 1.5f + 5 * radius, LightSpecular = 0.3f };
         ring.AddChild(light);
-        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.66f, 0.64f, 0.68f), 0.16f + radius, 2.4f, 2.0f, 0.10f));
+        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.38f, 0.47f, 0.62f), 0.20f + radius, 1.7f, 2.4f, 0.07f));
         return With(ring, (n, s, t) =>
         {
-            float hot = Mathf.Clamp((s.Seen("dry_bearing") - 0.35f) / 0.65f, 0, 1);
+            float hot = Mathf.Clamp((s.Seen("dry_bearing") - 0.15f) / 0.60f, 0, 1);
             n.Visible = hot > 0;
             paint.EmissionEnergyMultiplier = 3.5f * hot * Flicker(t);
-            light.LightEnergy = 1.6f * hot * Flicker(t);
+            light.LightEnergy = 3.2f * hot * Flicker(t);
         });
     }
 
