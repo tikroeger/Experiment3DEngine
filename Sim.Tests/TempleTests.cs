@@ -215,7 +215,7 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Step(game);
         Assert.Equal(gateOpen, game.Find("east_gate")!.IsOpen);
         if (!gateOpen) Assert.False(sim.OrderMove(ilka.Agent, new(27, 3, 12))); // with the gate open there would be the long way round
-        Assert.Contains(gateOpen ? "lever beside the doorway" : "round the temple", game.Advice());
+        Assert.Contains(gateOpen ? "lever beside the doorway" : "Once round the temple", game.Advice());
         if (gateOpen) Use(game, 1, "slab_lever", VerbNames.Toggle);
         else
         {

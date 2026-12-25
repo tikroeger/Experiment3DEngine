@@ -178,9 +178,9 @@ public sealed partial class MoverView : Node3D
         (body.WasAt, body.Scraped) = (at, true);
         if (Dust is not { } color || !known || !body.Node.Visible || way.LengthSquared() < 1e-9f) return;
         if ((body.Puff -= dt) > 0) return;
-        body.Puff = 0.05f;
         var cells = body.Mover.Body.Cells;
         if (cells.Count == 0) return;
+        body.Puff = Mathf.Clamp(0.16f / cells.Count, 0.012f, 0.05f);
         int low = int.MaxValue;
         foreach (var c in cells) low = Math.Min(low, c.Offset.Y);
         var cell = cells[GD.RandRange(0, cells.Count - 1)].Offset;
@@ -188,14 +188,14 @@ public sealed partial class MoverView : Node3D
         var foot = new Vector3((float)body.Mover.X + cell.X + 0.5f, (float)body.Mover.Y + low + 0.05f, (float)body.Mover.Z + cell.Z + 0.5f);
         foot += flat.LengthSquared() > 1e-9f ? flat.Normalized() * 0.55f : new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f);
         _puffs ??= AddPuffs();
-        _puffs.Add(foot, color, 0.30f, 0.35f, 1.0f);
+        _puffs.Add(foot + new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f) * 0.4f, color, 0.42f, 0.45f, 1.3f);
     }
 
     private SoftPuffs? _puffs;
 
     private SoftPuffs AddPuffs()
     {
-        var puffs = SoftPuffs.Create(80);
+        var puffs = SoftPuffs.Create(160);
         AddChild(puffs);
         return puffs;
     }

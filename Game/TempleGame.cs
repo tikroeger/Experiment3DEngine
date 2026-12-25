@@ -144,6 +144,7 @@ public sealed class TempleGame
         t.Add(new EntityDef(Gate) { FaceMounted = true, Size = new(1, 2, 1), BlocksMovement = true, Openable = true, PassableWhenOpen = true, StopsThrown = false });
         t.Add(new EntityDef("brazier") { BlocksMovement = true, LightRadius = 8 });
         t.Add(new EntityDef("pillar") { Size = new(1, 3, 1), BlocksMovement = true, BlocksSight = true });
+        t.Add(new EntityDef("planks") { Size = new(1, 1, 2) });
         t.Add(new EntityDef("guardian") { Size = new(1, 2, 2), BlocksMovement = true });
         return t;
     }
@@ -297,7 +298,7 @@ public sealed class TempleGame
             if (WallIsOut || Named("curse").State == TrapState.Acting)
             {
                 if (inRoom.Length == 0) return "The wall has closed on the room of the idol. It goes back by itself: wait until it has.";
-                return gate ? new("The gate is open. Out, before the wall is there!", "hint.out") : new("The wall is closing in! Pull the lever beside the gate in the east, then out.", "gate_lever");
+                return gate ? new("The gate is open. Out, before the wall is there!", "hint.out") : new("The wall is closing in! Pull the lever beside the gate, under the arrow, then out.", "gate_lever");
             }
             // The slab came down when the spring snapped: whoever is behind it needs somebody on the plate, or at the lever inside.
             var shut = up.Where(w => PartOf(w.Agent.Cell) < Part.Idol).ToArray();
@@ -307,11 +308,11 @@ public sealed class TempleGame
                 string alone = shut[0].Name;
                 if (up.FirstOrDefault(w => w != shut[0]) is not { } other) return "The wall has gone back. In a moment there are two of them again.";
                 if (inRoom.Length > 0 || gate) return new($"The stone slab came down in front of {alone}. {other.Name} can pull the lever beside the doorway in the room of the idol: that lifts it.", "slab_lever");
-                return new($"{other.Name} is outside, and the gate is shut. Once round the temple in the south and in again at the west: it takes two to get past the slab.", "hint.way_in");
+                return new($"{other.Name} is outside, and the gate is shut. Once round the temple outside and in again between the jackals: it takes two to get past the slab.", "hint.way_in");
             }
             if (!carried) return new("The wall has gone back. Fetch the idol, then out through the gate; the lever beside it opens it.", Idol);
             if (gate) return new(first == Part.Out && last < Part.Out ? $"{up[0].Name} is still in there. Out through the gate!" : "The gate is open. Out with both of them, and with the idol!", "hint.out");
-            return new("The lever beside the gate in the east opens the way out.", "gate_lever");
+            return new("The lever beside the gate, under the arrow, opens the way out.", "gate_lever");
         }
         var (darts, boulder) = (Named("darts"), Named("boulder"));
         if (first > Part.Corridor && last <= Part.Corridor && Find(Boulder) != null)
@@ -337,7 +338,7 @@ public sealed class TempleGame
                 return up.Count(w => PartOf(w.Agent.Cell) == Part.Corridor) > 1
                     ? new Hint("The boulder will come down here, and the niche beside the wire holds only one. Send the other back to the spikes first.", "hint.spikes")
                     : up[^1].Agent.Cell == World.Markers["niche.north"].Cell ? new Hint("A stone can do what a foot should not: press T, and click on the ground at the wire.", "corridor_wire")
-                    : new Hint("A stone can do what a foot should not. First into the niche beside the wire, out of the way of the boulder; the throw comes from there.", "niche.north");
+                    : new Hint("A stone can do what a foot should not, and each of the two carries three. First into the niche beside the wire, out of the way of the boulder; the throw comes from there.", "niche.north");
             case Part.Corridor or Part.Pit:
                 return new("The gap is too wide for Oren. Ilka can leap: choose Ilka (1) and click on the ground on the far side.", "hint.far");
             case Part.Behind when !IsOn("bridge_lever") && last < Part.Behind:
@@ -351,7 +352,7 @@ public sealed class TempleGame
             case Part.Behind or Part.Idol when last < Part.Idol:
                 return new($"The slab stays up now. Bring {up[0].Name} along.", "camp.5");
             default:
-                return new("The pedestal feels the weight of the idol, and the gate in the east is shut. One waits at the lever beside the gate; the other takes the idol. Then be quick.",
+                return new("The pedestal feels the weight of the idol, and the gate is shut. One waits at the lever beside the gate; the other takes the idol. Then be quick.",
                     up.Any(w => w.Agent.Cell.X >= 32) ? Pedestal : "gate_lever");
         }
     }

@@ -20,7 +20,10 @@ material desert kind=solid color=0.88,0.75,0.51
 material granite kind=solid color=0.44,0.42,0.38
 material dark kind=solid color=0.42,0.35,0.27
 
+material warning kind=solid color=0.55,0.20,0.13
+
 legend
+a = solid warning
 b = solid dark
 d = solid desert
 g = solid granite
@@ -151,6 +154,7 @@ box h 21,2,15
 box . 22,2,15..24,2,15
 box h 23,1,15
 box . 24,1,15
+object planks 25,2,17
 object switch 29,3,16 face=e name=bridge_lever
 object pillar 20,3,15
 object jar 29,3,19
@@ -176,7 +180,11 @@ end
 // ---- the room of the idol: whoever takes it has to be quick ----
 
 // Twice as high as a person would hide those it is after.
-box g 22,3,7..22,4,12
+box g 22,3,7..22,3,12
+box a 22,4,7..22,4,12
+// The grooves it runs in tell beforehand that something moves here.
+box b 23,2,8..33,2,8
+box b 23,2,11..33,2,11
 object pedestal 27,3,9 name=pedestal holds=idol holds.1.name=idol
 marker pedestal 27,3,9
 object brazier 33,3,7

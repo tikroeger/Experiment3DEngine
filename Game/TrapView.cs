@@ -13,6 +13,8 @@ public sealed record TrapStyle
     public Color Stone { get; init; } = new(0.72f, 0.61f, 0.44f);
     /// <summary>The holes in walls that something is shot out of.</summary>
     public Color Hole { get; init; } = new(0.07f, 0.055f, 0.045f);
+    /// <summary>By how much what pours in is darker than its material, 0 to 1.</summary>
+    public float StreamShade { get; init; } = 0.22f;
     /// <summary>How long spikes take to come out, and to go back.</summary>
     public float OutSeconds { get; init; } = 0.09f;
     public float BackSeconds { get; init; } = 0.35f;
@@ -276,7 +278,7 @@ public sealed partial class TrapView : Node3D
             float around = atan(at.x, at.z), down = (0.5 - at.y) * height;
             // Threads that fall, drawn out in the direction of the fall.
             float threads = cloud(vec2(around * 5.0, down * 1.4 - TIME * 7.0)) * 0.6 + cloud(vec2(around * 11.0, down * 3.0 - TIME * 9.0)) * 0.4;
-            float thin = smoothstep(0.30, 0.52, threads + 0.22 * strength - 0.10 * down / max(height, 0.1));
+            float thin = smoothstep(0.14, 0.36, threads + 0.22 * strength - 0.10 * down / max(height, 0.1));
             if (thin < 0.5) discard;
             ALBEDO = colour * (0.80 + 0.35 * threads);
             ROUGHNESS = 1.0;
@@ -289,7 +291,9 @@ public sealed partial class TrapView : Node3D
     {
         if (_streams.TryGetValue((cell, material), out var s)) return s;
         var def = _sim.World.Materials[_sim.World.Materials.Id(material)];
-        var color = new Color(def.R, def.G, def.B);
+        // Stronger than where it lies, or a stream of pale sand looks like a beam of light.
+        var color = new Color(def.R, def.G, def.B).Darkened(_style.StreamShade);
+        color = Color.FromHsv(color.H, Mathf.Min(color.S * 1.35f, 1), color.V);
         var paint = new ShaderMaterial { Shader = _streamCode ??= new Shader { Code = StreamShader } };
         paint.SetShaderParameter("colour", color);
         var node = new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.2f, BottomRadius = 0.2f, Height = 1, RadialSegments = 14, Rings = 8, CapTop = false, CapBottom = false, Material = paint } };
@@ -317,7 +321,7 @@ public sealed partial class TrapView : Node3D
             s.Paint.SetShaderParameter("height", top - foot);
             if ((s.Puff -= dt) > 0) continue;
             s.Puff = 0.09f;
-            _puffs.Add(new Vector3(c.X + 0.5f + (GD.Randf() - 0.5f) * 0.6f, foot + 0.1f, c.Z + 0.5f + (GD.Randf() - 0.5f) * 0.6f), s.Color.Lightened(0.2f) with { A = 0.5f }, 0.5f, 0.45f, 1.2f);
+            _puffs.Add(new Vector3(c.X + 0.5f + (GD.Randf() - 0.5f) * 0.6f, foot + 0.1f, c.Z + 0.5f + (GD.Randf() - 0.5f) * 0.6f), s.Color.Lightened(0.08f) with { A = 0.6f }, 0.5f, 0.45f, 1.2f);
         }
         if (over == null) return;
         foreach (var key in over)

@@ -85,7 +85,8 @@ public sealed partial class FlightView : Node3D
     {
         // After the entities, whose nodes are moved on here.
         var view = new FlightView { Name = "FlightView", _sim = sim, _things = things, ProcessPriority = 11 };
-        view._streakMesh = ModelKit.Box(view._streak, new Vector3(0.055f, 0.055f, 1), 0.015f);
+        // Thick where the thing is and running out behind it, so that one picture is enough to tell where it is going.
+        view._streakMesh = SoftMesh.Loft(view._streak, new Ring[] { new(-0.5f, 0.05f, 0.05f), new(0.5f, 0.002f, 0.002f) }, 8, smoothing: 1);
         view.AddChild(view._puffs = SoftPuffs.Create(200));
         sim.World.Reloaded += view.OnReloaded;
         sim.Flights.Happened += view.OnFlight;
@@ -137,9 +138,9 @@ public sealed partial class FlightView : Node3D
             f.Node.Transform = new Transform3D(turn, at - turn * f.Middle);
             f.Node.Visible = Shows?.Invoke(flight.Cell) != false;
 
-            float streak = speed < StreakFrom ? 0 : Mathf.Min(speed * Mathf.Min(seconds, 0.10f), 1.8f);
+            float streak = speed < StreakFrom ? 0 : Mathf.Min(speed * Mathf.Min(seconds, 0.13f), 2.2f);
             f.Streak.Visible = f.Node.Visible && streak > 0.05f;
-            if (f.Streak.Visible) f.Streak.Transform = new Transform3D(Along(-way) * Basis.FromScale(new(1, 1, streak)), at - way / speed * (streak / 2));
+            if (f.Streak.Visible) f.Streak.Transform = new Transform3D(Along(-way) * Basis.FromScale(new(1, 1, streak)) * new Basis(Vector3.Right, Mathf.Pi / 2), at - way / speed * (streak / 2));
         }
 
         _gone.Clear();

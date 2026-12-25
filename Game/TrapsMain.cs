@@ -17,7 +17,8 @@ public partial class TrapsMain : Node3D
     private const string PlayerSave = "user://temple.save", ScriptSave = "user://temple-script.save";
     private string _savePath = PlayerSave;
 
-    public static readonly Color[] PartyColors = { new(0.98f, 0.45f, 0.30f), new(0.35f, 0.66f, 0.98f) };
+    /// <summary>Neither red like dangerous ground nor gold like the arrow.</summary>
+    public static readonly Color[] PartyColors = { new(0.86f, 0.52f, 0.98f), new(0.35f, 0.66f, 0.98f) };
 
     private static readonly Outfit[] Outfits =
     {
@@ -103,7 +104,7 @@ public partial class TrapsMain : Node3D
 
         // These lines show all there is of flights, rolling and traps.
         _movers = MoverView.Create(sim, _view, _things);
-        _movers.Dust = new Color(0.80f, 0.72f, 0.58f, 0.50f);
+        _movers.Dust = new Color(0.90f, 0.83f, 0.70f, 0.75f);
         _stage.AddChild(_movers);
         _stage.AddChild(FlightView.Create(sim, _things));
         _traps = TrapView.Create(sim, _view, () => _game.Party.Select(w => w.Agent), new TrapStyle { Danger = Danger });
@@ -150,6 +151,7 @@ public partial class TrapsMain : Node3D
         models.Register(TempleGame.Dart, TrapProps.Dart());
         models.Register(TempleGame.Stone, TrapProps.Stone());
         models.Register(TempleGame.Gate, TrapProps.Portcullis());
+        models.Register("planks", TrapProps.Planks());
         models.Register(TempleGame.Idol, new(_ => MuseumProps.Idol()) { HeldSize = 0.42f });
         models.Register(TempleGame.Pedestal, new(shape => PedestalWith(shape.Variant is true)) { Variant = (e, world) => world.Entities.ContentsOf(e).Count > 0 });
         models.Register(TempleGame.Jar, new(shape => MysteryProps.CanopicJar(shape.Variant is int head ? head : 0)) { Variant = (e, _) => e.Id % 3 });
@@ -257,9 +259,7 @@ public partial class TrapsMain : Node3D
         UpdateHover();
         PointAtGoal();
         _hud.Paused = _paused;
-        _hud.KeyLine = Turns
-            ? "TURN BY TURN   Click: walk, use   F: look for traps (2 AP)   T: throw a stone   Enter: end turn   M: real time\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again"
-            : "1, 2, 3: Ilka, Oren, both   Click: walk, use   F: look for traps   T: throw a stone   P: pause   M: turn by turn\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again";
+        _hud.KeyLine = KeyLine();
         RunAutomation();
     }
 
@@ -274,6 +274,17 @@ public partial class TrapsMain : Node3D
                 if (WallCut.CeilingAbove(_world, at += way) != null) return at;
         }
         return cell;
+    }
+
+    /// <summary>The few keys one needs now; K shows them all.</summary>
+    private string KeyLine()
+    {
+        if (_aiming) return "Click: throw   T: do not throw";
+        string now = Turns ? "Click: walk, use   F: look for traps (2 AP)   T: throw a stone   Enter: end turn   M: real time"
+            : "Click: walk, use   F: look for traps   T: throw a stone   1, 2, 3: Ilka, Oren, both";
+        if (!_allKeys) return now + "   K: all keys";
+        return now + (Turns ? "" : "   P: pause   M: turn by turn")
+            + "\nView: arrows, Q E, wheel   Space: to them   B: walls   H: hints\nF5: save   F9: load   F8: begin again   K: fewer keys";
     }
 
     /// <summary>A golden arrow over what the hint is about, as long as hints are shown.</summary>

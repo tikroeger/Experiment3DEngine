@@ -43,6 +43,9 @@ public static class TrapProps
 
     public static EntityModel Stone(Color? stone = null) => new(_ => StoneModel(stone ?? new Color(0.55f, 0.50f, 0.44f))) { HeldSize = 0.16f };
 
+    /// <summary>A crossing of planks with a rope on both sides, for something flat in a gap: it reaches a little beyond its cells to both sides (X).</summary>
+    public static EntityModel Planks(float beyond = 0.35f) => new(shape => PlanksModel(shape.Size.X / 2 + beyond, shape.Size.Z));
+
     /// <summary>Bars in an opening that rise into the lintel when it is open.</summary>
     public static EntityModel Portcullis() => new(PortcullisModel)
     {
@@ -108,6 +111,26 @@ public static class TrapProps
         for (int i = 0; i < 3; i++)
             b.Place(ModelKit.Box(b.Paint(feathers, 0.8f), new(0.012f, 0.075f, 0.16f), 0.004f), new Transform3D(new Basis(Vector3.Back, i * Mathf.Tau / 3), new Vector3(0, y, back - 0.08f) + Vector3.Up.Rotated(Vector3.Back, i * Mathf.Tau / 3) * 0.045f));
         return b.Build("Dart");
+    }
+
+    private static Node3D PlanksModel(float reach, float width)
+    {
+        var b = new ModelBuilder();
+        int planks = Mathf.RoundToInt(width / 0.25f);
+        for (int i = 0; i < planks; i++)
+        {
+            var wood = b.Paint(i % 2 == 0 ? Wood.Lightened(0.16f) : Wood.Lightened(0.05f), 0.8f);
+            b.Add(ModelKit.Box(wood, new(2 * reach - 0.06f * (i % 3), 0.05f, width / planks - 0.03f), 0.008f), new(0, 0.03f, -width / 2 + width * (i + 0.5f) / planks));
+        }
+        var dark = b.Paint(Wood.Darkened(0.25f), 0.8f);
+        var rope = b.Paint(Rope, 0.8f);
+        float side = width / 2 - 0.06f, end = reach - 0.10f;
+        foreach (float z in new[] { -side, side })
+        {
+            foreach (float x in new[] { -end, end }) b.Rod(dark, new(x, 0, z), new(x, 0.62f, z), 0.045f);
+            Curve(b, rope, 0.022f, new(-end, 0.56f, z), new(-end / 2, 0.47f, z), new(0, 0.44f, z), new(end / 2, 0.47f, z), new(end, 0.56f, z));
+        }
+        return Root("Planks", b.Build("Deck"));
     }
 
     private static Node3D StoneModel(Color color)

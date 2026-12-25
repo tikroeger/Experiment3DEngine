@@ -37,7 +37,7 @@ public sealed partial class TempleHud : Control
         hud.SetAnchorsPreset(LayoutPreset.FullRect);
         foreach (var who in game.Party)
         {
-            var card = new Control { Position = new Vector2(16, 16 + who.Index * 66), Size = new Vector2(212, 58), MouseFilter = MouseFilterEnum.Stop };
+            var card = new Control { Position = new Vector2(16, 16 + who.Index * 66), Size = new Vector2(236, 58), MouseFilter = MouseFilterEnum.Stop, TooltipText = $"Click: choose {who.Name}. Stones are for throwing (T), at a wire or a jar." };
             card.Draw += () => hud.DrawCard(card, who);
             card.GuiInput += e =>
             {
@@ -56,7 +56,7 @@ public sealed partial class TempleHud : Control
         hud._next.AddChild(title);
         hud._next.AddChild(hud._advice);
         hud.AddChild(hud._next);
-        hud._keys.AddThemeFontSizeOverride("font_size", 14);
+        hud._keys.AddThemeFontSizeOverride("font_size", 16);
         hud._keys.AddThemeColorOverride("font_color", Pale);
         hud._keys.AddThemeStyleboxOverride("normal", Box(Ink with { A = 0.7f }, 7, 8));
         hud.AddChild(hud._keys);
@@ -160,8 +160,8 @@ public sealed partial class TempleHud : Control
         for (int i = 0; i < Explorer.MaxHearts; i++) DrawHeart(card, new Vector2(63 + i * 18, 40), i < who.Hearts ? Heart : new Color(1, 1, 1, 0.16f));
         int stones = _game.StonesOf(who);
         card.DrawCircle(new Vector2(148, 40), 5.5f, new Color(0.72f, 0.66f, 0.56f), antialiased: true);
-        card.DrawString(font, new Vector2(158, 45), $"{stones}", fontSize: 14, modulate: Pale);
-        if (_game.World.Entities.HeldBy(who.Agent).Any(e => e.Def.Name == TempleGame.Idol)) card.DrawString(font, new Vector2(174, 45), "idol", fontSize: 14, modulate: Gold);
+        card.DrawString(font, new Vector2(158, 45), stones == 1 ? "1 stone" : $"{stones} stones", fontSize: 14, modulate: Pale);
+        if (!who.Down && _game.World.Entities.HeldBy(who.Agent).Any(e => e.Def.Name == TempleGame.Idol)) card.DrawString(font, new Vector2(158, 24), "the idol", fontSize: 14, modulate: Gold);
     }
 
     private static void DrawHeart(Control on, Vector2 at, Color color)

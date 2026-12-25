@@ -11,7 +11,7 @@ public partial class TrapsMain
     private static readonly Color WalkHere = new(0.45f, 1f, 0.65f);
 
     private Vector2 _mouse;
-    private bool _aiming, _paused;
+    private bool _aiming, _paused, _allKeys;
     private ulong _againUntil;
     private ThrowPlan? _plan;
     private (int Who, Int3 From, Int3? Cell, int Thing, long Beat) _planFor;
@@ -250,6 +250,9 @@ public partial class TrapsMain
                 break;
             case Key.F9:
                 QuickLoad();
+                break;
+            case Key.K:
+                _allKeys = !_allKeys;
                 break;
             case Key.H:
                 _hud.Advises = !_hud.Advises;
