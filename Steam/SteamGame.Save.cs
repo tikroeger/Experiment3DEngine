@@ -7,7 +7,7 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 4, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 5, w =>
     {
         w.Write(LevelName);
         w.Write(Level.Edition);
@@ -38,6 +38,8 @@ public sealed partial class SteamGame
         foreach (var (thing, fault, opening) in _errands) { w.Write(thing); w.Write(fault); w.Write(opening); }
         w.Write(_hush.Count);
         foreach (var (fault, until) in _hush) { w.Write(fault); w.Write(until); }
+        w.Write(_burnt.Count);
+        foreach (var (fire, last) in _burnt.OrderBy(f => f.Key)) { w.Write(fire); w.Write(last); }
     }, (r, version) =>
     {
         if (r.ReadString() is var level && level != LevelName) throw new InvalidDataException($"The save is of another level: {level}");
@@ -64,6 +66,9 @@ public sealed partial class SteamGame
         // Since version 4 people are sent about.
         var errands = version < 4 ? [] : List(() => new Errand(r.ReadInt32(), r.ReadString(), r.ReadInt32()));
         var hush = version < 4 ? [] : List(() => (r.ReadString(), r.ReadInt64()));
+        // Since version 5 it is known which fires have just gone out.
+        var burnt = version < 5 ? [] : List(() => (r.ReadInt32(), r.ReadInt64()));
+        if (burnt.Select(b => b.Item1).Distinct().Count() < burnt.Count) throw new InvalidDataException("The save is damaged: fires");
         if (errands.Count > MostErrands || errands.Any(e => e.Opening is < 0 or > 1000 || e.Fault != "" && Sim.Machines.Faults.DefOf(e.Fault) == null) || hush.Select(h => h.Item1).Distinct().Count() < hush.Count) throw new InvalidDataException("The save is damaged: errands");
         if (known > 3 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count || !Enum.IsDefined(rushIs) || rushOf < -1 || rushOf >= Level.Rushes.Length || rushOf < 0 != (rushIs == RushState.None) || rushed.Any(n => n < 0)) throw new InvalidDataException("The save is damaged: what was learnt");
         if (waiting != "" && Level.Sets.All(s => s.Name != waiting)) throw new InvalidDataException("The save is damaged: what is to be built");
@@ -85,6 +90,7 @@ public sealed partial class SteamGame
             _heaterAtDawn = heater;
             _waiting = waiting == "" ? null : waiting;
             _burnt.Clear();
+            foreach (var (fire, last) in burnt) _burnt.Add(fire, last);
             (_spat, _turned) = ((known & 1) != 0, (known & 2) != 0);
             _listened.Clear();
             _listened.UnionWith(listened);

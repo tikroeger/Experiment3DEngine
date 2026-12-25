@@ -99,7 +99,7 @@ All of them take their power from one line shaft along the wall and need 150 tur
 | **Growth:** a second boiler, a new engine | 46, 79 | twice the steam; two thirds more power from the same steam. Both together carry all four |
 | **Relief:** regulators for fire and pump | 20 | hands free from the first day; the rest comes later |
 
-**Two faults,** both from the sandbox's rules and never by chance. *The joint behind the main valve* is strained if the valve is opened all at once into a cold pipe; it hisses, costs a little more steam every hour, and can only be tightened with the valve shut and the pipe empty, so at noon. Tightening takes twenty seconds. Whoever opens it a quarter first never has it. *The bearing* of the old engine runs dry after some hours of work, chirps, then smokes and seizes; it is oiled while it turns, and after the second time Ada does it by herself when it is quiet; at a busy hour she has to be told. A fault is taught when it is first heard, with sound and card together. From then on the sound comes first, time slows down, and only 18 s later is it spoken of: whoever has learned to listen is ahead.
+**Two faults,** both from the sandbox's rules and never by chance. *The joint behind the main valve* is strained if the valve is opened all at once into a cold pipe; it hisses, costs a little more steam every hour, and can only be tightened with the valve shut and the pipe empty, so at noon. Tightening takes some twenty seconds when it is first heard, and a minute if it is left until it is bad (5 s for each 60 of 1000); who is called away in the middle keeps what is done. Whoever opens it a quarter first never has it. *The bearing* of the old engine runs dry after some hours of work, chirps, then smokes and seizes; it is oiled while it turns, and after the second time Ada does it by herself when it is quiet; at a busy hour she has to be told. A fault is taught when it is first heard, with sound and card together. From then on the sound comes first, time slows down, and only 18 s later is it spoken of: whoever has learned to listen is ahead.
 
 **Ada is one person.** As long as the player is alone, a click sets a valve at once. From the moment there is a stoker, every valve and every repair is an *errand*: somebody walks there, one after the other, up or down the stair, and nobody stokes meanwhile. The fire is kept small on purpose (two buckets when one is left), so that her absence shows on the needle: oiling the bearing takes 8 s and costs about one bar of two (`WhileAdaIsDownInTheYardNobodyStokesAndTheNeedleShowsIt`). Regulators set their valves without her, which is what they are bought for; a second hand, Emil, costs 6 crowns a day from day 2 on. In the bots' games she goes down the stair three to seven times a day.
 
@@ -109,14 +109,14 @@ As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs
 
 | Bot | Done after | Purse then | By how much the purse grew on that day | Mood of its customers after six days |
 |---|---|---|---|---|
-| greedy | day 3 | 47 | 84 | 100, 100, 100, 100 |
+| greedy | day 3 | 22 | −20 (it bought) | 100, 100, 100, 100 |
 | thrifty | day 3 | 60 | 70 | 100, 98, 100, 100 |
-| cautious | day 3 | 24 | −7 (it bought) | 100, 100, 100, 100 |
-| thrifty, but engine and boiler first, no heater | day 3 | 39 | 64 | 100, 100, 100, 100 |
-| forgetful: lets the fire go out on day 1 | day 5 | 165 | 69 | 100, 98, 100, 100 |
-| thrifty, but only heater and regulators | never | 271 after six days | 56 | 81, 83, 81, 14 |
-| thrifty, but buys nothing | never | 191 after six days | 25 | 1, 0, 1 |
-| does nothing after day 1 | never | −2 after six days | −12 | 0, 0 |
+| cautious | day 3 | 29 | −2 (it bought) | 100, 100, 100, 100 |
+| thrifty, but engine and boiler first, no heater | day 4 | 87 | 64 | 100, 100, 100, 100 |
+| forgetful: lets the fire go out on day 1 | day 5 | 172 | 69 | 100, 98, 100, 100 |
+| thrifty, but only heater and regulators | never | 261 after six days | 47 | 85, 83, 85, 0 |
+| thrifty, but buys nothing | never | 190 after six days | 26 | 4, 0, 4 |
+| does nothing after day 1 | never | 16 after six days | −15 | 0, 0 |
 
 What fills the days: **1** fire, water, the first turn of the shaft; a hiss; the noon break, when both shut and pressure climbs; the first purchase; a rush; the first chirp. **2** the printers and two rushes; boiler or engine? **3** the fairground and its evening: all four at once.
 

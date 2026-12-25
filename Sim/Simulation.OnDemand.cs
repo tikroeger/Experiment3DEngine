@@ -34,7 +34,8 @@ public sealed partial class Simulation
         OnDemand(Crew.StateKey, Crew.StateVersion, () => _crew != null, () => _ = Crew, (reader, version) => Crew.Check(World, reader, version));
         OnDemand(LiquidSources.StateKey, LiquidSources.StateVersion, () => _liquids != null, () => _ = Liquids, (reader, _) => LiquidSources.Check(World.Materials, reader));
         OnDemand(FallSim.StateKey, FallSim.StateVersion, () => _falling != null, () => _ = Falls, FallSim.Check);
-        OnDemand(MoverSim.StateKey, MoverSim.StateVersion, () => _movers != null, () => _ = Movers, (reader, version) => MoverSim.Check(World.Materials, reader, version));
+        OnDemand(MoverSim.StateKey, MoverSim.StateVersion, () => _movers != null, () => _ = Movers, (reader, version) => FileMovers = MoverSim.Check(World.Materials, reader, version));
+        WatchHoists();
         OnDemand(LightStateKey, LightStateVersion, () => _lights != null, () => _ = Lights, static (reader, _) => LightMap.Read(reader));
         // NPCs: the file's block holds the director's random state, so the seed given here never shows.
         // Brains of archetypes the game has not registered yet wait in the director until it has.
@@ -51,6 +52,7 @@ public sealed partial class Simulation
         NetworkSim.CheckWithoutOwner(World);
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
+        _hoists?.DropUnlinked();
     }
 
     private void OnDemand(string stateKey, int stateVersion, Func<bool> exists, Action create, Action<BinaryReader, int> check)

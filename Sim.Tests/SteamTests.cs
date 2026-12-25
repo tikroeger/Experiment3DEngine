@@ -54,10 +54,30 @@ public class SteamTests(ITestOutputHelper output)
     [Fact]
     public void GreedEarnsMoreAndThriftIsDoneSooner()
     {
-        var (greedy, thrifty) = (Play(SteamBot.Greedy, 5), Play(SteamBot.Thrifty, 5));
-        long Income(SteamGame g) => g.Page.Sold.Sum(s => s.Cents) + g.Page.Spent.Where(s => s.What is Entry.Coal or Entry.Wages or Entry.Rent).Sum(s => s.Cents);
-        Assert.True(Income(greedy) > Income(thrifty) + 1000, $"{Income(greedy)} against {Income(thrifty)} cents on the last day");
-        Assert.True(thrifty.Day <= greedy.Day);
+        // One day alone says little, for each has its own rushes: so three days are counted, after both have bought what they wanted.
+        (long Income, int DoneOn) Six(SteamBot.Plan plan)
+        {
+            var game = new SteamGame();
+            var bot = new SteamBot(plan);
+            long income = 0;
+            int done = 0;
+            while (true)
+            {
+                Assert.NotEqual(SteamPhase.Lost, game.Phase);
+                if (game.Phase == SteamPhase.Night)
+                {
+                    if (game.Done && done == 0) done = game.Day;
+                    if (game.Day > 3) income += game.Page.Sold.Sum(s => s.Cents) + game.Page.Spent.Where(s => s.What is Entry.Coal or Entry.Wages or Entry.Rent).Sum(s => s.Cents);
+                    if (game.Day == 6) return (income, done);
+                }
+                bot.Act(game);
+                game.Step();
+            }
+        }
+        var (greedy, thrifty) = (Six(SteamBot.Greedy), Six(SteamBot.Thrifty));
+        output.WriteLine($"greedy {greedy}, thrifty {thrifty}");
+        Assert.True(greedy.Income > thrifty.Income + 2000, $"{greedy.Income} against {thrifty.Income} cents in three days");
+        Assert.InRange(thrifty.DoneOn, 1, greedy.DoneOn);
     }
 
     [Fact]

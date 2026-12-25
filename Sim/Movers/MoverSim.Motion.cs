@@ -29,21 +29,7 @@ public sealed partial class MoverSim
             if (m.Wait > 0) { m.Wait--; return; }
             if (!m.Running || !ChooseNext(m)) return;
             if (m.Retry > 0) { m.Retry--; return; }
-            if (AnyoneStepping(m))
-            {
-                if (m.Hold < m.Spec.MaxHoldTicks) { m.Hold++; return; }
-                CutShort(m);
-                if (StillStepping(m))
-                {
-                    // The way ahead is kept clear as well, or it would have to wait there next.
-                    _front.Clear();
-                    _frontList.Clear();
-                    _sliding.Clear();
-                    if (Pushes(m.Spec.OnAgent)) Structure(m, m.BaseCell, m.Direction);
-                    Insist(m);
-                    return;
-                }
-            }
+            if (WaitsForSteps(m)) return;
             m.Velocity = 0;
         }
         else
@@ -82,15 +68,7 @@ public sealed partial class MoverSim
             left -= take;
             if (m.BetweenCells) continue;
 
-            m.LastDirection = Array.IndexOf(Directions, m.Direction);
-            m.BuiltInto.Clear();
-            LetGoOfPushed(m);
-            if (m.Offset == m.SegmentLength)
-            {
-                m.At = m.Toward;
-                m.Offset = 0;
-            }
-            Reclaim(m);
+            EndCell(m);
             if (m.Offset > 0) continue;
             if (m.StopsAt(m.At) || !ChooseNext(m))
             {
@@ -101,6 +79,36 @@ public sealed partial class MoverSim
             }
         }
         if (!m.InGrid) Carry(m);
+    }
+
+    /// <summary>At a stop and about to leave: does it wait in this tick, because somebody is in the middle of a step onto it or off it?</summary>
+    private bool WaitsForSteps(Mover m)
+    {
+        if (!AnyoneStepping(m)) return false;
+        if (m.Hold < m.Spec.MaxHoldTicks) { m.Hold++; return true; }
+        CutShort(m);
+        if (!StillStepping(m)) return false;
+        // The way ahead is kept clear as well, or it would have to wait there next.
+        _front.Clear();
+        _frontList.Clear();
+        _sliding.Clear();
+        if (Pushes(m.Spec.OnAgent)) Structure(m, m.BaseCell, m.Direction);
+        Insist(m);
+        return true;
+    }
+
+    /// <summary>It is exactly on cells again, after a step from one to the next.</summary>
+    private void EndCell(Mover m)
+    {
+        m.LastDirection = Array.IndexOf(Directions, m.Direction);
+        m.BuiltInto.Clear();
+        LetGoOfPushed(m);
+        if (m.Offset == m.SegmentLength)
+        {
+            m.At = m.Toward;
+            m.Offset = 0;
+        }
+        Reclaim(m);
     }
 
     /// <summary>Settles which point comes next after <see cref="Mover.At"/>. False if there is nowhere to go.</summary>
@@ -123,9 +131,10 @@ public sealed partial class MoverSim
     }
 
     /// <summary>Speeds up, keeps going or brakes for the next stop. Whole numbers throughout.</summary>
-    private static long NextVelocity(Mover m)
+    /// <param name="most">The top speed in this tick, for one that does not go by <see cref="Mover.Speed"/> alone: a hoist.</param>
+    private static long NextVelocity(Mover m, long? most = null)
     {
-        long top = m.Speed * 60L, a = m.Spec.Acceleration;
+        long top = most ?? m.Speed * 60L, a = m.Spec.Acceleration;
         if (a == 0) return m.Velocity = top;
         long rest = m.SegmentLength - m.Offset;
         long enough = top * (top + a) / (2 * a) + top;
@@ -141,10 +150,11 @@ public sealed partial class MoverSim
         // The most from which it can still stop in time, losing a each tick: v (v + a) / 2a.
         if (v * (v + a) / (2 * a) > rest)
         {
-            long most = (long)((Math.Sqrt((double)a * a + 8.0 * a * rest) - a) / 2);
-            while (most > 0 && most * (most + a) / (2 * a) > rest) most--;
-            while ((most + 1) * (most + 1 + a) / (2 * a) <= rest) most++;
-            v = Math.Max(Math.Min(v, most), Math.Min(a, Math.Max(rest, 1)));
+            long still = (long)((Math.Sqrt((double)a * a + 8.0 * a * rest) - a) / 2);
+            while (still > 0 && still * (still + a) / (2 * a) > rest) still--;
+            while ((still + 1) * (still + 1 + a) / (2 * a) <= rest) still++;
+            v = Math.Max(Math.Min(v, still), Math.Min(a, Math.Max(rest, 1)));
+            if (most != null) v = Math.Min(v, top);
         }
         return m.Velocity = v;
     }
@@ -503,22 +513,10 @@ public sealed partial class MoverSim
 
     private StepResult TryStep(Mover m)
     {
+        var result = Examine(m);
+        if (result != StepResult.Done) return result;
         var o = m.BaseCell;
         var d = m.Direction;
-        if (m.InGrid) NoticeBroken(m);
-        if (m.SolidAt.Count + m.FaceAt.Count == 0) return StepResult.Wait; // nothing left of it
-        PickUp(m, o);
-
-        _front.Clear();
-        _frontList.Clear();
-        _sliding.Clear();
-        if (Structure(m, o, d) is { } wall) return Hold(m, wall, crush: false);
-        if (Riders(m, o, d) is { } hit) return Hold(m, hit, CrushesRider(m, hit));
-        var result = Obstacles(m, o, d);
-        if (result != StepResult.Done) return result;
-
-        if (ClearFill(m, o, d) is { } fill) return Hold(m, fill, crush: false);
-
         bool leaving = m.InGrid;
         string? stop = m.CurrentStop;
         if (leaving)
@@ -535,6 +533,26 @@ public sealed partial class MoverSim
         return StepResult.Done;
     }
 
+    /// <summary>The part of a step that comes before it is taken: is the way free, or can it be cleared? The body stays where it is.</summary>
+    private StepResult Examine(Mover m)
+    {
+        var o = m.BaseCell;
+        var d = m.Direction;
+        if (m.InGrid) NoticeBroken(m);
+        if (m.SolidAt.Count + m.FaceAt.Count == 0) return StepResult.Wait; // nothing left of it
+        PickUp(m, o);
+
+        _front.Clear();
+        _frontList.Clear();
+        _sliding.Clear();
+        if (Structure(m, o, d) is { } wall) return Hold(m, wall, crush: false);
+        if (Riders(m, o, d) is { } hit) return Hold(m, hit, CrushesRider(m, hit));
+        var result = Obstacles(m, o, d);
+        if (result != StepResult.Done) return result;
+
+        return ClearFill(m, o, d) is { } fill ? Hold(m, fill, crush: false) : StepResult.Done;
+    }
+
     private void Leave(Mover m, string stop)
     {
         m.Hold = 0;
@@ -546,11 +564,12 @@ public sealed partial class MoverSim
 
     private StepResult Hold(Mover m, MoverBlock block, bool crush)
     {
-        bool same = m.BlockedBy is { } b && b.Kind == block.Kind && b.AgentId == block.AgentId && b.EntityId == block.EntityId && b.Rider == block.Rider;
+        var before = m.BlockedBy;
+        bool same = before is { } b && b.Kind == block.Kind && b.AgentId == block.AgentId && b.EntityId == block.EntityId && b.Rider == block.Rider;
         m.BlockedBy = block;
         if (!same)
         {
-            m.CrushWait = 0;
+            if (before != null || m.Hoist == null) m.CrushWait = 0; // (one that hung without power a while has forgotten what was there, not when it last pressed)
             Note(m, MoverEventKind.Blocked, block: block);
         }
         if (crush && m.CrushWait == 0)
@@ -655,27 +674,41 @@ public sealed partial class MoverSim
         bool Boards(Agent a) => a.Path == null || (m.InGrid && !Stepping(a));
 
         if (store.Count == 0) return;
-        // Entities standing on the deck with all of their feet, and those standing on them.
         _with.Clear();
         foreach (var t in m.Entities) _with.Add(t.Id);
-        var on2 = new HashSet<Int3>();
+        ListStanding(m, o, _with, _standing);
+        foreach (var e in _standing) m.Entities.Add(new Mover.Thing { Id = e.Id, Offset = e.Cell - o });
+        _standing.Clear();
+        m.Entities.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+    }
+
+    private readonly List<Entity> _standing = new();
+    private readonly HashSet<Int3> _standingOn = new();
+    private readonly List<Int3> _standingLook = new();
+
+    /// <summary>Entities standing on the deck with all of their feet, and those standing on them, without those <paramref name="with"/> it already; they are added to these.</summary>
+    private void ListStanding(Mover m, Int3 o, HashSet<int> with, List<Entity> into)
+    {
+        into.Clear();
+        var store = World.Entities;
+        var (on2, look) = (_standingOn, _standingLook);
+        on2.Clear();
+        look.Clear();
         foreach (var k in m.Deck)
-            if ((MoverAtStop(o + k) ?? m) == m) on2.Add(o + k); // or it stands on a platform that rests on this one
-        var look = new List<Int3>(on2);
+            if ((MoverAtStop(o + k) ?? m) == m && on2.Add(o + k)) look.Add(o + k); // or it stands on a platform that rests on this one
         for (int i = 0; i < look.Count; i++)
             foreach (var e in store.At(look[i]))
             {
-                if (_with.Contains(e.Id) || !FallSim.StandsIn(e, look[i]) || AttachedTo(e.Id) != null || CarriedByOther(m, e)) continue; // (as with agents: who has it keeps it, such as a thin floor that slides over this one)
+                if (with.Contains(e.Id) || !FallSim.StandsIn(e, look[i]) || AttachedTo(e.Id) != null || CarriedByOther(m, e)) continue; // (as with agents: who has it keeps it, such as a thin floor that slides over this one)
                 var cells = store.CellsOf(e);
                 if (!cells.TrueForAll(c => !FallSim.StandsIn(e, c) || on2.Contains(c))) continue;
-                _with.Add(e.Id);
-                m.Entities.Add(new Mover.Thing { Id = e.Id, Offset = e.Cell - o });
+                with.Add(e.Id);
+                into.Add(e);
                 if (!e.Def.BlocksMovement || e.Def.FaceMounted) continue;
                 int top = cells.Max(c => c.Y);
                 foreach (var c in cells)
                     if ((e.Def.Shape == null ? c.Y == top : !cells.Contains(c + Int3.Up)) && on2.Add(c + Int3.Up)) look.Add(c + Int3.Up);
             }
-        m.Entities.Sort(static (a, b) => a.Id.CompareTo(b.Id));
     }
 
     /// <summary>What those riding on it would run into.</summary>

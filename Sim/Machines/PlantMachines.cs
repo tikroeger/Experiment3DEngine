@@ -105,7 +105,8 @@ public static class PlantMachines
     /// <param name="condensing">Also what a plant with a vacuum needs (<see cref="PlantKit.AddCondensingTo"/>).</param>
     /// <param name="draught">Also furnaces that need a flue, with chimneys, fans, and what takes heat out of the smoke (<see cref="PlantKit.AddDraughtTo"/>).</param>
     /// <param name="works">Also the boilers and engines of later years (<see cref="PlantKit.AddWorksTo"/>), and with them the two sets before.</param>
-    public static void AddTo(Simulation sim, string? fuel = "coal", string? ash = "ash", Func<BuildDef, BuildDef?>? build = null, bool condensing = false, bool draught = false, bool works = false)
+    /// <param name="hoists">Also the winches that turn the wheel of a hoist (<see cref="PlantKit.AddHoistsTo"/>); its <see cref="HoistSpec.Node"/> is the name such a machine has in its state.</param>
+    public static void AddTo(Simulation sim, string? fuel = "coal", string? ash = "ash", Func<BuildDef, BuildDef?>? build = null, bool condensing = false, bool draught = false, bool works = false, bool hoists = false)
     {
         var catalog = sim.Networks.Catalog;
         PlantKit.AddTo(catalog);
@@ -113,10 +114,12 @@ public static class PlantMachines
         if (condensing) PlantKit.AddCondensingTo(catalog);
         if (draught) PlantKit.AddDraughtTo(catalog);
         if (works) PlantKit.AddWorksTo(catalog);
+        if (hoists) PlantKit.AddHoistsTo(catalog);
         IEnumerable<NetworkNodeDef> nodes = PlantKit.Machines;
         if (condensing) nodes = nodes.Concat(PlantKit.CondensingMachines);
         if (draught) nodes = nodes.Concat(PlantKit.DraughtMachines);
         if (works) nodes = nodes.Concat(PlantKit.WorksMachines);
+        if (hoists) nodes = nodes.Concat(PlantKit.HoistMachines);
         foreach (var node in nodes)
         {
             var type = TypeOf(sim, node.Name, node.Ports.All(p => p.Kind == null) || node.Ports.Any(p => p.Kind == PlantKit.Flue.Name), Opens(node));

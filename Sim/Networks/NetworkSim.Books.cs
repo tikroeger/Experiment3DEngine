@@ -164,6 +164,44 @@ public sealed partial class NetworkSim
         return ReadingAt(node, port);
     }
 
+    /// <summary>
+    /// As <see cref="Reading"/>, but for a wire whether anything feeds it, 1000 or 0, also while nobody asks and however little is left over for one more. It goes by what
+    /// the machines did on the last step and what is in them, which is saved, and foresees nothing: a dynamo that has stood still for long counts until what is left in its outlet is drawn.
+    /// </summary>
+    /// <param name="every">Of a wire: how many steps the slowest of those that feed it takes from one cycle to the next. In between it may seem that there is nothing.</param>
+    internal int SupplyAt(NetworkNode node, int port, out int every)
+    {
+        every = 1;
+        Settle();
+        if (_orderDirty) RebuildOrder();
+        if (node.Segs[port] < 0 || _segs[node.Segs[port]] is not { } seg) return 0;
+        if (_nets[seg.Net] is not { Spins: false, Fluid: null } wire) return ReadingAt(node, port);
+        bool fed = wire.Content > 0;
+        for (int i = wire.OutStart; i < wire.InStart; i++)
+        {
+            var (feeds, p) = (_order[i].Node, _order[i].Port);
+            if (!feeds.Enabled || feeds.Levels[p] == 0 && (i >= wire.StoStart || feeds.LastCycles == 0)) continue;
+            fed = true;
+            if (i < wire.StoStart) every = Math.Max(every, StepsForOne(feeds));
+        }
+        return fed ? 1000 : 0;
+    }
+
+    /// <summary>Is what a port sits on one that neither turns nor holds a substance? False if there is nothing.</summary>
+    internal bool IsWire(NetworkNode node, int port)
+    {
+        Settle();
+        if (_orderDirty) RebuildOrder();
+        return node.Segs[port] >= 0 && _segs[node.Segs[port]] is { } seg && _nets[seg.Net] is { Spins: false, Fluid: null };
+    }
+
+    /// <summary>How many steps a machine takes from one cycle to the next, as it is set.</summary>
+    private static int StepsForOne(NetworkNode node)
+    {
+        long share = (long)node.Throttle * node.Opening;
+        return node.Def.Period <= 1 || share == 0 ? 1 : (int)Math.Min(((long)node.Def.Period * NetworkNode.Wide + share - 1) / share, int.MaxValue);
+    }
+
     private int ReadingAt(NetworkNode node, int p)
     {
         if (node.Segs[p] < 0 || _segs[node.Segs[p]] is not { } seg) return 0; // it may have burst in this very step
