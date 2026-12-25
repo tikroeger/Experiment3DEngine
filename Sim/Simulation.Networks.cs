@@ -21,6 +21,9 @@ public sealed partial class Simulation
     /// </summary>
     public NetworkSim Networks => _networks ??= Create();
 
+    /// <summary><see cref="Networks"/> if there are any yet, without making them.</summary>
+    public NetworkSim? NetworksIfAny => _networks;
+
     private NetworkSim Create()
     {
         NetworkSim.CheckWaiting(World); // before anything is attached: damaged blocks stay with the world

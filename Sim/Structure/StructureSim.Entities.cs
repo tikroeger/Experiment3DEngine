@@ -201,22 +201,32 @@ public sealed partial class StructureSim
         piece.Part == PiecePart.FaceY ? piece.Cell.Y <= bottom : piece.Cell.Y < bottom;
 
     /// <summary>Does anything hold an entity that is mounted on a face?</summary>
-    private bool Held(Entity e)
+    private bool Held(Entity e) => WouldHold(_world.Entities.FacesOf(e), e.Side, e.Cell.Y, null);
+
+    /// <summary>Would something hold a thing mounted on these faces? <paramref name="along"/>: pieces to be placed along with it.</summary>
+    internal bool WouldHold(List<FaceRef> faces, FaceSide side, int bottom, Dictionary<Piece, (ushort Mat, bool Full)>? along)
     {
-        foreach (var f in _world.Entities.FacesOf(e))
+        _query.Along = along is { Count: > 0 } ? along : null;
+        try { return Held(faces, side, bottom); }
+        finally { _query.Along = null; }
+    }
+
+    private bool Held(List<FaceRef> faces, FaceSide side, int bottom)
+    {
+        foreach (var f in faces)
         {
             var place = Piece.Face(f.Cell, f.Axis);
-            if (Read(place).Mat != MaterialTable.Air) return true;
-            if (e.Side != FaceSide.Both)
-            {
-                if (_world.IsFullSolid(e.Side == FaceSide.Positive ? f.Opposite : f.Cell)) return true;
-                continue;
-            }
             var s = _query;
             s.Begin(_world);
+            if (Info(s, place).Mat != MaterialTable.Air) return true;
+            if (side != FaceSide.Both)
+            {
+                if (Info(s, Piece.Block(side == FaceSide.Positive ? f.Opposite : f.Cell)) is { Mat: not MaterialTable.Air, Full: true }) return true;
+                continue;
+            }
             Neighbours(s, place, false);
             foreach (var near in s.Near)
-                if (f.Axis == Axis.Y || !LiesBelow(near.Piece, e.Cell.Y)) return true;
+                if (f.Axis == Axis.Y || !LiesBelow(near.Piece, bottom)) return true;
         }
         return false;
     }
