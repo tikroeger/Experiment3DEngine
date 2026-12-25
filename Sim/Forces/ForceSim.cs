@@ -170,6 +170,8 @@ public sealed partial class ForceSim
         _forces[force.Name] = force;
     }
 
+    /// <summary>The forces there are, by name.</summary>
+    public IReadOnlyList<Force> Registered => _forces.Values.OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
     public Force? Find(string name) => _forces.GetValueOrDefault(name);
 
     /// <summary>

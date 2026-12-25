@@ -28,7 +28,7 @@ public sealed class SightSim
     public const int LookInterval = Simulation.MaterialInterval;
 
     internal const string StateKey = "sight";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2; // 2: OnceSeen
 
     private readonly Simulation _sim;
     private readonly List<SightWatch> _watches = new(); // in the order they were made
@@ -46,9 +46,9 @@ public sealed class SightSim
         };
         sim.World.Entities.Reset += () => _named++;
         sim.World.Reloaded += () => Restore(null);
-        sim.World.AttachOptionalState(StateKey, StateVersion, Save, (r, _) =>
+        sim.World.AttachOptionalState(StateKey, StateVersion, Save, (r, version) =>
         {
-            var saved = Read(r);
+            var saved = Read(r, version);
             return () => Restore(saved);
         });
         sim.AddSightSystem(info => Step(info.Elapsed));
@@ -234,6 +234,7 @@ public sealed class SightSim
             if ((now + watch.Number) / LookInterval == (now + watch.Number - elapsed) / LookInterval) continue;
             Look(watch, now);
             var told = watch.Seen ? SightWatch.Told.Seen
+                : watch.Def.OnceSeen && watch.LastTold == SightWatch.Told.Nothing ? SightWatch.Told.Nothing
                 : now - watch.LastSeen >= watch.Def.After ? SightWatch.Told.Unseen : watch.LastTold;
             if (told == watch.LastTold) continue;
             watch.LastTold = told;
@@ -308,6 +309,7 @@ public sealed class SightSim
             w.Write(def.Of.Id);
             w.Write(def.Of.Name ?? "");
             w.Write(def.After);
+            w.Write(def.OnceSeen);
             w.Write(def.Eyes != null);
             if (def.Eyes is { } e)
             {
@@ -321,7 +323,7 @@ public sealed class SightSim
         }
     }
 
-    private static Saved Read(BinaryReader r)
+    private static Saved Read(BinaryReader r, int version)
     {
         int next = r.ReadInt32(), count = Count(r);
         var watches = new List<SightWatch>();
@@ -351,7 +353,7 @@ public sealed class SightSim
                     SightTargetKind.Entity or SightTargetKind.Agent => SightTarget.Numbered((SightTargetKind)kind, id),
                     _ => SightTarget.Named((SightTargetKind)kind, target),
                 };
-                def = new SightWatchDef(name, Viewers.From(tags, agents), of) { After = r.ReadInt64() };
+                def = new SightWatchDef(name, Viewers.From(tags, agents), of) { After = r.ReadInt64(), OnceSeen = version >= 2 && Flag(r) };
             }
             catch (ArgumentException) { throw Damaged(); }
             if (Flag(r))
@@ -379,7 +381,7 @@ public sealed class SightSim
         static InvalidDataException Damaged() => new("The watches of what is seen are damaged");
     }
 
-    internal static void Check(BinaryReader r) => Read(r);
+    internal static void Check(BinaryReader r, int version) => Read(r, version);
 
     /// <summary>What a file says, and beside that the watches of the level's rules as at their beginning.</summary>
     private void Restore(Saved? saved)

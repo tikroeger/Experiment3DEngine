@@ -29,7 +29,7 @@ public class HauntingRulesTests
         var sim = new Simulation(level.World);
         LevelEntities.Spawn(level);
         sim.Rooms.Define(level);
-        sim.Forces.Register(new Force("unrest") { Lifts = 5, Reach = 5 });
+        if (rules?.Contains("\"forces\"") != true) sim.Forces.Register(new Force("unrest") { Lifts = 5, Reach = 5 });
         if (rules != null) sim.Scenario.LoadJson(rules);
         return sim;
     }
@@ -181,5 +181,120 @@ public class HauntingRulesTests
         Assert.NotEqual(MaterialTable.Air, level.World.GetFace(new(3, 1, 6), Axis.Z));
         Assert.Contains("niche", Assert.Throws<ArgumentException>(() => LevelWriter.Write(level)).Message);
         Assert.NotEmpty(LevelWriter.Write(level.World));
+    }
+
+    private static (Simulation Sim, Agent Who) Watched(string? rules = null)
+    {
+        var sim = Make(rules);
+        var who = sim.Spawn("w", new(4, 1, 8)); // looks at the niche, which is north of it
+        who.Facing = Math.PI;
+        sim.Scenario.State.Tag(who, "party");
+        Assert.True(sim.Sight.SeesInto(who, sim.Rooms.BoxOf("niche")));
+        return (sim, who);
+    }
+
+    private static void Steps(Simulation sim, int n) { for (int i = 0; i < n; i++) sim.Step(); }
+
+    [Fact]
+    public void ARoomWaitsUntilNobodyLooksOrStandsThere_AlsoInASave()
+    {
+        var (sim, who) = Watched();
+        var party = Viewers.Tagged("party");
+        Assert.Equal(Reason.InView, sim.Rooms.ExchangeWhenPossible("niche", "shut", unseenBy: party));
+        Assert.Equal("shut", sim.Rooms.WaitsFor("niche"));
+        Steps(sim, 60);
+        Assert.Equal("open", sim.Rooms.Current("niche"));
+        Assert.InRange(BlockDamage.Try(sim.World, "rooms"), 20, 10000);
+        byte[] file = ScenarioKit.Saved(sim.World);
+        var other = Make();
+        _ = other.Scenario; // who belongs to the party is known there: a game that asks for tags has one
+        WorldSerializer.LoadInto(other.World, new MemoryStream(file));
+        Assert.Equal(file, ScenarioKit.Saved(other.World));
+        foreach (var s in new[] { sim, other })
+        {
+            var w = s.Agents[0];
+            Assert.Equal("shut", s.Rooms.WaitsFor("niche"));
+            w.Facing = 0;
+            Steps(s, 6);
+            Assert.Equal("shut", s.Rooms.Current("niche"));
+            Assert.Null(s.Rooms.WaitsFor("niche"));
+        }
+        Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(other.World));
+
+        // Somebody in it is waited for as well; and the last word counts.
+        sim.Teleport(sim.Agents[0], new(2, 1, 2));
+        Assert.Equal(Reason.Occupied, sim.Rooms.ExchangeWhenPossible("niche", "open"));
+        Steps(sim, 30);
+        Assert.Equal(Reason.AlreadyDone, sim.Rooms.ExchangeWhenPossible("niche", "shut"));
+        Assert.Null(sim.Rooms.WaitsFor("niche"));
+        Assert.Equal(Reason.Occupied, sim.Rooms.ExchangeWhenPossible("niche", "open"));
+        Assert.True(sim.Rooms.CallOff("niche"));
+        Assert.False(sim.Rooms.CallOff("niche"));
+        sim.Teleport(sim.Agents[0], new(8, 1, 12));
+        Steps(sim, 30);
+        Assert.Equal("shut", sim.Rooms.Current("niche"));
+    }
+
+    [Fact]
+    public void ARuleLetsARoomWait_AndCallsItOff()
+    {
+        const string rules = """
+            { "triggers": [
+              { "name": "go", "on": { "event": "go" }, "do": [ { "room": "niche", "becomes": "shut", "unseenBy": "party", "waits": true } ] },
+              { "name": "no", "on": { "event": "no" }, "do": [ { "room": "niche", "callOff": true } ] } ] }
+            """;
+        var (sim, who) = Watched(rules);
+        Assert.Equal(sim.Scenario.ToJson(), Make(sim.Scenario.ToJson()).Scenario.ToJson());
+        sim.Scenario.Raise("go");
+        Steps(sim, 12);
+        Assert.Equal("shut", sim.Rooms.WaitsFor("niche"));
+        sim.Scenario.Raise("no");
+        Steps(sim, 1);
+        who.Facing = 0;
+        Steps(sim, 60);
+        Assert.Equal("open", sim.Rooms.Current("niche"));
+        sim.Scenario.Raise("go");
+        Steps(sim, 1);
+        Assert.Equal("shut", sim.Rooms.Current("niche"));
+    }
+
+    [Fact]
+    public void WhilePlayersThinkARoomWaits()
+    {
+        var (sim, who) = Watched();
+        sim.EnterTurnMode();
+        Steps(sim, 5);
+        sim.Rooms.ExchangeWhenPossible("niche", "shut", unseenBy: Viewers.Tagged("party"));
+        who.Facing = 0;
+        Steps(sim, 300);
+        Assert.Equal("open", sim.Rooms.Current("niche"));
+        sim.EndTurn();
+        Steps(sim, 60);
+        Assert.Equal("shut", sim.Rooms.Current("niche"));
+    }
+
+    [Fact]
+    public void AWatchMaySayNothingUntilTheThingWasSeenOnce()
+    {
+        var sim = Make();
+        var token = sim.Scenario.FindEntity("token")!;
+        var who = sim.Spawn("w", new(8, 1, 12));
+        who.Facing = Math.PI / 2; // away from it
+        var told = new List<string>();
+        sim.Sight.Changed += (w, seen) => told.Add(w.Name + (seen ? " seen" : " unseen"));
+        sim.Sight.Watch(new("any", Viewers.Team(0), token) { After = 30 });
+        sim.Sight.Watch(new("met", Viewers.Team(0), token) { After = 30, OnceSeen = true });
+        Steps(sim, 60);
+        Assert.Equal(["any unseen"], told);
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        Assert.True(sim.Sight.Find("met")!.Def.OnceSeen);
+        who = sim.Agents[0];
+        who.Facing = -Math.PI / 2;
+        Steps(sim, 60);
+        who.Facing = Math.PI / 2;
+        Steps(sim, 60);
+        // (Which of the two looks first is a matter of their numbers.)
+        Assert.Equal(["any unseen", "any seen", "any unseen"], told.Where(t => t.StartsWith("any")));
+        Assert.Equal(["met seen", "met unseen"], told.Where(t => t.StartsWith("met")));
     }
 }

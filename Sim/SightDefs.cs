@@ -91,6 +91,12 @@ public sealed record SightWatchDef(string Name, Viewers By, SightTarget Of)
     /// at the first look at which nobody does; a second keeps a glance over the shoulder from counting.
     /// </summary>
     public long After { get; init; }
+
+    /// <summary>
+    /// Says nothing until somebody has seen it once: only what was in sight can go out of it. Without this a thing nobody has met yet is
+    /// told to be out of sight as well, <see cref="After"/> the watch began.
+    /// </summary>
+    public bool OnceSeen { get; init; }
 }
 
 /// <summary>One <see cref="SightWatchDef"/> and how things stand with it.</summary>

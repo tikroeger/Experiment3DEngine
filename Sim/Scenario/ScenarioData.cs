@@ -27,7 +27,7 @@ public sealed partial class Scenario
     public string ToJson() => ScenarioWriter.Write(this);
 }
 
-internal sealed class ScenarioReader(Scenario s)
+internal sealed partial class ScenarioReader(Scenario s)
 {
     private readonly List<string> _errors = new();
     private readonly NameScope _scope = new(s);
@@ -185,10 +185,13 @@ internal sealed class ScenarioReader(Scenario s)
         using (doc)
         {
             var root = doc.RootElement;
-            if (!IsObject(root, "the description", "clock", "flags", "counters", "texts", "probes", "watches", "timers", "stages", "objectives", "autoResolve", "triggers"))
+            if (!IsObject(root, "the description", "forces", "nerves", "kinds", "clock", "flags", "counters", "texts", "probes", "watches", "timers", "stages", "objectives", "autoResolve", "triggers"))
                 throw new ScenarioDataException(_errors);
 
             // Names first.
+            Declare(root, "forces", NameKind.Force, "force");
+            DeclareNerves(root);
+            Declare(root, "kinds", NameKind.Kind, "kind");
             var values = new List<(string Name, StateKind Kind, long Number, string Text)>();
             ReadValues(root, "flags", StateKind.Flag, values);
             ReadValues(root, "counters", StateKind.Counter, values);
@@ -201,6 +204,12 @@ internal sealed class ScenarioReader(Scenario s)
             Declare(root, "triggers", NameKind.Trigger, "trigger");
 
             // Then the things themselves.
+            var forces = new List<Force>();
+            foreach (var (e, where) in Items(root, "forces")) if (ReadForceKind(e, where) is { } f) forces.Add(f);
+            var nerves = new List<Rules.NerveProfile>();
+            foreach (var (e, where) in Items(root, "nerves")) if (ReadNerves(e, where) is { } n) nerves.Add(n);
+            var kinds = new List<AgentKind>();
+            foreach (var (e, where) in Items(root, "kinds")) if (ReadKind(e, where) is { } k) kinds.Add(k);
             var clock = ReadClock(root);
             var probes = new List<Probe>();
             foreach (var (e, where) in Items(root, "probes")) if (ReadProbe(e, where) is { } p) probes.Add(p);
@@ -219,6 +228,9 @@ internal sealed class ScenarioReader(Scenario s)
             if (_errors.Count > 0) throw new ScenarioDataException(_errors);
 
             // Everything checked out: add it. Nothing below can fail.
+            foreach (var f in forces) s.Sim.Forces.Register(f);
+            foreach (var n in nerves) s.Sim.NervesOfFiles!.Register(n);
+            foreach (var k in kinds) s.Sim.Kinds.Define(k);
             if (s.LoadPending)
             {
                 // Rules set up after a load: where the clock stands and how fast it runs is the save's
@@ -358,7 +370,7 @@ internal sealed class ScenarioReader(Scenario s)
     /// <summary>{"name": "doll", "by": "party", "thing": "doll", "after": "2s"}: who looks (a tag or a list of them) at what.</summary>
     private SightWatchDef? ReadWatch(JsonElement e, string where)
     {
-        if (!IsObject(e, where, "name", "by", "thing", "zone", "tagged", "cell", "after")) return null;
+        if (!IsObject(e, where, "name", "by", "thing", "zone", "tagged", "cell", "after", "onceSeen")) return null;
         string? name = Str(e, "name", where, required: true);
         var by = new List<string>();
         if (!e.TryGetProperty("by", out var who)) Err(where, "'by' is missing: a tag of those who look, or a list of tags");
@@ -395,7 +407,7 @@ internal sealed class ScenarioReader(Scenario s)
         foreach (string tag in by)
             if (Scenario.NameProblem(tag, "tag") is { } bad) { Err(where, bad); return null; }
         if (name == null || of == null || by.Count == 0) return null;
-        var def = new SightWatchDef(name, Viewers.Tagged(by.ToArray()), of.Value) { After = after };
+        var def = new SightWatchDef(name, Viewers.Tagged(by.ToArray()), of.Value) { After = after, OnceSeen = Bool(e, "onceSeen", where) ?? false };
         if (SightSim.Problem(def) is { } problem) { Err(where, problem); return null; }
         return def;
     }
@@ -665,7 +677,7 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "move" => ["to", "along"], "room" => ["becomes", "withPeople", "unseenBy"],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "move" => ["to", "along"], "room" => ["becomes", "withPeople", "unseenBy", "waits", "callOff"],
             "force" => [.. ForceActs, "by", "from", "at", "to", "height", "for", "verb", "hard"], "lamps" => ["play", "from", "apart"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
@@ -735,9 +747,15 @@ internal sealed class ScenarioReader(Scenario s)
                 if (Str(e, "to", where, required: true) is not { } marker) return null;
                 return TriggerAction.MoveEntity(target, marker);
             case "room":
-                // {"room": "corridor", "becomes": "long", "unseenBy": "party"}
+                // {"room": "corridor", "becomes": "long", "unseenBy": "party", "waits": true}, and to call that off {"room": "corridor", "callOff": true}
+                if (e.TryGetProperty("callOff", out _))
+                {
+                    if (Bool(e, "callOff", where) == true && e.EnumerateObject().Count() == 2) return TriggerAction.CallOffRoom(target);
+                    Err(where, "'callOff' is true, and goes with nothing but the room");
+                    return null;
+                }
                 if (Str(e, "becomes", where, required: true) is not { } variant) return null;
-                return TriggerAction.ExchangeRoom(target, variant, Bool(e, "withPeople", where) ?? false, Str(e, "unseenBy", where));
+                return TriggerAction.ExchangeRoom(target, variant, Bool(e, "withPeople", where) ?? false, Str(e, "unseenBy", where), Bool(e, "waits", where) ?? false);
             case "force": return ReadForce(e, target, where);
             case "lamps":
                 // {"lamps": "corridor_lamp", "play": "dying", "from": "stairs", "apart": "0.4s"}
@@ -779,7 +797,7 @@ internal sealed class ScenarioReader(Scenario s)
     }
 }
 
-internal static class ScenarioWriter
+internal static partial class ScenarioWriter
 {
     public static string Write(Scenario s)
     {
@@ -787,6 +805,9 @@ internal static class ScenarioWriter
         using (var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             w.WriteStartObject();
+            List("forces", s.Sim.ForcesIfAny?.Registered ?? [], f => WriteForceKind(w, f));
+            List("nerves", s.Sim.NervesOfFiles?.Profiles ?? [], p => WriteNerves(w, p));
+            if (s.Sim.KindsIfAny is { } kinds) List("kinds", kinds.All.ToArray(), k => WriteKind(w, kinds, k));
             WriteClock(w, s.Clock);
             foreach (var (section, kind) in new[] { ("flags", StateKind.Flag), ("counters", StateKind.Counter), ("texts", StateKind.Text) })
             {
@@ -830,6 +851,7 @@ internal static class ScenarioWriter
                 }
                 else w.WriteString(of.Kind switch { SightTargetKind.Zone => "zone", SightTargetKind.Tagged => "tagged", _ => "thing" }, of.Name);
                 if (x.Def.After > 0) w.WriteString("after", ScenarioClock.FormatDuration(x.Def.After));
+                if (x.Def.OnceSeen) w.WriteBoolean("onceSeen", true);
             });
             List("timers", s.Timers.All, t =>
             {
@@ -1034,8 +1056,13 @@ internal static class ScenarioWriter
             case ActionKind.ExchangeRoom:
                 w.WriteString("room", a.Target);
                 w.WriteString("becomes", a.Text);
-                if (a.Value != 0) w.WriteBoolean("withPeople", true);
+                if ((a.Value & 1) != 0) w.WriteBoolean("withPeople", true);
                 if (a.Key != null) w.WriteString("unseenBy", a.Key);
+                if ((a.Value & 2) != 0) w.WriteBoolean("waits", true);
+                break;
+            case ActionKind.CallOffRoom:
+                w.WriteString("room", a.Target);
+                w.WriteBoolean("callOff", true);
                 break;
             case ActionKind.UseForce:
                 var o = a.Order!;

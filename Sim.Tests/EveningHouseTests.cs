@@ -7,12 +7,14 @@ namespace Sim.Tests;
 /// <summary>A small haunted house written as an author would (Sim.Tests/Houses), and two visitors who walk through it.</summary>
 public class EveningHouseTests(ITestOutputHelper output)
 {
-    private const int Longest = 60 * 120;
+    // An evening takes some 20 seconds, in turns with all the waiting some 60.
+    private const int Longest = 60 * 300;
 
-    [Fact]
-    public void AnEveningIsPlayedThrough()
+    private sealed record Evening(List<string> News, bool Dark, bool GhostFollowed);
+
+    private Evening Play(ulong seed, bool turns)
     {
-        var house = new EveningHouse();
+        var house = new EveningHouse(seed, turns: turns);
         var (sim, bot) = (house.Sim, new EveningBot());
         var news = new List<string>();
         void Tell(string what)
@@ -21,19 +23,23 @@ public class EveningHouseTests(ITestOutputHelper output)
             output.WriteLine($"{sim.Tick / 60.0,6:0.0} s  {what,-32} fear {house.Nerves.FearOf(house.Wren) / 1000.0:0} and {house.Nerves.FearOf(house.Osk) / 1000.0:0}");
         }
         var doll = sim.Scenario.FindEntity("doll")!;
-        var nearer = new List<Int3>();
+        bool met = false;
+        sim.Sight.Changed += (w, seen) => met |= seen;
         sim.World.Entities.Moved += e =>
         {
             if (e != doll) return;
-            Assert.False(sim.Sight.AnyoneSees(Viewers.Tagged("visitors"), doll) && sim.Sight.Find("doll")!.Seen);
-            nearer.Add(doll.Cell);
+            Assert.True(met, "it moved before anybody had seen it");
             Tell("the doll has moved");
         };
-        sim.Rooms.Exchanged += (_, v) => Tell("the corridor is " + v);
+        sim.Rooms.Exchanged += (_, v) =>
+        {
+            Assert.False(sim.Sight.SeesInto(house.Wren, sim.Rooms.BoxOf("corridor")) || sim.Sight.SeesInto(house.Osk, sim.Rooms.BoxOf("corridor")), "somebody saw it");
+            Tell("the corridor is " + v);
+        };
         sim.Forces.Happened += n => Tell($"{n.Kind} {n.Thing.Def.Name}");
         house.Nerves.Reacts += (who, r, begins) => Tell($"{who.Name} {r.Name}{(begins ? "" : " no more")}");
         int said = 0;
-        bool dark = false, ghostInPassage = false;
+        bool dark = false, followed = false;
         while (sim.Scenario.Outcome == ScenarioOutcome.None && sim.Tick < Longest)
         {
             bot.Act(house);
@@ -42,27 +48,43 @@ public class EveningHouseTests(ITestOutputHelper output)
             dark |= sim.World.Entities.All.Count(e => Scenario.HandleOf(e) == "corridor_lamp" && sim.LightPlays.ShareOf(e) == 0) == 3;
             bool inPassage = house.Ghost.Cell.Z < 7;
             if (sim.Rooms.Current("corridor") == "short") Assert.False(inPassage, "past the salt");
-            ghostInPassage |= inPassage;
+            followed |= inPassage;
             Assert.False(house.Ghost.Cell.X < 6, "out of what it is bound to");
         }
         Tell("end: " + sim.Scenario.Outcome);
-        Assert.Equal(ScenarioOutcome.Won, sim.Scenario.Outcome);
-        Assert.True(dark, "the lamps never went out");
-        Assert.True(ghostInPassage, "it stayed behind the salt, which is not in the doorway any more");
-        Assert.True(nearer.Count >= 1 && nearer[0] == new Int3(9, 1, 2));
-        string[] order = ["The door!", "the corridor is long", "Was the door not over there?", "Thrown vase", "osk panicked", "Out! Out of here!", "end: Won"];
-        Assert.Equal(order, order.OrderBy(news.IndexOf));
-        Assert.All(order, x => Assert.Contains(x, news));
-        Assert.DoesNotContain("wren panicked", news);
+        return new Evening(news, dark, followed);
     }
 
     [Theory]
-    [InlineData(23)]
-    [InlineData(131)]
-    public void SavedAndLoadedOnTheWay_ItIsTheSameEvening(int every)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TenEveningsArePlayedThrough(bool turns)
     {
-        var (whole, bot) = (new EveningHouse(), new EveningBot());
-        var (parts, other) = (new EveningHouse(), new EveningBot());
+        var evenings = Enumerable.Range(1, 10).Select(seed => Play((ulong)seed, turns)).ToList();
+        Assert.All(evenings, e =>
+        {
+            // In every one of them, and in this order.
+            string[] order = ["the doll has moved", "The door!", "the corridor is long", "Was the door not over there?", "Thrown vase", "end: Won"];
+            Assert.All(order, x => Assert.Contains(x, e.News));
+            Assert.Equal(order, order.OrderBy(e.News.IndexOf));
+            Assert.True(e.Dark, "the lamps never went out");
+            Assert.Contains("osk shaken", e.News);
+            Assert.DoesNotContain("wren panicked", e.News);
+        });
+        // What the ghost makes of it is different from evening to evening.
+        Assert.Contains(evenings, e => e.GhostFollowed);
+        Assert.Contains(evenings, e => e.News.Contains("Out! Out of here!"));
+        Assert.True(evenings.Select(e => string.Join("\n", e.News)).Distinct().Count() > 1);
+    }
+
+    [Theory]
+    [InlineData(23, false)]
+    [InlineData(131, false)]
+    [InlineData(47, true)]
+    public void SavedAndLoadedOnTheWay_ItIsTheSameEvening(int every, bool turns)
+    {
+        var (whole, bot) = (new EveningHouse(turns: turns), new EveningBot());
+        var (parts, other) = (new EveningHouse(turns: turns), new EveningBot());
         var said = new List<string>();
         while (whole.Sim.Scenario.Outcome == ScenarioOutcome.None && whole.Sim.Tick < Longest)
         {

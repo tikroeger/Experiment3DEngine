@@ -159,6 +159,7 @@ public sealed class RulesKit
     public RulesKit(Simulation sim, ulong seed = 0, string key = DefaultKey, int order = DefaultOrder) : this(sim.World, seed, key)
     {
         _sim = sim;
+        sim.KitOfFiles ??= this;
         // Elapsed is 1 on an ordinary tick, 0 while a player thinks, and a whole world step while
         // the world settles between rounds: the rules clock is the simulation's own time.
         sim.AddSystem(key, StepPhase.AfterAgents, order, info => Advance(info.Elapsed));

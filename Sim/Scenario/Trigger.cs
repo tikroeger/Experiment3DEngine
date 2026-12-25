@@ -84,7 +84,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, MoveEntity, PlayLights, MoveAlong, ExchangeRoom, UseForce,
+    SetEntity, ToggleEntity, MoveEntity, PlayLights, MoveAlong, ExchangeRoom, CallOffRoom, UseForce,
 }
 
 /// <summary>
@@ -148,10 +148,13 @@ public sealed class TriggerAction
     public static TriggerAction MoveAlong(string handle, string route) => new(ActionKind.MoveAlong, handle) { Text = route };
     /// <summary>
     /// Gives a room another variant (<see cref="RoomSim.Exchange"/>), or not, if somebody is in the way. <paramref name="unseenBy"/> is a tag: not while one
-    /// of those sees into it. That it happened tells <see cref="TriggerSource.RoomBecomes"/>.
+    /// of those sees into it. <paramref name="waits"/>: then as soon as that is over (<see cref="RoomSim.ExchangeWhenPossible"/>). That it happened tells
+    /// <see cref="TriggerSource.RoomBecomes"/>.
     /// </summary>
-    public static TriggerAction ExchangeRoom(string room, string variant, bool withPeople = false, string? unseenBy = null) =>
-        new(ActionKind.ExchangeRoom, room) { Text = variant, Key = unseenBy, Value = withPeople ? 1 : 0 };
+    public static TriggerAction ExchangeRoom(string room, string variant, bool withPeople = false, string? unseenBy = null, bool waits = false) =>
+        new(ActionKind.ExchangeRoom, room) { Text = variant, Key = unseenBy, Value = (withPeople ? 1 : 0) | (waits ? 2 : 0) };
+    /// <summary>A room that waits to be exchanged stays as it is.</summary>
+    public static TriggerAction CallOffRoom(string room) => new(ActionKind.CallOffRoom, room);
     /// <summary>Lets a force do something (<see cref="ForceSim.Do"/>).</summary>
     public static TriggerAction UseForce(ForceOrder order) => new(ActionKind.UseForce, (order ?? throw new ArgumentNullException(nameof(order))).Thing) { Order = order };
     /// <summary>
@@ -193,7 +196,12 @@ public sealed class TriggerAction
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
             case ActionKind.MoveEntity: s.MoveEntity(Target, Text!); break;
             case ActionKind.MoveAlong: s.MoveEntityAlong(Target, Text!); break;
-            case ActionKind.ExchangeRoom: s.Sim.Rooms.Exchange(Target, Text!, Value != 0, Key == null ? null : Viewers.Tagged(Key)); break;
+            case ActionKind.ExchangeRoom:
+                var unseenBy = Key == null ? null : Viewers.Tagged(Key);
+                if ((Value & 2) != 0) s.Sim.Rooms.ExchangeWhenPossible(Target, Text!, (Value & 1) != 0, unseenBy);
+                else s.Sim.Rooms.Exchange(Target, Text!, (Value & 1) != 0, unseenBy);
+                break;
+            case ActionKind.CallOffRoom: s.Sim.Rooms.CallOff(Target); break;
             case ActionKind.UseForce: s.Sim.Forces.Do(Order!); break;
             case ActionKind.PlayLights:
                 s.Sim.LightPlays.PlayRow(Target, Text!, Key != null && s.Sim.World.Markers.TryGet(Key, out var from) ? from.Cell : null, Value);
@@ -233,6 +241,7 @@ public sealed class TriggerAction
             case ActionKind.ExchangeRoom:
                 return Need(NameKind.Room, "room") ?? (names.Has(NameKind.Room, Target + "." + Text) ? null : $"the room '{Target}' has no variant '{Text}'")
                     ?? (Key == null ? null : Scenario.NameProblem(Key, "tag"));
+            case ActionKind.CallOffRoom: return Need(NameKind.Room, "room");
             case ActionKind.UseForce:
                 if (Order!.Problem() is { } problem) return problem;
                 if (!names.Has(NameKind.Force, Order.Force)) return $"unknown force '{Order.Force}'";

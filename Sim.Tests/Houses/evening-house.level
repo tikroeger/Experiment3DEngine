@@ -65,10 +65,6 @@ zone passage 6,1,4..17,3,6
 zone music 6,1,7..17,3,12
 zone haunted 6,1,4..17,3,12
 
-marker wren 3,1,8 facing=e
-marker osk 3,1,10 facing=e
-marker ghost 15,1,10
-
 // ---- what stands in it ----
 object hearth 1,1,8
 object lamp 3,3,5 face=up name=hall_lamp
@@ -80,3 +76,8 @@ object vase 8,1,12
 object vase 17,1,8
 object cupboard 6,1,12
 object locket 16,1,11
+
+// ---- and who: the kinds are in evening-house.json ----
+object visitor 3,1,8 facing=e name=wren fearfulness=0.7
+object visitor 3,1,10 facing=e name=osk fearfulness=1.5
+object ghost 15,1,10

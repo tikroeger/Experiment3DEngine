@@ -1,4 +1,3 @@
-using Sim.Ai;
 using Sim.Levels;
 using Sim.Rules;
 using Sim.Scenarios;
@@ -7,7 +6,7 @@ namespace Sim.Tests.Houses;
 
 /// <summary>
 /// A small haunted house as the author of a game would write one: what is where in evening-house.level, what follows from what in
-/// evening-house.json, and here only what has no data form. For tests; no game.
+/// evening-house.json, and here what types of things there are and what the game itself does: it says things. For tests; no game.
 /// </summary>
 internal sealed class EveningHouse
 {
@@ -16,63 +15,23 @@ internal sealed class EveningHouse
     public readonly Agent Wren, Osk, Ghost;
     public readonly List<string> Said = new();
 
-    public EveningHouse(ulong seed = 5, string? rules = null)
+    public EveningHouse(ulong seed = 5, string? rules = null, bool turns = false)
     {
         var level = LevelReader.Read(Text("evening-house.level"), new LevelReadOptions { NewWorld = m => new World(m, Things()) });
         Sim = new Simulation(level.World);
         Sim.Lights.Ambient = (byte)level.Settings.Int("light");
         LevelEntities.Spawn(level);
         Sim.Rooms.Define(level);
-        Sim.Forces.Register(new Force("unrest") { Lifts = 5, Reach = 9 });
-
-        var npcs = Sim.EnableNpcs(seed);
-        var kit = new RulesKit(Sim, seed);
-        Nerves = new Nerves(Sim, kit);
-        Nerves.Register(Visitors);
-        (Wren, Osk) = (Visitor("wren", 700), Visitor("osk", 1500));
-
-        Ghost = Sim.Spawn("ghost", Sim.World.Markers["ghost"].Cell);
-        Ghost.Team = Sim.Factions.Define("the dead");
-        Sim.Scenario.State.Tag(Ghost, "ghost");
-        // Doors do not hold it, walls do, and salt; it is seen where it is dark.
-        Sim.Spirits.SetBody(Ghost, new AgentBody
-        {
-            Things = true, Floats = true, Traceless = true, StoppedBy = ["salt"],
-            Seen = [new SeenIf { MaxLight = 60 }], Tie = new Tie { Zone = "haunted" },
-        });
-        npcs.Add(Ghost, new NpcArchetype { Name = "ghost", Behaviours = [new Haunt { Radius = 9 }, new Stalk { People = "visitors", Near = 3, Far = 6 }] });
-
+        Sim.EnableNpcs(seed);
+        Nerves = new Nerves(Sim, new RulesKit(Sim, seed));
         Sim.Scenario.RegisterAction("say", (_, _, text) => Said.Add(text ?? ""));
         Sim.Scenario.LoadJson(rules ?? Text("evening-house.json"));
+        Sim.Kinds.Spawn(level);
+        (Wren, Osk, Ghost) = (Called("wren"), Called("osk"), Called("ghost"));
+        if (turns) Sim.EnterTurnMode();
 
-        Agent Visitor(string name, long fearfulness)
-        {
-            var agent = Sim.Spawn(name, Sim.World.Markers[name].Cell);
-            agent.CarrySlots = 4;
-            agent.CarryCapacity = 10;
-            Sim.Scenario.State.Tag(agent, "visitors");
-            kit.Stats.Define(RuleOwner.Of(agent), Nerves.FearfulnessStat, fearfulness);
-            Nerves.Add(agent, "visitor");
-            return agent;
-        }
+        Agent Called(string name) => Sim.Agents.Single(a => a.Name == name);
     }
-
-    private static long Points(double points) => (long)(points * Fixed.One);
-
-    private static readonly NerveProfile Visitors = new("visitor")
-    {
-        Sources =
-        [
-            new(NerveCause.Always, Points(-0.5)),
-            new(NerveCause.Dark, Points(2)) { Level = 50 },
-            new(NerveCause.Alone, Points(1)) { Within = 6 },
-            new(NerveCause.Near, Points(-5)) { Thing = "hearth", Within = 5 },
-            new(NerveCause.Sees, Points(1)) { Thing = "doll", Shock = Points(6), Within = 12 },
-            new(NerveCause.Sees, Points(4)) { Who = "ghost", Shock = Points(15), Within = 12 },
-            new(NerveCause.Hears) { Level = 3, Shock = Points(10), Again = 5 },
-        ],
-        Reactions = [new("shaken", Points(30), Points(15)) { Tag = "shaken" }, new("panicked", Points(70), Points(40)) { Tag = "panicked" }],
-    };
 
     private static EntityDefTable Things()
     {
@@ -124,9 +83,20 @@ internal sealed class EveningBot
 
     public void Act(EveningHouse house)
     {
-        if (house.Sim.Scenario.Outcome != ScenarioOutcome.None) return;
-        Follow(house, house.Wren, ref _at[0]);
-        Follow(house, house.Osk, ref _at[1]);
+        var sim = house.Sim;
+        if (sim.Scenario.Outcome != ScenarioOutcome.None) return;
+        if (sim.Mode == TimeMode.RealTime)
+        {
+            Follow(house, house.Wren, ref _at[0]);
+            Follow(house, house.Osk, ref _at[1]);
+        }
+        else if (!sim.ActionInProgress && sim.ActiveAgent is { } who && (who == house.Wren || who == house.Osk))
+        {
+            var (points, cell) = (who.ActionPoints, who.Cell);
+            Follow(house, who, ref _at[who == house.Wren ? 0 : 1]);
+            // Nothing to do, or nothing left to do it with.
+            if (sim.ActiveAgent == who && !sim.ActionInProgress && who.ActionPoints == points && who.Cell == cell) sim.EndTurn();
+        }
     }
 
     private static void Follow(EveningHouse house, Agent who, ref int at)

@@ -20,7 +20,7 @@ public sealed partial class Simulation
     internal List<Agent> AgentList => _agents;
 
     private void WatchSight() =>
-        OnDemand(SightSim.StateKey, SightSim.StateVersion, () => _sight != null, () => _ = Sight, static (reader, _) => SightSim.Check(reader));
+        OnDemand(SightSim.StateKey, SightSim.StateVersion, () => _sight != null, () => _ = Sight, SightSim.Check);
 
     internal void AddSightSystem(Action<StepInfo> run) => AddEngineSystem(SightSim.SystemName, StepPhase.AfterAgents, SightSim.SystemOrder, rank: 0, run);
 
