@@ -1,0 +1,54 @@
+using System;
+using Godot;
+
+/// <summary>What just happened, in a line or two near the top, for as long as it takes to read. Two at once stand together.</summary>
+public sealed partial class Toast : PanelContainer
+{
+    private RichTextLabel _text = null!;
+    private string _last = "", _before = "";
+    private double _left;
+    private ulong _saidAt;
+
+    /// <param name="top">Pixels from the top edge.</param>
+    public static Toast Create(float top)
+    {
+        var toast = new Toast { Name = "Toast", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        toast.AddThemeStyleboxOverride("panel", Ui.Box(Ui.Colours.Panel, 12, Ui.Colours.Accent with { A = 0.35f }));
+        toast._text = Ui.RichText(0);
+        toast._text.HorizontalAlignment = HorizontalAlignment.Center;
+        toast.AddChild(toast._text);
+        toast.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop);
+        toast.GrowHorizontal = GrowDirection.Both;
+        toast.OffsetTop = toast.OffsetBottom = top;
+        return toast;
+    }
+
+    /// <param name="text">Bbcode.</param>
+    public void Say(string text)
+    {
+        bool together = _left > 0 && Time.GetTicksMsec() - _saidAt < 600 && _last != text;
+        _before = together ? _last + "\n" : "";
+        _last = text;
+        _saidAt = Time.GetTicksMsec();
+        string all = _before + text;
+        _left = 4 + all.Length * 0.05;
+        // A long line is broken; a short one makes a small panel.
+        bool wraps = Ui.Regular.GetMultilineStringSize(all, fontSize: Ui.Body).X > 720;
+        _text.AutowrapMode = wraps ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+        _text.CustomMinimumSize = new Vector2(wraps ? 720 : 0, 0);
+        _text.Text = all;
+        ResetSize();
+        Visible = true;
+    }
+
+    /// <summary>Out of the way at once, as when a sheet covers the game.</summary>
+    public bool Muted { get; set; }
+
+    public override void _Process(double delta)
+    {
+        if (_left <= 0) return;
+        _left -= delta;
+        Visible = _left > 0 && !Muted;
+        Modulate = new Color(1, 1, 1, (float)Math.Clamp(_left * 2, 0, 1));
+    }
+}
