@@ -138,6 +138,7 @@ public sealed class Nerves
     public Nerves(Simulation sim, RulesKit kit, string key = DefaultKey)
     {
         (_sim, _kit) = (sim, kit);
+        sim.NervesOfFiles ??= this;
         kit.Stats.Changed += (stat, _, _) => { if (stat.Name == FearStat && stat.Owner.Kind == OwnerKind.Agent) _toReact.Enqueue(stat.Owner.Id); };
         kit.Settled += ReactAll;
         sim.World.Reloaded += () =>
@@ -177,17 +178,30 @@ public sealed class Nerves
         if (profile.Reactions.Any(r => r.Tag != null)) _ = _sim.Scenario;
     }
 
+    /// <summary>The profiles, by name.</summary>
+    public IReadOnlyList<NerveProfile> Profiles => _profiles.Values.OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+    public NerveProfile? ProfileNamed(string name) => _profiles.GetValueOrDefault(name);
+
     /// <summary>Gives an agent nerves, calm ones, or others than it had (it keeps its fear).</summary>
     public void Add(Agent agent, string profile)
     {
         if (!_profiles.TryGetValue(profile, out var p)) throw new ArgumentException($"No profile '{profile}' is registered", nameof(profile));
         if (_sim.AgentById(agent.Id) != agent) throw new ArgumentException("The agent is not in this simulation", nameof(agent));
-        if (_states.TryGetValue(agent.Id, out var had)) EndAll(had);
+        List<Exception>? errors = null;
+        int loads = _sim.World.LoadCount;
+        if (_states.TryGetValue(agent.Id, out var had)) EndAll(had, ref errors);
+        if (_sim.World.LoadCount != loads || agent.Gone)
+        {
+            World.Throw(errors);
+            return;
+        }
         _states[agent.Id] = new State(agent, profile);
         var owner = RuleOwner.Of(agent);
         if (_kit.Stats.Find(owner, FearStat) is { } fear) _kit.Stats.SetBase(fear, p.Capacity);
         else _kit.Stats.DefinePool(owner, FearStat, p.Capacity, start: 0);
-        React(agent.Id);
+        try { React(agent.Id); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        World.Throw(errors);
     }
 
     /// <summary>Takes its nerves away: nothing frightens it any more. What lasted ends.</summary>
@@ -195,7 +209,9 @@ public sealed class Nerves
     {
         if (!_states.Remove(agent.Id, out var state)) return false;
         if (_kit.Stats.Find(RuleOwner.Of(agent), FearStat) is { } fear) _kit.Stats.Remove(fear);
-        EndAll(state);
+        List<Exception>? errors = null;
+        EndAll(state, ref errors);
+        World.Throw(errors);
         return true;
     }
 
@@ -206,6 +222,17 @@ public sealed class Nerves
     /// <summary>The names of the reactions it is in, in the order they began.</summary>
     public IReadOnlyList<string> ReactionsOf(Agent agent) => _states.TryGetValue(agent.Id, out var s) ? s.Active : [];
     public bool IsIn(Agent agent, string reaction) => _states.TryGetValue(agent.Id, out var s) && s.Active.Contains(reaction);
+
+    /// <summary>
+    /// What works on somebody where they are now, in the order of their profile: for a view that says why somebody is afraid, or what calms them.
+    /// Looked at when asked, so not every frame for a crowd; changes nothing. What is heard lasts no time and is not among it.
+    /// </summary>
+    public IReadOnlyList<NerveSource> WorkingOn(Agent agent)
+    {
+        if (!agent.Present || !_states.TryGetValue(agent.Id, out var state) || !_profiles.TryGetValue(state.Profile, out var profile)) return [];
+        long none = 0;
+        return profile.Sources.Where(s => s.Cause != NerveCause.Hears && Works(state, s, Asked, 0, ref none)).ToArray();
+    }
 
     /// <summary>Frightens somebody (as much as its <see cref="FearfulnessStat"/> lets it) or, below 0, calms it. Returns by how much its fear changed.</summary>
     public long Frighten(Agent agent, long amount) =>
@@ -246,6 +273,8 @@ public sealed class Nerves
     }
 
     private const int Nobody = int.MinValue;
+    /// <summary>In place of the number of a source: somebody only asks, and nothing is noted.</summary>
+    private const int Asked = -1;
 
     /// <summary>Does a source work on somebody now? Shocks are added to <paramref name="shock"/>.</summary>
     private bool Works(State state, NerveSource source, int index, long now, ref long shock)
@@ -300,7 +329,7 @@ public sealed class Nerves
     /// <summary>It is there: a shock if it was not a while ago.</summary>
     private static void Note(State state, NerveSource source, int index, int by, long now, ref long shock)
     {
-        if (source.Shock == 0) return;
+        if (index == Asked || source.Shock == 0) return;
         for (int i = 0; i < state.Shocks.Count; i++)
         {
             if (state.Shocks[i].Source != index || state.Shocks[i].By != by) continue;
@@ -363,10 +392,11 @@ public sealed class Nerves
         finally { _reacting = false; }
     }
 
-    /// <summary>Its fear is another: what begins, what ends. One after the other, each told when it is so. Returns how many there were.</summary>
+    /// <summary>Its fear is another: what begins, what ends. One after the other, each told when it is so; what listeners throw comes at the end. Returns how many there were.</summary>
     private int React(int id)
     {
         int loads = _sim.World.LoadCount, told = 0;
+        List<Exception>? errors = null;
         for (int i = 0; _sim.World.LoadCount == loads && _states.TryGetValue(id, out var state) && _profiles.TryGetValue(state.Profile, out var profile)
             && Next(state, profile) is { } next; i++)
         {
@@ -378,8 +408,9 @@ public sealed class Nerves
             bool begins = !state.Active.Contains(next.Name);
             if (begins) state.Active.Add(next.Name); else state.Active.Remove(next.Name);
             told++;
-            Tell(state.Agent, next, begins);
+            Tell(state.Agent, next, begins, ref errors);
         }
+        World.Throw(errors);
         return told;
     }
 
@@ -391,20 +422,22 @@ public sealed class Nerves
         return null;
     }
 
-    private void EndAll(State state)
+    private void EndAll(State state, ref List<Exception>? errors)
     {
         if (!_profiles.TryGetValue(state.Profile, out var profile)) return;
         int loads = _sim.World.LoadCount;
         foreach (var r in profile.Reactions)
-            if (_sim.World.LoadCount == loads && state.Active.Remove(r.Name)) Tell(state.Agent, r, false);
+            if (_sim.World.LoadCount == loads && state.Active.Remove(r.Name)) Tell(state.Agent, r, false, ref errors);
     }
 
-    private void Tell(Agent agent, NerveReaction reaction, bool begins)
+    private void Tell(Agent agent, NerveReaction reaction, bool begins, ref List<Exception>? errors)
     {
         int loads = _sim.World.LoadCount;
-        if (reaction.Tag != null && !agent.Gone) _sim.Scenario.State.SetTag(agent.Id, reaction.Tag, begins);
+        try { if (reaction.Tag != null && !agent.Gone) _sim.Scenario.State.SetTag(agent.Id, reaction.Tag, begins); }
+        catch (Exception e) { World.Note(e, ref errors); }
         if (_sim.World.LoadCount != loads) return;
-        using (_sim.World.Telling()) Reacts?.Invoke(agent, reaction, begins);
+        try { using (_sim.World.Telling()) Reacts?.Invoke(agent, reaction, begins); }
+        catch (Exception e) { World.Note(e, ref errors); }
     }
 
     // ---- saving ----

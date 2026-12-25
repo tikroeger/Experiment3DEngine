@@ -308,4 +308,27 @@ public class NervesTests
         WorldSerializer.LoadInto(into.World, new MemoryStream(OldFormats.Write(sim.World, 5, old)));
         Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(into.World));
     }
+
+    [Fact]
+    public void WhatWorksOnSomebodyIsSaid_AndAskingChangesNothing()
+    {
+        var (sim, _, nerves) = Make();
+        var ann = sim.Spawn("Ann", new(5, 1, 5));
+        Assert.Empty(nerves.WorkingOn(ann));
+        nerves.Add(ann, "crew");
+        Assert.Equal([NerveCause.Alone], Causes());
+        sim.Lights.Ambient = 10;
+        sim.World.Entities.Spawn("blood", new(5, 1, 9));
+        ann.Facing = 0;
+        Steps(sim, 1);
+        byte[] before = ScenarioKit.Saved(sim.World);
+        Assert.Contains(NerveCause.Dark, Causes());
+        Assert.Contains(NerveCause.Alone, Causes());
+        Assert.Equal(before, ScenarioKit.Saved(sim.World)); // no shock is counted as had
+        sim.Spawn("Bo", new(7, 1, 5));
+        Assert.DoesNotContain(NerveCause.Alone, Causes());
+        Assert.Contains(NerveCause.Company, Causes());
+
+        IEnumerable<NerveCause> Causes() => nerves.WorkingOn(ann).Select(s => s.Cause);
+    }
 }

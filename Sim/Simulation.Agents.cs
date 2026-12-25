@@ -46,12 +46,22 @@ public sealed partial class Simulation
 
     public Agent Spawn(string name, Int3 cell)
     {
+        List<Exception>? errors = null;
+        var agent = Spawn(name, cell, ref errors);
+        World.Throw(errors);
+        return agent;
+    }
+
+    /// <summary><see cref="Spawn(string, Int3)"/> for whoever has more to do with the newcomer: what a listener throws is noted, to be thrown when that is done.</summary>
+    internal Agent Spawn(string name, Int3 cell, ref List<Exception>? errors)
+    {
         ArgumentNullException.ThrowIfNull(name);
         var agent = new Agent { Id = checked(_nextAgentId++), Name = name };
         Place(agent, cell);
         _agents.Add(agent);
         RefreshCarried(agent); // a file from before agents were saved may say what it holds
-        using (World.As(null)) AgentSpawned?.Invoke(agent);
+        try { using (World.As(null)) AgentSpawned?.Invoke(agent); }
+        catch (Exception e) { World.Note(e, ref errors); }
         return agent;
     }
 

@@ -686,6 +686,8 @@ Every mistake throws `LevelFormatException` with file, line and column, what was
 
 A prefab is a fragment that is stamped into a level, possibly turned. It is defined in the same file (`prefab <name>` … `end prefab`, with its own `size` and any of the statements above) or is a level file of its own, `<name>.level` next to the level or in `prefabs/` (`LevelReadOptions.Prefabs` for other sources).
 
+**`prefab <name> from <prefab>`** begins as another prefab is, size and all, and its lines say only what is different: cells and walls are written over, a zone, marker or route of the same name replaces the one there was, and `without object <type or name> [<cell>]`, `without zone|marker|route <name>` take something out. Once read it is a prefab like any other. It is meant above all for the variants of a room (section 31): a lamp both have is two lamps, one in each. Its traps come along as well; one of them cannot be taken out or written anew.
+
 `stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [names=own|shared] [mode=merge|replace]`
 
 - The cell is the lowest corner of where the fragment ends up, after turning. `rot` is clockwise seen from above; `mirror=x` swaps east and west and is applied before the turn.
@@ -695,6 +697,7 @@ A prefab is a fragment that is stamped into a level, possibly turned. It is defi
 - An object that covers more than one cell (a sofa three cells long, a gate two faces wide) is listed at the lowest corner of what it covers, and still is after a turn: the stamp knows its size if its type is an entity type of the level's world, and such a thing turns with the prefab even without `facing`. Types the world does not know are taken as one cell.
 - Materials go by name: a prefab read on its own, with a table of its own, arrives as what it was, and is refused if the level lacks one of its materials.
 - In code: `Level.Stamp(prefab, at, new LevelTransform(quarterTurns, mirror), mode, prefix, sharedNames)`.
+- `room <name> <cell> <variant>=<prefab> <variant>=<prefab> … [rot=] [mirror=] [names=own|shared]` is a place that can be exchanged while playing (section 31): the first variant is stamped with `mode=replace as=<name>`, all are kept in `Level.Rooms`, and `sim.Rooms.Define(level)` makes them known. All are of one size, and rooms are not part of prefabs. `LevelWriter` refuses a level with rooms, whose other variants would be lost; `Write(level.World)` writes it as it is now.
 
 ### Objects become things through factories
 
@@ -825,6 +828,7 @@ The parts:
 
 | Part | Entries |
 |---|---|
+| `forces`, `nerves`, `kinds` | what forces, profiles of nerves and kinds of agents there are (section 31, "As data") |
 | `clock` | `rate` (clock seconds per simulated second: a whole number, or `"4/3"`), `dayLength`, `day`, `time` |
 | `flags`, `counters`, `texts` | name → starting value |
 | `probes` | `name`, `zone`, `test`, `limit`, `material` |
@@ -834,8 +838,8 @@ The parts:
 | `autoResolve` | true or false |
 | `traps` | `name`, the settings of section 28.3, `data`, `do` and `back` (lists of lines) |
 | `triggers` | `name`, `on`, `if`, `do`, `once` or `max`, `cooldown`, `priority`, `enabled` |
-| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`; `trap` (what happened to it with `becomes`). Optionally `becomes`, or for counters, probes and progress `risesTo` / `fallsTo` |
-| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `level` (a liquid source)+`to` (centimetres)+`over` (a duration; without it at once, section 32), `entity`+`state`+`to` or `entity`+`toggle`, `trap`+`order`, `call`+`arg`, `win`, `lose` |
+| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`; `trap` (what happened to it with `becomes`); `sight` (a watch) and `room` with `becomes` (section 31). Optionally `becomes` (true or false for flags and tags), or for counters, probes and progress `risesTo` / `fallsTo` |
+| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `level` (a liquid source)+`to` (centimetres)+`over` (a duration; without it at once, section 32), `entity`+`state`+`to` or `entity`+`toggle`, `trap`+`order`, `move`+`to` or `move`+`along`, `lamps`, `room`, `force`, `bring`+`to`, `takeAway` (section 31), `call`+`arg`, `win`, `lose` |
 
 Lengths of time are a number of seconds or a text: `"30s"`, `"0.5s"`, `"5m"`, `"2h"`, `"90t"` (ticks), `"00:20"`.
 
@@ -1498,7 +1502,7 @@ What houses need in which something is wrong. All of it is general: the engine k
                 "do": [ { "move": "doll", "to": "nursery" } ] } ]
 ```
 
-A watch has `by` (a tag or a list of them) and one of `thing`, `zone`, `tagged`, `cell`. Conditions: `in_sight(watch)`, `out_of_sight(watch)` in seconds, `can_see(tag, thing)` right now. The action `move` puts a thing into the cell of a marker, turned as the marker says; without room nothing happens. The place it goes to is not looked at: watch it as well if that matters.
+A watch has `by` (a tag or a list of them) and one of `thing`, `zone`, `tagged`, `cell`. Conditions: `in_sight(watch)`, `out_of_sight(watch)` in seconds, `can_see(tag, thing)` right now. The action `move` puts a thing into the cell of a marker, turned as the marker says; without room nothing happens. The place it goes to is not looked at: watch it as well if that matters. `{ "move": "doll", "along": "doll_way" }` puts it one point further along a route each time, so one rule is enough for a doll that is nearer whenever one looks again; at the end it stays, unless the route has `loop=true`.
 
 ### Living light (`Simulation.LightPlays`)
 
@@ -1544,6 +1548,16 @@ What moves things without hands: `Forces.Register(new Force("unrest") { Lifts = 
 
 **It lets go** when where it comes from is gone or too far away, when the thing gets too heavy, or when somebody takes it. While a player thinks everything hangs still. Forces are rules of the game; what they hold is in the save (block `forces`).
 
+**In rules**, once the game has registered the force:
+
+```json
+{ "force": "unrest", "throw": "vase", "by": "ghost", "at": "visitors" }
+{ "force": "unrest", "use": "music_door", "verb": "close", "hard": true }
+{ "force": "unrest", "shake": "cupboard", "by": "ghost", "for": "2s" }
+```
+
+One of `lift` (`height`), `carry` (`to` a marker), `shake` (`for`), `drop`, `throw` (`at` the nearest with a tag, or `to` a marker) and `use` (`verb`, `hard`), each with the name of a thing. It comes `by` somebody with a tag, `from` a marker, or, if neither is said, from where the thing is. Throwing and carrying take the first thing of the name that can be; the others are done to all of the name within reach. What cannot be done does not happen. In code: `Forces.Do(new ForceOrder(…))`.
+
 ### Rooms that change (`Simulation.Rooms`)
 
 A room is a box of the level with several variants, each a level fragment of the size of that box: `Rooms.Define("corridor", at, first: "short", [new("short", a), new("long", b)])`, where the first is stamped into the level under the same name (`stamp corridor_short 4,1,2 as=corridor`). `Rooms.Exchange("corridor", "long")` puts the other one there. A corridor that has got longer is a box in which the wall stands further back. The things of a variant are named as in a stamp, `corridor.lamp`; with `sharedNames: true` (in the file `names=shared`) they keep their names, and one rule speaks of the lamps of all shapes of the room.
@@ -1556,9 +1570,65 @@ A room is a box of the level with several variants, each a level fragment of the
 
 **One change.** Cells, things, zones, markers and routes are exchanged together, and nobody is told before all of it is there, of the zones and markers neither: whoever hears of one finds the whole new room, may save, and may throw (that comes out of `Exchange` when all have been told, and the exchange stands). Structure, networks, light and ways follow from it as from any other change. Zones and markers of a variant are there only while it is. In the save: which variant is there and what is put away (block `rooms`, materials by name).
 
+**In a level and its rules:**
+
+```level
+room corridor 6,1,4 short=corridor_short long=corridor_long
+```
+```json
+{ "room": "corridor", "becomes": "long", "unseenBy": "visitors", "waits": true }
+{ "room": "corridor", "callOff": true }
+```
+
+The action takes `unseenBy` (a tag) and `withPeople`, and without `waits` does nothing while somebody is in the way. The source `room` tells that it has happened, the condition `room_is(corridor, long)` which variant is there. Things put away with a variant are still found by their name, so what two variants share a name for (`music_door`) is reached by the actions that go to all of a name.
+
+**As soon as nobody looks.** `Rooms.ExchangeWhenPossible(…)`, or `waits`, does it now or as soon as nothing keeps it from it: it is tried every six ticks of simulated time, and once a second if it was the copy of the place that said no. `Rooms.WaitsFor(room)` says what for, `CallOff` ends it, and it is in the save. The last word counts: a room waits for one variant at a time, and any other exchange of it ends the waiting. The block `rooms` is version 2 since then; one of version 1 is read as one in which nothing waits.
+
+### As data (`Simulation.Kinds`)
+
+Forces, nerves and kinds of agents are sections of a scenario file, checked like the rest of it, with the place of every fault, and written back by `ToJson` (those that came from a file; what a game defines in code, perhaps with a lift without limit that no file can say, it defines again itself, as its watches):
+
+```json
+"forces": [ { "name": "unrest", "lifts": 5, "reach": 9 } ],
+"nerves": [ { "name": "visitor",
+    "sources": [ { "cause": "dark", "level": 50, "perSecond": 2 }, { "cause": "hears", "level": 3, "shock": 10, "again": "5s" } ],
+    "reactions": [ { "name": "shaken", "from": 30, "until": 15, "tag": "shaken" } ] } ],
+"kinds": [
+  { "name": "visitor", "tags": [ "visitors" ], "nerves": "visitor", "stats": { "fearfulness": 1 }, "carrySlots": 4 },
+  { "name": "ghost", "team": "the dead", "tags": [ "ghost" ],
+    "body": { "things": true, "floats": true, "stoppedBy": [ "salt" ], "seen": [ { "maxLight": 60 } ], "tie": { "zone": "haunted" } },
+    "behaviours": [ "idle", { "name": "stalk", "people": "visitors", "near": 3, "far": 6 } ] } ]
+```
+
+**The words are those of the code**: every public init property of a behaviour, a body, a tie, a circumstance of being seen and of the senses is a setting, in lower case at the beginning, and what is left out is as in code. Units are people's: metres a second, points with up to three decimals, degrees (`fovDegrees`), a direction as in a level, a cell as `[4, 1, 7]` or the name of a marker. A tie names a `zone` or a `thing`.
+
+**Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to). Who is told of somebody coming (`AgentSpawned`) hears it before the body, nerves and tags are given; a save asked for there with `AtSavePoint` has them. If a listener throws (there, or when nerves and tags are told), the newcomer is made whole all the same, the rest of the level's people come, and what failed is thrown then. For instance:
+
+```level
+object visitor 3,1,8 facing=e name=wren fearfulness=0.7
+object ghost 15,1,10
+object guard 2,1,2 route=@rounds
+```
+
+`name`, `tie` (another zone or thing), `route`, `post` and the stats of the kind can be its own.
+
+**While playing** a rule brings somebody to a marker and takes everybody with a tag away for good: `{ "bring": "ghost", "to": "attic", "name": "lodger", "tie": "rent_book" }` (`name` and `tie` may be left out), `{ "takeAway": "visitors" }`. If somebody stands there, whoever needs a floor comes beside them; without room, or if what they are tied to is gone, nobody comes. In code `Kinds.Bring`, `Scenario.TakeAway`.
+
+**What only code can do** is reached by a name: `Kinds.RegisterBehaviour("night_watch", () => new StayWhile { Needed = … })`; a file may use it and change its simple settings.
+
+**What there has to be before the file is read**: `EnableNpcs` for behaviours, a `RulesKit` for stats, `Nerves` for nerves. The file does not make them, because their seeds and settings are the game's; it says so if one is missing. The first toolkit and the first nerves of a simulation are the ones meant.
+
+**Saves** have the agents as they are, with their bodies, minds and nerves, not the kinds: read again before or after a load, a changed file counts for those who come later, and for how nerves react.
+
+### A house written as an author would
+
+`Sim.Tests/Houses`: one evening for two visitors, as a level and its rules; in code are only the types of things and the one action of the game's own. A doll is nearer each time, the lamps of the corridor die one after the other, a door slams, the corridor is longer on the way back, and its new door is not the one with the salt on the threshold, so the ghost follows them out. A bot walks through it (`EveningHouseTests`) with ten seeds, in real time and in turns, and saved and loaded every few ticks, to the same evening byte for byte.
+
+Cost (`HauntingTimingTests`, debug build): forty things carried 0.07 ms a step, nerves for twenty people 0.03 ms, an exchange of a corridor of 108 cells 1 ms, of a hall of 10,000 cells 18 ms when a variant comes back and somewhat more the first time: small places can change at any time, a big one is a hitch.
+
 ### What a view reads
 
-After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes`; `Nerves.FearOf` and `ReactionsOf`; `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
+After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes`; `Nerves.FearOf`, `ReactionsOf` and `WorkingOn(agent)` (the sources that work on somebody where they are now: why they are afraid); `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
 
 ### Decided, and left out
 
@@ -1566,7 +1636,7 @@ A dark cell is not seen by people although NPCs, by default, still make out a te
 
 **Inside the news.** `Sight.Changed` and `Spirits.Rested` are told in the middle of a step, one after the other. A file saved in a handler holds what has been told until then; the watches and ghosts that would have had their turn later in the same step have it at their next look (six ticks later), and the world's part of that step is not made up for. The same goes for those left over when a handler throws. Whoever wants to save because of such news does it with `Simulation.AtSavePoint` (section 13): that comes when the step is over, and the game goes on from it exactly.
 
-Forces and rooms have no actions of their own in scenario files; a game registers one (`Scenario.RegisterAction`). Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them. Traps and liquid sources written in the fragment of a variant do not come with it: the level or the game adds them.
+Types of things and plays of light are written in code, not in files. Tags are known to scenario logic: a game that asks for them after a load without ever having used `sim.Scenario` is told that nobody has any. Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them. Traps and liquid sources written in the fragment of a variant do not come with it: the level or the game adds them.
 
 ## 32. Water levels
 

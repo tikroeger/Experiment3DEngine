@@ -1,0 +1,60 @@
+{
+  // One evening in the house on Quillon Street. "say" is the only action of the game's own.
+  "forces": [ { "name": "unrest", "lifts": 5, "reach": 9 } ],
+  "nerves": [
+    { "name": "visitor",
+      "sources": [
+        { "cause": "always", "perSecond": -0.5 },
+        { "cause": "dark", "level": 50, "perSecond": 2 },
+        { "cause": "alone", "within": 6, "perSecond": 1 },
+        { "cause": "near", "thing": "hearth", "within": 5, "perSecond": -5 },
+        { "cause": "sees", "thing": "doll", "within": 12, "perSecond": 1, "shock": 6 },
+        { "cause": "sees", "who": "ghost", "within": 12, "perSecond": 4, "shock": 15 },
+        { "cause": "hears", "level": 3, "shock": 10, "again": "5s" }
+      ],
+      "reactions": [ { "name": "shaken", "from": 30, "until": 15, "tag": "shaken" }, { "name": "panicked", "from": 70, "until": 40, "tag": "panicked" } ] }
+  ],
+  "kinds": [
+    { "name": "visitor", "tags": [ "visitors" ], "nerves": "visitor", "stats": { "fearfulness": 1 }, "carrySlots": 4, "carryCapacity": 10 },
+    // Doors do not hold it, walls do, and salt; it is seen where it is dark.
+    { "name": "ghost", "team": "the dead", "tags": [ "ghost" ],
+      "body": { "things": true, "floats": true, "traceless": true, "stoppedBy": [ "salt" ], "seen": [ { "maxLight": 60 } ], "tie": { "zone": "haunted" } },
+      "behaviours": [ { "name": "haunt", "radius": 9 }, { "name": "stalk", "people": "visitors", "near": 3, "far": 6 } ] }
+  ],
+
+  "clock": { "rate": 10, "day": 1, "time": "21:00" },
+  "watches": [ { "name": "doll", "by": "visitors", "thing": "doll", "after": "1s" } ],
+  "timers": [
+    { "name": "knock", "after": "3s", "every": "3s" }
+  ],
+  "objectives": [
+    { "name": "find_locket", "title": "The locket: in the music room" },
+    { "name": "get_out", "title": "Back to the fire, both of you" }
+  ],
+  "triggers": [
+    // Once somebody has seen the doll, it is somewhere else every time nobody looks: nearer.
+    { "name": "doll_comes", "on": { "sight": "doll", "becomes": false }, "do": [ { "move": "doll", "along": "doll_way" } ] },
+
+    { "name": "lamps_die", "on": { "enter": "passage" }, "if": "tagged('visitors')", "once": true,
+      "do": [ { "lamps": "corridor_lamp", "play": "dying", "from": "corridor.end", "apart": "0.7s" } ] },
+
+    // Both are in: the door falls shut behind them.
+    { "name": "shut_in", "on": { "enter": "music" }, "if": "count(music, 'visitors') == 2", "once": true,
+      "do": [ { "force": "unrest", "use": "music_door", "verb": "close", "hard": true }, { "call": "say", "arg": "The door!" } ] },
+
+    // The corridor grows as soon as nobody sees it. The new door is not where the salt lies.
+    { "name": "locket", "on": { "entity": "locket", "state": "placement", "becomes": "held" }, "once": true,
+      "do": [ { "objective": "find_locket", "state": "done" }, { "start": "knock" },
+              { "room": "corridor", "becomes": "long", "unseenBy": "visitors", "waits": true } ] },
+    { "name": "shifted", "on": { "room": "corridor", "becomes": "long" }, "do": [ { "call": "say", "arg": "Was the door not over there?" } ] },
+
+    { "name": "knock", "on": { "timer": "knock" }, "do": [
+        { "force": "unrest", "shake": "cupboard", "by": "ghost", "for": "1s" },
+        { "force": "unrest", "throw": "vase", "by": "ghost", "at": "visitors" } ] },
+
+    { "name": "panic", "on": { "tag": "panicked", "becomes": true }, "do": [ { "call": "say", "arg": "Out! Out of here!" } ] },
+
+    { "name": "home", "on": { "enter": "hall" }, "if": "done(find_locket) and count(hall, 'visitors') == 2",
+      "do": [ { "objective": "get_out", "state": "done" }, { "win": "The fire is still burning." } ] }
+  ]
+}
