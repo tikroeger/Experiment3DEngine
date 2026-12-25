@@ -24,6 +24,14 @@ public sealed class MoverTurnRules
     /// <see cref="Agent.MaxActionPoints"/> means that it cannot.
     /// </summary>
     public Func<Agent, Mover, int>? RidePoints { get; set; }
+
+    /// <summary>
+    /// An agent gives up (<see cref="MoverSim.TripFailed"/>, or its job fails, with <see cref="Reason.WaitedTooLong"/>) when it has
+    /// only waited in so many of its turns in a row, or stood between two stops, without the mover having moved. Rounds count here
+    /// and not time, of which none may pass while everybody waits.
+    /// </summary>
+    public int RoundsToWait { get => _roundsToWait; set => _roundsToWait = value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
+    private int _roundsToWait = 5;
 }
 
 // Trips of those who take turns. What an agent does by itself, walking, it does in its own turn and
@@ -157,8 +165,9 @@ public sealed partial class MoverSim
                 if (!On(t)) return true;
                 if (!_sim.After(agent, standing, Reason.None).IsNone) return true;
                 if (walk is not { } w) return LookAgain(agent, ref t);
-                if (w.Path.Count == 1) t.DoneRound = _sim.Round;
-                else Walk(agent, ref t, w, t.Landing);
+                if (w.Path.Count == 1) return WaitOn(agent, ref t);
+                t.Idle = 0;
+                Walk(agent, ref t, w, t.Landing);
                 return true;
             }
             if (!t.Paid)
@@ -177,8 +186,15 @@ public sealed partial class MoverSim
         }
         // It calls the mover, gets on if it is there, off if it has come to its stop; and that is all.
         bool goesOn = StepTrip(agent, ref t);
-        if (goesOn && On(t) && agent.Path == null && t.Stage is not (TripStage.GoingOn or TripStage.Walking)) t.DoneRound = _sim.Round;
+        if (goesOn && On(t) && agent.Path == null && t.Stage is not (TripStage.GoingOn or TripStage.Walking)) return WaitOn(agent, ref t);
         return goesOn;
+    }
+
+    /// <summary>There is nothing more it could do in this turn. False if there has not been for too long.</summary>
+    private bool WaitOn(Agent agent, ref Trip t)
+    {
+        t.DoneRound = _sim.Round;
+        return ++t.Idle <= InTurns.RoundsToWait || GiveUp(agent, t, Reason.WaitedTooLong);
     }
 
     /// <summary>Not waiting for a mover nor on one: on to the goal, all of it on foot if that is possible.</summary>
@@ -221,7 +237,7 @@ public sealed partial class MoverSim
         if (t.Replans >= MaxReplans) return GiveUp(agent, t, Reason.Unreachable);
         t.Replans++;
         t.Stage = TripStage.GoingOn;
-        (t.Waited, t.Again, t.DoneRound) = (0, 0, 0);
+        (t.Waited, t.Again, t.DoneRound, t.Idle) = (0, 0, 0, 0);
         return true;
     }
 

@@ -492,9 +492,11 @@ public sealed partial class MoverSim
                 _anyInsists = false;
                 foreach (var m in _movers.Values) // nothing calls out, so they stay the same
                 {
-                    m.Insists = false;
+                    _insisted = m.Insists;
+                    m.Insists = 0;
                     if (!Resting(m)) StepMover(m);
-                    _anyInsists |= m.Insists;
+                    if (m.Insists > 0) _anyInsists = true;
+                    else KeepNothingClear(m);
                 }
                 TrackAgents();
             }

@@ -340,4 +340,57 @@ public class MoverTurnTests
         }
         Assert.True(arrived > 40 && arrived > 4 * failed, $"{arrived} arrived, {failed} failed of {orders}");
     }
+
+    [Theory]
+    [InlineData("stopped between two stops", 1)]
+    [InlineData("stopped between two stops", 0)]
+    [InlineData("held up", 1)]
+    [InlineData("time stands still", 0)]
+    [InlineData("a job", 1)]
+    public void WhoWaitsForALiftThatDoesNotMoveGivesUpAfterFiveRounds(string what, int settle)
+    {
+        var (sim, lift, a, b) = House();
+        sim.RoundSettleSteps = settle;
+        var stove = sim.Entities.Spawn("stove", new(14, 6, 5))!;
+        var news = new List<string>();
+        void Listen(Simulation s)
+        {
+            // It is told in the agent's own turn, which is the player's again.
+            s.Movers.TripFailed += (x, _, why) => news.Add($"{x.Name}: {why} {s.ActiveAgent?.Name}");
+            s.WorkFailed += (x, job, why) => news.Add($"{x.Name} {job.Name}: {why} {s.ActiveAgent?.Name}");
+        }
+        Listen(sim);
+        bool rides = what.StartsWith("stopped");
+        if (!rides)
+        {
+            sim.Movers.GoTo(lift, "up");
+            for (int i = 0; lift.CurrentStop != "up"; i++) { Assert.True(i < 3000); Next(sim); if (settle == 0 && !b.Moving && sim.ActiveAgent == b) sim.OrderMove(b, new(2, 1, 14 + sim.Round % 2)); }
+            if (what is "held up" or "a job") sim.World.SetSolid(new(6, 3, 5), sim.World.Materials.Id("stone"));
+            TurnOf(sim, a);
+        }
+        Assert.True(what == "a job" ? sim.OrderInteract(a, stove, VerbNames.Toggle) : sim.OrderMove(a, Up));
+        if (rides)
+        {
+            for (int i = 0; sim.Movers.TripOf(a)?.Stage != TripStage.Riding || lift.InGrid || lift.Position.Y == Mover.UnitsPerCell; i++)
+            {
+                Assert.True(i < 6000);
+                if (sim.ActiveAgent == b && !sim.ActionInProgress) sim.OrderMove(b, new(2, 1, 14 + sim.Round % 2)); // so that time passes
+                Next(sim);
+            }
+            sim.Movers.Stop(lift);
+        }
+        else if (what != "time stands still") Play(sim, () => lift.BlockedBy != null); // it came a part of the way
+        int round = sim.Round;
+        for (int i = 0; news.Count == 0; i++)
+        {
+            Assert.True(i < 6000 && sim.Round < round + 12, $"round {sim.Round - round}, {sim.Movers.TripOf(a)}");
+            if (sim.Round == round + 3 && i % 5 == 0) { sim = Load(Save(sim)); sim.RoundSettleSteps = settle; (lift, a, b) = (sim.Movers.Find("lift")!, sim.Agents[0], sim.Agents[1]); Listen(sim); }
+            Next(sim);
+        }
+        Assert.Equal(what == "a job" ? $"a interact: {Reason.WaitedTooLong} a" : $"a: {Reason.WaitedTooLong} a", Assert.Single(news));
+        Assert.InRange(sim.Round - round, 4, 7);
+        Assert.Null(sim.Movers.TripOf(a));
+        Assert.Null(a.Job);
+        if (rides) Assert.Contains(a.Id, lift.Riders);
+    }
 }
