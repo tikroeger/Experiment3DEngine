@@ -15,9 +15,13 @@ namespace Steam;
 /// <param name="Refund">Of a hundred crowns so many come back for what is taken down.</param>
 /// <param name="Storey">Where the work of the two hands parts: what stands at this height or above it is up, all else down.</param>
 /// <param name="SecondIsUp">The second hand has the upper floors, and not the lower ones.</param>
+/// <param name="Intro">What the first page says; words between two stars stand out.</param>
+/// <param name="Hired">What is said when the second hand comes.</param>
+/// <param name="Helper">What the second hand is good for, for the shop.</param>
+/// <param name="Won">What the card says once the level is done.</param>
 /// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false)
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false, string Intro = "", string Hired = "", string Helper = "", string Won = "")
 {
     [JsonIgnore] public RushDef[] Rushes => Rush ?? [];
 

@@ -60,7 +60,7 @@ public sealed partial class SteamGame
         Sim.Crew.Enlist(agent, first ? 0 : YardCrew);
         _workers.Add((agent.Id, Day));
         TendFires();
-        Say(first ? "Ada takes the shovel. She stokes, carries the ashes and sets the valves for you: one thing after the other." : "Emil has come. The yard is his from now on: he oils the engines before you ask, and carries the ash. Fire and valves up here stay with Ada.", agent.Cell);
+        Say(first ? "Ada takes the shovel. She stokes, carries the ashes and sets the valves for you: one thing after the other." : Level.Hired, agent.Cell);
         return Reason.None;
     }
 
