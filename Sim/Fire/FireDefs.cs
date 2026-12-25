@@ -141,7 +141,10 @@ public readonly record struct FireTarget : IComparable<FireTarget>
 
 /// <summary>A fire as a view or a game sees it.</summary>
 /// <param name="Target">What burns.</param>
-/// <param name="Cell">Where: the target's cell, for an entity the cell it is in now, or its bearer.</param>
+/// <param name="Cell">
+/// Where: the target's cell, for an entity the cell it is in now, or its bearer. Of a thin piece that burns on one
+/// side only (<see cref="Side"/>) the cell on that side; where the piece itself is, the target or its entity says.
+/// </param>
 /// <param name="Material">The material that burns; 0 for an entity.</param>
 /// <param name="Age">Steps it has burnt, ten a second.</param>
 /// <param name="Burnt">Units burnt so far; for fill, since it caught fire.</param>

@@ -184,10 +184,12 @@ public sealed partial class FireSim
 
     /// <summary>
     /// Everything of a kind that can burn that is in a cell or on one of its faces; with
-    /// <paramref name="neighbours"/> also the blocks and the fill below that border on it.
+    /// <paramref name="neighbours"/> also the blocks and the fill below that border on it. Added to
+    /// what the list holds; what was found from another cell is added again, as it may show this one another side.
     /// </summary>
     private void Exposed(Int3 p, List<FireTarget> into, bool neighbours)
     {
+        int first = into.Count;
         if (_cursor.Find(p) is { } own)
         {
             int i = World.LocalIndex(p);
@@ -225,7 +227,7 @@ public sealed partial class FireSim
         {
             if (e.Def.Burn == null) return;
             var t = FireTarget.Of(e);
-            if (!into.Contains(t)) into.Add(t);
+            if (into.IndexOf(t, first) < 0) into.Add(t);
         }
     }
 
@@ -275,9 +277,7 @@ public sealed partial class FireSim
             {
                 if (!Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || burn.LightRadius == 0) continue;
                 if (entity is { Def.BurnsInHand: true }) continue; // a lamp: see Simulation.LightOf
-                var place = PlaceOf(t, entity);
-                if (SideNow(t, f, entity) == FaceSide.Negative) place = new FaceRef(place, AxisOf(t, entity)).Opposite;
-                Add(place, burn.LightRadius, burn.LightIntensity);
+                Add(CellOf(t, f, entity), burn.LightRadius, burn.LightIntensity);
             }
             if (Gas is { BurningCount: > 0 } gas)
                 foreach (var flame in gas.Burning)
