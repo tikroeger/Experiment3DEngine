@@ -273,6 +273,28 @@ public class HoistShaftTests(ITestOutputHelper output)
         PlantMachines.AddTo(sim, ash: null, hoists: true);
         Assert.Contains(sim.Networks.Catalog.Nodes, n => n.Name == "winch");
         Assert.NotNull(sim.Machines.DefOf("winch"));
+        // Built like any machine, and joined to the hoist by its name.
+        var w = sim.World;
+        w.SetSolidBox(new(12, 1, 3), new(14, 5, 6), w.Materials.Id("stone"));
+        sim.Movers.Add(new MoverSpec("cage", MoverBody.Platform(1, 1, w.Materials.Id("wood")), new MoverPoint[] { new(new(11, 1, 4), "down"), new(new(11, 6, 4), "up") }) { Speed = 1000 });
+        var h = sim.Hoists.Add(new HoistSpec("lift", "cage") { Weight = 300_000, Node = "my winch" });
+        var winch = PlantBuildTests.Put(sim, "electric_winch", new(5, 1, 4));
+        winch.Set(InstrumentKeys.Name, "my winch");
+        var nets = sim.Networks;
+        for (int x = 2; x < 9; x++) for (int z = 3; z < 6; z++) nets.AddSegment(new(x, 1, z), nets.Catalog.KindId(PlantKit.Wire.Name));
+        nets.AddNode(new NetworkNodeDef("dynamo", 10, NetworkPortDef.Out(PlantKit.Power, 1)), new(2, 1, 3));
+        Run(sim, 60);
+        Assert.NotNull(nets.FindNode("my winch"));
+        Assert.True(sim.Movers.GoTo(h.Mover, "up"));
+        Run(sim, 100);
+        Assert.InRange(Hoist.Height(h.Mover), 1, 5 * Mover.UnitsPerCell - 1);
+        sim.Machines.Switch(winch, false);
+        Run(sim, 60);
+        Assert.Equal(HoistState.NoPower, sim.Hoists.StateOf(h));
+        sim.Machines.Switch(winch, true);
+        Until(sim, () => h.Mover.CurrentStop == "up", 600);
+        Assert.InRange(nets.FindNode("my winch")!.TotalCycles, 51, 58); // 305 kg by 5 m
+
         var plain = new Simulation(PlantWorld.Hall());
         PlantMachines.AddTo(plain, ash: null);
         Assert.DoesNotContain(plain.Networks.Catalog.Nodes, n => n.Name == "winch");
