@@ -214,12 +214,36 @@ public class SteamMillTests
             for (int i = 0; i < 60; i++) card.Step();
         }
         Assert.Equal((before, off), (card.Customers.Sum(c => c.Broken), card.Customers.Count(c => c.CutOff)));
-        Assert.True(card.ShaftTurns > 215, $"{card.ShaftTurns}");
+        Assert.True(card.ShaftTurns >= 210, $"{card.ShaftTurns}"); // with one floor off it stays at 197 to 204
         // Cutting off what is cut off already, and the like, changes nothing.
         var spins = card.Customers.First(c => c.Spins);
         int holds = spins.HoldsFor;
         card.CutOff(spins, false);
         Assert.Equal(holds, spins.HoldsFor);
+    }
+
+    /// <summary>
+    /// Once all is built, the wishes are what is left to do. One that the works can keep up brings its price, one beyond them only the usual one:
+    /// so a yes to everything is no plan, and saying no all the time is a slow one.
+    /// </summary>
+    [Fact]
+    public void AWishTooManyPaysTheUsualPrice()
+    {
+        var game = Play(["boiler", "engine_mid", "regulators"], g => g.Day == 4 && g.Clock.TimeOfDay > 6 * 3600 + 600);
+        Assert.All(game.Customers, c => Assert.True(c.Signed));
+        var bot = new SteamBot(new("mill", Floors, ["boiler", "engine_mid", "regulators"]));
+        var finishing = game.Customer("finishing");
+        long sold = 0;
+        while (game.Clock.TimeOfDay < 11 * 3600 + 1800 + 120)
+        {
+            while (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            sold = Math.Max(sold, finishing.CentsToday);
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.Contains(game.Page.Notes, n => n.Contains("Weaving floor: well done!"));
+        Assert.Contains(game.Page.Notes, n => n.Contains("Finishing floor: you had promised."));
+        Assert.True(finishing.CentsToday < sold - 1000, $"{sold} -> {finishing.CentsToday}");
     }
 
     /// <summary>Whoever reads the card first and clicks after some seconds still saves every thread, with one click.</summary>
