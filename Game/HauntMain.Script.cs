@@ -384,6 +384,7 @@ public partial class HauntMain
         await Shot("16-lamps");
         for (int i = 0; i < 1000 && !_hud.SheetShown; i++) await Frames(1);
         await Shot("17-end");
+        if (_hud.Panels.Any(p => p.Name == "goal")) throw new InvalidOperationException("there is still a goal after the end");
         if (_game.Ending != "settled") throw new InvalidOperationException($"it ended as {_game.Ending}");
     }
 }

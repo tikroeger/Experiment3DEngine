@@ -81,7 +81,7 @@ public partial class HauntHud : Control
     {
         get
         {
-            yield return ("goal", _goalsBox.GetGlobalRect());
+            if (_goalsBox.Visible) yield return ("goal", _goalsBox.GetGlobalRect());
             yield return ("hour", _hour.GetGlobalRect());
             if (_toast.Visible) yield return ("message", _toast.GetGlobalRect());
             foreach (var card in _cards) yield return ($"card {card.Index + 1}", card.GetGlobalRect());
@@ -265,6 +265,8 @@ public partial class HauntHud : Control
 
     private void UpdateGoals()
     {
+        _goalsBox.Visible = !_game.Over;
+        if (_game.Over) return;
         var open = _game.Story.Objectives.All.Where(o => o.State == ObjectiveState.Active).ToList();
         string Little(string words) => $"[font_size={Ui.Small}]{words}[/font_size]";
         var (head, how, room) = open.Count > 0 ? Words(open[0]) : (_game.Advice.Words, "", "");
