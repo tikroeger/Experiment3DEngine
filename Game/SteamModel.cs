@@ -40,7 +40,7 @@ public sealed class SteamSigns
     }
 
     /// <summary>The big end of the connecting rod has play: the engine jerks at each end of its stroke.</summary>
-    public float Knock => Seen("loose_big_end");
+    public float Knock => Mathf.Max(Seen("loose_big_end"), Seen("knock"));
     /// <summary>How far beyond its proper speed it is, 0 to 1: then belts ripple and the exhaust blows thick, so that one need not look at the governor.</summary>
     public float Racing => Mathf.Clamp((Speed - 0.80f) / 0.20f, 0, 1);
     /// <summary>
@@ -107,6 +107,22 @@ public sealed partial class SteamModel : Node3D
         return this;
     }
 
+    /// <summary>
+    /// What smoke looks like, by which one reads a fire from afar: next to nothing (0), a thin light haze as it should be (0.1), grey (0.3), dark (0.6), black (1).
+    /// Each of these is told apart from the others at a glance, against the sky as well as against brick.
+    /// </summary>
+    public static Color SmokeTone(float soot)
+    {
+        for (int i = 1; i < Smokiness.Length; i++)
+            if (soot <= Smokiness[i].At) return Smokiness[i - 1].Tone.Lerp(Smokiness[i].Tone, (soot - Smokiness[i - 1].At) / (Smokiness[i].At - Smokiness[i - 1].At));
+        return Smokiness[^1].Tone;
+    }
+
+    private static readonly (float At, Color Tone)[] Smokiness =
+    {
+        (0, new(0.80f, 0.77f, 0.73f, 0.05f)), (0.1f, new(0.72f, 0.67f, 0.61f, 0.20f)), (0.3f, new(0.23f, 0.205f, 0.195f, 0.60f)), (0.6f, new(0.085f, 0.077f, 0.075f, 0.84f)), (1, new(0.022f, 0.020f, 0.020f, 0.97f)),
+    };
+
     public void Show(SteamSigns signs, float dt, SoftPuffs? puffs = null)
     {
         _time += dt;
@@ -130,12 +146,14 @@ public sealed partial class SteamModel : Node3D
             Mouths(signs, puffs);
             Exhausts(signs, puffs);
             Wafts(signs, puffs);
+            Burns(signs, puffs);
+            Plumes(signs, puffs);
         }
         if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
         _puffed = _time;
         float soot = Mathf.Clamp(signs["smoke"], 0, 1);
-        var tone = new Color(0.62f, 0.56f, 0.50f, 0.20f).Lerp(new Color(0.045f, 0.040f, 0.038f, 0.92f), soot);
-        foreach (var (at, radius) in _stacks) puffs.Add(GlobalTransform * at, tone, radius * (2.6f + 1.6f * soot), 2.6f + 1.4f * signs.Fire, 3.2f);
+        var tone = SmokeTone(soot);
+        foreach (var (at, radius) in _stacks) puffs.Add(GlobalTransform * at, tone, radius * (1.9f + 2.6f * soot), 2.6f + 1.4f * signs.Fire, 2.6f + 1.8f * soot);
     }
 
     /// <summary>A bearing: with "dry_bearing" it smokes, then its ring glows. <paramref name="radius"/> is that of the brass around the shaft, which lies along X.</summary>
@@ -196,6 +214,57 @@ public sealed partial class SteamModel : Node3D
         int i = 0;
         foreach (var (at, radius) in _wafts)
             puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.97f, 0.95f, 0.92f, 0.06f + 0.42f * served), radius * (1.0f + 1.1f * served), 0.4f + 1.5f * served, 2.4f);
+    }
+
+    /// <summary>
+    /// The open end of an exhaust pipe on a roof: "blows" is how much steam comes out. With "strokes" it comes in time with the shaft, twice in a turn, as from an engine with a piston, by which one hears and
+    /// sees from afar how fast it runs; without, in one even plume, as from a turbine.
+    /// </summary>
+    public SteamModel Blows(Vector3 at, float radius)
+    {
+        _blows.Add((at, radius));
+        return this;
+    }
+
+    private readonly List<(Vector3 At, float Radius)> _blows = new();
+    private float _blown, _lastTurn;
+
+    private void Plumes(SteamSigns signs, SoftPuffs puffs)
+    {
+        float much = Mathf.Clamp(signs["blows"], 0, 1), turn = signs.Turn;
+        bool strokes = signs["strokes"] > 0.5f, now = strokes ? turn != _lastTurn && (Passed(_lastTurn, turn, 0) || Passed(_lastTurn, turn, Mathf.Pi)) : _time - _blown > 0.11f;
+        _lastTurn = turn;
+        if (_blows.Count == 0 || much < 0.02f || !now) return;
+        _blown = _time;
+        var tone = new Color(0.95f, 0.92f, 0.88f, (strokes ? 0.30f : 0.16f) + 0.34f * much);
+        foreach (var (at, radius) in _blows)
+            for (int i = 0; i < (strokes ? 3 : 1); i++)
+                puffs.Add(GlobalTransform * (at + new Vector3(0.05f * Mathf.Sin(_time * 7 + i * 2), 0.10f * i, 0.05f * Mathf.Cos(_time * 5 + i))), tone, radius * (0.9f + 1.5f * much), 1.6f + 2.6f * much, 1.1f + 1.3f * much, 0.03f * i);
+    }
+
+    /// <summary>A winding that gets too hot with "hot_windings": thin brown smoke.</summary>
+    public SteamModel Scorches(Vector3 at, float radius)
+    {
+        _joints.Add(new("hot_windings", at, new(0.36f, 0.27f, 0.19f), radius, 1.3f, 1.9f, 0.12f));
+        return this;
+    }
+
+    /// <summary>A place where leather slips on iron and burns: brown smoke with "slips".</summary>
+    public SteamModel Rubs(Vector3 at, float radius)
+    {
+        _rubs.Add((at, radius));
+        return this;
+    }
+
+    private readonly List<(Vector3 At, float Radius)> _rubs = new();
+    private float _rubbed;
+
+    private void Burns(SteamSigns signs, SoftPuffs puffs)
+    {
+        float slips = Mathf.Clamp((signs["slips"] - 0.12f) / 0.6f, 0, 1);
+        if (_rubs.Count == 0 || slips <= 0 || _time - _rubbed < 0.32f - 0.18f * slips) return;
+        _rubbed = _time;
+        foreach (var (at, radius) in _rubs) puffs.Add(GlobalTransform * at, new Color(0.40f, 0.30f, 0.20f, 0.22f + 0.45f * slips), radius * (0.8f + 1.2f * slips), 1.1f, 1.5f);
     }
 
     private readonly List<Vector3> _exhausts = new();

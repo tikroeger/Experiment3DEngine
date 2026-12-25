@@ -23,7 +23,9 @@ public partial class SteamMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private SteamView _steam = null!;
-    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(18.4f, 1, 13.4f), new(18.4f, 1, 8.6f) };
+    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(18.4f, 1, 13.4f), new(18.4f, 1, 9.0f) };
+    /// <summary>On the walls: between the places of the customers, and by the old engine. With the way they face, in degrees.</summary>
+    private static readonly (Vector3 At, float Turn)[] WallLamps = { (new(12.5f, 2.35f, 3.12f), 0), (new(14.5f, 2.35f, 3.12f), 0), (new(16.5f, 2.35f, 3.12f), 0), (new(11.02f, 1.9f, 5.5f), 90) };
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
@@ -111,11 +113,18 @@ public partial class SteamMain : Node3D
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
+        _machines.FullAt["box"] = SteamGame.CoalAtDawn;
         _stage.AddChild(SteamScenery.EngineYard(2, 19, 3, 16));
         foreach (var at in Lamps)
         {
             var lamp = SteamHall.LampPost();
             lamp.Position = at;
+            _stage.AddChild(lamp);
+        }
+        foreach (var (at, turn) in WallLamps)
+        {
+            var lamp = SteamHall.Sconce();
+            (lamp.Position, lamp.RotationDegrees) = (at, new(0, turn, 0));
             _stage.AddChild(lamp);
         }
         _stage.AddChild(_steam = SteamView.Create(game.Sim, _things, _pipes, puffs));
