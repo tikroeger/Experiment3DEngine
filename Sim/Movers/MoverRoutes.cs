@@ -243,10 +243,6 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         }
     }
 
-    /// <summary>
-    /// Could the agent step between a cell beside a stop and the deck, if the mover were there?
-    /// When it is, this is the ordinary question; otherwise only what the world has there counts.
-    /// </summary>
     private bool CanBoard(NavCells cells, Hub hub, Int3 outside, Int3 deck, Agent agent, bool gettingOff)
     {
         bool can = CanBoard(hub, outside, deck, agent, gettingOff);
@@ -254,6 +250,10 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         return can;
     }
 
+    /// <summary>
+    /// Could the agent step between a cell beside a stop and the deck, if the mover were there?
+    /// When it is, this is the ordinary question; otherwise only what the world has there counts.
+    /// </summary>
     private bool CanBoard(Hub hub, Int3 outside, Int3 deck, Agent agent, bool gettingOff)
     {
         var m = hub.Mover;

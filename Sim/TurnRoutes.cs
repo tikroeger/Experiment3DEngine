@@ -60,7 +60,7 @@ public sealed class TurnRoutes
 
     /// <summary>In the order in which they were first reached.</summary>
     private Reached[] _reached = new Reached[64];
-    private int _count, _settled;
+    private int _count, _settled, _runs;
     private readonly PriorityQueue<int, int> _open = new();
     /// <summary>Where in the list a cell is, for the first <see cref="_listed"/> of them: brought up to date when somebody asks.</summary>
     private readonly Dictionary<Int3, int> _where = new();
@@ -163,6 +163,7 @@ public sealed class TurnRoutes
     internal Int3? Run(int budget, IReadOnlyList<Int3>? goals, int maxCells = MaxCells, int cells = int.MaxValue)
     {
         if (_open.Count == 0) return null;
+        int run = ++_runs;
         bool goesOn = _count > 1;
         if (goesOn) Find(Start); // brings the index up to date
         var world = NavCells.Open(_sim.World, ignoreFill: false, _wadeBonus, Agent);
@@ -182,6 +183,12 @@ public sealed class TurnRoutes
                     foreach (ref readonly var step in world.StepsFrom(from))
                     {
                         long total = (long)priority + world.PointsOf(from, step);
+                        if (run != _runs)
+                        {
+                            // A rule of the game has used this very search meanwhile.
+                            (run, goesOn) = (_runs, true);
+                            Find(Start);
+                        }
                         if (total > budget) continue;
                         int next = world.NoteOn(step.To);
                         if (next < 0 && goesOn)

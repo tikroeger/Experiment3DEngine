@@ -93,6 +93,10 @@ internal sealed class NavCells
         Interlocked.Exchange(ref _world.SpareNavCells, this);
     }
 
+    /// <summary>Nothing of a world is held on to.</summary>
+    internal bool IsEmpty => _mover == null && _things == null && _at.Count == 0
+        && Array.TrueForAll(_pages, p => p == null || p.Chunk == null && Array.TrueForAll(p.Beside, b => b == null));
+
     /// <summary>To be called after a rule of the game may have been asked: it may have changed anything, so what is known of the cells is looked at again when it is needed next.</summary>
     public void Asked()
     {
