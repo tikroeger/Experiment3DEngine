@@ -166,6 +166,13 @@ public partial class OperaMain
         {
             await BuildByHand(BotStyle.Ushers);
             await Shot($"win-{_game.EveningIndex + 1}-morning");
+            if (_game.EveningIndex == 0)
+            {
+                await Point(_hud.LineAt("gas"));
+                if (!_hud.HintNow.Contains(Capital(Weak.Of("gas").Name))) throw new InvalidOperationException("the list does not tell of the thing the mouse is on");
+                await Shot("win-list");
+                await Point(new Vector2(800, 300));
+            }
             if (_game.EveningIndex == 1) await SaveAndLoad();
             await Click(_hud.ButtonAt("Open the doors"));
             if (_game.Phase != Phase.Show) throw new InvalidOperationException("the doors stay shut");

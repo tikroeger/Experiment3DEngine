@@ -42,6 +42,8 @@ public partial class OperaHud : Control
     private double _refreshIn;
 
     private const float LeftWide = 300, RightWide = 270, BarHigh = 76, HeadingHigh = 26;
+    /// <summary>Where the panel on the left ends.</summary>
+    public const float LeftEdge = Ui.Margin + LeftWide + 24;
 
     public event Action<int>? ActPicked, HandPicked;
     public event Action<HouseLight>? LightPicked;
@@ -185,6 +187,10 @@ public partial class OperaHud : Control
 
     /// <summary>The middle of a button, for a script that clicks it.</summary>
     public Vector2 ButtonAt(string name) => _bars.SelectMany(b => b.GetChildren()).OfType<Control>().Single(b => b.Name == name).GetGlobalRect().GetCenter();
+
+    /// <summary>The line of a thing in the list, and what stands beside the mouse now, for a script as well.</summary>
+    public Vector2 LineAt(string key) => _list.GetGlobalTransform() * _list.MiddleOf(key);
+    public string HintNow => _hintBox.Visible ? _shown[_hint] : "";
 
     // ---- what is said ----
 
@@ -533,6 +539,8 @@ public partial class OperaHud : Control
             CustomMinimumSize = new Vector2(LeftWide, Head + _keys.Length * High);
         }
 
+        public Vector2 MiddleOf(string key) => new(60, Head + (Array.IndexOf(_keys, key) + 0.5f) * High);
+
         /// <summary>The middle of the column of an act.</summary>
         private float At(int act) => Size.X - Column * (2.5f - act);
 
@@ -583,7 +591,7 @@ public partial class OperaHud : Control
             if (none.Length > 0 && dark.Length > 0) return ($"Unseen in {Acts(none)}, too dark in {Acts(dark)}", Blue);
             if (none.Length > 0) return ($"Nobody looks in {Acts(none)}", Blue);
             if (dark.Length > 0) return ($"Too dark to see in {Acts(dark)}", Violet);
-            return looks.Min(l => l.Seen) <= 2 ? ("Few look: a noise can turn them round", C.Warn) : ("Somebody looks in every act", C.Good);
+            return looks.Min(l => l.Seen) <= 2 ? ("Few look: a noise may turn them", C.Warn) : ("Somebody looks in every act", C.Good);
         }
 
         private static string Acts(int[] acts) => acts.Length switch { 3 => "any act", 2 => $"acts {acts[0] + 1} and {acts[1] + 1}", _ => $"act {acts[0] + 1}" };

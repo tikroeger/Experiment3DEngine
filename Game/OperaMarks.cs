@@ -176,6 +176,9 @@ public partial class OperaMarks : Control
     private void Tag(Vector2 at, string text, Color color, int size = Ui.Small)
     {
         float wide = Ui.Regular.GetStringSize(text, fontSize: size).X;
+        // Whole beside the panel on the left, not half under it.
+        float under = OperaHud.LeftEdge + wide / 2 + 10 - at.X;
+        if (under > 0 && at.X > OperaHud.LeftEdge) at.X += under;
         DrawRect(new Rect2(at + new Vector2(-wide / 2 - 7, -size * 0.75f), new Vector2(wide + 14, size + 8)), Back);
         DrawString(Ui.Regular, at + new Vector2(-wide / 2, size * 0.55f), text, fontSize: size, modulate: color);
     }

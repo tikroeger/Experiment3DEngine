@@ -273,7 +273,7 @@ public partial class OperaMain
         {
             _adds.Clear();
             _addsOf = default;
-            return text + "\n" + Tint(Ui.Colours.Bad, Words(check.First)) + (def == OperaDefs.Mirror ? "\n" + Small("A mirror hangs on the wall nearest to the mouse and needs 3 m of it") : "");
+            return text + "\n" + Tint(Ui.Colours.Bad, Words(check.First)) + (def == OperaDefs.Mirror ? "\n" + Small("A mirror hangs on the wall nearest to the mouse\nand needs 3 m of it") : "");
         }
         var asked = (def, item.Cell, item.Rotation, _act, _game.Forecast.Version);
         if (_addsOf != asked)
@@ -285,7 +285,7 @@ public partial class OperaMain
         if (def == OperaDefs.Seat) text += $"\nup to £{_game.PriceOf(cell)} an evening" + (_game.Seats().Count() >= _game.Demand ? Tint(Ui.Colours.Bad, "  but nobody more wants to come") : "");
         var things = _game.InPlay.Where(k => k != Weak.Singer && _added.Contains(_game.PlaceOf(k))).Select(k => Weak.Of(k).Name).ToArray();
         text += "\n" + (things.Length > 0 ? Tint(Ui.Colours.Good, $"In act {_act + 1} somebody would see {string.Join(" and ", things)}") : _added.Count > 0 ? $"In act {_act + 1} people would see the bright floor as well" : Small($"In act {_act + 1} nobody would see more than now"));
-        if (def == OperaDefs.Mirror) text += "\n" + Small("It hangs on the wall nearest to the mouse. Who looks into it sees round the corner");
+        if (def == OperaDefs.Mirror) text += "\n" + Small("Who looks into it sees round the corner.\nIt hangs on the wall nearest to the mouse");
         if (def == OperaDefs.Post) text += "\n" + Small("R: turn");
         return text;
     }
