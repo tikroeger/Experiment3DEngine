@@ -12,6 +12,7 @@ public partial class TrapsMain
 
     private Vector2 _mouse;
     private bool _aiming, _paused;
+    private ulong _againUntil;
     private ThrowPlan? _plan;
     private (int Who, Int3 From, Int3? Cell, int Thing, long Beat) _planFor;
 
@@ -41,7 +42,7 @@ public partial class TrapsMain
         else _pointer.Update(_camera, _mouse);
         _things.Highlight = _pointer.Thing?.Id;
 
-        var goal = _pointer.Standing();
+        var goal = Goal();
         bool ground = goal != null && _pointer.OnGround && !_aiming;
         _turns.PointAt(Turns && ground ? goal : null);
         _cursor.Visible = ground && !Turns;
@@ -52,6 +53,20 @@ public partial class TrapsMain
         }
         Aim();
         _hud.Hint(idle ? "" : HintFor(), _mouse);
+    }
+
+    /// <summary>
+    /// Where somebody would go. Nobody can get onto what is lifted off the ground, the stone slab above all, so the ground
+    /// behind it is meant and not its top.
+    /// </summary>
+    private Int3? Goal()
+    {
+        const int floor = 3, high = floor + 1;
+        var goal = _pointer.Standing();
+        if (_pointer.Hit == null || goal is { Y: <= high } || _pointer.Along.Y > -0.05f) return goal;
+        var at = _pointer.From + _pointer.Along * ((floor + 0.01f - _pointer.From.Y) / _pointer.Along.Y);
+        var cell = new Int3(Mathf.FloorToInt(at.X), floor, Mathf.FloorToInt(at.Z));
+        return Nav.IsStandable(_world, cell) ? cell : goal;
     }
 
     /// <summary>Works out the throw, anew only when it can have changed.</summary>
@@ -144,7 +159,7 @@ public partial class TrapsMain
             Do(offers[0].Who, offers[0].Action);
             return;
         }
-        if (_pointer.Standing() is not { } goal) return;
+        if (Goal() is not { } goal) return;
         if (Turns)
         {
             if (_turns.Waiting == null) return;
@@ -237,7 +252,16 @@ public partial class TrapsMain
             case Key.F9:
                 QuickLoad();
                 break;
+            case Key.H:
+                _hud.Advises = !_hud.Advises;
+                break;
+            // It lies between saving and loading: once more to be sure.
+            case Key.F8 when !_game.Won && Time.GetTicksMsec() > _againUntil:
+                _againUntil = Time.GetTicksMsec() + 4000;
+                _hud.Say("Begin again from the start? F8 once more.");
+                break;
             case Key.F8:
+                _againUntil = 0;
                 Begin();
                 break;
         }

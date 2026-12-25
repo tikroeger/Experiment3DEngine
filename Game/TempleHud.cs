@@ -15,7 +15,11 @@ public sealed partial class TempleHud : Control
     private readonly Label _keys = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly RichTextLabel _hint = new() { BbcodeEnabled = true, FitContent = true, AutowrapMode = TextServer.AutowrapMode.Off, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private readonly List<Control> _cards = new();
+    private readonly Panel _next = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Label _advice = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = MouseFilterEnum.Ignore, Position = new Vector2(12, 27) };
     private double _now;
+    /// <summary>Show what the player could try next.</summary>
+    public bool Advises { get; set; } = true;
 
     public Func<int, bool> Selected { get; set; } = _ => false;
     public event Action<int>? Picked;
@@ -38,9 +42,19 @@ public sealed partial class TempleHud : Control
             hud._cards.Add(card);
             hud.AddChild(card);
         }
-        hud._keys.AddThemeFontSizeOverride("font_size", 13);
-        hud._keys.AddThemeColorOverride("font_color", Pale with { A = 0.85f });
-        hud._keys.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f));
+        hud._next.Position = new Vector2(16, 156);
+        hud._next.AddThemeStyleboxOverride("panel", Box(Ink, 9, 0));
+        var title = new Label { Text = "What next?   (H hides this)", Position = new Vector2(12, 6), MouseFilter = MouseFilterEnum.Ignore };
+        title.AddThemeFontSizeOverride("font_size", 13);
+        title.AddThemeColorOverride("font_color", Gold);
+        hud._advice.AddThemeFontSizeOverride("font_size", 15);
+        hud._advice.AddThemeColorOverride("font_color", Pale);
+        hud._next.AddChild(title);
+        hud._next.AddChild(hud._advice);
+        hud.AddChild(hud._next);
+        hud._keys.AddThemeFontSizeOverride("font_size", 14);
+        hud._keys.AddThemeColorOverride("font_color", Pale);
+        hud._keys.AddThemeStyleboxOverride("normal", Box(Ink with { A = 0.7f }, 7, 8));
         hud.AddChild(hud._keys);
         hud._hint.AddThemeStyleboxOverride("normal", Box(Ink, 7, 8));
         hud._hint.AddThemeColorOverride("default_color", Pale);
@@ -72,7 +86,17 @@ public sealed partial class TempleHud : Control
     {
         _now += delta;
         _said.RemoveAll(s => s.Until <= _now);
-        _keys.Position = new Vector2(16, GetViewportRect().Size.Y - 50);
+        _keys.ResetSize();
+        _keys.Position = new Vector2(16, GetViewportRect().Size.Y - _keys.Size.Y - 14);
+        string advice = Advises ? _game.Advice() : "";
+        _next.Visible = advice.Length > 0;
+        if (_next.Visible)
+        {
+            const float wide = 300;
+            _advice.Text = advice;
+            _advice.Size = new Vector2(wide - 24, 0);
+            _next.Size = new Vector2(wide, 27 + _advice.GetCombinedMinimumSize().Y + 10);
+        }
         foreach (var card in _cards) card.QueueRedraw();
         QueueRedraw();
     }
@@ -91,7 +115,9 @@ public sealed partial class TempleHud : Control
             y += 31;
         }
         if (!_game.Won) return;
-        const string done = "The idol is yours", again = "F8: once more";
+        const string done = "The idol is yours";
+        long seconds = _game.WonAt / 60;
+        string again = $"{(seconds < 60 ? "" : $"{seconds / 60} min ")}{seconds % 60} s     F8: once more";
         var middle = GetViewportRect().Size / 2;
         float w = font.GetStringSize(done, fontSize: 44).X;
         DrawStyleBox(Box(Ink, 14, 0), new Rect2(middle - new Vector2(w / 2 + 40, 70), new Vector2(w + 80, 130)));

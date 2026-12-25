@@ -13,12 +13,23 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         return game;
     }
 
-    private static int Until(TempleGame game, Func<bool> done, double seconds, string what)
+    private string _advice = "";
+
+    /// <summary>One tick, and a look at what the player is told to try: until it is won there is always something.</summary>
+    private void Step(TempleGame game)
+    {
+        game.Step();
+        string now = game.Advice();
+        Assert.Equal(game.Won, now == "");
+        if (now != _advice) output.WriteLine($"{game.Sim.Tick / 60.0,6:0.0}     -> {_advice = now}");
+    }
+
+    private int Until(TempleGame game, Func<bool> done, double seconds, string what)
     {
         for (int i = 0; i < seconds * 60; i++)
         {
             if (done()) return i;
-            game.Step();
+            Step(game);
         }
         Assert.Fail($"waited {seconds} s for: {what}; " + string.Join(", ", game.Party.Select(w => $"{w.Name} at {w.Agent.Cell} hearts {w.Hearts}")));
         return 0;
@@ -32,7 +43,7 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Until(game, () => agent.Cell == to && !agent.Moving, seconds, $"{game.Party[who].Name} at {to}");
     }
 
-    private static void Use(TempleGame game, int who, string thing, string verb)
+    private void Use(TempleGame game, int who, string thing, string verb)
     {
         var agent = game.Party[who].Agent;
         var target = game.Find(thing)!;
@@ -90,6 +101,7 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Use(game, 0, "slab_lever", VerbNames.Toggle);
         Go(game, 1, new(32, 3, 9));
         Use(game, 0, "idol", VerbNames.Take);
+        Until(game, () => sim.Traps.Find("curse")!.Fired == 1 && game.WallIsOut, 3, "the wall");
         Use(game, 1, "gate_lever", VerbNames.Toggle);
         Go(game, 0, new(36, 3, 9));
         sim.OrderMove(oren.Agent, new(36, 3, 10));
@@ -120,24 +132,38 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
-    public void Clumsy_hands_set_the_idol_off_and_the_wall_gives_the_room_free_again()
+    public void Clumsy_hands_set_the_darts_off()
+    {
+        var game = New();
+        var sim = game.Sim;
+        Go(game, 0, new(7, 3, 4));
+        Assert.True(game.Search(game.Party[0]));
+        var plate = game.Find("hall_plate")!;
+        Assert.Equal("it will go off!", sim.ActionOn(game.Party[0].Agent, plate, VerbNames.Disarm).Note);
+        Assert.Equal("sure hands", sim.ActionOn(game.Party[1].Agent, plate, VerbNames.Disarm).Note);
+        Use(game, 0, "hall_plate", VerbNames.Disarm);
+        Assert.Equal(1, sim.Traps.Find("darts")!.Fired);
+    }
+
+    [Fact]
+    public void Two_who_stay_with_the_idol_are_caught_and_the_wall_gives_the_room_free_again()
     {
         var game = New();
         var sim = game.Sim;
         var (ilka, oren) = (game.Party[0], game.Party[1]);
-        sim.Teleport(ilka.Agent, new(26, 3, 9));
-        sim.Teleport(oren.Agent, new(26, 3, 10));
+        sim.Teleport(ilka.Agent, new(29, 3, 9));
+        sim.Teleport(oren.Agent, new(29, 3, 10));
         Assert.True(game.Search(oren));
         var curse = sim.Traps.Find("curse")!;
-        Assert.Equal("it will go off!", sim.ActionOn(ilka.Agent, game.Find("pedestal")!, VerbNames.Disarm).Note);
-        Assert.Equal("sure hands", sim.ActionOn(oren.Agent, game.Find("pedestal")!, VerbNames.Disarm).Note);
-        Use(game, 0, "pedestal", VerbNames.Disarm);
-        Assert.Equal(1, curse.Fired);
+        for (int i = 0; i < 60; i++) Step(game);
+        Assert.Equal(0, curse.Fired);
+        Use(game, 0, "idol", VerbNames.Take);
+        Until(game, () => curse.Fired == 1, 2, "the spring");
         bool ilkaHit = false, orenHit = false;
         Until(game, () => { ilkaHit |= ilka.Down; orenHit |= oren.Down; return ilkaHit && orenHit; }, 60, "the wall");
         Until(game, () => !ilka.Down && !oren.Down, 10, "both coming round, soon and not in the way of the wall");
         Assert.All(game.Party, w => Assert.True(w.Agent.Cell.Z > 13));
-        Until(game, () => game.Find("idol")!.Placement == EntityPlacement.Cells, 90, "the wall at home and the idol");
+        Until(game, () => curse.Fired == 1 && !game.WallIsOut, 90, "the wall at home");
         Assert.All(game.Party, w => Assert.False(w.Down));
         Assert.True(sim.World.IsFullSolid(new(22, 3, 7)));
         // Neither is shut out for good, and it can still be won. The sand behind the slab can be waded through.
@@ -145,8 +171,9 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Until(game, () => sim.World.IsFullSolid(new(27, 6, 13)), 10, "the slab");
         Go(game, 0, new(27, 3, 12));
         Use(game, 0, "slab_lever", VerbNames.Toggle);
-        Go(game, 1, new(26, 3, 9));
-        Use(game, 0, "idol", VerbNames.Take);
+        Go(game, 1, new(29, 3, 9));
+        output.WriteLine($"the idol: {game.Find("idol")!.Placement}");
+        if (game.Find("idol")!.Placement == EntityPlacement.Cells) Use(game, 0, "idol", VerbNames.Take);
         Use(game, 1, "gate_lever", VerbNames.Toggle);
         Go(game, 1, new(36, 3, 9));
         sim.OrderMove(ilka.Agent, new(36, 3, 10));
@@ -199,5 +226,22 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         for (int i = 0; i < 10 && sim.Rolling.Count == 0; i++) { sim.EndTurn(); game.Step(); }
         output.WriteLine($"round {sim.Round}, rolling {sim.Rolling.Count}, {sim.Traps.Find("boulder")!.State}");
         Assert.Equal(1, sim.Traps.Find("boulder")!.Fired);
+    }
+
+    [Fact]
+    public void Turn_by_turn_both_can_go_down_and_come_round()
+    {
+        var game = New();
+        var sim = game.Sim;
+        sim.EnterTurnMode();
+        Until(game, () => sim.ActiveAgent != null, 5, "the turn");
+        for (int i = 0; i < 5; i++)
+            foreach (var who in game.Party.Where(w => !w.Down))
+            {
+                sim.Flights.Launch(TempleGame.Stone, new Vec3d(who.Agent.X - 0.8, who.Agent.Y + 1, who.Agent.Z), new Int3(9000, 0, 0));
+                for (int t = 0; t < 30; t++) Step(game);
+            }
+        Assert.All(game.Party, w => Assert.True(w.Down));
+        Until(game, () => game.Party.All(w => !w.Down) && sim.ActiveAgent != null, 20, "both up and one of them to act");
     }
 }

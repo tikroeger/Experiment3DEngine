@@ -249,8 +249,8 @@ public partial class TrapsMain : Node3D
         }
         UpdateHover();
         _hud.KeyLine = Turns
-            ? "TURN BY TURN   Enter: end turn   M: real time\nF: look for traps (2 AP)   T: throw a stone   F5 save   F9 load"
-            : "1, 2, 3: Ilka, Oren, both   F: look for traps   T: throw a stone\nM: turn by turn   P: pause   B: walls   Space: go to them   F5 save   F9 load   F8 again";
+            ? "TURN BY TURN   Click: walk, use   F: look for traps (2 AP)   T: throw a stone   Enter: end turn   M: real time\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again"
+            : "1, 2, 3: Ilka, Oren, both   Click: walk, use   F: look for traps   T: throw a stone   P: pause   M: turn by turn\nView: arrows, Q E, wheel, Space: to them   B: walls   F5 save   F9 load   F8 again";
         RunAutomation();
     }
 

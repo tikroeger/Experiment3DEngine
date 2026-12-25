@@ -107,7 +107,8 @@ public sealed partial class TrapView : Node3D
     /// <summary>Is a thing part of a trap nobody of the party knows, so that it is not to be drawn, pointed at or spoken of?</summary>
     public bool Conceals(Entity thing)
     {
-        if (thing.Def.Senses == null) return false;
+        // A pedestal that feels is seen for what it is, a pedestal; only what lies on the ground or in the wall can be overlooked.
+        if (thing.Def.Senses == null || thing.Def.BlocksMovement) return false;
         bool any = false;
         foreach (var agent in _party())
         {

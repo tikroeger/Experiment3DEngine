@@ -40,6 +40,8 @@ public sealed class TempleGame
     public IReadOnlyList<Explorer> Party { get; }
     /// <summary>The idol is outside, and so are both.</summary>
     public bool Won { get; private set; }
+    /// <summary>In which tick that was.</summary>
+    public long WonAt { get; private set; }
 
     /// <summary>Something to tell the player.</summary>
     public event Action<string>? Said;
@@ -122,7 +124,7 @@ public sealed class TempleGame
 
         t.Add(new EntityDef(Plate) { Senses = new SenseRules { Weight = 30 }, Verbs = disarm });
         t.Add(new EntityDef(Wire) { Size = new(2, 1, 1), Senses = new SenseRules { Crossed = true, Stays = true } });
-        t.Add(new EntityDef(Pedestal) { BlocksMovement = true, Slots = 1, Verbs = disarm });
+        t.Add(new EntityDef(Pedestal) { BlocksMovement = true, Slots = 1, Senses = new SenseRules { Weight = 3, People = false } });
         t.Add(new EntityDef(Dart)
         {
             FaceMounted = true, Carriable = true, Weight = 0.2, Verbs = take,
@@ -148,8 +150,8 @@ public sealed class TempleGame
     /// <summary>One tick, 1/60 s.</summary>
     public void Step()
     {
-        if (Won) return;
         Sim.Step();
+        if (Won) return;
         foreach (var who in Party)
             if (who.Down && Sim.Tick >= who.Until) ComeRound(who);
         if (Sim.Tick % 30 != 0) return;
@@ -163,6 +165,7 @@ public sealed class TempleGame
         if (Party.All(w => !w.Down && IsOutside(w.Agent.Cell)) && Party.Any(w => World.Entities.HeldBy(w.Agent).Any(e => e.Def.Name == Idol)))
         {
             Won = true;
+            WonAt = Sim.Tick;
             Said?.Invoke("Both are out, and the idol with them.");
         }
     }
@@ -228,11 +231,96 @@ public sealed class TempleGame
 
     private void Tell(TrapNews news)
     {
+        if (news is { Kind: TrapNewsKind.SetOff, Trap.Name: "curse" })
+        {
+            Said?.Invoke("Under the idol a spring snaps. Something heavy begins to move!");
+            return;
+        }
         string label = LabelOf(news.Trap);
         if (news is { Kind: TrapNewsKind.SetOff, Trap.Def.Hidden: true }) Said?.Invoke($"{news.Agent?.Name ?? "Something"} sets off {label}!");
         else if (news.Kind == TrapNewsKind.Disarmed) Said?.Invoke($"{news.Agent?.Name} has disarmed {label}.");
         // What one has learnt the other sees soon enough.
         if (news is { Kind: TrapNewsKind.Found, Agent: { } finder }) Sim.Traps.RevealTo(news.Trap, finder.Team);
+    }
+
+    // ---- what to try next ----
+
+    /// <summary>The parts of the temple in the order one comes through them.</summary>
+    private enum Part { Before, Hall, Spikes, Corridor, Pit, Behind, Idol, Out }
+
+    private Part PartOf(Int3 c) => IsOutside(c) ? Part.Out
+        : c.X < 6 ? Part.Before
+        : c.X < 14 ? Part.Hall
+        : c.X < 18 && c.Z < 7 ? Part.Spikes
+        : c.Z < 16 && c.X < 21 ? Part.Corridor
+        : c.Z < 13 ? Part.Idol
+        : c.X < 26 ? Part.Pit
+        : Part.Behind;
+
+    private bool IsOn(string name) => Find(name)?.IsOn == true;
+
+    /// <summary>
+    /// What the player could try now, in a sentence or two. It follows from where things stand alone, so it is right after a load as
+    /// well, and there is one at every moment until it is won.
+    /// </summary>
+    public string Advice()
+    {
+        if (Won) return "";
+        var up = Party.Where(w => !w.Down).OrderBy(w => PartOf(w.Agent.Cell)).ToArray();
+        if (up.Length == 0) return "Both are out of it. In a moment they come round.";
+        Part first = PartOf(up[^1].Agent.Cell), last = PartOf(up[0].Agent.Cell);
+        Trap Named(string name) => Sim.Traps.Find(name)!;
+        bool Known(Trap trap) => Sim.Traps.Knows(Party[0].Agent, trap) || Sim.Traps.Knows(Party[1].Agent, trap);
+        bool OnMyWay(Trap trap) => trap.State is not (TrapState.Disarmed or TrapState.Spent);
+
+        // With the idol gone from its place there is only one thing left.
+        if (Named("curse").Fired > 0)
+        {
+            bool gate = Find("east_gate")?.IsOpen == true;
+            bool carried = Party.Any(w => World.Entities.HeldBy(w.Agent).Any(e => e.Def.Name == Idol));
+            if (last == Part.Out && !carried) return "Both are out, but the idol is not. Somebody has to go back for it.";
+            if (gate) return first == Part.Out && up.Length == 2 ? $"{up[0].Name} is still in there. Out through the gate!" : "The gate is open. Out with both of them, and with the idol!";
+            if (WallIsOut && first < Part.Idol) return "The wall has closed on the room of the idol. It goes back by itself: wait for it here.";
+            if (WallIsOut || Named("curse").State == TrapState.Acting) return "The wall is closing in! Pull the lever beside the gate in the east, then out.";
+            if (!carried) return "The wall has gone back. Fetch the idol, and pull the lever beside the gate. Stepping on the plate lifts the slab again.";
+            return "The lever beside the gate in the east opens the way out. Stepping on the plate lifts the slab again.";
+        }
+        var (darts, boulder) = (Named("darts"), Named("boulder"));
+        if (first > Part.Corridor && last <= Part.Corridor && Find(Boulder) != null)
+            return $"{up[0].Name} does not get over the hole in the corridor. The boulder at the top of the stairs would fill it: look for what sets it rolling (F).";
+        switch (first)
+        {
+            case Part.Before:
+                return "In between the two stone jackals: click on the ground inside, and Ilka walks there.";
+            case Part.Hall when OnMyWay(darts) && !Known(darts):
+                return "The hall looks too empty. Before anybody walks on: choose Ilka (1) and let her look for traps (F).";
+            case Part.Hall when OnMyWay(darts) && up.Any(w => w.Agent.Cell.X <= 10):
+                return "Whoever steps on a plate is shot at from the walls. Go round along the wall, or let Oren disarm them: choose Oren (2) and click on a plate.";
+            case Part.Hall or Part.Spikes:
+                return "The spikes come up every three seconds. Wait in front of them and go when they have just sunk.";
+            case Part.Corridor when boulder.Fired > 0 && Find(Boulder) != null:
+                return "The boulder is loose! Into one of the niches at the side!";
+            case Part.Corridor when Find(Boulder) == null:
+                return "The boulder has filled the hole at the end of the corridor. Walk over it and round the corner.";
+            case Part.Corridor when !Known(boulder):
+                return "A boulder at the top of the stairs, a hole at the bottom of the corridor. What would set it rolling? Look for traps (F).";
+            case Part.Corridor when boulder.Fired == 0:
+                return "A stone can do what a foot should not: step into the niche beside the wire, then T, and click on the wire.";
+            case Part.Corridor or Part.Pit:
+                return "The gap is too wide for Oren. Ilka can leap: choose Ilka (1) and click on the ground on the far side.";
+            case Part.Behind when !IsOn("bridge_lever") && last < Part.Behind:
+                return "The lever at the wall raises a bridge out of the pit, for whoever cannot leap.";
+            case Part.Behind when last < Part.Behind:
+                return $"The bridge is up. Bring {up[0].Name} along.";
+            case Part.Behind when !IsOn("slab_lever"):
+                return "The plate lifts the stone slab, but only while somebody stands on it. One stays there, the other goes under the slab.";
+            case Part.Idol when !IsOn("slab_lever") && last < Part.Idol:
+                return "Pull the lever beside the doorway, and the slab stays up without anybody on the plate.";
+            case Part.Behind or Part.Idol when last < Part.Idol:
+                return $"The slab stays up now. Bring {up[0].Name} along.";
+            default:
+                return "The pedestal feels the weight of the idol, and the gate in the east is shut. One waits at the lever beside the gate; the other takes the idol. Then be quick.";
+        }
     }
 
     // ---- throwing ----
@@ -246,6 +334,7 @@ public sealed class TempleGame
         w =>
         {
             w.Write(Won);
+            w.Write(WonAt);
             foreach (var who in Party)
             {
                 w.Write(who.Hearts);
@@ -255,11 +344,12 @@ public sealed class TempleGame
         (r, _) =>
         {
             bool won = r.ReadBoolean();
+            long wonAt = r.ReadInt64();
             var read = Party.Select(_ => (Hearts: r.ReadInt32(), Until: r.ReadInt64())).ToArray();
             if (read.Any(p => p.Hearts is < 0 or > Explorer.MaxHearts)) throw new InvalidDataException("The save is damaged: hearts");
             return () =>
             {
-                Won = won;
+                (Won, WonAt) = (won, wonAt);
                 foreach (var who in Party) (who.Hearts, who.Until) = read[who.Index];
             };
         });

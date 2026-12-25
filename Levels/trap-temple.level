@@ -16,11 +16,14 @@ ambient 24
 material sandstone kind=solid color=0.80,0.68,0.47
 material paving kind=solid color=0.71,0.60,0.43
 material desert kind=solid color=0.88,0.75,0.51
+// What moves is of another stone than what stands.
+material granite kind=solid color=0.44,0.42,0.38
 material dark kind=solid color=0.42,0.35,0.27
 
 legend
 b = solid dark
 d = solid desert
+g = solid granite
 p = solid paving
 s = solid sandstone
 h = solid sandstone slab
@@ -81,7 +84,7 @@ marker camp.1 3,3,5 facing=e
 marker camp.2 12,3,4 facing=e
 marker camp.3 20,3,19 facing=e
 marker camp.4 27,3,17 facing=n
-marker camp.5 26,3,9 facing=e
+marker camp.5 29,3,9 facing=e
 zone part.hall 0,1,0..13,6,20 tags=part camp=@camp.1
 zone part.corridor 14,1,0..20,6,14 18,1,15..19,6,17 tags=part camp=@camp.2
 zone part.pit 18,1,18..19,6,19 20,1,15..25,6,19 tags=part camp=@camp.3
@@ -104,7 +107,7 @@ object brazier 13,3,6
 object jar 13,3,3
 object jar 12,3,3
 
-trap darts when=hall_plate delay=0.15s reset=2s hidden=true data.disarm=1 data.label="darts in the walls"
+trap darts when=hall_plate delay=0.15s reset=2s hidden=true data.disarm=2 data.label="darts in the walls"
   shoot dart 10,3,6;9,4,6;11,4,6 dir=n speed=15
   wait 0.25s
   shoot dart 9,3,3;11,3,3;10,4,3 dir=s speed=15
@@ -153,7 +156,7 @@ end
 
 // ---- the slab: it hangs as long as somebody stands on the plate, or the lever behind it is pulled ----
 
-box s 27,3,13..27,4,13
+box g 27,3,13..27,4,13
 object plate 29,3,18 name=slab_plate
 object switch 28,3,12 face=s name=slab_lever
 
@@ -165,8 +168,8 @@ end
 
 // ---- the room of the idol: whoever takes it has to be quick ----
 
-box s 22,3,7..22,6,12
-object pedestal 25,3,9 name=pedestal holds=idol holds.1.name=idol
+box g 22,3,7..22,6,12
+object pedestal 27,3,9 name=pedestal holds=idol holds.1.name=idol
 object brazier 33,3,7
 object switch 33,3,11 face=e name=gate_lever
 object gate 34,3,9 face=w name=east_gate locked=true
@@ -177,10 +180,11 @@ back
   set east_gate open=false locked=true
 end
 
-trap curse when=idol:taken delay=0.5s once=true at=pedestal hidden=true area=24,3,8..26,3,10 avoid=0 data.disarm=2 data.label="a spring under the idol"
+// The pedestal feels the weight of the idol. Nobody can get at the spring: it can only be known of.
+trap curse when=!pedestal delay=0.5s once=true hidden=true area=26,3,8..28,3,10 avoid=0 data.label="a spring under the idol"
   set gate_lever on=false
   set slab_lever on=false
-  noise 25,3,9 loudness=30
+  noise 27,3,9 loudness=30
   slide press 22,3,7..22,6,12 by=11,0,0 speed=0.45
   pour sand 27,6,14 amount=3 for=10s
   wait 32s
