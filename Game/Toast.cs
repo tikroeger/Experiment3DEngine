@@ -48,7 +48,9 @@ public sealed partial class Toast : PanelContainer
     /// <summary>Panels at the same height, to the left or the right: a message is never so wide that it lies over them.</summary>
     public Control[] Beside { get; set; } = Array.Empty<Control>();
 
-    private const float Widest = 720, Narrowest = 280, Padding = 12;
+    /// <summary>Pixels that a line of words may take at most.</summary>
+    public float Widest { get; set; } = 720;
+    private const float Narrowest = 280, Padding = 12;
     private float _wide;
 
     /// <summary>How wide the words may be, about the middle of the message.</summary>

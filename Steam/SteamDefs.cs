@@ -99,7 +99,7 @@ public static class SteamDefs
     {
         sim.Machines.Faults.Add(PlantFaults.LeakingJoint with
         {
-            On = ["steam_valve"], MendBelow = 60,
+            On = ["steam_valve"], MendBelow = 60, MendCost = new(20, 2), MendPerUnit = MachineFaults.Most, // longer than the wheels run on by themselves, so that a quiet hour matters
             Causes =
             [
                 FaultCause.ColdStart(port: 1, at: 300, minutes: 0.6) with { UpTo = 100 },

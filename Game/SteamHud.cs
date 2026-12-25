@@ -20,7 +20,7 @@ public sealed partial class SteamHud : Control
     public IReadOnlyList<GameAction> Actions { get; set; } = Array.Empty<GameAction>();
     public IReadOnlyList<GameAction> Paces { get; set; } = Array.Empty<GameAction>();
 
-    public event Action? DoAsked, ShowAsked;
+    public event Action? DoAsked, ShowAsked, HandAsked;
     public event Action<Customer>? SignAsked, CustomerClicked;
     /// <summary>Yes or no to whoever asks for more.</summary>
     public event Action<bool>? RushAnswered;
@@ -92,7 +92,12 @@ public sealed partial class SteamHud : Control
         _heardBox.OffsetTop = _heardBox.OffsetBottom = -Ui.Margin - Gauges.Tall - Ui.Gap;
         AddChild(_heardBox);
         AddChild(_bar = ActionBar.Create(Actions));
-        AddChild(_toast = Toast.Create(BelowStatus));
+        // Down at the left, beside the gauge one looks at anyway: under it there is only the street, and at the top it lay over the boiler.
+        AddChild(_toast = Toast.Create(0));
+        _toast.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
+        (_toast.GrowHorizontal, _toast.GrowVertical) = (GrowDirection.End, GrowDirection.Begin);
+        (_toast.OffsetLeft, _toast.OffsetRight, _toast.OffsetTop, _toast.OffsetBottom) = (Ui.Gap, Ui.Gap, -Ui.Gap, -Ui.Gap);
+        _toast.Widest = 430;
         (_hintBox, _hint) = Ui.TextBox(0, 9);
         _hintBox.Visible = false;
         AddChild(_hintBox);
@@ -238,6 +243,7 @@ public sealed partial class SteamHud : Control
         column.AddChild(_adviceButtons = buttons);
         buttons.AddChild(LowButton("Show me", () => ShowAsked?.Invoke(), "eye"));
         buttons.AddChild(_doIt = LowButton("Do it for me (N)", () => DoAsked?.Invoke(), "wrench"));
+        column.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }); // the goal stays at the bottom, however much is said above it
         column.AddChild(_goal = Line(Ui.Small, C.Text.Lerp(C.Dim, 0.4f)));
         (_goal.AutowrapMode, _goal.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(Inner, 0));
     }
@@ -253,9 +259,16 @@ public sealed partial class SteamHud : Control
         _adviceButtons.Visible = advice.Where != null || advice.Do != null;
         _doIt.Visible = advice.Do != null || advice.Buys != null;
         _doIt.Text = $"{advice.Act ?? "Do it for me"} (N)";
-        _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which any {_game.Level.Goal} customers get 95 % of what they want. Today so far: {good}.";
+        _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which {(_game.Level.Goal == _game.Customers.Count ? $"all {_game.Level.Goal}" : $"any {_game.Level.Goal}")} customers get 95 % of what they want. Today so far: {good}.";
+        // It only ever grows, or the cards under it would slide away from the mouse whenever the words change.
+        if (Explains != _wasLong) (_wasLong, _tallest) = (Explains, 0);
+        _tallest = Math.Max(_tallest, _advice.GetCombinedMinimumSize().Y);
+        _advice.CustomMinimumSize = new(Wide, _tallest);
         _advice.ResetSize();
     }
+
+    private float _tallest;
+    private bool _wasLong = true;
 
     /// <summary>A customer: how they are served now, how today has been, what they think and pay.</summary>
     private sealed partial class Card : Control
@@ -379,7 +392,9 @@ public sealed partial class SteamHud : Control
         long free = _game.Purse.Free;
         string key = Pieces ? $"p{inHand}|{string.Join(",", things.Select(t => $"{t.Name}{free >= t.Cost}"))}"
             : $"s{chosen?.Name}|{string.Join(",", sets.Select(s => $"{s.Name}{_game.CostOf(s)}{Math.Max(0, Math.Ceiling(_game.CostOf(s) - _game.Purse.Crowns))}{_game.IsBegun(s)}"))}";
-        _shop.Visible = Pieces || sets.Count > 0;
+        bool hand = !Pieces && _game.CanHireAnother;
+        key += hand;
+        _shop.Visible = Pieces || sets.Count > 0 || hand;
         if (key == _shopKey) return;
         _shopKey = key;
         Emptied(_shopRows);
@@ -397,11 +412,21 @@ public sealed partial class SteamHud : Control
             foreach (var set in sets)
             {
                 long cost = _game.CostOf(set);
-                _shopRows.AddChild(Entry(set.Title, free >= cost ? $"{cost}" : $"{cost}, {Math.Ceiling(cost - _game.Purse.Crowns):0} more needed", free >= cost, set == chosen, () => SetChosen?.Invoke(set)));
+                var row = Entry(set.Title, free >= cost ? $"{cost}" : $"{cost}, {Math.Ceiling(cost - _game.Purse.Crowns):0} short", free >= cost, set == chosen, () => SetChosen?.Invoke(set));
+                row.TooltipText = set.About;
+                _shopRows.AddChild(row);
+                // Words only for what is a choice now, or the list would cover the customers' signs.
+                if (set != chosen && free < cost) continue;
                 var about = Ui.RichText(Inner, Ui.Small);
                 about.Text = set == chosen ? Ui.Tint(C.Accent, "The place glows in the yard: click it there.") : Ui.Tint(C.Dim, set.About);
                 _shopRows.AddChild(about);
             }
+        if (hand)
+        {
+            var row = Entry($"Take on {SteamGame.Helper}", $"{_game.Level.Wage} a day", true, false, () => HandAsked?.Invoke());
+            row.TooltipText = "Four hands: one can stoke while the other is down in the yard.";
+            _shopRows.AddChild(row);
+        }
         _shop.ResetSize();
         _right.ResetSize();
 
@@ -542,6 +567,9 @@ public sealed partial class SteamHud : Control
     }
 
     public void Say(string text) => _toast.Say(LastSaid = Cap(text));
+
+    /// <summary>Takes back what was said: it belonged to another day.</summary>
+    public void Hush() => _toast.Clear();
 
     /// <summary>Words beside the mouse; bbcode, empty for none.</summary>
     public void Hint(string text, Vector2 mouse)

@@ -10,6 +10,10 @@ public sealed partial class SteamGame
     private const int Strained = 50;
     /// <summary>So much of a dry bearing a new engine comes with: it has stood in the maker's yard.</summary>
     private const int DryAtFirst = 80;
+    /// <summary>Ticks between a sound that the player knows and the words for it.</summary>
+    private const int Hush = 18 * 60;
+    /// <summary>Until when nothing is said of a fault that can be heard.</summary>
+    private readonly SortedDictionary<string, long> _hush = new(StringComparer.Ordinal);
     /// <summary>After somebody has been sent so often, they go by themselves.</summary>
     public const int Learnt = 2;
 
@@ -42,13 +46,21 @@ public sealed partial class SteamGame
         {
             if (m.Entity is not { } e) return;
             if (now == FaultStage.Heard && before == FaultStage.None && !(fault.Name == Bearing && SeesToBearings))
-                Say(Cured(fault.Name) == 0 ? "Listen! Something is not as it was." : fault.Name == Joint ? "The joint behind the main valve hisses again." : "The bearing chirps again.", e.Cell, calls: true);
+            {
+                // The first time it is said and explained at once. After that time only slows down: the player has some seconds to hear it before anybody says what it is.
+                if (Cured(fault.Name) == 0) Say("Listen! Something is not as it was.", e.Cell, calls: true);
+                else
+                {
+                    _hush[fault.Name] = Sim.Tick + Hush;
+                    Say("", e.Cell, calls: true);
+                }
+            }
             if (now == FaultStage.Seen) Say(fault.Name == Joint ? "Steam stands over the joint behind the main valve." : "The bearing smokes!", e.Cell, true);
-            if (now == FaultStage.Broken) Record($"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
+            if (now == FaultStage.Broken) Record(fault.Name == Joint ? "The joint behind the main valve has blown out: the valve is useless until it is mended." : $"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
             if (now != FaultStage.None || before is FaultStage.None or FaultStage.Broken) return;
             _cured[fault.Name] = Cured(fault.Name) + 1;
-            string who = _workers.Count > 0 ? "Ada has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
-            Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? "Ada has oiled the bearing, and knows its squeak by now: she will see to it by herself." : $"{who} oiled the bearing.", e.Cell);
+            string who = Mending(e) is { } hand ? $"{hand.Name} has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
+            Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? $"{who} oiled the bearing. From now on somebody goes there without being told, when it is quiet; at a busy hour you still have to say so." : $"{who} oiled the bearing.", e.Cell);
             if (fault.Name == Joint) _spat = false;
         };
     }
@@ -69,7 +81,10 @@ public sealed partial class SteamGame
     }
 
     /// <summary>Is somebody on the way or at work there?</summary>
-    public bool InCare(Entity thing) => Sim.Agents.Any(a => a.Job is { } job && job.Name == JobNames.Mend && job.Target.Entity == thing);
+    public bool InCare(Entity thing) => _errands.Any(e => e.Thing == thing.Id && e.Fault != "");
+    private Agent? Mending(Entity thing) => Sim.Agents.FirstOrDefault(a => a.Job is { } job && job.Name == JobNames.Mend && job.Target.Entity == thing);
+    /// <summary>The player is still left to listen: nothing is said of it yet.</summary>
+    public bool IsHushed(string fault) => _hush.ContainsKey(fault);
 
     /// <summary>Has a fault put right: by the stoker, or by the player as long as there is none.</summary>
     public Reason Care(Entity thing, string fault)
@@ -77,7 +92,8 @@ public sealed partial class SteamGame
         if (Sim.Machines.Faults.DefOf(fault) is not { } def) return NotNow;
         if (WhyNotCare(thing, def) is { IsNone: false } not) return not;
         if (InCare(thing)) return Reason.None;
-        if (_workers.Count > 0 && Sim.Agents.FirstOrDefault(a => a.Id == _workers[0].Agent) is { } ada) return Sim.OrderWork(ada, JobNames.Mend, thing, data: fault).Why;
+        _hush.Remove(fault);
+        if (_workers.Count > 0) return Send(new(thing.Id, fault, 0));
         Sim.Machines.Faults.Mend(thing, fault, MachineFaults.Most);
         return Reason.None;
     }
@@ -102,9 +118,15 @@ public sealed partial class SteamGame
             _spat = true;
             Say("The joint behind the main valve cracks and spits: the pipe was still cold.", main.Cell);
         }
-        if (SeesToBearings)
+        foreach (string fault in _hush.Where(h => Sim.Tick >= h.Value).Select(h => h.Key).ToList())
+        {
+            _hush.Remove(fault);
+            if (Ails().Where(a => a.Fault.Name == fault).Select(a => a.Thing).FirstOrDefault() is { } ails && !InCare(ails))
+                Say(fault == Joint ? "The joint behind the main valve hisses again." : "The bearing chirps again.", ails.Cell, calls: true);
+        }
+        if (SeesToBearings && _errands.Count == 0)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
-                if (Sim.Agents.All(a => a.Job?.Name != JobNames.Mend)) Care(thing, fault.Name);
+                if (Quiet && _rush != RushState.On || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
         if (!_turned && _customers.FirstOrDefault(c => c.Served > 0) is { } turns)
         {
             _turned = true;
