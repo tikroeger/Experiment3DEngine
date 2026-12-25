@@ -164,7 +164,6 @@ public class TrapEdgeTests
     [InlineData("break 2,1,2..5,1,3")]
     [InlineData("break 2,1,2..5,1,3 damage=500")]
     [InlineData("ignite 2,1,2;3,1,2;4,1,2;5,1,2")]
-    [InlineData("explode 3,1,3;5,1,3 radius=2 power=400")]
     public void A_game_saved_between_two_cells_of_an_effect_does_the_rest(string effect)
     {
         byte[] want = [];
@@ -186,7 +185,6 @@ public class TrapEdgeTests
             sim.World.Changed += _ => Now();
             sim.Structure.Broken += _ => Now();
             sim.Structure.Damaged += _ => Now();
-            sim.Structure.Exploded += _ => Now();
             sim.Fire.Ignited += _ => Now();
             sim.Flights.Happened += _ => Now();
             sim.Traps.Happened += _ => Now();

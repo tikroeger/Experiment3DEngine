@@ -1087,6 +1087,7 @@ Decisions:
 - *After its first hit it hurts nobody any more* (unless it pierces, or breaks what it hit and goes on at half speed).
 - *A wall feels the blow after the step.* Damage raises events, so it is dealt when the step is whole; the thing waits a tick at the wall and then goes through or bounces.
 - *In turn mode a flight is an action*: time runs until all has come down. Nothing hangs in the air while a player thinks.
+- *It comes down on its middle.* The point that flies is the middle of the underside, so something of several cells lies round the cell it comes down in, and one that is lifted and dropped lies where it stood. The preview knows that what the throw breaks leaves room.
 - *What nothing can hold is left nowhere*, as with things put down where there is no room. What falls out of the world is removed.
 - Things that burn in the hand burn on in the air, and lamps shine on their way.
 
@@ -1108,7 +1109,7 @@ Decisions:
 - *In turn mode* it moves only while somebody acts: the boulder is a countdown, not an action that has to end before the next turn.
 - *Its noise is nobody's*, that of a throw is the thrower's: guards look for whoever threw the stone, not for the owner of a boulder.
 
-**On movers** (section 24). What rolls lies still on a lift until that has arrived, and a body on its way is a wall to it. If a mover pushes it on, its own way is over. Where things fall (`Falls`), those that roll are left out: they fall by themselves, are told of in `Rolling.Happened` only, and one that is `held` stays where it is even over a hole, as if it hung on a rope.
+**On movers** (section 24). What rolls lies still on a lift until that has arrived, and a body on its way is a wall to it. A gate that slides along itself holds no cells, only its faces, and stops it as well. If a mover pushes it on, its own way is over. Where things fall (`Falls`), those that roll are left out: they fall by themselves, are told of in `Rolling.Happened` only, and one that is `held` stays where it is even over a hole, as if it hung on a rope.
 
 Not covered: balls do not push each other in a row like billiard balls beyond the first; a log does not turn.
 
@@ -1178,7 +1179,7 @@ Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone
 
 **In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
 
-**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot and on the way to a lift, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot, on the way to a lift, and at it: which door to get on and off by, and where on the deck to wait. It plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
 
 **Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
 
@@ -1187,7 +1188,7 @@ Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone
 Decisions:
 - *Extending, not a second rule system.* Traps have no conditions, counters or stages; the scenario has. What is new is only what rules cannot do: feel weight, run steps with waits exactly to the tick, be hidden and be walked round.
 - *It goes off on the edge*, when its signs come to hold, not again while they do. What holds when it is first looked at does not count, so a level may begin with the idol on its pedestal.
-- *Everything is done at the end of the step*, when the world is whole, and told in the same order; a handler may save, load, disarm or throw.
+- *Everything is done at the end of the step*, when the world is whole, and told in the same order; a handler may save, load, disarm or throw. What an effect does to several cells it does cell by cell, each with its own news, and a game saved by a handler in between does the rest. Not covered: a save by a handler in the middle of one explosion, whose further damage is lost with it (section 19), as with any other explosion.
 - *A dart belongs to no person*: `By` is empty and `Cause` is the name of the trap, so it can hit the one who set it off. The news of the trap says who that was.
 - *In turn mode* delays and rhythms run while somebody acts, and nobody has to wait for them.
 - *What a save holds counts*: traps are saved with their definition (optional block `traps`, version 1). A scenario adds only those a save does not know. Hooks are the game's and set at every start.
