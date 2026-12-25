@@ -47,8 +47,8 @@ public sealed partial class SteamGame
 
     /// <summary>Somebody can be hired as soon as the first money has come in.</summary>
     public bool CanHire => _workers.Count == 0 && _customers.Any(c => c.Served >= 60);
-    /// <summary>A second one can be had from the second day on.</summary>
-    public bool CanHireAnother => _workers.Count == 1 && Day > 1 && Phase == SteamPhase.Day;
+    /// <summary>A second one can be had from the second day on, and at once by whoever has a fire upstairs: one alone cannot feed both.</summary>
+    public bool CanHireAnother => _workers.Count == 1 && (Day > 1 || FireUpstairs != null) && Phase == SteamPhase.Day;
     public const string Stoker = "Ada", Helper = "Emil";
 
     /// <summary>A stoker comes: from now on coal and ashes are carried without the player.</summary>

@@ -27,7 +27,7 @@
       "to": "11:30",
       "extra": 4,
       "pays": 2.5,
-      "why": "a barge of raw cotton is in, and it is going to rain. Nearly double from 10:00 to 11:30, for 2.5 times the pay?"
+      "why": "a barge of raw cotton is in, and it is going to rain. Double from 10:00 to 11:30, for 2.5 times the pay?"
     },
     {
       "day": 3,
@@ -55,9 +55,9 @@
       "asks": "06:20",
       "from": "10:00",
       "to": "11:30",
-      "extra": 7,
+      "extra": 10,
       "pays": 2.5,
-      "why": "the Queen's visit, and not one flag in town. Nearly double from 10:00 to 11:30, for 2.5 times the pay?"
+      "why": "the Queen's visit, and not one flag in town. More than double from 10:00 to 11:30, for 2.5 times the pay?"
     },
     {
       "day": 4,
@@ -67,7 +67,7 @@
       "to": "17:30",
       "extra": 7,
       "pays": 2.5,
-      "why": "the mill across the river stands still, and we get its orders. More than double from 15:30 to 17:30, for 2.5 times the pay?"
+      "why": "the mill across the river stands still, and we get its orders. Nearly three times as much from 15:30 to 17:30, for 2.5 times the pay?"
     },
     {
       "day": 5,
@@ -77,7 +77,7 @@
       "to": "10:00",
       "extra": 5,
       "pays": 2.5,
-      "why": "two barges at once this time. Double from 8:30 to 10:00, for 2.5 times the pay?"
+      "why": "two barges at once this time. More than double from 8:30 to 10:00, for 2.5 times the pay?"
     },
     {
       "day": 5,
@@ -85,7 +85,7 @@
       "asks": "06:20",
       "from": "14:00",
       "to": "17:00",
-      "extra": 10,
+      "extra": 13,
       "pays": 3,
       "why": "the exhibition opens tomorrow, and our stand is empty. More than double from 14:00 to 17:00, for three times the pay?"
     }
@@ -104,13 +104,13 @@
       "type": "power_shaft",
       "at": "14,11,1",
       "turn": 3,
-      "wants": 5,
+      "wants": 4,
       "from": 170,
       "times": [
         "06:30-12:00",
         "13:00-18:00"
       ],
-      "price": 0.14,
+      "price": 0.175,
       "per": 75,
       "sold": "power",
       "thread": 2,
@@ -122,13 +122,13 @@
       "type": "power_shaft",
       "at": "11,11,1",
       "turn": 3,
-      "wants": 5,
+      "wants": 4,
       "from": 170,
       "times": [
         "07:15-12:00",
         "13:00-18:00"
       ],
-      "price": 0.14,
+      "price": 0.175,
       "per": 75,
       "sold": "power",
       "thread": 2,
