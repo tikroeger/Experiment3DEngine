@@ -326,6 +326,50 @@ public class PartsTogetherTests(ITestOutputHelper output)
         Assert.DoesNotContain(statuses, s => s.EndsWith("Away"));
     }
 
+    /// <summary>Steam out of an open pipe, and all of a pipe that bursts, stays under a platform on its way up, also in a game loaded there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SteamStaysUnderAPlatformOnItsWay(bool bursts)
+    {
+        var w = Works();
+        w.SetSolidBox(new(0, 0, 0), new(6, 21, 6), w.Materials.Id("stone"));
+        w.SetSolidBox(new(2, 1, 2), new(3, 20, 3), 0);
+        var sim = Start(w);
+        var lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 2, w.Materials.Id("wood")),
+            new MoverPoint[] { new(new(2, 3, 2), "down"), new(new(2, 16, 2), "up") }) { Speed = 300 })!;
+        MoverTestWorld.Until(sim, () => lift.InGrid);
+        ushort pipe = Pipe(sim, "steam_pipe", new(2, 1, 2), new(3, 1, 2), new(3, 2, 2));
+        ushort steam = w.Materials.Id("steam");
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        MoverTestWorld.Until(sim, () => !lift.InGrid);
+        Assert.True(sim.Networks.Put(new(2, 1, 2), pipe, "steam", bursts ? 1000 : 200, 160, beyond: bursts) > 50);
+        if (!bursts) Assert.True(sim.Networks.DestroySegment(new(3, 2, 2), pipe));
+        var other = Load(Save(sim));
+        int most = 0, between = 0;
+        foreach (var s in new[] { sim, other })
+        {
+            var l = s.Movers.All.Single();
+            for (int i = 0; i < 1200 && l.Origin.Y < 12; i++)
+            {
+                s.Step();
+                if (l.InGrid) continue;
+                between++;
+                int below = 0;
+                foreach (var (c, gas, amount) in s.World.GasCells())
+                {
+                    if (gas != steam) continue;
+                    Assert.True(c.Y < l.Origin.Y, $"{amount} of steam at {c}, the platform at {l.Position}");
+                    below += amount;
+                }
+                most = Math.Max(most, below);
+            }
+        }
+        output.WriteLine($"{most} of steam, {between} ticks, {sim.Networks.SegmentCount} segments");
+        Assert.True(most > 20 && between > 600);
+        Assert.Equal(Save(sim), Save(other));
+    }
+
     /// <summary>A belt runs up to a lift; an arm on its deck fills a box beside it. While the lift is away the belt fills up, and nothing is lost.</summary>
     [Fact]
     public void ABeltBesideALiftFeedsWhatStandsOnItWhileItIsThere()
