@@ -55,6 +55,24 @@ public sealed partial class SteamGame
     /// <summary>Is its machine there, the first of its pieces? A pipe or a valve that was left standing is in nobody's way.</summary>
     private bool Stands(SetDef set) => Missing(set.Pieces[0]).Count == 0;
 
+    private static string KindOf(SetDef set) => set.Name.Split('_')[0];
+    /// <summary>What "boiler" or "engine" is called of which every place is taken, though none stands yet; "" if there is one, or room for one.</summary>
+    private string Crowded(SetDef? with = null)
+    {
+        bool There(SetDef s) => s == with || Stands(s);
+        return Sets.GroupBy(KindOf).Where(k => k.Key is "boiler" or "engine" && !k.Any(There) && k.All(s => Sets.Any(o => There(o) && Excludes(o, s)))).Select(k => k.Key == "boiler" ? "second boiler" : "new engine").FirstOrDefault() ?? "";
+    }
+    /// <summary>What there would be no place left for with this set, in the game's words: "second boiler". "" if it leaves room for everything.</summary>
+    public string TakesTheLastPlaceOf(SetDef set) => Crowded() == "" ? Crowded(set) : "";
+    /// <summary>One sentence for whoever has built the house so full that the machine they need finds no place, and the way out.</summary>
+    private string NoPlace()
+    {
+        if (Crowded() is not { Length: > 0 } what) return "";
+        string kind = what.Split(' ')[1];
+        var inTheWay = Sets.Where(o => Stands(o) && Sets.Any(s => KindOf(s) == kind && Excludes(o, s))).Select(o => $"the {(KindOf(o) == "store" ? "coal store" : KindOf(o) == "engine" ? "new engine" : "second boiler")}").Distinct();
+        return $"There is no place left for a {what}: take down {Words(inTheWay)}, {(Level.Refund < 100 ? $"and {(Level.Refund == 50 ? "half" : $"{Level.Refund} %")} of its price comes back" : "and its price comes back")}.";
+    }
+
     private int DrawingFor(PieceDef piece) => IsUnlocked(piece.Thing) ? 0 : Things[piece.Thing].Drawing;
     /// <summary>Crowns for all of it that is not there yet, with the drawing.</summary>
     public int CostOf(SetDef set) => set.Pieces.Sum(p => Missing(p).Count * Things[p.Thing].Cost) + set.Pieces.Select(p => (p.Thing, Cost: DrawingFor(p))).Distinct().Sum(d => d.Cost);

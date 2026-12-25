@@ -384,6 +384,7 @@ public sealed partial class SteamHud : Control
         ["regulator"] = "Point it at a gauge, then at a machine: it opens and shuts the machine by the gauge.", ["boiler"] = "Stands on a firebox and needs water. Bursts beyond 7 bar, or if it runs dry.",
         ["firebox"] = "Burns coal and heats the boiler on top of it.", ["ash_pan"] = "Goes in front of a firebox and gathers its ash.", ["safety_valve"] = "On top of a boiler: lets steam out at 4.5 bar.",
         ["whistle"] = "On top of a boiler. Sounds while it is open.", ["steam_pipe"] = "Carries steam. Click where it begins and where it ends.", ["steam_valve"] = "Goes between two steam pipes. It is built shut.",
+        ["coal_store"] = "Coal by the wagon, at half the price.",
         ["exhaust_heater"] = "On top of the old engine: its exhaust warms the water that goes through.", ["steam_pump"] = "Presses water into a boiler with steam of that boiler.",
         ["water_pipe"] = "Carries water. Click where it begins and where it ends.", ["pressure_gauge"] = "Reads the pressure of the boiler or pipe it is on.", ["water_glass"] = "Reads how full of water a boiler is.",
     };
