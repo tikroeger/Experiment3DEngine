@@ -1414,7 +1414,7 @@ Measured, as work for a unit of steam with a good vacuum:
 | with a `middle_cylinder` | 14 bar | 4.6 | hardly better than two at 9 bar |
 | `great_turbine` | 14 bar | 5.8 | 3.0 without a vacuum; a minute to get going |
 
-A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row on one shaft and hand on along X.
+A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row over one crankshaft along X, which runs through below each of them; steam comes in at the left above the shaft and leaves at the top over the last cell. Put one piece of shaft between two of them, and the pipe goes from the top of the one over the gap and down into the next. End to end there is no room for it.
 
 The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
 

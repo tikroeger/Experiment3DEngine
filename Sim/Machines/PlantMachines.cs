@@ -40,6 +40,12 @@ public static class PlantMachines
     /// </summary>
     private static readonly Dictionary<string, int> Cranks = new() { ["slide_engine"] = 1, ["mill_engine"] = 3 };
 
+    /// <summary>
+    /// Cylinders that stand in a row over one crankshaft, along X. The shaft runs through below each of them, open at both ends; the steam comes in on the left above it, and what is left goes out at the top
+    /// over the last cell. With one piece of shaft between two of them there is room for the pipe that leads from the top of the one down to the side of the next, and it touches no other.
+    /// </summary>
+    private static readonly HashSet<string> InARow = new() { "high_cylinder", "middle_cylinder", "low_cylinder" };
+
     private static readonly HashSet<string> OnTop = new() { "safety_valve", "whistle", "electric_heater" };
 
     private static readonly string[] Boilers = PlantKit.WorksBoilers.Select(b => b.Shell.Name).Prepend(Boiler).ToArray();
@@ -64,6 +70,13 @@ public static class PlantMachines
         for (int i = 0; i < ports.Length; i++)
         {
             var port = node.Ports[i];
+            if (InARow.Contains(name))
+            {
+                if (port.Medium == PlantKit.Rotation) // from the last cell to the first, which is where the port is then
+                    for (int x = size.X - 1; x >= 0; x--) connections.Add(new(PlantKit.Shaft.Name, new(x, 0, 0), NetworkSides.AlongX) { Port = i });
+                ports[i] = port with { Offset = port.Medium == PlantKit.Rotation ? default : port.Role == NetworkPortRole.Input ? new(-1, 1, 0) : new(size.X - 1, size.Y, 0) };
+                continue;
+            }
             bool laid = !port.World && port.Offset == default && port.Kind == null && port.Role != NetworkPortRole.Through;
             if (laid && (port.Medium is PlantKit.Power or PlantKit.Rotation or PlantKit.Water))
                 connections.Add(port.Medium switch
