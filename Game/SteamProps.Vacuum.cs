@@ -134,9 +134,9 @@ public static partial class SteamProps
     }
 
     /// <summary>
-    /// Shows "air_leak" at a flange around X, at the left end of a drum: ribbons of red cloth are tied around the drum. They lie dark and still down its sides while the joint is tight, and stream over
-    /// the drum towards the gap and flutter when it takes in air; then a pale mist is drawn into it from all sides as well. Steam blows out of a leak and this goes in, so the two are
-    /// not taken for one another.
+    /// Shows "air_leak" at a flange around X, at the left end of a drum: ribbons of pale cloth are tied around the drum. They lie still down its sides while the joint is tight, and stream over
+    /// the drum towards the gap and flutter when it takes in air; then straw and scraps from the floor are drawn into it as well. Nothing red and no mist: those are heat and steam in
+    /// this game, and here cold air goes in.
     /// </summary>
     /// <param name="gap">The middle of the joint, with its <paramref name="radius"/>.</param>
     /// <param name="tie">So far to the right of it the ribbons are tied, around a drum of <paramref name="drum"/>.</param>
@@ -153,19 +153,19 @@ public static partial class SteamProps
                 for (int k = 0; k < parts; k++)
                 {
                     var turn = new Basis(Vector3.Right, angle + Mathf.Sign(angle) * (k + 0.5f) * 0.13f);
-                    b.Place(ModelKit.Box(b.Paint(new(0.36f, 0.07f, 0.05f), 0.95f), new(wide * 0.6f, 0.012f, drum * 0.13f + 0.012f), 0.003f), new(turn, turn * Vector3.Up * (drum + 0.012f)));
+                    b.Place(ModelKit.Box(b.Paint(new(0.46f, 0.41f, 0.31f), 0.95f), new(wide * 0.6f, 0.012f, drum * 0.13f + 0.012f), 0.003f), new(turn, turn * Vector3.Up * (drum + 0.012f)));
                 }
             }, gap + Vector3.Right * (tie - (low ? 0.20f : 0.08f)));
             model.With(rests, (n, s, _) => n.Visible = s.Seen("air_leak") <= 0);
             var streams = Part("Drawn", b =>
             {
-                // One long wave, flat over the drum; turned over and over it flutters.
+                // One long wave, flat over the drum; higher and lower it flutters.
                 const int parts = 14;
                 const float step = length / parts, high = 0.032f, bend = 0.72f;
                 for (int k = 0; k < parts; k++)
                 {
                     float grows = Mathf.Min(1, k / 4f), slope = grows * high * bend * Mathf.Cos(k * bend) / step;
-                    b.Add(ModelKit.Box(b.Paint(new(0.80f, 0.13f, 0.08f), 0.9f, 0.10f), new(step + 0.014f, 0.012f, wide), 0.003f), new(-(k + 0.5f) * step, grows * high * Mathf.Sin(k * bend), 0), new(0, 0, -Mathf.RadToDeg(Mathf.Atan(slope))));
+                    b.Add(ModelKit.Box(b.Paint(new(0.90f, 0.84f, 0.68f), 0.9f, 0.10f), new(step + 0.014f, 0.012f, wide), 0.003f), new(-(k + 0.5f) * step, grows * high * Mathf.Sin(k * bend), 0), new(0, 0, -Mathf.RadToDeg(Mathf.Atan(slope))));
                 }
             });
             var at = gap + Vector3.Right * tie;
@@ -174,34 +174,42 @@ public static partial class SteamProps
             {
                 float seen = s.Seen("air_leak");
                 n.Visible = seen > 0;
-                var flat = new Basis(Vector3.Back, -0.10f - 0.05f * Mathf.Sin(t * 5 + own)).Scaled(new(1, Mathf.Sin(t * (9 + 14 * seen) + own), 1));
+                var flat = new Basis(Vector3.Back, -0.10f - 0.05f * Mathf.Sin(t * 5 + own)).Scaled(new(1, 1.5f + 0.9f * Mathf.Sin(t * (9 + 14 * seen) + own), 1)); // never flat, or it looks like a label
                 n.Transform = new(turned * flat, at + turned * Vector3.Up * (drum + 0.03f));
             });
         }
-        var soft = new GradientTexture2D
+        // The joint gapes: a black slit all around, with the bright edge of the packing pushed out.
+        model.With(Part("Gap", b =>
         {
-            Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new(0.5f, 0.5f), FillTo = new(0.5f, 0), Width = 64, Height = 64,
-            Gradient = new Gradient { Colors = new[] { new Color(1, 1, 1, 0.7f), new Color(1, 1, 1, 0.28f), new Color(1, 1, 1, 0) }, Offsets = new[] { 0f, 0.4f, 1f } },
-        };
-        const int wisps = 26;
-        for (int i = 0; i < wisps; i++)
+            b.Add(Hoop(b.Paint(new(0.004f, 0.004f, 0.004f), 1), radius + 0.008f, radius - 0.10f, 0.045f), default, AlongX);
+            b.Add(Hoop(b.Paint(new(0.62f, 0.55f, 0.42f), 0.9f), radius + 0.016f, radius - 0.05f, 0.010f), new(0.026f, 0, 0), AlongX);
+        }, gap + new Vector3(0.028f, 0, 0)), (n, s, _) => n.Visible = s.Seen("air_leak") > 0);
+        // Straw, chaff and scraps of paper from the floor: they creep up, are caught, and are gone in the gap.
+        const int bits = 30;
+        for (int i = 0; i < bits; i++)
         {
-            float angle = Mathf.Tau * i / wisps, own = i * 0.37f;
-            var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
-            var paint = new StandardMaterial3D
+            float own = i * 0.618f, side = i % 2 == 0 ? 1 : -1, off = Mathf.PosMod(i * 0.377f, 1), size = 1.2f + 0.8f * Mathf.PosMod(i * 0.29f, 1);
+            int kind = i % 3;
+            var bit = Part($"Bit{i}", b =>
             {
-                AlbedoColor = new(0.88f, 0.92f, 0.97f, 0), AlbedoTexture = soft, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, BillboardKeepScale = true,
-            };
-            var wisp = new MeshInstance3D { Name = $"Wisp{i}", Mesh = new QuadMesh { Size = Vector2.One, Material = paint }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
-            model.With(wisp, (n, s, t) =>
+                if (kind == 0) b.Add(ModelKit.Box(b.Paint(new(0.86f, 0.80f, 0.66f), 0.9f, 0.12f), new Vector3(0.085f, 0.006f, 0.065f) * size, 0.002f)); // paper
+                else if (kind == 1) b.Add(ModelKit.Box(b.Paint(new(0.78f, 0.60f, 0.27f), 0.9f, 0.10f), new Vector3(0.15f, 0.014f, 0.014f) * size, 0.004f)); // straw
+                else b.Add(ModelKit.Box(b.Paint(new(0.52f, 0.33f, 0.14f), 0.9f, 0.05f), new Vector3(0.075f, 0.008f, 0.05f) * size, 0.003f)); // a dry leaf
+            });
+            bit.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            // From the floor beside the joint, before it or behind it, in a bend up to the ring.
+            float angle = side * Mathf.Lerp(0.5f, 2.2f, off);
+            var end = gap + new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle)) * (radius * 0.98f);
+            var start = new Vector3(gap.X + Mathf.Lerp(-0.45f, 0.75f, Mathf.PosMod(i * 0.531f, 1)), 0.03f, side * Mathf.Lerp(0.62f, 1.25f, off));
+            var bend = new Vector3(Mathf.Lerp(start.X, end.X, 0.5f), Mathf.Lerp(0.10f, 0.95f, 1 - off), side * (radius + 0.30f));
+            model.With(bit, (n, s, t) =>
             {
-                float seen = s.Seen("air_leak"), on = Mathf.PosMod(t * (0.6f + 0.9f * seen) + own, 1);
-                n.Visible = seen > 0;
-                paint.AlbedoColor = paint.AlbedoColor with { A = (0.20f + 0.35f * seen) * Mathf.Sin(on * Mathf.Pi) };
-                // Wide and slow far out, small and fast at the gap.
-                n.Position = (gap + way * (radius + 0.62f) + Vector3.Right * (i % 2 == 0 ? 0.30f : -0.22f)).Lerp(gap + way * (radius + 0.02f), on * on);
-                n.Scale = Vector3.One * Mathf.Lerp(0.62f, 0.12f, on);
+                float seen = s.Seen("air_leak"), on = Mathf.PosMod(t * (0.28f + 0.42f * seen) + own, 1);
+                // The more air goes in, the more it finds; slow on the floor, fast at the end.
+                n.Visible = seen > 0 && Mathf.PosMod(own, 1) <= 0.35f + seen;
+                float way = on * on * (0.35f + 0.65f * on);
+                n.Position = start.Lerp(bend, way).Lerp(bend.Lerp(end, way), way);
+                n.Basis = Basis.FromEuler(new(own * 9 + way * 14, own * 5 + way * 9, own * 7 + way * 11)).Scaled(Vector3.One * Mathf.Clamp(on * 12, 0.01f, 1));
             });
         }
         return model;
