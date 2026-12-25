@@ -42,6 +42,9 @@ public partial class HauntMain : Node3D
     private HauntMarks _marks = null!;
     private GroundMarker _cursor = null!;
     private ChoiceMenu _menu = null!;
+    private GameMenu _pause = null!;
+    /// <summary>Something to read or choose covers the game, and it waits.</summary>
+    private bool Covered => _hud.SheetShown || _pause.Open;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
     private double _endIn;
@@ -51,6 +54,7 @@ public partial class HauntMain : Node3D
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Haunt, this);
         _look = LookRig.AddTo(this, HouseLook);
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 17 };
         AddChild(_camera);
@@ -61,6 +65,9 @@ public partial class HauntMain : Node3D
         _menu = new ChoiceMenu();
         AddChild(_menu);
         _seed = SeedAsked();
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
@@ -124,16 +131,21 @@ public partial class HauntMain : Node3D
         _things.Shows = e => !HidesRoom || e.Placement == EntityPlacement.Held || !lodging.Contains(e.Cell) && e != _game.Find("fourth_door");
 
         _hud = HauntHud.Create(_game);
-        _hud.Mouse = () => _mouse;
         _hud.Selected = _selected.Contains;
         _hud.Picked += Select;
+        _hud.Actions = Actions();
+        _hud.Waits = () => Covered;
+        // The sheet goes with the hud, so not while its button is being pressed.
+        _hud.Again += () => Callable.From(StartAgain).CallDeferred();
+        _hud.LoadAsked += QuickLoad;
         _layer.AddChild(_hud);
         var strip = TurnHud.Create(_turns);
-        strip.ColorOf = a => _game.IsVisitor(a) ? HauntProps.Colors[HauntProps.IndexOf(_game, a)] : new Color(0.70f, 0.80f, 0.84f);
+        strip.ColorOf = a => _game.IsVisitor(a) ? HauntProps.Colors[HauntProps.IndexOf(_game, a)] : Ui.Colours.Dim;
+        strip.Room = () => _hud.FreeBelow;
         strip.Conceals = a => !_game.IsVisitor(a);
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 0);
-        _marks = new HauntMarks { Name = "Marks", Camera = _camera };
+        _marks = new HauntMarks { Name = "Marks", Camera = _camera, Taken = () => _hud.Panels.Select(p => p.At) };
         _layer.AddChild(_marks);
         _layer.MoveChild(_marks, 0);
         _advice = "";
@@ -245,7 +257,7 @@ public partial class HauntMain : Node3D
 
     private void Advise(double delta)
     {
-        if (_game.Over || _hud.SheetShown) return;
+        if (_game.Over || Covered) return;
         string words = _game.Advice.Words;
         if (words != _advice) (_advice, _adviceAge, _adviceGiven) = (words, 0, false);
         if ((_adviceAge += delta) < AdviceAfter || _bot != null) return;
@@ -257,12 +269,14 @@ public partial class HauntMain : Node3D
     {
         _marks.Marks.Clear();
         _marks.Rooms.Clear();
-        if (_hud.SheetShown || _game.Over) return;
+        if (Covered || _game.Over) return;
         foreach (string room in Rooms)
         {
             var zone = _world.Zones[room];
             var box = zone.Boxes[0];
-            _marks.Rooms.Add((new Vector3((box.Min.X + box.Max.X + 1) / 2f, box.Min.Y, (box.Min.Z + box.Max.Z + 1) / 2f + (room == "kitchen" ? 2.4f : 0)), zone.Data.Text(HauntKeys.Label) ?? room));
+            // Beside the kitchen table, and in the corner of the hall where the three do not stand at first.
+            var aside = room switch { "kitchen" => new Vector3(0, 0, 2.4f), "hall" => new Vector3(1.5f, 0, 1.6f), _ => Vector3.Zero };
+            _marks.Rooms.Add((aside + new Vector3((box.Min.X + box.Max.X + 1) / 2f, box.Min.Y, (box.Min.Z + box.Max.Z + 1) / 2f), zone.Data.Text(HauntKeys.Label) ?? room, room == _hud.GoalRoom));
         }
         // The way into the story is pointed out; what the rent book speaks of only to those who get nowhere.
         var next = _game.Advice.Thing is { Length: > 0 } name && (_adviceGiven || name == HauntDefs.RoomKey || !_game.Story.State.Flag("book_read")) && _game.Find(name) is { } thing ? Outer(thing) : null;
@@ -293,6 +307,12 @@ public partial class HauntMain : Node3D
 
     // ---- saving ----
 
+    private void StartAgain()
+    {
+        Begin();
+        _hud.ShowIntro();
+    }
+
     private void QuickSave()
     {
         if (_game.Over) return;
@@ -305,7 +325,7 @@ public partial class HauntMain : Node3D
             return;
         }
         file.StoreBuffer(memory.ToArray());
-        _hud.Say(null, "Saved. F9 goes back to here.");
+        _hud.Say(null, "Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
@@ -336,7 +356,7 @@ public partial class HauntMain : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_hud.SheetShown) return;
+        if (Covered) return;
         for (int i = 0; i < _speed && !_game.Over && !_hud.SheetShown; i++)
         {
             _bot?.Act(_game);
@@ -363,9 +383,6 @@ public partial class HauntMain : Node3D
         UpdateHover();
         Advise(delta);
         UpdateMarks();
-        _hud.KeyLine = Turns
-            ? "TURN BY TURN\nEnter: end turn   T: back to real time\nH: help"
-            : "1 2 3  choose, 4 all   X: put down   N: notebook, hint\nW A S D: move the view   Space: go to\nT: turn by turn   F5 save   F9 load   H: help";
         // A moment to see it before one reads it: he goes, and every lamp is lit.
         if (!_game.Over) _endIn = 5;
         else if (_endIn == 5)
@@ -376,7 +393,7 @@ public partial class HauntMain : Node3D
         else if (!_endShown && (_endIn -= delta) < 0)
         {
             _endShown = true;
-            _hud.ShowEnd();
+            _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));
         }
         RunAutomation();
     }

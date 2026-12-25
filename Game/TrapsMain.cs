@@ -16,6 +16,8 @@ public partial class TrapsMain : Node3D
     /// <summary>The player's quick save. Scripted runs never touch it, see <see cref="ReadArguments"/>.</summary>
     private const string PlayerSave = "user://temple.save", ScriptSave = "user://temple-script.save";
     private string _savePath = PlayerSave;
+    /// <summary>From the moment it is won to the sheet that says so.</summary>
+    private const int EndAfterTicks = 90;
 
     /// <summary>Neither red like dangerous ground nor gold like the arrow.</summary>
     public static readonly Color[] PartyColors = { new(0.86f, 0.52f, 0.98f), new(0.35f, 0.66f, 0.98f) };
@@ -56,6 +58,9 @@ public partial class TrapsMain : Node3D
     private TempleHud _hud = null!;
     private GroundMarker _cursor = null!, _goal = null!;
     private ChoiceMenu _menu = null!;
+    private GameMenu _pause = null!;
+    /// <summary>Something to read or choose covers the game, and it waits.</summary>
+    private bool Covered => _hud.SheetShown || _pause.Open;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
     private bool _peopleStale, _highWalls;
@@ -63,6 +68,7 @@ public partial class TrapsMain : Node3D
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Temple, this);
         _look = LookRig.AddTo(this, Desert);
         _camera = new IsoCamera { Name = "Camera", Yaw = 325, SizeGoal = 15 };
         AddChild(_camera);
@@ -74,8 +80,12 @@ public partial class TrapsMain : Node3D
         AddChild(_layer);
         _menu = new ChoiceMenu();
         AddChild(_menu);
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
         Begin();
         ReadArguments();
+        if (!_scripted) _hud.ShowIntro();
     }
 
     /// <summary>The levels lie beside the project, not in it.</summary>
@@ -126,8 +136,15 @@ public partial class TrapsMain : Node3D
         _hud = TempleHud.Create(_game);
         _hud.Selected = _selected.Contains;
         _hud.Picked += Select;
+        _hud.BothPicked += SelectBoth;
+        _hud.Actions = Actions();
+        _hud.Closed += _hud.CloseSheet;
+        // The sheet goes with the hud, so not while its button is being pressed.
+        _hud.Again += () => Callable.From(StartAgain).CallDeferred();
+        _hud.LoadAsked += QuickLoad;
         _layer.AddChild(_hud);
         var strip = TurnHud.Create(_turns);
+        strip.Room = () => _hud.FreeBelow;
         strip.ColorOf = a => _game.Of(a) is { } who ? PartyColors[who.Index] : Colors.Gray;
         _layer.AddChild(strip);
 
@@ -139,7 +156,13 @@ public partial class TrapsMain : Node3D
         _lastActive = null;
         ShowPeople();
         _camera.Target = new Vector3(6, 3, 5);
-        _hud.Say("The idol is somewhere in there. Ilka has an eye for what is wrong with a floor (F), Oren has the steadier hands.");
+    }
+
+    private void StartAgain()
+    {
+        (_againUntil, _paused) = (0, false);
+        Begin();
+        _hud.ShowIntro();
     }
 
     private static void RegisterModels(EntityModels models)
@@ -192,6 +215,11 @@ public partial class TrapsMain : Node3D
 
     private void QuickSave()
     {
+        if (_game.Won)
+        {
+            _hud.Say("It is won. There is nothing left to save.");
+            return;
+        }
         using var memory = new MemoryStream();
         _game.Save(memory);
         using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
@@ -201,7 +229,7 @@ public partial class TrapsMain : Node3D
             return;
         }
         file.StoreBuffer(memory.ToArray());
-        _hud.Say("Saved. F9 goes back to here.");
+        _hud.Say("Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
@@ -222,6 +250,7 @@ public partial class TrapsMain : Node3D
             return;
         }
         (_aiming, _lastActive, _peopleStale) = (false, null, true);
+        _hud.CloseSheet();
         _hud.Say("Loaded.");
     }
 
@@ -229,6 +258,7 @@ public partial class TrapsMain : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
+        if (Covered) return;
         for (int i = 0; i < _speed && !_paused; i++) _game.Step();
         var sim = _game.Sim;
         // Whoever has nothing left to do does not have to say so.
@@ -259,7 +289,8 @@ public partial class TrapsMain : Node3D
         UpdateHover();
         PointAtGoal();
         _hud.Paused = _paused;
-        _hud.KeyLine = KeyLine();
+        // Not at once: one wants to see the two standing outside with it.
+        if (_game.Won && !Covered && _game.Sim.Tick >= _game.WonAt + EndAfterTicks) _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));
         RunAutomation();
     }
 
@@ -274,17 +305,6 @@ public partial class TrapsMain : Node3D
                 if (WallCut.CeilingAbove(_world, at += way) != null) return at;
         }
         return cell;
-    }
-
-    /// <summary>The few keys one needs now; K shows them all.</summary>
-    private string KeyLine()
-    {
-        if (_aiming) return "Click: throw   T: do not throw";
-        string now = Turns ? "Click: walk, use   F: look for traps (2 AP)   T: throw a stone   Enter: end turn   M: real time"
-            : "Click: walk, use   F: look for traps   T: throw a stone   1, 2, 3: Ilka, Oren, both";
-        if (!_allKeys) return now + "   K: all keys";
-        return now + (Turns ? "" : "   P: pause   M: turn by turn")
-            + "\nView: arrows, Q E, wheel   Space: to them   B: walls   H: hints\nF5: save   F9: load   F8: begin again   K: fewer keys";
     }
 
     /// <summary>A golden arrow over what the hint is about, as long as hints are shown.</summary>

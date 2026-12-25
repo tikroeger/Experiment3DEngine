@@ -99,12 +99,12 @@ public sealed partial class ActionBar : HBoxContainer
             if (hover && possible) back = back.Lightened(down ? 0.02f : 0.10f);
             Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), back, lit || hover && possible ? c.Accent : c.Edge, lit ? 2 : 1);
             var ink = possible ? c.Text : c.Dim with { A = 0.45f };
-            const float icon = 28;
-            DrawTextureRect(UiIcons.Get(_action.Icon), new Rect2((Size.X - icon) / 2, 17, icon, icon), false, on ? c.Accent : ink);
+            const float icon = 26;
+            DrawTextureRect(UiIcons.Get(_action.Icon), new Rect2((Size.X - icon) / 2, 23, icon, icon), false, on ? c.Accent : ink);
             float wide = Ui.Regular.GetStringSize(name, fontSize: Ui.Small).X;
-            Ui.Write(this, new Vector2(Math.Max(3, (Size.X - wide) / 2), Size.Y - 11), name, Ui.Small, ink, Size.X - 6);
-            Ui.Write(this, new Vector2(7, 17), _action.Key, 13, possible ? c.Accent : ink, bold: true);
-            if (count.Length > 0) Ui.WriteRight(this, new Vector2(Size.X - 7, 17), count, 14, ink, bold: true);
+            Ui.Write(this, new Vector2(Math.Max(3, (Size.X - wide) / 2), Size.Y - 9), name, Ui.Small, ink, Size.X - 6);
+            Ui.Write(this, new Vector2(7, 16), _action.Key, 13, possible ? c.Accent : ink, bold: true);
+            if (count.Length > 0) Ui.WriteRight(this, new Vector2(Size.X - 7, 16), count, 14, ink, bold: true);
         }
     }
 }

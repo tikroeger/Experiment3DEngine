@@ -4,18 +4,25 @@ using Godot;
 public static class UiSettings
 {
     private const string Path = "user://settings.cfg", Section = "screen";
-    private static bool _read, _windowSet;
+    private static bool _read, _windowSet, _asked;
     private static Window? _window;
 
-    public static readonly float[] TextSizes = { 0.85f, 1f, 1.2f, 1.4f };
-    public static readonly string[] TextSizeNames = { "Small", "Normal", "Large", "Very large" };
+    /// <summary>Every screen has to fit at the largest of these: 1391 by 870 to lay it out in, instead of 1600 by 1000.</summary>
+    public static readonly float[] TextSizes = { 0.85f, 1f, 1.15f };
+    public static readonly string[] TextSizeNames = { "Small", "Normal", "Large" };
     public static int TextSize { get; private set; } = 1;
     public static bool FullScreen { get; private set; }
     /// <summary>Every pixel of a fine display worked out, instead of the world a little coarser and the words sharp.</summary>
     public static bool FullSharpness { get; private set; }
 
+    /// <summary>`--words=0..2` tries a size of words out, also in a scripted run; nothing is kept.</summary>
     private static void Read()
     {
+        if (!_asked && System.Array.Find(OS.GetCmdlineUserArgs(), a => a.StartsWith("--words=")) is { } words)
+        {
+            _asked = _read = true;
+            TextSize = Mathf.Clamp(words["--words=".Length..].ToInt(), 0, TextSizes.Length - 1);
+        }
         if (_read || Ui.Scripted) return;
         _read = true;
         using var file = new ConfigFile();
@@ -32,7 +39,7 @@ public static class UiSettings
         FullScreen = fullScreen ?? FullScreen;
         FullSharpness = fullSharpness ?? FullSharpness;
         Apply(window, windowToo: fullScreen != null);
-        if (Ui.Scripted) return;
+        if (Ui.Scripted || _asked) return;
         using var file = new ConfigFile();
         file.SetValue(Section, "text_size", TextSize);
         file.SetValue(Section, "full_screen", FullScreen);

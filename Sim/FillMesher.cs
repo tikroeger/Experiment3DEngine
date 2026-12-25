@@ -70,6 +70,13 @@ internal sealed class FillMesher
         public bool Grains;
         /// <summary>In the surface of grains: this ground is the surface of a liquid, which is never quite level.</summary>
         public bool Afloat;
+        /// <summary>For a dusting of grains on a liquid, see <see cref="IsDust"/>: the liquid, and the share of the grains in its colour.</summary>
+        public ushort Under;
+        public float Dust;
+        /// <summary>Grains that lie on a liquid, however thick.</summary>
+        public bool Floats;
+        /// <summary>In the surface of grains: is there liquid here, bare or with no more than a dusting on it?</summary>
+        public readonly bool Watery => Afloat || Dust > 0f;
         public bool Known, CavityKnown, SqueezeKnown;
         public float Squeeze;
         /// <summary>On a staircase: how much the ground rises from the middle of the cell to its edge in either direction.</summary>
@@ -273,6 +280,12 @@ internal sealed class FillMesher
     {
         if (ContinuesInto(p + Int3.Up) || IsFalling(p)) return;
         bool liquid = Found(p.X, p.Z).Liquid;
+        if (IsDustedDitch(p.X, p.Z))
+        {
+            // The water, tinted by what lies on it. The surface of the grains is pulled down under it.
+            Turn(true);
+            EmitPatch(p, apron: false);
+        }
         Turn(liquid);
         if (wholeFaces && IsFlat(p.X, p.Z))
         {
@@ -291,7 +304,7 @@ internal sealed class FillMesher
     {
         for (int dz = -1; dz <= 1; dz++)
         for (int dx = -1; dx <= 1; dx++)
-            if ((dx != 0 || dz != 0) && Found(p.X + dx, p.Z + dz) is { HasFill: true } c && c.Liquid == liquids) return true;
+            if ((dx != 0 || dz != 0) && Found(p.X + dx, p.Z + dz) is { HasFill: true } c && (c.Liquid == liquids || c.Dust > 0f)) return true;
         return false;
     }
 
@@ -334,7 +347,7 @@ internal sealed class FillMesher
         FindLimits(p);
         // Between banks the edge of the grains is pulled far down, but no farther than needed to stay under the water.
         // Cells that share a side have to agree on that.
-        bool limited = own.Afloat && Math.Max(squeeze, Math.Max(Math.Max(Squeeze(p.X - 1, p.Z), Squeeze(p.X + 1, p.Z)), Math.Max(Squeeze(p.X, p.Z - 1), Squeeze(p.X, p.Z + 1)))) > 0f;
+        bool limited = own.Watery && Math.Max(squeeze, Math.Max(Math.Max(Squeeze(p.X - 1, p.Z), Squeeze(p.X + 1, p.Z)), Math.Max(Squeeze(p.X, p.Z - 1), Squeeze(p.X, p.Z + 1)))) > 0f;
         float lowest = limited ? Lowest(p.X, p.Z) : 0f;
         float left = limited ? Math.Min(lowest, Lowest(p.X - 1, p.Z)) : 0f, right = limited ? Math.Min(lowest, Lowest(p.X + 1, p.Z)) : 0f;
         float back = limited ? Math.Min(lowest, Lowest(p.X, p.Z - 1)) : 0f, front = limited ? Math.Min(lowest, Lowest(p.X, p.Z + 1)) : 0f;
@@ -838,7 +851,7 @@ internal sealed class FillMesher
             node.Y -= clear * (dx == 0 ? Math.Max(ownX, otherX) : Math.Max(ownZ, otherZ));
         }
         // The same on water: no snow lies across a ditch, nor across its mouth.
-        if (own.Afloat && other.Afloat) node.Y -= Math.Max(Squeeze(x, z), Squeeze(x + dx, z + dz));
+        if (own.Watery && other.Watery) node.Y -= Math.Max(Squeeze(x, z), Squeeze(x + dx, z + dz));
         return node;
     }
 
@@ -871,7 +884,7 @@ internal sealed class FillMesher
     private float Squeeze(int x, int z)
     {
         ref var own = ref At(x, z);
-        if (!own.Afloat) return 0f;
+        if (!own.Watery) return 0f;
         if (own.SqueezeKnown) return own.Squeeze;
         // How high the banks lift the middle of the cell, by the weights of the spline, and how high the highest would alone.
         float lift = 0f, highest = 0f, opposite = 0f, narrow = 0f;
@@ -886,7 +899,7 @@ internal sealed class FillMesher
             // The bank across, or for the bend of a ditch those on the two sides across. In the corner of a pond there is none.
             opposite = Math.Max(opposite, Math.Min(bank, beside ? Bank(own, x, z, -dx, -dz) : Math.Min(Bank(own, x, z, -dx, 0), Bank(own, x, z, 0, -dz))));
             // Two cells of water between the banks: less than half of them would be left.
-            if (beside && At(x - dx, z - dz).Afloat) narrow = Math.Max(narrow, Math.Min(bank, Bank(own, x, z, -2 * dx, -2 * dz)));
+            if (beside && At(x - dx, z - dz).Watery) narrow = Math.Max(narrow, Math.Min(bank, Bank(own, x, z, -2 * dx, -2 * dz)));
         }
         own.Squeeze = Math.Max(Math.Min(8f * Math.Max(0f, lift - highest / 8f), 3f * opposite), 0.35f * narrow);
         own.SqueezeKnown = true;
@@ -907,7 +920,9 @@ internal sealed class FillMesher
     private float Bank(in Column water, int x, int z, int dx, int dz)
     {
         ref var other = ref At(x + dx, z + dz);
-        if (!other.HasFill || other.Height <= water.Height) return 0f;
+        if (!other.HasFill || other.Dust > 0f || other.Height <= water.Height) return 0f;
+        // A dusted pond has more on one cell than on the next. That does not make a ditch.
+        if (water.Dust > 0f && other.Floats) return 0f;
         if (Math.Abs(dx) + Math.Abs(dz) == 1 && Walled(water, other, x, z, x + dx, z + dz)) return 0f;
         return (other.Height - water.Height) * Blend(water, other);
     }
@@ -1126,10 +1141,25 @@ internal sealed class FillMesher
         if (c.Known) return ref c;
         ref var found = ref Found(x, z);
         if (!found.HasFill || found.Liquid == _liquids) c = found;
-        else if (_liquids) c = new Column { Grains = true };
+        else if (_liquids)
+            c = IsDustedDitch(x, z) ? found with { Mat = found.Under, Liquid = true, Film = found.Mat, Wet = found.Dust, Dust = 0f } : new Column { Grains = true };
         else c = Column.Bare(found.Height) with { Afloat = true };
         c.Known = true;
         return ref c;
+    }
+
+    /// <summary>
+    /// Is this narrow water with a dusting on it? There the grains would lean on the banks and close the ditch, with a single
+    /// flake of snow. On open water they lie as a surface of their own.
+    /// </summary>
+    private bool IsDustedDitch(int x, int z)
+    {
+        if (Found(x, z).Dust <= 0f) return false;
+        bool liquids = _liquids;
+        Turn(false);
+        bool narrow = Squeeze(x, z) > 0f;
+        Turn(liquids);
+        return narrow;
     }
 
     private ref Column Found(int x, int z)
@@ -1228,13 +1258,22 @@ internal sealed class FillMesher
             wet = thick / (thick + 0.5f * FillOf(top + Int3.Down) / 255f);
             (film, mat) = (mat, under);
         }
+        ushort liquid = 0;
+        float dust = 0f;
+        if (top.Y > foot.Y && top + Int3.Down is var next && IsDust(world.Materials[mat], world.Materials[MaterialOf(next)], thick)
+            // On wet snow it is just more snow.
+            && !(next.Y > foot.Y && IsFilm(world.Materials[MaterialOf(next)], world.Materials[MaterialOf(next + Int3.Down)], ChunkMesher.FillTop(FillOf(next), IsSlab(next)))))
+            (liquid, dust) = (MaterialOf(next), thick / DustDepth);
         height -= gaps;
         float ground = foot.Y + (IsSlab(foot) ? 0.5f : 0f);
-        return AlongStairs(new Column
+        var column = AlongStairs(new Column
         {
             Valid = true, HasFill = true, Mat = mat, Film = film, Wet = wet, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
             Height = height, Base = ground, Depth = height - ground,
         }, foot);
+        if (!column.OnStairs) (column.Under, column.Dust) = (liquid, dust);
+        column.Floats = !column.Liquid && top.Y > foot.Y && world.Materials[MaterialOf(top + Int3.Down)].Kind == MaterialKind.Liquid;
+        return column;
     }
 
     /// <summary>
@@ -1309,6 +1348,16 @@ internal sealed class FillMesher
     /// </summary>
     private static bool IsFilm(MaterialDef upper, MaterialDef lower, float depth) =>
         depth < FilmDepth && upper.Kind == MaterialKind.Liquid && lower is { Kind: MaterialKind.Granular, Floats: true, Rigid: false };
+
+    /// <summary>Up to this depth snow or sand on a liquid counts as a dusting.</summary>
+    private const float DustDepth = 0.06f;
+
+    /// <summary>
+    /// Is this a mere dusting on a liquid? In a ditch it only colours the water, the more the thicker it lies. Not on the
+    /// material ice, which carries snow like the ground does. Under a lid of <see cref="IceSim"/> there is still the liquid.
+    /// </summary>
+    private static bool IsDust(MaterialDef upper, MaterialDef lower, float depth) =>
+        depth < DustDepth && upper is { Kind: MaterialKind.Granular, Rigid: false } && lower.Kind == MaterialKind.Liquid;
 
     // ---- cells: the same answers as the world gives, without looking the chunk up each time ----
 

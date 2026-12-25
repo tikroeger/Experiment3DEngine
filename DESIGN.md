@@ -373,7 +373,7 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
   - Blocks are not lowered, so a building of solid blocks looks the same from every side. Somebody outside, right behind a wall left standing, is hidden by it, as they are behind any building; V in the sandbox switches between this and all walls up.
   - `WorldView.OpenBuildingAround` does this by default; `WallsByView = false` lowers all walls.
 - Fill surfaces (snow, sand, water) are drawn as one smooth spline surface through the column heights, with the same height and normal on both sides of every cell and chunk border. Drops steeper than settled snow can hold (such as roof edges), and walls, split it into an upper and a lower edge with a cut face between them. Hollows are shaded and crests brightened, so a dug path stands out.
-- Liquids and grains (snow, sand) are two such surfaces. To grains the surface of a liquid is ground: they taper out over it, so a shore is a slope and melting snow lies in soft patches. Water between banks, up to two cells wide, stays open: there the edge of the grains is pulled down in the middle (`FillMesher.Squeeze`), as on a cleared staircase. The liquid stays level. A film of up to 0.2 m of liquid on snow is drawn as wet snow of the height both have together, although it lies in the cell above however little snow is left; up to 0.4 m it rises to where the liquid really stands. Rays (`GridRaycast`) meet the same heights.
+- Liquids and grains (snow, sand) are two such surfaces. To grains the surface of a liquid is ground: they taper out over it, so a shore is a slope and melting snow lies in soft patches. Water between banks, up to two cells wide, stays open: there the edge of the grains is pulled down in the middle (`FillMesher.Squeeze`), as on a cleared staircase. Snow or sand less than 6 cm thick on water that narrow only colours it (`FillMesher.IsDustedDitch`), so a few flakes do not close a ditch. On open water and on slush it lies as snow. The liquid stays level. A film of up to 0.2 m of liquid on snow is drawn as wet snow of the height both have together, although it lies in the cell above however little snow is left; up to 0.4 m it rises to where the liquid really stands. Rays (`GridRaycast`) meet the same heights.
 - What is still falling is not drawn until something carries it. Snow or sand lying on another material is drawn right on top of it, although in the grid it starts at the bottom of its own cell (snow on a pond that does not fill its cell); mouse picking follows the same rule (`FillSurface`). Thin snow drapes over steps lower than half a cell. With snow on both sides half steps are covered too, the more the thicker it lies. On a staircase snow follows the slope of the treads and evens it out from half a metre of depth on. A step cleared of snow shows whole treads between two short banks. In the viewer the surface hangs down a little along chunk borders, because neighbouring chunks are redrawn at different moments.
 - Nothing is drawn in the plane of a floor's top. A floor hangs 12 cm into the cell below it, and a full cell ends in the same plane, so under a floor, slab or block the surface stops 6 cm lower, inside the floor (`FillMesher.LidGap`), and a slope towards a higher pile does not come up through the floor either. An edge shared with a cell in the open is as high as it is there, so there is no seam; a steep heap beside it may lift the two through the rim of a floor. The ice on such a surface follows it (`IceView`), and the floor above, whose top is where the cell ends, is not frozen. A floor laid on a block hides the top of that and leaves its own sides out. The simulation, rays and `FillSurface` know nothing of this.
 - A run of half-metre steps is drawn as a staircase with four treads per cell, and characters follow the treads. Free edges of blocks are rounded.
@@ -401,15 +401,15 @@ All games write on the screen with the same parts, so that they read alike and o
 - **A style is data** (`Game/UiStyle.cs`): colours by meaning (`UiColours`: panel, text, dim, accent, good, warn, bad, walk, aim), the corner radius and a title font. Marks drawn in the world take their colours from `Ui.Colours` as well. Words are in Barlow in all games, titles in the game's own letters. There are four sizes of words (`Ui.Small`, `Body`, `Large`, `Title`) and no others.
 - **Where things stand:** the next goal top left, the state of the world top middle, what just happened under it (`Toast`), the people one leads bottom left, what can be done bottom right (`ActionBar`), what a click would do beside the mouse. `TurnHud.Room` keeps the order of turns between the two lower corners.
 - **`ActionBar`** shows each `GameAction` as a button with an icon, its name and its key; hovering explains it. A button and its key call the same method. Lists of keys belong in the help only.
-- **`Sheet`** is a page over the darkened game with buttons for the answers. **`GameMenu`** is the pause menu on Escape: save, load, help, start again, settings, other games. **`StartScreen`** (`start.tscn`, the main scene) lists the games of `GameEntry.All`.
-- **Sizes:** the picture is laid out for 1600 × 1000 and grows with the window; `UiSettings` keeps the player's size of words, window and sharpness of the 3D picture in `user://settings.cfg`. A player's window takes most of the display. Scripted runs (`Ui.Scripted`) keep 1600 × 1000 and never read or write the settings.
+- **`Sheet`** is a page over the darkened game with buttons for the answers. **`GameMenu`** is the pause menu on Escape: save, load, help, start again, settings, other games; it asks before leaving what is not saved. **`StartScreen`** (`start.tscn`, the main scene) lists the games of `GameEntry.All`.
+- **Sizes:** the picture is laid out for 1600 × 1000 and grows with the window; `UiSettings` keeps the player's size of words, window and sharpness of the 3D picture in `user://settings.cfg`. A player's window takes most of the display. Scripted runs (`Ui.Scripted`) keep 1600 × 1000 and never read or write the settings. The largest size of words leaves 1391 × 870 to lay a screen out in; `--words=2` tries that in any run.
 - Controls of the kit never take the keyboard, so keys always go to the game. Fonts are under the OFL, icons (`UiIcons`) from Lucide under the ISC licence; both licences are in `Game/ui`.
 - Checks: `res://start.tscn -- --menus` clicks through the settings into a game; `--picture=/path.png` shows the start screen in the window a player gets.
 
 ## 12. Assets
 
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
-- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`, `MysteryProps` (study, cult and tomb). The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
+- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`, `MysteryProps` (study, cult and tomb), `TombProps` (expedition, scales and grave goods). The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
 - **Audio:** ElevenLabs for voices and effects, Epidemic Sound for music.
@@ -449,7 +449,7 @@ Opera/        rules of a haunted opera house, the third game: the forecast of wh
 Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. start.tscn lists all games (the main scene), snow.tscn is game B, sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
+Game/         Godot project: presentation. start.tscn lists all games (the main scene), snow.tscn is game B, sandbox.tscn the foundation sandbox, heist.tscn the heist, tomb.tscn the tomb, opera.tscn the opera
 DESIGN.md     this document
 ```
 
@@ -1832,3 +1832,34 @@ The careful one opens the hatch first, shuts doors and leaves the burning flat s
 **The end** tells the moments that mattered (`BrigadeGame.Story`), what each of the lost died of, and what made the difference (`Lesson`).
 
 **A bot at the mouse.** While `BrigadeGame.Dictation` is set, orders are checked as always and then only written down. The scripted run `-- --play=good` has the careful bot decide and gives each of its orders by mouse and key events, time stopped, as a player would; it fails if the call is not won or more than one order in six cannot be given that way. `--play=lost` and `--play=tour` play the rest, `--call=easy|middle|hard --seed=n` choose the night, `--log` writes out what happens, `--measure=frames` where the time goes. All but pictures works with `godot --headless` too.
+
+## 36. The Tomb of the Weighing Queen
+
+Two explorers, one light and one strong, and a tomb in which every plate, shelf and pedestal is a scale. It is here to find out whether the engine's traps (section 28) carry a game with a level and a story of its own; the temple in `traps.tscn` shows them one by one. Start: `godot-mono --path Game tomb.tscn`.
+
+**What is where.** The tomb with its traps is `Levels/tomb.level`; what follows from what (lines, timers, objectives) is `Levels/tomb.json`. `Tomb/` holds the rules, without Godot: `TombDefs` the types and weights, `TombGame` loads, wounds and who notices what, `.Actions` the verbs, `.Story` the end and the advice, `TombBot` the automatic players. `Game/Tomb*.cs` shows it; darts, boulder, spikes and sand are drawn by the shared `TrapView`, `FlightView` and `TrapProps`.
+
+**One idea, weight, in kilograms.** `Traps.BodyWeight` is body and load, so nothing in the tomb is a special case:
+
+| | |
+|---|---|
+| Nessa 50, carries 24 | Bo 90, carries 64 |
+| The plate in the hall goes down at 60 | Bo, Nessa with a bag of sand, or the granite block (60) that Bo carries |
+| The plates of the West Way at 100 | Nessa always passes, Bo only with less than 10 in his arms |
+| The Heart's pedestal comes up under 12 | one bag of sand (12) in the place of the Heart (14) |
+| The mask's under 18 | two bags, or the room fills with sand |
+| The gold's shelf under 40 | one of three bars (20 each) is not missed |
+
+A load slows down by up to 45 %. There are three bags of sand, just enough for the Heart and the mask; so all the gold can only be had by waking the tomb on purpose, once everything else is home.
+
+**Waking it** sends the boulder west along the Processional Way, north up the West Way and into the gallery, where it comes to rest half before the gate after 40 seconds; the entrance shuts for good after 75. The boulder rolls at about the speed at which Nessa runs with the Heart. Niches and the way of thorns in the east are safe from it.
+
+**Decided.** One trap may wake another (`greed` sets off `wake`), so the end has one cause in the data. A scale that would feel a theft says so in the hint before the click, and a swap comes first in the list. A known trap is walked round by itself, so noticing (Nessa 5 m at a walk, half of it at a run; Bo 2 m) is what protects, not careful clicking. The camel does not leave while somebody is up in the open tomb. A wound is for the day unless one rests at the camp; whoever has three is out, and what they carried lies there for the other.
+
+**Bots.** Careful (one bag, the Heart, home) 1950 points in 75 s of play; Everything (Heart, mask, one bar, all that stands about) 3925 in 166 s without a sound; Greedy (grabs the Heart and runs past the thorns) 1575; Careless is run over and shut in. People need several times as long; dusk is after 12 minutes.
+
+**The screen** is made of the kit (section 11) in `UiStyle.Tomb`. Top left stands `TombGame.Advice`, top middle the time until dusk or until the entrance shuts. The largest number on a card is what a plate would feel; a click on a thing on the card puts it down.
+
+**Scripted runs.** `-- --play=clicks` tries the sheets, the menu and the buttons, then plays a day by mouse and keys, with a save and a load in it, and ends with 0 if it is won unhurt; `--play=pictures --shots=folder` goes to every room and into every trap; `--bot=careful|everything|greedy|careless` lets a bot play to watch; `--fast=n` speeds all of them up.
+
+**Left out:** plates one would not press are still walked round only by whoever is told so (`avoid=0` here, because a way round by weight does not exist in the engine); blades that swing (`TrapView` draws every `strike` as spikes); sound.

@@ -14,6 +14,7 @@ public sealed record GameEntry(string Scene, string Title, string About, UiStyle
         new GameEntry("opera", "Full House", "Run an opera that something else calls its home.", UiStyle.Opera),
         new GameEntry("haunt", "Notice to Quit", "Clear out an old house in one night. Somebody still lives there.", UiStyle.Haunt),
         new GameEntry("traps", "The Temple of Traps", "Two explorers, one idol, and a floor that is not to be trusted.", UiStyle.Temple),
+        new GameEntry("tomb", "The Weighing Queen", "One light, one strong, and a tomb in which everything is a scale.", UiStyle.Tomb),
         new GameEntry("plant", "The Steam Plant", "Fire, water, pressure. Build it, and keep it from going up.", UiStyle.Plant),
         new GameEntry("snow", "Snow Day", "Dig yourself out and catch the bus to work.", UiStyle.Snow),
     };
@@ -79,9 +80,30 @@ public sealed partial class GameMenu : Control
         Row("Help", "circle-question-mark", "H", Help);
         Row("Start again", "rotate-ccw", "F8", Restart);
         Row("Settings", "settings", "", Settings);
-        Row("Other games", "log-out", "", () => GetTree().ChangeSceneToFile(StartScreen.Path));
-        Row("Quit", "door-open", "", () => GetTree().Quit());
+        Row("Other games", "log-out", "", () => Leave(() => GetTree().ChangeSceneToFile(StartScreen.Path)));
+        Row("Quit", "door-open", "", () => Leave(() => GetTree().Quit()));
         _sheet.Show("Paused", rows, 380);
+    }
+
+    /// <summary>Is there nothing to lose, as before the first step or after the end? Then leaving asks no question.</summary>
+    public Func<bool>? NothingToLose { get; init; }
+
+    private void Leave(Action go)
+    {
+        if (NothingToLose?.Invoke() == true)
+        {
+            go();
+            return;
+        }
+        var answers = new List<(string, string, Action)> { ("Stay", "undo-2", Pause) };
+        if (Save != null)
+            answers.Add(("Save and leave", "save", () =>
+            {
+                Save();
+                go();
+            }));
+        answers.Add(("Leave", "door-open", go));
+        _sheet.Show("Leave the game?", $"[center]{(Save != null ? "What you have not saved is lost." : "This game cannot be saved yet: you will start from the beginning next time.")}[/center]", 560, answers.ToArray());
     }
 
     public void Settings() => ShowSettings(_sheet, Pause);
