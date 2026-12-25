@@ -191,6 +191,8 @@ public partial class SteamMain
         await Press(Key.H);
         await Picture("02-help");
         await Press(Key.Escape);
+        await ClickThing("boiler"); // the gauge: the first "Show me" points at it, and it has no buttons
+        await Picture("02-gauge");
         await ClickThing("fire");
         await ClickButton("Shovel coal");
         Check(_game.CoalOn(_game.Find("fire")!) > SteamGame.ByHand, "no coal came on the grate");
