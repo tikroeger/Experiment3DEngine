@@ -129,6 +129,20 @@ public partial class TrapsMain
         await Frames(2);
     }
 
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>A button of the bar, by the name of its action, or a card of the party.</summary>
+    private async Task ClickControl(Func<Control, bool> which)
+    {
+        await Frames(3);
+        await Click(_hud.FindChildren("*", "Control", owned: false).Cast<Control>().Single(c => c.IsVisibleInTree() && which(c)).GetGlobalRect().GetCenter());
+    }
+
     private async Task LookAt(Vector3 place, float? zoom = null)
     {
         if (zoom is { } size) _camera.SizeGoal = size;
@@ -200,12 +214,65 @@ public partial class TrapsMain
         if (!what) throw new InvalidOperationException(otherwise);
     }
 
+    /// <summary>The first page, the menu and the help by mouse and keys, while the game stands still; and the bar and the cards.</summary>
+    private async Task PlayPages()
+    {
+        _hud.ShowIntro();
+        long before = _game.Sim.Tick;
+        await Frames(10);
+        await Shot("intro");
+        await ClickButton("Begin");
+        Expect(!Covered && _game.Sim.Tick <= before + 10, "the first page did not go away, or the game did not wait for it");
+
+        await Press(Key.T);
+        await Press(Key.Escape);
+        Expect(!_aiming && !Covered, "Escape did not put the stone away first");
+        await Press(Key.Escape);
+        Expect(_pause.Open, "Escape did not open the menu");
+        before = _game.Sim.Tick;
+        await Frames(30);
+        Expect(_game.Sim.Tick == before, "the game went on behind the menu");
+        await Shot("menu");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        Expect(_hud.SheetShown && !_pause.Open, "the menu did not open the help");
+        await Frames(10);
+        await Shot("help");
+        await Press(Key.Escape);
+        Expect(!Covered, "Escape did not close the help");
+        await Press(Key.Escape);
+        await Press(Key.H); // as written beside its row
+        Expect(_hud.SheetShown && !_pause.Open, "H in the menu did not open the help");
+        await ClickButton("Go on");
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        Expect(!Covered, "Escape did not close the menu");
+        await Ticks(2);
+
+        await ClickControl(c => c.TooltipText.StartsWith("Both", StringComparison.Ordinal));
+        Expect(_selected.Count == 2, "the card for both does not choose both");
+        await ClickControl(c => c.TooltipText.StartsWith("Oren", StringComparison.Ordinal));
+        Expect(_selected.SetEquals(new[] { 1 }), "the card does not choose Oren");
+        await ClickControl(c => c.Name == "Throw");
+        Expect(_aiming, "the button does not aim");
+        await ClickControl(c => c.Name == "Throw");
+        await ClickControl(c => c.Name == "Pause");
+        before = _game.Sim.Tick;
+        await Frames(30);
+        await Shot("paused");
+        Expect(_paused && _game.Sim.Tick == before, "the button does not pause");
+        await Press(Key.P);
+        await Press(Key.Key1);
+    }
+
     // ---- whole runs ----
 
     /// <summary>Everything found, disarmed, set off from afar or outrun; out with the idol and nobody hurt.</summary>
     private async Task PlayThrough()
     {
         var sim = _game.Sim;
+        await PlayPages();
         await Shot("start");
         await Walk(0, 4, 4);
         await Walk(0, 7, 4);
@@ -318,6 +385,16 @@ public partial class TrapsMain
         await Ticks(30);
         await Shot("won");
         Expect(_game.Party.All(w => w.Hearts == Explorer.MaxHearts), "somebody was hurt");
+        ulong since = Time.GetTicksMsec();
+        while (!_hud.EndShown && Time.GetTicksMsec() < since + 20_000) await Frames(1);
+        await Frames(20);
+        await Shot("end");
+        Expect(_hud.EndShown, "nothing says that it is won");
+        await Press(Key.Escape);
+        await Press(Key.H);
+        await Press(Key.Escape);
+        await Frames(3);
+        Expect(_hud.EndShown, "the last page did not come back after the help");
         await Press(Key.F9);
         Expect(!_game.Won && sim.Traps.Find("boulder")!.Fired == 0 && _game.Find("boulder") != null, "the quick save did not come back");
         await LookAt(Middle(18, 6), 16);
@@ -387,6 +464,10 @@ public partial class TrapsMain
         await Press(Key.F);
         await Ticks(10);
         await Shot("turns-found");
+        await Press(Key.Escape);
+        await Frames(10);
+        await Shot("turns-menu");
+        await Press(Key.Escape);
         await Press(Key.T);
         await Point(_camera.UnprojectPosition(Middle(18, 10)));
         await Ticks(5);

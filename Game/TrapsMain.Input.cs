@@ -8,10 +8,10 @@ using Temple;
 // What the mouse points at, what a click there does, and the keys.
 public partial class TrapsMain
 {
-    private static readonly Color WalkHere = new(0.45f, 1f, 0.65f);
+    private static Color WalkHere => Ui.Colours.Walk;
 
     private Vector2 _mouse;
-    private bool _aiming, _paused, _allKeys;
+    private bool _aiming, _paused;
     private ulong _againUntil;
     private ThrowPlan? _plan;
     private (int Who, Int3 From, Int3? Cell, int Thing, long Beat) _planFor;
@@ -33,11 +33,22 @@ public partial class TrapsMain
         _aiming = false;
     }
 
+    private void SelectBoth()
+    {
+        if (Turns)
+        {
+            _hud.Say("Turn by turn: each waits for their turn.");
+            return;
+        }
+        foreach (var who in _game.Party) if (!who.Down) _selected.Add(who.Index);
+        _aiming = false;
+    }
+
     // ---- pointing ----
 
     private void UpdateHover()
     {
-        bool idle = _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        bool idle = Covered || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
         _things.Highlight = _pointer.Thing?.Id;
@@ -117,19 +128,19 @@ public partial class TrapsMain
     {
         if (_aiming)
         {
-            if (_plan == null) return "Too far to throw";
+            if (_plan == null) return Ui.Tint(Ui.Colours.Bad, "Too far to throw");
             string where = _pointer.Thing is { } target ? $"Throw at the {target.Def.Name}" : "Throw here";
-            return _plan.Path.Reaches ? where : $"{where}\n[color=#ff9a80]Something is in the way[/color]";
+            return _plan.Path.Reaches ? where : $"{where}\n{Ui.Tint(Ui.Colours.Bad, "Something is in the way")}";
         }
         if (_pointer.Person?.Agent is { } agent && _game.Of(agent) is { } mate) return Turns ? $"{mate.Name}, {agent.ActionPoints} action points" : $"Choose {mate.Name}";
         if (_pointer.Thing is not { } thing || Offers(thing) is not { Count: > 0 } offers) return "";
         var (who, action) = offers[0];
-        string hint = $"[color=#{PartyColors[who.Index].ToHtml(false)}]{who.Name}[/color]: {Say(action)}";
+        string hint = $"{Ui.Tint(PartyColors[who.Index], who.Name)}: {Say(action)}";
         var notes = new List<string>();
         if (Turns) notes.Add($"{action.Cost} AP");
         if (action.Note is { Length: > 0 } note) notes.Add(note);
         if (offers.Count > 1) notes.Add(offers.Count == 2 ? "right click: other choice" : "right click: other choices");
-        return notes.Count == 0 ? hint : $"{hint}\n[color=#b8b0a0]{string.Join("  -  ", notes)}[/color]";
+        return notes.Count == 0 ? hint : $"{hint}\n{Ui.Tint(Ui.Colours.Dim, string.Join("  -  ", notes))}";
     }
 
     private void Do(Explorer who, VerbAction action)
@@ -200,6 +211,7 @@ public partial class TrapsMain
         if (e is InputEventKey { Pressed: true, Echo: false } key) KeyPressed(key);
         else if (e is InputEventMouseButton { Pressed: true, AltPressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
+            if (Covered) return; // its buttons answer
             UpdateHover(); // for exactly where the click was
             if (button.ButtonIndex == MouseButton.Left) LeftClick();
             else RightClick();
@@ -208,36 +220,41 @@ public partial class TrapsMain
 
     private void KeyPressed(InputEventKey key)
     {
-        var sim = _game.Sim;
+        if (_pause.KeyPressed(key.Keycode)) return;
+        if (_hud.SheetShown)
+        {
+            SheetKey(key.Keycode);
+            return;
+        }
         switch (key.Keycode)
         {
             case Key.Key1 or Key.Key2:
                 Select((int)(key.Keycode - Key.Key1));
                 break;
-            case Key.Key3 when !Turns:
-                foreach (var who in _game.Party) if (!who.Down) _selected.Add(who.Index);
-                _aiming = false;
+            case Key.Key3:
+                SelectBoth();
                 break;
             case Key.F:
-                foreach (var who in Turns ? Chosen.Where(w => w.Agent == sim.ActiveAgent) : Chosen)
-                    if (!_game.Search(who)) _hud.Say($"{who.Name} cannot look round now.");
+                Search();
                 break;
             case Key.T:
-                if (Leader is { } thrower && _game.StoneOf(thrower) == null) _hud.Say($"{thrower.Name} has no stones left. There are some lying about.");
-                else _aiming = !_aiming;
+                AimOrNot();
                 break;
             case Key.Escape:
-                _aiming = false;
+                if (_aiming) _aiming = false;
+                else _pause.Pause();
                 break;
             case Key.M:
-                if (Turns) sim.LeaveTurnMode();
-                else sim.EnterTurnMode();
+                TurnsOrNot();
                 break;
             case Key.Enter or Key.KpEnter:
-                if (_turns.Waiting != null) sim.EndTurn();
+                EndTurn();
                 break;
             case Key.P:
-                _paused = !_paused;
+                PauseOrNot();
+                break;
+            case Key.O:
+                AdviseOrNot();
                 break;
             case Key.B:
                 _highWalls = !_highWalls;
@@ -245,17 +262,14 @@ public partial class TrapsMain
             case Key.Space:
                 if (Leader is { } leader) _camera.CenterOn(FeetOf(leader.Agent));
                 break;
+            case Key.H or Key.F1:
+                _hud.ShowHelp();
+                break;
             case Key.F5:
                 QuickSave();
                 break;
             case Key.F9:
                 QuickLoad();
-                break;
-            case Key.K:
-                _allKeys = !_allKeys;
-                break;
-            case Key.H:
-                _hud.Advises = !_hud.Advises;
                 break;
             // It lies between saving and loading: once more to be sure.
             case Key.F8 when !_game.Won && Time.GetTicksMsec() > _againUntil:
@@ -263,9 +277,66 @@ public partial class TrapsMain
                 _hud.Say("Begin again from the start? F8 once more.");
                 break;
             case Key.F8:
-                (_againUntil, _paused) = (0, false);
-                Begin();
+                StartAgain();
                 break;
         }
     }
+
+    /// <summary>Keys while there is something to read. The last page only goes for one of its answers.</summary>
+    private void SheetKey(Key key)
+    {
+        if (key == Key.F9) QuickLoad();
+        else if (!_hud.EndShown)
+        {
+            if (key is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P) _hud.CloseSheet();
+        }
+        else if (key is Key.Enter or Key.KpEnter or Key.F8) StartAgain();
+        else if (key == Key.Escape) _pause.Pause();
+    }
+
+    // ---- what keys and buttons do ----
+
+    private GameAction[] Actions() => new GameAction[]
+    {
+        new("Look", "F", "search", $"Look for traps. Ilka finds them from {_game.Party[0].Eye} metres, Oren from {_game.Party[1].Eye}.", Search)
+        {
+            Possible = () => Turns ? _turns.Waiting is { } agent && agent.ActionPoints >= TempleGame.SearchPoints : Chosen.Any(), Count = () => Turns ? $"{TempleGame.SearchPoints} AP" : "",
+        },
+        new("Throw", "T", "crosshair", "Throw a stone, at a wire or a jar. The number says how many are left.", AimOrNot)
+        {
+            On = () => _aiming, Possible = () => _aiming || Leader is { } who && _game.StoneOf(who) != null, Count = () => Leader is { } who ? $"{_game.StonesOf(who)}" : "",
+        },
+        new("Hints", "O", "lamp", "Say what to try next, and point at it with the golden arrow.", AdviseOrNot) { On = () => _hud.Advises },
+        new("Pause", "P", "pause", "The game stands still. You can look about and give orders.", PauseOrNot) { On = () => _paused, Shown = () => !Turns || _paused },
+        new("By turns", "M", "list-checks", "Play turn by turn, or in real time again.", TurnsOrNot) { On = () => Turns },
+        new("Menu", "Esc", "menu", "Save, load, help, settings and other games.", () => _pause.Pause()),
+        new("End turn", "Enter", "skip-forward", "The next in the order takes their turn.", EndTurn) { Shown = () => Turns, Possible = () => _turns.Waiting != null, Main = true },
+    };
+
+    private void Search()
+    {
+        foreach (var who in Turns ? Chosen.Where(w => w.Agent == _game.Sim.ActiveAgent) : Chosen)
+            if (!_game.Search(who)) _hud.Say($"{who.Name} cannot look round now.");
+    }
+
+    private void AimOrNot()
+    {
+        if (Leader is { } thrower && _game.StoneOf(thrower) == null) _hud.Say($"{thrower.Name} has no stones left. There are some lying about.");
+        else _aiming = !_aiming;
+    }
+
+    private void TurnsOrNot()
+    {
+        if (Turns) _game.Sim.LeaveTurnMode();
+        else _game.Sim.EnterTurnMode();
+    }
+
+    private void EndTurn()
+    {
+        if (_turns.Waiting != null) _game.Sim.EndTurn();
+    }
+
+    private void PauseOrNot() => _paused = !_paused;
+
+    private void AdviseOrNot() => _hud.Advises = !_hud.Advises;
 }
