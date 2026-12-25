@@ -1058,7 +1058,7 @@ public sealed partial class MoverSim
     private void ClaimCells(Mover m, bool quiet = false)
     {
         if (m.ClaimedCells.Count + m.ClaimedOpaque.Count + m.ClaimedFaces.Count == 0) return;
-        if (World.Claims == null) World.SetClaims(new MoverClaims());
+        if (World.Claims == null) World.SetClaims(new MoverClaims(World.Entities));
         World.Claims!.Take(m);
         if (!quiet) Report(m);
     }
@@ -1067,7 +1067,7 @@ public sealed partial class MoverSim
     private void Report(Mover m)
     {
         foreach (var c in m.ClaimedCells) World.Tell(World.Event.Blocking, c);
-        foreach (var f in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
+        foreach (var (f, _) in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
     }
 
     /// <summary>The cells a body on the way is in: those around where it is now and, during a step, those it is moving into.</summary>
@@ -1089,14 +1089,18 @@ public sealed partial class MoverSim
         }
         var origin = m.Origin;
         foreach (var c in m.Body.Cells)
-            if (m.SolidAt.ContainsKey(c.Offset)) (c.Shape == CellShape.Full ? m.ClaimedOpaque : m.ClaimedHalfBlocks).Add(origin + c.Offset);
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset)) continue;
+            if (c.Shape == CellShape.Full) m.ClaimedOpaque.Add(origin + c.Offset);
+            else m.ClaimedHalfBlocks.Add((origin + c.Offset, c.Material));
+        }
         var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
         bool up = d.X + d.Y + d.Z > 0;
         for (int i = 0; i < m.Body.Faces.Count; i++)
         {
             if (m.FaceState[i] == Mover.Broken) continue;
             var f = m.Body.Faces[i];
-            m.ClaimedFaces.Add(new FaceRef(origin + f.Offset, f.Axis));
+            m.ClaimedFaces.Add((new FaceRef(origin + f.Offset, f.Axis), f.Material));
             if (step && f.Axis == axis) Take(up ? o + f.Offset : o + d + f.Offset);
         }
     }

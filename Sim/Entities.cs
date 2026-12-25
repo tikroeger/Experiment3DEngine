@@ -506,7 +506,8 @@ public sealed partial class EntityStore : IWorldBlockers
         if (list.Count == 0) index.Remove(key);
     }
 
-    // The faces have a map per chunk beside the index. These two are taken for them instead of the general ones above.
+    // The faces have a map per chunk beside the index, in which those that a moving body claims are entered too.
+    // These two are taken for them instead of the general ones above.
     private void Add(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
     {
         Add<FaceRef>(index, face, e);
@@ -516,11 +517,14 @@ public sealed partial class EntityStore : IWorldBlockers
     private void Drop(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
     {
         Drop<FaceRef>(index, face, e);
-        if (!index.ContainsKey(face)) NoteFace(face, false);
+        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Closes(face) == true);
     }
 
+    /// <summary>A moving body has come to hold a face (<see cref="MoverClaims"/>), or nobody holds it any more.</summary>
+    internal void NoteClaim(FaceRef face, bool claimed) => NoteFace(face, claimed || _byFace.ContainsKey(face));
+
     private readonly Dictionary<Int3, FaceMap> _faceMaps = new();
-    /// <summary>Goes up when a chunk gets its first entity on a face or loses its last.</summary>
+    /// <summary>Goes up when a chunk gets the first face for its map or loses the last.</summary>
     internal int FaceMapsVersion { get; private set; } = 1;
 
     private void NoteFace(FaceRef face, bool taken)
@@ -538,7 +542,7 @@ public sealed partial class EntityStore : IWorldBlockers
         FaceMapsVersion++;
     }
 
-    /// <summary>Which faces in a chunk have an entity on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
+    /// <summary>Which faces in a chunk have an entity or the wall, floor or half block of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
     internal FaceMap? FacesIn(Chunk chunk)
     {
         if (chunk.FaceMapSeen != FaceMapsVersion)
@@ -707,7 +711,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public int FaceGasPassage(Int3 cell, Axis axis)
     {
-        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return 0;
+        if (_world.Claims is { } claims && claims.Closes(new FaceRef(cell, axis))) return 0;
         if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return 256;
         int passage = 256;
         foreach (var e in list)
@@ -717,8 +721,9 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public int FaceHeatShare(Int3 cell, Axis axis)
     {
-        if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return int.MaxValue;
-        int most = int.MaxValue;
+        var face = new FaceRef(cell, axis);
+        int most = _world.Claims?.HeatShare(face, _world.Materials) ?? int.MaxValue;
+        if (_byFace.Count == 0 || !_byFace.TryGetValue(face, out var list)) return most;
         foreach (var e in list)
             if (e.Def.HeatConductivity is { } k && e.Blocking) most = Math.Min(most, ThermalSim.ShareOf(k, e.Def.Insulation));
         return most;
@@ -817,6 +822,8 @@ public sealed partial class EntityStore : IWorldBlockers
         _byFace.Clear();
         _faceMaps.Clear();
         FaceMapsVersion++;
+        if (_world.Claims is { } claims)
+            foreach (var f in claims.Faces) NoteFace(f, true);
         _heldBy.Clear();
         _inside.Clear();
         _blocking = 0;
@@ -845,7 +852,7 @@ public sealed partial class EntityStore : IWorldBlockers
     }
 }
 
-/// <summary>For one chunk, the faces that have entities on them: a bit per cell for each axis, 16 cells along X in a row.</summary>
+/// <summary>For one chunk, the faces that have something on them that is not in the grid, an entity or a part of a moving body: a bit per cell for each axis, 16 cells along X in a row.</summary>
 internal sealed class FaceMap
 {
     private const int Rows = Chunk.Size * Chunk.Size;
