@@ -1,8 +1,28 @@
 # Level 2, "Monday morning": plan
 
-Status: 2026-12-25, on paper only. Building begins when PLAYTESTER says yes to level 1, for what is found there goes for every level. Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
+Status: 2026-12-25. PLAYTESTER has said yes to level 1, and the first trial has been measured: the idea as first written does not carry a level, and the plan is changed for it ("What the first trial said"). Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
 
-**In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and its floors come on one after the other: you are not asked for more power than you have, but never to be surprised.
+**In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and that needs somebody at the throttle; but the same people are needed at the fire below and at the bearing above. *Who stands where?*
+
+## What the first trial said
+
+An engine, a shaft, four loads that come on 15 s apart and stop together, steam without end; "people" made of a few lines of program. Seconds outside 285 to 315 turns, out of 142, two sizes of load:
+
+| At the throttle | Light wheel (2,000) | Wheel of the slide engine (6,000) | Heavy wheel (20,000) |
+|---|---|---|---|
+| looks every second, does not hear the bell | 1 to 15 | 0 | 0 |
+| looks every second, acts at the bell or 1 s before | 0 to 6 | 0 | 0 |
+| looks every second, acts 3 s too early | 2 to 17 | 0 | 0 |
+| looks only every 5 s | 111 to 118 | 78 to 121 | 41 to 124 |
+| nobody, governor with band 30 | 110 to 125 (never outside 10 %) | 110 to 124 (never outside 10 %) | 121 to 124 (never outside 10 %) |
+| nobody, governor with band 10 | 0 to 4 | 0 | 0 |
+
+1. **Looking ahead does not pay.** PLAYTESTER was right: the wheel is so slow that whoever watches needs no bell. The condition set for this trial is not met, so the game of the right moment is dropped.
+2. **Being there pays, and much.** A throttle that nobody holds does not keep a speed at all: a load takes the same power at any speed, so a shaft that is a little slow gets slower still, and stands in the end. That is the level: the throttle is a **post**.
+3. **The two governors are honest goods.** The plain one is good enough for a mill that forgives 10 %, not for one that forgives 5. That is the way to ask for more later in the level.
+4. **At noon** the engine races to 329 turns at most, 10 % too fast, for that is where its steam no longer pushes. Shutting the throttle 1 to 3 s early mostly keeps it under 315. A small moment, not a danger.
+
+Not known yet: how it feels to a person, and what a boiler does that can run short.
 
 **What is new against the yard.** There the question was *how much*; here it is *how steady*. A thread breaks when the speed jumps, upwards as well as downwards. So a full boiler is not enough, and too much steam is a mistake too.
 
@@ -12,7 +32,8 @@ One mill, four floors, each with its own shaft through the wall and its own card
 
 - **Pay:** by the hour, not by the amount: full while the speed stays in a band about 200 turns, nothing outside it, and a *broken thread* (a fixed fine) for each time it leaves the band. The card shows a strip of the last minutes with the band in it.
 - **The day:** floors start at 06:30, 07:00, 07:30 and 08:00, and each throws its whole load on at once; all stop at noon together. Noon is the hard moment: the load falls away and the engine wants to race.
-- **Every start is announced** a quarter of an hour ahead by the mill's bell. The player can meet it by hand, opening the throttle at the right moment. That is the job done by hand first, and the governor is what takes it over.
+- **The throttle is a post.** Somebody sent there stays and holds the speed until sent away. The player does not turn the wheel: the player decides whose hands are at it. While the post is empty, the speed drifts.
+- **No two mornings are alike:** which floor starts when, and how heavy its work is, stands on the mill's slip for the day (written into the level, not chance). It is read in the evening, when there is time to think about who stands where.
 
 ## The house, and what its height is for
 
@@ -36,7 +57,7 @@ Three storeys of 4 m beside the mill, with a chimney; the player looks from the 
 ## What there is to buy
 
 1. **Heavier flywheel.** Jumps become small and slow; but it takes minutes to bring up in the morning, and coal to do so.
-2. **Governor, in two qualities.** It takes over the throttle, but its speed sags under load. The *plain* one keeps the engine from racing and sags too far for the mill when the third and fourth floor come on: there the hand is still needed. The *fine* one stays in the band at any load, and is dear. Neither helps an engine that is too small, or a boiler that is empty.
+2. **Governor, in two qualities.** It frees whoever stood at the post, but its speed sags under load. The *plain* one keeps the engine from racing and sags too far for the mill when the third and fourth floor come on: there somebody has to stand at the post again. The *fine* one stays in the band at any load, and is dear. Neither helps an engine that is too small, or a boiler that is empty.
    Measured by FOUNDATION (slide engine, set to 300 turns, load 25 / 50 / 75 / 100 %): band 60 gives 274, 262, 251, 242; band 30: 287, 281, 275, 271; band 10: 295, 293, 291, 290. Band 0 hunts, 289 to 317, so nobody may sell that.
 3. **Second boiler.** More steam, but all fires hang on one chimney, and the last of them hardly pays for its coal.
 4. **Taller chimney.** Lets every fire burn as it should; the dearest thing in the level, and nothing is sold by it directly: it is paid back in coal and in the steam for the last floor.
@@ -60,10 +81,11 @@ Two are new, one is an old friend in a worse place. Nothing here comes by chance
 
 *Is keeping a speed even any fun?* The whole level hangs on that, and it can be found out in the yard's own rules without a map, a model or a sound:
 
-1. A test level on flat ground: one boiler, one engine, four loads that come on in steps, pay by the band. Bots first: one that never touches the throttle, one that reacts, one that looks ahead. **It goes on only if looking ahead earns clearly more than reacting.**
-2. PLAYTESTER plays ten minutes of it, with throttle by hand and then with the governor. **It goes on only if both are wanted:** with the plain governor there must still be something to do at each start, and whoever saves for the fine one must have earned that rest.
-3. Only then the house, in grey boxes, and counting of trips: how many are a decision?
-4. Then LOOKS, sounds, words.
+1. *Done:* one engine and four loads, see above.
+2. The post on flat ground: two people, a boiler that can run short, a fire, a bearing and a throttle, each a good walk from the next; four loads from the mill's slip. Bots first: one that leaves everybody where they are, one that sends them where it burns, one that plans from the slip. **It goes on only if the planner clearly earns more than the one who runs after trouble, and if on the third morning the best places are not those of the first.**
+3. PLAYTESTER plays ten minutes of it, without and with the plain governor. **It goes on only if both are wanted.**
+4. Only then the house, in grey boxes, and counting of trips: how many are a decision?
+5. Then LOOKS, sounds, words.
 
 ## What is there and what is missing
 
@@ -73,12 +95,11 @@ Two are new, one is an old friend in a worse place. Nothing here comes by chance
 | Ladders, steep stairs, gratings, large engine with a bearing on a gallery | in `Sim/`, shown in `Levels/storeys.level` |
 | Belt from storey to storey (4 m) | being added by FOUNDATION as `storey_belt`; it goes through a floor, so the map leaves a hole for the eye |
 | Hoists in level files | written by FOUNDATION, waiting for review |
-| Pay by the band, broken threads, the bell, the strip on the card | to be built in `Steam/` |
+| Pay by the band, broken threads, the post, the mill's slip, the strip on the card | to be built in `Steam/` |
 | More than one level: choosing one, what the firm carries over | to be built in `Steam/` and `Game/` |
 
 ## Open questions
 
-- With no load at all a shaft stayed near 300 turns with the valve shut, for the 90 s that were looked at. How long does the engine run on when all floors stop at noon? The noon moment hangs on it.
 - Does the whole mill count as one mood or as four? One is simpler; four let the player give up a floor.
 - Is a fine for a broken thread fair in the first minutes? Perhaps the first floor forgives until the governor can be bought.
 - How does one see the cellar and the upper floor at once? The yard fits one picture; this house may need a cut through the storeys.
