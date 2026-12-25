@@ -133,6 +133,20 @@ public sealed class NetworkNode
     internal long Due;
     /// <summary>In fine units; see <see cref="NetworkSim.KeepsBooks"/>.</summary>
     internal NodeBook Book;
+    /// <summary>For one with a <see cref="NetworkNodeDef.Ram"/>, while it goes: how far its chamber stayed empty on the last step, 0–1000. From about 300 on it audibly races.</summary>
+    public int RunsEmpty { get; internal set; }
+
+    // What ails it. Set by whoever keeps count of that (MachineFaults) and not saved here: they set it again after a load.
+    /// <summary>By how much it is slower than it should be, 0–1000.</summary>
+    public int Slowed { get; internal set; }
+    /// <summary>Energy a step that it takes out of its shaft at the rated speed, for nothing, in 1/1000.</summary>
+    internal int Drag;
+    /// <summary>What escapes from the pipe at one of its ports at a pressure of 1 bar, in 1/1000 of a unit a step.</summary>
+    internal int Leak;
+    internal int LeakPort;
+    /// <summary>Units that escaped on the last step where it meets its pipe.</summary>
+    public int Leaking { get; internal set; }
+
     /// <summary>A safety valve that is blowing.</summary>
     public bool Blowing { get; internal set; }
 

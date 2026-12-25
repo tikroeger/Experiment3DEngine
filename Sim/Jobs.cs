@@ -304,6 +304,8 @@ public static class JobNames
     public const string Unload = "unload";
     /// <summary>Mending a damaged machine until it is whole.</summary>
     public const string Repair = "repair";
+    /// <summary>Taking a fault (<see cref="FaultDef"/>) off a machine: oiling a bearing, tightening a joint. The order's data is its name.</summary>
+    public const string Mend = "mend";
     /// <summary>Taking one item off a piece of belt, the order's target cell. The data is the kind, or nothing for any; with a number (<c>"plate:5"</c>) as many as pass by.</summary>
     public const string TakeOff = "take off";
     /// <summary>Putting a stack one carries (the order's "with") on a piece of belt, one after the other.</summary>

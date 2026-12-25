@@ -193,6 +193,7 @@ public sealed partial class NetworkSim
                 if (port.Role == NetworkPortRole.Input && node.Levels[p] < port.Amount) most = 0;
                 continue;
             }
+            if (node.Def.Ram?.In == p) continue; // it goes without, all the faster
             if (node.Segs[p] < 0) return 0;
             int reading = ReadingAt(node, p);
             if (port.Role == NetworkPortRole.Input)
@@ -205,7 +206,8 @@ public sealed partial class NetworkSim
             // (Not of a shaft: that it turns as fast as it should is no lack of strength.)
             else if (port.UpTo > 0 && node.Parts?[p].Part is FluidPart.Gas or FluidPart.Liquid && reading >= port.UpTo) most = 0;
         }
-        return Math.Max(0, most);
+        if (node.Def.Ram != null) most = most * RamShare(node) / 1000;
+        return Math.Max(0, most * (1000 - node.Slowed) / 1000);
     }
 
     // ---- books ----
