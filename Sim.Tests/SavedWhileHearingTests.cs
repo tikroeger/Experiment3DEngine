@@ -130,6 +130,65 @@ public class SavedWhileHearingTests
         Assert.True(compared > 100 && walking > 50 && heard > 100 && (sighted > 0 || turns), $"{compared} compared, {walking} while somebody walked, {heard} heard after loading, {sighted} sighted");
     }
 
+    /// <summary>
+    /// A handler of the noise puts whoever hears it out of earshot, or walls it in, and saves. It
+    /// has been told of the noise and takes its interest in it in the loaded game as well.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public void WhoWasToldAndIsOutOfEarshotSinceTakesNoteAllTheSame(bool turns, bool walledIn)
+    {
+        Simulation Hall(bool full)
+        {
+            var w = new World(MaterialTable.CreateDefault());
+            var made = new Simulation(w);
+            made.EnableNpcs(7).Register(Kinds[1]);
+            if (!full) return made;
+            w.SetSolidBox(new(0, 0, 0), new(60, 0, 8), w.Materials.Id("stone"));
+            made.Factions.Define("dogs");
+            for (int i = 0; i < 3; i++)
+            {
+                var dog = made.Spawn("dog" + i, new(4 + 2 * i, 1, 4));
+                dog.Team = 1;
+                made.Npcs!.Add(dog, Kinds[1]);
+            }
+            return made;
+        }
+
+        var sim = Hall(full: true);
+        if (turns) sim.EnterTurnMode();
+        for (int i = 0; i < 3; i++) sim.Step();
+        byte[]? file = null; // of the last one to hear it: nobody is left to be moved in the loaded game
+        int heard = 0;
+        sim.Npcs!.NoiseHeard += (a, n, _) =>
+        {
+            if (n.Kind != NoiseKind.Other) return;
+            heard++;
+            if (walledIn)
+                foreach (var by in new Int3[] { new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1), new(0, 2, 0) })
+                    for (int y = 0; y <= (by.Y == 0 ? 1 : 0); y++)
+                        sim.World.SetSolid(a.Cell + by + new Int3(0, y, 0), sim.World.Materials.Id("stone"));
+            else sim.Teleport(a, new(56 + a.Id, 1, 4));
+            file = LoadFixTests.Saved(sim.World);
+        };
+        sim.EmitNoise(new Vec3d(1.5, 1.5, 4.5), 20);
+        for (int i = 0; i < 10 && file == null; i++) sim.Step();
+        Assert.True(heard >= 1 && file != null);
+        byte[] end = LoadFixTests.Saved(sim.World);
+        long tick = sim.Tick;
+        Assert.Equal(heard, sim.Npcs.Brains.Count(b => b.Interest?.Kind == InterestKind.Noise));
+
+        var other = Hall(full: false);
+        LoadFixTests.Load(other.World, file);
+        other.Npcs!.NoiseHeard += (_, n, _) => Assert.NotEqual(NoiseKind.Other, n.Kind); // not told twice
+        other.EndOwedStep();
+        Assert.Equal(tick, other.Tick);
+        Assert.Equal(heard, other.Npcs.Brains.Count(b => b.Interest?.Kind == InterestKind.Noise));
+        Assert.Equal(end, LoadFixTests.Saved(other.World));
+        for (int i = 0; i < 12; i++) { sim.Step(); other.Step(); }
+        Assert.Equal(LoadFixTests.Saved(sim.World), LoadFixTests.Saved(other.World));
+    }
+
     private static List<(string Key, int Version, byte[] Bytes)> SavedInHearing(out Simulation sim)
     {
         var made = sim = Make(3, full: true);
