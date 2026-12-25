@@ -256,7 +256,7 @@ public static class ChunkMesher
     /// If this cell is part of a flight of half-metre steps, the direction in which it rises,
     /// as an index into the face directions; otherwise -1. A step has a surface half a metre
     /// lower on one side, and on the other one half a metre higher or, for the last step, level.
-    /// Looks only at directly adjacent columns.
+    /// Looks only at adjacent columns, and those at the corners.
     /// </summary>
     internal static int StairDirection(World w, Int3 p)
     {
@@ -272,11 +272,24 @@ public static class ChunkMesher
             bool rises = slab
                 ? IsLevel(w, down) && w.IsFullSolid(up) && w.GetSolid(up + Int3.Up) == MaterialTable.Air
                 : IsSlab(w, down) && w.GetSolid(down + Int3.Up) == MaterialTable.Air && (IsSlab(w, up + Int3.Up) || IsLevel(w, up + Int3.Up));
+            if (rises && !slab && RisesAcross(w, down, f)) continue; // the floor beside a flight that runs past is no step
             if (!rises || w.WallBetween(p, down) || w.WallBetween(above, up + Int3.Up)) continue;
             if (found >= 0) return -1; // a corner: no single direction
             found = f;
         }
         return found;
+    }
+
+    /// <summary>Is a half step part of a flight that rises at right angles to a direction?</summary>
+    private static bool RisesAcross(World w, Int3 slab, int direction)
+    {
+        foreach (int f in SideFaces)
+        {
+            if (f == direction || f == (direction ^ 1)) continue;
+            Int3 up = slab + Dirs[f], down = slab + Dirs[f ^ 1];
+            if (IsLevel(w, down) && w.IsFullSolid(up) && w.GetSolid(up + Int3.Up) == MaterialTable.Air && !w.WallBetween(slab, down) && !w.WallBetween(slab + Int3.Up, up + Int3.Up)) return true;
+        }
+        return false;
     }
 
     /// <summary>
