@@ -553,9 +553,11 @@ public sealed partial class MoverSim
     private static bool Crushes(MoverRule rule) => rule is MoverRule.Crush or MoverRule.PushOrCrush;
     private static bool Pushes(MoverRule rule) => rule is MoverRule.Push or MoverRule.PushOrCrush;
 
+    private static bool Same(MoverBlock a, MoverBlock b) => a.Kind == b.Kind && a.AgentId == b.AgentId && a.EntityId == b.EntityId && a.Rider == b.Rider;
+
     private StepResult Hold(Mover m, MoverBlock block, bool crush)
     {
-        bool same = m.BlockedBy is { } b && b.Kind == block.Kind && b.AgentId == block.AgentId && b.EntityId == block.EntityId && b.Rider == block.Rider;
+        bool same = m.BlockedBy is { } b && Same(b, block);
         m.BlockedBy = block;
         if (!same)
         {
@@ -673,16 +675,19 @@ public sealed partial class MoverSim
     }
 
     private readonly List<Entity> _standing = new();
+    private readonly HashSet<Int3> _standingOn = new();
+    private readonly List<Int3> _standingLook = new();
 
     /// <summary>Entities standing on the deck with all of their feet, and those standing on them, without those <paramref name="with"/> it already; they are added to these.</summary>
     private void ListStanding(Mover m, Int3 o, HashSet<int> with, List<Entity> into)
     {
         into.Clear();
         var store = World.Entities;
-        var on2 = new HashSet<Int3>();
+        var (on2, look) = (_standingOn, _standingLook);
+        on2.Clear();
+        look.Clear();
         foreach (var k in m.Deck)
-            if ((MoverAtStop(o + k) ?? m) == m) on2.Add(o + k); // or it stands on a platform that rests on this one
-        var look = new List<Int3>(on2);
+            if ((MoverAtStop(o + k) ?? m) == m && on2.Add(o + k)) look.Add(o + k); // or it stands on a platform that rests on this one
         for (int i = 0; i < look.Count; i++)
             foreach (var e in store.At(look[i]))
             {

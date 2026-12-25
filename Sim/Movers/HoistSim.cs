@@ -153,7 +153,7 @@ public sealed class HoistSim
         while (p < node.Def.Ports.Count && (node.Def.Ports[p].Role != NetworkPortRole.Input || node.Def.Ports[p].World)) p++;
         if (p == node.Def.Ports.Count || !node.Enabled || node.Opening == 0) return false;
         var port = node.Def.Ports[p];
-        int reading = nets.Reading(node, p);
+        int reading = nets.SupplyAt(node, p);
         if (reading <= 0 || reading < port.From) return false;
         if (port.Full <= 0) return true;
         speed = (int)Math.Clamp(1000L * reading / port.Full, 1, 1000);
@@ -221,7 +221,14 @@ public sealed class HoistSim
     private void Settle(Hoist h)
     {
         h.Pace = 0;
-        if (_sim.NetworksIfAny?.FindNode(h.Spec.Node!) is not { } node)
+        var node = _sim.NetworksIfAny?.FindNode(h.Spec.Node!);
+        if (h.NodeId >= 0 && h.NodeId != node?.Id && _sim.NetworksIfAny?.NodeById(h.NodeId) is { } before)
+        {
+            // It is called something else now: what it has still given counts, and it is to give no more.
+            h.Paid = Math.Min(MaxPaid, h.Paid + Math.Clamp(before.TotalCycles - h.Seen, 0, MaxPaid / UnitWork) * UnitWork);
+            before.Throttle = 0;
+        }
+        if (node == null)
         {
             (h.NodeId, h.Seen) = (-1, 0);
             return;
