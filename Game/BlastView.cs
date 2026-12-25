@@ -131,17 +131,19 @@ public sealed partial class BlastView : Node3D
     {
         if (alarm.What != NetworkAlarmKind.Burst || _sim.Networks.Catalog.Kinds[alarm.Kind].Blast <= 0) return;
         var at = new Vector3(alarm.Cell.X + 0.5f, alarm.Cell.Y + 0.5f, alarm.Cell.Z + 0.5f);
-        // It is told for each cell of a boiler. The first gives the flash, the others more smoke.
+        // It is told once for a whole boiler, and each of its cells gives its smoke. If a second one goes up with it, one flash is enough.
         bool first = _time - _lastBlast > 1;
         _lastBlast = _time;
         _shakes = 1;
-        for (int i = 0; i < 9; i++)
-        {
-            var way = Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * 1.7f * Mathf.Sqrt(i / 9f);
-            _puffs.Add(at + way + Vector3.Up * 0.4f, new Color(1f, 0.62f - 0.04f * (i % 4), 0.22f, 0.95f), 1.5f, 1.8f, 0.7f, delay: 0.01f * i);
-            _puffs.Add(at + way * 1.3f, Black, 1.7f, 3.5f + 0.5f * (i % 4), 3.6f, delay: 0.18f + 0.05f * i);
-            _puffs.Add(at + way * 0.5f + Vector3.Up * (1.5f + 0.3f * i), i % 3 == 0 ? Grey : Black, 1.5f + 0.1f * i, 5f, 5.0f, delay: 0.35f + 0.16f * i);
-        }
+        foreach (var cell in _sim.Machines.CellsOf(alarm))
+            for (int i = 0; i < 9; i++)
+            {
+                var here = new Vector3(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f);
+                var way = Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * 1.7f * Mathf.Sqrt(i / 9f);
+                _puffs.Add(here + way + Vector3.Up * 0.4f, new Color(1f, 0.62f - 0.04f * (i % 4), 0.22f, 0.95f), 1.5f, 1.8f, 0.7f, delay: 0.01f * i);
+                _puffs.Add(here + way * 1.3f, Black, 1.7f, 3.5f + 0.5f * (i % 4), 3.6f, delay: 0.18f + 0.05f * i);
+                _puffs.Add(here + way * 0.5f + Vector3.Up * (1.5f + 0.3f * i), i % 3 == 0 ? Grey : Black, 1.5f + 0.1f * i, 5f, 5.0f, delay: 0.35f + 0.16f * i);
+            }
         if (!first) return;
         // Steam rolls away along the ground.
         for (int i = 0; i < 26; i++)

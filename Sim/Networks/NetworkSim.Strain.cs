@@ -15,6 +15,12 @@ public sealed partial class NetworkSim
     public Action<Int3, int, int>? Explosion { get; set; }
 
     /// <summary>
+    /// Which cells of a kind are one piece with this one, itself among them, always in the same order: the vessel of a machine. Null if it is no part of any.
+    /// <see cref="Simulation.Networks"/> asks the machines. Networks alone know only what hangs together, and two boilers side by side do.
+    /// </summary>
+    internal Func<Int3, ushort, List<Int3>?>? BodyOf { get; set; }
+
+    /// <summary>
     /// Warnings and what came of them: creaking, bursting, freezing, safety valves, marks of
     /// gauges. Raised when the step is whole, in the order in which things happened. Handlers may
     /// do anything. One that throws keeps nobody from hearing the rest; its exception comes out at the end.
@@ -106,7 +112,8 @@ public sealed partial class NetworkSim
                 }
                 if (wear > 0) WearDown(net, seg, wear, strain, frost);
             }
-            else if (strain < QuietBelow && heat < QuietBelow) net.Creaks = false;
+            // (With water in it, it is as hot as its pressure makes it, and that alone says how near the end it is.)
+            else if (strain < QuietBelow && (heat < QuietBelow || !net.Dry)) net.Creaks = false;
         }
     }
 
@@ -117,22 +124,35 @@ public sealed partial class NetworkSim
         if (seg.Wear >= Broken) Burst(net, seg, strain, frost);
     }
 
-    /// <summary>A segment gives way: what is in it comes out (all there is, if it is a boiler that explodes), and its neighbours are left open.</summary>
+    /// <summary>
+    /// A segment gives way: what is in it comes out (all there is, if it is a boiler that explodes), and its neighbours are left open.
+    /// Of a boiler that is a machine all goes at once, with one blast and told once, whatever piece was the first. Another one that touches it
+    /// stands, open where they met, and all but empty, as the two were one vessel: it is broken only if the blast is too much for it.
+    /// </summary>
     private void Burst(Net net, Seg seg, int strain, bool frost)
     {
         var kind = Catalog.Kinds[seg.Kind];
         bool explodes = kind.Blast > 0 && !frost && (net.Spins || net.Fluid != null && Gauge(net) > 0);
+        _body.Clear();
+        _body.Add(seg);
+        if (kind.Blast > 0 && BodyOf?.Invoke(seg.Cell, seg.Kind) is { } cells)
+            foreach (var cell in cells)
+                if (cell != seg.Cell && _byCell.TryGetValue(Key(cell, seg.Kind), out int id)) _body.Add(_segs[id]!);
         Note(new News(NetworkAlarmKind.Burst, seg.Cell, seg.Kind, strain, Sides: seg.Mask, Segment: seg.Id));
-        Note(new News(Gone, seg.Cell, seg.Kind, 0, Sides: seg.Mask, Segment: seg.Id));
+        foreach (var part in _body) Note(new News(Gone, part.Cell, part.Kind, 0, Sides: part.Mask, Segment: part.Id));
         if (net.Fluid != null)
         {
             var phase = PhaseOf(net);
-            int of = explodes ? 1 : net.Segs.Count;
-            PourOut(net, seg.Cell, phase.Gas / of, phase.Liquid / of);
+            int of = net.Segs.Count, share = explodes ? of : _body.Count(part => part.Net == seg.Net);
+            PourOut(net, seg.Cell, (long)((Int128)phase.Gas * share / of), (long)((Int128)phase.Liquid * share / of));
         }
         using (_world?.Telling()) if (explodes) Explosion?.Invoke(seg.Cell, kind.BlastRadius, (int)Math.Clamp((long)kind.Blast * Math.Max(strain, 100) / 1000, 1, 1_000_000));
-        Take(seg.Cell, seg.Kind, destroyed: true, out _);
+        foreach (var part in _body) Take(part.Cell, part.Kind, destroyed: true, out _);
+        _body.Clear();
     }
+
+    /// <summary>What goes with the segment that bursts, that one first. Only while it does.</summary>
+    private readonly List<Seg> _body = new();
 
     private readonly Queue<Int3> _pour = new();
     private readonly HashSet<Int3> _poured = new();

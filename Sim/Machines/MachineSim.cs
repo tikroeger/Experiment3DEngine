@@ -793,6 +793,45 @@ public sealed partial class MachineSim
         return false;
     }
 
+    /// <summary>
+    /// All cells of the vessel that a piece belongs to, as far as they are laid, in the order of its parts; null if it is part of none. Goes by where the pieces
+    /// were laid and not by where the entity is now, for the networks ask in the middle of their step, and by the definition also right after a load.
+    /// </summary>
+    internal List<Int3>? VesselWith(Int3 cell, ushort kind)
+    {
+        foreach (var m in _all)
+        {
+            if (!m.Joined || (m.Type ?? _types.GetValueOrDefault(m.TypeName)) is not { Def.Vessel: { } vessel } type || m.Own.Length != type.Parts.Length) continue;
+            if (!_networks().Catalog.TryKindId(vessel, out ushort holds) || holds != kind) continue;
+            List<Int3>? cells = null;
+            bool here = false;
+            for (int i = 0; i < m.Own.Length; i++)
+            {
+                if (!m.Own[i] || type.Parts[i].Kind != kind) continue;
+                var at = m.Cell + Turning.Cell(type.Parts[i].Cell, type.Entity.Size, m.Rotation);
+                (cells ??= new()).Add(at);
+                here |= at == cell;
+            }
+            if (here) return cells;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The cells of what has burst, for whoever shows it or has it do something: all of a boiler, that goes as a whole and is told once, and otherwise the one of the news.
+    /// </summary>
+    public IReadOnlyList<Int3> CellsOf(NetworkAlarm burst)
+    {
+        if (_networks().Catalog.Kinds[burst.Kind].Blast > 0)
+            foreach (var m in _all)
+            {
+                if (m is not { Joined: true, Type: { Def.Vessel: not null } type }) continue;
+                var cells = Enumerable.Range(0, type.Parts.Length).Where(i => type.Parts[i].Kind == burst.Kind).Select(i => PartCell(m, i)).ToList();
+                if (cells.Contains(burst.Cell)) return cells;
+            }
+        return new[] { burst.Cell };
+    }
+
     private static Int3 PartCell(Machine m, int part) => m.Cell + Turning.Cell(m.Type!.Parts[part].Cell, m.Type.Entity.Size, m.Rotation);
 
     /// <summary>Lays those of its own pieces that are not there, but for what has burst.</summary>
