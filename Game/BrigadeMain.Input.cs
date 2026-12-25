@@ -32,6 +32,7 @@ public partial class BrigadeMain
         if (more && _selected.Contains(index) && _selected.Count > 1) _selected.Remove(index);
         else _selected.Add(index);
         _floor = null;
+        _seeking = false;
     }
 
     // ---- pointing ----

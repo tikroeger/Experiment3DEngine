@@ -254,7 +254,11 @@ public partial class BrigadeMain
             {
                 var spot = _camera.UnprojectPosition(FeetOf(person.Agent) + new Vector3(0, up, 0));
                 await Point(spot);
-                if (_pointer.Person?.Agent != person.Agent || Best() is not { WhyNot.IsNone: true }) continue;
+                if (_pointer.Person?.Agent != person.Agent || Best() is not { WhyNot.IsNone: true })
+                {
+                    Log($"not {person.Name} at {person.Cell}: person {_pointer.Person?.Agent.Name}, thing {PointedThing?.Def.Name}, over controls {Pointer.OverControls(_layer, _mouse)}, best {Best()?.Label} {Best()?.WhyNot.Text}");
+                    continue;
+                }
                 if (HintFor(null, false).Contains("choose", StringComparison.Ordinal)) throw new InvalidOperationException($"the words beside the mouse say something else than the click does: {HintFor(null, false)}");
                 await Click(spot);
                 return true;
