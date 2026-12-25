@@ -47,7 +47,7 @@ public sealed partial class SteamSheet : Node3D
     private (string Name, float Value)[] _told = Array.Empty<(string, float)>();
     private bool _measures, _plain;
     private int _measured;
-    private double _processor, _card;
+    private double _processor, _card, _worst;
 
     public override void _Ready()
     {
@@ -280,8 +280,9 @@ public sealed partial class SteamSheet : Node3D
         if (_measured <= 60) return;
         _processor += RenderingServer.ViewportGetMeasuredRenderTimeCpu(root) + RenderingServer.GetFrameSetupTimeCpu();
         _card += RenderingServer.ViewportGetMeasuredRenderTimeGpu(root);
+        _worst = Math.Max(_worst, RenderingServer.ViewportGetMeasuredRenderTimeGpu(root));
         if (_measured < 360) return;
-        GD.Print($"processor {_processor / 300:0.00} ms, graphics card {_card / 300:0.00} ms, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame) / 1000} thousand triangles");
+        GD.Print($"processor {_processor / 300:0.00} ms, graphics card {_card / 300:0.00} ms (at worst {_worst:0.00}), {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame) / 1000} thousand triangles");
         GetTree().Quit();
     }
 
