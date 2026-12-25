@@ -88,6 +88,13 @@ public partial class TideMain
         for (int i = 0; i < 900 && !heard.Contains("too dark"); i++) await Frames(1);
         Must(heard.StartsWith(who.First + ": ") && heard.Contains("too dark"), $"an order that fails on arrival says why: \"{heard}\"");
 
+        // Two of the three chosen are terrified: L still puts out nothing.
+        await Press(Key.Key4);
+        _game.LampOf(ines)!.Set(StateKeys.On, true);
+        foreach (var lost in _game.Party.Skip(1)) _game.Rules.Stats.Set(_game.Rules.Stats.Get(Sim.Rules.RuleOwner.Of(lost.Agent), "nerve"), 0);
+        await Press(Key.L);
+        Must(_game.Able.Count() == 1 && _selected.Count == 3 && ines.Agent.InteractTarget == null && _game.LampOf(ines)!.IsOn, "L does not put out the only lantern when the others chosen are terrified");
+
         // Emlyn goes down: a click on the card sends somebody to help.
         var emlyn = _game.Party[2];
         for (int i = 0; i < 6; i++) _game.Wound(emlyn, 1, "Emlyn falls.");

@@ -189,6 +189,23 @@ public class TideOrderTests
         Assert.Contains("dry", L([.. game.Party])!.Value.Action.WhyNot);
     }
 
+    /// <summary>Whoever is chosen counts, not whoever can do something just now.</summary>
+    [Fact]
+    public void With_several_chosen_the_only_lantern_is_not_put_out_when_the_others_are_terrified()
+    {
+        var game = Quiet();
+        var (ines, berit, emlyn) = (game.Party[0], game.Party[1], game.Party[2]);
+        foreach (var who in new[] { berit, emlyn }) game.Rules.Stats.Set(game.Rules.Stats.Get(Rules.RuleOwner.Of(who.Agent), "nerve"), 0);
+        Assert.All([berit, emlyn], m => Assert.Equal(MemberState.Frightened, m.State));
+        Assert.True(game.LampOf(ines)!.IsOn);
+        Assert.Null(game.WithLantern(game.Party, TideVerbs.Light, TideVerbs.Douse));
+        Assert.Null(game.WithLantern([ines, emlyn], TideVerbs.Light, TideVerbs.Douse));
+        Assert.Equal(TideVerbs.Douse, game.WithLantern([ines], TideVerbs.Light, TideVerbs.Douse)!.Value.Action.Verb);
+        // Light it still gives.
+        game.LampOf(ines)!.Set(StateKeys.On, false);
+        Assert.Equal(TideVerbs.Light, game.WithLantern(game.Party, TideVerbs.Light, TideVerbs.Douse)!.Value.Action.Verb);
+    }
+
     [Fact]
     public void Whoever_stands_in_the_dark_is_told_what_helps_just_them()
     {
