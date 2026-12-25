@@ -372,4 +372,44 @@ public class JobTests
         for (int i = 0; i < 600; i++) { sim.Step(); resumed.Step(); }
         Assert.Equal(Saved(w), Saved(into));
     }
+
+    /// <summary>Not every spot is searched for, but the way is the one that searching for each would have given: the fewest cells, then the first in the list.</summary>
+    [Fact]
+    public void TheWayToAJobIsTheShortestToAnyOfItsSpots()
+    {
+        var random = new Random(41);
+        int found = 0, none = 0;
+        for (int round = 0; round < 150; round++)
+        {
+            var w = Floor();
+            ushort stone = w.Materials.Id("stone");
+            for (int i = random.Next(120); i > 0; i--)
+            {
+                var c = new Int3(random.Next(Size), 1, random.Next(Size));
+                w.SetSolidBox(c, c + new Int3(0, random.Next(2), 0), stone);
+            }
+            var sim = NewSim(w);
+            var start = new Int3(random.Next(Size), 1, random.Next(Size));
+            w.SetSolidBox(start, start + new Int3(0, 2, 0), MaterialTable.Air);
+            var agent = sim.Spawn("a", start);
+            // Around a target as well as scattered; the same one may be named twice.
+            var target = new Int3(random.Next(Size), 1, random.Next(Size));
+            var spots = new List<Int3>();
+            for (int i = random.Next(1, 10); i > 0; i--)
+                spots.Add(random.Next(4) == 0 ? new(random.Next(Size), 1, random.Next(Size)) : target + new Int3(random.Next(-1, 2), random.Next(2), random.Next(-1, 2)));
+            sim.Jobs.Register(new JobDef("there") { Seconds = (_, _, _) => 1, Spots = (_, _, _, into) => into.AddRange(spots), Complete = (_, _, _) => JobResult.Finished });
+
+            List<Int3>? best = null;
+            foreach (var spot in spots)
+                if (Nav.FindPath(w, start, spot, mover: agent) is { } way && (best == null || way.Count < best.Count)) best = way;
+
+            var why = sim.OrderWork(agent, "there", target);
+            Assert.Equal(best != null, why.Accepted);
+            if (best == null) { none++; continue; }
+            found++;
+            if (best.Count > 1) Assert.Equal(best, agent.Path);
+            else Assert.False(agent.Moving);
+        }
+        Assert.True(found > 50 && none > 5, $"{found} ways, {none} without");
+    }
 }
