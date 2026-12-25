@@ -65,6 +65,7 @@ public class SavedWhileHearingTests
         var npcs = sim.Npcs!;
         npcs.NoiseHeard += (a, n, loud) => on($"{a.Id} hears {n.Kind} {loud}");
         npcs.AlertChanged += (a, _, now) => on($"{a.Id} is {now}");
+        npcs.TargetSighted += (a, who, told) => on($"{a.Id} sights {who.Id} {told}");
         npcs.TargetSpotted += (a, who) => on($"{a.Id} spots {who.Id}");
         npcs.StimulusNoticed += (a, c, _) => on($"{a.Id} notices {c}");
         sim.NoiseEmitted += n => on($"{n.Kind} of {n.Source?.Id}");
@@ -78,7 +79,7 @@ public class SavedWhileHearingTests
     [InlineData(false)] [InlineData(true)]
     public void TheLoadedGameHearsTheRestFromWhereEverybodyStood(bool turns)
     {
-        int compared = 0, walking = 0, heard = 0;
+        int compared = 0, sighted = 0, walking = 0, heard = 0;
         for (int seed = 0; seed < 8; seed++)
         {
             var sim = Make(seed, full: true);
@@ -97,8 +98,11 @@ public class SavedWhileHearingTests
                 files.Clear();
                 Play(sim, seed, t);
                 sim.Step();
-                if (files.Count == 0 || pick.Next(3) != 0) continue;
-                var (file, at, moving) = files[pick.Next(files.Count)];
+                if (files.Count == 0 || pick.Next(3) != 0 && !log.Any(z => z.Contains(" sights "))) continue;
+                // Rather one of the rare moments, if there was one: whoever is called sees the enemy before it is alert.
+                int rare = files.FindIndex(f => log[f.At - 1].Contains(" sights "));
+                var (file, at, moving) = files[rare >= 0 ? rare : pick.Next(files.Count)];
+                if (rare >= 0) sighted++;
                 int logged = log.Count;
                 Play(sim, seed, t + 1);
                 sim.Step();
@@ -123,7 +127,7 @@ public class SavedWhileHearingTests
                 t++;
             }
         }
-        Assert.True(compared > 100 && walking > 50 && heard > 100, $"{compared} compared, {walking} while somebody walked, {heard} heard after loading");
+        Assert.True(compared > 100 && walking > 50 && heard > 100 && (sighted > 0 || turns), $"{compared} compared, {walking} while somebody walked, {heard} heard after loading, {sighted} sighted");
     }
 
     private static List<(string Key, int Version, byte[] Bytes)> SavedInHearing(out Simulation sim)
@@ -166,7 +170,7 @@ public class SavedWhileHearingTests
     }
 
     [Theory]
-    [InlineData(0, 4)] [InlineData(1, 3)] [InlineData(5, 255)] [InlineData(9, 255)]
+    [InlineData(0, 4)] [InlineData(1, 3)] [InlineData(5, 255)] [InlineData(9, 255)] [InlineData(13, 128)]
     public void ADamagedStepIsRefused(int at, byte value)
     {
         var blocks = SavedInHearing(out var sim);

@@ -34,14 +34,17 @@ public sealed partial class NpcDirector
     // _listeners have had their turn, the last of these perhaps not to its end.
     private (Noise Noise, long Stamp)? _sounding;
     private int _heardBy;
+    /// <summary>What the last of them heard does not show in its alert level yet.</summary>
+    private bool _alertDue;
     /// <summary>How far the part of a step has got in which noises are made and heard; see <see cref="Owed"/>.</summary>
     private enum Stage : byte { Steps = 1, Hearing, TurnHearing }
 
     /// <summary>
     /// What a step still has to do from there on: so many of the noises waiting first, with so
-    /// many searches, and then all that comes after hearing.
+    /// many searches, and then all that comes after hearing. Before that, the alert level of the
+    /// NPC with this id, which has just heard something, if it was not brought up to date yet; or -1.
     /// </summary>
-    private readonly record struct Rest(Simulation.Pace Pace, Stage Stage, int Due, int Budget);
+    private readonly record struct Rest(Simulation.Pace Pace, Stage Stage, int Due, int Budget, int AlertOf = -1);
 
     /// <summary>Of the step under way; null outside that part of it.</summary>
     private Rest? _under;
@@ -449,7 +452,11 @@ public sealed partial class NpcDirector
         // Hearing runs on the same clock as seeing. In turn-based mode that clock stands still
         // while nobody acts, so whatever is still waiting is heard when the next turn starts:
         // how long a player thinks must not decide what an NPC knows on its turn.
-        DeliverNoises(rest);
+        int late = rest.AlertOf;
+        rest = rest with { AlertOf = -1 };
+        _under = rest;
+        if (late >= 0 && Sim.AgentById(late) is { } heard && BrainOf(heard) is { } brain) RefreshAlert(brain);
+        if (world == _world) DeliverNoises(rest);
         if (world != _world) return false;
         if (rest.Stage == Stage.Hearing && _mode == TimeMode.TurnBased && _turnHeard != _turnSerial)
         {
@@ -721,7 +728,9 @@ public sealed partial class NpcDirector
 
     private void Deliver(NpcBrain brain, in Noise noise, double loudness, bool told)
     {
-        brain.Hear(noise, loudness, told);
+        _alertDue = true;
+        try { brain.Hear(noise, loudness, told); }
+        finally { _alertDue = false; }
         if (!brain.Removed) RefreshAlert(brain);
     }
 

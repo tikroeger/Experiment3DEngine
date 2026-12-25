@@ -262,6 +262,8 @@ public sealed partial class NpcDirector
         }
         if (_loaded != null) s.Noises.AddRange(_loaded.Noises); // older than anything made since
         s.Rest = _under ?? _owed;
+        if (_alertDue && s.Rest is { } late && _listeners[_heardBy - 1] is { TakingNote: false, Removed: false } heard)
+            s.Rest = late with { AlertOf = heard.Agent.Id };
         if (StillSounding() is { } now)
         {
             s.Noises.Add(Pack(now));
@@ -378,6 +380,7 @@ public sealed partial class NpcDirector
                 w.Write((byte)rest.Pace);
                 w.Write(rest.Due);
                 w.Write(rest.Budget);
+                w.Write(rest.AlertOf);
             }
         }
 
@@ -604,7 +607,7 @@ public sealed partial class NpcDirector
             int due = r.ReadInt32(), budget = r.ReadInt32();
             if (stage > (byte)Stage.TurnHearing || pace > (byte)Simulation.Pace.Still) throw Bad($"a step at stage {stage}, pace {pace}");
             if (due < 0 || budget < 0) throw Bad("a step with less than nothing to hear");
-            s.Rest = new Rest((Simulation.Pace)pace, (Stage)stage, due, budget);
+            s.Rest = new Rest((Simulation.Pace)pace, (Stage)stage, due, budget, ReadAgent(r, true, "a step"));
         }
 
         int last = -1;
