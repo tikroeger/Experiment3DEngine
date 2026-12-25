@@ -29,6 +29,7 @@ public static class AirBench
         new("a big cloud at rest", 400, CloudAtRest),
         new("a town where nothing happens", 400, () => Town(sources: false)),
         new("a hot room behind insulated walls", 400, () => HotRoom(insulation: 20)),
+        new("four big hot cabins side by side", 60, HotCabins),
     };
 
     public static void Run(string? only = null)
@@ -176,6 +177,29 @@ public static class AirBench
         for (int y = 1; y < 7; y++)
         for (int z = 30; z < 54; z++)
         for (int x = 30; x < 54; x++) w.SetTemperature(new(x, y, z), 400);
+        return (sim, null);
+    }
+
+    /// <summary>Four cabins of 18 × 10 × 18 in a row, halted between two stops: neighbours have a wall in common.</summary>
+    private static (Simulation, Action<int>?) HotCabins()
+    {
+        var w = new World(Table()) { AmbientTemperature = 10 };
+        ushort stone = w.Materials.Id("stone"), wood = w.Materials.Id("wood"), glass = w.Materials.Id("glass");
+        w.SetSolidBox(new(0, 0, 0), new(Size - 1, 0, Size - 1), stone);
+        w.SetSolidBox(new(1, 31, 1), new(1, 31, 1), stone); // makes the world 32 high
+        var sim = new Simulation(w);
+        for (int i = 0; i < 4; i++)
+        {
+            var at = new Int3(20 + 18 * i, 2, 40);
+            var cabin = MoverBody.Cabin(new(18, 10, 18), wood, i % 2 == 0 ? wood : glass);
+            sim.Movers.Add(new MoverSpec("cabin " + i, cabin, new MoverPoint[] { new(at, "down"), new(at with { Y = 14 }, "up") })
+                { Schedule = MoverSchedule.BackAndForth, Speed = 1000 });
+        }
+        for (int i = 0; i < 90; i++) sim.Step(); // only the air goes on from here
+        if (sim.Movers.All.Count(m => !m.InGrid) != 4) throw new InvalidOperationException("the cabins are not on their way");
+        for (int y = 2; y < 16; y++)
+        for (int z = 40; z < 58; z++)
+        for (int x = 20; x < 92; x++) w.SetTemperature(new(x, y, z), 200 + (x * 7 + y * 13 + z * 29) % 41);
         return (sim, null);
     }
 

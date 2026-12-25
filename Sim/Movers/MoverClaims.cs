@@ -24,7 +24,9 @@ internal sealed class MoverClaims(EntityStore store)
     private sealed class Parts
     {
         private readonly Dictionary<FaceRef, ushort> _one = new();
-        private readonly List<(FaceRef Face, ushort Material)> _more = new(); // on a face that is in _one already
+        // Further ones on a face that is in _one already. Looked up by face, because large bodies side by side have
+        // hundreds of faces in common; only the least of a face is ever asked for, so no order shows.
+        private readonly Dictionary<FaceRef, List<ushort>> _more = new();
 
         public int Count => _one.Count;
         public IEnumerable<FaceRef> Faces => _one.Keys;
@@ -32,16 +34,20 @@ internal sealed class MoverClaims(EntityStore store)
 
         public void Add(FaceRef face, ushort material)
         {
-            if (!_one.TryAdd(face, material)) _more.Add((face, material));
+            if (_one.TryAdd(face, material)) return;
+            if (!_more.TryGetValue(face, out var others)) _more[face] = others = new List<ushort>(1);
+            others.Add(material);
         }
 
         public void Remove(FaceRef face, ushort material)
         {
-            if (_more.Remove((face, material))) return;
-            int next = _more.FindIndex(p => p.Face == face);
-            if (next < 0) { _one.Remove(face); return; }
-            _one[face] = _more[next].Material;
-            _more.RemoveAt(next);
+            if (!_more.TryGetValue(face, out var others)) { _one.Remove(face); return; }
+            if (!others.Remove(material))
+            {
+                _one[face] = others[^1];
+                others.RemoveAt(others.Count - 1);
+            }
+            if (others.Count == 0) _more.Remove(face);
         }
 
         /// <summary>What the part that conducts heat worst lets through, so that it does not matter in which order they came.</summary>
@@ -49,7 +55,8 @@ internal sealed class MoverClaims(EntityStore store)
         {
             if (!_one.TryGetValue(face, out ushort one)) return int.MaxValue;
             int least = Share(one);
-            foreach (var (f, material) in _more) if (f == face) least = Math.Min(least, Share(material));
+            if (_more.Count > 0 && _more.TryGetValue(face, out var others))
+                foreach (ushort material in others) least = Math.Min(least, Share(material));
             return least;
 
             int Share(ushort id) => ThermalSim.ShareOf(materials[id].Conductivity, materials[id].Insulation);

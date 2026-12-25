@@ -134,6 +134,10 @@ public class FireWallTests
         Assert.Equal(both ? FaceSide.Both : FaceSide.Negative, sim.Fire.FireAt(FireTarget.Of(door))!.Value.Side);
     }
 
+    /// <summary>
+    /// The door is the only thing that burns, and stays so: any other fire that starts or ends sets all lights anew, and
+    /// would hide that the door had not. Lit from inside its light has to move, lit from the stairs to stay.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -147,6 +151,7 @@ public class FireWallTests
         for (int i = 0; i < 4; i++)
         {
             bool open = i % 2 == 1;
+            Assert.Equal(1, sim.Fire.BurningCount);
             Open(door, open);
             // At once, not only when some fire starts or ends.
             Assert.True(sim.Lights.LightAt(lit) > 100);
