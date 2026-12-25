@@ -15,6 +15,14 @@ public partial class SteamMain : Node3D
     private string _savePath = "user://steam.save", _journalPath = "user://steam-journal.txt";
     /// <summary>Which level is played: `--level=name`.</summary>
     private string _level = "steam-yard";
+    private bool _levelGiven;
+    /// <summary>The works there are to run, each with a level and saves of its own.</summary>
+    private static readonly (string Level, string Title, string About)[] Works =
+    [
+        ("steam-yard", "The yard", "An old boiler, one engine, and neighbours who buy its power one after the other. Begin here: it shows what there is to know."),
+        ("steam-mill", "Monday morning", "The engine house of a cotton mill, three floors high and narrow. The mill pays for even speed, and you decide on which floor the big machines stand. Just built, and still rough."),
+    ];
+    private string _slot = "";
     private string MorningPath => _savePath.Replace(".save", "-morning.save");
 
     private SteamGame _game = null!;
@@ -71,15 +79,49 @@ public partial class SteamMain : Node3D
         AddChild(_layer);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => BeginAnew(), RestartAsks = true });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => ChooseWorks(back: true), RestartAsks = true });
         ReadArguments();
         _journal = new SteamJournal(_journalPath);
-        BeginAnew(intro: !_scripted);
+        if (_scripted || _levelGiven) BeginAnew(intro: !_scripted);
+        else
+        {
+            BeginAnew(intro: false);
+            ChooseWorks(back: false);
+        }
+    }
+
+    /// <summary>The first page: which of the works to run.</summary>
+    /// <param name="back">Something is being played, and one may also stay there.</param>
+    private void ChooseWorks(bool back) => _hud.ShowWorks(back ? () =>
+    {
+        _hud.CloseSheet();
+        if (_pageShown) ShowEndOfDay();
+    } : null, Works.Select(w => (w.Title, w.About, SaveFile.Exists(PathsOf(w.Level).Save), (Action)(() => Enter(w.Level)))).ToArray());
+
+    private void Enter(string level)
+    {
+        if (level != _level)
+        {
+            _level = level;
+            (_savePath, _journalPath) = PathsOf(level);
+            _journal.Dispose();
+            _journal = new SteamJournal(_journalPath);
+        }
+        BeginAnew();
+    }
+
+    /// <summary>A save belongs to one level and, if there is one, to one slot.</summary>
+    private (string Save, string Journal) PathsOf(string level)
+    {
+        string name = (level == Works[0].Level ? "" : $"-level-{level["steam-".Length..]}") + (_slot == "" ? "" : "-" + _slot);
+        return ($"user://steam{name}.save", $"user://steam-journal{name}.txt");
     }
 
     public override void _ExitTree() => _journal.Dispose();
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
+    private bool IsHouse => _level == "steam-mill";
+
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 6.7f, 8.5f), 27, 27) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
 
     private void BeginAnew(bool intro = true)
     {
@@ -87,7 +129,7 @@ public partial class SteamMain : Node3D
         LookAtAll();
         _journal.Write(_game, "begin");
         SaveFile.Write(MorningPath, _game.Save);
-        if (intro) _hud.ShowIntro();
+        if (intro) _hud.ShowIntro(SaveFile.Exists(_savePath) ? () => Load(_savePath) : null);
     }
 
     /// <summary>Shows a game in place of the one there was.</summary>
@@ -116,15 +158,16 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
-        _stage.AddChild(SteamScenery.EngineYard(2, 19, 3, 16));
+        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
+            outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f)) : SteamScenery.EngineYard(2, 19, 3, 16));
         _stage.AddChild(SteamScenery.Worn(game));
-        foreach (var at in Lamps)
+        foreach (var at in IsHouse ? [] : Lamps)
         {
             var lamp = SteamHall.LampPost();
             lamp.Position = at;
             _stage.AddChild(lamp);
         }
-        foreach (var (at, turn) in WallLamps)
+        foreach (var (at, turn) in IsHouse ? [] : WallLamps)
         {
             var lamp = SteamHall.Sconce();
             (lamp.Position, lamp.RotationDegrees) = (at, new(0, turn, 0));

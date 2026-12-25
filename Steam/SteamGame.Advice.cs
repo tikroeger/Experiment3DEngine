@@ -149,7 +149,7 @@ public sealed partial class SteamGame
             if (level < 500 && OpeningOf("pump") < 750) return new("More water", "The glass sinks. Open the pump to three quarters.", At("pump"), Opens("pump", 750));
             if (level > 850 && OpeningOf("pump") > 500) return new("Less water", "The boiler is full, and cold water costs heat. Shut the pump to a half.", At("pump"), Opens("pump", 500));
         }
-        if (!started) return new("Wait for the needle", $"The water has to boil first. At 1.2 bar there is steam to give; now it is {pressure / 100.0:0.0}. The clock starts when the shaft first turns for the joinery.", At("boiler"));
+        if (!started) return new("Wait for the needle", $"The water has to boil first. At 1.2 bar there is steam to give; now it is {pressure / 100.0:0.0}. The clock starts when the shaft first turns.", At("boiler"));
 
         // ---- what earns more ----
         if (_rush == RushState.Asked && Rush is { } rush)
@@ -187,7 +187,7 @@ public sealed partial class SteamGame
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
-        return new("Keep it steady", Done ? "The yard is yours. Go on for as long as you like." : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
+        return new("Keep it steady", Done ? Level.Won : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
     }
 
     /// <summary>Everything is open and still the needle is low. There is not always something to click: then at least why, and what not to do.</summary>
@@ -280,7 +280,7 @@ public sealed partial class SteamGame
             if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 })
             {
                 if (!idle && !bad) { if (Knows(Joint)) continue; return new("A hiss: do you hear it?", what + $" It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty{(_workers.Count > 0 ? $", and that takes {SecondsToMend(fault)} seconds by now" : "")}: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
-                return new("Tighten the joint", (known ? "" : what + " ") + (_customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + "Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
+                return new("Tighten the joint", (known ? "" : what + " ") + (!idle ? "It is so bad by now that it cannot wait. " : _customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + "Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
             }
             return WhyNotCare(thing, fault.Def) == NotEmpty ? new("The pipe empties", $"Still {Leaking(thing, fault.Def) / 100.0:0.0} bar in it. Under {(fault.Def.MendBelow + 10) / 100.0:0.0} the joint can be tightened.", thing.Cell)
                 : new("Tighten the joint", "The pipe is empty. Now it can be done.", thing.Cell, () => Care(thing, Joint), Act: _workers.Count > 0 ? "Send somebody" : "Tighten it");

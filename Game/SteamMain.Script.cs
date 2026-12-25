@@ -21,7 +21,7 @@ public partial class SteamMain
     /// <summary>
     /// `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day and a morning with the mouse and quits, with 0 if all went as it should; every picture is also checked for panels
     /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. `--play=remote`: see SteamMain.Remote.cs. Such runs save to files of their own; `--slot=name` gives this
-    /// run (or a player) files of that name, so that two at a time do not write into each other's. `--level=places` plays Levels/steam-places.json, a trial, with saves of its own.
+    /// run (or a player) files of that name, so that two at a time do not write into each other's. `--level=mill` goes straight to that one.
     /// </summary>
     private void ReadArguments()
     {
@@ -34,7 +34,7 @@ public partial class SteamMain
                 case "--play": _play = value; break;
                 case "--shots": _shots = value; break;
                 case "--slot": slot = string.Concat(value.Where(char.IsLetterOrDigit)); break;
-                case "--level": _level = "steam-" + string.Concat(value.Where(char.IsLetterOrDigit)); break;
+                case "--level": (_level, _levelGiven) = ("steam-" + string.Concat(value.Where(char.IsLetterOrDigit)), true); break;
                 case "--remote": _remote = value; break;
                 case "--fast": _fast = int.Parse(value); break;
                 case "--bot": _bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.First(p => p.Name == value)); break;
@@ -43,8 +43,8 @@ public partial class SteamMain
         if (_play == "clicks" && _fast == 1) _fast = 12; // it only waits that fast; what a hand does goes at the speed of the game
         _scripted = _play != "" || _bot != null;
         if (_scripted && slot == "") slot = "script";
-        if (_level != "steam-yard") slot = $"level-{_level["steam-".Length..]}{(slot == "" ? "" : "-" + slot)}"; // a save belongs to one level
-        if (slot != "") (_savePath, _journalPath) = ($"user://steam-{slot}.save", $"user://steam-journal-{slot}.txt");
+        _slot = slot;
+        (_savePath, _journalPath) = PathsOf(_level);
         if (_remote != "") (_savePath, _journalPath) = ($"{_remote}/steam.save", $"{_remote}/journal.txt");
         if (_play != "") Callable.From(() => { _ = Run(); }).CallDeferred();
     }
@@ -266,6 +266,21 @@ public partial class SteamMain
         Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
         await Until("the new engine to turn", () => { FollowCard(); return _sim.Machines.Of(_game.Find("engine_2")!)!.Node!.LastCycles > 0; }, 60);
         await Picture("12-new-engine");
+        // The other works, by the menu.
+        int day = _game.Day;
+        await Press(Key.F8);
+        await Picture("13-works");
+        await ClickButton("Stay here");
+        Check(!Covered && _game.Day == day && _level == "steam-yard", "one cannot stay");
+        await Press(Key.F8);
+        await ClickButton("2. Monday morning");
+        await Picture("14-mill");
+        await ClickButton("Begin");
+        Check(_level == "steam-mill" && _game.Customers.Count == 4 && !Covered, "the mill did not begin");
+        await Picture("15-mill-begins");
+        await Until("the shaft of the mill", () => { FollowCard(); return !_game.Clock.Paused; }, 200);
+        await Press(Key.F5);
+        await Picture("16-mill-runs");
     }
 
     /// <summary>A glance every four seconds of play, however many of them pass in a frame.</summary>

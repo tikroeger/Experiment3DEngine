@@ -33,9 +33,6 @@ public sealed partial class SteamGame
     /// <summary>Ada has been sent often enough to know the squeak.</summary>
     public bool SeesToBearings => _workers.Count > 0 && Cured(Bearing) >= Learnt;
 
-    /// <summary>The second hand has nothing to do but the yard, and knows engines: a bearing down there is oiled as soon as it can be heard, at any hour and untold.</summary>
-    private bool IsYards(Entity thing) => _workers.Count > 1 && thing.Cell.Y < Platform;
-
     /// <summary>Does the player know this fault by its name: from a cure, or because they have put an ear to it?</summary>
     public bool Knows(string fault) => Cured(fault) > 0 || _listened.Contains(fault);
 
@@ -50,7 +47,7 @@ public sealed partial class SteamGame
         Sim.Machines.Faults.StageChanged += (m, fault, before, now) =>
         {
             if (m.Entity is not { } e) return;
-            if (now == FaultStage.Heard && before == FaultStage.None && !(fault.Name == Bearing && (SeesToBearings || IsYards(e))))
+            if (now == FaultStage.Heard && before == FaultStage.None && !(fault.Name == Bearing && (SeesToBearings || IsSeconds(e))))
             {
                 // The first time it is said and explained at once. After that time only slows down: the player has some seconds to hear it before anybody says what it is.
                 if (Cured(fault.Name) == 0) Say("Listen! Something is not as it was.", e.Cell, calls: true);
@@ -136,7 +133,7 @@ public sealed partial class SteamGame
             if (Ails().Where(a => a.Fault.Name == fault).Select(a => a.Thing).FirstOrDefault() is { } ails && !InCare(ails))
                 Say(fault == Joint ? "The joint behind the main valve hisses again." : "The bearing chirps again.", ails.Cell, calls: true);
         }
-        foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsYards(a.Thing)).ToList()) Care(thing, fault.Name);
+        foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing)).ToList()) Care(thing, fault.Name);
         if (SeesToBearings && _errands.Count == 0)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
                 if (Quiet && _rush != RushState.On || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);

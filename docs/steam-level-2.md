@@ -1,6 +1,33 @@
 # Level 2, "Monday morning": plan
 
-Status: 2026-12-25. PLAYTESTER has said yes to level 1, and three trials have been measured, all of them programs and not yet played by anybody. The moment at the throttle does not carry a level, nor does the throttle as a post; choosing among the mill's offers comes closest, but missed its bar too. **The question is now "where does it stand?"** (PLAYTESTER's proposal, "The trial of two places"); the house is not built until they have said yes to it. Where the text below still speaks of posts, it is the older plan. Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
+Status: 2026-12-25, night. **A first version can be played:** "Banked Fires", then "2. Monday morning". Till has decided to stop with levels 1 and 2 and to play them. What is built stands in the next section; everything after it is the plan and the trials it came from, and parts of it are not built.
+
+## The first version that can be played
+
+A house of three storeys, 4 m each, one behind the other like a terrace: cellar (fire, coal, ash), engine floor, shaft floor under the line shaft. All of it is in one picture, so no cut is needed. `Levels/steam-mill.level` and `.json`.
+
+- **The mill:** four floors with cards of their own, starting at 06:30, 07:15, 08:00 and 08:45. They want 227 turns for all of their power. Once they have had that for three seconds the threads run; below 170 turns they break on every floor that runs, and each costs a crown. A floor that is cut off in time loses none.
+- **Where it stands:** one place is free on each floor. Second boiler: cellar or engine floor. New engine: cellar, engine floor or shaft floor. The two get in each other's way; taking down gives back half.
+- **Who does it:** Ada has the cellar, Emil the two floors above, with a fire up there as well, whose coal is in the cellar.
+- **Left out:** hoist, governor, chimney, very large engines, the slip for the day, offers, a second mill, rushes, the exhaust heater.
+
+Bots, seven days, crowns at the end and the first day on which all four floors were served well:
+
+| Boiler, engine | Without Emil | With Emil |
+|---|---|---|
+| cellar, engine floor | 401, day 4 | 382, day 4 |
+| cellar, shaft floor | 367, day 6 | 376, day 4 |
+| engine floor, cellar | 12, not in 7 days | 191, day 5 |
+| engine floor, shaft floor | 76, not in 7 days | 242, not in 7 days |
+
+(The boiler bought first; with the engine first the cellar and engine floor pair is as quick, and engine cellar, boiler engine floor wins on day 4 with Emil.) **Known weakness:** the boiler in the cellar is still the better one. What the upper one can do and the lower one cannot, give steam while the main valve is shut, has not been worth its price to any bot.
+
+### Rounds
+
+| Round | What was changed | What the play said |
+|---|---|---|
+| 1 | first version | to come |
+
 
 **In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and that needs somebody at the throttle; but the same people are needed at the fire below and at the bearing above. *Who stands where?*
 
@@ -56,7 +83,7 @@ Not tried: what a player cannot know when choosing, machines bought in between, 
 
 PLAYTESTER, after the two trials: programs find what is broken or always right; what is fun is found by a person in ten minutes. (The yard itself would fail the bar of 10 %.) Offers: two or three and not six, with a weight that is not certain, one more at midday, and to be given back before they start for a small price. And the new question is *where a machine stands*, for nobody decides that in the yard.
 
-`Levels/steam-places.json`, started with `steam.tscn -- --level=places`, on the yard's map. Its saves are its own.
+It was played on the yard's map (`Levels/steam-places.json`, taken out again when the house replaced it).
 
 | | On the platform | Down in the yard |
 |---|---|---|
@@ -78,6 +105,8 @@ The platform has room for only one of the two. Bots, seven days, all four custom
 Every layout wins. **Known weakness:** the boiler in the yard is dearer and earns less than the one on the platform in every one of them; no bot has a day on which it pays that the main valve can be shut. Not tuned away before somebody has played it.
 
 PLAYTESTER's conditions, set beforehand: both places can win, but with different trouble; on day 3 one wants something to stand elsewhere and can say why; no place is right for everybody.
+
+**What PLAYTESTER said:** worth going on, but not passed, because moving is free. On day 3 they wanted the boiler where their own engine stood, "that is the feeling we were looking for". But with all of the price coming back the dear boiler is never right, and the way was one flight of stairs too short to matter. Wanted: half the price back, a machine that is away for some hours, a strength of the boiler that counts at a busy hour, longer ways. The first and the last are in the house.
 
 **What is new against the yard.** There the question was *how much*; here it is *how steady*. A thread breaks when the speed jumps, upwards as well as downwards. So a full boiler is not enough, and too much steam is a mistake too.
 
