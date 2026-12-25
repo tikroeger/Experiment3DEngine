@@ -429,10 +429,11 @@ A file written directly in a handler loads and is sound, and news not yet told i
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
 Heist/        rules of a museum heist, the second game: verbs, guards, alarm, bots
-Levels/       levels as text and scenarios as JSON, among them the heist's
+Opera/        rules of a haunted opera house, the third game: the forecast of what is seen, the evening, It, bots
+Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist
+Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
 DESIGN.md     this document
 ```
 
@@ -1588,3 +1589,32 @@ A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, 
 - A trickle under 8 units over a sill onto ground that takes it up never rests.
 - What is added on top has no curve of its own and no word in a trigger; an action that calls the game does it.
 - Currents, waves, and people or things carried along.
+
+## 33. Full House: the haunted opera
+
+A game on the engine, like the heist: rules in `Opera/` (no Godot, deterministic), the screen in `Game/Opera*.cs`
+(not `OperaProps.cs`, which is the engine's model kit), the house in `Levels/opera-house.level`, tests in `Sim.Tests/OperaTests.cs`.
+Start: `cd Game && dotnet build && godot-mono --path . opera.tscn`.
+
+**The rule everything hangs on:** It can only act where nobody is looking. `OperaGame.Sees(agent, cell)` is the one place where that is
+decided: the engine's rule of sight, and mirrors on top of it. Deeds, being driven off, the explanation afterwards and the forecast
+all go by the same rule, so what the morning promises is what the evening shows; a test compares the two for every cell of the
+floor, every act and everybody in the house.
+
+- **The morning** (`OperaGame.Build.cs`, `Forecast.cs`): time stands still. `Forecast` holds light maps of its own, one for each act and one
+  for the gas lamps, and for every pair of eyes to come what lies before it (`Looking.Reaches`, `Reflects`). `Forecast.Adds` says
+  what one more thing would let people see without building it. Building, prices, refunds and undo are the engine's `Builder`; the game
+  brings only its purse and its rules for what may stand where.
+- **The evening** (`OperaGame.Show.cs`, `OperaGame.Hands.cs`): three acts, quiet, loud and dark, which differ in how far a noise carries and in
+  the light. Guests look at the stage, turn round for a noise (two of three do), and leave after three frights. Three people can be sent about.
+- **It** (`OperaGame.It.cs`): each evening it needs three of the five things of its purpose. It picks one nobody sees; if there is none it throws its
+  voice so that heads turn, or puts out a lamp nobody sees. The sign of a deed shows for exactly the last five seconds of the work, never
+  less. What it has done stays done until morning, but for one spare part an evening. From the third evening on it is in two places, at the gala in three.
+  Chance is only `Npcs.NextRandom`, which is saved.
+- **The bots** (`OperaBot.cs`) differ only in how they build; in the evening they all do the same. That is what measures whether covering what
+  nobody sees pays.
+- **The screen**: `OperaMain` (the house, overlays; `.Input` mouse and keys, `.Script` runs by made-up clicks, `.Measure` frame times), `OperaHud`
+  (all text), `OperaMarks` (the signs over the house, and the lines of those whose view was missing), `OperaModels`. `LiveSight` counts for the picture
+  who sees what at this moment, two new pairs of eyes a frame; the rules do not use it.
+- **Runs without a hand**: `-- --play=win` and `--play=lose` play a season by clicks and end with 0; `--evening=n --ahead=seconds --bot=ushers` begin
+  in the middle, `--shot=file.png` takes a picture, `--measure=frames` prints where the time goes, `--seed=n`.
