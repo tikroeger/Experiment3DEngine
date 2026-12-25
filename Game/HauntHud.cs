@@ -202,7 +202,7 @@ public partial class HauntHud : Control
         + $"{Key("Space")}  back to whoever is chosen      {Key("B")}  walls up or down\n"
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
         + "The bar on a card is fear, and the words under it say why it rises (orange) or what calms (green). Darkness and being alone raise it; company helps, and the fire in the parlour helps most. "
-        + "Whoever is shaken works slowly. Whoever panics runs to the fire." + GoOn());
+        + "Whoever is shaken works slowly. Whoever panics runs to the fire. If all three panic at once, the night is over." + GoOn());
 
     public void ShowPause() => Sheet(Title("Paused") + GoOn().TrimStart('\n'));
 

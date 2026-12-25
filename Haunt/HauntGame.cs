@@ -111,7 +111,8 @@ public sealed partial class HauntGame
     }
 
     /// <summary>The name of the room somebody is in, "" outside.</summary>
-    public string RoomAt(Int3 cell) => World.Zones.All.FirstOrDefault(z => z.Contains(cell) && z.Data.Text(HauntKeys.Label) is { Length: > 0 })?.Data.Text(HauntKeys.Label) ?? "";
+    /// <remarks>Where his room is when it is there, there is the garden when it is not.</remarks>
+    public string RoomAt(Int3 cell) => World.Zones.All.FirstOrDefault(z => z.Contains(cell) && (z.Name != "lodging" || Sim.Rooms.Current("passage") == "let") && z.Data.Text(HauntKeys.Label) is { Length: > 0 })?.Data.Text(HauntKeys.Label) ?? "";
 
     // ---- hands ----
 

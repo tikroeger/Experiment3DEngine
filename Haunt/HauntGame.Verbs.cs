@@ -123,7 +123,7 @@ public sealed partial class HauntGame
             Label = (_, use) => label(use),
             Note = (_, use) => note?.Invoke(use) ?? "",
             // Whoever runs for the fire does nothing else; that is for the player to know, and for doors not to ask.
-            Refusal = (_, use) => verb is not (VerbNames.Open or VerbNames.Close) && IsVisitor(use.Agent) && IsPanicked(use.Agent) ? Afraid.Saying($"{use.Agent.Name} is too frightened") : refusal(use),
+            Refusal = (_, use) => verb is not (VerbNames.Open or VerbNames.Close) && IsVisitor(use.Agent) && IsPanicked(use.Agent) ? Afraid.Saying("too frightened for that") : refusal(use),
             Cost = (_, use, cost) => Slower(use.Agent, cost),
         });
         static Reason If(bool possible, Reason why) => possible ? Reason.None : why;

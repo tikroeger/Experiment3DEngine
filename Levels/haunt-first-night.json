@@ -9,10 +9,10 @@
     { "name": "visitor",
       "sources": [
                 { "cause": "dark", "level": 40, "perSecond": 1.2 },
-        { "cause": "alone", "within": 7, "perSecond": 0.5 },
+        { "cause": "alone", "within": 7, "perSecond": 1 },
         { "cause": "company", "within": 5, "perSecond": -0.25 },
         { "cause": "near", "thing": "hearth", "within": 5, "perSecond": -4 },
-        { "cause": "sees", "who": "lodger", "within": 12, "perSecond": 1.5, "shock": 9, "again": "30s" },
+        { "cause": "sees", "who": "lodger", "within": 12, "perSecond": 1.5, "shock": 20, "again": "30s" },
         { "cause": "hears", "level": 6, "shock": 5, "again": "20s" },
         { "cause": "panic", "reaction": "panicked", "within": 6, "perSecond": 1 }
       ],
@@ -73,14 +73,17 @@
       "do": [ { "set": "seen_table", "to": true }, { "raise": "look_at", "text": "kitchen_table" }, { "call": "shock", "arg": "kitchen_table 14" },
               { "call": "say", "arg": "@kitchen_table I packed that away. ... There are three of us." },
               { "bring": "lodger", "to": "his_place", "name": "The lodger" }, { "call": "gets_key" },
-              { "objective": "look", "state": "done" }, { "objective": "book", "state": "active" } ] },
+              { "objective": "look", "state": "done" } ] },
+    // Whoever read the book before the table was laid has nothing left to look for there.
+    { "name": "book_wanted", "on": { "sight": "table", "becomes": true }, "if": "seen_table and not book_read", "once": true, "do": [ { "objective": "book", "state": "active" } ] },
 
     // ---- the rent book ----
     { "name": "book", "on": { "entity": "rent_book", "state": "placement", "becomes": "held" }, "once": true,
       "do": [ { "set": "book_read", "to": true }, { "raise": "paper", "text": "rent_book" }, { "objective": "book", "state": "done" },
-              { "objective": "name", "state": "active" }, { "objective": "key", "state": "active" }, { "objective": "room", "state": "active" },
+              { "objective": "name", "state": "active" }, { "objective": "room", "state": "active" },
               { "force": "habit", "use": "study_door", "verb": "close", "hard": true },
               { "lamps": "study_lamp", "play": "guttering" } ] },
+    { "name": "key_wanted", "on": { "objective": "book" }, "if": "done(book) and not done(key)", "once": true, "do": [ { "objective": "key", "state": "active" } ] },
 
     // ---- his coat, his music, his place ----
     { "name": "fourth_coat", "on": { "sight": "coats", "becomes": false }, "if": "book_read", "once": true,
@@ -144,7 +147,7 @@
     { "name": "door_seen", "on": { "sight": "passage", "becomes": true }, "if": "room_is(passage, let)", "once": true,
       "do": [ { "raise": "look_at", "text": "fourth_door" }, { "call": "shock", "arg": "fourth_door 6" },
               { "call": "say", "arg": "One, two, three ... four. There were three doors here." } ] },
-    { "name": "in_the_room", "on": { "enter": "lodging" }, "if": "tagged('visitors')", "once": true,
+    { "name": "in_the_room", "on": { "enter": "lodging" }, "if": "tagged('visitors') and room_is(passage, let)", "once": true,
       "do": [ { "objective": "room", "state": "done" }, { "objective": "settle", "state": "active" },
               { "call": "say", "arg": "It is warm in here. Somebody has kept it nice." } ] },
 

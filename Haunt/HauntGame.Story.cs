@@ -59,7 +59,12 @@ public sealed partial class HauntGame
         };
         Nerves.Reacts += (who, reaction, begins) =>
         {
-            if (reaction.Name == Panicked && begins) Say(who, "No. No, no. I am going to the fire.");
+            if (reaction.Name == Panicked && begins)
+            {
+                Say(who, "No. No, no. I am going to the fire.");
+                if (Visitors.Where(v => v != who && !IsPanicked(v)).ToList() is [var last])
+                    Say(last, "Two of us have lost their nerve. If I lose mine as well, we are gone.");
+            }
             else if (reaction.Name == Panicked) Say(who, "I am all right. Give me a moment. I am all right.");
             else if (reaction.Name == Shaken && begins) Say(who, "My hands will not keep still. " + (Mood(who) is not { Worse: true, Words: var why } ? "" : why.Contains("dark") ? "It is too dark here. " : why.Contains("alone") ? "I do not like to be alone here. " : "")
                 + "I should sit by the fire for a while.");
@@ -130,7 +135,7 @@ public sealed partial class HauntGame
                     : ("The table is laid when nobody is in the kitchen. Let us go out and come back.", "");
             if (!Knows("coat_found"))
                 return Find(HauntDefs.CoatStand)!.Get(HauntKeys.Coats).AsNumber >= 4 ? ("Somebody should go through the coats on the stand.", HauntDefs.CoatStand)
-                    : ("He hangs his coat with ours. But not while one of us looks at the stand.", HauntDefs.CoatStand);
+                    : ("He hangs his coat with ours, but not while one of us looks. Everybody out of the hall.", "");
             if (!Knows("page_read"))
                 return piano.Get(HauntKeys.Turned).AsBool ? ("The page on the piano has been turned. Somebody should read it.", HauntDefs.Piano)
                     : !piano.Get("played").AsBool ? ("He turns the pages for whoever plays. Somebody should play what is on the piano.", HauntDefs.Piano)

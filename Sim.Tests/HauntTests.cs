@@ -54,6 +54,31 @@ public class HauntTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TheGardenIsNotHisRoom()
+    {
+        var game = new HauntGame();
+        var imre = game.Visitors[2];
+        game.Sim.Teleport(imre, new(15, 1, 13)); // where his room would be, if it were there
+        for (int i = 0; i < 30; i++) game.Step();
+        Assert.Equal("", game.RoomAt(imre.Cell));
+        Assert.NotEqual(ObjectiveState.Active, game.Story.Objectives["settle"].State);
+    }
+
+    [Fact]
+    public void WhoeverIsTheLastWithTheirNerveSaysSo()
+    {
+        var game = new HauntGame();
+        var said = new List<(string? Who, string Text)>();
+        game.Said += (who, text) => said.Add((who?.Name, text));
+        game.Nerves.Frighten(game.Visitors[0], 95_000);
+        for (int i = 0; i < 12; i++) game.Step();
+        Assert.DoesNotContain(said, s => s.Text.StartsWith("Two of us"));
+        game.Nerves.Frighten(game.Visitors[1], 95_000);
+        for (int i = 0; i < 12; i++) game.Step();
+        Assert.Single(said, s => s.Text.StartsWith("Two of us") && s.Who == game.Visitors[2].Name);
+    }
+
+    [Fact]
     public void WhatTheHouseDoesIsNoticedOnce()
     {
         var game = new HauntGame();
