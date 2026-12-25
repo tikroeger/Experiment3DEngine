@@ -15,6 +15,9 @@ public sealed partial class Builder
         public readonly HashSet<Int3> Belts = new();
         /// <summary>Whatever stands, also what one can walk through.</summary>
         public readonly Dictionary<Int3, EntityDef> Things = new();
+        /// <summary>Where one climbs: steep stairs with their turn, ladders with -1. And ladders on faces.</summary>
+        public readonly Dictionary<Int3, int> Climbs = new();
+        public readonly HashSet<(FaceRef, FaceSide)> Rungs = new();
         /// <summary>An entity that is to be moved: its own place is free.</summary>
         public Entity? Ignore;
     }
@@ -87,6 +90,18 @@ public sealed partial class Builder
             why[i] = WhyNot(_known[items[i].Def], items[i], order, along);
             if (why[i].IsNone) Put(_known[items[i].Def], items[i], along);
         }
+        // A piece of a ladder may hang on one that comes after it.
+        for (bool again = true; again;)
+        {
+            again = false;
+            foreach (int i in sequence)
+            {
+                if (why[i] != BuildReason.Unsupported || _known[items[i].Def] is not { Entity.Climb: not null } k || !WhyNot(k, items[i], order, along).IsNone) continue;
+                why[i] = Reason.None;
+                Put(k, items[i], along);
+                again = true;
+            }
+        }
         // Pipes come last, but a machine may insist on them.
         foreach (int i in sequence)
             if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { } k && LacksConnection(k, items[i], along))
@@ -158,10 +173,16 @@ public sealed partial class Builder
             foreach (var c in CellsOf(k, item))
             {
                 along.Things[c] = k.Entity!;
+                if (k.Entity!.Climb is { } climb) along.Climbs[c] = climb.Slopes ? item.Rotation & 3 : -1;
                 if (k.Entity!.BlocksMovement) along.Bodies.Add(c);
             }
         }
-        else foreach (var f in FacesOf(k, item)) along.Openings.Add(f);
+        else
+            foreach (var f in FacesOf(k, item))
+            {
+                along.Openings.Add(f);
+                if (k.Entity!.Climb != null) along.Rungs.Add((f, SideOf(def.Form, item)));
+            }
     }
 
     private static List<Int3> CellsOf(Known k, BuildItem item)
@@ -254,14 +275,21 @@ public sealed partial class Builder
                 if (cells.Contains(other) && (_world.GetFace(c, axis) != MaterialTable.Air || along.Pieces.ContainsKey(Piece.Face(c, axis)) || store.OnFace(c, axis).Count > 0)) return BuildReason.NoSpace;
             }
         }
+        // Not twice in one cell: it is in nobody's way, so nothing else would say so.
+        if (type.Climb != null)
+            foreach (var c in cells)
+                if (along.Climbs.ContainsKey(c)) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;
+                else foreach (var other in store.At(c)) if (other != along.Ignore && other.Def.Climb != null) return BuildReason.NoSpace;
         if (order.AsPlan) return Reason.None;
-        if (type.BlocksMovement)
+        if (type.BlocksMovement || type.Climb is { Slopes: true })
             foreach (var c in cells)
             {
                 if (_sim.Structure.CellOccupied?.Invoke(c) == true) return BuildReason.AgentInTheWay;
                 if (!k.Def.AllowsFill && _world.GetFill(c).Amt > 0) return BuildReason.FillInTheWay;
             }
         if (k.Def.Floats) return Reason.None;
+        if (type.Climb != null && store.ClimbHolds(type, item.Cell, item.Rotation, along.Ignore, c => FloorIn(c, along) || FullAt(c + Int3.Down, along),
+            (c, turn) => along.Climbs.TryGetValue(c, out int planned) && planned == turn)) return Reason.None;
         foreach (var c in cells)
         {
             if (c.Y != item.Cell.Y || FloorIn(c, along)) continue;
@@ -277,7 +305,7 @@ public sealed partial class Builder
     private Reason WhyNotHang(Known k, BuildItem item, BuildOrder order, Along along)
     {
         var faces = FacesOf(k, item);
-        var side = k.Def.Form == BuildForm.OnWall ? SideOf(item) : FaceSide.Both;
+        var side = SideOf(k.Def.Form, item);
         if (!_world.Entities.CanPlaceOnFace(k.Entity!, faces[0].Cell, faces[0].Axis, side, along.Ignore)) return BuildReason.NoSpace;
         foreach (var f in faces)
         {
@@ -286,8 +314,12 @@ public sealed partial class Builder
             if (side == FaceSide.Both ? _world.GetFace(f.Cell, f.Axis) != MaterialTable.Air || along.Pieces.ContainsKey(Piece.Face(f.Cell, f.Axis)) || (FullAt(f.Cell, along) && FullAt(f.Opposite, along))
                 : FullAt(side == FaceSide.Positive ? f.Cell : f.Opposite, along)) return BuildReason.NoSpace;
         }
-        return order.AsPlan || k.Def.Floats || _sim.Structure.WouldHold(faces, side, item.Cell.Y, along.Pieces) ? Reason.None : BuildReason.Unsupported;
+        return order.AsPlan || k.Def.Floats || _sim.Structure.WouldHold(faces, side, item.Cell.Y, along.Pieces)
+            || k.Entity!.Climb != null && _world.Entities.ClimbHangs(faces, side, along.Ignore, on => _sim.Structure.WouldHold(on, side, item.Cell.Y, along.Pieces), f => along.Rungs.Contains((f, side)))
+            ? Reason.None : BuildReason.Unsupported;
     }
+
+    private static FaceSide SideOf(BuildForm form, BuildItem item) => form == BuildForm.OnWall ? SideOf(item) : FaceSide.Both;
 
     // ---- what it belongs on ----
 

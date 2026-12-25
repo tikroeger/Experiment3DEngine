@@ -20,7 +20,7 @@ public static partial class Nav
 
     /// <summary>Nothing in the cell that a body cannot pass through.</summary>
     private static bool BodyFits(World w, Int3 c) =>
-        w.GetSolid(c) == MaterialTable.Air && !HasFloorFace(w, c) && !(w.Blockers is { } blockers && blockers.BlocksCellMovement(c));
+        w.GetSolid(c) == MaterialTable.Air && !HasFloorFace(w, c) && !(w.Blockers is { } blockers && blockers.BlocksCellMovement(c)) && !OnStairs(w, c);
 
     /// <summary>
     /// Can a character stand with its feet in this cell? With <paramref name="ignoreFill"/>
@@ -39,13 +39,13 @@ public static partial class Nav
         if (!ignoreFill && TooDeep(w, c, wadeBonus)) return false;
 
         var up1 = c + Int3.Up;
-        if (IsSlab(w, c))
+        if (IsSlab(w, c) || OnStairs(w, c))
         {
             // Standing half a metre up, so the body reaches into the third cell.
             return BodyFits(w, up1) && BodyFits(w, up1 + Int3.Up);
         }
 
-        return Supported(w, c) && BodyFits(w, up1);
+        return (Supported(w, c) || Perch(w, c) != null) && BodyFits(w, up1);
     }
 
     /// <summary>Is there snow or water in the cell that one with such boots cannot wade through?</summary>
@@ -65,11 +65,12 @@ public static partial class Nav
         if (w.IsFullSolid(below) || HasFloorFace(w, c)) return true;
         var (belowMat, belowAmt) = w.GetFill(below);
         return belowAmt == 255 && w.Materials[belowMat].Kind == MaterialKind.Granular
-            || w.Materials.CanFreeze && w.IceCarries(c);
+            || w.Materials.CanFreeze && w.IceCarries(c)
+            || w.EntityDefs.AnyCarries && w.Entities.CarriesOver(c);
     }
 
     /// <summary>Height of the feet of a character standing in the cell.</summary>
-    public static float FeetHeight(World w, Int3 c) => c.Y + (IsSlab(w, c) ? 0.5f : 0f);
+    public static float FeetHeight(World w, Int3 c) => c.Y + (IsSlab(w, c) || OnStairs(w, c) ? 0.5f : 0f);
 
     /// <summary>
     /// Can a character walk from one standable cell directly to a neighbouring one?
@@ -80,15 +81,18 @@ public static partial class Nav
     /// Entities count too (see <see cref="World.Blockers"/>): a closed door that
     /// <paramref name="mover"/> can open is passable, a locked one only for a mover with the
     /// key (so for nobody when no mover is given), a window never.
+    ///
+    /// Straight up and down one gets on a ladder (<see cref="EntityDef.Climb"/>), and along steep stairs a whole cell up or down with each step.
     /// </summary>
     public static bool CanStep(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
         if (mover?.Spirit is { } spirit) return Steps(w, a, b, spirit, ignoreFill, wadeBonus);
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
-        if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0)) return false;
+        if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || (dx == 0 && dz == 0 && (dy == 0 || w.Climbs == null))) return false;
         // The cell being left may have filled up since it was entered; one can still wade out of it.
         if (!IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill, wadeBonus)) return false;
-        if (Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
+        if (dx == 0 && dz == 0) return Climbs(w, a, b, mover);
+        if (!(GetsOnOrOff(w, a, b, mover) ?? Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) <= MaxStep + 0.001f)) return false;
 
         if (dx != 0 && dz != 0)
         {
@@ -96,13 +100,14 @@ public static partial class Nav
             if (dy != 0) return false;
             var viaX = new Int3(a.X + dx, a.Y, a.Z);
             var viaZ = new Int3(a.X, a.Y, a.Z + dz);
+            if (w.Climbs != null && (IsPerch(w, a) || IsPerch(w, b) || IsPerch(w, viaX) || IsPerch(w, viaZ))) return false;
             return CanStep(w, a, viaX, ignoreFill, wadeBonus, mover) && CanStep(w, viaX, b, ignoreFill, wadeBonus, mover)
                 && CanStep(w, a, viaZ, ignoreFill, wadeBonus, mover) && CanStep(w, viaZ, b, ignoreFill, wadeBonus, mover)
                 && (w.Blockers == null || Portal(w, a, b, mover, out _, out _));
         }
 
         // No thin wall in the way anywhere along the body.
-        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        int yLow = LowestLevel(w, a, b), yHigh = Math.Max(a.Y, b.Y) + 1;
         for (int y = yLow; y <= yHigh; y++)
             if (w.WallBetween(new Int3(a.X, y, a.Z), new Int3(b.X, y, b.Z))) return false;
         if (w.Blockers != null && !Portal(w, a, b, mover, out _, out _)) return false;
@@ -135,13 +140,14 @@ public static partial class Nav
     /// to the other: false if something there cannot be passed by <paramref name="mover"/>;
     /// otherwise the extra path cost and action points for opening what is closed (0 if
     /// nothing is). Diagonal steps are only allowed where nothing at all has to be opened,
-    /// so doors are always walked through squarely.
+    /// so doors are always walked through squarely. Up and down a ladder it is hatches in the floor that count.
     /// </summary>
     internal static bool Portal(World w, Int3 a, Int3 b, Agent? mover, out float cost, out int points)
     {
         cost = 0;
         points = 0;
-        if (w.Blockers is not { } blockers || mover?.Spirit is { Body.Things: true } || a.X == b.X && a.Z == b.Z) return true;
+        if (w.Blockers is not { } blockers || mover?.Spirit is { Body.Things: true }) return true;
+        if (a.X == b.X && a.Z == b.Z) return a.Y == b.Y || w.Climbs == null || mover?.OffTheGround == true || PortalAlong(w, blockers, a, b, mover, out cost, out points);
 
         if (a.X != b.X && a.Z != b.Z)
         {
@@ -151,7 +157,7 @@ public static partial class Nav
         }
 
         var axis = a.X != b.X ? Axis.X : Axis.Z;
-        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        int yLow = LowestLevel(w, a, b), yHigh = Math.Max(a.Y, b.Y) + 1;
         for (int y = yLow; y <= yHigh; y++)
         {
             var cell = new Int3(Math.Max(a.X, b.X), y, Math.Max(a.Z, b.Z));
@@ -182,8 +188,9 @@ public static partial class Nav
             var viaZ = new Int3(a.X, a.Y, b.Z);
             return Unobstructed(w, a, viaX) && Unobstructed(w, viaX, b) && Unobstructed(w, a, viaZ) && Unobstructed(w, viaZ, b);
         }
+        if (w.Climbs != null && a.X == b.X && a.Z == b.Z) return a.Y == b.Y || !w.Entities.FaceBlocksMovement(a.Y > b.Y ? a : b, Axis.Y); // one above the other on a ladder
         var axis = a.X != b.X ? Axis.X : Axis.Z;
-        int yLow = Math.Min(a.Y, b.Y), yHigh = Math.Max(a.Y, b.Y) + 1;
+        int yLow = LowestLevel(w, a, b), yHigh = Math.Max(a.Y, b.Y) + 1;
         for (int y = yLow; y <= yHigh; y++)
             if (w.Entities.FaceBlocksMovement(new Int3(Math.Max(a.X, b.X), y, Math.Max(a.Z, b.Z)), axis)) return false;
         return true;
@@ -199,11 +206,13 @@ public static partial class Nav
     /// 2 for an orthogonal step (level or up/down a step), 3 for a diagonal one, times
     /// <see cref="MoveCost"/> of the cell entered, rounded to nearest (halves up).
     /// So snow filling 100/255 of a cell doubles the price, and a shallow dusting costs nothing extra.
+    /// On a ladder or steep stairs it is <see cref="ClimbRules.Points"/> in place of the 2.
     /// </summary>
     public static int StepPoints(World w, Int3 from, Int3 to, Agent? mover = null)
     {
         if (mover?.Leap is { } leap && IsLeap(from, to)) return leap.Points;
-        int points = StepPoints(from.X != to.X && from.Z != to.Z, MoveCost(w, to, mover));
+        int points = ClimbOf(w, from, to, mover) is { } climb ? Math.Max(1, (int)MathF.Round(climb.Points * MoveCost(w, to, mover), MidpointRounding.AwayFromZero))
+            : StepPoints(from.X != to.X && from.Z != to.Z, MoveCost(w, to, mover));
         // Opening a closed door on the way costs what its "open" (and "unlock") verbs cost.
         if (w.Blockers != null && Portal(w, from, to, mover, out _, out int extra)) points += extra;
         return points;
@@ -227,7 +236,7 @@ public static partial class Nav
         {
             var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
             if (!CanStep(w, a, b, ignoreFill, wadeBonus, mover)) continue;
-            float cost = MoveCost(w, b);
+            float cost = StepCost(w, a, b);
             if (portals && Portal(w, a, b, mover, out float extra, out _)) cost += extra;
             result.Add((b, cost));
         }
@@ -236,6 +245,7 @@ public static partial class Nav
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
             if (CanStep(w, a, b, ignoreFill, wadeBonus, mover)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
+        AddClimbs(w, a, result, ignoreFill, wadeBonus, mover);
         if (mover?.Leap is not { } leap) return;
         foreach (var d in Leaps)
             if (CanLeap(w, a, a + d, ignoreFill, wadeBonus, mover)) result.Add((a + d, leap.Cost));
@@ -279,7 +289,7 @@ public static partial class Nav
 
     /// <summary>
     /// The standable cells closest to <paramref name="around"/> by walking distance,
-    /// nearest first, starting with the cell itself. Used to spread a group around a destination.
+    /// nearest first, starting with the cell itself. Used to spread a group around a destination. No places on ladders and steep stairs, except that one.
     /// </summary>
     public static List<Int3> NearbyStandable(World w, Int3 around, int count, int wadeBonus = 0, Agent? mover = null)
     {
@@ -293,6 +303,20 @@ public static partial class Nav
             int from = cells.NumberOf(around);
             cells.Flood(from);
             result.Add(around);
+            if (w.Climbs != null)
+            {
+                // Past ladders, but not to places on them.
+                var queue = new Queue<int>();
+                queue.Enqueue(from);
+                while (result.Count < count && queue.TryDequeue(out int c))
+                    foreach (ref readonly var step in cells.StepsFrom(c))
+                    {
+                        if (result.Count >= count || !cells.Flood(step.To)) continue;
+                        queue.Enqueue(step.To);
+                        if (cells.CellOf(step.To) is var next && !IsPerch(w, next)) result.Add(next);
+                    }
+                return result;
+            }
             for (int i = 0; i < result.Count; i++)
                 foreach (ref readonly var step in cells.StepsFrom(cells.NumberOf(result[i])))
                     if (result.Count < count && cells.Flood(step.To)) result.Add(cells.CellOf(step.To));
@@ -315,7 +339,7 @@ public static partial class Nav
             foreach (int dy in stackalloc[] { 0, -1, 1 })
             {
                 var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (Rests(w, n, mover, wadeBonus)) return n;
+                if (Rests(w, n, mover, wadeBonus) && (n == c || !IsPerch(w, n))) return n;
             }
         }
         return null;

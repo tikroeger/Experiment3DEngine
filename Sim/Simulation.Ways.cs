@@ -26,12 +26,14 @@ internal static class Ways
     }
 
     /// <summary>What a whole way counts: its cells and what is added for each but the first.</summary>
-    public static float Length(Func<Agent, Int3, float>? cost, Agent who, List<Int3> path)
+    public static float Length(World world, Agent who, List<Int3> path)
     {
         float total = path.Count;
         if (who.Leap is { } leap)
             for (int i = 1; i < path.Count; i++) if (Nav.IsLeap(path[i - 1], path[i])) total += leap.Cost - 1;
-        if (cost != null)
+        if (world.Climbs != null)
+            for (int i = 1; i < path.Count; i++) if (Nav.ClimbOf(world, path[i - 1], path[i], who) is { } climb) total += climb.Cost - 1;
+        if (world.WayCost is { } cost)
             for (int i = 1; i < path.Count; i++) total += Math.Min(cost(who, path[i]), Most);
         return total;
     }

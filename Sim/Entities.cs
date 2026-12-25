@@ -580,6 +580,7 @@ public sealed partial class EntityStore : IWorldBlockers
                 Add(_inside, e.HolderId, e);
                 break;
         }
+        if (e.Def.Climb != null && InWorld(e)) NoteClimb(e, true);
         if (InWorld(e) && e.Def.CanBlock)
         {
             _blocking++;
@@ -607,6 +608,7 @@ public sealed partial class EntityStore : IWorldBlockers
                 Drop(_inside, e.HolderId, e);
                 break;
         }
+        if (e.Def.Climb != null && InWorld(e)) NoteClimb(e, false);
         if (InWorld(e) && e.Def.CanBlock)
         {
             touched = CellsOf(e);
@@ -770,10 +772,12 @@ public sealed partial class EntityStore : IWorldBlockers
     {
         if (_byFace.Count == 0) return true;
         bool alongX = from.X != to.X;
+        // Up or down a ladder: what is shut in the floor.
+        bool upright = !alongX && from.Z == to.Z && _world.Climbs != null && !agent.OffTheGround;
         // Diagonal steps never lead through anything shut; if something was shut since the
         // route was made, the agent does not squeeze past its edge.
-        if (alongX == (from.Z != to.Z)) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
-        int yLow = Math.Min(from.Y, to.Y), yHigh = Math.Max(from.Y, to.Y) + 1;
+        if (alongX == (from.Z != to.Z) && !upright) return !alongX || Nav.Portal(_world, from, to, agent, out _, out _);
+        int yLow = upright ? Math.Max(from.Y, to.Y) : Nav.LowestLevel(_world, from, to), yHigh = Math.Max(from.Y, to.Y) + 1;
         int loads = _world.LoadCount;
         using var acting = _world.As(agent);
         // The game's terms and handlers may take the agent away or send it elsewhere: then it opens nothing more.
@@ -783,7 +787,7 @@ public sealed partial class EntityStore : IWorldBlockers
             && ((agent.Path == path && agent.Next == next && agent.Cell == cell) || agent.SetsOut(from, to));
         for (int y = yLow; y <= yHigh; y++)
         {
-            var face = FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
+            var face = upright ? new FaceRef(new Int3(from.X, y, from.Z), Axis.Y) : FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
             if (!_byFace.TryGetValue(face, out var list)) continue;
             foreach (var e in list.ToArray())
             {
@@ -827,6 +831,8 @@ public sealed partial class EntityStore : IWorldBlockers
         _all.Clear();
         _byCell.Clear();
         _byFace.Clear();
+        _climbs.Clear();
+        _world.Climbs = null;
         _faceMaps.Clear();
         FaceMapsVersion++;
         if (_world.Claims is { } claims)

@@ -70,7 +70,8 @@ public partial class AgentView : Node3D
 
     private Vector3 SimPosition()
     {
-        float? stairs = _world == null ? null : ChunkMesher.StairSurface(_world, Agent.X, Agent.Y, Agent.Z);
+        float? stairs = _world == null ? null : ChunkMesher.StairSurface(_world, Agent.X, Agent.Y, Agent.Z)
+            ?? (_world.Entities.Count > 0 && !OnRungs ? ClimbModels.Surface(_world, Agent.X, Agent.Y, Agent.Z) : null);
         return new((float)Agent.X, stairs ?? (float)Agent.Y, (float)Agent.Z);
     }
 
@@ -101,6 +102,17 @@ public partial class AgentView : Node3D
         return new Vector3(0.05f, Mathf.Clamp(height, 0.08f, 1.65f), reach) / _figure.Scale.X;
     }
 
+    /// <summary>Has stopped where only the ladder holds them.</summary>
+    private bool HangsOnLadder()
+    {
+        if (_world!.Entities.Count == 0 || !Nav.IsPerch(_world, Agent.Cell)) return false;
+        foreach (var e in _world.Entities.At(Agent.Cell + Int3.Down)) if (e.Def.Climb is { Slopes: false }) return true;
+        return ClimbModels.Surface(_world, Agent.X, Agent.Y, Agent.Z) == null;
+    }
+
+    /// <summary>Going straight up or down a ladder, not over steep stairs or over its edge.</summary>
+    private bool OnRungs => Agent.InClimb is { } climb && climb.From.X == climb.To.X && climb.From.Z == climb.To.Z;
+
     /// <summary>
     /// Height of the ground above the figure's own at one of its feet. The body glides along the slope of a
     /// staircase, which touches the back of each tread; the feet stand on the treads themselves.
@@ -108,8 +120,12 @@ public partial class AgentView : Node3D
     private float? TreadUnder(Vector3 foot)
     {
         var at = Position + Basis * foot;
-        if (ChunkMesher.StairSurface(_world!, at.X, Agent.Y, at.Z) is not { } slope) return null;
-        const float rise = 0.5f / ChunkMesher.Treads;
+        float rise = 0.5f / ChunkMesher.Treads;
+        if (ChunkMesher.StairSurface(_world!, at.X, Agent.Y, at.Z) is not { } slope)
+        {
+            if (_world!.Entities.Count == 0 || ClimbModels.Surface(_world, at.X, Agent.Y, at.Z) is not { } steep) return null;
+            (slope, rise) = (steep, 0.25f);
+        }
         return Mathf.Ceil(slope / rise - 0.01f) * rise - Position.Y;
     }
 
@@ -134,6 +150,7 @@ public partial class AgentView : Node3D
         }
 
         _figure.ReachTo = ReachPoint();
+        _figure.Climbing = OnRungs || _world != null && Agent.InClimb == null && HangsOnLadder();
 
         // The steps follow the movement on screen, but not a jump to somewhere else.
         float moved = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();

@@ -168,6 +168,11 @@ public sealed partial class FallSim
     {
         if (!_enabled || World.PuttingStateInPlace || World.Entities.Count == 0) return;
         if (World.Entities.At(c).Count > 0 || World.Entities.At(c + Int3.Up).Count > 0) _look.Add(c);
+        if (World.Climbs == null) return;
+        // Steep stairs lean on what is beside them, a cell up or down.
+        foreach (var s in Around)
+            for (int dy = -1; dy <= 1; dy++)
+                if (World.Climbs.SteepStairsIn(c + s + new Int3(0, dy, 0)) != null) _look.Add(c + s + new Int3(0, dy, 0));
     }
 
     private void Placed(Entity e)
@@ -250,6 +255,7 @@ public sealed partial class FallSim
     /// <summary>Is there something in or under the cell to stand on: structure, granular fill packed to the top, or ice? Ice too thin gives way through <see cref="IceSim"/>, and only then does it hold nobody.</summary>
     private bool Floor(Int3 c)
     {
+        if (World.EntityDefs.AnyCarries && World.Entities.CarriesOver(c)) return true;
         if (World.CoverAt(c) != ColumnCover.None) return true; // a half block or a thin floor; or built over: stuck, not falling
         var below = c + Int3.Down;
         if (World.IsFullSolid(below)) return true;
@@ -261,7 +267,7 @@ public sealed partial class FallSim
     private bool Holds(Agent a)
     {
         var c = a.Cell;
-        if (Floor(c) || OnEntity(c, null)) return true;
+        if (Floor(c) || OnEntity(c, null) || Nav.IsPerch(World, c)) return true;
         if (World.Claims == null) return false;
         return World.ClaimedByMover(c) || World.ClaimedByMover(c + Int3.Down) || _sim.MoversIfAny?.MoverUnder(a) is { InGrid: false };
     }
@@ -283,6 +289,7 @@ public sealed partial class FallSim
             if (c.Y != e.Cell.Y) continue;
             if (Floor(c) || OnEntity(c, e) || World.ClaimedByMover(c) || World.ClaimedByMover(c + Int3.Down)) return true;
         }
+        if (e.Def.Climb != null && World.Entities.ClimbHolds(e.Def, e.Cell, e.Rotation, e)) return true;
         return false;
     }
 
@@ -369,10 +376,10 @@ public sealed partial class FallSim
                 Note(Kind.Landed, a, null, f.From, a.Cell, f.FromY - deck.Top, mover: deck.Mover);
                 return;
             }
-            bool floor = Floor(c);
+            bool stairs = World.Climbs?.SteepStairsIn(c) != null, floor = Floor(c) || stairs; // (past a ladder they fall)
             if (floor || OnEntity(c, null) || World.ClaimedByMover(c + Int3.Down))
             {
-                long top = c.Y * Unit + (World.GetSolid(c) != MaterialTable.Air && World.GetShape(c) == CellShape.Slab ? Unit / 2 : 0);
+                long top = c.Y * Unit + (stairs || World.GetSolid(c) != MaterialTable.Air && World.GetShape(c) == CellShape.Slab ? Unit / 2 : 0);
                 if (f.Y > top) break;
                 if (!floor && Beside(a, c) is { } side)
                 {

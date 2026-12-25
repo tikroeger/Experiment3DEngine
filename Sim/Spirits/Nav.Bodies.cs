@@ -9,7 +9,7 @@ public static partial class Nav
     private static bool Stands(World w, Int3 c, Spirit s, bool ignoreFill, int wadeBonus)
     {
         var up1 = c + Int3.Up;
-        bool slab = IsSlab(w, c);
+        bool slab = IsSlab(w, c) || OnStairs(w, c);
         if (!s.Solidless)
         {
             if (w.IsFullSolid(c) || w.GetSolid(up1) != MaterialTable.Air || HasFloorFace(w, up1)) return false;
@@ -18,10 +18,11 @@ public static partial class Nav
         else if (!s.Body.Floors && HasFloorFace(w, up1)) return false;
         if (!s.Body.Things && w.Blockers is { } blockers
             && (blockers.BlocksCellMovement(c) || blockers.BlocksCellMovement(up1) || slab && blockers.BlocksCellMovement(up1 + Int3.Up))) return false;
+        if (!s.Body.Things && w.Climbs != null && (OnStairs(w, up1) || slab && OnStairs(w, up1 + Int3.Up))) return false;
         if (!s.Body.Floats)
         {
             if (!ignoreFill && TooDeep(w, c, wadeBonus)) return false;
-            if (!slab && !Supported(w, c)) return false;
+            if (!slab && !Supported(w, c) && Perch(w, c) == null) return false;
         }
         return !s.BarredFrom(w, c);
     }
@@ -31,20 +32,23 @@ public static partial class Nav
         int dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
         if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1 || Math.Abs(dz) > 1 || a == b) return false;
         if (!Stands(w, b, s, ignoreFill, wadeBonus) || s.Refuses(a, b)) return false;
-        if (dx == 0 && dz == 0) return s.Body.Floats && Rises(w, a, b, s);
+        if (dx == 0 && dz == 0) return s.Body.Floats ? Rises(w, a, b, s) : Rises(w, a, b, s, opens: true) && Climbs(w, a, b, s.Agent);
         if (dx != 0 && dz != 0)
         {
             if (dy != 0) return false;
             var viaX = new Int3(a.X + dx, a.Y, a.Z);
             var viaZ = new Int3(a.X, a.Y, a.Z + dz);
+            if (w.Climbs != null && !s.Body.Floats && (IsPerch(w, a) || IsPerch(w, b) || IsPerch(w, viaX) || IsPerch(w, viaZ))) return false;
             return Stands(w, viaX, s, ignoreFill, wadeBonus) && Stands(w, viaZ, s, ignoreFill, wadeBonus)
                 && Slides(w, a, viaX, s) && Slides(w, viaX, b, s) && Slides(w, a, viaZ, s) && Slides(w, viaZ, b, s)
                 && Portal(w, a, b, s.Agent, out _, out _);
         }
-        if (dy == 0 && !s.Body.Floats && Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
+        bool? climbs = s.Body.Floats ? null : GetsOnOrOff(w, a, b, s.Agent);
+        if (climbs == false) return false;
+        if (dy == 0 && climbs == null && !s.Body.Floats && Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
         if (dy != 0)
         {
-            if (!s.Body.Floats && Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
+            if (!s.Body.Floats && climbs == null && Math.Abs(FeetHeight(w, b) - FeetHeight(w, a)) > MaxStep + 0.001f) return false;
             // Over the upper corner. One who walks has no need to stand there, only to fit through.
             var corner = dy > 0 ? new Int3(a.X, b.Y, a.Z) : new Int3(b.X, a.Y, b.Z);
             if (s.BarredFrom(w, corner)) return false;
@@ -67,7 +71,8 @@ public static partial class Nav
     }
 
     /// <summary>One cell up or down.</summary>
-    private static bool Rises(World w, Int3 a, Int3 b, Spirit s)
+    /// <param name="opens">What is shut in the floor is another matter: it can be opened.</param>
+    private static bool Rises(World w, Int3 a, Int3 b, Spirit s, bool opens = false)
     {
         int low = Math.Min(a.Y, b.Y);
         var middle = new Int3(a.X, low + 1, a.Z);
@@ -79,7 +84,7 @@ public static partial class Nav
         }
         // Through a floor, but not down into the ground: that has no other side for it to come out of.
         else if (w.IsFullSolid(b) && w.IsFullSolid(head)) return false;
-        if (!s.Body.Things && w.Blockers != null
+        if (!opens && !s.Body.Things && w.Blockers != null
             && (w.Entities.FaceBlocksMovement(middle, Axis.Y) || w.Entities.FaceBlocksMovement(top, Axis.Y))) return false;
         return !s.BarredBetween(w, new Int3(a.X, low, a.Z), middle);
     }
@@ -93,7 +98,7 @@ public static partial class Nav
             var b = new Int3(a.X + dx, a.Y + dy, a.Z + dz);
             if (!Steps(w, a, b, s, ignoreFill, wadeBonus)) continue;
             Portal(w, a, b, mover, out float extra, out _);
-            result.Add((b, MoveCost(w, b, mover) + extra));
+            result.Add((b, StepCost(w, a, b, mover) + extra));
         }
         foreach (var (dx, dz) in Diagonal)
         {
@@ -102,6 +107,7 @@ public static partial class Nav
         }
         if (!s.Body.Floats)
         {
+            AddClimbs(w, a, result, ignoreFill, wadeBonus, mover);
             if (mover.Leap is not { } leap) return;
             foreach (var d in Leaps)
                 if (CanLeap(w, a, a + d, ignoreFill, wadeBonus, mover)) result.Add((a + d, leap.Cost));

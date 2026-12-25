@@ -398,7 +398,7 @@ public partial class EntityView : Node3D
         if (e.Placement != EntityPlacement.Face)
         {
             var extent = e.Def.FaceMounted ? new Int3(1, 1, 1) : e.Size;
-            float y = Nav.FeetHeight(_ground, c);
+            float y = e.Def.Climb is { Slopes: true } ? c.Y : Nav.FeetHeight(_ground, c);
             // What one could pick up lies on the snow rather than under it.
             if (e.Def.Carriable && _ground.GetFill(c) is { Amt: > 0 } fill && _ground.Materials[fill.Mat].Kind == MaterialKind.Granular)
                 y = Mathf.Max(y, c.Y + fill.Amt / 255f + 0.03f);

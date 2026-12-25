@@ -14,7 +14,9 @@ namespace Sim;
 //   works), or waits itself to come the other way. Two groups that meet in a corridor pass
 //   through each other so, one step apart; and once one of a pair has set out the other goes at once;
 // - after a long one if the ally is only being held up by others. That unties a ring of agents
-//   each waiting for the next.
+//   each waiting for the next;
+// - after one as long as it takes to climb a few storeys if an ally is on the ladder or the steep
+//   stairs that it is about to get on, and comes the other way. Who is on it goes first.
 //
 // Whoever is in the way of a mover that waits only for that, or under something that falls, does not hold back for allies
 // at all when stepping out of it. They would be asked again at every tick, and each time their patience would begin anew.
@@ -35,7 +37,7 @@ public sealed partial class Simulation
     /// <summary>Ticks it waits for one that wants to move on.</summary>
     internal const int LongWait = 180;
 
-    internal static bool InMiddleOfCell(Agent a) => a.X == a.Cell.X + 0.5 && a.Z == a.Cell.Z + 0.5;
+    internal static bool InMiddleOfCell(Agent a) => a.X == a.Cell.X + 0.5 && a.Z == a.Cell.Z + 0.5 && a.InClimb == null;
 
     /// <summary>Is the agent between two cells, on the way to the next one of its path?</summary>
     internal static bool InStep(Agent a) => a.Path != null && !InMiddleOfCell(a);
@@ -58,6 +60,7 @@ public sealed partial class Simulation
             if (inStep && comingHere) continue; // it is walking through here already: past it
             patience = Math.Max(patience, heading == null || comingHere ? ShortWait : LongWait);
         }
+        if (World.Climbs != null && MeetsOnClimb(agent, next)) patience = LadderWait;
         if (agent.Held >= patience || GetsOutOfTheWay(agent, next))
         {
             agent.Held = 0;
@@ -65,7 +68,7 @@ public sealed partial class Simulation
         }
         agent.Held++;
         double dx = next.X - agent.Cell.X, dz = next.Z - agent.Cell.Z;
-        agent.Facing = Math.Atan2(dx, dz);
+        if (dx != 0 || dz != 0) agent.Facing = Math.Atan2(dx, dz);
         return true;
     }
 

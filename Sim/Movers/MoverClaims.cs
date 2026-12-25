@@ -171,6 +171,7 @@ public sealed partial class EntityStore
         var touched = new List<Int3>();
         foreach (var e in things)
         {
+            if (e.Def.Climb != null) NoteClimb(e, false);
             if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Add(c);
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Drop(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Drop(_byFace, f, e);
@@ -180,6 +181,7 @@ public sealed partial class EntityStore
             e.Cell += by;
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Add(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Add(_byFace, f, e);
+            if (e.Def.Climb != null) NoteClimb(e, true);
             if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Add(c);
         }
         foreach (var c in touched) _world.Tell(World.Event.Blocking, c);

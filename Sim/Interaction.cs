@@ -258,7 +258,7 @@ public sealed partial class Simulation
     {
         if (!item.Alive || !agent.Present || World.Entities.CarrierOf(item) != agent.Id) return false;
         if (!PayForHandling(agent)) return false;
-        Int3 where = agent.Cell;
+        Int3 where = LetGoAt(agent);
         if (item.Def.BlocksMovement && !item.Def.FaceMounted)
         {
             if (BulkySpot(agent, item) is not { } beside) return false;
@@ -279,7 +279,7 @@ public sealed partial class Simulation
         {
             var spot = new Int3(agent.Cell.X + dx, agent.Cell.Y, agent.Cell.Z + dz);
             // Somewhere the agent could have stepped, so that the thing ends up within reach.
-            if (!Nav.CanStep(World, agent.Cell, spot, ignoreFill: true) || !Nav.Unobstructed(World, agent.Cell, spot)) continue;
+            if (!Nav.CanStep(World, agent.Cell, spot, ignoreFill: true) || !Nav.Unobstructed(World, agent.Cell, spot) || Nav.IsPerch(World, spot)) continue;
             if (!store.CanPlaceInCells(item.Def, spot, 0, item)) continue;
             cells.Clear();
             EntityStore.Footprint(item.Def, spot, 0, cells);

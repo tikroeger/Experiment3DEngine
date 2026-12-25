@@ -218,6 +218,16 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? FeelsBlast { get; init; }
 
+    /// <summary>
+    /// One gets up and down on it (see <see cref="ClimbRules"/>): a ladder on a wall, on the side of a machine or standing free, or steep stairs. Null, the default: one does not.
+    /// It is in nobody's way.
+    /// </summary>
+    public ClimbRules? Climb { get; init; }
+    /// <summary>Too bulky to take along on a ladder or steep stairs, however light it is.</summary>
+    public bool Unwieldy { get; init; }
+    /// <summary>In the floor: while it is shut one stands and walks on it as on the floor around it, a hatch. False, the default: it only closes the gap.</summary>
+    public bool Carries { get; init; }
+
     /// <summary>How it flies when it is thrown or shot, and what then becomes of it (see <see cref="FlightSim"/>). Null, the default: like a stone. Anything can be thrown.</summary>
     public FlightRules? Flies { get; init; }
     /// <summary>
@@ -240,8 +250,8 @@ public sealed record EntityDef(string Name)
     public IReadOnlyDictionary<string, EntityValue> InitialState { get; init; } = NoValues;
 
     public bool IsContainer => Slots > 0;
-    /// <summary>Can get in the way of anything at all.</summary>
-    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0 || GasPassage < 256 || HeatConductivity != null;
+    /// <summary>Can get in the way of anything at all, or opens a way: where it stands matters to whoever looks for one.</summary>
+    public bool CanBlock => BlocksMovement || BlocksSight || SoundLoss > 0 || GasPassage < 256 || HeatConductivity != null || Climb != null;
 
     public VerbDef? Verb(string name)
     {
@@ -271,6 +281,8 @@ public sealed class EntityDefTable
     internal bool AnyRolls { get; private set; }
     /// <summary>Is there a type with <see cref="EntityDef.Senses"/>?</summary>
     internal bool AnySenses { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.Carries"/>?</summary>
+    internal bool AnyCarries { get; private set; }
     public EntityDef this[string name] => _byName[name];
 
     public EntityDef Add(EntityDef def)
@@ -287,10 +299,15 @@ public sealed class EntityDefTable
             throw new ArgumentException($"Entity type '{def.Name}' senses nothing: give a weight, crossing or light");
         if (def.Senses is { Weight: not > 0 and not null })
             throw new ArgumentException($"Entity type '{def.Name}' senses a weight, which has to be more than 0");
+        if (def.Climb is { } climb && (def.BlocksMovement || def.Rolls != null || climb.Slopes && (def.FaceMounted || def.Size != new Int3(1, 1, 1))))
+            throw new ArgumentException($"Entity type '{def.Name}' is climbed: it does not block movement or roll, and steep stairs are one cell large and not mounted on a face");
+        if (def.Carries && !(def.FaceMounted && def.BlocksMovement))
+            throw new ArgumentException($"Entity type '{def.Name}' carries: it has to be mounted on a face and block movement");
         _index[def.Name] = _defs.Count;
         _defs.Add(def);
         AnyRolls |= def.Rolls != null;
         AnySenses |= def.Senses != null;
+        AnyCarries |= def.Carries;
         AnyFeelsBlast |= def.FeelsBlast != null;
         _byName[def.Name] = def;
         return def;
