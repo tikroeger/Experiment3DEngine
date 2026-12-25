@@ -134,7 +134,7 @@ public sealed class TempleGame
         t.Add(new EntityDef(Pedestal) { BlocksMovement = true, Slots = 1, Senses = new SenseRules { Weight = 3, People = false } });
         t.Add(new EntityDef(Dart)
         {
-            FaceMounted = true, Carriable = true, Weight = 0.2, Verbs = take,
+            FaceMounted = true, Carriable = true, Weight = 0.2, // They stay in the wall: hands full of darts would have no room for the idol.
             Flies = new FlightRules { Gravity = 0, Bounce = 0, SticksFrom = 10, Noise = 5 },
         });
         t.Add(new EntityDef(Stone) { Carriable = true, Weight = 0.8, Verbs = take, Flies = new FlightRules { Bounce = 25, Noise = 10 } });
@@ -170,6 +170,12 @@ public sealed class TempleGame
             World.Entities.Remove(pedestal);
             Said?.Invoke("The pedestal breaks to pieces in front of the wall.");
         }
+        // Sand that came in under the slab is swept into the corners, and there it would hold the wall for good. The wall grinds it to dust.
+        if (Sim.Movers.Find("press") is { BlockedBy.Kind: MoverObstacle.Fill })
+            for (int x = 22; x <= 33; x++)
+            for (int z = 7; z <= 12; z++)
+            for (int y = 3; y <= 5; y++)
+                if (World.GetFill(new(x, y, z)).Amt > 0) World.SetFill(new(x, y, z), MaterialTable.Air, 0);
         // Wherever it was lost, without it there would be no end.
         var middle = World.Markers["camp.5"].Cell;
         if (Find(Idol) is { Placement: EntityPlacement.None } idol && Sim.Flights.Of(idol) == null && !WallIsOut && Nav.IsStandable(World, middle, ignoreFill: true))

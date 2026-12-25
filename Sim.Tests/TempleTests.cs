@@ -14,6 +14,7 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     private string _advice = "";
+    private int _waiting;
 
     /// <summary>One tick, and a look at what the player is told to try: until it is won there is always something.</summary>
     private void Step(TempleGame game)
@@ -21,6 +22,8 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         game.Step();
         string now = game.Advice();
         Assert.Equal(game.Won, now == "");
+        _waiting = now.Contains("wait until") ? _waiting + 1 : 0;
+        Assert.True(_waiting < 120 * 60, $"told for two minutes: {now}");
         if (now != _advice) output.WriteLine($"{game.Sim.Tick / 60.0,6:0.0}     -> {_advice = now}");
     }
 
@@ -178,6 +181,39 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Go(game, 1, new(36, 3, 9));
         sim.OrderMove(ilka.Agent, new(36, 3, 10));
         Until(game, () => game.Won, 20, "the end");
+    }
+
+    /// <summary>
+    /// While the slab is up, sand runs into the room of the idol. Whenever somebody leaves the plate, the closing wall is not held by it for good.
+    /// </summary>
+    [Fact]
+    public void Sand_under_the_slab_does_not_hold_the_wall()
+    {
+        int held = 0;
+        foreach (double after in new[] { 0, 2, 4, 5, 6.5, 8, 10, 12, 13.5, 15, 20, 30 })
+        {
+            var game = New();
+            var sim = game.Sim;
+            var (ilka, oren) = (game.Party[0], game.Party[1]);
+            sim.Teleport(oren.Agent, new(28, 3, 17));
+            sim.Teleport(ilka.Agent, new(29, 3, 9));
+            Go(game, 1, new(29, 3, 18));
+            Until(game, () => sim.World.IsFullSolid(new(27, 6, 13)), 10, "the slab");
+            Use(game, 0, "idol", VerbNames.Take);
+            Until(game, () => sim.Traps.Find("curse")!.Fired == 1, 2, "the spring");
+            for (int i = 0; i < after * 60; i++) Step(game);
+            Go(game, 1, new(28, 3, 17));
+            bool stuck = false;
+            Until(game, () =>
+            {
+                stuck |= sim.Movers.Find("press") is { BlockedBy.Kind: MoverObstacle.Fill };
+                return !game.WallIsOut && sim.Traps.Find("curse")!.State != TrapState.Acting;
+            }, 120, $"the wall at home, off the plate after {after} s");
+            Assert.True(sim.World.IsFullSolid(new(22, 3, 7)));
+            if (stuck) held++;
+        }
+        Assert.True(held > 0, "the sand was never in the way, so this test says nothing");
+        output.WriteLine($"held for a moment in {held} of 12");
     }
 
     /// <summary>One got out, the other was caught and lies behind the slab: with the gate open and with it shut there is a way back, and it is told.</summary>

@@ -82,8 +82,9 @@ public sealed partial class TrapView : Node3D
         var b = new ModelBuilder();
         b.Add(ModelKit.Disc(hole, 0.075f, 0.012f, 0.002f, 18), new(0, 0, 0.012f), new(90, 0, 0));
         b.Add(ModelKit.Ring(rim, 0.095f, 0.035f), new(0, 0, 0.008f), new(90, 0, 0));
-        using var made = b.Build("Hole");
+        var made = b.Build("Hole");
         traps._holeMesh = made.Mesh;
+        made.Free(); // the node; only its mesh is wanted
         sim.World.Reloaded += traps.OnReloaded;
         sim.Traps.Happened += traps.OnTrap;
         return traps;
