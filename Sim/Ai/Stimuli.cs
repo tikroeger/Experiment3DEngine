@@ -124,6 +124,7 @@ public sealed partial class NpcDirector
         Resolve(must: false);
         int world = _world;
         int noticed = 0;
+        _sound.Forget();
         var visit = _brains.ToArray(); // handlers may add and remove brains
         foreach (var brain in visit)
         {
@@ -141,7 +142,7 @@ public sealed partial class NpcDirector
                 if (reach > 0 && dx * dx + dy * dy + dz * dz < reach * reach)
                 {
                     SoundSearches++;
-                    notices = Sound.HearingAt(Sim.World, cell, strength, ear, SoundSettings) > brain.Senses.HearingThreshold;
+                    notices = _sound.At(Sim.World, cell, strength, ear, SoundSettings) > brain.Senses.HearingThreshold;
                 }
             }
             if (!notices) continue;

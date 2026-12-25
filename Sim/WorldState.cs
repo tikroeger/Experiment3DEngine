@@ -319,7 +319,11 @@ public sealed partial class World
     /// </summary>
     internal bool Tell(Event what, Int3 p)
     {
-        if (what is Event.Changed or Event.Blocking) GroundChanges++;
+        if (what is Event.Changed or Event.Blocking)
+        {
+            GroundChanges++;
+            ObstacleVersion++;
+        }
         (what switch
         {
             Event.Changed => ChangedNow,

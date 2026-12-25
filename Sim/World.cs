@@ -258,6 +258,7 @@ public sealed partial class World
             chunk.West = chunk.East = chunk.Below = chunk.Above = chunk.North = chunk.South = null;
         }
         _chunks.Clear();
+        ObstacleVersion++;
         _thermalChunks = 0;
         _gasLayers = 0;
         _extentChunks = -1;
