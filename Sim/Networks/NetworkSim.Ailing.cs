@@ -10,6 +10,7 @@ public sealed partial class NetworkSim
     private static int Able(NetworkNode node, int p)
     {
         int amount = node.Ports[p].Amount, level = node.Levels[p];
+        if (OnFlue(node, p)) return int.MaxValue; // the flue is never what stops it
         if (node.Def.AirPump is { } pump && (pump.In == p || pump.Out == p && node.Levels[pump.In] <= node.Caps[p] - level)) return int.MaxValue;
         if (node.Ports[p].Role == NetworkPortRole.Input) return node.Def.Ram?.In == p ? int.MaxValue : level / amount;
         int room = node.Caps[p] - level;
