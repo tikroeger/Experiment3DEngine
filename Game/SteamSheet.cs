@@ -33,7 +33,7 @@ public sealed partial class SteamSheet : Node3D
     private readonly SteamSigns _signs = new() { ["fire"] = 0.8f, ["pressure"] = 0.62f };
     private readonly List<SteamModel> _models = new();
     private Node3D? _stage;
-    private enum Page { Hall, House, Ship, Yard, Level }
+    private enum Page { Hall, House, Ship, Yard, Works, Level }
     private Page _page;
     private LookRig _look = null!;
     private SoftPuffs _puffs = null!;
@@ -54,7 +54,7 @@ public sealed partial class SteamSheet : Node3D
         Ui.Use(UiStyle.Steam, this);
         _look = LookRig.AddTo(this, SteamHall.Light);
         _camera = new IsoCamera();
-        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--yard") ? Page.Yard : said.Contains("--house") ? Page.House : said.Contains("--ship") ? Page.Ship : Page.Hall);
+        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--works") ? Page.Works : said.Contains("--yard") ? Page.Yard : said.Contains("--house") ? Page.House : said.Contains("--ship") ? Page.Ship : Page.Hall);
         var layer = new CanvasLayer();
         AddChild(layer);
         (_panel, _words) = Ui.TextBox(400);
@@ -75,10 +75,12 @@ public sealed partial class SteamSheet : Node3D
         _page = page;
         _puffs.Ragged = 1;
         _game = null;
+        _works = null;
         Light();
-        if (page is Page.Level or Page.House or Page.Ship)
+        if (page is Page.Level or Page.House or Page.Ship or Page.Works)
         {
             if (page == Page.Level) BuildLevel();
+            else if (page == Page.Works) BuildWorks();
             else if (page == Page.House) BuildHouse();
             else BuildShip();
             return;
@@ -96,7 +98,7 @@ public sealed partial class SteamSheet : Node3D
 
     private void Light()
     {
-        var look = _page == Page.Yard ? SteamHall.Dusk : SteamHall.Light;
+        var look = _page is Page.Yard or Page.Works ? SteamHall.Dusk : SteamHall.Light;
         _look.Look = _plain ? look with { Glow = null, Shine = null } : look;
     }
 
@@ -236,7 +238,7 @@ public sealed partial class SteamSheet : Node3D
     private void Set(int state)
     {
         _state = state;
-        if (_page == Page.Level) return;
+        if (_page is Page.Level or Page.Works) return;
         foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("smoke", 0.15f), ("pressure", 0.62f), ("level", 0.65f), ("opening", 1f), ("loose_big_end", 0f), ("leaking_gland", 0f), ("dry_bearing", 0f), ("leaking_joint", 0f), ("runs_empty", 0f) }) _signs[name] = usual;
         foreach (var (name, value) in States[state].Signs) _signs[name] = value;
         foreach (var (name, value) in _told) _signs[name] = value;
@@ -258,6 +260,7 @@ public sealed partial class SteamSheet : Node3D
         _signs["damper"] = _signs.Air;
         foreach (var model in _models) model.Show(_signs, dt, _puffs);
         if (_game != null) ShowLevel(delta);
+        if (_works != null) ShowWorks(delta);
         if (_measures) Measure();
         if (_shot == null || ++_frames < _shotAt) return;
         var picture = GetViewport().Picture();
@@ -287,12 +290,13 @@ public sealed partial class SteamSheet : Node3D
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (key.Keycode == Key.Tab)
         {
-            ShowPage((Page)(((int)_page + 1) % 5));
+            ShowPage((Page)(((int)_page + 1) % 6));
             Set(_state);
         }
-        if (_page == Page.Level)
+        if (_page is Page.Level or Page.Works)
         {
-            LevelKey(key.Keycode);
+            if (_page == Page.Level) LevelKey(key.Keycode);
+            else WorksKey(key.Keycode);
             return;
         }
         int number = (int)key.Keycode - (int)Key.Key1;
@@ -301,12 +305,13 @@ public sealed partial class SteamSheet : Node3D
         else if (number >= 0 && number < 9) Set(number);
     }
 
-    /// <summary>`-- [--house | --ship | --yard | --level [--skip=SECONDS] [--ail]] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
+    /// <summary>`-- [--house | --ship | --yard | --works | --level [--skip=SECONDS] [--ail]] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
     private void ReadArguments()
     {
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
         float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
         _shot = args.GetValueOrDefault("--shot");
+        if (_shot != null) Scripted.Begin();
         _measures = args.ContainsKey("--measure");
         if (_plain = args.ContainsKey("--plain")) Light();
         _panel.Visible = _shot == null || args.ContainsKey("--words");

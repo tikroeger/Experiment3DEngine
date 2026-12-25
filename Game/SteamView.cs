@@ -15,7 +15,9 @@ public sealed partial class SteamView : Node3D
         public ulong Body;
         public SteamModel Model = null!;
         public readonly SteamSigns Signs = new();
-        public Int3? Shaft;
+        public Int3? Drive, Shaft;
+        /// <summary>Of the open end of an exhaust: whose steam it is.</summary>
+        public Entity? Engine;
         /// <summary>Of a condenser: the pipe with the vacuum before it.</summary>
         public Int3? Before;
         public long CyclesWas, Cycles = -1;
@@ -40,11 +42,12 @@ public sealed partial class SteamView : Node3D
     public static SteamView Create(Simulation sim, EntityView things, PipeView pipes, SoftPuffs puffs)
     {
         puffs.Ragged = 1;
+        pipes.HaveShafts.UnionWith(SteamProps.OwnShafts);
         return new SteamView { Name = "SteamModels", _sim = sim, _things = things, _pipes = pipes, _puffs = puffs, ProcessPriority = 12 }; // as MachineView
     }
 
     /// <summary>The model of this kind in the body that an <see cref="EntityView"/> shows, or null.</summary>
-    public static SteamModel? ModelIn(Node body) => body as SteamModel ?? body.GetChildren().Select(ModelIn).FirstOrDefault(m => m != null);
+    internal static SteamModel? ModelIn(Node body) => body as SteamModel ?? body.GetChildren().Select(ModelIn).FirstOrDefault(m => m != null);
 
     /// <summary>What a machine is showing now, for a page that explains it; null if it has another kind of model.</summary>
     public SteamSigns? SignsOf(Entity e) => _shown.GetValueOrDefault(e.Id)?.Signs;
@@ -66,7 +69,9 @@ public sealed partial class SteamView : Node3D
                 if (ModelIn(body) is not { } model) { _shown.Remove(m.Id); continue; }
                 _shown[m.Id] = s = new Shown { Body = body.GetInstanceId(), Model = model };
             }
-            if (m.Broken) continue;
+            bool belt = IsBelt(m);
+            if (m.Broken && !belt) continue;
+            s.Signs["thrown"] = m.Broken ? 1 : 0; // a broken belt is no wreck: it lies there and wants to be put on again
             if (look || s.New) Look(m, e, s);
             Tell(m, e, s, s.New ? 1000 : dt * Pace, stepped);
             s.New = false;
@@ -76,13 +81,35 @@ public sealed partial class SteamView : Node3D
             foreach (int gone in _shown.Keys.Where(id => _sim.Entities.Get(id) == null).ToList()) _shown.Remove(gone);
     }
 
+    /// <summary>One that is broken is no wreck: it has jumped off and lies on the floor, as its model shows.</summary>
+    internal static bool IsBelt(Machine m) => m.Node?.Def.Link is { Slips: true };
+
     /// <summary>What need not be known in every frame: its shaft, and what ails it.</summary>
     private void Look(Machine m, Entity e, Shown s)
     {
         s.Shaft = MachineView.ShaftOf(_sim, _pipes, e);
+        if (IsBelt(m))
+        {
+            var ends = _sim.Building.Connections(e).Where(c => c.Medium == PlantKit.Rotation).Select(c => c.Beyond).ToArray();
+            if (ends.Length == 2) (s.Drive, s.Shaft) = (ends[0], ends[1]);
+        }
         s.Before = e.Def.Name == "surface_condenser" && _sim.Networks.Catalog.TryKindId(PlantKit.ExhaustPipe.Name, out ushort wide)
-            ? _sim.Building.Connections(e.Def.Name, e.Cell, e.Rotation).Select(c => (Int3?)c.Beyond).FirstOrDefault(c => _sim.Networks.NetworkAt(c!.Value, wide) >= 0) : null;
+            ? _sim.Building.Connections(e).Select(c => (Int3?)c.Beyond).FirstOrDefault(c => _sim.Networks.NetworkAt(c!.Value, wide) >= 0) : null;
+        if (e.Def.Name == "exhaust_head") s.Engine = Behind(e.Cell);
         foreach (var fault in _sim.Machines.Faults.Defs) s.Signs[fault.Name] = _sim.Machines.Faults.Value(m, fault.Name) / 1000f;
+    }
+
+    /// <summary>The engine whose spent steam goes into the pipe at this cell, or null.</summary>
+    private Entity? Behind(Int3 pipe)
+    {
+        var nets = _sim.Networks;
+        for (ushort kind = 0; kind < nets.Catalog.Kinds.Count; kind++)
+        {
+            if (nets.NetworkAt(pipe, kind) is not (>= 0 and var net)) continue;
+            foreach (var m in _sim.Machines.All)
+                if (m.Node is { Def.Expansion: { } fall } node && nets.NetworkAt(node.Cell + node.Def.Ports[fall.Exhaust].Offset, kind) == net) return m.Entity;
+        }
+        return null;
     }
 
     private void Tell(Machine m, Entity e, Shown s, float dt, bool stepped)
@@ -92,13 +119,40 @@ public sealed partial class SteamView : Node3D
 
         if (m.Def?.Vessel is { } vessel)
         {
-            var state = _sim.Networks.StateAt(e.Cell, _sim.Networks.Catalog.KindId(vessel));
+            // A tall boiler has its water at the top.
+            var at = m.Def.VesselCells is { Count: > 0 } cells ? e.Cell + Turning.Cell(cells[0], e.Def.Size, e.Rotation) : e.Cell;
+            var state = _sim.Networks.StateAt(at, _sim.Networks.Catalog.KindId(vessel));
             Go("pressure", state.Stands > 0 ? state.Pressure / (float)state.Stands : 0, 0.5f);
             Go("level", state.Level / 1000f, 0.5f);
         }
         if (m.Node is not { } node) return;
         Go("opening", node.Opening / 1000f, 0.9f);
         Go("wanted", node.Opening / 1000f, 0.4f); // of one who takes power or steam, the opening is how much
+
+        if (s.Drive is { } drive)
+        {
+            signs["drive"] = _pipes.AngleAt(drive) ?? signs["drive"];
+            signs.Turn = s.Shaft is { } driven && _pipes.AngleAt(driven) is { } turned ? turned : signs.Turn;
+            Go("slips", m.Broken ? 0 : node.Slips / 1000f, 2);
+            return;
+        }
+        if (node.Def.Chimney is { Height: > 0 })
+        {
+            // It smokes as black as its fires burn badly; and while nothing draws through it, not at all.
+            float warm = _sim.Networks.Reading(node, 0);
+            Go("fire", Mathf.Clamp((warm - 45) / 150, 0, 1), 0.3f);
+            Go("smoke", node.Smoke / 1000f, 0.5f);
+            Go("damper", node.Opening / 1000f, 0.9f);
+            return;
+        }
+
+        if (e.Def.Name == "exhaust_head")
+        {
+            Go("blows", Mathf.Sqrt(Mathf.Clamp(node.Flow(0) / 480f, 0, 1)), 1.5f); // so that a small engine shows as well
+            signs["strokes"] = s.Engine is { } engine && !engine.Def.Name.Contains("turbine") ? 1 : 0;
+            if (s.Engine is { } by && MachineView.ShaftOf(_sim, _pipes, by) is { } its && _pipes.AngleAt(its) is { } now) signs.Turn = now;
+            return;
+        }
 
         // How much of what it can use comes: for those who live by steam and shaft.
         if (e.Def.Name == "exhaust_heater")
@@ -127,9 +181,9 @@ public sealed partial class SteamView : Node3D
                 if (s.Shaft is { } shaft && _pipes.AngleAt(shaft) is { } angle) signs.Turn = angle;
             }
             // The dial of an engine is made for what it needs.
-            else if (def.Medium == PlantKit.Steam && def.Role == NetworkPortRole.Input && def.Full > 0 && e.Def.Name is ("condensing_engine" or "condensing_turbine"))
+            else if (def.Medium == PlantKit.Steam && def.Role == NetworkPortRole.Input && def.Full > 0 && e.Def.Name is ("condensing_engine" or "condensing_turbine" or LargeMachines.Engine))
                 Go("pressure", Mathf.Clamp(0.60f * _sim.Networks.Reading(node, port) / def.Full, 0, 1), 0.5f);
-            else if (def.Medium == PlantKit.Heat && def.Role == NetworkPortRole.Output && m.Def?.Name == "firebox") Fire(e, s, node, dt);
+            else if (def.Medium == PlantKit.Heat && def.Role == NetworkPortRole.Output && !def.World && (node.Def.Fire?.Heat == port || m.Def?.Name is "firebox" or LargeMachines.Boiler)) Fire(e, s, node, dt);
         }
 
         // That of a condenser tells how far the pipe before it is below the air outside.
@@ -156,5 +210,8 @@ public sealed partial class SteamView : Node3D
         s.Tended -= dt;
         s.Signs["door"] = Mathf.MoveToward(s.Signs.Door, s.Tended > 0 ? 1 : 0, 2.5f * dt);
         s.Signs["damper"] = node.Opening / 1000f;
+        // One on a flue shows by its colour what air it gets: 0.5 is just right.
+        if (node.Def.Fire != null && node.Air > 0)
+            s.Signs["air"] = Mathf.MoveToward(s.Signs.Air, node.Air <= 1000 ? 0.10f + 0.40f * (node.Air - NetworkSim.Smoulders) / (1000f - NetworkSim.Smoulders) : Mathf.Min(1, 0.5f + 0.4f * (node.Air - 1000) / 1000f), 0.5f * dt);
     }
 }
