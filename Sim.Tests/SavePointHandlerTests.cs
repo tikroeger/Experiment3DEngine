@@ -173,6 +173,7 @@ public class SavePointHandlerTests
         Do(() => Assert.Equal(3, sim.Machines.Put(mill, Good("grain"), 3)));
         Do(() => { sim.Machines.Hit(mill, 10); sim.Machines.Mend(mill, 10); });
         Do(() => { sim.Machines.Faults.Add(new FaultDef("loose stone") { On = new[] { "mill" } }); Assert.True(sim.Machines.Faults.Set(mill, "loose stone", 600)); });
+        Do(() => Assert.Equal(600, sim.Machines.Faults.Mend(mill, "loose stone", 1000)));
         Do(() => { w.Entities.PlaceInCells(mill, new(21, 1, 25)); _ = sim.Machines.Of(mill); });
         Do(() => sim.Crew.Cancel(sim.Crew.Add(Good("grain"), 2, mill, new Int3(18, 1, 26))));
         told.Remove("NetworkSim.SegmentDestroyed");
@@ -259,7 +260,7 @@ public class SavePointHandlerTests
             "ZoneSet.Changed", "MarkerSet.Changed", "RouteSet.Changed",
             "StructureSim.Placed", "StructureSim.Damaged", "StructureSim.Removed", "StructureSim.Broken", "StructureSim.Exploded", "StructureSim.EntityUnseated",
             "StructureSim.BlueprintChanged", "StructureSim.BlueprintCompleted", "StructureSim.BlueprintCancelled",
-            "MachineSim.StatusChanged", "MachineFaults.StageChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
+            "MachineSim.StatusChanged", "MachineFaults.StageChanged", "MachineFaults.Mended", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
             "NetworkSim.SegmentDestroyed", "FireSim.Ignited", "FireSim.Extinguished",
             "Simulation.AgentSpawned", "Simulation.AgentTakenOut", "Simulation.AgentLeft", "Simulation.Interacted", "Simulation.WorkFailed", "Simulation.NoiseEmitted",
             "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted", "SpiritSim.HiddenChanged", "SpiritSim.Rested", "ForceSim.Happened", "RoomSim.Exchanged", "Nerves.Reacts",
