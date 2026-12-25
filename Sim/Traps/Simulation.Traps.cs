@@ -13,6 +13,8 @@ public sealed partial class Simulation
     /// <summary>For the scenario, which hears of traps without bringing them into being.</summary>
     internal Action<TrapNews>? TrapTold;
     internal Trap? TrapNamed(string name) => _traps?.Find(name);
+    /// <summary>Those there are, without bringing the traps into being.</summary>
+    internal TrapSim? TrapsIfAny => _traps;
 
     private TrapSim CreateTraps()
     {

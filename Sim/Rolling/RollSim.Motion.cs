@@ -133,9 +133,9 @@ public sealed partial class RollSim
     {
         var e = roll.Thing;
         var store = _world.Entities;
-        _own = true;
+        _own = e;
         try { if (!store.PlaceInCells(e, cell, e.Rotation)) return false; }
-        finally { _own = false; }
+        finally { _own = null; }
         int strength = StrengthOf(roll);
         var cells = store.CellsOf(e);
         foreach (var c in cells)
@@ -450,7 +450,7 @@ public sealed partial class RollSim
             if (_world.GetSolid(c) != MaterialTable.Air && (_world.GetShape(c) == CellShape.Full || 2 * y + 1 > top)) Bar(Piece.Block(c));
             if (_world.ClaimedByMover(c)) Bar(Piece.Block(c));
             Through(FaceRef.Between(c - way, c));
-            if (y > low && _world.GetFace(c, Axis.Y) != MaterialTable.Air) Bar(Piece.Face(c, Axis.Y));
+            if (y > low && (_world.GetFace(c, Axis.Y) != MaterialTable.Air || Moving(new FaceRef(c, Axis.Y)))) Bar(Piece.Face(c, Axis.Y));
             if (i > 0) Through(FaceRef.Between(c - across, c));
             foreach (var other in _world.Entities.At(c))
                 if (other != e && other.Def.BlocksMovement && !other.Def.FaceMounted && other.Blocking) BarBy(other);
@@ -458,9 +458,12 @@ public sealed partial class RollSim
         }
         return free;
 
+        // A thin wall that moves along itself, such as a gate that rises, holds no cells, only its faces.
+        bool Moving(FaceRef face) => _world.Claims is { } claims && claims.Face(face);
+
         void Through(FaceRef face)
         {
-            if (_world.GetFace(face.Cell, face.Axis) != MaterialTable.Air) Bar(Piece.Face(face.Cell, face.Axis));
+            if (_world.GetFace(face.Cell, face.Axis) != MaterialTable.Air || Moving(face)) Bar(Piece.Face(face.Cell, face.Axis));
             foreach (var other in _world.Entities.OnFace(face.Cell, face.Axis))
                 if (other.Def.BlocksMovement && other.Blocking) BarBy(other);
         }
