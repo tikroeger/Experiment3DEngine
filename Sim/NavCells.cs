@@ -375,12 +375,36 @@ internal sealed class NavCells
     /// <param name="met">The start was among them.</param>
     public bool ClosedOff(Int3 start, Int3 goal, int most, out bool met)
     {
-        met = false;
+        ForgetFound();
+        Find(NumberOf(goal));
+        return ClosedOff(start, most, out met);
+    }
+
+    /// <summary>The same from several cells, to any of which one could walk.</summary>
+    public bool ClosedOff(Int3 start, HashSet<Int3> goals, int most, out bool met)
+    {
+        ForgetFound();
+        foreach (var goal in goals) Find(NumberOf(goal));
+        return ClosedOff(start, most, out met);
+    }
+
+    private void ForgetFound()
+    {
         for (int i = 0; i < _found; i++) _pages[_queue[i] >> LocalBits].Info[_queue[i] & LocalMask] &= unchecked((ushort)~Flooded);
-        int from = NumberOf(start), first = NumberOf(goal);
-        Flood(first);
-        _queue[0] = first;
-        _found = 1;
+        _found = 0;
+    }
+
+    private void Find(int cell)
+    {
+        Flood(cell);
+        if (_found == _queue.Length) Array.Resize(ref _queue, _found * 2);
+        _queue[_found++] = cell;
+    }
+
+    private bool ClosedOff(Int3 start, int most, out bool met)
+    {
+        met = false;
+        int from = NumberOf(start);
         for (int head = 0; head < _found; head++)
         {
             int c = _queue[head];
@@ -398,9 +422,7 @@ internal sealed class NavCells
                     return false;
                 }
                 if (_found >= most) return false;
-                Flood(n);
-                if (_found == _queue.Length) Array.Resize(ref _queue, _found * 2);
-                _queue[_found++] = n;
+                Find(n);
             }
         }
         return true;

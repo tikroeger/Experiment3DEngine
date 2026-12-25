@@ -31,10 +31,7 @@ public sealed partial class MoverSim
         if (_movers.Count == 0 || agent.OffTheGround) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
-            route = OnFoot(new List<Int3> { agent.Cell }, 0) with
-            {
-                Ride = agent.Cell == goal ? null : new RideAhead(under, null, null, false, null, null, null),
-            };
+            route = agent.Cell == goal ? OnFoot(new List<Int3> { agent.Cell }, 0) : RidingOn(agent, under);
             return OrderResult.Ok;
         }
         if (Routes() is not { } routes) return null;
@@ -58,10 +55,14 @@ public sealed partial class MoverSim
 
     private static MoveRoute OnFoot(List<Int3> cells, double seconds) => new(cells, new int[cells.Count], cells.Count - 1, seconds);
 
+    /// <summary>For one on a mover on its way: it sees at the next stop.</summary>
+    internal static MoveRoute RidingOn(Agent agent, Mover under) =>
+        OnFoot(new List<Int3> { agent.Cell }, 0) with { Ride = new RideAhead(under, null, null, false, null, null, null) };
+
     private static RideAhead Ahead(MoverRoutes.Way way, Mover m, double? wait, double? travel, MoveRoute? then) =>
         new(m, m.Points[way.From].Stop, m.Points[way.To].Stop, m.InGrid && m.At == way.From, wait, travel, then);
 
-    private MoveRoute Foretell(Agent agent, MoverRoutes.Way way)
+    internal MoveRoute Foretell(Agent agent, MoverRoutes.Way way)
     {
         var ghosts = new Dictionary<Mover, (Mover Ghost, long Now)>();
         double seconds = _sim.WalkingTime(agent, way.Walk);
