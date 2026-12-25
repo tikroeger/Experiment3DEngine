@@ -142,6 +142,7 @@ public class WayCostTests
         byte[] unasked = MoverTestWorld.Save(sim);
         sim.WayCostsChanged();
         byte[] asked = MoverTestWorld.Save(sim);
+        Assert.Contains(sim.World.CollectState(), b => b.Key == "simulation.ways");
         Assert.NotEqual(unasked.Length, asked.Length); // there is something to remember, but only now
         var other = Ruled(MoverTestWorld.Load(asked, NewWorld));
         Assert.Equal(asked, MoverTestWorld.Save(other));
@@ -149,7 +150,7 @@ public class WayCostTests
         Assert.Equal(one, two);
         Assert.DoesNotContain(one, c => Strip(c));
         Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
-        Assert.DoesNotContain("simulation.ways", System.Text.Encoding.ASCII.GetString(MoverTestWorld.Save(sim)));
+        Assert.DoesNotContain(sim.World.CollectState(), b => b.Key == "simulation.ways");
         // Not asked to, they go on as they were.
         var third = Ruled(MoverTestWorld.Load(unasked, NewWorld));
         Assert.Contains(Walk(third, third.Agents[0]), c => Strip(c));
