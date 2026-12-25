@@ -5,12 +5,12 @@ namespace Sim;
 /// always in step with the world. A character is one cell wide and two tall
 /// and is identified by the cell its feet are in.
 /// </summary>
-public static class Nav
+public static partial class Nav
 {
     /// <summary>Largest height difference that can be walked without a ladder.</summary>
     public const float MaxStep = 0.5f;
 
-    private const float Sqrt2 = 1.41421356f;
+    internal const float Sqrt2 = 1.41421356f;
 
     private static readonly (int Dx, int Dz)[] Orthogonal = { (1, 0), (-1, 0), (0, 1), (0, -1) };
     private static readonly (int Dx, int Dz)[] Diagonal = { (1, 1), (1, -1), (-1, 1), (-1, -1) };
@@ -195,12 +195,16 @@ public static class Nav
     /// </summary>
     public static int StepPoints(World w, Int3 from, Int3 to, Agent? mover = null)
     {
-        int basePoints = from.X != to.X && from.Z != to.Z ? DiagonalStepPoints : OrthogonalStepPoints;
-        int points = Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
+        if (mover?.Leap is { } leap && IsLeap(from, to)) return leap.Points;
+        int points = StepPoints(from.X != to.X && from.Z != to.Z, MoveCost(w, to));
         // Opening a closed door on the way costs what its "open" (and "unlock") verbs cost.
         if (w.Blockers != null && Portal(w, from, to, mover, out _, out int extra)) points += extra;
         return points;
     }
+
+    /// <summary>The same without doors, for a cell with a certain <see cref="MoveCost"/>.</summary>
+    internal static int StepPoints(bool diagonal, float moveCost) =>
+        Math.Max(1, (int)MathF.Round((diagonal ? DiagonalStepPoints : OrthogonalStepPoints) * moveCost, MidpointRounding.AwayFromZero));
 
     public static void Neighbours(World w, Int3 a, List<(Int3 Cell, float Cost)> result, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
@@ -220,6 +224,9 @@ public static class Nav
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
             if (CanStep(w, a, b, ignoreFill, wadeBonus, mover)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
+        if (mover?.Leap is not { } leap) return;
+        foreach (var d in Leaps)
+            if (CanLeap(w, a, a + d, ignoreFill, wadeBonus)) result.Add((a + d, leap.Cost));
     }
 
     /// <summary>
@@ -232,80 +239,22 @@ public static class Nav
         // Staying put is always possible, even snowed in deeper than one could wade into.
         if (start == goal) return new List<Int3> { start };
         if (!IsStandable(w, goal, ignoreFill, wadeBonus)) return null;
-        if (GoalIsPenned(w, start, goal, ignoreFill, wadeBonus, mover)) return null;
-
-        var open = new PriorityQueue<Int3, float>();
-        var cameFrom = new Dictionary<Int3, Int3>();
-        var best = new Dictionary<Int3, float> { [start] = 0 };
-        var neighbours = new List<(Int3, float)>(12);
-        open.Enqueue(start, Heuristic(start, goal));
-
-        int expanded = 0;
-        while (open.TryDequeue(out var current, out float priority))
+        var cells = NavCells.Open(w, ignoreFill, wadeBonus, mover);
+        try
         {
-            if (current == goal)
-            {
-                var path = new List<Int3> { current };
-                while (cameFrom.TryGetValue(current, out var prev))
-                {
-                    current = prev;
-                    path.Add(current);
-                }
-                path.Reverse();
-                return path;
-            }
-
-            float g = best[current];
-            if (priority > g + Heuristic(current, goal) + 0.0001f) continue; // stale queue entry
-            if (++expanded > maxExpanded) return null;
-
-            Neighbours(w, current, neighbours, ignoreFill, wadeBonus, mover);
-            foreach (var (next, cost) in neighbours)
-            {
-                float ng = g + cost;
-                if (best.TryGetValue(next, out float old) && old <= ng) continue;
-                best[next] = ng;
-                cameFrom[next] = current;
-                open.Enqueue(next, ng + Heuristic(next, goal));
-            }
+            // A goal in a small closed-off pocket that does not contain the start is found out by a quick walk
+            // backwards. Without this, an order to somewhere unreachable makes the main search visit
+            // the whole map before giving up.
+            return cells.ClosedOff(start, goal, PenCheckCells, out _) ? null : cells.Search(start, goal, maxExpanded);
         }
-        return null;
+        finally { cells.Close(); }
     }
 
     /// <summary>How many cells around a goal are explored to find out whether it is shut in.</summary>
     public const int PenCheckCells = 256;
 
-    /// <summary>
-    /// True if the goal lies in a small closed-off pocket that does not contain the start:
-    /// a quick walk backwards from the goal runs out of cells. Without this, an order to
-    /// somewhere unreachable makes the main search visit the whole map before giving up.
-    /// </summary>
-    private static bool GoalIsPenned(World w, Int3 start, Int3 goal, bool ignoreFill, int wadeBonus, Agent? mover)
-    {
-        var seen = new HashSet<Int3> { goal };
-        var queue = new Queue<Int3>();
-        queue.Enqueue(goal);
-        while (queue.Count > 0)
-        {
-            var c = queue.Dequeue();
-            // Every cell from which c can be stepped into.
-            for (int dx = -1; dx <= 1; dx++)
-            for (int dz = -1; dz <= 1; dz++)
-            for (int dy = -1; dy <= 1; dy++)
-            {
-                if (dx == 0 && dz == 0) continue;
-                if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
-                var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill, wadeBonus, mover)) continue;
-                if (n == start || seen.Count >= PenCheckCells) return false;
-                seen.Add(n);
-                queue.Enqueue(n);
-            }
-        }
-        return true;
-    }
-
-    private static float Heuristic(Int3 a, Int3 b)
+    /// <summary>What the way between two cells costs at least.</summary>
+    internal static float Heuristic(Int3 a, Int3 b)
     {
         int dx = Math.Abs(a.X - b.X), dz = Math.Abs(a.Z - b.Z), dy = Math.Abs(a.Y - b.Y);
         return Math.Max(dx, dz) + (Sqrt2 - 1) * Math.Min(dx, dz) + dy * 0.5f;
@@ -320,18 +269,18 @@ public static class Nav
         var result = new List<Int3>(count);
         if (count <= 0 || !IsStandable(w, around, wadeBonus: wadeBonus)) return result;
 
-        var seen = new HashSet<Int3> { around };
-        var queue = new Queue<Int3>();
-        var neighbours = new List<(Int3, float)>(12);
-        queue.Enqueue(around);
-        while (queue.Count > 0 && result.Count < count)
+        var cells = NavCells.Open(w, ignoreFill: false, wadeBonus, mover);
+        try
         {
-            var c = queue.Dequeue();
-            result.Add(c);
-            Neighbours(w, c, neighbours, wadeBonus: wadeBonus, mover: mover);
-            foreach (var (n, _) in neighbours)
-                if (seen.Add(n)) queue.Enqueue(n);
+            // The list is the queue as well: every cell in it is looked at in turn.
+            int from = cells.NumberOf(around);
+            cells.Flood(from);
+            result.Add(around);
+            for (int i = 0; i < result.Count; i++)
+                foreach (ref readonly var step in cells.StepsFrom(cells.NumberOf(result[i])))
+                    if (result.Count < count && cells.Flood(step.To)) result.Add(cells.CellOf(step.To));
         }
+        finally { cells.Close(); }
         return result;
     }
 

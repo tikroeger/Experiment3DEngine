@@ -185,7 +185,7 @@ internal sealed class ScenarioReader(Scenario s)
         using (doc)
         {
             var root = doc.RootElement;
-            if (!IsObject(root, "the description", "clock", "flags", "counters", "texts", "probes", "timers", "stages", "objectives", "autoResolve", "triggers"))
+            if (!IsObject(root, "the description", "clock", "flags", "counters", "texts", "probes", "timers", "stages", "objectives", "autoResolve", "traps", "triggers"))
                 throw new ScenarioDataException(_errors);
 
             // Names first.
@@ -198,6 +198,7 @@ internal sealed class ScenarioReader(Scenario s)
             Declare(root, "stages", NameKind.Stage, "stage");
             Declare(root, "objectives", NameKind.Objective, "objective");
             Declare(root, "triggers", NameKind.Trigger, "trigger");
+            DeclareTraps(root);
 
             // Then the things themselves.
             var clock = ReadClock(root);
@@ -211,6 +212,14 @@ internal sealed class ScenarioReader(Scenario s)
             foreach (var (e, where) in Items(root, "objectives")) if (ReadObjective(e, where) is { } o) objectives.Add(o);
             var triggers = new List<Trigger>();
             foreach (var (e, where) in Items(root, "triggers")) if (ReadTrigger(e, where) is { } tr) triggers.Add(tr);
+            var traps = new List<TrapDef>();
+            foreach (var (e, where) in Items(root, "traps"))
+            {
+                if (ScenarioTraps.Read(e, where, s.Sim.World, Err) is not { } trap) continue;
+                // (One that is there already stays as it is, see Scenario.PutOwnTraps.)
+                if (s.Sim.TrapNamed(trap.Name) == null && TrapText.Clash(trap, traps.Concat(s.Sim.TrapsIfAny?.All.Select(t => t.Def) ?? [])) is { } clash) Err(where, clash);
+                traps.Add(trap);
+            }
             bool? autoResolve = Bool(root, "autoResolve", "the description");
 
             if (_errors.Count > 0) throw new ScenarioDataException(_errors);
@@ -240,6 +249,18 @@ internal sealed class ScenarioReader(Scenario s)
             foreach (var o in objectives) s.Objectives.AddChecked(o);
             foreach (var tr in triggers) s.Triggers.AddChecked(tr);
             if (autoResolve is { } auto) s.Objectives.AutoResolve = auto;
+            s.AddTraps(traps);
+        }
+    }
+
+    private void DeclareTraps(JsonElement root)
+    {
+        foreach (var (e, where) in Items(root, "traps"))
+        {
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String) continue;
+            // (Rules set up after a load find the save's traps there already.)
+            string name = n.GetString()!;
+            if (!_scope.Add(NameKind.Trap, name) || s.IsOwnTrap(name) || (!s.LoadPending && s.Sim.TrapNamed(name) != null)) Err(where, $"there is already a trap named '{name}'");
         }
     }
 
@@ -456,7 +477,7 @@ internal sealed class ScenarioReader(Scenario s)
         ("text", ScenarioEventKind.Text), ("tag", ScenarioEventKind.Tag), ("mode", ScenarioEventKind.Mode),
         ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe), ("progress", ScenarioEventKind.Progress),
         ("outcome", ScenarioEventKind.Outcome), ("turn", ScenarioEventKind.TurnStart), ("round", ScenarioEventKind.RoundStart),
-        ("day", ScenarioEventKind.Day), ("entity", ScenarioEventKind.Entity),
+        ("day", ScenarioEventKind.Day), ("entity", ScenarioEventKind.Entity), ("trap", ScenarioEventKind.Trap),
     };
 
     internal static string SourceKey(ScenarioEventKind kind) => kind switch
@@ -549,6 +570,7 @@ internal sealed class ScenarioReader(Scenario s)
             else if (kind == ScenarioEventKind.Entity && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long amount)) number = amount;
             else if (kind == ScenarioEventKind.Entity && name!.EndsWith(".placement", StringComparison.Ordinal) && becomes.ValueKind == JsonValueKind.String
                 && ParsePlacement(becomes.GetString()!) is { } placement) number = (long)placement;
+            else if (kind == ScenarioEventKind.Trap && becomes.ValueKind == JsonValueKind.String && Scenario.ParseNews(becomes.GetString()!) is { } news) number = (long)news;
             else
             {
                 Err(where, kind switch
@@ -557,6 +579,7 @@ internal sealed class ScenarioReader(Scenario s)
                     ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress => "'becomes' of a counter or probe is a whole number",
                     ScenarioEventKind.Objective => "'becomes' of an objective is one of hidden, offered, active, done, failed, withdrawn",
                     ScenarioEventKind.Entity => "'becomes' of an entity's state is true, false or a whole number; of its placement one of none, cells, face, held, contained",
+                    ScenarioEventKind.Trap => $"'becomes' of a trap is one of {string.Join(", ", Enum.GetValues<TrapNewsKind>().Select(Scenario.NewsName))}",
                     _ => $"'becomes' goes with flag, counter, probe or objective, not with '{f.Key}'",
                 });
                 return null;
@@ -576,7 +599,7 @@ internal sealed class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap" };
 
     private TriggerAction? ReadAction(JsonElement e, string where)
     {
@@ -592,7 +615,7 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], _ => [],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -650,6 +673,7 @@ internal sealed class ScenarioReader(Scenario s)
                 Err(where, $"'to' must be true, false, a whole number or a text, not {Kind(to)}");
                 return null;
             }
+            case "trap": return Str(e, "order", where, required: true) is { } order ? TriggerAction.Trap(target, order) : null;
             case "win": return TriggerAction.Win(target);
             default: return TriggerAction.Lose(target);
         }
@@ -718,6 +742,7 @@ internal static class ScenarioWriter
                 if (o.Initial is { } initial) w.WriteString("state", ObjectiveSet.StateName(initial));
             });
             if (s.Objectives.AutoResolve) w.WriteBoolean("autoResolve", true);
+            List("traps", s.OwnTraps, trap => ScenarioTraps.Write(w, trap));
             List("triggers", s.Triggers.All, t =>
             {
                 w.WriteString("name", t.Name);
@@ -811,6 +836,7 @@ internal static class ScenarioWriter
         {
             case ValueTest.Becomes when on.Kind == ScenarioEventKind.Flag: w.WriteBoolean("becomes", on.Value != 0); break;
             case ValueTest.Becomes when on.Kind == ScenarioEventKind.Objective: w.WriteString("becomes", ObjectiveSet.StateName((ObjectiveState)on.Value)); break;
+            case ValueTest.Becomes when on.Kind == ScenarioEventKind.Trap: w.WriteString("becomes", Scenario.NewsName((TrapNewsKind)on.Value)); break;
             case ValueTest.Becomes: w.WriteNumber("becomes", on.Value); break;
             case ValueTest.RisesTo: w.WriteNumber("risesTo", on.Value); break;
             case ValueTest.FallsTo: w.WriteNumber("fallsTo", on.Value); break;
@@ -871,6 +897,10 @@ internal static class ScenarioWriter
             case ActionKind.ToggleEntity:
                 w.WriteString("entity", a.Target);
                 w.WriteString("toggle", a.Key);
+                break;
+            case ActionKind.Trap:
+                w.WriteString("trap", a.Target);
+                w.WriteString("order", a.Text);
                 break;
             case ActionKind.Win: w.WriteString("win", a.Text ?? ""); break;
             case ActionKind.Lose: w.WriteString("lose", a.Text ?? ""); break;

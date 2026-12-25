@@ -80,7 +80,7 @@ public sealed partial class NpcBrain
             _besideTarget = null;
         }
 
-        if (agent.ShovelTarget == cell) return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+        if (agent.ShovelTarget == cell) return agent.Working ? WorkStatus.Working : WorkStatus.Moving;
 
         if (!HoldsLooseFill(cell))
         {
@@ -115,7 +115,7 @@ public sealed partial class NpcBrain
             {
                 _workStarted = true;
                 _workProgress = false;
-                return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+                return agent.Working ? WorkStatus.Working : WorkStatus.Moving;
             }
             // Refused: out of reach for the points left. With a full allowance that means not at all.
             return agent.ActionPoints < agent.MaxActionPoints ? WorkStatus.Pending : WorkStatus.Failed;
@@ -179,7 +179,7 @@ public sealed partial class NpcBrain
             _besideTarget = null;
         }
 
-        if (agent.InteractTarget == target && agent.InteractVerb == verb) return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+        if (agent.InteractTarget == target && agent.InteractVerb == verb) return agent.Working ? WorkStatus.Working : WorkStatus.Moving;
 
         if (_workStarted)
         {
@@ -213,7 +213,7 @@ public sealed partial class NpcBrain
             {
                 _workStarted = true;
                 _workProgress = false;
-                return agent.Moving ? WorkStatus.Moving : WorkStatus.Working;
+                return agent.Working ? WorkStatus.Working : WorkStatus.Moving;
             }
             return agent.ActionPoints < agent.MaxActionPoints ? WorkStatus.Pending : WorkStatus.Failed;
         }
@@ -340,6 +340,7 @@ public sealed partial class NpcBrain
     /// </summary>
     public void Reset()
     {
+        using var telling = Sim.World.Telling(); // Exit is the game's code
         int epoch = ++_epoch; // whoever is in the middle of thinking with this brain stops there
         var old = Current;
         Current = null; // before its Exit is called, which may reset again
@@ -375,6 +376,7 @@ public sealed partial class NpcBrain
         _besideRejected = 0;
         _besideRetryAt = 0;
         int epoch = _epoch;
+        using var telling = Sim.World.Telling();
         for (int i = 0; i < _behaviours.Count; i++)
         {
             _behaviours[i].Relocated(this);

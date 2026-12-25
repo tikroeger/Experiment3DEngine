@@ -221,13 +221,22 @@ public sealed class Mover
 
     internal readonly List<int> Requests = new();
     internal int Wait, Hold, Retry, CrushWait;
+    /// <summary>
+    /// More than 0 while it would go on but for people in the middle of a step in its way or onto it: they end that step, and
+    /// nobody begins another there (<see cref="MoverSim.KeepsOut"/>). Counts the ticks, up to one more than <see cref="MoverSim.LeaveTicks"/>.
+    /// </summary>
+    internal int Insists;
+    /// <summary>While it insists on its way ahead: the cells and the faces that have to become free, those before what it pushes included.</summary>
+    internal readonly HashSet<Int3> KeepClear = new();
+    internal readonly List<FaceRef> KeepClearFaces = new();
     /// <summary>It has reached the stop <see cref="At"/> but something is where the body belongs.</summary>
     internal bool Docking;
 
     // Cells and faces it holds in MoverClaims at the moment.
     internal readonly List<Int3> ClaimedCells = new();
     internal readonly List<Int3> ClaimedOpaque = new();
-    internal readonly List<FaceRef> ClaimedFaces = new();
+    internal readonly List<(Int3 Cell, ushort Material)> ClaimedHalfBlocks = new(); // each of them in ClaimedCells too
+    internal readonly List<(FaceRef Face, ushort Material)> ClaimedFaces = new();
 
     /// <summary>
     /// <see cref="World.BuiltVersion"/> and <see cref="EntityStore.BlockingVersion"/> when it last found the

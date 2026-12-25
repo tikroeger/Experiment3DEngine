@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Saves\*.save" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Saves\*.save.br" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -48,7 +48,7 @@ public sealed partial class EntityStore
 
     private double WeightOf(Entity e, int depth)
     {
-        double total = e.Def.Weight;
+        double total = e.Def.Weight * CountOf(e);
         if (depth < MaxNesting)
             foreach (var inner in ContentsOf(e)) total += WeightOf(inner, depth + 1);
         return total;
@@ -63,7 +63,7 @@ public sealed partial class EntityStore
     }
 
     /// <summary>Total weight of what is inside a container.</summary>
-    public double ContentWeight(Entity container) => WeightOf(container) - container.Def.Weight;
+    public double ContentWeight(Entity container) => WeightOf(container) - container.Def.Weight * CountOf(container);
 
     /// <summary>Could the agent take the entity in hand: is it carriable, is a slot free, is it not too heavy?</summary>
     public bool CanCarry(Agent agent, Entity e) => WhyNotCarry(agent, e).IsNone;

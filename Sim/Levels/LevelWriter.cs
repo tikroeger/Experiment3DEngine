@@ -166,6 +166,7 @@ public static class LevelWriter
             AppendData(sb, o.Data, "face", "facing");
             sb.Append('\n');
         }
+        foreach (var t in level.Traps) sb.Append('\n').Append(TrapText.Write(t));
         return sb.ToString();
     }
 
@@ -185,6 +186,9 @@ public static class LevelWriter
         foreach (var p in route.Points)
             Inside(b.Contains(p.Cell), $"A point of route '{route.Name}' ({CellText.Of(p.Cell)})");
         foreach (var o in level.Objects) Inside(b.Contains(o.Cell), $"The {o}");
+        foreach (var t in level.Traps)
+        foreach (var box in t.Area.Concat(t.Do.Concat(t.Back).SelectMany(e => e.To is { } to ? e.Cells.Append(new Box3(to, to)) : e.Cells)))
+            Inside(b.Contains(box), $"A part of trap '{t.Name}' ({CellText.Of(box)})");
     }
 
     /// <summary>
@@ -331,6 +335,7 @@ public static class LevelWriter
                 if (old.Repose != def.Repose) parts.Add(Inv($"repose={def.Repose}"));
                 if (old.WadeLimit != def.WadeLimit) parts.Add(Inv($"wade={def.WadeLimit}"));
                 if (old.Conductivity != def.Conductivity) parts.Add(Conductivity(def));
+                if (old.Insulation != def.Insulation) parts.Add(Inv($"insulation={def.Insulation}"));
                 if (old.Drain != def.Drain) parts.Add(Inv($"drain={def.Drain}"));
                 if (parts.Count == 0) continue;
             }
@@ -343,6 +348,7 @@ public static class LevelWriter
                 if (def.Repose != fresh.Repose) parts.Add(Inv($"repose={def.Repose}"));
                 if (def.WadeLimit != fresh.WadeLimit) parts.Add(Inv($"wade={def.WadeLimit}"));
                 if (def.Conductivity != fresh.Conductivity) parts.Add(Conductivity(def));
+                if (def.Insulation != fresh.Insulation) parts.Add(Inv($"insulation={def.Insulation}"));
                 if (def.Drain != fresh.Drain) parts.Add(Inv($"drain={def.Drain}"));
             }
             sb.Append("material ").Append(MaterialName(def)).Append(' ').Append(string.Join(" ", parts)).Append('\n');
@@ -588,7 +594,7 @@ public static class LevelWriter
         }
     }
 
-    private static string Pair(string key, string value)
+    internal static string Pair(string key, string value)
     {
         if (!LevelReader.IsKey(key)) throw new ArgumentException($"'{key}' cannot be written as a key in a level file: use letters, digits and _ - . : /");
         return key + "=" + Quoted(value, "a value", alwaysIfEmpty: true);
@@ -597,7 +603,7 @@ public static class LevelWriter
     private static string Checked(string name, string what) =>
         LevelReader.IsName(name) ? name : throw new ArgumentException($"'{name}' cannot be written as {what} in a level file: it must not be empty, contain a comma or start with @");
 
-    private static string Word(string text, string what, bool reference = false)
+    internal static string Word(string text, string what, bool reference = false)
     {
         if (!reference) Checked(text, what);
         // A bare word with = in it would read as key=value.

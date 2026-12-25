@@ -443,9 +443,9 @@ public sealed partial class Simulation
                 throw Damaged("an agent away from its cell");
             if (a.Path != null)
             {
-                if (!Beside(a.Cell, a.Path[a.Next])) throw Damaged("a route that does not start where the agent is");
+                if (!Beside(a.Cell, a.Path[a.Next]) && !Nav.IsLeap(a.Cell, a.Path[a.Next])) throw Damaged("a route that does not start where the agent is");
                 for (int i = 1; i < a.Path.Count; i++)
-                    if (!Beside(a.Path[i - 1], a.Path[i])) throw Damaged("a route that jumps");
+                    if (!Beside(a.Path[i - 1], a.Path[i]) && !Nav.IsLeap(a.Path[i - 1], a.Path[i])) throw Damaged("a route that jumps"); // (whoever cannot leap looks for another way there)
             }
             a.FreeMove = r.ReadBoolean();
 

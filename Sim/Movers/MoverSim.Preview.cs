@@ -31,10 +31,7 @@ public sealed partial class MoverSim
         if (_movers.Count == 0) return null;
         if (MoverUnder(agent) is { InGrid: false } under)
         {
-            route = OnFoot(new List<Int3> { agent.Cell }, 0) with
-            {
-                Ride = agent.Cell == goal ? null : new RideAhead(under, null, null, false, null, null, null),
-            };
+            route = agent.Cell == goal ? OnFoot(new List<Int3> { agent.Cell }, 0) : RidingOn(agent, under);
             return OrderResult.Ok;
         }
         if (Routes() is not { } routes) return null;
@@ -58,10 +55,14 @@ public sealed partial class MoverSim
 
     private static MoveRoute OnFoot(List<Int3> cells, double seconds) => new(cells, new int[cells.Count], cells.Count - 1, seconds);
 
+    /// <summary>For one on a mover on its way: it sees at the next stop.</summary>
+    internal static MoveRoute RidingOn(Agent agent, Mover under) =>
+        OnFoot(new List<Int3> { agent.Cell }, 0) with { Ride = new RideAhead(under, null, null, false, null, null, null) };
+
     private static RideAhead Ahead(MoverRoutes.Way way, Mover m, double? wait, double? travel, MoveRoute? then) =>
         new(m, m.Points[way.From].Stop, m.Points[way.To].Stop, m.InGrid && m.At == way.From, wait, travel, then);
 
-    private MoveRoute Foretell(Agent agent, MoverRoutes.Way way)
+    internal MoveRoute Foretell(Agent agent, MoverRoutes.Way way)
     {
         var ghosts = new Dictionary<Mover, (Mover Ghost, long Now)>();
         double seconds = _sim.WalkingTime(agent, way.Walk);
@@ -112,13 +113,17 @@ public sealed partial class MoverSim
     {
         (Int3 Place, double Seconds)? best = null;
         int most = -1;
+        float least = 0;
         foreach (var (k, way) in WayOnDeck(m, at, landing, agent))
         {
             if (m.Agents.Exists(t => t.Offset == k && t.Id != agent.Id)) continue;
             var c = at + k;
             int far = Math.Abs(c.X - landing.X) + Math.Abs(c.Z - landing.Z) + 4 * Math.Abs(c.Y - landing.Y) + (Math.Abs(c.Y - landing.Y) <= 1 ? 1000 : 0);
-            if (far < most || (far == most && Compare(k, best!.Value.Place) > 0)) continue;
-            (most, best) = (far, (k, way.Seconds));
+            float danger = 0;
+            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, landing, c, isGoal: false, ref danger)) continue;
+            bool level = far >= 1000;
+            if (best is { } b && (level != most >= 1000 ? !level : danger != least ? danger > least : far < most || (far == most && Compare(k, b.Place) > 0))) continue;
+            (most, least, best) = (far, danger, (k, way.Seconds));
         }
         return best;
     }

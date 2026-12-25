@@ -66,6 +66,14 @@ public static class VerbNames
     public const string Use = "use";
     /// <summary>Flip the "on" flag.</summary>
     public const string Toggle = "toggle";
+    /// <summary>Put goods in hand (the "with" of the interaction) into a machine or box of counted goods.</summary>
+    public const string Load = "load";
+    /// <summary>Take as many of the first goods a machine or box gives out as one can carry.</summary>
+    public const string Unload = "unload";
+    /// <summary>Set something rolling, away from oneself (<see cref="EntityDef.Rolls"/>). See <see cref="Simulation.PushSpeed"/>.</summary>
+    public const string Push = "push";
+    /// <summary>Make the traps that hang on a thing harmless, if one knows of them. See <see cref="TrapSim.Disarming"/>.</summary>
+    public const string Disarm = "disarm";
 }
 
 /// <summary>Names of the state values the foundation itself reads.</summary>
@@ -76,6 +84,12 @@ public static class StateKeys
     public const string On = "on";
     /// <summary>Text naming the key that fits a lock; on a key item, the lock it fits.</summary>
     public const string Key = "key";
+    /// <summary>How many a stack counts; see <see cref="EntityStore.CountOf"/>.</summary>
+    public const string Count = "count";
+    /// <summary>Which of its recipes a machine works by; see <see cref="Machine"/>.</summary>
+    public const string Recipe = "recipe";
+    /// <summary>The one kind of goods an arm moves (section 30 of DESIGN.md); without it, whatever is wanted where it puts things.</summary>
+    public const string Filter = "filter";
 }
 
 /// <summary>Something that can be done to an entity of a type, and what it costs the one doing it.</summary>
@@ -119,6 +133,10 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? HeatConductivity { get; init; }
 
+    private readonly int _insulation = 1;
+    /// <summary>How many times less heat gets past it than <see cref="HeatConductivity"/> says; as <see cref="MaterialDef.Insulation"/>.</summary>
+    public int Insulation { get => _insulation; init => _insulation = ThermalSim.CheckInsulation(value); }
+
     /// <summary>A lamp: lights its surroundings to this many metres while placed in the world or carried in hand (and switched on, if it has an "on" state); 0 for none. In a bag it is dark. See <see cref="Simulation.Lights"/>.</summary>
     public int LightRadius { get; init; }
     /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>
@@ -132,6 +150,7 @@ public sealed record EntityDef(string Name)
     public float PassCost { get; init; } = 1f;
 
     public bool Carriable { get; init; }
+    /// <summary>What one of it weighs; a stack weighs as many times that as it counts.</summary>
     public double Weight { get; init; }
     /// <summary>
     /// How much easier (above 1) or harder (below 1) to see it makes whoever carries it in hand: a
@@ -144,6 +163,16 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public double CarriedLoudness { get => _carriedLoudness; init => _carriedLoudness = Agent.Factor(value, nameof(CarriedLoudness)); }
     private readonly double _carriedVisibility = 1, _carriedLoudness = 1;
+
+    /// <summary>
+    /// How many of it one entity can stand for, and one slot of a box or machine hold (see
+    /// <see cref="EntityStore.CountOf"/>). 1, the default: every one is an entity of its own.
+    /// </summary>
+    public int Stack { get; init; } = 1;
+    /// <summary>Name of the granular or liquid material this is a measured amount of (a basket of coal), if it is one. Hoppers and chutes turn the one into the other.</summary>
+    public string? Bulk { get; init; }
+    /// <summary>How much of <see cref="Bulk"/> one of it is; a cell holds 255.</summary>
+    public int BulkUnits { get; init; } = 51;
 
     /// <summary>How many items it holds; 0 means it is not a container.</summary>
     public int Slots { get; init; }
@@ -181,6 +210,20 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? FeelsBlast { get; init; }
 
+    /// <summary>How it flies when it is thrown or shot, and what then becomes of it (see <see cref="FlightSim"/>). Null, the default: like a stone. Anything can be thrown.</summary>
+    public FlightRules? Flies { get; init; }
+    /// <summary>
+    /// From which strength of a blow on (<see cref="FlightSim.StrengthOf"/>) it breaks and is gone: when it is hit by something that flies or
+    /// rolls, and when it hits something itself. What was in it is left lying. Null, the default: never.
+    /// </summary>
+    public int? BreaksFrom { get; init; }
+    /// <summary>Does it stop what flies? Null, the default: if it blocks movement. True for a vase one can step over, false for bars. While it stands open (<see cref="PassableWhenOpen"/>) it stops nothing.</summary>
+    public bool? StopsThrown { get; init; }
+    /// <summary>It can roll, and how (see <see cref="RollSim"/>): a boulder, a barrel, a log. Null, the default: it cannot.</summary>
+    public RollRules? Rolls { get; init; }
+    /// <summary>It feels something and shows it by its state "on" (see <see cref="SenseRules"/>): a pressure plate, a tripwire. Null, the default: it does not.</summary>
+    public SenseRules? Senses { get; init; }
+
     public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
 
     /// <summary>Free-form values shared by every entity of the type. Read through <see cref="Entity.Get"/>.</summary>
@@ -194,8 +237,9 @@ public sealed record EntityDef(string Name)
 
     public VerbDef? Verb(string name)
     {
-        foreach (var v in Verbs)
-            if (v.Name == name) return v;
+        var verbs = Verbs; // (by index: a search for a way asks this of every door it comes by)
+        for (int i = 0; i < verbs.Count; i++)
+            if (verbs[i].Name == name) return verbs[i];
         return null;
     }
 }
@@ -205,12 +249,20 @@ public sealed class EntityDefTable
 {
     private readonly List<EntityDef> _defs = new();
     private readonly Dictionary<string, EntityDef> _byName = new();
+    private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
+
+    /// <summary>Position of a type in <see cref="All"/>, -1 if there is none of that name. Goods are counted by it at run time and saved by name.</summary>
+    internal int IndexOf(string name) => _index.GetValueOrDefault(name, -1);
 
     public int Count => _defs.Count;
     /// <summary>All types in the order they were added.</summary>
     public IReadOnlyList<EntityDef> All => _defs;
     /// <summary>Is there a type with <see cref="EntityDef.FeelsBlast"/>?</summary>
     internal bool AnyFeelsBlast { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.Rolls"/>?</summary>
+    internal bool AnyRolls { get; private set; }
+    /// <summary>Is there a type with <see cref="EntityDef.Senses"/>?</summary>
+    internal bool AnySenses { get; private set; }
     public EntityDef this[string name] => _byName[name];
 
     public EntityDef Add(EntityDef def)
@@ -219,7 +271,18 @@ public sealed class EntityDefTable
             throw new ArgumentException($"Entity type '{def.Name}' already exists");
         if (def.Size.X < 1 || def.Size.Y < 1 || def.Size.Z < 1)
             throw new ArgumentException($"Entity type '{def.Name}' has an empty size");
+        if (def.Stack is < 1 or > EntityStore.MaxCount || def.BulkUnits < 1)
+            throw new ArgumentException($"Entity type '{def.Name}' has a stack size or bulk amount out of range");
+        if (def.Rolls is { Log: false } && (def.Size.X != def.Size.Z || def.Size.X != def.Size.Y) || def.Rolls != null && (def.FaceMounted || def.Size.Y != def.Size.Z || def.Size.X > 3 || def.Size.Y > 3))
+            throw new ArgumentException($"Entity type '{def.Name}' rolls: a ball is as long as it is wide and high, a log as wide as it is high, neither more than 3 cells nor mounted on a face");
+        if (def.Senses is { } senses && senses is { Weight: null, Crossed: false, Light: null })
+            throw new ArgumentException($"Entity type '{def.Name}' senses nothing: give a weight, crossing or light");
+        if (def.Senses is { Weight: not > 0 and not null })
+            throw new ArgumentException($"Entity type '{def.Name}' senses a weight, which has to be more than 0");
+        _index[def.Name] = _defs.Count;
         _defs.Add(def);
+        AnyRolls |= def.Rolls != null;
+        AnySenses |= def.Senses != null;
         AnyFeelsBlast |= def.FeelsBlast != null;
         _byName[def.Name] = def;
         return def;

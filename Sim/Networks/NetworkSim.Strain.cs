@@ -117,7 +117,7 @@ public sealed partial class NetworkSim
             int of = explodes ? 1 : net.Segs.Count;
             PourOut(net, seg.Cell, phase.Gas / of, phase.Liquid / of);
         }
-        if (explodes) Explosion?.Invoke(seg.Cell, kind.BlastRadius, (int)Math.Clamp((long)kind.Blast * Math.Max(strain, 100) / 1000, 1, 1_000_000));
+        using (_world?.Telling()) if (explodes) Explosion?.Invoke(seg.Cell, kind.BlastRadius, (int)Math.Clamp((long)kind.Blast * Math.Max(strain, 100) / 1000, 1, 1_000_000));
         Take(seg.Cell, seg.Kind, destroyed: true, out _);
     }
 
@@ -406,6 +406,22 @@ public sealed partial class NetworkSim
         return _controls.Remove(control);
     }
 
+    /// <summary>What governs a node, in order.</summary>
+    internal NetworkControl[] ControlsOf(NetworkNode node) => _controls.Count == 0 ? Array.Empty<NetworkControl>() : _controls.FindAll(c => c.Node == node).ToArray();
+
+    /// <summary>A machine that is put elsewhere gets a new node. The controls of the old one, dropped with it, go on with the new one: the same objects, in the same place among the others.</summary>
+    internal void HandOn(NetworkControl[] controls, NetworkNode node)
+    {
+        foreach (var control in controls)
+        {
+            if (!_gauges.Contains(control.Gauge) || _controls.Contains(control)) continue;
+            control.Node = node;
+            int at = _controls.Count;
+            while (at > 0 && _controls[at - 1].Id > control.Id) at--;
+            _controls.Insert(at, control);
+        }
+    }
+
     private void DropControlsOf(NetworkNode node)
     {
         if (_controls.Count > 0) _controls.RemoveAll(c => c.Node == node);
@@ -459,6 +475,7 @@ public sealed partial class NetworkSim
         int generation = _generation;
         List<Exception>? errors = null;
         _telling = true;
+        using var telling = _world?.Telling();
         try
         {
             // (A handler that breaks something at every news would have no end: the rest is told at the next step.)

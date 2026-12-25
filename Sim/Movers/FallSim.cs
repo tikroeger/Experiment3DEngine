@@ -202,7 +202,7 @@ public sealed partial class FallSim
     {
         // Who has lost their hold is noticed even while a player thinks; that makes time pass.
         foreach (var a in _sim.Agents)
-            if (!a.TakenOut && !_agents.ContainsKey(a.Id) && !Holds(a)) Begin(a);
+            if (!a.TakenOut && !_agents.ContainsKey(a.Id) && !(a.InLeap is { } leap && a.Cell == leap.From) && !Holds(a)) Begin(a); // (in the air nobody needs what they have leapt from)
         if (_look.Count > 0) LookAround();
         for (int t = 0; t < ticks && _agents.Count + _entities.Count > 0; t++)
         {
@@ -219,6 +219,7 @@ public sealed partial class FallSim
     {
         if (_telling || !World.IsWhole) return;
         _telling = true;
+        using var telling = World.Telling();
         try
         {
             int loads = World.LoadCount, events = _events.Count;
@@ -295,7 +296,8 @@ public sealed partial class FallSim
                 if (World.Entities.At(at).Count == 0) continue;
                 foreach (var e in World.Entities.At(at))
                 {
-                    if (e.Placement != EntityPlacement.Cells || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
+                    // (What rolls falls by itself, see RollSim, and lies still while it is wedged.)
+                    if (e.Placement != EntityPlacement.Cells || e.Def.Rolls != null || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
                     long y = e.Cell.Y * Unit;
                     _entityIdsStale = true;
                     _entities[e.Id] = new Faller { Id = e.Id, From = e.Cell, Cell = e.Cell, FromY = y, Y = y };

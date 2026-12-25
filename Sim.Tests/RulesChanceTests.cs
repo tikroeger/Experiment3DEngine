@@ -161,6 +161,18 @@ public class RulesChanceTests
     }
 
     [Fact]
+    public void ShufflingTheDiscardsInIsToldAtOnce()
+    {
+        var deck = Kit().Chance.CreateDeck("deck").AddCopies("card", 0, 3);
+        int told = 0;
+        deck.Reshuffled += d => { told++; Assert.Equal(3, d.Draw(3, new List<DeckPiece>())); };
+        deck.Draw();
+        deck.DiscardHeld();
+        deck.ShuffleDiscardsIn();
+        Assert.Equal(1, told);
+    }
+
+    [Fact]
     public void AnEmptyDeckCanShuffleItsDiscardsBackIn()
     {
         var kit = Kit();
