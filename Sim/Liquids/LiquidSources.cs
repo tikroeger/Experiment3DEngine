@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Sim;
 
 /// <summary>
@@ -8,14 +10,15 @@ namespace Sim;
 /// - From there all liquid is looked up that hangs together with it below the level: beside each other through open faces,
 ///   down through open floors, and up out of a cell that is full. Each of these cells rises or
 ///   sinks towards the level by <see cref="LiquidSource.Speed"/>, if the liquid in it stands on something.
-/// - Liquid above the level is left to run off by itself, and what a sill cuts off stays behind.
+/// - Where it has stood higher before, what is left above the level runs back as fast, to the last drop: sideways and down towards the
+///   mouth, never up, so what a sill cuts off stays behind. Other liquid above the level is left to run off by itself.
 ///
 /// Walls, shut doors and hatches, and bodies passing by hold it as they hold any fill. Cells with
-/// other fill (snow, sand, ice, another liquid) are not touched, and no liquid comes up through ice.
+/// other fill (snow, sand, ice, another liquid) are not touched, and no liquid comes up through floating ice.
 /// Where two sources meet, a cell goes by the one that was added first.
 ///
 /// This is only done while something changes: a level, or anything in a cell or face that was looked at the last time.
-/// All that is worked out follows from the world as it is, so it is not saved but worked out again.
+/// What is worked out follows from the world as it is, so it is not saved but worked out again; saved is only where liquid of a source has been.
 /// </summary>
 public sealed class LiquidSources
 {
@@ -46,6 +49,10 @@ public sealed class LiquidSources
     /// <summary>Cells of mouths that something has changed in since.</summary>
     private readonly CellSet _disturbed = new();
     private readonly List<Int3> _queue = new();
+    /// <summary>Where liquid of a source has stood, until it has run back from there.</summary>
+    private CellSet _flooded = new(), _stillFlooded = new();
+    /// <summary>The cells above the level from which it runs back.</summary>
+    private readonly CellSet _ebbing = new();
     /// <summary>Cells of liquid on ground that would take it up, and does not because a source keeps it wet.</summary>
     private CellSet _soaked = new(), _stillSoaked = new();
     private bool _unsettled = true, _mouthsUnknown = true, _writing, _changed;
@@ -117,6 +124,7 @@ public sealed class LiquidSources
         if (Find(name) is not { } source) return false;
         _sources.Remove(source);
         Release(source);
+        if (_sources.Count == 0) _flooded.Clear();
         LookAgain();
         return true;
     }
@@ -157,6 +165,7 @@ public sealed class LiquidSources
         _looked.Clear();
         _disturbed.Clear();
         _soaked.Clear();
+        _flooded.Clear();
         _cursor.Forget();
         LookAgain();
     }
@@ -241,6 +250,7 @@ public sealed class LiquidSources
         _cursor.Forget();
         _body.Clear();
         _looked.Clear();
+        _ebbing.Clear();
         _writing = true;
         try
         {
@@ -250,11 +260,27 @@ public sealed class LiquidSources
                     else RestoreMouth(source);
             foreach (var source in _sources)
                 if (source.Open) Follow(source);
+            foreach (var source in _sources)
+                if (source.Open) Ebb(source);
         }
         finally { _writing = false; }
         _disturbed.Clear();
         ReleaseSoaked();
         if (_changed) _unsettled = true;
+        else if (!_ebbing.IsEmpty)
+        {
+            // All of it has run back.
+            _stillFlooded.Clear();
+            foreach (var run in _flooded.InOrder())
+                foreach (var c in CellsOf(run)) if (!_ebbing.Contains(c)) _stillFlooded.Add(c);
+            (_flooded, _stillFlooded) = (_stillFlooded, _flooded);
+        }
+    }
+
+    private static IEnumerable<Int3> CellsOf(CellSet.Run run)
+    {
+        for (uint cells = run.Cells; cells != 0; cells &= cells - 1)
+            yield return World.CellAt(run.Place, (run.Row << Chunk.Bits) + BitOperations.TrailingZeroCount(cells));
     }
 
     /// <summary>All cells of the mouth, in the order of their keys as <see cref="RestoreMouth"/>.</summary>
@@ -280,7 +306,7 @@ public sealed class LiquidSources
         foreach (var run in _disturbed.InOrder())
             for (uint cells = run.Cells; cells != 0; cells &= cells - 1)
             {
-                var c = World.CellAt(run.Place, (run.Row << Chunk.Bits) + System.Numerics.BitOperations.TrailingZeroCount(cells));
+                var c = World.CellAt(run.Place, (run.Row << Chunk.Bits) + BitOperations.TrailingZeroCount(cells));
                 if (source.InMouth(c)) SetMouthCell(source, c);
             }
     }
@@ -293,7 +319,7 @@ public sealed class LiquidSources
         if (amount > 0 && mat != source.Liquid || Solid(c)) return;
         if (want < amount) want = Math.Min(amount, Math.Max(want, _ice.LidIn(c)));
         else if (IceUnder(c)) return;
-        else if (source.InMouth(c + Int3.Down) && !Stands(c)) return; // over ice that holds the cell under it dry
+        else if (source.InMouth(c + Int3.Down) && !Stands(source, c)) return; // over ice that holds the cell under it dry
         Set(source, c, amount, want);
     }
 
@@ -331,7 +357,7 @@ public sealed class LiquidSources
             int amount = Fill(c).Amt, want = source.Amount(c.Y);
             if (amount < want)
             {
-                if (Stands(c) && !IceUnder(c)) Set(source, c, amount, Math.Min(amount + source.Speed, want));
+                if (Stands(source, c) && !IceUnder(c)) Set(source, c, amount, Math.Min(amount + source.Speed, want));
             }
             else if (amount > want) Set(source, c, amount, Math.Min(amount, Math.Max(Math.Max(amount - source.Speed, want), _ice.LidIn(c))));
             Reach(source, c, c + Int3.Down);
@@ -366,12 +392,71 @@ public sealed class LiquidSources
                 // A dry floor is left to the ordinary flow, but that does not spread a film.
                 if (fromAmount >= MaterialSim.LiquidMinSpread || fromAmount < source.Amount(from.Y)) return;
                 _looked.Add(to + Int3.Down);
-                if (!Stands(to) || IceUnder(to)) return;
+                if (!Stands(source, to) || IceUnder(to)) return;
             }
             if (_materials.HoldsLiquid(from, to)) return;
         }
         if (_world.ClaimedByMover(to) || InAnyMouth(to)) return;
         _body.Add(to);
+        _flooded.Add(to);
+        _queue.Add(to);
+    }
+
+    /// <summary>What has stood higher runs back: from the mouth and from what is at the level, sideways and up through cells that were under it.</summary>
+    private void Ebb(LiquidSource source)
+    {
+        int top = source.TopY;
+        if (!AnyFloodedAbove(top)) return;
+        _queue.Clear();
+        foreach (var box in source.Boxes)
+        {
+            for (int y = Math.Max(box.Min.Y, top + 1); y <= box.Max.Y; y++)
+            {
+                for (int x = box.Min.X; x <= box.Max.X; x++)
+                {
+                    RunBack(source, new(x, y, box.Min.Z), new(x, y, box.Min.Z - 1));
+                    RunBack(source, new(x, y, box.Max.Z), new(x, y, box.Max.Z + 1));
+                }
+                for (int z = box.Min.Z; z <= box.Max.Z; z++)
+                {
+                    RunBack(source, new(box.Min.X, y, z), new(box.Min.X - 1, y, z));
+                    RunBack(source, new(box.Max.X, y, z), new(box.Max.X + 1, y, z));
+                }
+            }
+            if (box.Max.Y < top) continue;
+            for (int z = box.Min.Z; z <= box.Max.Z; z++)
+            for (int x = box.Min.X; x <= box.Max.X; x++) RunBack(source, new(x, box.Max.Y, z), new(x, box.Max.Y + 1, z));
+        }
+        foreach (var run in _body.InOrder())
+        {
+            if ((run.Place.Y << Chunk.Bits) + (run.Row >> Chunk.Bits) != top) continue;
+            foreach (var c in CellsOf(run)) RunBack(source, c, c + Int3.Up);
+        }
+        for (int head = 0; head < _queue.Count; head++)
+        {
+            var c = _queue[head];
+            var (mat, amount) = Fill(c);
+            if (amount > 0 && mat == source.Liquid) Set(source, c, amount, Math.Min(amount, Math.Max(amount - source.Speed, _ice.LidIn(c))));
+            foreach (var (dx, dz) in Sides) RunBack(source, c, new(c.X + dx, c.Y, c.Z + dz));
+            RunBack(source, c, c + Int3.Up);
+        }
+    }
+
+    private bool AnyFloodedAbove(int top)
+    {
+        foreach (var run in _flooded.InOrder())
+            if ((run.Place.Y << Chunk.Bits) + (run.Row >> Chunk.Bits) > top) return true;
+        return false;
+    }
+
+    private void RunBack(LiquidSource source, Int3 from, Int3 to)
+    {
+        if (!_flooded.Contains(to) || _ebbing.Contains(to) || _body.Contains(to)) return;
+        _looked.Add(to);
+        if (Solid(from) || Solid(to)) return;
+        if (to.Y > from.Y ? Floor(to) : _materials.HoldsLiquid(from, to)) return;
+        foreach (var other in _sources) if (other != source && other.Open && other.Liquid == source.Liquid && to.Y <= other.TopY) return;
+        _ebbing.Add(to);
         _queue.Add(to);
     }
 
@@ -402,21 +487,23 @@ public sealed class LiquidSources
 
     private bool Floor(Int3 c) => _world.HoldsFillUp(c);
 
-    /// <summary>Is there something under the liquid of a cell that it stands on?</summary>
-    private bool Stands(Int3 c)
+    /// <summary>Is there something under the liquid of a cell that it stands on? (Other fill carries it like the ground, as for <see cref="MaterialSim"/>.)</summary>
+    private bool Stands(LiquidSource source, Int3 c)
     {
         if (Floor(c)) return true;
         var below = c + Int3.Down;
-        return Solid(below) || Fill(below).Amt == Full;
+        if (Solid(below)) return true;
+        var (mat, amount) = Fill(below);
+        return amount == Full || amount > 0 && mat != source.Liquid;
     }
 
-    /// <summary>Ice on liquid under a cell, with no floor between: nothing comes up through that.</summary>
+    /// <summary>Ice that floats under a cell, with no floor between: nothing comes up through that. Ice on the ground is ground.</summary>
     private bool IceUnder(Int3 c)
     {
         if (!_world.Materials.CanFreeze) return false;
         var below = c + Int3.Down;
         var (mat, amount) = Fill(below);
-        return amount > 0 && (_world.Materials[mat].Rigid || _ice.LidIn(below) > 0) && !Floor(c);
+        return amount > 0 && (_world.Materials[mat].Rigid ? !_world.OnFirmGround(below) : _ice.LidIn(below) > 0) && !Floor(c);
     }
 
     // ---- saving ----
@@ -428,23 +515,56 @@ public sealed class LiquidSources
         if (_sources.Count == 0 && _soaked.IsEmpty) return;
         w.Write(_sources.Count);
         foreach (var source in _sources) source.Save(w);
-        ActiveFront.Write(w, _soaked.Keys());
+        Write(w, _soaked);
+        Write(w, _flooded);
+    }
+
+    /// <summary>By rows of 16 cells along X.</summary>
+    private static void Write(BinaryWriter w, CellSet cells)
+    {
+        var rows = cells.InOrder();
+        w.Write(rows.Length);
+        foreach (var row in rows)
+        {
+            w.Write(CellKey.Pack(World.CellAt(row.Place, row.Row << Chunk.Bits)));
+            w.Write(row.Cells);
+        }
+    }
+
+    private static List<Int3> ReadCells(BinaryReader r)
+    {
+        int count = r.ReadInt32();
+        if (count < 0 || count > (r.BaseStream.Length - r.BaseStream.Position) / (sizeof(long) + sizeof(ushort))) throw Damaged("more cells than data");
+        var cells = new List<Int3>();
+        long last = -1;
+        for (int i = 0; i < count; i++)
+        {
+            long key = r.ReadInt64();
+            ushort row = r.ReadUInt16();
+            if (key <= last || row == 0) throw Damaged("a row of cells");
+            last = key;
+            var first = CellKey.Unpack(key);
+            if ((first.X & Chunk.Mask) != 0) throw Damaged("a row of cells");
+            for (int x = 0; x < Chunk.Size; x++) if ((row >> x & 1) != 0) cells.Add(new Int3(first.X + x, first.Y, first.Z));
+        }
+        return cells;
     }
 
     private Action PrepareState(BinaryReader r, int version)
     {
-        var (sources, soaked) = Parse(this, _world.Materials, r);
+        var (sources, soaked, flooded) = Parse(this, _world.Materials, r);
         return () =>
         {
             _sources.AddRange(sources);
-            foreach (long key in soaked) _soaked.Add(CellKey.Unpack(key));
+            foreach (var c in soaked) _soaked.Add(c);
+            foreach (var c in flooded) _flooded.Add(c);
         };
     }
 
     /// <summary>Checks a block for which there are no sources yet.</summary>
     internal static void Check(MaterialTable materials, BinaryReader r) => Parse(null!, materials, r);
 
-    private static (List<LiquidSource> Sources, long[] Soaked) Parse(LiquidSources owner, MaterialTable materials, BinaryReader r)
+    private static (List<LiquidSource> Sources, List<Int3> Soaked, List<Int3> Flooded) Parse(LiquidSources owner, MaterialTable materials, BinaryReader r)
     {
         int count = r.ReadInt32();
         if (count is < 0 or > MaxSources) throw Damaged("how many there are");
@@ -455,9 +575,8 @@ public sealed class LiquidSources
             foreach (var other in sources) if (other.Name == source.Name) throw Damaged($"'{source.Name}' is there twice");
             sources.Add(source);
         }
-        long[] soaked = ActiveFront.Read(r);
-        for (int i = 1; i < soaked.Length; i++) if (soaked[i] <= soaked[i - 1]) throw Damaged("the wet ground");
-        if (count == 0 && soaked.Length == 0) throw Damaged("it is empty");
-        return (sources, soaked);
+        List<Int3> soaked = ReadCells(r), flooded = ReadCells(r);
+        if (count == 0 && (soaked.Count == 0 || flooded.Count > 0)) throw Damaged("it is empty");
+        return (sources, soaked, flooded);
     }
 }

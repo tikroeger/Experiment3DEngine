@@ -869,9 +869,63 @@ public sealed partial class MoverSim
                     else spots[best] = spots[--n];
                 }
             }
-            if (!placed) return false;
+            if (!placed) return World.Materials[mat].Kind == MaterialKind.Liquid && Displace(m, from, mat, amt);
         }
         return true;
+    }
+
+    /// <summary>How many cells of a body of liquid are looked at for one with room.</summary>
+    private const int DisplaceSearch = 4096;
+    private readonly List<Int3> _displaced = new();
+    private readonly HashSet<Int3> _displacedSeen = new();
+
+    /// <summary>
+    /// Liquid that finds no room beside the body, because that is under liquid too: it gets past the body, and comes up at the nearest place
+    /// that hangs together with it and has room. False if there is none, as in a tank that is full; the rest then stays where it is.
+    /// </summary>
+    private bool Displace(Mover m, Int3 from, ushort mat, int amt)
+    {
+        _displaced.Clear();
+        _displacedSeen.Clear();
+        _displaced.Add(from);
+        _displacedSeen.Add(from);
+        for (int head = 0; head < _displaced.Count && head < DisplaceSearch; head++)
+        {
+            var c = _displaced[head];
+            for (int k = 0; k < 6; k++)
+            {
+                var to = c + (k == 0 ? Int3.Up : k == 5 ? Int3.Down : Sideways[k - 1]);
+                if (_displacedSeen.Contains(to) || Shut(m, c, to)) continue;
+                _displacedSeen.Add(to);
+                int owner = World.Claims?.OwnerOf(to) ?? 0;
+                if (owner != 0 && owner != m.Id) continue;
+                var (there, has) = World.GetFill(to);
+                if (has > 0 && there != mat) continue;
+                bool own = owner == m.Id || m.ClaimedCells.Contains(to);
+                if (!own && has < 255 && (has > 0 || to.Y > c.Y))
+                {
+                    int fits = Math.Min(amt, 255 - has);
+                    World.SetFill(to, mat, (byte)(has + fits));
+                    amt -= fits;
+                    World.SetFill(from, mat, (byte)amt);
+                    if (amt == 0) return true;
+                    has += (byte)fits;
+                }
+                if (own || has > 0) _displaced.Add(to);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Does anything but the mover itself keep fill from passing between two cells?</summary>
+    private bool Shut(Mover m, Int3 a, Int3 b)
+    {
+        if (World.IsFullSolid(b) && !(m.InGrid && m.SolidAt.ContainsKey(b - m.Origin))) return true;
+        var face = FaceRef.Between(a, b);
+        bool own = m.InGrid && m.FaceAt.TryGetValue(new FaceRef(face.Cell - m.Origin, face.Axis), out int i) && m.FaceState[i] == Mover.Owned && SharesFace(m, face, out _) == null;
+        if (!own && World.GetFace(face.Cell, face.Axis) != MaterialTable.Air) return true;
+        if (face.Axis == Axis.Y && World.GetSolid(face.Cell) != MaterialTable.Air && !World.IsFullSolid(face.Cell)) return true;
+        return ShutOn(m, face) != null;
     }
 
     /// <summary>The columns beside the body, within reach, that nothing solid cuts off from a cell.</summary>
@@ -1184,10 +1238,18 @@ public sealed partial class MoverSim
                 var (mat, amt) = World.GetFill(c);
                 if (amt == 0 || _onDeck.Exists(f => f.Offset == c - o)) break;
                 if (c != o + k && World.HasFloorIn(c)) break; // lies on the ceiling of the cabin or of the world
+                if (c != o + k && World.Materials[mat].Kind == MaterialKind.Liquid && !RoofOver(m, k)) break; // it is under water, and does not lift all that stands over it
                 _onDeck.Add((c - o, mat, amt));
             }
         }
         return _onDeck;
+    }
+
+    private static bool RoofOver(Mover m, Int3 k)
+    {
+        for (int y = k.Y + 1; y <= MoverBody.MaxOffset; y++)
+            if (m.FaceAt.ContainsKey(new FaceRef(k with { Y = y }, Axis.Y)) || m.SolidAt.ContainsKey(k with { Y = y })) return true;
+        return false;
     }
 
     private readonly List<(Int3 Offset, ushort Material, byte Amount)> _onDeck = new();

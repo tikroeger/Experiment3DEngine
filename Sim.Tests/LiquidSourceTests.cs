@@ -104,7 +104,7 @@ public class LiquidSourceTests
         sea.SetLevel(0.5);
         Calm(sim);
         LevelIn(sim, Sea.Min, Sea.Max, 0);
-        for (int x = 5; x <= 15; x++) Assert.InRange(Water(sim, new(x, 1, 4)), 0, MaterialSim.LiquidMinSpread + 3); // puddles
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), 0); // to the last drop
         LevelIn(sim, new(12, -3, 1), new(20, -1, 7), M); // full to the brim, and nothing pumps it out
         Assert.Equal(sea.Given - sea.Taken, Total(sim));
     }
@@ -131,7 +131,7 @@ public class LiquidSourceTests
             sea.SetLevel(0);
             Calm(sim);
             LevelIn(sim, new(10, 1, 1), new(20, 6, 7), (int)Math.Round(2.75 * M));
-            Assert.InRange(Water(sim, Room), 0, MaterialSim.LiquidMinSpread + 3);
+            LevelIn(sim, new(5, 1, 1), new(9, 6, 7), 0);
         }
     }
 
@@ -315,5 +315,256 @@ public class LiquidSourceTests
                 poured += Total(sim) - before;
             }
         }
+    }
+
+    // ---- what it meets ----
+
+    [Fact]
+    public void ABulkheadThatMovesWithWaterAtItHoldsItWhenShutAndLetsItGoWhenOpen()
+    {
+        var sim = House(door: false);
+        sim.World.SetSolidBox(new(4, 3, 4), new(4, 4, 4), 0);
+        var gate = sim.Movers.Add(new MoverSpec("gate", MoverBody.Block(new(1, 2, 1), sim.World.Materials.Id("wood")),
+            new MoverPoint[] { new(new(4, 3, 4), "open"), new(new(4, 1, 4), "shut") }))!;
+        var sea = sim.Liquids.Add("sea", "water", Sea, 2.5);
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), sea.Level);
+        sim.Movers.GoTo(gate, "shut");
+        Saved(sim, () => gate.InGrid && gate.At == 1);
+        Calm(sim);
+        sea.SetLevel(0);
+        Calm(sim);
+        Assert.InRange(new Box3(new(5, 1, 1), new(15, 6, 7)).Cells().Sum(c => Water(sim, c)), 1.5 * M * 77 - M, double.MaxValue);
+        sim.Movers.GoTo(gate, "open");
+        Until(sim, () => Water(sim, new(3, 1, 4)) > 0 || Water(sim, Room) < 200); // it comes out while the gate is on its way
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), 0);
+        Assert.Equal(sea.Given - sea.Taken, TotalFill(sim));
+    }
+
+    [Fact]
+    public void ALiftGoesDownIntoTheWaterAndComesUpAgain()
+    {
+        var sim = House(door: false);
+        var lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 3, sim.World.Materials.Id("wood")),
+            new MoverPoint[] { new(new(16, 3, 3), "up"), new(new(16, -3, 3), "down") }))!;
+        var sea = sim.Liquids.Add("sea", "water", Sea, 2.5);
+        Calm(sim);
+        for (int i = 0; i < 2; i++)
+        {
+            sim.Movers.GoTo(lift, i == 0 ? "down" : "up");
+            Saved(sim, () => lift.InGrid && lift.At == 1 - i);
+            Calm(sim);
+            LevelIn(sim, new(5, 1, 1), new(15, 6, 7), sea.Level);
+            LevelIn(sim, new(12, -3, 1), new(20, -1, 2), sea.Level);
+            Assert.Equal(sea.Given - sea.Taken, TotalFill(sim));
+        }
+    }
+
+    /// <summary>Runs until something is so; what is saved on the way ends the same.</summary>
+    private static void Saved(Simulation sim, Func<bool> done)
+    {
+        var kept = new List<(long Tick, byte[] File)>();
+        for (int i = 0; !done(); i++)
+        {
+            Assert.True(i < 4000, $"never came: {string.Join(", ", sim.Movers.All.Select(m => $"{m.BlockedBy} {m.Origin} {m.At}"))}");
+            if (i % 37 == 0) kept.Add((sim.Tick, Save(sim)));
+            sim.Step();
+        }
+        var end = Save(sim);
+        foreach (var (tick, file) in kept)
+        {
+            var again = LoadHouse(file);
+            Run(again, (int)(sim.Tick - tick));
+            Assert.True(end.AsSpan().SequenceEqual(Save(again)), $"saved at {tick}");
+        }
+    }
+
+    [Fact]
+    public void GroundThatTakesUpWaterTakesNoneFromASourceButWhatIsCutOff()
+    {
+        var sim = House();
+        sim.World.Materials.Override(sim.World.Materials[sim.World.Materials.Id("soil")] with { Drain = 64 });
+        sim.World.SetSolidBox(new(0, 0, 0), new(9, 0, 8), sim.World.Materials.Id("soil"));
+        var sea = sim.Liquids.Add("sea", "water", Sea, 2.2);
+        Calm(sim); // though all of it lies on soil
+        Assert.Equal(0, sim.Materials.Drained);
+        LevelIn(sim, new(5, 1, 1), new(9, 6, 7), sea.Level);
+        sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), sim.World.Materials.Id("stone"));
+        var again = LoadHouse(Save(sim));
+        again.World.Materials.Override(sim.World.Materials[sim.World.Materials.Id("soil")]);
+        Run(sim, 3000);
+        Run(again, 3000);
+        Assert.Equal(Save(sim), Save(again));
+        LevelIn(sim, new(5, 1, 1), new(9, 6, 7), 0);
+        long drained = sim.Materials.Drained;
+        Assert.Equal((int)(1.2 * M) * 35, drained);
+        sea.Open = false;
+        Run(sim, 6000);
+        LevelIn(sim, Sea.Min, Sea.Max, 0);
+        Assert.Equal(sea.Given - sea.Taken - sim.Materials.Drained - (int)(1.2 * M), Total(sim)); // (the stone took the place of the rest)
+    }
+
+    [Fact]
+    public void IceHoldsTheWaterUnderItAndFloatsWhileThereIsRoom()
+    {
+        var sim = House(door: false, materials: MaterialTables.Freezing(MaterialTable.CreateDefault()));
+        sim.World.AmbientTemperature = 0; // neither freezes nor thaws by itself
+        sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), sim.World.Materials.Id("stone")); // (or it would come up in the house)
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1.5);
+        Calm(sim);
+        for (int z = 0; z <= 8; z++)
+            for (int x = 0; x <= 3; x++) Assert.Equal(40, sim.Ice.Freeze(new(x, 1, z), 40));
+        sea.SetLevel(3.5);
+        Run(sim, 600);
+        Assert.Equal((M, 40, 0), (Water(sim, new(1, 1, 1)), sim.Ice.LidIn(new(1, 1, 1)), Water(sim, new(1, 2, 1)))); // up to the top of its cell, and no further
+        sea.SetLevel(1);
+        Run(sim, 600);
+        ushort ice = sim.World.Materials.Id("ice");
+        Assert.Equal((ice, (byte)40), sim.World.GetFill(new(1, 1, 1))); // the ice stays, and lies on the ground
+        sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), 0);
+        sea.SetLevel(3.5);
+        Calm(sim);
+        Assert.Equal((ice, (byte)40), sim.World.GetFill(new(1, 1, 1)));
+        LevelIn(sim, new(0, 2, 0), new(3, 7, 8), sea.Level); // over it as over any ground
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), sea.Level);
+        for (int z = 0; z <= 8; z++)
+            for (int x = 0; x <= 3; x++) Assert.Equal(40, sim.Ice.Thaw(new(x, 1, z), 255));
+        Calm(sim);
+        LevelIn(sim, Sea.Min, Sea.Max, sea.Level);
+        Assert.Equal(sea.Given - sea.Taken, Total(sim));
+    }
+
+    [Fact]
+    public void AWorldWithoutSourcesSavesNothingAboutThemAndADamagedBlockChangesNothing()
+    {
+        var plain = House();
+        plain.World.SetFill(new(6, 1, 4), plain.World.Materials.Id("water"), 200);
+        Run(plain, 100);
+        byte[] before = Save(plain);
+        _ = plain.Liquids;
+        Assert.Equal(before, Save(plain));
+        Assert.DoesNotContain(plain.World.CollectState(), b => b.Key == LiquidSources.StateKey);
+
+        var sim = House();
+        sim.Liquids.Add("sea", "water", Sea, 2).Follow([(0, 2.0), (30, 3.0), (60, 1.0)], repeats: true);
+        Run(sim, 700);
+        byte[] good = sim.World.CollectState().Single(b => b.Key == LiquidSources.StateKey).Bytes;
+        int damaged = 0;
+        for (int i = 0; i <= good.Length; i++)
+        {
+            var bad = i < good.Length ? good.ToArray() : [.. good, 0];
+            if (i < good.Length) bad[i] ^= 0x81;
+            foreach (bool known in new[] { false, true })
+            {
+                var target = House();
+                if (known) target.Liquids.Add("other", "water", Sea, 1);
+                byte[] was = Save(target);
+                try { WorldSerializer.LoadInto(target.World, new MemoryStream(WithBlock(sim.World, bad))); }
+                catch (InvalidDataException)
+                {
+                    damaged++;
+                    Assert.Equal(was, Save(target));
+                    continue;
+                }
+                Run(target, 6); // it is another value that could have been there
+            }
+        }
+        Assert.True(damaged > 100, $"{damaged}");
+        // A file without them leaves none.
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(before));
+        Assert.Empty(sim.Liquids.All);
+    }
+
+    private static byte[] WithBlock(World donor, byte[] bytes) =>
+        OldFormats.Write(donor, 5, donor.CollectState().Select(b => b.Key == LiquidSources.StateKey ? (b.Key, b.Version, bytes) : b).ToArray());
+
+    [Fact]
+    public void ACalmSeaCostsNothing()
+    {
+        var sim = House();
+        sim.Liquids.Add("sea", "water", Sea, 2.5);
+        Calm(sim);
+        for (int i = 0; i < 20; i++) sim.Step();
+        Assert.Equal(0, Allocations.Of(() => { for (int i = 0; i < 60; i++) sim.Step(); }));
+    }
+
+    // ---- levels and scenarios ----
+
+    private const string Text = """
+        level 1
+        size 12 5 5
+        legend
+        # = solid stone
+        end
+        box # 0,0,0..11,0,4
+        box # 4,1,0..4,4,4
+        wall none 4,1,2..4,1,2 around
+        zone sea 0,1,0..3,4,4
+        object source 0,0,0 name=sea liquid=water zone=@sea course=0:1.5,10:2.5,20:1.5 speed=5 repeat=true
+        object edge 0,0,0
+        """;
+
+    private static Simulation Build(string text)
+    {
+        var level = Levels.LevelReader.Read(text);
+        var sim = new Simulation(level.World);
+        Assert.Empty(level.Build(Levels.LevelLiquids.Register(new Levels.LevelObjectFactories(), sim)));
+        return sim;
+    }
+
+    [Fact]
+    public void ALevelSaysWhereTheSeaIsAndWhatItsEdgeIs()
+    {
+        var sim = Build(Text);
+        var sea = sim.Liquids["sea"];
+        Assert.Equal((5, true, 3), (sea.Speed, sea.Repeats, sea.Course.Count));
+        Assert.Equal(((0, 0, 11, 4), WorldSides.All), (sim.Materials.Bounds!.Value, sim.Materials.LiquidWalls));
+        Run(sim, 600);
+        Assert.Equal(2.5, sea.Metres, 2);
+        Assert.Equal(M, Water(sim, new(0, 1, 0)));
+        Assert.Equal(WorldSides.North | WorldSides.East, Build(Text.Replace("object edge 0,0,0", "object edge 0,0,0 walls=n,e")).Materials.LiquidWalls);
+        foreach (var (from, to, says) in new[]
+        {
+            ("liquid=water", "liquid=stone", "no liquid 'stone'"), ("name=sea ", "", "needs name="), ("speed=5", "speed=0", "speed=0"), ("speed=5", "level=2", "either"),
+            ("course=0:1.5,10:2.5,20:1.5", "", "either"), ("10:2.5", "10", "second:metres"), ("10:2.5", "0:2.5", "one another"), ("10:2.5", "10:9e9", "number"), ("speed=5", "spede=5", "no spede="),
+            ("object edge 0,0,0", "object edge 0,0,0 walls=x", "'x'"),
+        })
+        {
+            Assert.Contains(from, Text);
+            Assert.Contains(says, Assert.ThrowsAny<Exception>(() => Build(Text.Replace(from, to))).ToString());
+        }
+    }
+
+    [Fact]
+    public void AScenarioMovesTheLevelAndAsksForIt()
+    {
+        const string json = """
+            {
+              "flags": { "flooded": false },
+              "timers": [ { "name": "look", "after": "1s", "every": "1s", "start": true } ],
+              "triggers": [
+                { "name": "tide", "on": { "event": "storm" }, "do": [ { "level": "sea", "to": 310, "over": "20s" }, { "level": "nowhere", "to": 5 } ] },
+                { "name": "seen", "on": { "timer": "look" }, "if": "level('sea') >= 310", "do": [ { "set": "flooded", "to": true } ] }
+              ]
+            }
+            """;
+        var sim = House();
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1.5);
+        sim.Scenario.LoadJson(json);
+        string written = sim.Scenario.ToJson();
+        var other = House();
+        other.Scenario.LoadJson(written);
+        Assert.Equal(written, other.Scenario.ToJson());
+        Assert.Contains("\"over\"", written);
+        sim.Scenario.Raise("storm");
+        Run(sim, 660);
+        Assert.Equal(2.38, sea.Metres, 2);
+        Assert.False(sim.Scenario.State.Flag("flooded"));
+        Run(sim, 700);
+        Assert.Equal(3.1, sea.Metres, 2);
+        Assert.True(sim.Scenario.State.Flag("flooded"));
+        Assert.ThrowsAny<Exception>(() => House().Scenario.LoadJson(json.Replace("310, \"over\"", "3100000, \"over\"")));
+        Assert.ThrowsAny<Exception>(() => House().Scenario.LoadJson(json.Replace("\"to\": 5", "\"too\": 5")));
     }
 }
