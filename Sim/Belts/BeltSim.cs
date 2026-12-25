@@ -187,6 +187,7 @@ public sealed partial class BeltSim
         if (_pieces.ContainsKey(cell) || _world.IsFullSolid(cell)) return false;
         Unravel();
         _pieces.Add(cell, new Piece { Cell = cell, Kind = kind, Rotation = rotation & 3, Way = way, Splits = splits });
+        _world.NoteBuilt();
         return true;
     }
 
