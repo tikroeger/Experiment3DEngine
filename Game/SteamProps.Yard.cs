@@ -201,6 +201,27 @@ public static partial class SteamProps
         return model;
     }
 
+    /// <summary>A pot that lets water out of a steam pipe and keeps the steam: cast iron on a foot, with a bolted lid. The arrow on it shows where the water goes, to +X.</summary>
+    public static SteamModel SteamTrap()
+    {
+        var model = new SteamModel { Name = "SteamTrap" };
+        return model.With(Part("Body", b =>
+        {
+            Steps(b, Stone, default, new(0.52f, 0.08f, 0.52f), 1, 0.03f);
+            Turned(b, Iron, new(0, 0.08f, 0), default, 28, (0.17f, 0), (0.17f, 0.03f), (0.07f, 0.07f), (0.07f, 0.16f), (0.20f, 0.24f), (0.24f, 0.34f), (0.24f, 0.56f));
+            Turned(b, Green, new(0, 0.62f, 0), default, 28, (0.29f, 0), (0.29f, 0.05f), (0.24f, 0.07f), (0.22f, 0.10f), (0, 0.10f));
+            Studs(b, Brass, new(0, 0.675f, 0), Vector3.Up, 0.265f, 8, 0.018f);
+            foreach (int s in new[] { -1, 1 })
+            {
+                b.Rod(Iron, new(s * 0.18f, 0.5f, 0), new(s * 0.46f, 0.5f, 0), 0.075f, 18);
+                b.Rod(Brass, new(s * 0.45f, 0.5f, 0), new(s * 0.5f, 0.5f, 0), 0.13f, 24);
+            }
+            var white = b.Paint(Cream, 0.6f);
+            b.Add(ModelKit.Box(white, new(0.20f, 0.02f, 0.05f), 0.008f), new(-0.04f, 0.727f, 0));
+            foreach (int s in new[] { -1, 1 }) b.Add(ModelKit.Box(white, new(0.14f, 0.02f, 0.045f), 0.008f), new(0.045f, 0.727f, s * 0.042f), new(0, s * 45, 0));
+        }));
+    }
+
     // ---- engines ----
 
     /// <summary>

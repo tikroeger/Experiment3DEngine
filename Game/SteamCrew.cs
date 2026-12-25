@@ -19,16 +19,16 @@ public static class SteamCrew
         Bib = BibStyle.Apron, BibColor = Leather, Trousers = new(0.24f, 0.20f, 0.18f), Gloves = new(0.46f, 0.30f, 0.17f),
     };
 
-    /// <summary>The fitter: tall and broad, in canvas overalls over a black jersey, with a black cap and a grey moustache.</summary>
+    /// <summary>The fitter: tall and broad, in brown canvas overalls over a white shirt, with a black cap and a grey moustache.</summary>
     public static readonly Outfit Emil = new()
     {
         Size = 1.07f, Girth = 1.20f,
         Skin = new(0.93f, 0.73f, 0.60f), Hair = HairStyle.Short, HairColor = new(0.66f, 0.62f, 0.57f), FaceHair = FaceHair.Moustache,
         Hat = HatStyle.FlatCap, HatColor = new(0.09f, 0.09f, 0.10f),
-        CoatColor = new(0.12f, 0.12f, 0.14f), CoatTrim = new(0.08f, 0.08f, 0.09f),
+        CoatColor = new(0.84f, 0.83f, 0.79f), CoatTrim = new(0.60f, 0.58f, 0.54f), RolledSleeves = true,
         Bib = BibStyle.Overalls, BibColor = Canvas, Trousers = Canvas,
     };
-    private static Color Canvas => new(0.70f, 0.66f, 0.57f);
+    private static Color Canvas => new(0.46f, 0.42f, 0.36f);
 
     /// <summary>How somebody looks; people without a look of their own get plain dark clothes.</summary>
     public static Outfit Of(string name) => name switch

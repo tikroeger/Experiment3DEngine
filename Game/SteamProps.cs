@@ -46,6 +46,7 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        Machine("steam_trap", SteamTrap);
         // The boilers and engines of later years.
         Machine("cornish_boiler", () => Turned(MillBoiler(1, plant: true)));
         Machine("lancashire_boiler", () => Turned(MillBoiler(2, plant: true)));
@@ -201,7 +202,6 @@ public static partial class SteamProps
     {
         var turn = Basis.FromEuler(lie * (Mathf.Pi / 180));
         b.Place(ModelKit.Ring(m ?? Red, radius, radius * 0.20f), new(turn, at));
-        b.Place(ModelKit.Ring(Steel, radius * 1.05f, radius * 0.13f), new(turn, at)); // hands have rubbed the paint off its rim
         for (int i = 0; i < 5; i++) b.Rod(m ?? Red, at, at + turn * (Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 5) * radius), radius * 0.07f, 6);
         b.Place(ModelKit.Disc(Brass, radius * 0.18f, radius * 0.35f, 0.01f, 12), new(turn, at));
     }
