@@ -285,37 +285,13 @@ public partial class TideHud : Control
         foreach (var card in _cards) card.QueueRedraw();
     }
 
-    /// <summary>
-    /// What somebody who plays for the first time would want to be told just now; null if nothing. It says what can be done
-    /// and why, not what the answer is.
-    /// </summary>
-    private string? Advice()
-    {
-        var able = _game.Able.ToList();
-        if (able.Count == 0) return null;
-        bool Inside(Member m) => _game.World.Zones.Contains("house", m.Agent.Cell);
-        if (!able.Any(Inside)) return _game.Seconds < 60 ? "Go in by the front door: click the floor behind it" : null;
-        if (_game.Party.FirstOrDefault(m => m.State == MemberState.Down && m.CarriedBy < 0) is { } down) return $"{down.First} is down: click on {down.First} to help, before the water comes";
-        if (_game.Sim.Mode == Sim.TimeMode.TurnBased) return able.All(m => _game.IsLit(m.Agent.Cell)) ? "In the light they cannot touch you. Enter ends the turn" : "Into the light, or away from them: L lights a lantern. Enter ends the turn";
-        var lamps = able.Select(m => (Who: m, Lamp: _game.LampOf(m))).Where(l => l.Lamp != null).ToList();
-        if (lamps.Where(l => l.Lamp!.IsOn && TideGame.OilIn(l.Lamp) < 30).Select(l => l.Who).FirstOrDefault() is { } low)
-            return _game.Flasks > 0 ? $"{low.First}'s lantern burns low: O pours in a flask of oil" : $"{low.First}'s lantern burns low and there is no oil: look for a can, or light a lamp on a wall";
-        if (able.FirstOrDefault(m => Inside(m) && !_game.IsLit(m.Agent.Cell)) is { } dark)
-            return $"{dark.First} stands in the dark and loses nerve: stay by a lantern, or light one (L)";
-        int done = _game.World.Entities.All.Count(e => e.Get(TideKeys.Searched).AsBool) + _game.Known.Count();
-        if (done == 0) return _game.SeaLevel < 1.9 ? "The cellar goes under first, so look there first: click the marked door" : "Click on furniture to search it, and on what you find to read it";
-        if (_game.Known.Count() is > 0 and < 4 && _game.SeaLevel < 4 && _game.Party.All(m => m.Agent.Cell.Y >= 4) && _game.Find("cellar_door").IsOpen && _game.SeaLevel > 2)
-            return "The sea comes up the cellar stairs next. A shut cellar door holds it for a while";
-        return null;
-    }
-
     private void UpdateGoals()
     {
         int clues = _game.Known.Count(), lost = _game.CluesLost;
         string text = _game.Ebbing ? Tint(Good, "The tide has turned.")
             : _game.BoatIn is { } left ? Tint(Gold, $"The boat comes in {(int)left / 60}:{(int)left % 60:00}. Everybody to the roof!")
             : $"{Tint(Gold, "•")} {(clues < 6 ? "Search the house for clues" : "Work out the answer (N), bring the thing to its place and name the one who called")}\n"
-            + (Advice() is { } advice ? $"{Tint(Sea, "•")} {advice}\n" : "")
+            + (_game.Advice() is { } advice ? $"{Tint(Sea, "•")} {advice}\n" : "")
             + $"{Tint(Dim, "Clues")} {clues} of 10{(lost > 0 ? Tint(Bad, $", {lost} lost to the sea") : "")}      {Tint(Dim, "Oil")} {_game.Flasks} {(_game.Flasks == 1 ? "flask" : "flasks")}"
             + (_game.SeaLevel >= TideGame.BoatFrom && !_game.FlareFired ? "\n" + Tint(Dim, "A flare from the roof would bring a boat now") : "");
         if (text == _goalsText) return;

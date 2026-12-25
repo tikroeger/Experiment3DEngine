@@ -161,6 +161,47 @@ public class TideOrderTests
     }
 
     [Fact]
+    public void The_warnings_come_while_there_is_still_a_way_up()
+    {
+        // The doors stand open: the way out is as short as it can be.
+        var game = Quiet();
+        foreach (string door in new[] { "cellar_door", "boat_door", "front_door" }) game.Find(door).Set(StateKeys.Open, true);
+        var said = new List<(double At, string Text)>();
+        game.Said += t => said.Add((game.Seconds, t));
+        Int3 landing = new(20, 7, 12), boatCellar = new(25, 1, 14), hall = new(20, 4, 20);
+        foreach (var who in game.Party) game.Sim.Teleport(who.Agent, new Int3(20 + who.Index, 10, 20));
+        double cellar = LastWayUp(boatCellar), ground = LastWayUp(hall);
+        double Warned(string text) => said.Single(s => s.Text.StartsWith(text)).At;
+        Assert.InRange(cellar - Warned("Come up out of the cellar"), 30, 60);
+        Assert.InRange(ground - Warned("The ground floor goes next"), 60, 110);
+
+        double LastWayUp(Int3 from)
+        {
+            for (int i = 0; i < 600 && Nav.FindPath(game.World, from, landing, wadeBonus: 60) != null; i++) Run(game, 1);
+            return game.Seconds;
+        }
+    }
+
+    [Fact]
+    public void Whoever_lingers_below_is_told_to_go_up_before_it_is_too_late()
+    {
+        var game = Quiet();
+        game.Find("cellar_door").Set(StateKeys.Open, true);
+        foreach (var who in game.Party) game.Sim.Teleport(who.Agent, new Int3(20 + who.Index, 7, 12));
+        var emlyn = game.Party[2];
+        game.Sim.Teleport(emlyn.Agent, new Int3(12, 1, 20));
+        Run(game, 60);
+        // There already: not sent there once more.
+        Assert.DoesNotContain("must go up", game.Advice() ?? "");
+        Assert.DoesNotContain("cellar door", game.Advice() ?? "");
+        RunUntil(game, () => game.SeaLevel > 1.55, 200);
+        Assert.StartsWith("Emlyn must go up now", game.Advice());
+        game.Sim.Teleport(emlyn.Agent, new Int3(23, 7, 12));
+        Run(game, 1);
+        Assert.DoesNotContain("must go up", game.Advice() ?? "");
+    }
+
+    [Fact]
     public void Whoever_holds_two_of_the_four_things_is_told_which_one_counts()
     {
         var game = Quiet();

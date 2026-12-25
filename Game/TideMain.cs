@@ -194,7 +194,7 @@ public partial class TideMain : Node3D
         if (_beacon == null) return;
         _beacon.Visible = !Paused && _shownFloor == 1;
         if (inside) _beacon.Position = CellarDoor;
-        if (_game.Party.Any(m => m.Agent.Cell.Y < 4) || _game.Known.Any() || _game.SeaLevel > 1.7)
+        if (_game.Party.Any(m => m.Agent.Cell.Y < 4) || _game.Known.Any() || _game.SeaLevel > 1.4)
         {
             _beacon.QueueFree();
             _beacon = null;
