@@ -12,8 +12,7 @@ using Steam;
 /// </summary>
 public partial class SteamMain : Node3D
 {
-    private const string PlayerSave = "user://steam.save", ScriptSave = "user://steam-script.save";
-    private string _savePath = PlayerSave;
+    private string _savePath = "user://steam.save", _journalPath = "user://steam-journal.txt";
     private string MorningPath => _savePath.Replace(".save", "-morning.save");
 
     private SteamGame _game = null!;
@@ -24,7 +23,7 @@ public partial class SteamMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private SteamView _steam = null!;
-    private static readonly Vector3[] Lamps = { new(3.6f, 1, 12.4f), new(15.4f, 1, 12.4f), new(22.5f, 1, 17.5f), new(26.2f, 1, 3.9f), new(10.6f, 1, 3.9f) };
+    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(15.5f, 1, 9.5f), new(23.5f, 1, 14.6f), new(26.2f, 1, 3.9f) };
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
     private BuildCursor _cursor = null!;
@@ -50,7 +49,7 @@ public partial class SteamMain : Node3D
 
     /// <summary>Something to read covers the works, and they wait.</summary>
     private bool Covered => _hud.SheetShown || _pause.Open;
-    private bool Still => _paused || Covered;
+    private bool Still => _paused || Covered || _frozen;
 
     public override void _Ready()
     {
@@ -65,13 +64,13 @@ public partial class SteamMain : Node3D
         AddChild(above);
         above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => BeginAnew(), RestartAsks = true });
         ReadArguments();
-        _journal = new SteamJournal(_scripted ? "user://steam-journal-script.txt" : "user://steam-journal.txt");
+        _journal = new SteamJournal(_journalPath);
         BeginAnew(intro: !_scripted);
     }
 
     public override void _ExitTree() => _journal.Dispose();
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(12.8f, 1, 9.2f), 18, 18);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(12.6f, 2, 9.4f), 17, 17);
 
     private void BeginAnew(bool intro = true)
     {
@@ -213,8 +212,11 @@ public partial class SteamMain : Node3D
 
     private void GoTo(Int3 cell)
     {
-        _camera.CenterOn(new Vector3(cell.X + 0.5f, 1, cell.Z + 0.5f));
-        _camera.SizeGoal = Mathf.Min(_camera.SizeGoal, 15);
+        var at = new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f);
+        // Whoever sees it already keeps the view, and with it the boiler.
+        var room = new Rect2(Vector2.Zero, GetViewport().GetVisibleRect().Size).Grow(-60);
+        if (room.HasPoint(_camera.UnprojectPosition(at)) && !_hud.Panels().Any(p => p.At.Grow(30).HasPoint(_camera.UnprojectPosition(at)))) return;
+        _camera.CenterOn(at);
     }
 
     private void Sign(Customer c) => Act($"Sign {c.Def.Title.ToLowerInvariant()}", () => _game.Accept(c));
@@ -288,6 +290,7 @@ public partial class SteamMain : Node3D
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
+            GD.PrintErr($"{path}: {e.Message}");
             _pause.Tell("Not loaded", "That save is damaged or from another version.");
         }
     }
