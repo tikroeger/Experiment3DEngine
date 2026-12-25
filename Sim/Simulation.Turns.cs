@@ -100,7 +100,7 @@ public sealed partial class Simulation
         get
         {
             foreach (var a in _agents)
-                if (!a.TakenOut && !IsFreeBystander(a) && (a.Path != null || a.Work != null)) return true;
+                if (!a.TakenOut && !IsFreeBystander(a) && (a.Path != null || a.Work is { Away: false })) return true;
             return _falling is { Active: true };
         }
     }
@@ -267,6 +267,7 @@ public sealed partial class Simulation
                 continue;
             }
             dropped.Add((agent, TakeWork(agent, Reason.Cancelled)));
+            _movers?.Forget(agent);
             agent.Walk(agent.Path, agent.Next);
             agent.FreeMove = true;
             EndWait(agent);
@@ -408,9 +409,16 @@ public sealed partial class Simulation
         int session = _session;
         if (ActiveAgent is { } agent)
         {
+            bool paying = agent.StepCosts != null;
             agent.FreeMove = true; // whatever is left of its last step is not charged to the next round
             (_ending, _endingUntold) = (agent, true);
-            Stop(agent, Reason.TurnOver);
+            if (_movers?.OutlivesTurn(agent) == true)
+            {
+                // Its order leads through a lift and goes on next turn. It stops walking for now, but not in getting on or off.
+                EndWait(agent);
+                if (agent.Path != null && paying) StopTurn(agent);
+            }
+            else Stop(agent, Reason.TurnOver);
             if (session != _session) return;
             _endingUntold = false;
             if (ActiveAgent == agent) // still, whatever a handler of its job ending did
@@ -598,7 +606,7 @@ public sealed partial class Simulation
             if (end < path.Count - 1)
             {
                 agent.CutAfter(end);
-                if (agent.Work != null) agent.Work.Short = true;
+                if (agent.Work is { Away: false } work) work.Short = true;
             }
         }
         agent.ActionPoints -= points;
@@ -635,11 +643,12 @@ public sealed partial class Simulation
     /// The route towards a goal an agent can pay for: the cheapest route, cut back to the
     /// last cell that is within the budget and not held by somebody else. Null if the goal is
     /// held or unreachable, or if not even one step can be made; <paramref name="why"/> says which.
+    /// With <paramref name="near"/> it comes as close as it can: null only if there is no way.
     /// </summary>
-    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget, out Reason why)
+    private (List<Int3> Path, List<int> Costs)? PlanTurn(Agent agent, Int3 start, Int3 goal, int budget, out Reason why, bool near = false)
     {
         why = Reason.Occupied;
-        if (IsOccupied(goal, agent)) return null;
+        if (!near && IsOccupied(goal, agent)) return null;
         why = Reason.Unreachable;
         if (goal != start && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus)) return null; // or the whole level is searched
         var (_, routes, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
@@ -657,7 +666,7 @@ public sealed partial class Simulation
             costs.Add(step);
             if (!IsOccupied(path[i], agent)) last = i;
         }
-        if (last == 0 && path.Count > 1) return null;
+        if (last == 0 && path.Count > 1 && !near) return null;
 
         path.RemoveRange(last + 1, path.Count - last - 1);
         costs.RemoveRange(last + 1, costs.Count - last - 1);
@@ -672,7 +681,21 @@ public sealed partial class Simulation
         var standing = StandingOf(agent);
         var plan = PlanTurn(agent, standing.Start, goal, agent.ActionPoints, out var why);
         why = After(agent, standing, why);
-        if (!why.IsNone) return why;
+        if (why == Reason.Unreachable && _movers != null)
+        {
+            // Nobody can walk there, but a lift may lead there (Sim/Movers/MoverSim.Turns.cs).
+            if (goal == agent.Cell && agent.Path == null) plan = (new List<Int3> { goal }, new List<int> { 0 }); // it is riding, and stays
+            else
+            {
+                if (_movers.RideInTurn(agent, new[] { goal }, out why) is not { } trip) return why;
+                if (_movers.CannotBegin(agent, trip) is { IsNone: false } not) return not;
+                _movers.SetOutInTurn(agent, trip, null);
+                before = TakeWork(agent, Reason.Replaced);
+                return OrderResult.Ok;
+            }
+        }
+        else if (!why.IsNone) return why;
+        _movers?.Forget(agent);
         FollowTurn(agent, plan!.Value.Path, plan.Value.Costs);
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;

@@ -485,6 +485,7 @@ public sealed partial class MoverSim
         World.BeginChange();
         try
         {
+            StepOwnTurn(ref errors);
             for (int i = 0; i < info.Elapsed; i++)
             {
                 StepTrips(ref errors);

@@ -11,6 +11,8 @@ public enum TripStage : byte
     Boarding,
     /// <summary>On it, until it reaches the stop to get off at.</summary>
     Riding,
+    /// <summary>In turn-based mode only: off the mover, or without the one it was going for. In its own turn it goes on towards the goal.</summary>
+    GoingOn,
 }
 
 /// <param name="Mover">The mover it uses next or is on.</param>
@@ -29,9 +31,8 @@ public readonly record struct TripInfo(TripStage Stage, Int3 Goal, Mover Mover, 
 // and at the other end the best place to do it from is looked for anew. The two live and end
 // together: a trip whose job is taken away is over, and a trip that comes to nothing fails its job.
 //
-// Not for those who take turns. There an order is priced when it is given and done within the
-// turn, which a wait for a lift is not; an agent walks onto a platform by itself and the
-// mover is sent by a lever. Entering turn-based mode ends the trips, as it does all orders.
+// Those who take turns make the same trips by rules of their own: see MoverSim.Turns.cs.
+// Entering turn-based mode ends the trips, as it does all orders; leaving it, they go on.
 public sealed partial class MoverSim
 {
     /// <summary>An agent gives up after waiting this long for a mover, in ticks.</summary>
@@ -63,6 +64,10 @@ public sealed partial class MoverSim
         public WorkOrder? Job;
         /// <summary>Just read from a file: <see cref="Job"/> is the one the agent has; see <see cref="Link"/>.</summary>
         public bool ForWork;
+        /// <summary>In turns: the round in whose turn there was nothing more to do; the ride is paid for; how often it has set out since.</summary>
+        public int DoneRound;
+        public bool Paid;
+        public int Tries;
         /// <summary>Tells an agent's trips apart; not saved.</summary>
         public long Number;
     }
@@ -96,6 +101,9 @@ public sealed partial class MoverSim
         if (!_trips.TryGetValue(agent.Id, out var t) || Get(t.Mover) is not { } m) return null;
         return new TripInfo(t.Stage, t.Goal, m, t.From < 0 || t.To < 0 ? null : m.Points[t.From].Stop, t.To < 0 ? null : m.Points[t.To].Stop);
     }
+
+    /// <summary>Where an agent on a trip wants to get to in the end, also when its mover is gone.</summary>
+    internal Int3? GoalOf(Agent agent) => _trips.TryGetValue(agent.Id, out var t) ? t.Goal : null;
 
     /// <summary>The agent has been told something else.</summary>
     internal void Forget(Agent agent)
@@ -246,19 +254,36 @@ public sealed partial class MoverSim
         {
             if (!_trips.TryGetValue(id, out var t)) continue;
             if (_sim.MoverAgent(id) is not { } agent) { _trips.Remove(id); continue; }
-            if (agent.Work != t.Job || (t.ForWork && t.Job == null) || _sim.TakesTurnsNow(agent) || _sim.FallingIfAny?.IsFalling(agent) == true) { Forget(agent); continue; }
-            bool goesOn;
-            try { goesOn = StepTrip(agent, ref t); }
-            catch (Exception e)
-            {
-                World.Note(e, ref errors);
-                goesOn = false; // or it would fail again in every step
-                if (t.Job is { } job && agent.Work == job && On(t)) GiveUp(agent, t, Reason.Cancelled);
-            }
-            if (!On(t)) continue; // over, or it has other orders by now
-            if (goesOn) _trips[id] = t;
-            else _trips.Remove(id);
+            if (!StillOn(agent, t) || (t.Stage is TripStage.Walking or TripStage.GoingOn && _sim.TakesTurnsNow(agent))) continue;
+            See(agent, t, StepTrip, ref errors);
         }
+    }
+
+    /// <summary>False, and the trip is forgotten, if its job is not the agent's any more or it falls.</summary>
+    private bool StillOn(Agent agent, in Trip t)
+    {
+        if (agent.Work == t.Job && !(t.ForWork && t.Job == null) && _sim.FallingIfAny?.IsFalling(agent) != true) return true;
+        Forget(agent);
+        return false;
+    }
+
+    private delegate bool Part(Agent agent, ref Trip t);
+
+    /// <summary>Does a part of a trip and keeps what has come of it. If the game's functions fail in it, the trip is over.</summary>
+    private void See(Agent agent, Trip t, Part part, ref List<Exception>? errors)
+    {
+        bool goesOn;
+        try { goesOn = part(agent, ref t); }
+        catch (Exception e)
+        {
+            World.Note(e, ref errors);
+            goesOn = false; // or it would fail again in every step
+            if (t.Job is { } job && agent.Work == job && On(t)) GiveUp(agent, t, Reason.Cancelled);
+        }
+        if (!On(t)) return; // over, or it has other orders by now
+        if (goesOn) _trips[agent.Id] = t;
+        else if (_failed.Any(f => f.Job != null && f.Job == t.Job)) _trips.Remove(agent.Id); // its job is told of first
+        else Forget(agent);
     }
 
     /// <summary>False when the trip is over. (A new order it gave may have begun another: that one is kept.)</summary>
@@ -306,7 +331,8 @@ public sealed partial class MoverSim
                     if (!full) t.Again = AskAgain;
                     return full || t.Waited % HeldUpWait != 0 || Replan(agent, ref t);
                 }
-                _sim.SendAlong(agent, path);
+                if (_sim.TakesTurnsNow(agent)) _sim.SendFree(agent, path);
+                else _sim.SendAlong(agent, path);
                 t.Stage = TripStage.Boarding;
                 return true;
 
@@ -323,7 +349,7 @@ public sealed partial class MoverSim
                 t.Stage = TripStage.Waiting;
                 return true;
 
-            default:
+            case TripStage.Riding:
                 if (agent.Path != null) return true; // still stepping onto it
                 if (MoverUnder(agent) != m && !(m.InGrid && m.DeckSet.Contains(agent.Cell - m.Origin))) return Replan(agent, ref t);
                 if (!m.InGrid) return true;
@@ -337,13 +363,17 @@ public sealed partial class MoverSim
                 }
                 // It has not set out yet. If it does not get away, the agent walks after all.
                 if (t.To < 0 && m.At == t.From && ++t.Waited <= CarriedOffWait) return true;
-                return Replan(agent, ref t);
+                return _sim.TakesTurnsNow(agent) ? GetOff(agent, ref t, m) : Replan(agent, ref t);
+
+            default: // it was going on by itself in turns, and turn-based mode is over
+                return agent.Path != null || Replan(agent, ref t);
         }
     }
 
     /// <summary>On to the goal from here, as a fresh order. False (the old trip is done with) either way.</summary>
     private bool Replan(Agent agent, ref Trip t)
     {
+        if (_sim.TakesTurnsNow(agent)) return LookAgain(agent, ref t);
         if (t.Replans >= MaxReplans) return GiveUp(agent, t, Reason.Unreachable);
         int replans = t.Stage == TripStage.Riding ? 0 : t.Replans + 1;
         // The trip is on while a way is looked for, so that whatever the game's terms for doors do to end it is noticed.
@@ -365,6 +395,14 @@ public sealed partial class MoverSim
         var way = spots is { Count: 0 } ? null : Routes()?.Find(agent, standing.Start, spots ?? new List<Int3> { t.Goal }, 20000, without: m);
         if (!On(t)) return true;
         if (way == null || !_sim.After(agent, standing, Reason.None).IsNone) return false;
+        if (_sim.TakesTurnsNow(agent))
+        {
+            // It goes there when it is its turn.
+            if (way.Mover is not { } other || way.OnDeck) return LookAgain(agent, ref t);
+            (t.Mover, t.From, t.To, t.Landing, t.Goal, t.Stage) = (other.Id, way.From, way.To, way.Walk[^1], way.End, TripStage.Walking);
+            (t.Waited, t.Again, t.DoneRound, t.Paid, t.Replans) = (0, 0, 0, false, t.Replans + 1);
+            return true;
+        }
         int replans = t.Replans + 1;
         var forWhat = t.Job;
         Forget(agent);

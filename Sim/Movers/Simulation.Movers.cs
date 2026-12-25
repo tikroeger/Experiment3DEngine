@@ -49,7 +49,7 @@ public sealed partial class Simulation
     /// lift or rides on it, when <see cref="Agent.Moving"/> is false and <see cref="Agent.Goal"/>
     /// at most the stop. Null if it is under way to nowhere.
     /// </summary>
-    public Int3? UnderWayTo(Agent agent) => _movers?.TripOf(agent)?.Goal ?? (agent.Path != null ? agent.Goal : null);
+    public Int3? UnderWayTo(Agent agent) => _movers?.GoalOf(agent) ?? (agent.Path != null ? agent.Goal : null);
 
     /// <summary>
     /// Where the feet of an agent are for seeing and hearing. For one who rides on a mover on its
@@ -66,8 +66,69 @@ public sealed partial class Simulation
     /// <summary>An agent that is there: not gone, and not taken out for the time being.</summary>
     internal Agent? MoverAgent(int id) => AgentById(id) is { TakenOut: false } a ? a : null;
 
-    /// <summary>Goes by the rules of turns, under which nobody waits for a lift.</summary>
+    /// <summary>Goes by the rules of turns.</summary>
     internal bool TakesTurnsNow(Agent agent) => InTurns(agent);
+
+    /// <summary>The agent whose turn it is, once that has been told and unless its end is already asked for.</summary>
+    internal Agent? AgentWithTurn => _turnOpen && _queuedEndTurns == 0 ? ActiveAgent : null;
+
+    /// <summary>In turns: as far towards a cell as the points go. Ends on no cell another holds, and stays where it is if there is no such step. Null if there is no way.</summary>
+    internal (List<Int3> Path, List<int> Costs)? WalkInTurn(Agent agent, Int3 start, Int3 to)
+    {
+        if (to == start) return (new List<Int3> { start }, new List<int> { 0 });
+        return PlanTurn(agent, start, to, agent.ActionPoints, out _, near: true);
+    }
+
+    /// <summary>Sets out on what <see cref="WalkInTurn"/> has found.</summary>
+    internal void WalkOnInTurn(Agent agent, List<Int3> path, List<int> costs) => FollowTurn(agent, path, costs);
+
+    /// <summary>In turns: onto a lift or off it, which costs nothing.</summary>
+    internal void SendFree(Agent agent, List<Int3> path)
+    {
+        Follow(agent, path);
+        agent.FreeMove = true;
+    }
+
+    /// <summary>
+    /// An agent in its turn goes on with a trip, to its goal or its job: what it can walk now, or the next ride. Neither if it is
+    /// there and can begin. A walk of one cell means that the points do not even reach for a step, or for the work. Moves nobody.
+    /// </summary>
+    internal Reason GoOnInTurn(Agent agent, Int3 goal, WorkOrder? job, out (List<Int3> Path, List<int> Costs)? walk, out MoverSim.TurnTrip? trip)
+    {
+        (walk, trip) = (null, null);
+        var goals = new List<Int3> { goal };
+        JobDef? def = null;
+        if (job != null)
+        {
+            def = Jobs.Find(job.Name);
+            if (def == null) return Reason.UnknownJob;
+            if (SomethingMissing(agent, job, def) is { IsNone: false } missing) return missing;
+            if (DoneAnywhere(agent, job, def)) goals = new List<Int3> { agent.Cell };
+            else goals = SpotsOf(agent, job);
+            if (agent.Work != job) return Reason.Cancelled;
+            if (goals.Count == 0) return Reason.OutOfReach;
+        }
+        var standing = StandingOf(agent);
+        if (goals.RemoveAll(c => c != standing.Start && IsOccupied(c, agent)) > 0 && goals.Count == 0) return Reason.Occupied;
+        var reached = goals.Contains(standing.Start) ? standing.Start
+            : TurnSearch(standing.Start, int.MaxValue, goals.FindAll(c => Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus)) is { Count: > 0 } some ? some : new List<Int3> { standing.Start }, agent.WadeBonus, agent).Reached;
+        if (reached is { } there && goals.Contains(there))
+        {
+            if (there == standing.Start)
+            {
+                if (job == null) return After(agent, standing, Reason.None);
+                int points = PointsFor(agent, job, def!);
+                if (points > agent.MaxActionPoints && points > agent.ActionPoints) return After(agent, standing, Reason.NotEnoughPoints);
+                if (points <= agent.ActionPoints) return After(agent, standing, Reason.None);
+            }
+            walk = WalkInTurn(agent, standing.Start, there);
+            return After(agent, standing, walk == null ? Reason.Unreachable : Reason.None);
+        }
+        var changed = After(agent, standing, Reason.None);
+        if (!changed.IsNone) return changed;
+        trip = _movers!.RideInTurn(agent, goals, out var why);
+        return why;
+    }
 
     // Jobs that movers and falls have put an end to in the middle of their step. Told with
     // their other news, when the step is complete. A save between two of them holds the rest, as

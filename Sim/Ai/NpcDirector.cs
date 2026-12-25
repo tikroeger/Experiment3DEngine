@@ -444,7 +444,7 @@ public sealed partial class NpcDirector
         if (_turnEnded) return;
         if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
         if (brain.Control == BrainControl.External) return; // the game gives the orders and ends the turn
-        if (active.Moving || active.Work != null) return; // let the order play out
+        if (active.Moving || active.Working) return; // let the order play out
 
         // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.
         if (brain.Enabled && _turnThinks < MaxThinksPerTurn)
@@ -466,8 +466,10 @@ public sealed partial class NpcDirector
                 if (!brain.Removed) RefreshAlert(brain);
                 if (Taken()) return;
             }
-            if (active.Moving || active.Work != null) return;
+            if (active.Moving || active.Working) return;
         }
+        // On its way with a lift: it walks as far as it can in this turn, and only then passes.
+        if (sim.MoversIfAny?.HasPlansInTurn(active) == true) return;
         _turnEnded = true;
         sim.EndTurn();
 

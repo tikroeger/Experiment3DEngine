@@ -108,12 +108,12 @@ public sealed partial class Simulation
     /// What an order to work comes to: the walk, or the way with movers; neither if there is nowhere to go for it.
     /// In turns also the place to work from, which the walk may not get to with the points left.
     /// </summary>
-    private readonly record struct WorkPlan(List<Int3>? Path, List<int>? Costs, MoverSim.ToWork? Ride, Int3? Spot = null);
+    private readonly record struct WorkPlan(List<Int3>? Path, List<int>? Costs, MoverSim.ToWork? Ride, Int3? Spot = null, MoverSim.TurnTrip? InTurn = null);
 
     private OrderResult StartWork(Agent agent, WorkOrder job)
     {
         if (PlanWork(agent, job, out var plan) is { IsNone: false } why) return why;
-        if (plan.Ride == null && plan.Path == null) StopWalking(agent);
+        if (plan is { Ride: null, InTurn: null, Path: null }) StopWalking(agent);
         // (Before the old job is taken: told the same again on the point of getting on a lift, it gets on.)
         SetOutToWork(agent, job, plan);
         var before = TakeWork(agent, Reason.Replaced);
@@ -128,6 +128,11 @@ public sealed partial class Simulation
         if (plan.Ride is { } ride)
         {
             _movers!.SetOut(agent, ride, job);
+            return;
+        }
+        if (plan.InTurn is { } trip)
+        {
+            _movers!.SetOutInTurn(agent, trip, job);
             return;
         }
         _movers?.Forget(agent);
@@ -171,6 +176,14 @@ public sealed partial class Simulation
         {
             why = WayToWorkInTurn(agent, job, points, standing.Start, spots, out var path, out var costs, out var spot);
             plan = new WorkPlan(path, costs, null, spot);
+            if (why == Reason.Unreachable && _movers != null && spots.Count > 0)
+            {
+                why = After(agent, standing, Reason.None);
+                if (!why.IsNone) return why;
+                var trip = _movers.RideInTurn(agent, spots, out why);
+                if (trip is { } t) why = _movers.CannotBegin(agent, t);
+                plan = new WorkPlan(null, null, null, null, trip);
+            }
         }
         else why = WayToWork(agent, standing.Start, spots, out plan);
         // The game's terms for doors on the way may have come with changes too.
@@ -259,6 +272,14 @@ public sealed partial class Simulation
             // The same search as the order's, so it is the way that will be walked.
             var standing = StandingOf(agent);
             var whole = new TurnRoutes(this, standing.Start, agent.WadeBonus, agent).To(spot);
+            why = After(agent, standing, why);
+            if (why.IsNone || why == Reason.NotEnoughPoints) route = whole;
+            return why;
+        }
+        if (plan.InTurn is { } trip)
+        {
+            var standing = StandingOf(agent);
+            var whole = _movers!.RouteInTurn(agent, trip, new TurnRoutes(this, standing.Start, agent.WadeBonus, agent));
             why = After(agent, standing, why);
             if (why.IsNone || why == Reason.NotEnoughPoints) route = whole;
             return why;

@@ -21,7 +21,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 4; // 3: whether it insists on going; 4: trips to a job
+    internal const int StateVersion = 5; // 3: whether it insists on going; 4: trips to a job; 5: trips in turns
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
@@ -114,6 +114,7 @@ public sealed partial class MoverSim
             Write(w, t.Goal); Write(w, t.Landing);
             w.Write((byte)t.Stage); w.Write(t.Waited); w.Write(t.Replans);
             w.Write(t.Again); w.Write(t.Job != null || t.ForWork);
+            w.Write(t.DoneRound); w.Write(t.Paid); w.Write(t.Tries);
         }
 
         w.Write(_events.Count);
@@ -186,13 +187,20 @@ public sealed partial class MoverSim
             t.Stage = (TripStage)stage;
             t.Waited = r.ReadInt32();
             t.Replans = r.ReadInt32();
-            if (t.Agent < 0 || (trips.Count > 0 && t.Agent <= trips[^1].Agent) || stage > (byte)TripStage.Riding) throw Damaged("trip");
+            if (t.Agent < 0 || (trips.Count > 0 && t.Agent <= trips[^1].Agent) || stage > (byte)(version >= 5 ? TripStage.GoingOn : TripStage.Riding)) throw Damaged("trip");
             if (t.Waited < 0 || t.Waited > MaxTripWait + 1 || t.Replans < 0 || t.Replans > MaxReplans) throw Damaged("trip");
             if (version >= 4)
             {
                 t.Again = r.ReadInt32();
                 if (t.Again is < 0 or > AskAgain) throw Damaged("trip");
                 t.ForWork = Flag(r);
+            }
+            if (version >= 5)
+            {
+                t.DoneRound = r.ReadInt32();
+                t.Paid = Flag(r);
+                t.Tries = r.ReadInt32();
+                if (t.DoneRound < 0 || t.Tries is < 0 or > MostTries) throw Damaged("trip");
             }
             // A mover that has been taken out in the meantime is noticed on the next tick.
             if (t.Mover < 1 || t.Mover >= nextId || t.From < -1 || t.To < -1) throw Damaged("trip on no mover");
@@ -201,7 +209,7 @@ public sealed partial class MoverSim
                 if (t.From >= mover.Points.Count || t.To >= mover.Points.Count) throw Damaged("trip to no stop");
                 if ((t.From >= 0 && !mover.Points[t.From].IsStop) || (t.To >= 0 && !mover.Points[t.To].IsStop)) throw Damaged("trip to no stop");
             }
-            if (t.Stage != TripStage.Riding && (t.From < 0 || t.To < 0)) throw Damaged("trip from nowhere");
+            if (t.Stage is not (TripStage.Riding or TripStage.GoingOn) && (t.From < 0 || t.To < 0)) throw Damaged("trip from nowhere");
             trips.Add(t);
         }
 
