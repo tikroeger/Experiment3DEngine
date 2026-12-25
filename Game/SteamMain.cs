@@ -106,6 +106,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
+        _stage.AddChild(SteamScenery.Washhouse());
         foreach (var at in Lamps)
         {
             var lamp = SteamHall.LampPost();
