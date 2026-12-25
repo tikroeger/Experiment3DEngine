@@ -90,8 +90,10 @@ public sealed class Level
             if (version == _objectsVersion || _objects.Contains(o)) yield return o;
     }
 
-    /// <summary>True if a marker, a zone or a route has this name: what a reference <c>@name</c> may point at.</summary>
-    public bool HasName(string name) => Markers.Has(name) || Routes.Has(name) || Zones.Has(name);
+    /// <summary>True if a marker, a zone, a route or an object (or what one holds) has this name: what a reference <c>@name</c> may point at.</summary>
+    public bool HasName(string name) => HasPlace(name) || _objects.Exists(o => LevelTraps.Names(o).Contains(name));
+
+    private bool HasPlace(string name) => Markers.Has(name) || Routes.Has(name) || Zones.Has(name);
 
     /// <summary>
     /// Every reference <c>@name</c> in the data of zones, markers, routes and objects that
@@ -124,7 +126,10 @@ public sealed class Level
     /// Copies a fragment into this level with its lowest corner (after turning) at
     /// <paramref name="at"/>: cells, thin walls and floors, zones, markers, routes and
     /// objects, all turned alike. With a <paramref name="prefix"/>, every name the fragment
-    /// brings becomes "prefix.name", and so do the references to them in its data.
+    /// brings becomes "prefix.name", and so do the references to them in its data: zones, markers,
+    /// routes, traps, and the names of its objects and of what they hold (<c>name=</c>), with the traps that speak of them.
+    /// With <paramref name="sharedNames"/> objects keep their names, for fragments that are to
+    /// answer to the same rules: the lamps of two shapes of one room, switched by one name.
     ///
     /// The walls on the far sides of the fragment come with it, and so does a thin floor
     /// lying on top of its highest layer (a roof), wherever the fragment has one.
@@ -139,7 +144,7 @@ public sealed class Level
     /// Events about the cells are raised once all cells are there, then zones, markers and
     /// routes follow; if a handler loads a file, the rest is left out.
     /// </summary>
-    public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null)
+    public StampResult Stamp(Level prefab, Int3 at, LevelTransform transform = default, StampMode mode = StampMode.Merge, string? prefix = null, bool sharedNames = false)
     {
         ArgumentNullException.ThrowIfNull(prefab);
         Int3 size = prefab.Bounds.Size, origin = prefab.Bounds.Min;
@@ -149,6 +154,8 @@ public sealed class Level
             throw new ArgumentException($"it would cover {CellText.Of(at)}..{maxX},{maxY},{maxZ}, which is not inside the level ({CellText.Of(Bounds)})");
 
         string Rename(string name) => string.IsNullOrEmpty(prefix) ? name : prefix + "." + name;
+        // In data: a reference to an object that keeps its name stays as well.
+        string RenameRef(string name) => sharedNames && !prefab.HasPlace(name) && prefab.HasName(name) ? name : Rename(name);
         foreach (var z in prefab.Zones.All)
             if (Zones.Has(Rename(z.Name))) throw new ArgumentException($"zone '{Rename(z.Name)}' already exists; stamp under another name with as=<prefix>");
         foreach (var m in prefab.Markers.All)
@@ -159,17 +166,20 @@ public sealed class Level
         foreach (var t in prefab.Traps)
             if (HasTrap(Rename(t.Name))) throw new ArgumentException($"trap '{Rename(t.Name)}' already exists; stamp under another name with as=<prefix>");
 
-        // With a prefix the plates and doors its traps speak of get names of their own too, or the traps of two copies would share them.
-        var spoken = new HashSet<string>(StringComparer.Ordinal);
-        if (!string.IsNullOrEmpty(prefix) && prefab.Traps.Count > 0)
+        // With a prefix its objects get names of their own too, or rules and traps could not tell two copies apart.
+        // One without a name is known by its type: it gets a name if a trap of the fragment speaks of it.
+        var own = new HashSet<string>(StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(prefix) && !sharedNames)
         {
-            foreach (var t in prefab.Traps) spoken.UnionWith(TrapText.Entities(t));
-            spoken.IntersectWith(prefab.Objects.SelectMany(LevelTraps.Handles));
+            foreach (var t in prefab.Traps) own.UnionWith(TrapText.Entities(t));
+            own.IntersectWith(prefab.Objects.SelectMany(LevelTraps.Handles));
+            own.UnionWith(prefab.Objects.SelectMany(LevelTraps.Names));
         }
+        string RenameThing(string name) => own.Contains(name) ? Rename(name) : name;
         IEnumerable<KeyValuePair<string, string>> Data(LevelObject o)
         {
-            var data = NamedData.Renamed(o.Data, Rename);
-            return spoken.Count == 0 ? data : LevelTraps.Renamed(o, data, name => spoken.Contains(name) ? Rename(name) : name);
+            var data = NamedData.Renamed(o.Data, RenameRef);
+            return own.Count == 0 ? data : LevelTraps.Renamed(o, data, RenameThing);
         }
 
         // Where its objects end up, before anything is changed: one that covers more than its
@@ -189,7 +199,7 @@ public sealed class Level
         var slides = prefab.Traps.SelectMany(TrapText.Slides).ToHashSet(StringComparer.Ordinal);
         var traps = prefab.Traps.Select(t => TrapText.Moved(t, Rename(t.Name),
             box => Box3.Of(TurnedCell(box.Min), TurnedCell(box.Max)), transform.MapFacing, transform.MapSide,
-            name => spoken.Contains(name) ? Rename(name) : name, name => prefab.HasTrap(name) ? Rename(name) : name, name => slides.Contains(name) ? Rename(name) : name) with { Data = NamedData.Renamed(t.Data, Rename) }).ToList();
+            RenameThing, name => prefab.HasTrap(name) ? Rename(name) : name, name => slides.Contains(name) ? Rename(name) : name) with { Data = NamedData.Renamed(t.Data, RenameRef) }).ToList();
         Int3 TurnedCell(Int3 world) => transform.MapCell(world - origin, size) + at;
 
         World src = prefab.World, dst = World;
@@ -258,13 +268,13 @@ public sealed class Level
             foreach (var z in prefab.Zones.All)
             {
                 string name = Rename(z.Name);
-                Zones.Put(new Zone(name, z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, Rename)));
+                Zones.Put(new Zone(name, z.Boxes.Select(b => Box3.Of(Cell(b.Min), Cell(b.Max))), z.Tags, NamedData.Renamed(z.Data, RenameRef)));
                 say.Add(() => Zones.Tell(name));
             }
             foreach (var m in prefab.Markers.All)
             {
                 string name = Rename(m.Name);
-                Markers.Put(new Marker(name, Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, Rename)));
+                Markers.Put(new Marker(name, Cell(m.Cell), Turn(m.Facing), NamedData.Renamed(m.Data, RenameRef)));
                 say.Add(() => Markers.Tell(name));
             }
             foreach (var r in prefab.Routes.All)
@@ -272,7 +282,7 @@ public sealed class Level
                 string name = Rename(r.Name);
                 Routes.Put(new Route(name,
                     r.Points.Select(p => new RoutePoint(Cell(p.Cell), Turn(p.Facing), p.Marker == null ? null : Rename(p.Marker))),
-                    NamedData.Renamed(r.Data, Rename)));
+                    NamedData.Renamed(r.Data, RenameRef)));
                 say.Add(() => Routes.Tell(name));
             }
             foreach (var o in objects) Add(o);

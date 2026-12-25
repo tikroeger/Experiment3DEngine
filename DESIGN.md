@@ -631,7 +631,7 @@ object chest 1,1,3 holds=key holds.1.key=hut
 - **`zone <name> <box> … [tags=a,b] [key=value …]`**, **`marker <name> <cell> [facing=] [key=value …]`**, **`route <name> <point> … [key=value …]`** where a point is `<cell>`, `<cell>:<facing>` or `@<marker>`. Names are unique per kind.
 - **`object <type> <cell> [face=<side>] [facing=] [key=value …]`** places something the engine does not interpret. `face` is for things mounted on a wall, floor or ceiling.
 - **`trap <name> [setting=…]`**, lines of what it does, an optional `back` with more, and `end`: section 28.3.
-- **Data** is `key=value`, values with blanks in double quotes. Inside quotes `\"` and `\\` stand for a quote and a backslash, `\n`, `\r` and `\t` for a line break, a carriage return and a tab; no other control character may appear in a file. A value `@name` (or `@a,@b`) is a reference to a marker, zone or route. Every reference is checked when the file has been read; one that points at nothing is an error at its line and column.
+- **Data** is `key=value`, values with blanks in double quotes. Inside quotes `\"` and `\\` stand for a quote and a backslash, `\n`, `\r` and `\t` for a line break, a carriage return and a tab; no other control character may appear in a file. A value `@name` (or `@a,@b`) is a reference to a marker, zone, route or an object with that `name=`. Every reference is checked when the file has been read; one that points at nothing is an error at its line and column.
 - A grid row cannot be exactly `end`, and `=` and `"` cannot be symbols.
 
 ### Errors
@@ -642,15 +642,15 @@ Every mistake throws `LevelFormatException` with file, line and column, what was
 
 A prefab is a fragment that is stamped into a level, possibly turned. It is defined in the same file (`prefab <name>` … `end prefab`, with its own `size` and any of the statements above) or is a level file of its own, `<name>.level` next to the level or in `prefabs/` (`LevelReadOptions.Prefabs` for other sources).
 
-`stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [mode=merge|replace]`
+`stamp <prefab> <cell> [rot=90|180|270] [mirror=x|z] [as=<prefix>] [names=own|shared] [mode=merge|replace]`
 
 - The cell is the lowest corner of where the fragment ends up, after turning. `rot` is clockwise seen from above; `mirror=x` swaps east and west and is applied before the turn.
 - Everything turns together: cells, thin walls (a wall on the north side becomes one on the east side, which may belong to a different cell and axis), stairs, zones, markers with their facings, routes, and objects with their `facing` and `face`.
-- `as=west` renames what the fragment brings to `west.<name>` and rewrites the references among them, so one prefab can be stamped many times.
+- `as=west` renames what the fragment brings to `west.<name>` and rewrites the references among them, so one prefab can be stamped many times. That includes the `name=` of its objects and of what they hold (`holds.1.name=`): three storeys have `s1.left_door`, `s2.left_door` and `s3.left_door`, and rules speak of them so. An object without a name gets none, except one that a trap of the fragment speaks of by its type. A key of the game's own that names a thing follows if it is written as a reference (`opens=@left_door`). What people read belongs into `label=` or another key, which stays. `names=shared` leaves the names of objects as they are, where one rule is meant for all copies (the lamps of every storey, the two shapes of one room).
 - `merge` (default) writes only what the fragment holds; `replace` makes the whole box the fragment, empty cells and missing walls included (a chamber cut into rock). Either way the walls on the fragment's far sides and a roof on its highest layer come with it. Fill that would land inside a full block, or an object whose cells reach out of the fragment and, turned, out of the level, is an error in a file; from code `Stamp` returns how often it happened.
 - An object that covers more than one cell (a sofa three cells long, a gate two faces wide) is listed at the lowest corner of what it covers, and still is after a turn: the stamp knows its size if its type is an entity type of the level's world, and such a thing turns with the prefab even without `facing`. Types the world does not know are taken as one cell.
 - Materials go by name: a prefab read on its own, with a table of its own, arrives as what it was, and is refused if the level lacks one of its materials.
-- In code: `Level.Stamp(prefab, at, new LevelTransform(quarterTurns, mirror), mode, prefix)`.
+- In code: `Level.Stamp(prefab, at, new LevelTransform(quarterTurns, mirror), mode, prefix, sharedNames)`.
 
 ### Objects become things through factories
 
