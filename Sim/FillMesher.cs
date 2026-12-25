@@ -41,6 +41,11 @@ internal sealed class FillMesher
     public const int GapReach = 4;
     /// <summary>How far the surface hangs down along the border of its chunk, if asked for.</summary>
     private const float SkirtDepth = 0.25f;
+    /// <summary>
+    /// Under a floor, a slab or a block the surface stays this far below the top of its cell: in the middle of the thickness of
+    /// a floor, which is where the plane of its top and the surface of a full cell would fight over every pixel.
+    /// </summary>
+    public const float LidGap = ChunkMesher.FloorThickness / 2;
     /// <summary>Horizontal distance over which a cell influences the surface.</summary>
     public const int ReachSide = 3;
 
@@ -124,35 +129,93 @@ internal sealed class FillMesher
     /// <summary>The columns around a grid corner, going round it.</summary>
     private static readonly (int X, int Z)[] Around = { (-1, -1), (0, -1), (0, 0), (-1, 0) };
 
-    private readonly World world;
-    private readonly bool skirts;
-    private readonly MeshData mesh;
-    private readonly Cutaway cut;
-    private readonly int baseX, baseZ;
+    // What is being drawn. The rest is working memory, some 300 KB, which is kept from one chunk to the next.
+    private World world = null!;
+    private bool skirts, wholeFaces;
+    private MeshData mesh = null!;
+    private Cutaway cut;
+    private int baseX, baseZ;
     /// <summary>The chunk being drawn and all its neighbours: every cell the surface depends on is in one of them.</summary>
     private readonly Chunk?[] _near = new Chunk?[27];
-    private readonly Int3 _nearMin;
+    private Int3 _nearMin;
 
-    public FillMesher(World world, MeshData mesh, Cutaway cut, Int3 chunk, bool skirts = false)
+    /// <summary>Turns to a chunk. <see cref="Release"/> has to follow when it is done.</summary>
+    /// <param name="wholeFaces">Draw level surfaces as few large faces. They cover exactly what the small ones would.</param>
+    public void Begin(World world, MeshData mesh, in Cutaway cut, Int3 chunk, bool skirts, bool wholeFaces)
     {
         this.skirts = skirts;
+        this.wholeFaces = wholeFaces;
         this.world = world;
         this.mesh = mesh;
         this.cut = cut;
-        _tints = new Tint?[world.Materials.Count];
+        if (_tints.Length < world.Materials.Count) _tints = new Tint?[world.Materials.Count];
+        else Array.Clear(_tints);
         baseX = chunk.X << Chunk.Bits;
         baseZ = chunk.Z << Chunk.Bits;
         _nearMin = new Int3(chunk.X - 1, chunk.Y - 1, chunk.Z - 1);
+        _slabs = false;
         for (int i = 0; i < 27; i++)
         {
             _near[i] = world.Chunks.GetValueOrDefault(new Int3(_nearMin.X + i % 3, _nearMin.Y + i / 9, _nearMin.Z + i / 3 % 3));
             _slabs |= _near[i] != null && _near[i]!.Shape.AsSpan().Contains((byte)CellShape.Slab);
         }
+        Array.Clear(_wallRows);
+        for (int row = 0; row < Rows; row++)
+        {
+            _fillRows[row] = false;
+            for (int i = 0; i < 9 && !_fillRows[row]; i++)
+                _fillRows[row] = _near[i + (row >> Chunk.Bits) * 9] is { } c && c.FillAmt.AsSpan((row & Chunk.Mask) * RowCells, RowCells).ContainsAnyExcept((byte)0);
+        }
+    }
+
+    /// <summary>Lets go of the world. The working memory stays, clean.</summary>
+    public void Release()
+    {
+        Clean();
+        (world, mesh, cut) = (null!, null!, default);
+        Array.Clear(_near);
+    }
+
+    /// <summary>Levels of cells in the chunk and those above and below it, and cells of one chunk on a level.</summary>
+    private const int Rows = 3 * Chunk.Size, RowCells = Chunk.Size * Chunk.Size;
+    /// <summary>Is there any fill on a level, in the chunk or around it?</summary>
+    private readonly bool[] _fillRows = new bool[Rows];
+    /// <summary>The same for thin walls: 0 not looked yet, 1 none, 2 some.</summary>
+    private readonly byte[] _wallRows = new byte[Rows];
+
+    /// <summary>Can anything be drawn on a level? Not without fill where <see cref="FindColumn"/> looks for it.</summary>
+    public bool AnyNear(int y)
+    {
+        int row = y - (_nearMin.Y << Chunk.Bits);
+        for (int k = row - ReachDown; k <= row + ReachUp; k++)
+            if (_fillRows[k]) return true;
+        return false;
+    }
+
+    private bool WallsAt(int y)
+    {
+        int row = y - (_nearMin.Y << Chunk.Bits);
+        ref byte known = ref _wallRows[row];
+        if (known != 0) return known == 2;
+        known = 1;
+        for (int i = 0; i < 9; i++)
+            if (_near[i + (row >> Chunk.Bits) * 9] is { } c
+                && (c.FaceX.AsSpan((row & Chunk.Mask) * RowCells, RowCells).ContainsAnyExcept(MaterialTable.Air)
+                    || c.FaceZ.AsSpan((row & Chunk.Mask) * RowCells, RowCells).ContainsAnyExcept(MaterialTable.Air))) known = 2;
+        return known == 2;
+    }
+
+    /// <summary>As <see cref="World.WallBetween"/>.</summary>
+    private bool WallBetween(int ax, int az, int bx, int bz, int y)
+    {
+        if (!WallsAt(y)) return false;
+        var p = new Int3(Math.Max(ax, bx), y, Math.Max(az, bz));
+        return ChunkAt(p, out int i) is { } c && (ax != bx ? c.FaceX[i] : c.FaceZ[i]) != MaterialTable.Air;
     }
 
     /// <summary>Is there any half block around? Without one there are no stairs to look for.</summary>
-    private readonly bool _slabs;
-    private readonly Tint?[] _tints;
+    private bool _slabs;
+    private Tint?[] _tints = Array.Empty<Tint?>();
     /// <summary>What there is in each column.</summary>
     private readonly Column[] _found = new Column[Span * Span];
     /// <summary>The columns and corners of the surface being drawn, and those of the other one.</summary>
@@ -163,22 +226,28 @@ internal sealed class FillMesher
     private readonly int[] _grid = new int[(Steps + 1) * (Steps + 1)];
     private readonly float[] _gridY = new float[(Steps + 1) * (Steps + 1)];
     private int _y;
-    private bool _used;
+    private bool _used, _cornersUsed;
 
     /// <summary>Starts a new level of cells.</summary>
     public void BeginLayer(int y)
     {
+        Clean();
         _y = y;
+    }
+
+    private void Clean()
+    {
         if (!_used) return;
         Array.Clear(_found);
         Array.Clear(_columns);
-        Array.Clear(_corners);
+        if (_flatsUsed) Array.Clear(_flats);
+        if (_cornersUsed) Array.Clear(_corners);
         if (_bothUsed)
         {
             Array.Clear(_otherColumns);
             Array.Clear(_otherCorners);
         }
-        _used = _bothUsed = false;
+        _used = _bothUsed = _cornersUsed = _flatsUsed = false;
     }
 
     /// <summary>Turns to the surface of the liquids or to that of the grains.</summary>
@@ -205,6 +274,12 @@ internal sealed class FillMesher
         if (ContinuesInto(p + Int3.Up) || IsFalling(p)) return;
         bool liquid = Found(p.X, p.Z).Liquid;
         Turn(liquid);
+        if (wholeFaces && IsFlat(p.X, p.Z))
+        {
+            _toDraw[p.X - baseX + (p.Z - baseZ) * Chunk.Size] = true;
+            _anyToDraw = true;
+            return;
+        }
         EmitPatch(p, apron: false);
         if (!liquid || !Near(p, liquids: false)) return;
         Turn(false);
@@ -256,6 +331,7 @@ internal sealed class FillMesher
         _net[5] = Middle(p.X, p.Z, 1, 0);
         var (banksX, banksZ) = Banks(p.X, p.Z);
         float squeeze = Squeeze(p.X, p.Z);
+        FindLimits(p);
         // Between banks the edge of the grains is pulled far down, but no farther than needed to stay under the water.
         // Cells that share a side have to agree on that.
         bool limited = own.Afloat && Math.Max(squeeze, Math.Max(Math.Max(Squeeze(p.X - 1, p.Z), Squeeze(p.X + 1, p.Z)), Math.Max(Squeeze(p.X, p.Z - 1), Squeeze(p.X, p.Z + 1)))) > 0f;
@@ -295,9 +371,16 @@ internal sealed class FillMesher
         for (int i = 0; i < n; i++)
         {
             float u = i / (float)Steps, v = j / (float)Steps;
-            Evaluate(u, v, out var at, out float nx, out float ny, out float nz);
+            Evaluate(i, j, out var at, out float nx, out float ny, out float nz);
             // The corners themselves are never pulled.
             if (limited && (i is not (0 or Steps) || j is not (0 or Steps))) at.Y = Math.Max(at.Y, i == 0 ? left : i == Steps ? right : j == 0 ? back : j == Steps ? front : lowest);
+            if (_covered)
+            {
+                float limit = LimitAt(i, j);
+                // An edge tapering out stays below the liquid it lies on, here as elsewhere.
+                if (apron && i is not (0 or Steps) && j is not (0 or Steps)) limit -= Sink;
+                at.Y = Math.Min(at.Y, limit);
+            }
             var c = SurfaceColour(mixed ? TintAt(u, v) : tint, liquid, at.Depth, at.Cavity, ny);
             _gridY[i + j * n] = at.Y;
             _grid[i + j * n] = Vertex(at.X, at.Y, at.Z, nx, ny, nz, c);
@@ -308,7 +391,16 @@ internal sealed class FillMesher
         {
             int a = i + j * n, b = a + n, c = b + 1, d = a + 1;
             // Split each quad along the flatter diagonal.
-            if (MathF.Abs(_gridY[a] - _gridY[c]) <= MathF.Abs(_gridY[b] - _gridY[d]))
+            bool rising = MathF.Abs(_gridY[a] - _gridY[c]) <= MathF.Abs(_gridY[b] - _gridY[d]);
+            // But where two edges in the plane of a floor meet, not so that a triangle lies between them in that plane.
+            if ((i is 0 or Steps - 1) && (j is 0 or Steps - 1))
+            {
+                bool outward = i == j;
+                int corner = outward ? (i == 0 ? a : c) : i == 0 ? b : d;
+                float one = _gridY[outward ? b : a], two = _gridY[outward ? d : c];
+                if ((apron || _covered || _gridY[corner] < own.Base + 1e-3f) && MathF.Abs(one - _gridY[corner]) < 1e-3f && MathF.Abs(two - _gridY[corner]) < 1e-3f) rising = outward;
+            }
+            if (rising)
             {
                 Face(a, b, c);
                 Face(a, c, d);
@@ -403,6 +495,11 @@ internal sealed class FillMesher
             float wa = s * s, wm = 2 * s * t, wb = t * t;
             float x = wa * a.X + wm * m.X + wb * b.X, z = wa * a.Z + wm * m.Z + wb * b.Z;
             float top = wa * a.Y + wm * m.Y + wb * b.Y;
+            if (_covered)
+                top = Math.Min(top, (dx, dz) switch
+                {
+                    (1, 0) => LimitAt(Steps, Steps - i), (-1, 0) => LimitAt(0, i), (0, 1) => LimitAt(i, Steps), _ => LimitAt(Steps - i, 0),
+                });
             float low = other.Valid && !openSlice ? wa * oa.Y + wm * om.Y + wb * ob.Y : float.NegativeInfinity;
             // Not where the layer has thinned out to nothing: there the ground itself is in view.
             float ground = leftBase + (rightBase - leftBase) * t;
@@ -438,6 +535,187 @@ internal sealed class FillMesher
             previous = v;
         }
         return true;
+    }
+
+    // ---- level surfaces ----
+
+    /// <summary>For the cells of the chunk and those right around it: 0 not known yet, 1 not flat, 2 flat. See <see cref="IsFlat"/>.</summary>
+    private readonly byte[] _flats = new byte[(Chunk.Size + 2) * (Chunk.Size + 2)];
+    /// <summary>The flat cells of the chunk that are still to be drawn.</summary>
+    private readonly bool[] _toDraw = new bool[RowCells];
+    private bool _flatsUsed, _anyToDraw;
+
+    /// <summary>
+    /// Is the surface of this cell a level square of one colour? So it is if the columns around it are all alike with nothing
+    /// between them: then all control points are at one height. The answer is the same whichever chunk asks.
+    /// </summary>
+    private bool IsFlat(int x, int z)
+    {
+        ref byte known = ref _flats[x - baseX + 1 + (z - baseZ + 1) * (Chunk.Size + 2)];
+        if (known == 0)
+        {
+            _flatsUsed = true;
+            known = FindFlat(new Int3(x, _y, z)) ? (byte)2 : (byte)1;
+        }
+        return known == 2;
+    }
+
+    private bool FindFlat(Int3 p)
+    {
+        if (FillOf(p) == 0 || cut.IsHidden(p) || ContinuesInto(p + Int3.Up) || IsFalling(p)) return false;
+        ref var own = ref Found(p.X, p.Z);
+        if (own.Liquid != _liquids || own.OnStairs || own.Wet > 0f || own.Depth < 0f) return false;
+        // Liquids from some depth on have one colour, whatever the ground is like.
+        bool deep = own.Liquid && own.Depth >= FullColourDepth;
+        int at = p.X - baseX + Margin + (p.Z - baseZ + Margin) * Span;
+        for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            if (dx == 0 && dz == 0) continue;
+            ref var c = ref _found[at + dx + dz * Span];
+            if (!c.Known) Found(p.X + dx, p.Z + dz);
+            if (!c.HasFill || c.Mat != own.Mat || c.Height != own.Height || c.OnStairs || c.Wet > 0f) return false;
+            if (deep ? c.Depth < FullColourDepth : c.Depth != own.Depth) return false;
+        }
+        int y = (int)MathF.Floor(own.Height + 1e-3f);
+        if (WallsAt(y))
+            for (int d = -1; d <= 1; d++)
+                if (WallBetween(p.X - 1, p.Z + d, p.X, p.Z + d, y) || WallBetween(p.X, p.Z + d, p.X + 1, p.Z + d, y)
+                    || WallBetween(p.X + d, p.Z - 1, p.X + d, p.Z, y) || WallBetween(p.X + d, p.Z, p.X + d, p.Z + 1, y)) return false;
+        if (!own.Liquid)
+        {
+            float cavity = CavityAt(p.X, p.Z);
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (CavityAt(p.X + dx, p.Z + dz) != cavity) return false;
+        }
+        if (own.Height > _y + 1 - LidGap)
+        {
+            FindLimits(p);
+            if (_covered && Array.IndexOf(_open, true) >= 0) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Draws the flat cells of the level as rectangles, as large as they go. Along the border of a rectangle there is a point
+    /// wherever a cell next to it has one, so the surface has no more cracks than one of small faces.
+    /// </summary>
+    public void EndLayer()
+    {
+        if (!_anyToDraw) return;
+        _anyToDraw = false;
+        for (int z = 0; z < Chunk.Size; z++)
+        for (int x = 0; x < Chunk.Size; x++)
+        {
+            if (!_toDraw[x + z * Chunk.Size]) continue;
+            // Cells beside each other that are flat have the same height and colour, or they would not be flat.
+            int endX = x + 1, endZ = z + 1;
+            while (endX < Chunk.Size && _toDraw[endX + z * Chunk.Size]) endX++;
+            while (endZ < Chunk.Size && !_toDraw.AsSpan(x + endZ * Chunk.Size, endX - x).Contains(false)) endZ++;
+            for (int k = z; k < endZ; k++) _toDraw.AsSpan(x + k * Chunk.Size, endX - x).Clear();
+            EmitFlat(baseX + x, baseZ + z, baseX + endX, baseZ + endZ);
+        }
+    }
+
+    private void EmitFlat(int x0, int z0, int x1, int z1)
+    {
+        var own = Found(x0, z0);
+        Turn(own.Liquid);
+        float y = own.Height;
+        if (y > _y + 1 - LidGap && IsCovered(new Int3(x0, _y, z0))) y = _y + 1 - LidGap;
+        var colour = SurfaceColour(TintOf(own), own.Liquid, own.Depth, CavityAt(x0, z0), 1f);
+
+        // Around it counter-clockwise as seen from above, in triangles with the middle.
+        int middle = Vertex((x0 + x1) / 2f, y, (z0 + z1) / 2f, 0, 1, 0, colour), first = middle + 1;
+        for (int z = z0; z < z1; z++) Points(x0, z, 0, 1, x0 - 1, z);
+        for (int x = x0; x < x1; x++) Points(x, z1, 1, 0, x, z1);
+        for (int z = z1; z > z0; z--) Points(x1, z, 0, -1, x1, z - 1);
+        for (int x = x1; x > x0; x--) Points(x, z0, -1, 0, x - 1, z0 - 1);
+        int count = mesh.VertexCount - first;
+        for (int k = 0; k < count; k++) Triangle(middle, first + k, first + (k + 1) % count);
+
+        if (!skirts) return;
+        if ((x0 & Chunk.Mask) == 0) Skirt(x0, z0, 0, 1, z1 - z0, 0, 0);
+        if ((z1 & Chunk.Mask) == 0) Skirt(x0, z1, 1, 0, x1 - x0, 0, -1);
+        if ((x1 & Chunk.Mask) == 0) Skirt(x1, z1, 0, -1, z1 - z0, -1, -1);
+        if ((z0 & Chunk.Mask) == 0) Skirt(x1, z0, -1, 0, x1 - x0, -1, 0);
+
+        // From one corner of a cell to the next, without the last point. A cell that is not flat itself has more of them.
+        void Points(int x, int z, int dx, int dz, int besideX, int besideZ)
+        {
+            int parts = IsFlat(besideX, besideZ) ? 1 : Steps;
+            for (int k = 0; k < parts; k++) Vertex(x + dx * k / (float)parts, y, z + dz * k / (float)parts, 0, 1, 0, colour);
+        }
+
+        // Counter-clockwise in, clockwise out: those are the front faces.
+        void Triangle(int a, int b, int c)
+        {
+            mesh.Indices.Add(a); mesh.Indices.Add(c); mesh.Indices.Add(b);
+        }
+
+        // Down along the border of the chunk, in one piece as long as it hangs down equally far. The cell of each metre is at an offset.
+        void Skirt(int x, int z, int dx, int dz, int length, int cellX, int cellZ)
+        {
+            for (int from = 0, to; from < length; from = to)
+            {
+                float hem = Hem(from);
+                for (to = from + 1; to < length && Hem(to) == hem;) to++;
+                int a = Vertex(x + dx * from, y, z + dz * from, 0, 1, 0, colour), b = Vertex(x + dx * to, y, z + dz * to, 0, 1, 0, colour);
+                int c = Vertex(x + dx * to, hem, z + dz * to, 0, 1, 0, colour), d = Vertex(x + dx * from, hem, z + dz * from, 0, 1, 0, colour);
+                mesh.Indices.Add(a); mesh.Indices.Add(b); mesh.Indices.Add(c);
+                mesh.Indices.Add(a); mesh.Indices.Add(c); mesh.Indices.Add(d);
+            }
+
+            float Hem(int k) => Math.Min(y, Math.Max(y - SkirtDepth, Found(x + dx * k + cellX, z + dz * k + cellZ).Base - Sink));
+        }
+    }
+
+    // ---- under floors ----
+
+    /// <summary>Is there a floor, a slab or a block right above the cell being drawn?</summary>
+    private bool _covered;
+    /// <summary>Which of the cells around it, itself in the middle, show a surface that nothing covers. Edges shared with those stay where they are.</summary>
+    private readonly bool[] _open = new bool[9];
+
+    /// <summary>Is a floor, a slab or a block drawn right above this cell?</summary>
+    private bool IsCovered(Int3 p)
+    {
+        var above = p + Int3.Up;
+        return ChunkAt(above, out int i) is { } c && (c.FaceY[i] != MaterialTable.Air || c.Solid[i] != MaterialTable.Air) && !cut.IsHidden(above);
+    }
+
+    private void FindLimits(Int3 p)
+    {
+        _covered = IsCovered(p);
+        if (!_covered) return;
+        for (int k = 0; k < 9; k++)
+        {
+            var q = new Int3(p.X + k % 3 - 1, p.Y, p.Z + k / 3 - 1);
+            _open[k] = FillOf(q) > 0 && !cut.IsHidden(q) && !IsCovered(q) && !ContinuesInto(q + Int3.Up);
+        }
+    }
+
+    /// <summary>
+    /// How high a grid point of a covered cell may lie: inside the floor above it, and where the surface goes on in a cell without
+    /// one, up to the plane between the cells, so that the two still meet. All cells that share a point agree on that.
+    /// </summary>
+    private float LimitAt(int i, int j)
+    {
+        int x = i == 0 ? 0 : i == Steps ? 2 : 1, z = j == 0 ? 0 : j == Steps ? 2 : 1;
+        bool open = _open[x + z * 3] || _open[1 + z * 3] || _open[x + 3];
+        return _y + 1 - (open ? 0f : LidGap);
+    }
+
+    /// <summary>Would a rounded corner lie in the plane of a floor or slab, because it moves from the open under that?</summary>
+    private bool MovesUnderLid(int x, int z, float dx, float dz, Span<Node> nodes)
+    {
+        bool high = false;
+        foreach (ref var node in nodes) high |= node.Y > _y + 1 - LidGap;
+        if (!high) return false;
+        for (int q = 0; q < 4; q++)
+            if (dx * (2 * Around[q].X + 1) >= 0f && dz * (2 * Around[q].Z + 1) >= 0f && IsCovered(new Int3(x + Around[q].X, _y, z + Around[q].Z))) return true;
+        return false;
     }
 
     /// <summary>The material tapering out onto an empty cell: that of the thickest layer beside it.</summary>
@@ -508,7 +786,7 @@ internal sealed class FillMesher
         int from = (int)MathF.Floor(Math.Min(a.Flat, b.Flat) + 1e-3f);
         int to = Math.Max(from, (int)MathF.Floor(Math.Max(a.Flat, b.Flat) - 1e-3f));
         for (int y = from; y <= to; y++)
-            if (world.WallBetween(new Int3(ax, y, az), new Int3(bx, y, bz))) return true;
+            if (WallBetween(ax, az, bx, bz, y)) return true;
         return false;
     }
 
@@ -633,6 +911,7 @@ internal sealed class FillMesher
     {
         ref var corner = ref _corners[x - baseX + (z - baseZ) * Corners];
         if (corner.Known) return ref corner;
+        _cornersUsed = true;
 
         Span<Column> c = stackalloc Column[4];
         Span<float> cavity = stackalloc float[4];
@@ -731,6 +1010,8 @@ internal sealed class FillMesher
                     lower = Math.Max(lower, (nodes[q].Y - Math.Max(nodes[k].Y, c[q].Height)) * w[q * 4 + k]);
             nodes[q].Y -= lower;
         }
+        if ((ox != 0f || oz != 0f) && MovesUnderLid(x, z, ox, oz, nodes))
+            foreach (ref var node in nodes) (node.X, node.Z) = (x, z);
         (corner.N0, corner.N1, corner.N2, corner.N3) = (nodes[0], nodes[1], nodes[2], nodes[3]);
         corner.Known = true;
         return ref corner;
@@ -866,11 +1147,52 @@ internal sealed class FillMesher
         {
             if (p.Y >= cutY) continue;
             if (IsFullSolid(p)) return p.Y + 1 == cutY ? Column.Bare(p.Y + 1) with { Sliced = true } : AlongStairs(Column.Bare(p.Y + 1), p + Int3.Up);
-            if (FillOf(p) > 0 && !IsFalling(p)) return FillColumn(p);
+            if (FillOf(p) > 0)
+            {
+                if (IsPlainPile(p, out var pile)) return pile;
+                if (!IsFalling(p)) return FillColumn(p);
+            }
             if (IsSlab(p)) return AlongStairs(Column.Bare(p.Y + 0.5f), p);
             if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
         }
         return default;
+    }
+
+    /// <summary>
+    /// The usual pile, looked at in one go: one material without gaps from the ground up to this cell and nothing on top.
+    /// For all others, false: that says nothing about what is there.
+    /// </summary>
+    private bool IsPlainPile(Int3 p, out Column c)
+    {
+        c = default;
+        if (FillOf(p + Int3.Up) > 0) return false;
+        const int down = RowCells;
+        var chunk = ChunkAt(p, out int i)!;
+        ushort mat = chunk.FillMat[i];
+        float height = p.Y + ChunkMesher.FillTop(chunk.FillAmt[i], false);
+        int foot = p.Y;
+        while (true)
+        {
+            if (chunk.Solid[i] != MaterialTable.Air) return false;
+            // As far down as FillColumn goes.
+            if (chunk.FaceY[i] != MaterialTable.Air || foot <= _y - 2 * ReachDown) break;
+            if (i >= down) i -= down;
+            else if (ChunkAt(new Int3(p.X, foot - 1, p.Z), out i) is { } below) chunk = below;
+            else return false;
+            if (chunk.Solid[i] != MaterialTable.Air)
+            {
+                if (chunk.Shape[i] != (byte)CellShape.Full) return false;
+                break;
+            }
+            if (chunk.FillAmt[i] < EnoughToCarry || chunk.FillMat[i] != mat) return false;
+            foot--;
+        }
+        c = AlongStairs(new Column
+        {
+            Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
+            Height = height, Base = foot, Depth = height - foot,
+        }, new Int3(p.X, foot, p.Z));
+        return true;
     }
 
     private Column FillColumn(Int3 p)
@@ -879,7 +1201,8 @@ internal sealed class FillMesher
         while (top.Y <= _y + ReachUp && ContinuesInto(top + Int3.Up)) top += Int3.Up;
         var foot = p;
         while (foot.Y > _y - 2 * ReachDown && ContinuesInto(foot) && FillOf(foot + Int3.Down) > 0) foot += Int3.Down;
-        var (mat, amt) = world.GetFill(top);
+        ushort mat = MaterialOf(top);
+        byte amt = FillOf(top);
         float height = top.Y + ChunkMesher.FillTop(amt, IsSlab(top)), gaps = 0f;
         for (var q = top; q.Y > foot.Y && q.Y > height - GapReach; q += Int3.Down)
             if (MaterialOf(q) != MaterialOf(q + Int3.Down))
@@ -998,6 +1321,7 @@ internal sealed class FillMesher
     /// </summary>
     private float CavityAt(int x, int z)
     {
+        if (_liquids) return 0f; // liquids are not shaded
         ref var own = ref At(x, z);
         if (own.CavityKnown) return own.Cavity;
         float sum = 0f;
@@ -1037,9 +1361,12 @@ internal sealed class FillMesher
     /// <summary>Colour of the foot of a cut: the shade of a thin layer, darker.</summary>
     private static Vector3 CutColour(in Tint tint) => tint.Shallow * new Vector3(0.8f, 0.82f, 0.88f);
 
+    /// <summary>From this depth on a layer has its full colour.</summary>
+    private const float FullColourDepth = 0.6f;
+
     private static Vector3 SurfaceColour(in Tint tint, bool liquid, float depth, float cavity, float ny)
     {
-        var colour = Vector3.Lerp(tint.Shallow, tint.Full, Math.Clamp(depth / 0.6f, 0f, 1f));
+        var colour = Vector3.Lerp(tint.Shallow, tint.Full, Math.Clamp(depth / FullColourDepth, 0f, 1f));
         if (liquid) return colour;
         // Hollows and steep slopes take on the shade colour.
         float shade = Math.Clamp(cavity * 1.3f, 0f, 0.7f) + Math.Clamp((0.9f - ny) * 0.8f, 0f, 0.3f);
@@ -1048,23 +1375,42 @@ internal sealed class FillMesher
 
     // ---- geometry ----
 
-    /// <summary>Point and normal of the biquadratic patch given by the nine control points.</summary>
-    private void Evaluate(float u, float v, out Node at, out float nx, out float ny, out float nz)
+    /// <summary>For every point of the grid and every control point: its weight in the place, and in the slope along either side.</summary>
+    private static readonly float[] Weights = MakeWeights();
+
+    private static float[] MakeWeights()
     {
-        Span<float> bu = stackalloc float[] { (1 - u) * (1 - u), 2 * u * (1 - u), u * u };
-        Span<float> bv = stackalloc float[] { (1 - v) * (1 - v), 2 * v * (1 - v), v * v };
-        Span<float> du = stackalloc float[] { -2 * (1 - u), 2 - 4 * u, 2 * u };
-        Span<float> dv = stackalloc float[] { -2 * (1 - v), 2 - 4 * v, 2 * v };
+        var all = new float[27 * (Steps + 1) * (Steps + 1)];
+        int at = 0;
+        for (int gridJ = 0; gridJ <= Steps; gridJ++)
+        for (int gridI = 0; gridI <= Steps; gridI++)
+        {
+            float u = gridI / (float)Steps, v = gridJ / (float)Steps;
+            float[] bu = { (1 - u) * (1 - u), 2 * u * (1 - u), u * u }, bv = { (1 - v) * (1 - v), 2 * v * (1 - v), v * v };
+            float[] du = { -2 * (1 - u), 2 - 4 * u, 2 * u }, dv = { -2 * (1 - v), 2 - 4 * v, 2 * v };
+            for (int j = 0; j < 3; j++)
+            for (int i = 0; i < 3; i++)
+            {
+                all[at++] = bu[i] * bv[j];
+                all[at++] = du[i] * bv[j];
+                all[at++] = bu[i] * dv[j];
+            }
+        }
+        return all;
+    }
+
+    /// <summary>Point and normal of the biquadratic patch given by the nine control points, at a point of the grid.</summary>
+    private void Evaluate(int i, int j, out Node at, out float nx, out float ny, out float nz)
+    {
         at = default;
         float ux = 0, uy = 0, uz = 0, vx = 0, vy = 0, vz = 0;
-        for (int j = 0; j < 3; j++)
-        for (int i = 0; i < 3; i++)
+        var weights = Weights.AsSpan(27 * (i + j * (Steps + 1)), 27);
+        for (int k = 0; k < 9; k++)
         {
-            ref var c = ref _net[i + j * 3];
-            float w = bu[i] * bv[j];
+            ref var c = ref _net[k];
+            float w = weights[3 * k], a = weights[3 * k + 1], b = weights[3 * k + 2];
             at.X += w * c.X; at.Y += w * c.Y; at.Z += w * c.Z;
             at.Depth += w * c.Depth; at.Cavity += w * c.Cavity;
-            float a = du[i] * bv[j], b = bu[i] * dv[j];
             ux += a * c.X; uy += a * c.Y; uz += a * c.Z;
             vx += b * c.X; vy += b * c.Y; vz += b * c.Z;
         }
