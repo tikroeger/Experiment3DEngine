@@ -46,7 +46,7 @@
       ]
     },
     {
-      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam for up to twice the coal, and it holds the needle through a rush. The old engine cannot use all of it; a new one can.",
+      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam for up to twice the coal, and it holds the needle through a rush. Best built in the evening: it comes cold, and the needle drops until it is warm.",
       "pieces": [
         { "thing": "firebox", "at": "6,3,7", "turn": 2, "name": "fire_2" },
         { "thing": "boiler", "at": "6,4,7" },
@@ -58,8 +58,8 @@
       "name": "engine", "title": "New engine", "called": "a new engine", "about": "Two thirds more power from the same steam. With it the old one can rest.",
       "pieces": [
         { "thing": "slide_engine", "at": "15,1,10", "turn": 3, "name": "engine_2" },
-        { "thing": "shaft", "at": "16,1,11 17,1,11 17,1,8" },
-        { "thing": "steam_pipe", "at": "12,4,8 12,4,13 15,4,13 15,1,13" }
+        { "thing": "steam_pipe", "at": "12,4,8 12,4,13 15,4,13 15,1,13" },
+        { "thing": "shaft", "at": "16,1,11 17,1,11 17,1,8" }
       ]
     },
     {
