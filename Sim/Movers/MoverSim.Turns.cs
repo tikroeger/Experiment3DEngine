@@ -21,7 +21,7 @@ public sealed class MoverTurnRules
     /// <summary>
     /// Action points for one ride, taken when the agent calls the mover from beside its stop (or sends it, standing on it),
     /// in its own turn; if it has not enough left it does so in its next. Null: calling and riding are free. More than
-    /// <see cref="Agent.MaxActionPoints"/> means that it cannot.
+    /// <see cref="Agent.MaxActionPoints"/> means that it cannot. It only answers: to load a file throws.
     /// </summary>
     public Func<Agent, Mover, int>? RidePoints { get; set; }
 
@@ -114,7 +114,7 @@ public sealed partial class MoverSim
         _sim.WalkOnInTurn(agent, walk.Path, walk.Costs);
     }
 
-    private int PointsFor(Agent agent, Mover m) => InTurns.RidePoints is { } ask ? Math.Max(0, ask(agent, m)) : 0;
+    private int PointsFor(Agent agent, Mover m) => InTurns.RidePoints is { } ask ? Math.Max(0, World.Ask(ask, agent, m)) : 0;
 
     /// <summary>The way ahead, for a preview; as <see cref="FirstRide"/>.</summary>
     internal MoveRoute? RouteInTurn(Agent agent, in TurnTrip trip, TurnRoutes routes)

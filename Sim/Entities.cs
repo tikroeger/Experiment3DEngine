@@ -679,7 +679,7 @@ public sealed partial class EntityStore : IWorldBlockers
     internal Func<Agent, Entity, string, int?>? PassageTerms;
 
     private int? PassagePoints(Agent? mover, Entity e, string verb) =>
-        mover != null && PassageTerms != null ? PassageTerms(mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
+        mover != null && PassageTerms != null ? _world.Ask(PassageTerms, mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
 
     /// <summary>True if something on the face stops a body (or a reaching arm) right now, openable or not.</summary>
     public bool FaceBlocksMovement(Int3 cell, Axis axis) => FaceBlocksMovement(new FaceRef(cell, axis));
@@ -737,12 +737,13 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>
     /// Decides whether an agent can work a lock (lock it, unlock it, walk through the locked
     /// door). Null means <see cref="HasKeyFor"/>. A game sets this for lock-picking skills,
-    /// master keys, monsters that cannot use doors and the like.
+    /// master keys, monsters that cannot use doors and the like. Asked in the middle of searches and
+    /// orders: it cannot load a file (that throws).
     /// </summary>
     public Func<Agent, Entity, bool>? UnlockRule { get; set; }
 
     public bool CanUnlock(Agent agent, Entity lockable) =>
-        UnlockRule != null ? UnlockRule(agent, lockable) : HasKeyFor(agent, lockable);
+        UnlockRule != null ? _world.Ask(UnlockRule, agent, lockable) : HasKeyFor(agent, lockable);
 
     /// <summary>
     /// The default lock rule: the agent carries, in hand, something whose "key" value is

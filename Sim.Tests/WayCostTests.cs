@@ -196,6 +196,46 @@ public class WayCostTests
         Assert.Equal((new Int3(4, 1, 4), points, false), (a.Cell, a.ActionPoints, a.Moving));
     }
 
+    /// <summary>It is only to answer. One that stops, moves or sends away whoever it is asked about breaks nothing, whenever it does so.</summary>
+    [Theory]
+    [InlineData("stop", 3), InlineData("send", 3), InlineData("put", 3), InlineData("take out", 3)]
+    [InlineData("stop", 100), InlineData("send", 100), InlineData("put", 100), InlineData("take out", 100)] // more than a cell in a tick
+    public void OneThatDoesSomethingToTheAgentBreaksNothing(string what, float speed)
+    {
+        foreach (bool turns in new[] { false, true })
+            for (int time = 0; ; time++)
+            {
+                var sim = Field();
+                var a = sim.Spawn("a", new(2, 1, 4));
+                a.MaxActionPoints = 100;
+                a.Speed = speed;
+                int asked = 0;
+                bool walks = false, did = false;
+                sim.WayCost = (who, _) =>
+                {
+                    if (!walks || did || asked++ < time) return 0;
+                    did = true;
+                    if (what == "stop") sim.Stop(who);
+                    else if (what == "send") sim.OrderMove(who, new(3, 1, 11));
+                    else if (what == "put") sim.Teleport(who, new(11, 1, 11));
+                    else sim.TakeOut(who);
+                    return time % 2 == 0 ? 0 : Never;
+                };
+                if (turns) sim.EnterTurnMode();
+                Assert.True(sim.OrderMove(a, new(6, 1, 4)).Accepted);
+                walks = true;
+                for (int i = 0; i < 400; i++) sim.Step();
+                Assert.False(a.Moving);
+                Assert.Equal((a.Cell.X + 0.5, a.Cell.Z + 0.5), (a.X, a.Z)); // in the middle of a cell
+                if (!did)
+                {
+                    Assert.True(time > 2, $"asked {time} times");
+                    break;
+                }
+                if (what == "put") Assert.Equal(new Int3(11, 1, 11), a.Cell);
+            }
+    }
+
     /// <summary>The place beside a lift is a cell on the way and not where they were sent: if it burns by the time they get there, they go another way or not at all.</summary>
     [Theory]
     [InlineData(false, false), InlineData(false, true), InlineData(true, false), InlineData(true, true)]

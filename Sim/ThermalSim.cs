@@ -196,8 +196,8 @@ public sealed class ThermalSim
     /// <summary>Called for every cell looked at that is at least as hot as <see cref="HotUnits"/> (in 1/32 °C); lets things catch fire. The default never is.</summary>
     internal Action<Int3>? Hot;
     internal int HotUnits = int.MaxValue;
-    /// <summary>Called for every cell looked at, if set; lets things freeze and thaw.</summary>
-    internal Action<Int3>? Looked;
+    /// <summary>Called for every cell looked at, if set, with its chunk and its index there; lets things freeze and thaw.</summary>
+    internal Action<Chunk, int>? Looked;
     /// <summary>Called at the start of a step if the material table has changed since the last, also with nothing warm anywhere.</summary>
     internal Action? TableChanged;
     private int _table;
@@ -567,7 +567,7 @@ public sealed class ThermalSim
                 var def = _world.Materials[chunk.FillMat[i]];
                 if ((def.Melt != null || def.Boil != null) && Convert(new Int3(x0 + lx, y, z), 1, 1, openSky: false)) _front.MarkChanged(chunk, i);
             }
-            Looked?.Invoke(new Int3(x0 + lx, y, z));
+            Looked?.Invoke(chunk, i);
         }
         if (changed != 0) _front.MarkRow(chunk, row, changed);
         if (changedSouth != 0) _front.MarkRow(south!, first + toSouth >> Chunk.Bits, changedSouth);
