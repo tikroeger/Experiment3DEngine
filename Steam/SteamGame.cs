@@ -32,7 +32,7 @@ public sealed partial class SteamGame
     /// <summary>Steps of the networks in a second.</summary>
     private const int StepsASecond = 10;
     /// <summary>Scuttles in the coal box every morning, and those a fire takes to be kept in overnight.</summary>
-    public const int CoalAtDawn = 60, Banked = 2;
+    public const int CoalAtDawn = 90, Banked = 2;
     /// <summary>What the boiler holds on the first morning, of 1600, and how warm it is; and how far the damper is open for a fire that is only kept in.</summary>
     private const int WaterAtFirst = 1000, WarmAtFirst = 85, BankedOpening = 100;
     /// <summary>Written on what came with the works: it is not the player's to sell.</summary>
@@ -140,6 +140,7 @@ public sealed partial class SteamGame
                 foreach (var c in _customers) Reckon(c);
             }
         }
+        if (_waiting != null && Sim.Tick % 6 == 0) PlaceWaiting();
         if (Clock.TimeOfDay >= Closing) EndDay();
     }
 
@@ -157,13 +158,32 @@ public sealed partial class SteamGame
     /// <summary>At the beginning of each second: who is open, and what they ask for.</summary>
     private void Second()
     {
+        List<Customer> opened = [], shut = [];
         foreach (var c in _customers)
         {
+            bool was = c.Open;
             c.Open = c.Signed && c.Def.OpenAt(Clock.TimeOfDay);
+            if (was != c.Open && !c.Away) (c.Open ? opened : shut).Add(c);
             if (NodeOf(c) is { } node) node.Opening = c.Open && !c.CutOff && !c.Away ? 1000 * c.Def.Wants / node.Def.MaxCycles : 0;
         }
+        // Nothing is said of the end of a day, whose page says it, nor of what the player has only just signed.
+        if (shut.Count > 0 && _customers.Any(c => c.Signed && !c.Away && c.Def.Hours[^1].To > Clock.TimeOfDay))
+            Say($"{Names(shut)} shut{(shut.Count == 1 ? "s" : "")}. Less steam is wanted now: mind the needle.", shut[0].Def.Cell);
+        opened.RemoveAll(c => c.Def.Hours.All(h => Clock.TimeOfDay - h.From > ClockRate * 2));
+        if (opened.Count > 0) Say($"{Names(opened)} open{(opened.Count == 1 ? "s" : "")}.", opened[0].Def.Cell);
         TendFires();
+        foreach (var fire in Of("firebox"))
+        {
+            bool burns = CoalOn(fire.Entity!) > 0;
+            if (burns) _burnt.Add(fire.Id);
+            else if (_burnt.Remove(fire.Id)) Say("The fire has gone out. Put coal on and open the damper.", fire.Entity!.Cell, true);
+        }
     }
+
+    /// <summary>Fires that were seen burning, only to tell when one goes out.</summary>
+    private readonly HashSet<int> _burnt = new();
+
+    private static string Names(IReadOnlyList<Customer> list) => string.Join(" and ", list.Select((c, i) => i == 0 ? c.Def.Title : c.Def.Title.ToLowerInvariant()));
 
     private NetworkNode? NodeOf(Customer c)
     {

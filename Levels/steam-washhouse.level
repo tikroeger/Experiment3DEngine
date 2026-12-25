@@ -54,7 +54,7 @@ object water_pipe 8,2,10
 // Opened by hand, it fills a boiler that has too little pressure to drive its own pump.
 object filling_cock 8,2,9 facing=w name=cock
 
-object box 4,1,8 name=coal stock=coal:60
+object box 4,1,8 name=coal stock=coal:90
 object box 4,1,5 name=ashes
 
 marker foreman 11,1,10

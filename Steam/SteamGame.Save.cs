@@ -22,6 +22,7 @@ public sealed partial class SteamGame
         w.Write(_workers.Count);
         foreach (var (agent, since) in _workers) { w.Write(agent); w.Write(since); }
         w.Write(_heaterAtDawn);
+        w.Write(_waiting ?? "");
     }, (r, _) =>
     {
         if (r.ReadString() is var level && level != LevelName) throw new InvalidDataException($"The save is of another level: {level}");
@@ -35,6 +36,8 @@ public sealed partial class SteamGame
         var drawings = List(() => r.ReadString());
         var workers = List(() => (r.ReadInt32(), r.ReadInt32()));
         long heater = r.ReadInt64();
+        string waiting = r.ReadString();
+        if (waiting != "" && Level.Sets.All(s => s.Name != waiting)) throw new InvalidDataException("The save is damaged: what is to be built");
         if (!Enum.IsDefined(phase) || flags > 3 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
         return () =>
         {
@@ -51,6 +54,8 @@ public sealed partial class SteamGame
             _workers.Clear();
             _workers.AddRange(workers);
             _heaterAtDawn = heater;
+            _waiting = waiting == "" ? null : waiting;
+            _burnt.Clear();
         };
 
         List<T> List<T>(Func<T> read)

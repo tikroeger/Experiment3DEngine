@@ -61,6 +61,39 @@ public class SteamTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WhoeverDoesOnlyWhatTheAdviceSaysGetsThrough()
+    {
+        var game = new SteamGame();
+        var bot = new AdviceBot();
+        while (game.Phase != SteamPhase.Lost && !(game.Phase == SteamPhase.Night && (game.Done || game.Day >= 5)))
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        output.WriteLine($"day {game.Day}, purse {game.Purse.Crowns}\n" + string.Join("\n", bot.Did));
+        Assert.True(game.Done, $"not done on day {game.Day}");
+        Assert.DoesNotContain(bot.Did, d => d.Contains(": no", StringComparison.Ordinal));
+        Assert.True(bot.Did.Count(d => d == "Coal on the fire") <= 3, "more than three times the shovel");
+    }
+
+    [Fact]
+    public void ABoilerThatHasBurstCanBeMendedEvenByAFirmInDebt()
+    {
+        var game = new SteamGame();
+        Seconds(game, 60, new SteamBot(SteamBot.Idle));
+        var boiler = game.Of("boiler").First();
+        game.Sim.Machines.Hit(boiler.Entity!, 1000);
+        Assert.True(boiler.Broken);
+        game.Purse.Cents = -1000;
+        var advice = game.Advise();
+        Assert.True(advice.Urgent);
+        Assert.True(advice.Do!().IsNone);
+        Assert.False(boiler.Broken);
+        Assert.Equal(-1000 - 100 * game.MendCost(boiler.Entity!), game.Purse.Cents);
+        Assert.False(game.Mend(boiler.Entity!).IsNone);
+    }
+
+    [Fact]
     public void WhoeverDoesNothingAfterTheFirstDayIsNeverDone()
     {
         var game = Play(SteamBot.Idle, 7);
@@ -71,7 +104,7 @@ public class SteamTests(ITestOutputHelper output)
     [Fact]
     public void ThreeCustomersAreMoreThanOneFireCanDoAndThatShowsInTheMangles()
     {
-        var game = Play(SteamBot.Thrifty with { Buys = [SteamBot.Engine, SteamBot.Regulators] }, 3);
+        var game = Play(SteamBot.Thrifty with { Buys = ["engine", "regulators"] }, 3);
         Assert.False(game.Done);
         var mangles = game.Page.Sold.Single(s => s.Title == "Mangles");
         Assert.InRange(mangles.Share, 300, 940);

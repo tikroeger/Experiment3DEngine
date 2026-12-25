@@ -15,15 +15,15 @@ public sealed partial class SteamGame
 
     // ---- by hand ----
 
-    /// <summary>Scuttles that go on at once by hand: half a minute of a full fire, so that three times is enough until somebody comes who does it.</summary>
-    public const int ByHand = 3;
+    /// <summary>Scuttles that go on at once by hand: forty seconds of a full fire, so that three times is enough until somebody comes who does it.</summary>
+    public const int ByHand = 4;
 
     /// <summary>Coal into a firebox, by hand.</summary>
     public Reason Stoke(Entity fire)
     {
         if (Phase != SteamPhase.Day) return NotNow;
         var coal = World.EntityDefs["coal"];
-        if (Sim.Machines.RoomFor(fire, coal) < ByHand || Sim.Machines.CountOf(fire, coal) >= 2 * ByHand) return GrateFull;
+        if (Sim.Machines.RoomFor(fire, coal) < ByHand || CoalOn(fire) > ByHand) return GrateFull;
         int taken = Find("coal") is { } box ? Sim.Machines.Take(box, coal, ByHand) : 0;
         if (taken < 1) return NoCoal;
         Sim.Machines.Put(fire, coal, taken);
