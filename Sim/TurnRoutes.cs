@@ -38,6 +38,8 @@ public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Poi
 /// It says what held when it searched. Make a new one (<see cref="Simulation.SearchTurnRoutes"/>)
 /// after the agent has moved or the world, a door or what the agent carries has changed. Who
 /// stands where and how many points the agent has left are looked up anew each time.
+///
+/// Past traps the agent knows of (<see cref="TrapDef.Avoid"/>) a longer way is taken, as in real time; the points told are those of that way.
 /// </summary>
 public sealed class TurnRoutes
 {
@@ -51,8 +53,10 @@ public sealed class TurnRoutes
     private struct Reached
     {
         public Int3 Cell;
-        /// <summary>Action points for the cheapest way there known so far, final once it is settled.</summary>
+        /// <summary>Action points for the best way there known so far, final once it is settled.</summary>
         public int Cost;
+        /// <summary>What the search goes by: the points and, where the agent knows of traps, what it is worth not to walk into them. Without any the points themselves.</summary>
+        public int Rank;
         /// <summary>Which of the <see cref="_reached"/> that way comes from; -1 for the start.</summary>
         public int From;
         public bool Settled;
@@ -60,15 +64,18 @@ public sealed class TurnRoutes
 
     /// <summary>In the order in which they were first reached.</summary>
     private Reached[] _reached = new Reached[64];
-    private int _count, _settled, _runs;
+    private int _count, _settled;
+    private bool _running;
     private readonly PriorityQueue<int, int> _open = new();
     /// <summary>Where in the list a cell is, for the first <see cref="_listed"/> of them: brought up to date when somebody asks.</summary>
     private readonly Dictionary<Int3, int> _where = new();
     private int _listed;
+    private readonly Func<Agent, Int3, int>? _danger;
 
     internal TurnRoutes(Simulation sim, Int3 start, int wadeBonus, Agent? mover)
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
+        _danger = mover == null ? null : sim.World.DangerFor;
         if (!Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
         _reached[_count++] = new Reached { Cell = start, From = -1 };
         _open.Enqueue(0, 0);
@@ -163,15 +170,16 @@ public sealed class TurnRoutes
     internal Int3? Run(int budget, IReadOnlyList<Int3>? goals, int maxCells = MaxCells, int cells = int.MaxValue)
     {
         if (_open.Count == 0) return null;
-        int run = ++_runs;
+        if (_running) throw new InvalidOperationException("A rule of the game that is asked in the middle of a search for a way cannot use that same search; it needs one of its own");
         bool goesOn = _count > 1;
         if (goesOn) Find(Start); // brings the index up to date
         var world = NavCells.Open(_sim.World, ignoreFill: false, _wadeBonus, Agent);
+        _running = true;
         try
         {
             while (cells > 0 && _settled < maxCells && _open.TryDequeue(out int current, out int priority))
             {
-                if (priority > _reached[current].Cost || _reached[current].Settled) continue; // stale queue entry
+                if (priority > _reached[current].Rank || _reached[current].Settled) continue; // stale queue entry
                 _reached[current].Settled = true;
                 _settled++;
                 cells--;
@@ -180,16 +188,20 @@ public sealed class TurnRoutes
                 {
                     int from = world.NumberOf(at);
                     if (!goesOn) world.Note(from, current);
-                    foreach (ref readonly var step in world.StepsFrom(from))
+                    // Who is sent into what they never enter goes there, but nobody goes on through it.
+                    bool ends = _danger != null && at != Start && _danger(Agent!, at) == TrapDef.Never;
+                    foreach (ref readonly var step in ends ? default : world.StepsFrom(from))
                     {
-                        long total = (long)priority + world.PointsOf(from, step);
-                        if (run != _runs)
-                        {
-                            // A rule of the game has used this very search meanwhile.
-                            (run, goesOn) = (_runs, true);
-                            Find(Start);
-                        }
+                        int points = world.PointsOf(from, step);
+                        long total = (long)_reached[current].Cost + points;
                         if (total > budget) continue;
+                        long rank = total;
+                        if (_danger != null)
+                        {
+                            long worth = _danger(Agent!, world.CellOf(step.To));
+                            rank = (long)priority + points + (worth == TrapDef.Never ? 0 : worth * Nav.OrthogonalStepPoints);
+                            if (rank > int.MaxValue) continue;
+                        }
                         int next = world.NoteOn(step.To);
                         if (next < 0 && goesOn)
                         {
@@ -200,14 +212,14 @@ public sealed class TurnRoutes
                         {
                             next = _count++;
                             if (next == _reached.Length) Array.Resize(ref _reached, 2 * next);
-                            _reached[next] = new Reached { Cell = world.CellOf(step.To), Cost = (int)total, From = current };
+                            _reached[next] = new Reached { Cell = world.CellOf(step.To), Cost = (int)total, Rank = (int)rank, From = current };
                             world.Note(step.To, next);
-                            _open.Enqueue(next, (int)total);
+                            _open.Enqueue(next, (int)rank);
                             continue;
                         }
-                        if (_reached[next].Cost <= total) continue;
-                        (_reached[next].Cost, _reached[next].From) = ((int)total, current);
-                        _open.Enqueue(next, (int)total);
+                        if (_reached[next].Rank <= rank) continue;
+                        (_reached[next].Cost, _reached[next].Rank, _reached[next].From) = ((int)total, (int)rank, current);
+                        _open.Enqueue(next, (int)rank);
                     }
                 }
                 catch
@@ -222,7 +234,11 @@ public sealed class TurnRoutes
                 if (goals != null && goals.Contains(at)) return at;
             }
         }
-        finally { world.Close(); }
+        finally
+        {
+            _running = false;
+            world.Close();
+        }
         return null;
     }
 }

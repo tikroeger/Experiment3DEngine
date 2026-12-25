@@ -148,6 +148,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         Array.Fill(inside, (float.PositiveInfinity, NavCells.Nowhere, -1));
         int first = cells.NumberOf(start), last = cells.NumberOf(goal);
         int expanded = 0;
+        var danger = World.DangerFor;
 
         void Reach(int cell, int via, float cost)
         {
@@ -197,7 +198,13 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
                     if (CanBoard(cells, riding, outside, deck, agent, gettingOff: true)) Reach(cells.NumberOf(outside), node, g + Boarding / 2);
                 continue;
             }
-            foreach (ref readonly var step in cells.StepsFrom(node)) Reach(step.To, node, g + step.Cost);
+            foreach (ref readonly var step in cells.StepsFrom(node))
+            {
+                // As in Nav.FindPath: who knows of a trap goes round it, and passes through none they never enter.
+                int worth = danger == null ? 0 : danger(agent, cells.CellOf(step.To));
+                if (worth == TrapDef.Never && step.To != last) continue;
+                Reach(step.To, node, g + step.Cost + (worth > 0 && worth != TrapDef.Never ? worth : 0));
+            }
             var cell = cells.CellOf(node);
             if (!_doors.TryGetValue(cell, out var doors)) continue;
             foreach (var (hub, deck) in doors)

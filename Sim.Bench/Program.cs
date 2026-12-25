@@ -315,6 +315,7 @@ Console.WriteLine($"\nmemory: {GC.GetTotalMemory(true) / (1024 * 1024)} MB manag
 
 // --- fire and ice ---
 FireIceBench.Run();
+DangerBench.Run();
 
 // --- computer-controlled agents ---
 NavBench.Run(null);

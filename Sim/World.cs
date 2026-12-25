@@ -34,6 +34,9 @@ public sealed partial class World
     /// </summary>
     public IWorldBlockers? Blockers { get; internal set; }
 
+    /// <summary>What it costs somebody, in cells of walking, to go into a cell they know to be dangerous (see <see cref="TrapSim.DangerFor"/>). Null without traps.</summary>
+    internal Func<Agent, Int3, int>? DangerFor { get; set; }
+
     /// <summary>
     /// Raised for every cell whose content was changed through the Set* methods. What a step of
     /// the world changes (weather, heat, gas, fill, networks) is told when that step is complete,
@@ -47,6 +50,8 @@ public sealed partial class World
     /// </summary>
     internal event Action<Int3>? ChangedNow;
     public IReadOnlyDictionary<Int3, Chunk> Chunks => _chunks;
+    /// <summary><see cref="Chunks"/>, to go through without allocating.</summary>
+    internal Dictionary<Int3, Chunk> ChunksByPlace => _chunks;
 
     public static Int3 ChunkOf(Int3 p) => new(p.X >> Chunk.Bits, p.Y >> Chunk.Bits, p.Z >> Chunk.Bits);
 

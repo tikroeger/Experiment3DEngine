@@ -192,6 +192,29 @@ public class NavCellsTests
     }
 
     [Fact]
+    public void ARuleCannotUseTheTurnSearchItIsAskedBy()
+    {
+        var sim = new Simulation(new World(MaterialTable.CreateDefault()));
+        var w = sim.World;
+        ushort brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(0, 0, 0), new(30, 0, 12), brick);
+        for (int z = 0; z <= 12; z++) for (int y = 1; y < 3; y++) if (z != 4) w.SetFace(new(10, y, z), Axis.X, brick);
+        var door = w.Entities.Create("door");
+        Assert.True(w.Entities.PlaceOnFace(door, new(10, 1, 4), Axis.X));
+        door.Set(StateKeys.Locked, true);
+        var a = sim.Spawn("a", new(2, 1, 4));
+        TurnRoutes? routes = null;
+        bool own = false;
+        w.Entities.UnlockRule = (_, _) => own || routes == null || routes.CostTo(new(9, 1, 4)) + routes.CostTo(new(20, 1, 9)) > 0;
+        int points = PlainCosts(w, a.Cell, 10000, a)[new(20, 1, 9)];
+        routes = sim.SearchTurnRoutes(a);
+        // It would settle cells while others are only half looked at, and prices would come out too high.
+        Assert.Throws<InvalidOperationException>(() => routes.CostTo(new(20, 1, 9)));
+        own = true;
+        Assert.Equal(points, routes.CostTo(new(20, 1, 9)));
+    }
+
+    [Fact]
     public void ASearchKeepsNothingOfTheWorld()
     {
         var w = new World(MaterialTable.CreateDefault());

@@ -395,6 +395,7 @@ internal sealed class NavCells
     public List<Int3>? Search(Int3 start, Int3 goal, int maxExpanded)
     {
         int first = NumberOf(start), last = NumberOf(goal), expanded = 0;
+        var danger = _mover == null ? null : _world.DangerFor;
         Reach(first, 0, Nowhere);
         Queue.Enqueue(first, Nav.Heuristic(start, goal));
         while (Queue.TryDequeue(out int current, out float priority))
@@ -405,9 +406,15 @@ internal sealed class NavCells
             if (++expanded > maxExpanded) return null;
             foreach (ref readonly var step in StepsFrom(current))
             {
-                // (Whatever else makes a cell dearer for somebody, or closes it to them, belongs here: the
+                // (Whatever makes a cell dearer for somebody, or closes it to them, belongs here: the
                 // sum only has to be no less than what the ground costs, or the way found is not the cheapest.)
                 float cost = g + step.Cost;
+                if (danger != null && danger(_mover!, CellOf(step.To)) is > 0 and var worth)
+                {
+                    // Who is sent into it goes; nobody passes through what they never enter.
+                    if (worth != TrapDef.Never) cost += worth;
+                    else if (step.To != last) continue;
+                }
                 if (Reach(step.To, cost, current)) Queue.Enqueue(step.To, cost + Nav.Heuristic(CellOf(step.To), goal));
             }
         }

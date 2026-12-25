@@ -220,6 +220,7 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         Fire = CreateFire();
+        GasFire = CreateGasFire();
         Ice = CreateIce();
         // A file fully says what state the world is in: what it does not hold starts afresh,
         // rather than carrying on from whatever was running before the load.
@@ -237,6 +238,8 @@ public sealed partial class Simulation
         };
         Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
+        WatchRolling();
+        WatchTraps();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         AttachEndedJobs();
         WatchBlocksThatReferToEachOther();
@@ -733,17 +736,11 @@ public sealed partial class Simulation
         RunSystems(StepPhase.AfterAgents, elapsed);
         if (World.LoadCount != loads) return;
 
-        if (turnBased)
-        {
-            // The world only moves while somebody acts, counted on its own clock so that
-            // the time a player spends thinking makes no difference to the outcome.
-            if (!acting) return;
-            ActionTicks++;
-            if (ActionTicks % MaterialInterval != 0) return;
-        }
-        else if (Tick % MaterialInterval != 0) return;
-
-        StepWorld();
+        // In turn-based mode the world only moves while somebody acts, counted on its own clock so
+        // that the time a player spends thinking makes no difference to the outcome.
+        if (acting) ActionTicks++;
+        if (timeAdvances && (turnBased ? ActionTicks : Tick) % MaterialInterval == 0) StepWorld();
+        else TellBlows(); // the very last of a tick, so that a save made meanwhile, or an exception, loses nothing of it
     }
 
     /// <summary>
@@ -922,7 +919,8 @@ public sealed partial class Simulation
         }
 
         var (here, step) = (path[agent.Next], path[agent.Next + 1]);
-        bool open = Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        // (Or it has just learnt of a trap on its way.)
+        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
         // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
         // next step is the same all the same, the answer is about that.
         if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;
