@@ -143,6 +143,97 @@ public class OperaTests
         Assert.Equal(0, game.UndoCount);
     }
 
+    /// <summary>The three cells before a mirror, one storey of its two.</summary>
+    private static Int3[] Before(Int3 cell, int rotation, int up) =>
+        Enumerable.Range(0, 3).Select(i => cell + ((rotation & 1) == 0 ? new Int3(i, up, 0) : new Int3(0, up, i))).ToArray();
+
+    private static bool InOnePiece(OperaGame game, Int3 cell, int rotation) => Enumerable.Range(0, 2).All(up =>
+    {
+        var c = Before(cell, rotation, up);
+        return Perception.HasLineOfSight(game.World, Vec3d.CentreOf(c[0]), Vec3d.CentreOf(c[1])) && Perception.HasLineOfSight(game.World, Vec3d.CentreOf(c[1]), Vec3d.CentreOf(c[2]));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void No_mirror_hangs_through_a_wall_and_every_room_keeps_places_for_one(bool open)
+    {
+        var game = New();
+        if (open) Assert.True(game.TakeAway(game.World.Entities.All.Where(e => e.Def.Name == OperaDefs.Panel).ToArray()).IsNone);
+        var good = OperaGame.Rooms.ToDictionary(r => r, _ => 0);
+        var had = OperaGame.Rooms.ToDictionary(r => r, _ => 0);
+        int through = 0;
+        for (int i = 0; i < OperaGame.FloorCells; i++)
+            for (int r = 0; r < 4; r++)
+            {
+                var cell = OperaGame.FloorCell(i);
+                if (!game.IsInside(cell)) continue;
+                var why = game.Check([new(OperaDefs.Mirror, cell, r)]).First;
+                bool whole = InOnePiece(game, cell, r);
+                string? room = OperaGame.Rooms.FirstOrDefault(z => game.World.Zones.Contains(z, Before(cell, r, 0)[1]));
+                if (why.IsNone)
+                {
+                    Assert.True(whole, $"a mirror at {cell}, turned {r}, runs through a wall");
+                    if (room != null) good[room]++;
+                }
+                else if (why == OperaGame.WallAcross) Assert.False(whole, $"no wall is in the way at {cell}, turned {r}");
+                // What the engine alone would allow: a wall behind it and nothing in its place.
+                if (!game.Sim.Building.Check(new BuildOrder(new BuildItem(OperaDefs.Mirror, cell, r)) { Quiet = true }).Ok) continue;
+                if (room != null) had[room]++;
+                if (!why.IsNone) through++;
+            }
+        Assert.True(through > 90, $"only {through}");
+        Assert.All(had.Where(h => h.Value > 0), h => Assert.True(good[h.Key] >= 5 && good[h.Key] * 5 >= h.Value * 2, $"{h.Key}: {good[h.Key]} of {h.Value} are left"));
+        Assert.Equal(OperaGame.WallAcross, game.Check([new(OperaDefs.Mirror, new Int3(28, 1, 2), 0)]).First);
+    }
+
+    [Fact]
+    public void A_gap_is_not_closed_through_a_mirror()
+    {
+        var game = New();
+        var panel = game.World.Entities.All.Single(e => e.Def.Name == OperaDefs.Panel && e.Cell == new Int3(7, 1, 13));
+        var across = new BuildItem(OperaDefs.Mirror, new Int3(8, 1, 12), 3);
+        Assert.Equal(OperaGame.WallAcross, game.Check([across]).First);
+        Assert.True(game.TakeAway(panel).IsNone);
+        Assert.True(game.Build([across]).Ok);
+        Assert.Equal(OperaGame.MirrorAcross, game.Build(OperaDefs.Panel, new Int3(7, 1, 13)).First);
+        Assert.True(game.Undo().IsNone);
+        Assert.True(game.Build(OperaDefs.Panel, new Int3(7, 1, 13)).Ok);
+    }
+
+    [Fact]
+    public void A_save_from_before_with_a_mirror_through_a_wall_still_loads()
+    {
+        var game = New();
+        // As it could be built when nobody asked for walls across.
+        var rule = game.Sim.Building.Rule;
+        game.Sim.Building.Rule = null;
+        Assert.True(game.Build(OperaDefs.Mirror, new Int3(28, 1, 2), 0).Ok);
+        game.Sim.Building.Rule = rule;
+        using var stream = new MemoryStream();
+        game.Save(stream);
+        stream.Position = 0;
+        var other = New(6);
+        other.Load(stream);
+        Assert.Single(other.Mirrors());
+        Assert.Equal(Hash(game), Hash(other));
+        Assert.True(other.CanTakeAway(other.World.Entities.All.Single(e => e.Def.Name == OperaDefs.Mirror)));
+        other.StartShow();
+        for (int i = 0; i < 600; i++) other.Step();
+    }
+
+    [Fact]
+    public void Two_things_of_one_order_do_not_share_a_cell()
+    {
+        var game = New();
+        int money = game.Money;
+        var cell = new Int3(12, 1, 18);
+        var check = game.Build([new(OperaDefs.Seat, cell), new(OperaDefs.Seat, cell), new(OperaDefs.Lamp, cell), new(OperaDefs.Seat, new Int3(13, 1, 18))]);
+        Assert.Equal([Reason.None, OperaGame.Taken, OperaGame.Taken, Reason.None], check.Why);
+        Assert.Equal(2, game.Seats().Count(e => e.Cell.Z == 18 && e.Cell.X is 12 or 13));
+        Assert.Equal(money - 16, game.Money);
+    }
+
     // ---- It ----
 
     /// <summary>The rule of the game, held against whole evenings: nobody sees a deed, everybody could have seen it coming, and it is said why.</summary>

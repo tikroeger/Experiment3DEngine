@@ -68,6 +68,8 @@ public sealed partial class OperaGame
     public static readonly Reason OnlyWhereItWas = new Reason("only where it was").Saying("A panel fits only into one of the gaps made for it");
     public static readonly Reason InTheBox = new Reason("in the box").Saying("Not in the patron's box");
     public static readonly Reason Taken = new Reason("taken").Saying("Something stands there already");
+    public static readonly Reason WallAcross = new Reason("wall across").Saying("A wall stands in the way: a mirror needs three metres of wall in one room");
+    public static readonly Reason MirrorAcross = new Reason("mirror across").Saying("A mirror hangs across the gap: take it down first");
     public static readonly Reason OnlyInside = new Reason("only inside").Saying("Only inside the house");
     public static readonly Reason NotNow = new Reason("not now").Saying("The guests are here: building is for the morning");
 
@@ -105,12 +107,36 @@ public sealed partial class OperaGame
                 break;
             case OperaDefs.Panel:
                 var (at, axis) = Turned(cell, item.Rotation);
-                return _gaps.Contains((at, axis)) ? Reason.None : OnlyWhereItWas;
-            case OperaDefs.Mirror: return Reason.None;
+                if (!_gaps.Contains((at, axis))) return OnlyWhereItWas;
+                // Asked anew: Mirrors() is brought up to date with the forecast, which may be later.
+                return World.Entities.All.Any(e => Glass.Of(e) is { } m && m.Across().Any(f => IsOfPanel(f, at, axis))) ? MirrorAcross : Reason.None;
+            case OperaDefs.Mirror:
+                return Glass.On(cell, item.Rotation).Across().Any(IsWall) ? WallAcross : Reason.None;
         }
         if (World.Zones.Contains("box", cell)) return InTheBox;
         foreach (var e in World.Entities.At(cell)) if (e.Placement == EntityPlacement.Cells) return Taken;
-        return Reason.None;
+        return _standing.Add(cell) ? Reason.None : Taken;
+    }
+
+    /// <summary>Where the things of the order that is being looked at will stand: two of them do not go into one cell either.</summary>
+    private readonly HashSet<Int3> _standing = new();
+
+    private BuildOrder OrderOf(IReadOnlyList<BuildItem> items)
+    {
+        _standing.Clear();
+        return new BuildOrder(items) { Partly = items.Count > 1 };
+    }
+
+    /// <summary>Whether a wall stands in a face, or something that fills a gap in one, as a panel does. What only hangs on a wall does not count.</summary>
+    private bool IsWall((Int3 Cell, Axis Axis) face) =>
+        World.GetFace(face.Cell, face.Axis) != MaterialTable.Air || World.Entities.OnFace(face.Cell, face.Axis).Any(e => e.Side == FaceSide.Both);
+
+    private bool IsOfPanel((Int3 Cell, Axis Axis) face, Int3 at, Axis axis)
+    {
+        var size = World.Entities.Defs[OperaDefs.Panel].Size;
+        var d = face.Cell - at;
+        int along = axis == Axis.X ? d.Z : d.X, off = axis == Axis.X ? d.X : d.Z;
+        return face.Axis == axis && off == 0 && along >= 0 && along < size.X && d.Y >= 0 && d.Y < size.Y;
     }
 
     /// <summary>The face on the side of a cell that quarter turns say: 0 north, 1 east, 2 south, 3 west.</summary>
@@ -123,10 +149,10 @@ public sealed partial class OperaGame
     };
 
     /// <summary>What would come of building this: the reasons against each thing, and what all costs.</summary>
-    public BuildCheck Check(IReadOnlyList<BuildItem> items) => Works.Check(new BuildOrder(items) { Partly = items.Count > 1 });
+    public BuildCheck Check(IReadOnlyList<BuildItem> items) => Works.Check(OrderOf(items));
 
     /// <summary>Builds: one thing, or of several as much as fits and can be paid. One order, undone as one.</summary>
-    public BuildCheck Build(IReadOnlyList<BuildItem> items) => Works.Build(new BuildOrder(items) { Partly = items.Count > 1 });
+    public BuildCheck Build(IReadOnlyList<BuildItem> items) => Works.Build(OrderOf(items));
     public BuildCheck Build(string def, Int3 cell, int rotation = 0) => Build([new BuildItem(def, cell, rotation)]);
 
     /// <summary>What a thing brings when it is taken away: half of what it cost, nothing for the house's own lamps.</summary>
