@@ -35,9 +35,12 @@ public partial class OperaMain : Node3D
     private IsoCamera _camera = null!;
     private CanvasLayer _layer = null!;
     private OperaHud _hud = null!;
+    private GameMenu _menu = null!;
     private OperaMarks _marks = null!;
     private CellOverlay _unseen = null!, _dim = null!, _adds = null!, _spot = null!;
     private GroundMarker _cursor = null!;
+    /// <summary>The three metres of floor before the wall on which a mirror would hang.</summary>
+    private GroundMarker _mirrorFoot = null!;
     private LiveSight _sight = null!;
     private readonly List<AgentView> _people = new();
     private Node3D _shade = null!;
@@ -63,13 +66,19 @@ public partial class OperaMain : Node3D
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Opera, this);
         _look = LookRig.AddTo(this, HouseLook);
         _camera = new IsoCamera { Name = "Camera", Yaw = 0, Pitch = 56, SizeGoal = View, Target = Middle };
         AddChild(_camera);
-        _cursor = GroundMarker.Create(OperaHud.Good, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
+        _cursor = GroundMarker.Create(Ui.Colours.Good, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
         AddChild(_cursor);
+        _mirrorFoot = GroundMarker.Create(Ui.Colours.Good, new Vector2(2.9f, 0.9f), corner: 0.2f, fill: 0.35f, reach: 0.3f);
+        AddChild(_mirrorFoot);
         _layer = new CanvasLayer();
         AddChild(_layer);
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_menu = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
         _seed = SeedAsked();
         Begin();
         ReadArguments();
@@ -78,6 +87,12 @@ public partial class OperaMain : Node3D
 
     private const float View = 30.5f;
     private static readonly Vector3 Middle = new(16, 1, 14.3f);
+
+    private void StartAgain()
+    {
+        Begin();
+        if (!_scripted) _hud.ShowIntro();
+    }
 
     /// <summary>A new season, in place of the one on show.</summary>
     private void Begin()
@@ -121,8 +136,8 @@ public partial class OperaMain : Node3D
         _marks.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _layer.AddChild(_marks);
         _hud = OperaHud.Create(_game);
-        _layer.AddChild(_hud);
         ConnectHud();
+        _layer.AddChild(_hud);
         _game.News += Hear;
         _game.Sim.AgentsRestored += () => _peopleStale = true;
 
@@ -293,7 +308,7 @@ public partial class OperaMain : Node3D
             return;
         }
         file.StoreBuffer(memory.ToArray());
-        _hud.Say("Saved. F9 goes back to here.");
+        _hud.Say("Saved. F9 comes back to here.");
     }
 
     private void QuickLoad()
@@ -315,7 +330,6 @@ public partial class OperaMain : Node3D
         }
         _hud.CloseSheet();
         _hud.Teach(null);
-        _hud.Forget();
         _hud.Unseen.Clear();
         _sight.Clear();
         _byId.Clear();
@@ -326,8 +340,8 @@ public partial class OperaMain : Node3D
 
     // ---- per frame ----
 
-    /// <summary>Nothing moves while something is to be read.</summary>
-    private bool Reading => _hud.SheetShown;
+    /// <summary>Nothing moves while something is to be read or chosen.</summary>
+    private bool Reading => _hud.SheetShown || _menu.Open;
 
     public override void _PhysicsProcess(double delta)
     {
@@ -352,14 +366,16 @@ public partial class OperaMain : Node3D
         if (_whyLeft <= 0) _why = null;
         _shade.Visible = (_shadeLeft -= delta) > 0;
         _marks.QueueRedraw();
-        _hud.State = new(_tool, _act, _chosen, _pointing, _paused, _speed, _held);
+        _hud.State = new(_act, _chosen, _paused, _held);
         if (_game.Over && !_endShown)
         {
             _endShown = true;
-            _hud.ShowEnd();
+            ShowEnd();
         }
         RunAutomation(delta);
     }
+
+    private void ShowEnd() => _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));
 
     private static readonly Footprint House = Footprint.Box(2, 2, 29, 26);
     private ViewSide _side = ViewSide.Any;

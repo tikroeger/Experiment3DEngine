@@ -33,15 +33,13 @@ public partial class OperaMain
     private void ConnectHud()
     {
         _hud.EyesOn = EyesOn;
-        _hud.ToolPicked += PickTool;
+        SetActions();
         _hud.ActPicked += act => _act = act;
         _hud.LightPicked += light => _game.SetHouseLight(light);
-        _hud.UndoAsked += Undo;
-        _hud.OpenAsked += OpenDoors;
         _hud.HandPicked += Choose;
-        _hud.LimeAsked += AskLime;
-        _hud.PauseAsked += () => _paused = !_paused;
-        _hud.FasterAsked += Faster;
+        _hud.GoOnAsked += TurnPage;
+        _hud.AgainAsked += AnotherSeason;
+        _hud.LoadAsked += QuickLoad;
         _hud.ThingPicked += key =>
         {
             if (_game.Phase == Phase.Show) SendToThing(key);
@@ -49,6 +47,46 @@ public partial class OperaMain
         };
         _hud.ThingHovered += key => _hovered = key;
     }
+
+    /// <summary>What can be done, as buttons. The keys do the same, see <see cref="Press"/>.</summary>
+    private void SetActions()
+    {
+        GameAction Make(string name, string key, string icon, Tool tool, string tip)
+        {
+            string def = BuildingOf(tool);
+            bool built = def.Length > 0 && tool != Tool.Wall;
+            return new(name, key, icon, tip, () => PickTool(tool)) { On = () => _tool == tool, Count = () => built ? $"£{PriceOf(def)}" : "" };
+        }
+        _hud.BuildActions =
+        [
+            Make("Seat", "1", "users", Tool.Seat, "One more guest, who pays and sees what lies before the seat."),
+            Make("Usher", "2", "eye", Tool.Post, $"Looks one way all evening, where no guest does.\nCosts £{OperaDefs.Upkeep(OperaDefs.Post)} more every evening."),
+            Make("Lamp", "3", "lamp", Tool.Lamp, $"Where it is too dark, people see nothing.\nCosts £{OperaDefs.Upkeep(OperaDefs.Lamp)} more every evening."),
+            Make("Mirror", "4", "sparkles", Tool.Mirror, "Hangs on a wall. Who looks into it sees round the corner."),
+            Make("Walls", "5", "hammer", Tool.Wall, "Take out one of six pieces of wall, or close the gap again.\nPeople see through a gap."),
+            Make("Remove", "6", "trash", Tool.Remove, "Take something away. It brings back half its price."),
+            new("Undo", "U", "undo-2", "Take back what was built last this morning.", Undo) { Possible = () => _game.UndoCount > 0 },
+        ];
+        var menu = new GameAction("Menu", "Esc", "menu", "Pause, save, load, help and settings.", () => _menu.Pause());
+        _hud.DoorActions = [menu, new("Open the doors", "Enter", "door-open", "The guests come in, and the evening begins.", OpenDoors) { Main = true }];
+        _hud.EveningActions =
+        [
+            new("Lime light", "L", "crosshair", $"Every guest looks where you point it, for {OperaGame.LimeSeconds} seconds.\nIt costs a little applause, and burns only in the acts.", AskLime)
+            {
+                On = () => _pointing, Possible = () => _game.WhyNotLime().IsNone, Count = () => _game.LimeWait > 0 ? $"{_game.LimeWait:0} s" : "",
+            },
+            new("Haze", "V", "wind", "The haze lies where nobody looks at this moment.", () => _showSight = !_showSight) { On = () => _showSight },
+            new("Faster", "F", "fast-forward", "How fast the evening goes: once, twice or four times.", Faster) { On = () => _speed > 1, NameNow = () => $"Speed {_speed}x" },
+            new("Pause", "Space", "pause", "Time stands still. Orders can be given.", TogglePause) { On = () => _paused, NameNow = () => _paused ? "Go on" : "Pause" },
+            menu,
+        ];
+    }
+
+    private static int PriceOf(string def) => OperaDefs.Buildings.First(d => d.Name == def).Cost[0].Count;
+
+    private void TogglePause() => _paused = !_paused;
+
+    private void AnotherSeason() => Timed("own: another season", Begin);
 
     /// <summary>The thing whose line in the list the mouse is on.</summary>
     private string? _hovered;
@@ -71,7 +109,6 @@ public partial class OperaMain
         if (_game.Phase != Phase.Building) return;
         _tool = Tool.None;
         _hud.Unseen.Clear();
-        _hud.Forget();
         Timed("own: the doors", _game.StartShow);
         Teach("show");
     }
@@ -109,10 +146,13 @@ public partial class OperaMain
         if (_onThing == null && _pointer.Person?.Agent is { } person && person.Id == _game.Singer.Id) _onThing = Weak.Singer;
         _marks.Pointed = _onThing ?? _hovered;
         bool shows = _tool == Tool.None && (_onThing != null || _onEntity?.Def.Name == OperaDefs.Lamp) || _tool == Tool.Remove && _onEntity != null && _game.CanTakeAway(_onEntity);
-        _things.HighlightColor = _tool == Tool.Remove ? OperaHud.Bad : OperaHud.Gold;
+        _things.HighlightColor = _tool == Tool.Remove ? Ui.Colours.Bad : Ui.Colours.Accent;
         _things.Highlight = shows ? _onEntity?.Id : null;
-        _cursor.Visible = false;
-        _hud.Hint(idle ? "" : _game.Phase == Phase.Building ? HoverMorning() : _game.Phase == Phase.Show ? HoverShow() : "", _mouse);
+        _cursor.Visible = _mirrorFoot.Visible = false;
+        // A line of the list tells of its thing, as the thing itself would.
+        string? line = Reading || _held != null ? null : _hovered;
+        _hud.Hint(line != null ? _game.Phase == Phase.Building ? AboutThing(line) : _game.Phase == Phase.Show ? Goes(_game.PlaceOf(line), OrderAt(line)) : ""
+            : idle ? "" : _game.Phase == Phase.Building ? HoverMorning() : _game.Phase == Phase.Show ? HoverShow() : "", _mouse);
         if (idle || _game.Phase != Phase.Building || _tool is Tool.None or Tool.Wall or Tool.Remove) HideGhost();
     }
 
@@ -133,8 +173,8 @@ public partial class OperaMain
         _adds.Clear();
     }
 
-    private static string Tint(Color color, string text) => OperaHud.Tint(color, text);
-    private static string Small(string text) => Tint(OperaHud.Dim, text);
+    private static string Tint(Color color, string text) => Ui.Tint(color, text);
+    private static string Small(string text) => $"[font_size={Ui.Small}]{Tint(Ui.Colours.Dim, text)}[/font_size]";
 
     private string HoverMorning()
     {
@@ -175,12 +215,12 @@ public partial class OperaMain
     private string Named(Agent a) => UsherOf(a) != null ? $"[b]One of your ushers[/b]  {Small("watches")}"
         : GuestOf(a) is { Patron: false } g ? $"[b]A guest in row {OperaGame.RowOf(g.Seat)}[/b]" : "[b]The patron's party[/b]";
 
-    private static string Eyes(int n) => Tint(OperaHud.Good, n == 1 ? "1 person will see" : $"{n} people will see");
+    private static string Eyes(int n) => Tint(Ui.Colours.Good, n == 1 ? "1 person will see" : $"{n} people will see");
 
     private string AboutThing(string key)
     {
         var weak = Weak.Of(key);
-        string head = $"[b]{Capital(weak.Name)}[/b]  {Small(_game.InPlay.Contains(key) ? "in play tonight" : "not in play tonight")}";
+        string head = $"[b]{Capital(weak.Name)}[/b]  {Small(_game.InPlay.Contains(key) ? "It needs this to " + string.Join(", or to ", _game.Suspected.Select(Plot.Of).Where(p => p.Things.Contains(key)).Select(p => p.Name)) : "It does not need this tonight")}";
         if (key == Weak.Singer) return head + $"\n{Small("It whispers to her in the pauses, when nobody is with her in her room")}";
         var cell = _game.PlaceOf(key);
         _marks.ShowWatchers(cell, _act);
@@ -189,7 +229,10 @@ public partial class OperaMain
             int n = _game.Forecast.CountAt(act, cell), dark = _game.Forecast.DarkAt(act, cell);
             head += $"\nAct {act + 1}: " + (n > 0 ? Eyes(n) + " it" : dark > 0 ? Tint(OperaHud.Violet, $"{dark} look there, but it is too dark") : Tint(OperaHud.Blue, "nobody will see it"));
         }
-        if (Enumerable.Range(0, 3).Any(act => _game.Forecast.CountAt(act, cell) is 1 or 2)) head += "\n" + Small("one or two are easily made to turn round by a noise");
+        var seen = Enumerable.Range(0, 3).Select(act => (Now: _game.Forecast.CountAt(act, cell), Dark: _game.Forecast.DarkAt(act, cell))).ToArray();
+        if (seen.Any(s => s is (0, 0))) head += "\n" + Small("An usher, a mirror or a gap in a wall can bring eyes here");
+        if (seen.Any(s => s is (0, > 0))) head += "\n" + Small("A lamp near it would help");
+        if (seen.Any(s => s.Now is 1 or 2)) head += "\n" + Small("One or two are easily made to turn round by a noise");
         return head;
     }
 
@@ -216,14 +259,21 @@ public partial class OperaMain
         foreach (var part in Meshes(_ghost)) part.Transparency = check.Ok ? 0.25f : 0.7f;
         _cursor.Visible = def != OperaDefs.Mirror;
         _cursor.Position = FeetOf(cell);
-        _cursor.Color = check.Ok ? OperaHud.Good : OperaHud.Bad;
-        int price = OperaDefs.Buildings.First(d => d.Name == def).Cost[0].Count, more = OperaDefs.Upkeep(def);
+        _cursor.Color = _mirrorFoot.Color = check.Ok ? Ui.Colours.Good : Ui.Colours.Bad;
+        if (def == OperaDefs.Mirror)
+        {
+            bool across = item.Rotation is 0 or 2;
+            _mirrorFoot.Visible = true;
+            _mirrorFoot.Position = new Vector3(item.Cell.X + (across ? 1.5f : 0.5f), 1, item.Cell.Z + (across ? 0.5f : 1.5f));
+            _mirrorFoot.RotationDegrees = new Vector3(0, across ? 0 : 90, 0);
+        }
+        int price = PriceOf(def), more = OperaDefs.Upkeep(def);
         string text = $"[b]{OperaHud.TitleOf(def)}[/b]  £{price}" + (more > 0 ? Small($"  and £{more} every evening") : "");
         if (!check.Ok)
         {
             _adds.Clear();
             _addsOf = default;
-            return text + "\n" + Tint(OperaHud.Bad, Words(check.First));
+            return text + "\n" + Tint(Ui.Colours.Bad, Words(check.First)) + (def == OperaDefs.Mirror ? "\n" + Small("A mirror hangs on the wall nearest to the mouse and needs 3 m of it") : "");
         }
         var asked = (def, item.Cell, item.Rotation, _act, _game.Forecast.Version);
         if (_addsOf != asked)
@@ -232,9 +282,10 @@ public partial class OperaMain
             Timed("own: what it adds", () => _added = _game.Forecast.Adds(_act, def, item.Cell, item.Rotation));
             _adds.Show(_added);
         }
-        if (def == OperaDefs.Seat) text += $"\nup to £{_game.PriceOf(cell)} an evening" + (_game.Seats().Count() >= _game.Demand ? Tint(OperaHud.Bad, "  but nobody more wants to come") : "");
+        if (def == OperaDefs.Seat) text += $"\nup to £{_game.PriceOf(cell)} an evening" + (_game.Seats().Count() >= _game.Demand ? Tint(Ui.Colours.Bad, "  but nobody more wants to come") : "");
         var things = _game.InPlay.Where(k => k != Weak.Singer && _added.Contains(_game.PlaceOf(k))).Select(k => Weak.Of(k).Name).ToArray();
-        text += "\n" + (things.Length > 0 ? Tint(OperaHud.Good, $"now somebody sees {string.Join(" and ", things)}") : _added.Count > 0 ? Small($"act {_act + 1}: {_added.Count} dark places less") : Small($"act {_act + 1}: shows nothing new"));
+        text += "\n" + (things.Length > 0 ? Tint(Ui.Colours.Good, $"In act {_act + 1} somebody would see {string.Join(" and ", things)}") : _added.Count > 0 ? $"In act {_act + 1} people would see the bright floor as well" : Small($"In act {_act + 1} nobody would see more than now"));
+        if (def == OperaDefs.Mirror) text += "\n" + Small("It hangs on the wall nearest to the mouse. Who looks into it sees round the corner");
         if (def == OperaDefs.Post) text += "\n" + Small("R: turn");
         return text;
     }
@@ -284,8 +335,8 @@ public partial class OperaMain
 
     private string HoverWall()
     {
-        if (_marks.GapAt(_mouse) is not { } gap) return "Six pieces of wall come out: click one of the marks\n" + Small("Guests see through a gap. Each costs a little applause.");
-        if (gap.Open && _game.Check([PanelIn(gap.Cell, gap.Axis)]) is { Ok: false } check) return "Close the gap again  £12\n" + Tint(OperaHud.Bad, Words(check.First));
+        if (_marks.GapAt(_mouse) is not { } gap) return "Click a mark to take that piece of wall out\n" + Small("Guests see through a gap. Each costs a little applause.");
+        if (gap.Open && _game.Check([PanelIn(gap.Cell, gap.Axis)]) is { Ok: false } check) return "Close the gap again  £12\n" + Tint(Ui.Colours.Bad, Words(check.First));
         return gap.Open ? $"Close the gap again  £12" : "[b]Take this piece of wall out[/b]\n" + Small("brings £6 for the wood; the house looks shabbier: 4 applause less");
     }
 
@@ -299,7 +350,7 @@ public partial class OperaMain
         if (_pointer.Person?.Agent is { } guest && (GuestOf(guest) != null || UsherOf(guest) != null))
         {
             int fright = GuestOf(guest)?.Fright ?? UsherOf(guest)!.Fright;
-            return Named(guest) + "\n" + Goes(guest.Cell, "Calm them down hereabouts") + (fright > 0 ? "\n" + Tint(OperaHud.Gold, $"frightened {fright} of {OperaGame.Enough} times; then they leave") : "");
+            return Named(guest) + "\n" + Goes(guest.Cell, "Calm them down hereabouts") + (fright > 0 ? "\n" + Tint(Ui.Colours.Accent, $"frightened {fright} of {OperaGame.Enough} times; then they leave") : "");
         }
         if (_chosen is { } who && _cell is { } cell)
         {
@@ -411,18 +462,26 @@ public partial class OperaMain
     /// <summary>Goes on from whatever was to be read.</summary>
     private void TurnPage()
     {
-        if (_held != null)
+        if (!_hud.SheetShown)
         {
             _held = null;
             _hud.Teach(null);
             return;
         }
-        if (!_hud.CloseSheet()) return;
+        if (_hud.HelpShown && _game.Phase is Phase.Bill or Phase.Over)
+        {
+            // Back to the page the help was opened over.
+            if (_game.Over) ShowEnd();
+            else _hud.ShowBill();
+            return;
+        }
+        if (_game.Over) return;
+        _hud.CloseSheet();
         if (_game.Phase == Phase.Bill)
         {
             Timed("own: next morning", _game.NextMorning);
-            (_act, _why, _whyLeft) = (0, null, 0);
-            _hud.Forget();
+            (_act, _why, _whyLeft, _held) = (0, null, 0, null);
+            _hud.Teach(null);
             _hud.ShowMorning();
         }
     }
@@ -436,9 +495,10 @@ public partial class OperaMain
             case InputEventMouseMotion motion: _mouse = motion.Position; break;
             case InputEventMouseButton { Pressed: true, AltPressed: false } button:
                 _mouse = button.Position;
+                if (Reading) break; // its buttons answer
                 if (button.ButtonIndex == MouseButton.Left)
                 {
-                    if (_held != null || Reading) TurnPage();
+                    if (_held != null) TurnPage();
                     else
                     {
                         UpdateHover();
@@ -457,28 +517,39 @@ public partial class OperaMain
         if (e is InputEventMouseMotion motion && (_play == "" || e.Device == ScriptDevice)) _mouse = motion.Position;
     }
 
-    private void Cancel()
+    /// <summary>Puts away what is in the hand; false if there was nothing.</summary>
+    private bool Cancel()
     {
         if (_pointing) _pointing = false;
         else if (_chosen != null) _chosen = null;
-        else _tool = Tool.None;
+        else if (_tool != Tool.None) _tool = Tool.None;
+        else return false;
+        return true;
     }
 
     private void Press(InputEventKey key)
     {
+        if (_menu.KeyPressed(key.Keycode)) return;
         switch (key.Keycode)
         {
             case Key.F5: QuickSave(); return;
             case Key.F9: QuickLoad(); return;
-            case Key.F8: Begin(); if (!_scripted) _hud.ShowIntro(); return;
-            case Key.H when _game.Phase is not (Phase.Bill or Phase.Over):
-                if (Reading) _hud.CloseSheet();
+            case Key.F8: StartAgain(); return;
+            case Key.H or Key.F1:
+                if (_hud.HelpShown) TurnPage();
                 else _hud.ShowHelp();
                 return;
         }
-        if (_game.Over)
+        // The help goes back to the bill or to the end, if it was opened there; those pages stay, and Escape opens the menu.
+        bool stays = _game.Phase is Phase.Bill or Phase.Over && !_hud.HelpShown;
+        if (key.Keycode == Key.Escape && stays)
         {
-            if (key.Keycode == Key.R) Timed("own: another season", Begin);
+            _menu.Pause();
+            return;
+        }
+        if (_game.Over && stays)
+        {
+            if (key.Keycode is Key.R or Key.Enter) AnotherSeason();
             return;
         }
         if (_held != null || Reading)
@@ -488,7 +559,7 @@ public partial class OperaMain
         }
         switch (key.Keycode)
         {
-            case Key.Escape: Cancel(); break;
+            case Key.Escape: if (!Cancel()) _menu.Pause(); break;
             case Key.V: _showSight = !_showSight; break;
             case Key.Home: (_camera.Target, _camera.Yaw, _camera.Pitch, _camera.SizeGoal) = (Middle, 0, 56, View); break;
         }
@@ -515,7 +586,7 @@ public partial class OperaMain
                 case Key.Key3: Choose(2); break;
                 case Key.L: AskLime(); break;
                 case Key.F: Faster(); break;
-                case Key.Space or Key.P: _paused = !_paused; break;
+                case Key.Space or Key.P: TogglePause(); break;
             }
     }
 }

@@ -31,7 +31,7 @@ public partial class OperaMain
     /// `--evening=1..5` begins with that morning, the evenings before played by a bot; `--ahead=seconds` has the bot build and plays on so far.
     /// `--bot=ushers|mirrors|...` lets that bot send people about. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--yaw= --pitch= --zoom= --look=x,y,z` set the view; `--act=1..3` the act of the forecast, `--tool=` what is in the hand, `--mouse=x,z` points at a
-    /// cell; `--intro`, `--help` open these pages; `--measure=frames` prints where the time goes and quits.
+    /// cell; `--intro`, `--help`, `--menu` open these pages; `--load` begins with the save of `--save`; `--measure=frames` prints where the time goes and quits.
     /// </summary>
     private void ReadArguments()
     {
@@ -75,6 +75,8 @@ public partial class OperaMain
                     break;
                 case "--intro": page = "intro"; break;
                 case "--help": page = "help"; break;
+                case "--load": page = "load"; break;
+                case "--menu": _menu.Pause(); break;
             }
         }
         _scripted = _play != "" || _shotPath != null || _bot != null || _measure > 0;
@@ -82,6 +84,7 @@ public partial class OperaMain
         if (save != "") _savePath = save;
         if (page == "intro") _hud.ShowIntro();
         else if (page == "help") _hud.ShowHelp();
+        else if (page == "load") QuickLoad();
         else if (_game.Phase == Phase.Bill) _hud.ShowBill();
         else if (_shotPath != null && _game.EveningIndex > 0 && page == "") _hud.CloseSheet();
         if (_play != "") _ = Run(_play);
@@ -132,7 +135,7 @@ public partial class OperaMain
             _hud.ShowIntro();
             await Frames(30);
             await Shot(play + "-intro");
-            await Click(new Vector2(800, 990));
+            await Press(Key.Enter);
             if (_hud.SheetShown) throw new InvalidOperationException("the first page does not close");
             if (play == "win") await PlayToWin();
             else if (play == "lose") await PlayToLose();
@@ -164,16 +167,25 @@ public partial class OperaMain
             await BuildByHand(BotStyle.Ushers);
             await Shot($"win-{_game.EveningIndex + 1}-morning");
             if (_game.EveningIndex == 1) await SaveAndLoad();
-            await Click(_hud.ButtonAt("Open"));
+            await Click(_hud.ButtonAt("Open the doors"));
             if (_game.Phase != Phase.Show) throw new InvalidOperationException("the doors stay shut");
             await PlayEvening();
             if (_game.Over) break;
             await Shot($"win-{_game.EveningIndex + 1}-bill");
             int evening = _game.EveningIndex;
-            await Click(new Vector2(800, 990));
+            if (evening == 0)
+            {
+                // The help lies over the bill, and goes back to it.
+                await Press(Key.H);
+                await Shot("help");
+                await Press(Key.H);
+                if (_game.EveningIndex != evening || !_hud.SheetShown) throw new InvalidOperationException("the bill is gone after the help");
+                await ClickButton("The next morning");
+            }
+            else await Press(Key.Enter);
             if (_game.EveningIndex != evening + 1 || !_hud.SheetShown) throw new InvalidOperationException("there is no next morning");
             await Shot($"win-{_game.EveningIndex + 1}-news");
-            await Click(new Vector2(800, 990));
+            await Press(Key.Enter);
         }
         if (!_game.Won) throw new InvalidOperationException($"it was to be won, and ended with {_game.Ending}");
     }
@@ -199,8 +211,8 @@ public partial class OperaMain
             }
             if (_game.Over) break;
             await Frames(3);
-            await Click(new Vector2(800, 990));
-            await Click(new Vector2(800, 990));
+            await Press(Key.Enter);
+            await Press(Key.Enter);
         }
         if (_game.Won) throw new InvalidOperationException("it was to be lost, and was won");
     }
@@ -219,7 +231,7 @@ public partial class OperaMain
     private async Task PlayEvening()
     {
         await SpeedUp();
-        bool saved = false, shot = false;
+        bool saved = false, shot = false, paused = false;
         int wait = 0;
         while (_game.Phase == Phase.Show)
         {
@@ -228,6 +240,11 @@ public partial class OperaMain
             {
                 await Shot($"win-lesson-{_held}");
                 await Click(new Vector2(800, 990));
+            }
+            if (!paused && _held == null && _game.Part == Part.ActOne && _game.EveningIndex == 0)
+            {
+                paused = true;
+                await UseMenu();
             }
             if (!saved && _game.Part == Part.ActTwo && _game.PartTicks > 600)
             {
@@ -244,6 +261,35 @@ public partial class OperaMain
             await React();
             _paused = false;
         }
+    }
+
+    /// <summary>Escape and the menu, its settings and its help; and the evening stands still meanwhile.</summary>
+    private async Task UseMenu()
+    {
+        await Press(Key.Escape);
+        if (!_menu.Open) throw new InvalidOperationException("Escape does not open the menu");
+        int ticks = _game.PartTicks;
+        await Frames(30);
+        await Shot("menu");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        if (!_hud.HelpShown || _menu.Open) throw new InvalidOperationException("the menu does not open the help");
+        if (_game.PartTicks != ticks) throw new InvalidOperationException("the evening went on behind the menu");
+        await Press(Key.Escape);
+        if (_hud.SheetShown || _menu.Open) throw new InvalidOperationException("Escape does not close the help");
+        await Press(Key.Escape);
+        ticks = _game.PartTicks;
+        await Frames(30);
+        if (_game.PartTicks != ticks) throw new InvalidOperationException("the evening goes on behind the menu");
+        await Press(Key.H); // as written beside its row
+        if (!_hud.HelpShown || _menu.Open) throw new InvalidOperationException("H in the menu does not open the help");
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        if (Reading) throw new InvalidOperationException("Escape does not close the menu");
+        await Frames(10);
+        if (_game.PartTicks == ticks) throw new InvalidOperationException("the evening does not go on after the menu");
     }
 
     /// <summary>Clicks what matters most, as somebody would who has read the first page.</summary>
@@ -280,7 +326,7 @@ public partial class OperaMain
         foreach (var e in copy.World.Entities.All.Where(e => !had.Contains(e.Id)).OrderBy(e => e.Id).ToArray())
         {
             var tool = e.Def.Name switch { OperaDefs.Seat => Tool.Seat, OperaDefs.Post => Tool.Post, OperaDefs.Lamp => Tool.Lamp, _ => throw new InvalidOperationException($"no hand for a {e.Def.Name}") };
-            if (_tool != tool) await Click(_hud.ButtonAt(tool.ToString()));
+            if (_tool != tool) await Click(_hud.ButtonAt(tool == Tool.Post ? "Usher" : tool.ToString()));
             if (_tool != tool) throw new InvalidOperationException($"the button for {tool} does nothing");
             for (int i = 0; tool == Tool.Post && _turn != e.Rotation && i < 4; i++) await Press(Key.R);
             await Click(_camera.UnprojectPosition(FeetOf(e.Cell)));
@@ -342,6 +388,13 @@ public partial class OperaMain
         foreach (bool pressed in new[] { true, false })
             Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
         await Frames(2);
+    }
+
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
     }
 
     private async Task Shot(string name)
