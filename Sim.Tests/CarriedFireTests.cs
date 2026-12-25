@@ -146,6 +146,18 @@ public class CarriedFireTests
     }
 
     [Fact]
+    public void PuttingEverythingOutPutsOutWhatWaitsToo()
+    {
+        var sim = Field();
+        var agent = sim.Spawn("a", new(5, 1, 5));
+        var torch = Hand(sim, agent, "torch");
+        sim.TakeOut(agent);
+        Assert.Equal(1, sim.Fire.ExtinguishAll());
+        Assert.Equal(0, sim.Fire.BurningCount);
+        Assert.False(sim.Fire.IsBurning(torch));
+    }
+
+    [Fact]
     public void WhileItsBearerIsTakenOutItWaits()
     {
         var sim = Field();

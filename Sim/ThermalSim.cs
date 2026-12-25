@@ -375,7 +375,7 @@ public sealed class ThermalSim
     }
 
     /// <summary>Share (in 1/256) of the difference that crosses from a cell to its neighbour <paramref name="n"/> one step up an axis, whatever is between them.</summary>
-    /// <param name="door">There is an entity on the face between them.</param>
+    /// <param name="door">There is an entity on the face between them, or a part of a moving body, which lets heat through.</param>
     private int ConductivityBetween(Chunk chunk, int i, Chunk? there, int j, Int3 n, Axis axis, bool door)
     {
         int k = Math.Min(Conductivity(chunk, i), Conductivity(there, j));

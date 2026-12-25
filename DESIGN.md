@@ -912,7 +912,7 @@ What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten
 
 **Cost** (debug build, busy machine): 50 movers standing at stops 0.04 ms a tick, 50 moving 0.4 to 0.5 ms (the test allows 1.5, for a busier one); without movers nothing. An order through a lift on a large floor took 42 ms where the walk to the lift took 9, and looked at about 1,300 cells.
 
-Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; a collapse directly under a passing platform may take an entity off it.
+Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; a body holds gas back on its way with its thin walls and floors only, so gas passes through a block of full cells while it slides (it is written into the grid only at a stop, and to keep gas out of its cells before that, what is in them would have to go somewhere at each step); a collapse directly under a passing platform may take an entity off it.
 
 ## 25. Fire and ice
 

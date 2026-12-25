@@ -384,15 +384,15 @@ internal static class CellRows
     }
 
     /// <summary>
-    /// Which of some cells of a row have an entity (a door, a window) on the face to their upper
-    /// neighbour along each axis. Asked only while there is something in the way at all (<see cref="World.Blockers"/>).
+    /// Which of some cells of a row have an entity (a door, a window) or a part of a moving body on the face
+    /// to their upper neighbour along each axis. Asked only while there is something in the way at all (<see cref="World.Blockers"/>).
     /// </summary>
     /// <param name="above">The chunk of the row above, if it exists; <paramref name="south"/> likewise.</param>
     public static (uint X, uint Y, uint Z) Doors(World world, Chunk chunk, int row, uint cells, Chunk? above, Chunk? south)
     {
         var store = world.Entities;
         int rowAbove = (row + Chunk.Size) % FrontCells.Rows, rowSouth = (row & ~Chunk.Mask) | (row + 1 & Chunk.Mask);
-        // An entity may hang on a face of a chunk that is not there.
+        // One may be on a face of a chunk that is not there.
         uint x = (store.FacesIn(chunk)?.Row(Axis.X, row) ?? 0) >> 1;
         if ((cells & 1u << Chunk.Mask) != 0)
         {
