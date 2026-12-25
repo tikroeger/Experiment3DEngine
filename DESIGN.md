@@ -1599,7 +1599,13 @@ Four people and one engine at a tenement that burns, around 1910. It is here to 
 
 **Not from the engine:** the plaster under a floor holds for three and a half minutes, then the boards over a hot room catch here and there (`Smoulder`), or floors would hardly ever come down; the first pane bursts before the engine is there, or a shut room chokes its own fire and the call is over before it begins. `FindWay` and `Leap` were written before `Simulation.WayCost` and `Agent.Leap` existed and could be replaced by them.
 
-**Measured with bots**, 20 nights each: BOTTABLE
+**Measured with bots**, 20 nights each, how many of the people were saved, and in how many nights all of them:
+
+| Call | Careful | Rushing | Nothing done |
+|---|---|---|---|
+| Easy | 100 %, 20 of 20 | 99 %, 19 of 20 | 61 %, 5 of 20 |
+| Middle | 100 %, 20 of 20 | 92 %, 13 of 20, half a firefighter lost a night | 58 %, 4 of 20 |
+| Hard | about 95 % | about 65 % | 44 %, 2 of 20 |
 
 The careful one opens the hatch first, shuts doors and leaves the burning flat shut until the others are out; the rushing one does neither. In the easy call it makes no difference: it is there to learn the mouse.
 
