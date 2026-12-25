@@ -67,7 +67,7 @@ public sealed partial class SoundStage : Node, ISoundPlayers
     }
 
     /// <summary>The machine to put an ear to, or null.</summary>
-    public void Focus(HeardMachine? machine) => Hall.Focus(machine);
+    public void Focus(HeardMachine? machine, double seconds = SoundHall.Listens) => Hall.Focus(machine, seconds);
 
     public override void _Process(double delta)
     {

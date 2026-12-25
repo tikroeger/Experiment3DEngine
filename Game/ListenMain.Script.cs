@@ -113,7 +113,7 @@ public sealed partial class ListenMain
             await Seconds(0.3);
             // Every third answer is a wrong one.
             string right = test.Rounds[i].Condition;
-            await Click(Title(i % 3 == 2 ? ListenTest.Answers.First(a => a != right) : right));
+            await Click(Title(i == 2 ? ListenTest.Unsure : i % 3 == 2 ? ListenTest.Answers.First(a => a != right) : right));
             Check(test.Now == i + 1, $"the answer of round {i + 1} was not taken");
         }
         while (_silence > 0) await Frames(1);
