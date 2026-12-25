@@ -12,6 +12,13 @@ if (args.Length > 0 && args[0] == "air")
 
 const int Size = 128, Height = 32, Ground = 8;
 
+// "nav" measures the looking for ways alone, "nav lift" only the cases with "lift" in their name.
+if (args is ["nav", ..])
+{
+    NavBench.Run(args.Length > 1 ? args[1] : null);
+    return;
+}
+
 static double Ms(Action action)
 {
     long start = Stopwatch.GetTimestamp();
@@ -342,5 +349,6 @@ FireIceBench.Run();
 DangerBench.Run();
 
 // --- computer-controlled agents ---
+NavBench.Run(null);
 NpcBench.Run();
 CarriedLightBench.Run();

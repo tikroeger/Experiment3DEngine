@@ -25,8 +25,6 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     private const float Hurry = 1.002f;
     private const float Sqrt2 = 1.41421356f;
 
-    private readonly record struct Node(Int3 Cell, int Hub);
-
     /// <summary>A stop of a mover, with the box around the cells one gets on from.</summary>
     private sealed class Hub
     {
@@ -120,40 +118,46 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     /// <summary>In the middle of a search.</summary>
     internal bool Busy { get; private set; }
 
+    // What a search looks at has a number: that of a cell (see NavCells), or one below zero for the inside of a mover at one of its stops.
+    private static int InsideOf(int hub) => -2 - hub; // -1 is NavCells.Nowhere
+    private static int HubOf(int node) => -2 - node;
+
     private Way? Search(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without)
     {
         _without = without;
         int wade = agent.WadeBonus;
-        if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
+        if (agent.Spirit == null && !Nav.IsStandable(World, start, ignoreFill: true)) return null;
         if (start == goal) return new Way(new List<Int3> { start });
-        if (!Nav.IsStandable(World, goal, wadeBonus: wade)) return null;
+        if (!Nav.IsStandable(World, goal, wadeBonus: wade, mover: agent)) return null;
         Expanded = 0;
         _enclosed = null;
-        bool closed = Flood(agent, start, goal, Nav.PenCheckCells, out bool onFoot);
+        var cells = NavCells.Open(World, ignoreFill: false, wade, agent);
+        try { return Search(cells, agent, start, goal, maxExpanded); }
+        finally { cells.Close(); }
+    }
+
+    private Way? Search(NavCells cells, Agent agent, Int3 start, Int3 goal, int maxExpanded)
+    {
+        bool closed = Flood(cells, start, goal, Nav.PenCheckCells, out bool onFoot);
         if (closed && !AnyDoorInside()) return null;
         PriceRides(agent, goal);
 
-        var open = new PriorityQueue<Node, float>();
-        var best = new Dictionary<Node, float>();
-        var from = new Dictionary<Node, Node>();
-        var boardedAt = new Dictionary<int, int>(); // hub one gets off at: hub one got on at
-        var neighbours = new List<(Int3 Cell, float Cost)>(12);
-        var first = new Node(start, -1);
+        var open = cells.Queue;
+        // Of the insides of movers that were reached: the cost, where it comes from, and at which stop one got on.
+        var inside = new (float Cost, int From, int Boarded)[_hubs.Count];
+        Array.Fill(inside, (float.PositiveInfinity, NavCells.Nowhere, -1));
+        int first = cells.NumberOf(start), last = cells.NumberOf(goal);
         int expanded = 0;
         var danger = World.DangerFor;
 
-        void Reach(Node to, Node via, float cost)
+        void Reach(int cell, int via, float cost)
         {
-            if (best.TryGetValue(to, out float old) && old <= cost) return;
-            best[to] = cost;
-            from[to] = via;
-            if (to.Hub >= 0) boardedAt[to.Hub] = _lastBoard;
-            open.Enqueue(to, cost + (to.Hub >= 0 ? _hubs[to.Hub].Inside : Remaining(to.Cell, goal)) * Hurry);
+            if (cells.Reach(cell, cost, via)) open.Enqueue(cell, cost + Remaining(cells.CellOf(cell), goal) * Hurry);
         }
 
         void Begin()
         {
-            best[first] = 0;
+            cells.Reach(first, 0, NavCells.Nowhere);
             open.Enqueue(first, Remaining(start, goal) * Hurry);
             // Standing on a mover at a stop already: it can be ridden from here.
             if (movers.MoverAtStop(start) is { } under)
@@ -163,72 +167,71 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
 
         Begin();
 
-        while (open.TryDequeue(out var node, out float priority))
+        while (open.TryDequeue(out int node, out float priority))
         {
             if (float.IsPositiveInfinity(priority)) return null; // nothing left that leads anywhere
-            float g = best[node];
-            float left = node.Hub >= 0 ? _hubs[node.Hub].Inside : Remaining(node.Cell, goal);
+            var riding = node < 0 ? _hubs[HubOf(node)] : null;
+            float g = riding != null ? inside[riding.Index].Cost : cells.CostTo(node);
+            float left = riding != null ? riding.Inside : Remaining(cells.CellOf(node), goal);
             if (priority > g + left * Hurry + 0.0001f) continue; // stale queue entry
-            if (node.Hub < 0 && node.Cell == goal) return Trace(node, from, boardedAt);
+            if (node == last) return Trace(cells, node, inside);
             Expanded++;
             if (++expanded > maxExpanded) return null;
             if (expanded == SecondThoughts && !closed && !onFoot)
             {
                 // It takes long. If the goal can only be ridden to, begin again knowing that.
-                closed = Flood(agent, start, goal, EnclosedCells, out onFoot);
+                closed = Flood(cells, start, goal, EnclosedCells, out onFoot);
                 if (closed)
                 {
                     if (!AnyDoorInside()) return null;
                     PriceRides(agent, goal);
-                    open.Clear();
-                    best.Clear();
-                    from.Clear();
-                    boardedAt.Clear();
+                    cells.ForgetWays();
+                    Array.Fill(inside, (float.PositiveInfinity, NavCells.Nowhere, -1));
                     Begin();
                     continue;
                 }
             }
 
-            if (node.Hub >= 0)
+            if (riding != null)
             {
-                var hub = _hubs[node.Hub];
-                foreach (var (outside, deck) in hub.Doors)
-                    if (CanBoard(hub, outside, deck, agent, gettingOff: true)) Reach(new Node(outside, -1), node, g + Boarding / 2);
+                foreach (var (outside, deck) in riding.Doors)
+                    if (CanBoard(cells, riding, outside, deck, agent, gettingOff: true)) Reach(cells.NumberOf(outside), node, g + Boarding / 2);
                 continue;
             }
-            Nav.Neighbours(World, node.Cell, neighbours, wadeBonus: wade, mover: agent);
-            foreach (var (next, cost) in neighbours)
+            foreach (ref readonly var step in cells.StepsFrom(node))
             {
                 // As in Nav.FindPath: who knows of a trap goes round it, and passes through none they never enter.
-                int worth = danger == null ? 0 : danger(agent, next);
-                if (worth == TrapDef.Never && next != goal) continue;
-                Reach(new Node(next, -1), node, g + cost + (worth > 0 && worth != TrapDef.Never ? worth : 0));
+                int worth = danger == null ? 0 : danger(agent, cells.CellOf(step.To));
+                if (worth == TrapDef.Never && step.To != last) continue;
+                Reach(step.To, node, g + step.Cost + (worth > 0 && worth != TrapDef.Never ? worth : 0));
             }
-            if (!_doors.TryGetValue(node.Cell, out var doors)) continue;
+            var cell = cells.CellOf(node);
+            if (!_doors.TryGetValue(cell, out var doors)) continue;
             foreach (var (hub, deck) in doors)
-                if (hub.Beside < float.PositiveInfinity && CanBoard(hub, node.Cell, deck, agent, gettingOff: false)) Board(hub, node, g + Boarding / 2);
+                if (hub.Beside < float.PositiveInfinity && CanBoard(cells, hub, cell, deck, agent, gettingOff: false)) Board(hub, node, g + Boarding / 2);
         }
         return null;
 
-        void Board(Hub hub, Node via, float g)
+        void Board(Hub hub, int via, float g)
         {
-            _lastBoard = hub.Index;
             for (int j = hub.First; j < hub.First + hub.Count; j++)
-                if (j != hub.Index && _ride[hub.Index, j - hub.First] is var cost and < float.PositiveInfinity)
-                    Reach(new Node(default, j), via, g + cost);
+                if (j != hub.Index && _ride[hub.Index, j - hub.First] is var ride and < float.PositiveInfinity && inside[j].Cost > g + ride)
+                {
+                    inside[j] = (g + ride, via, hub.Index);
+                    open.Enqueue(InsideOf(j), g + ride + _hubs[j].Inside * Hurry);
+                }
         }
     }
 
-    private int _lastBoard;
     private Mover? _without;
     /// <summary>How many cells and stops the last search looked at.</summary>
     internal int Expanded { get; private set; }
 
     /// <summary>All of the way found, a walk and a ride at a time.</summary>
-    private Way Trace(Node end, Dictionary<Node, Node> from, Dictionary<int, int> boardedAt)
+    private Way Trace(NavCells cells, int end, (float Cost, int From, int Boarded)[] inside)
     {
-        var nodes = new List<Node> { end };
-        for (var n = end; from.TryGetValue(n, out var via); n = via) nodes.Add(via);
+        var nodes = new List<int>();
+        for (int n = end; n != NavCells.Nowhere; n = n < 0 ? inside[HubOf(n)].From : cells.From(n)) nodes.Add(n);
         nodes.Reverse();
         return From(0);
 
@@ -237,14 +240,21 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             var walk = new List<Int3>();
             for (; i < nodes.Count; i++)
             {
-                var n = nodes[i];
-                if (n.Hub < 0) { walk.Add(n.Cell); continue; }
-                var on = _hubs[boardedAt[n.Hub]];
+                if (nodes[i] >= 0) { walk.Add(cells.CellOf(nodes[i])); continue; }
+                int hub = HubOf(nodes[i]);
+                var on = _hubs[inside[hub].Boarded];
                 bool onDeck = movers.MoverAtStop(walk[^1]) == on.Mover;
-                return new Way(walk, on.Mover, on.Point, _hubs[n.Hub].Point, onDeck, From(i + 1));
+                return new Way(walk, on.Mover, on.Point, _hubs[hub].Point, onDeck, From(i + 1));
             }
             return new Way(walk);
         }
+    }
+
+    private bool CanBoard(NavCells cells, Hub hub, Int3 outside, Int3 deck, Agent agent, bool gettingOff)
+    {
+        bool can = CanBoard(hub, outside, deck, agent, gettingOff);
+        cells.Asked();
+        return can;
     }
 
     /// <summary>
@@ -255,7 +265,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     {
         var m = hub.Mover;
         int wade = agent.WadeBonus;
-        if (!Nav.IsStandable(World, outside, ignoreFill: !gettingOff, wadeBonus: wade)) return false;
+        if (!Nav.IsStandable(World, outside, ignoreFill: !gettingOff, wadeBonus: wade, mover: agent)) return false;
         if (m.InGrid && m.At == hub.Point)
             return gettingOff ? Nav.CanStep(World, deck, outside, false, wade, agent) : Nav.CanStep(World, outside, deck, false, wade, agent);
 
@@ -280,28 +290,10 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     /// Walks backwards from the goal. True, and <see cref="_enclosed"/> set, if that comes to an
     /// end within so many cells without having met the start.
     /// </summary>
-    private bool Flood(Agent agent, Int3 start, Int3 goal, int most, out bool onFoot)
+    private bool Flood(NavCells cells, Int3 start, Int3 goal, int most, out bool onFoot)
     {
-        onFoot = false;
-        var seen = new HashSet<Int3> { goal };
-        var queue = new Queue<Int3>();
-        queue.Enqueue(goal);
-        while (queue.TryDequeue(out var c))
-        {
-            for (int dx = -1; dx <= 1; dx++)
-            for (int dz = -1; dz <= 1; dz++)
-            for (int dy = -1; dy <= 1; dy++)
-            {
-                if ((dx == 0 && dz == 0) || (dy != 0 && dx != 0 && dz != 0)) continue;
-                var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
-                if (seen.Contains(n) || !Nav.CanStep(World, n, c, false, agent.WadeBonus, agent)) continue;
-                if (n == start) { onFoot = true; return false; }
-                if (seen.Count >= most) return false;
-                seen.Add(n);
-                queue.Enqueue(n);
-            }
-        }
-        _enclosed = seen;
+        if (!cells.ClosedOff(start, goal, most, out onFoot)) return false;
+        _enclosed = cells.Found();
         return true;
     }
 

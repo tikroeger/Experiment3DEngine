@@ -241,8 +241,9 @@ public sealed record EntityDef(string Name)
 
     public VerbDef? Verb(string name)
     {
-        foreach (var v in Verbs)
-            if (v.Name == name) return v;
+        var verbs = Verbs; // (by index: a search for a way asks this of every door it comes by)
+        for (int i = 0; i < verbs.Count; i++)
+            if (verbs[i].Name == name) return verbs[i];
         return null;
     }
 }
