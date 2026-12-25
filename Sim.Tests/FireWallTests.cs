@@ -582,6 +582,38 @@ public class FireWallTests
         Assert.True(old.World.GetTemperature(new(5, 1, 4)) > 300);
     }
 
+    /// <summary>
+    /// A floor of wooden blocks, level with the ground outside, in a room of thin brick walls: all of it burns, and none of it
+    /// reaches out under or through the wall. (Drawings had shown flames at the foot of the wall outside.)
+    /// </summary>
+    [Fact]
+    public void AFloorOfBlocksBurnsInsideTheWallsThatStandOnItsEdge()
+    {
+        var sim = FireScenes.Field();
+        var w = sim.World;
+        ushort brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(4, 0, 4), new(9, 0, 9), w.Materials.Id("wood"));
+        for (int y = 1; y <= 3; y++)
+        for (int i = 4; i <= 9; i++)
+        {
+            w.SetFace(new(4, y, i), Axis.X, brick);
+            w.SetFace(new(10, y, i), Axis.X, brick);
+            w.SetFace(new(i, y, 4), Axis.Z, brick);
+            w.SetFace(new(i, y, 10), Axis.Z, brick);
+        }
+        for (int z = 4; z <= 9; z++)
+        for (int x = 4; x <= 9; x++) Assert.True(sim.Fire.Ignite(FireTarget.Block(new(x, 0, z))));
+        for (int step = 0; step < 30; step++)
+        {
+            FireScenes.Steps(sim, 1);
+            Assert.Equal(36, sim.Fire.BurningCount);
+            Assert.True(sim.Fire.ExposureAt(new(4, 1, 6)).Flames > 0);
+            for (int i = 3; i <= 10; i++)
+            for (int y = 0; y <= 2; y++)
+                foreach (var c in new Int3[] { new(3, y, i), new(10, y, i), new(i, y, 3), new(i, y, 10) }) Assert.Equal(0, sim.Fire.ExposureAt(c).Flames);
+        }
+    }
+
     // ---- heat through insulated walls ----
 
     private static World Pair(string wall, int warm, int cool)
