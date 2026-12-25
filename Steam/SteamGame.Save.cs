@@ -7,7 +7,7 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 2, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 3, w =>
     {
         w.Write(LevelName);
         w.Write(Level.Edition);
@@ -24,11 +24,21 @@ public sealed partial class SteamGame
         foreach (var (agent, since) in _workers) { w.Write(agent); w.Write(since); }
         w.Write(_heaterAtDawn);
         w.Write(_waiting ?? "");
+        w.Write((byte)((_spat ? 1 : 0) | (_turned ? 2 : 0)));
+        w.Write(_listened.Count);
+        foreach (string fault in _listened) w.Write(fault);
+        w.Write(_cured.Count);
+        foreach (var (fault, times) in _cured) { w.Write(fault); w.Write(times); }
+        w.Write(_notes.Count);
+        foreach (string note in _notes) w.Write(note);
+        w.Write((byte)_rush);
+        w.Write(_rushOf);
+        foreach (long n in new[] { _rushWanted, _rushGot, _rushCents }) w.Write(n);
     }, (r, version) =>
     {
         if (r.ReadString() is var level && level != LevelName) throw new InvalidDataException($"The save is of another level: {level}");
         // Its plant would stand where this map has other things.
-        if (version < 2 || r.ReadInt32() != Level.Edition) throw new InvalidDataException("The save is of an older map of this level; please begin the level again");
+        if (version < 3 || r.ReadInt32() != Level.Edition) throw new InvalidDataException("The save is of an older map of this level; please begin the level again");
         var phase = (SteamPhase)r.ReadByte();
         int flags = r.ReadByte();
         long tick = r.ReadInt64();
@@ -40,6 +50,14 @@ public sealed partial class SteamGame
         var workers = List(() => (r.ReadInt32(), r.ReadInt32()));
         long heater = r.ReadInt64();
         string waiting = r.ReadString();
+        int known = r.ReadByte();
+        var listened = List(() => r.ReadString());
+        var cured = List(() => (r.ReadString(), r.ReadInt32()));
+        var notes = List(() => r.ReadString());
+        var rushIs = (RushState)r.ReadByte();
+        int rushOf = r.ReadInt32();
+        long[] rushed = Enumerable.Range(0, 3).Select(_ => r.ReadInt64()).ToArray();
+        if (known > 3 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count || !Enum.IsDefined(rushIs) || rushOf < -1 || rushOf >= Level.Rushes.Length || rushOf < 0 != (rushIs == RushState.None) || rushed.Any(n => n < 0)) throw new InvalidDataException("The save is damaged: what was learnt");
         if (waiting != "" && Level.Sets.All(s => s.Name != waiting)) throw new InvalidDataException("The save is damaged: what is to be built");
         if (!Enum.IsDefined(phase) || flags > 3 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
         return () =>
@@ -59,6 +77,14 @@ public sealed partial class SteamGame
             _heaterAtDawn = heater;
             _waiting = waiting == "" ? null : waiting;
             _burnt.Clear();
+            (_spat, _turned) = ((known & 1) != 0, (known & 2) != 0);
+            _listened.Clear();
+            _listened.UnionWith(listened);
+            _notes.Clear();
+            _notes.AddRange(notes);
+            _cured.Clear();
+            foreach (var (fault, times) in cured) _cured.Add(fault, times);
+            (_rush, _rushOf, _rushWanted, _rushGot, _rushCents) = (rushIs, rushOf, rushed[0], rushed[1], rushed[2]);
         };
 
         List<T> List<T>(Func<T> read)

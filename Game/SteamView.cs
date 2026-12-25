@@ -98,6 +98,7 @@ public sealed partial class SteamView : Node3D
         }
         if (m.Node is not { } node) return;
         Go("opening", node.Opening / 1000f, 0.9f);
+        Go("wanted", node.Opening / 1000f, 0.4f); // of one who takes power or steam, the opening is how much
 
         // How much of what it can use comes: for those who live by steam and shaft.
         if (e.Def.Name == "exhaust_heater")

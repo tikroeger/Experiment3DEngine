@@ -10,10 +10,17 @@ namespace Steam;
 /// <param name="Limit">So far below zero the purse may go.</param>
 /// <param name="Scuttle">What a scuttle of coal costs (10 units of the simulation, 25 kg).</param>
 /// <param name="Wage">For each worker, each day after their first.</param>
+/// <param name="Rent">For the ground the works stand on, every day.</param>
+/// <param name="Rush">Hours in which somebody wants more than usual.</param>
 /// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1)
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null)
 {
+    [JsonIgnore] public RushDef[] Rushes => Rush ?? [];
+
+    /// <summary>"14:30" in seconds of the clock.</summary>
+    internal static long TimeOf(string text) => Sim.Scenarios.ScenarioClock.TryParseTime(text, out long at) ? at : throw new InvalidDataException($"'{text}' should be a time of a day, like 14:30");
+
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     public static SteamLevel Read(string name)
@@ -57,15 +64,16 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
     [JsonIgnore] public IEnumerable<ThingDef> Things => Catalogue.SelectMany(s => s.Things);
 }
 
-/// <summary>Somebody who pays for steam or power.</summary>
+/// <summary>Somebody who pays for power. What they do with it is no business of the works: it goes out through the wall.</summary>
 /// <param name="Type">What stands there and takes it (<see cref="SteamDefs"/>).</param>
 /// <param name="At">Where, as "x,y,z".</param>
 /// <param name="Wants">Units in each step of the networks (a tenth of a second) while they are open.</param>
-/// <param name="From">The pressure or speed below which it is no use to them.</param>
+/// <param name="From">The speed below which it is no use to them.</param>
 /// <param name="Times">When they want it, as "06:30-12:00".</param>
 /// <param name="Price">Crowns for <paramref name="Per"/> units.</param>
-/// <param name="Sold">What is sold, for the page of the day: steam or power.</param>
-public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold)
+/// <param name="Sold">What is sold, for the page of the day.</param>
+/// <param name="Turn">Quarter turns of what stands there; without any, the power comes to it from the west.</param>
+public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0)
 {
     /// <summary>The same in seconds of the clock.</summary>
     [JsonIgnore] public IReadOnlyList<(int From, int To)> Hours { get; } = Times.Select(Span).ToArray();
@@ -85,8 +93,13 @@ public sealed record CustomerDef(string Name, string Title, string Type, string 
 public sealed record OfferDef(string Customer, bool Signed = false, Dictionary<string, int>? After = null);
 
 /// <summary>Things that are bought together because only together they are any use, with a place for each.</summary>
+/// <param name="Called">How one says it in a sentence: "a steam engine".</param>
 /// <param name="Needs">Sets that have to stand first.</param>
-public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null);
+public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null)
+{
+    /// <summary>With its article, for the middle of a sentence.</summary>
+    [JsonIgnore] public string Said => Called ?? $"the {Title.ToLowerInvariant()}";
+}
 
 /// <summary>One piece of a set.</summary>
 /// <param name="At">Its cell, or the corners of a line of pipe with spaces between them.</param>

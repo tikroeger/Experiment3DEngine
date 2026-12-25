@@ -6,10 +6,43 @@ namespace Steam;
 /// <param name="How">How to do it, or why.</param>
 /// <param name="Do">Does it for the player; null if there is nothing to do but to wait or to choose.</param>
 /// <param name="Urgent">Something breaks if nobody does it.</param>
-public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false);
+/// <param name="Act">What the button says that does it; null for "Do it for me".</param>
+/// <param name="Buys">It would spend money on this: a player is only shown the places, and pays piece by piece.</param>
+public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null);
+
+/// <summary>
+/// The advice as a person can read it. What is most worth doing may change ten times a second when a needle trembles; a card that does so is no use. One stands for some
+/// seconds, unless it has been done, something breaks, or it can no longer be done.
+/// </summary>
+public sealed class AdviceCard
+{
+    /// <summary>Seconds of play for which an advice stands at least.</summary>
+    public const int Stands = 4;
+    private Advice? _shown;
+    private long _since;
+    private string _chosen = "";
+
+    public Advice Now(SteamGame game, SetDef? chosen = null)
+    {
+        var next = game.Advise(chosen);
+        bool other = _shown == null || next.Title != _shown.Title;
+        if (other && _shown is { Urgent: false } && !next.Urgent && _chosen == (chosen?.Name ?? "") && game.Phase == SteamPhase.Day && game.Sim.Tick - _since is >= 0 and < Stands * 60) return _shown;
+        if (other) _since = game.Sim.Tick;
+        _chosen = chosen?.Name ?? "";
+        return _shown = next;
+    }
+
+    /// <summary>The player has done something: whatever comes next may be shown at once.</summary>
+    public void Done() => _shown = null;
+}
 
 public sealed partial class SteamGame
 {
+    /// <summary>From here on the needle is high enough to do something about it; the valve blows a little above 4 bar.</summary>
+    private const int HighNeedle = 330;
+    /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
+    private const int Overdraft = 1000;
+
     /// <summary>What the gauges on the boiler show: hundredths of a bar, and thousandths of full.</summary>
     public int Pressure => Sim.Networks.FindGauge("boiler")?.Value ?? 0;
     public int WaterLevel => Sim.Networks.FindGauge("glass")?.Value ?? 0;
@@ -42,7 +75,8 @@ public sealed partial class SteamGame
     /// The one thing that is most worth doing: first what breaks, then what a customer goes without, then what earns more.
     /// Whoever does only this gets through the level (a test does).
     /// </summary>
-    public Advice Advise()
+    /// <param name="chosen">The set whose places the player has had chalked on the ground.</param>
+    public Advice Advise(SetDef? chosen = null)
     {
         if (Phase == SteamPhase.Night) return new("Turn the page", "Read what the day brought, then go on to the next one.");
         var fires = Of("firebox").Select(m => m.Entity!).ToList();
@@ -62,39 +96,70 @@ public sealed partial class SteamGame
         foreach (var fire in fires)
             if (pressure > 400 && Sim.Machines.Of(fire) is { Node: { Opening: > 100 } } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
+            else if (pressure > HighNeedle && Sim.Machines.Of(fire) is { Node: { Opening: > 500 } } wide && HolderOf(wide) == null)
+                return new("The needle climbs", "The fire makes more than they take. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
+
+        if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
+            return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
+        if (AboutFaults() is { } care) return care;
 
         // ---- fire, water, steam ----
+        if (CanHire) return new("Take on a stoker", "Ada shovels coal and carries ashes from now on. Today is a trial and costs nothing, then it is 6 crowns a day.", World.Markers["stoker"].Cell, Hire, Act: "Hire Ada");
         if (_workers.Count == 0 && fires.FirstOrDefault(f => CoalOn(f) < 2) is { } hungry)
             return new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", hungry.Cell, () => Stoke(hungry));
         if (open)
             foreach (var fire in fires)
                 if (pressure < 250 && Sim.Machines.Of(fire) is { Node: { Opening: < 1000 } } m && HolderOf(m) == null)
                     return new("Open the damper", "More air, more fire. Click the firebox and open it all the way.", fire.Cell, () => SetOpening(fire, 1000));
-        if (OpeningOf("main") < 1000 && pressure >= 120) return new("Open the main valve", "There is steam enough. Click the valve on the boiler: behind it the first copper is waiting, and pays.", At("main"), Opens("main", 1000));
+        if (OpeningOf("main") < 1000 && pressure >= 120 && Find("main") is { } main)
+        {
+            bool cold = Sim.Machines.Faults.Warmth(main) < 1000;
+            if (!cold) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
+            if (OpeningOf("main") == 0)
+                return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the engine is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
+            if (!started) return new("The pipe warms", "The first steam is on its way to the engine. Its wheel is heavy: it takes a moment to turn.", main.Cell);
+        }
         if (!IsHeld("pump"))
         {
-            if (level < 500 && OpeningOf("pump") < 800) return new("More water", "The glass sinks. Open the pump further.", At("pump"), Opens("pump", 800));
-            if (level > 850 && OpeningOf("pump") > 200) return new("Less water", "The boiler is full, and cold water costs heat. Shut the pump to a quarter.", At("pump"), Opens("pump", 200));
+            if (level < 500 && OpeningOf("pump") < 750) return new("More water", "The glass sinks. Open the pump to three quarters.", At("pump"), Opens("pump", 750));
+            if (level > 850 && OpeningOf("pump") > 500) return new("Less water", "The boiler is full, and cold water costs heat. Shut the pump to a half.", At("pump"), Opens("pump", 500));
         }
-        if (!started) return new("Wait for the needle", $"The water has to boil first. At 1.2 bar there is steam to give; now it is {pressure / 100.0:0.0}. Time does not run yet.", At("boiler"));
+        if (!started) return new("Wait for the needle", $"The water has to boil first. At 1.2 bar there is steam to give; now it is {pressure / 100.0:0.0}. The clock starts when the shaft first turns for the joinery.", At("boiler"));
 
         // ---- what earns more ----
-        if (CanHire) return new("Take on a stoker", "Ada shovels coal and carries ashes from now on. Today is a trial and costs nothing, then it is 6 crowns a day.", World.Markers["stoker"].Cell, Hire);
-        if (_customers.FirstOrDefault(c => IsOffered(c) && Powered(c)) is { } next)
-            return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next));
+        if (_rush == RushState.Asked && Rush is { } rush)
+            return new($"Yes or no: {Customer(rush.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(rush.Why)} Promise it only if the needle stands well above 2 bar. If you promise and fail they will be cross; a no costs nothing.", Customer(rush.Customer).Def.Cell);
+        if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
+            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen);
+        if (_customers.FirstOrDefault(c => IsOffered(c) && HasRoom(c)) is { } next)
+            return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign");
         if (Level.Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return Purse.Free >= CostOf(NextOf(begun)!)
-                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun))
+                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun)
                 : new($"{begun.Title}: save up", $"The next piece costs {CostOf(NextOf(begun)!)} crowns.", NextOf(begun)!.Corners[0]);
         var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s)).ToList();
-        var pays = shop.Where(s => CostOf(s) <= Purse.Free).ToList();
+        long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
+        var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).ToList();
         if (pays.Count > 0)
-            return new(pays.Count == 1 ? $"You can pay for: {pays[0].Title}" : "Money to spend", pays.Count == 1 ? pays[0].About : $"You can pay for {Words(pays.Select(s => s.Title.ToLowerInvariant()))}, one at a time. Read what each is good for.",
-                pays[0].Pieces[0].Corners[0], () => Place(pays[0]));
+        {
+            // Both ways are good ones, so what is a little too dear is named as well.
+            var dear = shop.FirstOrDefault(s => CostOf(s) > Purse.Free);
+            string now = $"You can pay for {Words(pays.Select(s => s.Said))}{(pays.Count > 1 ? ", one at a time" : "")}.";
+            return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for.",
+                pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
+        }
+        if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
+            return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
         if (_customers.FirstOrDefault(c => c is { Signed: true, Open: true, Away: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants) is { } less)
-            return new($"{less.Def.Title}: not enough", pressure < 200 ? "The pressure is low: together they want more than the fire gives. A second boiler gives more, a heater saves some." : "It needs a moment.", less.Def.Cell);
+            return new($"{less.Def.Title}: not enough", pressure < 200 ? $"Together they want {Peak()}, and the works make about {Makes}. A heater or a new engine makes more of the same steam, a second boiler makes more steam." : "It needs a moment.", less.Def.Cell);
+        if (Rests() is { } old)
+            return new("Let the old engine rest", "The new one turns the shaft alone, and makes two thirds more of the steam. Shut the throttle of the old one.", old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
+        if (_customers.FirstOrDefault(IsOffered) is { } eager)
+            return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. Buy something first, or sign and see who goes short.", eager.Def.Cell);
+        if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
+            return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
-        return new("Keep it steady", Done ? "The wash-house is yours. Go on for as long as you like." : $"Serve any {Level.Goal} customers well for one whole day.");
+        return new("Keep it steady", Done ? "The yard is yours. Go on for as long as you like." : $"Serve any {Level.Goal} customers well for one whole day.");
     }
 
     /// <summary>What to think about for tomorrow, for the page of the day: what was short today, or what is new.</summary>
@@ -102,16 +167,66 @@ public sealed partial class SteamGame
     {
         if (Done) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
         if (_customers.Where(c => c.Signed && !c.Late && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
-            return worst.GotToday * 1000 < worst.WantedToday * 900 && IsBuiltAny("engine") && !IsBuiltAny("boiler") && !IsBuiltAny("heater")
-                ? $"{worst.Def.Title}: only {worst.GotToday * 100 / worst.WantedToday} % of what they wanted. One fire is not enough for all of them. More fire, or less waste?"
+            return worst.GotToday * 1000 < worst.WantedToday * 900 && Peak() > Makes
+                ? $"{worst.Def.Title}: only {worst.GotToday * 100 / worst.WantedToday} % of what they wanted. Together they want {Peak()} at the busiest hour, and the works make about {Makes}. More fire, or less waste?"
                 : $"{worst.Def.Title}: {worst.GotToday * 100 / worst.WantedToday} %, and 95 make a good day. When did the needle fall, and why?";
-        if (_customers.FirstOrDefault(IsOffered) is { } next) return $"{next.Def.Title}: they would like to sign. Is there steam enough for them?";
+        if (_customers.FirstOrDefault(IsOffered) is { } next) return $"{next.Def.Title}: they would like to sign. Is there power enough for them?";
         return Level.Sets.FirstOrDefault(s => IsOpen(s) && !IsBuilt(s)) is { } set ? $"{set.Title}, {CostOf(set)} crowns: is it worth it?" : "Can tomorrow do with less coal?";
-        bool IsBuiltAny(string name) => Level.Sets.Any(s => s.Name == name && IsBuilt(s));
     }
 
-    /// <summary>Whoever wants a shaft turned is no use before there is an engine.</summary>
-    private bool Powered(Customer c) => c.Def.Sold != "power" || Level.Sets.Where(s => s.Pieces.Any(p => p.Thing == SteamDefs.SmallEngine)).Any(IsBuilt);
+    /// <summary>Units of steam that one fire boils in a step.</summary>
+    private const int FireBoils = 10;
+
+    /// <summary>About how much power the works can give all day, in the units that customers want.</summary>
+    public int Makes
+    {
+        get
+        {
+            int steam = FireBoils * Of("firebox").Count(m => !m.Broken), power = 0;
+            if (Of(SteamDefs.Heater).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).Any(m => m is { Broken: false, Node.Opening: > 0 })) steam = steam * 6 / 5;
+            if (Of(SteamDefs.NewEngine).Any(m => !m.Broken))
+            {
+                int drinks = Math.Min(steam, SteamDefs.NewDrinks);
+                (steam, power) = (steam - drinks, drinks * 5 / 3);
+            }
+            return power + (Of(SteamDefs.SmallEngine).Any(m => !m.Broken) ? Math.Min(steam, SteamDefs.OldDrinks) : 0);
+        }
+    }
+
+    /// <summary>What those who have signed want at the busiest hour of the day, with one more if asked.</summary>
+    public int Peak(Customer? more = null) => Enumerable.Range(0, 24).Max(hour => _customers.Where(c => (c.Signed || c == more) && c.Def.OpenAt(hour * 3600 + 1800)).Sum(c => c.Def.Wants));
+    private bool HasRoom(Customer c) => Peak(c) <= Makes;
+
+    /// <summary>An old engine that only drinks steam, because a new one can do it all alone.</summary>
+    private Entity? Rests() => Of(SteamDefs.NewEngine).Any(m => m is { Broken: false, Node.LastCycles: > 0 }) && Peak() <= SteamDefs.NewDrinks * 5 / 3
+        ? Of(SteamDefs.SmallEngine).FirstOrDefault(m => m is { Broken: false, Node.Opening: > 0 })?.Entity : null;
+
+    /// <summary>The first time a fault is to be heard it is taught: what to listen for, and where. Whoever has cured one is only told its name.</summary>
+    private Advice? AboutFaults()
+    {
+        foreach (var (thing, fault) in Ails())
+        {
+            bool known = Cured(fault.Name) > 0, seen = fault.Stage >= FaultStage.Seen;
+            if (InCare(thing)) return new(fault.Name == Joint ? "Ada tightens the joint" : "Ada oils the bearing", "A moment.", thing.Cell);
+            if (fault.Name == Bearing)
+                return SeesToBearings ? null
+                    : new(known ? "The bearing is dry again" : "A chirp: do you hear it?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns."),
+                        thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
+            if (fault.Name != Joint) continue;
+            bool idle = Quiet, bad = fault.Value > 800;
+            string what = known ? "The joint behind the main valve leaks again." : "A thin hiss that does not stop: the joint behind the main valve leaks. It was strained by the cold start.";
+            if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 })
+            {
+                if (!idle && !bad) { if (Knows(Joint)) continue; return new("A hiss: do you hear it?", what + " It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
+                return new("Tighten the joint", (known ? "" : what + " ") + (_customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + "Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
+            }
+            return WhyNotCare(thing, fault.Def) == NotEmpty ? new("The pipe empties", $"Still {Leaking(thing, fault.Def) / 100.0:0.0} bar in it. Under {(fault.Def.MendBelow + 10) / 100.0:0.0} the joint can be tightened.", thing.Cell)
+                : new("Tighten the joint", "The pipe is empty. Now it can be done.", thing.Cell, () => Care(thing, Joint), Act: _workers.Count > 0 ? "Send Ada" : "Tighten it");
+        }
+        return null;
+    }
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     private static string Words(IEnumerable<string> list) => list.ToList() is var all && all.Count < 2 ? string.Concat(all) : string.Join(", ", all[..^1]) + " or " + all[^1];
 }
