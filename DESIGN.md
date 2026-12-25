@@ -1103,6 +1103,7 @@ Decisions:
 - *After its first hit it hurts nobody any more* (unless it pierces, or breaks what it hit and goes on at half speed).
 - *A wall feels the blow after the step.* Damage raises events, so it is dealt when the step is whole; the thing waits a tick at the wall and then goes through or bounces.
 - *In turn mode a flight is an action*: time runs until all has come down. Nothing hangs in the air while a player thinks.
+- *It comes down on its middle.* The point that flies is the middle of the underside, so something of several cells lies round the cell it comes down in, and one that is lifted and dropped lies where it stood. The preview knows that what the throw breaks leaves room.
 - *What nothing can hold is left nowhere*, as with things put down where there is no room. What falls out of the world is removed.
 - Things that burn in the hand burn on in the air, and lamps shine on their way.
 
@@ -1124,7 +1125,7 @@ Decisions:
 - *In turn mode* it moves only while somebody acts: the boulder is a countdown, not an action that has to end before the next turn.
 - *Its noise is nobody's*, that of a throw is the thrower's: guards look for whoever threw the stone, not for the owner of a boulder.
 
-**On movers** (section 24). What rolls lies still on a lift until that has arrived, and a body on its way is a wall to it. If a mover pushes it on, its own way is over. Where things fall (`Falls`), those that roll are left out: they fall by themselves, are told of in `Rolling.Happened` only, and one that is `held` stays where it is even over a hole, as if it hung on a rope.
+**On movers** (section 24). What rolls lies still on a lift until that has arrived, and a body on its way is a wall to it. A gate that slides along itself holds no cells, only its faces, and stops it as well. If a mover pushes it on, its own way is over. Where things fall (`Falls`), those that roll are left out: they fall by themselves, are told of in `Rolling.Happened` only, and one that is `held` stays where it is even over a hole, as if it hung on a rope.
 
 Not covered: balls do not push each other in a row like billiard balls beyond the first; a log does not turn.
 
@@ -1192,11 +1193,15 @@ end
 
 Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone above. `back` begins what it does when the signs have ceased. A prefab takes its traps along, turned; with `as=west` the trap is `west.<name>`, and so are the names of the fragment's own plates and doors that its traps speak of. Every mistake is an error with line and column, also a name no object has. The reader puts traps into `Level.Traps`; `LevelTraps.Set(level, sim)`, after the objects are spawned, hands them to the simulation.
 
-**Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. If there is no room for a mover (water in the cells of a wall), all stays as it is.
+**Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. If there is no room for a mover (water in the cells of a wall), all stays as it is. What has been damaged is whole again when it moves: a mover knows only whole and broken parts.
+
+What is mounted on it and has no other hold goes along: a picture on a wall that slides up, a lamp under a trapdoor, a door in it. Only what is on the side that goes first is let go and comes down, or a picture would keep the wall from closing. What a game hangs on it later it fixes with `Movers.Attach`.
+
+What one name slides is made once, by the trap that goes off first. So all traps that slide the same name have to say the same of it, cells, way, side, speed and `drops`; if not, the level, the scenario or `Traps.Add` is refused with both names.
 
 ```
 trap hatch when=plate reset=5s
-  slide hatch 4,1,4..5,1,5 by=0,-3,0 side=down drops=true
+  slide hatch 4,1,4..5,1,5 by=-2,0,0 side=down drops=true
   wait 2s
   move hatch home
 end
@@ -1206,15 +1211,17 @@ trap press when=idol:taken once=true
 end
 ```
 
-It pushes people and things before it, and presses on those that cannot give way. Whom, and again every second, is told in `Movers.Crushed` with the mover, whose name is the one in the line; what that does to them is the game's rule, and `Hazards` does not tell it a second time.
+It pushes people and things before it, and presses on those that cannot give way. Whom is told in `Movers.Crushed` with the mover, whose name is the one in the line; what that does to them is the game's rule, and `Hazards` does not tell it a second time. It is told once for each person and thing until the mover has arrived, sets out again or is turned round, and not every second as for the movers of section 24: a wall that has closed on somebody stands there, perhaps for good.
 
-`drops=true` is for trapdoors: it leaves behind what stands on it, which then falls. An ordinary mover with `Carries = false` waits until whoever is just stepping onto it has done so, by default up to 600 ticks, and a trapdoor that is set off by the first step onto it would open late. All that a trap makes has `MaxHoldTicks = 0`, so it opens within about 18 ticks. **Who builds a trapdoor as a mover of their own has to set that themselves.**
+A trapdoor best slides sideways, as above. One that goes down (`by=0,-3,0`) has whoever fell lying on it in the end, and cannot come home through them.
+
+`drops=true` is for trapdoors: it leaves behind what stands on it, which then falls. All that a trap makes has `MaxHoldTicks = 0`, so it waits for nobody and opens within about 18 ticks also under somebody who is just stepping onto it. How long a mover of the game's own waits for them is section 24's matter.
 
 **In a scenario** the section `traps` takes the same settings, and the same lines in `do` and `back`. `{"trap": "darts", "becomes": "setoff"}` is a source (`setoff stuck back ready armed disarmed jammed notdisarmed found`), `{"trap": "darts", "order": "setoff"}` an action (`setoff arm disarm jam`, `reveal` to the event's agent, `mark` for everybody), `trap_is(darts, disarmed)` a condition. So a timer, a zone, a counter or a word spoken sets off a trap through a rule, and conditions no trap has are the scenario's.
 
 **In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
 
-**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot and on the way to a lift, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot, on the way to a lift, and at it: which door to get on and off by, and where on the deck to wait. It plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
 
 **Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
 
@@ -1223,7 +1230,7 @@ It pushes people and things before it, and presses on those that cannot give way
 Decisions:
 - *Extending, not a second rule system.* Traps have no conditions, counters or stages; the scenario has. What is new is only what rules cannot do: feel weight, run steps with waits exactly to the tick, be hidden and be walked round.
 - *It goes off on the edge*, when its signs come to hold, not again while they do. What holds when it is first looked at does not count, so a level may begin with the idol on its pedestal.
-- *Everything is done at the end of the step*, when the world is whole, and told in the same order; a handler may save, load, disarm or throw.
+- *Everything is done at the end of the step*, when the world is whole, and told in the same order; a handler may save, load, disarm or throw. What an effect does to several cells it does cell by cell, each with its own news, and a game saved by a handler in between does the rest. Not covered: a save by a handler in the middle of one explosion, whose further damage is lost with it (section 19), as with any other explosion.
 - *A dart belongs to no person*: `By` is empty and `Cause` is the name of the trap, so it can hit the one who set it off. The news of the trap says who that was.
 - *In turn mode* delays and rhythms run while somebody acts, and nobody has to wait for them.
 - *What a save holds counts*: traps are saved with their definition (optional block `traps`, version 1). A scenario adds only those a save does not know. Hooks are the game's and set at every start.

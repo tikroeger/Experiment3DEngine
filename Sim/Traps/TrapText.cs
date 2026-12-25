@@ -538,8 +538,30 @@ internal static class TrapText
         };
     }
 
+    /// <summary>
+    /// What one name slides is made once, by whichever trap goes off first, so every trap has to say the same of it. Null if all do; otherwise what is
+    /// wrong between a trap and one of the others (or itself).
+    /// </summary>
+    public static string? Clash(TrapDef def, IEnumerable<TrapDef> others)
+    {
+        var mine = SlideLines(def).ToList();
+        if (mine.Count == 0) return null;
+        foreach (var other in others.Prepend(def))
+        foreach (var theirs in SlideLines(other))
+        foreach (var e in mine)
+            if (e.Name == theirs.Name && !Same(e, theirs))
+                return $"trap '{def.Name}' and trap '{other.Name}' both slide '{e.Name}', but not the same way: '{Write(e)}' and '{Write(theirs)}'. What moves under one name is made only once; another needs a name of its own";
+        return null;
+
+        static bool Same(TrapEffect a, TrapEffect b) =>
+            ReferenceEquals(a, b) || (a.By, a.Side, a.Speed, a.Drops) == (b.By, b.Side, b.Speed, b.Drops)
+            && a.Cells.SelectMany(c => c.Cells()).ToHashSet().SetEquals(b.Cells.SelectMany(c => c.Cells()));
+    }
+
+    private static IEnumerable<TrapEffect> SlideLines(TrapDef def) => def.Do.Concat(def.Back).Where(e => e.Kind == TrapEffectKind.Slide);
+
     /// <summary>The names of what a trap slides.</summary>
-    public static IEnumerable<string> Slides(TrapDef def) => def.Do.Concat(def.Back).Where(e => e.Kind == TrapEffectKind.Slide).Select(e => e.Name);
+    public static IEnumerable<string> Slides(TrapDef def) => SlideLines(def).Select(e => e.Name);
 
     /// <summary>The names of entities a trap speaks of.</summary>
     public static IEnumerable<string> Entities(TrapDef def) =>

@@ -199,7 +199,9 @@ public sealed partial class FlightSim
 
     internal void Step(StepInfo info)
     {
+        int loads = _world.LoadCount;
         if (InAir.Count > 0 && info.Elapsed > 0) Move(info.Elapsed);
+        if (_world.LoadCount != loads) return; // a handler has loaded a file: what that has to tell comes in its own next step
         // Only now, also of what was launched before: what a handler saves is then a step that is done.
         Tell();
     }

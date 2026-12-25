@@ -51,7 +51,7 @@ public sealed partial class TrapSim
         }
     }
 
-    /// <summary>Everything is in place: does one thing.</summary>
+    /// <summary>Everything is in place: does one thing, or one cell of it.</summary>
     private void Do(Trap trap, TrapEffect effect, in Due due)
     {
         var by = _sim.AgentById(due.Agent);
@@ -64,7 +64,7 @@ public sealed partial class TrapSim
         }
         switch (effect.Kind)
         {
-            case TrapEffectKind.Shoot or TrapEffectKind.Drop: Launch(trap, effect); break;
+            case TrapEffectKind.Shoot or TrapEffectKind.Drop: Launch(trap, effect, CellAt(effect, due.Part)); break;
             case TrapEffectKind.Roll:
                 foreach (var e in Named(effect.Name))
                     if (e.Alive) _sim.Rolling.Release(e, effect.Facing is { } way ? Way(way) : null, effect.Speed, null, trap.Name);
@@ -88,12 +88,12 @@ public sealed partial class TrapSim
                 try { Flow(effect); }
                 finally { _world.EndChange(); }
                 break;
-            case TrapEffectKind.Ignite: Each(effect, c => _sim.Fire.Ignite(c)); break;
-            case TrapEffectKind.Break: Each(effect, c => Break(effect, c)); break;
-            case TrapEffectKind.Explode: Each(effect, c => _sim.Structure.QueueExplosion(c, effect.Radius, effect.Amount)); break;
+            case TrapEffectKind.Ignite: _sim.Fire.Ignite(CellAt(effect, due.Part)); break;
+            case TrapEffectKind.Break: Break(effect, due.Part); break;
+            case TrapEffectKind.Explode: _sim.Structure.QueueExplosion(CellAt(effect, due.Part), effect.Radius, effect.Amount); break;
             case TrapEffectKind.Slide: Slide(effect); break;
             case TrapEffectKind.Move: Move(effect); break;
-            case TrapEffectKind.Noise: Each(effect, c => _sim.EmitNoise(Vec3d.CentreOf(c), effect.Amount)); break;
+            case TrapEffectKind.Noise: _sim.EmitNoise(Vec3d.CentreOf(CellAt(effect, due.Part)), effect.Amount); break;
             case TrapEffectKind.Trap:
                 if (Find(effect.Name) is not { } other) break;
                 if (effect.Order == "setoff") SetOff(other, by);
@@ -104,20 +104,34 @@ public sealed partial class TrapSim
         }
     }
 
-    /// <summary>For every cell, all of them even if a handler of one throws, none more if one loads a file.</summary>
-    private void Each(TrapEffect effect, Action<Int3> what)
+    /// <summary>
+    /// How many items an effect is done in. What is done cell by cell has one for each, as each tells its own news: a handler may
+    /// then save between two of them, and the loaded game does the rest. (Breaking takes two for a cell, the block and the floor.)
+    /// </summary>
+    private static int PartsOf(TrapEffect effect) => effect.Kind switch
     {
-        int loads = _world.LoadCount;
-        List<Exception>? errors = null;
+        TrapEffectKind.Shoot or TrapEffectKind.Drop or TrapEffectKind.Ignite or TrapEffectKind.Explode or TrapEffectKind.Noise => CellCount(effect),
+        TrapEffectKind.Break => effect.Side == null ? 2 * CellCount(effect) : CellCount(effect),
+        _ => 1,
+    };
+
+    private static int CellCount(TrapEffect effect)
+    {
+        int count = 0;
+        foreach (var box in effect.Cells) count += (box.Max.X - box.Min.X + 1) * (box.Max.Y - box.Min.Y + 1) * (box.Max.Z - box.Min.Z + 1);
+        return count;
+    }
+
+    /// <summary>The cell of a number, in the order of <see cref="Box3.Cells"/>.</summary>
+    private static Int3 CellAt(TrapEffect effect, int number)
+    {
         foreach (var box in effect.Cells)
-        foreach (var c in box.Cells())
         {
-            try { what(c); }
-            catch (Exception e) { World.Note(e, ref errors); }
-            if (_world.LoadCount != loads) goto Out;
+            int x = box.Max.X - box.Min.X + 1, z = box.Max.Z - box.Min.Z + 1, count = x * z * (box.Max.Y - box.Min.Y + 1);
+            if (number < count) return new Int3(box.Min.X + number % x, box.Min.Y + number / (x * z), box.Min.Z + number / x % z);
+            number -= count;
         }
-        Out:
-        World.Throw(errors);
+        throw new ArgumentOutOfRangeException(nameof(number));
     }
 
     private List<Entity> Named(string handle)
@@ -130,31 +144,28 @@ public sealed partial class TrapSim
 
     private static Int3 Way(int facing) => Facing.Normalize(facing) switch { 0 => new(0, 0, -1), 90 => new(1, 0, 0), 180 => new(0, 0, 1), _ => new(-1, 0, 0) };
 
-    private void Launch(Trap trap, TrapEffect effect)
+    private void Launch(Trap trap, TrapEffect effect, Int3 cell)
     {
         if (!_world.EntityDefs.TryGet(effect.Name, out var def)) return; // a file from a game that had it
-        Each(effect, c =>
+        var from = Vec3d.CentreOf(cell);
+        var velocity = Int3.Zero;
+        if (effect.Facing is { } facing)
         {
-            var from = Vec3d.CentreOf(c);
-            var velocity = Int3.Zero;
-            if (effect.Facing is { } facing)
+            if (facing % 90 == 0) velocity = Way(facing) is var way ? new Int3(way.X * effect.Speed, 0, way.Z * effect.Speed) : default;
+            else
             {
-                if (facing % 90 == 0) velocity = Way(facing) is var way ? new Int3(way.X * effect.Speed, 0, way.Z * effect.Speed) : default;
-                else
-                {
-                    double a = facing * Math.PI / 180;
-                    velocity = new Int3((int)Math.Round(Math.Sin(a) * effect.Speed), 0, (int)Math.Round(-Math.Cos(a) * effect.Speed));
-                }
+                double a = facing * Math.PI / 180;
+                velocity = new Int3((int)Math.Round(Math.Sin(a) * effect.Speed), 0, (int)Math.Round(-Math.Cos(a) * effect.Speed));
             }
-            else if (effect.To is { } to)
-            {
-                int gravity = def.Flies?.Gravity ?? FlightSim.StandardGravity;
-                var aim = Vec3d.CentreOf(to);
-                // Out of reach it goes as far as it gets.
-                velocity = FlightSim.Aim(from, aim, effect.Speed, gravity) ?? FlightSim.Aim(from, aim, effect.Speed, gravity: 0) ?? Int3.Zero;
-            }
-            _sim.Flights.Launch(effect.Name, from, velocity, by: null, trap.Name);
-        });
+        }
+        else if (effect.To is { } to)
+        {
+            int gravity = def.Flies?.Gravity ?? FlightSim.StandardGravity;
+            var aim = Vec3d.CentreOf(to);
+            // Out of reach it goes as far as it gets.
+            velocity = FlightSim.Aim(from, aim, effect.Speed, gravity) ?? FlightSim.Aim(from, aim, effect.Speed, gravity: 0) ?? Int3.Zero;
+        }
+        _sim.Flights.Launch(effect.Name, from, velocity, by: null, trap.Name);
     }
 
     private void StrikePeople(string trap, TrapEffect effect, SortedSet<int>? struck)
@@ -201,22 +212,16 @@ public sealed partial class TrapSim
         }
     }
 
-    private void Break(TrapEffect effect, Int3 cell)
+    private void Break(TrapEffect effect, int part)
     {
+        Piece piece;
         if (effect.Side is { } side)
         {
-            var (at, axis) = Sides.FaceOf(cell, side);
-            One(Piece.Face(at, axis));
-            return;
+            var (at, axis) = Sides.FaceOf(CellAt(effect, part), side);
+            piece = Piece.Face(at, axis);
         }
-        int loads = _world.LoadCount;
-        One(Piece.Block(cell));
-        if (_world.LoadCount == loads) One(Piece.Face(cell, Axis.Y));
-
-        void One(Piece piece)
-        {
-            if (effect.Amount > 0) _sim.Structure.Damage(piece, effect.Amount, DamageKind.Blunt);
-            else _sim.Structure.Break(piece);
-        }
+        else piece = CellAt(effect, part / 2) is var cell && part % 2 == 0 ? Piece.Block(cell) : Piece.Face(cell, Axis.Y);
+        if (effect.Amount > 0) _sim.Structure.Damage(piece, effect.Amount, DamageKind.Blunt);
+        else _sim.Structure.Break(piece);
     }
 }

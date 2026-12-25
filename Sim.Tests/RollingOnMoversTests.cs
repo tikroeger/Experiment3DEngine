@@ -83,6 +83,34 @@ public class RollingOnMoversTests
         Assert.True(thing.Cell.X < 14, $"{thing.Cell}");
     }
 
+    /// <summary>A gate of thin walls holds the cells beside it only while it goes through them, so what rolls has to ask for its walls too.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    public void ABoulderDoesNotRollThroughAGateOnItsWay(int wait)
+    {
+        var w = Floor();
+        ushort stone = w.Materials.Id("stone"), wood = w.Materials.Id("wood");
+        w.SetSolidBox(new(0, 1, 4), new(20, 3, 4), stone);
+        w.SetSolidBox(new(0, 1, 6), new(20, 3, 6), stone);
+        var sim = new Simulation(w);
+        var gate = Add(sim, new MoverBody(null, from y in Enumerable.Range(0, 4) select new MoverFace(new(0, y, 0), Axis.X, wood)), new(9, 1, 5), new(9, 6, 5), s => s with { Speed = 60 });
+        MoverTestWorld.Until(sim, () => gate.InGrid);
+        var ball = Put(sim, "boulder", new(3, 1, 5));
+        sim.Movers.GoTo(gate, "to");
+        MoverTestWorld.Until(sim, () => !gate.InGrid);
+        for (int i = 0; i < wait; i++) sim.Step();
+        Assert.True(sim.Rolling.Push(ball, new(1, 0, 0), 5000));
+        int most = 0;
+        for (int i = 0; i < 180; i++)
+        {
+            sim.Step();
+            Assert.Equal((false, 1), (gate.InGrid, gate.Origin.Y));
+            most = Math.Max(most, ball.Cell.X);
+        }
+        Assert.InRange(most, 6, 8);
+    }
+
     [Fact]
     public void WhoKnowsATrapWalksRoundItOnTheWayToALift()
     {
