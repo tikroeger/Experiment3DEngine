@@ -397,6 +397,7 @@ public sealed partial class GasFireSim
         int generation = _generation;
         List<Exception>? errors = null;
         _telling = true;
+        using var telling = _world.Telling();
         try
         {
             while (_due.TryDequeue(out var due))

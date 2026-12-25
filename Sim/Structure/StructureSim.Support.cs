@@ -506,13 +506,13 @@ public sealed partial class StructureSim
         if (Steadied != null)
             foreach (var piece in _steadied.ToArray())
             {
-                Steadied?.Invoke(piece);
+                using (_world.Telling()) Steadied?.Invoke(piece);
                 if (resets != _resets) return;
             }
         if (Unstable != null)
             foreach (var (due, piece) in _newlyUnstable.ToArray())
             {
-                Unstable?.Invoke(piece, due);
+                using (_world.Telling()) Unstable?.Invoke(piece, due);
                 if (resets != _resets) return;
             }
 

@@ -369,6 +369,7 @@ public sealed partial class HazardSim
         int generation = _generation;
         List<Exception>? errors = null;
         _telling = true;
+        using var telling = _world.Telling();
         try
         {
             while (_batch > 0)

@@ -273,7 +273,7 @@ public sealed partial class StructureSim
         }
         int now = taken + (int)applied;
         _damage[piece] = (mat, shape, now);
-        Damaged?.Invoke(new DamagedEvent(piece, mat, shape, kind, (int)applied, hp - now, hp));
+        using (_world.Telling()) Damaged?.Invoke(new DamagedEvent(piece, mat, shape, kind, (int)applied, hp - now, hp));
         return new(DamageOutcome.Damaged, (int)applied, hp - now);
     }
 
@@ -527,7 +527,7 @@ public sealed partial class StructureSim
             _exploding = false;
         }
         if (resets == _resets)
-            try { Exploded?.Invoke(new ExplodedEvent(centre, radius, power, damaged, broken)); }
+            try { using (_world.Telling()) Exploded?.Invoke(new ExplodedEvent(centre, radius, power, damaged, broken)); }
             catch (Exception e) { World.Note(e, ref errors); }
         World.Throw(errors);
         return broken;
