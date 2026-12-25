@@ -8,7 +8,7 @@ namespace Sim;
 /// next, so all of them together never cost more than spreading the sound everywhere once.
 ///
 /// The listeners' handlers may change the world in between. The search notices
-/// (<see cref="World.ObstacleVersion"/>) and starts again, so each listener hears the world as it is then.
+/// (<see cref="World.WayVersion"/>) and starts again, so each listener hears the world as it is then.
 /// Keeps its memory for the next sound.
 /// </summary>
 internal sealed class SoundSearch
@@ -39,7 +39,7 @@ internal sealed class SoundSearch
     /// <summary>How loud the sound is in the listener's cell; 0 if it is not heard there.</summary>
     public double At(World world, Int3 source, double loudness, Int3 ear, SoundSettings settings)
     {
-        if (_world != world || _source != source || _loudness != loudness || _version != world.ObstacleVersion || _settings != settings)
+        if (_world != world || _source != source || _loudness != loudness || _version != world.WayVersion || _settings != settings)
             Begin(world, source, loudness, settings);
         long dx = (long)ear.X - source.X, dy = (long)ear.Y - source.Y, dz = (long)ear.Z - source.Z;
         if (_budget <= 0 || Math.Abs(dx) > _radius || Math.Abs(dy) > _radius || Math.Abs(dz) > _radius) return 0;
@@ -52,7 +52,7 @@ internal sealed class SoundSearch
 
     private void Begin(World world, Int3 source, double loudness, SoundSettings settings)
     {
-        (_world, _source, _loudness, _settings, _version) = (world, source, loudness, settings, world.ObstacleVersion);
+        (_world, _source, _loudness, _settings, _version) = (world, source, loudness, settings, world.WayVersion);
         (_budget, _radius) = Sound.Reach(loudness, settings);
         _side = 2 * _radius + 1;
         _target = -1;

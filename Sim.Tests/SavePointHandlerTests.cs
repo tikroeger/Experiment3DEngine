@@ -25,6 +25,8 @@ public class SavePointHandlerTests
     {
         var defs = EntityTestWorld.Defs();
         defs.Add(new EntityDef("crate") { BlocksMovement = true, Burn = Flammability.Wood, FuelUnits = 40 });
+        defs.Add(new EntityDef("boulder") { BlocksMovement = true, Weight = 1500, Rolls = new RollRules() });
+        defs.Add(new EntityDef("plate") { Senses = new SenseRules { Weight = 30 } });
         var w = new World(MaterialTables.Freezing(MaterialTables.CreateFlammable()), defs) { AmbientTemperature = 10 };
         w.SetSolidBox(new(0, 0, 0), new(30, 0, 30), w.Materials.Id("stone"));
         var sim = new Simulation(w) { Falls = { Enabled = true } };
@@ -85,7 +87,7 @@ public class SavePointHandlerTests
         var sc = sim.Scenario;
         var parts = new object[]
         {
-            sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers,
+            sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers, sim.Flights, sim.Rolling, sim.Traps,
             sim.Npcs!, sim.Structure, kit.Stats, kit.Effects, kit.Chance.CreateDeck("deck"), sc, sc.State, sc.Zones, sc.Triggers, sc.Objectives, sc.Timers,
         };
         var types = ListenToAll(parts, Heard);
@@ -133,6 +135,21 @@ public class SavePointHandlerTests
         Do(() => lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 2, wood), new MoverPoint[] { new(new(26, 1, 5), "down"), new(new(26, 5, 5), "up") }))!);
         Do(() => sim.Movers.GoTo(lift, "up"));
 
+        // What flies and rolls, and traps.
+        Entity coin = null!, ball = null!;
+        Do(() => { coin = w.Entities.Spawn("coin", new(2, 1, 26))!; ball = w.Entities.Spawn("boulder", new(4, 1, 24))!; });
+        Do(() => Assert.NotNull(sim.Flights.Launch(coin, new Vec3d(2.5, 2.5, 26.5), new(3000, 3000, 0))));
+        Do(() => Assert.True(sim.Flights.Catch(coin)));
+        Do(() => sim.Flights.Launch("coin", new Vec3d(2.5, 2.5, 28.5), new(3000, 0, 0)));
+        Do(() => Assert.True(sim.Rolling.Push(ball, new(1, 0, 0), 2000)));
+        Do(() => Assert.True(sim.Rolling.Stop(ball)));
+        Do(() => sim.Rolling.Release(ball, new(1, 0, 0)));
+        Trap trap = null!;
+        Do(() => { w.Entities.Spawn("plate", new(2, 1, 22))!.Set("name", "plate"); trap = sim.Traps.Add(TrapText.ReadTrap("trap t when=plate reset=2s\nnoise 2,1,22 loudness=5\nend", default)); });
+        Do(() => Assert.True(sim.Traps.SetOff(trap)));
+        Do(() => { sim.Traps.Jam(trap); sim.Traps.Arm(trap); sim.Traps.RevealTo(trap, 1); sim.Traps.Mark(trap); });
+        Do(() => sim.Traps.Disarm(trap));
+
         // People: their orders, coming and going, what guards notice.
         Agent guard = null!, thief = null!;
         Do(() => { guard = AddGuard(sim, new(6, 1, 10)); AddGuard(sim, new(6, 1, 14)); thief = sim.Spawn("thief", new(28, 1, 28)); });
@@ -165,7 +182,7 @@ public class SavePointHandlerTests
             kit.Stats.SetBase(kit.Stats.Define(one, "wits", Fixed.Of(1)), Fixed.Of(2));
         });
         Do(() => { kit.Effects.Define(new EffectDef { Name = "wet" }); kit.Effects.Apply(one, "wet", out _); kit.Effects.Remove(one, "wet"); });
-        Do(() => { var deck = kit.Chance.Decks[0]; deck.AddCopies("card", 1, 3); deck.Draw(); deck.DiscardHeld(); kit.Batch(deck.ShuffleDiscardsIn); });
+        Do(() => { var deck = kit.Chance.Decks[0]; deck.AddCopies("card", 1, 3); deck.Draw(); deck.DiscardHeld(); deck.ShuffleDiscardsIn(); });
 
         // The story.
         Do(() =>

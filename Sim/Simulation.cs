@@ -238,6 +238,8 @@ public sealed partial class Simulation
         };
         Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
+        WatchRolling();
+        WatchTraps();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         AttachEndedJobs();
         WatchBlocksThatReferToEachOther();
@@ -958,7 +960,8 @@ public sealed partial class Simulation
         }
 
         var (here, step) = (path[agent.Next], path[agent.Next + 1]);
-        bool open = Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        // (Or it has just learnt of a trap on its way.)
+        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
         // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
         // next step is the same all the same, the answer is about that.
         if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;

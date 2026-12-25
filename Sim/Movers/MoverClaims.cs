@@ -30,7 +30,7 @@ internal sealed class MoverClaims(EntityStore store)
 
     public void Take(Mover m)
     {
-        store.NoteObstacles();
+        store.NoteWayChange();
         foreach (var c in m.ClaimedCells)
         {
             if (_cells.TryAdd(c, m.Id)) continue;
@@ -49,7 +49,7 @@ internal sealed class MoverClaims(EntityStore store)
     /// <summary>Undoes <see cref="Take"/>, with the lists as they were then.</summary>
     public void Release(Mover m)
     {
-        store.NoteObstacles();
+        store.NoteWayChange();
         foreach (var c in m.ClaimedCells)
         {
             if (_alsoIn.Remove((c, m.Id)) || !_cells.Remove(c)) continue;
@@ -87,7 +87,7 @@ public sealed partial class World
         if (Claims is { } old)
             foreach (var f in old.Faces) Entities.NoteClaim(f, false);
         Claims = claims;
-        ObstacleVersion++;
+        NoteWayChange();
         Entities.RefreshBlockers();
     }
 
@@ -96,17 +96,12 @@ public sealed partial class World
     /// in between it looks again if this has changed: something may stand where it is going.
     /// </summary>
     internal int BuiltVersion { get; private set; }
-
-    /// <summary>
-    /// Goes up whenever anything changes that could be in the way of a sound: a cell, a wall, an
-    /// entity that blocks, a body on the move. More often than need be, but never too seldom.
-    /// </summary>
-    internal long ObstacleVersion { get; set; }
 }
 
 public sealed partial class EntityStore
 {
-    internal void NoteObstacles() => _world.ObstacleVersion++;
+    /// <summary>See <see cref="World.WayVersion"/>.</summary>
+    internal void NoteWayChange() => _world.NoteWayChange();
 
     internal void RefreshBlockers() => _world.Blockers = _blocking > 0 || _world.Claims != null ? this : null;
 

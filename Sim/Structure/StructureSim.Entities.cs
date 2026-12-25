@@ -61,9 +61,42 @@ public sealed partial class StructureSim
     /// <summary>Lets go of what a piece held that has just gone. Part of the same change; the caller tells of it afterwards (<see cref="Announce"/>).</summary>
     private void SettleEntitiesAfter(Piece gone, List<EntityUnseatedEvent> unseated)
     {
-        var store = _world.Entities;
-        if (store.Count == 0) return;
+        if (_world.Entities.Count == 0) return;
         var work = new List<Entity>();
+        Around(gone, work);
+        Settle(work, unseated);
+    }
+
+    /// <summary>What is mounted on faces and held by something, of all that is near some pieces; by id. For a part of the building that moves away: see <see cref="IsHeld"/>.</summary>
+    internal List<Entity> HangingOn(IEnumerable<Piece> pieces)
+    {
+        var near = new List<Entity>();
+        foreach (var piece in pieces) Around(piece, near);
+        return near.Distinct().Where(e => e.Placement == EntityPlacement.Face && Held(e)).OrderBy(e => e.Id).ToList();
+    }
+
+    /// <summary>Does anything hold a thing that is mounted on a face, as the building is now?</summary>
+    internal bool IsHeld(Entity e) => Held(e);
+
+    /// <summary>Takes something off its wall as if that had gone: what can be carried comes down before it, anything else is lost.</summary>
+    internal void LetGo(Entity e)
+    {
+        if (e.Def.Carriable && _world.Entities.PlaceInCells(e, Before(e))) return;
+        _world.Entities.Remove(e);
+    }
+
+    /// <summary>The cell something mounted on a face comes down in.</summary>
+    private Int3 Before(Entity e)
+    {
+        var other = new FaceRef(e.Cell, e.Axis).Opposite;
+        var (cell, behind) = e.Side == FaceSide.Negative ? (other, e.Cell) : (e.Cell, other);
+        return _world.IsFullSolid(cell) ? behind : cell;
+    }
+
+    /// <summary>What a piece may have held or borne: mounted on it, beside it or standing on it.</summary>
+    private void Around(Piece gone, List<Entity> work)
+    {
+        var store = _world.Entities;
         var c = gone.Cell;
         if (!gone.IsFace)
         {
@@ -88,7 +121,6 @@ public sealed partial class StructureSim
             }
             if (gone.Part == PiecePart.FaceY) work.AddRange(store.At(c));
         }
-        Settle(work, unseated);
     }
 
     /// <summary>Everything mounted on a face that a block in the cell touches, and what stands on the block.</summary>
@@ -127,9 +159,7 @@ public sealed partial class StructureSim
             {
                 if (Held(e)) continue;
                 var from = e.Cell;
-                var cell = e.Side == FaceSide.Negative ? new FaceRef(e.Cell, e.Axis).Opposite : e.Cell;
-                if (_world.IsFullSolid(cell)) cell = e.Side == FaceSide.Negative ? e.Cell : new FaceRef(e.Cell, e.Axis).Opposite;
-                if (e.Def.Carriable && store.PlaceInCells(e, cell))
+                if (e.Def.Carriable && store.PlaceInCells(e, Before(e)))
                 {
                     var to = Fall(e, work, seen);
                     Unseat(e, to == null ? UnseatOutcome.Lost : UnseatOutcome.Dropped, from, to ?? from);
@@ -140,7 +170,7 @@ public sealed partial class StructureSim
                     Unseat(e, UnseatOutcome.Removed, from, from);
                 }
             }
-            else if (e.Placement == EntityPlacement.Cells)
+            else if (e.Placement == EntityPlacement.Cells && e.Def.Rolls == null) // what rolls falls by itself (RollSim)
             {
                 var from = e.Cell;
                 var to = Fall(e, work, seen);
