@@ -61,6 +61,7 @@ internal sealed class NavCells
     private int _count;
     private readonly Dictionary<Int3, Page> _at = new();
     private readonly NavStep[] _steps = new NavStep[16 + 12] /* and leaps */;
+    private List<(Int3 Cell, float Cost)>? _asked; // for one with a body of its own
     /// <summary>What the search has yet to look at.</summary>
     public readonly PriorityQueue<int, float> Queue = new();
     private int _found;
@@ -289,6 +290,7 @@ internal sealed class NavCells
 
     private bool CanStep(int a, int b, int dx, int dy, int dz)
     {
+        if (_mover?.Spirit != null) return AskWhetherOneCan(a, b);
         int can = dx != 0 && dz != 0 ? Diagonal(a, b, dx, dz) : Leg(a, b, dx, dy, dz);
         return can == Ask ? AskWhetherOneCan(a, b) : can == Yes;
     }
@@ -303,6 +305,7 @@ internal sealed class NavCells
     /// <summary>All steps out of a cell, in the order of <see cref="Nav.Neighbours"/>. Good until the next call.</summary>
     public ReadOnlySpan<NavStep> StepsFrom(int a)
     {
+        if (_mover?.Spirit != null) return AskForSteps(a);
         if ((Judge(a) & Firm) == 0) return default;
         int n = 0;
         for (int side = 0; side < 4; side++)
@@ -332,8 +335,22 @@ internal sealed class NavCells
             foreach (var d in Nav.Leaps)
             {
                 int b = At(a, d.X, d.Y, d.Z);
-                if ((Judge(b) & Stands) != 0 && Nav.CanLeap(_world, CellOf(a), CellOf(b), _ignoreFill, _wadeBonus)) _steps[n++] = new(b, leap.Cost, false, true);
+                if ((Judge(b) & Stands) != 0 && Nav.CanLeap(_world, CellOf(a), CellOf(b), _ignoreFill, _wadeBonus, _mover)) _steps[n++] = new(b, leap.Cost, false, true);
             }
+        return _steps.AsSpan(0, n);
+    }
+
+    /// <summary>
+    /// For one with a body of its own (<see cref="AgentBody"/>), which goes through what others do not and keeps out of
+    /// places they enter: what is noted here are the rules for people, so <see cref="Nav"/> is asked for all of it, prices included.
+    /// </summary>
+    private ReadOnlySpan<NavStep> AskForSteps(int a)
+    {
+        var from = CellOf(a);
+        Nav.Neighbours(_world, from, _asked ??= new(_steps.Length), _ignoreFill, _wadeBonus, _mover);
+        Asked();
+        int n = 0;
+        foreach (var (to, cost) in _asked) _steps[n++] = new(NumberOf(to), cost, to.X != from.X && to.Z != from.Z, true);
         return _steps.AsSpan(0, n);
     }
 
@@ -401,7 +418,7 @@ internal sealed class NavCells
             for (int dz = -1; dz <= 1; dz++)
             for (int dy = -1; dy <= 1; dy++)
             {
-                if (dx == 0 && dz == 0) continue;
+                if (dx == 0 && dz == 0 && _mover?.Spirit is not { Body.Floats: true }) continue;
                 if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
                 int n = At(c, dx, dy, dz);
                 if ((_pages[n >> LocalBits].Info[n & LocalMask] & Flooded) != 0 || !CanStep(n, c, -dx, -dy, -dz)) continue;
@@ -418,7 +435,7 @@ internal sealed class NavCells
             {
                 int n = At(c, -d.X, -d.Y, -d.Z);
                 if ((_pages[n >> LocalBits].Info[n & LocalMask] & Flooded) != 0 || (Judge(n) & Firm) == 0
-                    || !Nav.CanLeap(_world, CellOf(n), CellOf(c), _ignoreFill, _wadeBonus)) continue;
+                    || !Nav.CanLeap(_world, CellOf(n), CellOf(c), _ignoreFill, _wadeBonus, _mover)) continue;
                 if (n == from)
                 {
                     met = true;
@@ -444,13 +461,14 @@ internal sealed class NavCells
     {
         int first = NumberOf(start), last = NumberOf(goal), expanded = 0;
         var ways = _mover == null ? null : _world.WayCost;
+        bool body = _mover?.Spirit != null;
         Reach(first, 0, Nowhere);
-        Queue.Enqueue(first, Nav.Heuristic(start, goal));
+        Queue.Enqueue(first, Nav.Heuristic(start, goal, body));
         while (Queue.TryDequeue(out int current, out float priority))
         {
             if (current == last) return WayTo(last);
             float g = CostTo(current);
-            if (priority > g + Nav.Heuristic(CellOf(current), goal) + 0.0001f) continue; // stale queue entry
+            if (priority > g + Nav.Heuristic(CellOf(current), goal, body) + 0.0001f) continue; // stale queue entry
             if (++expanded > maxExpanded) return null;
             foreach (ref readonly var step in StepsFrom(current))
             {
@@ -458,7 +476,7 @@ internal sealed class NavCells
                 // sum only has to be no less than what the ground costs, or the way found is not the cheapest.)
                 float cost = g + step.Cost;
                 if (ways != null && !Ways.Enters(ways, _mover!, CellOf(current), CellOf(step.To), step.To == last, ref cost)) continue;
-                if (Reach(step.To, cost, current)) Queue.Enqueue(step.To, cost + Nav.Heuristic(CellOf(step.To), goal));
+                if (Reach(step.To, cost, current)) Queue.Enqueue(step.To, cost + Nav.Heuristic(CellOf(step.To), goal, body));
             }
         }
         return null;

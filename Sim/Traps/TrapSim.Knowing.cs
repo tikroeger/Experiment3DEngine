@@ -72,7 +72,7 @@ public sealed partial class TrapSim
 
     private bool Sees(Agent agent, Trap trap, double within)
     {
-        var eye = Perception.EyePosition(agent);
+        var eye = _sim.EyesOf(agent);
         Dangers();
         foreach (var c in trap.Cells)
             if (eye.DistanceTo(Vec3d.CentreOf(c)) <= within && Perception.CanSeeCell(_world, eye, c)) return true;

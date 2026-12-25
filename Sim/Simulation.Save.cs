@@ -353,19 +353,20 @@ public sealed partial class Simulation
 
     // What the file being checked says, for the one check that needs two blocks: the NPC
     // state names agents by id, and they are in the agent block. Null where a block is absent.
-    private int? _fileNextAgentId, _fileNpcAgents;
+    private int? _fileNextAgentId, _fileNpcAgents, _fileSpirits;
 
     internal void NoteNpcAgentsInFile(int needed) => _fileNpcAgents = needed;
 
     private void WatchBlocksThatReferToEachOther()
     {
-        World.StatePreparing += () => (_fileNextAgentId, _fileNpcAgents) = (null, null);
+        World.StatePreparing += () => (_fileNextAgentId, _fileNpcAgents, _fileSpirits) = (null, null, null);
         World.StatePrepared += () =>
         {
             // Only where the file brings its own agents. One from before agents were saved leaves
             // them to the game, which may add them after the load; the NPC state waits for that.
             if (_fileNextAgentId is { } next && _fileNpcAgents is { } needed && needed > next)
                 throw new InvalidDataException($"NPC state is damaged: it refers to {needed} agents but the file has ids below {next} only");
+            if (_fileNextAgentId is { } below && _fileSpirits is { } most && most >= below) throw new InvalidDataException("The bodies of agents are damaged: they name somebody the file does not have");
         };
     }
 
