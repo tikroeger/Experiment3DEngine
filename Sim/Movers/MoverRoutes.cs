@@ -443,7 +443,7 @@ public sealed partial class MoverSim
                 return sum;
             }
             long here = m.Offset == 0 ? Travel(m.At, from) : Travel(m.Toward, from) + (m.SegmentLength - m.Offset) / top;
-            return here + Travel(from, to) + m.Points[from].WaitTicks;
+            return here + Travel(from, to) + m.WaitAt(from);
         }
 
         // On a schedule: follow it until it has been to both.
@@ -463,7 +463,7 @@ public sealed partial class MoverSim
             if (!m.Points[at].IsStop) continue;
             if (been && at == to) return time;
             been |= at == from;
-            time += m.Points[at].WaitTicks + starting;
+            time += m.WaitAt(at) + starting;
         }
         return -1;
     }
