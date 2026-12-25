@@ -1,5 +1,7 @@
 using System;
 using Godot;
+using Sim;
+using Steam;
 
 /// <summary>
 /// What lies around a level of the steam game. Nothing of it is in the simulation: it is only there to be looked at, stands outside the map's working ground and
@@ -97,6 +99,31 @@ public static class SteamScenery
         cart.AddChild(load);
         Put(cart, east - 8.5f, south + 3.2f, -18);
         return root;
+    }
+
+    // ---- the floor ----
+
+    /// <summary>The floor of the yard as years of stoking have left it: ways between fire, coal, ash and engine, dust where things are shovelled.</summary>
+    public static FloorWear Worn(SteamGame game)
+    {
+        var wear = FloorWear.Create(game.World);
+        Entity? coal = game.Find("coal"), fire = game.Find("fire"), pan = game.Find("pan"), ashes = game.Find("ashes"), engine = game.Find("engine");
+        Int3? At(string marker) => game.World.Markers.TryGet(marker, out var m) ? m.Cell : null;
+        void Way(Int3? a, Int3? b, float often) { if (a is { } from && b is { } to) wear.Way(from, to, often); }
+
+        Way(coal?.Cell, At("stoker"), 1);
+        Way(At("stoker"), fire?.Cell, 1);
+        Way(At("stoker"), pan?.Cell, 0.7f);
+        Way(pan?.Cell, ashes?.Cell, 1);
+        Way(At("fitter"), engine?.Cell, 0.6f);
+        Way(At("fitter"), ashes?.Cell, 0.5f);
+        Way(At("foreman"), At("stoker"), 0.4f);
+        static (float X, float Z) Middle(Entity e) => (e.Cell.X + e.Size.X / 2f, e.Cell.Z + e.Size.Z / 2f);
+        if (coal != null) wear.Coal(coal.Cell, Middle(coal).X, Middle(coal).Z, 2.0f, 1.2f);
+        if (coal != null && At("stoker") is { } stands) wear.Coal(stands, stands.X + 0.5f, stands.Z + 0.5f, 1.1f, 0.5f);
+        if (ashes != null) wear.Ash(ashes.Cell, Middle(ashes).X, Middle(ashes).Z, 1.45f, 0.8f);
+        if (pan != null) wear.Ash(pan.Cell, Middle(pan).X, Middle(pan).Z, 1.25f, 0.6f);
+        return wear;
     }
 
     // ---- the ground ----
