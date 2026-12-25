@@ -44,7 +44,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     /// <see cref="Holds"/> more, which they still hold when the shaft sags. Never <see cref="Steady"/> itself: that is in saves from before they held for a while.
     /// </summary>
     public int Steadily { get; internal set; }
-    public const int Steady = 3, Holds = 10;
+    public const int Steady = 3, Holds = 20;
     /// <summary>How often threads broke today.</summary>
     public int Broken { get; internal set; }
     /// <summary>Do threads run just now that can break?</summary>
