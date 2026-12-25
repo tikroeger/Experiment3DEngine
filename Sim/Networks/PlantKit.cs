@@ -37,9 +37,12 @@ public static class PlantKit
     public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1, VariantOf = "steam_pipe" };
     /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
     public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 16, Stands = 600, LeakRate = 20 };
-    /// <summary>A boiler, as many cells as one likes: stands 12 bar and 400 °C, and goes up with a blast.</summary>
+    /// <summary>
+    /// A boiler, as many cells as one likes: stands 12 bar and 250 °C, and goes up with a blast. With water in it, it is as hot as steam of its pressure, 190 °C at most, and 250 it
+    /// reaches only when it has run dry. What is made of it with <c>with</c> and stands more than 20 bar or makes superheated steam needs a higher <see cref="NetworkKindDef.StandsHeat"/>.
+    /// </summary>
     public static readonly NetworkKindDef Boiler = new("boiler", Steam)
-        { Substance = Water, VolumePerCell = 400, LeakRate = 80, HeatLoss = 1, Shell = 150, Stands = 1200, StandsHeat = 400, Blast = 600, BlastRadius = 5, StandsBlast = 450 };
+        { Substance = Water, VolumePerCell = 400, LeakRate = 80, HeatLoss = 1, Shell = 150, Stands = 1200, StandsHeat = 250, Blast = 600, BlastRadius = 5, StandsBlast = 450 };
     /// <summary>A shaft: 300 turns a minute, breaks beyond 450.</summary>
     public static readonly NetworkKindDef Shaft = new("shaft", Rotation)
         { VolumePerCell = 50, RatedSpeed = 300, Friction = 5, Stands = 450, StandsBlast = 400 };
@@ -113,14 +116,17 @@ public static class PlantKit
 
     // ---- boilers and engines of the later years; for AddWorksTo ----
 
+    /// <summary>What the boilers of the later years stand, in °C: more than the plain one, since steam that is heated beyond boiling is to come out of them one day.</summary>
+    private const int LaterStandsHeat = 400;
+
     /// <summary>A steam pipe of drilled steel, for more than 12 bar. It joins the ordinary one only through a valve or a machine.</summary>
     public static readonly NetworkKindDef SteelSteamPipe = SteamPipe with { Name = "steel_steam_pipe", Stands = 2000, HeatLoss = 2 };
     /// <summary>The shell of a Cornish boiler, with one fire in a tube through its water: cheap, thrifty, weak.</summary>
-    public static readonly NetworkKindDef CornishShell = Boiler with { Name = "cornish_boiler", VolumePerCell = 250, Stands = 500 };
+    public static readonly NetworkKindDef CornishShell = Boiler with { Name = "cornish_boiler", VolumePerCell = 250, Stands = 500, StandsHeat = LaterStandsHeat };
     /// <summary>That of a Lancashire boiler, with two: so much hot water that it takes minutes to get up steam, and minutes to run short of it.</summary>
-    public static readonly NetworkKindDef LancashireShell = Boiler with { Name = "lancashire_boiler", VolumePerCell = 300, Stands = 1000, Blast = 800, BlastRadius = 6 };
+    public static readonly NetworkKindDef LancashireShell = Boiler with { Name = "lancashire_boiler", VolumePerCell = 300, Stands = 1000, StandsHeat = LaterStandsHeat, Blast = 800, BlastRadius = 6 };
     /// <summary>The drum and tubes of a water-tube boiler: high pressure in half a minute, but hardly any water, so the level runs away as fast. A burst is a tube and not the house.</summary>
-    public static readonly NetworkKindDef WaterTubes = Boiler with { Name = "water_tube_boiler", VolumePerCell = 100, Shell = 60, Stands = 1800, Blast = 200, BlastRadius = 2 };
+    public static readonly NetworkKindDef WaterTubes = Boiler with { Name = "water_tube_boiler", VolumePerCell = 100, Shell = 60, Stands = 1800, StandsHeat = LaterStandsHeat, Blast = 200, BlastRadius = 2 };
 
     /// <summary>A boiler with its own fires inside it: a <see cref="Furnace"/> of so many grates that heats the vessel it is built into.</summary>
     /// <param name="shell">The kind that fills it.</param>

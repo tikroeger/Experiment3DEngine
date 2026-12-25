@@ -241,7 +241,10 @@ public sealed partial class MachineView : Node3D
         }
         if (p.Skin != null && m.Def?.Vessel is { } hot)
         {
-            float heat = Mathf.Clamp((_sim.Networks.StateAt(e.Cell, _sim.Networks.Catalog.KindId(hot)).Celsius - 230) / 170, 0, 1);
+            // Full red where it gives way, and with water in it, 190 °C at most in a plain one, not at all.
+            ushort kind = _sim.Networks.Catalog.KindId(hot);
+            float end = _sim.Networks.Catalog.Kinds[kind].StandsHeat is > 0 and var stands ? stands : 400, from = Mathf.Min(230, 0.8f * end);
+            float heat = Mathf.Clamp((_sim.Networks.StateAt(e.Cell, kind).Celsius - from) / (end - from), 0, 1);
             var paint = (StandardMaterial3D)p.Skin.Mesh.SurfaceGetMaterial(0);
             (paint.Emission, paint.EmissionEnergyMultiplier) = (new Color(1f, 0.25f, 0.06f), 1.3f * heat * heat);
         }

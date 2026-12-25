@@ -29,6 +29,7 @@ public sealed partial class Simulation
         NetworkSim.CheckWaiting(World); // before anything is attached: damaged blocks stay with the world
         var networks = new NetworkSim(World, Materials) { Thermal = Air.Thermal };
         networks.Explosion = (cell, radius, power) => Structure.QueueExplosion(cell, radius, power);
+        networks.BodyOf = (cell, kind) => _machines?.VesselWith(cell, kind);
         networks.Catalog.PhysicalAdded = Join;
         networks.Needed = Join;
         networks.Alarm += alarm =>
