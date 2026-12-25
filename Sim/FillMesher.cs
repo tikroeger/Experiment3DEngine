@@ -642,9 +642,12 @@ internal sealed class FillMesher
         if ((z0 & Chunk.Mask) == 0) Skirt(x1, z0, -1, 0, x1 - x0, -1, 0);
 
         // From one corner of a cell to the next, without the last point. A cell that is not flat itself has more of them.
+        // So has all snow and sand along the border of its chunk: whether the cell beyond is flat depends, by its shading, on
+        // cells further away than ReachSide.
         void Points(int x, int z, int dx, int dz, int besideX, int besideZ)
         {
-            int parts = IsFlat(besideX, besideZ) ? 1 : Steps;
+            bool beyond = besideX < baseX || besideX >= baseX + Chunk.Size || besideZ < baseZ || besideZ >= baseZ + Chunk.Size;
+            int parts = (own.Liquid || !beyond) && IsFlat(besideX, besideZ) ? 1 : Steps;
             for (int k = 0; k < parts; k++) Vertex(x + dx * k / (float)parts, y, z + dz * k / (float)parts, 0, 1, 0, colour);
         }
 
@@ -698,23 +701,33 @@ internal sealed class FillMesher
 
     /// <summary>
     /// How high a grid point of a covered cell may lie: inside the floor above it, and where the surface goes on in a cell without
-    /// one, up to the plane between the cells, so that the two still meet. All cells that share a point agree on that.
+    /// one, as high as it is there, so that the two still meet, also where a heap beside them lifts it above the floor.
     /// </summary>
     private float LimitAt(int i, int j)
     {
         int x = i == 0 ? 0 : i == Steps ? 2 : 1, z = j == 0 ? 0 : j == Steps ? 2 : 1;
         bool open = _open[x + z * 3] || _open[1 + z * 3] || _open[x + 3];
-        return _y + 1 - (open ? 0f : LidGap);
+        return open ? float.PositiveInfinity : _y + 1 - LidGap;
     }
 
-    /// <summary>Would a rounded corner lie in the plane of a floor or slab, because it moves from the open under that?</summary>
+    /// <summary>
+    /// Would a rounded corner lie in the plane of a floor or slab, because it moves from the open under that? Asked for the level of
+    /// each column around it, whichever is being drawn: they all share the corner, and it has to be in one place.
+    /// </summary>
     private bool MovesUnderLid(int x, int z, float dx, float dz, Span<Node> nodes)
     {
-        bool high = false;
-        foreach (ref var node in nodes) high |= node.Y > _y + 1 - LidGap;
-        if (!high) return false;
-        for (int q = 0; q < 4; q++)
-            if (dx * (2 * Around[q].X + 1) >= 0f && dz * (2 * Around[q].Z + 1) >= 0f && IsCovered(new Int3(x + Around[q].X, _y, z + Around[q].Z))) return true;
+        for (int k = 0; k < 4; k++)
+        {
+            ref var c = ref At(x + Around[k].X, z + Around[k].Z);
+            if (!c.Valid) continue;
+            // The cell its surface is drawn in. A full cell ends where the next one begins, and ground is where that does.
+            int level = c.HasFill || c.Afloat ? (int)MathF.Ceiling(c.Height - 1e-3f) - 1 : (int)MathF.Floor(c.Height + 1e-3f);
+            bool high = false;
+            for (int q = 0; q < 4; q++) high |= At(x + Around[q].X, z + Around[q].Z).Valid && nodes[q].Y > level + 1 - LidGap;
+            if (!high) continue;
+            for (int q = 0; q < 4; q++)
+                if (dx * (2 * Around[q].X + 1) >= 0f && dz * (2 * Around[q].Z + 1) >= 0f && IsCovered(new Int3(x + Around[q].X, level, z + Around[q].Z))) return true;
+        }
         return false;
     }
 

@@ -154,6 +154,57 @@ public class CoplanarFillTests
         Assert.True(through > 0);
     }
 
+    /// <summary>
+    /// Four heaps around a corner, too steep to have settled, the highest with a lid on it. Every level draws its own part of
+    /// them, and all have to have the corner in one place, or there are gaps between the parts.
+    /// </summary>
+    [Theory]
+    [InlineData("floor")]
+    [InlineData("slab")]
+    [InlineData("block")]
+    public void ACornerBesideALidIsInOnePlaceAtEveryLevel(string with)
+    {
+        for (int turn = 0; turn < 4; turn++)
+            foreach (float[] heights in new float[][] { [3.96f, 0.21f, 0.63f, 0.88f], [3.96f, 0.58f, 2.02f, 1.13f] })
+                AssertClosed(Heaps(with, turn, heights), $"{with}, turned {turn}", static _ => false);
+    }
+
+    /// <summary>
+    /// A heap diagonally beside a covered cell lifts the edge of the open one between them. The two still meet. (The heap itself, a
+    /// level higher, sees the top of the lid instead of what is under it, so its own edges are left out, and its thin end on the lid.)
+    /// </summary>
+    [Theory]
+    [InlineData("slab")]
+    [InlineData("block")]
+    public void AnEdgeLiftedByAHeapBesideItMeetsTheCellUnderTheLid(string with)
+    {
+        foreach (float heap in new[] { 1.2f, 1.6f, 2.0f, 2.3f })
+            AssertClosed(Heaps(with, 0, 0.98f, 0.98f, heap, 0.98f), $"{with}, beside {heap}", static p => p.X >= 8 && p.Z >= 8 || p.Y > 2.4f);
+    }
+
+    /// <summary>Snow in the four quarters around the middle of a chunk, 4 × 4 cells each and so many metres high, going round; the first one has a lid.</summary>
+    private static World Heaps(string with, int turn, params float[] heights)
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(15, 0, 15), w.Materials.Id("stone"));
+        for (int q = 0; q < 4; q++)
+        {
+            int side = (q + turn) & 3, x0 = side is 0 or 3 ? 4 : 8, z0 = side is 0 or 1 ? 4 : 8;
+            for (int z = z0; z < z0 + 4; z++)
+            for (int x = x0; x < x0 + 4; x++)
+            {
+                int left = (int)MathF.Round(heights[q] * 255), y = 1;
+                for (; left > 0; left -= 255, y++) w.SetFill(new(x, y, z), w.Materials.Id("snow"), (byte)Math.Min(left, 255));
+                if (q == 0) Cover(w, with, x, y, z);
+            }
+        }
+        return w;
+    }
+
+    /// <summary>Around the middle of the chunk every edge of the surface is shared by two triangles, whichever levels these belong to.</summary>
+    private static void AssertClosed(World w, string what, Func<(float X, float Y, float Z), bool> except) =>
+        SurfaceChecks.HasNoCracks([ChunkMesher.BuildFill(w, Int3.Zero)], what, p => p.X is < 6.9f or > 9.1f || p.Z is < 6.9f or > 9.1f || except(p));
+
     [Fact]
     public void NothingLiesInThePlaneOfAFloorInRandomBuildings()
     {
