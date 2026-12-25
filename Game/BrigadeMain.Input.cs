@@ -8,7 +8,7 @@ using Sim;
 // What the mouse points at, what a click there does, and the keys.
 public partial class BrigadeMain
 {
-    private static readonly Color WalkHere = new(0.45f, 1f, 0.65f), WaterHere = BrigadeHud.Water;
+    private static Color WalkHere => Ui.Colours.Walk;
 
     private Vector2 _mouse;
     private Pointer _pointer = null!;
@@ -16,8 +16,8 @@ public partial class BrigadeMain
     private Entity? _door;
     private Entity? PointedThing => _pointer.Thing ?? _door;
     private bool OnGround => _pointer.OnGround && _door == null;
-    /// <summary>The list of calls or the question whether to end is answered by keys; other sheets close with anything.</summary>
-    private bool _asksEnd;
+    /// <summary>"Search" was asked for without a room to search: the next click on one names it.</summary>
+    private bool _seeking;
 
     /// <summary>One thing somebody can be told to do, as the menu and the words beside the mouse show it.</summary>
     private sealed record Choice(Person Who, string Label, Reason WhyNot, Func<Reason> Give, string Note = "");
@@ -32,13 +32,14 @@ public partial class BrigadeMain
         if (more && _selected.Contains(index) && _selected.Count > 1) _selected.Remove(index);
         else _selected.Add(index);
         _floor = null;
+        _seeking = false;
     }
 
     // ---- pointing ----
 
     private void UpdateHover()
     {
-        bool idle = _sheets.Shown || _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        bool idle = Covered || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
         _door = idle || _pointer.Thing != null || _pointer.Person != null ? null : _doors.Pick(_pointer.From, _pointer.Along);
@@ -59,7 +60,8 @@ public partial class BrigadeMain
         return Math.Clamp((int)((at.Y - house.Min.Y) / 3), 0, _game.Call.Storeys - 1);
     }
 
-    private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";
+    private static string Dim(string text) => Ui.Tint(Ui.Colours.Dim, text);
+    private static string Wet(string text) => Ui.Tint(BrigadeHud.Water, text);
     private static string NameOf(Person p) => p.IsCrew ? $"[color=#{BrigadeProps.CrewColors[p.Id].ToHtml(false)}]{p.Name}[/color]" : p.Name;
 
     private string HintFor(Int3? goal, bool more)
@@ -67,7 +69,8 @@ public partial class BrigadeMain
         string text = "";
         var click = ClickNow(more);
         if (Storey() is { } storey)
-            return $"{Capital(StoreyName(storey))}\n{click.Words}{(Chosen.Contains(_game.Holder) ? Tint("#73bfff", "\nright click: water here") : "")}";
+            return $"{(_seeking ? Ui.Tint(Ui.Colours.Accent, "Which room is to be searched?") + "\n" : "")}{Capital(StoreyName(storey))}\n{click.Words}{(Chosen.Contains(_game.Holder) ? Wet("\nright click: water here") : "")}";
+        if (_seeking) return click.Words;
         if (_pointer.Person is { } view && _game.PersonOf(view.Agent) is { } person)
         {
             text = person.IsCrew ? $"{NameOf(person)}, {person.Profile!.Trade}" : $"{person.FullName}: {StateOf(person)}";
@@ -77,13 +80,13 @@ public partial class BrigadeMain
         if (Aim() is { } at && Chosen.Contains(_game.Holder) && _game.Holder is { } holder)
         {
             var (hit, arrives) = _game.Stream(holder.Cell, at, _game.SprayReach);
-            text += (text.Length > 0 ? "\n" : "") + (arrives ? Tint("#73bfff", "right click: water here") : Tint("#a8adb8", hit == holder.Cell ? "right click: water, but something is in the way" : "right click: water, falls short"));
+            text += (text.Length > 0 ? "\n" : "") + (arrives ? Wet("right click: water here") : Dim(hit == holder.Cell ? "right click: water, but something is in the way" : "right click: water, falls short"));
         }
-        else if (text.Length > 0 && Choices().Count > 1) text += Tint("#a8adb8", "\nright click: more");
+        else if (text.Length > 0 && Choices().Count > 1) text += Dim("\nright click: more");
         if (text.Length == 0 && goal is { } cell && Leader != null)
         {
             var room = _game.RoomAt(cell);
-            text = Capital(_game.PlaceLabel(cell)) + (room != null ? _game.Searched.Contains(room.Name) ? Tint("#86e58f", "\nsearched") : Tint("#a8adb8", "\nF: search this room") : "");
+            text = Capital(_game.PlaceLabel(cell)) + (room != null ? _game.Searched.Contains(room.Name) ? Ui.Tint(Ui.Colours.Good, "\nsearched") : Dim("\nF: search this room") : "");
         }
         return text;
     }
@@ -92,9 +95,9 @@ public partial class BrigadeMain
     {
         PersonState.Asleep => "asleep",
         PersonState.Hiding => "hides",
-        PersonState.Down => Tint("#ff7a62", "unconscious"),
+        PersonState.Down => Ui.Tint(Ui.Colours.Bad, "unconscious"),
         PersonState.Dead => "dead",
-        PersonState.Safe => Tint("#86e58f", "safe"),
+        PersonState.Safe => Ui.Tint(Ui.Colours.Good, "safe"),
         PersonState.Carried => "in good hands",
         _ => p.Leader >= 0 ? "follows" : "afraid",
     };
@@ -186,18 +189,21 @@ public partial class BrigadeMain
     /// <param name="more">Shift is held.</param>
     private ClickMeaning ClickNow(bool more)
     {
+        if (_seeking && Storey() == null)
+            return PointedRoom is { } wanted ? new($"click: search the {_game.PlaceLabel(wanted.Bounds.Min)}", () => SearchRooms(wanted))
+                : new(Ui.Tint(Ui.Colours.Accent, "Which room is to be searched?"), () => _hud.Say("That is no room of a flat. Esc leaves it."));
         var best = Best();
         // With somebody else chosen a click on the one with the nozzle is to help them; on all others of the crew it chooses.
         if (_pointer.Person is { } view && _game.PersonOf(view.Agent) is { IsCrew: true, OnFeet: true } mate && (more || best == null || mate != _game.Holder || _selected.Contains(mate.Id)))
         {
             bool chosen = _selected.Contains(mate.Id);
             string words = more ? !chosen ? "click: choose as well" : _selected.Count > 1 ? "click: leave out" : "" : !chosen || _selected.Count > 1 ? "click: choose" : "";
-            return new(words.Length > 0 ? Tint("#a8adb8", words) : "", () => Select(mate.Id, more));
+            return new(words.Length > 0 ? Dim(words) : "", () => Select(mate.Id, more));
         }
         if (Storey() is { } storey) return new("click: look inside", () => _floor = storey);
         if (best != null)
-            return new(best.WhyNot.IsNone ? $"{NameOf(best.Who)}: {best.Label}{(best.Note.Length > 0 ? Tint("#a8adb8", "  - " + best.Note) : "")}"
-                : $"{best.Label}: {Tint("#ff9a80", best.WhyNot.Text ?? "")}", () => Do(best));
+            return new(best.WhyNot.IsNone ? $"{NameOf(best.Who)}: {best.Label}{(best.Note.Length > 0 ? Dim("  - " + best.Note) : "")}"
+                : $"{best.Label}: {Ui.Tint(Ui.Colours.Bad, best.WhyNot.Text ?? "")}", () => Do(best));
         if (_pointer.Person != null) return new("", () => { });
         return new("", GoThere);
     }
@@ -218,6 +224,11 @@ public partial class BrigadeMain
 
     private void RightClick()
     {
+        if (_seeking)
+        {
+            _seeking = false;
+            return;
+        }
         // Whoever has the nozzle points it; for everybody else it is the menu.
         if (_game.Holder is { } holder && _selected.Count == 1 && _selected.Contains(holder.Id) && Aim() is { } at)
         {
@@ -256,9 +267,9 @@ public partial class BrigadeMain
         if (e is InputEventKey { Pressed: true, Echo: false } key) KeyPressed(key);
         else if (e is InputEventMouseButton { Pressed: true, AltPressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
+            if (Covered) return; // its buttons answer
             UpdateHover(); // for exactly where the click was, not where the mouse was a frame ago
-            if (_sheets.Shown) CloseSheet();
-            else if (button.ButtonIndex == MouseButton.Left) LeftClick(button.ShiftPressed);
+            if (button.ButtonIndex == MouseButton.Left) LeftClick(button.ShiftPressed);
             else RightClick();
         }
     }
@@ -271,87 +282,166 @@ public partial class BrigadeMain
         return false;
     }
 
+    private void ShowCalls() => _sheets.ShowCalls(HasSave, back: !_standIn);
+
+    /// <summary>Puts a page away. Before a call is chosen, and after one is over, there is another to go back to.</summary>
     private void CloseSheet()
     {
-        // The result stays, and a call has to be chosen.
-        if (_game.Over || _sheets.Choosing) return;
-        _asksEnd = false;
-        _sheets.Close();
-        // Time stands still until the first orders are given: see BrigadeAdvice.
-        if (_game.Seconds < 1) _paused = true;
+        if (_standIn) ShowCalls();
+        else if (_game.Over) _sheets.ShowEnd(_game, _game.Result!, HasSave);
+        else
+        {
+            _sheets.Close();
+            // Time stands still until the first orders are given: see BrigadeAdvice.
+            if (_game.Seconds < 1) _paused = true;
+        }
     }
 
     private void KeyPressed(InputEventKey key)
     {
-        if (_sheets.Shown && SheetKey(key.Keycode)) return;
-        if (key.Keycode is Key.C or Key.T or Key.L or Key.F or Key.O or Key.G or Key.Backspace && !SomebodyListens()) return;
+        if (_pause.KeyPressed(key.Keycode)) return;
+        if (_sheets.Shown)
+        {
+            SheetKey(key.Keycode);
+            return;
+        }
         switch (key.Keycode)
         {
             case >= Key.Key1 and <= Key.Key4: Select((int)(key.Keycode - Key.Key1), key.ShiftPressed); break;
             case Key.Key5: foreach (var p in _game.Crew.Where(c => c.OnFeet)) _selected.Add(p.Id); break;
-            case Key.Space: _paused = !_paused; break;
+            case Key.Space: StopTime(); break;
             case Key.Comma: _pace = Math.Max(0, _pace - 1); break;
             case Key.Period: _pace = Math.Min(Paces.Length - 1, _pace + 1); break;
-            case Key.C:
-                bool crawl = Chosen.Any(p => !p.Crawls);
-                foreach (var p in Chosen) _game.SetCrawling(p, crawl);
-                _hud.Say(crawl ? "Crawling: slow, but there is more air near the floor." : "On their feet again.");
-                break;
-            case Key.T:
-                bool shut = Chosen.Any(p => !p.ShutsDoors);
-                foreach (var p in Chosen) _game.SetShutsDoors(p, shut);
-                _hud.Say(shut ? "Doors are shut behind." : "Doors are left open behind.");
-                break;
-            case Key.L: foreach (var p in Chosen.ToList()) Answer(p, _game.GoOut(p)); break;
+            case Key.C: Crawl(); break;
+            case Key.T: ShutDoors(); break;
+            case Key.L: GetOut(); break;
             case Key.F: SearchHere(); break;
-            case Key.O:
-                if ((Chosen.OrderBy(p => p.Profile!.Axe).FirstOrDefault()) is { } opener) Answer(opener, _game.OpenHatch(opener));
-                break;
-            case Key.G:
-                foreach (var p in Chosen.ToList())
-                    if (_game.Holder == p) _game.DropNozzle();
-                    else if (p.Carrying >= 0 || _game.Residents.Any(r => r.Leader == p.Id)) _game.LetGo(p);
-                    else _hud.Say($"{p.Name} has nothing to put down.");
-                break;
-            case Key.Backspace: foreach (var p in Chosen.ToList()) _game.Halt(p); break;
+            case Key.O: OpenHatch(); break;
+            case Key.G: PutDown(); break;
+            case Key.Backspace: if (SomebodyListens()) foreach (var p in Chosen.ToList()) _game.Halt(p); break;
             case Key.Tab: _floor = null; break;
             case Key.Pageup or Key.R: _floor = Math.Min(ShownFloor + 1, _game.Call.Storeys - 1); break;
             case Key.Pagedown or Key.V: _floor = Math.Max((_closed ? 1 : ShownFloor) - 1, 0); break;
             case Key.B: _highWalls = !_highWalls; break;
             case Key.H or Key.F1: _sheets.ShowHelp(_game); break;
             case Key.F5: QuickSave(); break;
-            case Key.F8: _sheets.ShowCalls(Godot.FileAccess.FileExists(_savePath)); break;
+            case Key.F8: ShowCalls(); break;
             case Key.F9: QuickLoad(); break;
-            case Key.Enter or Key.KpEnter when _game.CanEnd && _game.Seconds > 5:
-                _asksEnd = true;
-                _sheets.AskEnd(_game);
+            case Key.Enter or Key.KpEnter: AskEnd(); break;
+            case Key.Escape:
+                if (_seeking) _seeking = false;
+                else _pause.Pause();
                 break;
-            case Key.Enter or Key.KpEnter: _hud.Say("The call can be ended when the whole crew is outside: 5 chooses all four, L gets them out."); break;
+            case Key.P: _pause.Pause(); break;
         }
     }
 
-    /// <summary>Keys that mean something while a sheet is up. Any other closes it.</summary>
-    private bool SheetKey(Key key)
+    /// <summary>Keys while a page is up.</summary>
+    private void SheetKey(Key key)
     {
-        if (key == Key.F9) { QuickLoad(); return true; }
-        if (key == Key.F8) { _sheets.ShowCalls(Godot.FileAccess.FileExists(_savePath)); return true; }
-        if (_sheets.Choosing)
+        bool enter = key is Key.Enter or Key.KpEnter;
+        switch (key)
         {
-            var calls = CallBook.Load().Calls;
-            if (key >= Key.Key1 && key < Key.Key1 + calls.Length) Begin(new BrigadeOptions { Call = calls[key - Key.Key1].Name, Seed = NewSeed() });
-            else if (key == Key.Escape && _game.Seconds > 1 && !_game.Over) _sheets.Close();
-            return true;
+            case Key.F9:
+                QuickLoad();
+                return;
+            case Key.F8:
+                ShowCalls();
+                return;
+            // From the result, and before a call is chosen, there is nothing to go back to but the menu.
+            case Key.Escape or Key.P when _sheets.On == BrigadeSheets.Page.End || _sheets.On == BrigadeSheets.Page.Calls && _standIn:
+                _pause.Pause();
+                return;
         }
-        if (_game.Over)
+        switch (_sheets.On)
         {
-            if (key == Key.R) Begin(_game.Options);
-            if (key == Key.N) Begin(_game.Options with { Seed = NewSeed() });
-            return true;
+            case BrigadeSheets.Page.Calls:
+                var calls = CallBook.Load().Calls;
+                if (key >= Key.Key1 && key < Key.Key1 + calls.Length) Begin(new BrigadeOptions { Call = calls[key - Key.Key1].Name, Seed = NewSeed() });
+                else if (key == Key.Escape || enter && !_standIn) CloseSheet();
+                break;
+            case BrigadeSheets.Page.End:
+                if (enter || key == Key.R) Begin(_game.Options);
+                else if (key == Key.N) Begin(_game.Options with { Seed = NewSeed() });
+                break;
+            case BrigadeSheets.Page.Question when enter:
+                EndCall();
+                break;
+            default:
+                if (enter || key is Key.Space or Key.Escape or Key.H or Key.P) CloseSheet();
+                break;
         }
-        bool end = _asksEnd && key is Key.Enter or Key.KpEnter;
-        CloseSheet();
-        if (end) _game.EndCall();
-        return true;
+    }
+
+    // ---- what keys and buttons do ----
+
+    /// <summary>All of the crew are out, and have been in: the call can be ended.</summary>
+    private bool MayEnd => _game.CanEnd && _game.Seconds > 20;
+    private bool HasHandsFull(Person p) => _game.Holder == p || p.Carrying >= 0 || _game.Residents.Any(r => r.Leader == p.Id);
+
+    // What comes and goes stands on the left, so that nothing else moves with it. Nine at most: the end takes the place of the hatch.
+    private GameAction[] Actions() => new GameAction[]
+    {
+        new("End call", "Enter", "list-checks", "The whole crew is outside. Whoever is still in the house is given up.", AskEnd) { Shown = () => MayEnd, Main = true },
+        new("Put down", "G", "hand", "Put down the nozzle, or whoever is carried or led.", PutDown) { Shown = () => Chosen.Any(HasHandsFull) },
+        new("Hatch", "O", "wind", "Open the hatch over the stairs, from the top landing: the smoke goes out there.", OpenHatch) { Shown = () => !MayEnd && _game.Find("skylight") is { IsOpen: false } },
+        new("Crawl", "C", "footprints", "Slow, but there is more air near the floor.", Crawl) { On = () => Chosen.Any() && Chosen.All(p => p.Crawls) },
+        new("Doors", "T", "door-open", "Lit: they shut doors behind them. Otherwise they leave them open.", ShutDoors) { On = () => Chosen.Any() && Chosen.All(p => p.ShutsDoors) },
+        new("Search", "F", "search", "Search the room under the mouse, or the one that is clicked next.", SearchHere) { On = () => _seeking },
+        new("Get out", "L", "log-out", "Out to the engine, with whoever they lead or carry. Breath comes back there.", GetOut),
+        new("Follow", "Tab", "eye", "Back to the floor of whoever is chosen.", () => _floor = null) { Possible = () => _floor != null },
+        new("Stop time", "Space", "pause", "Orders can be given while time stands still. Comma and full stop: slower, faster.", StopTime) { NameNow = () => _paused ? "Go on" : "Stop time", On = () => _paused },
+        new("Menu", "Esc", "menu", "Pause, save, load, help and settings.", () => _pause.Pause()),
+    };
+
+    private void StopTime() => _paused = !_paused;
+
+    private void Crawl()
+    {
+        if (!SomebodyListens()) return;
+        bool crawl = Chosen.Any(p => !p.Crawls);
+        foreach (var p in Chosen) _game.SetCrawling(p, crawl);
+        _hud.Say(crawl ? "Crawling: slow, but there is more air near the floor." : "On their feet again.");
+    }
+
+    private void ShutDoors()
+    {
+        if (!SomebodyListens()) return;
+        bool shut = Chosen.Any(p => !p.ShutsDoors);
+        foreach (var p in Chosen) _game.SetShutsDoors(p, shut);
+        _hud.Say(shut ? "Doors are shut behind." : "Doors are left open behind.");
+    }
+
+    private void GetOut()
+    {
+        if (!SomebodyListens()) return;
+        foreach (var p in Chosen.ToList()) Answer(p, _game.GoOut(p));
+    }
+
+    private void OpenHatch()
+    {
+        if (SomebodyListens() && Chosen.OrderBy(p => p.Profile!.Axe).FirstOrDefault() is { } opener) Answer(opener, _game.OpenHatch(opener));
+    }
+
+    private void PutDown()
+    {
+        if (!SomebodyListens()) return;
+        foreach (var p in Chosen.ToList())
+            if (_game.Holder == p) _game.DropNozzle();
+            else if (HasHandsFull(p)) _game.LetGo(p);
+            else _hud.Say($"{p.Name} has nothing to put down.");
+    }
+
+    private void AskEnd()
+    {
+        if (_game.CanEnd && _game.Seconds > 5) _sheets.AskEnd(_game);
+        else _hud.Say("The call can be ended when the whole crew is outside: 5 chooses all four, L gets them out.");
+    }
+
+    private void EndCall()
+    {
+        _sheets.Close();
+        _game.EndCall();
     }
 
     private void Answer(Person who, Reason why)
@@ -359,13 +449,27 @@ public partial class BrigadeMain
         if (!why.IsNone) _hud.Say($"{who.Name}: {why.Text}", true);
     }
 
-    /// <summary>The room under the mouse, or else the one somebody stands in.</summary>
+    /// <summary>The room the mouse points at.</summary>
+    private Zone? PointedRoom => _pointer.Cell is { } c ? _game.RoomAt(c) ?? _game.RoomAt(c + Int3.Up) : null;
+
+    /// <summary>The room under the mouse, or else the one somebody stands in, or else the one that is clicked next.</summary>
     private void SearchHere()
     {
-        if (Chosen.FirstOrDefault() is not { } first) return;
-        var room = _pointer.Cell is { } c && (_game.RoomAt(c) ?? _game.RoomAt(c + Int3.Up)) is { } pointed ? pointed : _game.RoomAt(first.Cell);
-        if (room == null) { _hud.Say("F searches the room under the mouse. Look at another floor with R and V."); return; }
-        // Several chosen share the rooms of a flat.
+        if (!SomebodyListens() || Chosen.FirstOrDefault() is not { } first) return;
+        var own = _game.RoomAt(first.Cell);
+        if (PointedRoom is { } pointed) SearchRooms(pointed);
+        else if (own != null && !_game.Searched.Contains(own.Name)) SearchRooms(own);
+        else
+        {
+            _seeking = !_seeking;
+            if (_seeking) _hud.Say("Click the room that is to be searched. R and V show the other floors.");
+        }
+    }
+
+    /// <summary>Several chosen share the rooms of a flat.</summary>
+    private void SearchRooms(Zone room)
+    {
+        _seeking = false;
         var rest = _world.Zones.All.Where(z => z.HasTag("room") && z != room && z.Name.StartsWith(room.Name[..room.Name.IndexOf('_')], StringComparison.Ordinal) && !_game.Searched.Contains(z.Name));
         foreach (var (p, z) in Chosen.ToList().Zip(rest.Prepend(room))) Answer(p, _game.Search(p, z));
     }
