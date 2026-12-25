@@ -56,10 +56,10 @@ void vertex() {
 // Where the world is cut open upright: dark and flat, hatched aslant as in a drawing, in the tone of what is cut. Light falls on it only a little, for it
 // is no surface of anything. The lines keep their distance on the screen, not in the world.
 vec3 section(vec3 tone, float pixel) {
-	float apart = 0.24 * exp2(ceil(log2(max(pixel * 12.0 / 0.24, 1.0))));
+	float apart = 0.34 * exp2(ceil(log2(max(pixel * 13.0 / 0.34, 1.0))));
 	float off = abs(fract(dot(at, vec3(1.0)) / apart) - 0.5) * apart * 0.7071, wide = max(0.011, 0.75 * pixel);
 	float line = 1.0 - smoothstep(wide, wide + pixel, off);
-	return mix(tone * 0.035 + vec3(0.020, 0.013, 0.009), tone * 0.15 + vec3(0.085, 0.060, 0.042), line * 0.75);
+	return mix(tone * 0.035 + vec3(0.020, 0.013, 0.009), tone * 0.095 + vec3(0.050, 0.036, 0.026), line * 0.75);
 }
 
 void fragment() {
