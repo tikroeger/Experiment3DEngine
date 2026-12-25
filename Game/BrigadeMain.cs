@@ -120,7 +120,7 @@ public partial class BrigadeMain : Node3D
 
         _fire = FireView.Create(sim, _view, new FireStyle { ShadowLights = 3, LightEnergy = 2.2f });
         _stage.AddChild(_fire);
-        _gas = new GasView { Name = "GasView", Thickness = 0.62f, Ambient = new Color(0.62f, 0.58f, 0.58f) };
+        _gas = new GasView { Name = "GasView", Thickness = 0.62f, Ambient = new Color(2.5f, 2.2f, 2.05f) };
         _stage.AddChild(_gas);
         _gas.Init(_world, _view);
 
@@ -151,6 +151,7 @@ public partial class BrigadeMain : Node3D
         (_floor, _endShown, _paused, _pace, _owed) = (null, false, false, 2, 0);
         ShowPeople();
         _camera.Target = new Vector3(18, 2, 16);
+        _cameraFloor = -1;
     }
 
     /// <summary>One figure for everybody; done again after a load, which replaces the agents.</summary>
@@ -230,6 +231,7 @@ public partial class BrigadeMain : Node3D
         var leader = Leader;
         _ownFloor = leader != null && !_game.Outside(leader.Cell) ? FloorOf(leader.Cell) : _ownFloor;
         OpenHouse(leader);
+        FollowFloor();
         foreach (var view in _people)
         {
             var p = _game.People[view.Agent.Id];
@@ -256,6 +258,19 @@ public partial class BrigadeMain : Node3D
 
     /// <summary>The house is seen from outside, roof and all: nobody chosen is in it and no floor was asked for.</summary>
     private bool _closed;
+    /// <summary>The storey the camera was last taken to; -1 is the street.</summary>
+    private int _cameraFloor = -1;
+
+    /// <summary>Goes up and down with the storey on show, and leaves what the player has done with the camera otherwise as it is.</summary>
+    private void FollowFloor()
+    {
+        int floor = _closed ? -1 : ShownFloor;
+        if (floor == _cameraFloor) return;
+        _camera.Target += Place(floor) - Place(_cameraFloor);
+        _cameraFloor = floor;
+
+        static Vector3 Place(int floor) => floor < 0 ? new Vector3(18, 2, 16) : new Vector3(17.5f, 1 + 3 * floor, 12);
+    }
 
     private void OpenHouse(Person? leader)
     {

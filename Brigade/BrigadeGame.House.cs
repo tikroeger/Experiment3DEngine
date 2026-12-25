@@ -143,10 +143,10 @@ public sealed partial class BrigadeGame
         Discover(p, quietly: true);
         foreach (var o in _people)
         {
-            if (o.IsCrew || o == p || o.Flat != p.Flat || o.Out || o.Reported || Outside(o.Cell)) continue;
+            if (o.IsCrew || o == p || o.Flat != p.Flat || o.Out || o.Reported || Outside(o.Cell) || o.State == PersonState.Up && RoomAt(o.Cell) == null) continue; // who comes down the stairs is not missing
             if (o.Leader >= 0) continue;
             o.Reported = true;
-            Tell($"{p.FullName}: \"{(o.Kind == PersonKind.Child ? "The child is" : $"{o.Name} is")} still up there! {Capital(PlaceLabel(o.Cell))}\"", o.Cell, bad: true);
+            Tell($"{p.FullName}: \"{(o.Kind == PersonKind.Child ? "The child is" : $"{o.Name} is")} still in there! {Capital(PlaceLabel(o.Cell))}\"", o.Cell, bad: true);
         }
         // Over to the others, at the far end of the street.
         var place = new Int3(Pump.X + 7 + p.Id % 4, 1, Pump.Z + 3 + p.Id / 4 % 4);

@@ -42,6 +42,8 @@ public static class BrigadeDefs
             // Hangs in the rooms, thins slowly, and is soon gone in the open.
             "smoke" => d with { Buoyancy = 70, Dissipation = 4 },
             "steam" => d with { Decay = 3 },
+            // On dark boards at night.
+            "water" => d with { R = 0.10f, G = 0.17f, B = 0.26f, Shallow = (0.17f, 0.24f, 0.32f) },
             _ => d,
         });
         t.Add(new("masonry", MaterialKind.Solid, 0.46f, 0.27f, 0.23f) { Conductivity = 0 });

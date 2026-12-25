@@ -41,7 +41,7 @@ public partial class BrigadeEffects : Node3D
         node.AddChild(node._spray);
         node._dust = SoftPuffs.Create(200);
         node.AddChild(node._dust);
-        node._puddles = CellOverlay.Create(game.World, view, new OverlayStyle(new Color(0.35f, 0.60f, 0.90f)) { Fill = 0.20f, LowFill = 0.12f, Line = 0, CellHint = 0, Layer = 0 });
+        node._puddles = CellOverlay.Create(game.World, view, new OverlayStyle(new Color(0.35f, 0.50f, 0.68f)) { Fill = 0.10f, LowFill = 0.06f, Line = 0, CellHint = 0, Layer = 0 });
         node.AddChild(node._puddles);
         node._creaks = CellOverlay.Create(game.World, view, new OverlayStyle(new Color(1f, 0.36f, 0.10f)) { Fill = 0.5f, Line = 1, CellHint = 1, Layer = 1, FadeSeconds = 0.05f });
         node.AddChild(node._creaks);
@@ -66,7 +66,7 @@ public partial class BrigadeEffects : Node3D
         {
             _lookIn = 0.15;
             _creaks.Show(_game.Creaking.Select(p => p.Cell));
-            _puddles.Show(_game.House.Cells().Where(c => _game.World.GetFill(c).Amt > 1));
+            _puddles.Show(_game.House.Cells().Where(c => _game.World.GetFill(c).Amt > 3));
         }
         // It flickers, and faster than anything else on the screen.
         _creaks.Strength = 0.35f + 0.65f * Mathf.Abs(Mathf.Sin((float)_time * 7));
