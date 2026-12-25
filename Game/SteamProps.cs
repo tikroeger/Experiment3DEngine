@@ -43,7 +43,6 @@ public static partial class SteamProps
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
         // Where power goes out of the plant.
-        Machine("steam_outlet", SteamOut);
         Machine("power_shaft", ShaftOut);
         Machine("power_belt", BeltOut);
         Machine("power_line", LineOut);
