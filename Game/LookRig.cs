@@ -14,10 +14,21 @@ public partial class LookRig : Node3D
         uniform vec3 bottom : source_color;
         uniform vec3 above : source_color;
         uniform vec3 below : source_color;
+        uniform vec3 shine : source_color;
+        uniform vec3 room : source_color;
+        uniform float shining = 0.0;
+
+        // Eight tall windows with bars all around, and a ring of lamps above them.
+        vec3 mirrored(vec3 eye) {
+            float turn = atan(eye.z, eye.x) * 8.0 / 6.2831853, side = abs(fract(turn) - 0.5);
+            float window = (1.0 - smoothstep(0.13, 0.17, side)) * smoothstep(0.02, 0.06, eye.y) * (1.0 - smoothstep(0.42, 0.50, eye.y));
+            float lamp = (1.0 - smoothstep(0.02, 0.10, abs(eye.y - 0.80))) * (1.0 - smoothstep(0.25, 0.35, side));
+            return mix(room * 0.25, room, smoothstep(-0.4, 0.5, eye.y)) + shine * shining * (window + 1.4 * lamp);
+        }
 
         void sky() {
             // The cubemap pass feeds the ambient light, the other one fills the screen.
-            if (AT_CUBEMAP_PASS) COLOR = mix(below, above, smoothstep(-0.7, 0.7, EYEDIR.y));
+            if (AT_CUBEMAP_PASS) COLOR = mix(below, above, smoothstep(-0.7, 0.7, EYEDIR.y)) + (shining > 0.0 ? mirrored(EYEDIR) : vec3(0.0));
             else COLOR = mix(top, bottom, smoothstep(0.0, 1.0, SCREEN_UV.y));
         }
         """;
@@ -82,6 +93,26 @@ public partial class LookRig : Node3D
         _background.SetShaderParameter("below", look.AmbientBelow);
 
         var env = _environment;
+        _background.SetShaderParameter("shining", look.Shine?.Strength ?? 0);
+        if (look.Shine is { } shine)
+        {
+            _background.SetShaderParameter("shine", shine.Color);
+            _background.SetShaderParameter("room", shine.Room);
+        }
+        env.Sky.RadianceSize = look.Shine != null ? Sky.RadianceSizeEnum.Size128 : Sky.RadianceSizeEnum.Size32;
+        env.ReflectedLightSource = look.Shine != null ? Godot.Environment.ReflectionSource.Sky : Godot.Environment.ReflectionSource.Disabled;
+        env.GlowEnabled = look.Glow != null;
+        if (look.Glow is { } glow)
+        {
+            env.GlowIntensity = glow.Strength;
+            env.GlowStrength = 1f;
+            env.GlowBloom = 0f;
+            env.GlowHdrThreshold = glow.From;
+            env.GlowHdrScale = 2f;
+            env.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive;
+            for (int level = 0; level < 7; level++)
+                env.SetGlowLevel(level, level switch { 1 => 1f - 0.5f * glow.Wide, 2 => 1f, 3 => 0.4f + 0.6f * glow.Wide, 4 => glow.Wide, 5 => 0.7f * glow.Wide, _ => 0 });
+        }
         env.AmbientLightEnergy = look.AmbientEnergy;
         env.TonemapMode = look.ToneMapper;
         env.TonemapExposure = look.Exposure;
