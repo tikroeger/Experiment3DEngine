@@ -17,7 +17,7 @@ public partial class HoistsMain
 
     /// <summary>
     /// `-- --play=baskets|coal|all [--shots=folder] [--fast=n]` plays by itself and quits, with 0 if all went as it should. Runs of this kind save to a file of
-    /// their own. `--shot=/path.png [--frames=n]` takes a picture and quits; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
+    /// their own. `--shot=/path.png [--frames=n]` takes a picture and quits; `--iron` shows it all in the look of the steam plant; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
     /// </summary>
     private void ReadArguments()
     {

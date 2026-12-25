@@ -32,18 +32,22 @@ public sealed class HoistsSite
         Sim.Networks.Catalog.AddNode(EngineDef);
     }
 
-    private static World Empty()
+    private static World Empty(Action<MaterialTable>? materials)
     {
+        var table = MaterialTable.CreateDefault();
+        materials?.Invoke(table);
         var defs = EntityDefTable.CreateDefault();
         defs.Add(new EntityDef(Lever) { FaceMounted = true, Verbs = new VerbDef[] { new(HoistSim.BrakeVerb, 0.2, 1) } });
         defs.Add(new EntityDef(Tub) { BlocksMovement = true, Weight = 2000 });
-        return new World(MaterialTable.CreateDefault(), defs);
+        return new World(table, defs);
     }
 
-    public static HoistsSite New()
+    /// <param name="materials">Adds materials of a game to those there are.</param>
+    /// <param name="ground">What the yard is paved with; <paramref name="wall"/> what the quay is built of and <paramref name="deck"/> what one stands on in the baskets.</param>
+    public static HoistsSite New(Action<MaterialTable>? materials = null, string ground = "stone", string wall = "brick", string deck = "wood")
     {
-        var w = Empty();
-        ushort stone = w.Materials.Id("stone"), brick = w.Materials.Id("brick"), wood = w.Materials.Id("wood");
+        var w = Empty(materials);
+        ushort stone = w.Materials.Id(ground), brick = w.Materials.Id(wall), wood = w.Materials.Id(deck);
         w.SetSolidBox(new(0, 0, 0), new(17, 0, 21), stone);
         w.SetSolidBox(new(8, 1, 0), new(17, Top - 1, 21), brick);
         w.SetSolidBox(new(10, Top, 5), new(10, Top + 1, 5), wood); // the post with the lever
@@ -82,9 +86,9 @@ public sealed class HoistsSite
     public void Save(Stream to) => WorldSerializer.Save(World, to);
 
     /// <summary>Throws <see cref="InvalidDataException"/> if the file is damaged or from elsewhere.</summary>
-    public static HoistsSite Load(Stream from)
+    public static HoistsSite Load(Stream from, Action<MaterialTable>? materials = null)
     {
-        var site = new HoistsSite(Empty());
+        var site = new HoistsSite(Empty(materials));
         WorldSerializer.LoadInto(site.World, from);
         if (site.Sim.Hoists.Count != 3 || site.Sim.Agents.Count != 3 || site.Sim.Networks.FindNode(Engine) == null) throw new InvalidDataException("not a save of this yard");
         return site;

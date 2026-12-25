@@ -45,6 +45,8 @@ public static partial class SteamProps
         Machine("bath", Baths);
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        Machine("winch", () => Winch(false));
+        Machine("electric_winch", () => Winch(true));
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
         Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));
