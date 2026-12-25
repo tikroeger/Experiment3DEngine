@@ -42,7 +42,7 @@ Bots, seven days, crowns at the end and the first day on which all four floors w
 
 **The wishes, by bots.** Boiler in the cellar, engine on the engine floor, three regulators. Who says no to all takes in about 87 crowns a day from day 4 on. Who says yes to all takes in 137 on day 4 and 112 on day 5, keeps five of seven promises, and the shaft goes down to 200 turns in between. The two that fail (84 % and 80 %) would have to be prepared, or refused.
 
-**Why one floor was not enough.** At 1.6 bar the old engine makes about 10 of power, not 14, and two floors want just that. A fresh shaft at 266 turns carries them for hours; one that has sagged to 199 stays there, for nothing is left over to speed it up. Measured from 199 turns at 1.5 bar: one floor off, 204 after 20 s and then down again; two off, 206 after 4 s and 249 after 20; all three off, 297.
+**Why one floor was not enough.** At 1.6 bar the old engine carries 9 to 10 of power, not 14, and two floors want just that. (Measured on whole sets of floors with a held needle: the old engine carries 9 at 1.5 bar, 11 at 1.8 and 14 from 2.2 on; the new one 14, 18 and 24.) A fresh shaft at 266 turns carries them for hours; one that has sagged to 199 stays there, for nothing is left over to speed it up. Measured from 199 turns at 1.5 bar: one floor off, 204 after 20 s and then down again; two off, 206 after 4 s and 249 after 20; all three off, 297.
 
 Found on the way: the stoker went for coal only when one bucket was left, so the upper fire was out for a quarter of the time (now one leaves a bucket earlier for another floor); with two boilers a leaking joint could never be tightened, for the pipe had steam from the other side; and the card had the valve opened before the joint was done.
 

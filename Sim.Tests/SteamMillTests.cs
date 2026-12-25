@@ -223,6 +223,25 @@ public class SteamMillTests
     }
 
     /// <summary>
+    /// Two boilers and only the old engine: the needle is good and the shaft too weak for all. After the rescue the works are not to stand about for the
+    /// rest of the day; it carries 14 then, and two floors go on working.
+    /// </summary>
+    [Fact]
+    public void AtAGoodNeedleTwoFloorsGoOnAfterTheRescue()
+    {
+        var game = Play(["boiler"], g => g.Day >= 2 && g.ThreadsStrain && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= 220 && g.Clock.TimeOfDay < 10 * 3600);
+        Assert.True(game.ThreadsStrain);
+        var card = new AdviceBot();
+        while (game.Clock.TimeOfDay < 11 * 3600 + 1800)
+        {
+            card.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Customers.Count(c => c.Spins) >= 2, string.Join(", ", game.Customers.Select(c => $"{c.Name} {(c.CutOff ? "cut off" : c.Spins ? "runs" : "stands")}")));
+        Assert.InRange(game.MakesNow, 12, 14);
+    }
+
+    /// <summary>
     /// Once all is built, the wishes are what is left to do. One that the works can keep up brings its price, one beyond them only the usual one:
     /// so a yes to everything is no plan, and saying no all the time is a slow one.
     /// </summary>
