@@ -158,30 +158,6 @@ public sealed partial class PlantHud : Control
         }
     }
 
-    /// <summary>Pictures that <see cref="UiIcons"/> does not have. From Lucide too (ISC licence, see ui/Lucide-LICENSE.txt), but for the pipe.</summary>
-    private static class Pictures
-    {
-        private static readonly Dictionary<string, Texture2D> Made = new();
-        private static readonly Dictionary<string, string> Shapes = new()
-        {
-            ["zap"] = "<path d='M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' />",
-            ["gauge"] = "<path d='m12 14 4-4' /> <path d='M3.34 19a10 10 0 1 1 17.32 0' />",
-            ["package"] = "<path d='M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z' /> <path d='M12 22V12' /> <path d='M3.29 7 12 12l8.71-5' /> <path d='m7.5 4.27 9 5.15' />",
-            ["wheel"] = "<circle cx='12' cy='12' r='8' /> <path d='M12 2v7.5' /> <path d='m19 5-5.23 5.23' /> <path d='M22 12h-7.5' /> <path d='m19 19-5.23-5.23' /> <path d='M12 14.5V22' /> <path d='M10.23 13.77 5 19' /> <path d='M9.5 12H2' /> <path d='M10.23 10.23 5 5' /> <circle cx='12' cy='12' r='2.5' />",
-            ["pipe"] = "<path d='M2 5h3v8H2' /> <path d='M5 6h9a5 5 0 0 1 5 5v8' /> <path d='M5 12h6a2 2 0 0 1 2 2v5' /> <path d='M11 22v-3h10v3' />",
-        };
-
-        public static Texture2D Get(string name)
-        {
-            if (!Shapes.TryGetValue(name, out string? shape)) return UiIcons.Get(name);
-            if (Made.TryGetValue(name, out var known)) return known;
-            using var image = new Image();
-            image.LoadSvgFromString("<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='#ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" + shape + "</svg>", 3);
-            image.GenerateMipmaps();
-            return Made[name] = ImageTexture.CreateFromImage(image);
-        }
-    }
-
     // ---- top middle: iron, time, speed, and the warning ----
 
     private const float StatusTall = 64, BelowStatus = Ui.Margin + StatusTall + Ui.Gap;
@@ -200,14 +176,14 @@ public sealed partial class PlantHud : Control
         ToTopMiddle(_status, Ui.Margin);
         var row = Row(8);
         _status.AddChild(row);
-        row.AddChild(new TextureRect { Texture = Pictures.Get("coins"), CustomMinimumSize = new(24, 24), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, Modulate = C.Accent, MouseFilter = MouseFilterEnum.Ignore });
+        row.AddChild(new TextureRect { Texture = UiIcons.Get("coins"), CustomMinimumSize = new(24, 24), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, Modulate = C.Accent, MouseFilter = MouseFilterEnum.Ignore });
         row.AddChild(_fund = Line(Ui.Large, C.Text, bold: true));
         _fund.CustomMinimumSize = new(100, 0);
         row.AddChild(_clock = Line(Ui.Large, C.Dim));
         _clock.CustomMinimumSize = new(70, 0);
         foreach (var pace in Paces)
         {
-            var button = new IconButton(Pictures.Get(pace.Icon), "", pace.Key, $"{pace.Name}  ({pace.Key})\n{pace.Tip}", new(0, 40), pace.Do) { Name = pace.Name };
+            var button = new IconButton(UiIcons.Get(pace.Icon), "", pace.Key, $"{pace.Name}  ({pace.Key})\n{pace.Tip}", new(0, 40), pace.Do) { Name = pace.Name };
             row.AddChild(button);
             _paces.Add((button, pace));
         }
@@ -356,7 +332,7 @@ public sealed partial class PlantHud : Control
         {
             int group = g;
             var (heading, things) = PlantSite.Catalogue[g];
-            var tab = new IconButton(Pictures.Get(Groups[g].Icon), Groups[g].Name, "", heading, new((Inner - 18) / 4, 52), () => Open(group));
+            var tab = new IconButton(UiIcons.Get(Groups[g].Icon), Groups[g].Name, "", heading, new((Inner - 18) / 4, 52), () => Open(group));
             tabs.AddChild(tab);
             var page = Column(4);
             page.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);

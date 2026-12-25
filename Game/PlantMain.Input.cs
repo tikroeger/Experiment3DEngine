@@ -282,8 +282,8 @@ public partial class PlantMain
         return new GameAction[]
         {
             new("Turn", "R", "rotate-ccw", "Turn the piece a quarter round. With Shift the other way.", () => _cursor.Turn(1)) { Shown = Building },
-            new("Higher", "T", "layers", "One level up, for pipes in the air.", () => _cursor.Raise(1)) { Shown = Building },
-            new("Lower", "G", "layers", "One level down.", () => _cursor.Raise(-1)) { Shown = Building },
+            new("Higher", "T", "arrow-up", "One level up, for pipes in the air.", () => _cursor.Raise(1)) { Shown = Building },
+            new("Lower", "G", "arrow-down", "One level down.", () => _cursor.Raise(-1)) { Shown = Building },
             new("Ground", "F", "footprints", "Follow the ground again.", () => _cursor.FollowGround()) { Shown = Building, Possible = () => _cursor.Level != null },
             new("Take down", "K", "trash", "Click on what should go, or draw over the ground. It gives iron back.", () => _cursor.ChooseTakeDown()) { On = () => _cursor.Tool == BuildTool.TakeDown },
             new("Undo", "U", "undo-2", "Undo what was built or taken down last.", () => _cursor.Undo()) { Possible = () => _sim.Building.UndoCount(0) > 0 },

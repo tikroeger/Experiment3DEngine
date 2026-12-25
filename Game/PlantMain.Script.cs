@@ -391,7 +391,7 @@ public partial class PlantMain
         _selected = null;
 
         // With large words there is less room.
-        foreach (float words in new[] { 1.2f, 1.4f })
+        foreach (float words in UiSettings.TextSizes.Where(w => w > 1))
         {
             GetWindow().ContentScaleFactor = words;
             _selected = First("boiler");
