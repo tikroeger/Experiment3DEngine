@@ -221,9 +221,9 @@
     },
     {
       "name": "boiler",
-      "title": "Second boiler, on the platform",
+      "title": "Second boiler: platform",
       "called": "a second boiler on the platform",
-      "about": "Beside the first and the coal, and fed by the same pump. Its steam goes through the old main valve, and it takes the place of an engine up here.",
+      "about": "Beside the first and the coal, and fed by the same pump. Its steam goes through the old main valve, and it takes the place of an engine up here. Best built in the evening: it comes cold.",
       "pieces": [
         {
           "thing": "firebox",
@@ -251,12 +251,12 @@
     },
     {
       "name": "boiler_down",
-      "title": "Second boiler, in the yard",
+      "title": "Second boiler: yard",
       "called": "a second boiler in the yard",
       "instead": [
         "boiler"
       ],
-      "about": "With a pump and a valve of its own: the engines get steam even while the main valve is shut. But every bucket goes down the stairs.",
+      "about": "With a pump and a valve of its own: the engines get steam even while the main valve is shut. But every bucket goes down the stairs. Best built in the evening: it comes cold.",
       "pieces": [
         {
           "thing": "firebox",
@@ -317,7 +317,7 @@
     },
     {
       "name": "engine",
-      "title": "New engine, in the yard",
+      "title": "New engine: yard",
       "called": "a new engine in the yard",
       "about": "Right by the line shaft. Two thirds more power from the same steam, which goes through the old main valve; its bearing is down there.",
       "pieces": [
@@ -328,12 +328,12 @@
           "name": "engine_2"
         },
         {
-          "thing": "shaft",
-          "at": "16,1,11 17,1,11 17,1,8"
-        },
-        {
           "thing": "steam_pipe",
           "at": "12,4,8 12,4,13 15,4,13 15,1,13"
+        },
+        {
+          "thing": "shaft",
+          "at": "16,1,11 17,1,11 17,1,8"
         }
       ],
       "instead": [
@@ -342,7 +342,7 @@
     },
     {
       "name": "engine_up",
-      "title": "New engine, on the platform",
+      "title": "New engine: platform",
       "called": "a new engine on the platform",
       "instead": [
         "engine",
@@ -357,10 +357,6 @@
           "name": "engine_2"
         },
         {
-          "thing": "shaft",
-          "at": "4,3,6 4,5,6 4,5,4 11,5,4 11,2,4"
-        },
-        {
           "thing": "steam_pipe",
           "at": "6,3,7 6,4,7"
         },
@@ -370,6 +366,10 @@
           "turn": 2,
           "name": "engine_valve",
           "open": 1000
+        },
+        {
+          "thing": "shaft",
+          "at": "4,3,6 4,5,6 4,5,4 11,5,4 11,2,4"
         }
       ]
     },
