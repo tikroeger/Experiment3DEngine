@@ -18,7 +18,7 @@ public partial class OperaMarks : Control
     /// <summary>The thing to be drawn larger, with its name.</summary>
     public string? Pointed;
 
-    private static readonly Color Back = new(0.06f, 0.05f, 0.09f, 0.88f);
+    private static Color Back => Ui.Colours.Panel;
     private readonly Dictionary<string, Vector2> _at = new();
     private readonly List<(Vector2 At, Int3 Cell, Axis Axis, bool Open)> _gaps = new();
     private readonly Vector2[] _hands = new Vector2[3];
@@ -40,7 +40,7 @@ public partial class OperaMarks : Control
     public string? At(Vector2 mouse) => _at.Where(p => p.Value.DistanceTo(mouse) < 17).OrderBy(p => p.Value.DistanceTo(mouse)).Select(p => p.Key).FirstOrDefault();
     public int? HandAt(Vector2 mouse)
     {
-        for (int i = 0; i < 3; i++) if (_hands[i] != default && Math.Abs(_hands[i].X - mouse.X) < 32 && Math.Abs(_hands[i].Y - mouse.Y) < 11) return i;
+        for (int i = 0; i < 3; i++) if (_hands[i] != default && Math.Abs(_hands[i].X - mouse.X) < 38 && Math.Abs(_hands[i].Y - mouse.Y) < 12) return i;
         return null;
     }
     public (Int3 Cell, Axis Axis, bool Open)? GapAt(Vector2 mouse) =>
@@ -79,15 +79,15 @@ public partial class OperaMarks : Control
         var at = On(Middle(cell, key == Weak.Singer ? 2.3f : 2.0f));
         _at[key] = at;
         bool pointed = Pointed == key || _flashed == key && Now < _flashUntil;
-        if (pointed) DrawArc(at, 19, 0, Mathf.Tau, 32, OperaHud.Paper, 2, true);
+        if (pointed) DrawArc(at, 19, 0, Mathf.Tau, 32, Ui.Colours.Text, 2, true);
         if (morning)
         {
             int act = Main.Act, n = Game.Forecast.CountAt(act, cell), dark = Game.Forecast.DarkAt(act, cell);
             DrawCircle(at, 14, Back, antialiased: true);
             if (n > 0)
             {
-                Eye(at, OperaHud.Good, 1);
-                Label(at + new Vector2(16, 5), n.ToString(), OperaHud.Good);
+                Eye(at, Ui.Colours.Good, 1);
+                Label(at + new Vector2(16, 5), n.ToString(), Ui.Colours.Good);
             }
             else
             {
@@ -105,35 +105,38 @@ public partial class OperaMarks : Control
             {
                 float done = (float)Math.Clamp(1 - (1 - Game.ProgressOf(key)) * Game.Tonight.WorkSeconds / OperaGame.SignSeconds, 0, 1);
                 float beat = Beat(14);
-                DrawCircle(at, 17 + 4 * beat, new Color(OperaHud.Bad, 0.35f), antialiased: true);
+                DrawCircle(at, 17 + 4 * beat, new Color(Ui.Colours.Bad, 0.35f), antialiased: true);
                 DrawCircle(at, 13, Back, antialiased: true);
-                DrawArc(at, 16, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * done, 40, OperaHud.Bad, 5, true);
-                Mark(at, "!", OperaHud.Bad);
+                DrawArc(at, 16, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * done, 40, Ui.Colours.Bad, 5, true);
+                Mark(at, "!", Ui.Colours.Bad);
             }
             else if (broken)
             {
-                DrawLine(at + new Vector2(-5, -5), at + new Vector2(5, 5), OperaHud.Bad, 3, true);
-                DrawLine(at + new Vector2(5, -5), at + new Vector2(-5, 5), OperaHud.Bad, 3, true);
+                DrawLine(at + new Vector2(-5, -5), at + new Vector2(5, 5), Ui.Colours.Bad, 3, true);
+                DrawLine(at + new Vector2(5, -5), at + new Vector2(-5, 5), Ui.Colours.Bad, 3, true);
             }
             else
             {
                 int n = key == Weak.Singer ? Game.WhoSees(key) != null || Game.Act > 0 ? 1 : 0 : Main.EyesOn(cell);
-                Eye(at, n > 0 ? OperaHud.Good : OperaHud.Blue, n > 0 ? 1 : 0, 0.8f);
+                Eye(at, n > 0 ? Ui.Colours.Good : OperaHud.Blue, n > 0 ? 1 : 0, 0.8f);
             }
             if (cue.Cue != null)
             {
                 float left = (float)(cue.Left / OperaGame.CueSeconds);
-                DrawArc(at, 23 + 2 * Beat(8), 0, Mathf.Tau, 40, new Color(OperaHud.Gold, 0.3f), 5, true);
-                DrawArc(at, 23 + 2 * Beat(8), -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * left, 40, OperaHud.Gold, 5, true);
-                Tag(at + new Vector2(0, -42), Weak.Of(key).Cue, OperaHud.Gold);
+                DrawArc(at, 23 + 2 * Beat(8), 0, Mathf.Tau, 40, new Color(Ui.Colours.Accent, 0.3f), 5, true);
+                DrawArc(at, 23 + 2 * Beat(8), -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * left, 40, Ui.Colours.Accent, 5, true);
+                Tag(at + new Vector2(0, -42), Weak.Of(key).Cue, Ui.Colours.Accent);
             }
         }
         // Above it: below stands what a click would do.
-        if (pointed) Tag(at + new Vector2(0, Game.Cues.Any(c => c.Cue.Thing == key) ? -68 : -34), Weak.Of(key).Name, OperaHud.Paper);
+        if (pointed) Tag(at + new Vector2(0, Game.Cues.Any(c => c.Cue.Thing == key) ? -68 : -34), Weak.Of(key).Name, Ui.Colours.Text);
     }
 
     /// <summary>An eye, open so far.</summary>
-    private void Eye(Vector2 at, Color color, float open, float size = 1)
+    private void Eye(Vector2 at, Color color, float open, float size = 1) => DrawEye(this, at, color, open, size);
+
+    /// <summary>The same sign on another control, so that a list shows what hangs over the house.</summary>
+    public static void DrawEye(CanvasItem on, Vector2 at, Color color, float open, float size = 1)
     {
         const int n = 12;
         float w = 9 * size, h = 6 * size * open;
@@ -145,36 +148,39 @@ public partial class OperaMarks : Control
             upper[i] = at + new Vector2(x, -h * bend);
             lower[i] = at + new Vector2(x, Math.Max(h, 3.5f * size) * bend);
         }
-        DrawPolyline(lower, color, 2, true);
+        on.DrawPolyline(lower, color, 2, true);
         if (open > 0)
         {
-            DrawPolyline(upper, color, 2, true);
-            DrawCircle(at, 3 * size * Math.Min(1, open + 0.3f), color, antialiased: true);
+            on.DrawPolyline(upper, color, 2, true);
+            on.DrawCircle(at, 3 * size * Math.Min(1, open + 0.3f), color, antialiased: true);
         }
         else for (int i = 0; i < 3; i++) // lashes
         {
             var from = lower[3 + i * 3];
-            DrawLine(from, from + new Vector2((i - 1) * 2.5f, 4) * size, color, 1.5f, true);
+            on.DrawLine(from, from + new Vector2((i - 1) * 2.5f, 4) * size, color, 1.5f, true);
         }
     }
 
     private void Mark(Vector2 at, string text, Color color)
     {
-        var font = ThemeDB.FallbackFont;
-        DrawString(font, at + new Vector2(-font.GetStringSize(text, fontSize: 20).X / 2, 7), text, fontSize: 20, modulate: color);
+        var font = Ui.Regular;
+        DrawString(font, at + new Vector2(-font.GetStringSize(text, fontSize: Ui.Large).X / 2, 7), text, fontSize: Ui.Large, modulate: color);
     }
 
     private void Label(Vector2 at, string text, Color color)
     {
-        DrawStringOutline(ThemeDB.FallbackFont, at, text, fontSize: 14, size: 5, modulate: Back);
-        DrawString(ThemeDB.FallbackFont, at, text, fontSize: 14, modulate: color);
+        DrawStringOutline(Ui.Regular, at, text, fontSize: Ui.Small, size: 5, modulate: Back);
+        DrawString(Ui.Regular, at, text, fontSize: Ui.Small, modulate: color);
     }
 
-    private void Tag(Vector2 at, string text, Color color, int size = 14)
+    private void Tag(Vector2 at, string text, Color color, int size = Ui.Small)
     {
-        float wide = ThemeDB.FallbackFont.GetStringSize(text, fontSize: size).X;
+        float wide = Ui.Regular.GetStringSize(text, fontSize: size).X;
+        // Whole beside the panel on the left, not half under it.
+        float under = OperaHud.LeftEdge + wide / 2 + 10 - at.X;
+        if (under > 0 && at.X > OperaHud.LeftEdge) at.X += under;
         DrawRect(new Rect2(at + new Vector2(-wide / 2 - 7, -size * 0.75f), new Vector2(wide + 14, size + 8)), Back);
-        DrawString(ThemeDB.FallbackFont, at + new Vector2(-wide / 2, size * 0.55f), text, fontSize: size, modulate: color);
+        DrawString(Ui.Regular, at + new Vector2(-wide / 2, size * 0.55f), text, fontSize: size, modulate: color);
     }
 
     // ---- the morning ----
@@ -188,7 +194,7 @@ public partial class OperaMarks : Control
         {
             if (++n > 40) break;
             var eye = Game.Forecast.Watchers[w].Eye.At;
-            DrawLine(On(new((float)eye.X, (float)eye.Y, (float)eye.Z)), to, new Color(OperaHud.Good, 0.30f), 1.5f, true);
+            DrawLine(On(new((float)eye.X, (float)eye.Y, (float)eye.Z)), to, new Color(Ui.Colours.Good, 0.30f), 1.5f, true);
         }
     }
 
@@ -201,8 +207,8 @@ public partial class OperaMarks : Control
             _gaps.Add((at, cell, axis, open));
             if (Main.ToolInHand != Tool.Wall) continue;
             DrawCircle(at, 18, Back, antialiased: true);
-            DrawArc(at, 18 + 2 * Beat(5), 0, Mathf.Tau, 32, open ? OperaHud.Good : OperaHud.Gold, 2.5f, true);
-            var color = open ? OperaHud.Good : OperaHud.Gold;
+            DrawArc(at, 18 + 2 * Beat(5), 0, Mathf.Tau, 32, open ? Ui.Colours.Good : Ui.Colours.Accent, 2.5f, true);
+            var color = open ? Ui.Colours.Good : Ui.Colours.Accent;
             DrawRect(new Rect2(at - new Vector2(9, 9), new Vector2(18, 18)), color, filled: false, width: 2);
             if (open) Eye(at, color, 1, 0.7f);
             else foreach (float y in new[] { -3f, 3f }) DrawLine(at + new Vector2(-9, y), at + new Vector2(9, y), color, 1.5f);
@@ -222,10 +228,10 @@ public partial class OperaMarks : Control
             if (stirs && !known)
             {
                 float beat = (float)(Now * 0.8 % 1);
-                DrawArc(at, 10 + 16 * beat, 0, Mathf.Tau, 32, new Color(0.70f, 0.95f, 1f, 0.9f * (1 - beat)), 2, true);
-                Tag(at + new Vector2(0, 30), "stirs", new Color(0.70f, 0.95f, 1f), Game.CanBind ? 14 : 12);
+                DrawArc(at, 10 + 16 * beat, 0, Mathf.Tau, 32, new Color(OperaHud.Pale, 0.9f * (1 - beat)), 2, true);
+                Tag(at + new Vector2(0, 30), "stirs", OperaHud.Pale);
             }
-            if (known && Game.EveningIndex == Evening.All.Count - 1) Tag(at + new Vector2(0, 30), "not this", OperaHud.Dim, 12);
+            if (known && Game.EveningIndex == Evening.All.Count - 1) Tag(at + new Vector2(0, 30), "not this", Ui.Colours.Dim);
         }
         if (Game.Held > 0)
         {
@@ -239,8 +245,8 @@ public partial class OperaMarks : Control
         foreach (var lamp in Game.SignLamps)
         {
             var at = On(Middle(lamp.Cell, 2.1f));
-            DrawCircle(at, 10 + 3 * Beat(14), new Color(OperaHud.Bad, 0.35f), antialiased: true);
-            DrawArc(at, 11, 0, Mathf.Tau, 24, OperaHud.Bad, 2.5f, true);
+            DrawCircle(at, 10 + 3 * Beat(14), new Color(Ui.Colours.Bad, 0.35f), antialiased: true);
+            DrawArc(at, 11, 0, Mathf.Tau, 24, Ui.Colours.Bad, 2.5f, true);
         }
         foreach (var e in Game.World.Entities.All)
             if (e.Def.Name == OperaDefs.Lamp && !e.IsOn)
@@ -256,7 +262,7 @@ public partial class OperaMarks : Control
             for (int i = 0; i < 3; i++)
             {
                 float t = (float)((Now * 0.9 + i / 3.0) % 1);
-                DrawArc(at, 8 + 60 * t, 0, Mathf.Tau, 48, new Color(OperaHud.Gold, 0.8f * (1 - t)), 2.5f, true);
+                DrawArc(at, 8 + 60 * t, 0, Mathf.Tau, 48, new Color(Ui.Colours.Accent, 0.8f * (1 - t)), 2.5f, true);
             }
         }
         foreach (var g in Game.Guests) if (g is { Fright: > 0, Leaving: false }) Fright(g.AgentId, g.Fright);
@@ -269,10 +275,10 @@ public partial class OperaMarks : Control
             if (Now < _sentUntil[hand.Index] || agent.Moving && hand.Task != HandTask.Idle)
                 DrawDashedLine(feet, On(Middle(hand.Task == HandTask.Idle ? _sentTo[hand.Index] : hand.Target, 0.1f)), new Color(color, 0.8f), 2.5f, 8);
             var at = _hands[hand.Index] = feet + new Vector2(0, 14);
-            DrawRect(new Rect2(at - new Vector2(30, 9), new Vector2(60, 18)), Back);
-            if (Main.Chosen == hand.Index) DrawRect(new Rect2(at - new Vector2(31, 10), new Vector2(62, 20)), Colors.White, filled: false, width: 2);
-            DrawCircle(at + new Vector2(-21, 0), 5, color, antialiased: true);
-            DrawString(ThemeDB.FallbackFont, at + new Vector2(-12, 5), hand.First, fontSize: 12, modulate: Colors.White);
+            DrawRect(new Rect2(at - new Vector2(37, 10), new Vector2(74, 20)), Back);
+            if (Main.Chosen == hand.Index) DrawRect(new Rect2(at - new Vector2(38, 11), new Vector2(76, 22)), Colors.White, filled: false, width: 2);
+            DrawCircle(at + new Vector2(-27, 0), 5, color, antialiased: true);
+            DrawString(Ui.Regular, at + new Vector2(-17, 5), hand.First, fontSize: Ui.Small, modulate: Colors.White);
             if (hand.Done <= 0) continue;
             double all = hand.Task switch { HandTask.Tend => OperaGame.MendSeconds, HandTask.Relight => OperaGame.RelightSeconds, _ => OperaGame.CalmSeconds };
             DrawArc(On(new((float)agent.X, 3.0f, (float)agent.Z)), 9, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * (float)(hand.Done / 60.0 / all), 24, color, 5, true);
@@ -283,7 +289,7 @@ public partial class OperaMarks : Control
     {
         var agent = Game.Sim.AgentById(id)!;
         var at = On(new((float)agent.X, 2.5f, (float)agent.Z));
-        Label(at + new Vector2(-3 * times, 0), new string('!', times), times >= OperaGame.Enough - 1 ? OperaHud.Bad : OperaHud.Gold);
+        Label(at + new Vector2(-3 * times, 0), new string('!', times), times >= OperaGame.Enough - 1 ? Ui.Colours.Bad : Ui.Colours.Accent);
     }
 
     // ---- whose view was missing ----
@@ -297,13 +303,13 @@ public partial class OperaMarks : Control
         if (Main.LastWhy is not { } why) return;
         var to = On(Middle(why.Cell, 0.9f));
         float beat = Beat(6);
-        DrawArc(to, 24 + 5 * beat, 0, Mathf.Tau, 40, OperaHud.Bad, 3, true);
+        DrawArc(to, 24 + 5 * beat, 0, Mathf.Tau, 40, Ui.Colours.Bad, 3, true);
         int n = 0;
         foreach (var (id, eye, by) in why.Lookers)
         {
             if (++n > 24) break;
             var from = On(new((float)eye.X, (float)eye.Y, (float)eye.Z));
-            var color = by switch { MissedBy.TurnedAway => OperaHud.Gold, MissedBy.TooDark => OperaHud.Violet, _ => new Color(0.75f, 0.76f, 0.82f) };
+            var color = by switch { MissedBy.TurnedAway => Ui.Colours.Accent, MissedBy.TooDark => OperaHud.Violet, _ => new Color(0.75f, 0.76f, 0.82f) };
             DrawCircle(from, 5, color, antialiased: true);
             var along = to - from;
             if (by == MissedBy.Elsewhere)
@@ -328,12 +334,13 @@ public partial class OperaMarks : Control
         var room = GetViewportRect().Size;
         const int wide = 290;
         var box = new Vector2(room.X - wide - 14, Math.Max(room.Y * 0.36f, 300));
-        DrawLine(new Vector2(box.X, box.Y + 20), to + (new Vector2(box.X, box.Y + 20) - to).Normalized() * 28, new Color(OperaHud.Bad, 0.7f), 1.5f, true);
-        var font = ThemeDB.FallbackFont;
-        float high = font.GetMultilineStringSize(why.Text, width: wide - 24, fontSize: 15).Y;
-        DrawRect(new Rect2(box, new Vector2(wide, high + 46)), Back);
-        DrawRect(new Rect2(box, new Vector2(wide, high + 46)), OperaHud.Bad, filled: false, width: 2);
-        DrawString(font, box + new Vector2(12, 24), Main.LastWhyTitle, width: wide - 24, fontSize: 16, modulate: OperaHud.Bad);
-        DrawMultilineString(font, box + new Vector2(12, 46), why.Text, width: wide - 24, fontSize: 15, modulate: OperaHud.Paper);
+        DrawLine(new Vector2(box.X, box.Y + 20), to + (new Vector2(box.X, box.Y + 20) - to).Normalized() * 28, new Color(Ui.Colours.Bad, 0.7f), 1.5f, true);
+        var font = Ui.Regular;
+        float title = Ui.Bold.GetMultilineStringSize(Main.LastWhyTitle, width: wide - 24, fontSize: Ui.Body).Y;
+        float high = title + font.GetMultilineStringSize(why.Text, width: wide - 24, fontSize: Ui.Small).Y;
+        DrawRect(new Rect2(box, new Vector2(wide, high + 34)), Back);
+        DrawRect(new Rect2(box, new Vector2(wide, high + 34)), Ui.Colours.Bad, filled: false, width: 2);
+        DrawMultilineString(Ui.Bold, box + new Vector2(12, 28), Main.LastWhyTitle, width: wide - 24, fontSize: Ui.Body, modulate: Ui.Colours.Bad);
+        DrawMultilineString(font, box + new Vector2(12, 32 + title), why.Text, width: wide - 24, fontSize: Ui.Small, modulate: Ui.Colours.Text);
     }
 }

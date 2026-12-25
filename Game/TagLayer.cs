@@ -12,8 +12,6 @@ public sealed partial class TagLayer : Control
     /// <summary>So many pixels on the left belong to a panel; no words are written there.</summary>
     public float Left { get; set; }
 
-    private static readonly Color Back = new(0.05f, 0.06f, 0.10f, 0.78f);
-
     public TagLayer()
     {
         Name = "Tags";
@@ -34,8 +32,8 @@ public sealed partial class TagLayer : Control
             var way = (b - a).Normalized();
             DrawColoredPolygon(new[] { b, b - way * 13 + way.Orthogonal() * 6, b - way * 13 - way.Orthogonal() * 6 }, color);
         }
-        var font = ThemeDB.FallbackFont;
-        const int size = 14;
+        var font = Ui.Regular;
+        const int size = Ui.Small;
         var taken = new List<Rect2>();
         var room = GetViewportRect();
         foreach (var tag in Tags)
@@ -48,7 +46,7 @@ public sealed partial class TagLayer : Control
             for (int n = 0; n < 6; n++)
                 if (taken.FindIndex(t => t.Intersects(box)) is >= 0 and var i) box.Position = new(box.Position.X, taken[i].Position.Y - 22);
             taken.Add(box);
-            DrawRect(box, Back);
+            DrawRect(box, Ui.Colours.Panel);
             DrawRect(new Rect2(box.Position, new Vector2(3, box.Size.Y)), tag.Color);
             DrawString(font, box.Position + new Vector2(8, 15.5f), tag.Text, fontSize: size, modulate: tag.Color);
         }
