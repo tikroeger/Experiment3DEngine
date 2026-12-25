@@ -15,8 +15,8 @@ public partial class PlantMain
     private string? _shotPath, _shots;
 
     /// <summary>
-    /// `-- --play=build|tour|trouble|tasks|hands [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
-    /// lets things go wrong, or has everything on the lists of what is worth trying done, by the key for it (tasks) or as a player would (hands). Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
+    /// `-- --play=screens|build|tour|trouble|tasks|hands [--shots=folder]` plays by itself and quits, with 0 if all went as it should: goes through the sheets, the menu and the buttons, builds and starts the small plant, looks around in the finished one,
+    /// lets things go wrong, or has everything on the lists of what is worth trying done, by the key for it (tasks) or as a player would (hands). Runs of this kind save to a file of their own. Wherever a picture is due, it is also checked that no panel covers another. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--tell` prints the state of every machine and pipe.
     /// `--finished` begins with the finished plant; `--ahead=seconds` runs on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
     /// </summary>
@@ -76,7 +76,8 @@ public partial class PlantMain
         try
         {
             await Frames(20);
-            if (play == "build") await PlayBuild();
+            if (play == "screens") await PlayScreens();
+            else if (play == "build") await PlayBuild();
             else if (play == "tour") await PlayTour();
             else if (play == "trouble") await PlayTrouble();
             else if (play == "tasks") await PlayTasks();
@@ -153,18 +154,46 @@ public partial class PlantMain
 
     private async Task Shot(string name)
     {
-        if (_shots == null) return;
         await Frames(12);
+        Apart(name);
+        if (_shots == null) return;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
     }
 
-    /// <summary>Chooses a line of the list by a click on it.</summary>
+    /// <summary>No panel covers another or is cut off by the edge.</summary>
+    private void Apart(string when)
+    {
+        var room = new Rect2(Vector2.Zero, GetViewport().GetVisibleRect().Size);
+        var panels = _hud.Panels().ToList();
+        for (int i = 0; i < panels.Count; i++)
+        {
+            if (!room.Encloses(panels[i].At)) throw new InvalidOperationException($"{when}: '{panels[i].Name}' is cut off, {panels[i].At} in {room}");
+            for (int j = 0; j < i; j++)
+                if (panels[i].At.Intersects(panels[j].At)) throw new InvalidOperationException($"{when}: '{panels[i].Name}' {panels[i].At} covers '{panels[j].Name}' {panels[j].At}");
+        }
+    }
+
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>One of the buttons with a picture, bottom right or beside the clock.</summary>
+    private async Task ClickAction(string name)
+    {
+        await Frames(3);
+        await Click(((Control)_hud.FindChild(name, owned: false)).GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>Chooses a piece as a player does: a click on its group, then on the piece.</summary>
     private async Task Pick(string name)
     {
-        _hud.Reveal(name);
-        await Frames(3);
-        await Click(_hud.Reveal(name).GetCenter());
+        await Click(_hud.TabOf(name).GetCenter());
+        await Frames(2);
+        await Click(_hud.PlaceOf(name).GetCenter());
         if ((_cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "") != name) throw new InvalidOperationException($"A click on '{name}' in the list chose {_cursor.Def?.Name}");
     }
 
@@ -173,7 +202,7 @@ public partial class PlantMain
     {
         var seen = _camera.UnprojectPosition(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f));
         var room = GetViewport().GetVisibleRect().Size;
-        if (seen.X < 320 || seen.Y < 80 || seen.X > room.X - 80 || seen.Y > room.Y - 80) await LookAt(new Vector3(cell.X + 0.5f, 1, cell.Z + 0.5f));
+        if (seen.X < PlantHud.ListWidth + 20 || seen.Y < 100 || seen.X > room.X - 80 || seen.Y > room.Y - 110) await LookAt(new Vector3(cell.X + 0.5f, 1, cell.Z + 0.5f));
         await Move(_camera.UnprojectPosition(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f)));
         for (int i = 0; i < 40 && _cursor.Level != cell.Y; i++) await Key_((_cursor.Level ?? int.MaxValue) > cell.Y ? Key.G : Key.T);
         await Move(_camera.UnprojectPosition(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f)));
@@ -223,6 +252,156 @@ public partial class PlantMain
     private Entity StepNamed(string name) => At(PlantSite.SmallPlant.First(s => s.Name == name));
 
     // ---- the scripts ----
+
+    /// <summary>The sheets, the menu, and every button that is not used by the other scripts; and that the words fit where they stand.</summary>
+    private async Task PlayScreens()
+    {
+        void Is(bool so, string what)
+        {
+            if (!so) throw new InvalidOperationException(what);
+        }
+        // A file that an earlier run has left, perhaps one of an earlier version.
+        if (Godot.FileAccess.FileExists(_savePath))
+        {
+            var before = _site;
+            await Key_(Key.F9);
+            Is(_site != before, "The save of an earlier run does not load");
+            GD.Print("the save of an earlier run loads");
+        }
+        BeginAnew(PlantSite.Empty());
+        _hud.ShowIntro(_tasks, finished: false);
+        await Shot("01-beginning");
+        await Key_(Key.Enter);
+        Is(!Covered, "Enter did not put the first sheet away");
+        await Shot("02-play");
+
+        // The menu: the clock stands still behind it.
+        long tick = _sim.Tick;
+        await Key_(Key.Escape);
+        Is(_pause.Open, "Escape did not open the menu");
+        await Frames(30);
+        await Shot("03-menu");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        Is(_hud.SheetShown && !_pause.Open, "The menu did not open the help");
+        await Shot("04-help");
+        await Key_(Key.Escape);
+        await Key_(Key.P);
+        await Key_(Key.H); // as written beside its row
+        Is(_hud.SheetShown && !_pause.Open, "H in the menu did not open the help");
+        await Key_(Key.Escape);
+        await Key_(Key.Escape);
+        Is(_pause.Open, "Escape did not open the menu again");
+        await Frames(30);
+        Is(_sim.Tick <= tick + 12, $"The yard went on behind the menu, {_sim.Tick - tick} steps");
+        await Key_(Key.Escape);
+        Is(!Covered, "Escape did not close the menu");
+        tick = _sim.Tick;
+        await Frames(30);
+        Is(_sim.Tick > tick, "The yard does not go on after the menu");
+
+        // Another yard is only begun if one says so.
+        var site = _site;
+        await Key_(Key.F8);
+        await Shot("05-start-again");
+        await Key_(Key.Escape);
+        Is(_site == site && !Covered, "Escape on the question began another yard");
+
+        // Speed and pause, by button and by key.
+        foreach (var (name, key, speed) in new[] { ("Very fast", Key.Key3, 8), ("Fast", Key.Key2, 3), ("Normal", Key.Key1, 1) })
+        {
+            await ClickAction("Pause");
+            Is(_paused, "The button does not pause");
+            await ClickAction(name);
+            Is(!_paused && _speed == speed, $"'{name}' gives speed {_speed}");
+            _speed = 0;
+            await Key_(key);
+            Is(_speed == speed, $"{key} gives speed {_speed}");
+        }
+
+        // Every piece has its line, and it fits.
+        float top = _hud.BuildPanel.Position.Y;
+        foreach (string piece in _hud.Pieces)
+        {
+            await Pick(piece);
+            await Frames(2);
+            Is(_hud.PieceText.Split('\n') is { Length: > 1 } lines && lines[1].Length > 10, $"Nothing is said about {piece}");
+            Is(Mathf.Abs(_hud.BuildPanel.Position.Y - top) < 1, $"The words about {piece} do not fit: the panel begins at {_hud.BuildPanel.Position.Y}, not {top}");
+        }
+        await Pick("turbine");
+        await Move(new Vector2(900, 500));
+        await Shot("06-turbine-in-hand");
+        int quarters = _cursor.Quarters;
+        await ClickAction("Turn");
+        Is(_cursor.Quarters == (quarters + 1 & 3), "The button does not turn the piece");
+        await ClickAction("Stop");
+        Is(_cursor.Tool == BuildTool.None && !Covered, "The button does not put the piece away");
+        await ClickAction("Take down");
+        Is(_cursor.Tool == BuildTool.TakeDown, "The button does not take down");
+        await Key_(Key.Escape);
+        await ClickAction("Menu");
+        Is(_pause.Open, "The button does not open the menu");
+        await Key_(Key.Escape);
+
+        // What cannot be paid.
+        int has = (int)_sim.Building.Funds!.Has(0, PlantSite.Money);
+        _sim.Building.Funds.Take(0, PlantSite.Money, has - 10);
+        await Click(_hud.TabOf("engine").GetCenter());
+        await Move(_hud.PlaceOf("engine").GetCenter());
+        await Seconds(0.5);
+        Is(_hud.PieceText.Contains("not enough"), "Nothing says that there is too little iron for an engine");
+        await Shot("07-too-dear");
+
+        // The words of every step in both yards, one by one and all together.
+        foreach (bool finished in new[] { false, true })
+        {
+            if (finished)
+            {
+                await Key_(Key.F7);
+                await ClickButton("Finished plant");
+                await Frames(3);
+                Is(_site != site && !Covered, "The button did not begin the finished plant");
+            }
+            for (int i = 0; i < _tasks.All.Count; i++)
+            {
+                await Key_(Key.O);
+                await Shot($"08-steps-{(finished ? "finished" : "empty")}");
+                await ClickButton($"{i + 1}  {_tasks.All[i].Title}");
+                Is(_task == i && !_hud.AllTasks, $"A click did not choose step {i + 1}");
+                await Shot($"09-step-{(finished ? "finished" : "empty")}-{i + 1}");
+            }
+        }
+
+        // The longest that is said about a machine, and its menu by the button.
+        foreach (string type in new[] { "boiler", "engine", "condenser", "lathe", "regulator" })
+        {
+            await ClickThing(First(type));
+            await Move(new Vector2(900, 900));
+            await Seconds(0.5);
+            await Shot($"10-about-{type}");
+            _selected = null;
+            _cursor.Cancel();
+        }
+        await ClickThing(First("lathe"));
+        await Seconds(0.5);
+        await ClickButton("What can be done ...");
+        Is(_menu.Visible, "The button does not open the menu of the lathe");
+        _menu.Hide();
+        _selected = null;
+
+        // With large words there is less room.
+        foreach (float words in new[] { 1.2f, 1.4f })
+        {
+            GetWindow().ContentScaleFactor = words;
+            await Frames(5);
+            var panels = _hud.Panels().Where(p => p.Name is "step" or "pieces").ToList();
+            Is(!panels[0].At.Intersects(panels[1].At), $"With words {words} times as large the next step {panels[0].At} covers the pieces {panels[1].At}");
+            await Frames(10);
+            if (_shots != null) GetViewport().GetTexture().GetImage().SavePng($"{_shots}/11-words-{words * 10:0}.png");
+        }
+        GetWindow().ContentScaleFactor = 1;
+    }
 
     /// <summary>Builds the small plant out of nothing, by clicks alone, and gets it going.</summary>
     private async Task PlayBuild()
@@ -350,6 +529,7 @@ public partial class PlantMain
         foreach (bool finished in new[] { true, false })
         {
             await Key_(finished ? Key.F7 : Key.F8);
+            await Key_(Key.Enter);
             await Seconds(1);
             await Shot(finished ? "40-finished-list" : "41-empty-list");
             for (int i = 0; i < _tasks.All.Count; i++)
@@ -400,9 +580,10 @@ public partial class PlantMain
             GD.Print($"by hand: {_tasks.All[which].Title}");
         }
         await Key_(Key.F7);
+        await Key_(Key.Enter);
         var yard = _site;
         await Held(Key.F7);
-        if (_site != yard || _sim.Building.UndoCount(0) != 0) throw new InvalidOperationException("A key that is held is pressed many times, or the finished plant can be undone");
+        if (_site != yard || Covered || _sim.Building.UndoCount(0) != 0) throw new InvalidOperationException("A key that is held is pressed many times, or the finished plant can be undone");
         await Seconds(1);
         await Menu(First("steam_valve"), "Shut it at once", "50-menu");
         await Came(0, 60);
@@ -429,6 +610,7 @@ public partial class PlantMain
         await Menu(First("boiler"), "Mend it");
 
         await Key_(Key.F8);
+        await Key_(Key.Enter);
         await Seconds(1);
         await DrawBelts();
         foreach (var step in PlantTasks.First[0]) await BuildStep(step);
@@ -496,9 +678,12 @@ public partial class PlantMain
         var end = new Vector3(21.5f, 1.2f, 11.5f);
         await LookAt(end, 13);
         var seen = _camera.UnprojectPosition(end);
-        await LookAt(end + _camera.GlobalBasis.X * ((seen.X - 160) * _camera.Size / GetViewport().GetVisibleRect().Size.Y));
+        var off = (seen - _hud.BuildPanel.GetCenter()) * _camera.Size / GetViewport().GetVisibleRect().Size.Y;
+        // Up in the picture is farther away on the ground, and the more so the flatter one looks.
+        var away = _camera.GlobalBasis.Y with { Y = 0 };
+        await LookAt(end + _camera.GlobalBasis.X * off.X - away / away.LengthSquared() * off.Y);
         seen = _camera.UnprojectPosition(end);
-        if (seen.X > PlantHud.ListWidth - 20) throw new InvalidOperationException($"The belt is at {seen}, not behind the list");
+        if (!_hud.BuildPanel.Grow(-20).HasPoint(seen)) throw new InvalidOperationException($"The belt is at {seen}, not behind the list");
         await Move(new Vector2(PlantHud.ListWidth + 200, seen.Y));
         foreach (bool pressed in new[] { true, false })
         {
@@ -541,6 +726,8 @@ public partial class PlantMain
         _sim.Machines.Of(_site.Named("fill"))!.Node!.Opening = 0;
         await Key_(Key.Key2);
         await Until("the boiler", () => _sim.Networks.StateAt(new Int3(10, 2, 18), _sim.Networks.Catalog.KindId("boiler")) is { Creaking: true }, 400);
+        await Seconds(1);
+        if (!_hud.Warns) throw new InvalidOperationException("Nothing warns of the boiler that is about to blow");
         await Shot("33-creaking");
         bool up = false;
         _sim.Networks.Alarm += a => up |= a.What == NetworkAlarmKind.Burst;

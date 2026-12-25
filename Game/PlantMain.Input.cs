@@ -10,20 +10,11 @@ public partial class PlantMain
     private Vector2 _mouse;
     private Entity? _selected, _pointed;
 
-    private string Keys() => _cursor.Tool switch
-    {
-        BuildTool.Build => "Click: build   Right click: back\nR: turn   T / G: higher / lower   F: follow the ground\nU: undo   K: take down",
-        BuildTool.TakeDown => "Click, or draw across the ground: take down\nRight click: back   U: undo",
-        BuildTool.Point or BuildTool.Haul => "Click on a thing   Right click: back",
-        _ => "Click on a machine: about it   Right click: what can be done   On the ground: the foreman goes there   K: take down   U: undo\n"
-            + "W A S D: move   Q E: turn   Z X: tilt   wheel: nearer   Space: pause   1 2 3: speed   F5: save   F9: load",
-    };
-
     // ---- pointing ----
 
     private void UpdateHover()
     {
-        bool idle = _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        bool idle = Covered || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         _pointer.Update(_camera, _mouse);
         if (idle) _pointer.Clear();
         _cursor.Point(idle);
@@ -37,7 +28,7 @@ public partial class PlantMain
         foreach (var view in _people) view.Selected = view.Agent == Foreman;
 
         _tags.Lines.Clear();
-        if (_cursor.Source is { } source && _pointer.Point is { } to) _tags.Lines.Add((Middle(source), to, new Color(1f, 0.86f, 0.40f)));
+        if (_cursor.Source is { } source && _pointer.Point is { } to) _tags.Lines.Add((Middle(source), to, Ui.Colours.Aim));
         LinksOf(_cursor.Source ?? _selected ?? _pointed);
     }
 
@@ -48,7 +39,8 @@ public partial class PlantMain
     {
         if (of is not { Alive: true }) return;
         string name = of.Get(InstrumentKeys.Name).AsText;
-        Color reads = new(0.55f, 0.85f, 1f), sets = new(0.55f, 1f, 0.60f), brings = new(1f, 0.74f, 0.40f);
+        // What each kind of line means is known only here: blue for what is read, green for what is set, orange for goods.
+        Color reads = new(0.55f, 0.85f, 1f), sets = Ui.Colours.Good, brings = Ui.Colours.Warn;
         foreach (var e in _sim.Entities.All)
         {
             if (e.Placement != EntityPlacement.Cells) continue;
@@ -67,10 +59,11 @@ public partial class PlantMain
     {
         if (e == null) return "";
         string words = $"[b]{TitleOf(e)}[/b]";
-        if (_sim.Machines.Of(e) is not { } m) return words;
-        if (m.Gauge is { } gauge) return $"{words}  {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}";
+        string more = _selected == null ? "\n" + Ui.Tint(Ui.Colours.Dim, "Right click: what can be done") : "";
+        if (_sim.Machines.Of(e) is not { } m) return words + more;
+        if (m.Gauge is { } gauge) return $"{words}  {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}{more}";
         string trouble = MachineView.Trouble(m);
-        return trouble != "" ? $"{words}\n[color=#ffcf70]{trouble}[/color]" : m.Runs ? $"{words}\n[color=#9fe8a8]runs[/color]" : MachineView.Rests(m) ? $"{words}\n[color=#a8adb8]rests: nobody wants more[/color]" : words;
+        return words + (trouble != "" ? "\n" + Ui.Tint(Ui.Colours.Warn, trouble) : m.Runs ? "\n" + Ui.Tint(Ui.Colours.Good, "runs") : MachineView.Rests(m) ? "\n" + Ui.Tint(Ui.Colours.Dim, "rests: nobody wants more") : "") + more;
     }
 
     private static string TitleOf(Entity e) => e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name && name.AsText.Replace('_', ' ') != PlantSite.Title(e.Def.Name)
@@ -80,11 +73,11 @@ public partial class PlantMain
     private string SheetOf(Entity? e)
     {
         if (e is not { Alive: true } || _sim.Machines.Of(e) is not { } m) return "";
-        var lines = new List<string> { $"[b]{TitleOf(e)}[/b]" };
+        var lines = new List<string> { $"[font_size={Ui.Large}][b]{TitleOf(e)}[/b][/font_size]" };
         string trouble = MachineView.Trouble(m);
-        if (trouble != "") lines.Add($"[color=#ffcf70]{trouble}[/color]");
-        else if (m.Runs) lines.Add(m.Length > 0 ? $"[color=#9fe8a8]makes {m.Running!.Name}, {m.Progress * 100 / m.Length} %[/color]" : "[color=#9fe8a8]runs[/color]");
-        else if (MachineView.Rests(m)) lines.Add("[color=#a8adb8]rests: nobody wants more[/color]");
+        if (trouble != "") lines.Add(Ui.Tint(Ui.Colours.Warn, trouble));
+        else if (m.Runs) lines.Add(Ui.Tint(Ui.Colours.Good, m.Length > 0 ? $"makes {m.Running!.Name}, {m.Progress * 100 / m.Length} %" : "runs"));
+        else if (MachineView.Rests(m)) lines.Add(Ui.Tint(Ui.Colours.Dim, "rests: nobody wants more"));
         if (m.Gauge is { } gauge) lines.Add($"reads {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}");
         if (m.Control is { } control) lines.Add($"holds {control.Gauge.Name} at {MachineView.Words(control.Gauge.Quantity, control.Target)} with {control.Node.Name}");
         if (m.Node is { } node)
@@ -111,7 +104,7 @@ public partial class PlantMain
                 int net = _sim.Networks.NetworkAt(cell, kinds.KindId(kind));
                 if (net < 0 || !told.Add(net) || !_sim.Networks.TryGetState(net, out var s) || !_sim.Networks.TryGetNetwork(net, out var stats)) return;
                 var def = kinds.Kinds[kinds.KindId(kind)];
-                lines.Add($"[color=#a8adb8]{PlantSite.Title(kind)}:[/color] " + (def.Substance != null ? $"{s.Pressure / 100.0:0.0} bar, {s.Celsius:0} °C, {s.Level / 10} % water" + (s.Wear > 0 ? $", worn {s.Wear / 10} %" : "")
+                lines.Add(Ui.Tint(Ui.Colours.Dim, $"{PlantSite.Title(kind)}:") + " " + (def.Substance != null ? $"{s.Pressure / 100.0:0.0} bar, {s.Celsius:0} °C, {s.Level / 10} % water" + (s.Wear > 0 ? $", worn {s.Wear / 10} %" : "")
                     : def.RatedSpeed > 0 ? $"{s.Speed} rpm" : $"{stats.Delivered} of {stats.Demand} used, {stats.Offered} there"));
             }
         }
@@ -208,12 +201,14 @@ public partial class PlantMain
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, AltPressed: false } left:
                 _mouse = left.Position;
+                if (Covered) break; // its buttons answer
                 UpdateHover();
                 if (left.Pressed) LeftClick();
                 else _cursor.Release();
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } right:
                 _mouse = right.Position;
+                if (Covered) break;
                 UpdateHover();
                 RightClick();
                 break;
@@ -232,6 +227,13 @@ public partial class PlantMain
 
     private void Press(Key key, bool shift)
     {
+        if (_pause.KeyPressed(key)) return;
+        if (_hud.SheetShown)
+        {
+            if (key is Key.Enter or Key.KpEnter or Key.Space) _hud.Answer();
+            else if (key is Key.Escape or Key.H or Key.P) _hud.CloseSheet();
+            return;
+        }
         switch (key)
         {
             case Key.R: _cursor.Turn(shift ? 3 : 1); break;
@@ -240,17 +242,52 @@ public partial class PlantMain
             case Key.F: _cursor.FollowGround(); break;
             case Key.U: _cursor.Undo(); break;
             case Key.K or Key.Delete: _cursor.ChooseTakeDown(); break;
-            case Key.Escape: if (!_cursor.Cancel()) _selected = null; break;
+            case Key.Escape:
+                if (_cursor.Cancel()) break;
+                if (_selected != null) _selected = null;
+                else _pause.Pause();
+                break;
+            case Key.P: _pause.Pause(); break;
             case Key.Space: _paused = !_paused; break;
-            case Key.Key1: (_speed, _paused) = (1, false); break;
-            case Key.Key2: (_speed, _paused) = (3, false); break;
-            case Key.Key3: (_speed, _paused) = (8, false); break;
+            case Key.Key1: Go(1); break;
+            case Key.Key2: Go(3); break;
+            case Key.Key3: Go(8); break;
             case Key.N: DoNextTask(); break;
-            case Key.H: _hud.TasksShown = !_hud.TasksShown; break;
+            case Key.O: _hud.AllTasks = !_hud.AllTasks; break;
+            case Key.H or Key.F1: _hud.ShowHelp(); break;
             case Key.F5: QuickSave(); break;
             case Key.F9: QuickLoad(); break;
-            case Key.F7: BeginAnew(PlantSite.Finished()); break;
-            case Key.F8: BeginAnew(PlantSite.Empty()); break;
+            case Key.F7: _hud.AskForYard(finished: true); break;
+            case Key.F8: _hud.AskForYard(finished: false); break;
         }
+    }
+
+    // ---- what keys and buttons do ----
+
+    private void Go(int speed) => (_speed, _paused) = (speed, false);
+
+    private GameAction[] Paces() => new GameAction[]
+    {
+        new("Pause", "Space", "pause", "The yard stands still. You can go on building.", () => _paused = !_paused) { On = () => _paused },
+        new("Normal", "1", "play", "As time goes.", () => Go(1)) { On = () => !_paused && _speed == 1 },
+        new("Fast", "2", "chevrons-right", "Three times as fast.", () => Go(3)) { On = () => !_paused && _speed == 3 },
+        new("Very fast", "3", "fast-forward", "Eight times as fast.", () => Go(8)) { On = () => !_paused && _speed == 8 },
+    };
+
+    private GameAction[] Actions()
+    {
+        bool Building() => _cursor.Tool == BuildTool.Build;
+        return new GameAction[]
+        {
+            new("Turn", "R", "rotate-ccw", "Turn the piece a quarter round. With Shift the other way.", () => _cursor.Turn(1)) { Shown = Building },
+            new("Higher", "T", "layers", "One level up, for pipes in the air.", () => _cursor.Raise(1)) { Shown = Building },
+            new("Lower", "G", "layers", "One level down.", () => _cursor.Raise(-1)) { Shown = Building },
+            new("Ground", "F", "footprints", "Follow the ground again.", () => _cursor.FollowGround()) { Shown = Building, Possible = () => _cursor.Level != null },
+            new("Take down", "K", "trash", "Click on what should go, or draw over the ground. It gives iron back.", () => _cursor.ChooseTakeDown()) { On = () => _cursor.Tool == BuildTool.TakeDown },
+            new("Undo", "U", "undo-2", "Undo what was built or taken down last.", () => _cursor.Undo()) { Possible = () => _sim.Building.UndoCount(0) > 0 },
+            // One place for both, as Escape does one or the other.
+            new("Stop", "Esc", "hand", "Stop what you have in hand. A right click does the same.", () => _cursor.Cancel()) { Shown = () => _cursor.Tool != BuildTool.None },
+            new("Menu", "Esc", "menu", "Wait, save, load, help and settings.", () => _pause.Pause()) { Shown = () => _cursor.Tool == BuildTool.None },
+        };
     }
 }
