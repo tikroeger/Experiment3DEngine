@@ -41,14 +41,16 @@ public sealed partial class Toast : PanelContainer
         Visible = true;
     }
 
-    /// <summary>Out of the way at once, as when a sheet covers the game.</summary>
+    /// <summary>Out of the way, as when a sheet covers the game; what was said waits and has its full time afterwards.</summary>
     public bool Muted { get; set; }
 
     public override void _Process(double delta)
     {
         if (_left <= 0) return;
+        Visible = !Muted;
+        if (Muted) return;
         _left -= delta;
-        Visible = _left > 0 && !Muted;
+        Visible = _left > 0;
         Modulate = new Color(1, 1, 1, (float)Math.Clamp(_left * 2, 0, 1));
     }
 }

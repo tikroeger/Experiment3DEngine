@@ -73,7 +73,7 @@ public partial class HeistMain : Node3D
         _seed = SeedAsked();
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain, NothingToLose = () => _game.Over || _game.Seconds < 1 });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
