@@ -198,7 +198,7 @@ public sealed partial class SteamGame
         if (Find("main") is not { } main) return null;
         // The boiler upstairs has a main valve of its own. It is shut only to tighten a joint, and is not to be forgotten then.
         if (started && OpeningOf("main") >= 1000 && Mains.FirstOrDefault(v => v != main && OpeningAsked(v) == 0 && Sim.Machines.Faults.Warmth(v) >= 1000) is { } other) // a cold pipe would strain its joint
-            return new("Open the other main valve", "The second boiler has a valve of its own, and it is still shut: its steam goes nowhere.", other.Cell, () => SetOpening(other, 1000));
+            return new($"Open the {ValveName(other)}", "The second boiler has a valve of its own, and it is still shut: its steam goes nowhere.", other.Cell, () => SetOpening(other, 1000));
         if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
         if (OpeningOf("main") == 0)
             return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the engine is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
@@ -315,16 +315,16 @@ public sealed partial class SteamGame
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
             if (fault.Name != Joint) continue;
             bool idle = Quiet, bad = fault.Value > 800;
-            string what = known ? "The joint behind the main valve leaks again." : "A thin hiss that does not stop: the joint behind the main valve leaks. It was strained by the cold start.";
+            string what = known ? $"The joint behind the {ValveName(thing)} leaks again." : $"A thin hiss that does not stop: the joint behind the {ValveName(thing)} leaks. It was strained by the cold start.";
             if (IsSent(thing) && OpeningAsked(thing) == 0) return new("The valve is being shut", "A moment.", thing.Cell);
             // With two boilers the pipe has steam from both sides, and with one valve shut it never empties.
             if (OpeningAsked(thing) == 0 && Mains.FirstOrDefault(v => v != thing && OpeningAsked(v) > 0) is { } second)
-                return new("Shut the other main valve too", "The pipe has steam from both boilers. It is empty only when both valves are shut.", second.Cell, () => SetOpening(second, 0), Act: "Shut it");
+                return new($"Shut the {ValveName(second)} too", "The pipe has steam from both boilers. It is empty only when both valves are shut.", second.Cell, () => SetOpening(second, 0), Act: "Shut it");
             if (Mains.Any(v => v != thing && IsSent(v))) return new("The valve is being shut", "A moment.", thing.Cell);
             if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 })
             {
                 if (!idle && !bad) { if (Knows(Joint)) continue; return new("A hiss: do you hear it?", what + $" It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty{(_workers.Count > 0 ? $", and that takes {SecondsToMend(fault)} seconds by now" : "")}: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
-                return new("Tighten the joint", (known ? "" : what + " ") + (!idle ? "It is so bad by now that it cannot wait. " : _customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + "Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
+                return new("Tighten the joint", (known ? "" : what + " ") + (!idle ? "It is so bad by now that it cannot wait. " : _customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + $"Shut the {ValveName(thing)}; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
             }
             return WhyNotCare(thing, fault.Def) == NotEmpty ? new("The pipe empties", $"Still {Leaking(thing, fault.Def) / 100.0:0.0} bar in it. Under {(fault.Def.MendBelow + 10) / 100.0:0.0} the joint can be tightened.", thing.Cell)
                 : new("Tighten the joint", "The pipe is empty. Now it can be done.", thing.Cell, () => Care(thing, Joint), Act: _workers.Count > 0 ? "Send somebody" : "Tighten it");

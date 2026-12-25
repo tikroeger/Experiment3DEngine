@@ -57,8 +57,8 @@ public sealed partial class SteamGame
                     Say("", e.Cell, calls: true);
                 }
             }
-            if (now == FaultStage.Seen) Say(fault.Name == Joint ? "Steam stands over the joint behind the main valve." : "The bearing smokes!", e.Cell, true);
-            if (now == FaultStage.Broken) Record(fault.Name == Joint ? "The joint behind the main valve has blown out: the valve is useless until it is mended." : $"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
+            if (now == FaultStage.Seen) Say(fault.Name == Joint ? $"Steam stands over the joint behind the {ValveName(e)}." : "The bearing smokes!", e.Cell, true);
+            if (now == FaultStage.Broken) Record(fault.Name == Joint ? $"The joint behind the {ValveName(e)} has blown out: the valve is useless until it is mended." : $"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
         };
         // Only what is put right for good counts, not what can merely no longer be heard: that comes back within the hour.
         Sim.Machines.Faults.Mended += (m, fault) =>
@@ -76,6 +76,8 @@ public sealed partial class SteamGame
 
     /// <summary>The valves between the boilers and the engines' pipe: one for the cellar, and one of its own for a boiler upstairs.</summary>
     private IEnumerable<Entity> Mains => new[] { Find("main"), Find("main_2") }.OfType<Entity>();
+
+    private string ValveName(Entity valve) => valve == Find("main_2") ? "upper main valve" : "main valve";
 
     /// <summary>What the pipe or shaft reads that a fault leaks into.</summary>
     private int Leaking(Entity thing, FaultDef fault) => Sim.Machines.Of(thing)?.Node is { } node ? Math.Max(0, Sim.Networks.Reading(node, fault.LeakPort)) : 0;
@@ -134,7 +136,7 @@ public sealed partial class SteamGame
         {
             _hush.Remove(fault);
             if (Ails().Where(a => a.Fault.Name == fault).Select(a => a.Thing).FirstOrDefault() is { } ails && !InCare(ails))
-                Say(fault == Joint ? "The joint behind the main valve hisses again." : "The bearing chirps again.", ails.Cell, calls: true);
+                Say(fault == Joint ? $"The joint behind the {ValveName(ails)} hisses again." : "The bearing chirps again.", ails.Cell, calls: true);
         }
         foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing)).ToList()) Care(thing, fault.Name);
         if (SeesToBearings && _errands.Count == 0)
