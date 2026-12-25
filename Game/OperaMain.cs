@@ -299,6 +299,7 @@ public partial class OperaMain : Node3D
             return;
         }
         _hud.CloseSheet();
+        _hud.Teach(null);
         _hud.Forget();
         _hud.Unseen.Clear();
         _sight.Clear();
