@@ -8,12 +8,18 @@ using Sim;
 /// </summary>
 public sealed partial class ThrowArc : Node3D
 {
-    private const float Step = 0.24f, Radius = 0.045f;
+    private const float Step = 0.24f, Radius = 0.058f, Rim = 0.026f;
 
     private readonly StandardMaterial3D _paint = new()
     {
         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
         Transparency = BaseMaterial3D.TransparencyEnum.Alpha, DisableFog = true, NoDepthTest = true, RenderPriority = 30,
+    };
+    /// <summary>A dark rim around each dot: on a floor of their own brightness one would not see them otherwise.</summary>
+    private readonly StandardMaterial3D _rim = new()
+    {
+        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.10f, 0.06f, 0.03f, 0.75f), Grow = true, GrowAmount = Rim,
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha, DisableFog = true, NoDepthTest = true, RenderPriority = 29,
     };
     private readonly MultiMesh _dots = new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true };
     private GroundMarker _ring = null!;
@@ -27,6 +33,7 @@ public sealed partial class ThrowArc : Node3D
     {
         var arc = new ThrowArc { Name = "ThrowArc", Visible = false };
         arc._dots.Mesh = SoftMesh.Ball(arc._paint, Radius, Radius, Radius, 8);
+        arc.AddChild(new MultiMeshInstance3D { Multimesh = arc._dots, MaterialOverride = arc._rim, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         arc.AddChild(new MultiMeshInstance3D { Multimesh = arc._dots, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         arc._ring = GroundMarker.Create(arc.Good, new Vector2(0.62f, 0.62f), corner: 0.31f, fill: 0.30f, reach: 0.35f);
         arc.AddChild(arc._ring);

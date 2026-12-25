@@ -27,7 +27,7 @@ public static class TrapProps
     };
 
     /// <summary>A cord between two pegs along the length of the type; it lies on the ground once the state "on" is true.</summary>
-    public static EntityModel Wire(float height = 0.22f) => new(shape => WireModel(shape.Size.X, height))
+    public static EntityModel Wire(float height = 0.22f, Color? cord = null) => new(shape => WireModel(shape.Size.X, height, cord ?? Rope))
     {
         Motions = new Motion[] { new("Cord", On, 0.18f, (cord, t, _) => cord.Transform = new Transform3D(Basis.FromScale(new(1, 1 - 0.9f * t, 1)), new(0, 0.02f * t, 0))) },
     };
@@ -64,15 +64,15 @@ public static class TrapProps
         return Root("LeverMount", b.Build("Mount"), lever);
     }
 
-    private static Node3D WireModel(float length, float height)
+    private static Node3D WireModel(float length, float height, Color cord)
     {
         var b = new ModelBuilder();
         var wood = b.Paint(Wood, 0.8f);
         float end = length / 2 - 0.10f;
-        foreach (float x in new[] { -end, end }) b.Rod(wood, new(x, 0, 0), new(x, height + 0.07f, 0), 0.03f);
+        foreach (float x in new[] { -end, end }) b.Rod(wood, new(x, 0, 0), new(x, height + 0.10f, 0), 0.045f);
         var c = new ModelBuilder();
         // It sags a little.
-        Curve(c, c.Paint(Rope, 0.7f), 0.012f, new(-end, height, 0), new(-end / 2, height - 0.02f, 0), new(0, height - 0.03f, 0), new(end / 2, height - 0.02f, 0), new(end, height, 0));
+        Curve(c, c.Paint(cord, 0.7f), 0.024f, new(-end, height, 0), new(-end / 2, height - 0.02f, 0), new(0, height - 0.03f, 0), new(end / 2, height - 0.02f, 0), new(end, height, 0));
         return Root("Wire", b.Build("Pegs"), c.Build("Cord"));
     }
 

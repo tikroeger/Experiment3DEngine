@@ -35,6 +35,9 @@ public partial class TrapsMain : Node3D
         Weather = new WeatherLook(Count: 900, Size: 0.08f, new Color(1f, 0.94f, 0.80f, 0.35f), Velocity: new Vector3(0.25f, -0.05f, 0.10f), Sway: 0.6f) { Twinkle = 0.5f },
     };
 
+    /// <summary>Redder and stronger than usual: the floors here are of the colour of sand.</summary>
+    private static readonly OverlayStyle Danger = new TrapStyle().Danger with { Color = new Color(0.95f, 0.16f, 0.08f), Fill = 0.38f, LowFill = 0.38f, Line = 0.95f, LineWidth = 0.06f };
+
     private TempleGame _game = null!;
     /// <summary>Everything that belongs to the game on show; starting again replaces it.</summary>
     private Node3D _stage = null!;
@@ -103,7 +106,7 @@ public partial class TrapsMain : Node3D
         _movers.Dust = new Color(0.80f, 0.72f, 0.58f, 0.50f);
         _stage.AddChild(_movers);
         _stage.AddChild(FlightView.Create(sim, _things));
-        _traps = TrapView.Create(sim, _view, () => _game.Party.Select(w => w.Agent));
+        _traps = TrapView.Create(sim, _view, () => _game.Party.Select(w => w.Agent), new TrapStyle { Danger = Danger });
         _stage.AddChild(_traps);
         _things.Shows = e => !_traps.Conceals(e);
         _stage.AddChild(LeapPose.Create(() => _people));
@@ -141,7 +144,7 @@ public partial class TrapsMain : Node3D
     private static void RegisterModels(EntityModels models)
     {
         models.Register(TempleGame.Plate, TrapProps.Plate());
-        models.Register(TempleGame.Wire, TrapProps.Wire());
+        models.Register(TempleGame.Wire, TrapProps.Wire(height: 0.26f, cord: new Color(0.16f, 0.07f, 0.06f)));
         models.Register("switch", TrapProps.Lever());
         models.Register(TempleGame.Boulder, TrapProps.Boulder());
         models.Register(TempleGame.Dart, TrapProps.Dart());
@@ -279,16 +282,21 @@ public partial class TrapsMain : Node3D
         _goal.Visible = false;
         if (!_hud.Advises || _game.Advice().Place is not { } name) return;
         Vector3 at;
+        // Close above the ground: any higher and from this side it would seem to be about the ground behind.
+        float high = 0.55f;
         if (_game.Find(name) is { } thing)
         {
             var outer = _world.Entities.Outermost(thing);
             if (outer.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || _traps.Conceals(outer) || _things.NodeOf(outer.Id) is not { } node || !node.IsVisibleInTree()) return;
+            if (outer.Placement == EntityPlacement.Face) high = 1.35f;
+            else if (outer.Def.BlocksMovement) high = outer.Def.Size.Y + 0.55f;
             // In front of what hangs on a wall.
             at = node.Position + (outer.Placement == EntityPlacement.Face ? node.Basis.Z.Normalized() * 0.45f : Vector3.Zero);
         }
         else if (_world.Markers.TryGet(name, out var marker) && !_view.IsHidden(marker.Cell)) at = new Vector3(marker.Cell.X + 0.5f, Nav.FeetHeight(_world, marker.Cell), marker.Cell.Z + 0.5f);
         else return;
         _goal.Position = at;
+        _goal.ArrowHeight = high;
         _goal.Visible = true;
     }
 

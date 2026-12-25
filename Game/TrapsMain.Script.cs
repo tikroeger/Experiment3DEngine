@@ -276,10 +276,10 @@ public partial class TrapsMain
         await Shot("leap");
         await Until("Ilka over there", () => _game.Party[0].Agent is { Moving: false });
         await Use(0, "bridge_lever", VerbNames.Toggle);
-        await LookAt(Middle(25, 17), 10);
-        await Ticks(20);
-        await Shot("bridge");
+        await LookAt(Middle(27, 17), 10);
         await Until("the bridge", () => _world.IsFullSolid(new(25, 2, 17)), 10);
+        await Ticks(10);
+        await Shot("bridge");
         await SpikesGone();
         await Walk(1, 22, 17);
         await Walk(1, 29, 18);
