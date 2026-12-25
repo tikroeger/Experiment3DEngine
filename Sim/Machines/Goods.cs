@@ -37,10 +37,16 @@ public sealed partial class EntityStore
         return n >= 1 ? (int)Math.Min(n, MaxCount) : 1;
     }
 
-    /// <summary>Is there nothing to an entity but its type and its count, so that it can be counted among others without losing anything?</summary>
+    /// <summary>Does somebody keep more about an entity than it says itself? The machines ask for what is in one.</summary>
+    internal Func<Entity, bool>? HoldsMore;
+
+    /// <summary>
+    /// Is there nothing to an entity but its type and its count, so that it can be counted among others without losing
+    /// anything? A crate with something in it, or a machine that is damaged or at work, is a thing of its own.
+    /// </summary>
     public bool IsPlainGoods(Entity e)
     {
-        if (e.Store != this || !e.Def.Carriable || ContentsOf(e).Count > 0) return false;
+        if (e.Store != this || !e.Def.Carriable || ContentsOf(e).Count > 0 || HoldsMore?.Invoke(e) == true) return false;
         int known = 0;
         foreach (var (key, value) in e.StateBag)
         {

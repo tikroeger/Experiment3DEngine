@@ -21,7 +21,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 3; // 3: whether it insists on going
+    internal const int StateVersion = 5; // 3: whether it insists on going, and what it keeps clear; 4: trips to a job; 5: trips in turns
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
@@ -37,6 +37,7 @@ public sealed partial class MoverSim
         _trips.Clear();
         _events.Clear();
         _failed.Clear();
+        Link();
         _nextId = 1;
         _layout++;
         World.SetClaims(null);
@@ -91,7 +92,16 @@ public sealed partial class MoverSim
             w.Write(m.BuiltInto.Count);
             foreach (var c in m.BuiltInto) Write(w, c);
             w.Write(m.Wait); w.Write(m.Hold); w.Write(m.Retry); w.Write(m.CrushWait);
-            w.Write(m.Insists);
+            w.Write((byte)m.Insists);
+            if (m.Insists > 0)
+            {
+                var clear = new List<Int3>(m.KeepClear);
+                clear.Sort(Compare);
+                w.Write(clear.Count);
+                foreach (var c in clear) Write(w, c);
+                w.Write(m.KeepClearFaces.Count);
+                foreach (var f in m.KeepClearFaces) { Write(w, f.Cell); w.Write((byte)f.Axis); }
+            }
             w.Write(m.BlockedBy != null);
             if (m.BlockedBy is { } b) Write(w, b);
             w.Write(m.Requests.Count);
@@ -112,6 +122,8 @@ public sealed partial class MoverSim
             w.Write(t.Agent); w.Write(t.Mover); w.Write(t.From); w.Write(t.To);
             Write(w, t.Goal); Write(w, t.Landing);
             w.Write((byte)t.Stage); w.Write(t.Waited); w.Write(t.Replans);
+            w.Write(t.Again); w.Write(t.Job != null || t.ForWork);
+            w.Write(t.DoneRound); w.Write(t.Paid); w.Write(t.Tries); w.Write(t.Idle);
         }
 
         w.Write(_events.Count);
@@ -124,8 +136,10 @@ public sealed partial class MoverSim
             else if (e.Kind is MoverEventKind.RiderOn or MoverEventKind.RiderOff) w.Write(e.AgentId);
             else Write(w, e.Block!.Value);
         }
-        w.Write(_failed.Count);
-        foreach (var f in _failed) { w.Write(f.Agent); Write(w, f.Goal); w.Write(f.Why.Name ?? ""); }
+        // Not of a job the agent has no more: its end has been told, and the file would take the next one for it.
+        var failed = _failed.Where(f => !f.ForWork || (f.Job != null && _sim.AgentById(f.Agent)?.Work == f.Job)).ToList();
+        w.Write(failed.Count);
+        foreach (var f in failed) { w.Write(f.Agent); Write(w, f.Goal); w.Write(f.Why.Name ?? ""); w.Write(f.ForWork); }
 
         void Things(List<Mover.Thing> list, Func<Mover.Thing, bool> Kept)
         {
@@ -145,7 +159,7 @@ public sealed partial class MoverSim
         return () => Restore(state);
     }
 
-    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, List<Told> Events, List<(int, Int3, Reason)> Failed);
+    private sealed record Saved(int NextId, List<Mover> Movers, HashSet<int> Looked, List<Trip> Trips, List<Told> Events, List<GivenUp> Failed);
 
     private static Saved Read(MaterialTable table, BinaryReader r, int version)
     {
@@ -182,8 +196,22 @@ public sealed partial class MoverSim
             t.Stage = (TripStage)stage;
             t.Waited = r.ReadInt32();
             t.Replans = r.ReadInt32();
-            if (t.Agent < 0 || (trips.Count > 0 && t.Agent <= trips[^1].Agent) || stage > (byte)TripStage.Riding) throw Damaged("trip");
+            if (t.Agent < 0 || (trips.Count > 0 && t.Agent <= trips[^1].Agent) || stage > (byte)(version >= 5 ? TripStage.GoingOn : TripStage.Riding)) throw Damaged("trip");
             if (t.Waited < 0 || t.Waited > MaxTripWait + 1 || t.Replans < 0 || t.Replans > MaxReplans) throw Damaged("trip");
+            if (version >= 4)
+            {
+                t.Again = r.ReadInt32();
+                if (t.Again is < 0 or > AskAgain) throw Damaged("trip");
+                t.ForWork = Flag(r);
+            }
+            if (version >= 5)
+            {
+                t.DoneRound = r.ReadInt32();
+                t.Paid = Flag(r);
+                t.Tries = r.ReadInt32();
+                t.Idle = r.ReadInt32();
+                if (t.DoneRound < 0 || t.Idle < 0 || t.Tries is < 0 or > MostTries) throw Damaged("trip");
+            }
             // A mover that has been taken out in the meantime is noticed on the next tick.
             if (t.Mover < 1 || t.Mover >= nextId || t.From < -1 || t.To < -1) throw Damaged("trip on no mover");
             if (movers.Find(m => m.Id == t.Mover) is { Alive: true } mover)
@@ -191,7 +219,7 @@ public sealed partial class MoverSim
                 if (t.From >= mover.Points.Count || t.To >= mover.Points.Count) throw Damaged("trip to no stop");
                 if ((t.From >= 0 && !mover.Points[t.From].IsStop) || (t.To >= 0 && !mover.Points[t.To].IsStop)) throw Damaged("trip to no stop");
             }
-            if (t.Stage != TripStage.Riding && (t.From < 0 || t.To < 0)) throw Damaged("trip from nowhere");
+            if (t.Stage is not (TripStage.Riding or TripStage.GoingOn) && (t.From < 0 || t.To < 0)) throw Damaged("trip from nowhere");
             trips.Add(t);
         }
 
@@ -221,14 +249,14 @@ public sealed partial class MoverSim
             }
             events.Add(e);
         }
-        var failed = new List<(int, Int3, Reason)>();
+        var failed = new List<GivenUp>();
         for (int n = ReadCount(r); n > 0; n--)
         {
             int agent = r.ReadInt32();
             var goal = ReadInt3(r);
             string why = r.ReadString();
             if (agent < 0) throw Damaged("news of nobody");
-            failed.Add((agent, goal, why.Length > 0 ? new Reason(why) : Reason.None));
+            failed.Add(new GivenUp { Agent = agent, Goal = goal, Why = why.Length > 0 ? new Reason(why) : Reason.None, ForWork = version >= 4 && Flag(r) });
         }
         return new Saved(nextId, movers, looked, trips, events, failed);
     }
@@ -327,8 +355,26 @@ public sealed partial class MoverSim
         m.CrushWait = r.ReadInt32();
         if (m.Wait is < 0 or > MoverSpec.MaxWaitTicks || m.Hold < 0 || m.Hold > spec.MaxHoldTicks || m.Retry is < 0 or > RetryTicks || m.CrushWait is < 0 or > CrushTicks)
             throw Damaged("time");
-        m.Insists = version >= 3 && Flag(r);
-        if (m.Insists && m.BetweenCells) throw Damaged("what it waits for");
+        m.Insists = version >= 3 ? r.ReadByte() : 0;
+        if (m.Insists > LeaveTicks + 1 || (m.Insists > 0 && m.BetweenCells)) throw Damaged("what it waits for");
+        if (m.Insists > 0)
+        {
+            Int3? last = null;
+            for (int n = ReadCount(r); n > 0; n--)
+            {
+                var c = ReadInt3(r);
+                if (last is { } before && Compare(before, c) >= 0) throw Damaged("what it waits for");
+                m.KeepClear.Add(c);
+                last = c;
+            }
+            for (int n = ReadCount(r); n > 0; n--)
+            {
+                var c = ReadInt3(r);
+                byte axis = r.ReadByte();
+                if (axis > (byte)Axis.Z) throw Damaged("what it waits for");
+                m.KeepClearFaces.Add(new FaceRef(c, (Axis)axis));
+            }
+        }
         if (Flag(r))
             m.BlockedBy = ReadBlock(r);
         for (int n = ReadCount(r); n > 0; n--)
@@ -396,10 +442,11 @@ public sealed partial class MoverSim
                 if (state.Looked.Contains(m.Id)) m.Looked = Versions;
             }
         }
-        _anyInsists = state.Movers.Exists(m => m.Alive && m.Insists);
+        _anyInsists = state.Movers.Exists(m => m.Alive && m.Insists > 0);
         foreach (var t in state.Trips) _trips.Add(t.Agent, t);
         foreach (var e in state.Events) _events.Enqueue(e);
         foreach (var f in state.Failed) _failed.Enqueue(f);
+        Link();
         // The lamps were put up before the bodies were there.
         if (World.Claims != null) _sim.LightsIfAny?.InvalidateAll();
     }

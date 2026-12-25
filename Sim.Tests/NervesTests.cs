@@ -216,4 +216,96 @@ public class NervesTests
         Assert.Throws<ArgumentException>(() => nerves.Register(new NerveProfile("a") { Reactions = [new("x", 5, 1) { Tag = "team:1" }] }));
         Assert.Throws<ArgumentException>(() => nerves.Add(sim.Spawn("Ann", new(5, 1, 5)), "unknown"));
     }
+
+    private static readonly NerveProfile Visitor = new("visitor")
+    {
+        Sources = [new(NerveCause.Hears) { Level = 1, Shock = 50 * One, Again = 60 }],
+        Reactions = [new("screams", 40 * One, 10 * One)],
+    };
+
+    /// <summary>People in a row, each of whom hears only the scream of the one before.</summary>
+    private static (Simulation Sim, Nerves Nerves) Row(int n, Action<Simulation, Agent>? onScream = null)
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        w.SetSolidBox(new(0, 0, 0), new(4 * n + 8, 0, 3), w.Materials.Id("stone"));
+        var (sim, _, nerves) = Make(w);
+        nerves.Register(Visitor);
+        for (int i = 0; i < n; i++)
+        {
+            var a = sim.Spawn("v" + i, new(4 + 4 * i, 1, 1));
+            a.Team = i + 1;
+            nerves.Add(a, "visitor");
+        }
+        Screams(sim, nerves, onScream);
+        return (sim, nerves);
+    }
+
+    private static void Screams(Simulation sim, Nerves nerves, Action<Simulation, Agent>? onScream = null) => nerves.Reacts += (a, _, begins) =>
+    {
+        if (!begins) return;
+        sim.EmitNoise(sim.FeetOf(a), 6, a);
+        onScream?.Invoke(sim, a);
+    };
+
+    [Fact]
+    public void AScreamGoesThroughACrowdOfAnyLength()
+    {
+        var heard = new List<int>();
+        var (sim, nerves) = Row(150, (_, a) => heard.Add(a.Id));
+        sim.EmitNoise(new Vec3d(2, 1, 1), 6);
+        Assert.Equal(sim.Agents.Select(a => a.Id), heard); // one after the other, and all at once
+        Assert.All(sim.Agents, a => Assert.True(nerves.IsIn(a, "screams")));
+    }
+
+    [Fact]
+    public void ASaveInTheMiddleOfTheScreamsHasThoseWhoHaveStillToReact()
+    {
+        byte[]? file = null;
+        var (sim, _) = Row(20, (s, a) => { if (a.Name == "v9") file = ScenarioKit.Saved(s.World); });
+        sim.EmitNoise(new Vec3d(2, 1, 1), 6);
+        var (into, _, nerves) = Make(new World(MaterialTable.CreateDefault(), sim.World.Entities.Defs));
+        nerves.Register(Visitor);
+        int screams = 0;
+        Screams(into, nerves, (_, _) => screams++);
+        WorldSerializer.LoadInto(into.World, new MemoryStream(file!));
+        Assert.Equal(file, ScenarioKit.Saved(into.World));
+        into.Step();
+        Assert.Equal(10, screams);
+        Assert.All(into.Agents, a => Assert.True(nerves.IsIn(a, "screams")));
+    }
+
+    [Fact]
+    public void AHandlerThatFailsKeepsNobodyFromReacting()
+    {
+        var (sim, nerves) = Row(12, (_, a) => { if (a.Name == "v5") throw new InvalidOperationException("boom"); });
+        Assert.Equal("boom", Assert.Throws<InvalidOperationException>(() => sim.EmitNoise(new Vec3d(2, 1, 1), 6)).Message);
+        sim.Step();
+        Assert.All(sim.Agents, a => Assert.True(nerves.IsIn(a, "screams")));
+    }
+
+    [Fact]
+    public void TwoWhoFrightenAndCalmEachOtherWithoutEndAreStopped()
+    {
+        var (sim, _, nerves) = Make();
+        var (ann, bo) = (sim.Spawn("Ann", new(5, 1, 5)), sim.Spawn("Bo", new(5, 1, 7)));
+        nerves.Add(ann, "crew");
+        nerves.Add(bo, "crew");
+        nerves.Reacts += (a, _, begins) => nerves.Frighten(a == ann ? bo : ann, a == ann == begins ? 35 * One : -100 * One);
+        nerves.Reacts += (a, _, begins) => { if (a == bo) nerves.Frighten(ann, begins ? -100 * One : 35 * One); };
+        Assert.Throws<InvalidOperationException>(() => nerves.Frighten(ann, 35 * One));
+        sim.Step(); // and it goes on
+    }
+
+    [Fact]
+    public void ABlockFromBeforeThoseWhoHaveStillToReactIsRead()
+    {
+        var (sim, _, nerves) = Make();
+        var ann = sim.Spawn("Ann", new(5, 1, 5));
+        nerves.Add(ann, "crew");
+        nerves.Frighten(ann, 70 * One);
+        var old = sim.World.CollectState().Select(b => b.Key == Nerves.DefaultKey ? (b.Key, 1, b.Bytes[..^4]) : b).ToArray();
+        var (into, _, _) = Make(new World(MaterialTable.CreateDefault(), sim.World.Entities.Defs));
+        WorldSerializer.LoadInto(into.World, new MemoryStream(OldFormats.Write(sim.World, 5, old)));
+        Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(into.World));
+    }
 }

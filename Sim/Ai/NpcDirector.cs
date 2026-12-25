@@ -18,8 +18,6 @@ public sealed partial class NpcDirector
     public const int RetryTicks = 120;
     /// <summary>Turn-based: how often a brain may think again within one turn before the turn is ended for it.</summary>
     public const int MaxThinksPerTurn = 16;
-    /// <summary>With more listeners than this in range, a noise is spread once for all of them instead of searched for each.</summary>
-    private const int FieldListeners = 6;
 
     private readonly List<NpcBrain> _brains = new(); // ordered by agent id
     private readonly Queue<NpcBrain> _moves = new();
@@ -39,6 +37,8 @@ public sealed partial class NpcDirector
     /// <summary>What waited at the start of a turn is being heard.</summary>
     private bool _turnHearing;
     private readonly List<NpcBrain> _listeners = new();
+    /// <summary>The sound all of them are listening to: one spreading serves everybody.</summary>
+    private readonly SoundSearch _sound = new();
     private readonly List<NpcBrain> _visit = new();
     private readonly List<Int3> _lastCell = new();
     private ulong _random;
@@ -461,7 +461,7 @@ public sealed partial class NpcDirector
         if (_turnEnded) return;
         if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
         if (brain.Control == BrainControl.External) return; // the game gives the orders and ends the turn
-        if (active.Moving || active.Work != null) return; // let the order play out
+        if (active.Moving || active.Working) return; // let the order play out
 
         // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.
         if (brain.Enabled && _turnThinks < MaxThinksPerTurn)
@@ -483,8 +483,10 @@ public sealed partial class NpcDirector
                 if (!brain.Removed) RefreshAlert(brain);
                 if (Taken()) return;
             }
-            if (active.Moving || active.Work != null) return;
+            if (active.Moving || active.Working) return;
         }
+        // On its way with a lift: it walks as far as it can in this turn, and only then passes.
+        if (sim.MoversIfAny?.HasPlansInTurn(active) == true) return;
         _turnEnded = true;
         sim.EndTurn();
 
@@ -646,10 +648,7 @@ public sealed partial class NpcDirector
 
             budget--;
             SoundSearches++;
-            // A search aimed at one listener is far cheaper than spreading the sound everywhere,
-            // so the whole field is only worth it for a crowd.
-            var field = _listeners.Count > FieldListeners
-                ? Sound.EmitSound(Sim.World, source, noise.Loudness, SoundSettings) : null;
+            _sound.Forget();
             // A handler may add or remove brains; the list of listeners is ours.
             try
             {
@@ -662,7 +661,7 @@ public sealed partial class NpcDirector
                     noise = still;
                     (_sounding, _heardBy) = ((noise, stamp), i + 1);
                     var ear = brain.Agent.Cell + Int3.Up;
-                    double loud = field?.At(ear) ?? Sound.HearingAt(Sim.World, source, noise.Loudness, ear, SoundSettings);
+                    double loud = _sound.At(Sim.World, source, noise.Loudness, ear, SoundSettings);
                     if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud, told && brain.Agent.Id == only![0]);
                     if (world != _world) return; // a handler loaded a file
                 }

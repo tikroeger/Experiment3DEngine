@@ -59,6 +59,7 @@ public sealed record AgentBody
         if (Tie is { } tie)
         {
             if (tie.Reach < 0) return "the reach of a tie cannot be below 0";
+            if (tie.Thing < 0) return "a tie is to a thing by its id, which is not below 0";
             foreach (string? zone in (string?[])[tie.Zone, tie.RestsIn, tie.Raises])
                 if (zone != null && Scenarios.Scenario.NameProblem(zone, "name") is { } bad) return bad;
         }

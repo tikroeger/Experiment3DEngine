@@ -60,6 +60,10 @@ public readonly record struct Reason(string? Name)
     public static readonly Reason HeldBySomebody = new("held by somebody");
     /// <summary>The container is full, or nowhere is left to put it.</summary>
     public static readonly Reason NoRoom = new("no room");
+    /// <summary>A pipe, shaft or wire runs where something solid is to come, which would tear it.</summary>
+    public static readonly Reason PipeInTheWay = new("pipe in the way");
+    /// <summary>Something else has a name that is needed.</summary>
+    public static readonly Reason NameTaken = new("name taken");
 
     /// <summary>The machine or box does not take goods of that kind.</summary>
     public static readonly Reason WrongGoods = new("wrong goods");
@@ -268,6 +272,8 @@ public sealed class WorkOrder
 
     /// <summary>The way ends before the place of work, because the action points do.</summary>
     internal bool Short;
+    /// <summary>On its way there with a lift or another mover, also while it stands waiting for it or rides: see <see cref="Simulation.Movers"/> and <see cref="MoverSim.TripOf"/>.</summary>
+    public bool Away { get; internal set; }
     /// <summary>Its effect is happening right now: whatever ends the job meanwhile is not a failure of it.</summary>
     internal bool Completing;
     /// <summary>Why it was ended while <see cref="Completing"/>.</summary>

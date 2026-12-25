@@ -328,7 +328,10 @@ public sealed partial class EntityStore : IWorldBlockers
     /// Would the entity type fit with its lowest corner at <paramref name="origin"/>? Not inside
     /// full solids, and a type that blocks movement not where another such entity already is.
     /// </summary>
-    public bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation = 0, Entity? ignore = null)
+    public bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation = 0, Entity? ignore = null) => CanPlaceInCells(def, origin, rotation, ignore, null);
+
+    /// <param name="gone">Things taken to be there no more, for looking ahead.</param>
+    internal bool CanPlaceInCells(EntityDef def, Int3 origin, int rotation, Entity? ignore, IReadOnlyCollection<Entity>? gone)
     {
         if (def.FaceMounted && !def.Carriable) return false;
         var cells = new List<Int3>();
@@ -339,7 +342,7 @@ public sealed partial class EntityStore : IWorldBlockers
             if (_world.IsFullSolid(c) || _world.ClaimedByMover(c)) return false;
             if (!solid || !_byCell.TryGetValue(c, out var list)) continue;
             foreach (var other in list)
-                if (other != ignore && other.Def.BlocksMovement && !other.Def.FaceMounted) return false;
+                if (other != ignore && other.Def.BlocksMovement && !other.Def.FaceMounted && (gone == null || !gone.Contains(other))) return false;
         }
         return true;
     }

@@ -583,6 +583,141 @@ public class MoverRuleTests
             }
     }
 
+    private static MoverBody Slabs(ushort material, int x, int z) =>
+        new(from i in Enumerable.Range(0, x) from k in Enumerable.Range(0, z) select new MoverCell(new(i, 0, k), material, CellShape.Slab));
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void PeopleWhoPaceOnTheDeckDoNotKeepAMoverFromLeaving(bool slabs, bool carries)
+    {
+        // Their steps overlap, and each has a new order as soon as it stands.
+        foreach (int people in new[] { 2, 3 })
+        {
+            var sim = new Simulation(Floor()) { AllySpacing = false };
+            ushort wood = sim.World.Materials.Id("wood");
+            var mover = sim.Movers.Add(new MoverSpec("m", slabs ? Slabs(wood, 3, 3) : MoverBody.Platform(3, 3, wood), new MoverPoint[] { new(new(8, 1, 8), "a"), new(new(13, 1, 8), "b") })
+                { Carries = carries, MaxHoldTicks = 0, OnAgent = MoverRule.Push })!;
+            for (int i = 0; i < people; i++) sim.Spawn($"p{i}", new(8, 1, 8 + i));
+            void Orders()
+            {
+                foreach (var a in sim.Agents)
+                    if (!a.Moving && sim.Tick >= a.Id * 10) sim.OrderMove(a, a.Cell with { X = a.Cell.X == 8 ? 9 : 8 });
+            }
+            for (int i = 0; i < 50; i++) { Orders(); sim.Step(); }
+            sim.Movers.GoTo(mover, "b");
+            Assert.InRange(Until(sim, () => { Orders(); return !mover.InGrid; }, 60), 0, 59);
+        }
+    }
+
+    [Fact]
+    public void NobodyKeepsAMoverWaitingForLongerThanAStepWhateverTheyAreTold()
+    {
+        // All kinds of bodies and of people with orders in every tick. Once a mover insists, it has to get its
+        // way within the time to leave and one step, a diagonal one at the lowest speed here. (What is before the
+        // crates it pushes it only sees when its deck is clear: a second step.)
+        const double slowest = 2.5;
+        int step = (int)Math.Ceiling(Math.Sqrt(2) / slowest * 60) + 1, insisted = 0;
+        foreach (int seed in Enumerable.Range(0, 80).Append(2125))
+        {
+            var random = new Random(seed);
+            var sim = new Simulation(Floor()) { AllySpacing = random.Next(2) == 0 };
+            ushort wood = sim.World.Materials.Id("wood");
+            string kind = new[] { "platform", "slabs", "wall", "block", "cart" }[seed % 5];
+            var body = kind switch
+            {
+                "platform" => MoverBody.Platform(3, 3, wood),
+                "slabs" => Slabs(wood, 3, 3),
+                "wall" => new MoverBody(Array.Empty<MoverCell>(), from z in Enumerable.Range(0, 3) from y in Enumerable.Range(0, 2) select new MoverFace(new(0, y, z), Axis.X, wood)),
+                _ => MoverBody.Block(new(1, 2, 3), wood),
+            };
+            if (kind == "cart") // pushes a row of crates before it
+                for (int z = 8; z < 11; z++) Assert.NotNull(sim.World.Entities.Spawn("crate", new Int3(9, 1, z)));
+            var mover = sim.Movers.Add(new MoverSpec("m", body, new MoverPoint[] { new(new(8, 1, 8), "a"), new(new(13, 1, 8), "b") })
+            {
+                Carries = kind == "platform" || random.Next(2) == 0, MaxHoldTicks = random.Next(2) * 40, Rideable = false,
+                Speed = 1000 + random.Next(3000), OnAgent = random.Next(2) == 0 ? MoverRule.Push : MoverRule.PushOrCrush, OnEntity = MoverRule.Push,
+            })!;
+            int what = random.Next(5), people = random.Next(1, 9);
+            bool all = random.Next(3) == 0;
+            Int3 Goal(Agent? a) => a != null && random.Next(20) == 0 ? new(random.Next(5, 17), 1, random.Next(5, 14)) : what switch
+            {
+                0 => new(8 + random.Next(3), 1, 8 + random.Next(3)), // on the deck, or before the wall
+                1 => new(random.Next(2) == 0 ? 7 : 8 + random.Next(3), 1, 8 + random.Next(3)), // on and off
+                2 => random.Next(4) is var k ? new(6 + k, 1, 9 - k) : default, // past the corner of it, at a slant
+                3 => new(9 + random.Next(4), 1, 7 + random.Next(5)), // along before it
+                _ => a == null ? new(random.Next(6, 13), 1, random.Next(6, 13)) : a.Cell + new Int3(random.Next(-1, 2), 0, random.Next(-1, 2)), // one step
+            };
+            for (int i = 0; i < people; i++)
+                if (Goal(null) is var at && Nav.IsStandable(sim.World, at)) sim.Spawn($"p{i}", at).Speed = (float)(slowest + random.NextDouble() * 3);
+            void Orders()
+            {
+                foreach (var a in sim.Agents)
+                    if (!a.Moving || (all && random.Next(3) == 0)) sim.OrderMove(a, Goal(a));
+            }
+            for (int i = 0; i < 40; i++) { Orders(); sim.Step(); }
+            sim.Movers.GoTo(mover, "b");
+            int run = 0, ticks = 0;
+            long cell = 0;
+            for (; ticks < 2000 && mover.CurrentStop != "b"; ticks++)
+            {
+                Orders();
+                sim.Step();
+                bool on = mover.Offset != cell;
+                cell = mover.Offset;
+                run = mover.Insists == 0 || on ? 0 : run + 1;
+                if (run > 0) insisted++;
+                Assert.True(run <= MoverSim.LeaveTicks + (kind == "cart" ? 2 : 1) * step, $"{seed}: {kind}, {people} people of kind {what}, insists for {run} ticks at {mover.Position}");
+            }
+            Assert.True(mover.CurrentStop == "b", $"{seed}: {kind}, {people} people of kind {what}: only at {mover.Position}, held up by {mover.BlockedBy}");
+        }
+        Assert.True(insisted > 500);
+    }
+
+    [Fact]
+    public void PeopleMaySetOutOffTheDeckForHalfASecondAndTheOthersDoSoAtTheNextStop()
+    {
+        // Eight in a row, and one after the other is told to get off while the one before is still in the middle of its step.
+        var sim = new Simulation(Floor()) { AllySpacing = false };
+        var mover = sim.Movers.Add(new MoverSpec("m", MoverBody.Platform(8, 1, sim.World.Materials.Id("wood")), new MoverPoint[] { new(new(6, 1, 8), "a"), new(new(6, 1, 12), "b") }) { MaxHoldTicks = 0 })!;
+        for (int i = 0; i < 8; i++) sim.Spawn($"p{i}", new(6 + i, 1, 8));
+        Run(sim, 60);
+        sim.OrderMove(sim.Agents[0], new(6, 1, 7));
+        Run(sim, 2);
+        sim.Movers.GoTo(mover, "b");
+        int next = 1, insisted = 0;
+        for (int i = 0; mover.InGrid; i++)
+        {
+            if (i % 8 == 7 && next < 8) sim.OrderMove(sim.Agents[next], new(6 + next++, 1, 7));
+            sim.Step();
+            if (mover.Insists > 0) insisted++;
+            Assert.True(insisted <= MoverSim.LeaveTicks + 30, $"{insisted}");
+        }
+        Assert.InRange(sim.Agents.Count(a => a.Cell.Z == 7), 3, 6);
+        for (int i = next; i < 8; i++) Assert.Contains(sim.Agents[i].Id, mover.Riders);
+        Run(sim, 1200);
+        for (int i = 0; i < next; i++) Assert.Equal(new Int3(6 + i, 1, 7), sim.Agents[i].Cell);
+    }
+
+    [Fact]
+    public void WhoIsCarriedOffOnTheWayToAnotherPlaceOnTheDeckGoesThereAtTheNextStop()
+    {
+        foreach (int phase in new[] { 0, 5 }) // about to set out, or in the first of two steps
+        {
+            var sim = new Simulation(Floor());
+            var mover = sim.Movers.Add(new MoverSpec("m", MoverBody.Platform(3, 1, sim.World.Materials.Id("wood")), new MoverPoint[] { new(new(8, 1, 8), "a"), new(new(8, 1, 12), "b") }) { MaxHoldTicks = 0 })!;
+            var a = sim.Spawn("a", new(8, 1, 8));
+            Run(sim, 60);
+            if (phase > 0) { sim.OrderMove(a, new(10, 1, 8)); Run(sim, phase); }
+            sim.Movers.GoTo(mover, "b");
+            long tick = sim.Tick;
+            if (phase == 0) sim.AddSystem("order", StepPhase.AfterAgents, 0, i => { if (i.Tick == tick + 1) sim.OrderMove(a, new(10, 1, 8)); });
+            Until(sim, () => mover.CurrentStop == "b", 600);
+            Until(sim, () => a.Cell == new Int3(10, 1, 12) && !a.Moving, 200);
+        }
+    }
+
     [Theory]
     [InlineData("wall")]
     [InlineData("platform")]
@@ -598,10 +733,10 @@ public class MoverRuleTests
             {
                 orders(sim);
                 sim.Step();
-                if (!mover.Insists || held++ % 4 != 0) continue;
+                if (mover.Insists == 0 || held++ % 4 != 0) continue;
                 var loaded = Load(Save(sim));
                 var same = Load(Save(sim));
-                Assert.True(loaded.Movers.Find("m")!.Insists);
+                Assert.True(loaded.Movers.Find("m")!.Insists > 0);
                 for (int k = 0; k < 12; k++)
                 {
                     loaded.Step();

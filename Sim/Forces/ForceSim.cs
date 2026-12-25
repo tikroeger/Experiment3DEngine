@@ -139,6 +139,7 @@ public sealed class ForceSim
             _news.Clear();
             _saved = null;
         };
+        _ = sim.Flights; // what is let go flies; made only then, in the middle of a step, it would begin a tick later
         sim.AddForceSystem(Step);
         World.AttachOptionalState(StateKey, StateVersion, Save, (r, _) =>
         {

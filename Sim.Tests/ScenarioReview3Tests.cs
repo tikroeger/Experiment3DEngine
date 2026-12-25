@@ -12,12 +12,12 @@ public class ScenarioReview3Tests
     [Theory] [InlineData("rule", 60)] [InlineData("rule", 59)] [InlineData("rule", 600)] [InlineData("listener", 60)] [InlineData("day", 0)] [InlineData("sleep to 06:00, daily alarm 06:00", 0)]
     public void TimePassedByWhatATimerSetsOffEnds(string how, int ticks)
     {
-        var s = ScenarioKit.Flat(); var sc = s.Scenario; long calls = 0; var clock = new System.Diagnostics.Stopwatch(); bool ended = true; long heap = 0;
+        var s = ScenarioKit.Flat(); var sc = s.Scenario; long calls = 0; var clock = new WorkTime(); bool ended = true; long heap = 0;
         var file = Saved(s.World);
         void Wait()
         {
             calls++;
-            if (calls >= 100_000 || clock.Elapsed.TotalSeconds > 10) { if (ended) { ended = false; heap = GC.GetTotalMemory(true); Load(s.World, file); } return; } // the only way out
+            if (calls >= 100_000 || clock.Seconds > 10) { if (ended) { ended = false; heap = GC.GetTotalMemory(true); Load(s.World, file); } return; } // the only way out
             if (how == "day") sc.Clock.JumpTo(sc.Clock.Day + 1, 0); else if (how.StartsWith("sleep")) sc.Clock.Advance(24 * 3600); else sc.Clock.Advance(ticks);
         }
         sc.RegisterAction("wait", (_, _, _) => Wait());
@@ -27,7 +27,7 @@ public class ScenarioReview3Tests
         else sc.LoadJson("""{ "clock":{"rate":60,"time":"05:59"}, "timers":[{"name":"t","at":"06:00","daily":true}], "triggers":[{"name":"skip","on":{"timer":"t"},"do":[{"call":"wait"}]}] }""");
         long before = GC.GetTotalMemory(true); clock.Start();
         if (how == "day") sc.Clock.JumpTo(2, 0); else for (int i = 0; i < 61 && ended; i++) s.Step();
-        string line = $"{how} {ticks}: ended {ended}, {calls} calls, {clock.Elapsed.TotalMilliseconds:0} ms, held {(heap - before) / 1024} KiB, overflows {sc.Overflows}, clock {sc.Clock.Ticks} {sc.LastOverflow}\n";
+        string line = $"{how} {ticks}: ended {ended}, {calls} calls, {clock.Milliseconds} ms, held {(heap - before) / 1024} KiB, overflows {sc.Overflows}, clock {sc.Clock.Ticks} {sc.LastOverflow}\n";
         Assert.True(ended && calls <= 1100, line);
     }
 

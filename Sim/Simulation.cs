@@ -56,7 +56,7 @@ public sealed class Agent
     /// <summary>Does it make itself felt where it goes: with footsteps, prints, its weight on a plate? Everybody does but a body that is <see cref="AgentBody.Traceless"/>.</summary>
     public bool LeavesTraces => Spirit is not { Body.Traceless: true };
     /// <summary>Is it in the way of others who want its cell?</summary>
-    internal bool InTheWay => !TakenOut && Spirit is not { Body.Things: true };
+    internal bool InTheWay => Present && Spirit is not { Body.Things: true };
     /// <summary>It needs no ground: it does not fall, no lift carries it, and it takes none.</summary>
     internal bool OffTheGround => Spirit is { Body.Floats: true };
     public double X { get; internal set; }
@@ -96,10 +96,10 @@ public sealed class Agent
     public Int3? EffectCell => Work?.EffectCell;
     internal WorkOrder? Work;
     internal double WorkTimer;
-    public bool Shovelling => ShovelTarget != null && !Moving;
+    public bool Shovelling => ShovelTarget != null && Working;
 
-    /// <summary>At its place of work and busy with it (not walking there any more).</summary>
-    public bool Working => Work != null && !Moving;
+    /// <summary>At its place of work and busy with it (not walking there any more, nor waiting for a lift or riding on one).</summary>
+    public bool Working => Work is { Away: false } && !Moving;
     /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
     public Entity? InteractTarget => Work is { Name: JobNames.Interact } job ? job.Target.Entity : null;
     public string? InteractVerb => Work is { Name: JobNames.Interact } job ? job.Data.AsText : null;

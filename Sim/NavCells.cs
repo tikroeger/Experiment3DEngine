@@ -54,8 +54,8 @@ internal sealed class NavCells
     private bool _ignoreFill;
     private int _wadeBonus;
     private EntityStore? _things; // null if there is no entity or moving body in the way of anything
-    private bool _rules; // the game has rules of its own for doors
     private int _look;
+    private (long Ground, int Materials) _seen; // how much had changed in the world by then
 
     private Page[] _pages = new Page[16];
     private int _count;
@@ -98,17 +98,23 @@ internal sealed class NavCells
     internal bool IsEmpty => _mover == null && _things == null && _at.Count == 0
         && Array.TrueForAll(_pages, p => p == null || p.Chunk == null && Array.TrueForAll(p.Beside, b => b == null));
 
-    /// <summary>To be called after a rule of the game may have been asked: it may have changed anything, so what is known of the cells is looked at again when it is needed next.</summary>
+    /// <summary>
+    /// To be called after a rule of the game may have been asked. If it has changed anything one
+    /// walks on or past, what is known of the cells is looked at again when it is needed next.
+    /// </summary>
     public void Asked()
     {
-        if (_rules) LookAfresh();
+        if (_seen != (_world.GroundChanges, _world.Materials.Version)) LookAfresh();
     }
+
+    /// <summary>How often all cells were looked at afresh, by all searches this memory has served.</summary>
+    internal int Looks => _look;
 
     private void LookAfresh()
     {
         _look++;
         _things = _world.Blockers != null ? _world.Entities : null;
-        _rules = _world.Entities.PassageTerms != null || _world.Entities.UnlockRule != null;
+        _seen = (_world.GroundChanges, _world.Materials.Version);
     }
 
     // ---- cells and their numbers ----
@@ -369,12 +375,36 @@ internal sealed class NavCells
     /// <param name="met">The start was among them.</param>
     public bool ClosedOff(Int3 start, Int3 goal, int most, out bool met)
     {
-        met = false;
+        ForgetFound();
+        Find(NumberOf(goal));
+        return ClosedOff(start, most, out met);
+    }
+
+    /// <summary>The same from several cells, to any of which one could walk.</summary>
+    public bool ClosedOff(Int3 start, HashSet<Int3> goals, int most, out bool met)
+    {
+        ForgetFound();
+        foreach (var goal in goals) Find(NumberOf(goal));
+        return ClosedOff(start, most, out met);
+    }
+
+    private void ForgetFound()
+    {
         for (int i = 0; i < _found; i++) _pages[_queue[i] >> LocalBits].Info[_queue[i] & LocalMask] &= unchecked((ushort)~Flooded);
-        int from = NumberOf(start), first = NumberOf(goal);
-        Flood(first);
-        _queue[0] = first;
-        _found = 1;
+        _found = 0;
+    }
+
+    private void Find(int cell)
+    {
+        Flood(cell);
+        if (_found == _queue.Length) Array.Resize(ref _queue, _found * 2);
+        _queue[_found++] = cell;
+    }
+
+    private bool ClosedOff(Int3 start, int most, out bool met)
+    {
+        met = false;
+        int from = NumberOf(start);
         for (int head = 0; head < _found; head++)
         {
             int c = _queue[head];
@@ -392,9 +422,7 @@ internal sealed class NavCells
                     return false;
                 }
                 if (_found >= most) return false;
-                Flood(n);
-                if (_found == _queue.Length) Array.Resize(ref _queue, _found * 2);
-                _queue[_found++] = n;
+                Find(n);
             }
         }
         return true;
@@ -497,6 +525,15 @@ public sealed partial class World
 {
     /// <summary>Memory for the next search for a way; null while one is under way.</summary>
     internal NavCells? SpareNavCells;
+
+    /// <summary>
+    /// Goes up with every change of what one walks on or past: structure and fill, what entities and
+    /// moving bodies block, ice, and all of it with a load. (What the materials are like has <see cref="MaterialTable.Version"/>.)
+    /// </summary>
+    internal long GroundChanges { get; private set; }
+
+    /// <summary>For changes no event tells of. The others count themselves in <see cref="Tell(Event, Int3)"/>.</summary>
+    internal void NoteGroundChange() => GroundChanges++;
 }
 
 public sealed partial class EntityStore

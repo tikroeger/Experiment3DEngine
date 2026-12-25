@@ -220,11 +220,11 @@ public class NpcFollowupTests(ITestOutputHelper o)
     [Fact] public void AnAgentAwayFromItsCellOrARouteThatJumpsIsRefused()
     {
         var a = Patrolling(200); var hero = a.Spawn("hero", new(30, 1, 30)); Assert.True(a.OrderMove(hero, new(20, 1, 22))); Run(a, 45); Assert.Contains(a.Agents, x => x.Moving);
-        var blocks = a.World.CollectState(); int at = blocks.FindIndex(x => x.Key == "simulation.agents"); var good = blocks[at]; int refused = 0, accepted = 0; var clock = System.Diagnostics.Stopwatch.StartNew();
+        var blocks = a.World.CollectState(); int at = blocks.FindIndex(x => x.Key == "simulation.agents"); var good = blocks[at]; int refused = 0, accepted = 0; var clock = WorkTime.StartNew(); var cells = OldFormats.Cells(a.World, 5);
         for (int i = 0; i < good.Bytes.Length; i++) foreach (byte flip in i % 2 == 0 ? new byte[] { 0x10 } : i % 3 == 0 ? new byte[] { 0xAA } : Array.Empty<byte>())
         {
             var d = (byte[])good.Bytes.Clone(); d[i] ^= flip; blocks[at] = (good.Key, good.Version, d); var (w, b) = Bare();
-            try { Load(w, OldFormats.Write(a.World, 5, blocks.ToArray())); } catch (InvalidDataException) { refused++; continue; }
+            try { Load(w, OldFormats.Write(cells, 5, blocks.ToArray())); } catch (InvalidDataException) { refused++; continue; }
             accepted++;
             foreach (var x in b.Agents)
             {
@@ -232,7 +232,7 @@ public class NpcFollowupTests(ITestOutputHelper o)
             }
             if (i % 7 == 0) { b.Npcs?.Register(Patroller()); try { Run(b, 20); } catch (InvalidOperationException) { } } // (an archetype the damage renamed is asked for, as ever)
         }
-        Say($"{good.Bytes.Length} bytes, most with one flip: {refused} refused, {accepted} loaded, {clock.Elapsed.TotalSeconds:F1} s"); Assert.True(refused > 0 && accepted > 0); Assert.True(clock.Elapsed.TotalSeconds < 120);
+        Say($"{good.Bytes.Length} bytes, most with one flip: {refused} refused, {accepted} loaded, {clock.Seconds:F1} s"); Assert.True(refused > 0 && accepted > 0); Assert.True(clock.Seconds < 60, $"{clock.Seconds:F1} s");
     }
 
     [Fact] public void ASaveAtTheStartOfATurnWithANoiseWaitingContinues()
