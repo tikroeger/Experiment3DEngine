@@ -22,7 +22,12 @@ public sealed record RoomVariant(string Name, Level Prefab);
 public sealed class RoomSim
 {
     internal const string StateKey = "rooms";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2; // 2: what is waiting
+    internal const string SystemName = "rooms";
+    /// <summary>In <see cref="StepPhase.AfterAgents"/>: after who sees what was looked at (42), before traps (45).</summary>
+    internal const int SystemOrder = 44;
+    /// <summary>Ticks of simulated time between two looks whether what is waiting can be done, and after one for which the new variant had to be tried out.</summary>
+    private const int LookInterval = Simulation.MaterialInterval, LongInterval = 60;
     /// <summary>The most cells a room may have.</summary>
     public const int MaxCells = 1 << 20;
     /// <summary>How far around the box the world is looked at to tell where one can stand.</summary>
@@ -43,23 +48,41 @@ public sealed class RoomSim
         public readonly SortedDictionary<string, Kept> Away = new(StringComparer.Ordinal);
     }
 
+    private sealed class Waiting(string variant, bool withPeople, Viewers? unseenBy)
+    {
+        public readonly string Variant = variant;
+        public readonly bool WithPeople = withPeople;
+        public readonly Viewers? UnseenBy = unseenBy;
+        /// <summary>Not before this (<see cref="Simulation.Time"/>).</summary>
+        public long Next;
+    }
+
     private readonly Simulation _sim;
+    private readonly SortedDictionary<string, Waiting> _waiting = new(StringComparer.Ordinal);
+    private bool _triedOut;
     private readonly SortedDictionary<string, Room> _rooms = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, State> _states = new(StringComparer.Ordinal);
 
     internal RoomSim(Simulation sim)
     {
         _sim = sim;
-        World.Reloaded += _states.Clear;
-        World.AttachOptionalState(StateKey, StateVersion, Save, (r, _) =>
+        World.Reloaded += () =>
         {
-            var saved = Read(r, World.Materials);
+            _states.Clear();
+            _waiting.Clear();
+        };
+        World.AttachOptionalState(StateKey, StateVersion, Save, (r, version) =>
+        {
+            var saved = Read(r, World.Materials, version);
             return () =>
             {
                 _states.Clear();
-                foreach (var (name, state) in saved) _states.Add(name, state);
+                foreach (var (name, state) in saved.Rooms) _states.Add(name, state);
+                _waiting.Clear();
+                foreach (var (name, waiting) in saved.Waiting) _waiting.Add(name, waiting);
             };
         });
+        sim.AddRoomSystem(info => Step(info.Elapsed));
     }
 
     private World World => _sim.World;
@@ -84,6 +107,7 @@ public sealed class RoomSim
         foreach (var v in variants)
         {
             if (string.IsNullOrEmpty(v?.Name) || v.Prefab == null || !byName.TryAdd(v.Name, v.Prefab)) throw new ArgumentException($"A variant of '{room}' has no name of its own or no prefab");
+            if (v.Name.Contains('.')) throw new ArgumentException($"The variant '{v.Name}' of '{room}': no dots in the names of variants");
             var its = transform.MapSize(v.Prefab.Bounds.Size);
             if ((size ??= its) != its) throw new ArgumentException($"The variant '{v.Name}' of '{room}' is {its}, others are {size}; all have to be of one size");
         }
@@ -108,7 +132,15 @@ public sealed class RoomSim
         _rooms[room] = made;
     }
 
+    /// <summary>All rooms a level file defines (<c>room corridor 4,1,2 short=corridor_short long=corridor_long</c>); the reader has built the first variant of each into the level.</summary>
+    public void Define(Level level)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+        foreach (var r in level.Rooms) Define(r.Name, r.At, r.Variants[0].Name, r.Variants, r.Transform, r.SharedNames);
+    }
+
     public bool Has(string room) => _rooms.ContainsKey(room);
+    public bool Has(string room, string variant) => _rooms.TryGetValue(room, out var r) && r.Variants.ContainsKey(variant);
     /// <summary>The variant a room has now.</summary>
     public string Current(string room) => _states.TryGetValue(room, out var s) ? s.Current : Known(room).First;
     public Box3 BoxOf(string room) => Known(room).Box;
@@ -168,13 +200,16 @@ public sealed class RoomSim
                 }
             }
             if (!stands) return;
+            _waiting.Remove(room); // the last word counts
             if (sea.Count > 0) _sim.Liquids.StandAgain(sea);
             if (!_states.TryGetValue(room, out var state)) state = _states[room] = new State();
             state.Away.Remove(variant);
             state.Away[before] = old;
             state.Current = variant;
+            _sim.NoteRoom(room, variant); // before anybody is told: whoever saves then has it in the file
         },
         () => Level.TellAll(World, owed, loads),
+        _sim.TellRoom,
         () => { if (failed.IsNone) Exchanged?.Invoke(room, variant); });
         return failed;
     }
@@ -188,6 +223,46 @@ public sealed class RoomSim
         try { SpawnAll(level); }
         catch (InvalidOperationException) { return false; }
         return true;
+    }
+
+    /// <summary>
+    /// Gives a room another variant as soon as nothing keeps it from it: now, or, if somebody is in the way or looking, when that is over. Returns
+    /// <see cref="Reason.None"/> if it is done, or what it waits for. A room waits for one variant at a time, the last one asked for;
+    /// that ends when the room is exchanged in any other way, and with <see cref="CallOff"/>. It is in the save.
+    /// </summary>
+    public Reason ExchangeWhenPossible(string room, string variant, bool withPeople = false, Viewers? unseenBy = null)
+    {
+        if (!Known(room).Variants.ContainsKey(variant)) throw new ArgumentException($"'{room}' has no variant '{variant}'", nameof(variant));
+        int loads = World.LoadCount;
+        var why = Exchange(room, variant, withPeople, unseenBy);
+        if (World.LoadCount != loads || why.IsNone) return why;
+        _waiting.Remove(room);
+        if (why != Reason.AlreadyDone) _waiting.Add(room, new Waiting(variant, withPeople, unseenBy));
+        return why;
+    }
+
+    /// <summary>The variant a room waits to get, or null.</summary>
+    public string? WaitsFor(string room) => _waiting.TryGetValue(room, out var w) ? w.Variant : null;
+
+    /// <summary>The room stays as it is after all. False if it waited for nothing.</summary>
+    public bool CallOff(string room) => _waiting.Remove(room);
+
+    private void Step(int elapsed)
+    {
+        if (elapsed <= 0 || _waiting.Count == 0) return;
+        long now = _sim.Time;
+        if (now / LookInterval == (now - elapsed) / LookInterval) return;
+        int loads = World.LoadCount;
+        foreach (string room in _waiting.Keys.ToArray())
+        {
+            // (A handler may have called it off; and a file may know a room this game does not.)
+            if (!_waiting.TryGetValue(room, out var w) || w.Next > now || !Has(room, w.Variant)) continue;
+            _triedOut = false;
+            var why = Exchange(room, w.Variant, w.WithPeople, w.UnseenBy);
+            if (World.LoadCount != loads) return;
+            if (why == Reason.AlreadyDone) _waiting.Remove(room);
+            else if (!why.IsNone && _triedOut) w.Next = now + LongInterval; // that was dear, and will not be otherwise in a moment
+        }
     }
 
     private Room Known(string room) => _rooms.GetValueOrDefault(room) ?? throw new ArgumentException($"No room '{room}' is defined", nameof(room));
@@ -231,12 +306,15 @@ public sealed class RoomSim
                 if (a.Present && _sim.Sight.Belongs(a, unseenBy) && _sim.Sight.SeesInto(a, r.Box)) return Reason.InView;
 
         // Built once beside the world, with what surrounds it.
+        _triedOut = true;
         var trial = new World(World.Materials, World.Entities.Defs);
         for (int y = r.Box.Min.Y - Margin; y <= r.Box.Max.Y + Margin; y++)
         for (int z = r.Box.Min.Z - Margin; z <= r.Box.Max.Z + Margin; z++)
         for (int x = r.Box.Min.X - Margin; x <= r.Box.Max.X + Margin; x++)
         {
             var c = new Int3(x, y, z);
+            // What is not at the rim of the box is not looked at: other cells come there at once.
+            if (x > r.Box.Min.X && x < r.Box.Max.X && y > r.Box.Min.Y && y < r.Box.Max.Y && z > r.Box.Min.Z && z < r.Box.Max.Z) { x = r.Box.Max.X - 1; continue; }
             Put(trial, c, new Piece(CellKind.At(World, c), World.GetFace(c, Axis.X), World.GetFace(c, Axis.Z)), walls: true);
         }
         foreach (var e in beside)
@@ -442,7 +520,7 @@ public sealed class RoomSim
     //   int count, things: int id, byte on a face, cell within the box, byte turn or axis, byte side
     private void Save(BinaryWriter w)
     {
-        if (_states.Count == 0) return;
+        if (_states.Count == 0 && _waiting.Count == 0) return;
         w.Write(_states.Count);
         foreach (var (name, state) in _states)
         {
@@ -478,6 +556,18 @@ public sealed class RoomSim
                 }
             }
         }
+        // int count, by room: text room, text variant, bool with people, long not before, bool unseen, and if so: int count, tags, int count, ids of agents
+        w.Write(_waiting.Count);
+        foreach (var (name, x) in _waiting)
+        {
+            w.Write(name); w.Write(x.Variant); w.Write(x.WithPeople); w.Write(x.Next);
+            w.Write(x.UnseenBy != null);
+            if (x.UnseenBy is not { } viewers) continue;
+            w.Write(viewers.Tags.Count);
+            foreach (string tag in viewers.Tags) w.Write(tag);
+            w.Write(viewers.Agents.Count);
+            foreach (int id in viewers.Agents) w.Write(id);
+        }
     }
 
     private static void Write(BinaryWriter w, Int3 c)
@@ -485,9 +575,9 @@ public sealed class RoomSim
         w.Write(c.X); w.Write(c.Y); w.Write(c.Z);
     }
 
-    internal static void Check(BinaryReader r, MaterialTable materials) => Read(r, materials);
+    internal static void Check(BinaryReader r, MaterialTable materials, int version) => Read(r, materials, version);
 
-    private static List<(string Name, State State)> Read(BinaryReader r, MaterialTable materials)
+    private static (List<(string Name, State State)> Rooms, List<(string Name, Waiting Waiting)> Waiting) Read(BinaryReader r, MaterialTable materials, int version)
     {
         var rooms = new List<(string, State)>();
         string before = "";
@@ -507,7 +597,30 @@ public sealed class RoomSim
             }
             rooms.Add((name, state));
         }
-        return rooms;
+        var waiting = new List<(string, Waiting)>();
+        before = "";
+        for (int n = version >= 2 ? Count() : 0; n > 0; n--)
+        {
+            string name = r.ReadString(), variant = r.ReadString();
+            bool withPeople = Flag();
+            long next = r.ReadInt64();
+            Viewers? unseenBy = null;
+            if (Flag())
+            {
+                var tags = new List<string>();
+                for (int k = Count(); k > 0; k--) tags.Add(r.ReadString());
+                var agents = new List<int>();
+                for (int k = Count(); k > 0; k--) agents.Add(r.ReadInt32());
+                try { unseenBy = Viewers.From(tags, agents); }
+                catch (ArgumentException) { throw Damaged(); }
+            }
+            if (string.CompareOrdinal(name, before) <= 0 || variant.Length == 0 || next < 0) throw Damaged();
+            before = name;
+            waiting.Add((name, new Waiting(variant, withPeople, unseenBy) { Next = next }));
+        }
+        return (rooms, waiting);
+
+        bool Flag() => r.ReadByte() is var b && b <= 1 ? b == 1 : throw Damaged();
 
         Kept ReadKept()
         {
@@ -554,9 +667,14 @@ public sealed partial class Simulation
 
     /// <summary>Parts of the level that can be exchanged for others while playing. Made at first use, or by a file in which one was.</summary>
     public RoomSim Rooms => _rooms ??= new RoomSim(this);
+    internal RoomSim? RoomsIfAny => _rooms;
+    internal void AddRoomSystem(Action<StepInfo> run) => AddEngineSystem(RoomSim.SystemName, StepPhase.AfterAgents, RoomSim.SystemOrder, rank: 0, run);
+
+    internal void NoteRoom(string room, string variant) => _scenario?.NoteRoom(room, variant);
+    internal void TellRoom() => _scenario?.TellNoted();
 
     private void WatchRooms() =>
-        OnDemand(RoomSim.StateKey, RoomSim.StateVersion, () => _rooms != null, () => _ = Rooms, (r, _) => RoomSim.Check(r, World.Materials));
+        OnDemand(RoomSim.StateKey, RoomSim.StateVersion, () => _rooms != null, () => _ = Rooms, (r, version) => RoomSim.Check(r, World.Materials, version));
 
     /// <summary>Is a mover in a box or right beside it, or something flying or rolling through it?</summary>
     internal bool MovesIn(Box3 box)

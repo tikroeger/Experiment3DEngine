@@ -339,4 +339,42 @@ public class LevelStampTests
         Assert.Equal(Int3.Zero, level.Markers["a.m"].Cell);
         Assert.True(level.World.IsFullSolid(Int3.Zero));
     }
+
+    private static Level From(string lines, string stamp = "stamp hut2 10,5,20") => Stamped($"prefab hut2 from hut\n{lines}end prefab\n{stamp}");
+
+    [Fact]
+    public void APrefabFromAnotherSaysOnlyWhatIsDifferent()
+    {
+        Assert.Equal(LevelWriter.Write(Stamped("stamp hut 10,5,20 rot=90 as=a")), LevelWriter.Write(From("", "stamp hut2 10,5,20 rot=90 as=a")));
+
+        var level = From("box . 0,0,0\nwall none 0,0,0..1,0,0 n\nmarker post 0,0,0 facing=s\nwithout object guard\nobject chair 1,0,1\n");
+        var w = level.World;
+        Assert.Equal((MaterialTable.Air, MaterialTable.Air), (w.GetSolid(new Int3(10, 5, 20)), w.GetFace(new Int3(10, 5, 20), Axis.Z)));
+        Assert.Equal((new Int3(10, 5, 20), 180), (level.Markers["post"].Cell, level.Markers["post"].Facing!.Value));
+        Assert.Equal(new RoutePoint(new Int3(10, 5, 20), 180, "post"), level.Routes["rounds"].Points[0]); // it goes by the marker
+        Assert.Equal("chair", Assert.Single(level.Objects).Type);
+        // The first one is as it was.
+        Assert.Equal(LevelWriter.Write(Stamped("stamp hut 1,1,1")), LevelWriter.Write(From("without object guard\n", "stamp hut 1,1,1")));
+        // And one from that one again.
+        Assert.Empty(Stamped("prefab b from hut\nwithout object guard 0,0,0\nend prefab\nprefab c from b\nmarker extra 0,0,1\nend prefab\nstamp c 0,0,0").Objects);
+    }
+
+    [Theory]
+    [InlineData("size 3 1 2\n", "has its size from 'hut'")]
+    [InlineData("origin 1,1,1\n", "has its origin from 'hut'")]
+    [InlineData("without object cat\n", "'hut' has no object 'cat'")]
+    [InlineData("without object guard 1,0,0\n", "'hut' has no object 'guard' at 1,0,0")]
+    [InlineData("without cat x\n", "unexpected 'cat'")]
+    [InlineData("without marker post\n", "refers to what is not there any more")]
+    [InlineData("marker post 0,0,0\nmarker post 0,0,1\n", "marker 'post' already exists")]
+    public void MistakesInAPrefabFromAnother(string lines, string message) =>
+        Assert.Contains(message, Assert.Throws<LevelFormatException>(() => From(lines)).Message);
+
+    [Theory]
+    [InlineData("prefab x from y\nend prefab", "unknown prefab 'y'")]
+    [InlineData("prefab x like hut\nend prefab", "unexpected 'like'")]
+    [InlineData("prefab x from\nend prefab", "unexpected 'from'")]
+    [InlineData("without marker post", "for a prefab made from another one")]
+    public void MistakesAboutPrefabsFromOthers(string lines, string message) =>
+        Assert.Contains(message, Assert.Throws<LevelFormatException>(() => Stamped(lines)).Message);
 }

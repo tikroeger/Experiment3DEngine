@@ -27,7 +27,7 @@ public sealed partial class Scenario
     public string ToJson() => ScenarioWriter.Write(this);
 }
 
-internal sealed class ScenarioReader(Scenario s)
+internal sealed partial class ScenarioReader(Scenario s)
 {
     private readonly List<string> _errors = new();
     private readonly NameScope _scope = new(s);
@@ -185,10 +185,13 @@ internal sealed class ScenarioReader(Scenario s)
         using (doc)
         {
             var root = doc.RootElement;
-            if (!IsObject(root, "the description", "clock", "flags", "counters", "texts", "probes", "watches", "timers", "stages", "objectives", "autoResolve", "traps", "triggers"))
+            if (!IsObject(root, "the description", "forces", "nerves", "kinds", "clock", "flags", "counters", "texts", "probes", "watches", "timers", "stages", "objectives", "autoResolve", "traps", "triggers"))
                 throw new ScenarioDataException(_errors);
 
             // Names first.
+            Declare(root, "forces", NameKind.Force, "force");
+            DeclareNerves(root);
+            Declare(root, "kinds", NameKind.Kind, "kind");
             var values = new List<(string Name, StateKind Kind, long Number, string Text)>();
             ReadValues(root, "flags", StateKind.Flag, values);
             ReadValues(root, "counters", StateKind.Counter, values);
@@ -202,6 +205,11 @@ internal sealed class ScenarioReader(Scenario s)
             DeclareTraps(root);
 
             // Then the things themselves.
+            var forces = new List<Force>();
+            foreach (var (e, where) in Items(root, "forces")) if (ReadForceKind(e, where) is { } f) forces.Add(f);
+            var nerves = new List<Rules.NerveProfile>();
+            foreach (var (e, where) in Items(root, "nerves")) if (ReadNerves(e, where) is { } n) nerves.Add(n);
+            foreach (var (e, where) in Items(root, "kinds")) if (ReadKind(e, where) is { } k) _people.Add(k);
             var clock = ReadClock(root);
             var probes = new List<Probe>();
             foreach (var (e, where) in Items(root, "probes")) if (ReadProbe(e, where) is { } p) probes.Add(p);
@@ -228,6 +236,9 @@ internal sealed class ScenarioReader(Scenario s)
             if (_errors.Count > 0) throw new ScenarioDataException(_errors);
 
             // Everything checked out: add it. Nothing below can fail.
+            foreach (var f in forces) s.Sim.Forces.Register(f);
+            foreach (var n in nerves) s.Sim.NervesOfFiles!.Register(n);
+            foreach (var k in _people) s.Sim.Kinds.Define(k);
             if (s.LoadPending)
             {
                 // Rules set up after a load: where the clock stands and how fast it runs is the save's
@@ -539,7 +550,7 @@ internal sealed class ScenarioReader(Scenario s)
         ("enter", ScenarioEventKind.RegionEnter), ("leave", ScenarioEventKind.RegionLeave), ("timer", ScenarioEventKind.Timer),
         ("event", ScenarioEventKind.Game), ("flag", ScenarioEventKind.Flag), ("counter", ScenarioEventKind.Counter),
         ("text", ScenarioEventKind.Text), ("tag", ScenarioEventKind.Tag), ("mode", ScenarioEventKind.Mode),
-        ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe), ("sight", ScenarioEventKind.Seen), ("progress", ScenarioEventKind.Progress),
+        ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe), ("sight", ScenarioEventKind.Seen), ("room", ScenarioEventKind.Room), ("progress", ScenarioEventKind.Progress),
         ("outcome", ScenarioEventKind.Outcome), ("turn", ScenarioEventKind.TurnStart), ("round", ScenarioEventKind.RoundStart),
         ("day", ScenarioEventKind.Day), ("entity", ScenarioEventKind.Entity), ("trap", ScenarioEventKind.Trap),
     };
@@ -607,6 +618,12 @@ internal sealed class ScenarioReader(Scenario s)
                     name = string.IsNullOrEmpty(verb) ? name + "." + what : name + ":" + verb;
                 }
                 break;
+            case "room":
+                // {"room": "corridor", "becomes": "long"}
+                if (name == null || !e.TryGetProperty("becomes", out var into) || into.ValueKind != JsonValueKind.String) { Err(where, "'room' needs the name of a room, and 'becomes' with one of its variants"); return null; }
+                if (!Names.Has(NameKind.Room, name)) { Err(where, $"unknown room '{name}'"); return null; }
+                if (!Names.Has(NameKind.Room, name + "." + into.GetString())) { Err(where, $"the room '{name}' has no variant '{into.GetString()}'"); return null; }
+                return TriggerSource.RoomBecomes(name, into.GetString()!);
             case "mode":
                 if (value is not ("turns" or "realtime" or "*")) { Err(where, "'mode' must be \"turns\", \"realtime\" or \"*\""); return null; }
                 break;
@@ -627,7 +644,7 @@ internal sealed class ScenarioReader(Scenario s)
         {
             tests++;
             test = ValueTest.Becomes;
-            if (kind is ScenarioEventKind.Flag or ScenarioEventKind.Seen && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
+            if (kind is ScenarioEventKind.Flag or ScenarioEventKind.Seen or ScenarioEventKind.Tag && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
             else if (kind is ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long n)) number = n;
             else if (kind == ScenarioEventKind.Objective && becomes.ValueKind == JsonValueKind.String && ParseState(becomes.GetString()!) is { } state) number = (long)state;
             else if (kind == ScenarioEventKind.Entity && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
@@ -641,11 +658,12 @@ internal sealed class ScenarioReader(Scenario s)
                 {
                     ScenarioEventKind.Flag => "'becomes' of a flag is true or false",
                     ScenarioEventKind.Seen => "'becomes' of a watch is true (seen) or false (out of sight)",
+                    ScenarioEventKind.Tag => "'becomes' of a tag is true (somebody got it) or false (lost it)",
                     ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress => "'becomes' of a counter or probe is a whole number",
                     ScenarioEventKind.Objective => "'becomes' of an objective is one of hidden, offered, active, done, failed, withdrawn",
                     ScenarioEventKind.Entity => "'becomes' of an entity's state is true, false or a whole number; of its placement one of none, cells, face, held, contained",
                     ScenarioEventKind.Trap => $"'becomes' of a trap is one of {string.Join(", ", Enum.GetValues<TrapNewsKind>().Select(Scenario.NewsName))}",
-                    _ => $"'becomes' goes with flag, counter, probe or objective, not with '{f.Key}'",
+                    _ => $"'becomes' goes with flag, tag, counter, probe or objective, not with '{f.Key}'",
                 });
                 return null;
             }
@@ -664,7 +682,8 @@ internal sealed class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap", "move", "lamps", "level" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap", "move", "lamps", "level", "room", "force", "bring", "takeAway" };
+    private static readonly string[] ForceActs = Enum.GetNames<ForceAct>().Select(n => n.ToLowerInvariant()).ToArray();
 
     private TriggerAction? ReadAction(JsonElement e, string where)
     {
@@ -680,7 +699,8 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], "move" => ["to"], "lamps" => ["play", "from", "apart"], "level" => ["to", "over"], _ => [],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], "move" => ["to", "along"], "room" => ["becomes", "withPeople", "unseenBy", "waits", "callOff"],
+            "force" => [.. ForceActs, "by", "from", "at", "to", "height", "for", "verb", "hard"], "lamps" => ["play", "from", "apart"], "level" => ["to", "over"], "bring" => ["to", "name", "tie"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -741,8 +761,35 @@ internal sealed class ScenarioReader(Scenario s)
             case "trap": return Str(e, "order", where, required: true) is { } order ? TriggerAction.Trap(target, order) : null;
             case "move":
                 // {"move": "doll", "to": "nursery"}
+                // or, one point further with each time, {"move": "doll", "along": "doll_way"}
+                if (e.TryGetProperty("along", out _))
+                {
+                    if (e.TryGetProperty("to", out _)) { Err(where, "move it either 'to' a marker or 'along' a route"); return null; }
+                    return Str(e, "along", where) is { } route ? TriggerAction.MoveAlong(target, route) : null;
+                }
                 if (Str(e, "to", where, required: true) is not { } marker) return null;
                 return TriggerAction.MoveEntity(target, marker);
+            case "room":
+                // {"room": "corridor", "becomes": "long", "unseenBy": "party", "waits": true}, and to call that off {"room": "corridor", "callOff": true}
+                if (e.TryGetProperty("callOff", out _))
+                {
+                    if (Bool(e, "callOff", where) == true && e.EnumerateObject().Count() == 2) return TriggerAction.CallOffRoom(target);
+                    Err(where, "'callOff' is true, and goes with nothing but the room");
+                    return null;
+                }
+                if (Str(e, "becomes", where, required: true) is not { } variant) return null;
+                return TriggerAction.ExchangeRoom(target, variant, Bool(e, "withPeople", where) ?? false, Str(e, "unseenBy", where), Bool(e, "waits", where) ?? false);
+            case "force": return ReadForce(e, target, where);
+            case "bring":
+                // {"bring": "ghost", "to": "attic", "name": "lodger", "tie": "rent_book"}
+                if (Str(e, "to", where, required: true) is not { } there) return null;
+                if (Str(e, "tie", where) is { } tie && (_people.Find(k => k.Name == target) ?? s.Sim.KindsIfAny?.Find(target)) is { Body: null })
+                {
+                    Err(where, $"'{target}' has no body that could be tied to '{tie}'");
+                    return null;
+                }
+                return TriggerAction.Bring(target, there, Str(e, "name", where), Str(e, "tie", where));
+            case "takeAway": return TriggerAction.TakeAway(target);
             case "lamps":
                 // {"lamps": "corridor_lamp", "play": "dying", "from": "stairs", "apart": "0.4s"}
                 if (Str(e, "play", where, required: true) is not { } play) return null;
@@ -755,9 +802,39 @@ internal sealed class ScenarioReader(Scenario s)
             default: return TriggerAction.Lose(target);
         }
     }
+
+    /// <summary>{"force": "unrest", "throw": "vase", "by": "ghost", "at": "party"}: one thing a force does, with what belongs to it.</summary>
+    private TriggerAction? ReadForce(JsonElement e, string force, string where)
+    {
+        string? act = null;
+        foreach (string key in ForceActs)
+        {
+            if (!e.TryGetProperty(key, out _)) continue;
+            if (act != null) { Err(where, $"a force does one thing at a time, not '{act}' and '{key}'"); return null; }
+            act = key;
+        }
+        if (act == null) { Err(where, $"what does the force do (one of: {string.Join(", ", ForceActs)})?"); return null; }
+        string[] extra = act switch
+        {
+            "lift" => ["by", "from", "height"], "carry" => ["by", "from", "to"], "shake" => ["by", "from", "for"],
+            "drop" => [], "throw" => ["by", "from", "at", "to"], _ => ["by", "from", "verb", "hard"],
+        };
+        if (!IsObject(e, where, ["force", act, .. extra])) return null;
+        if (Str(e, act, where, required: true) is not { } thing) return null;
+        int faults = _errors.Count;
+        var order = new ForceOrder(force, Enum.Parse<ForceAct>(act, ignoreCase: true), thing)
+        {
+            By = Str(e, "by", where), From = Str(e, "from", where), At = Str(e, "at", where), To = Str(e, "to", where), Verb = Str(e, "verb", where),
+            Hard = Bool(e, "hard", where) ?? false,
+            Height = (int)Math.Clamp(Int(e, "height", where) ?? 1, 0, int.MaxValue),
+            Ticks = Duration(e, "for", where) ?? 120,
+        };
+        if (_errors.Count == faults && order.Problem() is { } problem) Err(where, problem);
+        return _errors.Count == faults ? TriggerAction.UseForce(order) : null;
+    }
 }
 
-internal static class ScenarioWriter
+internal static partial class ScenarioWriter
 {
     public static string Write(Scenario s)
     {
@@ -765,6 +842,9 @@ internal static class ScenarioWriter
         using (var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             w.WriteStartObject();
+            List("forces", s.Sim.ForcesIfAny?.Registered ?? [], f => WriteForceKind(w, f));
+            List("nerves", s.Sim.NervesOfFiles?.Profiles ?? [], p => WriteNerves(w, p));
+            if (s.Sim.KindsIfAny is { } kinds) List("kinds", kinds.All.ToArray(), k => WriteKind(w, kinds, k));
             WriteClock(w, s.Clock);
             foreach (var (section, kind) in new[] { ("flags", StateKind.Flag), ("counters", StateKind.Counter), ("texts", StateKind.Text) })
             {
@@ -924,6 +1004,13 @@ internal static class ScenarioWriter
             else if (on.Test == ValueTest.Becomes) w.WriteNumber("becomes", on.Value);
             return;
         }
+        if (on is { Kind: ScenarioEventKind.Room, Name: { } changed })
+        {
+            int dot = changed.LastIndexOf('.');
+            w.WriteString(key, changed[..dot]);
+            w.WriteString("becomes", changed[(dot + 1)..]);
+            return;
+        }
         string value = on.Kind switch
         {
             ScenarioEventKind.TurnStart or ScenarioEventKind.RoundStart or ScenarioEventKind.Day => "start",
@@ -933,7 +1020,7 @@ internal static class ScenarioWriter
         w.WriteString(key, value);
         switch (on.Test)
         {
-            case ValueTest.Becomes when on.Kind is ScenarioEventKind.Flag or ScenarioEventKind.Seen: w.WriteBoolean("becomes", on.Value != 0); break;
+            case ValueTest.Becomes when on.Kind is ScenarioEventKind.Flag or ScenarioEventKind.Seen or ScenarioEventKind.Tag: w.WriteBoolean("becomes", on.Value != 0); break;
             case ValueTest.Becomes when on.Kind == ScenarioEventKind.Objective: w.WriteString("becomes", ObjectiveSet.StateName((ObjectiveState)on.Value)); break;
             case ValueTest.Becomes when on.Kind == ScenarioEventKind.Trap: w.WriteString("becomes", Scenario.NewsName((TrapNewsKind)on.Value)); break;
             case ValueTest.Becomes: w.WriteNumber("becomes", on.Value); break;
@@ -1004,6 +1091,38 @@ internal static class ScenarioWriter
             case ActionKind.MoveEntity:
                 w.WriteString("move", a.Target);
                 w.WriteString("to", a.Text);
+                break;
+            case ActionKind.MoveAlong:
+                w.WriteString("move", a.Target);
+                w.WriteString("along", a.Text);
+                break;
+            case ActionKind.ExchangeRoom:
+                w.WriteString("room", a.Target);
+                w.WriteString("becomes", a.Text);
+                if ((a.Value & 1) != 0) w.WriteBoolean("withPeople", true);
+                if (a.Key != null) w.WriteString("unseenBy", a.Key);
+                if ((a.Value & 2) != 0) w.WriteBoolean("waits", true);
+                break;
+            case ActionKind.CallOffRoom:
+                w.WriteString("room", a.Target);
+                w.WriteBoolean("callOff", true);
+                break;
+            case ActionKind.Bring:
+                w.WriteString("bring", a.Target);
+                w.WriteString("to", a.Key);
+                if (a.Text != null) w.WriteString("name", a.Text);
+                if (a.Tie != null) w.WriteString("tie", a.Tie);
+                break;
+            case ActionKind.TakeAway: w.WriteString("takeAway", a.Target); break;
+            case ActionKind.UseForce:
+                var o = a.Order!;
+                w.WriteString("force", o.Force);
+                w.WriteString(o.Act.ToString().ToLowerInvariant(), o.Thing);
+                foreach (var (key, text) in new[] { ("by", o.By), ("from", o.From), ("at", o.At), ("to", o.To), ("verb", o.Verb) })
+                    if (text != null) w.WriteString(key, text);
+                if (o.Hard) w.WriteBoolean("hard", true);
+                if (o.Act == ForceAct.Lift && o.Height != 1) w.WriteNumber("height", o.Height);
+                if (o.Act == ForceAct.Shake) w.WriteString("for", ScenarioClock.FormatDuration(o.Ticks));
                 break;
             case ActionKind.PlayLights:
                 w.WriteString("lamps", a.Target);

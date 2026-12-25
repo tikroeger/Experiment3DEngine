@@ -138,6 +138,7 @@ public sealed class Nerves
     public Nerves(Simulation sim, RulesKit kit, string key = DefaultKey)
     {
         (_sim, _kit) = (sim, kit);
+        sim.NervesOfFiles ??= this;
         kit.Stats.Changed += (stat, _, _) => { if (stat.Name == FearStat && stat.Owner.Kind == OwnerKind.Agent) _toReact.Enqueue(stat.Owner.Id); };
         kit.Settled += ReactAll;
         sim.World.Reloaded += () =>
@@ -176,6 +177,10 @@ public sealed class Nerves
         // Tags are kept by the scenario, which has to be there before a file with tags is loaded.
         if (profile.Reactions.Any(r => r.Tag != null)) _ = _sim.Scenario;
     }
+
+    /// <summary>The profiles, by name.</summary>
+    public IReadOnlyList<NerveProfile> Profiles => _profiles.Values.OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+    public NerveProfile? ProfileNamed(string name) => _profiles.GetValueOrDefault(name);
 
     /// <summary>Gives an agent nerves, calm ones, or others than it had (it keeps its fear).</summary>
     public void Add(Agent agent, string profile)

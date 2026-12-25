@@ -166,9 +166,43 @@ public sealed partial class Scenario
     public bool MoveEntity(string handle, string marker)
     {
         if (FindEntity(handle) is not { } e || e.Def.FaceMounted || !Sim.World.Markers.TryGet(marker, out var place)) return false;
-        int rotation = place.Facing is { } degrees ? (int)Math.Round(degrees / 90.0, MidpointRounding.AwayFromZero) & 3 : e.Rotation;
+        int rotation = place.Facing is { } degrees ? QuarterTurns(degrees) : e.Rotation;
         return Sim.World.Entities.PlaceInCells(e, place.Cell, rotation);
     }
+
+    /// <summary>Takes everybody with a tag out of the game for good (<see cref="Simulation.Despawn"/>); what they carry is put down. Says how many.</summary>
+    public int TakeAway(string tag)
+    {
+        int gone = 0, loads = Sim.World.LoadCount;
+        foreach (var a in Sim.Agents.Where(a => HasTag(a, tag)).ToArray())
+        {
+            if (Sim.Despawn(a)) gone++;
+            if (Sim.World.LoadCount != loads) break;
+        }
+        return gone;
+    }
+
+    /// <summary>
+    /// Puts the first entity with the handle a stretch further along a route: to the point after the one it is at, or to the first if it is
+    /// at none. At the end it stays, unless the route has <c>loop=true</c>. Where there is no room it stays as well.
+    /// </summary>
+    public bool MoveEntityAlong(string handle, string route)
+    {
+        if (FindEntity(handle) is not { } e || e.Def.FaceMounted || !Sim.World.Routes.TryGet(route, out var way)) return false;
+        int next = 0;
+        if (e.Placement == EntityPlacement.Cells)
+            for (int i = way.Points.Count - 1; i >= 0; i--)
+                if (way.Points[i].Cell == e.Cell) { next = i + 1; break; }
+        if (next == way.Points.Count)
+        {
+            if (!way.Data.Flag("loop") || next == 1) return false;
+            next = 0;
+        }
+        var place = way.Points[next];
+        return Sim.World.Entities.PlaceInCells(e, place.Cell, place.Facing is { } degrees ? QuarterTurns(degrees) : e.Rotation);
+    }
+
+    private static int QuarterTurns(int degrees) => (int)Math.Round(degrees / 90.0, MidpointRounding.AwayFromZero) & 3;
 
     private readonly Dictionary<string, (Entity? Entity, long Stamp)> _foundEntities = new(StringComparer.Ordinal);
     // Counted up whenever which entity a handle means may have changed.
