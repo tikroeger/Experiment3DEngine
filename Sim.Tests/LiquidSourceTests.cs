@@ -19,6 +19,7 @@ public class LiquidSourceTests
     {
         var defs = EntityTestWorld.Defs();
         defs.Add(new EntityDef("hatch") { FaceMounted = true, BlocksMovement = true, Openable = true, PassableWhenOpen = true, GasPassage = 0, HeatConductivity = 3 });
+        defs.Add(new EntityDef("firewood") { Burn = Flammability.Wood, FuelUnits = 100_000 });
         var w = new World(materials ?? MaterialTable.CreateDefault(), defs);
         ushort stone = w.Materials.Id("stone");
         w.SetSolidBox(new(0, -4, 0), new(21, 0, 8), stone);
@@ -478,6 +479,103 @@ public class LiquidSourceTests
 
     private static byte[] WithBlock(World donor, byte[] bytes) =>
         OldFormats.Write(donor, 5, donor.CollectState().Select(b => b.Key == LiquidSources.StateKey ? (b.Key, b.Version, bytes) : b).ToArray());
+
+    [Fact]
+    public void InTurnModeTheSeaRisesWhileTimePassesAndBetweenRounds()
+    {
+        var sim = House(door: false);
+        var one = sim.Spawn("one", new(19, 1, 1));
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1.3);
+        sim.EnterTurnMode();
+        Run(sim, 600);
+        Assert.Equal((0L, 0), (sea.Given, Total(sim))); // a player thinks
+        for (int i = 0; i < 400 && !(sim.Liquids.Settled && sim.Materials.AwakeCount == 0); i++)
+        {
+            var again = LoadHouse(Save(sim));
+            foreach (var s in new[] { sim, again }) { s.EndTurn(); Run(s, 3); }
+            Assert.Equal(Save(sim), Save(again));
+        }
+        Assert.True(sim.Liquids.Settled);
+        LevelIn(sim, new(5, 1, 1), new(15, 6, 7), sea.Level);
+        Assert.Equal(new Int3(19, 1, 1), one.Cell);
+    }
+
+    [Fact]
+    public void WhatIsSavedInsideAHandlerGoesOnTheSame()
+    {
+        var kept = new List<(long Tick, byte[] File)>();
+        var sim = House();
+        sim.AddSystem("keep", StepPhase.AfterWorld, 0, _ => { if (sim.Tick % 90 == 0) kept.Add((sim.Tick, Save(sim))); });
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1);
+        sea.Follow([(0, 1.0), (10, 2.6), (20, 1.2)], repeats: true);
+        Run(sim, 400);
+        Open(Door(sim), true);
+        Run(sim, 1400);
+        Assert.True(kept.Count > 15, $"{kept.Count}");
+        foreach (var (tick, file) in kept.Where(k => k.Tick > 400 && k.Tick < sim.Tick))
+        {
+            var again = LoadHouse(file);
+            again.AddSystem("keep", StepPhase.AfterWorld, 0, _ => { });
+            Run(again, (int)(sim.Tick - tick));
+            Assert.True(Save(sim).AsSpan().SequenceEqual(Save(again)), $"saved at {tick}");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OfTwoConnectedSourcesTheHigherHoldsWhatItReaches(bool seaFirst)
+    {
+        var sim = House(door: false);
+        sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), sim.World.Materials.Id("stone"));
+        void AddSea() => sim.Liquids.Add("sea", "water", Sea, 3.2);
+        if (seaFirst) AddSea();
+        var well = sim.Liquids.Add("well", "water", new Box3(new(18, -3, 3), new(20, -1, 5)), 1.6);
+        sim.Liquids.Add("spring", "water", new Box3(new(0, 1, 0), new(1, 7, 8)), 2); // lies in the sea, and lower
+        if (!seaFirst) AddSea();
+        var sea = sim.Liquids["sea"];
+        for (int round = 0; round < 2; round++)
+        {
+            Calm(sim);
+            LevelIn(sim, Sea.Min, Sea.Max, sea.Level);
+            LevelIn(sim, new(5, 1, 1), new(15, 6, 7), well.Level);
+            sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), 0);
+            Calm(sim);
+            LevelIn(sim, new(5, 1, 1), new(15, 6, 7), sea.Level);
+            Assert.Equal(sim.Liquids.All.Sum(x => x.Given - x.Taken), Total(sim) + 2 * M * round); // (the stone took the place of two cells)
+            sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), sim.World.Materials.Id("stone"));
+        }
+        // A lower mouth beside the higher water is a weir, which never rests.
+        sim.World.SetSolidBox(new(4, 1, 4), new(4, 2, 4), 0);
+        sim.Liquids.Remove("spring");
+        sea.SetLevel(1.2);
+        Run(sim, 6000);
+        long taken = sea.Taken;
+        Run(sim, 600);
+        Assert.False(sim.Liquids.Settled);
+        Assert.True(sea.Taken > taken);
+        Assert.True(sim.Liquids.Remove("sea"));
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(15, 6, 7), well.Level);
+    }
+
+    [Fact]
+    public void WaterThatRisesPutsAFireOutAndIsTooDeepToWalkThrough()
+    {
+        var sim = House(door: false);
+        var post = sim.World.Entities.Spawn("firewood", Room)!;
+        var ends = new List<FireEnd>();
+        sim.Fire.Extinguished += (_, why) => ends.Add(why);
+        Assert.True(sim.Fire.Ignite(post));
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1.3);
+        Until(sim, () => ends.Count > 0);
+        Assert.Equal(FireEnd.Doused, Assert.Single(ends));
+        Calm(sim);
+        Assert.True(Nav.IsStandable(sim.World, Behind)); // 0.3 m deep
+        sea.SetLevel(1.8);
+        Calm(sim);
+        Assert.False(Nav.IsStandable(sim.World, Behind));
+    }
 
     [Fact]
     public void ACalmSeaCostsNothing()

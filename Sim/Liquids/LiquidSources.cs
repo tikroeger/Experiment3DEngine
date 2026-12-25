@@ -40,6 +40,8 @@ public sealed class LiquidSources
     private readonly MaterialSim _materials;
     private readonly IceSim _ice;
     private readonly List<LiquidSource> _sources = new();
+    /// <summary>The highest first, then as they were added: what hangs together with several belongs to the highest, whatever was there before.</summary>
+    private readonly List<LiquidSource> _highestFirst = new();
     private ChunkCursor _cursor;
 
     /// <summary>What hung together with a source when it was last looked at, the mouths left out.</summary>
@@ -161,6 +163,7 @@ public sealed class LiquidSources
     private void Clear()
     {
         _sources.Clear();
+        _highestFirst.Clear();
         _body.Clear();
         _looked.Clear();
         _disturbed.Clear();
@@ -247,6 +250,14 @@ public sealed class LiquidSources
         // (What a mouth cell holds goes by itself alone, but where there may be ice also by the cell under it.)
         bool all = follow || _mouthsUnknown || (!_disturbed.IsEmpty && _world.Materials.CanFreeze);
         _unsettled = _mouthsUnknown = _changed = false;
+        _highestFirst.Clear();
+        foreach (var source in _sources)
+        {
+            if (!source.Open) continue;
+            int at = _highestFirst.Count;
+            while (at > 0 && _highestFirst[at - 1].Shown < source.Shown) at--;
+            _highestFirst.Insert(at, source);
+        }
         _cursor.Forget();
         _body.Clear();
         _looked.Clear();
@@ -254,14 +265,11 @@ public sealed class LiquidSources
         _writing = true;
         try
         {
-            foreach (var source in _sources)
-                if (source.Open)
-                    if (all) SetMouth(source);
-                    else RestoreMouth(source);
-            foreach (var source in _sources)
-                if (source.Open) Follow(source);
-            foreach (var source in _sources)
-                if (source.Open) Ebb(source);
+            foreach (var source in _highestFirst)
+                if (all) SetMouth(source);
+                else RestoreMouth(source);
+            foreach (var source in _highestFirst) Follow(source);
+            foreach (var source in _highestFirst) Ebb(source);
         }
         finally { _writing = false; }
         _disturbed.Clear();
@@ -313,6 +321,11 @@ public sealed class LiquidSources
 
     private void SetMouthCell(LiquidSource source, Int3 c)
     {
+        foreach (var higher in _highestFirst)
+        {
+            if (higher == source) break;
+            if (higher.InMouth(c)) return;
+        }
         int want = source.Amount(c.Y);
         var (mat, amount) = Fill(c);
         if (amount == want && (want == 0 || mat == source.Liquid)) return;
