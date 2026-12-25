@@ -404,6 +404,20 @@ public class TombTests
         Assert.True(Offer(game, Nessa(game), "camel", TombVerbs.Depart).Possible);
     }
 
+    [Theory]
+    [InlineData(0, "sand_lever")]
+    [InlineData(1, "sand_gate")]
+    public void AdviceIsAboutTheSandWhileSomebodyIsShutInWithIt(int who, string thing)
+    {
+        var game = NewGame();
+        Put(game, game.Party[who], 33, 13);
+        Assert.NotEqual(thing, game.Advice().Thing);
+        game.World.Entities.SetState(game.Find("sand_gate"), StateKeys.Open, false);
+        Assert.Equal(thing, game.Advice().Thing);
+        Put(game, game.Party[who], 21, 6);
+        Assert.NotEqual(thing, game.Advice().Thing);
+    }
+
     [Fact]
     public void WhatSomebodyCarriedCanBeFetchedWhenTheyFall()
     {

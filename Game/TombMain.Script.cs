@@ -212,6 +212,11 @@ public partial class TombMain
         await Until("a dart", () => _game.Sim.Flights.Count > 0, 5);
         await Ticks(2);
         await Shot("dart");
+        Put(0, 35, 22);
+        await LookAt(35, 26, 12);
+        await Until("the first thorns", () => _game.Sim.Traps.Find("thorns1")!.Fired > 1, 10);
+        await Ticks(12);
+        await Shot("thorns");
         Put(0, 5, 26);
         _game.World.Entities.GiveTo(_game.Party[1].Agent, _game.Find("heart"));
         Put(1, 5, 27);

@@ -121,6 +121,13 @@ public sealed partial class TombGame
     public (string Text, string? Thing) Advice()
     {
         if (Over) return ("", null);
+        // Whoever is shut in with the sand has less time than anybody else.
+        if (!Find("sand_gate").IsOpen && Up.Where(w => World.Zones.Contains("sand_room", w.Agent.Cell)).ToList() is { Count: > 0 } shut)
+        {
+            if (shut.Contains(Party[1])) return ("The sand rises! Bo can lift the gate from inside: click on it with him.", "sand_gate");
+            return Party[1].Down ? ("The sand rises, and nobody is left outside to pull the bronze lever.", null)
+                : ("The sand rises! Send Bo to the bronze lever, outside beside the gate of the Room of Sand.", "sand_lever");
+        }
         var heart = Find("heart");
         if (Aboard(heart)) return Closing || !Find("slab").IsOpen ? ("The Heart is on the camel. Everybody out, and ride home!", "camel")
             : ("The Heart is on the camel. Ride home, or go back for more: the mask in the Room of Sand, the gold in the treasury, and what stands about in the other rooms.", "camel");
