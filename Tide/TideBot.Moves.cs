@@ -55,7 +55,8 @@ public sealed partial class TideBot
     private bool Conclude(TideGame game, Member who)
     {
         var left = game.StillPossible().ToList();
-        int enough = style switch { BotStyle.Careful => 1, BotStyle.Hasty => 3, _ => game.Known.Count() >= 3 ? 64 : 0 };
+        // With the sea in the hall a party that has come slowly to the last two answers tries one.
+        int enough = style switch { BotStyle.Careful => Together && game.SeaLevel > 4.5 ? 2 : 1, BotStyle.Hasty => 3, _ => game.Known.Count() >= 3 ? 64 : 0 };
         if (left.Count == 0 || left.Count > enough) return false;
         // The same guess for everybody, and one after the other; for the guesser what is at hand comes first.
         var answer = left[(int)(game.Seed % (ulong)left.Count)];

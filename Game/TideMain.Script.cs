@@ -217,7 +217,7 @@ public partial class TideMain
             var spot = _camera.UnprojectPosition(place);
             await Point(spot);
             if (_pointed != thing || _person != null) continue;
-            if (Offer(thing) is var (who, action) && action.Verb == verb && action.Possible)
+            if (Offer(thing) is var (who, action) && action.Verb == verb && action.Possible && !Naming(action))
             {
                 await Click(spot);
                 return who;

@@ -73,7 +73,10 @@ public sealed partial class TideGame
     private Stat PoolOf(Member who, string name) => Rules.Stats.Get(RuleOwner.Of(who.Agent), name);
 
     /// <summary>Is anybody else of the party who is on their feet near?</summary>
-    public bool HasCompany(Member who) => _party.Any(m => m != who && m.Able && Math.Abs(m.Agent.X - who.Agent.X) + Math.Abs(m.Agent.Z - who.Agent.Z) < 5 && Math.Abs(m.Agent.Y - who.Agent.Y) < 2);
+    public bool HasCompany(Member who) => CompanyOf(who) > 0;
+
+    /// <summary>How many others of the party who are on their feet are near.</summary>
+    private int CompanyOf(Member? who) => who == null ? 0 : _party.Count(m => m != who && m.Able && Math.Abs(m.Agent.X - who.Agent.X) + Math.Abs(m.Agent.Z - who.Agent.Z) < 5 && Math.Abs(m.Agent.Y - who.Agent.Y) < 2);
 
     private void Mind(Member who, StepInfo step)
     {

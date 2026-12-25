@@ -110,8 +110,12 @@ public sealed partial class TideGame
             Label = (_, u) => label(u),
             Note = (_, u) => note(u),
             Refusal = (_, u) => refusal(u),
-            // Who has read much finds things, and the sense in them, in half the time.
-            Cost = verb is TideVerbs.Study or TideVerbs.Search ? (_, u, usual) => Has(u.Agent, Hurdle.Learning) >= 5 ? new(usual.Seconds / 2, usual.ActionPoints / 2 + 1) : usual : null,
+            // Who has read much finds things, and the sense in them, in half the time; and many hands go through a cupboard quickly.
+            Cost = verb is TideVerbs.Study or TideVerbs.Search ? (_, u, usual) =>
+            {
+                double seconds = usual.Seconds * (verb == TideVerbs.Search ? 1 - 0.2 * CompanyOf(MemberOf(u.Agent)) : 1);
+                return Has(u.Agent, Hurdle.Learning) >= 5 ? new(seconds / 2, usual.ActionPoints / 2 + 1) : new(seconds, usual.ActionPoints);
+            } : null,
         });
         Sim.Verbs.Register(verb, (_, agent, e, _) => effect(agent, e));
     }

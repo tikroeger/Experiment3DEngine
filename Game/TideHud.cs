@@ -183,13 +183,14 @@ public partial class TideHud : Control
             + $"{Tint(Gold, "Light keeps them off.")} What comes with the sea walks only in the dark. Whoever stands in lamplight is safe, as long as the oil lasts.\n"
             + $"{Tint(Gold, "Look for clues:")} go through the furniture, read what you find. Six or seven of the ten are enough if you put them together ({Key("N")}: notebook).\n"
             + $"{Tint(Gold, "A wrong name")} makes the sea leap up. If all goes wrong: a flare on the roof calls a boat, once the reef is under water.\n\n"
-            + $"Click: walk, or do what the words beside the mouse say.  Right click: everything else.  {Key("1 2 3")} choose one, {Key("4")} all.  {Key("H")} all keys.\n"
+            + $"Click: walk, or do what the words beside the mouse say.  Right click: everything else.  {Key("1 2 3")} choose one, {Key("4")} all: they go together.\n"
+            + $"Small signs can be clicked too: a dot is something to use or go through, a star something found, a lock a jammed door.  {Key("H")} all keys.\n"
             + $"Reading the notebook and the help costs no time.\n\n[center]{Tint(Good, "Click to begin")}[/center]");
     }
 
     public void ShowHelp() => Sheet(Title("Help")
         + $"{Key("Left click")}  walk there, or do what the words beside the mouse say      {Key("Right click")}  everything that can be done\n"
-        + $"{Key("1  2  3")}  choose Ines, Berit or Emlyn (or click them, or their cards)      {Key("4")}  all three\n"
+        + $"{Key("1  2  3")}  choose Ines, Berit or Emlyn (or click them, or their cards)      {Key("4")}  all three: whoever is chosen comes along\n"
         + $"{Key("N")}  notebook: clues, and who, what and where; click a name there to cross it out or ring it\n"
         + $"{Key("L")}  light the lantern or put it out      {Key("O")}  pour in a flask of oil      {Key("G")}  set the lantern down\n"
         + $"{Key("Right click on a card")}  what this one has with them: set down, light, fill\n"
@@ -199,7 +200,7 @@ public partial class TideHud : Control
         + $"{Key("W A S D")}  move the view   {Key("Q  E")}  turn it   {Key("Z  X")}  tilt it   {Key("Mouse wheel")}  nearer or farther\n"
         + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
         + "Searching and reading need light. Emlyn does both in half the time and deciphers best; Ines keeps calm, dresses wounds and steadies the frightened; "
-        + "Berit forces jammed doors without breaking them and wades deepest. Two together do better at any test than one.\n"
+        + "Berit forces jammed doors without breaking them and wades deepest. Two together do better at any test than one, and search faster.\n"
         + "Doors stay open behind you. Shut ones hold the sea until it stands a person's height against them, and the Drowned until they have beaten them in. "
         + "Water over the knee puts out a lamp on the floor, water to the waist one in the hand. A place under deep water cannot be used any more.\n"
         + "In the dark nerve runs out, faster alone. At zero somebody runs, and comes to a moment later. Without wounds left somebody is down, and drowns if left in the water.\n\n"

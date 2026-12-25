@@ -37,10 +37,10 @@
       "do": [ { "call": "say", "arg": "The sea is nearly at the roof." } ] },
 
     // ---- real time until one of them is after somebody in the dark, then turn by turn until it is not ----
-    { "name": "in_view", "on": { "event": "in_view" }, "if": "not turn_based", "do": [ { "set": "quiet_rounds", "to": 0 }, { "call": "turns" } ] },
+    { "name": "in_view", "on": { "event": "in_view" }, "if": "not turn_based", "do": [ { "set": "quiet_rounds", "to": 0 }, { "call": "turns" }, { "call": "say", "arg": "One of the Drowned has felt somebody in the dark. TURN BY TURN now, until everybody is in the light or away from it." } ] },
     { "name": "round_quiet", "on": { "round": "start" }, "if": "round > 1 and not threatened()", "do": [ { "add": "quiet_rounds" } ] },
     { "name": "round_loud", "on": { "round": "start" }, "if": "threatened()", "do": [ { "set": "quiet_rounds", "to": 0 } ] },
-    { "name": "lost_them", "on": { "counter": "quiet_rounds", "risesTo": 1 }, "do": [ { "set": "quiet_rounds", "to": 0 }, { "call": "real_time" } ] },
+    { "name": "lost_them", "on": { "counter": "quiet_rounds", "risesTo": 1 }, "do": [ { "set": "quiet_rounds", "to": 0 }, { "call": "real_time" }, { "call": "say", "arg": "It has lost you. Time runs on." } ] },
 
     // ---- the answer ----
     { "name": "right", "on": { "event": "right" },

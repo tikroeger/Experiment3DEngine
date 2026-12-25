@@ -14,7 +14,7 @@ public sealed partial class TideGame
     /// <summary>One metre, in the units of the world's fill.</summary>
     public const int Metre = 255;
     /// <summary>How high the sea stands when, by itself: seconds, and metres above the zero of the level. The cellar's floor is at 1, the ground floor at 4, upstairs at 7, the roof at 10.</summary>
-    public static readonly IReadOnlyList<(int Second, double Level)> Tide = [(0, 0.8), (45, 1.05), (210, 2.0), (300, 4.0), (760, 7.0), (1170, 10.0), (1260, 10.8)];
+    public static readonly IReadOnlyList<(int Second, double Level)> Tide = [(0, 0.8), (45, 1.05), (210, 2.0), (315, 4.0), (800, 7.0), (1210, 10.0), (1300, 10.8)];
 
     /// <summary>What a wrong name costs, and how fast it comes and the tide goes, in units a world step (a tenth of a second).</summary>
     private const int Leap = Metre * 11 / 10, LeapSpeed = 2, EbbSpeed = 4;

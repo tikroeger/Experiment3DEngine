@@ -39,13 +39,15 @@ public sealed partial class TideBot(BotStyle style)
     public BotStyle Style => style;
     /// <summary>Seconds each of them stands about after every order: a player looks, reads and thinks, and has three to look after.</summary>
     public double Dawdles { get; init; }
+    /// <summary>All three go everywhere together and one of them does the work, as somebody plays who never splits the party.</summary>
+    public bool Together { get; init; }
     /// <summary>What each of them is about, for looking on.</summary>
     public string Doing(Member who) => _doing[who.Index]?.Name ?? "";
 
     /// <summary>Another bot that remembers the same, to go on from a save.</summary>
     public TideBot Copy()
     {
-        var copy = new TideBot(style) { _notBefore = _notBefore, _hopeless = _hopeless, Dawdles = Dawdles };
+        var copy = new TideBot(style) { _notBefore = _notBefore, _hopeless = _hopeless, Dawdles = Dawdles, Together = Together };
         _idleUntil.CopyTo(copy._idleUntil, 0);
         copy._seenRooms.UnionWith(_seenRooms);
         copy._done.UnionWith(_done);
@@ -69,6 +71,11 @@ public sealed partial class TideBot(BotStyle style)
         }
         if (game.Sim.Tick < _notBefore) return;
         _notBefore = game.Sim.Tick + 10;
+        if (Together && !game.FlareFired)
+        {
+            ActTogether(game);
+            return;
+        }
         foreach (var who in game.Able.ToArray())
         {
             if (Busy(who))
@@ -80,6 +87,26 @@ public sealed partial class TideBot(BotStyle style)
             // Danger wakes everybody up.
             if (game.Sim.Tick < _idleUntil[who.Index] && game.IsLit(who.Agent.Cell)) continue;
             Decide(game, who);
+        }
+    }
+
+    private void ActTogether(TideGame game)
+    {
+        var able = game.Able.OrderByDescending(m => m.Profile.Learning).ToArray();
+        if (able.Any(Busy))
+        {
+            _idleUntil[0] = game.Sim.Tick + (long)(Dawdles * 60);
+            return;
+        }
+        Array.Clear(_doing);
+        if (style != BotStyle.Hasty && able.Any(m => MindTheLight(game, m))) return;
+        if (game.Sim.Tick < _idleUntil[0] && able.All(m => game.IsLit(m.Agent.Cell))) return;
+        foreach (var who in able)
+        {
+            Decide(game, who);
+            if (able.FirstOrDefault(Busy) is not { } sent) continue;
+            game.GoWith(able, sent);
+            return;
         }
     }
 
@@ -152,7 +179,7 @@ public sealed partial class TideBot(BotStyle style)
         _doing[who.Index] = null;
         // No way there: perhaps because of a door.
         if (job.Verb != TideVerbs.Force && DoorOf(game, job.At) is { IsOpen: false } door && (door.Get(TideKeys.Jammed).AsBool || job.Verb.StartsWith(TideVerbs.NameOne, StringComparison.Ordinal) && game.Pressed(door)))
-            Start(game, who, new($"force {door.Get(TideKeys.Name).AsText}", door.Cell, door, TideVerbs.Force));
+            Start(game, Together ? game.Able.MaxBy(m => m.Profile.Strength)! : who, new($"force {door.Get(TideKeys.Name).AsText}", door.Cell, door, TideVerbs.Force));
     }
 
     private static Entity? DoorOf(TideGame game, Int3 cell) => game.RoomAt(cell) switch

@@ -118,8 +118,11 @@ public partial class TideMain
             return depth < 0.15 ? "" : Tint("#8fc8ff", $"water {depth:0.0} m deep") + (depth > 0.62 ? "\n" + Tint("#ff9a80", "puts out a lamp in the hand" + (depth < 0.97 ? ", but not Berit's" : "")) : "");
         }
         if (!action.Possible) return $"{Capital(_game.Label(thing))}\n{Tint("#ff9a80", action.WhyNot!)}";
+        if (Naming(action)) return $"{Named(who)}: Bind the tide here with {Lore.Name(Question.What, TideGame.WhichOf(_game.RelicOf(who.Agent)!))} and name the one who called\n{Tint("#a8adb8", $"click: choose whom  -  {action.Note}")}";
         return $"{Named(who)}: {action.Label}{Price(action, Choices(thing).Count - 1)}";
     }
+
+    private static bool Naming(TideAction action) => action.Verb.StartsWith(TideVerbs.NameOne, StringComparison.Ordinal);
 
     private string HintForDrowned(Agent one)
     {
@@ -192,6 +195,12 @@ public partial class TideMain
         }
         if (_pointed != null && Offer(_pointed) is var (who, action))
         {
+            // A name is not said by accident: a wrong one costs too much.
+            if (action.Possible && Naming(action))
+            {
+                RightClick();
+                return;
+            }
             DoTogether(who, action);
             return;
         }
