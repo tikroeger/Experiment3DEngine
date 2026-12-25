@@ -23,7 +23,7 @@ public sealed partial class SteamSheet
 
     private void BuildLevel()
     {
-        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (215, 34, 13, new(9.5f, 1.5f, 9f));
+        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (20, 34, 17, new(12.6f, 2, 9.4f));
         _game = new SteamGame();
         _bot = new SteamBot(SteamBot.Thrifty);
         _ails = false;
@@ -37,6 +37,7 @@ public sealed partial class SteamSheet
         var view = new WorldView { Name = "WorldView" };
         _stage!.AddChild(view);
         view.Init(_game.World);
+        if (!_plain) _stage.AddChild(SteamScenery.Washhouse());
         var people = new List<AgentView>();
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);

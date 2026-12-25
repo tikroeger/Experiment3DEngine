@@ -96,7 +96,7 @@ public sealed partial class SteamSheet : Node3D
 
     private void Light()
     {
-        var look = _page is Page.Yard or Page.Level ? SteamHall.Dusk : SteamHall.Light;
+        var look = _page == Page.Yard ? SteamHall.Dusk : SteamHall.Light;
         _look.Look = _plain ? look with { Glow = null, Shine = null } : look;
     }
 
