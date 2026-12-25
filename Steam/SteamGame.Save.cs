@@ -105,6 +105,7 @@ public sealed partial class SteamGame
     /// </summary>
     public void Load(Stream stream)
     {
+        int? trapped = Find("trap")?.Rotation;
         using var before = new MemoryStream();
         Save(before);
         try { WorldSerializer.LoadInto(World, stream); }
@@ -115,6 +116,8 @@ public sealed partial class SteamGame
         }
         string? missing = _customers.Select(c => c.Name).Append("coal").FirstOrDefault(name => Find(name) == null);
         if (missing != null) throw GoneBack(new KeyNotFoundException($"There is no '{missing}' in it"));
+        // In the first saves of this map the trap stood with its back to the pipe, which then filled with water in three days.
+        if (trapped is { } right && Find("trap") is { } trap && trap.Rotation != right) World.Entities.PlaceInCells(trap, trap.Cell, right);
         Sim.Networks.LoadPendingState();
 
         InvalidDataException GoneBack(Exception why)

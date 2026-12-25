@@ -387,6 +387,10 @@ public partial class SteamMain : Node3D
             _hud.About(SheetOf(_selected), _selected is { Alive: true } e ? HandlesOf(e) : Array.Empty<SteamHud.Handle>());
             _machineTags.Clear();
             _machineTags.AddRange(_machines.Tags());
+            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.3f, "firebox", Ui.Colours.Text, 1));
+            foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
+                foreach (var engine in _game.Of(name))
+                    if (!engine.Broken && engine.Node != null) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
             foreach (var c in _game.Customers) _machineTags.Add(SignOf(c));
         }
         _tags.Tags.Clear();
