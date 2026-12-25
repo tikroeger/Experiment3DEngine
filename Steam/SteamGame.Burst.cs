@@ -77,10 +77,11 @@ public sealed partial class SteamGame
         int level = gauge.Value;
         bool alone = Find("glass_2") == null;
         string which = alone ? "boiler" : BoilerName(Find(glass)?.Cell ?? feeds.Cell);
-        if (level < Dry && pressure >= 25)
+        var hot = fires.Where(f => OpeningAsked(f) > Embers && !IsHeldAt(f)).ToList();
+        // Without pressure it is no less in danger as long as there is a fire below: the plates glow all the sooner.
+        if (level < Dry && (pressure >= 25 || hot.Any(f => CoalOn(f) > 0)))
         {
             // One order, the same as the news gives: less fire and more water, both at once.
-            var hot = fires.Where(f => OpeningAsked(f) > Embers && !IsHeldAt(f)).ToList();
             bool thirsty = OpeningOf(pump) < 1000 && !IsHeld(pump);
             if (hot.Count > 0 || thirsty)
                 return new($"The {which} runs dry!", $"It bursts if it is fired without water. Shut the damper of {(alone ? "the" : "its")} firebox and open {(alone ? "the" : "its")} pump all the way.", feeds.Cell, () =>

@@ -66,7 +66,7 @@ public sealed partial class SteamGame
     }
 
     /// <summary>What mending costs: a third of a new one, and at least two crowns, and one for each pipe that burst with it. The town's fitter does it at once, also for a firm in debt.</summary>
-    public int MendCost(Entity thing) => (Sim.Machines.Of(thing) is { Broken: false, Damage: 0 } ? 1 : Math.Max(2, (Things.TryGetValue(thing.Def.Name, out var def) ? def.Cost : 12) / 3)) + TornPipes(thing);
+    public int MendCost(Entity thing) => (TornPipes(thing) > 0 && Sim.Machines.Of(thing) is { Broken: false, Damage: 0 } ? 1 : Math.Max(2, (Things.TryGetValue(thing.Def.Name, out var def) ? def.Cost : 12) / 3)) + TornPipes(thing);
 
     public Reason Mend(Entity thing)
     {
