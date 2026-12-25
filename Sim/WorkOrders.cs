@@ -442,6 +442,7 @@ public sealed partial class Simulation
         jobs.Register(PutOnJob);
         jobs.Register(SupplyJob);
         jobs.Register(BuildJob);
+        jobs.Register(ThrowJob);
         return jobs;
     }
 

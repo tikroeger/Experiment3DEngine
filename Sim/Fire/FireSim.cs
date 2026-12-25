@@ -127,6 +127,8 @@ public sealed partial class FireSim
 
     /// <summary>Where the agent with an id is; null if there is none, or it is taken out.</summary>
     internal Func<int, Int3?>? BearerCell;
+    /// <summary>Where the entity with an id flies; null if it does not.</summary>
+    internal Func<int, Int3?>? FlyingCell;
     /// <summary>Is there an agent with this id that is taken out?</summary>
     internal Func<int, bool>? BearerAway;
 
@@ -247,7 +249,7 @@ public sealed partial class FireSim
             if (entity == null || entity.Removing || entity.Def.Burn is not { } own || entity.Def.FuelUnits <= 0) return false;
             if (IsHeld(entity))
             {
-                if (!entity.Def.BurnsInHand || BearerCell?.Invoke(entity.HolderId) is not { } at || !InRange(at)) return false;
+                if (!entity.Def.BurnsInHand || CarriedTo(entity) is not { } at || !InRange(at)) return false;
             }
             else if (entity.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || !InRange(entity.Cell)) return false;
             burn = own;
@@ -277,7 +279,11 @@ public sealed partial class FireSim
         return true;
     }
 
-    private static bool IsHeld(Entity? entity) => entity is { Placement: EntityPlacement.Held };
+    /// <summary>In somebody's hand, or in the air on its way somewhere: it burns on if it is of a kind that does in the hand.</summary>
+    private bool IsHeld(Entity? entity) => entity is { Placement: EntityPlacement.Held } || IsFlying(entity);
+    private bool IsFlying(Entity? entity) => entity is { Placement: EntityPlacement.None } && FlyingCell?.Invoke(entity.Id) != null;
+    private Int3? CarriedTo(Entity entity) =>
+        entity.Placement == EntityPlacement.Held ? BearerCell?.Invoke(entity.HolderId) : FlyingCell?.Invoke(entity.Id);
 
     /// <summary>Burns in the hand of somebody who is taken out: it is not there, uses no fuel, and goes on when its bearer is back or somebody else has it.</summary>
     private bool IsPaused(FireTarget t) =>
@@ -288,7 +294,7 @@ public sealed partial class FireSim
     private Int3 PlaceOf(FireTarget t, Entity? entity)
     {
         if (entity == null) return t.Cell;
-        if (IsHeld(entity)) return BearerCell?.Invoke(entity.HolderId) ?? entity.Cell;
+        if (IsHeld(entity)) return CarriedTo(entity) ?? entity.Cell;
         return entity.Placement == EntityPlacement.Face && entity.Side == FaceSide.Negative
             ? new FaceRef(entity.Cell, entity.Axis).Opposite : entity.Cell;
     }

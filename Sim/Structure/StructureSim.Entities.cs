@@ -140,7 +140,7 @@ public sealed partial class StructureSim
                     Unseat(e, UnseatOutcome.Removed, from, from);
                 }
             }
-            else if (e.Placement == EntityPlacement.Cells)
+            else if (e.Placement == EntityPlacement.Cells && e.Def.Rolls == null) // what rolls falls by itself (RollSim)
             {
                 var from = e.Cell;
                 var to = Fall(e, work, seen);

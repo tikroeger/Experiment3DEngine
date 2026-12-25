@@ -315,7 +315,7 @@ public class HazardTests
 
         var block = sim.World.CollectState().Single(b => b.Key == HazardSim.StateKey).Bytes;
         for (int cut = 0; cut < block.Length; cut++)
-            Assert.ThrowsAny<Exception>(() => HazardSim.Check(sim.World, new BinaryReader(new MemoryStream(block, 0, cut))));
+            Assert.ThrowsAny<Exception>(() => HazardSim.Check(sim.World, new BinaryReader(new MemoryStream(block, 0, cut)), HazardSim.StateVersion));
     }
 
     [Fact]
