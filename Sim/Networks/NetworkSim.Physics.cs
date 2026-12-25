@@ -91,6 +91,7 @@ public sealed partial class NetworkSim
     {
         var kind = Catalog.Kinds[net.Kind];
         var phase = PhaseOf(net);
+        if (kind.HoldsVacuum) return phase.Absolute + AirIn(net) - Air;
         if (!ForLiquid(net)) return Math.Max(0, phase.Absolute - Air);
         long volume = Volume(net);
         if (kind.OpenTop)
@@ -113,7 +114,7 @@ public sealed partial class NetworkSim
             LookAtShape(net);
             return Gauge(net) - PressurePerMetre * (y - net.Bottom);
         }
-        return part == FluidPart.Gas ? PhaseOf(net).Absolute - Air : Gauge(net);
+        return part == FluidPart.Gas && net.Air == 0 ? PhaseOf(net).Absolute - Air : Gauge(net);
     }
 
     /// <summary>The same for liquid, in 1/1024.</summary>
@@ -178,7 +179,7 @@ public sealed partial class NetworkSim
             var phase = PhaseOf(net);
             int gauge = Gauge(net), stands = Stands(net);
             state = new(net.Id, gauge, phase.Units / (float)World.TemperatureScale, 0, (int)(phase.Liquid * 1000 / Volume(net)), phase.Liquid, phase.Gas,
-                phase.Ice, stands, Strain(gauge, stands), net.Wear, weakest.Cell, net.Creaks, Blocked(net, phase), net.Dry);
+                phase.Ice, stands, Strain(gauge, stands), net.Wear, weakest.Cell, net.Creaks, Blocked(net, phase), net.Dry, AirIn(net));
         }
         else if (net.Spins)
         {
@@ -411,7 +412,7 @@ public sealed partial class NetworkSim
             node.Flows[p] = 0;
             if (node.Mediums[p] == own) demand += want;
             int reading = part == FluidPart.Heat ? PhaseOf(net).Units / World.TemperatureScale : PressureAt(net, part, node.Cell.Y + port.Offset.Y);
-            if (reading < port.From && (port.From > 0 || part == FluidPart.Liquid)) want = 0;
+            if (reading < port.From - port.Lifts && (port.From > 0 || part == FluidPart.Liquid)) want = 0;
             _asks[i] = Share(want, reading, port);
             if (_asks[i] > 0) asked |= 1 << (int)part;
         }
@@ -552,6 +553,7 @@ public sealed partial class NetworkSim
             if (link.Holds > 0 && other >= link.Holds) return;
             if (part == FluidPart.Liquid && b != null) other += PressurePerMetre * (yB - y); // it has to be lifted there
             var (from, to) = reading >= other ? (a, b) : (b!, a);
+            if (part == FluidPart.Gas && a.Air + (b?.Air ?? 0) > 0) MixAir(a, b, node, link, reading);
             int drop = Math.Abs(reading - other);
             if (b == null && part == FluidPart.Liquid) drop = Math.Max(drop, PressurePerMetre); // it runs out by its weight
             if (drop == 0 || to == a && (link.OneWay || b == null)) return;
@@ -627,8 +629,9 @@ public sealed partial class NetworkSim
     private void LeakFluid(Net net, NetworkKindDef kind, Int3 into)
     {
         long gauge = Gauge(net);
+        if (gauge < 0) LetAirIn(net, 1000L * kind.LeakRate * net.Fluid!.Def.Thinness);
         if (gauge > 0) net.LeakAmount += Release(net, FluidPart.Gas, Math.Min(Math.Max(1, kind.LeakRate * gauge / 100), CanLeave(net, FluidPart.Gas)), into);
-        net.LeakAmount += Release(net, FluidPart.Liquid, Math.Min(kind.LeakRate * (100 + gauge) / 100, CanLeave(net, FluidPart.Liquid)), into);
+        net.LeakAmount += Release(net, FluidPart.Liquid, Math.Min(kind.LeakRate * (100 + Math.Max(gauge, 0)) / 100, CanLeave(net, FluidPart.Liquid)), into);
     }
 
     /// <summary>What a segment that is taken away held: gone, and booked by form.</summary>
@@ -669,7 +672,7 @@ public sealed partial class NetworkSim
     /// <summary>The end of <see cref="Split"/> for these kinds: heat goes with the mass, and speed stays what it was in every piece.</summary>
     private void SplitPhysical(Net net)
     {
-        long content = net.Content, heat = net.Heat, contentLeft = content, heatLeft = heat;
+        long content = net.Content, heat = net.Heat, contentLeft = content, heatLeft = heat, air = net.Air, airLeft = air;
         int total = net.Segs.Count;
         long perCell = Catalog.Kinds[net.Kind].VolumePerCell;
         var weights = new long[_parts.Count];
@@ -696,6 +699,8 @@ public sealed partial class NetworkSim
             var target = _splitInto[i];
             target.Content = i == 0 ? contentLeft : (long)((Int128)content * weights[i] / all);
             target.Heat = i == 0 ? heatLeft : (long)((Int128)heat * weights[i] / all);
+            target.Air = i == 0 ? airLeft : (long)((Int128)air * weights[i] / all);
+            airLeft -= target.Air;
             contentLeft -= target.Content;
             heatLeft -= target.Heat;
             target.Changed(shape: true);
@@ -780,6 +785,7 @@ public sealed partial class NetworkSim
                     _fired += heated;
                 }
         long used = Math.Min(Math.Max(pool, 0), (long)cycles * node.Def.UsesHeat * unit);
+        if (node.Def.Expansion != null) used = Expand(node, cycles, pool, unit);
         _worked += used;
         pool -= used;
         if (massOut == 0)

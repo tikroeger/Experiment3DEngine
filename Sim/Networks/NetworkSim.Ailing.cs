@@ -10,6 +10,7 @@ public sealed partial class NetworkSim
     private static int Able(NetworkNode node, int p)
     {
         int amount = node.Ports[p].Amount, level = node.Levels[p];
+        if (node.Def.AirPump is { } pump && (pump.In == p || pump.Out == p && node.Levels[pump.In] <= node.Caps[p] - level)) return int.MaxValue;
         if (node.Ports[p].Role == NetworkPortRole.Input) return node.Def.Ram?.In == p ? int.MaxValue : level / amount;
         int room = node.Caps[p] - level;
         // What is not in the chamber needs no room.
@@ -113,6 +114,7 @@ public sealed partial class NetworkSim
             var net = _nets[_segs[node.Segs[node.LeakPort]]!.Net]!;
             if (net.Fluid == null) continue;
             int gauge = Gauge(net);
+            if (gauge < 0) LetAirIn(net, (long)node.Leak * net.Fluid.Def.Thinness);
             if (gauge <= 0) continue;
             var part = ForLiquid(net) ? FluidPart.Liquid : FluidPart.Gas;
             if (net.LeakTick != Tick) (net.LeakTick, net.LeakAmount) = (Tick, 0);
