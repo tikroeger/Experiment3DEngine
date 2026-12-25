@@ -92,7 +92,10 @@ public partial class TurnHud : Control
         var (from, to) = Room?.Invoke() ?? (0, Size.X);
         bool above = to - from < titleWidth + ActiveWidth + 3 * (ChipWidth + Gap) + 64;
         if (above) to = Size.X;
-        int most = Math.Clamp((int)((to - from - titleWidth - ActiveWidth - 80) / (ChipWidth + Gap)) + 1, 1, MaxChips);
+        int Fitting(float beside) => Math.Clamp((int)((to - from - titleWidth - ActiveWidth - beside) / (ChipWidth + Gap)) + 1, 1, MaxChips);
+        // Only where some are left out is there a number that needs room as well.
+        int most = Fitting(20);
+        if (order.Count > most) most = Fitting(80);
         int more = Math.Max(0, order.Count - most);
         if (more > 0) order.RemoveRange(most, more);
 
