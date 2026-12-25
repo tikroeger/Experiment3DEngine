@@ -112,14 +112,9 @@ end
 
 // ---- spikes in a rhythm: everybody sees them ----
 
-object spikes 16,3,4 name=spikes
-object spikes 16,3,5 name=spikes
 
 trap spikes every=3s phase=1s area=16,3,4..16,3,5 avoid=20 data.label="spikes"
-  set spikes on=true
   strike 16,3,4..16,3,5 strength=300 for=1.1s
-  wait 1.1s
-  set spikes on=false
 end
 
 // ---- the corridor: the boulder that chases one is also what fills the hole at the end ----

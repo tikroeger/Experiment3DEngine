@@ -33,7 +33,7 @@ public sealed partial class TrapView : Node3D
     {
         public required Node3D Node, Slab, Spikes;
         public float Out;
-        public bool Goal, Known, Seen;
+        public bool Goal, Known;
     }
 
     private sealed class Stream

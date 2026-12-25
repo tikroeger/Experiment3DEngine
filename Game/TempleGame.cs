@@ -114,12 +114,10 @@ public sealed class TempleGame
     {
         var t = EntityDefTable.CreateDefault();
         VerbDef[] take = { new(VerbNames.Take, 0.4, 2) }, disarm = { new(VerbNames.Disarm, 1.6, 4) };
-        static IReadOnlyDictionary<string, EntityValue> Off() => new Dictionary<string, EntityValue> { [StateKeys.On] = false };
 
         t.Add(new EntityDef(Plate) { Senses = new SenseRules { Weight = 30 }, Verbs = disarm });
         t.Add(new EntityDef(Wire) { Size = new(2, 1, 1), Senses = new SenseRules { Crossed = true, Stays = true } });
         t.Add(new EntityDef(Pedestal) { BlocksMovement = true, Slots = 1, Verbs = disarm });
-        t.Add(new EntityDef(Spikes) { InitialState = Off() });
         t.Add(new EntityDef(Dart)
         {
             FaceMounted = true, Carriable = true, Weight = 0.2, Verbs = take,
