@@ -61,7 +61,7 @@ public partial class SteamMain : Node3D
     public override void _Ready()
     {
         Ui.Use(UiStyle.Steam, this);
-        LookRig.AddTo(this, SteamHall.Light);
+        AddChild(Daylight.Create(LookRig.AddTo(this, SteamHall.Light), () => _game?.Clock.TimeOfDay ?? SteamGame.Dawn));
         SteamHall.AddMaterials(MaterialTables.CreateFlammable()); // for how brick and tile are laid; the colours stand in the level
         _camera = new IsoCamera { Name = "Camera" };
         AddChild(_camera);
@@ -168,9 +168,7 @@ public partial class SteamMain : Node3D
 
     private void AddPerson(Agent agent)
     {
-        var coat = new Color(0.40f, 0.20f, 0.16f);
-        var outfit = Outfits.Plain(coat) with { Hat = HatStyle.FlatCap, HatColor = coat.Darkened(0.45f), Gloves = new Color(0.40f, 0.30f, 0.20f), Trousers = new(0.24f, 0.22f, 0.22f) };
-        var view = AgentView.Create(agent, coat, _game.World, outfit);
+        var view = AgentView.Create(agent, new Color(0.40f, 0.20f, 0.16f), _game.World, SteamCrew.Of(agent.Name));
         _stage.AddChild(view);
         _people.Add(view);
     }
