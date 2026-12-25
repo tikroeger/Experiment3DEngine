@@ -27,6 +27,7 @@ public partial class PlantMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private BeltView _belts = null!;
+    private BlastView _blasts = null!;
     private BuildCursor _cursor = null!;
     private Pointer _pointer = null!;
     private GroundMarker _spot = null!;
@@ -100,6 +101,9 @@ public partial class PlantMain : Node3D
         _stage.AddChild(_pipes);
         _machines = MachineView.Create(_sim, _things, _pipes, puffs);
         _stage.AddChild(_machines);
+        _blasts = BlastView.Create(_sim, _camera);
+        _stage.AddChild(_blasts);
+        _stage.AddChild(FireView.Create(_sim, _view));
         _belts = BeltView.Create(_sim, _machines.MeshOf);
         _stage.AddChild(_belts);
         var gas = new GasView { Name = "Gas" };
@@ -230,7 +234,7 @@ public partial class PlantMain : Node3D
         float pace = _paused ? 0 : _speed;
         const int every = Simulation.MaterialInterval;
         float between = Mathf.Min(1, (_sim.Tick % every + (_paused ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
-        (_pipes.Pace, _machines.Pace, _belts.Pace) = (pace, pace, pace);
+        (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
         (_machines.Between, _belts.Between) = (between, between);
 
         UpdateHover();

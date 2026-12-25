@@ -50,7 +50,7 @@ public static class PlantModels
         Machine("tap", Tap);
         Machine("condenser", Condenser);
         Machine("cooling_tower", CoolingTower);
-        Machine("steam_valve", () => PlantProps.Valve(Copper, Red));
+        Machine("steam_valve", () => PlantProps.Valve(Copper, Red, 1.6f));
         Machine("water_valve", () => PlantProps.Valve(Blue, Red));
         Machine("reducing_valve", () => PlantProps.Valve(Copper, Yellow));
         Machine("radiator_valve", () => PlantProps.Valve(Copper, Cream));
@@ -70,6 +70,8 @@ public static class PlantModels
         Machine("lathe", Lathe);
         foreach (string good in new[] { "coal", "ash", "iron", "part" })
             models.Register(good, new(_ => Good(good)) { HeldSize = 0.46f });
+        foreach (string piece in new[] { PlantSite.Plate, PlantSite.Shard, PlantSite.LostGauge, PlantSite.Ember })
+            models.Register(piece, new(_ => Scrap(piece)) { HeldSize = 0.5f });
     }
 
     /// <summary>
@@ -153,6 +155,61 @@ public static class PlantModels
         b.Add(ModelKit.Disc(iron, 0.30f, 0.12f, 0.03f), new(-0.35f, 0.94f, -0.36f));
         b.Add(ModelKit.Disc(b.Paint(Brass, 0.3f), 0.20f, 0.10f, 0.04f), new(-0.35f, 1.02f, -0.36f));
         return PropKit.Root("Boiler", b.Build("Body"), Glow(Green.Lightened(0.10f), new(0, 0.47f, 0), m => ModelKit.Box(m, new(1.94f, 0.92f, 1.94f), 0.30f, 0.26f), name: "Skin"));
+    }
+
+    /// <summary>What a boiler is after it has gone up: its floor, with the sides torn open and bent outwards.</summary>
+    public static Node3D TornBoiler()
+    {
+        var b = new ModelBuilder();
+        var (burnt, inside, edge) = (b.Paint(new(0.09f, 0.10f, 0.10f), 0.85f), b.Paint(new(0.17f, 0.12f, 0.10f), 0.95f), b.Paint(Steel.Darkened(0.35f), 0.4f));
+        b.Add(ModelKit.Box(burnt, new(1.90f, 0.26f, 1.90f), 0.10f), new(0, 0.15f, 0));
+        b.Add(ModelKit.Box(inside, new(1.55f, 0.06f, 1.55f), 0.03f), new(0, 0.29f, 0));
+        for (int i = 0; i < 12; i++)
+        {
+            float turn = i * 30 + 7 * (i % 3), high = 0.42f + 0.17f * (i * 5 % 4), lean = 24 + 11 * (i * 7 % 5);
+            var stands = new Transform3D(Basis.FromEuler(new(0, Mathf.DegToRad(turn), 0)), Vector3.Up * 0.20f) * new Transform3D(Basis.Identity, Vector3.Back * 0.90f)
+                * new Transform3D(Basis.FromEuler(new(Mathf.DegToRad(lean), 0, Mathf.DegToRad(6 * (i % 3 - 1)))), Vector3.Zero);
+            b.Place(ModelKit.Box(burnt, new(0.46f, high, 0.045f), 0.015f, taper: 0.45f), stands * new Transform3D(Basis.Identity, Vector3.Up * high / 2));
+            b.Place(ModelKit.Box(edge, new(0.20f, 0.035f, 0.05f), 0.01f), stands * new Transform3D(Basis.Identity, Vector3.Up * high));
+        }
+        var glow = b.Paint(new(1f, 0.38f, 0.10f), 0.8f, 1.8f);
+        for (int i = 0; i < 9; i++)
+        {
+            var at = Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * 0.62f * Mathf.Sqrt(i / 9f) + Vector3.Up * 0.35f;
+            b.Add(ModelKit.Box(i % 3 == 0 ? glow : burnt, Vector3.One * (0.15f + 0.02f * (i % 4)), 0.03f), at, new(20 * i, 35 * i, 0));
+        }
+        return PropKit.Root("Torn", b.Build("Body"));
+    }
+
+    /// <summary>What a blast throws about; the middle of it is where it turns around in the air.</summary>
+    public static Node3D Scrap(string what)
+    {
+        var b = new ModelBuilder();
+        var burnt = b.Paint(new(0.13f, 0.17f, 0.16f), 0.7f);
+        switch (what)
+        {
+            case PlantSite.Plate: // a sheet of the skin, bent, with rivets along one side
+                for (int i = -1; i <= 1; i++) b.Add(ModelKit.Box(i == 1 ? b.Paint(Green.Darkened(0.35f), 0.6f) : burnt, new(0.30f, 0.05f, 0.62f - 0.12f * Mathf.Abs(i)), 0.015f), new(i * 0.27f, 0.10f - 0.07f * Mathf.Abs(i), 0.03f * i), new(0, 0, -26 * i));
+                for (int i = -1; i <= 1; i++) b.Add(SoftMesh.Ball(b.Paint(Brass.Darkened(0.2f), 0.4f), 0.035f, 0.03f, 0.035f, 6), new(-0.30f, 0.09f, 0.17f * i));
+                break;
+            case PlantSite.Shard:
+                b.Rod(b.Paint(Copper.Darkened(0.25f), 0.5f), new(-0.32f, 0.09f, 0), new(0.18f, 0.09f, 0), 0.085f, 12);
+                b.Rod(burnt, new(0.16f, 0.09f, 0), new(0.34f, 0.14f, 0.09f), 0.075f, 10);
+                b.Rod(b.Paint(Iron, 0.5f), new(-0.34f, 0.09f, 0), new(-0.27f, 0.09f, 0), 0.14f, 12);
+                break;
+            case PlantSite.LostGauge:
+                b.Add(ModelKit.Disc(b.Paint(Brass, 0.4f), 0.24f, 0.08f, 0.02f, 20), new(0, 0.05f, 0), new(8, 0, 0));
+                b.Add(ModelKit.Disc(b.Paint(Cream.Darkened(0.3f), 0.8f), 0.20f, 0.09f, 0.005f, 20), new(0, 0.05f, 0), new(8, 0, 0));
+                b.Rod(b.Paint(Red, 0.5f), new(0, 0.11f, 0), new(0.10f, 0.11f, 0.11f), 0.015f, 6);
+                b.Rod(b.Paint(Copper, 0.4f), new(0, 0.05f, -0.22f), new(0.06f, 0.05f, -0.40f), 0.035f, 8);
+                break;
+            default:
+                var glow = b.Paint(new(1f, 0.40f, 0.10f), 0.8f, 2.4f);
+                foreach (var (x, z, s) in new[] { (-0.05f, 0f, 0.15f), (0.08f, 0.05f, 0.12f), (0.02f, -0.09f, 0.11f) }) b.Add(ModelKit.Box(s > 0.12f ? b.Paint(Dark, 0.9f) : glow, Vector3.One * s, 0.03f), new(x, s / 2, z), new(15, 60 * x * 10, 10));
+                b.Add(SoftMesh.Ball(glow, 0.08f, 0.06f, 0.08f, 8), new(0, 0.10f, 0.02f));
+                break;
+        }
+        return PropKit.Root("Scrap", b.Build("Body"));
     }
 
     private static Node3D Tank()
@@ -272,12 +329,13 @@ public static class PlantModels
             Part("Spin", new(0.62f, 0.5f, 0), w => Flywheel(w, 0.46f)));
     }
 
+    /// <summary>Of bare iron: red is only what a hand can turn.</summary>
     private static void Flywheel(ModelBuilder b, float radius)
     {
-        var red = b.Paint(Red, 0.4f);
-        Lying(b, ModelKit.Ring(red, radius - 0.05f, 0.11f), default);
-        Lying(b, ModelKit.Disc(red, 0.10f, 0.18f, 0.02f), default);
-        for (int i = 0; i < 5; i++) b.Rod(i == 0 ? b.Paint(Cream, 0.5f) : red, default, Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 5) * (radius - 0.06f), 0.032f, 6);
+        var iron = b.Paint(Steel.Darkened(0.42f), 0.4f);
+        Lying(b, ModelKit.Ring(iron, radius - 0.05f, 0.11f), default);
+        Lying(b, ModelKit.Disc(iron, 0.10f, 0.18f, 0.02f), default);
+        for (int i = 0; i < 5; i++) b.Rod(i == 0 ? b.Paint(Cream, 0.5f) : iron, default, Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 5) * (radius - 0.06f), 0.032f, 6);
         b.Rod(b.Paint(Steel, 0.25f), new(-0.32f, 0, 0), new(0.38f, 0, 0), 0.06f, 12);
     }
 
@@ -297,7 +355,7 @@ public static class PlantModels
         return PropKit.Root("Turbine", b.Build("Body"), Part("Spin", new(1.04f, 0.5f, 0), s =>
         {
             s.Rod(s.Paint(Steel, 0.25f), new(-0.5f, 0, 0), new(0.46f, 0, 0), 0.07f, 12);
-            Lying(s, ModelKit.Disc(s.Paint(Red, 0.4f), 0.24f, 0.14f, 0.03f, 24), default);
+            Lying(s, ModelKit.Disc(s.Paint(Steel.Darkened(0.42f), 0.4f), 0.24f, 0.14f, 0.03f, 24), default);
             for (int i = 0; i < 6; i++) Lying(s, ModelKit.Disc(s.Paint(i == 0 ? Cream : Brass, 0.3f), 0.035f, 0.19f, 0.01f, 8), Vector3.Up.Rotated(Vector3.Right, i * Mathf.Tau / 6) * 0.17f);
         }));
     }
@@ -327,7 +385,7 @@ public static class PlantModels
         var iron = b.Paint(Iron.Lightened(0.06f), 0.5f);
         Bed(b, 0.84f, 0.80f);
         b.Add(ModelKit.Box(iron, new(0.52f, 0.66f, 0.62f), 0.06f), new(0, 0.44f, 0));
-        foreach (float x in new[] { -0.30f, 0.30f }) Lying(b, ModelKit.Disc(b.Paint(ratio == null ? Red : Brass, 0.35f), 0.17f, 0.10f, 0.02f), new(x, 0.5f, 0));
+        foreach (float x in new[] { -0.30f, 0.30f }) Lying(b, ModelKit.Disc(b.Paint(ratio == null ? Steel : Brass, 0.35f), 0.17f, 0.10f, 0.02f), new(x, 0.5f, 0));
         foreach (float x in new[] { -0.42f, 0.42f }) b.Rod(b.Paint(Steel, 0.25f), new(x - 0.08f, 0.5f, 0), new(x + 0.08f, 0.5f, 0), 0.06f, 12);
         if (ratio != null) b.Add(ModelKit.Text(b.Paint(Yellow, 0.6f), ratio, 0.16f), new(0, 0.80f, 0), new(-90, 180, 0));
         else b.Rod(b.Paint(Red, 0.4f), new(0, 0.74f, 0), new(0.12f, 1.08f, 0), 0.03f);

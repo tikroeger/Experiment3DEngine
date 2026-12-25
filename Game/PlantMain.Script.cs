@@ -485,10 +485,24 @@ public partial class PlantMain
         _sim.Networks.Alarm += a => up |= a.What == NetworkAlarmKind.Burst;
         await Until("the bang", () => up, 400);
         await Key_(Key.Key1);
-        await Frames(8);
+        await Frames(3);
         await Shot("34-bang");
-        await Seconds(3);
+        await Frames(12);
+        await Shot("34-bang-b");
+        await Seconds(0.8);
+        await Shot("34-bang-c");
+        await Seconds(1.5);
         await Shot("35-after-it");
+        await Seconds(12);
+        await Shot("36-burns-on");
+        var plates = _sim.Entities.All.Count(e => e.Def.Name == PlantSite.Plate);
+        if (plates < 4) throw new InvalidOperationException($"Only {plates} plates of the boiler lie about");
+        if (_sim.Entities.All.Any(e => e.Def.Name is "pressure_gauge" or "water_glass")) throw new InvalidOperationException("A gauge hangs at the torn boiler, unharmed");
+        // All that stays is there after a load as well.
+        QuickSave();
+        QuickLoad();
+        await Seconds(1);
+        await Shot("37-after-a-load");
         _ = gauge;
     }
 }

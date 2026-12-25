@@ -93,6 +93,10 @@ public sealed partial class PlantHud : Control
                     list.AddChild(_buttons[name] = Entry(PlantSite.Title(name), string.Join(" ", def.Cost.Select(c => c.Count)), () => Chosen?.Invoke(name)));
         }
 
+        scroll.GetVScrollBar().ValueChanged += _ => HideCut(scroll, list);
+        scroll.Resized += () => HideCut(scroll, list);
+        list.SortChildren += () => Callable.From(() => HideCut(scroll, list)).CallDeferred();
+
         _message = Line(17, Paper);
         _message.SetAnchorsPreset(LayoutPreset.CenterTop);
         _message.GrowHorizontal = GrowDirection.Both;
@@ -138,6 +142,18 @@ public sealed partial class PlantHud : Control
         _sheetBox.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         right.AddChild(_sheetBox);
         (_hintBox, _hint) = TextBox(15, 0);
+    }
+
+    /// <summary>A line that the edge of the list would cut is not shown at all.</summary>
+    private static void HideCut(ScrollContainer scroll, Control list)
+    {
+        if (!IsInstanceValid(scroll) || !IsInstanceValid(list)) return;
+        float from = scroll.ScrollVertical, to = from + scroll.Size.Y;
+        foreach (var line in list.GetChildren().OfType<Control>())
+        {
+            bool whole = line.Position.Y >= from - 1 && line.Position.Y + line.Size.Y <= to + 1;
+            line.Modulate = whole ? Colors.White : Colors.Transparent;
+        }
     }
 
     private static Button Entry(string text, string price, Action click)

@@ -128,10 +128,18 @@ public sealed partial class MachineView : Node3D
 
     private static readonly StandardMaterial3D Soot = new() { AlbedoColor = new Color(0.03f, 0.025f, 0.02f, 0.78f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1 };
 
-    /// <summary>What is broken is pressed together, stands askew and is black; mended it is as it was.</summary>
+    /// <summary>What is broken is pressed together, stands askew and is black, and a boiler is torn open; mended it is as it was.</summary>
     private static void Wreck(Machine m, Parts p)
     {
         p.Wrecked = m.Broken;
+        if (m.Def?.Vessel == "boiler")
+        {
+            // Torn open, not pressed: the whole one is hidden and there again once it is mended.
+            foreach (var part in p.Whole.GetChildren().OfType<Node3D>()) part.Visible = !m.Broken;
+            if (m.Broken) p.Whole.AddChild(PlantModels.TornBoiler());
+            else p.Whole.GetNodeOrNull("Torn")?.QueueFree();
+            return;
+        }
         float lean = m.Id % 2 == 0 ? 0.16f : -0.13f;
         p.Whole.Transform = m.Broken ? p.WholeAt * new Transform3D(Basis.FromEuler(new Vector3(lean, 0.22f, lean * 0.7f)).Scaled(new Vector3(1.04f, 0.62f, 1.04f)), Vector3.Zero) : p.WholeAt;
         Cover(p.Whole);
@@ -238,7 +246,8 @@ public sealed partial class MachineView : Node3D
         {
             bool large = m.Def?.Vessel != null || e.Size.X > 1;
             p.NextPuff = _time + (large ? 0.16 : 0.35);
-            _puffs.Add(At(0, 0.6f, 0), Smoke, large ? 1.0f : 0.5f, large ? 3.0f : 1.3f, large ? 3.2f : 2.2f);
+            bool black = m.Def?.Vessel == "boiler";
+            _puffs.Add(At(0, 0.6f, 0), black ? new Color(0.10f, 0.09f, 0.09f, 0.7f) : Smoke, large ? 1.0f : 0.5f, black ? 4.5f : large ? 3.0f : 1.3f, black ? 4.0f : large ? 3.2f : 2.2f);
             return;
         }
         if (m.Node is not { } node) return;
@@ -264,22 +273,20 @@ public sealed partial class MachineView : Node3D
         }
     }
 
+    /// <summary>A pipe or a shaft that bursts. For what explodes see <see cref="BlastView"/>.</summary>
     private void OnAlarm(NetworkAlarm alarm)
     {
         if (alarm.What != NetworkAlarmKind.Burst) return;
         var at = new Vector3(alarm.Cell.X + 0.5f, alarm.Cell.Y + 0.5f, alarm.Cell.Z + 0.5f);
         var kind = _sim.Networks.Catalog.Kinds[alarm.Kind];
-        bool big = kind.Blast > 0;
+        if (kind.Blast > 0) return;
         var color = kind.Medium == PlantKit.Steam ? Steam : kind.Medium == PlantKit.Water ? new Color(0.45f, 0.68f, 0.95f, 0.8f) : Smoke;
-        for (int i = 0; i < (big ? 40 : 14); i++)
-        {
-            var way = Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * (big ? 1.6f : 0.5f) * Mathf.Sqrt(i / (big ? 40f : 14f));
-            _puffs.Add(at + way, big && i % 3 == 0 ? Smoke : color, big ? 1.3f : 0.6f, big ? 2.6f : 1.2f, big ? 2.4f : 1.4f, delay: 0.012f * i);
-        }
-        var flash = new OmniLight3D { Position = at + Vector3.Up * 0.5f, LightColor = new Color(1f, 0.70f, 0.40f), OmniRange = big ? 12 : 4, LightEnergy = big ? 9 : 2 };
+        for (int i = 0; i < 14; i++)
+            _puffs.Add(at + Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * 0.5f * Mathf.Sqrt(i / 14f), color, 0.6f, 1.2f, 1.4f, delay: 0.012f * i);
+        var flash = new OmniLight3D { Position = at + Vector3.Up * 0.5f, LightColor = new Color(1f, 0.70f, 0.40f), OmniRange = 4, LightEnergy = 2 };
         AddChild(flash);
         var fade = CreateTween();
-        fade.TweenProperty(flash, "light_energy", 0.0, big ? 0.9 : 0.4);
+        fade.TweenProperty(flash, "light_energy", 0.0, 0.4);
         fade.TweenCallback(Callable.From(flash.QueueFree));
     }
 
