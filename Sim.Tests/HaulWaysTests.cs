@@ -240,20 +240,40 @@ public class HaulWaysTests
         return sim;
     }
 
-    /// <summary>An urgent haul from a cell that is shut in for a second. Ticks until it is done, from when it is wanted.</summary>
-    internal static int UrgentCoal(Simulation sim, Int3 from)
+    /// <summary>
+    /// Something urgent for which there is a single stone, in a cell or in a box, that is shut in for a second. Ticks until it is brought, from when it is wanted: by a haul from that place or from anywhere, or for a building.
+    /// </summary>
+    internal static int UrgentCoal(Simulation sim, Int3 at, string wanted = "from there")
     {
-        ushort stone = sim.World.Materials.Id("stone");
+        var w = sim.World;
+        ushort stone = w.Materials.Id("stone");
         void Wall(ushort what)
         {
             foreach (var d in new Int3[] { new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1), new(1, 0, 1), new(1, 0, -1), new(-1, 0, 1), new(-1, 0, -1) })
-                sim.World.SetSolidBox(from + d, from + d + new Int3(0, 2, 0), what);
+                w.SetSolidBox(at + d, at + d + new Int3(0, 2, 0), what);
         }
-        sim.World.Entities.PlaceInCells(sim.Entities.Create("stone"), from);
+        if (wanted == "from any box")
+        {
+            w.EntityDefs.Add(new EntityDef("box") { BlocksMovement = true });
+            sim.Machines.Add(new MachineDef("box") { Slots = 1 });
+            Assert.Equal(1, sim.Machines.Put(sim.Entities.Spawn("box", at)!, w.EntityDefs["stone"], 1));
+        }
+        else w.Entities.PlaceInCells(sim.Entities.Create("stone"), at);
         Wall(stone);
-        int id = sim.Crew.Add(sim.World.EntityDefs["stone"], 1, from, new Int3(1, 1, 30), priority: 9).Id;
+        Func<bool> done;
+        if (wanted == "for a building")
+        {
+            sim.Building.Add(new BuildDef("post", BuildForm.Stands, "drum") { Cost = [new("stone", 1)] });
+            Assert.True(sim.Building.Build(new BuildOrder(new BuildItem("post", new(1, 1, 30))) { AsPlan = true, Priority = 9 }).Ok);
+            done = () => sim.Building.Sites.Count == 0;
+        }
+        else
+        {
+            int id = sim.Crew.Add(w.EntityDefs["stone"], 1, wanted == "from there" ? at : default(HaulPlace), new Int3(1, 1, 30), priority: 9).Id;
+            done = () => sim.Crew.HaulById(id) == null;
+        }
         int ticks = 0;
-        for (; ticks < 20_000 && sim.Crew.HaulById(id) != null; ticks++)
+        for (; ticks < 20_000 && !done(); ticks++)
         {
             if (ticks == 60) Wall(0);
             sim.Step();
@@ -262,17 +282,51 @@ public class HaulWaysTests
     }
 
     /// <summary>However much a worker leaves alone, what is wanted from one place, and only shut in for a moment, is fetched as soon as with nothing else about.</summary>
-    [Fact]
-    public void ManyPlacesLeftAloneDoNotMakeAnUrgentHaulWait()
+    [Theory]
+    [InlineData("from there")]
+    [InlineData("from anywhere")]
+    [InlineData("from any box")]
+    [InlineData("for a building")]
+    public void ManyPlacesLeftAloneDoNotMakeWhatIsUrgentWait(string wanted)
     {
         int Ticks(int planks)
         {
             var sim = Walled(planks);
             for (int i = 0; i < 9000; i++) sim.Step();
-            return UrgentCoal(sim, new(2, 1, 40));
+            return UrgentCoal(sim, new(2, 1, 40), wanted);
         }
         int few = Ticks(1);
         Assert.InRange(Ticks(300), 0, few + 2 * 50 * Simulation.MaterialInterval);
+    }
+
+    /// <summary>
+    /// Several goods of which there are only heaps nobody gets to, few of each or many: they do not take all the time between them, and what comes after them has its turn. (It has not if each good waits only for
+    /// its own places.)
+    /// </summary>
+    [Theory]
+    [InlineData(2, 30)]
+    [InlineData(20, 5)]
+    [InlineData(6, 15)]
+    public void SeveralGoodsNobodyGetsToLeaveTimeForTheRest(int goods, int heaps)
+    {
+        var sim = Walled(0);
+        var w = sim.World;
+        sim.Crew.Cancel(sim.Crew.Hauls[0]);
+        for (int i = 0; i < goods * heaps; i++)
+        {
+            if (i < goods)
+            {
+                w.EntityDefs.Add(new EntityDef("good " + i) { Carriable = true, Weight = 1 });
+                sim.Crew.Add(w.EntityDefs["good " + i], 1, default, new Int3(1, 1, 2 + i), priority: 1);
+            }
+            Int3 at = new(6 + i % 30 * 2, 1, 5 + i / 30 * 2);
+            w.SetSolidBox(at, at + new Int3(0, 2, 0), 0);
+            w.Entities.PlaceInCells(sim.Entities.Create("good " + i % goods), at);
+        }
+        w.Entities.PlaceInCells(sim.Entities.Create("stone"), new(2, 1, 50));
+        sim.Crew.Add(w.EntityDefs["stone"], 1, default, new Int3(1, 1, 30));
+        for (int i = 0; i < 15_000 && sim.Crew.Hauls.Count > goods; i++) sim.Step();
+        Assert.Equal(goods, sim.Crew.Hauls.Count);
     }
 
     /// <summary>Nor if it is wanted from a place that has been left alone for long because of a haul from anywhere.</summary>
