@@ -24,6 +24,7 @@ internal static class PlantWorld
         defs.Add(new EntityDef("smelter") { Size = new(2, 1, 1), BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("engine") { Size = new(3, 2, 2), BlocksMovement = true });
         defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = verbs });
+        defs.Add(new EntityDef("crate") { Carriable = true, Weight = 2, Verbs = verbs.Append(new(VerbNames.Take, 0.2, 1)).ToArray() });
         defs.Add(new EntityDef("hopper") { BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("chute") { BlocksMovement = true, Verbs = verbs });
         defs.Add(new EntityDef("arm") { BlocksMovement = true });
@@ -89,6 +90,7 @@ internal static class PlantWorld
             HitPoints = 100,
         });
         m.Add(new MachineDef("box") { Slots = 4 });
+        m.Add(new MachineDef("crate") { Slots = 2 });
         m.Add(new MachineDef("hopper") { Slots = 2, Intake = new BulkPort("coal", new(0, 0, 0), 40), Accepts = new[] { "coal" } });
         m.Add(new MachineDef("chute") { Slots = 2, Outlet = new BulkPort("coal", new(0, 0, -1), 30), Accepts = new[] { "coal" } });
         m.Add(new MachineDef("arm") { Arm = new ArmDef(new(0, 0, 1), new(0, 0, -1)) { Count = 2, Seconds = 0.6 } });
