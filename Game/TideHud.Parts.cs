@@ -137,7 +137,8 @@ public partial class TideHud
             if (who.State == MemberState.Down) return (Game.DepthAt(who.Agent.Cell) > 0.4 ? "DOWN AND DROWNING" : "DOWN", Bad);
             if (who.State == MemberState.Frightened) return ("terrified, does not listen", Bad);
             var agent = who.Agent;
-            string held = Game.RelicOf(agent) is { } relic ? $"  -  has the {Game.Label(relic)}" : "";
+            string held = string.Join(" and the ", Game.RelicsOf(agent).Select(Game.Label));
+            if (held.Length > 0) held = $"  -  has the {held}";
             if (who.Carrying is { } other) return ($"carries {other.First}", Gold);
             string? work = agent.Moving ? null : agent.InteractVerb switch
             {
@@ -157,6 +158,7 @@ public partial class TideHud
         private double _age = 100;
 
         public void Show(TideCheck check) => (_check, _age) = (check, 0);
+        public void Forget() => _age = 100;
 
         public override void _Process(double delta)
         {

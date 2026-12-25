@@ -174,8 +174,8 @@ public partial class TideMain
     {
         if (!action.Possible) _hud.Say($"{who.First}: {action.WhyNot}.");
         else if (Turns && who.Agent != _game.Sim.ActiveAgent) _hud.Say("Wait for your turn.");
-        else if (!_game.Order(who, action))
-            _hud.Say(Turns ? $"{who.First} cannot get there and do that with {who.Agent.ActionPoints} action points." : $"{who.First} finds no way there. Is a door jammed, or the water too deep?");
+        else if (_game.Order(who, action) is { Accepted: false } refused)
+            _hud.Say(refused.Why.Text is { Length: > 0 } why ? $"{who.First}: {why}." : Turns ? $"{who.First} cannot get there and do that with {who.Agent.ActionPoints} action points." : $"{who.First} finds no way there. Is a door jammed, or the water too deep?");
     }
 
     /// <summary>The same, and the rest of those chosen come along, and the light with them.</summary>
@@ -213,13 +213,14 @@ public partial class TideMain
             else if (!_turns.GoThere()) _hud.Say("Too far for this turn. Enter ends it.");
             return;
         }
-        if (_game.OrderMove(Chosens, Meant(goal)) == 0) _hud.Say("No way there. Is a door jammed, or the water too deep?");
+        if (!Chosens.Any()) _hud.Say(Leader is { State: MemberState.Frightened } lost ? $"{lost.First} does not listen now." : "Nobody can go there now.");
+        else if (_game.OrderMove(Chosens, Meant(goal)) == 0) _hud.Say("No way there. Is a door jammed, or the water too deep?");
     }
 
     private void RightClick()
     {
         if (PointedMember is { } mate) OpenMenu(Helps(mate), $"Nothing can be done for {mate.First} now.");
-        else if (_pointed != null) OpenMenu(Choices(_pointed), "");
+        else if (_pointed is { } thing) OpenMenu(Choices(thing), Offer(thing) is { Action: { Possible: false } refused } ? $"{Capital(_game.Label(thing))}: {refused.WhyNot}." : $"Nothing can be done with the {_game.Label(thing)} now.");
     }
 
     /// <summary>The menu of what somebody has with them; also opened by a right click on their card.</summary>
@@ -281,11 +282,7 @@ public partial class TideMain
         {
             if (button.ButtonIndex is not (MouseButton.Left or MouseButton.Right)) return;
             UpdateHover(); // for exactly where the click was, not where the mouse was a frame ago
-            if (_hud.SheetShown)
-            {
-                if (!_game.Over) CloseSheet();
-            }
-            else if (_book.Visible) return;
+            if (Paused) return; // a sheet takes its clicks itself
             else if (button.ButtonIndex == MouseButton.Left) LeftClick();
             else RightClick();
         }
@@ -297,11 +294,21 @@ public partial class TideMain
         if (_game.Seconds < 1) _hud.Say("Click the marked place behind the front door to go in. All three are chosen and stay together.");
     }
 
+    private ulong _giveUpUntil;
+
     private void KeyPressed(InputEventKey key)
     {
         switch (key.Keycode)
         {
             case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
+                // F8 lies beside F9: an evening under way is only given up if it is pressed twice.
+                if (!_game.Over && _game.Seconds >= 1 && Time.GetTicksMsec() > _giveUpUntil)
+                {
+                    _giveUpUntil = Time.GetTicksMsec() + 4000;
+                    _hud.Notice("F8 once more gives this evening up and starts another.");
+                    return;
+                }
+                _giveUpUntil = 0;
                 Begin();
                 _hud.ShowIntro();
                 return;

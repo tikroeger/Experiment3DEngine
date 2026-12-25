@@ -1501,4 +1501,4 @@ So splitting the party well and deciding quickly is what wins. The bots know the
 
 **Tested** (`Sim.Tests/Tide*Tests.cs`): the riddle for all answers, the sea, doors, light, whole evenings by bots, damaged saves, and evenings of random clicking saved every few seconds, which go on byte for byte like the one never loaded.
 
-**Scripted runs.** `-- --play=win|lost|flare` plays an evening by mouse and keys; `--play=find` looks for everything there is to click; with `--headless` they need no window.
+**Scripted runs.** `-- --play=win|lost|flare` plays an evening by mouse and keys; `--play=find` looks for everything there is to click, `--play=screen` tries the clicks and keys that are meant for the writing on the screen; with `--headless` they need no window.

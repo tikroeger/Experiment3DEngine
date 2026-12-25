@@ -83,7 +83,11 @@ public partial class TideMain : Node3D
         _game = new TideGame(new TideOptions { Seed = _seed ?? (ulong)Random.Shared.Next(1, 10000) });
         _world = _game.World;
         _stage?.QueueFree();
-        foreach (var child in _layer.GetChildren()) child.QueueFree();
+        foreach (var child in _layer.GetChildren())
+        {
+            _layer.RemoveChild(child); // at once: the order of the new ones is counted from the first
+            child.QueueFree();
+        }
         _stage = new Node3D { Name = "Stage" };
         AddChild(_stage);
 
@@ -129,6 +133,10 @@ public partial class TideMain : Node3D
         _hud.Knows = a => a.Team != _game.DrownedTeam || _fog.InView(a.Cell);
         _hud.Picked += Select;
         _hud.Asked += OpenPockets;
+        _hud.Dismissed += () =>
+        {
+            if (!_game.Over) CloseSheet();
+        };
         _layer.AddChild(_hud);
         var strip = TurnHud.Create(_turns);
         strip.ColorOf = a => TideProps.ColorOf(_game, a);
@@ -147,6 +155,11 @@ public partial class TideMain : Node3D
         {
             if (e.Name == "clue") _hud.ShowClue(_game.Puzzle.All[(int)e.Value]);
         };
+        // They walked there and could not do it: somebody has to say why.
+        sim.WorkFailed += (agent, _, why) =>
+        {
+            if (_game.WhyFailed(agent, why) is { } text) _hud.Say(text);
+        };
         sim.NoiseEmitted += ShowNoise;
         sim.AgentsRestored += () => _peopleStale = true;
 
@@ -158,6 +171,12 @@ public partial class TideMain : Node3D
         ShowPeople();
         _camera.Target = new Vector3(20.5f, 4, 9.5f);
         _camera.SizeGoal = 17;
+        PutUpBeacon();
+    }
+
+    private void PutUpBeacon()
+    {
+        if (_beacon != null && IsInstanceValid(_beacon)) _beacon.QueueFree();
         _beacon = GroundMarker.Create(TideHud.Gold, new Vector2(2.6f, 1.6f), corner: 0.4f, fill: 0.2f, arrowHeight: 0.6f);
         _beacon.Position = new Vector3(20.5f, 4, 11);
         _stage.AddChild(_beacon);
@@ -227,23 +246,26 @@ public partial class TideMain : Node3D
     private void QuickSave()
     {
         if (_game.Over) return;
-        using var memory = new MemoryStream();
-        _game.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        if (file == null)
+        // Beside the old one first: if the disk is full or the game is killed meanwhile, that is still there.
+        string path = ProjectSettings.GlobalizePath(_savePath), beside = path + ".new";
+        try
         {
-            _hud.Say("The game could not be saved.");
+            using (var file = File.Create(beside)) _game.Save(file);
+            File.Move(beside, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _hud.Notice("The game could not be saved.");
             return;
         }
-        file.StoreBuffer(memory.ToArray());
-        _hud.Say("Saved. F9 goes back to here.");
+        _hud.Notice("Saved. F9 goes back to here.");
     }
 
     private void QuickLoad()
     {
         if (!Godot.FileAccess.FileExists(_savePath))
         {
-            _hud.Say("There is no quick save yet (F5).");
+            _hud.Notice("There is no quick save yet (F5).");
             return;
         }
         try
@@ -253,7 +275,7 @@ public partial class TideMain : Node3D
         }
         catch (Exception e) when (e is InvalidDataException or IOException) // all that Load throws for a bad file
         {
-            _hud.Say("That save is damaged or from another version.");
+            _hud.Notice("That save is damaged or from another version.");
             return;
         }
         _hud.CloseSheet();
@@ -261,6 +283,8 @@ public partial class TideMain : Node3D
         _passRound = -1; // it was said about a round that is not played any more
         _endShown = false;
         _lastActive = null;
+        PutUpBeacon(); // goes again by itself if it is too late for it
+        _hud.Forget();
         _hud.Say("Loaded.");
     }
 

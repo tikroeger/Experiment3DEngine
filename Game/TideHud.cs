@@ -24,12 +24,15 @@ public partial class TideHud : Control
     private DrawCard _draw = null!;
     private readonly List<MemberCard> _cards = new();
     private readonly List<(string Text, double Left)> _lines = new();
-    private string _goalsText = "", _hintText = "", _logText = "";
+    private string _goalsText = "", _hintText = "", _logText = "", _sheetText = "";
+    private double _refreshIn;
 
     /// <summary>Every line that is said, for the log of a script.</summary>
     public event Action<string>? Heard;
     /// <summary>A card was clicked, or clicked with the right button.</summary>
     public event Action<int>? Picked, Asked;
+    /// <summary>A click while a sheet is shown, wherever it was.</summary>
+    public event Action? Dismissed;
     /// <summary>Is somebody among those who get the orders?</summary>
     public Func<int, bool> Selected { get; set; } = _ => false;
     /// <summary>Does the player know where somebody is? For the small house.</summary>
@@ -70,10 +73,12 @@ public partial class TideHud : Control
 
     public override void _Ready()
     {
+        // What is written on the screen is in front of the house: a click on it is not meant for what lies behind.
         (_goalsBox, _goals) = TextBox(this, 15, 340);
+        _goalsBox.MouseFilter = MouseFilterEnum.Stop;
         _goalsBox.Position = new Vector2(14, 14);
 
-        _house = new HouseGauge { Game = _game, Hud = this, MouseFilter = MouseFilterEnum.Ignore };
+        _house = new HouseGauge { Game = _game, Hud = this, MouseFilter = MouseFilterEnum.Stop };
         _house.SetAnchorsPreset(LayoutPreset.TopRight);
         _house.Size = new Vector2(300, 214);
         _house.Position = new Vector2(-314, 14);
@@ -92,6 +97,7 @@ public partial class TideHud : Control
         }
 
         (_logBox, _log) = TextBox(this, 17, 720, 9);
+        _logBox.MouseFilter = MouseFilterEnum.Stop;
         _logBox.SetAnchorsPreset(LayoutPreset.CenterTop);
         (_logBox.OffsetLeft, _logBox.OffsetRight, _logBox.OffsetTop, _logBox.OffsetBottom) = (-369, 369, 14, 14);
 
@@ -102,6 +108,7 @@ public partial class TideHud : Control
         AddChild(_draw);
 
         _keys = SceneKit.HudLabel(14);
+        _keys.MouseFilter = MouseFilterEnum.Stop;
         _keys.SetAnchorsPreset(LayoutPreset.BottomRight);
         _keys.HorizontalAlignment = HorizontalAlignment.Right;
         _keys.GrowHorizontal = _keys.GrowVertical = GrowDirection.Begin;
@@ -113,7 +120,12 @@ public partial class TideHud : Control
         (_hintBox, _hint) = TextBox(this, 16, 0, 8);
         _hintBox.Visible = false;
 
-        _veil = new ColorRect { Color = new Color(0.01f, 0.04f, 0.06f, 0.66f), Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        // Over everything else, so that no card behind a sheet can be clicked.
+        _veil = new ColorRect { Color = new Color(0.01f, 0.04f, 0.06f, 0.66f), Visible = false, MouseFilter = MouseFilterEnum.Stop };
+        _veil.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right }) Dismissed?.Invoke();
+        };
         _veil.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_veil);
         (_sheetBox, _sheet) = TextBox(this, 18, 880, 30, Gold);
@@ -129,6 +141,25 @@ public partial class TideHud : Control
         _lines.RemoveAll(l => l.Text == text);
         _lines.Add((text, 5 + text.Length * 0.05));
         if (_lines.Count > 4) _lines.RemoveAt(0);
+    }
+
+    /// <summary>Something the player has to see at once, also while a sheet hides the log: then it stands at the foot of the sheet.</summary>
+    public void Notice(string text)
+    {
+        if (!SheetShown)
+        {
+            Say(text);
+            return;
+        }
+        Heard?.Invoke(text);
+        Lay($"{_sheetText}\n\n[center]{Tint(Bad, text)}[/center]");
+    }
+
+    /// <summary>Another game is on show: what was said in the one before does not belong to it.</summary>
+    public void Forget()
+    {
+        _lines.Clear();
+        _draw.Forget();
     }
 
     /// <summary>What was drawn from the bag for a test of skill.</summary>
@@ -157,10 +188,15 @@ public partial class TideHud : Control
     // ---- sheets ----
 
     public bool SheetShown => _sheetBox.Visible;
+    /// <summary>What stands on the sheet, and how many lines in the log: for scripts.</summary>
+    public string SheetText => _sheet.Text;
+    public int LineCount => _lines.Count;
 
     public void CloseSheet() => _veil.Visible = _sheetBox.Visible = false;
 
-    private void Sheet(string text)
+    private void Sheet(string text) => Lay(_sheetText = text);
+
+    private void Lay(string text)
     {
         _sheet.Text = text;
         _veil.Visible = _sheetBox.Visible = true;
@@ -198,7 +234,7 @@ public partial class TideHud : Control
         + $"{Key("V")}  show where it is light enough      {Key("M")}  mark everything that can be used      {Key("B")}  walls up or down\n"
         + $"{Key("Enter")}  turn by turn: end this turn      {Key("Shift+Enter")}  end the turns of all three\n"
         + $"{Key("W A S D")}  move the view   {Key("Q  E")}  turn it   {Key("Z  X")}  tilt it   {Key("Mouse wheel")}  nearer or farther\n"
-        + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
+        + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  twice: start again\n\n"
         + "Searching and reading need light. Emlyn does both in half the time and deciphers best; Ines keeps calm, dresses wounds and steadies the frightened; "
         + "Berit forces jammed doors without breaking them and wades deepest. Two together do better at any test than one, and search faster.\n"
         + "Doors stay open behind you. Shut ones hold the sea until it stands a person's height against them, and the Drowned until they have beaten them in. "
@@ -241,6 +277,9 @@ public partial class TideHud : Control
             _log.Text = _logText = log;
             _logBox.ResetSize();
         }
+        // These go through all there is in the house: ten times a second is enough.
+        if ((_refreshIn -= delta) > 0) return;
+        _refreshIn = 0.1;
         UpdateGoals();
         _house.QueueRedraw();
         foreach (var card in _cards) card.QueueRedraw();

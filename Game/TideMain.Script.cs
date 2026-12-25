@@ -28,7 +28,7 @@ public partial class TideMain
     }
 
     /// <summary>
-    /// `-- --play=win|lost|flare|find [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
+    /// `-- --play=win|lost|flare|find|screen [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.
     /// `--bot=careful|hasty|guesser|fleer` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--ahead=seconds` plays on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view;
@@ -107,6 +107,7 @@ public partial class TideMain
             else if (play == "lost") await PlayToLose();
             else if (play == "flare") await PlayToFlee();
             else if (play == "find") await FindEverything();
+            else if (play == "screen") await CheckTheScreen();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"tide script '{play}': {_game.Result}; {Engine.GetFramesPerSecond()} frames a second");
             code = 0;
