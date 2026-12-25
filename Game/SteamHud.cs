@@ -265,7 +265,8 @@ public sealed partial class SteamHud : Control
         _doIt.Text = $"{advice.Act ?? "Do it for me"} (N)";
         _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which {(_game.Level.Goal == _game.Customers.Count ? $"all {_game.Level.Goal}" : $"any {_game.Level.Goal}")} customers get 95 % of what they want. Today so far: {good}.";
         // It only ever grows, or the cards under it would slide away from the mouse whenever the words change.
-        if (Explains != _wasLong) (_wasLong, _tallest) = (Explains, 0);
+        // Overnight nobody has the mouse there: a new day begins with a small one.
+        if (Explains != _wasLong || _game.Day != _tallOn) (_wasLong, _tallOn, _tallest) = (Explains, _game.Day, 0);
         _tallest = Math.Max(_tallest, _advice.GetCombinedMinimumSize().Y);
         _advice.CustomMinimumSize = new(Wide, _tallest);
         _advice.ResetSize();
@@ -273,6 +274,7 @@ public sealed partial class SteamHud : Control
 
     private float _tallest;
     private bool _wasLong = true;
+    private int _tallOn;
 
     /// <summary>A customer: how they are served now, how today has been, what they think and pay.</summary>
     private sealed partial class Card : Control

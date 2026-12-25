@@ -471,6 +471,64 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(game.Errands.Count <= 1);
     }
 
+    /// <summary>The second hand is there for the yard: a bearing down there is oiled at the busiest hour and untold, and neither the ear nor the card is troubled with it.</summary>
+    [Fact]
+    public void EmilOilsTheBearingAtABusyHourWithoutBeingTold()
+    {
+        var game = Busy();
+        Assert.True(game.Hire().IsNone);
+        for (int i = 0; i < 60 * 15; i++) game.Step();
+        while (game.Quiet && game.Phase == SteamPhase.Day) game.Step();
+        Assert.False(game.Quiet);
+        var engine = game.Find("engine")!;
+        int before = game.Cured(SteamGame.Bearing);
+        game.Sim.Machines.Faults.Set(engine, SteamGame.Bearing, 260);
+        for (int i = 0; i < 60 * 40 && game.Cured(SteamGame.Bearing) == before; i++) game.Step();
+        Assert.Equal(before + 1, game.Cured(SteamGame.Bearing));
+        Assert.False(game.Quiet);
+    }
+
+    /// <summary>A heater lives on the exhaust of the old engine: when that rests for good, neither the shop nor the evening offers one.</summary>
+    [Fact]
+    public void NobodyIsSoldAHeaterForAnEngineThatRests()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Greedy);
+        bool before = false;
+        while (!game.Done)
+        {
+            before |= game.Shop.Any(s => s.Name == "heater");
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(before);
+        Assert.Equal(0, game.OpeningAsked(game.Find("engine")!));
+        Assert.DoesNotContain(game.Shop, s => s.Name == "heater");
+        Assert.DoesNotContain("heater", game.Question());
+        game.SetOpening(game.Find("engine")!, 1000);
+        Assert.Contains(game.Shop, s => s.Name == "heater");
+    }
+
+    /// <summary>What stands in the way of the other place is the machine itself, not a valve that was left behind; and a regulator is sold only for what is there.</summary>
+    [Fact]
+    public void AMachineTakenDownMakesRoomAtOnce()
+    {
+        var game = new SteamGame("steam-places");
+        var bot = new SteamBot(new("up", ["weavers", "printers", "fair"], ["engine_up"]));
+        while (game.Phase == SteamPhase.Lost || !game.IsBuilt(game.Set("engine_up")))
+        {
+            Assert.True(game.Day < 5);
+            Assert.False(game.IsOpen(game.Set("third_regulator")));
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.False(game.IsOpen(game.Set("boiler")));
+        var up = game.Find("engine_2")!;
+        Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.At(up.Cell).First(t => t.Entity == up)]).Ok);
+        Assert.NotNull(game.Find("engine_valve"));
+        Assert.True(game.IsOpen(game.Set("boiler")) && game.IsOpen(game.Set("engine")));
+    }
+
     [Fact]
     public void TheCockIsNotOpenedWhenThereIsWaterEnough()
     {
