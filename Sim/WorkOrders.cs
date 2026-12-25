@@ -157,12 +157,17 @@ public sealed partial class Simulation
     private Reason WayToWork(Agent agent, Int3 start, List<Int3> spots, out List<Int3>? best)
     {
         best = null;
-        foreach (var spot in spots)
+        // The way with the fewest cells, among equals to the first of the spots. The nearest as the crow flies are looked at first: no way is
+        // shorter than that, so most of the others need no search.
+        int chosen = -1;
+        foreach (var (least, i) in spots.Select((s, i) => (Least: Math.Max(Math.Abs(s.X - start.X), Math.Abs(s.Z - start.Z)) + 1, i)).Order())
         {
+            if (best != null && (least > best.Count || (least == best.Count && i > chosen))) continue;
+            var spot = spots[i];
             // The cell the agent is already in will do even if snow has slid into it since.
             if (!Nav.IsStandable(World, spot, ignoreFill: spot == start, agent.WadeBonus)) continue;
             var path = Nav.FindPath(World, start, spot, wadeBonus: agent.WadeBonus, mover: agent);
-            if (path != null && (best == null || path.Count < best.Count)) best = path;
+            if (path != null && (best == null || path.Count < best.Count || (path.Count == best.Count && i < chosen))) (best, chosen) = (path, i);
         }
         return best == null ? Reason.Unreachable : Reason.None;
     }

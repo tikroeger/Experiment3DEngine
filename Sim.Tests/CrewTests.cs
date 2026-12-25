@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Sim;
 using Sim.Ai;
 using Sim.Levels;
@@ -326,6 +327,49 @@ public class CrewTests
                 Assert.False(mustFail && r.BaseStream.Position == bytes.Length);
             }
             catch (Exception e) { Assert.True(e is InvalidDataException or EndOfStreamException or ArgumentException or FormatException, e.ToString()); }
+        }
+    }
+}
+
+public class CrewTimingTests
+{
+    /// <summary>
+    /// Thirty people with a hundred hauls in a hall of 96 by 96. While they are at it nearly all of the time goes into finding their ways, a few milliseconds each in a build
+    /// for debugging; when there is nothing they can do, next to none.
+    /// </summary>
+    [Fact]
+    public void Thirty_people_with_a_hundred_hauls_cost_little()
+    {
+        var sim = New(Hall(96));
+        var to = new List<Entity>();
+        for (int i = 0; i < 100; i++)
+        {
+            sim.Machines.Put(sim.Entities.Spawn("box", new(3 + i % 10 * 9, 1, 3 + i / 10 * 9))!, sim.Good("ore"), 80);
+            to.Add(sim.Entities.Spawn("box", new(7 + i % 10 * 9, 1, 7 + i / 10 * 9))!);
+        }
+        for (int i = 0; i < 100; i++) sim.Crew.Add(sim.Good(i < 50 ? "ore" : "gear"), 60, HaulPlace.Anywhere, to[(i * 37 + 11) % 100], i % 3, keep: true);
+        for (int i = 0; i < 30; i++) sim.Crew.Enlist(sim.Spawn("h" + i, new Int3(5 + i % 10 * 9, 1, 5 + i / 10 * 27)));
+        var watch = new Stopwatch();
+        sim.AddSystem("before the crew", StepPhase.AfterWorld, Simulation.CrewOrder - 1, _ => watch.Start());
+        sim.AddSystem("after the crew", StepPhase.AfterWorld, Simulation.CrewOrder + 1, _ => watch.Stop());
+
+        double busy = Best();
+        Assert.True(sim.Crew.Hauls.Sum(h => h.Brought) > 200);
+        foreach (var box in sim.Entities.All.Where(e => e.Def.Name == "box").ToList()) sim.Machines.Take(box, sim.Good("ore"), 1000);
+        sim.Steps(400); // whoever has something in hand still brings it
+        double idle = Best();
+        Assert.True(busy < 15 && idle < 0.5, $"{busy:0.000} ms for a step at work, {idle:0.000} without any");
+
+        double Best()
+        {
+            double best = double.MaxValue;
+            for (int round = 0; round < 5; round++)
+            {
+                watch.Reset();
+                sim.Steps(60);
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds / 60);
+            }
+            return best;
         }
     }
 }

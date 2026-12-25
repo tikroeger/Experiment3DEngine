@@ -17,8 +17,7 @@ public sealed partial class Crew
         _hauls.Clear();
         _workers.Clear();
         _nextHaul = 1;
-        _lyingAt = -1;
-        _lying.Clear();
+        _look = null;
     }
 
     private void Save(BinaryWriter w)
