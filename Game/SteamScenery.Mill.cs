@@ -91,7 +91,7 @@ public static partial class SteamScenery
             for (float x = outlets[^1] + 1.5f; x < l.To - 0.3f; x += 3) at.Add(x);
             foreach (float x in at) Put(root, Bracket(l.Z - north), x, north, 0, l.Y);
         }
-        Mill(root, middle, north - 1.2f, ground, Mathf.Min(floors, 4), served, broken);
+        Mill(root, middle, north - 1.2f, ground, Mathf.Min(floors, 4), served, broken, dial);
         if (riser is { } r && line is { } over) Put(root, Post(over.Y - storeys[^1].Y, r.Z - storeys[^1].Edge + 0.45f), r.X, storeys[^1].Edge - 0.45f, 0, storeys[^1].Y);
         foreach (var tap in taps ?? Array.Empty<Vector3>())
         {
@@ -271,7 +271,7 @@ public static partial class SteamScenery
     /// The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney. Each row is
     /// a floor that takes power, from below, and its windows show how it is served.
     /// </summary>
-    private static void Mill(Node3D root, float middle, float front, float ground, int floors, Func<int, float>? served, Func<int, int>? broken)
+    private static void Mill(Node3D root, float middle, float front, float ground, int floors, Func<int, float>? served, Func<int, int>? broken, ShaftReading? shaft)
     {
         const float wide = 66, storey = 3.7f, deep = 9, bay = 2.3f; // it goes on beyond the picture on both sides
         const int storeys = 4, signed = 5; // the bay, counted from the middle, that has signs in place of windows
@@ -281,7 +281,7 @@ public static partial class SteamScenery
         var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.6f);
         var dark = b.Paint(new(0.055f, 0.068f, 0.078f), 0.35f);
         var frame = b.Paint(new(0.10f, 0.09f, 0.08f), 0.7f);
-        var windows = new MillWindows { Name = "MillWindows", Served = served, Broken = broken };
+        var windows = new MillWindows { Name = "MillWindows", Served = served, Broken = broken, Shaft = shaft };
         b.Add(Flat(wall, new(wide, high, deep)), new(0, high / 2, -deep / 2));
         for (int i = 0; i <= storeys; i++) b.Add(Flat(stone, new(wide + 0.1f, i == storeys ? 0.5f : 0.16f, i == storeys ? 0.5f : 0.16f)), new(0, i == storeys ? high - 0.2f : 0.5f + i * storey, 0.03f));
         int half = Mathf.FloorToInt((wide - 1) / bay / 2 - 0.5f);
