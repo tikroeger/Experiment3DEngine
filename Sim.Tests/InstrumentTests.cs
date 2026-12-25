@@ -153,6 +153,26 @@ public class InstrumentTests
         Same(new[] { "Input pressure 0,0,-1 there" }, Seen("pressure_gauge", new(5, 1, 5), 0));
     }
 
+    /// <summary>Its pipe has to be there, a pond need not: when it is checked as well as when a plan is finished.</summary>
+    [Fact]
+    public void A_connection_that_is_needed_is_one_of_pipe()
+    {
+        var sim = Yard();
+        var b = sim.Building;
+        b.Add(new BuildDef("piped well", BuildForm.Stands, "well") { NeedsConnection = true });
+        Assert.Contains(b.Connections("piped well", new(5, 1, 5)), c => c is { World: true, Joined: false });
+        Assert.Equal(BuildReason.NotConnected, b.Check("piped well", new(5, 1, 5)).First);
+        var site = b.Build(new BuildOrder(new BuildItem("piped well", new(5, 1, 5))) { AsPlan = true }).Sites[0];
+        while (site.Done < site.Units) Assert.True(b.WorkAt(site).IsNone);
+        Assert.Equal((site, BuildReason.NotConnected), (Assert.Single(b.Sites), site.Blocked));
+        var side = b.Connections("piped well", new(5, 1, 5)).First(c => !c.World && c.Beyond.Y == 1); // one of its sides will do
+        Assert.True(sim.Networks.AddSegment(side.Beyond, Kind(sim, side.Kind)));
+        Assert.True(b.Check("piped well", new(5, 1, 5)).First != BuildReason.NotConnected);
+        sim.Steps(1);
+        Assert.Empty(b.Sites);
+        Assert.Equal("well", Assert.Single(sim.Machines.All).TypeName);
+    }
+
     // ---- bare and wrapped ----
 
     [Fact]

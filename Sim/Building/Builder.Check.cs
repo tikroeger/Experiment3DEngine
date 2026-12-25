@@ -92,7 +92,7 @@ public sealed partial class Builder
         }
         // Pipes come last, but a machine may insist on them.
         foreach (int i in sequence)
-            if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { Def.NeedsConnection: true } k && Connections(k, items[i], along).Where(c => !c.World).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined)))
+            if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { } k && LacksConnection(k, items[i], along))
                 why[i] = BuildReason.NotConnected;
 
         for (int i = 0; i < why.Length && check.First.IsNone; i++) check.First = why[i];
@@ -360,6 +360,10 @@ public sealed partial class Builder
             list.Add(new BuildConnection(what, from, SideTo(there - from), ready, role, what, there, World: true));
         }
     }
+
+    /// <summary>Is there no pipe yet at an end that needs one? What comes from the open world or goes there does not count.</summary>
+    private bool LacksConnection(Known k, BuildItem item, Along along) =>
+        k.Def.NeedsConnection && Connections(k, item, along).Where(c => !c.World).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined));
 
     private static NetworkSides SideTo(Int3 way)
     {
