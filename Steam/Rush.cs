@@ -23,6 +23,8 @@ public sealed class Wish(RushDef def)
     public RushDef Def => def;
     public RushState State { get; internal set; } = RushState.Asked;
     internal long Wanted, Got, Cents;
+    /// <summary>Seconds in which they got less than they were promised, those of them with a low needle, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
+    internal int Short, Weak, Slowest = int.MaxValue;
     /// <summary>Still to be answered, to come or going on.</summary>
     public bool Stands => State is RushState.Asked or RushState.Agreed or RushState.On;
 }
@@ -43,6 +45,8 @@ public sealed partial class SteamGame
 
     /// <summary>Units a customer wants in a step just now.</summary>
     public int WantsNow(Customer c) => c.Def.Wants + (WishOf(c) is { State: RushState.On } wish ? wish.Def.Extra : 0);
+
+    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Weak * 2 > wish.Short ? "the needle was too low" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the engines make";
 
     /// <summary>Yes or no to a customer who waits for it.</summary>
     public Reason Answer(Customer c, bool yes)
@@ -82,7 +86,7 @@ public sealed partial class SteamGame
                         Purse.Book(Entry.Sold, -back);
                     }
                     Record(well ? $"{c.Def.Title}: well done! That rush brought {came / 100.0:0.0} crowns."
-                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came, so they pay the usual price and want {back / 100.0:0.0} crowns back.", c.Def.Cell, !well);
+                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price and want {back / 100.0:0.0} crowns back.", c.Def.Cell, !well);
                 }
                 wish.State = RushState.None;
             }

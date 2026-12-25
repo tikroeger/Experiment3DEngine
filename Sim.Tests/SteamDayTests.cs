@@ -171,6 +171,54 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.Contains(game.Page.Notes, n => n.Contains("you had promised"));
     }
 
+    /// <summary>
+    /// The fair of day 4 is a little more than the finished yard can do: whoever only says yes breaks the promise, whoever lets somebody else do without keeps it.
+    /// The card says so while there is still time, and what was missing at the end. In the evening nobody stays cut off.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCountyFairTakesMoreThanAYes(bool gives)
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine"]));
+        while (game.Day < 4)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        var card = new AdviceBot();
+        bool asked = false;
+        while (game.Clock.TimeOfDay < 16 * Hour + 1860)
+        {
+            if (game.Asked is { } wish)
+            {
+                game.Answer(game.Customer(wish.Def.Customer), true);
+            }
+            if (game.Advise() is { Title: "Fairground: your promise" } way)
+            {
+                asked = true;
+                if (gives) way.Do!();
+                else
+                {
+                    game.Step();
+                    continue;
+                }
+            }
+            card.Act(game);
+            game.Step();
+        }
+        Assert.True(asked);
+        Assert.Contains(game.Page.Notes, n => n.Contains(gives ? "Fairground: well done!" : "the needle was good, but the shaft sagged to"));
+        Assert.Equal(gives, game.Customers.Any(c => c.Signed && !c.GoodDay));
+        while (game.Day < 5)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.DoesNotContain(game.Customers, c => c.CutOff);
+    }
+
     [Fact]
     public void ARushAFaultAndWhatWasLearntAreInTheSave()
     {

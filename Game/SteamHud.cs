@@ -705,10 +705,11 @@ public sealed partial class SteamHud : Control
         text += Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
-        if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
         text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The level is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n";
-        text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
+        text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question() + "\n";
+        // Last, for on a full day this is the longest: what counts is to be read without scrolling.
+        if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
         Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }
 
