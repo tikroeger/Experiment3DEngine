@@ -73,6 +73,8 @@ public sealed class LiquidSources
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
     }
 
+    internal MaterialTable Materials => _world.Materials;
+
     /// <summary>In the order they were added.</summary>
     public IReadOnlyList<LiquidSource> All => _sources;
 
@@ -178,7 +180,7 @@ public sealed class LiquidSources
     private void OnChanged(Int3 c)
     {
         if (_writing || _sources.Count == 0) return;
-        if (InAnyMouth(c))
+        if (InOpenMouth(c))
         {
             _disturbed.Add(c);
             _unsettled = true;
@@ -194,9 +196,10 @@ public sealed class LiquidSources
         OnChanged(c + Int3.Down);
     }
 
-    private bool InAnyMouth(Int3 c)
+    /// <summary>The mouth of one that is shut is a place like any other, which the liquid of others goes through.</summary>
+    private bool InOpenMouth(Int3 c)
     {
-        foreach (var source in _sources) if (source.InMouth(c)) return true;
+        foreach (var source in _sources) if (source.Open && source.InMouth(c)) return true;
         return false;
     }
 
@@ -206,7 +209,7 @@ public sealed class LiquidSources
     internal bool KeepsWet(Int3 c)
     {
         if (_sources.Count == 0) return false;
-        foreach (var source in _sources) if (source.Open && source.InMouth(c)) return true;
+        if (InOpenMouth(c)) return true;
         if (!_body.Contains(c)) return false;
         _soaked.Add(c);
         return true;
@@ -497,7 +500,7 @@ public sealed class LiquidSources
             }
             if (_materials.HoldsLiquid(from, to)) return;
         }
-        if (_world.ClaimedByMover(to) || InAnyMouth(to)) return;
+        if (_world.ClaimedByMover(to) || InOpenMouth(to)) return;
         _body.Add(to);
         _flooded.Add(to);
         _queue.Add(to);

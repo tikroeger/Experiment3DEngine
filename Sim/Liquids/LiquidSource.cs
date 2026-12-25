@@ -205,7 +205,7 @@ public sealed class LiquidSource
     internal void Save(BinaryWriter w)
     {
         w.Write(Name);
-        w.Write(Liquid);
+        w.Write(_owner.Materials[Liquid].Name);
         w.Write(Boxes.Length);
         foreach (var box in Boxes)
         {
@@ -241,9 +241,9 @@ public sealed class LiquidSource
     internal static LiquidSource Read(LiquidSources owner, MaterialTable materials, BinaryReader r)
     {
         string name = r.ReadString();
-        ushort liquid = r.ReadUInt16();
+        string what = r.ReadString();
         if (name.Length == 0) throw LiquidSources.Damaged("a source without a name");
-        if (liquid >= materials.Count || materials[liquid].Kind != MaterialKind.Liquid) throw LiquidSources.Damaged($"what comes out of '{name}'");
+        if (!materials.TryId(what, out ushort liquid) || materials[liquid].Kind != MaterialKind.Liquid) throw LiquidSources.Damaged($"what comes out of '{name}'");
         int count = r.ReadInt32();
         if (count is < 1 or > LiquidSources.MaxBoxes) throw LiquidSources.Damaged($"the mouth of '{name}'");
         var boxes = new Box3[count];

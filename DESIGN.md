@@ -1476,7 +1476,7 @@ Not yet: machines that a fire or an explosion damages by itself; the turn of a h
 - **Exactly level, then calm.** Every connected cell ends at the level to the unit, and then nothing is worked out until something near changes. `Settled` says so.
 - **Ebb.** What a source flooded runs back to the last drop when its level sinks. What a sill cuts off stays, as in a real cellar.
 - **Books.** `Given` and `Taken` count what came in and went out. Everything in the grid is that difference, less what drained or was destroyed.
-- **Several sources.** What is connected with several belongs to the one that stands highest at the moment (among equals the one added first), so the order in which they were made does not matter. A mouth always keeps its own level: where higher water can run into a lower mouth, over a sill or through a gate, it does so for ever, like a weir, and that is never calm.
+- **Several sources.** What is connected with several belongs to the one that stands highest at the moment (among equals the one added first), so the order in which they were made does not matter. The mouth of a source that is shut is a place like any other: the water of others goes through it. A mouth always keeps its own level: where higher water can run into a lower mouth, over a sill or through a gate, it does so for ever, like a weir, and that is never calm.
 
 ### What it meets
 
@@ -1499,7 +1499,7 @@ A trigger moves a level with `{"level": "sea", "to": 310, "over": "90s"}`, and a
 
 ### Saves and cost
 
-Block `liquids`, version 1, only written when there is a source: the sources with their courses, the cells they flooded and the wet ground under them. A damaged block fails the load and changes nothing.
+Block `liquids`, version 1, only written when there is a source: the sources with the name of their liquid and their courses, the cells they flooded and the wet ground under them. A damaged block fails the load and changes nothing.
 
 A calm sea costs nothing and allocates nothing. While the level moves, each world step in which it changes touches the surface of the mouth, in rows of 16 cells at a time; the material step is only woken where something can flow, at shores and gates and not in the middle of a flat sea. So the cost goes with the area. Release build, own time of the thread (on a machine that is busy, waiting for a processor comes on top, up to 70 ms were seen), level moving 1 m in 10 s, a house with rooms in the sea:
 

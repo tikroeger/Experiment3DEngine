@@ -559,6 +559,65 @@ public class LiquidSourceTests
         LevelIn(sim, new(5, 1, 1), new(15, 6, 7), well.Level);
     }
 
+    /// <summary>A source that gives nothing is no wall to the water of another: a drain that is shut, in a doorway or a whole room.</summary>
+    [Theory]
+    [InlineData(5, 1, 1, 9, 6, 7)]
+    [InlineData(10, 1, 4, 10, 2, 4)]
+    [InlineData(16, -1, 3, 17, 0, 5)]
+    public void TheMouthOfAShutSourceLetsTheWaterOfAnotherThrough(int x0, int y0, int z0, int x1, int y1, int z1)
+    {
+        var sim = House(door: false);
+        var drain = sim.Liquids.Add("drain", "water", new Box3(new(x0, y0, z0), new(x1, y1, z1)), -4);
+        drain.Open = false;
+        var sea = sim.Liquids.Add("sea", "water", Sea, 3.2);
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), sea.Level);
+        LevelIn(sim, new(12, -3, 1), new(20, -1, 7), sea.Level);
+        sea.SetLevel(2.4); // and back through it
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), sea.Level);
+        drain.Open = true;
+        Run(sim, 600);
+        Assert.True(drain.Taken > 0);
+        drain.Open = false;
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(20, 6, 7), sea.Level);
+        Assert.Equal(sim.Liquids.All.Sum(x => x.Given - x.Taken), Total(sim));
+    }
+
+    /// <summary>A file knows the liquid by its name: a table in which others stand before it, or two have changed places, is no other sea.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASeaStaysWhatItIsWhenTheMaterialsComeInAnotherOrder(bool water)
+    {
+        static MaterialTable Table(params string[] liquids)
+        {
+            var t = new MaterialTable();
+            t.Add(new("stone", MaterialKind.Solid, 0.5f, 0.5f, 0.5f));
+            foreach (string name in liquids) t.Add(new(name, MaterialKind.Liquid, 0.2f, 0.3f, 0.6f));
+            return t;
+        }
+        var sim = House(door: false, materials: Table("water", "oil"));
+        sim.Liquids.Add("sea", water ? "water" : "oil", Sea, 2.5);
+        Calm(sim);
+        foreach (var table in new[] { Table("oil", "water"), Table("tar", "water", "oil") })
+        {
+            var again = House(door: false, materials: table);
+            WorldSerializer.LoadInto(again.World, new MemoryStream(Save(sim)));
+            var sea = again.Liquids["sea"];
+            Assert.Equal(water ? "water" : "oil", table[sea.Liquid].Name);
+            sea.SetLevel(3.5);
+            Calm(again);
+            LevelIn(again, Sea.Min, Sea.Max, sea.Level);
+            Assert.All(new Box3(Sea.Min, new(20, 3, 7)).Cells().Where(c => Water(again, c) > 0), c => Assert.Equal(sea.Liquid, again.World.GetFill(c).Mat));
+            again.Liquids.Remove("sea");
+        }
+        // One it does not know, or that is no liquid, is refused.
+        foreach (var table in new[] { Table("tar"), Table() })
+            Assert.Throws<InvalidDataException>(() => WorldSerializer.LoadInto(House(door: false, materials: table).World, new MemoryStream(Save(sim))));
+    }
+
     [Fact]
     public void WaterThatRisesPutsAFireOutAndIsTooDeepToWalkThrough()
     {
