@@ -1,8 +1,10 @@
 # The steam game: design
 
-Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. Level 1 can be played (`godot-mono --path Game steam.tscn`), without faults and sound, and with plain models for the customers; bots play it too. Numbers marked **(t)** are targets to be tested, not results.
+Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. Level 1 can be played (`godot-mono --path Game steam.tscn`), with two faults to be heard, sound and captions; bots play it too. Numbers marked **(t)** are targets to be tested, not results.
 
 **In a sentence:** you are the engineer. Somebody pays for what your plant delivers, every success brings an offer of more, more needs better machines, and a machine can be *heard* to be unwell before any gauge shows it.
+
+**What is sold is energy, and nothing else** (Till, 2026-12-25): first the turning of a shaft that goes out through the wall, later current on a line. Steam and hot water are never sold, they are only the way to it. No machine that *uses* the power stands in any level: a customer is a name on a card with a demand, hours, a price and a mood, and at the wall there is a place where the power goes out.
 
 ## 1. What makes it fun
 
@@ -33,13 +35,13 @@ Each level is a place of its own with its own purse, about 30 to 50 minutes **(t
 
 | # | Tier | Level, who pays | Map | New equipment | What goes wrong | The money problem |
 |---|---|---|---|---|---|---|
-| 1 | 0 | **The wash-house.** Steam for coppers and baths, a shaft for the mangles | Yard with a brick platform for the boiler, two metres high | Firebox, boiler, steam pump, small engine, regulator, exhaust heater | Hissing joint, dry boiler, dry bearing | Little money: relief, growth or thrift? |
-| 2 | 1 | **Monday morning.** A weaving mill pays by loom and hour, for *even* speed | Mill of three floors, engine below | Shell boilers (slow, large), chimney, governor and flywheel, belts and ropes | Two fires starve on one chimney, a rope slips, speed sags and cloth is spoiled | Big things must be bought before they earn |
-| 3 | 2 | **The waterworks.** The town pays per cubic metre, day and night, a fixed price | River bank, engine house, tower | Condenser and air pump, compound engine, economiser, softener | Air leak eats the vacuum, scale, river rises | Pay is fixed, coal gets dearer: thrift is the only profit |
-| 4 | 2 | **The mail steamer.** The post pays for hours saved | Ship of four decks, bunkers, no outside | Surface condenser, triple expansion, two pumps for each duty | The telegraph rings: *full ahead*, *stop*. Salt in the boiler; a machine must be mended while the ship runs | The coal on board is all there is |
-| 5 | 3 | **First light.** A theatre, then shops, then streets | Cellar and floors of a town house, streets around it | Fast engines and dynamos, switchboard, batteries, water-tube boiler | Evening peak, brown light, a blown fuse, fumes in the battery room | Machines for two hours stand idle for fourteen: find customers for the day |
-| 6 | 3 | **Winter street.** Light *and* warmth for a quarter | Yard, street mains, houses | Back-pressure engine, street main, transformer | Cold snap; a main bursts under the street | The same steam can be sold as light or as warmth |
-| 7 | 4 | **Tram town.** The tramway, two rush hours | Turbine hall, canal, coal wharf | Turbine, cooling tower, superheater, chain grate, coal and ash belts | Water slug, jammed grate, warm canal in summer | Wages: ten times the size without ten times the people |
+| 1 | 0 | **The yard.** Four neighbours buy turning from a line shaft through the wall | Yard with a brick platform for the boiler, two metres high | Firebox, boiler, steam pump, old and new engine, regulator, exhaust heater | Hissing joint, dry boiler, dry bearing | Little money: relief, growth or thrift? |
+| 2 | 1 | **Monday morning.** A weaving mill pays for turning by the hour, and only for *even* speed; each floor has its own shaft through the wall | Engine house of three storeys beside the mill | Shell boilers (slow, large), chimney, governor and flywheel, belts and ropes | Two fires starve on one chimney, a rope slips, speed sags and is not paid | Big things must be bought before they earn |
+| 3 | 2 | **The waterworks.** The town pays a fixed price for the turning of its pumps, day and night | River bank, engine house on it | Condenser and air pump, compound engine, economiser, softener | Air leak eats the vacuum, scale, river rises | Pay is fixed, coal gets dearer: thrift is the only profit |
+| 4 | 2 | **The mail steamer.** The post pays for the turning of the propeller shaft, which goes out through the stern | Ship of four decks, bunkers, no outside | Surface condenser, triple expansion, two pumps for each duty | The telegraph rings: *full ahead*, *stop*. Salt in the boiler; a machine must be mended while the ship runs | The coal on board is all there is |
+| 5 | 3 | **First light.** The first line goes out of the house: a theatre, then shops, then streets | Cellar and floors of a town house | Fast engines and dynamos, switchboard, batteries, water-tube boiler | Evening peak, low voltage, a blown fuse, fumes in the battery room | Machines for two hours stand idle for fourteen: find customers for the day |
+| 6 | 3 | **Two lines.** A works that buys turning by day and a quarter that buys current by night | Yard with two engine houses, a tunnel between them | Superheater, transformer, a clutch between shaft and dynamo | Cold snap; a steam pipe bursts in the tunnel | The same steam can be sold as turning or as current |
+| 7 | 4 | **Tram town.** Current for the tramway, two rush hours | Turbine hall, canal, coal wharf | Turbine, cooling tower, superheater, chain grate, coal and ash belts | Water slug, jammed grate, warm canal in summer | Wages: ten times the size without ten times the people |
 | 8 | 4 | **The exhibition.** All customers of the game for seven days | A large hall, built from nothing | No new machines: everything, freely combined | One unit *will* have to stop. Does the town notice? | Free: the player's masterpiece |
 
 Room for a story: a customer is a load with a day curve and a mood, and nothing says that it lives above ground. The waste heat already has a line on the page of the day. Neither the rules nor the levels depend on it.
@@ -48,12 +50,12 @@ Room for a story: a customer is a load with a day curve and a mood, and nothing 
 
 | # | Height | What it does in play | Narrowness |
 |---|---|---|---|
-| 1 | The boiler stands on a platform, two metres above the yard | Coal comes at the height of the fire door; ash falls over the edge into a pan and is fetched in loads, a few times a day. Steam goes over people's heads, water has to climb | None: this is the level to learn in |
-| 2 | Engine and boilers in the cellar, three floors of looms, a flywheel through two of them | The rope drive passes on power upwards, each floor costs some of it; the bearing of the flywheel is oiled from a gallery, not from the floor; the chimney's height decides how many fires it can feed | The pit of the flywheel: one person, and only while it stands |
-| 3 | River below, engine house on the bank, tower above | Every metre up to the tower is pressure the pump must give, every metre down to the river makes it harder to draw; when the river rises it reaches the condenser first | The well shaft: a ladder, nothing large can be carried |
+| 1 | The boiler stands on a platform, two metres above the yard with the engines and the line shaft | Coal comes at the height of the fire door; ash falls over the edge into a pan and is fetched in loads, a few times a day. Fire, main valve and joint are up, engine, bearing and ash are down: whoever is alone runs the stairs. Steam goes over people's heads, water has to climb | None: this is the level to learn in |
+| 2 | Boilers in the cellar, the engine above, a flywheel through two storeys, a shaft out of every floor | The rope drive passes on power upwards, each floor costs some of it; the bearing of the flywheel is oiled from a gallery, not from the floor; the chimney's height decides how many fires it can feed | The pit of the flywheel: one person, and only while it stands |
+| 3 | River below, engine house on the bank | Every metre down to the river makes the cooling water harder to draw; when the river rises it reaches the condenser first | The well shaft: a ladder, nothing large can be carried |
 | 4 | Four decks: bunkers and stokehold at the bottom, gratings above | Coal falls down, ash has to be hoisted; heat rises, so the upper gratings are hard to work on; cylinder heads are reached from the middle grating only | Everywhere: gangways for one, who meets somebody waits; a bunker empties from the front to the back, and the way grows longer |
 | 5 | Cellar and floors of a town house | Coal comes down a chute from the street, ash goes up again; battery fumes gather in the cellar unless something draws them off | The cellar: what is bought must fit through the hatch |
-| 6 | Mains under the street | A burst main is under the pavement: one digs or goes through the crawlway; condensate runs back only downhill | The crawlway: one person, no large load |
+| 6 | A tunnel for the steam pipe under the yard | A burst pipe is under the ground: one shuts it off at both ends and goes in; condensate runs back only downhill | The tunnel: one person, no large load |
 | 7 | Turbine floor over the condenser cellar, bunkers above the grates | Coal is lifted once by a belt and then falls: bunker, grate, ash belt. A turbine is served from its floor, its condenser from below | Ash tunnel under the grates |
 | 8 | The player's own | All of it | – |
 
@@ -73,7 +75,7 @@ Levels 2 to 8 are a plan **(t)**: ladders, gratings, crawlways and work places a
 
 **A catalogue page has exactly one lock,** and it is written on it:
 
-- *Shown by success* ("when the wash-house has been served for a whole day"): the pieces that a new demand cannot do without. Nobody can miss them.
+- *Shown by success* ("when the joinery has been served for five minutes"): the pieces that a new demand cannot do without. Nobody can miss them.
 - *Bought as a drawing,* once for the whole firm: the pieces that make life easier or cheaper. This is the player's own way through the game.
 
 A page of the second sort is recommended by the foreman after the trouble it cures has been felt, but can be bought before.
@@ -82,32 +84,37 @@ A page of the second sort is recommended by the foreman after the trouble it cur
 
 The units agree with the simulation: 1 unit of coal on the grate is 2.5 kg (what people carry and what is paid for is a *scuttle* of 10 such units, 25 kg, 40 to the tonne), 8 units of steam are 1 kg, 1 unit of rotation or power a step is 3 kW (4 hp). Coal costs 20 crowns a tonne, a stoker 6 crowns a day after the first.
 
-| Customer | Wants | When | Price | A full day |
+| Customer | Wants | When | Price for a hp-hour | A full day |
 |---|---|---|---|---|
-| First copper | 150 kg/h of steam | 06:30–12, 13–18 | 14 crowns a tonne | 22 |
-| Second copper | 110 kg/h | the same | 14 | 16 |
-| Mangles | 12 hp (125 kg/h in the first engine with its shaft) | 08–18 | 0.20 crowns per hp-hour | 24 |
-| Bath-house | 300 kg/h | 14–21 | 16 crowns a tonne | 34 |
+| Joinery, there from the start | 16 hp | 06:30–12, 13–18 | 0.13 crowns | 22 |
+| Weaving shed | 16 hp | 06:30–12, 13–17 | 0.13 | 20 |
+| Printing-house | 16 hp | 08–18 | 0.17 | 27 |
+| Fairground | 24 hp | 14–21 | 0.16 | 27 |
 
-One old boiler gives about 340 kg/h, so two coppers are easy and a third customer is too much for it: pressure sinks to about one bar and the mangles get about 80 %, whenever they were signed. **The level is done when any three have been served well for a whole day** (95 % of what they wanted, and signed before they opened). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit:
+All of them take their power from one line shaft along the wall and need 150 turns a minute, 200 for all they want. One fire boils about 10 units of steam a step, and the old engine makes as much power of it: 40 hp, enough for two and not quite for three, who get some 88 %. **The level is done when any three have been served well for a whole day** (95 % of what they wanted, and signed before they opened). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit. The rent is 4 crowns a day.
 
 | | Costs | Gives |
 |---|---|---|
-| **Growth:** engine, then a second boiler | 54, 46 | the most money, and the bath-house as well |
-| **Thrift:** engine, then a heater that warms the feed water with the engine's exhaust | 54, 33 | a fifth more steam from the same coal, enough for the mangles |
-| **Relief:** regulators for fire and pump first | 20 | hands free from the first day; the engine comes a day later |
+| **Thrift:** a heater that warms the feed water with the old engine's exhaust | 33 | a fifth more steam from the same coal, enough for three |
+| **Growth:** a second boiler, a new engine | 46, 79 | twice the steam; two thirds more power from the same steam. Both together carry all four |
+| **Relief:** regulators for fire and pump | 20 | hands free from the first day; the rest comes later |
+
+**Two faults,** both from the sandbox's rules and never by chance. *The joint behind the main valve* is strained if the valve is opened all at once into a cold pipe; it hisses, costs a little more steam every hour, and can only be tightened with the valve shut and the pipe empty, so at noon. Whoever opens it a quarter first never has it. *The bearing* of the old engine runs dry after some hours of work, chirps, then smokes and seizes; it is oiled while it turns, and after the second time Ada does it by herself. A fault is taught when it is first heard, and has its name on the screen only when one has been there.
+
+**Rushes.** Once or twice a day somebody asks for half as much again for an hour or so, for double pay, an hour before. A promise kept lifts the mood, a promise broken costs twice that; a no costs nothing. The page of the day counts only what was agreed at first.
 
 As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs`):
 
-| Bot | Done after | Purse then | What the last day brought, less coal and wages | Mood of its customers |
+| Bot | Done after | Purse then | What the last day brought, less coal, wages and rent | Mood of its customers |
 |---|---|---|---|---|
-| greedy | day 3 | 29 | 54 | 100, 100, 55, 100 |
-| thrifty | day 3 | 23 | 38 | 100, 100, 81 |
-| cautious | day 4 | 60 | 54 | 100, 100, 60, 95 |
-| forgetful: lets the fire go out on day 1 | by day 5 | – | – | – |
-| does nothing after day 1 | never | grows by 17 a day | 17 | 100, 100 |
+| greedy | day 3 | 45 | 85 | 100, 100, 100, 100 |
+| thrifty | day 2 | −17 | 48 | 100, 100, 100 |
+| cautious | day 2 | 22 | 41 | 100, 100, 100 |
+| forgetful: lets the fire go out on day 1 | day 3 | 94 | 54 | 93, 67, 100 |
+| thrifty, but buys nothing | never | 237 after six days | 37 | 4, 0, 4 |
+| does nothing after day 1 | never | 24 after six days | −14 | 0, 0 |
 
-What fills the days: **1** fire, water and the noon break, when both coppers shut, pressure climbs and the old valve blows; the first purchase. **2** a third customer on one boiler; the choice between boiler and heater. **3** the dry bearing; the bath-house and its evening, for those who want more. Whoever has bought relief has an evening peak to prepare for instead.
+What fills the days: **1** fire, water, the first turn of the shaft; a hiss; the noon break, when both shut and pressure climbs; the first purchase; a rush; the first chirp. **2** the printers and two rushes; boiler or engine? **3** the fairground and its evening, for those who want more.
 
 ## 5. Going under, and being helped up
 
@@ -119,7 +126,7 @@ What fills the days: **1** fire, water and the noon break, when both coppers shu
 
 ## 6. The first ten minutes (level 1)
 
-0:00 the fire was kept in overnight and the water is warm; the clock stands at 06:30 and waits · 0:10 coal on, damper open; an old steam pump gives its first beats · about 1:00 open the valve, first coin, the day begins · 2:30 a stoker comes, shovelling is over (the first day is a trial and costs nothing) · 3:30 first offer, a second copper, at once · about 4:00 noon: both coppers shut, pressure climbs, the old valve blows · 5:00 the first purchase, one of two one can pay but not both: the engine, or regulators · 5:30 first fault, by ear: a joint hisses, because the valve was opened fast into a cold pipe · 7:00 the coppers shut: the page of the day, and offers for tomorrow.
+0:00 the fire was kept in overnight and the water is warm; the clock stands at 06:30 and waits · 0:05 coal on, damper open; an old steam pump gives its first beats · 0:40 open the valve, a quarter first · about 0:50 the shaft turns, first coin, the day begins · 2:00 a stoker comes, shovelling is over (the first day is a trial and costs nothing), and the first purchase, one of two one can pay but not both: heater, or regulators · 2:30 first offer, the weavers · 3:20 a joint hisses, if the valve was opened all at once · 3:30 the printers would like to sign, but there is not power enough · 3:40 noon: both shut, pressure climbs, time for the joint · 4:40 first rush: yes or no? · 5:00 the bearing chirps · 6:40 they shut: the page of the day.
 
 Should the fire go out, the pump stands still as well; a filling cock on the town main brings water into a boiler without pressure. It costs half a day, not the level.
 

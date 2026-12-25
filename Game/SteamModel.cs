@@ -10,7 +10,7 @@ using Godot;
 public sealed class SteamSigns
 {
     /// <summary>A machine in good order of which nothing has been told.</summary>
-    private static readonly Dictionary<string, float> Usual = new() { ["speed"] = 0.75f, ["air"] = 0.5f, ["level"] = 0.65f, ["served"] = 0.8f };
+    private static readonly Dictionary<string, float> Usual = new() { ["speed"] = 0.75f, ["air"] = 0.5f, ["level"] = 0.65f, ["served"] = 0.8f, ["wanted"] = 0.8f };
     private readonly Dictionary<string, float> _told = new();
 
     /// <summary>Angle of its shaft in radians.</summary>
@@ -83,6 +83,16 @@ public sealed partial class SteamModel : Node3D
         return this;
     }
 
+    /// <summary>Another model inside this one that is shown with the same signs.</summary>
+    public SteamModel Also(SteamModel other)
+    {
+        AddChild(other);
+        _others.Add(other);
+        return this;
+    }
+
+    private readonly List<SteamModel> _others = new();
+
     /// <summary>A place where steam blows out twice in a turn with "leaking_gland".</summary>
     public SteamModel Gland(Vector3 at, float phase = 0)
     {
@@ -101,6 +111,7 @@ public sealed partial class SteamModel : Node3D
     {
         _time += dt;
         foreach (var move in _moves) move(signs, _time);
+        foreach (var other in _others) other.Show(signs, dt, puffs);
         float leak = signs.Seen("leaking_gland"); // and nothing else: steam at the rod always means the packing
         if (puffs != null && leak > 0 && _last != signs.Turn)
             foreach (var (at, phase) in _glands)

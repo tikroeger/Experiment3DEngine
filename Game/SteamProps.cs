@@ -33,6 +33,7 @@ public static partial class SteamProps
         Machine("firebox", () => Turned(OldFirebox()));
         Machine("boiler", () => Turned(OldBoiler()));
         Machine("small_engine", OldEngine);
+        Machine("slide_engine", SlideEngine);
         Machine("steam_pump", () => SteamPump(pumpFeeds));
         Machine("steam_valve", StopValve);
         Machine("condensing_engine", CondensingEngine);
@@ -40,13 +41,14 @@ public static partial class SteamProps
         Machine("surface_condenser", SurfaceCondenser);
         Machine("air_pump", () => AirPump(false));
         Machine("electric_air_pump", () => AirPump(true));
-        Machine("copper", WashCopper);
-        Machine("mangle", Mangle);
-        Machine("bath", Baths);
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
         Machine("winch", () => Winch(false));
         Machine("electric_winch", () => Winch(true));
+        // Where power goes out of the plant.
+        Machine("power_shaft", ShaftOut);
+        Machine("power_belt", BeltOut);
+        Machine("power_line", LineOut);
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
         Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));

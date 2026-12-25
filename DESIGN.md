@@ -445,7 +445,9 @@ All games write on the screen with the same parts, so that they read alike and o
 - **Many floors** (`Game/SteamIron.cs`): walks of open grating with real bars, railings, stairs, ladders, posts, a crane, the ribs of a ship; one storey is 4 m (`SteamIron.Storey`), walks take whole cells, a railing 1 m. Machines as high as a house are in `SteamProps.Great.cs`: `StandingEngine` makes a mill engine with a wheel through two floors or a ship's engine from the same parts, `TallBoiler` is fired on the first floor and drops its ashes on the ground. So that one still sees people and gauges from the usual camera (about 30 degrees down): walks are grating and never plate, at most 3 m deep towards the viewer, and what one reads sits at the front of a machine above the walk before it.
 - **Dials.** A green arc shows where the hand should stand (`Dial(..., good:)`), so that one can tell from afar without a number. It must be where the machine really works: the old boiler at 2.3 to 3.8 of its 7 bar.
 - **Vacuum.** `condensing_engine`, `condensing_turbine`, `surface_condenser`, `air_pump` and `electric_air_pump` have models one cell high. The condenser's dial shows the pipe before it. A pipe that holds a vacuum is drawn full while it does its work, not pale as an empty one. `steamsheet.tscn -- --level --vacuum [--ail]` runs both engines on real networks.
-- **Who lives by the steam** (`SteamProps.Wash.cs`): copper, mangle, baths, town main and exhaust heater follow "served", the share of what they can use that comes. A copper steams and its linen rolls, rollers turn, the hand of the meter goes round, the thermometer rises. From the whole level's distance one must see who gets steam, so it rises well above the name tag.
+- **The slide engine** (`SteamProps.Slide.cs`): `slide_engine` 3×2×1, steam at −X below, exhaust up at the first cell, shaft from the MIDDLE cell towards +Z. A wheel stands across its shaft, so an engine that is long along X gives its shaft at the side. The wheel (1.84 m) runs in a pit that is only hidden by the floor: solid ground, no room beneath.
+- **Where power leaves** (`SteamProps.Out.cs`): `power_shaft` 1×2×1 (shaft at −X, half a metre), `power_belt` 2×3×2 (shaft at −X in the FRONT row, wall at the back), `power_line` 2×2×1 (wire in the first cell). The plant sells turning and electricity, never steam, and who uses it is never shown. A dial with two hands: red is wanted (the node's `Opening`), black delivered (`LastCycles`), both of `MaxCycles`. The sign "mark" (1 to 6, set by the game through `SteamView.SignsOf`) hangs up a painted sign with a colour and a shape; `MarkTone` gives the colour for cards. `PowerPole` and `Wires` carry the line on.
+- **Around the feed water** (`SteamProps.Feed.cs`): the meter's hand of `town_main` goes round, the thermometer of `exhaust_heater` shows how warm its water is.
 - **Around a level** (`SteamScenery.cs`): what is only looked at, never in the simulation. `Washhouse(west, east, north, south)` puts a street of setts, two rows of houses, a coal wagon and a drying ground around that rectangle; all moves with these four numbers. Only the north and west sides are high, since the camera looks from the south. The setts lie 6 mm over the map's own floor and leave the rectangle free.
 - **Pictures** wait until the graphics card is ready: on a busy machine the first second after a start is black.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
@@ -748,14 +750,14 @@ A prefab is a fragment that is stamped into a level, possibly turned. It is defi
 - Everything turns together: cells, thin walls (a wall on the north side becomes one on the east side, which may belong to a different cell and axis), stairs, zones, markers with their facings, routes, and objects with their `facing` and `face`.
 - `as=west` renames what the fragment brings to `west.<name>` and rewrites the references among them, so one prefab can be stamped many times. That includes the `name=` of its objects and of what they hold (`holds.1.name=`): three storeys have `s1.left_door`, `s2.left_door` and `s3.left_door`, and rules speak of them so. An object without a name gets none, except one that a trap of the fragment speaks of by its type. A key of the game's own that names a thing follows if it is written as a reference (`opens=@left_door`). What people read belongs into `label=` or another key, which stays. `names=shared` leaves the names of objects as they are, where one rule is meant for all copies (the lamps of every storey, the two shapes of one room).
 - `merge` (default) writes only what the fragment holds; `replace` makes the whole box the fragment, empty cells and missing walls included (a chamber cut into rock). Either way the walls on the fragment's far sides and a roof on its highest layer come with it. Fill that would land inside a full block, or an object whose cells reach out of the fragment and, turned, out of the level, is an error in a file; from code `Stamp` returns how often it happened.
-- An object that covers more than one cell (a sofa three cells long, a gate two faces wide) is listed at the lowest corner of what it covers, and still is after a turn: the stamp knows its size if its type is an entity type of the level's world, and such a thing turns with the prefab even without `facing`. Types the world does not know are taken as one cell.
+- An object that covers more than one cell (a sofa three cells long, a gate two faces wide) is listed at the lowest corner of what it covers, and still is after a turn: the stamp knows its size if its type is an entity type of the level's world, and such a thing turns with the prefab even without `facing`. Lifts and hoists know their size as well (section 24). Other types the world does not know are taken as one cell. In a mirrored prefab the left and right in `run=` and `open=` of pipes, movers and hoists change places.
 - Materials go by name: a prefab read on its own, with a table of its own, arrives as what it was, and is refused if the level lacks one of its materials.
 - In code: `Level.Stamp(prefab, at, new LevelTransform(quarterTurns, mirror), mode, prefix, sharedNames)`.
 - `room <name> <cell> <variant>=<prefab> <variant>=<prefab> … [rot=] [mirror=] [names=own|shared]` is a place that can be exchanged while playing (section 31): the first variant is stamped with `mode=replace as=<name>`, all are kept in `Level.Rooms`, and `sim.Rooms.Define(level)` makes them known. All are of one size, and rooms are not part of prefabs. `LevelWriter` refuses a level with rooms, whose other variants would be lost; `Write(level.World)` writes it as it is now.
 
 ### Objects become things through factories
 
-The reader hands objects over untouched. `Level.Build(factories)` gives each to the factory registered for its type (`LevelObjectFactories.Register`) and returns the ones nobody took. `LevelEntities.Spawn(level)` is the ready-made factory for the entity layer: every object whose type is an entity type is spawned — face-mounted types on the `face` side of their cell (doors and windows in the opening, lamps and switches on the side of the cell they are listed in), others in their cell turned by `facing`; `cut=true` lets a door make its own doorway; `holds=key,coin` fills a container, `holds.1.key=vault` sets state on what is inside; every other key becomes state (`locked=true key=vault`). An object that cannot be placed fails with its type, cell and line, and leaves nothing behind, not even the doorway it cut. A factory may add and remove objects while a level is built.
+The reader hands objects over untouched. `Level.Build(factories)` gives each to the factory registered for its type (`LevelObjectFactories.Register`) and returns the ones nobody took. `LevelEntities.Spawn(level)` is the ready-made factory for the entity layer: every object whose type is an entity type is spawned — face-mounted types on the `face` side of their cell (doors and windows in the opening, lamps and switches on the side of the cell they are listed in), others in their cell turned by `facing`; `cut=true` lets a door make its own doorway; `holds=key,coin` fills a container, `holds.1.key=vault` sets state on what is inside; every other key becomes state (`locked=true key=vault`). An object that cannot be placed fails with its type, cell and line, and leaves nothing behind, not even the doorway it cut. A factory may add and remove objects while a level is built. Lifts, platforms and hoists come from `LevelMovers.Register(factories, sim)`: `object mover 6,1,2 name=lift up=5` (section 24, "In a level").
 
 ### Zones, markers and routes
 
@@ -928,6 +930,7 @@ Not yet: `risesTo` / `fallsTo` for entity values (the entity layer does not repo
 - An order is saved by the job's name. A game registers the same jobs before the first step after loading; an order whose job nobody knows fails with "unknown job".
 - `WorkStarted`, `WorkCompleted` (the whole job) and `WorkFailed` (with the reason, also when cancelled or replaced) tell about every job, `WorkProgress` how far the present unit is. Shovelling and interacting are jobs with these names, `shovel` and `interact`.
 - **Reasons.** Orders answer with an `OrderResult`, which reads as a bool and carries a `Reason`: a name, so games add their own. A verb handler gives one with `return sim.Refuse(Reason.Locked)`.
+- **A verb that goes on**, such as turning a crank: its handler answers `return sim.GoOn()`, and the agent does it again, each time for the seconds and points of the verb and with `Interacted` told each time, until the handler answers otherwise or the order is cancelled.
 - **Work on a cell with nothing in it** needs nothing more. The order holds the cell and the thing used, so a game keeps neither. Throwing something carried, from where one stands:
 
   ```csharp
@@ -1026,13 +1029,15 @@ Not yet: turning; curved or diagonal paths; walking on a moving deck; gas and he
 
 ### Hoists: weight, ropes and shafts
 
-`Simulation.Hoists` (`HoistSim`, `Sim/Movers/Hoist*.cs`) hangs movers on a rope over a wheel. It is there for a coal hoist in a power station, for two baskets in a tomb in which the party itself is the weight, for scenery on lines. One type does it all: a `HoistSpec` names a mover and says what is on the other end, `Other` (a second mover), a `Counterweight` or both or nothing, and what moves it, the weight or a `Node`. The movers are ordinary ones that were added before: called on demand, on a path straight up. Of a pair each has its stops where the other's are, counted from the other end, and they start at two that go together; `Add` throws for anything else.
+`Simulation.Hoists` (`HoistSim`, `Sim/Movers/Hoist*.cs`) hangs movers on a rope over a wheel. It is there for a coal hoist in a power station, for two baskets in a tomb in which the party itself is the weight, for a cage that somebody winds up by hand, for scenery on lines. One type does it all: a `HoistSpec` names a mover and says what is on the other end, `Other` (a second mover), a `Counterweight` or both or nothing, and what moves it: the weight, a `Node` or a `Crank`. The movers are ordinary ones that were added before: called on demand, on a path straight up. Of a pair each has its stops where the other's are, counted from the other end, and they start at two that go together; `Add` throws for anything else.
 
 **Weight.** `Movers.LoadOf(mover)` is what rides, in grams: agents as they weigh on a pressure plate (`Traps.BodyWeight`, else `PersonWeight`; `Simulation.WeightOf`) with all they carry, things with what is in them, loose material by the unit (`Movers.GramsPerUnit`: as the goods it is the bulk of, else `MaterialDef.UnitWeight`, 0 if the table says nothing). `Hoists.Difference(hoist)` adds what the spec says of cage and counterweight. What a machine holds inside is not counted.
 
-**By weight** (no `Node`). The heavier end goes down when it is heavier by more than the `Friction`, by `SpeedPerKg` faster for each kg beyond it, up to the speed of the slower mover. If the weight changes on the way, it turns round. Such a hoist takes no calls, `GoTo` and `Reverse` refuse, and no way leads over it: nobody can be promised a lift that depends on who gets on. People are sent onto it as onto any floor.
+**By weight** (neither `Node` nor `Crank`). The heavier end goes down when it is heavier by more than the `Friction`, by `SpeedPerKg` faster for each kg beyond it, up to the speed of the slower mover. If the weight changes on the way, it turns round. Such a hoist takes no calls, `GoTo` and `Reverse` refuse, and no way leads over it: nobody can be promised a lift that depends on who gets on. People are sent onto it as onto any floor.
 
-**By a shaft** (`Node`: the name of a consumer, such as `PlantKit.Winch()` on a shaft or `electric_winch` on a wire; `PlantKit.AddHoistsTo(catalog)`, or `PlantMachines.AddTo(sim, hoists: true)` to have them built). It goes where it is called, like a lift; both movers of a pair have the same calls. What has to be lifted is the difference in weight and the friction, and a unit of rotation, 3 kW for a step, lifts 30 kg by a metre (`HoistSim.UnitLifts`). It asks for power only while it is called to where it has to be lifted, keeps about three steps' worth in hand and goes no faster than what it gets allows, nor than the shaft turns. So a heavy load goes slower if the winch is too weak for it, and without power it stands on its brake: it never falls. Going down takes nothing, with one exception that a counterweight brings with it: if that is heavier than the cage and what is in it, it has to be lifted itself, and that takes power. A counterweight of the cage and half the usual load is cheapest. The books are exact: all the winch has taken is in what was lifted or in what it has in hand, and that is saved.
+**By a shaft** (`Node`: the name of a consumer, such as `PlantKit.Winch()` on a shaft or `electric_winch` on a wire; `PlantKit.AddHoistsTo(catalog)`, or `PlantMachines.AddTo(sim, hoists: true)` to have them built). It goes where it is called, like a lift; both movers of a pair have the same calls (what only one of them was called to, because it was held up at a stop while the other was in its place, both are when they leave). What has to be lifted is the difference in weight and the friction, and a unit of rotation, 3 kW for a step, lifts 30 kg by a metre (`HoistSim.UnitLifts`). It asks for power only while it is called to where it has to be lifted, keeps about three steps' worth in hand and goes no faster than what it gets allows, nor than the shaft turns. So a heavy load goes slower if the winch is too weak for it, and without power it stands on its brake: it never falls. Going down takes nothing, with one exception that a counterweight brings with it: if that is heavier than the cage and what is in it, it has to be lifted itself, and that takes power. A counterweight of the cage and half the usual load is cheapest. The books are exact: all the winch has taken is in what was lifted or in what it has in hand, and that is saved.
+
+**By hand** (`Crank`: the gram-metres somebody lifts in a second; 15,000, that is 15 kg by a metre, is a person who keeps it up for a while). The verb `crank` on an entity type turns it for the hoist named in the entity's value `hoist`: to the stop named in `stop`, else to the other end, and whoever turns goes on until it is there. The work of each turn is spent as the hoist moves, so a heavy cage goes slowly and a counterweight helps as it helps a winch; when nobody turns, it stands. More than one crank or person may turn. It can be called as one on a shaft can, but only goes by itself where nothing has to be lifted; the rest of the way waits for somebody at the crank, and ways lead over it only so far as it goes without one. With a `Node` as well, the crank is for when the shaft stands still.
 
 **In step.** Both ends move in one go or not at all. If one is held up (`BlockedBy`), stopped (`Stop`) or waits for somebody's step, both stand. The brake (`Brake`, `Release`, `Braked` in the spec) holds both at once, wherever they are; the verb `brake` on an entity type turns it over for the hoist named in the entity's value `hoist`, and is `OutOfService` if there is none. `Hoists.StateOf` says for a view what is going on (`HoistState`). `Hoists.Remove` takes the rope off, and the movers go on as ordinary ones; removing a mover does the same for the other.
 
@@ -1042,7 +1047,53 @@ Not yet: turning; curved or diagonal paths; walking on a moving deck; gas and he
 
 Example: `godot-mono --path Game hoists.tscn`, with `-- --play=all` by itself: 2 tonnes of coal in a cage of 200 kg up five metres take 117 kJ, and 53 with 1.2 tonnes on the other end.
 
-Not yet: gears that make a strong shaft of a fast one; a rope that breaks; power given back on the way down; hoists in level files.
+Not yet: gears that make a strong shaft of a fast one; a rope that breaks; power given back on the way down; a crank that rides on the cage itself.
+
+### In a level
+
+`LevelMovers.Register(factories, sim)` reads `mover` and `hoist`. The short form is a cage of one cell from its own cell to so many above it, called "down" and "up"; levers and cranks say which hoist they belong to. The three kinds:
+
+```level
+// by hand
+object hoist 6,1,2 name=hand up=5 crank=true
+object crank 4,1,2 hoist=@hand
+
+// by a machine: a coal cage of 2 x 2 with a counterweight of 1200 kg
+object hoist 6,1,8 name=coal up=5 size=2x2 weight=200 counterweight=1200 node=@winch
+object machine 12,1,8 type=winch name=winch
+
+// by weight: two on one rope, held by a brake until somebody pulls the lever
+object mover 6,1,18 name=right up=5 start=up
+object hoist 6,1,14 name=left up=5 other=@right braked=true
+object lever 4,1,14 hoist=@left
+```
+
+`crank` and `lever` are entity types of the game, with the verbs `crank` and `brake`; the winch comes from `LevelNetworks` and stands on a shaft as any machine does.
+
+| Of both | |
+|---|---|
+| `name` | What it is called; needed. The cage of a hoist has the name of the hoist. |
+| `up=5`, `up=4,8`, `down=5` | The stops, in cells above or below the object's cell. One is called "up" or "down", several "1", "2", "3". |
+| `run=f6,u3` | For a mover: a way in steps, forward, back, left, right as it faces, up, down. |
+| `stops=cellar,-,loft` | Names for the points, the object's cell first; `-` is only passed. |
+| `start=up` | Where it is at the beginning. |
+| `size=2x3`, `of=wood` | So wide and so deep as it faces (`facing`, else north), and of what. The object's cell is the lowest corner. |
+| `body=platform`, `cabin`, `block` | A cabin has `height=2`, `walls=` of another material, `open=f,b` or `none`, `roof=false`. |
+| `speed`, `acceleration`, `schedule`, `wait`, `running`, `carries`, `rideable`, `agents`, `things`, `fill`, `shove`, `hold` | As in `MoverSpec`, in metres and seconds. |
+
+| Of a hoist | |
+|---|---|
+| `node=@winch`, `crank=true` or `crank=25` | What moves it; without either it goes by weight. The number is kg lifted by a metre in a second, `true` is 15. |
+| `weight=200` | The cage itself, in kg; 50 for each cell of its floor if nothing is said. |
+| `counterweight=1200`, `other=@right` | What is on the other end: iron, a second mover, or both. |
+| `mover=@left` | An object `mover` of its own as the cage. |
+| `friction=5`, `speed_per_kg=20`, `braked=true` | In kg, in mm/s for each kg, and whether the brake is on at the beginning. |
+
+A winch belongs with its axle in line with the shaft: `facing=e` or `w` (rotation 1 or 3) on a shaft along z, `n` or `s` (0 or 2) on one along x. The simulation does not mind, the picture does.
+
+The movers of a hoist may be listed after it. In a prefab all of it turns, and names written with `@` get the prefix of the stamp, also the `hoist=@coal` of a lever, so a shaft with its hoist can be stamped as often as one likes. What is written wrong is refused with the type, cell and line of the object; an `@name` that nobody has is found by the reader, with file, line and column. A `stop=` of a button or crank that is none of its mover's is found too. Whether the shaft is free all the way is not checked: the cage stops where something is in its way. `LevelWriter` writes the objects as they were read; a hoist that was added in code is part of saves, not of level text.
+
+`Levels/hoists.level` is the yard of `hoists.tscn`.
 
 ## 25. Fire and ice
 
@@ -2045,15 +2096,19 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`.
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, "The yard", which sells the turning of a shaft and nothing else. The machines are the models of `SteamProps`, moved by `SteamView`.
 
-**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Care` faults and who sees to them, `Rush` who asks for more at short notice, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-yard.json` has customers, hours, prices and locks, `Levels/steam-yard.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 
 **A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
 
-**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the first steam arrives. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
+**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the shaft first turns. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
 
 **Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.
+
+**Engines have many small strokes** (old 14 a step of one unit each, new 6 of three): with a few big ones an engine stands still for every step in which the pressure does not give a whole stroke, and never comes near its full work below full pressure. The new engine makes five units of power of three of steam.
+
+**Faults** are the engine's (`MachineFaults`); the level's rules only say on what they grow. `SteamMain.IsPlain` writes a sound on the screen no earlier than the game speaks of it, though it can be heard a little before.
 
 **Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
 
@@ -2061,7 +2116,7 @@ What it is meant to be, with its levels and numbers, stands in `docs/steam-game.
 
 **The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
 
-**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
+**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays by mouse and keys until the new engine runs, with a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
 
 ## 38. Machines one can hear
 

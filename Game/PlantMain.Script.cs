@@ -8,7 +8,7 @@ using Sim;
 public partial class PlantMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private int _frames, _shotFrame = 40;
@@ -73,7 +73,7 @@ public partial class PlantMain
 
     private async Task Run(string play)
     {
-        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
+        Scripted.Begin();
         int code = 1;
         try
         {

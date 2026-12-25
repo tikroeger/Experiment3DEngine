@@ -9,7 +9,7 @@ using Sim;
 public partial class HoistsMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private int _frames, _shotFrame = 40;
@@ -56,6 +56,7 @@ public partial class HoistsMain
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         try
         {

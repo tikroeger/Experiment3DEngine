@@ -3,8 +3,8 @@ using Sim;
 namespace Steam;
 
 /// <summary>
-/// What there is in the steam game: the machines of the engine's kit as they are, those of the game's own that are weaker or stand at a customer's,
-/// and goods. One hour of the day is half a minute; 1 unit of coal is 2.5 kg, 8 units of steam 1 kg, 1 unit of rotation a step 3 kW.
+/// What there is in the steam game: the machines of the engine's kit as they are, those of the game's own that are weaker, the places where power leaves
+/// the works, and goods. One hour of the day is half a minute; 1 unit of coal is 2.5 kg, 8 units of steam 1 kg, 1 unit of rotation a step 3 kW.
 /// </summary>
 public static class SteamDefs
 {
@@ -13,9 +13,11 @@ public static class SteamDefs
     /// <summary>Of the simulation's units of coal in a scuttle: 25 kg.</summary>
     public const int Scuttle = 10;
 
-    public const string SmallEngine = "small_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", Cock = "filling_cock";
-    /// <summary>What the heater wins for the water out of one stroke of the engine under it: two thirds of what its 9 units of exhaust still hold.</summary>
-    public const int HeaterGives = 225;
+    public const string SmallEngine = "small_engine", NewEngine = "slide_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", Cock = "filling_cock";
+    /// <summary>The most an engine drinks in a step, in units of steam; the old one makes as much power of it, the new one five of three.</summary>
+    public const int OldDrinks = 14, NewDrinks = 18;
+    /// <summary>What the heater wins for the water out of each unit of exhaust: about a fifth more steam, from an engine that is busy.</summary>
+    public const int HeaterGives = 10;
     private const string Exhaust = "exhaust";
 
     public static EntityDefTable Entities()
@@ -26,14 +28,14 @@ public static class SteamDefs
         defs.Add(new EntityDef("ash") { Carriable = true, Weight = 1, Stack = 20, Bulk = "ash", BulkUnits = Scuttle, Verbs = take });
         defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = box });
         defs.Add(new EntityDef(SmallEngine) { Size = new(2, 1, 1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
+        defs.Add(new EntityDef(NewEngine) { Size = new(3, 2, 1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(TownMain) { BlocksMovement = true });
         defs.Add(new EntityDef(SteamPump) { Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(Cock) { Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(OldValve));
         defs.Add(new EntityDef(Heater));
-        defs.Add(new EntityDef("copper") { Size = new(2, 1, 2), BlocksMovement = true });
-        defs.Add(new EntityDef("bath") { Size = new(3, 1, 2), BlocksMovement = true });
-        defs.Add(new EntityDef("mangle") { Size = new(2, 1, 1), BlocksMovement = true });
+        // What is sold leaves the works through a wall; nobody sees what it is used for.
+        defs.Add(new EntityDef("power_shaft") { Size = new(1, 2, 1), BlocksMovement = true });
         return defs;
     }
 
@@ -58,34 +60,56 @@ public static class SteamDefs
         // Sits where the small engine puffs and warms the water in its own piece of pipe. What the engine under it gives it, the game says (SteamGame.WarmFeed):
         // no pipe carries it, and an engine that nobody listens to must not stop for that.
         sim.Networks.Catalog.AddMedium(new(Exhaust));
-        sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(Heater, 2,
-            NetworkPortDef.In(Exhaust, 1) with { Offset = new(0, -1, 0), Capacity = 4 }, NetworkPortDef.Out(PlantKit.Heat, HeaterGives) with { UpTo = 95 }), Heater, new(1, 1, 1)) with
+        sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(Heater, OldDrinks + NewDrinks,
+            NetworkPortDef.In(Exhaust, 1) with { Offset = new(0, -1, 0), Capacity = 2 * (OldDrinks + NewDrinks) }, NetworkPortDef.Out(PlantKit.Heat, HeaterGives) with { UpTo = 95 }), Heater, new(1, 1, 1)) with
         {
             Connections = [new(PlantKit.WaterPipe.Name, default, NetworkSides.All) { Port = 1 }], HitPoints = 100,
         });
         sim.Machines.Add(new MachineDef("box") { Slots = 40 });
-        // The first engine puffs into the open and needs more than twice the steam of the sandbox's for the same work: so much that one boiler cannot serve three customers, not even on a day that begins with a full one.
-        sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(SmallEngine, 2,
-            NetworkPortDef.In(PlantKit.Steam, 9) with { Offset = new(-1, 0, 0), From = 50, Full = 250 },
-            NetworkPortDef.Out(PlantKit.Rotation, 10) with { Offset = new(1, 0, 0), UpTo = 300, Flywheel = 4000 },
-            NetworkPortDef.Outlet(PlantKit.Steam, 9) with { Offset = new(0, 1, 0) }) { UsesHeat = 20, Rises = 50, Falls = 100 }, SmallEngine, new(2, 1, 1)) with { HitPoints = 100 });
+        // The old engine makes one of power out of one of steam, and one fire boils nine: so two customers are easy and three are too much, not even on a day that begins with a full boiler.
+        sim.Machines.Add(Engine(SmallEngine, new(2, 1, 1), OldDrinks, 1, 1, wheel: 1600));
+        // The slide engine of the kit is for boilers five times as large; this is a small one of the same build, with its shaft at the side.
+        sim.Machines.Add(Engine(NewEngine, new(3, 2, 1), NewDrinks / 3, 3, 5, wheel: 2000));
         // Water from the street, at two bar: it fills no boiler that is under steam.
         sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(TownMain, 40, NetworkPortDef.Out(PlantKit.Water, 1) with { UpTo = 200 }), TownMain, new(1, 1, 1)));
         foreach (var kind in level.Customers.GroupBy(c => c.Type))
         {
             // One of a type is as another; how much of it a customer uses is its opening.
-            var c = kind.MaxBy(c => c.Wants)!;
-            if (kind.Any(o => o.Sold != c.Sold || o.From != c.From)) throw new InvalidDataException($"The customers with a '{c.Type}' should want the same");
-            bool turns = c.Sold == "power";
-            var takes = NetworkPortDef.In(turns ? PlantKit.Rotation : PlantKit.Steam, 1) with { Offset = new(-1, turns ? 0 : 1, 0), From = c.From, Full = c.From * 4 / 3 };
-            sim.Machines.Add(new MachineDef(c.Type) { Node = new NetworkNodeDef(c.Type, c.Wants, takes), Opening = 0 });
+            int from = kind.First().From, most = kind.Max(c => c.Wants + level.Rushes.Where(r => r.Customer == c.Name).Select(r => r.Extra).DefaultIfEmpty(0).Max());
+            if (kind.Any(c => c.From != from || c.Sold != "power")) throw new InvalidDataException($"The customers with a '{kind.Key}' should all want power, and the same speed");
+            sim.Machines.Add(new MachineDef(kind.Key) { Node = new NetworkNodeDef(kind.Key, most, NetworkPortDef.In(PlantKit.Rotation, 1) with { Offset = new(-1, 0, 0), From = from, Full = from * 4 / 3 }), Opening = 0 });
         }
         PlantMachines.AddTo(sim, build: d => price(d.Name) is { } cost ? d with { Cost = [new(Crowns, cost)] } : null);
-        if (price(SmallEngine) is { } engine) sim.Building.Add(new BuildDef(SmallEngine, BuildForm.Stands, SmallEngine) { Cost = [new(Crowns, engine)], Keeps = [InstrumentKeys.Name] });
+        if (price(NewEngine) is { } engine) sim.Building.Add(new BuildDef(NewEngine, BuildForm.Stands, NewEngine) { Cost = [new(Crowns, engine)], Keeps = [InstrumentKeys.Name] });
         if (price(Heater) is { } heater) sim.Building.Add(new BuildDef(Heater, BuildForm.Stands, Heater) { Cost = [new(Crowns, heater)], Floats = true, Keeps = [InstrumentKeys.Name] });
         PlantHands.AddTo(sim);
     }
 
+    /// <summary>An engine that puffs into the open: a stroke of steam at -X, turning at +X, the exhaust straight up. It wants half a bar at least and is at its best from two on.</summary>
+    private static MachineDef Engine(string name, Int3 size, int strokes, int drinks, int gives, int wheel) => PlantMachines.Around(new NetworkNodeDef(name, strokes,
+        NetworkPortDef.In(PlantKit.Steam, drinks) with { Offset = new(-1, 0, 0), From = 50, Full = 180 },
+        NetworkPortDef.Out(PlantKit.Rotation, gives) with { Offset = new(1, 0, 0), UpTo = 300, Flywheel = wheel },
+        NetworkPortDef.Outlet(PlantKit.Steam, drinks) with { Offset = new(0, 1, 0) }) { UsesHeat = 2 * gives, Rises = 50, Falls = 100 }, name, size) with { HitPoints = 100 };
+
+    /// <summary>
+    /// What goes wrong in the yard, and how fast. A joint is strained when steam rushes into a cold pipe: then it can be heard after some five hours of the day and seen some
+    /// four later, and costs a little more steam all the time. A bearing can be heard once in a good day of work, half a day later it smokes, and in the end it seizes.
+    /// </summary>
+    public static void Faults(Simulation sim)
+    {
+        sim.Machines.Faults.Add(PlantFaults.LeakingJoint with
+        {
+            On = ["steam_valve"], MendBelow = 60,
+            Causes =
+            [
+                FaultCause.ColdStart(port: 1, at: 300, minutes: 0.6) with { UpTo = 100 },
+                FaultCause.Reading(NetworkQuantity.Pressure, port: 1, at: 50, full: 150, minutes: 25) with { From = 50 },
+                FaultCause.Reading(NetworkQuantity.Pressure, port: 1, at: 50, full: 150, minutes: 12) with { From = 200 },
+            ],
+        });
+        sim.Machines.Faults.Add(PlantFaults.DryBearing with { On = [SmallEngine, NewEngine], Slows = 60, Drags = 1, Causes = [FaultCause.Running(20), FaultCause.Running(10) with { From = 200 }] });
+    }
+
     /// <summary>A name for people: "steam_valve" is a steam valve.</summary>
-    public static string Title(string name) => name switch { "wrapped_steam_pipe" => "wrapped pipe", "pump" => "shaft pump", _ => name.Replace('_', ' ') };
+    public static string Title(string name) => name switch { "wrapped_steam_pipe" => "wrapped pipe", "pump" => "shaft pump", SmallEngine => "old engine", NewEngine => "new engine", _ => name.Replace('_', ' ') };
 }
