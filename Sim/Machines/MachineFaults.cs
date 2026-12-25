@@ -47,6 +47,7 @@ public sealed class MachineFaults
     internal MachineFaults(World world, MachineSim machines, Func<NetworkSim> networks)
     {
         (_world, _machines, _networks) = (world, machines, networks);
+        world.Reloaded += Clear;
         world.AttachOptionalState(StateKey, StateVersion, Save, (r, _) =>
         {
             var (now, gone) = Read(r);
@@ -220,10 +221,13 @@ public sealed class MachineFaults
         if (changed) Apply(m);
     }
 
-    /// <summary>How fast a machine goes, 0–1000.</summary>
-    private static int Pace(Machine m)
+    /// <summary>How fast a machine goes, 0–1000: one on a shaft as fast as that turns, whatever it has to do there. For bearings, and for what one hears.</summary>
+    public int Pace(Entity machine) => _machines.Of(machine) is { } m ? Pace(m) : 0;
+
+    private int Pace(Machine m)
     {
         if (m.NodeFound is not { } node || m.Type is not { OwnCycle: true }) return m.Runs ? 1000 : 0;
+        if (_networks().TurnsAt(node) is { } turns) return turns;
         if (node.Def.Link != null) return 0;
         return node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1 ? node.Speed : node.Satisfied;
     }
@@ -337,11 +341,11 @@ public sealed class MachineFaults
         if (_gone.Count > Remembered) _gone.RemoveAt(0);
     }
 
-    /// <summary>A machine that was taken away stands there again, as a new entity: it has what the old one had. (Or taking it down and undoing that would mend it.)</summary>
+    /// <summary>A machine that was taken away stands there again, as a new entity: it has what the old one had. For the change that puts it there, before anybody is told. (Or taking it down and undoing that would mend it.)</summary>
     internal void Return(int old, Entity again)
     {
         int at = _gone.FindIndex(g => g.Id == old);
-        if (at < 0 || _machines.Of(again) is not { } m) return;
+        if (at < 0 || _machines.Known(again) is not { } m) return;
         var ails = _gone[at].Ails;
         _gone.RemoveAt(at);
         foreach (var (name, amount, _) in ails) // (it is cold)
@@ -350,7 +354,7 @@ public sealed class MachineFaults
         Apply(m);
     }
 
-    internal void Clear()
+    private void Clear()
     {
         _gone.Clear();
         _news.Clear();

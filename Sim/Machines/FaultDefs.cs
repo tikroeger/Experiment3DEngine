@@ -14,7 +14,7 @@ public enum FaultStage : byte
 
 public enum FaultCauseKind : byte
 {
-    /// <summary>The machine runs; in proportion to how fast.</summary>
+    /// <summary>The machine runs; in proportion to how fast (<see cref="MachineFaults.Pace"/>).</summary>
     Running,
     /// <summary>It stands still.</summary>
     Standing,

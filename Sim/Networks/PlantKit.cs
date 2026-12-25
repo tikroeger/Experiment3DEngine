@@ -105,16 +105,16 @@ public static class PlantKit
     }
 
     /// <summary>
-    /// A steam pump, the kind that stands in the corner of every boiler house and beats: steam from above, water from the left to the right, the spent steam out
-    /// into the cell behind. It needs no shaft, and nothing sets its speed: slow when the steam is weak or the boiler it feeds strong, and racing when
+    /// A steam pump, the kind that stands in the corner of every boiler house and beats: steam from in front, water from the left to the right, the spent steam goes
+    /// up in puffs. It needs no shaft, and nothing sets its speed: slow when the steam is weak or the boiler it feeds strong, and racing when
     /// no water comes. Its opening is its steam valve. Ten cycles are a stroke (<see cref="SteamPumpStroke"/>), about one a second in good order.
     /// </summary>
     public static NetworkNodeDef SteamPump(string name = "steam_pump", int maxCycles = 2) =>
         new(name, maxCycles,
-            NetworkPortDef.In(Steam, 1) with { Offset = new(0, 1, 0), From = 30, Capacity = 4 },
+            NetworkPortDef.In(Steam, 1) with { Offset = new(0, 0, -1), From = 30, Capacity = 4 },
             NetworkPortDef.In(Water, 4) with { Offset = new(-1, 0, 0), Capacity = 40 },
             NetworkPortDef.Out(Water, 4) with { Offset = new(1, 0, 0), UpTo = 1100 },
-            NetworkPortDef.Outlet(Steam, 1) with { Offset = new(0, 0, 1), Capacity = 8 })
+            NetworkPortDef.Outlet(Steam, 1) with { Offset = new(0, 1, 0), Capacity = 8 })
         { Ram = new(0, 1, 2), UsesHeat = 4, Rises = 15, Falls = 15 };
     public const int SteamPumpStroke = 10;
 

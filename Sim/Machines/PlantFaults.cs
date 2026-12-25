@@ -14,7 +14,7 @@ public static class PlantFaults
     {
         On = new[] { "engine", "open_engine", "turbine", "generator", "pump", "steam_pump" },
         Causes = new[] { FaultCause.Running(120) with { UpTo = 300 }, FaultCause.Running(40) with { From = 300 }, FaultCause.RunningEmpty(12) },
-        Slows = 300, Drags = 25, Breaks = true, MendPerUnit = 500,
+        Slows = 300, Drags = 10, Breaks = true, MendPerUnit = 500,
     };
 
     /// <summary>
@@ -25,7 +25,7 @@ public static class PlantFaults
     {
         On = new[] { "steam_valve", "reducing_valve" },
         Causes = new[] { FaultCause.ColdStart(port: 1, at: 250, minutes: 0.6) with { UpTo = 350 }, FaultCause.Reading(NetworkQuantity.Pressure, port: 1, at: 50, full: 600, minutes: 25) with { From = 100 } },
-        Leaks = 4, LeakPort = 1, MendBelow = 20,
+        Leaks = 1, LeakPort = 1, MendBelow = 20,
     };
 
     public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint };

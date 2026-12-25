@@ -75,6 +75,17 @@ public sealed partial class NetworkSim
 
     // ---- ailing ----
 
+    /// <summary>How fast the shaft of a machine turns, as a share of its rated speed, 1000 at most; null if it has none.</summary>
+    internal int? TurnsAt(NetworkNode node)
+    {
+        Settle();
+        if (_orderDirty) RebuildOrder();
+        for (int p = 0; p < node.Segs.Length; p++)
+            if (node.Segs[p] >= 0 && _nets[_segs[node.Segs[p]]!.Net] is { Spins: true } net)
+                return (int)Math.Min(1000, SpeedOf(net) * 1000L / Catalog.Kinds[net.Kind].RatedSpeed);
+        return null;
+    }
+
     /// <summary>Does anything ail any of them? (Or did a moment ago.)</summary>
     private bool _ailing;
 

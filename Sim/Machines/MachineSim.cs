@@ -582,7 +582,7 @@ public sealed partial class MachineSim
     internal void Wear(Entity machine, MachineWear wear)
     {
         if (!_types.TryGetValue(machine.Def.Name, out var type) || type.Def.HitPoints == 0) return;
-        var m = _byId.GetValueOrDefault(machine.Id) ?? Note(machine, type);
+        var m = Known(machine)!;
         m.Damage = Math.Min(wear.Damage, type.Def.HitPoints);
         m.Broken = wear.Broken;
         m.Lost = (bool[])wear.Lost.Clone();
@@ -720,6 +720,9 @@ public sealed partial class MachineSim
         if (m.Broken) SetStatus(m, MachineStatus.Broken);
         else if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
     }
+
+    /// <summary>The machine an entity is or, as it has only just been put there, will be once the change is made.</summary>
+    internal Machine? Known(Entity e) => _byId.GetValueOrDefault(e.Id) ?? (_types.TryGetValue(e.Def.Name, out var type) ? Note(e, type) : null);
 
     private Machine Note(Entity e, MachineType type)
     {
