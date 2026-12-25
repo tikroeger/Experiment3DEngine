@@ -47,7 +47,6 @@ public sealed partial class Scenario
         {
             if (what is World.Event.Added or World.Event.Removed || (what == World.Event.State && key == EntityNameKey)) _entitiesStamp++;
         };
-        entities.Reset += () => _entitiesStamp++;
         entities.Noted += (what, e, key) =>
         {
             if (what == World.Event.State) OnEntityState(e, key!);
@@ -139,7 +138,9 @@ public sealed partial class Scenario
     {
         // Asked by conditions, a stage's among them, with every step: the answer is kept per handle,
         // also "nobody", for as long as no entity has come, gone or changed its name.
-        if (_foundEntities.TryGetValue(handle, out var known) && known.Stamp == _entitiesStamp)
+        // (A load counts by itself, so that nobody who hears of it before the rules do finds the old answer.)
+        long stamp = _entitiesStamp + Sim.World.Entities.Replaced;
+        if (_foundEntities.TryGetValue(handle, out var known) && known.Stamp == stamp)
         {
             if (known.Entity is not { } k) return null;
             // (Taken away without a word yet, as what an agent carried when it left: look again.)
@@ -154,7 +155,7 @@ public sealed partial class Scenario
             }
         // (Handles come from rules and conditions, which are few; should a game ask for ever new ones, start over.)
         if (_foundEntities.Count >= 4096) _foundEntities.Clear();
-        _foundEntities[handle] = (found, _entitiesStamp);
+        _foundEntities[handle] = (found, stamp);
         return found;
     }
 

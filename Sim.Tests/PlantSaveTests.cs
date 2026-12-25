@@ -329,4 +329,187 @@ public class PlantSaveTests
         }
         Assert.True(net.Ledger("steam").Leaked > 0 && net.Ledger("water").Leaked > 0);
     }
+
+    [Theory]
+    [InlineData("gas")]
+    [InlineData("p")]
+    public void NewsOfAKindWithAShortNameIsRead(string name)
+    {
+        Simulation Game()
+        {
+            var game = new Simulation(new World(PlantTests.Materials()));
+            game.Networks.Catalog.AddKind(new NetworkKindDef(name, "power") { StandsBlast = 100 });
+            return game;
+        }
+        var sim = Game();
+        for (int x = 0; x < 3; x++) sim.Networks.AddSegment(new(x, 1, 0), 0);
+        sim.Structure.Explode(new(1, 1, 0), 3, 900);
+        var other = Game();
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Saved(sim.World))); // with the news still waiting
+        int told = 0, heard = 0;
+        sim.Networks.Alarm += _ => told++;
+        other.Networks.Alarm += _ => heard++;
+        PlantTests.Steps(sim, 1);
+        PlantTests.Steps(other, 1);
+        Assert.Equal(3, told);
+        Assert.Equal(told, heard);
+    }
+
+    /// <summary>What can be asked is there before the first step after a load, whatever is asked first, and asking changes nothing.</summary>
+    [Fact]
+    public void QuestionsRightAfterALoadHaveTheirAnswers()
+    {
+        var sim = PlantTests.Build();
+        PlantTests.Steps(sim, 430);
+        sim.Step();
+        ushort pipe = sim.Networks.Catalog.KindId("steam_pipe"), boiler = sim.Networks.Catalog.KindId("boiler");
+        sim.Networks.Damage(new(4, 2, 0), pipe, 300);
+        var file = Saved(sim.World);
+        Assert.True(sim.GaugeReading("boiler") > 200);
+        var questions = new Func<Simulation, object?>[]
+        {
+            s => s.GaugeReading("boiler"), s => s.Networks.StateAt(new(0, 2, 0), boiler), s => s.Networks.WearOf(new(4, 2, 0), pipe),
+            s => s.Networks.FindNode("main")!.Opening, s => s.Networks.NodeById(0)!.Name, s => s.Networks.FindGauge("glass")!.Value,
+            s => s.Networks.Gauges.Count, s => s.Networks.Controls.Count, s => s.Networks.Nodes.Count, s => s.Networks.SegmentCount,
+            s => s.Networks.NetworkCount, s => s.Networks.Segments.Count(), s => s.Networks.Networks.Count(), s => s.Networks.SegmentsOf(0).Count(),
+            s => s.Networks.NetworkAt(new(0, 2, 0), boiler), s => s.Networks.TryGetSegment(new(0, 2, 0), boiler, out var found) ? found : null,
+            s => s.Networks.TryGetNetwork(0, out var stats) ? stats.Content : -1, s => s.Networks.HeatBooks, s => s.Networks.Tick,
+            s => s.Networks.Held("water"), s => s.Networks.Ledger("water"), s => s.Networks.LeakCount,
+        };
+        foreach (var ask in questions)
+        {
+            var other = Loaded(file);
+            Assert.Equal(ask(sim), ask(other));
+            Assert.False(other.Networks.HasPendingState);
+            Assert.Equal(file, Saved(other.World));
+        }
+        // Asked before the catalog has everything, it waits; only the gauges answer.
+        var early = new Simulation(new World(PlantTests.Materials()));
+        PlantKit.AddTo(early.Networks.Catalog); // all but the lamps
+        WorldSerializer.LoadInto(early.World, new MemoryStream(file));
+        Assert.Equal(0, early.Networks.SegmentCount);
+        Assert.Equal(sim.GaugeReading("boiler"), early.GaugeReading("boiler"));
+        Assert.Equal(file, Saved(early.World));
+        PlantTests.Define(early.Networks.Catalog);
+        Assert.Equal(sim.Networks.SegmentCount, early.Networks.SegmentCount);
+        Assert.Equal(file, Saved(early.World));
+    }
+
+    /// <summary>The alarm of a burst and the end of the segment are two news: who saves or throws at the first keeps nobody from the second.</summary>
+    [Fact]
+    public void WhoSavesOrThrowsAtABurstKeepsNobodyFromHearing()
+    {
+        var sim = PlantTests.Build();
+        ushort pipe = sim.Networks.Catalog.KindId("steam_pipe");
+        byte[]? file = null;
+        int alarms = 0;
+        var gone = new List<NetworkSegment>();
+        sim.Networks.Alarm += _ =>
+        {
+            file ??= Saved(sim.World);
+            throw new InvalidOperationException("mine");
+        };
+        sim.Networks.Alarm += _ => alarms++;
+        sim.Networks.SegmentDestroyed += _ => throw new InvalidOperationException("mine too");
+        sim.Networks.SegmentDestroyed += gone.Add;
+        Assert.Throws<AggregateException>(() => sim.Networks.Damage(new(4, 2, 0), pipe, 1000));
+        Assert.Equal((1, new Int3(4, 2, 0)), (alarms, Assert.Single(gone).Cell));
+
+        var other = Loaded(file!);
+        var later = new List<NetworkSegment>();
+        int again = 0;
+        other.Networks.Alarm += _ => again++;
+        other.Networks.SegmentDestroyed += later.Add;
+        PlantTests.Steps(other, 2);
+        Assert.Equal(gone, later);
+        Assert.Equal(0, again);
+    }
+
+    [Theory]
+    [InlineData(false)] // loaded into a game that has not used networks yet
+    [InlineData(true)]  // or into a bare world, and a game begun on that
+    public void TwoBlocksThatContradictEachOtherAreFoundAlsoWhereNobodyUsesNetworks(bool bare)
+    {
+        var sim = PlantTests.Build();
+        PlantTests.Steps(sim, 10);
+        sim.Networks.Damage(new(4, 2, 0), sim.Networks.Catalog.KindId("steam_pipe"), 300);
+        var raw = Unpacked(Saved(sim.World));
+        int wear = -1;
+        for (int i = PlaceOfSecondBlock(raw); wear < 0; i++)
+            if (BitConverter.ToInt32(raw, i) == 1 && BitConverter.ToUInt16(raw, i + 8) == 300) wear = i + 4;
+        BitConverter.GetBytes(99_999).CopyTo(raw, wear); // wear of a segment that is not there
+        var file = Packed(raw);
+        var w = new World(PlantTests.Materials());
+        if (!bare)
+        {
+            var game = new Simulation(w);
+            Assert.Throws<InvalidDataException>(() => WorldSerializer.LoadInto(w, new MemoryStream(file)));
+            Assert.Equal(0, game.Networks.SegmentCount);
+            return;
+        }
+        WorldSerializer.LoadInto(w, new MemoryStream(file));
+        var late = new Simulation(w);
+        for (int i = 0; i < 2; i++) Assert.Throws<InvalidDataException>(() => late.Networks); // every time, not empty networks the second
+        Assert.True(PlaceOfSecondBlock(Unpacked(Saved(w))) > 0); // and what was in the file is still in the next
+    }
+
+    /// <summary>Damage that looks like a lot of heat never keeps the game that took it in from reading its own save.</summary>
+    [Fact]
+    public void HeatBeyondAllMeasureDoesNotSpoilTheNextSave()
+    {
+        var sim = PlantTests.Build();
+        PlantTests.Steps(sim, 10);
+        var good = Bytes(sim.Networks);
+        long books = sim.Networks.HeatBooks.Brought;
+        int at = Enumerable.Range(0, good.Length - 8).First(i => BitConverter.ToInt64(good, i) == books) - 8; // five books, brought is the second
+        int nets = BitConverter.ToInt32(good, at + 40);
+        Assert.True(nets > 1);
+        // Every network almost at the limit of what is read, and the books beyond it.
+        for (int n = 0; n < nets; n++) BitConverter.GetBytes((1L << 60) - 1).CopyTo(good, at + 44 + 14 * n + 4);
+        BitConverter.GetBytes(1L << 61).CopyTo(good, at + 8);
+        NetworkCatalog Catalog()
+        {
+            var catalog = new NetworkCatalog();
+            PlantTests.Define(catalog);
+            return catalog;
+        }
+        var net = Read(good, Catalog());
+        for (int s = 0; s < 50; s++) net.Step();
+        var saved = Bytes(net);
+        Assert.Equal(saved, Bytes(Read(saved, Catalog())));
+    }
+
+    /// <summary>From before water and steam had heat: pipes were full to the brim, and machines had some in their buffers.</summary>
+    [Fact]
+    public void AnOldSaveNeitherBurstsItsPipesNorFreezesItsBuffers()
+    {
+        NetworkNodeDef spring = new("spring", 40, NetworkPortDef.Out("water", 1)), maker = new("maker", 1, NetworkPortDef.In("coal", 1), NetworkPortDef.Out("steam", 80));
+        var old = new NetworkSim();
+        old.Catalog.AddKind(new NetworkKindDef("water_pipe", "water") { VolumePerCell = 40 });
+        for (int x = 0; x < 10; x++) old.AddSegment(new(x, 0, 0), 0);
+        old.AddNode(spring, new(0, 0, 0));
+        old.AddNode(maker, new(0, 5, 0)).Add(1, 80);
+        for (int i = 0; i < 100; i++) old.Step();
+        long held = old.Held("water");
+        Assert.True(held >= 400);
+
+        var catalog = new NetworkCatalog();
+        PlantKit.AddTo(catalog);
+        catalog.AddNode(spring);
+        catalog.AddNode(maker);
+        var net = Read(Bytes(old), catalog);
+        ushort water = catalog.KindId("water_pipe"), steam = catalog.KindId("steam_pipe");
+        Assert.Equal(held, net.Held("water") + net.Ledger("water").Spilled);
+        Assert.InRange(net.StateAt(new(0, 0, 0), water).Pressure, 500, 599);
+        net.AddSegment(new(0, 5, 0), steam);
+        var alarms = new List<NetworkAlarm>();
+        net.Alarm += alarms.Add;
+        for (int i = 0; i < 300; i++) net.Step(); // the spring goes on pushing
+        Assert.Empty(alarms);
+        Assert.Equal(11, net.SegmentCount);
+        var state = net.StateAt(new(0, 5, 0), steam);
+        Assert.True(state.Gas > 0 && state.Celsius > 100, $"{state}");
+        var b = net.HeatBooks;
+        Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+    }
 }

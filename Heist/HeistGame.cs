@@ -197,6 +197,7 @@ public sealed partial class HeistGame
         World.Entities.Changed += change =>
         {
             if (change is { Kind: EntityChangeKind.State, Key: StateKeys.Open, Entity: { IsOpen: true, Def.PassableWhenOpen: true } door }) door.Set(OpenedByGuard, change.By?.Team == GuardTeam);
+            if (change is { Kind: EntityChangeKind.State, Key: StateKeys.Locked, Entity.IsLocked: false }) LeaveLock(change.Entity, change.By);
         };
     }
 

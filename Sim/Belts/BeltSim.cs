@@ -243,6 +243,7 @@ public sealed partial class BeltSim
     public bool SetFilter(Int3 cell, int turn, EntityDef? good)
     {
         if (turn is not (0 or 1 or 3)) throw new ArgumentOutOfRangeException(nameof(turn), turn, "0 is ahead, 1 right, 3 left");
+        if (good is { Carriable: false }) throw new ArgumentException($"'{good.Name}' cannot be carried and never comes along a belt", nameof(good));
         if (!_pieces.TryGetValue(cell, out var p) || !p.Splits) return false;
         Unravel();
         p.Filters[turn == 3 ? 2 : turn] = good == null ? -1 : _world.EntityDefs.IndexOf(good.Name);

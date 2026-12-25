@@ -24,7 +24,7 @@ public class LoadFixTests
         return o.ToArray();
     }
 
-    private static byte[] Zip(byte[] raw)
+    internal static byte[] Zip(byte[] raw)
     {
         using var o = new MemoryStream();
         using (var g = new GZipStream(o, CompressionLevel.Fastest, true)) g.Write(raw);

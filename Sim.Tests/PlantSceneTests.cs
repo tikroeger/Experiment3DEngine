@@ -15,7 +15,7 @@ public class PlantSceneTests(ITestOutputHelper output)
 
     private static Simulation Site()
     {
-        var sim = PlantMachineTests.Yard(32, costs: true);
+        var sim = PlantBuildTests.Yard(32, costs: true);
         var w = sim.World;
         w.AmbientTemperature = 15;
         for (int x = 12; x <= 14; x++)
@@ -44,8 +44,8 @@ public class PlantSceneTests(ITestOutputHelper output)
 
     private static Simulation Again(Simulation sim)
     {
-        var w = new World(MaterialTables.CreateFlammable(), PlantMachineTests.Goods());
-        var twin = Run(PlantMachineTests.Define(new Simulation(w) { WeatherArea = sim.WeatherArea }, true));
+        var w = new World(MaterialTables.CreateFlammable(), PlantBuildTests.Goods());
+        var twin = Run(PlantBuildTests.Define(new Simulation(w) { WeatherArea = sim.WeatherArea }, true));
         WorldSerializer.LoadInto(w, new MemoryStream(Bytes(sim)));
         return twin;
     }

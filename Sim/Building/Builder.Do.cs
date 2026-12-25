@@ -53,7 +53,7 @@ public sealed partial class Builder
             if (!_sim.Belts.Add(item.Cell, def.Thing, item.Rotation, def.Way, def.Splits)) return null;
             foreach (var (key, value) in item.State)
                 foreach (var (name, turn) in FilterKeys)
-                    if (key == name && _world.EntityDefs.TryGet(value.AsText, out var good)) _sim.Belts.SetFilter(item.Cell, turn, good);
+                    if (key == name && _world.EntityDefs.TryGet(value.AsText, out var good) && good.Carriable) _sim.Belts.SetFilter(item.Cell, turn, good);
         }
         else
         {
@@ -278,7 +278,7 @@ public sealed partial class Builder
             why[i] = WhyNotTakeDown(things[i], by, asPlan);
             if (why[i].IsNone && asPlan && _sites.Exists(s => s.TakesDown && SameThing(s, things[i]))) why[i] = BuildReason.AlreadyPlanned;
             if (why[i].IsNone && Funds != null)
-                foreach (var (good, count) in Part(Price(player, things[i].Def), things[i].Def.Refund)) back[good] = (int)Math.Min((long)back.GetValueOrDefault(good) + count, int.MaxValue);
+                foreach (var (good, count) in Refund(player, things[i].Def)) back[good] = (int)Math.Min((long)back.GetValueOrDefault(good) + count, int.MaxValue);
         }
         for (int i = 0; i < why.Length && check.First.IsNone; i++) check.First = why[i];
         check.Cost = back.Select(p => new GoodsAmount(p.Key, p.Value)).ToArray();
@@ -306,7 +306,7 @@ public sealed partial class Builder
     {
         var check = CheckTakeDown(things, player, by, asPlan);
         if (!check.Ok) return check;
-        var prices = things.Select(t => Part(Price(player, t.Def), t.Def.Refund)).ToArray();
+        var prices = things.Select(t => Refund(player, t.Def)).ToArray();
         var sites = new List<BuildSite>();
         Change(news =>
         {

@@ -67,12 +67,12 @@ public sealed partial class Simulation
             var (stack, cell) = (job.With!, job.Target.Cell);
             var good = stack.Def;
             int count = sim.Entities.CountOf(stack);
-            sim.World.InOneGo(() =>
+            Crew.Deliver(sim, agent, cell, good, () =>
             {
                 sim.Entities.RemoveGoods(stack, count);
                 sim.Entities.LayDown(good, count, cell);
+                return count;
             });
-            sim._crew?.Delivered(agent, cell, good, count);
             return JobResult.Finished;
         },
     };

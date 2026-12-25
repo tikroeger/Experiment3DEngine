@@ -213,6 +213,12 @@ public sealed record NpcArchetype
     /// act waits. Counted at the NPC's looks, so it never ends in the tick it began. 0: none.
     /// </summary>
     public double ReactionSeconds { get; init; } = 0.5;
+    /// <summary>
+    /// How the NPC shares with its team what it finds out of order (<see cref="NpcBrain.Expect"/>), so that each
+    /// thing is noticed and reported once: <see cref="Telling.ByRadio"/> is the simplest. Null, the
+    /// default, keeps to itself: it tells nobody and is told nothing.
+    /// </summary>
+    public Telling? Tells { get; init; }
 }
 
 /// <summary>
@@ -353,7 +359,9 @@ public sealed partial class NpcBrain
         {
             if (value > BrainControl.External) throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown kind of control");
             _control = value;
-            if (value != BrainControl.Ai) CancelRequests();
+            if (value == BrainControl.Ai) return;
+            CancelRequests();
+            UpToDateWith = null; // what its team hears meanwhile it does not
         }
     }
 
@@ -647,22 +655,48 @@ public sealed partial class NpcBrain
 
     /// <summary>
     /// How noticeable another agent is to this NPC right now, 0 to 1: inside the view wedge (or
-    /// very close), with a clear line to its head or body, scaled by distance and by the light it stands in.
+    /// very close), with a clear line to its head or body, scaled by distance, by the light it
+    /// stands in and by how easily it is seen (<see cref="Simulation.VisibilityOf"/>).
     /// </summary>
-    public double NoticeabilityOf(Agent other) => other.Present ? NoticeabilityAt(Sim.FeetOf(other)) : 0; // nobody sees one who is not there
+    public double NoticeabilityOf(Agent other)
+    {
+        if (!other.Present) return 0; // nobody sees one who is not there
+        double n = NoticeabilityAt(Sim.FeetOf(other));
+        return n > 0 ? Seen(n, Sim.VisibilityOf(other)) : 0;
+    }
+
+    /// <summary>Noticeability of anybody, made that of somebody who is seen more or less easily.</summary>
+    private static double Seen(double noticeability, double visibility) => Math.Min(noticeability * visibility, 1);
 
     /// <summary>
     /// How noticeable somebody standing in the middle of a cell would be to this NPC right
     /// now, 0 to 1; above 0 it would see them. This is <see cref="NoticeabilityOf"/> asked
     /// about a place instead of an agent, by the very same points and rules: an agent that
-    /// stands there (feet at <see cref="Nav.FeetHeight"/>, in the middle) gets this answer.
+    /// stands there (feet at <see cref="Nav.FeetHeight"/>, in the middle) gets this answer, if it
+    /// is seen as easily as anybody; for a certain one ask <see cref="NoticeabilityAt(Int3, Agent)"/>.
     /// Whether one can stand in the cell is not looked at.
     /// </summary>
-    public double NoticeabilityAt(Int3 cell) =>
-        NoticeabilityAt(new Vec3d(cell.X + 0.5, Sim.MoversIfAny?.DeckFeet(cell) ?? Nav.FeetHeight(World, cell), cell.Z + 0.5));
+    public double NoticeabilityAt(Int3 cell) => NoticeabilityAt(FeetIn(cell));
+
+    /// <summary>Where the feet are of somebody who stands in the middle of a cell, or rides there on a mover.</summary>
+    private Vec3d FeetIn(Int3 cell) => new(cell.X + 0.5, Sim.MoversIfAny?.DeckFeet(cell) ?? Nav.FeetHeight(World, cell), cell.Z + 0.5);
+
+    /// <summary>
+    /// How noticeable <paramref name="who"/> would be to this NPC if it stood in the middle of
+    /// that cell just as it is now: in its gait, with what it carries, and lit by the lantern in its hand there. Where it does stand there,
+    /// this is <see cref="NoticeabilityOf(Agent)"/>.
+    /// </summary>
+    public double NoticeabilityAt(Int3 cell, Agent who)
+    {
+        double n = NoticeabilityAt(FeetIn(cell), who, cell);
+        return n > 0 ? Seen(n, Sim.VisibilityOf(who)) : 0;
+    }
 
     /// <summary>Would this NPC see somebody standing in the middle of this cell right now? See <see cref="NoticeabilityAt(Int3)"/>.</summary>
     public bool WouldSee(Int3 cell) => NoticeabilityAt(cell) > 0;
+
+    /// <summary>Would this NPC see <paramref name="who"/> standing in the middle of this cell right now? See <see cref="NoticeabilityAt(Int3, Agent)"/>.</summary>
+    public bool WouldSee(Int3 cell, Agent who) => NoticeabilityAt(cell, who) > 0;
 
     /// <summary>
     /// Every cell one can stand in, or ride in on a mover, where this NPC would see somebody standing right now, with
@@ -672,8 +706,18 @@ public sealed partial class NpcBrain
     /// <paramref name="wadeBonus"/> is that of whoever might stand there (<see cref="Agent.WadeBonus"/>).
     /// (<see cref="Perception.VisibleCells(World, Vec3d, double, double, double, VisibleCellFilter)"/>
     /// answers another question — which cells' middles an eye sees — and is right for fog of war.)
+    /// This is about anybody; what it would be for a certain agent says the overload that takes one.
     /// </summary>
-    public void WatchedCells(ICollection<KeyValuePair<Int3, double>> result, int wadeBonus = 0)
+    public void WatchedCells(ICollection<KeyValuePair<Int3, double>> result, int wadeBonus = 0) => WatchedCells(result, wadeBonus, null);
+
+    /// <summary>
+    /// The cells <paramref name="who"/> could stand in where this NPC would see it, with how
+    /// noticeable it would be there (<see cref="NoticeabilityAt(Int3, Agent)"/>): the cone to
+    /// draw while the player moves this one.
+    /// </summary>
+    public void WatchedCells(ICollection<KeyValuePair<Int3, double>> result, Agent who) => WatchedCells(result, who.WadeBonus, who);
+
+    private void WatchedCells(ICollection<KeyValuePair<Int3, double>> result, int wadeBonus, Agent? who)
     {
         result.Clear();
         var world = World;
@@ -681,6 +725,8 @@ public sealed partial class NpcBrain
         var me = Agent;
         double range = cfg.ViewRange;
         if (!(range > 0) || !me.Present) return;
+        double visibility = who == null ? 1 : Sim.VisibilityOf(who);
+        if (visibility <= 0) return;
         double near = cfg.ProximityRange * cfg.ProximityRange;
         var from = Sim.FeetOf(me);
         // The ground plan of the rule in NoticeabilityAt, a shade generous: what it lets through is asked properly.
@@ -717,7 +763,7 @@ public sealed partial class NpcBrain
                 {
                     var cell = m.Origin + k;
                     if (Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue; // in the list already
-                    double n = NoticeabilityAt(cell);
+                    double n = Seen(NoticeabilityAt(FeetIn(cell), who, cell), visibility);
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }
@@ -752,7 +798,7 @@ public sealed partial class NpcBrain
                         || (y > 0 ? here != null && MayCarry(here, Chunk.Index(x, y - 1, z)) : under != null && MayCarry(under, Chunk.Index(x, Chunk.Mask, z))))) continue;
                     var cell = new Int3(wx, (chunk.Y << Chunk.Bits) + y, wz);
                     if (!Nav.IsStandable(world, cell, wadeBonus: wadeBonus)) continue;
-                    double n = NoticeabilityAt(cell);
+                    double n = Seen(NoticeabilityAt(FeetIn(cell), who, cell), visibility);
                     if (n > 0) result.Add(new KeyValuePair<Int3, double>(cell, n));
                 }
             }
@@ -761,7 +807,8 @@ public sealed partial class NpcBrain
 
     private List<Int3>? _chunkScratch;
 
-    private double NoticeabilityAt(Vec3d feet)
+    /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
+    private double NoticeabilityAt(Vec3d feet, Agent? who = null, Int3 standing = default)
     {
         var (x, y, z) = feet;
         var cfg = Senses;
@@ -781,7 +828,8 @@ public sealed partial class NpcBrain
             seen = new Vec3d(x, y + 0.8, z);
             if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
         }
-        byte light = Director.Light?.LightAt(seen.Cell) ?? 255;
+        var map = Director.Light;
+        byte light = map == null ? (byte)255 : who == null ? map.LightAt(seen.Cell) : map.LightIfAt(seen.Cell, who, standing);
         if (light < cfg.MinLight && d2 > cfg.ProximityRange * cfg.ProximityRange) return 0;
         return Perception.Noticeability(eye.DistanceTo(seen), cfg.ViewRange, light, cfg.DarkNoticeability);
     }
@@ -802,8 +850,8 @@ public sealed partial class NpcBrain
             if (known.ReactionLeft > 0 && known.ReactionSince != tick) known.ReactionLeft = Math.Max(0, known.ReactionLeft - dt);
         for (int i = 0; i < agents.Count; i++)
         {
-            // A handler of what was seen so far may have reset or removed the brain, or loaded a file.
-            if (Removed || _epoch != epoch) return;
+            // A handler of what was seen so far may have reset, removed or taken over the brain, or loaded a file.
+            if (Interrupted(epoch)) return;
             var other = agents[i];
             if (other == me || other.TakenOut || other.Team == me.Team || factions.Get(me.Team, other.Team) != Relation.Hostile) continue;
             var p = PerceptOf(other);
@@ -858,10 +906,10 @@ public sealed partial class NpcBrain
             if (i >= agents.Count || agents[i] != other) i = Sim.IndexFrom(other.Id + 1) - 1;
         }
 
-        if (Removed || _epoch != epoch) return;
+        if (Interrupted(epoch)) return;
         for (int i = _percepts.Count - 1; i >= 0; i--)
         {
-            if (Removed || _epoch != epoch) return;
+            if (Interrupted(epoch)) return;
             if (i >= _percepts.Count) continue; // a handler dropped some meanwhile
             var p = _percepts[i];
             if (!IsEnemy(p.Target))
@@ -874,7 +922,9 @@ public sealed partial class NpcBrain
             else if (p.Detected && (Director.Clock - p.LastSeen) * Simulation.TickSeconds > cfg.MemorySeconds) Forget(p.Target);
         }
         PickThreat();
-        if (_expectations.Count > 0 && !Removed) CheckExpectations();
+        if (Interrupted(epoch)) return;
+        if (Archetype.Tells != null) Director.HearNews(this); // before it looks for itself: what it is told is no discovery
+        if (_expectations.Count > 0 && !Interrupted(epoch)) CheckExpectations();
     }
 
     /// <summary>Awareness stays between 0 and 1 whatever a game's settings make of the sum.</summary>
@@ -901,10 +951,21 @@ public sealed partial class NpcBrain
         Threat = best;
     }
 
-    internal void Hear(in Noise heard, double loudness)
+    /// <param name="told"><see cref="NpcDirector.NoiseHeard"/> was raised already, before the game was saved: only what follows from it is left.</param>
+    internal void Hear(in Noise heard, double loudness, bool told)
     {
+        if (heard.Kind == NoiseKind.Report)
+        {
+            Director.HearReport(this, heard, loudness);
+            return;
+        }
         int epoch = _epoch;
-        Director.RaiseHeard(Agent, heard, loudness);
+        if (!told)
+        {
+            _takingNote = epoch;
+            try { Director.RaiseHeard(Agent, heard, loudness); }
+            finally { _takingNote = null; }
+        }
         if (Interrupted(epoch)) return; // a handler took the NPC over, reset or removed it: what it heard is no longer its business
         // Or had whoever made the noise leave: treated like a noise still waiting then.
         if (NpcDirector.WithoutGone(heard) is not { } noise) return;
@@ -913,6 +974,13 @@ public sealed partial class NpcBrain
         if (noise.Kind == NoiseKind.Alarm && noise.Subject is { } subject) Reveal(subject, cell);
         else SetInterest(cell, InterestKind.Noise, noise.Source);
     }
+
+    /// <summary>
+    /// The game is just being told of a noise this NPC will take an interest in as soon as
+    /// that is over, unless a handler has taken it over or reset it by now: for a file saved in between.
+    /// </summary>
+    internal bool TakingNote => _takingNote is { } epoch && !Interrupted(epoch);
+    private int? _takingNote;
 
     // ---- deciding ----
 

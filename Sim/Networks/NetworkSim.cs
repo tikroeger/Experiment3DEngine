@@ -292,12 +292,14 @@ public sealed partial class NetworkSim
     public ThermalSim? Thermal { get; set; }
 
     /// <summary>Steps taken so far.</summary>
-    public long Tick { get; private set; }
-    public int SegmentCount => _segCount;
-    public int NetworkCount => _netCount;
-    public IReadOnlyList<NetworkNode> Nodes => _nodes;
+    public long Tick { get { Settle(); return _tick; } private set => _tick = value; }
+    private long _tick;
+    public int SegmentCount { get { Settle(); return _segCount; } }
+    public int NetworkCount { get { Settle(); return _netCount; } }
+    public IReadOnlyList<NetworkNode> Nodes { get { Settle(); return _nodes; } }
     /// <summary>Goes up whenever segments, connections or leaks change, so a view knows when to redraw.</summary>
-    public int TopologyRevision { get; private set; }
+    public int TopologyRevision { get { Settle(); return _topology; } }
+    private int _topology;
 
     /// <summary>Raised when a segment is broken by <see cref="DestroySegment"/> or by a solid placed on it. The segment is already gone.</summary>
     public event Action<NetworkSegment>? SegmentDestroyed;
@@ -404,6 +406,7 @@ public sealed partial class NetworkSim
 
     public bool TryGetSegment(Int3 cell, ushort kind, out NetworkSegment segment)
     {
+        Settle();
         if (_byCell.TryGetValue(Key(cell, kind), out int id))
         {
             segment = View(_segs[id]!);
@@ -418,22 +421,27 @@ public sealed partial class NetworkSim
     {
         get
         {
+            Settle();
             for (int i = 0; i < _segs.Count; i++)
                 if (_segs[i] is { } s) yield return View(s);
         }
     }
 
     /// <summary>Number of open ends that are leaking or would leak.</summary>
-    public int LeakCount => _leaks.Count;
+    public int LeakCount { get { Settle(); return _leaks.Count; } }
 
     // ---- networks ----
 
     /// <summary>Id of the network a segment belongs to, or -1 if there is no such segment.</summary>
-    public int NetworkAt(Int3 cell, ushort kind) =>
-        _byCell.TryGetValue(Key(cell, kind), out int id) ? _segs[id]!.Net : -1;
+    public int NetworkAt(Int3 cell, ushort kind)
+    {
+        Settle();
+        return _byCell.TryGetValue(Key(cell, kind), out int id) ? _segs[id]!.Net : -1;
+    }
 
     public bool TryGetNetwork(int id, out NetworkStats stats)
     {
+        Settle();
         if (id >= 0 && id < _nets.Count && _nets[id] is { } net)
         {
             stats = Stats(net);
@@ -452,6 +460,7 @@ public sealed partial class NetworkSim
     {
         get
         {
+            Settle();
             for (int i = 0; i < _nets.Count; i++)
                 if (_nets[i] is { } n) yield return Stats(n);
         }
@@ -460,6 +469,7 @@ public sealed partial class NetworkSim
     /// <summary>The segments of one network.</summary>
     public IEnumerable<NetworkSegment> SegmentsOf(int network)
     {
+        Settle();
         if (network < 0 || network >= _nets.Count || _nets[network] is not { } net) yield break;
         foreach (int id in net.Segs) yield return View(_segs[id]!);
     }
@@ -467,6 +477,7 @@ public sealed partial class NetworkSim
     /// <summary>Units of a medium held right now in pipes and in node buffers and stores.</summary>
     public long Held(string medium)
     {
+        Settle();
         ushort m = Catalog.MediumId(medium);
         long sum = 0;
         var part = Catalog.PartOf(m);
@@ -486,6 +497,7 @@ public sealed partial class NetworkSim
     /// <summary>Running totals for a medium since the start.</summary>
     public NetworkLedger Ledger(string medium)
     {
+        Settle();
         var t = TotalsFor(Catalog.MediumId(medium));
         return new NetworkLedger(t.Lost, t.Leaked, t.Spilled, t.Taken, t.Emitted);
     }
@@ -560,7 +572,7 @@ public sealed partial class NetworkSim
     private void Touch()
     {
         _orderDirty = true;
-        TopologyRevision++;
+        _topology++;
     }
 
     private NetworkSegment View(Seg s) => new(

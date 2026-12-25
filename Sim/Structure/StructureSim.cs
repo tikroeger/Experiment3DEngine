@@ -317,6 +317,7 @@ public sealed partial class StructureSim
             _damage.Remove(piece);
             _unstable.Remove(piece);
             Clear(piece);
+            if (CameDown is { } fell && DebrisCell(piece) is { } at) fell(at, piece.IsFace ? 63 : shape == CellShape.Slab ? 128 : 255);
 
             yield = DebrisOf(def, piece, shape);
             if (yield > 0 && _world.Materials.TryId(def.Debris!.Into, out debris) && _world.Materials[debris].Kind != MaterialKind.Solid)
@@ -350,12 +351,7 @@ public sealed partial class StructureSim
     /// </summary>
     private int PlaceDebris(Piece piece, ushort mat, int amount)
     {
-        var start = piece.Cell;
-        if (piece.IsFace && _world.IsFullSolid(start))
-        {
-            start -= Unit[(int)piece.Axis];
-            if (_world.IsFullSolid(start)) return 0;
-        }
+        if (DebrisCell(piece) is not { } start) return 0;
         if (_world.Materials[mat].Kind == MaterialKind.Gas) return _world.AddGas(start, mat, amount);
 
         int left = amount;
@@ -374,7 +370,29 @@ public sealed partial class StructureSim
         return amount - left;
     }
 
+    /// <summary>The cell the debris of a piece comes out in, or null if both sides of a face are full blocks.</summary>
+    private Int3? DebrisCell(Piece piece)
+    {
+        if (!piece.IsFace || !_world.IsFullSolid(piece.Cell)) return piece.Cell;
+        var across = piece.Cell - Unit[(int)piece.Axis];
+        return _world.IsFullSolid(across) ? null : across;
+    }
+
+    /// <summary>Told of every piece that breaks, in the middle of that change: the cell its debris comes out in, and its size in units of 255 a block.</summary>
+    internal Action<Int3, int>? CameDown;
+
     // ---- explosions ----
+
+    /// <summary>Told the centre of an explosion once it has spread and before it does any damage; <see cref="BlastAt"/> then says what reached a cell.</summary>
+    internal Action<Int3>? BlastSpread;
+    private (Int3 Centre, int Reach16, int Power) _blast;
+
+    /// <summary>The strength of the present explosion in an open cell, 0 where it did not get to. Only during <see cref="BlastSpread"/>.</summary>
+    internal int BlastAt(Int3 cell) =>
+        _blastCells.Contains(cell) ? Strength(CellDistance16(cell, _blast.Centre), _blast.Reach16, _blast.Power) : 0;
+
+    /// <summary>The open cells the present explosion got to. Only during <see cref="BlastSpread"/>.</summary>
+    internal HashSet<Int3> BlastCells => _blastCells;
 
     private readonly List<(Piece Piece, int Strength)> _blastHits = new();
     private readonly HashSet<Piece> _blastSeen = new();
@@ -399,7 +417,8 @@ public sealed partial class StructureSim
     /// walls, thin floors and the underside of half blocks stop it: they take the damage and
     /// shield what lies behind them, even if they break. So a wall shields a room unless it
     /// has an opening, behind which the blast fans out again; a lone pillar shields only the
-    /// cells straight behind it. A half block is hit but lets the blast pass over it. Snow,
+    /// cells straight behind it. The walls and full blocks of a mover on its way (<see cref="MoverSim"/>)
+    /// shield too and take no damage. A half block is hit but lets the blast pass over it. Snow,
     /// sand and water neither stop it nor are moved by it. Pieces are damaged in a fixed
     /// order after the spreading is done.
     ///
@@ -467,11 +486,15 @@ public sealed partial class StructureSim
                         Hit(Piece.Block(low), centre, reach16, power);
                         continue;
                     }
+                    // A mover on its way takes no damage, but what is inside or behind it is shielded.
+                    if (_world.Claims is { } claims && (claims.Opaque(n) || claims.Face(new FaceRef(low, (Axis)a)))) continue;
                     if (_blastCells.Add(n)) _blastQueue.Enqueue(n);
                 }
             }
 
-            // Pipes first, quietly: a file saved by a handler of what follows then has them broken already.
+            _blast = (centre, reach16, power);
+            BlastSpread?.Invoke(centre); // where everybody stands now, before anything is changed
+            // Then the pipes, quietly: a file saved by a handler of what follows then has them broken already.
             if (BlastReached != null)
             {
                 try { BlastReached(reached!); }

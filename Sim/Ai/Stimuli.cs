@@ -6,12 +6,13 @@ namespace Sim.Ai;
 /// </summary>
 public sealed class Expectation
 {
-    internal Expectation(string name, Int3 cell, Func<bool> asExpected, double strength)
+    internal Expectation(string name, Int3 cell, Func<bool> asExpected, double strength, bool inDark)
     {
         Name = name;
         Cell = cell;
         AsExpected = asExpected;
         Strength = strength;
+        InDark = inDark;
     }
 
     /// <summary>Tells this expectation from the NPC's others, and finds its saved state again after loading.</summary>
@@ -22,8 +23,16 @@ public sealed class Expectation
     public Func<bool> AsExpected { get; }
     /// <summary>How conspicuous a difference is, 0 to 1, as for <see cref="NpcDirector.RaiseStimulus"/>.</summary>
     public double Strength { get; }
-    /// <summary>The NPC has seen that it is not as expected, and has not seen it put right since.</summary>
-    public bool Noticed { get; internal set; }
+    /// <summary>The difference shows however dark it is there: a lamp that is out, a room without light.</summary>
+    public bool InDark { get; }
+    /// <summary>
+    /// The NPC has seen that it is not as expected, and has not seen it put right since. With
+    /// <see cref="NpcArchetype.Tells"/>: it knows so, by its own eyes or because it was told.
+    /// </summary>
+    public bool Noticed => Known.Broken;
+    internal Known Known = null!;
+    /// <summary>The light level it is judged by (<see cref="NpcBrain.ExpectLight"/>), or <see cref="Known.NoLevel"/>.</summary>
+    internal int Level = Known.NoLevel;
 }
 
 // Stimuli: things that draw an NPC's attention without being an enemy or a queued noise — a
@@ -152,8 +161,8 @@ public sealed partial class NpcDirector
 public sealed partial class NpcBrain
 {
     private readonly List<Expectation> _expectations = new();
-    // Names of expectations a loaded save knew as noticed, until the game states them again.
-    private readonly SortedSet<string> _noticedBefore = new(StringComparer.Ordinal);
+    // What it knows about them is kept by name in _known (Telling.cs), also for names that a
+    // loaded save or a team-mate brought and the game has not stated (yet).
 
     public IReadOnlyList<Expectation> Expectations => _expectations;
 
@@ -161,7 +170,10 @@ public sealed partial class NpcBrain
     /// How noticeable a place is to this NPC right now, 0 to 1: inside its view wedge and range
     /// (or very near), with a clear line to the cell, scaled by distance and by the light there.
     /// </summary>
-    public double NoticeabilityOf(Int3 cell)
+    public double NoticeabilityOf(Int3 cell) => NoticeabilityOf(cell, inDark: false);
+
+    /// <param name="inDark">Whether the place shows however dark it is: as if it lay in full light.</param>
+    private double NoticeabilityOf(Int3 cell, bool inDark)
     {
         var cfg = Senses;
         var eye = Sim.EyesOf(Agent);
@@ -172,15 +184,15 @@ public sealed partial class NpcBrain
         bool near = d2 <= cfg.ProximityRange * cfg.ProximityRange;
         if (!Perception.InViewCone(eye, Agent.Facing, near ? 2 * Math.PI : cfg.FovRadians, cfg.ViewRange, point)) return 0;
         if (!Perception.CanSeeCell(World, eye, cell)) return 0;
-        byte light = Director.Light?.LightAt(cell) ?? 255;
+        byte light = inDark ? (byte)255 : Director.Light?.LightAt(cell) ?? 255;
         if (light < cfg.MinLight && !near) return 0;
         return Perception.Noticeability(Math.Sqrt(d2), cfg.ViewRange, light, cfg.DarkNoticeability);
     }
 
     /// <summary>Does something of the given conspicuousness (0 to 1) at a cell catch this NPC's eye?</summary>
-    internal bool Sees(Int3 cell, double strength)
+    internal bool Sees(Int3 cell, double strength, bool inDark = false)
     {
-        double n = NoticeabilityOf(cell);
+        double n = NoticeabilityOf(cell, inDark);
         return n > 0 && Math.Min(strength, 1) * n >= Senses.StimulusThreshold;
     }
 
@@ -194,6 +206,10 @@ public sealed partial class NpcBrain
     /// has seen the place as expected in between. The function is the game's: a door's state,
     /// a flag, whether an object is where it belongs.
     ///
+    /// NPCs of a team that share what they know (<see cref="NpcArchetype.Tells"/>) go by the
+    /// <paramref name="name"/>: the same name has to mean the same thing to all of them.
+    /// Whoever was told takes no interest and raises nothing on seeing it.
+    ///
     /// Stating an expectation again under the same <paramref name="name"/> replaces it and
     /// keeps what the NPC had noticed. Functions cannot be saved: after loading, state the
     /// expectations again before the first step — what each NPC had already noticed is in the
@@ -201,16 +217,22 @@ public sealed partial class NpcBrain
     /// expectation stated during a look (by a handler of <see cref="NpcDirector.ExpectationBroken"/>,
     /// say) is first checked at the next look.
     /// </summary>
-    public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1)
+    /// <param name="inDark">
+    /// The difference shows however dark the place is, from as far as in full light: a lamp
+    /// that is out, a window without a light behind it. For how light a place is, see <see cref="ExpectLight"/>.
+    /// </param>
+    public Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength = 1, bool inDark = false) =>
+        Expect(name, cell, asExpected, strength, inDark, Known.NoLevel);
+
+    private Expectation Expect(string name, Int3 cell, Func<bool> asExpected, double strength, bool inDark, int level)
     {
         Numbers.Name(name, nameof(name));
         ArgumentNullException.ThrowIfNull(asExpected);
         if (double.IsNaN(strength)) throw new ArgumentOutOfRangeException(nameof(strength), strength, "Must be a number");
-        var expectation = new Expectation(name, cell, asExpected, strength) { Noticed = _noticedBefore.Remove(name) };
+        var expectation = new Expectation(name, cell, asExpected, strength, inDark) { Known = KnownBy(name, level), Level = level };
         for (int i = 0; i < _expectations.Count; i++)
         {
             if (_expectations[i].Name != name) continue;
-            expectation.Noticed = _expectations[i].Noticed;
             _expectations[i] = expectation;
             return expectation;
         }
@@ -218,10 +240,30 @@ public sealed partial class NpcBrain
         return expectation;
     }
 
+    /// <summary>The light level a lit room is expected to have at least (<see cref="ExpectLight"/>), of 255.</summary>
+    public const byte LitLevel = 64;
+
+    /// <summary>
+    /// Tells the NPC that a place should be lit: an <see cref="Expect"/> like any other (found
+    /// once, told to the team, stated again after loading) that is broken while the light at <paramref name="cell"/>
+    /// is below <paramref name="atLeast"/>. That it is dark there is seen from as far as anything in full light, given a clear line.
+    ///
+    /// What counts is how light the place is of itself: lights that somebody carries do not
+    /// (<see cref="LightMap.FixedLightAt"/>), or a guard's own lantern would hide from it that the lamps are
+    /// out. Take an open cell under the lamp or in the middle of the room; inside a solid one it is always dark.
+    /// Without a light map (<see cref="NpcDirector.Light"/>) every place is lit.
+    ///
+    /// Guards of a team may be given different levels under one name: what is too dark for one
+    /// is not for the other, so they go by their own eyes there and tell only those of the same level.
+    /// </summary>
+    public Expectation ExpectLight(string name, Int3 cell, byte atLeast = LitLevel, double strength = 1) =>
+        Expect(name, cell, () => (Director.Light?.FixedLightAt(cell) ?? 255) >= atLeast, strength, inDark: true, level: atLeast);
+
     /// <summary>Drops an expectation. Returns false if there was none of that name.</summary>
     public bool StopExpecting(string name)
     {
-        _noticedBefore.Remove(name);
+        int known = IndexOfKnown(name);
+        if (known >= 0) _known.RemoveAt(known);
         return _expectations.RemoveAll(e => e.Name == name) > 0;
     }
 
@@ -233,35 +275,23 @@ public sealed partial class NpcBrain
         for (int i = 0; i < count && i < _expectations.Count; i++)
         {
             var e = _expectations[i];
-            if (!Sees(e.Cell, e.Strength)) continue;
+            if (!Sees(e.Cell, e.Strength, e.InDark)) continue;
             bool asExpected = e.AsExpected();
-            if (Removed || _epoch != epoch) return; // the game's function reset or removed the brain
-            if (asExpected)
-            {
-                e.Noticed = false;
-                continue;
-            }
-            if (e.Noticed) continue;
-            e.Noticed = true;
-            SetInterest(e.Cell, InterestKind.Oddity);
-            Director.RaiseExpectationBroken(Agent, e);
-            if (Removed || _epoch != epoch) return;
+            if (Interrupted(epoch)) return; // the game's function reset, removed or took over the brain
+            var known = e.Known;
+            if (Archetype.Tells != null) known.Seen = Director.Clock;
+            if (known.Broken != asExpected) continue; // as it knew
+            // All that follows from it is in place before anybody hears of it.
+            known.Broken = !asExpected;
+            if (!asExpected) SetInterest(e.Cell, InterestKind.Oddity);
+            var (told, shout) = Director.PassOn(this, known, e.Cell);
+            int world = Director.WorldSerial;
+            if (!asExpected) Director.RaiseExpectationBroken(Agent, e);
+            if (world != Director.WorldSerial) return;
+            if (shout is { } noise && !Agent.Gone) Sim.RaiseNoise(noise);
+            if (world != Director.WorldSerial) return;
+            Director.RaiseTold(told);
+            if (Interrupted(epoch)) return; // what is found is told, but this one looks no further
         }
-    }
-
-    /// <summary>Names of the expectations noticed as broken, in order, for a save.</summary>
-    internal List<string> NoticedNames()
-    {
-        var names = new SortedSet<string>(_noticedBefore, StringComparer.Ordinal);
-        foreach (var e in _expectations)
-            if (e.Noticed) names.Add(e.Name);
-        return names.ToList();
-    }
-
-    internal void RestoreNoticed(List<string> names)
-    {
-        _noticedBefore.Clear();
-        foreach (string name in names) _noticedBefore.Add(name);
-        foreach (var e in _expectations) e.Noticed = _noticedBefore.Remove(e.Name);
     }
 }

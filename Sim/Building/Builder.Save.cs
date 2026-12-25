@@ -161,7 +161,7 @@ public sealed partial class Builder
                     var deed = new Deed((DeedKind)kind, ReadItem(r)) { Id = r.ReadInt32() };
                     if (SaveCheck.Flag(r)) deed.From = ReadItem(r);
                     deed.Goods = ReadGoods(r);
-                    Require(deed.Id >= 0 && (deed.From != null) == (deed.Kind == DeedKind.Moved), "something done");
+                    Require(deed.Id >= 0 && (deed.From != null) == (deed.Kind == DeedKind.Moved) && (deed.From == null || deed.From.Def == deed.Item.Def), "something done");
                     steps.Add(deed);
                 }
                 Require(steps.Count > 0, "an empty order");

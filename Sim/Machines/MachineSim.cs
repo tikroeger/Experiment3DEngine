@@ -160,6 +160,7 @@ public sealed partial class MachineSim
             if (what == World.Event.State && key != StateKeys.On && key != StateKeys.Recipe && key != StateKeys.Filter && (key == null || !InstrumentKeys.Matters(key))) return;
             if (_types.ContainsKey(e.Def.Name) || _byId.ContainsKey(e.Id)) _stale.Add(e.Id);
         };
+        store.HoldsMore = e => _byId.TryGetValue(e.Id, out var m) && !IsBlank(m);
         store.Added += _ => Refresh();
         store.Moved += _ => Refresh();
         store.Removed += _ => Refresh();
@@ -462,6 +463,23 @@ public sealed partial class MachineSim
         return sum;
     }
 
+    /// <summary>Is a machine like one just made, so that nothing is lost if it is only counted?</summary>
+    private bool IsBlank(Machine m)
+    {
+        if (m.In.Kinds + m.Out.Kinds + m.Taken.Kinds + m.Kept.Count > 0 || m.LooseIn + m.LooseOut + m.Damage + m.ArmHas > 0 || m.RunName.Length > 0) return false;
+        if (m.Type is { } type && Array.Exists(type.Recipes, r => Array.Exists(r.Out, o => m.RunsDone % o.Every != 0))) return false; // on the way to a by-product
+        if (m.NodeFound == null && m.NodeId >= 0)
+        {
+            _ = _networks().Nodes; // a file is read then, if the game has defined all it names; until then nobody can say what is in the machine
+            if (_networks().HasPendingState) return false;
+            FindNode(m);
+        }
+        if (m.NodeFound is { } node)
+            for (int p = 0; p < node.PortCount; p++)
+                if (node.Level(p) > 0) return false;
+        return true;
+    }
+
     // ---- damage ----
 
     /// <summary>
@@ -712,10 +730,15 @@ public sealed partial class MachineSim
     private void Leave(Machine m, bool gone)
     {
         m.Joined = false;
-        if (m.Type == null || (m.Type.Nodes == null && m.Own.Length == 0)) return;
+        if (m.NodeId < 0 && !Array.Exists(m.Own, own => own))
+        {
+            m.Own = Array.Empty<bool>();
+            return;
+        }
         var nets = _networks();
-        nets.LoadPendingState();
-        FindNode(m);
+        // (If the game has yet to define the machine it has yet to define its pipes: they are not read before.)
+        if (m.Type != null) nets.LoadPendingState();
+        if (!nets.HasPendingState) FindNode(m);
         if (m.NodeFound is { } node)
         {
             if (!gone)
@@ -725,7 +748,8 @@ public sealed partial class MachineSim
         }
         m.NodeFound = null;
         m.NodeId = -1;
-        for (int i = 0; i < m.Own.Length && i < m.Type.Parts.Length; i++)
+        // (Where the parts of a machine are that the game no longer defines, nobody can say.)
+        for (int i = 0; m.Type != null && i < m.Own.Length && i < m.Type.Parts.Length; i++)
         {
             if (!m.Own[i]) continue;
             var cell = PartCell(m, i);
@@ -782,7 +806,23 @@ public sealed partial class MachineSim
                             left -= _world.Entities.SpawnGoods(defs.All[good], m.Cell + new Int3(x, 0, z), left);
                 stock.Add(good, left - count);
             }
-        return m.In.Kinds + m.Out.Kinds == 0;
+        // What was not yet, or no longer, a whole one of the goods lies there loose as it was.
+        if (m.LooseIn > 0 && m.Type is { IntakeGood: >= 0 } hopper) m.LooseIn -= PourAround(m, hopper.IntakeGood, m.LooseIn, size);
+        if (m.LooseOut > 0 && m.Type is { OutletGood: >= 0 } chute) m.LooseOut -= PourAround(m, chute.OutletGood, m.LooseOut, size);
+        return m.In.Kinds + m.Out.Kinds == 0 && (m.Type == null || m.LooseIn + m.LooseOut == 0);
+    }
+
+    /// <summary>Pours loose material out where a machine stood, or beside it. Returns how much found a place.</summary>
+    private int PourAround(Machine m, int good, int units, Int3 size)
+    {
+        ushort mat = _world.Materials.Id(_world.EntityDefs.All[good].Bulk!);
+        int left = units;
+        for (int ring = 0; ring <= 1; ring++)
+            for (int z = -ring; z < size.Z + ring; z++)
+                for (int x = -ring; x < size.X + ring; x++)
+                    for (int n = Math.Min(left, byte.MaxValue); n > 0; n /= 2)
+                        while (n <= left && _materials.Deposit(m.Cell.X + x, m.Cell.Z + z, m.Cell.Y, mat, n)) left -= n;
+        return units - left;
     }
 
     // ---- telling ----

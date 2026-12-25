@@ -62,8 +62,7 @@ public sealed partial class Simulation
         Complete = (sim, agent, job) =>
         {
             var good = job.With!.Def;
-            int n = sim.Building.BringFrom(sim.SiteOf(job)!, job.With!);
-            sim._crew?.Delivered(agent, job.Target.Cell, good, n);
+            sim.Building.BringFrom(sim.SiteOf(job)!, job.With!, n => sim._crew?.Delivered(agent, job.Target.Cell, good, n));
             return JobResult.Finished;
         },
     };

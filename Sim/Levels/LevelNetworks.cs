@@ -73,8 +73,8 @@ public static class LevelNetworks
             }
         foreach (var cell in cells)
             if (net.NetworkAt(cell, kind) < 0 && !net.AddSegment(cell, kind, sides.TryGetValue(cell, out var only) ? only : NetworkSides.All)) throw Wrong(o, $"no '{o.Data.Text("kind")}' can be laid in {CellText.Of(cell)}");
-        if (put != null && net.Put(o.Cell, kind, put, units, o.Data.ContainsKey("celsius") ? Number(o, "celsius", 0) : null) < units)
-            throw Wrong(o, $"there is no room for {units} units of '{put}'");
+        if (put != null && net.Put(o.Cell, kind, put, units, o.Data.ContainsKey("celsius") ? Number(o, "celsius", 0) : null) is var went && went < units)
+            throw Wrong(o, $"only {went} of {units} units of '{put}' go in: for more there is no room, or it would not stand the pressure");
     }
 
     private static void BuildMachine(NetworkSim net, LevelObject o)
