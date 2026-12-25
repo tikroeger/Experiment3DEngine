@@ -7,7 +7,7 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 6, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 7, w =>
     {
         w.Write(LevelName);
         w.Write(Level.Edition);
@@ -31,9 +31,13 @@ public sealed partial class SteamGame
         foreach (var (fault, times) in _cured) { w.Write(fault); w.Write(times); }
         w.Write(_notes.Count);
         foreach (string note in _notes) w.Write(note);
-        w.Write((byte)_rush);
-        w.Write(_rushOf);
-        foreach (long n in new[] { _rushWanted, _rushGot, _rushCents }) w.Write(n);
+        w.Write(_wishes.Count);
+        foreach (var wish in _wishes)
+        {
+            w.Write((byte)wish.State);
+            w.Write(Array.IndexOf(Level.Rushes, wish.Def));
+            foreach (long n in new[] { wish.Wanted, wish.Got, wish.Cents }) w.Write(n);
+        }
         w.Write(_errands.Count);
         foreach (var (thing, fault, opening) in _errands) { w.Write(thing); w.Write(fault); w.Write(opening); }
         w.Write(_hush.Count);
@@ -60,9 +64,15 @@ public sealed partial class SteamGame
         var listened = List(() => r.ReadString());
         var cured = List(() => (r.ReadString(), r.ReadInt32()));
         var notes = List(() => r.ReadString());
-        var rushIs = (RushState)r.ReadByte();
-        int rushOf = r.ReadInt32();
-        long[] rushed = Enumerable.Range(0, 3).Select(_ => r.ReadInt64()).ToArray();
+        // Since version 7 there may be several wishes a day; before that there was always exactly one, or an empty one.
+        Wish? ReadWish()
+        {
+            var (state, of, wanted, got, cents) = ((RushState)r.ReadByte(), r.ReadInt32(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64());
+            if (!Enum.IsDefined(state) || of < -1 || of >= Level.Rushes.Length || wanted < 0 || got < 0 || cents < 0) throw new InvalidDataException("The save is damaged: a wish");
+            return of < 0 ? null : new Wish(Level.Rushes[of]) { State = state, Wanted = wanted, Got = got, Cents = cents };
+        }
+        var wishes = version < 7 ? [ReadWish()] : List(ReadWish);
+        if (wishes.OfType<Wish>().GroupBy(w => w.Def).Any(g => g.Count() > 1)) throw new InvalidDataException("The save is damaged: wishes");
         // Since version 4 people are sent about.
         var errands = version < 4 ? [] : List(() => new Errand(r.ReadInt32(), r.ReadString(), r.ReadInt32()));
         var hush = version < 4 ? [] : List(() => (r.ReadString(), r.ReadInt64()));
@@ -70,7 +80,7 @@ public sealed partial class SteamGame
         var burnt = version < 5 ? [] : List(() => (r.ReadInt32(), r.ReadInt64()));
         if (burnt.Select(b => b.Item1).Distinct().Count() < burnt.Count) throw new InvalidDataException("The save is damaged: fires");
         if (errands.Count > MostErrands || errands.Any(e => e.Opening is < 0 or > 1000 || e.Fault != "" && Sim.Machines.Faults.DefOf(e.Fault) == null) || hush.Select(h => h.Item1).Distinct().Count() < hush.Count) throw new InvalidDataException("The save is damaged: errands");
-        if (known > 3 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count || !Enum.IsDefined(rushIs) || rushOf < -1 || rushOf >= Level.Rushes.Length || rushOf < 0 != (rushIs == RushState.None) || rushed.Any(n => n < 0)) throw new InvalidDataException("The save is damaged: what was learnt");
+        if (known > 3 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count) throw new InvalidDataException("The save is damaged: what was learnt");
         if (waiting != "" && Level.Sets.All(s => s.Name != waiting)) throw new InvalidDataException("The save is damaged: what is to be built");
         if (!Enum.IsDefined(phase) || flags > 3 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
         return () =>
@@ -102,7 +112,8 @@ public sealed partial class SteamGame
             _errands.AddRange(errands);
             _hush.Clear();
             foreach (var (fault, until) in hush) _hush.Add(fault, until);
-            (_rush, _rushOf, _rushWanted, _rushGot, _rushCents) = (rushIs, rushOf, rushed[0], rushed[1], rushed[2]);
+            _wishes.Clear();
+            _wishes.AddRange(wishes.OfType<Wish>());
         };
 
         List<T> List<T>(Func<T> read)

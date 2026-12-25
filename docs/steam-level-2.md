@@ -24,9 +24,13 @@ Bots, seven days, crowns at the end and the first day on which all four floors w
 
 ### Rounds
 
-| Round | What was changed | What the play said |
-|---|---|---|
-| 1 | first version | to come |
+| Round | Level | What was changed | What the play said |
+|---|---|---|---|
+| 1 | 1 | nothing: played as it was | Won on day 4, and from noon of day 4 no longer interested. (1) The card has one sign the fairground on the strength of a half-built engine. (2) Long mornings with nothing to prepare: "I was waiting for 14:00". (3) The shortage is explained, the way out is not. |
+| 2 | 1 | Wishes are said and answered in the first hour of the day, several a day; larger ones on days 4 and 5. Only what runs counts as power. "Too little steam for everybody" names the boiler. The evening says what is missing of a half-built set. | to come |
+| 1 | 2 | first version | to come |
+
+**Measured in round 2:** the longest stretch without a new order or question did not get shorter by that, for the questions moved into the morning. Day 3: 130 s before, 111 after (plan: regulators, heater, engine, boiler); 64 and 120 (cautious). Day 4: 131 and 117; 104 and 100. Whether waiting for something one has prepared feels different, only a player can say. If not, the next thing to try is a button "to the next event".
 
 
 **In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and that needs somebody at the throttle; but the same people are needed at the fire below and at the bearing above. *Who stands where?*

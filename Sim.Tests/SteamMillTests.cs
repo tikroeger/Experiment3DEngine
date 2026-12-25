@@ -125,6 +125,20 @@ public class SteamMillTests
         Assert.False(game.IsOpen(game.Set("third_regulator")));
     }
 
+    /// <summary>The named plans, which know the yard by its names, can play here as well: a window with <c>--level=mill --bot=greedy</c> is watched by people and by the gate.</summary>
+    [Theory]
+    [InlineData("greedy")] [InlineData("thrifty")] [InlineData("cautious")]
+    public void TheNamedPlansPlayTheMillToo(string name)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.Single(p => p.Name == name));
+        while (game.Day < 6 && game.Phase != SteamPhase.Lost) { bot.Act(game); game.Step(); }
+        Assert.NotEqual(SteamPhase.Lost, game.Phase);
+        Assert.Equal(3, bot.Bought);
+        Assert.Single(game.Sets, s => s.Name.StartsWith("engine") && game.IsBuilt(s));
+        Assert.True(game.Customers.Count(c => c.Signed) >= 3);
+    }
+
     [Fact]
     public void WhoeverDoesOnlyWhatTheAdviceSaysGetsThroughTheMill()
     {

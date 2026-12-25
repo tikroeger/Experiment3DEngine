@@ -121,14 +121,14 @@ public partial class SteamMain : Node3D
 
     private bool IsHouse => _level == "steam-mill";
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 6.7f, 8.5f), 27, 27) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 7.3f, 8.5f), 29, 29) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
 
     private void BeginAnew(bool intro = true)
     {
         Begin(new SteamGame(_level));
         LookAtAll();
         _journal.Write(_game, "begin");
-        SaveFile.Write(MorningPath, _game.Save);
+        KeepMorning();
         if (intro) _hud.ShowIntro(SaveFile.Exists(_savePath) ? () => Load(_savePath) : null);
     }
 
@@ -193,7 +193,7 @@ public partial class SteamMain : Node3D
         _hud = SteamHud.Create(game);
         (_hud.Actions, _hud.Paces) = (Actions(), Paces());
         _hud.DoAsked += () => DoNext("button");
-        _hud.RushAnswered += yes => Act(yes ? "Promise" : "Decline", () => _game.AnswerRush(yes));
+        _hud.RushAnswered += (c, yes) => Act(yes ? "Promise" : "Decline", () => _game.Answer(c, yes));
         _hud.ShowAsked += ShowNext;
         _hud.SignAsked += Sign;
         _hud.CustomerClicked += c => { _selected = game.Find(c.Name); GoTo(c.Def.Cell); };
@@ -276,7 +276,7 @@ public partial class SteamMain : Node3D
             else if (_advice.Where is { } at) { GoTo(at); _hud.Say("Click the outline that glows to build it"); }
         }
         else if (_advice.Do is { } act) Act(_advice.Title, act, by);
-        else if (_game.RushIs == RushState.Asked) _hud.Say("Yes or no is yours to say, on their card");
+        else if (_game.Asked != null) _hud.Say("Yes or no is yours to say, on their card");
         else _hud.Say("There is nothing to do just now but to wait, or to choose for yourself");
     }
 
@@ -329,7 +329,7 @@ public partial class SteamMain : Node3D
         _game.NextMorning();
         _speed = 1;
         _journal.Write(_game, "morning", $"purse {_game.Purse.Crowns:0.00}");
-        SaveFile.Write(MorningPath, _game.Save);
+        KeepMorning();
         _words = 0;
     }
 
@@ -339,7 +339,7 @@ public partial class SteamMain : Node3D
         while (_cursor.Cancel()) { }
         _journal.Write(_game, _game.Phase == SteamPhase.Lost ? "lost" : _game.Done ? "page, done" : "page",
             FormattableString.Invariant($"purse {_game.Purse.Crowns:0.00}; ") + string.Join("; ", _game.Page.Sold.Select(s => $"{s.Title} {s.Share / 10} %")) + "; mood " + string.Join("/", _game.Customers.Where(c => c.Signed).Select(c => c.Mood)));
-        if (_game.Phase == SteamPhase.Lost) _hud.ShowLost(() => Load(MorningPath), () => BeginAnew());
+        if (_game.Phase == SteamPhase.Lost) _hud.ShowLost(BeginDayAgain, () => BeginAnew());
         else _hud.ShowPage(NextDay);
     }
 
@@ -347,10 +347,22 @@ public partial class SteamMain : Node3D
 
     private bool QuickSave()
     {
-        bool done = SaveFile.Write(_savePath, _game.Save);
+        bool done = SaveFile.Write(MorningPath, s => s.Write(_morning)) && SaveFile.Write(_savePath, _game.Save);
         _hud.Say(done ? "Saved. F9 comes back to here" : "The game could not be saved");
         return done;
     }
+
+    /// <summary>The day as the morning found it, for whoever goes under. F5 puts it beside the save, or a day gone on from could only be begun again at the very beginning.</summary>
+    private byte[] _morning = [];
+
+    private void KeepMorning()
+    {
+        using var memory = new MemoryStream();
+        _game.Save(memory);
+        _morning = memory.ToArray();
+    }
+
+    private void BeginDayAgain() => Show(_morning, "The morning of that day");
 
     private void Load(string path)
     {
@@ -359,19 +371,36 @@ public partial class SteamMain : Node3D
             _hud.Say("There is no save yet (F5)");
             return;
         }
+        byte[] saved = Godot.FileAccess.GetFileAsBytes(path);
+        if (!Show(saved, "Loaded")) return;
+        // Without the morning of this very day, as beside older saves, the day begins again where the save was made.
+        byte[] morning = SaveFile.Exists(MorningPath) ? Godot.FileAccess.GetFileAsBytes(MorningPath) : saved;
+        try { _morning = Read(morning) is { Phase: SteamPhase.Day } before && before.Day == _game.Day ? morning : saved; }
+        catch (Exception e) when (e is InvalidDataException or IOException) { _morning = saved; }
+    }
+
+    private SteamGame Read(byte[] saved)
+    {
+        var game = new SteamGame(_level);
+        using var memory = new MemoryStream(saved);
+        game.Load(memory);
+        return game;
+    }
+
+    private bool Show(byte[] saved, string said)
+    {
         try
         {
-            var game = new SteamGame(_level);
-            using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(path));
-            game.Load(memory);
-            Begin(game);
-            _journal.Write(_game, "loaded");
-            _hud.Say("Loaded");
+            Begin(Read(saved));
+            _journal.Write(_game, "loaded", said);
+            _hud.Say(said);
+            return true;
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
-            GD.PrintErr($"{path}: {e.Message}");
+            GD.PrintErr($"{_savePath}: {e.Message}");
             _pause.Tell("Not loaded", Said(e));
+            return false;
         }
     }
 
