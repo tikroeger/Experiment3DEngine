@@ -22,12 +22,14 @@ public class DangerOnMoversTests
     }
 
     /// <summary>A lift from y = 1 to y = 9 on a stone floor: an open platform or a cabin that is shut all round.</summary>
-    private static (Simulation Sim, Mover Lift) Shaft(bool cabin)
+    private static (Simulation Sim, Mover Lift) Shaft(bool cabin, bool halfBlocks = false)
     {
         var sim = Empty();
         ushort stone = sim.World.Materials.Id("stone"), wood = sim.World.Materials.Id("wood");
         sim.World.SetSolidBox(new(0, 0, 0), new(15, 0, 15), stone);
-        var body = cabin ? MoverBody.Cabin(new(2, 2, 2), wood, wood) : MoverBody.Platform(2, 2, wood);
+        var body = cabin ? MoverBody.Cabin(new(2, 2, 2), wood, wood) : halfBlocks
+            ? new MoverBody(from z in Enumerable.Range(0, 2) from x in Enumerable.Range(0, 2) select new MoverCell(new(x, 0, z), wood, CellShape.Slab))
+            : MoverBody.Platform(2, 2, wood);
         var lift = sim.Movers.Add(new MoverSpec("lift", body, new MoverPoint[] { new(new(6, 1, 5), "down"), new(new(6, Top, 5), "up") }))!;
         return (sim, lift);
     }
@@ -63,10 +65,12 @@ public class DangerOnMoversTests
         }
     }
 
-    [Fact]
-    public void WhoStandsUnderALiftIsShelteredByIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhoStandsUnderALiftIsShelteredByIt(bool halfBlocks)
     {
-        var (sim, lift) = Shaft(cabin: false);
+        var (sim, lift) = Shaft(cabin: false, halfBlocks);
         var told = new List<HazardEvent>();
         sim.Hazards.Exposed += told.Add;
         sim.Movers.GoTo(lift, "up");
@@ -76,6 +80,75 @@ public class DangerOnMoversTests
         Assert.True(sim.Structure.Break(Piece.Block(new(6, Top + 5, 5))));
         sim.Step();
         Assert.Empty(told);
+    }
+
+    /// <summary>A half block closes the bottom of its cell: to what comes from below and from above, on the way as at a stop.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADeckOfHalfBlocksPartsWhatIsAboveItFromWhatIsBelow(bool riding)
+    {
+        var (sim, lift) = Shaft(cabin: false, halfBlocks: true);
+        var told = new List<HazardEvent>();
+        sim.Hazards.Exposed += told.Add;
+        var rider = sim.Spawn("rider", new(6, 1, 5));
+        sim.Movers.GoTo(lift, "up");
+        Until(sim, () => riding ? lift.Y > 5 : lift.InGrid && lift.CurrentStop == "up");
+        Assert.Equal(!riding, lift.InGrid);
+        var below = sim.Spawn("below", new(6, 1, 5));
+
+        // The one above is hit by what falls, the one below is not.
+        sim.World.SetSolid(new(6, Top + 5, 5), sim.World.Materials.Id("brick"));
+        Assert.True(sim.Structure.Break(Piece.Block(new(6, Top + 5, 5))));
+        sim.Step();
+        Assert.Equal(new[] { rider }, told.Select(e => e.Agent));
+
+        // An explosion right under the deck reaches the one below only.
+        told.Clear();
+        sim.Structure.Explode(rider.Cell + new Int3(0, -1, 0), 9, 90);
+        sim.Step();
+        Assert.Contains(told, e => e.Agent == below && e.Kind == HazardKind.Blast);
+        Assert.DoesNotContain(told, e => e.Agent == rider && e.Kind == HazardKind.Blast);
+    }
+
+    /// <summary>The door of a cabin burns on from the side it was lit from while it rides, and a save changes nothing.</summary>
+    [Fact]
+    public void ADoorThatBurnsOnOneSideDoesSoOnTheWayToo()
+    {
+        Simulation Made()
+        {
+            var made = Empty();
+            made.World.EntityDefs.Add(made.World.EntityDefs["door"] with { Name = "cabin door", Burn = Flammability.Wood with { BurnsThrough = 80, BurnRate = 1, OutC = -300 }, FuelUnits = 120 });
+            return made;
+        }
+        var sim = Made();
+        var w = sim.World;
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(15, 0, 15), stone);
+        var open = new[] { new FaceRef(new(0, 0, 0), Axis.X), new FaceRef(new(0, 1, 0), Axis.X) };
+        var lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Cabin(new(2, 2, 2), stone, stone, open), new MoverPoint[] { new(new(6, 1, 5), "down"), new(new(6, Top, 5), "up") }))!;
+        var door = w.Entities.SpawnOnFace("cabin door", new(6, 1, 5), Axis.X)!;
+        Assert.True(sim.Movers.Attach(lift, door));
+        var t = FireTarget.Of(door);
+        Assert.True(sim.Fire.Ignite(t, new Int3(6, 1, 5)));
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        byte[]? file = null;
+        int way = 0;
+        while (true)
+        {
+            sim.Step();
+            if (!lift.InGrid && ++way == 100) file = Save(sim);
+            Assert.Equal(FaceSide.Positive, sim.Fire.FireAt(t)!.Value.Side);
+            Assert.Equal(0, sim.Fire.ExposureAt(door.Cell + new Int3(-1, 0, 0)).Flames);
+            Assert.True(sim.Fire.ExposureAt(door.Cell).Flames > 0);
+            if (lift.InGrid && way > 0) break;
+            Assert.True(sim.Tick < 2000);
+        }
+        Assert.Equal(Top, door.Cell.Y);
+        var again = Made();
+        WorldSerializer.LoadInto(again.World, new MemoryStream(file!));
+        while (again.Tick < sim.Tick) again.Step();
+        Assert.Equal(Save(sim), Save(again));
     }
 
     [Fact]

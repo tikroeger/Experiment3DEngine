@@ -227,6 +227,7 @@ public sealed class Mover
     // Cells and faces it holds in MoverClaims at the moment.
     internal readonly List<Int3> ClaimedCells = new();
     internal readonly List<Int3> ClaimedOpaque = new();
+    internal readonly List<Int3> ClaimedHalfBlocks = new(); // each of them in ClaimedCells too
     internal readonly List<FaceRef> ClaimedFaces = new();
 
     /// <summary>

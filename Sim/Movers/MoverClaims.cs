@@ -19,6 +19,7 @@ internal sealed class MoverClaims
     private readonly List<(Int3 Cell, int Mover)> _alsoIn = new();
     private readonly Dictionary<Int3, int> _opaque = new(); // how many hold it
     private readonly Dictionary<FaceRef, int> _faces = new();
+    private readonly Dictionary<Int3, int> _halfBlocks = new();
 
     public bool Empty => _cells.Count == 0 && _opaque.Count == 0 && _faces.Count == 0;
 
@@ -26,6 +27,8 @@ internal sealed class MoverClaims
     public int OwnerOf(Int3 cell) => _cells.GetValueOrDefault(cell);
     public bool Opaque(Int3 cell) => _opaque.ContainsKey(cell);
     public bool Face(FaceRef face) => _faces.ContainsKey(face);
+    /// <summary>Is the bottom of the cell closed: by a floor of a body, or by a half block, which closes it at a stop too?</summary>
+    public bool Floor(Int3 cell) => _faces.ContainsKey(new FaceRef(cell, Axis.Y)) || _halfBlocks.ContainsKey(cell);
 
     public void Take(Mover m)
     {
@@ -38,6 +41,7 @@ internal sealed class MoverClaims
         }
         foreach (var c in m.ClaimedOpaque) _opaque[c] = _opaque.GetValueOrDefault(c) + 1;
         foreach (var f in m.ClaimedFaces) _faces[f] = _faces.GetValueOrDefault(f) + 1;
+        foreach (var c in m.ClaimedHalfBlocks) _halfBlocks[c] = _halfBlocks.GetValueOrDefault(c) + 1;
     }
 
     /// <summary>Undoes <see cref="Take"/>, with the lists as they were then.</summary>
@@ -54,6 +58,7 @@ internal sealed class MoverClaims
         }
         foreach (var c in m.ClaimedOpaque) Less(_opaque, c);
         foreach (var f in m.ClaimedFaces) Less(_faces, f);
+        foreach (var c in m.ClaimedHalfBlocks) Less(_halfBlocks, c);
 
         static void Less<T>(Dictionary<T, int> held, T key) where T : notnull
         {
