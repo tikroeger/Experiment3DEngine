@@ -116,23 +116,43 @@ public class MoveRouteTests
                 Assert.Equal(before, agent.ActionPoints);
                 if (route?.Ride is { } ride)
                 {
-                    // No order rides in a turn. The way to the lift is one that can be ordered, at the price told.
+                    // The order walks to the lift, at the price told, and gets there in a later turn.
                     rides++;
-                    Assert.Equal(Reason.Unreachable, said.Why);
-                    Assert.Equal(said, sim.OrderMove(agent, goal));
-                    Assert.Null(agent.Path);
                     Assert.Null(sim.PathCost(agent, goal));
-                    Assert.False(route.Complete);
+                    Assert.True(route is { Complete: false, LaterTurn: true });
                     Assert.Equal((null, null, null, null), (ride.Wait, ride.Travel, ride.Then, route.Expected));
+                    if (ride.From == null)
+                    {
+                        // It is riding already, and sees at the next stop.
+                        Assert.Equal((agent.Cell, 0), (Assert.Single(route.Cells), route.Cost));
+                        Assert.True(said && sim.OrderMove(agent, goal));
+                        Assert.Equal(TripStage.Riding, sim.Movers.TripOf(agent)?.Stage);
+                        sim.Stop(agent);
+                        sim.EndTurn();
+                        continue;
+                    }
                     Assert.Equal(ride.AtStop, ride.Mover.CurrentStop == ride.From);
                     Assert.Contains(ride.To, ride.Mover.Points.Select(p => p.Stop));
-                    var landing = goal = route.Cells[^1];
+                    var landing = route.Cells[^1];
                     if (!sim.Agents.Any(a => a != agent && a.Cell == landing)) Assert.Equal(sim.PathCost(agent, landing), route.Cost);
                     var walk = sim.SearchTurnRoutes(agent).To(landing)!;
                     Assert.Equal((walk.Within, walk.Cost, walk.Seconds), (route.Within, route.Cost, route.Seconds));
-                    said = sim.PreviewMove(agent, landing, out route);
-                    if (said && route!.Complete) toTheLift++;
-                    if (route == null) { sim.EndTurn(); continue; } // somebody stands there
+                    Assert.Equal(said, sim.OrderMove(agent, goal));
+                    Assert.Equal(said ? goal : null, sim.UnderWayTo(agent));
+                    var way = new List<Int3> { agent.Cell };
+                    for (int i = 0; i < 4000 && agent.Path != null; i++)
+                    {
+                        sim.Step();
+                        if (way[^1] != agent.Cell) way.Add(agent.Cell);
+                        if (sim.Movers.TripOf(agent) is { Stage: not TripStage.Walking }) break; // it is there, and gets on
+                    }
+                    if (said) Assert.Equal(route.Cells.Take(route.Within + 1), way);
+                    if (said && route.Within == route.Cells.Count - 1) toTheLift++;
+                    if (sim.ActiveAgent == agent) Assert.Equal(said ? before - route.WithinCost : before, agent.ActionPoints);
+                    sim.Stop(agent);
+                    Until(sim, agent);
+                    if (sim.ActiveAgent == agent) sim.EndTurn();
+                    continue;
                 }
                 Assert.Equal(sim.PathCost(agent, goal), route?.Cost);
                 Assert.Equal(said, sim.OrderMove(agent, goal));
@@ -160,6 +180,8 @@ public class MoveRouteTests
         }
         Assert.True(whole > 30 && part > 50 && none > 50, $"{whole} {part} {none}");
         Assert.True(!movers || (rides > 50 && toTheLift > 10), $"{rides} {toTheLift}");
+
+        static void Until(Simulation sim, Agent agent) { for (int i = 0; i < 600 && agent.Path != null; i++) sim.Step(); }
     }
 
     /// <summary>

@@ -105,8 +105,14 @@ public sealed partial class Simulation
         if (_traps?.ThinksAgain(agent) == true) again = true;
         if (again || World.WayCost is not { } cost) return again;
         float total = 0;
-        return !Ways.Enters(cost, agent, here, step, isGoal, ref total);
+        return !Ways.Enters(cost, agent, here, step, isGoal && !(_movers?.GoalOf(agent) is { } end && end != step), ref total);
     }
+
+    /// <summary>
+    /// Is the agent only going there to get on a lift, and would not go there by itself any more? Nobody has sent it to that cell. It
+    /// stops where it is, and the trip it is on looks for another way to where it was sent (Sim/Movers/MoverSim.Trips.cs).
+    /// </summary>
+    private bool NoLongerBoards(Agent agent, Int3 goal) => World.WayCost != null && _movers?.GoalOf(agent) is { } end && end != goal && Shuns(agent, goal);
 
     private const string WaysKey = "simulation.ways";
 

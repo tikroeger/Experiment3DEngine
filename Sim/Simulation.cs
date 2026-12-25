@@ -92,10 +92,10 @@ public sealed class Agent
     public Int3? EffectCell => Work?.EffectCell;
     internal WorkOrder? Work;
     internal double WorkTimer;
-    public bool Shovelling => ShovelTarget != null && !Moving;
+    public bool Shovelling => ShovelTarget != null && Working;
 
-    /// <summary>At its place of work and busy with it (not walking there any more).</summary>
-    public bool Working => Work != null && !Moving;
+    /// <summary>At its place of work and busy with it (not walking there any more, nor waiting for a lift or riding on one).</summary>
+    public bool Working => Work is { Away: false } && !Moving;
     /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
     public Entity? InteractTarget => Work is { Name: JobNames.Interact } job ? job.Target.Entity : null;
     public string? InteractVerb => Work is { Name: JobNames.Interact } job ? job.Data.AsText : null;
@@ -864,6 +864,11 @@ public sealed partial class Simulation
                 return;
             }
             var target = agent.Path[agent.Next];
+            if (_movers != null && InMiddleOfCell(agent) && _movers.KeepsOut(agent, target))
+            {
+                agent.Held++; // it waits, as for somebody ahead, and looks again then whether the way is still open
+                return;
+            }
             if (agent.Waiting)
             {
                 if (AllySpacing && HoldsBack(agent, target)) return;
@@ -880,7 +885,7 @@ public sealed partial class Simulation
                     if (!agent.SetsOut(from, target)) continue; // sent elsewhere by the game's terms for a door
                     if (!free)
                     {
-                        Replan(agent);
+                        GoAnotherWay(agent);
                         replanned = true;
                     }
                 }
@@ -894,15 +899,7 @@ public sealed partial class Simulation
                 if (LooksForAnotherWay(agent, agent.Cell, target, agent.Next + 1 == agent.Path.Count))
                 {
                     agent.AtDoor = true; // it stands, as above
-                    try
-                    {
-                        if (InTurns(agent))
-                        {
-                            GiveBackStep(agent); // it was paid for with the order, and nothing has come of it
-                            ReplanTurn(agent);
-                        }
-                        else Replan(agent);
-                    }
+                    try { GoAnotherWay(agent); }
                     finally { agent.AtDoor = false; }
                     continue;
                 }
@@ -989,11 +986,22 @@ public sealed partial class Simulation
         else Replan(agent);
     }
 
+    /// <summary>The next step cannot be taken after all, and has not begun: another way from here, or none. In turns it has been paid for, and nothing has come of it.</summary>
+    private void GoAnotherWay(Agent agent)
+    {
+        if (InTurns(agent))
+        {
+            GiveBackStep(agent);
+            ReplanTurn(agent);
+        }
+        else Replan(agent);
+    }
+
     /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
     private void Replan(Agent agent)
     {
         var standing = StandingOf(agent);
-        var path = agent.Goal is { } goal ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
+        var path = agent.Goal is { } goal && !NoLongerBoards(agent, goal) ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
         if (agent.Path != standing.Path) return; // the game's terms for a door have other plans for it
         if (path is { Count: > 1 } && StandingOf(agent) == standing) agent.Walk(path, 1);
         else agent.Walk(null);

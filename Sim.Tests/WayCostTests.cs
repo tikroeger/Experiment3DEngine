@@ -196,6 +196,34 @@ public class WayCostTests
         Assert.Equal((new Int3(4, 1, 4), points, false), (a.Cell, a.ActionPoints, a.Moving));
     }
 
+    /// <summary>The place beside a lift is a cell on the way and not where they were sent: if it burns by the time they get there, they go another way or not at all.</summary>
+    [Theory]
+    [InlineData(false, false), InlineData(false, true), InlineData(true, false), InlineData(true, true)]
+    public void WhereTheyWouldGetOnIsNotTheirGoal(bool turns, bool other)
+    {
+        var (sim, lift) = MoverTestWorld.Lift();
+        if (other) sim.Movers.Add(new MoverSpec("second", MoverBody.Platform(2, 2, sim.World.Materials.Id("wood")), new MoverPoint[] { new(new(6, 1, 12), "down"), new(new(6, 6, 12), "up") }));
+        var a = sim.Spawn("a", new(1, 1, 5));
+        a.MaxActionPoints = 6; // three steps in a turn, and the lift is further
+        bool burns = false;
+        bool Fire(Int3 c) => c.Y == 1 && c.X is >= 5 and <= 8 && c.Z is >= 4 and <= 7;
+        sim.WayCost = (_, c) => burns && Fire(c) ? Never : 0;
+        if (turns) sim.EnterTurnMode();
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)).Accepted);
+        MoverTestWorld.Until(sim, () => a.Cell.X == 3);
+        burns = true;
+        var failed = new List<Reason>();
+        sim.Movers.TripFailed += (_, _, why) => failed.Add(why);
+        for (int i = 0; i < 6000 && failed.Count == 0 && a.Cell != new Int3(12, 6, 5); i++)
+        {
+            if (turns && !sim.ActionInProgress && !sim.Movers.HasPlansInTurn(a)) sim.EndTurn();
+            sim.Step();
+            Assert.False(Fire(a.Cell), $"{a.Cell}");
+        }
+        Assert.Equal(other ? Array.Empty<Reason>() : new[] { Reason.Unreachable }, failed);
+        Assert.Equal(other, a.Cell == new Int3(12, 6, 5));
+    }
+
     /// <summary>The deck of a lift catches fire, or its known trap is armed again, while somebody waits for it.</summary>
     [Theory]
     [InlineData(false), InlineData(true)]

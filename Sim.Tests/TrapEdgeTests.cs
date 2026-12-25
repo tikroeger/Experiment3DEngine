@@ -140,6 +140,22 @@ public class TrapEdgeTests
         }
     }
 
+    /// <summary>The preview names the place on the deck that the order then takes.</summary>
+    [Theory]
+    [InlineData("never", "7,1,5"), InlineData("never", "7,1,6"), InlineData("20", "7,1,5"), InlineData("20", "7,1,6"), InlineData("never", "7,1,5..7,1,6")]
+    public void The_preview_of_a_lift_heeds_a_known_trap_on_its_deck(string avoid, string area)
+    {
+        var (sim, lift) = House();
+        Add(sim, $"trap pit every=1h avoid={avoid} area={area}\nnoise 1,1,1 loudness=1");
+        var a = sim.Spawn("a", new(2, 1, 5));
+        sim.Step();
+        Assert.True(sim.PreviewMove(a, new(12, 6, 5), out var route));
+        var place = route!.Ride!.Then!.Cells[0] - lift.Points[1].Cell;
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)));
+        MoverTestWorld.Until(sim, () => !lift.InGrid);
+        Assert.Equal(lift.Riders.Contains(a.Id) ? place : null, (Int3?)(a.Cell - lift.Origin));
+    }
+
     [Fact]
     public void Who_learns_of_a_trap_at_the_only_way_off_while_riding_gives_up()
     {

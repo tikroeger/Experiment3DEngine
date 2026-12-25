@@ -142,12 +142,7 @@ public sealed partial class Simulation
             }
             if (!Nav.CanGo(World, agent.Cell, target, agent.WadeBonus, agent))
             {
-                if (InTurns(agent))
-                {
-                    GiveBackStep(agent); // it was paid for with the order, and nothing has come of it
-                    ReplanTurn(agent);
-                }
-                else Replan(agent);
+                GoAnotherWay(agent);
                 return false;
             }
             float from = Nav.FeetHeight(World, agent.Cell);
