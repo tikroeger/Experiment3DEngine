@@ -49,7 +49,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
             new Behaviour[] { new StayWhile { Place = C(6), Facing = 3, Needed = b => b.Director.Clock % 500 < 200 }, new UseThings(), new WorkCells { Cells = Enumerable.Range(3, 9).Select(C).ToArray(), Allowed = b => b.Director.Clock % 700 > 100 }, new Pursue { UseGait = Gait.Run, SearchSeconds = 2, CatchCooldown = .3 }, new Wander { Centre = C(7) } },
             new Behaviour[] { new Patrol(), new Meddler { G = g, UseGait = Gait.Run }, new GoToAndInteract { Target = b => b.Director.Clock % 400 < 200 ? C(9) : null }, new Acknowledge { Seconds = 1, CooldownSeconds = 0 } },
         };
-        return sets.Select((s, i) => new NpcArchetype { Name = "kind" + i, Behaviours = s, ThinkInterval = new[] { 6, 1, 3, 5, 9, 2 }[i], ShoutLoudness = i % 2 * 14, ReactionSeconds = new[] { .5, 0, .05, 2, .3, 1 }[i], TurnSeconds = 1 + i, Senses = new SenseConfig { ViewRange = 9 + i, HearingThreshold = i % 3, MinLight = i % 2 * 20, DarkNoticeability = i * .1, MemorySeconds = 3 + i } }).ToArray();
+        return sets.Select((s, i) => new NpcArchetype { Name = "kind" + i, Behaviours = s, ThinkInterval = new[] { 6, 1, 3, 5, 9, 2 }[i], ShoutLoudness = i % 2 * 14, Tells = new[] { Telling.ByRadio, Telling.ByShout(9), null, Telling.OnMeeting(4), new Telling { AtOnce = true, ShoutLoudness = 12, MeetingRange = 6 }, new Telling() }[i], ReactionSeconds = new[] { .5, 0, .05, 2, .3, 1 }[i], TurnSeconds = 1 + i, Senses = new SenseConfig { ViewRange = 9 + i, HearingThreshold = i % 3, MinLight = i % 2 * 20, DarkNoticeability = i * .1, MemorySeconds = 3 + i } }).ToArray();
     }
 
     sealed class Game
@@ -90,7 +90,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
             Npcs.AlertChanged += (a, x, y) => On("alert", a.Id, (int)x, (int)y); Npcs.TargetSpotted += (a, b) => On("spotted", a.Id, b.Id); Npcs.TargetSighted += (a, b, t) => On("sighted", a.Id, b.Id, t ? 1 : 0);
             Npcs.TargetLost += (a, b) => On("lost", a.Id, b.Id); Npcs.GaveUp += (a, b) => On("gaveup", a.Id, b.Id); Npcs.Caught += (a, b) => On("caught", a.Id, b.Id);
             Npcs.NoiseHeard += (a, n, l) => On("heard", a.Id, (int)n.Kind, (long)(l * 1000)); Npcs.BehaviourChanged += (a, x, y) => On("behaviour", a.Id, x?.Name.Length ?? 0, y?.Name.Length ?? 0);
-            Npcs.Acknowledged += (a, b) => On("ack", a.Id, b.Id); Npcs.WaypointReached += (a, i) => On("waypoint", a.Id, i); Npcs.StimulusNoticed += (a, c, k) => On("stimulus", a.Id, c.X, c.Z, (int)k); Npcs.ExpectationBroken += (a, e) => On("broken", a.Id, e.Name[1]);
+            Npcs.Acknowledged += (a, b) => On("ack", a.Id, b.Id); Npcs.WaypointReached += (a, i) => On("waypoint", a.Id, i); Npcs.StimulusNoticed += (a, c, k) => On("stimulus", a.Id, c.X, c.Z, (int)k); Npcs.ExpectationBroken += (a, e) => On("broken", a.Id, e.Name[1]); Npcs.NewsTold += (a, f, n, x) => On("news", a.Id, f.Id, n[1], x ? 1 : 0);
             Sim.Scooped += (a, n) => On("scoop", a.Id, n); Sim.Interacted += (a, e, v) => On("used", a.Id, e.Id, v.Length); Sim.NoiseEmitted += n => On("noise", n.Source?.Id ?? -1, (int)n.Kind);
             Sim.RoundStarted += n => On("round", -1, n); Sim.TurnStarted += a => On("turn", a.Id); Sim.TurnEnded += a => On("turnend", a.Id); Sim.ModeChanged += m => On("mode", (int)m);
         }
@@ -108,7 +108,7 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
                 case 3: if (a.Id > 1) AddBrain(a, r.Next()); break;
                 case 4: if (b != null) b.Control = (BrainControl)(r.Next(4) % 3); break;
                 case 5: Npcs.SetGait(a, (Gait)r.Next(3)); break;
-                case 6: Npcs.SetGaitProfile(a, GaitProfile.Around(1 + r.Next(5), r.Next(12))); break;
+                case 6: Npcs.SetGaitProfile(a, GaitProfile.Around(1 + r.Next(5), r.Next(12)) with { SneakVisibility = r.Next(3) * .5 }); break;
                 case 7: case 8: Npcs.RaiseStimulus(Any(), (InterestKind)r.Next(3), r.Next(3) == 0 ? r.Next(20) : r.NextDouble(), r.Next(2) == 0, r.Next(2) == 0 ? a : null); break;
                 case 9: b?.Reveal(Who(), Any()); break;
                 case 10: if (b is { Percepts.Count: > 0 }) b.Forget(b.Percepts[r.Next(b.Percepts.Count)].Target); break;
@@ -120,17 +120,17 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
                 case 17: if (b != null) b.Parameters = Par(r); break;
                 case 18: if (Sim.Agents.Count < 14) { var n = Sim.Spawn("s" + Sim.Agents.Count, Any()); n.Team = r.Next(4); if (r.Next(2) == 0) AddBrain(n, r.Next()); } break;
                 case 19: if (a.Id > 0) a.Team = r.Next(4); break;
-                case 20: { var c = Any(); if (w.Entities.At(c).Count == 0) w.Entities.Spawn(r.Next(2) == 0 ? "coin" : "altar", c); break; }
+                case 20: { var c = Any(); if (w.Entities.At(c).Count == 0) w.Entities.Spawn(r.Next(2) == 0 ? arg % 2 == 0 ? "coin" : "candle" : "altar", c); break; }
                 case 21: { var all = w.Entities.All.ToArray(); if (all.Length > 0 && r.Next(2) == 0) w.Entities.Remove(all[r.Next(all.Length)]); break; }
                 case 22: b?.SetInterest(Any(), (InterestKind)r.Next(3), Who()); break;
                 case 23: if (b != null) switch (r.Next(6)) { case 0: b.MoveTo(Any()); break; case 1: b.Shovel(Any()); break; case 2: b.Stop(); break; case 3: b.StopWorking(); break; case 4: b.StopMoving(); break; default: if (w.Entities.All.FirstOrDefault(e => e.Def.Name == "altar") is { } e) b.Interact(e, "pray"); break; } break;
                 case 24: Sim.EndTurn(); break;
-                case 26: a.Speed = 1 + r.Next(8) * .5f; break;
-                case 27: a.FootstepLoudness = r.Next(12); break;
+                case 26: a.Speed = 1 + r.Next(8) * .5f; a.Visibility = r.Next(5) * .5; break;
+                case 27: a.FootstepLoudness = r.Next(12); a.Loudness = r.Next(5) * .5; break;
                 case 28: if (b != null) b.Control = (BrainControl)r.Next(3); break;
                 case 29: { int i = r.Next(12); Int3 x = new(2 + i * 7 % (N - 4), 1, 2 + i * 11 % (N - 4)); ushort brick = w.Materials.Id("brick"); bool open = r.Next(3) == 0; for (int y = 1; y <= 2; y++) { ushort m = open ? (ushort)0 : brick; w.SetFace(new(x.X, y, x.Z), Axis.X, m); w.SetFace(new(x.X + 1, y, x.Z), Axis.X, m); w.SetFace(new(x.X, y, x.Z), Axis.Z, m); w.SetFace(new(x.X, y, x.Z + 1), Axis.Z, m); } w.SetFill(x, w.Materials.Id("snow"), 200); break; }
                 case 30: Npcs.RaiseStimulus(a.Cell + new Int3(r.Next(5) - 2, 0, r.Next(5) - 2), InterestKind.Oddity, 1, true, a); break;
-                case 31: if (b != null && w.Entities.All.FirstOrDefault(e => e.Def.Name == "coin" && e.Placement == EntityPlacement.Cells) is { } coin) b.Interact(coin, VerbNames.Take); break;
+                case 31: if (b != null && w.Entities.All.FirstOrDefault(e => e.Def.Carriable && e.Placement == EntityPlacement.Cells) is { } coin) b.Interact(coin, VerbNames.Take); break;
                 case 25: a.CanWork = r.Next(3) > 0; if (b != null && r.Next(3) == 0) b.SetGait((Gait)r.Next(3)); break;
             }
         }
@@ -147,17 +147,18 @@ public class NpcRandomPlayTests(ITestOutputHelper o)
 
     static Game Make(int seed, bool populate, bool handlers, bool saveInside, bool loadInside = false)
     {
-        var w = new World(MaterialTable.CreateDefault(), Defs()); ushort brick = w.Materials.Id("brick"), snow = w.Materials.Id("snow");
+        var defs = Defs(); defs.Add(new EntityDef("candle") { Carriable = true, LightRadius = 5, LightIntensity = 160, CarriedVisibility = 1.5, CarriedLoudness = .5, Verbs = new VerbDef[] { new(VerbNames.Take, 0.3, 1) } });
+        var w = new World(MaterialTable.CreateDefault(), defs); ushort brick = w.Materials.Id("brick"), snow = w.Materials.Id("snow");
         w.SetSolidBox(new(0, 0, 0), new(N - 1, 0, N - 1), w.Materials.Id("stone"));
         var sim = new Simulation(w) { WeatherArea = (0, 0, N - 1, N - 1, 6) }; var npcs = sim.EnableNpcs((ulong)seed);
         sim.Verbs.Register("altar", "pray", (s, a, t, x) => { if (x != null) s.Entities.Remove(x); return (s.Tick + a.Id) % 4 != 0; });
         var g = new Game { Sim = sim, Npcs = npcs, Handlers = handlers, SaveInside = saveInside, LoadInside = loadInside, Workers = seed / 10000 is 2 or 3, RealTimeOnly = seed / 10000 is 1 or 3 }; g.Kinds = Kinds(g); foreach (var k in g.Kinds) npcs.Register(k); sim.Verbs.Register("coin", VerbNames.Take, (s, a, t, x) => t.Id % 2 == 0 ? s.Entities.Remove(t) : s.Entities.GiveTo(a, t));
-        if (seed % 2 == 0) { npcs.Light = new LightMap(w, 30); npcs.Light.AddLight(new(13, 3, 13), 10, 220); }
+        if (seed % 2 == 0) { npcs.Light = new LightMap(w, 30); npcs.Light.AddLight(new(13, 3, 13), 10, 220); } else sim.Lights.Ambient = 60; // by the simulation's own map, with candles in it that are taken along
         if (seed % 5 == 0) npcs.MaxPathsPerTick = 1;
         if (!populate) return g;
         var r = new Random(seed); for (int i = 0; i < 40; i++) { var c = new Int3(r.Next(N), 1, r.Next(N)); var ax = r.Next(2) == 0 ? Axis.X : Axis.Z; w.SetFace(c, ax, brick); w.SetFace(c + Int3.Up, ax, brick); }
         for (int i = 0; i < 25; i++) w.SetFill(new(r.Next(N), 1, r.Next(N)), snow, (byte)r.Next(100, 255));
-        w.Entities.Spawn("altar", new(8, 1, 8)); for (int i = 0; i < 4; i++) w.Entities.Spawn("coin", new(3 + 5 * i, 1, 20)); w.Entities.SpawnOnFace("door", new(12, 1, 12), Axis.X);
+        w.Entities.Spawn("altar", new(8, 1, 8)); for (int i = 0; i < 4; i++) w.Entities.Spawn(i % 2 == 0 ? "coin" : "candle", new(3 + 5 * i, 1, 20)); w.Entities.SpawnOnFace("door", new(12, 1, 12), Axis.X);
         for (int t = 1; t < 4; t++) { sim.Factions.Define("t" + t); if (!g.Workers) sim.Factions.Set(t, 0, Relation.Hostile); }
         for (int i = 0; i < 9; i++) { var a = sim.Spawn("a" + i, new(r.Next(N), 1, r.Next(N))); a.Initiative = r.Next(3); if (i > 1) { a.Team = 1 + r.Next(3); g.AddBrain(a, r.Next()); } }
         return g;

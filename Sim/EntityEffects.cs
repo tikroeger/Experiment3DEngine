@@ -7,15 +7,21 @@ namespace Sim;
 // when a save is loaded. Where several entities act on one cell the hottest heat source
 // counts and emitters of the same gas add up. A heat source or emitter the game sets itself
 // on a cell that an entity also acts on is replaced by the entity's.
+//
+// Light has one way for things that are placed and things that are carried: RefreshEffects,
+// asked whenever anything about an entity changes. One in somebody's hand (not in a bag) shines from
+// where its bearer is; the light then goes with Agent.Cell by itself, so no step has to move
+// it. It is out while the bearer is taken out. Whether a thing gives light at all, and how
+// much, is said in one place, LightOf. Heat and gas are only for things that are placed.
 public sealed partial class Simulation
 {
-    private readonly Dictionary<int, (Int3 Cell, int? Heat, ushort Gas, int GasPerStep, int Light)> _effects = new();
+    private readonly Dictionary<int, (Int3 Cell, int? Heat, ushort Gas, int GasPerStep, int Light, Agent? Bearer)> _effects = new();
     private LightMap? _lights;
 
     /// <summary>
     /// The light levels of the world, made at first use: by the game asking for it, or by
     /// the first lamp (an entity whose type has a <see cref="EntityDef.LightRadius"/>) placed
-    /// in the world. Lamps keep their lights in it by themselves; a game can add its own
+    /// in the world or taken in hand. Lamps keep their lights in it by themselves, carried ones too; a game can add its own
     /// (<see cref="LightMap.AddLight"/>), which are saved with the world under the same ids,
     /// as is <see cref="LightMap.Ambient"/>. Ambient starts at 255, full daylight everywhere,
     /// so lamps make no difference until the game turns it down for night or for a cellar;
@@ -67,12 +73,46 @@ public sealed partial class Simulation
             _effects.Clear();
             foreach (var old in before)
             {
-                if (old.Light != 0) _lights?.RemoveLight(old.Light);
+                PutOut(old.Light, old.Bearer);
                 Resolve(old.Cell, old.Heat, old.Gas);
             }
             foreach (var e in store.All) RefreshEffects(e);
         };
         foreach (var e in store.All) RefreshEffects(e);
+    }
+
+    /// <summary>
+    /// Does this entity light its surroundings now, standing somewhere or in somebody's hand?
+    /// For a view that draws the flame.
+    /// </summary>
+    public bool Shines(Entity e) => _effects.TryGetValue(e.Id, out var effect) && effect.Light != 0;
+
+    /// <summary>The light a thing gives in the state it is in, wherever it is: (0, 0) for none.</summary>
+    private static (int Radius, byte Intensity) LightOf(Entity e) =>
+        SwitchedOff(e) ? default : (Math.Clamp(e.Def.LightRadius, 0, LightMap.MaxRadius), e.Def.LightIntensity);
+
+    private static bool SwitchedOff(Entity e) => e.Get(StateKeys.On).Kind != EntityValueKind.None && !e.IsOn;
+
+    private void PutOut(int light, Agent? bearer)
+    {
+        if (light == 0) return;
+        _lights?.RemoveLight(light);
+        bearer?.Lamps?.Ids.Remove(light);
+    }
+
+    /// <summary>The lights in an agent's hands, after it has come, gone, or been taken out or brought back.</summary>
+    private void RefreshCarried(Agent agent)
+    {
+        var held = World.Entities.HeldBy(agent);
+        for (int i = 0; i < held.Count; i++)
+            if (held[i].Def.LightRadius > 0) RefreshEffects(held[i]);
+    }
+
+    /// <summary>The same for everybody, when a file has replaced the agents.</summary>
+    private void RefreshCarried()
+    {
+        foreach (var e in World.Entities.All)
+            if (e.Placement == EntityPlacement.Held && e.Def.LightRadius > 0) RefreshEffects(e);
     }
 
     private void RefreshEffects(Entity e)
@@ -81,18 +121,31 @@ public sealed partial class Simulation
         if (e.Def.HeatSource == null && e.Def.EmitsGas == null && e.Def.LightRadius <= 0 && !had) return;
         if (had)
         {
-            if (old.Light != 0) _lights?.RemoveLight(old.Light);
+            PutOut(old.Light, old.Bearer);
             Resolve(old.Cell, old.Heat, old.Gas);
         }
 
-        if (!e.Alive || e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face)) return;
-        // A lamp in the world, lit or not, is what brings the light map into being.
+        bool held = e.Placement == EntityPlacement.Held;
+        if (!e.Alive || !(held || e.Placement is EntityPlacement.Cells or EntityPlacement.Face)) return;
+        if (held && e.Def.LightRadius <= 0) return;
+        // A lamp in the world or in a hand, lit or not, is what brings the light map into being.
         if (e.Def.LightRadius > 0 && _lights == null)
         {
             CreateLights();
             Fire.SyncLights();
         }
-        if (e.Get(StateKeys.On).Kind != EntityValueKind.None && !e.IsOn) return;
+        var (radius, intensity) = LightOf(e);
+        if (held)
+        {
+            if (radius == 0 || AgentById(e.HolderId) is not { Present: true } bearer) return;
+            var place = CarriedLamps.PlaceOf(bearer.Cell);
+            int id = _lights!.AddLamp(place, radius, intensity, bearer);
+            if (bearer.Lamps?.Map != _lights) bearer.Lamps = new CarriedLamps(_lights);
+            bearer.Lamps!.Ids.Add(id);
+            _effects[e.Id] = (place, null, MaterialTable.Air, 0, id, bearer);
+            return;
+        }
+        if (SwitchedOff(e)) return;
 
         var cell = e.Placement == EntityPlacement.Face && e.Side == FaceSide.Negative ? new FaceRef(e.Cell, e.Axis).Opposite : e.Cell;
         int? heat = e.Def.HeatSource;
@@ -101,10 +154,9 @@ public sealed partial class Simulation
             && World.Materials[mat].Kind == MaterialKind.Gas)
             gas = mat;
         int light = 0;
-        if (e.Def.LightRadius > 0)
-            light = _lights!.AddLamp(cell, Math.Min(e.Def.LightRadius, LightMap.MaxRadius), e.Def.LightIntensity);
+        if (radius > 0) light = _lights!.AddLamp(cell, radius, intensity);
         if (heat == null && gas == MaterialTable.Air && light == 0) return;
-        _effects[e.Id] = (cell, heat, gas, gas == MaterialTable.Air ? 0 : e.Def.GasPerStep, light);
+        _effects[e.Id] = (cell, heat, gas, gas == MaterialTable.Air ? 0 : e.Def.GasPerStep, light, null);
         Resolve(cell, heat, gas);
     }
 

@@ -319,3 +319,4 @@ FireIceBench.Run();
 // --- computer-controlled agents ---
 NavBench.Run(null);
 NpcBench.Run();
+CarriedLightBench.Run();
