@@ -3,7 +3,7 @@ using Sim;
 namespace Steam;
 
 /// <summary>What money came from or went to, for the page of the day.</summary>
-public enum Entry { Sold, Coal, Wages, Built, Refunds, Drawings, Town }
+public enum Entry { Sold, Coal, Wages, Built, Refunds, Drawings, Town, Rent }
 
 /// <summary>
 /// The money of a level, in hundredths of a crown and never in fractions of them. Coal and wages may take it below zero, as far as its limit; nothing is bought on credit.

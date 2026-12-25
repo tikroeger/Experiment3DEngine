@@ -1,0 +1,121 @@
+using Sim;
+
+namespace Steam;
+
+/// <summary>What ails the machines, and who sees to it. How a fault grows stands in <see cref="SteamDefs.Faults"/>; here is what a game makes of it: what is said, who mends, what people learn.</summary>
+public sealed partial class SteamGame
+{
+    public const string Joint = "leaking_joint", Bearing = "dry_bearing";
+    /// <summary>A joint that was strained by a cold start has at least this; it cannot be heard yet.</summary>
+    private const int Strained = 50;
+    /// <summary>So much of a dry bearing a new engine comes with: it has stood in the maker's yard.</summary>
+    private const int DryAtFirst = 80;
+    /// <summary>After somebody has been sent so often, they go by themselves.</summary>
+    public const int Learnt = 2;
+
+    public static readonly Reason ShutItFirst = new("shut the valve first"), NotEmpty = new("the pipe still has to empty");
+
+    private readonly SortedDictionary<string, int> _cured = new(StringComparer.Ordinal);
+    /// <summary>The cold start has been told; the engine has been seen at work.</summary>
+    private bool _spat, _turned;
+    /// <summary>Faults the player has put an ear to.</summary>
+    private readonly SortedSet<string> _listened = new(StringComparer.Ordinal);
+
+    /// <summary>How often a fault has been put right. Whoever has done so once knows its sound.</summary>
+    public int Cured(string fault) => _cured.GetValueOrDefault(fault);
+
+    /// <summary>Ada has been sent often enough to know the squeak.</summary>
+    public bool SeesToBearings => _workers.Count > 0 && Cured(Bearing) >= Learnt;
+
+    /// <summary>Does the player know this fault by its name: from a cure, or because they have put an ear to it?</summary>
+    public bool Knows(string fault) => Cured(fault) > 0 || _listened.Contains(fault);
+
+    /// <summary>What can be heard or seen to be wrong, the worst first.</summary>
+    public IEnumerable<(Entity Thing, MachineFault Fault)> Ails() => Sim.Machines.All
+        .Where(m => m is { Broken: false, Entity.Placement: EntityPlacement.Cells })
+        .SelectMany(m => Sim.Machines.Faults.Of(m.Entity!).Where(f => f.Stage != FaultStage.None).Select(f => (m.Entity!, f))).OrderByDescending(a => a.f.Value).ThenBy(a => a.Item1.Id);
+
+    private void SetUpFaults()
+    {
+        SteamDefs.Faults(Sim);
+        Sim.Machines.Faults.StageChanged += (m, fault, before, now) =>
+        {
+            if (m.Entity is not { } e) return;
+            if (now == FaultStage.Heard && before == FaultStage.None && !(fault.Name == Bearing && SeesToBearings))
+                Say(Cured(fault.Name) == 0 ? "Listen! Something is not as it was." : fault.Name == Joint ? "The joint behind the main valve hisses again." : "The bearing chirps again.", e.Cell, calls: true);
+            if (now == FaultStage.Seen) Say(fault.Name == Joint ? "Steam stands over the joint behind the main valve." : "The bearing smokes!", e.Cell, true);
+            if (now == FaultStage.Broken) Record($"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
+            if (now != FaultStage.None || before is FaultStage.None or FaultStage.Broken) return;
+            _cured[fault.Name] = Cured(fault.Name) + 1;
+            string who = _workers.Count > 0 ? "Ada has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
+            Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? "Ada has oiled the bearing, and knows its squeak by now: she will see to it by herself." : $"{who} oiled the bearing.", e.Cell);
+            if (fault.Name == Joint) _spat = false;
+        };
+    }
+
+    /// <summary>An hour in which one can stop the works without making many angry.</summary>
+    public bool Quiet => 2 * _customers.Where(c => c.Open && !c.Away).Sum(c => c.Def.Wants) <= Peak();
+
+    /// <summary>What the pipe or shaft reads that a fault leaks into.</summary>
+    private int Leaking(Entity thing, FaultDef fault) => Sim.Machines.Of(thing)?.Node is { } node ? Math.Max(0, Sim.Networks.Reading(node, fault.LeakPort)) : 0;
+
+    /// <summary>Can it be put right now, and if not, why not?</summary>
+    public Reason WhyNotCare(Entity thing, FaultDef fault)
+    {
+        if (Phase != SteamPhase.Day || Sim.Machines.Faults.Value(thing, fault.Name) == 0) return NotNow;
+        if (fault.MendBelow < 0) return Reason.None;
+        if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 }) return ShutItFirst;
+        return Leaking(thing, fault) > fault.MendBelow ? NotEmpty : Reason.None;
+    }
+
+    /// <summary>Is somebody on the way or at work there?</summary>
+    public bool InCare(Entity thing) => Sim.Agents.Any(a => a.Job is { } job && job.Name == JobNames.Mend && job.Target.Entity == thing);
+
+    /// <summary>Has a fault put right: by the stoker, or by the player as long as there is none.</summary>
+    public Reason Care(Entity thing, string fault)
+    {
+        if (Sim.Machines.Faults.DefOf(fault) is not { } def) return NotNow;
+        if (WhyNotCare(thing, def) is { IsNone: false } not) return not;
+        if (InCare(thing)) return Reason.None;
+        if (_workers.Count > 0 && Sim.Agents.FirstOrDefault(a => a.Id == _workers[0].Agent) is { } ada) return Sim.OrderWork(ada, JobNames.Mend, thing, data: fault).Why;
+        Sim.Machines.Faults.Mend(thing, fault, MachineFaults.Most);
+        return Reason.None;
+    }
+
+    /// <summary>The player puts an ear to a machine.</summary>
+    public Reason Listen(Entity thing)
+    {
+        foreach (var (at, fault) in Ails())
+            if (at == thing) _listened.Add(fault.Name);
+        return Reason.None;
+    }
+
+    /// <summary>Turns a minute of the line shaft, now and a second ago. Only for what is said: not in a save.</summary>
+    private int _turns, _turnsBefore;
+
+    /// <summary>Every second: signs that are given at once, and what people do without being told.</summary>
+    private void Watch()
+    {
+        (_turnsBefore, _turns) = (_turns, _customers[0].Node is { } outlet ? Math.Max(0, Sim.Networks.Reading(outlet, 0)) : 0);
+        if (!_spat && Find("main") is { } main && Sim.Machines.Faults.Value(main, Joint) >= Strained && Sim.Machines.Faults.Warmth(main) < 1000)
+        {
+            _spat = true;
+            Say("The joint behind the main valve cracks and spits: the pipe was still cold.", main.Cell);
+        }
+        if (SeesToBearings)
+            foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
+                if (Sim.Agents.All(a => a.Job?.Name != JobNames.Mend)) Care(thing, fault.Name);
+        if (!_turned && _customers.FirstOrDefault(c => c.Served > 0) is { } turns)
+        {
+            _turned = true;
+            Say($"The engine is up to speed, and the {turns.Def.Title.ToLowerInvariant()} has its power!", turns.Def.Cell);
+        }
+    }
+
+    /// <summary>Turns a minute of the shaft while it still gains speed, and what this customer needs for the whole of their power; null if it does not.</summary>
+    public (int Turns, int Needs)? ComingUp(Customer c)
+    {
+        if (!c.Open || c.Away || c.CutOff || c.Share >= Steam.Customer.Enough || c.Node == null || _turnsBefore == 0 || _turns <= _turnsBefore) return null;
+        return (_turns, c.Def.From * 4 / 3);
+    }
+}

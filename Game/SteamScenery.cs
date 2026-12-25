@@ -21,12 +21,41 @@ public static class SteamScenery
     /// <param name="west">Left of this nothing of the level is, and so on with the others: the whole street moves with these four.</param>
     public static Node3D Washhouse(float west = 2, float east = 28, float north = 3, float south = 16)
     {
+        var root = Street(west, east, north, south, "SOAP & STARCH", Washing());
+        // On the right the drying ground: three lines behind each other, a post at each end, baskets.
+        for (int i = 0; i < 3; i++) Put(root, Line(6.2f, i), east + 2.6f + i * 2.3f, north + 6.5f + i * 0.5f, 80);
+        Put(root, Basket(), east + 1.3f, north + 9.9f, 15);
+        Put(root, Basket(), east + 1.9f, north + 10.7f, 60);
+        return root;
+    }
+
+    /// <summary>
+    /// The same street around an engine yard that sells its power to the trades beside it. On the right, over the low wall, lies what they live by: timber of the joinery, bales of the weavers, reels of paper for
+    /// the printers, and a horse of the merry-go-round that waits for new paint.
+    /// </summary>
+    public static Node3D EngineYard(float west = 2, float east = 19, float north = 3, float south = 16)
+    {
+        var root = Street(west, east, north, south, "TIMBER & TURNERY", Bales(0.36f, (0, 0, 0.30f, 8), (0.02f, 0, -0.32f, -6), (0, 1, 0, 14)));
+        Put(root, Boards(3.6f, 6, 5), east + 2.5f, north + 2.6f, 84);
+        Put(root, Boards(3.0f, 3, 4), east + 4.3f, north + 3.0f, 88);
+        Put(root, SawHorses(), east + 2.6f, north + 5.9f, 12);
+        Put(root, Bales(0.62f, (0, 0, 0, 4), (1.12f, 0, 0.06f, -5), (0.10f, 0, 0.92f, -3), (1.15f, 0, 0.98f, 8), (0.55f, 1, 0.42f, 12)), east + 1.8f, north + 7.7f, -8);
+        Put(root, Reels(), east + 1.9f, north + 10.7f, 20);
+        Put(root, RoundaboutHorse(), east + 4.6f, north + 9.6f, 205);
+        return root;
+    }
+
+    private static void Put(Node3D root, Node3D thing, float x, float z, float turn = 0, float y = 1)
+    {
+        (thing.Position, thing.RotationDegrees) = (new(x, y, z), new(0, turn, 0));
+        root.AddChild(thing);
+    }
+
+    /// <summary>What both have: the ground, the houses behind and at the left, chimneys, lamps, and the street in front.</summary>
+    private static Node3D Street(float west, float east, float north, float south, string shop, Node3D load)
+    {
         var root = new Node3D { Name = "Street" };
-        void Put(Node3D thing, float x, float z, float turn = 0, float y = 1)
-        {
-            (thing.Position, thing.RotationDegrees) = (new(x, y, z), new(0, turn, 0));
-            root.AddChild(thing);
-        }
+        void Put(Node3D thing, float x, float z, float turn = 0, float y = 1) => SteamScenery.Put(root, thing, x, z, turn, y);
         // A hair above the map's own floor, which goes on under it; left out where the level is.
         root.AddChild(Ground(new((west + east) / 2, 1.006f, (north + south) / 2), 21, 46, new(west, north, east, south)));
         Put(Kerb(east - west + 0.26f), (west + east) / 2, south);
@@ -37,7 +66,7 @@ public static class SteamScenery
         float row = north - 7.5f, x = west - 7;
         var fronts = new (float Wide, int Floors, Color Brick, string? Shop, int Lit)[]
         {
-            (5.2f, 2, BrickBrown, null, 0b0010), (4.6f, 2, BrickRed, null, 0b0101), (6.4f, 3, BrickDark, "SOAP & STARCH", 0b1001), (4.6f, 2, BrickRed, null, 0b0100),
+            (5.2f, 2, BrickBrown, null, 0b0010), (4.6f, 2, BrickRed, null, 0b0101), (6.4f, 3, BrickDark, shop, 0b1001), (4.6f, 2, BrickRed, null, 0b0100),
             (5.0f, 3, BrickBrown, null, 0b0011), (7.2f, 2, BrickRed, "THE CROSSHEAD", 0b1111), (4.6f, 2, BrickDark, null, 0b0010), (5.4f, 3, BrickRed, null, 0b1000),
         };
         foreach (var f in fronts)
@@ -64,12 +93,9 @@ public static class SteamScenery
         Put(Sacks(), west + 0.2f, south + 0.6f, 20);
         Put(SteamIron.OilDrum(), west - 1.0f, south - 0.6f);
         Put(SteamIron.OilDrum(), west - 1.5f, south - 1.2f, 70);
-        Put(HandCart(), east - 8.5f, south + 3.2f, -18);
-
-        // On the right the drying ground: three lines behind each other, a post at each end, baskets.
-        for (int i = 0; i < 3; i++) Put(Line(6.2f, i), east + 2.6f + i * 2.3f, north + 6.5f + i * 0.5f, 80);
-        Put(Basket(), east + 1.3f, north + 9.9f, 15);
-        Put(Basket(), east + 1.9f, north + 10.7f, 60);
+        var cart = HandCart();
+        cart.AddChild(load);
+        Put(cart, east - 8.5f, south + 3.2f, -18);
         return root;
     }
 
@@ -252,12 +278,141 @@ public static class SteamScenery
             b.Rod(Timber, new(s * 0.36f, 0.70f, 0.7f), new(s * 0.36f, 0.42f, -1.35f), 0.032f, 8);
         }
         b.Rod(Timber, new(-0.36f, 0.42f, -1.33f), new(0.36f, 0.42f, -1.33f), 0.028f, 8);
-        // Bundles of washing on it.
+        return b.Build("HandCart");
+    }
+
+    private static Node3D Washing()
+    {
+        var b = new ModelBuilder();
         var linen = Stuff.Of(Laid.Plaster, new(0.72f, 0.67f, 0.57f), new(0.45f, 0.42f, 0.36f), 0.2f);
         b.Add(SoftMesh.Ball(linen, 0.32f, 0.24f, 0.34f, 18), new(-0.06f, 0.86f, 0.32f));
         b.Add(SoftMesh.Ball(linen, 0.30f, 0.21f, 0.30f, 18), new(0.10f, 0.80f, -0.26f));
         b.Add(SoftMesh.Ball(linen, 0.24f, 0.18f, 0.24f, 18), new(0.02f, 1.10f, 0.08f));
-        return b.Build("HandCart");
+        return b.Build("Washing");
+    }
+
+    /// <summary>Sawn boards along X, dried in the air: layer on layer with laths between them, on bearers, the ends not quite in line.</summary>
+    private static Node3D Boards(float length, int layers, int across)
+    {
+        var b = new ModelBuilder();
+        var tones = new[] { new Color(0.37f, 0.285f, 0.195f), new Color(0.31f, 0.235f, 0.16f), new Color(0.42f, 0.335f, 0.235f) };
+        const float wide = 0.24f, thick = 0.075f, gap = 0.055f;
+        float deep = across * (wide + 0.03f);
+        foreach (float x in new[] { -0.36f, 0, 0.36f }) b.Add(ModelKit.Box(Timber, new(0.14f, 0.16f, deep + 0.1f), 0.01f), new(x * length, 0.08f, 0));
+        for (int layer = 0; layer < layers; layer++)
+        {
+            float y = 0.16f + layer * (thick + gap);
+            for (int i = 0; i < across; i++)
+            {
+                int n = layer * across + i;
+                if (layer == layers - 1 && i % 3 == 2) continue; // some have been fetched
+                float off = 0.16f * (Mathf.PosMod(n * 0.618f, 1) - 0.5f);
+                b.Add(ModelKit.Box(b.Paint(tones[(n * 7 + n / 3) % 3], 0.9f), new(length + off, thick, wide), 0.006f), new(off / 2, y + thick / 2, (i + 0.5f) * (wide + 0.03f) - deep / 2));
+            }
+            if (layer < layers - 1) foreach (float x in new[] { -0.36f, 0, 0.36f }) b.Add(ModelKit.Box(Timber, new(0.06f, gap, deep), 0.004f), new(x * length, y + thick + gap / 2, 0));
+        }
+        return b.Build("Boards");
+    }
+
+    /// <summary>Two trestles with a trunk half sawn through, the saw still in it, and dust below.</summary>
+    private static Node3D SawHorses()
+    {
+        var b = new ModelBuilder();
+        foreach (float x in new[] { -0.55f, 0.55f })
+            foreach (int s in new[] { -1, 1 }) b.Rod(Timber, new(x, 0, s * 0.36f), new(x, 0.92f, s * -0.20f), 0.042f, 8);
+        b.Rod(Timber, new(-0.55f, 0.50f, 0), new(0.55f, 0.50f, 0), 0.034f, 8);
+        var bark = Stuff.Of(Laid.Plaster, new(0.17f, 0.115f, 0.075f), new(0.07f, 0.045f, 0.03f), 1);
+        b.Rod(bark, new(-1.15f, 0.80f, 0), new(1.15f, 0.80f, 0), 0.15f, 18);
+        var cut = b.Paint(new(0.62f, 0.44f, 0.25f), 0.9f);
+        foreach (int s in new[] { -1, 1 }) b.Rod(cut, new(s * 1.146f, 0.80f, 0), new(s * 1.156f, 0.80f, 0), 0.128f, 18);
+        b.Add(ModelKit.Box(Stuff.Metal(new(0.55f, 0.55f, 0.56f), 0.35f, 0.4f), new(0.012f, 0.16f, 1.05f), 0.002f), new(0.12f, 0.90f, 0));
+        foreach (int s in new[] { -1, 1 }) b.Rod(Timber, new(0.12f, 0.88f, s * 0.54f), new(0.12f, 1.16f, s * 0.56f), 0.022f, 8);
+        b.Add(ModelKit.Turned(b.Paint(new(0.30f, 0.215f, 0.13f), 1), 16, 60, (0.34f, 0), (0.18f, 0.035f), (0, 0.075f)), new(0.12f, 0, 0.05f));
+        return b.Build("SawHorses");
+    }
+
+    /// <summary>Bales of cloth, sewn into jute and corded, <paramref name="high"/> metres high. Each has its place, the layer it lies in and how it is turned.</summary>
+    private static Node3D Bales(float high, params (float X, int Layer, float Z, float Turn)[] bales)
+    {
+        var b = new ModelBuilder();
+        bool small = high < 0.5f; // those on the cart lie on its bed
+        var jute = Stuff.Of(Laid.Plaster, new(0.40f, 0.31f, 0.195f), new(0.20f, 0.15f, 0.09f), 0.6f);
+        var cord = b.Paint(new(0.15f, 0.095f, 0.055f), 0.9f);
+        var blue = b.Paint(SteamProps.MarkTone(2).Darkened(0.25f), 0.8f);
+        Vector3 size = new(high * 1.65f, high, high * 1.35f);
+        if (small) size = new(0.72f, high, 0.52f);
+        foreach (var (x, layer, z, turn) in bales)
+        {
+            var place = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(turn)), new(x, (small ? 0.66f : 0) + high * (layer + 0.5f), z));
+            b.Place(ModelKit.Box(jute, size, high * 0.16f), place);
+            foreach (float at in new[] { -0.27f, 0.27f }) b.Place(ModelKit.Box(cord, new(0.028f, size.Y + 0.012f, size.Z + 0.012f), 0.012f), place.TranslatedLocal(new(at * size.X, 0, 0)));
+            b.Place(ModelKit.Box(cord, new(size.X + 0.012f, size.Y + 0.012f, 0.028f), 0.012f), place);
+            // The square of the weaving shed, as on its outlet.
+            foreach (int s in new[] { -1, 1 }) b.Place(ModelKit.Box(blue, new(high * 0.26f, high * 0.26f, 0.008f), 0.002f), place.TranslatedLocal(new(0, 0, s * (size.Z / 2 + 0.008f))));
+        }
+        return b.Build("Bales");
+    }
+
+    /// <summary>Reels of paper for a printing press: two stand, one lies against them, in brown wrapping that has come off one.</summary>
+    private static Node3D Reels()
+    {
+        var b = new ModelBuilder();
+        var paper = b.Paint(new(0.74f, 0.69f, 0.58f), 0.9f);
+        var wrapped = Stuff.Of(Laid.Plaster, new(0.36f, 0.25f, 0.145f), new(0.22f, 0.15f, 0.09f), 0.3f);
+        var core = b.Paint(new(0.05f, 0.035f, 0.025f), 1);
+        var yellow = b.Paint(SteamProps.MarkTone(3).Darkened(0.2f), 0.8f);
+        void Reel(Transform3D place, bool open)
+        {
+            const float radius = 0.42f, tall = 0.95f;
+            b.Place(ModelKit.Disc(open ? paper : wrapped, radius, tall, 0.02f, 36), place);
+            foreach (int s in new[] { -1, 1 })
+            {
+                b.Place(ModelKit.Disc(paper, radius * 0.93f, 0.012f, 0.002f, 36), place.TranslatedLocal(new(0, s * tall / 2, 0)));
+                b.Place(ModelKit.Disc(core, 0.055f, 0.02f, 0.002f, 16), place.TranslatedLocal(new(0, s * (tall / 2 + 0.002f), 0)));
+            }
+            if (!open) foreach (float y in new[] { -0.28f, 0.28f }) b.Place(ModelKit.Disc(yellow, radius + 0.004f, 0.045f, 0.002f, 36), place.TranslatedLocal(new(0, y, 0)));
+        }
+        Reel(new(Basis.Identity, new(0, 0.475f, 0)), false);
+        Reel(new(Basis.Identity, new(0.92f, 0.475f, -0.18f)), true);
+        Reel(new(new Basis(Vector3.Up, 0.3f) * new Basis(Vector3.Back, Mathf.Pi / 2), new(0.35f, 0.42f, 0.95f)), false);
+        return b.Build("Reels");
+    }
+
+    /// <summary>A horse of a merry-go-round on its brass pole, in a stand of planks. It looks along +X.</summary>
+    private static Node3D RoundaboutHorse()
+    {
+        var b = new ModelBuilder();
+        var coat = b.Paint(new(0.78f, 0.72f, 0.61f), 0.35f);
+        var mane = b.Paint(new(0.50f, 0.33f, 0.14f), 0.5f);
+        var red = Stuff.Enamel(SteamProps.Oxblood, 0.35f);
+        var green = b.Paint(SteamProps.MarkTone(4).Darkened(0.2f), 0.5f);
+        foreach (float turn in new[] { 0f, 90f }) b.Add(ModelKit.Box(Timber, new(1.3f, 0.12f, 0.16f), 0.01f), new(0, 0.06f, 0), new(0, turn, 0));
+        b.Rod(Brass, new(0, 0.10f, 0), new(0, 2.35f, 0), 0.032f, 14);
+        b.Add(SoftMesh.Ball(Brass, 0.06f, 0.06f, 0.06f, 14), new(0, 2.37f, 0));
+        // Body, breast and rump; the neck rises to the head.
+        b.Add(SoftMesh.Ball(coat, 0.50f, 0.25f, 0.21f, 24), new(0, 1.22f, 0));
+        b.Add(SoftMesh.Ball(coat, 0.25f, 0.27f, 0.21f, 20), new(0.32f, 1.26f, 0));
+        b.Add(SoftMesh.Ball(coat, 0.27f, 0.27f, 0.22f, 20), new(-0.32f, 1.26f, 0));
+        PropKit.Curve(b, coat, 0.125f, new(0.42f, 1.34f, 0), new(0.55f, 1.52f, 0), new(0.60f, 1.72f, 0), new(0.68f, 1.84f, 0));
+        PropKit.Curve(b, coat, 0.085f, new(0.68f, 1.84f, 0), new(0.80f, 1.78f, 0), new(0.92f, 1.66f, 0));
+        PropKit.Curve(b, mane, 0.055f, new(0.62f, 1.97f, 0), new(0.51f, 1.84f, 0), new(0.44f, 1.66f, 0), new(0.34f, 1.50f, 0));
+        PropKit.Curve(b, mane, 0.050f, new(-0.55f, 1.34f, 0), new(-0.70f, 1.32f, 0), new(-0.78f, 1.12f, 0), new(-0.74f, 0.88f, 0));
+        foreach (int s in new[] { -1, 1 })
+        {
+            b.Rod(coat, new(0.66f, 1.92f, s * 0.05f), new(0.64f, 2.03f, s * 0.07f), 0.022f, 8);
+            b.Add(SoftMesh.Ball(b.Paint(SteamProps.Black, 0.2f), 0.016f, 0.016f, 0.012f, 8), new(0.76f, 1.85f, s * 0.078f));
+            // At full gallop: the forelegs drawn up, the hind legs stretched out.
+            float lift = s > 0 ? 0.10f : 0;
+            PropKit.Curve(b, coat, 0.052f, new(0.40f, 1.10f, s * 0.12f), new(0.66f, 1.00f + lift, s * 0.13f), new(0.58f, 0.74f + lift, s * 0.13f));
+            PropKit.Curve(b, coat, 0.055f, new(-0.42f, 1.10f, s * 0.12f), new(-0.56f, 0.86f, s * 0.13f), new(-0.80f, 0.68f - lift, s * 0.13f));
+            b.Add(SoftMesh.Ball(mane, 0.06f, 0.05f, 0.05f, 10), new(0.57f, 0.70f + lift, s * 0.13f));
+            b.Add(SoftMesh.Ball(mane, 0.06f, 0.05f, 0.05f, 10), new(-0.83f, 0.65f - lift, s * 0.13f));
+        }
+        // Saddle, its cloth, and the breast strap.
+        b.Add(ModelKit.Box(green, new(0.46f, 0.30f, 0.475f), 0.10f), new(-0.02f, 1.33f, 0));
+        b.Add(ModelKit.Box(red, new(0.34f, 0.12f, 0.34f), 0.05f), new(-0.02f, 1.49f, 0));
+        b.Add(ModelKit.Box(red, new(0.08f, 0.14f, 0.32f), 0.03f), new(-0.17f, 1.56f, 0));
+        return b.Build("RoundaboutHorse");
     }
 
     private static Node3D Sacks()
