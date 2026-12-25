@@ -213,7 +213,7 @@ public class BrigadeTests
         Assert.True(RunUntil(game, () => Idle(jory)));
         int before = game.Health(jory);
         game.Sim.Structure.Break(Piece.Face(jory.Cell, Axis.Y));
-        Assert.True(RunUntil(game, () => jory.Cell.Y == 1, 3));
+        Assert.True(RunUntil(game, () => jory.Cell.Y == 1 && !game.Sim.Falls.IsFalling(jory.Agent), 3)); // in the cell below first, on the floor a little later
         Assert.InRange(before - game.Health(jory), 15, 40);
         Assert.Null(game.Holder);
     }

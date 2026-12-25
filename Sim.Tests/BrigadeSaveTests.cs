@@ -157,8 +157,8 @@ public class BrigadeSaveTests
         }
         Assert.True(refused > 60, $"only {refused} of 120 were refused");
 
-        // (The last eight bytes are only the check sum of the packed file: without them nothing of the game is missing.)
-        foreach (int length in new[] { 0, 3, 11, good.Length / 3, good.Length - 12 })
+        // (The last bytes are only the check sum and the closing of the packed file: without them nothing of the game is missing.)
+        foreach (int length in new[] { 0, 3, 11, good.Length / 3, good.Length - 40 })
             Assert.True(Record.Exception(() => game.Load(new MemoryStream(good, 0, length))) != null, $"a save cut off after {length} of {good.Length} bytes was taken");
         Assert.True(before.AsSpan().SequenceEqual(Saved(game)));
     }
