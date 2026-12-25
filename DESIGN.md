@@ -1863,3 +1863,15 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 **Scripted runs.** `-- --play=clicks` tries the sheets, the menu and the buttons, then plays a day by mouse and keys, with a save and a load in it, and ends with 0 if it is won unhurt; `--play=pictures --shots=folder` goes to every room and into every trap; `--bot=careful|everything|greedy|careless` lets a bot play to watch; `--fast=n` speeds all of them up.
 
 **Left out:** plates one would not press are still walked round only by whoever is told so (`avoid=0` here, because a way round by weight does not exist in the engine); blades that swing (`TrapView` draws every `strike` as spikes); sound.
+
+## 37. The steam game (Banked Fires)
+
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: the rules of level 1, played by bots, without a scene.
+
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Actions` what a player does beside building, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+
+**A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
+
+**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the first steam arrives. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
+
+**Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.

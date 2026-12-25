@@ -1,0 +1,63 @@
+{
+  "name": "The wash-house",
+  "map": "steam-washhouse.level",
+  "purse": 40,
+  "limit": 60,
+  "scuttle": 0.5,
+  "wage": 6,
+  "customers": [
+    { "name": "copper_1", "title": "First copper", "type": "copper", "at": "18,1,4", "wants": 4, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
+    { "name": "copper_2", "title": "Second copper", "type": "copper", "at": "18,1,7", "wants": 3, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
+    { "name": "mangles", "title": "Mangles", "type": "mangle", "at": "19,1,15", "wants": 3, "from": 150, "times": [ "08:00-18:00" ], "price": 0.2, "per": 75, "sold": "power" },
+    { "name": "baths", "title": "Bath-house", "type": "bath", "at": "18,1,10", "wants": 8, "from": 30, "times": [ "14:00-21:00" ], "price": 16, "per": 8000, "sold": "steam" }
+  ],
+  "offers": [
+    { "customer": "copper_1", "signed": true },
+    { "customer": "copper_2", "after": { "copper_1": 90 } },
+    { "customer": "mangles", "after": { "copper_1": 120 } },
+    { "customer": "baths", "after": { "copper_1": 500 } }
+  ],
+  "goal": 3,
+  "catalogue": [
+    {
+      "heading": "Power",
+      "things": [
+        { "name": "small_engine", "cost": 45, "after": { "copper_1": 60 } },
+        { "name": "shaft", "cost": 1, "after": { "copper_1": 60 } }
+      ]
+    },
+    {
+      "heading": "Looking after itself",
+      "things": [
+        { "name": "regulator", "cost": 10, "after": { "copper_1": 60 } }
+      ]
+    },
+    {
+      "heading": "Fire and steam",
+      "things": [
+        { "name": "boiler", "cost": 25, "after": { "copper_1": 300 } },
+        { "name": "firebox", "cost": 12, "after": { "copper_1": 300 } },
+        { "name": "ash_pan", "cost": 3, "after": { "copper_1": 300 } },
+        { "name": "safety_valve", "cost": 6 },
+        { "name": "whistle", "cost": 2 },
+        { "name": "steam_pipe", "cost": 1 },
+        { "name": "steam_valve", "cost": 3 }
+      ]
+    },
+    {
+      "heading": "Water",
+      "things": [
+        { "name": "exhaust_heater", "cost": 14, "drawing": 8 },
+        { "name": "steam_pump", "cost": 12, "after": { "copper_1": 300 } },
+        { "name": "water_pipe", "cost": 1 }
+      ]
+    },
+    {
+      "heading": "To see by",
+      "things": [
+        { "name": "pressure_gauge", "cost": 2 },
+        { "name": "water_glass", "cost": 2 }
+      ]
+    }
+  ]
+}
