@@ -91,6 +91,7 @@ public sealed class SteamBot(SteamBot.Plan plan)
     private static void MindTheJoint(SteamGame game, int pressure)
     {
         if (game.Find("main") is not { } main) return;
+        if (game.Find("main_2") is { } upper && game.UpperIsReady && !game.InCare(main)) Turn(game, upper, 1000);
         int leaks = game.Sim.Machines.Faults.Value(main, SteamGame.Joint);
         if (leaks >= 200 && (game.Quiet || leaks > 800))
         {

@@ -128,6 +128,7 @@ public sealed partial class SteamGame
 
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
+        if (Threads() is { } threads) return threads;
         if (AboutFaults() is { } care) return care;
 
         // ---- fire, water, steam ----
@@ -155,12 +156,12 @@ public sealed partial class SteamGame
                 + (all > Makes ? "too much as things stand. Buy something before then, or say no." : "that can be done, with the needle well above 2 bar.") + " A promise that fails makes them cross; a no costs nothing.", Customer(wish.Def.Customer).Def.Cell);
         }
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
-            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.{(TakesTheLastPlaceOf(chosen) is { Length: > 0 } gone ? $" With it there is no place left for a {gone}." : "")}", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
+            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.{Drags(first)}{(TakesTheLastPlaceOf(chosen) is { Length: > 0 } gone ? $" With it there is no place left for a {gone}." : "")}", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
         if ((!open || pressure >= SinkingNeedle) && _customers.FirstOrDefault(c => IsOffered(c) && HasRoom(c)) is { } next) // nobody more on a needle that sinks
             return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign", Holds: () => IsOffered(next));
         if (Level.Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return Purse.Free >= CostOf(NextOf(begun)!)
-                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
+                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.{Drags(NextOf(begun)!)}", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
                 : new($"{begun.Title}: save up", $"The next piece costs {CostOf(NextOf(begun)!)} crowns.", NextOf(begun)!.Corners[0]);
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
@@ -173,6 +174,8 @@ public sealed partial class SteamGame
                 + (Of(SteamDefs.Heater).Any() ? " The heater on top of it then has nothing to warm with: take it down, and its price comes back." : ""), old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
         if (_customers.Where(c => c is { Signed: true, Open: true, Away: false, CutOff: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants).ToList() is { Count: > 0 } less) return Short(less);
         if (open && pressure < SinkingNeedle) return LowNeedle();
+        if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
+            return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
         var shop = Shop.ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).OrderBy(s => TakesTheLastPlaceOf(s) != "").ToList(); // first what leaves room for the rest
@@ -193,12 +196,36 @@ public sealed partial class SteamGame
         return new("Keep it steady", Done ? Level.Won : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
     }
 
+    /// <summary>
+    /// Threads that strain hold for some seconds more: that is when cutting one floor off saves the others. It is the smallest one that is enough. As soon as the works can
+    /// do it again, whoever was cut off is let on again: nobody should have to remember that.
+    /// </summary>
+    private Advice? Threads()
+    {
+        var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
+        int wants = takes.Sum(WantsNow);
+        if (ThreadsStrain)
+        {
+            var one = takes.Where(c => wants - WantsNow(c) <= Makes).OrderBy(WantsNow).FirstOrDefault() ?? takes.MaxBy(WantsNow)!;
+            return new("The threads strain", $"The shaft makes {ShaftTurns} turns. Under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break{(takes.Count > 1 ? " on every floor" : "")}. " + (takes.Count == 1 ? "What is cut off has none to lose."
+                    : $"Cut the {one.Def.Title.ToLowerInvariant()} off{(Pressure >= 100 ? ", and the others can be saved." : ", and the next one if the shaft goes on falling: there is hardly any steam behind it.")}"),
+                one.Def.Cell, () => { CutOff(one, true); return Reason.None; }, true, Act: "Cut it off", Holds: () => ThreadsStrain);
+        }
+        if (Pressure >= 160 && ShaftTurns >= 230 && _customers.Where(c => c.Signed && c.Open && !c.Away && c.CutOff && c.Def.Thread > 0 && wants + WantsNow(c) <= Makes).MinBy(WantsNow) is { } back)
+            return new($"Let them on again: {back.Def.Title}", "The shaft has speed to spare, and the works can feed them as well.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
+        return null;
+    }
+
+    /// <summary>A new engine's wheel stands still, and joined to a shaft that turns it takes the speed away: said before its shaft is put down.</summary>
+    private string Drags(PieceDef next) => next.Thing == "shaft" && _customers.Any(c => c.Spins) ? " Its wheel stands still and will drag the line shaft down: wait until noon, or the threads break." : "";
+
     private Advice? OpenMain(bool started)
     {
         if (Find("main") is not { } main) return null;
         // The boiler upstairs has a main valve of its own. It is shut only to tighten a joint, and is not to be forgotten then.
-        if (started && OpeningOf("main") >= 1000 && Mains.FirstOrDefault(v => v != main && OpeningAsked(v) == 0 && Sim.Machines.Faults.Warmth(v) >= 1000) is { } other) // a cold pipe would strain its joint
-            return new($"Open the {ValveName(other)}", "The second boiler has a valve of its own, and it is still shut: its steam goes nowhere.", other.Cell, () => SetOpening(other, 1000));
+        if (started && OpeningOf("main") >= 1000 && Mains.FirstOrDefault(v => v != main && OpeningAsked(v) == 0 && UpperIsReady && Sim.Machines.Faults.Warmth(v) >= 1000) is { } other) // a cold pipe would strain its joint, a cold boiler take the steam of the other
+            return new($"Open the {ValveName(other)}", $"The boiler up there has {UpperPressure / 100.0:0.0} bar of its own, and its valve is still shut. Open it, and both work together.", other.Cell, () => SetOpening(other, 1000));
+        if (OpeningOf("main") >= 1000) return null;
         if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
         if (OpeningOf("main") == 0)
             return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the engine is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
@@ -311,7 +338,7 @@ public sealed partial class SteamGame
             if (IsHushed(fault.Name)) continue;
             if (InCare(thing)) return new(fault.Name == Joint ? "The joint is being tightened" : "The bearing is being oiled", Alone ? "Nobody stokes meanwhile: keep an eye on the needle." : "A moment.", thing.Cell);
             if (fault.Name == Bearing)
-                return new(known ? "The bearing is dry again" : "A chirp: do you hear it?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? " Ada has to go down to it, and nobody stokes until she is back." : "")),
+                return new(known ? "The bearing is dry again" : "A chirp: do you hear it?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? $" {Stoker} has to go {(Level.SecondIsUp ? "up" : "down")} to it, and nobody stokes meanwhile." : "")),
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
             if (fault.Name != Joint) continue;
             bool idle = Quiet, bad = fault.Value > 800;

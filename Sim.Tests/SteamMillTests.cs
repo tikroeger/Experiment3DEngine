@@ -69,6 +69,27 @@ public class SteamMillTests
         Assert.Contains("the new engine or the coal store, and half of its price comes back", game.Advise().How);
     }
 
+    /// <summary>A cold boiler swallows all the steam there is. So the one upstairs comes with its valve shut, the works go on, and the card has it opened when it has steam of its own.</summary>
+    [Fact]
+    public void TheUpperBoilerIsJoinedOnlyWhenItHasSteam()
+    {
+        var game = Play(["boiler_mid"], g => g.Phase == SteamPhase.Day && g.IsBuilt(g.Set("boiler_mid")));
+        var valve = game.Find("main_2")!;
+        Assert.Equal(0, game.OpeningAsked(valve));
+        var card = new AdviceBot();
+        int lowest = game.Pressure, seconds = 0;
+        for (; seconds < 240 && game.OpeningAsked(valve) == 0; seconds++)
+        {
+            Assert.True(game.Advise().Title != "Open the main valve", "it is open");
+            for (int i = 0; i < 60; i++) { card.Act(game); game.Step(); }
+            lowest = Math.Min(lowest, game.Pressure);
+        }
+        Assert.InRange(seconds, 10, 200);
+        Assert.True(game.UpperPressure >= 100 && lowest >= 60, $"{game.UpperPressure}, {lowest}");
+        for (int i = 0; i < 30 * 60; i++) { card.Act(game); game.Step(); lowest = Math.Min(lowest, game.Pressure); }
+        Assert.True(lowest >= 60, $"{lowest}");
+    }
+
     /// <summary>With a boiler on two floors the pipe has steam from both sides. Whoever follows the card gets a leaking joint tight all the same, and both valves are open again afterwards.</summary>
     [Fact]
     public void AJointIsTightenedWithTwoBoilersOnThePipe()
@@ -76,6 +97,9 @@ public class SteamMillTests
         var game = Play(["engine_top", "boiler_mid", "regulators"], g => g.IsBuilt(g.Set("boiler_mid")) && g.IsBuilt(g.Set("regulators")) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay < 7 * 3600);
         var (main, second) = (game.Find("main")!, game.Find("main_2")!);
         var card = new AdviceBot();
+        for (int s = 0; s < 200 * 60 && game.OpeningAsked(second) < 1000; s++) { card.Act(game); game.Step(); }
+        // Whoever warms everything patiently never strains a joint; this one was not so patient.
+        Assert.True(game.Sim.Machines.Faults.Set(second, SteamGame.Joint, 400));
         // By the card alone, until a joint has been tightened once more.
         int cured = game.Cured(SteamGame.Joint);
         for (int s = 0; s < 3 * 900 * 60 && game.Phase != SteamPhase.Lost && game.Cured(SteamGame.Joint) == cured; s++) { card.Act(game); game.Step(); }
@@ -143,11 +167,30 @@ public class SteamMillTests
         Assert.InRange(game.Customers.Sum(c => c.Broken), all, all + broken + 1);
     }
 
+    /// <summary>Under the mark the threads hold for some seconds: whoever cuts one floor off in that time, as the card says, loses none. Whoever does nothing loses them on every floor.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void ThreadsStrainBeforeTheyBreak(bool cuts)
+    {
+        // Four floors on the old engine: too many.
+        var game = Play([], g => g.Day >= 2 && g.ThreadsStrain && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= 120, emil: false);
+        Assert.True(game.ThreadsStrain && game.ShaftTurns < 200, $"day {game.Day}, {game.ShaftTurns}");
+        int before = game.Customers.Sum(c => c.Broken);
+        for (int s = 0; s < 40; s++)
+        {
+            if (cuts && game.Advise() is { Title: "The threads strain", Do: { } cut }) cut();
+            for (int i = 0; i < 60; i++) game.Step();
+            if (s == 5) Assert.Equal(before, game.Customers.Sum(c => c.Broken)); // so long they hold in any case
+        }
+        if (cuts) Assert.Equal(before, game.Customers.Sum(c => c.Broken));
+        else Assert.True(game.Customers.Sum(c => c.Broken) >= before + 3);
+    }
+
     /// <summary>At noon the floors shut, and nothing runs that could break: whoever mends the joint then, and is late with the steam at one, has lost time but no threads.</summary>
     [Fact]
     public void NoThreadBreaksThatDidNotRun()
     {
-        var game = Play([], g => g.Day == 2 && g.Customers.Count(c => c.Spins) >= 2 && g.Clock.TimeOfDay > 11 * 3600, emil: false);
+        var game = Play(["boiler", "engine_mid"], g => g.Customers.Count(c => c.Spins) >= 3 && g.Clock.TimeOfDay is > 11 * 3600 and < 12 * 3600, emil: false);
         while (game.Clock.TimeOfDay < 12 * 3600 + 120) game.Step();
         Assert.DoesNotContain(game.Customers, c => c.Spins);
         int before = game.Customers.Sum(c => c.Broken);
