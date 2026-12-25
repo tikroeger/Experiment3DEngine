@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Sim;
 using Sim.Levels;
 using Xunit.Abstractions;
@@ -581,19 +580,19 @@ public class LevelTests(ITestOutputHelper output)
         }
         w.SetSolid(new(127, 31, 127), stone);
 
-        var clock = Stopwatch.StartNew();
+        var clock = WorkTime.StartNew();
         string text = LevelWriter.Write(w);
-        double writeMs = clock.Elapsed.TotalMilliseconds;
+        long writeMs = clock.Milliseconds;
 
         LevelReader.Read(text); // once to warm up
-        clock.Restart();
+        clock = WorkTime.StartNew();
         var level = LevelReader.Read(text);
-        double readMs = clock.Elapsed.TotalMilliseconds;
+        long readMs = clock.Milliseconds;
 
-        output.WriteLine($"128 × 32 × 128: {text.Length / 1024} KiB of text in {text.Count(c => c == '\n')} lines; written in {writeMs:F0} ms, read in {readMs:F0} ms");
+        output.WriteLine($"128 × 32 × 128: {text.Length / 1024} KiB of text in {text.Count(c => c == '\n')} lines; written in {writeMs} ms, read in {readMs} ms");
         Assert.Equal(new Int3(128, 32, 128), level.Bounds.Size);
         AssertSameCells(w, level.World);
-        Assert.True(readMs < 3000, $"reading took {readMs:F0} ms");
+        Assert.True(readMs < 3000, $"reading took {readMs} ms");
         Assert.True(text.Length < 3_000_000, $"the text is {text.Length} characters");
     }
 }
