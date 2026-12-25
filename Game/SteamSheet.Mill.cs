@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Godot;
 using Sim;
@@ -11,6 +12,8 @@ public sealed partial class SteamSheet
         // Noon, or for pictures `--hour=18.5`.
         float hour = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--hour="))?[7..].ToFloat() ?? 12;
         _stage!.AddChild(Daylight.Create(_look, () => (long)(hour * 3600)));
+        // How the floors of the mill are served, for pictures `--served=1/0.7/0.3/0`.
+        float[] served = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--served="))?[9..].Split('/').Select(a => a.ToFloat()).ToArray() ?? Array.Empty<float>();
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
@@ -35,7 +38,7 @@ public sealed partial class SteamSheet
         _stage!.AddChild(view);
         view.Init(world);
         _stage.AddChild(SteamScenery.MillHouse(2, 21, 1, 16, new SteamScenery.Storey[] { new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21)) }, new[] { 5.5f, 8.5f, 11.5f, 14.5f },
-            outletHigh: 11, stairs: new SteamScenery.Stair[] { new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6) }, line: (5, 18, 11.5f, 2.5f)));
+            outletHigh: 11, stairs: new SteamScenery.Stair[] { new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6) }, line: (5, 18, 11.5f, 2.5f), served: i => i < served.Length ? served[i] : 1));
         foreach (float x in new[] { 5.5f, 8.5f, 11.5f, 14.5f }) Put(SteamProps.ShaftOut(), x, 11, 1.5f, 90);
 
         Put(SteamProps.MillBoiler(1), 7, 1, 13.4f);
