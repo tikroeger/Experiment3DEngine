@@ -220,6 +220,7 @@ public partial class BrigadeMain
             case TaskKind.Take:
                 // Whoever is only reported, or out of sight again, cannot be clicked on: the room is searched.
                 var other = _game.People[task.Target];
+                await ShowFloorOf(other.Cell); // nobody inside is seen while the house is shown from the street
                 if (_people[other.Id].Visible && await ClickPerson(who!.Id, other) && who.Task.Kind == TaskKind.Take) break;
                 return _game.RoomAt(other.Cell) is { } there && await SearchRoom(who!, there);
             case TaskKind.Hydrant: await ClickThing(who!.Id, thing!, "connect"); break;
