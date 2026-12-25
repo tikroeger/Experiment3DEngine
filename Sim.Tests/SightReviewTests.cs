@@ -55,4 +55,15 @@ public class SightReviewTests
         }
         Assert.True(told >= 5);
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(-2)]
+    [InlineData(int.MinValue)]
+    public void ATieToNoThingThereCanBeIsRefused(int thing)
+    {
+        var (sim, ann, _, _) = Two();
+        Assert.Throws<ArgumentException>(() => sim.Spirits.SetBody(ann, new AgentBody { Tie = new Tie { Thing = thing } }));
+        Assert.Null(ann.Body);
+    }
 }
