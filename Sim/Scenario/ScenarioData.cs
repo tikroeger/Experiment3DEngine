@@ -599,7 +599,7 @@ internal sealed class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap", "level" };
 
     private TriggerAction? ReadAction(JsonElement e, string where)
     {
@@ -615,7 +615,7 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], _ => [],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], "level" => ["to", "over"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -674,6 +674,10 @@ internal sealed class ScenarioReader(Scenario s)
                 return null;
             }
             case "trap": return Str(e, "order", where, required: true) is { } order ? TriggerAction.Trap(target, order) : null;
+            case "level":
+                // {"level": "sea", "to": 400, "over": "90s"}, in centimetres
+                if (!e.TryGetProperty("to", out _)) { Err(where, "'to' is missing: how high, in centimetres?"); return null; }
+                return Int(e, "to", where) is { } height ? TriggerAction.MoveLevel(target, height, Duration(e, "over", where) ?? 0) : null;
             case "win": return TriggerAction.Win(target);
             default: return TriggerAction.Lose(target);
         }
@@ -901,6 +905,11 @@ internal static class ScenarioWriter
             case ActionKind.Trap:
                 w.WriteString("trap", a.Target);
                 w.WriteString("order", a.Text);
+                break;
+            case ActionKind.MoveLevel:
+                w.WriteString("level", a.Target);
+                w.WriteNumber("to", a.Value);
+                if (a.Over != 0) w.WriteString("over", ScenarioClock.FormatDuration(a.Over));
                 break;
             case ActionKind.Win: w.WriteString("win", a.Text ?? ""); break;
             case ActionKind.Lose: w.WriteString("lose", a.Text ?? ""); break;

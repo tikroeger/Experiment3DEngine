@@ -79,7 +79,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, Trap,
+    SetEntity, ToggleEntity, Trap, MoveLevel,
 }
 
 /// <summary>
@@ -101,6 +101,8 @@ public sealed class TriggerAction
     public string? Text { get; private init; }
     /// <summary>For <see cref="ActionKind.Set"/>: which kind of state the target is.</summary>
     public StateKind SetKind { get; private init; }
+    /// <summary>For <see cref="ActionKind.MoveLevel"/>: how long it takes, in ticks.</summary>
+    public long Over { get; private init; }
     /// <summary>For the entity actions: the state value acted on.</summary>
     public string? Key { get; private init; }
 
@@ -134,6 +136,11 @@ public sealed class TriggerAction
     public static TriggerAction ToggleEntity(string handle, string key) => new(ActionKind.ToggleEntity, handle) { Key = key };
     /// <summary>What to do with a trap: "setoff", "arm", "disarm", "jam", "reveal" (to the agent of the event being handled) or "mark" (for everybody).</summary>
     public static TriggerAction Trap(string trap, string order) => new(ActionKind.Trap, trap) { Text = order };
+    /// <summary>
+    /// Lets a liquid source (<see cref="LiquidSources"/>) rise or sink to a height, in centimetres above the bottom of the cells with Y = 0,
+    /// within so many ticks; 0 is at once. Nothing happens if there is no source of that name.
+    /// </summary>
+    public static TriggerAction MoveLevel(string source, long centimetres, long ticks = 0) => new(ActionKind.MoveLevel, source) { Value = centimetres, Over = ticks };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -166,6 +173,7 @@ public sealed class TriggerAction
                 break;
             case ActionKind.ToggleEntity: s.ChangeEntitiesByRule(Target, Key!, default, toggle: true); break;
             case ActionKind.Trap: s.OrderTrap(Target, Text ?? ""); break;
+            case ActionKind.MoveLevel: s.Sim.LiquidsIfAny?.Find(Target)?.MoveTo(Value / 100.0, Over / 60.0); break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -196,6 +204,10 @@ public sealed class TriggerAction
                 return Target.Length == 0 ? "an entity needs a name" : string.IsNullOrEmpty(Key) ? "which state value of the entity?" : null;
             case ActionKind.Trap:
                 return Need(NameKind.Trap, "trap") ?? (Array.IndexOf(Scenario.TrapOrders, Text) < 0 ? $"a trap cannot be told to '{Text}' (known: {string.Join(", ", Scenario.TrapOrders)})" : null);
+            case ActionKind.MoveLevel:
+                return Target.Length == 0 ? "a liquid source needs a name"
+                    : Math.Abs((decimal)Value) > LiquidSource.MaxHeight * 100 ? $"a level is at most {LiquidSource.MaxHeight * 100} cm from 0"
+                    : Over is < 0 or > LiquidSource.MaxTicks ? "a level moves for a year at most" : null;
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;

@@ -46,6 +46,9 @@ internal sealed class CellSet
 
     public void Add(Int3 p) => BlockOf(World.ChunkOf(p)).Rows[RowOf(p)] |= Bit(p);
 
+    /// <summary>Adds the 16 cells of the row that a cell is in.</summary>
+    public void AddRow(Int3 p) => BlockOf(World.ChunkOf(p)).Rows[RowOf(p)] = ushort.MaxValue;
+
     /// <summary>Adds a cell and its six neighbours.</summary>
     public void AddAround(Int3 p)
     {

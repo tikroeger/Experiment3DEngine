@@ -864,6 +864,7 @@ public sealed partial class Simulation
             }
         }
         _networks?.Step();
+        _liquids?.Step(MaterialInterval);
         Materials.Step();
         Air.Step();
     }
