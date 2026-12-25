@@ -210,7 +210,7 @@ public sealed partial class SteamModel : Node3D
             float seen = signs.Seen(j.Fault);
             if (seen <= 0 || _time < j.Next) continue;
             j.Next = _time + j.Every * (2.2f - 1.2f * seen);
-            puffs.Add(GlobalTransform * j.At, new Color(j.Tone, 0.20f + 0.60f * seen), j.Radius * (0.6f + 1.4f * seen), j.Rise * (0.4f + 0.8f * seen), j.Seconds * (0.7f + 0.5f * seen));
+            puffs.Add(GlobalTransform * j.At, new Color(j.Tone, 0.20f + 0.60f * seen), j.Radius * (0.6f + 1.4f * seen), j.Rise * (0.4f + 1.4f * seen), j.Seconds * (0.7f + 0.5f * seen));
         }
     }
 

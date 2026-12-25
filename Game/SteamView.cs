@@ -16,6 +16,8 @@ public sealed partial class SteamView : Node3D
         public SteamModel Model = null!;
         public readonly SteamSigns Signs = new();
         public Int3? Shaft;
+        /// <summary>Of a condenser: the pipe with the vacuum before it.</summary>
+        public Int3? Before;
         public long CyclesWas, Cycles = -1;
         public int Fuel = -1;
         public float Tended;
@@ -78,6 +80,8 @@ public sealed partial class SteamView : Node3D
     private void Look(Machine m, Entity e, Shown s)
     {
         s.Shaft = MachineView.ShaftOf(_sim, _pipes, e);
+        s.Before = e.Def.Name == "surface_condenser" && _sim.Networks.Catalog.TryKindId(PlantKit.ExhaustPipe.Name, out ushort wide)
+            ? _sim.Building.Connections(e.Def.Name, e.Cell, e.Rotation).Select(c => (Int3?)c.Beyond).FirstOrDefault(c => _sim.Networks.NetworkAt(c!.Value, wide) > 0) : null;
         foreach (var fault in _sim.Machines.Faults.Defs) s.Signs[fault.Name] = _sim.Machines.Faults.Value(m, fault.Name) / 1000f;
     }
 
@@ -95,6 +99,13 @@ public sealed partial class SteamView : Node3D
         if (m.Node is not { } node) return;
         Go("opening", node.Opening / 1000f, 0.9f);
 
+        // What has no shaft of its own, such as a pump with a motor, turns while it works.
+        if (s.Shaft == null && node.Def.MaxCycles > 0)
+        {
+            float pace = node.LastCycles / (float)node.Def.MaxCycles;
+            Go("speed", 0.75f * pace, 1.5f);
+            signs.Turn = (signs.Turn + (dt < 100 ? dt : 0) * Mathf.Tau * 1.2f * signs.Speed) % Mathf.Tau;
+        }
         for (int port = 0; port < node.Def.Ports.Count; port++)
         {
             var def = node.Def.Ports[port];
@@ -105,8 +116,14 @@ public sealed partial class SteamView : Node3D
                 Go("speed", 0.75f * _sim.Networks.Reading(node, port) / rated, 1.5f);
                 if (s.Shaft is { } shaft && _pipes.AngleAt(shaft) is { } angle) signs.Turn = angle;
             }
+            // The dial of an engine is made for what it needs.
+            else if (def.Medium == PlantKit.Steam && def.Role == NetworkPortRole.Input && def.Full > 0 && e.Def.Name is ("condensing_engine" or "condensing_turbine"))
+                Go("pressure", Mathf.Clamp(0.60f * _sim.Networks.Reading(node, port) / def.Full, 0, 1), 0.5f);
             else if (def.Medium == PlantKit.Heat && def.Role == NetworkPortRole.Output && m.Def?.Name == "firebox") Fire(e, s, node, dt);
         }
+
+        // That of a condenser tells how far the pipe before it is below the air outside.
+        if (s.Before is { } before) Go("vacuum", Mathf.Clamp(-_sim.Networks.StateAt(before, _sim.Networks.Catalog.KindId(PlantKit.ExhaustPipe.Name)).Pressure / 100f, 0, 1), 0.5f);
 
         if (e.Def.Name == "steam_pump")
         {
