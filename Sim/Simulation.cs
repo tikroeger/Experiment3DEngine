@@ -837,6 +837,8 @@ public sealed partial class Simulation
         // The game's terms for a door and handlers may send the agent elsewhere each time they are
         // called, and no time passes with that. A walk does not get near these limits by itself.
         int idle = 0, routes = 0;
+        // Whoever stood in a cell when the tick began was asked about the next one some time ago.
+        bool ask = agent.Path != null && InMiddleOfCell(agent);
         var last = agent.Path;
         while (agent.Path != null && budget > 1e-9)
         {
@@ -860,7 +862,9 @@ public sealed partial class Simulation
                 agent.AtDoor = true;
                 try
                 {
-                    bool free = Nav.CanStep(World, from, target, wadeBonus: agent.WadeBonus, mover: agent);
+                    bool free = !(ask && LooksForAnotherWay(agent, from, target, agent.Next + 1 == agent.Path.Count))
+                        && Nav.CanStep(World, from, target, wadeBonus: agent.WadeBonus, mover: agent);
+                    ask = false;
                     if (!agent.SetsOut(from, target)) continue; // sent elsewhere by the game's terms for a door
                     if (!free)
                     {
@@ -872,6 +876,25 @@ public sealed partial class Simulation
                 if (replanned) continue;
             }
             else if (AllySpacing && HoldsBack(agent, target)) return;
+            else if (ask && agent.Cell != target)
+            {
+                ask = false;
+                if (LooksForAnotherWay(agent, agent.Cell, target, agent.Next + 1 == agent.Path.Count))
+                {
+                    agent.AtDoor = true; // it stands, as above
+                    try
+                    {
+                        if (InTurns(agent))
+                        {
+                            GiveBackStep(agent); // it was paid for with the order, and nothing has come of it
+                            ReplanTurn(agent);
+                        }
+                        else Replan(agent);
+                    }
+                    finally { agent.AtDoor = false; }
+                    continue;
+                }
+            }
             // Doors on the way are opened as the agent sets out through them.
             if (World.Blockers != null && agent.Cell != target)
             {
@@ -934,7 +957,7 @@ public sealed partial class Simulation
         }
 
         var (here, step) = (path[agent.Next], path[agent.Next + 1]);
-        bool open = !LooksForAnotherWay(agent, here, step) && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        bool open = !LooksForAnotherWay(agent, here, step, agent.Next + 2 == path.Count) && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
         // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
         // next step is the same all the same, the answer is about that.
         if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;

@@ -49,7 +49,7 @@ public sealed partial class Simulation
     /// to change nothing, and to give the same answer for the same state of the game. It changes where people walk,
     /// not how fast they are or what a step costs in action points.
     ///
-    /// Before each step the next cell is asked for once more, and if it has become forbidden another way is looked for. For any other change call <see cref="WayCostsChanged"/>.
+    /// Before each step the next cell is asked for once more, also after waiting for somebody or something, and if it has become forbidden another way is looked for. For any other change call <see cref="WayCostsChanged"/>.
     /// Not saved: a game sets it at every start. Null, the default, costs nothing.
     /// </summary>
     public Func<Agent, Int3, float>? WayCost
@@ -63,7 +63,7 @@ public sealed partial class Simulation
     }
 
     /// <summary>
-    /// Everybody who is on their way looks for the best way anew when they reach their next cell. For a game to call when
+    /// Everybody who is on their way looks for the best way anew when they reach their next cell, or set out if they stand waiting in one. For a game to call when
     /// <see cref="WayCost"/> has changed much: a room has caught fire, a street is safe again. Whoever finds no way any more stops there. One search for each of them, so not in every tick.
     /// </summary>
     public void WayCostsChanged()
@@ -95,15 +95,15 @@ public sealed partial class Simulation
         }
     }
 
-    /// <summary>On reaching a cell: does the agent have to look for a way anew, because of a trap it has learnt of or costs that have changed?</summary>
-    private bool LooksForAnotherWay(Agent agent, Int3 here, Int3 step)
+    /// <summary>On reaching a cell, and on setting out from one after a while: does the agent have to look for a way anew, because of a trap it has learnt of or costs that have changed?</summary>
+    private bool LooksForAnotherWay(Agent agent, Int3 here, Int3 step, bool isGoal)
     {
         bool again = agent.ThinksAgain;
         agent.ThinksAgain = false;
         if (_traps?.ThinksAgain(agent) == true) again = true;
         if (again || World.WayCost is not { } cost) return again;
         float total = 0;
-        return !Ways.Enters(cost, agent, here, step, agent.Next + 2 == agent.Path!.Count, ref total);
+        return !Ways.Enters(cost, agent, here, step, isGoal, ref total);
     }
 
     private const string WaysKey = "simulation.ways";
