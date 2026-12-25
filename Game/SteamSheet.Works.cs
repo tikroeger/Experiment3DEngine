@@ -13,7 +13,7 @@ public sealed partial class SteamSheet
 
     private void BuildWorks()
     {
-        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (20, 30, 24, new(15f, 4, 8f));
+        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (20, 30, 28, new(15f, 3.4f, 9f));
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
@@ -160,7 +160,7 @@ public sealed partial class SteamSheet
         foreach (var (fire, _) in _fires) fire.Add(0, 1000);
         _works!.Step();
         // The steam that is let go comes down as water; here it runs off, or in a minute the yard is a pond.
-        if (_works.Tick % 60 == 0)
+        if (_works.Tick % 6 == 0)
             for (int x = 0; x < 33; x++)
                 for (int z = 0; z < 33; z++)
                     if (_works.World.GetFill(new(x, 1, z)) is { Amt: > 0 } wet) _works.World.SetFill(new(x, 1, z), wet.Mat, 0);
