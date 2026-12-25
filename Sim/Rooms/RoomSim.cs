@@ -15,6 +15,7 @@ public sealed record RoomVariant(string Name, Level Prefab);
 /// where they stand now, or nothing happens.
 ///
 /// It is one change of the world: nobody hears of it while half of it is there, and structure, networks, light and zones follow from it as from any other.
+/// Whatever hears of it, of its zones and markers as well, finds the whole new room, may save, and may fail without anything of the room being lost.
 /// Rooms are rules of the game, defined again after a load; which variant is there, and what is put away, is in the save.
 /// </summary>
 public sealed class RoomSim
@@ -68,7 +69,7 @@ public sealed class RoomSim
     /// <summary>
     /// Says what can be in a part of the level. The variant <paramref name="first"/> is the one that is there to begin with, stamped into the level
     /// under the room's name (<c>stamp corridor_short 4,1,2 as=corridor</c>) or built in any other way. Throws <see cref="ArgumentException"/> if a
-    /// variant is of another size, uses what this world does not have, or holds things that do not fit.
+    /// variant is of another size, uses what this world does not have, or holds things that do not fit or reach out of the box.
     /// </summary>
     /// <param name="at">The lowest corner of the box.</param>
     public void Define(string room, Int3 at, string first, IReadOnlyList<RoomVariant> variants, LevelTransform transform = default)
@@ -92,7 +93,13 @@ public sealed class RoomSim
         foreach (var (name, prefab) in byName)
         {
             var world = new World(World.Materials, World.Entities.Defs);
-            try { SpawnAll(Stamp(world, made, prefab), new()); }
+            try
+            {
+                SpawnAll(Stamp(world, made, prefab, cells: true, new()));
+                foreach (var e in world.Entities.All)
+                    if (e.Placement is EntityPlacement.Cells or EntityPlacement.Face && Belongs(world, e, made.Box) != Part.All)
+                        throw new ArgumentException($"its {e.Def.Name} at {CellText.Of(e.Cell - at)} reaches out of it");
+            }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException) { throw new ArgumentException($"The variant '{name}' of '{room}': {e.Message}", e); }
         }
         _rooms[room] = made;
@@ -111,28 +118,65 @@ public sealed class RoomSim
     /// <summary>
     /// Gives a room another variant. <see cref="Reason.None"/> if it has it now; otherwise nothing has changed:
     /// <see cref="Reason.AlreadyDone"/>, <see cref="Reason.Occupied"/> (people, lifts, things in the air),
-    /// <see cref="Reason.InView"/>, or <see cref="Reason.NoRoom"/> (something stands half in and half out of the box, or the new things have no room).
+    /// <see cref="Reason.InView"/>, <see cref="Reason.NoRoom"/> (something stands or hangs half in and half out of the box, or a thing of the new variant, or one that
+    /// was put away with it, has no room), <see cref="Reason.PipeInTheWay"/> (the new variant is solid where a pipe runs) or <see cref="Reason.NameTaken"/> (the game has
+    /// a zone, marker or route with the name of one of the new variant). An exception of a handler comes out of here when all have been told; the exchange stands then.
     /// </summary>
     public Reason Exchange(string room, string variant, bool withPeople = false, Viewers? unseenBy = null)
     {
         if (!World.IsWhole) return Reason.Refused;
         if (Check(room, variant, withPeople, unseenBy, out var things) is { IsNone: false } why) return why;
         var r = Known(room);
-        if (!_states.TryGetValue(room, out var state)) state = _states[room] = new State { Current = r.First };
+        int loads = World.LoadCount;
         var owed = new List<Action>();
+        var failed = Reason.None;
         World.ChangeAndTell(() =>
         {
-            state.Away[state.Current] = PutAway(r, things);
-            TakeNames(r, r.Variants.GetValueOrDefault(state.Current), owed);
-            state.Away.Remove(variant, out var kept);
+            string before = Current(room);
+            var kept = _states.GetValueOrDefault(room)?.Away.GetValueOrDefault(variant);
+            int firstNew = World.Entities.NextId;
+            var old = PutAway(r, things);
+            var names = TakeNames(r, r.Variants.GetValueOrDefault(before), owed);
+            var there = kept == null ? [] : kept.Things.Where(s => World.Entities.Get(s.Thing) is { Placement: EntityPlacement.None }).ToList();
+            bool stands = false;
+            try { stands = Build(World, r, variant, kept, id => World.Entities.Get(id), owed); }
+            finally
+            {
+                // It was tried out before; should it fail all the same, the room is as it was.
+                if (!stands)
+                {
+                    owed.Clear();
+                    TakeNames(r, r.Variants[variant], owed);
+                    owed.Clear();
+                    for (int id = World.Entities.NextId - 1; id >= firstNew; id--)
+                        if (World.Entities.Get(id) is { } made) World.Entities.Remove(made);
+                    foreach (var s in there)
+                        if (World.Entities.Get(s.Thing) is { } thing) World.Entities.Unplace(thing);
+                    names.PutBack(World);
+                    PutBack(World, r, old, id => World.Entities.Get(id));
+                    failed = Reason.NoRoom;
+                }
+            }
+            if (!stands) return;
+            if (!_states.TryGetValue(room, out var state)) state = _states[room] = new State();
+            state.Away.Remove(variant);
+            state.Away[before] = old;
             state.Current = variant;
-            var level = Stamp(World, r, r.Variants[variant]);
-            if (kept == null) SpawnAll(level, new());
-            else PutBack(World, r, kept, id => World.Entities.Get(id), near: true);
         },
-        () => { foreach (var tell in owed) tell(); },
-        () => Exchanged?.Invoke(room, variant));
-        return Reason.None;
+        () => Level.TellAll(World, owed, loads),
+        () => { if (failed.IsNone) Exchanged?.Invoke(room, variant); });
+        return failed;
+    }
+
+    /// <summary>Puts a variant where the one before was taken away, as it was left or for the first time. False if something of it has no room.</summary>
+    private static bool Build(World world, Room r, string variant, Kept? kept, Func<int, Entity?> find, List<Action> owed)
+    {
+        // (The cells it was left with come at once: those of the prefab in between would tear pipes laid where somebody had dug.)
+        var level = Stamp(world, r, r.Variants[variant], cells: kept?.Size != r.Box.Size, owed);
+        if (kept != null) return PutBack(world, r, kept, find);
+        try { SpawnAll(level); }
+        catch (InvalidOperationException) { return false; }
+        return true;
     }
 
     private Room Known(string room) => _rooms.GetValueOrDefault(room) ?? throw new ArgumentException($"No room '{room}' is defined", nameof(room));
@@ -154,7 +198,7 @@ public sealed class RoomSim
         var around = new Box3(r.Box.Min - new Int3(1, 1, 1), r.Box.Max + new Int3(1, 1, 1));
         foreach (var a in _sim.AgentList)
         {
-            if (a.Spirit is { Body.Walls: true }) continue; // it may be in the middle of anything
+            if (!a.Present || a.Spirit is { Body.Walls: true }) continue; // it is not there, or may be in the middle of anything
             var from = _sim.FeetOf(a).Cell;
             var to = a.Path is { } path ? path[a.Next] : a.Cell;
             if (!Body(around, from) && !Body(around, to)) continue;
@@ -164,12 +208,13 @@ public sealed class RoomSim
 
         var beside = new List<Entity>();
         foreach (var e in World.Entities.All)
-            switch (Belongs(e, r.Box))
+            switch (Belongs(World, e, r.Box))
             {
-                case true: things.Add(e); break;
-                case false: beside.Add(e); break;
-                case null when e.Placement == EntityPlacement.Cells && World.Entities.CellsOf(e).Exists(r.Box.Contains): return Reason.NoRoom;
+                case Part.All: things.Add(e); break;
+                case Part.Beside: beside.Add(e); break;
+                case Part.Half: return Reason.NoRoom;
             }
+        if (NameTaken(r, r.Variants.GetValueOrDefault(Current(room)), prefab)) return Reason.NameTaken;
         if (unseenBy != null)
             foreach (var a in _sim.AgentList)
                 if (a.Present && _sim.Sight.Belongs(a, unseenBy) && _sim.Sight.SeesInto(a, r.Box)) return Reason.InView;
@@ -186,14 +231,10 @@ public sealed class RoomSim
         foreach (var e in beside)
             if (e.Placement == EntityPlacement.Face) trial.Entities.PlaceOnFace(Double(trial, e), e.Cell, e.Axis, e.Side);
             else trial.Entities.PlaceInCells(Double(trial, e), e.Cell, e.Rotation);
-        var level = Stamp(trial, r, prefab);
-        if (_states.TryGetValue(room, out var state) && state.Away.TryGetValue(variant, out var kept))
-            PutBack(trial, r, kept, id => World.Entities.Get(id) is { } e ? Double(trial, e) : null, near: false);
-        else
-        {
-            try { SpawnAll(level, new()); }
-            catch (InvalidOperationException) { return Reason.NoRoom; }
-        }
+        var kept = _states.GetValueOrDefault(room)?.Away.GetValueOrDefault(variant);
+        if (!Build(trial, r, variant, kept, id => World.Entities.Get(id) is { Placement: EntityPlacement.None } e ? Double(trial, e) : null, new())) return Reason.NoRoom;
+        foreach (var c in r.Box.Cells())
+            if (_sim.TearsPipes(c) && trial.IsFullSolid(c)) return Reason.PipeInTheWay;
         foreach (var (a, from, to) in people)
             if (!Holds(a, from) || !Holds(a, to) || from != to && !a.OffTheGround && !Nav.CanStep(trial, from, to, ignoreFill: true)) return Reason.Occupied;
         return Reason.None;
@@ -207,28 +248,39 @@ public sealed class RoomSim
         }
     }
 
-    /// <summary>Is a thing part of what is in the box? False for one that only borders on it, null for any other: one that stands half in it, too.</summary>
-    private bool? Belongs(Entity e, Box3 box)
+    /// <summary>Do the zones, markers and routes of the next variant have names that others have than those of the one before?</summary>
+    private bool NameTaken(Room r, Level? before, Level next)
     {
+        return next.Zones.All.Any(z => World.Zones.Has(r.Name + "." + z.Name) && before?.Zones.Has(z.Name) != true)
+            || next.Markers.All.Any(m => World.Markers.Has(r.Name + "." + m.Name) && before?.Markers.Has(m.Name) != true)
+            || next.Routes.All.Any(w => World.Routes.Has(r.Name + "." + w.Name) && before?.Routes.Has(w.Name) != true);
+    }
+
+    /// <summary>How much of a thing is in the box: nothing and not near it either, nothing but it is close by, some of it, all.</summary>
+    private enum Part { None, Beside, Half, All }
+
+    private static Part Belongs(World world, Entity e, Box3 box)
+    {
+        var near = new Box3(box.Min - new Int3(Margin, Margin, Margin), box.Max + new Int3(Margin, Margin, Margin));
+        int inside = 0, all = 0;
+        bool close = false;
         if (e.Placement == EntityPlacement.Cells)
-        {
-            int inside = 0;
-            var cells = World.Entities.CellsOf(e);
-            foreach (var c in cells) if (box.Contains(c)) inside++;
-            if (inside == cells.Count) return true;
-            var near = new Box3(box.Min - new Int3(Margin, Margin, Margin), box.Max + new Int3(Margin, Margin, Margin));
-            return inside == 0 && cells.TrueForAll(near.Contains) ? false : null;
-        }
-        if (e.Placement != EntityPlacement.Face) return null;
-        bool touches = false;
-        foreach (var f in World.Entities.FacesOf(e))
-        {
-            bool high = box.Contains(f.Cell), low = box.Contains(f.Opposite);
-            touches |= high || low;
-            // It hangs on its side of the wall; what fills the opening belongs to either.
-            if (e.Side != FaceSide.Negative && high || e.Side != FaceSide.Positive && low) return true;
-        }
-        return touches ? false : null;
+            foreach (var c in world.Entities.CellsOf(e))
+            {
+                all++;
+                if (box.Contains(c)) inside++;
+                close |= near.Contains(c);
+            }
+        else if (e.Placement == EntityPlacement.Face)
+            foreach (var f in world.Entities.FacesOf(e))
+            {
+                all++;
+                bool high = box.Contains(f.Cell), low = box.Contains(f.Opposite);
+                // It hangs on its side of the wall; what fills the opening belongs to either.
+                if (e.Side != FaceSide.Negative && high || e.Side != FaceSide.Positive && low) inside++;
+                close |= near.Contains(f.Cell) || near.Contains(f.Opposite);
+            }
+        return all > 0 && inside == all ? Part.All : inside > 0 ? Part.Half : close ? Part.Beside : Part.None;
     }
 
     /// <summary>A thing like another one, in a world that is only looked at.</summary>
@@ -241,30 +293,61 @@ public sealed class RoomSim
 
     // ---- doing it ----
 
-    /// <summary>Stamps a prefab over the box and returns the level it was stamped into, which then lists its objects where they belong.</summary>
-    private static Level Stamp(World world, Room r, Level prefab)
+    /// <summary>
+    /// Stamps a prefab over the box and returns the level it was stamped into, which then lists its objects where they belong; without the
+    /// cells if they are put back as they were left. Nobody is told of its zones, markers and routes: that is owed.
+    /// </summary>
+    private static Level Stamp(World world, Room r, Level prefab, bool cells, List<Action> owed)
     {
         var level = new Level(world, r.Box);
-        level.Stamp(prefab, r.Box.Min, r.Transform, StampMode.Replace, r.Name);
+        level.Stamp(prefab, r.Box.Min, r.Transform, StampMode.Replace, r.Name, cells, owed);
         return level;
     }
 
-    private static void SpawnAll(Level level, List<Entity> made)
+    private static void SpawnAll(Level level)
     {
         foreach (var o in level.Objects)
-            if (level.World.EntityDefs.TryGet(o.Type, out _)) made.Add(LevelEntities.SpawnOne(level.World, o));
+            if (level.World.EntityDefs.TryGet(o.Type, out _)) LevelEntities.SpawnOne(level.World, o);
     }
 
-    /// <summary>The zones, markers and routes of a variant go.</summary>
-    private void TakeNames(Room r, Level? prefab, List<Action> owed)
+    private sealed class Names
     {
-        if (prefab == null) return; // of a file in which the room could be what it cannot be now
+        public readonly List<Zone> Zones = new();
+        public readonly List<Marker> Markers = new();
+        public readonly List<Route> Routes = new();
+
+        public void PutBack(World world)
+        {
+            foreach (var z in Zones) world.Zones.Put(z);
+            foreach (var m in Markers) world.Markers.Put(m);
+            foreach (var way in Routes) world.Routes.Put(way);
+        }
+    }
+
+    /// <summary>The zones, markers and routes of a variant go. Returns them; that they are gone is still to be told.</summary>
+    private Names TakeNames(Room r, Level? prefab, List<Action> owed)
+    {
+        var gone = new Names();
+        if (prefab == null) return gone; // of a file in which the room could be what it cannot be now
         foreach (var z in prefab.Zones.All)
-            if (World.Zones.Take(r.Name + "." + z.Name)) owed.Add(() => World.Zones.Tell(r.Name + "." + z.Name));
+            if (World.Zones.TryGet(r.Name + "." + z.Name, out var zone) && World.Zones.Take(zone.Name))
+            {
+                gone.Zones.Add(zone);
+                owed.Add(() => World.Zones.Tell(zone.Name));
+            }
         foreach (var m in prefab.Markers.All)
-            if (World.Markers.Take(r.Name + "." + m.Name)) owed.Add(() => World.Markers.Tell(r.Name + "." + m.Name));
+            if (World.Markers.TryGet(r.Name + "." + m.Name, out var marker) && World.Markers.Take(marker.Name))
+            {
+                gone.Markers.Add(marker);
+                owed.Add(() => World.Markers.Tell(marker.Name));
+            }
         foreach (var way in prefab.Routes.All)
-            if (World.Routes.Take(r.Name + "." + way.Name)) owed.Add(() => World.Routes.Tell(r.Name + "." + way.Name));
+            if (World.Routes.TryGet(r.Name + "." + way.Name, out var route) && World.Routes.Take(route.Name))
+            {
+                gone.Routes.Add(route);
+                owed.Add(() => World.Routes.Tell(route.Name));
+            }
+        return gone;
     }
 
     private Kept PutAway(Room r, List<Entity> things)
@@ -295,7 +378,11 @@ public sealed class RoomSim
         for (int x = 0; x <= size.X; x++) yield return min + new Int3(x, y, z);
     }
 
-    private static void PutBack(World world, Room r, Kept kept, Func<int, Entity?> find, bool near)
+    /// <summary>
+    /// The cells as they were left, and the things in their places. One whose place is taken goes into the nearest free cells of the box; false if there are none, or
+    /// if it was on a wall: a door has only the one place.
+    /// </summary>
+    private static bool PutBack(World world, Room r, Kept kept, Func<int, Entity?> find)
     {
         if (kept.Size == r.Box.Size) // (or the game has changed the room since the file was saved: then it is as in the prefab)
         {
@@ -312,15 +399,19 @@ public sealed class RoomSim
                 else if (x && z) LevelOps.SetFace(world, c, Axis.Y, piece.Kind.Floor);
             }
         }
+        bool all = true;
         foreach (var s in kept.Things)
         {
             if (find(s.Thing) is not { Placement: EntityPlacement.None } e) continue; // the game has used it elsewhere
             var cell = r.Box.Min + s.Cell;
             if (s.OnFace ? world.Entities.PlaceOnFace(e, cell, (Axis)s.Turn, s.Side) : world.Entities.PlaceInCells(e, cell, s.Turn)) continue;
-            if (!near) continue;
-            foreach (var c in Cells(r.Box.Min, r.Box.Size - new Int3(1, 1, 1)))
-                if (world.Entities.PlaceInCells(e, c)) break;
+            bool placed = false;
+            if (!s.OnFace)
+                foreach (var c in r.Box.Cells())
+                    if (placed = world.Entities.PlaceInCells(e, c)) break;
+            all &= placed;
         }
+        return all;
     }
 
     private static void Put(World world, Int3 c, Piece piece, bool walls)

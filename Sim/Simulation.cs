@@ -56,7 +56,7 @@ public sealed class Agent
     /// <summary>Does it make itself felt where it goes: with footsteps, prints, its weight on a plate? Everybody does but a body that is <see cref="AgentBody.Traceless"/>.</summary>
     public bool LeavesTraces => Spirit is not { Body.Traceless: true };
     /// <summary>Is it in the way of others who want its cell?</summary>
-    internal bool InTheWay => !TakenOut && Spirit is not { Body.Things: true };
+    internal bool InTheWay => Present && Spirit is not { Body.Things: true };
     /// <summary>It needs no ground: it does not fall, no lift carries it, and it takes none.</summary>
     internal bool OffTheGround => Spirit is { Body.Floats: true };
     public double X { get; internal set; }
