@@ -9,6 +9,11 @@ public enum NoiseKind : byte
     Footstep,
     /// <summary>A call for help. Only the caller's allies react, and they learn what it is about.</summary>
     Alarm,
+    /// <summary>
+    /// An NPC calling out that something is out of order (<see cref="Telling.ShoutLoudness"/>).
+    /// Only its own team listens: whoever hears it knows what the caller knows. It draws nobody to the place.
+    /// </summary>
+    Report,
 }
 
 /// <summary>

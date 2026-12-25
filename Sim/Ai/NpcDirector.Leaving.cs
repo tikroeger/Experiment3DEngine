@@ -38,7 +38,7 @@ public sealed partial class NpcDirector
         foreach (var brain in _brains) brain.Drop(agent, forGood: true);
         for (int i = _noises.Count - 1; i >= 0; i--)
         {
-            if (WithoutGone(_noises[i].Noise) is { } left) _noises[i] = (left, _noises[i].Stamp);
+            if (WithoutGone(_noises[i].Noise) is { } left) _noises[i] = _noises[i] with { Noise = left };
             else _noises.RemoveAt(i);
         }
     }
@@ -46,8 +46,12 @@ public sealed partial class NpcDirector
     internal void AgentTakenOut(Agent agent)
     {
         foreach (var brain in _brains)
-            if (brain.Agent == agent) brain.CancelMove();
-            else brain.Drop(agent, forGood: false);
+            if (brain.Agent != agent) brain.Drop(agent, forGood: false);
+            else
+            {
+                brain.CancelMove();
+                brain.UpToDateWith = null; // what its team hears meanwhile it does not
+            }
     }
 
     /// <summary>

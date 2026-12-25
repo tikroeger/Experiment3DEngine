@@ -76,7 +76,7 @@ public sealed partial class MachineSim
         if (type.OwnCycle) { ReadNode(m); return; }
         if (type.Recipes.Length == 0)
         {
-            SetStatus(m, moved ? MachineStatus.Runs : MachineStatus.Idle);
+            SetStatus(m, StillRuns(m, moved) ? MachineStatus.Runs : MachineStatus.Idle);
             return;
         }
 
@@ -162,12 +162,27 @@ public sealed partial class MachineSim
         return null;
     }
 
+    /// <summary>What works in fits and starts, like a pump behind a condenser or an ash pan, runs until it has stood still for a while; otherwise it would tell of itself several times a second.</summary>
+    private static bool StillRuns(Machine m, bool ran)
+    {
+        if (!ran && m.Status == MachineStatus.Runs && m.Progress + 1 < Machine.Rests)
+        {
+            m.Progress++;
+            return true;
+        }
+        m.Progress = 0;
+        return ran;
+    }
+
     /// <summary>How a machine does whose node has a recipe of its own.</summary>
     private void ReadNode(Machine m)
     {
         var node = m.NodeFound!;
-        if (node.LastCycles > 0) { SetStatus(m, MachineStatus.Runs); return; }
-        if (node.Def.MaxCycles == 0 || node.Throttle == 0) { SetStatus(m, MachineStatus.Idle); return; }
+        // A fire has a cycle now and then, and a turbine runs down slowly: as long as they do they run.
+        bool ran = node.LastCycles > 0 || (node.Speed > 0 && (node.Def.Period > 1 || node.Def.Falls > 0)) || (node.Def.Link != null && (node.Flow(0) != 0 || node.Flow(1) != 0));
+        if (StillRuns(m, ran)) { SetStatus(m, MachineStatus.Runs); return; }
+        if (node.Def.Link != null) { SetStatus(m, MachineStatus.Idle); return; }
+        if (node.Def.MaxCycles == 0 || node.Throttle == 0 || node.Opening == 0) { SetStatus(m, MachineStatus.Idle); return; }
         if (node.TooCold) { SetStatus(m, MachineStatus.Waits, "heat"); return; }
         var ports = node.Def.Ports;
         for (int p = 0; p < ports.Count; p++)
