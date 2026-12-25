@@ -25,15 +25,15 @@ public static class BrigadeDefs
     /// Old boards on beams, plastered below. The plaster keeps flames off them for minutes; when it gives, BrigadeGame.Smoulder
     /// lights them, and a good minute later there is a hole.
     /// </summary>
-    private static readonly Flammability Boards = new(900) { OutC = -50, BurnRate = 2, CatchSteps = 1700, HeatStepC = 1, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 44)] };
+    private static readonly Flammability Boards = new(900) { BurnsThrough = 60, OutC = -50, BurnRate = 2, CatchSteps = 1700, HeatStepC = 4, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 44)] };
     /// <summary>Lath and plaster: the walls inside a flat.</summary>
-    private static readonly Flammability Lath = new(900) { OutC = -50, BurnRate = 2, CatchSteps = 500, HeatStepC = 2, FlameC = 600, Gives = [new("smoke", 36)] };
+    private static readonly Flammability Lath = new(900) { BurnsThrough = 60, OutC = -50, BurnRate = 2, CatchSteps = 500, HeatStepC = 8, FlameC = 600, Gives = [new("smoke", 36)] };
     /// <summary>Stairs worn dry by a hundred years of boots.</summary>
     private static readonly Flammability Treads = new(600) { OutC = -50, BurnRate = 1, CatchSteps = 400, HeatStepC = 12, FlameC = 700, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 20)] };
     private static readonly Flammability Rafters = new(600) { OutC = -50, BurnRate = 2, CatchSteps = 200, HeatStepC = 6, FlameC = 700, Gives = [new("smoke", 24)] };
     /// <summary>Beds, sofas, wardrobes: what a room fire lives on.</summary>
-    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 1, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 340)] };
-    private static readonly Flammability DoorWood = new(480) { OutC = -50, BurnRate = 1, CatchSteps = 250, HeatStepC = 9, FlameC = 650, Gives = [new("smoke", 40)] };
+    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 1, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 430)] };
+    private static readonly Flammability DoorWood = new(480) { BurnsThrough = 60, OutC = -50, BurnRate = 1, CatchSteps = 250, HeatStepC = 6, FlameC = 650, Gives = [new("smoke", 40)] };
 
     public static MaterialTable Materials()
     {
@@ -51,8 +51,8 @@ public static class BrigadeDefs
         t.Add(new("lawn", MaterialKind.Solid, 0.17f, 0.25f, 0.17f) { Drain = 3 });
         t.Add(new("cobbles", MaterialKind.Solid, 0.20f, 0.21f, 0.24f) { Drain = 3 });
         t.Add(new("pavement", MaterialKind.Solid, 0.36f, 0.36f, 0.39f) { Drain = 3 });
-        t.Add(new("boards", MaterialKind.Solid, 0.50f, 0.36f, 0.24f) { Conductivity = 0, HitPoints = 60, Span = 3, Burn = Boards });
-        t.Add(new("lath", MaterialKind.Solid, 0.70f, 0.66f, 0.56f) { Conductivity = 0, HitPoints = 40, Span = 4, Burn = Lath });
+        t.Add(new("boards", MaterialKind.Solid, 0.50f, 0.36f, 0.24f) { Conductivity = 1, Insulation = 20, HitPoints = 60, Span = 3, Burn = Boards });
+        t.Add(new("lath", MaterialKind.Solid, 0.70f, 0.66f, 0.56f) { Conductivity = 1, Insulation = 20, HitPoints = 40, Span = 4, Burn = Lath });
         t.Add(new("treads", MaterialKind.Solid, 0.42f, 0.29f, 0.19f) { Conductivity = 0, HitPoints = 80, Span = 8, Burn = Treads });
         t.Add(new("rafters", MaterialKind.Solid, 0.27f, 0.28f, 0.33f) { Conductivity = 0, HitPoints = 40, Span = 6, Burn = Rafters });
         return t;

@@ -203,8 +203,10 @@ public sealed partial class BrigadeGame
             double d = centre.DistanceTo(Vec3d.CentreOf(fire.Cell));
             if (d >= nearest) continue;
             // It splashes around the place it hits, but not through a wall; both sides of what burns count.
-            var other = fire.Target.IsFace ? new FaceRef(fire.Target.Cell, fire.Target.Axis).Opposite : fire.Cell;
-            if (!Perception.CanSeeCell(World, centre, fire.Cell) && !Perception.CanSeeCell(World, centre, other)) continue;
+            // That goes for a shut door as well, though it burns on the far side only: so the stairs can be held from outside.
+            var face = fire.Target.IsFace ? new FaceRef(fire.Target.Cell, fire.Target.Axis)
+                : World.Entities.Get(fire.Target.EntityId) is { Def.FaceMounted: true } hung ? new FaceRef(hung.Cell, hung.Axis) : (FaceRef?)null;
+            if (!Perception.CanSeeCell(World, centre, fire.Cell) && (face is not { } f || !Perception.CanSeeCell(World, centre, f.Cell) && !Perception.CanSeeCell(World, centre, f.Opposite))) continue;
             (best, nearest) = (fire.Target, d);
         }
         if (best is { } target && Sim.Fire.Extinguish(target)) PutOut++;

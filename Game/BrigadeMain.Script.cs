@@ -203,6 +203,7 @@ public partial class BrigadeMain
         {
             await Point(_camera.UnprojectPosition(at + new Vector3(side, up, side)));
             if (PointedThing == thing && (offers == "" || Best() is { } best && best.Label.Contains(offers, StringComparison.Ordinal))) return true;
+            Log($"not {thing.Def.Name} at {thing.Cell}, {offers}: thing {PointedThing?.Def.Name} {PointedThing?.Cell}, person {_pointer.Person?.Agent.Name}, over controls {Pointer.OverControls(_layer, _mouse)}, best {Best()?.Label} {Best()?.WhyNot.Text}");
         }
         return false;
     }

@@ -250,6 +250,98 @@ public class BrigadeTests
     }
 
     [Fact]
+    public void WaterFromTheStairsPutsOutADoorThatBurnsOnTheFarSide()
+    {
+        var game = Quiet();
+        var jory = Jory(game);
+        var door = game.Find("s1.right_door")!;
+        Assert.True(game.TakeNozzle(jory).IsNone);
+        Assert.True(RunUntil(game, () => game.Holder == jory));
+        var room = game.World.Zones["s1.right_front"];
+        var stand = game.FindWay(jory, c => game.World.Zones["s1.stairwell"].Contains(c) && game.Stream(c, new FaceRef(door.Cell, door.Axis).Opposite, game.SprayReach).Arrives);
+        Assert.True(game.Go(jory, stand![^1]).IsNone);
+        Assert.True(RunUntil(game, () => Idle(jory)));
+        var face = new FaceRef(door.Cell, door.Axis);
+        var inside = room.Contains(face.Cell) ? face.Cell : face.Opposite;
+        Assert.True(game.Sim.Fire.Ignite(FireTarget.Of(door), inside));
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.True(game.Sim.Fire.IsBurning(door));
+        Assert.Equal(0, game.DangerAt(jory.Cell).Flames);
+        Assert.False(door.IsOpen);
+        Assert.True(game.Spray(inside == face.Cell ? face.Opposite : face.Cell).IsNone);
+        Assert.True(RunUntil(game, () => !game.Sim.Fire.IsBurning(door), 10));
+    }
+
+    [Fact]
+    public void WhateverIsRefusedSaysWhy()
+    {
+        var dice = new Random(5);
+        var game = new BrigadeGame(new BrigadeOptions { Call = "middle", Seed = 9 });
+        var things = game.World.Entities.All.Select(e => e.Id).Append(9999).ToArray();
+        var zones = game.World.Zones.All.Where(z => z.HasTag("room")).ToArray();
+        int refused = 0;
+        for (int i = 0; i < 1500; i++)
+        {
+            var kind = (TaskKind)(1 + dice.Next((int)TaskKind.Help));
+            int target = kind switch { TaskKind.Take or TaskKind.Help => dice.Next(game.People.Count), TaskKind.Cut => dice.Next(3), _ => things[dice.Next(things.Length)] };
+            var zone = zones[dice.Next(zones.Length)];
+            var cell = kind == TaskKind.Hatch ? game.Find("skylight")?.Cell ?? zone.Bounds.Min : target >= 0 && game.World.Entities.Get(target) is { } e && kind != TaskKind.Take ? e.Cell : zone.Bounds.Min;
+            var why = game.Order(game.People[dice.Next(5)], new(kind, cell, target, zone.Name));
+            if (!why.IsNone) { refused++; Assert.False(string.IsNullOrWhiteSpace(why.Text), $"{kind} was refused without a word"); }
+            for (int t = 0; t < 20 && !game.Over; t++) game.Step();
+        }
+        Assert.True(refused > 100, $"only {refused} refused");
+    }
+
+    [Fact]
+    public void WhatIsDictatedIsOnlyWrittenDown()
+    {
+        var game = Quiet("middle");
+        var wishes = new List<Wish>();
+        game.Dictation = w => { wishes.Add(w); return true; };
+        Assert.True(game.TakeNozzle(Jory(game)).IsNone);
+        Assert.True(game.WishTaken);
+        Assert.False(game.HelpWithHose(Pell(game)).IsNone); // still refused as always: nobody has it
+        game.SetShutsDoors(Magda(game), false);
+        game.Dictation = null;
+        Assert.Equal(new[] { WishKind.Order, WishKind.LeaveDoors }, wishes.Select(w => w.Kind));
+        Assert.Equal(TaskKind.Nozzle, wishes[0].Task.Kind);
+        Assert.Equal(TaskKind.None, Jory(game).Task.Kind);
+        Assert.True(Magda(game).ShutsDoors);
+        Assert.True(game.TakeNozzle(Jory(game)).IsNone);
+        Assert.Equal(TaskKind.Nozzle, Jory(game).Task.Kind);
+    }
+
+    [Theory]
+    [InlineData("easy")]
+    [InlineData("middle")]
+    [InlineData("hard")]
+    public void EveryCallCanBeWonAndLostAndTheEndSaysWhy(string call)
+    {
+        bool won = false, lost = false;
+        for (ulong seed = 0; seed < 12 && !won; seed++)
+        {
+            var good = BrigadeTrials.Run(call, seed, BotStyle.Careful, out var game);
+            won = good.Saved == good.People && good.CrewLost == 0;
+            Assert.Contains(game.Story, n => n.Text.Contains("hatch"));
+            Assert.All(game.Story, n => Assert.InRange(game.SecondsOf(n), -1, good.Seconds + 1));
+        }
+        for (ulong seed = 0; seed < 12 && !lost; seed++)
+        {
+            var bad = BrigadeTrials.Run(call, seed, BotStyle.Nothing, out var game);
+            lost = bad.Saved * 2 < bad.People;
+            if (bad.Saved == bad.People) continue;
+            Assert.NotEqual("", game.Lesson);
+            Assert.All(game.Residents.Where(r => r.State == PersonState.Dead), r =>
+            {
+                Assert.NotEqual(HarmKind.None, r.HarmedBy);
+                Assert.Contains(game.Story, n => n.Bad && n.Text.StartsWith(r.FullName + " died"));
+            });
+        }
+        Assert.True(won && lost, $"{call}: won {won}, lost {lost}");
+    }
+
+    [Fact]
     public void TheCallCanBeEndedOnlyWithTheCrewOutside()
     {
         var game = Quiet();

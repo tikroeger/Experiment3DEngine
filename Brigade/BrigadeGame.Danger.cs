@@ -96,6 +96,8 @@ public sealed partial class BrigadeGame
                     }
                 continue;
             }
+            // Not through to the other side yet: only this one has flames.
+            if (fire.Side != FaceSide.Both) { Burns(at); continue; }
             // A floor burns from below: whoever stands on it feels that only when half of it is gone.
             if (fire.Target.IsFace && fire.Target.Axis == Axis.Y && fire.Burnt * 2 < fire.Fuel) { Burns(at + Int3.Down); continue; }
             Burns(at);
@@ -169,7 +171,7 @@ public sealed partial class BrigadeGame
         {
             var b = room.Bounds;
             var under = new Int3(b.Min.X + _embers.Next(b.Size.X), b.Max.Y, b.Min.Z + _embers.Next(b.Size.Z));
-            if (World.GetTemperature(under) >= SmoulderC) Sim.Fire.Ignite(FireTarget.Face(under + Int3.Up, Axis.Y));
+            if (World.GetTemperature(under) >= SmoulderC) Sim.Fire.Ignite(FireTarget.Face(under + Int3.Up, Axis.Y), under);
         }
     }
 

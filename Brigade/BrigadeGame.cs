@@ -209,6 +209,8 @@ public sealed partial class BrigadeGame
         World.Entities.UnlockRule = (agent, _) => _ignoreLocks || PersonOf(agent) is { IsCrew: false };
     }
 
+    private static bool BesideRoom(Entity window, Zone room) => new FaceRef(window.Cell, window.Axis) is var face && (room.Contains(face.Cell) || room.Contains(face.Opposite));
+
     /// <summary>Sets fire to the rooms the call says, and lets it burn for as long as it took the engine to come.</summary>
     private void LightFires()
     {
@@ -231,6 +233,11 @@ public sealed partial class BrigadeGame
         // Nobody is in the house yet as far as the engine knows: people begin to matter when we are there.
         for (int step = 0; step < Call.Burning * 10; step++)
         {
+            // The first pane bursts while the engine is on its way: that is the glow the street sees, and the air without which a room behind
+            // shut doors would choke its own fire before anybody is there.
+            if (step == Call.Burning * 5)
+                foreach (string name in Setup.Burning)
+                    if (World.Entities.All.Where(e => IsWindow(e) && BesideRoom(e, World.Zones[name])).OrderBy(e => e.Id).ToList() is { Count: > 0 } panes && panes.All(e => !e.IsOpen)) Smash(panes[0]);
             for (int tick = 0; tick < Simulation.MaterialInterval; tick++) Sim.Step();
             BreakGlass();
         }
