@@ -175,7 +175,7 @@ public sealed partial class Simulation
         path = null;
         costs = null;
         // One search from the agent, no further than its points reach, covers every spot.
-        var (_, reach, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
+        var (reach, _) = TurnSearch(start, agent.ActionPoints, null, agent.WadeBonus, agent);
         Int3? cheapest = null;
         int bestCost = int.MaxValue;
         bool taken = false;
@@ -188,7 +188,7 @@ public sealed partial class Simulation
         });
         if (spots.Count == 0) return taken ? Reason.Occupied : Reason.Unreachable;
         foreach (var spot in spots)
-            if (reach.Ranks.TryGetValue(spot, out int rank) && rank < bestCost) (cheapest, bestCost) = (spot, rank);
+            if (agent.ActionPoints >= 0 && reach.RankSoFar(spot) is { } rank && rank < bestCost) (cheapest, bestCost) = (spot, rank);
         // Too far for this turn: towards the nearest.
         cheapest ??= TurnSearch(start, int.MaxValue, spots, agent.WadeBonus, agent).Reached;
         if (cheapest is not { } chosen) return Reason.Unreachable;

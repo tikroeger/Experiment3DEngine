@@ -104,6 +104,7 @@ public static class WorldSerializer
     private static List<(Int3 Chunk, ushort Mat, List<(ushort Index, short Value)> Cells)> ReadSparse(BinaryReader r, ushort[] remap, string[] names, bool gas)
     {
         int count = r.ReadInt32();
+        if (count < 0) throw new InvalidDataException("World file is corrupt");
         var blocks = new List<(Int3, ushort, List<(ushort, short)>)>();
         for (int n = 0; n < count; n++)
         {
@@ -144,19 +145,22 @@ public static class WorldSerializer
         int version = r.ReadInt32();
         if (version is < 1 or > Version) throw new InvalidDataException($"Unsupported world file version {version}");
 
+        // (The packed stream does not say how long it is, so no memory is set aside on the word of a count alone.)
         int matCount = r.ReadInt32();
+        if (matCount is < 0 or > ushort.MaxValue + 1) throw new InvalidDataException("World file is corrupt");
         var remap = new ushort[matCount];
         var names = new string[matCount];
         for (int i = 0; i < matCount; i++)
         {
-            names[i] = r.ReadString();
+            names[i] = ReadName(r);
             // A material this table lacks is only a problem if some cell uses it.
             if (!world.Materials.TryId(names[i], out remap[i])) remap[i] = Unknown;
         }
 
         // Read everything before touching the world, so a corrupt file leaves it intact.
         int chunkCount = r.ReadInt32();
-        var loaded = new List<(Int3, Chunk)>(chunkCount);
+        if (chunkCount < 0) throw new InvalidDataException("World file is corrupt");
+        var loaded = new List<(Int3, Chunk)>(Math.Min(chunkCount, 1024));
         for (int n = 0; n < chunkCount; n++)
         {
             var cc = new Int3(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
@@ -198,15 +202,14 @@ public static class WorldSerializer
         if (version >= VersionState)
         {
             int blocks = r.ReadInt32();
+            if (blocks < 0) throw new InvalidDataException("World file is corrupt");
             for (int n = 0; n < blocks; n++)
             {
-                string key = r.ReadString();
+                string key = ReadName(r);
                 int blockVersion = version >= VersionBlockVersions ? r.ReadInt32() : 1;
                 int length = r.ReadInt32();
                 if (length < 0) throw new InvalidDataException("World file is corrupt");
-                var bytes = new byte[length];
-                ReadExactly(r, bytes);
-                state.Add((key, blockVersion, bytes));
+                state.Add((key, blockVersion, ReadBytes(r, length)));
             }
         }
 
@@ -268,6 +271,30 @@ public static class WorldSerializer
         if (id >= remap.Length) throw new InvalidDataException($"World file references material id {id} it does not define");
         if (remap[id] == Unknown) throw new InvalidDataException($"World file uses unknown material '{names[id]}'");
         return remap[id];
+    }
+
+    private static string ReadName(BinaryReader r)
+    {
+        try { return r.ReadString(); }
+        catch (Exception e) when (e is FormatException or IOException and not EndOfStreamException)
+        {
+            throw new InvalidDataException("World file is corrupt", e); // a length that cannot be
+        }
+    }
+
+    /// <summary>So many bytes, with memory for them only as they come: a damaged length may say two gigabytes.</summary>
+    private static byte[] ReadBytes(BinaryReader r, int length)
+    {
+        const int piece = 1 << 20;
+        var bytes = new byte[Math.Min(length, piece)];
+        int have = 0;
+        while (true)
+        {
+            ReadExactly(r, bytes.AsSpan(have));
+            have = bytes.Length;
+            if (have == length) return bytes;
+            Array.Resize(ref bytes, (int)Math.Min(length, 2L * have));
+        }
     }
 
     private static void ReadExactly(BinaryReader r, Span<byte> buffer)
