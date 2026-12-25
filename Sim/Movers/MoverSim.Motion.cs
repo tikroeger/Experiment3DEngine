@@ -257,7 +257,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut || a.Path is not { } path) continue;
+            if (!a.InTheWay || a.Path is not { } path) continue;
             if (Stepping(a) ? BodyOf(a).Meets(deck, o, up: 1) : _insisted < LeaveTicks && deck.Contains(a.Cell - o) && !deck.Contains(path[a.Next] - o)) return true;
         }
         return false;
@@ -270,7 +270,7 @@ public sealed partial class MoverSim
     /// </summary>
     internal bool KeepsOut(Agent agent, Int3 to)
     {
-        if (!_anyInsists || agent.Cell == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
+        if (!_anyInsists || !agent.InTheWay || agent.Cell == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
         var stand = Sweep.Standing(agent);
         var step = Sweep.Step(World, agent, to);
         foreach (int id in _ids)
@@ -294,18 +294,18 @@ public sealed partial class MoverSim
     /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
     /// agent counts as being in the cell it walks to from half way on, when some of it is still
     /// where it came from; and a diagonal step brushes the two cells beside it. One that falls or
-    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out.
+    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out, or has a body that things pass through.
     /// </summary>
     private readonly record struct Sweep(int X0, int Y0, int Z0, int X1, int Y1, int Z1)
     {
         public static Sweep Of(Agent a)
         {
-            if (a.TakenOut) return new Sweep(0, 0, 0, -1, -1, -1);
+            if (!a.InTheWay) return new Sweep(0, 0, 0, -1, -1, -1);
             return Of(a, a.Path is { } path && a.Held == 0 ? path[a.Next] : a.Cell); // (one that is held back stands)
         }
 
         /// <summary>In the middle of its cell, whatever it is about to do.</summary>
-        public static Sweep Standing(Agent a) => a.TakenOut ? new Sweep(0, 0, 0, -1, -1, -1) : Of(a, a.Cell);
+        public static Sweep Standing(Agent a) => !a.InTheWay ? new Sweep(0, 0, 0, -1, -1, -1) : Of(a, a.Cell);
 
         private static Sweep Of(Agent a, Int3 to)
         {
@@ -364,7 +364,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             // (Stepping off frees the deck: let it walk on.)
-            if (!a.TakenOut && a.Path is { } path && path.Count > a.Next + 1 && m.DeckSet.Contains(path[a.Next] - o) && _sim.TakesTurnsNow(a)) _sim.CutToStep(a);
+            if (!a.TakenOut && !a.OffTheGround && a.Path is { } path && path.Count > a.Next + 1 && m.DeckSet.Contains(path[a.Next] - o) && _sim.TakesTurnsNow(a)) _sim.CutToStep(a);
         }
     }
 
@@ -378,7 +378,7 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut || a.Path is not { } path || Stepping(a)) continue;
+            if (a.TakenOut || a.OffTheGround || a.Path is not { } path || Stepping(a)) continue;
             if (!deck.Contains(a.Cell - o))
             {
                 if (a.Held == 0 && path[a.Next] != a.Cell && Sweep.Step(World, a, path[a.Next]).Meets(deck, o)) a.Held = 1;
@@ -624,7 +624,7 @@ public sealed partial class MoverSim
         {
             var a = agents[i];
             var offset = a.Cell - o;
-            if (!Boards(a) || a.TakenOut || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
+            if (!Boards(a) || a.TakenOut || a.OffTheGround || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
             if (!_agentOn.TryGetValue(a.Id, out int on)) SeatAgent(m, a, offset);
             else if (on == m.Id) Reseat(m, a);
         }

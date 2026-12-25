@@ -40,12 +40,12 @@ public sealed partial class Simulation
     /// <summary>Called at every tick of a walk: does the agent stay where it is because of an ally ahead? Counts how long it has.</summary>
     private bool HoldsBack(Agent agent, Int3 next)
     {
-        if (agent.Cell == next || !InMiddleOfCell(agent) || InTurns(agent)) return false;
+        if (agent.Cell == next || !InMiddleOfCell(agent) || InTurns(agent) || !agent.InTheWay) return false;
 
         int patience = 0;
         foreach (var other in _agents)
         {
-            if (other == agent || other.TakenOut) continue;
+            if (other == agent || !other.InTheWay) continue;
             Int3? heading = other.Path?[other.Next];
             bool inStep = InStep(other);
             if (other.Cell != next && !(inStep && heading == next)) continue;

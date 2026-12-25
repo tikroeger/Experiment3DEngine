@@ -35,7 +35,7 @@ public sealed partial class Simulation
         {
             if (_traps == null && e.Def.Senses != null && e.Placement is EntityPlacement.Cells or EntityPlacement.Face) _ = Traps;
         };
-        store.Reset += Search;
+        store.ResetNow += Search;
         Search();
 
         void Search()

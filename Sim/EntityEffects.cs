@@ -65,9 +65,10 @@ public sealed partial class Simulation
         var store = World.Entities;
         store.Now += (what, e, key) =>
         {
+            LampNews(what, e, key);
             if (what != World.Event.State || key == StateKeys.On) RefreshEffects(e);
         };
-        store.Reset += () =>
+        store.ResetNow += () =>
         {
             var before = _effects.Values.ToList();
             _effects.Clear();
@@ -76,9 +77,11 @@ public sealed partial class Simulation
                 PutOut(old.Light, old.Bearer);
                 Resolve(old.Cell, old.Heat, old.Gas);
             }
+            FindLightPlays();
             foreach (var e in store.All) RefreshEffects(e);
         };
-        Fire.LampChanged = RefreshEffects;
+        FindLightPlays();
+        Fire.LampChanged = BurningLampChanged;
         // The file's entities came before its fires: only now is it certain which torches burn.
         World.Loaded += () =>
         {
@@ -158,11 +161,17 @@ public sealed partial class Simulation
             if (bearer.Lamps?.Map != _lights) bearer.Lamps = new CarriedLamps(_lights);
             bearer.Lamps!.Ids.Add(id);
             _effects[e.Id] = (place, null, MaterialTable.Air, 0, id, bearer);
+            if (_lightPlays?.Of(e) is { } carried) _lights.Follow(id, carried);
             return;
         }
         if (flying is { } passing)
         {
-            if (radius > 0) _effects[e.Id] = (passing, null, MaterialTable.Air, 0, _lights!.AddLamp(passing, radius, intensity), null);
+            if (radius > 0)
+            {
+                int passingLight = _lights!.AddLamp(passing, radius, intensity);
+                _effects[e.Id] = (passing, null, MaterialTable.Air, 0, passingLight, null);
+                if (_lightPlays?.Of(e) is { } passingPlay) _lights.Follow(passingLight, passingPlay);
+            }
             return;
         }
         if (SwitchedOff(e)) return;
@@ -175,6 +184,7 @@ public sealed partial class Simulation
             gas = mat;
         int light = 0;
         if (radius > 0) light = _lights!.AddLamp(cell, radius, intensity);
+        if (light != 0 && _lightPlays?.Of(e) is { } play) _lights!.Follow(light, play);
         if (heat == null && gas == MaterialTable.Air && light == 0) return;
         _effects[e.Id] = (cell, heat, gas, gas == MaterialTable.Air ? 0 : e.Def.GasPerStep, light, null);
         Resolve(cell, heat, gas);
