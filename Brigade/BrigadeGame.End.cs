@@ -80,7 +80,7 @@ public sealed partial class BrigadeGame
         int points = Residents.Where(r => r.State == PersonState.Safe || safeInside && r.State != PersonState.Dead).Sum(Worth) + Standing * 2 - lost * 150 - Math.Min(60, Soaked / 3);
         int best = Residents.Sum(Worth) + 200;
         string title = lost > 0 ? (saved == count ? "Everybody but one of us" : "A black night")
-            : saved == count ? (Standing >= 85 ? "A night to be proud of" : "Everybody out")
+            : saved == count ? (Standing >= 80 ? "A night to be proud of" : "Everybody out")
             : saved * 2 >= count ? "Not everybody" : "Too late";
         Result = new(title, why, saved, count, lost, Standing, Soaked, Math.Max(0, points), best, (int)Seconds);
 

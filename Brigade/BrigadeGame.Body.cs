@@ -30,7 +30,7 @@ public sealed partial class BrigadeGame
     {
         // In thick smoke the crew has 20 seconds: they breathe through a wet cloth and know how. A child has 10.
         int full = p.Kind switch { PersonKind.Crew => 50, PersonKind.Adult => 80, _ => 100 };
-        return Math.Max(1, full * Math.Min(110, smoke - 20) / 110);
+        return Math.Max(1, full * Math.Min(90, smoke - 20) / 90);
     }
 
     /// <summary>Ten times a second: what the place somebody is in does to them.</summary>

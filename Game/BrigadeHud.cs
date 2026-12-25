@@ -212,7 +212,7 @@ public partial class BrigadeHud : Control
             int s = (int)Game.Seconds;
             DrawString(font, new Vector2(16, 30), $"{s / 60}:{s % 60:00}", fontSize: 24, modulate: Paper);
             if (Hud.Pace.Length > 0) DrawString(font, new Vector2(16, 54), Hud.Pace, fontSize: 14, modulate: Gold);
-            Bar(100, "HOUSE", $"{Game.Standing}% stands", (Game.Standing - BrigadeGame.LostBelow) / (100f - BrigadeGame.LostBelow), Game.Standing > 85 ? Good : Game.Standing > 72 ? Gold : Bad);
+            Bar(100, "HOUSE", $"{Game.Standing}% stands", (Game.Standing - BrigadeGame.LostBelow) / (100f - BrigadeGame.LostBelow), Game.Standing > 80 ? Good : Game.Standing > 60 ? Gold : Bad);
             string water = Game.OnHydrant ? "hydrant" : $"tank {Game.Tank:0} s";
             Bar(300, "WATER", $"{water}, hose {Game.HoseUsed:0} of {Game.Call.Hose} m", Game.OnHydrant ? 1 : (float)(Game.Tank / Game.Call.Tank), Game.OnHydrant || Game.Tank > 15 ? Water : Bad);
 

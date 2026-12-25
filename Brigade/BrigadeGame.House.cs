@@ -33,13 +33,20 @@ public sealed partial class BrigadeGame
         var dice = Rules.Chance.Stream("beds");
         foreach (var s in Setup.People)
         {
-            var free = World.Zones[s.Room].Cells().Where(c => Nav.IsStandable(World, c) && _people.All(o => o.Cell != c)).ToList();
+            var free = Bearable(s.Room, c => true);
+            // Whose room has become an oven while the engine was on its way has gone next door, or out to the landing.
+            if (free.Count == 0) free = Bearable(s.Flat, c => RoomAt(c) != null);
+            bool fled = free.Count == 0;
+            if (fled) free = Bearable(s.Flat[..2] + ".stairwell", c => c.Y == World.Zones[s.Flat].Bounds.Min.Y);
             if (free.Count == 0) continue;
             var agent = Sim.Spawn(s.Name, free[dice.Next(free.Count)]);
-            var p = new Person(this, agent.Id, s.Name, s.Kind) { Flat = s.Flat, Family = Setup.Families[s.Flat], State = s.Awake ? PersonState.Up : PersonState.Asleep };
+            var p = new Person(this, agent.Id, s.Name, s.Kind) { Flat = s.Flat, Family = Setup.Families[s.Flat], State = s.Awake || fled ? PersonState.Up : PersonState.Asleep };
             _people.Add(p);
             SetUpBody(p);
         }
+
+        List<Int3> Bearable(string zone, Func<Int3, bool> also) => World.Zones[zone].Cells()
+            .Where(c => Nav.IsStandable(World, c) && also(c) && _people.All(o => o.Cell != c) && DangerAt(c) is { Hot: < 60, Flames: 0 }).ToList();
     }
 
     private bool FireInFlat(string flat) =>

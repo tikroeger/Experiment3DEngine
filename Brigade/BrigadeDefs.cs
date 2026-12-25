@@ -21,15 +21,18 @@ public static class BrigadeDefs
 {
     public const string FlatDoor = "flat_door", RoomDoor = "room_door", FrontDoor = "front_door", Window = "house_window", Skylight = "skylight";
 
-    /// <summary>Old boards on beams, plastered below: three minutes until they catch, two more from the first flame to a hole.</summary>
+    /// <summary>
+    /// Old boards on beams, plastered below. The plaster keeps flames off them for minutes; when it gives, BrigadeGame.Smoulder
+    /// lights them, and a good minute later there is a hole.
+    /// </summary>
     private static readonly Flammability Boards = new(900) { OutC = -50, BurnRate = 2, CatchSteps = 1700, HeatStepC = 1, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 44)] };
-    /// <summary>Lath and plaster: holds longest.</summary>
+    /// <summary>Lath and plaster: the walls inside a flat.</summary>
     private static readonly Flammability Lath = new(900) { OutC = -50, BurnRate = 2, CatchSteps = 500, HeatStepC = 2, FlameC = 600, Gives = [new("smoke", 36)] };
     /// <summary>Stairs worn dry by a hundred years of boots.</summary>
     private static readonly Flammability Treads = new(600) { OutC = -50, BurnRate = 1, CatchSteps = 400, HeatStepC = 12, FlameC = 700, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 20)] };
     private static readonly Flammability Rafters = new(600) { OutC = -50, BurnRate = 2, CatchSteps = 200, HeatStepC = 6, FlameC = 700, Gives = [new("smoke", 24)] };
     /// <summary>Beds, sofas, wardrobes: what a room fire lives on.</summary>
-    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 1, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 240)] };
+    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 1, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 340)] };
     private static readonly Flammability DoorWood = new(480) { OutC = -50, BurnRate = 1, CatchSteps = 250, HeatStepC = 9, FlameC = 650, Gives = [new("smoke", 40)] };
 
     public static MaterialTable Materials()
@@ -57,7 +60,7 @@ public static class BrigadeDefs
     {
         var t = EntityDefTable.CreateDefault();
         VerbDef[] openAndShut = [new(VerbNames.Open, 0.4), new(VerbNames.Close, 0.4), new(VerbNames.Unlock, 0.6)];
-        // A shut door leaks a little smoke under its edge; it burns through in a minute and a half.
+        // A shut door leaks a little smoke under its edge; it burns through in three to four minutes.
         t.Add(t["door"] with { Name = FlatDoor, GasPassage = 3, HeatConductivity = 0, Burn = DoorWood, FuelUnits = 165, Verbs = openAndShut });
         t.Add(t["door"] with { Name = RoomDoor, GasPassage = 6, HeatConductivity = 0, Burn = DoorWood, FuelUnits = 100, Verbs = openAndShut });
         t.Add(t["door"] with { Name = FrontDoor, GasPassage = 3, HeatConductivity = 0, Burn = DoorWood, FuelUnits = 165, Verbs = openAndShut });
