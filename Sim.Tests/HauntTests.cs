@@ -35,6 +35,27 @@ public class HauntTests(ITestOutputHelper output)
         Assert.Equal(("hall", "kitchen", "study", "back passage", ""), (game.RoomAt(new(13, 1, 6)), game.RoomAt(new(8, 1, 6)), game.RoomAt(new(22, 1, 13)), game.RoomAt(new(18, 1, 10)), game.RoomAt(new(13, 1, 1))));
     }
 
+    [Fact]
+    public void TheNightCanBePlayedTurnByTurn_AndSavedInTheMiddle()
+    {
+        var game = new HauntGame();
+        Tell(game);
+        game.Sim.EnterTurnMode();
+        var bot = new HauntBot();
+        for (int i = 0; i < 300_000 && !game.Over; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            if (i % 2500 != 0) continue;
+            using var save = new MemoryStream();
+            game.Save(save);
+            save.Position = 0;
+            game.Load(save);
+        }
+        output.WriteLine($"{game.Ending} after {game.Seconds:0} s");
+        Assert.Equal("settled", game.Ending);
+    }
+
     [Theory, InlineData(3), InlineData(4), InlineData(5)]
     public void TheBotEndsTheTenancy(int seed)
     {

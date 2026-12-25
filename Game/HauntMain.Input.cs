@@ -29,6 +29,7 @@ public partial class HauntMain
         }
         _selected.Clear();
         _selected.Add(index);
+        BringIntoView(_game.Visitors[index]);
     }
 
     // ---- pointing ----

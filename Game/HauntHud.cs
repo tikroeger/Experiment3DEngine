@@ -127,6 +127,9 @@ public partial class HauntHud : Control
         else Show(who, text);
     }
 
+    /// <summary>The words shown now, "" for none.</summary>
+    public string Saying => _messageLeft > 0 ? _message.Text : "";
+
     private double ReadingTime => 1 + _length * 0.04;
 
     /// <summary>Nobody says anything more.</summary>

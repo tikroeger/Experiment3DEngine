@@ -26,7 +26,8 @@ public partial class HauntMain
     }
 
     /// <summary>
-    /// `-- --play=settled [--shots=folder] [--fast=n]` plays a night by clicks and quits, with 0 if all went as it should.
+    /// `-- --play=settled [--shots=folder] [--fast=n]` plays a night by clicks and quits, with 0 if all went as it should;
+    /// `--play=idle` sees whether somebody who does nothing is told what to do.
     /// Runs of this kind quick save to a file of their own, never to the player's. `--bot` has the bot play.
     /// `--shot=/path.png [--frames=n]` takes a picture and quits. `--ahead=seconds` plays on before anything is drawn;
     /// `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
@@ -81,6 +82,7 @@ public partial class HauntMain
         {
             _hud.ShowIntro();
             if (play == "settled") await PlayToSettled();
+            else if (play == "idle") await DoNothing();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"haunt script '{play}': {_game.Ending} at {_game.Story.Clock.TimeText}, {_game.Seconds:0} s; {Engine.GetFramesPerSecond()} frames a second");
             code = 0;
@@ -207,6 +209,15 @@ public partial class HauntMain
     }
 
     // ---- whole nights ----
+
+    private async Task DoNothing()
+    {
+        await Frames(40);
+        await Click(new Vector2(800, 900));
+        await Until("a hint", () => _adviceGiven, AdviceAfter + 30);
+        if (!_hud.Saying.Contains(_game.Advice.Words, StringComparison.Ordinal)) throw new InvalidOperationException($"'{_hud.Saying}' is shown, not the hint");
+        await Shot("20-hint");
+    }
 
     private async Task PlayToSettled()
     {

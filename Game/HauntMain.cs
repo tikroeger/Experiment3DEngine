@@ -365,9 +365,14 @@ public partial class HauntMain : Node3D
         UpdateMarks();
         _hud.KeyLine = Turns
             ? "TURN BY TURN\nEnter: end turn   T: back to real time\nH: help"
-            : "1 2 3  choose, 4 all   X: put down   N: notebook, hint\nT: turn by turn   Space: go to\nF5 save   F9 load   H: help";
+            : "1 2 3  choose, 4 all   X: put down   N: notebook, hint\nW A S D: move the view   Space: go to\nT: turn by turn   F5 save   F9 load   H: help";
         // A moment to see it before one reads it: he goes, and every lamp is lit.
         if (!_game.Over) _endIn = 5;
+        else if (_endIn == 5)
+        {
+            _hud.Hush(); // whatever somebody was still about to say
+            _endIn -= delta;
+        }
         else if (!_endShown && (_endIn -= delta) < 0)
         {
             _endShown = true;
@@ -385,9 +390,14 @@ public partial class HauntMain : Node3D
         if (!_game.IsVisitor(active)) return;
         _selected.Clear();
         _selected.Add(HauntProps.IndexOf(_game, active!));
-        var at = _camera.UnprojectPosition(FeetOf(active!));
+        BringIntoView(active!);
+    }
+
+    private void BringIntoView(Agent who)
+    {
+        var at = _camera.UnprojectPosition(FeetOf(who));
         var screen = GetViewport().GetVisibleRect().Size;
-        if (at.X < screen.X * 0.2f || at.X > screen.X * 0.8f || at.Y < screen.Y * 0.2f || at.Y > screen.Y * 0.75f) _camera.CenterOn(FeetOf(active!));
+        if (at.X < screen.X * 0.2f || at.X > screen.X * 0.8f || at.Y < screen.Y * 0.2f || at.Y > screen.Y * 0.75f) _camera.CenterOn(FeetOf(who));
     }
 
     private static Vector3 FeetOf(Agent a) => new((float)a.X, (float)a.Y, (float)a.Z);
