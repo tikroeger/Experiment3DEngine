@@ -332,6 +332,9 @@ public sealed partial class NetworkSim
     private int _nextControlId;
 
     public IReadOnlyList<NetworkGauge> Gauges { get { Settle(); return _gauges; } }
+
+    /// <summary>Goes up whenever a gauge is added or taken away. Not saved.</summary>
+    internal int GaugeRevision { get; private set; }
     public IReadOnlyList<NetworkControl> Controls { get { Settle(); return _controls; } }
 
     /// <summary>
@@ -348,6 +351,7 @@ public sealed partial class NetworkSim
         gauge.Value = Read(gauge);
         for (int i = 0; i < gauge.Above.Length; i++) gauge.Above[i] = gauge.Value >= gauge.Marks[i].At;
         _gauges.Add(gauge);
+        GaugeRevision++;
         Needed?.Invoke();
         return gauge;
     }
@@ -388,6 +392,7 @@ public sealed partial class NetworkSim
         int place = _gauges.IndexOf(gauge);
         if (place < 0) return false;
         _gauges.RemoveAt(place);
+        GaugeRevision++;
         for (int n = _news.Count; n > 0; n--) // what waits names gauges by their place
             if (_news.Dequeue() is var news && news.Gauge != place) _news.Enqueue(news.Gauge > place ? news with { Gauge = news.Gauge - 1 } : news);
         _controls.RemoveAll(c => c.Gauge == gauge);
