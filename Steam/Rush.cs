@@ -74,7 +74,15 @@ public sealed partial class SteamGame
                 {
                     bool well = wish.Wanted > 0 && wish.Got * 1000 >= wish.Wanted * 900;
                     c.Mood = Math.Clamp(c.Mood + (well ? Pleased : -LetDown), 0, 100);
-                    Record(well ? $"{c.Def.Title}: well done! That rush brought {(c.CentsToday - wish.Cents) / 100.0:0.0} crowns." : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came.", c.Def.Cell, !well);
+                    // The higher price is for the whole of it: whoever says yes to everything is to think about it first.
+                    long came = c.CentsToday - wish.Cents, back = well ? 0 : (long)Math.Round(came * (1 - 1 / wish.Def.Pays));
+                    if (back > 0)
+                    {
+                        c.CentsToday -= back;
+                        Purse.Book(Entry.Sold, -back);
+                    }
+                    Record(well ? $"{c.Def.Title}: well done! That rush brought {came / 100.0:0.0} crowns."
+                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came, so they pay the usual price and want {back / 100.0:0.0} crowns back.", c.Def.Cell, !well);
                 }
                 wish.State = RushState.None;
             }

@@ -8,10 +8,91 @@
   "wagon": 0.25,
   "wage": 6,
   "rent": 6,
+  "rush": [
+    {
+      "day": 2,
+      "customer": "weaving",
+      "asks": "06:20",
+      "from": "15:00",
+      "to": "16:00",
+      "extra": 2,
+      "pays": 2,
+      "why": "a bride's father wants forty yards by tonight. A third more from 15:00 to 16:00, for double pay?"
+    },
+    {
+      "day": 3,
+      "customer": "carding",
+      "asks": "06:05",
+      "from": "10:00",
+      "to": "11:30",
+      "extra": 4,
+      "pays": 2.5,
+      "why": "a barge of raw cotton is in, and it is going to rain. Nearly double from 10:00 to 11:30, for 2.5 times the pay?"
+    },
+    {
+      "day": 3,
+      "customer": "finishing",
+      "asks": "06:20",
+      "from": "14:30",
+      "to": "16:30",
+      "extra": 7,
+      "pays": 2.5,
+      "why": "the steamer for Bombay sails with the evening tide. Nearly double from 14:30 to 16:30, for 2.5 times the pay?"
+    },
+    {
+      "day": 4,
+      "customer": "weaving",
+      "asks": "06:05",
+      "from": "09:30",
+      "to": "11:00",
+      "extra": 6,
+      "pays": 2.5,
+      "why": "the opera house has burnt its curtain. Double from 9:30 to 11:00, for 2.5 times the pay?"
+    },
+    {
+      "day": 4,
+      "customer": "finishing",
+      "asks": "06:20",
+      "from": "10:00",
+      "to": "11:30",
+      "extra": 7,
+      "pays": 2.5,
+      "why": "the Queen's visit, and not one flag in town. Nearly double from 10:00 to 11:30, for 2.5 times the pay?"
+    },
+    {
+      "day": 4,
+      "customer": "spinning",
+      "asks": "06:35",
+      "from": "15:30",
+      "to": "17:30",
+      "extra": 7,
+      "pays": 2.5,
+      "why": "the mill across the river stands still, and we get its orders. More than double from 15:30 to 17:30, for 2.5 times the pay?"
+    },
+    {
+      "day": 5,
+      "customer": "carding",
+      "asks": "06:05",
+      "from": "08:30",
+      "to": "10:00",
+      "extra": 5,
+      "pays": 2.5,
+      "why": "two barges at once this time. Double from 8:30 to 10:00, for 2.5 times the pay?"
+    },
+    {
+      "day": 5,
+      "customer": "finishing",
+      "asks": "06:20",
+      "from": "14:00",
+      "to": "17:00",
+      "extra": 10,
+      "pays": 3,
+      "why": "the exhibition opens tomorrow, and our stand is empty. More than double from 14:00 to 17:00, for three times the pay?"
+    }
+  ],
   "refund": 50,
   "storey": 5,
   "secondIsUp": true,
-  "rush": [],
   "intro": "A cotton mill of four floors, and you run its engine house: fire in the cellar, the engine one storey up, and under the roof the shaft that all the floors hang on.\n\n*They pay for even speed.* A mill floor needs a fast shaft that does not sag. If it sags while the threads run, they break, on every floor at once, and each broken floor costs you a crown.\n*They start one after the other.* Every floor that comes in pulls at the shaft. Have steam ready before it does. If it is too much, cut one floor off in time and save the others.\n*The house is narrow.* On each floor one place is free. What stands high has its coal and oil carried up; what stands low sends its power up. Taking a machine down gives back only half.\n\nIt is half past six on a Monday. Take your time: the clock starts when the shaft first turns.",
   "hired": "Emil has come. The two upper floors are his from now on: he oils the engines there before you ask, and carries coal and ash if a fire burns up there. The cellar stays with Ada.",
   "helper": "Sees to the upper floors by himself: oils the engines, stokes what burns up there. Ada stays in the cellar.",
@@ -340,7 +421,7 @@
       "name": "store",
       "title": "Coal store: cellar",
       "called": "a coal store in the cellar",
-      "about": "Coal by the wagon costs half, from tonight's bill on: 8 crowns a day with one fire, 16 with two. But it takes the free place in the cellar. A second boiler then has to go upstairs, for 85 crowns instead of 46, and needs Emil to feed it.",
+      "about": "Coal by the wagon costs half, from tonight's bill on: 8 crowns a day with one fire, 16 with two. But it takes the free place in the cellar. A second boiler then has to go upstairs, for 85 crowns instead of 46, and needs Emil to feed it. Good for the purse in the long run, not for a quick first good day.",
       "instead": [
         "boiler",
         "engine_low"
