@@ -222,7 +222,7 @@ Characters are still `Agent`s in the `Simulation`; everything else that is not t
 - **In the way.** Navigation, sight, light and sound ask `World.Blockers`, which is null until a blocking entity is placed, so a world without entities runs the old code paths unchanged. A cell entity that blocks movement makes its cells unstandable; one that blocks sight makes them opaque. On faces: a closed door stops sight, takes its sound loss off a sound (instead of the wall's) and counts for navigation as passable at an extra path cost; a locked door is passable only for a mover the lock rule accepts; a window stops bodies and some sound but not sight. Doors are never passed diagonally. The check for walled-in goals uses the same step test as the search, so a room behind a closed door is reachable and one behind a locked door is refused at once.
 - **Gas and heat.** The gas and temperature simulations ask the same `World.Blockers` on every face they cross, behind the same null check. A type says what share of the usual gas flow gets past it while shut (`GasPassage` in 1/256: the default door leaks 4, a window seals) and how much heat (`HeatConductivity`, like a thin wall's material: door 3, window 4, open air 40). An open door is no different from no door. Gas only squeezes through more slowly, so it is still conserved exactly. Opening, closing, placing or removing such an entity wakes both simulations at its faces. Cell entities do not hold gas or heat back.
 - **Lamps.** `Simulation.Lights` is a light map made at first use — when a game asks for it or when the first entity with a `LightRadius` is placed. Such an entity keeps a light there while placed and on; the lights follow from the entities when a save is loaded. Its ambient level starts at 255 (daylight), so placing a lamp does not darken a world; a game that wants night sets `Lights.Ambient`. That level and the lights a game adds itself are saved with the world, under the same ids (block `"lights"`, only once there is a light map), because NPCs see by them; a file without the block means daylight and no such lights. `Lights.Version` goes up whenever levels may have changed, for views that keep them. (A `LightMap` a game constructs itself starts at the ambient level it is given, 0 if none.) NPCs see by this map unless `Npcs.Light` is given another; with no light map at all everything counts as lit.
-- **Carried lamps.** A thing with a `LightRadius` also shines while somebody has it in hand and it is on, from the cell of the bearer's head and shoulders; in a bag it is dark, and so is what a taken-out agent holds. `Simulation.Shines(entity)` says whether it does, for a view that draws the flame. There is one path for placed and carried lights (`RefreshEffects`, asked whenever anything about an entity changes; `LightOf` says how much light a thing gives in its state), and a carried one then goes along with `Agent.Cell` by itself, whoever changes it: a step, a teleport, a load. Nothing about it is saved, as it follows from entities and agents. `Lights.LightAt` counts carried lights, `Lights.FixedLightAt` does not. Heat and gas are only for things that are placed. `Lights.Version` goes up with every cell a lamp-bearer walks, so a view that rebuilds everything on a new version should limit how often it does.
+- **Carried lamps.** A thing with a `LightRadius` also shines while somebody has it in hand and it is on, from the cell of the bearer's head and shoulders; in a bag it is dark, and so is what a taken-out agent holds. `Simulation.Shines(entity)` says whether it does, for a view that draws the flame. There is one path for placed and carried lights (`RefreshEffects`, asked whenever anything about an entity changes; `LightOf` says how much light a thing gives in its state), and a carried one then goes along with `Agent.Cell` by itself, whoever changes it: a step, a teleport, a load. Nothing about it is saved, as it follows from entities and agents. `Lights.LightAt` counts carried lights, `Lights.FixedLightAt` does not. Heat and gas are only for things that are placed. A torch that burns (`EntityDef.BurnsInHand`, section 25) takes the same path: `LightOf` gives it the light of its flame for as long as it burns. `Lights.Version` goes up with every cell a lamp-bearer walks, so a view that rebuilds everything on a new version should limit how often it does.
 - **Doors in motion.** An agent opens (and, with the key, unlocks) a door at the moment it sets out through it; in turn-based mode the step costs the door's `open` (and `unlock`) action points on top, priced when the order is given. Doors stay open. NPCs go by the same rules: every search they make (routes, where to flee, where to stand next to a target, where to spread out) is made for the agent in question, so they open doors, are stopped by locks and pass with the key; two agents with only a shut door between them are not next to each other. The lock rule is a hook (`EntityStore.UnlockRule`); the default is "carries something whose `key` value equals the lock's".
 - **Inventory.** Carriable entities lie in a cell, hang on a face, or are held or contained. Limits are slots and weight (contents included) on agents (`CarrySlots`, `CarryCapacity`) and container types. `Simulation.Drop` and `Give` add reach and turn rules to the bare moves of the store.
 - **Interaction.** `Interact(agent, entity, verb, with)` acts on the spot if the entity is in reach; `OrderInteract` walks to the nearest spot in reach and spends the verb's duration first. Reach is: beside it with nothing solid between (no wall, closed door or window), on it if it does not block, beside its face on the side it is mounted on, or holding it (or its container). Built-in verbs: open, close, lock, unlock, take, put, toggle. A game registers handlers for its own verbs, or for one type, in `Simulation.Verbs`; a verb a type lists that has no handler just raises `Interacted`.
@@ -507,7 +507,7 @@ Measured at 128 × 128 × 32 (`Sim.Bench`, release build): a step with nothing e
 
 **Cost of a very large collapse.** Collapses are capped per step, the search is not: every pass looks at all pieces that are due or could lean on an edited place. In the reviewer's measurement a building of 5,400 pieces cut all round its base falls in 227 steps at 3.1 ms mean and 36 ms worst per step (Release), which is more than one 60 Hz frame for the worst step. The worst step is the pass that first finds the whole building without support; the mean comes from every later pass walking all pieces still due while only `MaxCollapsesPerStep` of them fall. Spreading a pass over steps would change at which step a piece is found unstable and needs a saved cursor, so it is left as the next thing to do here rather than done in passing; until then a game with buildings of that size raises `MaxCollapsesPerStep` (fewer, heavier passes) or keeps spans short.
 
-Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damage` with `Heat`); damaged variants of a material (cracked brick); blasts moving fill, hurting agents or being stopped by shut doors (the reached cells are handed to the game); agents and entities being hurt or carried down by a collapse (agents are left where they stood and re-plan; events tell the game); fill resting on a collapsing piece is not counted as load; a cap on the size of one support pass (collapses are capped, the search is not); work orders that carry material to blueprints.
+Not yet: heat damage dealt by the thermal simulation itself (a game calls `Damage` with `Heat`); damaged variants of a material (cracked brick); blasts moving fill or being stopped by shut doors; agents and entities being carried down by a collapse (agents are left where they stood and re-plan; what a blast or falling debris does to people is told, see section 27); fill resting on a collapsing piece is not counted as load; a cap on the size of one support pass (collapses are capped, the search is not); work orders that carry material to blueprints.
 
 ## 20. Rules toolkit
 
@@ -925,7 +925,36 @@ Two systems of the step, `Simulation.Fire` (`Sim/Fire/`) and `Simulation.Ice` (`
 
 **For games.** `Ignite`, `Extinguish`, `IsBurning`, `FireAt`, `Fires` (fixed order), `Charred` (what is partly burnt and does not burn now), and the events `Ignited`, `BurntOut`, `Extinguished` (with the reason). `ExposureAt(cell)` and `ExposureOf(agent)` say how hot it is and how many flames touch; the engine hurts nobody.
 
-**With the structure.** What burns away is removed in one place, `FireSim.TakeAway`, and reported to `StructureSim` (`Recheck`, `SettleEntities`) if the game uses one: with support on, what a burnt post carried comes down, and what hung on a burnt wall falls. It is not `StructureSim.Break`, because it leaves ash and not debris, and raises `BurntOut` and not `Broken`. Protection from damage and protection from fire are separate marks. A burning thing that is picked up goes out and stays as charred as it was.
+**With the structure.** What burns away is removed in one place, `FireSim.TakeAway`, and reported to `StructureSim` (`Recheck`, `SettleEntities`) if the game uses one: with support on, what a burnt post carried comes down, and what hung on a burnt wall falls. It is not `StructureSim.Break`, because it leaves ash and not debris, and raises `BurntOut` and not `Broken`. Protection from damage and protection from fire are separate marks. A burning thing that is picked up goes out and stays as charred as it was, unless its type burns in the hand (see below).
+
+### Fire in the hand
+
+`EntityDef.BurnsInHand` says that a type burns on when it is picked up: a torch, a lantern. The default is false, and then it goes out as before. In the hand it
+
+- uses its fuel, gives off its gas and needs air at its bearer's head; at the end of its fuel it is removed, and `BurntOut` tells;
+- shines from its bearer through the one path of all lamps (section 10, `LightOf`), so a guard with a torch costs what a guard with a lamp costs. For as long as it burns such a thing is a lamp wherever it is, also when put down; `Fire.Lights` leaves it out and `Simulation.Shines` answers for it;
+- heats nothing, is not put out by cold, and lights nothing by itself, so nobody sets a house on fire by walking past a curtain. `Fire.IgniteWith(torch, target or cell)` holds it to something when the game says so; whether that is in reach is the game's rule. `Fire.Ignite(torch)` lights the torch. The one exception is gas that burns;
+- does not count as a flame its bearer or anybody else stands in;
+- goes out in water, snow or sand up to the bearer's head, in a fireproof area, in a container, and by `Extinguish`, after which it may be lit again at once;
+- waits while its bearer is taken out: no light, no fuel used, no gas lit, and neither `IsBurning` nor `Fires` knows of it. It goes on when the bearer is back, or when it is given to somebody else or put down. (In a bag it is out in any case, whoever carries the bag.)
+
+Put down, it burns like anything else and lights what it touches, unless its flame is `Guarded` (behind glass). `Flammability.Torch` and `Flammability.Lantern` are ready-made. `LightsGas = false` makes a lamp that is safe in a mine.
+
+### Gas that burns
+
+`Simulation.GasFire` (`GasFireSim`) runs right after the fire, in a world whose table has a gas with `MaterialDef.GasFire`; `MaterialTables.AddFuelGases` adds two, `fuelgas`, which rises, and `vapour`, which lies on the ground. It is one rule and not chemistry:
+
+- **It is lit** in a cell that holds at least `From` (10) of it, by a flame there, by air of `IgniteC`, by an explosion that reaches it, or by `GasFire.Ignite(cell)`, a spark that takes effect in the next world step. It does not burn where smoke or steam displaces the air (`ChokeAt`) or in a fireproof area.
+- **It burns**: each step a cell uses up to `BurnRate` units, taken from the gas layer exactly, heats its air by `HeatC` for each unit up to `FlameC`, and turns into the gases of `Gives` in exact proportion (`UnitsBurnt`, `GasMade`, and `GasLost` for what found no room). After `SpreadSteps` it lights its neighbours, not through walls or shut doors.
+- **It explodes** instead where it is lit at `ExplodesFrom` (120) or denser: everything as dense that is connected, up to 512 cells, is used up at once and goes off through `StructureSim.QueueExplosion` in the same world step. The radius follows from the amount of gas (2 to 16), the power is `BlastPower` times the radius. Null never explodes, a power of 0 flares up without force.
+
+A leak that is lit while it is thin burns as a steady flame; one left alone in a closed room gets dense and then explodes. The defaults follow from how thin a leak gets in this gas layer: an emitter of 120 units per step in the open holds about 13 in its cell.
+
+**Bounded.** At most `MaxBurning` (256) cells burn and 2 explosions go off in a step, whatever the size of the cloud; the rest waits. Hot air is looked for in a quarter of the chunks with such a gas each step. An explosion lights the nearest cell of gas it reached, for the next step, and nothing more. Since every explosion uses up the gas it is made of, one setting off the next ends with the gas.
+
+**For games and views.** Events `Ignited` (a new fire of gas, not every cell it spreads to) and `Exploded` (centre, cells, units, radius, power; the blast itself is told by `Structure.Exploded`). For drawing: `GasFire.Burning` with `Version`, readable after a load; the light of burning gas is among `Fire.Lights`.
+
+**Saving.** Optional block `gas fire`, version 1. Events still to be told are in it, so a save made in one of them goes on exactly.
 
 ### Ice
 
@@ -963,7 +992,7 @@ The alternatives were an ice material alone (a pond would have to freeze a whole
 
 **Cost.** Nothing where nothing burns, freezes or thaws. Measured at 128 × 128 × 32 (`Sim.Bench`, release build, three runs on a busy machine): a two-storey wooden house of 612 pieces burns down in 556 world steps, median 2.8 to 3.0 ms per step with all the heat and smoke it causes, of which the fire itself 0.10 ms (means 2.9 to 5.5 ms and 0.21 to 0.27 ms, depending on what else the machine did); a pond of 20 × 20 × 2 freezes through at a median of 0.02 ms per step and thaws at 0.06 ms, 0.15 ms with the water moving. While something burns, every cell that changes could mean water or sand at a fire. Fires are therefore counted by chunk, and a change in a chunk without one is passed over: a flood that changes 9,750 cells per material step takes 4.1 ms, and 4.6 ms with a fire far off (6.7 ms without the count). What is left of the difference comes from there being warm air anywhere in the world, with or without fire.
 
-Not yet: gas that burns or explodes; fire harming things that do not burn; fire carried in somebody's hands (a burning thing that is picked up goes out); a climate hot enough to light things by itself.
+Not yet: fire harming things that do not burn; a climate hot enough to light things by itself.
 
 ## 26. The heist: a second game on the foundation
 
@@ -990,3 +1019,39 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 **Tested** (`Sim.Tests/HeistTests.cs`): four bots play whole evenings: a quiet one wins unseen, a careless one is seen and wins, a greedy one carries off everything, a reckless one is caught; over several evenings the quiet one makes far more than the careless one. Saves of earlier versions (`Sim.Tests/Saves`) load and go on. Saves in real time, while picking a lock, in turn mode and with somebody caught go on byte for byte like the game they were taken from. Every way in, every prize and every stage of the alarm has a test of its own.
 
 **Scripted runs.** `-- --play=win` and `-- --play=caught` play an evening by mouse and key events sent through the same path as a player's, check what the hints offer, print the result and quit with 0 or 1; `--shots=folder` takes pictures. They quick save to a file of their own.
+
+## 27. Dangers to people
+
+`Simulation.Hazards` (`Sim/Hazards/`) tells a game what agents are exposed to. What that does to them (hit points, fear, coughing, fainting) is the game's rule. It exists only once a game asks for it.
+
+**One shape.** A `HazardEvent` has an agent, a kind, a phase, a strength, a source cell, a gas and how many steps it has lasted. The kinds:
+
+| Kind | Strength | Where |
+|---|---|---|
+| `Fire` | burning things at the body, burning gas included | feet and head |
+| `Heat`, `Cold` | °C | the hotter, the colder of feet and head |
+| `Gas` | concentration, one exposure for each gas | feet and head, or the head only if it is `Breathed` |
+| `Blast` | strength of the explosion there, as `Explode` works it out: weaker with distance, stopped by walls | the stronger of feet and head |
+| `Debris` | size of what came down (63 thin wall, 128 half block, 255 block) | the first person below, unless a floor, block or blocking entity is in between |
+
+The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second), `Ended` after `Linger` steps without. The other two are blows, `Struck`, told once. `HazardEvent.Acts` is true for all but `Ended`: a game that takes hit points by the second needs one handler with one `if`.
+
+**Limits are data.** `Hazards.Define("person", new HazardLimits { HotC = 50, Gases = … })` says from which strength on a kind of agent is told of what; null leaves a kind out. `Hazards.Everyone` is the kind of all who have none of their own, `SetKind(agent, kind)` gives one. Definitions are set at every start, like jobs; who is of which kind is saved.
+
+**Asking.** `Hazards.Of(agent)` is what the agent is exposed to now, also after a load, for a view or a rule; `StrengthAt(cell, kind)` is the same for a place, for a game's own AI.
+
+**Who.** Agents that are present. One that is taken out is told `Ended` and nothing more until it is back.
+
+**When.** What lasts is looked at in the world step, after the structure, so never while a player thinks. Blows are noted as they fall and told in the world step or, in a tick without one, as the very last of it, never in the middle of the explosion: a handler finds the world whole, and a save made there, or a handler that throws, loses nothing of the tick. What handlers cause is told in the next tick, so a chain goes one link at a time.
+
+**On movers** (section 24). A rider is exposed where they count as being, on every tick of the ride. The body on its way shelters as it does at a stop: its roof from debris, its walls from explosions, for whoever is in it, behind it or under it; it takes no damage itself. An open deck shelters nobody. A torch goes on burning in a rider's hand and on the deck.
+
+**What tells what.** Hazards tell of what comes to somebody from the surroundings. What a mover or a fall does has its own events, because a game needs what only they know: `Movers.Crushed` (which mover, again every second), `Falls.Landed` (how deep, into how much of what) and `Falls.Struck` (what came down on whom). None of it is told twice.
+
+**Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself, because where a thing lands is a matter of the game's look and there is no physics to answer it.
+
+**Saving.** Optional block `hazards`, version 1: kinds, what lasts, and what is still to be told, so a save made in any of its events goes on exactly.
+
+**Cost** (`Sim.Bench`, release build, 128 × 128 × 32). Twenty people with nothing near them: 0.6 to 0.7 µs per tick, no memory. 32,000 cells of gas that could burn and do not: 0.7 µs per tick on top of what the gas costs to spread. A cloud of 4,000 cells burning off, 256 cells at a time: fire and burning gas 0.09 ms per world step in the mean, 0.7 ms at worst; the air that spreads its heat and smoke takes far more, 28 ms. The same cloud exploding in four pockets: 9.4 ms at worst.
+
+Not yet: being crushed, a fall and a thing that falls on somebody as hazards of their own, so that one handler hears all that hurts; explosions stopped by shut doors; fluid as a danger (drowning); a carried torch warming its bearer.
