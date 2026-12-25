@@ -19,6 +19,7 @@ public static partial class SteamProps
         ["water_pipe"] = new(new(0.10f, 0.20f, 0.27f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["thin_water_pipe"] = new(new(0.12f, 0.24f, 0.31f), 0.06f) { Flange = 0.09f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["exhaust_pipe"] = new(new(0.075f, 0.19f, 0.15f), 0.30f) { Flange = 0.37f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
+        ["flue"] = new(BrickTone, 0.44f) { Flange = 0, Meshes = FlueMeshes },
         ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0 },
     };
 
@@ -43,6 +44,18 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        // The way of the smoke.
+        Machine("furnace", () => Turned(Furnace()));
+        Machine("short_chimney", () => Chimney(4));
+        Machine("chimney", () => Chimney(9));
+        Machine("tall_chimney", () => Chimney(16, 3));
+        Machine("flue_fan", () => FlueFan(false));
+        Machine("electric_flue_fan", () => FlueFan(true));
+        Machine("steam_jet", SteamJet);
+        Machine("economiser", () => SmokeTubes(false));
+        Machine("superheater", () => SmokeTubes(true));
+        // Ten to sixteen of forty millimetres are a good draught.
+        Machine("draught_gauge", () => Gauge("mm", 0.325f));
         // From shaft to shaft.
         Machine("belt_drive", () => LevelBelt(3, 0.32f, 0.20f));
         Machine("great_belt", () => LevelBelt(5, 0.43f, 0.34f));

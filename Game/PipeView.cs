@@ -19,6 +19,8 @@ public sealed record PipeLook(Color Color, float Radius)
     public float Glow { get; init; } = 0.35f;
     /// <summary>Lies on the floor, or on top of the block it is hidden in, instead of running through the middle of cells.</summary>
     public bool OnFloor { get; init; }
+    /// <summary>Shapes of its own, with their own materials, in place of a round pipe: from the middle of a cell half a metre up along Y, and what sits in the middle where it does not run straight.</summary>
+    public Func<(Mesh Arm, Mesh Hub)>? Meshes { get; init; }
     /// <summary>It is as big as its cell: a boiler or tank that no machine stands for.</summary>
     public bool Vessel { get; init; }
 }
@@ -237,7 +239,7 @@ public sealed partial class PipeView : Node3D
         {
             var paint = new ShaderMaterial { Shader = _code ??= new Shader { Code = PipeShader } };
             if (look.OnFloor) paint.SetShaderParameter("glow", new Color(1f, 0.80f, 0.20f));
-            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
+            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = look.Meshes?.Invoke() is { } own ? part == 0 ? own.Arm : own.Hub : part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
             var node = new MultiMeshInstance3D { Name = $"{kind}_{(part == 0 ? "arms" : "hubs")}", Multimesh = multi };
             AddChild(node);
             _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };

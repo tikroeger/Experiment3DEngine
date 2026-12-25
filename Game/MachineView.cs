@@ -144,6 +144,7 @@ public sealed partial class MachineView : Node3D
     private void Wreck(Machine m, Parts p)
     {
         p.Wrecked = m.Broken;
+        if (SteamView.IsBelt(m) && SteamView.ModelIn(p.Whole) != null) return;
         if (m.Def?.Vessel == "boiler")
         {
             // Torn open, not pressed: the whole one is hidden and there again once it is mended.
@@ -259,6 +260,7 @@ public sealed partial class MachineView : Node3D
     {
         p.NextPuff = _time + 0.12;
         Vector3 At(float x, float y, float z) => root.Transform * new Vector3(e.Rotation % 2 == 1 ? -x : x, y, e.Rotation % 2 == 1 ? -z : z);
+        if (m.Broken && SteamView.IsBelt(m)) return;
         if (m.Broken)
         {
             bool large = m.Def?.Vessel != null || e.Size.X > 1;

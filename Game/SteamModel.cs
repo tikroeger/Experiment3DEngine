@@ -107,6 +107,22 @@ public sealed partial class SteamModel : Node3D
         return this;
     }
 
+    /// <summary>
+    /// What smoke looks like, by which one reads a fire from afar: next to nothing (0), a thin light haze as it should be (0.1), grey (0.3), dark (0.6), black (1).
+    /// Each of these is told apart from the others at a glance, against the sky as well as against brick.
+    /// </summary>
+    public static Color SmokeTone(float soot)
+    {
+        for (int i = 1; i < Smokiness.Length; i++)
+            if (soot <= Smokiness[i].At) return Smokiness[i - 1].Tone.Lerp(Smokiness[i].Tone, (soot - Smokiness[i - 1].At) / (Smokiness[i].At - Smokiness[i - 1].At));
+        return Smokiness[^1].Tone;
+    }
+
+    private static readonly (float At, Color Tone)[] Smokiness =
+    {
+        (0, new(0.80f, 0.77f, 0.73f, 0.05f)), (0.1f, new(0.72f, 0.67f, 0.61f, 0.20f)), (0.3f, new(0.23f, 0.205f, 0.195f, 0.60f)), (0.6f, new(0.085f, 0.077f, 0.075f, 0.84f)), (1, new(0.022f, 0.020f, 0.020f, 0.97f)),
+    };
+
     public void Show(SteamSigns signs, float dt, SoftPuffs? puffs = null)
     {
         _time += dt;
@@ -135,8 +151,8 @@ public sealed partial class SteamModel : Node3D
         if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
         _puffed = _time;
         float soot = Mathf.Clamp(signs["smoke"], 0, 1);
-        var tone = new Color(0.62f, 0.56f, 0.50f, 0.20f).Lerp(new Color(0.045f, 0.040f, 0.038f, 0.92f), soot);
-        foreach (var (at, radius) in _stacks) puffs.Add(GlobalTransform * at, tone, radius * (2.6f + 1.6f * soot), 2.6f + 1.4f * signs.Fire, 3.2f);
+        var tone = SmokeTone(soot);
+        foreach (var (at, radius) in _stacks) puffs.Add(GlobalTransform * at, tone, radius * (1.9f + 2.6f * soot), 2.6f + 1.4f * signs.Fire, 2.6f + 1.8f * soot);
     }
 
     /// <summary>A bearing: with "dry_bearing" it smokes, then its ring glows. <paramref name="radius"/> is that of the brass around the shaft, which lies along X.</summary>

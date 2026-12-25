@@ -18,12 +18,12 @@ public static partial class SteamProps
         for (int x = 0; x < wide; x++)
         {
             float tone = 0.86f + 0.10f * Mathf.Sin(y * 0.05f) + 0.08f * ((x * 37 + y * 91) % 17 / 17f - 0.5f);
-            if (x is < 2 or > wide - 3) tone *= 0.6f;
+            if (x is < 3 or > wide - 4) tone *= 1.45f; // the cut edges are pale, by them one sees a belt before a dark floor
             int seam = y % (high / 2);
             // Two ends that overlap: a dark edge, and a row of pale stitches on each side of it.
             if (seam is 9 or 10) tone *= 0.35f;
             else if ((seam is >= 3 and <= 6 or >= 13 and <= 16) && x % 6 is 2 or 3) tone *= 1.9f;
-            image.SetPixel(x, y, new Color(0.20f, 0.105f, 0.050f) * tone);
+            image.SetPixel(x, y, new Color(0.58f, 0.39f, 0.23f) * tone);
         }
         image.GenerateMipmaps();
         return _leather = ImageTexture.CreateFromImage(image);
@@ -128,7 +128,8 @@ public static partial class SteamProps
         void fragment() {
             if (along < until) discard;
             ALBEDO = texture(leather, UV + vec2(0.0, run)).rgb;
-            ROUGHNESS = 0.55;
+            EMISSION = ALBEDO * 0.16;
+            ROUGHNESS = 0.7;
         }
         """;
 

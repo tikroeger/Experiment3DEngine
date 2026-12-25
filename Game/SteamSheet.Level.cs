@@ -27,6 +27,7 @@ public sealed partial class SteamSheet
         _game = new SteamGame();
         _bot = new SteamBot(SteamBot.Thrifty);
         _ails = false;
+        _tried.Clear();
         var sim = _game.Sim;
         PlantFaults.AddTo(sim);
         for (int i = 0; i < Skip * 60; i++) Step();
@@ -153,8 +154,9 @@ public sealed partial class SteamSheet
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_game == null) return;
-        for (int i = 0; i < _pace; i++) Step();
+        for (int i = 0; i < _pace; i++)
+            if (_game != null) Step();
+            else if (_works != null) StepWorks();
     }
 
     private void ShowLevel(double delta)

@@ -86,7 +86,7 @@ public static partial class SteamProps
         // Thrown off: it lies about where it ran, in folds, and its end is torn.
         model.With(Part("Thrown", b =>
         {
-            var leather = new StandardMaterial3D { AlbedoTexture = Leather(), AlbedoColor = new(1.5f, 1.4f, 1.3f), Roughness = 0.7f };
+            var leather = new StandardMaterial3D { AlbedoTexture = Leather(), AlbedoColor = new(0.55f, 0.50f, 0.47f), Roughness = 0.8f };
             bool level = Mathf.Abs(way.Y) < 0.5f;
             float reach = level ? near.DistanceTo(far) - 0.4f : 0.9f;
             const int pieces = 34;
