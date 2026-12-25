@@ -7,9 +7,10 @@ using Sim;
 
 /// <summary>
 /// The look of the steam plant on one page: a mill hall with a boiler and an engine at work, to judge light, materials and models, and to try how a
-/// machine shows its state. <c>godot-mono --path Game steamsheet.tscn</c>. No game and no simulation of steam: the keys set the signs directly.
+/// machine shows its state. <c>godot-mono --path Game steamsheet.tscn</c>. In the hall and the yard the keys set the signs directly; the
+/// third page is the first level of the steam game with its machines at work.
 /// </summary>
-public partial class SteamSheet : Node3D
+public sealed partial class SteamSheet : Node3D
 {
     private const int Wide = 18, Deep = 13, High = 6;
 
@@ -21,7 +22,7 @@ public partial class SteamSheet : Node3D
         ("too much air", "pale, white fire", new[] { ("air", 1f), ("smoke", 0f) }),
         ("the big end is loose", "rod and frame jerk at each end of the stroke", new[] { ("loose_big_end", 0.8f) }),
         ("the packing leaks", "steam at the piston rod with every stroke", new[] { ("leaking_gland", 0.8f) }),
-        ("it runs away", "balls fly out flat, belt flutters, steam at every stroke", new[] { ("speed", 1f), ("pressure", 0.93f) }),
+        ("it runs away", "balls fly out flat, belt ripples, thick quick exhaust", new[] { ("speed", 1f), ("pressure", 0.93f) }),
         ("low water", "glasses nearly empty", new[] { ("level", 0.06f), ("pressure", 0.80f) }),
         ("it stands still", "steam shut off, fire banked", new[] { ("speed", 0f), ("air", 0.2f), ("fire", 0.5f), ("pressure", 0.45f), ("opening", 0f) }),
         ("a bearing runs dry", "smoke at the shaft, and its brass begins to glow", new[] { ("dry_bearing", 0.8f) }),
@@ -32,7 +33,8 @@ public partial class SteamSheet : Node3D
     private readonly SteamSigns _signs = new() { ["fire"] = 0.8f, ["pressure"] = 0.62f };
     private readonly List<SteamModel> _models = new();
     private Node3D? _stage;
-    private bool _yard;
+    private enum Page { Hall, Yard, Level }
+    private Page _page;
     private LookRig _look = null!;
     private SoftPuffs _puffs = null!;
     private IsoCamera _camera = null!;
@@ -52,7 +54,7 @@ public partial class SteamSheet : Node3D
         Ui.Use(UiStyle.Steam, this);
         _look = LookRig.AddTo(this, SteamHall.Light);
         _camera = new IsoCamera();
-        ShowPage(OS.GetCmdlineUserArgs().Contains("--yard"));
+        ShowPage(OS.GetCmdlineUserArgs() is var said && said.Contains("--level") ? Page.Level : said.Contains("--yard") ? Page.Yard : Page.Hall);
         var layer = new CanvasLayer();
         AddChild(layer);
         (_panel, _words) = Ui.TextBox(400);
@@ -63,16 +65,23 @@ public partial class SteamSheet : Node3D
         AddChild(_camera);
     }
 
-    /// <summary>The hall, or the yard with everything small and old. TAB changes between them.</summary>
-    private void ShowPage(bool yard)
+    /// <summary>The hall, the yard with everything small and old, or the first level with real machines. TAB goes from one to the next.</summary>
+    private void ShowPage(Page page)
     {
         _stage?.QueueFree();
         AddChild(_stage = new Node3D { Name = "Page" });
         _models.Clear();
         _stage.AddChild(_puffs = SoftPuffs.Create(320));
-        _yard = yard;
+        _page = page;
+        _puffs.Ragged = 1;
+        _game = null;
         Light();
-        if (yard)
+        if (page == Page.Level)
+        {
+            BuildLevel();
+            return;
+        }
+        if (page == Page.Yard)
         {
             (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (25, 24, 22, new(9.0f, 7.3f, 5f));
             BuildYard();
@@ -85,7 +94,7 @@ public partial class SteamSheet : Node3D
 
     private void Light()
     {
-        var look = _yard ? SteamHall.Dusk : SteamHall.Light;
+        var look = _page == Page.Hall ? SteamHall.Light : SteamHall.Dusk;
         _look.Look = _plain ? look with { Glow = null, Shine = null } : look;
     }
 
@@ -130,6 +139,7 @@ public partial class SteamSheet : Node3D
         Put(SteamProps.HandPump(), 11.5f, 1, 8.5f);
         Put(SteamProps.SteamPump(), 13.5f, 1, 8.5f);
         Put(SteamProps.StopValve(), 15.5f, 1, 8.5f);
+        Put(SteamProps.ValveStand(), 15.5f, 1, 8.5f);
         Put(SteamProps.UprightBoiler(), 17.5f, 1, 7.5f);
         Put(PlantProps.CoalHeap(), 17.6f, 1, 9.8f);
         Person(new(0.30f, 0.20f, 0.13f), 12.4f, 10.2f, 200);
@@ -204,12 +214,13 @@ public partial class SteamSheet : Node3D
     private void Set(int state)
     {
         _state = state;
+        if (_page == Page.Level) return;
         foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("smoke", 0.15f), ("pressure", 0.62f), ("level", 0.65f), ("opening", 1f), ("loose_big_end", 0f), ("leaking_gland", 0f), ("dry_bearing", 0f), ("leaking_joint", 0f), ("runs_empty", 0f) }) _signs[name] = usual;
         foreach (var (name, value) in States[state].Signs) _signs[name] = value;
         if (_told is { } one) _signs[one.Name] = one.Value;
         string Row(string name, int i) => i == state ? Ui.Tint(Ui.Colours.Accent, $"{(i + 1) % 10}  {name}") + "\n" + Ui.Tint(Ui.Colours.Dim, "     " + States[i].Look) : i < 10 ? $"{(i + 1) % 10}  {name}" : $"-  {name}";
         _words.Text = string.Join("\n", States.Select((s, i) => Row(s.Name, i)))
-            + $"\n\n{Ui.Key("N")} next   {Ui.Key("TAB")} hall or yard\n{Ui.Key("W A S D")} move   {Ui.Key("Q E")} turn   {Ui.Key("Z X")} tilt";
+            + $"\n\n{Ui.Key("N")} next   {Ui.Key("TAB")} hall, yard, level\n{Ui.Key("W A S D")} move   {Ui.Key("Q E")} turn   {Ui.Key("Z X")} tilt";
     }
 
     public override void _Process(double delta)
@@ -224,6 +235,7 @@ public partial class SteamSheet : Node3D
         _signs["stroke"] = _stroke % 1;
         _signs["damper"] = _signs.Air;
         foreach (var model in _models) model.Show(_signs, dt, _puffs);
+        if (_game != null) ShowLevel(delta);
         if (_measures) Measure();
         if (_shot == null || ++_frames != _shotAt) return;
         GetViewport().GetTexture().GetImage().SavePng(_shot);
@@ -246,14 +258,23 @@ public partial class SteamSheet : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
-        if (key.Keycode == Key.Tab) ShowPage(!_yard);
+        if (key.Keycode == Key.Tab)
+        {
+            ShowPage((Page)(((int)_page + 1) % 3));
+            Set(_state);
+        }
+        if (_page == Page.Level)
+        {
+            LevelKey(key.Keycode);
+            return;
+        }
         int number = (int)key.Keycode - (int)Key.Key1;
         if (key.Keycode == Key.N) Set((_state + 1) % States.Length);
         else if (key.Keycode == Key.Key0) Set(9);
         else if (number >= 0 && number < 9) Set(number);
     }
 
-    /// <summary>`-- [--yard] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
+    /// <summary>`-- [--yard | --level [--skip=SECONDS] [--ail]] --shot=/path.png [--state=N] [--sign=name:0.5] [--words] [--frames=N] [--yaw=D] [--pitch=D] [--zoom=S] [--look=x,y,z]`, or `--measure`; `--plain` without glow and reflections</summary>
     private void ReadArguments()
     {
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
