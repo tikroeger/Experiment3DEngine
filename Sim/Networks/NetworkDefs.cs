@@ -197,6 +197,11 @@ public sealed record NetworkLinkDef(int Rate)
     /// <summary>Between shafts: the second turns this many times for <see cref="GearFrom"/> turns of the first.</summary>
     public int GearTo { get; init; } = 1;
     public int GearFrom { get; init; } = 1;
+    /// <summary>
+    /// The open end of a pipe for gas, with its second port in the world: what machines push into the pipe goes straight out there, up to <see cref="Rate"/>, however little the pipe holds.
+    /// Without it a machine can push no more a step than fits into the pipe, and a very short one chokes it.
+    /// </summary>
+    public bool OpenEnd { get; init; }
 }
 
 /// <summary>

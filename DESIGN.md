@@ -1420,6 +1420,8 @@ Measured, as work for a unit of steam with a good vacuum:
 
 A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row over one crankshaft along X, which runs through below each of them; steam comes in at the left above the shaft and leaves at the top over the last cell. Put one piece of shaft between two of them, and the pipe goes from the top of the one over the gap and down into the next. End to end there is no room for it.
 
+**The open end.** In a step no more goes into a pipe than there is room for, so behind a mere valve a very short exhaust chokes an engine: one cell of `steam_pipe` stops it, twelve let it run. `exhaust_head` (`PlantKit.ExhaustHead`, a link that is an `OpenEnd`) is what an engine without a condenser wants at the end of its exhaust, up on the roof: the pipe fills to 0.05 bar, enough for what is warmed by it, and the rest goes straight out into the cell above, however short the pipe is, with some of the water that lies in it. Full of water or ice it is as shut as any pipe.
+
 The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
 
 **Boilers** come with their fires in them (`FiredBoiler`: a furnace whose heat goes into the vessel it is built into; `MachineDef` has `Node` and `Vessel` together). They need a flue and a chimney.
