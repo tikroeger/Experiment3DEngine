@@ -21,7 +21,7 @@ namespace Sim;
 public sealed partial class MoverSim
 {
     internal const string StateKey = "simulation.movers";
-    internal const int StateVersion = 5; // 3: whether it insists on going, and what it keeps clear; 4: trips to a job; 5: trips in turns
+    internal const int StateVersion = 6; // 3: whether it insists on going, and what it keeps clear; 4: trips to a job; 5: trips in turns; 6: rounds at a full mover
 
     internal bool Used => _movers.Count > 0 || _nextId > 1;
 
@@ -124,6 +124,7 @@ public sealed partial class MoverSim
             w.Write((byte)t.Stage); w.Write(t.Waited); w.Write(t.Replans);
             w.Write(t.Again); w.Write(t.Job != null || t.ForWork);
             w.Write(t.DoneRound); w.Write(t.Paid); w.Write(t.Tries); w.Write(t.Idle);
+            w.Write(t.Full); w.Write(t.FullRound);
         }
 
         w.Write(_events.Count);
@@ -211,6 +212,11 @@ public sealed partial class MoverSim
                 t.Tries = r.ReadInt32();
                 t.Idle = r.ReadInt32();
                 if (t.DoneRound < 0 || t.Idle < 0 || t.Tries is < 0 or > MostTries) throw Damaged("trip");
+            }
+            if (version >= 6)
+            {
+                (t.Full, t.FullRound) = (r.ReadInt32(), r.ReadInt32());
+                if (t.Full < 0 || t.FullRound < 0) throw Damaged("trip");
             }
             // A mover that has been taken out in the meantime is noticed on the next tick.
             if (t.Mover < 1 || t.Mover >= nextId || t.From < -1 || t.To < -1) throw Damaged("trip on no mover");

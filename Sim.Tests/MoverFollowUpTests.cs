@@ -1,0 +1,114 @@
+using Sim;
+using static Sim.Tests.MoverTestWorld;
+
+namespace Sim.Tests;
+
+/// <summary>Orders through lifts that come to nothing: that they end in good time, and are told of.</summary>
+public class MoverFollowUpTests
+{
+    private static bool Idle(Simulation sim) => !sim.ActionInProgress && sim.ActiveAgent is { } x && !sim.Movers.HasPlansInTurn(x);
+
+    private static void Next(Simulation sim)
+    {
+        sim.Step();
+        if (sim.Mode == TimeMode.TurnBased && Idle(sim)) sim.EndTurn();
+    }
+
+    private static Agent By(Simulation sim, string name) => sim.Agents.First(a => a.Name == name);
+
+    /// <summary>A lift of one cell between the floors, instead of the usual one.</summary>
+    private static (Simulation Sim, Mover Lift) Small(MoverSchedule schedule, int width = 1)
+    {
+        var (sim, big) = Lift();
+        sim.Movers.Remove(big);
+        var lift = sim.Movers.Add(new MoverSpec("small", MoverBody.Platform(width, 1, sim.World.Materials.Id("wood")),
+            new MoverPoint[] { new(new(8 - width, 1, 5), "down"), new(new(8 - width, 6, 5), "up") }) { Schedule = schedule })!;
+        return (sim, lift);
+    }
+
+    private static void TurnOf(Simulation sim, Agent a)
+    {
+        for (int i = 0; sim.ActiveAgent != a; i++)
+        {
+            Assert.True(i < 3000);
+            if (sim.ActionInProgress) sim.Step();
+            else sim.EndTurn();
+        }
+    }
+
+    // ---- a lift one cannot get on ----
+
+    [Theory]
+    [InlineData(MoverSchedule.BackAndForth, 10, false)]
+    [InlineData(MoverSchedule.BackAndForth, 1, false)]
+    [InlineData(MoverSchedule.BackAndForth, 10, true)]
+    [InlineData(MoverSchedule.OnDemand, 10, false)]
+    public void WhoWaitsInTurnsForALiftThatIsAlwaysFullGivesUpAfterAFewRoundsOfIt(MoverSchedule schedule, int settle, bool work)
+    {
+        var (sim, lift) = Small(schedule);
+        sim.Spawn("on", new(7, 1, 5));
+        var a = sim.Spawn("a", new(3, 1, 5));
+        sim.RoundSettleSteps = settle;
+        sim.EnterTurnMode();
+        TurnOf(sim, a);
+        var news = new List<string>();
+        sim.Movers.TripFailed += (x, _, why) => news.Add($"{x.Name} {why}");
+        sim.WorkFailed += (x, _, why) => news.Add($"{x.Name} {why}");
+        if (work) Assert.True(sim.OrderShovelUpstairs(a));
+        else Assert.True(sim.OrderMove(a, new(12, 6, 5)));
+        int waits = 0;
+        for (int i = 0; i < 3000 && news.Count == 0; i++)
+        {
+            if (i % 7 == 3)
+            {
+                // A copy from a file goes on the same.
+                var copy = Load(Save(sim));
+                copy.RoundSettleSteps = settle;
+                Assert.Equal(Save(sim), Save(copy));
+                for (int k = 0; k < 6; k++) { Next(sim); Next(copy); Waits(); }
+                Assert.Equal(Save(sim), Save(copy));
+            }
+            Next(sim);
+            Waits();
+        }
+        Assert.Equal(new[] { $"a {Reason.WaitedTooLong}" }, news);
+        Assert.Null(sim.UnderWayTo(a));
+        Assert.Null(a.Job);
+        Assert.InRange(sim.Round - waits, 5, 100);
+
+        void Waits() => waits = waits == 0 && a.Cell.X == 6 ? sim.Round : waits;
+    }
+
+    /// <summary>Eight go up with a lift for two that stops for longer than anybody waits at a full one: they get on two by two.</summary>
+    [Fact]
+    public void ACrowdThatIsTakenUpBitByBitDoesNotGiveUp()
+    {
+        var (sim, lift) = Lift(with: s => s with { Schedule = MoverSchedule.BackAndForth, Points = s.Points.Select(p => p with { WaitTicks = 600 }).ToArray() });
+        var people = Enumerable.Range(0, 8).Select(i => sim.Spawn("a" + i, new(1 + i % 4, 1, 4 + i / 4))).ToArray();
+        sim.EnterTurnMode();
+        var failed = new List<string>();
+        sim.Movers.TripFailed += (x, _, why) => failed.Add($"{x.Name} {why}");
+        var ordered = new HashSet<Agent>();
+        for (int i = 0; i < 4000 && !(ordered.Count == 8 && people.All(p => sim.UnderWayTo(p) == null)); i++)
+        {
+            if (sim.ActiveAgent is { } now && !sim.ActionInProgress && !ordered.Contains(now))
+            {
+                Assert.True(sim.OrderMove(now, new(12 + now.Id % 4, 6, 4 + now.Id / 4)));
+                ordered.Add(now);
+            }
+            Next(sim);
+        }
+        Assert.Empty(failed);
+        Assert.All(people, p => Assert.Equal(6, p.Cell.Y));
+    }
+}
+
+internal static class MoverFollowUpOrders
+{
+    /// <summary>Work on the upper floor: some snow to clear.</summary>
+    public static OrderResult OrderShovelUpstairs(this Simulation sim, Agent a)
+    {
+        sim.World.SetFill(new(12, 6, 5), sim.World.Materials.Id("snow"), 200);
+        return sim.OrderShovel(a, new(12, 6, 5));
+    }
+}

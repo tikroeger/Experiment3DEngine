@@ -70,6 +70,8 @@ public sealed partial class MoverSim
         public int Tries;
         /// <summary>In turns: for how many of its turns in a row it has only waited, and the mover not moved since.</summary>
         public int Idle;
+        /// <summary>In turns: in how many rounds the mover has stood here full while it waited, and the last of them. See <see cref="NoteFull"/>.</summary>
+        public int Full, FullRound;
         /// <summary>Tells an agent's trips apart; not saved.</summary>
         public long Number;
     }
@@ -336,11 +338,12 @@ public sealed partial class MoverSim
                 {
                     // It waits for the next, or for the way on to be free.
                     if (!full) t.Again = AskAgain;
+                    if (full && _sim.TakesTurnsNow(agent)) NoteFull(ref t, m);
                     return full || t.Waited % HeldUpWait != 0 || Replan(agent, ref t);
                 }
                 if (_sim.TakesTurnsNow(agent)) _sim.SendFree(agent, path);
                 else _sim.SendAlong(agent, path);
-                t.Stage = TripStage.Boarding;
+                (t.Stage, t.Full) = (TripStage.Boarding, 0);
                 return true;
 
             case TripStage.Boarding:
@@ -415,7 +418,7 @@ public sealed partial class MoverSim
             // It goes there when it is its turn.
             if (way.Mover is not { } other || way.OnDeck) return LookAgain(agent, ref t);
             (t.Mover, t.From, t.To, t.Landing, t.Goal, t.Stage) = (other.Id, way.From, way.To, way.Walk[^1], way.End, TripStage.Walking);
-            (t.Waited, t.Again, t.DoneRound, t.Idle, t.Paid, t.Replans) = (0, 0, 0, 0, false, t.Replans + 1);
+            (t.Waited, t.Again, t.DoneRound, t.Idle, t.Full, t.Paid, t.Replans) = (0, 0, 0, 0, 0, false, t.Replans + 1);
             return true;
         }
         int replans = t.Replans + 1;

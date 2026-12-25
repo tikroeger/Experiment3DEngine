@@ -27,8 +27,9 @@ public sealed class MoverTurnRules
 
     /// <summary>
     /// An agent gives up (<see cref="MoverSim.TripFailed"/>, or its job fails, with <see cref="Reason.WaitedTooLong"/>) when it has
-    /// only waited in so many of its turns in a row, or stood between two stops, without the mover having moved. Rounds count here
-    /// and not time, of which none may pass while everybody waits.
+    /// only waited in so many of its turns in a row, or stood between two stops, without the mover having moved; or when the mover has
+    /// stood at its stop in so many rounds and there was no room on it, with people who neither got on nor want to get off there.
+    /// Rounds count here and not time, of which none may pass while everybody waits.
     /// </summary>
     public int RoundsToWait { get => _roundsToWait; set => _roundsToWait = value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
     private int _roundsToWait = 5;
@@ -196,7 +197,20 @@ public sealed partial class MoverSim
     private bool WaitOn(Agent agent, ref Trip t)
     {
         t.DoneRound = _sim.Round;
-        return ++t.Idle <= InTurns.RoundsToWait || GiveUp(agent, t, Reason.WaitedTooLong);
+        return (++t.Idle <= InTurns.RoundsToWait && t.Full < InTurns.RoundsToWait) || GiveUp(agent, t, Reason.WaitedTooLong);
+    }
+
+    /// <summary>
+    /// The mover stands at the agent's stop and is full. That counts once a round, however often it looks, and not while
+    /// somebody gets on or off here: with them it does what it is for, and there will be room when it comes again.
+    /// </summary>
+    private void NoteFull(ref Trip t, Mover m)
+    {
+        if (t.FullRound == _sim.Round) return;
+        foreach (var o in _trips.Values)
+            if (o.Mover == m.Id && o.Agent != t.Agent && (o.Stage == TripStage.Boarding || (o.Stage == TripStage.Riding && (o.From == m.At || o.To == m.At || o.To < 0)))) return;
+        t.FullRound = _sim.Round;
+        t.Full++;
     }
 
     /// <summary>Not waiting for a mover nor on one: on to the goal, all of it on foot if that is possible.</summary>
@@ -239,7 +253,7 @@ public sealed partial class MoverSim
         if (t.Replans >= MaxReplans) return GiveUp(agent, t, Reason.Unreachable);
         t.Replans++;
         t.Stage = TripStage.GoingOn;
-        (t.Waited, t.Again, t.DoneRound, t.Idle) = (0, 0, 0, 0);
+        (t.Waited, t.Again, t.DoneRound, t.Idle, t.Full) = (0, 0, 0, 0, 0);
         return true;
     }
 
