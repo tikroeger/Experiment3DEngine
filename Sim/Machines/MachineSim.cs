@@ -46,6 +46,8 @@ public sealed class Machine
     public Recipe? Chosen => Wanted?.Def;
     /// <summary>World steps (tenths of a second) the present run has done, of <see cref="Length"/>.</summary>
     public int Progress { get; internal set; }
+    /// <summary>Without recipes <see cref="Progress"/> counts the steps it has stood still; after so many it no longer runs.</summary>
+    internal const int Rests = 50;
     public int Length => Run?.Steps ?? 0;
     /// <summary>Runs completed since it was made.</summary>
     public long RunsDone { get; internal set; }
@@ -566,8 +568,14 @@ public sealed partial class MachineSim
             Enable(m);
             return;
         }
-        // (A node keeps its priority and throttle when it is only shifted.)
+        // A node keeps how it is set, its name and what governs it when it is only shifted. (Right after a load the networks may not have read theirs yet.)
+        if (m.Joined && m.NodeId >= 0 && m.NodeFound == null)
+        {
+            _networks().LoadPendingState();
+            FindNode(m);
+        }
         var before = m.NodeFound;
+        var governed = before == null ? null : _networks().ControlsOf(before);
         if (m.Joined) Leave(m, gone: false);
         if (!stands)
         {
@@ -579,6 +587,9 @@ public sealed partial class MachineSim
         {
             _networks().SetPriority(node, before.Priority);
             node.Throttle = before.Throttle;
+            node.Opening = before.Opening;
+            node.Name ??= before.Name;
+            _networks().HandOn(governed!, node);
         }
         if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
     }
