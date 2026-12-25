@@ -94,7 +94,7 @@ public static class PlantFaults
     public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak, Knock, ChokedGrate, Scale, Soot, SlippingBelt, HotWindings };
 
     /// <summary>What else has bearings, in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>) or with <see cref="LargeMachines"/>.</summary>
-    private static readonly string[] MoreBearings = Pistons.Concat(new[] { "condensing_turbine", "air_pump", "flue_fan", "great_turbine", "great_generator", LargeMachines.Engine }).ToArray();
+    private static readonly string[] MoreBearings = Pistons.Concat(new[] { "condensing_turbine", "air_pump", "flue_fan", "great_turbine", "great_generator", LargeMachines.Engine, LargeMachines.Upright }).ToArray();
 
     /// <summary>Adds all of them, each to those of its machines that there are.</summary>
     public static void AddTo(Simulation sim)
