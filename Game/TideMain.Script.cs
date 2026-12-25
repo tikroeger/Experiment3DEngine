@@ -28,7 +28,7 @@ public partial class TideMain
     }
 
     /// <summary>
-    /// `-- --play=win|lost|flare [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
+    /// `-- --play=win|lost|flare|find [--shots=folder] [--fast=n]` plays an evening by clicks and quits, with 0 if all went as it should.
     /// Runs of this kind quick save to a file of their own, never to the player's; `--save=path` names another.
     /// `--bot=careful|hasty|guesser|fleer` has the bot play. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--ahead=seconds` plays on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view;
@@ -106,6 +106,7 @@ public partial class TideMain
             if (play == "win") await PlayToWin();
             else if (play == "lost") await PlayToLose();
             else if (play == "flare") await PlayToFlee();
+            else if (play == "find") await FindEverything();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"tide script '{play}': {_game.Result}; {Engine.GetFramesPerSecond()} frames a second");
             code = 0;
@@ -196,18 +197,21 @@ public partial class TideMain
         await Click(_camera.UnprojectPosition(place));
     }
 
+    private static Vector3 MiddleOf(Entity thing) => new Vector3(thing.Cell.X, thing.Cell.Y, thing.Cell.Z) + (thing.Placement != EntityPlacement.Face ? new Vector3(thing.Size.X / 2f, 0, thing.Size.Z / 2f)
+        : thing.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
+
+    /// <summary>Where on a thing a hand would try.</summary>
+    private static System.Collections.Generic.IEnumerable<Vector3> SpotsOn(Entity thing) =>
+        from up in new[] { 0.5f, 0.05f, 0.8f, 1.2f, 0.3f, 1.6f } from side in new[] { 0f, 0.25f, -0.25f } select MiddleOf(thing) + new Vector3(side, up, side);
+
     /// <summary>Looks for a thing with the mouse until it lights up, checks what the words beside the mouse offer, and clicks. By way of the menu if a click would do something else.</summary>
     private async Task<Member> ClickThing(Entity thing, string verb)
     {
-        var size = thing.Size;
-        var at = new Vector3(thing.Cell.X, thing.Cell.Y, thing.Cell.Z) + (thing.Placement != EntityPlacement.Face ? new Vector3(size.X / 2f, 0, size.Z / 2f)
-            : thing.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
-        await LookAt(at);
+        await LookAt(MiddleOf(thing));
         await Frames(12);
         // Its sign first, then the thing itself.
         var spots = _marked.Where(m => m.Thing == thing).Select(m => m.At).ToList();
-        foreach (float up in new[] { 0.5f, 0.05f, 0.8f, 1.2f, 0.3f, 1.6f })
-        foreach (float side in new[] { 0f, 0.25f, -0.25f }) spots.Add(at + new Vector3(side, up, side));
+        spots.AddRange(SpotsOn(thing));
         foreach (var place in spots)
         {
             var spot = _camera.UnprojectPosition(place);
@@ -349,6 +353,34 @@ public partial class TideMain
         if (_game.Over || !_hud.SheetShown) throw new InvalidOperationException("R did not start again");
     }
 
+    /// <summary>Can everything that something can be done with be found with the mouse, by its sign and by itself? The party stays where it is.</summary>
+    private async Task FindEverything()
+    {
+        _knowAll = true;
+        int hidden = 0;
+        await Press(Key.M);
+        foreach (var thing in _world.Entities.All.Where(e => e.Placement is EntityPlacement.Cells or EntityPlacement.Face && Offer(e) != null).OrderBy(e => e.Cell.Y).ToList())
+        {
+            var at = MiddleOf(thing);
+            await LookAt(at);
+            await Frames(12);
+            int found = 0, tried = 0;
+            var others = new System.Collections.Generic.HashSet<string>();
+            foreach (var place in SpotsOn(thing))
+            {
+                tried++;
+                await Point(_camera.UnprojectPosition(place));
+                if (_pointed == thing && _person == null) found++;
+                else others.Add(_person != null ? "somebody" : _pointed is { } other ? _game.Label(other) : _pointer.OnGround ? "ground" : "nothing");
+            }
+            bool sign = _marked.Any(m => m.Thing == thing);
+            if (found == 0 && !sign) hidden++;
+            if (found < tried / 3) GD.Print($"{_game.Label(thing)} at {thing.Cell} in the {_game.RoomAt(thing.Cell)}: {found} of {tried} spots, sign {sign}, \"{Offer(thing)?.Action.Label}\", else {string.Join(", ", others)}");
+        }
+        GD.Print($"{hidden} things cannot be found at all");
+        if (hidden > 0) throw new InvalidOperationException("some things cannot be clicked");
+    }
+
     /// <summary>Forces the door of a room if it is jammed.</summary>
     private async Task OpenTheWay(Int3 cell)
     {
@@ -395,7 +427,7 @@ public partial class TideMain
         await ClickGround(new Int3(20, 4, 12));
         await Until("everybody in the hall", Idle, 30);
         await Together(_game.Find("front_door"), VerbNames.Close);
-        await Together(_game.Find("cellar_door"), VerbNames.Close);
+        if (_game.Find("cellar_door").IsOpen) await Together(_game.Find("cellar_door"), VerbNames.Close);
         await ClickGround(new Int3(20, 7, 13));
         await Until("everybody upstairs", Idle, 40);
         await Shot("flare-landing");

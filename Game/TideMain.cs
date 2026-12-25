@@ -47,7 +47,7 @@ public partial class TideMain : Node3D
     private TideSea _sea = null!;
     private readonly List<AgentView> _people = new();
     private readonly HashSet<int> _selected = new();
-    private bool _peopleStale, _endShown, _highWalls, _showLit, _allMarks;
+    private bool _knowAll, _peopleStale, _endShown, _highWalls, _showLit, _allMarks;
     private Agent? _lastActive;
     /// <summary>The floor the player looks at instead of the one the chosen one is on.</summary>
     private int? _otherFloor;
@@ -366,7 +366,7 @@ public partial class TideMain : Node3D
     }
 
     /// <summary>Has the party seen this thing? Tall furniture hides the very cell it stands in, so the floor in front of it counts too.</summary>
-    private bool Knows(Entity e) => _fog.WasSeen(e.Cell) || _game.Sim.InteractionSpots(e).Any(_fog.WasSeen);
+    private bool Knows(Entity e) => _knowAll || _fog.WasSeen(e.Cell) || _game.Sim.InteractionSpots(e).Any(_fog.WasSeen);
 
     /// <summary>Small signs over the things near the chosen ones that something can be done with.</summary>
     private void UpdateMarks()
@@ -383,7 +383,7 @@ public partial class TideMain : Node3D
             bool precious = e.Def.Name is TideDefs.Clue or TideDefs.Relic or TideDefs.Place or TideDefs.OilCan;
             if (far > (_allMarks || precious ? 100 : 8) || Offer(e) is not { } offer) continue;
             // What is done with needs no sign any more, and a lamp or a door only one if it matters now.
-            if (e.Get(TideKeys.Searched).AsBool || e.Get(TideKeys.Known).AsBool || !_allMarks && offer.Action.Verb is VerbNames.Close or VerbNames.Open or TideVerbs.Douse) continue;
+            if (e.Get(TideKeys.Searched).AsBool || e.Get(TideKeys.Known).AsBool || !_allMarks && (offer.Action.Verb is VerbNames.Close or TideVerbs.Douse || offer.Action.Verb == VerbNames.Open && LeadsNowhereNew(e))) continue;
             var at = new Vector3(e.Cell.X, e.Cell.Y, e.Cell.Z) + (e.Placement != EntityPlacement.Face ? new Vector3(e.Size.X / 2f, 0, e.Size.Z / 2f)
                 : e.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
             float up = e.Placement == EntityPlacement.Face ? 0.9f : Math.Min(e.Size.Y, 2) + 0.35f;
@@ -391,6 +391,9 @@ public partial class TideMain : Node3D
             _marked.Add((e, at + new Vector3(0, up, 0)));
         }
     }
+
+    /// <summary>Has the party seen what lies on both sides of a door? Behind the others there is something to find.</summary>
+    private bool LeadsNowhereNew(Entity door) => _fog.WasSeen(door.Cell) && _fog.WasSeen(new FaceRef(door.Cell, door.Axis).Opposite);
 
     /// <summary>In turn mode everybody in view bears the name and the colour they have in the turn order.</summary>
     private void UpdateNames()
