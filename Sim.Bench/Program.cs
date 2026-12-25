@@ -3,6 +3,13 @@
 using System.Diagnostics;
 using Sim;
 
+// Only one part of it: dotnet run -c Release --project Sim.Bench -- air [part of a case's name]
+if (args.Length > 0 && args[0] == "air")
+{
+    AirBench.Run(args.Length > 1 ? args[1] : null);
+    return;
+}
+
 const int Size = 128, Height = 32, Ground = 8;
 
 static double Ms(Action action)
@@ -326,6 +333,9 @@ Report("20 agents walking for 20 s", crowd.Sum(), $"per tick: mean {crowd.Averag
 }
 
 Console.WriteLine($"\nmemory: {GC.GetTotalMemory(true) / (1024 * 1024)} MB managed");
+
+// --- gas and heat in the air ---
+AirBench.Run();
 
 // --- fire and ice ---
 FireIceBench.Run();

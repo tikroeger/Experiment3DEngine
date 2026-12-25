@@ -361,7 +361,7 @@ public sealed partial class NpcBrain
             _control = value;
             if (value == BrainControl.Ai) return;
             CancelRequests();
-            UpToDateWith = -1; // what its team hears meanwhile it does not
+            UpToDateWith = null; // what its team hears meanwhile it does not
         }
     }
 
@@ -850,8 +850,8 @@ public sealed partial class NpcBrain
             if (known.ReactionLeft > 0 && known.ReactionSince != tick) known.ReactionLeft = Math.Max(0, known.ReactionLeft - dt);
         for (int i = 0; i < agents.Count; i++)
         {
-            // A handler of what was seen so far may have reset or removed the brain, or loaded a file.
-            if (Removed || _epoch != epoch) return;
+            // A handler of what was seen so far may have reset, removed or taken over the brain, or loaded a file.
+            if (Interrupted(epoch)) return;
             var other = agents[i];
             if (other == me || other.TakenOut || other.Team == me.Team || factions.Get(me.Team, other.Team) != Relation.Hostile) continue;
             var p = PerceptOf(other);
@@ -906,10 +906,10 @@ public sealed partial class NpcBrain
             if (i >= agents.Count || agents[i] != other) i = Sim.IndexFrom(other.Id + 1) - 1;
         }
 
-        if (Removed || _epoch != epoch) return;
+        if (Interrupted(epoch)) return;
         for (int i = _percepts.Count - 1; i >= 0; i--)
         {
-            if (Removed || _epoch != epoch) return;
+            if (Interrupted(epoch)) return;
             if (i >= _percepts.Count) continue; // a handler dropped some meanwhile
             var p = _percepts[i];
             if (!IsEnemy(p.Target))
@@ -922,8 +922,9 @@ public sealed partial class NpcBrain
             else if (p.Detected && (Director.Clock - p.LastSeen) * Simulation.TickSeconds > cfg.MemorySeconds) Forget(p.Target);
         }
         PickThreat();
-        if (Archetype.Tells != null && !Removed) Director.HearNews(this); // before it looks for itself: what it is told is no discovery
-        if (_expectations.Count > 0 && !Removed) CheckExpectations();
+        if (Interrupted(epoch)) return;
+        if (Archetype.Tells != null) Director.HearNews(this); // before it looks for itself: what it is told is no discovery
+        if (_expectations.Count > 0 && !Interrupted(epoch)) CheckExpectations();
     }
 
     /// <summary>Awareness stays between 0 and 1 whatever a game's settings make of the sum.</summary>
@@ -950,7 +951,8 @@ public sealed partial class NpcBrain
         Threat = best;
     }
 
-    internal void Hear(in Noise heard, double loudness)
+    /// <param name="told"><see cref="NpcDirector.NoiseHeard"/> was raised already, before the game was saved: only what follows from it is left.</param>
+    internal void Hear(in Noise heard, double loudness, bool told)
     {
         if (heard.Kind == NoiseKind.Report)
         {
@@ -958,7 +960,12 @@ public sealed partial class NpcBrain
             return;
         }
         int epoch = _epoch;
-        Director.RaiseHeard(Agent, heard, loudness);
+        if (!told)
+        {
+            _takingNote = epoch;
+            try { Director.RaiseHeard(Agent, heard, loudness); }
+            finally { _takingNote = null; }
+        }
         if (Interrupted(epoch)) return; // a handler took the NPC over, reset or removed it: what it heard is no longer its business
         // Or had whoever made the noise leave: treated like a noise still waiting then.
         if (NpcDirector.WithoutGone(heard) is not { } noise) return;
@@ -967,6 +974,13 @@ public sealed partial class NpcBrain
         if (noise.Kind == NoiseKind.Alarm && noise.Subject is { } subject) Reveal(subject, cell);
         else SetInterest(cell, InterestKind.Noise, noise.Source);
     }
+
+    /// <summary>
+    /// The game is just being told of a noise this NPC will take an interest in as soon as
+    /// that is over, unless a handler has taken it over or reset it by now: for a file saved in between.
+    /// </summary>
+    internal bool TakingNote => _takingNote is { } epoch && !Interrupted(epoch);
+    private int? _takingNote;
 
     // ---- deciding ----
 
