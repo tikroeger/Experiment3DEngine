@@ -95,6 +95,19 @@ public sealed partial class SteamGame
         return new("Keep it steady", Done ? "The wash-house is yours. Go on for as long as you like." : $"Serve any {Level.Goal} customers well for one whole day.");
     }
 
+    /// <summary>What to think about for tomorrow, for the page of the day: what was short today, or what is new.</summary>
+    public string Question()
+    {
+        if (Done) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
+        if (_customers.Where(c => c.Signed && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
+            return worst.GotToday * 1000 < worst.WantedToday * 900 && IsBuiltAny("engine") && !IsBuiltAny("boiler") && !IsBuiltAny("heater")
+                ? $"{worst.Def.Title}: only {worst.GotToday * 100 / worst.WantedToday} % of what they wanted. One fire is not enough for all of them. More fire, or less waste?"
+                : $"{worst.Def.Title}: {worst.GotToday * 100 / worst.WantedToday} %, and 95 make a good day. When did the needle fall, and why?";
+        if (_customers.FirstOrDefault(IsOffered) is { } next) return $"{next.Def.Title}: they would like to sign. Is there steam enough for them?";
+        return Level.Sets.FirstOrDefault(s => IsOpen(s) && !IsBuilt(s)) is { } set ? $"{set.Title}, {CostOf(set)} crowns: is it worth it?" : "Can tomorrow do with less coal?";
+        bool IsBuiltAny(string name) => Level.Sets.Any(s => s.Name == name && IsBuilt(s));
+    }
+
     /// <summary>Whoever wants a shaft turned is no use before there is an engine.</summary>
     private bool Powered(Customer c) => c.Def.Sold != "power" || Level.Sets.Where(s => s.Pieces.Any(p => p.Thing == SteamDefs.SmallEngine)).Any(IsBuilt);
 

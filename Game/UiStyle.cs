@@ -56,6 +56,12 @@ public sealed record UiStyle(string Name, string TitleFont)
         TitleScale = 0.85f, Corner = 5,
         Colours = new() { Panel = new(0.085f, 0.070f, 0.055f, 0.92f), Raised = new(0.20f, 0.16f, 0.12f, 0.95f), Accent = new(0.96f, 0.68f, 0.32f), Dim = new(0.77f, 0.72f, 0.65f) },
     };
+    /// <summary>Soot, brass and lamplight.</summary>
+    public static readonly UiStyle Steam = new("steam", "Limelight")
+    {
+        Corner = 3,
+        Colours = new() { Panel = new(0.070f, 0.050f, 0.040f, 0.93f), Raised = new(0.19f, 0.13f, 0.09f, 0.96f), Edge = new(0.80f, 0.58f, 0.28f, 0.35f), Accent = new(0.95f, 0.72f, 0.36f), Text = new(0.96f, 0.92f, 0.83f), Dim = new(0.76f, 0.69f, 0.59f) },
+    };
     public static readonly UiStyle Temple = new("temple", "MarcellusSC")
     {
         TitleScale = 1.05f, Corner = 3,
