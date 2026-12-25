@@ -181,10 +181,10 @@ public sealed partial class SteamModel : Node3D
     {
         float served = Mathf.Clamp(signs["served"], 0, 1);
         if (_wafts.Count == 0 || served < 0.03f || _time < _wafted) return;
-        _wafted = _time + 0.75f - 0.5f * served;
+        _wafted = _time + 0.70f - 0.45f * served;
         int i = 0;
         foreach (var (at, radius) in _wafts)
-            puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.90f, 0.88f, 0.84f, 0.07f + 0.20f * served), radius * (0.9f + 0.6f * served), 0.45f + 0.35f * served, 2.2f);
+            puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.97f, 0.95f, 0.92f, 0.06f + 0.42f * served), radius * (1.0f + 1.1f * served), 0.4f + 1.5f * served, 2.4f);
     }
 
     private readonly List<Vector3> _exhausts = new();
