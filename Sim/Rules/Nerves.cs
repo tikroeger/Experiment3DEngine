@@ -212,6 +212,17 @@ public sealed class Nerves
     public IReadOnlyList<string> ReactionsOf(Agent agent) => _states.TryGetValue(agent.Id, out var s) ? s.Active : [];
     public bool IsIn(Agent agent, string reaction) => _states.TryGetValue(agent.Id, out var s) && s.Active.Contains(reaction);
 
+    /// <summary>
+    /// What works on somebody where they are now, in the order of their profile: for a view that says why somebody is afraid, or what calms them.
+    /// Looked at when asked, so not every frame for a crowd; changes nothing. What is heard lasts no time and is not among it.
+    /// </summary>
+    public IReadOnlyList<NerveSource> WorkingOn(Agent agent)
+    {
+        if (!agent.Present || !_states.TryGetValue(agent.Id, out var state) || !_profiles.TryGetValue(state.Profile, out var profile)) return [];
+        long none = 0;
+        return profile.Sources.Where(s => s.Cause != NerveCause.Hears && Works(state, s, Asked, 0, ref none)).ToArray();
+    }
+
     /// <summary>Frightens somebody (as much as its <see cref="FearfulnessStat"/> lets it) or, below 0, calms it. Returns by how much its fear changed.</summary>
     public long Frighten(Agent agent, long amount) =>
         _states.ContainsKey(agent.Id) && _kit.Stats.Find(RuleOwner.Of(agent), FearStat) is { } fear ? _kit.Stats.Change(fear, Felt(agent, amount)) : 0;
@@ -251,6 +262,8 @@ public sealed class Nerves
     }
 
     private const int Nobody = int.MinValue;
+    /// <summary>In place of the number of a source: somebody only asks, and nothing is noted.</summary>
+    private const int Asked = -1;
 
     /// <summary>Does a source work on somebody now? Shocks are added to <paramref name="shock"/>.</summary>
     private bool Works(State state, NerveSource source, int index, long now, ref long shock)
@@ -305,7 +318,7 @@ public sealed class Nerves
     /// <summary>It is there: a shock if it was not a while ago.</summary>
     private static void Note(State state, NerveSource source, int index, int by, long now, ref long shock)
     {
-        if (source.Shock == 0) return;
+        if (index == Asked || source.Shock == 0) return;
         for (int i = 0; i < state.Shocks.Count; i++)
         {
             if (state.Shocks[i].Source != index || state.Shocks[i].By != by) continue;

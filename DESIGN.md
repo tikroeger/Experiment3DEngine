@@ -1623,7 +1623,7 @@ Cost (`HauntingTimingTests`, debug build): forty things carried 0.07 ms a step, 
 
 ### What a view reads
 
-After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes`; `Nerves.FearOf` and `ReactionsOf`; `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
+After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes`; `Nerves.FearOf`, `ReactionsOf` and `WorkingOn(agent)` (the sources that work on somebody where they are now: why they are afraid); `LightPlays.ShareOf(lamp)` every frame, or `ShareAt(lamp, time)` to go on while the game's time stands still; `Agent.Body`, `Spirits.IsHidden(agent)` and `Sight.AnyoneSees(party, agent)` for whether to draw somebody, `Spirits.HiddenChanged` for the moment.
 
 ### Decided, and left out
 
