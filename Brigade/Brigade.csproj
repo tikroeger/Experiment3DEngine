@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sim/Sim.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The houses are data; they travel inside the library, so the game finds them wherever it is started from. -->
+    <EmbeddedResource Include="../Levels/brigade-*.level" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Levels/brigade-*.json" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Levels/prefabs/brigade-*.level" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

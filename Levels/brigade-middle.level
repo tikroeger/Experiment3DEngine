@@ -1,0 +1,54 @@
+level 1
+name "Tallow Street 12"
+size 35 15 30
+ambient 6
+set light=22 storeys=3
+
+// Three storeys, two flats on each. The street is in the south, with the engine; the yard in the north.
+
+legend
+g = solid lawn
+a = solid cobbles
+p = solid pavement
+m = solid cellar
+r = floor rafters
+end
+
+box g 0,0,0..34,0,15
+box p 0,0,16..34,0,18
+box a 0,0,19..34,0,29
+box m 10,0,6..24,0,15
+
+stamp brigade-storey 10,1,6 as=s1
+stamp brigade-storey 10,4,6 as=s2
+stamp brigade-storey 10,7,6 as=s3
+box r 10,10,6..24,10,15
+wall masonry 10,10,6..24,10,15 around
+
+box . 16,4,8..16,4,13
+box . 16,7,8..16,7,13
+stamp brigade-flight 16,1,8
+stamp brigade-flight 16,4,8
+
+object front_door 17,1,15 face=s cut=true name=front_door label="front door"
+object front_door 17,1,6 face=n cut=true name=yard_door label="yard door"
+object house_window 17,5,15 face=s cut=true
+object house_window 17,8,15 face=s cut=true
+object house_window 17,5,6 face=n cut=true
+object house_window 17,8,6 face=n cut=true
+object skylight 17,10,10 face=down cut=true name=skylight label=skylight
+
+// ---- the street ----
+object fire_engine 23,1,21 facing=e on=true name=engine label="the engine"
+object hydrant 5,1,18 name=hydrant_1 label=hydrant
+object street_lamp 8,1,18 on=true
+object street_lamp 27,1,18 on=true
+marker pump 22,1,20
+marker crew_1 19,1,19
+marker crew_2 20,1,19
+marker crew_3 18,1,19
+marker crew_4 17,1,19
+zone street 0,1,16..34,1,29 tags=outside
+zone yard 0,1,0..34,1,5 tags=outside
+
+zone house 10,1,6..24,9,15 tags=house

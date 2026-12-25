@@ -1,0 +1,48 @@
+{
+  // The three calls of "Hold the Stairs". What stands where is in the level files; who is at home, where it
+  // began to burn and what the neighbours say is drawn by the seed from what is written here.
+  //   hose            its length in metres; tank: seconds of water in the engine before a hydrant is needed
+  //   people          how many are at home, from and to
+  //   rooms, pieces   in how many rooms it burns, and how many things in each; hot: the air there, in degrees;
+  //                   burning: for how many seconds already when the engine arrives
+  //   openDoors, lockedDoors, mistakes   in percent: doors that stand open, locked flats, false words of the neighbours
+  "calls": [
+    {
+      "name": "easy",
+      "title": "A stove in Cooper's Row",
+      "text": "Two storeys, four flats. Somebody left a pan on the stove.",
+      "level": "brigade-easy.level",
+      "storeys": 2,
+      "hose": 34, "tank": 60,
+      "people": [4, 6],
+      "rooms": 1, "pieces": 4, "hot": 300, "burning": 150,
+      "openDoors": 35, "lockedDoors": 0, "mistakes": 10
+    },
+    {
+      "name": "middle",
+      "title": "Tallow Street 12",
+      "text": "Three storeys, six flats, one staircase. The night watchman saw the glow.",
+      "level": "brigade-middle.level",
+      "storeys": 3,
+      "hose": 44, "tank": 50,
+      "people": [8, 10],
+      "rooms": 1, "pieces": 5, "hot": 300, "burning": 110,
+      "openDoors": 40, "lockedDoors": 25, "mistakes": 25
+    },
+    {
+      "name": "hard",
+      "title": "The Weavers' House",
+      "text": "Four storeys, eight flats, and it has been burning for a while. Nobody knows who has let a bed to whom.",
+      "level": "brigade-hard.level",
+      "storeys": 4,
+      "hose": 56, "tank": 40,
+      "people": [11, 13],
+      "rooms": 2, "pieces": 4, "hot": 300, "burning": 110,
+      "openDoors": 45, "lockedDoors": 45, "mistakes": 40
+    }
+  ],
+  "families": ["Quist", "Marrow", "Tolliver", "Varga", "Pemberly", "Ostrow", "Dunmore", "Finch", "Abelard", "Sorrel"],
+  "adults": ["Agnes", "Bertil", "Clara", "Dorothea", "Emil", "Felix", "Gerda", "Hugo", "Irma", "Jonas", "Klara", "Leopold"],
+  "children": ["Mina", "Otto", "Pip", "Rosa", "Theo", "Ulla", "Vera", "Willi"],
+  "old": ["Grandmother", "Grandfather", "Great-aunt Lina", "Old Mr Sebald"]
+}
