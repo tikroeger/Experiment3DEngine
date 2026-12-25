@@ -20,14 +20,14 @@ public class BeltDriveTests(ITestOutputHelper output)
             PlantKit.AddWorksTo(c);
             _shaft = c.KindId("shaft");
             Net.AddSegment(new(-3, 0, 0), _shaft);
-            Net.AddSegment(new(1, 0, 0), _shaft);
+            Net.AddSegment(new(0, 0, 1), _shaft);
             Motor = Net.AddNode(new NetworkNodeDef("motor", drives, NetworkPortDef.Out("rotation", 1) with { UpTo = 300, Flywheel = wheel }), new(-3, 0, 0));
             Join = Net.AddNode(join, new(0, 0, 0));
-            Load = Net.AddNode(new NetworkNodeDef("lathe", load, NetworkPortDef.In("rotation", 1) with { From = 100, Full = 300, Flywheel = 1000 }), new(1, 0, 0));
+            Load = Net.AddNode(new NetworkNodeDef("lathe", load, NetworkPortDef.In("rotation", 1) with { From = 100, Full = 300, Flywheel = 1000 }), new(0, 0, 1));
         }
 
         public int Drives => Net.StateAt(new(-3, 0, 0), _shaft).Speed;
-        public int Driven => Net.StateAt(new(1, 0, 0), _shaft).Speed;
+        public int Driven => Net.StateAt(new(0, 0, 1), _shaft).Speed;
         public void Run(int steps) { for (int i = 0; i < steps; i++) Net.Step(); }
         public override string ToString() => $"{Drives} drives {Driven}, slips {Join.Slips}, in {Join.Flow(0)}, out {-Join.Flow(1)}";
     }
@@ -90,7 +90,7 @@ public class BeltDriveTests(ITestOutputHelper output)
     public void ADemandTakesWhatIsWantedAndLessFromAShaftThatIsDraggedDown()
     {
         var bench = new Bench(Belt(1000), 100, 1);
-        var town = bench.Net.AddNode(PlantKit.Demand("town", "rotation", 200), new(1, 0, 0));
+        var town = bench.Net.AddNode(PlantKit.Demand("town", "rotation", 200), new(0, 0, 1));
         foreach (int wanted in new[] { 0, 60, 80, 150, 200 })
         {
             town.Opening = wanted * 5;
@@ -112,9 +112,9 @@ public class BeltDriveTests(ITestOutputHelper output)
         ushort shaft = nets.Catalog.KindId("shaft");
         var belt = PlantBuildTests.Put(sim, "belt_drive", new(10, 1, 10));
         nets.AddSegment(new(7, 1, 10), shaft);
-        nets.AddSegment(new(11, 1, 10), shaft);
+        nets.AddSegment(new(10, 1, 11), shaft);
         nets.AddNode(new NetworkNodeDef("motor", 300, NetworkPortDef.Out("rotation", 1) with { UpTo = 300, Flywheel = 4000 }), new(7, 1, 10));
-        nets.AddNode(new NetworkNodeDef("lathe", 80, NetworkPortDef.In("rotation", 1) with { From = 100, Full = 300, Flywheel = 1000 }), new(11, 1, 10));
+        nets.AddNode(new NetworkNodeDef("lathe", 80, NetworkPortDef.In("rotation", 1) with { From = 100, Full = 300, Flywheel = 1000 }), new(10, 1, 11));
         var node = sim.Machines.Of(belt)!.Node!;
         var faults = sim.Machines.Faults;
         void Run(int seconds) { for (int i = 0; i < seconds * 60; i++) sim.Step(); }
