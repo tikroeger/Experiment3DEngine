@@ -12,8 +12,8 @@ namespace Sim;
 //
 // 2. Definitions. Kinds, media and node definitions are stored by name, and the game's
 //    catalog is usually filled only after the world has been loaded. The checked state is
-//    therefore kept and put in place on the next Step, or by LoadPendingState once the game
-//    has registered its definitions. That stage never fails; it adapts, and books every unit
+//    therefore kept and put in place on the next Step, by the first question once the catalog has all it
+//    names, or by LoadPendingState once the game has registered its definitions. That stage never fails; it adapts, and books every unit
 //    that no longer fits as spilled:
 //      - segments of a kind the catalog does not know are dropped, whole networks at a time
 //        (SegmentsDroppedOnRead); what their pipes held is spilled,
@@ -78,6 +78,7 @@ public sealed partial class NetworkSim
     }
 
     private SavedState? _pending;
+    private readonly HashSet<int> _heated = new(); // while a save is put in place: nodes whose buffers have their heat from it
 
     /// <summary>
     /// Nodes left out when the last save was put in place because their definition was not in the catalog.
@@ -111,13 +112,14 @@ public sealed partial class NetworkSim
     /// Makes the network state part of every save of <paramref name="world"/> (block
     /// <see cref="StateKey"/>). On loading, the block is checked before the world is touched; a
     /// damaged one fails the load. A good one empties the networks at once and waits until the
-    /// next <see cref="Step"/> or <see cref="LoadPendingState"/>, so that the game can fill the
-    /// catalog first. <see cref="Simulation.Networks"/> calls this. If the world already holds a
+    /// next <see cref="Step"/> or <see cref="LoadPendingState"/>, or until somebody asks for something
+    /// once the catalog holds all it names, so that the game can fill the catalog first. <see cref="Simulation.Networks"/> calls this. If the world already holds a
     /// networks block that nothing has claimed and that block is damaged, this throws
     /// <see cref="InvalidDataException"/>.
     /// </summary>
     public void AttachTo(World world)
     {
+        CheckWaiting(world);
         world.Reloaded += () =>
         {
             _pending = null;
@@ -140,8 +142,8 @@ public sealed partial class NetworkSim
 
     /// <summary>
     /// Puts the block that came with a loaded world in place, if one is waiting. Call it once the
-    /// catalog holds the game's kinds and node definitions and the state is wanted before the
-    /// next step, e.g. to draw the pipes of a paused game. Never throws; see
+    /// catalog holds the game's kinds and node definitions and pipes are to be laid or changed before the
+    /// next step; questions do it by themselves. Never throws; see
     /// <see cref="SegmentsDroppedOnRead"/>, <see cref="NodesDroppedOnRead"/> and <see cref="LoadProblem"/>.
     /// </summary>
     public void LoadPendingState()
@@ -190,6 +192,24 @@ public sealed partial class NetworkSim
         _pending = null;
         _pendingMore = null;
         Place(state, more);
+    }
+
+    /// <summary>
+    /// Somebody asks: a block that waits is put in place first, so that the answer after a load is the one before it. Only if the catalog
+    /// has everything the block names, or a question asked too early would cost pipes and machines; until then the networks are empty.
+    /// </summary>
+    private void Settle()
+    {
+        if (_pending is { } state && _world is not { BeingLoaded: true } && Knows(state)) LoadPendingState();
+    }
+
+    private bool Knows(SavedState state)
+    {
+        foreach (var node in state.Nodes)
+            if (!Catalog.TryNode(node.Def, out _)) return false;
+        foreach (var seg in state.Segs)
+            if (seg.Present && !Catalog.TryKindId(state.Kinds[seg.Kind], out _)) return false;
+        return true;
     }
 
     // ---- stage 1: structure ----
@@ -642,6 +662,13 @@ public sealed partial class NetworkSim
             }
         }
         if (more != null) ResolveMore(more);
+        foreach (var net in _converted) Convert(net);
+        _converted.Clear();
+        // Buffers without a word about their heat are from before their medium had a substance.
+        foreach (var node in _nodes)
+            if (node.Heats != null && !_heated.Contains(node.Id))
+                for (int p = 0; p < node.Levels.Length; p++) BringIn(node, p, node.Levels[p], node.Cell);
+        _heated.Clear();
         Touch();
     }
 

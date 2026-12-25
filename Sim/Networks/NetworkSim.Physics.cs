@@ -36,6 +36,7 @@ public sealed partial class NetworkSim
     {
         get
         {
+            Settle();
             long held = 0;
             foreach (var net in _nets) held += net?.Heat ?? 0;
             foreach (var node in _nodes)
@@ -155,6 +156,7 @@ public sealed partial class NetworkSim
     public bool TryGetState(int network, out NetworkState state)
     {
         state = default;
+        Settle();
         if (network < 0 || network >= _nets.Count || _nets[network] is not { } net) return false;
         LookAtShape(net);
         var kind = Catalog.Kinds[net.Kind];
@@ -328,7 +330,7 @@ public sealed partial class NetworkSim
             if (phase.Liquid >= volume - volume / 32) return 0; // full of water: somebody has to let it out first
             if (upTo == 0) return long.MaxValue / 1024;
             int now = PressureAt(net, part, y);
-            return now >= upTo ? 0 : (upTo - now) * 1024L / Math.Max(1, Slope(net, part));
+            return now >= upTo ? 0 : ((long)upTo - now) * 1024 / Math.Max(1, Slope(net, part));
         }
         if (Blocked(net, phase)) return 0;
         bool open = Catalog.Kinds[net.Kind].OpenTop;
@@ -364,13 +366,19 @@ public sealed partial class NetworkSim
             int want = node.Enabled ? Limit(node.Levels[p], node.Rates[p]) : 0, goes;
             if (part == FluidPart.Heat)
             {
-                goes = port.UpTo > 0 && PhaseOf(net).Units >= port.UpTo * World.TemperatureScale || PhaseOf(net).Units >= Substance.Hottest - 1 ? 0 : want;
+                goes = port.UpTo > 0 && PhaseOf(net).Units >= (long)port.UpTo * World.TemperatureScale || PhaseOf(net).Units >= Substance.Hottest - 1 ? 0 : want;
                 PutIn(net, 0, goes * (long)net.Fluid!.HeatUnit);
                 _fired += goes * (long)net.Fluid.HeatUnit;
             }
             else
             {
+                // One that names no limit fills a pipe as far as it stands, not until it bursts.
                 goes = (int)Math.Min(want, CanEnter(net, part, port.UpTo, node.Cell.Y + port.Offset.Y));
+                if (goes > 0 && port.UpTo == 0)
+                {
+                    long each = node.Heats![p] / node.Levels[p];
+                    goes = (int)MostToPut(net, part, goes, (int)Math.Clamp(part == FluidPart.Liquid ? each / net.Fluid!.PerLiquid : each - net.Fluid!.Latent, -Substance.Zero, Substance.Hottest));
+                }
                 PutIn(net, goes * PerUnit(node, p), Draw(node, p, goes));
             }
             node.Levels[p] -= goes;
@@ -512,7 +520,7 @@ public sealed partial class NetworkSim
         {
             if (a.Fluid == null || b?.Fluid == null) return;
             long difference = PhaseOf(a).Units - PhaseOf(b).Units;
-            if (difference < 0 && link.OneWay || link.Holds > 0 && PhaseOf(b).Units >= link.Holds * World.TemperatureScale) return;
+            if (difference < 0 && link.OneWay || link.Holds > 0 && PhaseOf(b).Units >= (long)link.Holds * World.TemperatureScale) return;
             // Half of what would make them equal; condensing steam counts for more than its mass.
             Int128 holdsA = HeatHeldPerUnit(a), holdsB = HeatHeldPerUnit(b);
             if (holdsA == 0 || holdsB == 0) return;
@@ -795,7 +803,8 @@ public sealed partial class NetworkSim
             long holds = net.Content + ShellOf(net);
             if (holds == 0) continue;
             long difference = PhaseOf(net).Units - _world.GetTemperatureUnits(seg.Cell);
-            long rise = difference * Math.Min(kind.HeatLoss * RoomEvery, 128) / 256;
+            // (Up to 16 in proportion; from there on more slowly, or the cell would be warmer than the pipe.)
+            long rise = difference * (kind.HeatLoss <= 16 ? kind.HeatLoss * RoomEvery : 96 + 2 * kind.HeatLoss) / 256;
             // Nor more than half of what the content of this one segment could give before it is as cold as the cell.
             long most = Math.Abs(difference) * holds / net.Segs.Count / 2 / CellHeat;
             rise = Math.Clamp(rise, -most, most);

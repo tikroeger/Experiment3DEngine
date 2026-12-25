@@ -28,13 +28,16 @@ public sealed partial class Builder
 
     // ---- what a game decides ----
 
-    /// <summary>Who pays. Null: everything built at once is free, and only plans need goods.</summary>
+    /// <summary>
+    /// Who pays. Null: everything built at once is free, only plans need goods, and nothing comes back when something is taken down.
+    /// (In a game that only plans, <see cref="BoxFunds"/> without a box makes the refund lie there.)
+    /// </summary>
     public IBuildFunds? Funds { get; set; }
     /// <summary>May the player build this? Null: all of it.</summary>
     public Func<int, BuildDef, bool>? Unlocked { get; set; }
     /// <summary>Anything else that speaks against a thing at a place, for a player: a neighbour's ground, a rule of the game. Asked before the place itself is looked at.</summary>
     public Func<int, BuildItem, Reason>? Rule { get; set; }
-    /// <summary>Prices other than <see cref="BuildDef.Cost"/>, for a player.</summary>
+    /// <summary>Prices other than <see cref="BuildDef.Cost"/>, for a player. 0 of something: none of it is needed.</summary>
     public Func<int, BuildDef, IReadOnlyList<GoodsAmount>>? CostOf { get; set; }
     /// <summary>How many cells away the agent who builds may be, in each direction. Those who build without an agent reach everywhere.</summary>
     public int Reach { get; set; } = 5;
@@ -84,7 +87,22 @@ public sealed partial class Builder
         return def;
     }
 
-    private IReadOnlyList<GoodsAmount> Price(int player, BuildDef def) => CostOf?.Invoke(player, def) ?? def.Cost;
+    /// <summary>What a thing costs a player now, without what the game says costs 0. A price nobody could pay or save is refused here, before anything is done.</summary>
+    private IReadOnlyList<GoodsAmount> Price(int player, BuildDef def)
+    {
+        if (CostOf?.Invoke(player, def) is not { } cost) return def.Cost;
+        var price = new List<GoodsAmount>(cost.Count);
+        foreach (var c in cost)
+        {
+            if (string.IsNullOrEmpty(c.Good) || c.Count is < 0 or > EntityStore.MaxCount || price.Exists(o => o.Good == c.Good))
+                throw new InvalidOperationException($"CostOf gives building '{def.Name}' an impossible cost of {c.Count} of '{c.Good}'");
+            if (c.Count > 0) price.Add(c);
+        }
+        return price;
+    }
+
+    /// <summary>What comes back of a thing. Without funds nobody has paid for it, so nothing does.</summary>
+    private List<GoodsAmount> Refund(int player, BuildDef def) => Funds == null ? new() : Part(Price(player, def), def.Refund);
 
     // ---- things to put into an order ----
 

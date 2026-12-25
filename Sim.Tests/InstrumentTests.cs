@@ -1,5 +1,5 @@
 using Sim;
-using static Sim.Tests.PlantMachineTests;
+using static Sim.Tests.PlantBuildTests;
 using static Sim.Tests.PlantWorld;
 
 namespace Sim.Tests;

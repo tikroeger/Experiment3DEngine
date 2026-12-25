@@ -38,6 +38,9 @@ public sealed partial class MachineSim
             }
             for (int i = _homeless.Count - 1; i >= 0; i--)
                 if (Spill(_homeless[i])) Forget(_homeless[i]);
+            // The rules of a scenario know it before anybody is told anything, and so could save.
+            if (_madeNow.Count > 0 && MadeNoted != null)
+                foreach (var (good, _) in _madeNow) MadeNoted(_world.EntityDefs.All[good], _ledger[good][0]);
         }
         finally
         {
@@ -55,8 +58,6 @@ public sealed partial class MachineSim
     {
         var made = _madeNow.Select(p => (Good: _world.EntityDefs.All[p.Key], p.Value, Ever: _ledger[p.Key][0])).ToArray();
         _madeNow.Clear();
-        if (MadeNoted != null)
-            foreach (var (good, _, ever) in made) MadeNoted(good, ever);
         if (Made == null) return;
         using var nobody = _world.As(null);
         foreach (var (good, count, ever) in made)

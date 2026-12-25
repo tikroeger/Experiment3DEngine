@@ -31,7 +31,7 @@ public static class PlantKit
     /// <summary>One that is wrapped up and loses a quarter of that. It joins the bare one.</summary>
     public static readonly NetworkKindDef WrappedSteamPipe = SteamPipe with { Name = "wrapped_steam_pipe", HeatLoss = 1, VariantOf = "steam_pipe" };
     /// <summary>A radiator: steam goes in through a <see cref="Fitting"/> and leaves as warmth, the water stays until a trap lets it out.</summary>
-    public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 32, Stands = 600, LeakRate = 20 };
+    public static readonly NetworkKindDef Radiator = SteamPipe with { Name = "radiator", VolumePerCell = 20, HeatLoss = 16, Stands = 600, LeakRate = 20 };
     /// <summary>A boiler, as many cells as one likes: stands 12 bar and 400 °C, and goes up with a blast.</summary>
     public static readonly NetworkKindDef Boiler = new("boiler", Steam)
         { Substance = Water, VolumePerCell = 400, LeakRate = 80, HeatLoss = 1, Shell = 150, Stands = 1200, StandsHeat = 400, Blast = 600, BlastRadius = 5, StandsBlast = 450 };

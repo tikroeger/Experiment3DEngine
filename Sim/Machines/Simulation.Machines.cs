@@ -48,13 +48,12 @@ public sealed partial class Simulation
     private void LoadGoods(Agent agent, Entity machine, Entity stack)
     {
         var good = stack.Def;
-        int n = 0;
-        World.InOneGo(() =>
+        Crew.Deliver(this, agent, machine, good, () =>
         {
-            n = Machines.Put(machine, good, World.Entities.CountOf(stack));
+            int n = Machines.Put(machine, good, World.Entities.CountOf(stack));
             if (n > 0) World.Entities.RemoveGoods(stack, n);
+            return n;
         });
-        _crew?.Delivered(agent, machine, good, n);
     }
 
     /// <summary>What an order to unload comes to: which goods and how many the agent can take now.</summary>
