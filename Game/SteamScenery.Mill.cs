@@ -30,9 +30,14 @@ public static partial class SteamScenery
     /// <param name="line">A shaft along the back wall over people's heads, from X to X, with the Y and Z of its middle: it gets brackets from the wall.</param>
     /// <param name="floors">How many floors of the mill take power, from below, each with the sign of its customer.</param>
     /// <param name="served">How much a floor gets of what it wants, 0 to 1, with 0 while it does not work: so many of its windows are lit. All, if nothing is said.</param>
+    /// <param name="dial">Puts a great dial for the turns of the line shaft on the back wall, to the right of the last outlet, in place of windows.</param>
+    /// <param name="broken">How often threads broke on a floor today: whenever it goes up, that floor is dark for a moment.</param>
+    /// <param name="riser">The middle of a shaft that comes up from below in front of the highest floor and runs back over it at the height of <paramref name="line"/>: a post there holds it.</param>
+    /// <param name="taps">Where water comes out of a wall behind: the middle of the foot of each tap.</param>
     public static Node3D MillHouse(float west, float east, float north, float south, IReadOnlyList<Storey> storeys, IReadOnlyList<float> outlets,
         float? outletHigh = null, IReadOnlyList<Stair>? stairs = null, (float From, float To, float Y, float Z)? line = null,
-        int floors = 4, Func<int, float>? served = null)
+        int floors = 4, Func<int, float>? served = null, ShaftReading? dial = null,
+        Func<int, int>? broken = null, (float X, float Z)? riser = null, IReadOnlyList<Vector3>? taps = null)
     {
         stairs ??= Array.Empty<Stair>();
         var root = new Node3D { Name = "MillHouse" };
@@ -70,7 +75,7 @@ public static partial class SteamScenery
         // The sides, where the ground of the map would show how it is laid.
         for (int i = 1; i < storeys.Count; i++)
             foreach (int s in new[] { -1, 1 }) Put(root, Side(storeys[i].Edge - north, storeys[i].Y - storeys[i - 1].Y), s < 0 ? west : east, (north + storeys[i].Edge) / 2, s * 90, storeys[i - 1].Y);
-        BackWall(root, west, east, north, storeys[^1].Y, outlets);
+        BackWall(root, west, east, north, storeys[^1].Y, outlets, dial);
         foreach (var s in stairs)
         {
             root.AddChild(SteamIron.Handrail(new(s.FromX, s.FromY, s.Side - 0.07f), new(s.ToX, s.ToY, s.Side - 0.07f)));
@@ -86,7 +91,15 @@ public static partial class SteamScenery
             for (float x = outlets[^1] + 1.5f; x < l.To - 0.3f; x += 3) at.Add(x);
             foreach (float x in at) Put(root, Bracket(l.Z - north), x, north, 0, l.Y);
         }
-        Mill(root, middle, north - 1.2f, ground, Mathf.Min(floors, 4), served);
+        Mill(root, middle, north - 1.2f, ground, Mathf.Min(floors, 4), served, broken);
+        if (riser is { } r && line is { } over) Put(root, Post(over.Y - storeys[^1].Y, r.Z - storeys[^1].Edge + 0.45f), r.X, storeys[^1].Edge - 0.45f, 0, storeys[^1].Y);
+        foreach (var tap in taps ?? Array.Empty<Vector3>())
+        {
+            // To the wall behind it, which is the edge of a storey above.
+            float wall = north;
+            foreach (var s in storeys) if (s.Y > tap.Y && s.Edge <= tap.Z) wall = Mathf.Max(wall, s.Edge);
+            Put(root, Supply(tap.Z - wall), tap.X, tap.Z, 0, tap.Y);
+        }
 
         // The street: what comes in as coal and goes out as cloth.
         Put(root, Wagon(), west + 4.2f, south + 3.4f, 5, ground);
@@ -175,7 +188,7 @@ public static partial class SteamScenery
     }
 
     /// <summary>The wall between the engine house and the mill: brick with a dado of green tiles, pilasters, and between them tall windows.</summary>
-    private static void BackWall(Node3D root, float west, float east, float north, float floor, IReadOnlyList<float> outlets)
+    private static void BackWall(Node3D root, float west, float east, float north, float floor, IReadOnlyList<float> outlets, ShaftReading? dial)
     {
         const float high = 5.4f, sill = 2.35f, window = 2.3f, head = 2.2f, thick = 0.4f;
         float wide = east - west, middle = (west + east) / 2;
@@ -195,6 +208,14 @@ public static partial class SteamScenery
             if (room < 1.7f) continue;
             int n = Mathf.Max(1, Mathf.FloorToInt(room / (window + 0.5f)));
             for (int k = 0; k < n; k++) at.Add((marks[i] + 0.5f + room * (k + 0.5f) / n, Mathf.Min(window, room / n - 0.40f)));
+        }
+        if (dial != null)
+        {
+            // Over the line shaft, in the middle between the last outlet and the corner.
+            float x = (marks[^2] + marks[^1]) / 2;
+            at.RemoveAll(w => w.X > marks[^2]);
+            var face = ShaftDial.Create(dial);
+            Put(root, face, x, north, 0, floor + 3.42f);
         }
         void Block(float x0, float x1, float y0, float y1, Material m)
         {
@@ -250,7 +271,7 @@ public static partial class SteamScenery
     /// The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney. The lowest row belongs to
     /// the stores and stays dark; each row over it is a floor that takes power, and its windows show how it is served.
     /// </summary>
-    private static void Mill(Node3D root, float middle, float front, float ground, int floors, Func<int, float>? served)
+    private static void Mill(Node3D root, float middle, float front, float ground, int floors, Func<int, float>? served, Func<int, int>? broken)
     {
         const float wide = 46, storey = 3.7f, deep = 9, bay = 2.3f;
         const int storeys = 5, signed = 5; // the bay, counted from the middle, that has signs in place of windows
@@ -260,7 +281,7 @@ public static partial class SteamScenery
         var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.6f);
         var dark = b.Paint(new(0.055f, 0.068f, 0.078f), 0.35f);
         var frame = b.Paint(new(0.10f, 0.09f, 0.08f), 0.7f);
-        var windows = new MillWindows { Name = "MillWindows", Served = served };
+        var windows = new MillWindows { Name = "MillWindows", Served = served, Broken = broken };
         b.Add(Flat(wall, new(wide, high, deep)), new(0, high / 2, -deep / 2));
         for (int i = 0; i <= storeys; i++) b.Add(Flat(stone, new(wide + 0.1f, i == storeys ? 0.5f : 0.16f, i == storeys ? 0.5f : 0.16f)), new(0, i == storeys ? high - 0.2f : 0.5f + i * storey, 0.03f));
         int half = Mathf.FloorToInt((wide - 1) / bay / 2 - 0.5f);
