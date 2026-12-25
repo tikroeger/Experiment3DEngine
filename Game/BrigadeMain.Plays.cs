@@ -202,7 +202,7 @@ public partial class BrigadeMain
         var thing = task.Kind is TaskKind.Take or TaskKind.Help || task.Target < 0 ? null : _world.Entities.Get(task.Target);
         switch (task.Kind)
         {
-            case TaskKind.Go when _game.Outside(task.Cell) && (BrigadeGame.Near(task.Cell, _game.Pump, 2) || !_game.Outside(who!.Cell)): await Press(Key.L); break;
+            case TaskKind.Go when _game.Outside(task.Cell) && (BrigadeGame.Near(task.Cell, _game.Pump, 2) && !BrigadeGame.Near(who!.Cell, _game.Pump, 2) || !_game.Outside(who!.Cell)): await Press(Key.L); break;
             case TaskKind.Go or TaskKind.Nozzle: await ClickGround(who!.Id, task.Cell); break;
             case TaskKind.Hatch: await Press(Key.O); break;
             case TaskKind.Search: await SearchRoom(who!, _world.Zones[task.Zone]); break;
