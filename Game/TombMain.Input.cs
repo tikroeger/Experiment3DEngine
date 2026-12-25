@@ -8,10 +8,7 @@ using Tomb;
 // What the mouse points at, what a click there does, and the keys.
 public partial class TombMain
 {
-    private static readonly Color WalkHere = new(0.45f, 1f, 0.65f);
-
     private Vector2 _mouse;
-    private bool _paused;
     private ulong _againUntil;
 
     private Explorer? Leader => _selected.Count == 0 ? null : _game.Party[_selected.Min()];
@@ -28,7 +25,7 @@ public partial class TombMain
 
     private void UpdateHover()
     {
-        bool idle = _menu.Visible || _hud.SheetShown || Pointer.OverControls(_layer, _mouse);
+        bool idle = _menu.Visible || Covered || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
         _things.Highlight = _pointer.Thing?.Id;
@@ -55,26 +52,26 @@ public partial class TombMain
         return list;
     }
 
-    private static string Tinted(Explorer who) => $"[color=#{PartyColors[who.Index].ToHtml(false)}]{who.Name}[/color]";
+    private static string Tinted(Explorer who) => Ui.Tint(PartyColors[who.Index], who.Name);
 
     private string HintFor()
     {
-        if (_game.Of(_pointer.Person?.Agent) is { } mate) return $"{Tinted(mate)}, {mate.Weight:0} kg\n[color=#b8b0a0]click: choose   right click: hand over, put down[/color]";
+        if (_game.Of(_pointer.Person?.Agent) is { } mate) return $"{Tinted(mate)}, {mate.Weight:0} kg\n{Ui.Tint(Ui.Colours.Dim, "click: choose   right click: hand over, put down")}";
         if (_pointer.Thing is not { } thing) return "";
         var lines = new List<string>();
         var offers = Offers(thing);
         if (thing.Def.Name == TombDefs.Plate)
         {
             double limit = TombGame.LimitOf(thing);
-            lines.Add($"Goes down at {limit:0} kg:  " + string.Join("   ", _game.Up.Select(w => $"{Tinted(w)} {w.Weight:0} {(w.Weight >= limit ? "[color=#ff9a80]does it[/color]" : "[color=#a0e0a0]does not[/color]")}")));
+            lines.Add($"Goes down at {limit:0} kg:  " + string.Join("   ", _game.Up.Select(w => $"{Tinted(w)} {w.Weight:0} {(w.Weight >= limit ? Ui.Tint(Ui.Colours.Accent, "does it") : Ui.Tint(Ui.Colours.Dim, "does not"))}")));
         }
         if (offers.FirstOrDefault(o => o.Who == Leader) is { Action: { } first } mine)
         {
-            lines.Add(first.Possible ? $"{Tinted(mine.Who)}: {first.Label}" : $"[color=#b8b0a0]{first.Label}[/color]");
-            if (!first.Possible) lines.Add($"[color=#ff9a80]{first.Refusal.Text ?? first.Refusal.ToString()}[/color]");
-            else if (first.Note.Length > 0) lines.Add(first.Note.Contains("SCALE") ? $"[color=#ff9a80]{first.Note}[/color]" : $"[color=#b8b0a0]{first.Note}[/color]");
+            lines.Add(first.Possible ? $"{Tinted(mine.Who)}: {first.Label}" : Ui.Tint(Ui.Colours.Dim, first.Label));
+            if (!first.Possible) lines.Add(Ui.Tint(Ui.Colours.Bad, first.Refusal.Text ?? first.Refusal.ToString()));
+            else if (first.Note.Length > 0) lines.Add(first.Note.Contains("SCALE") ? Ui.Tint(Ui.Colours.Bad, first.Note) : Ui.Tint(Ui.Colours.Dim, first.Note));
         }
-        if (offers.Count > 1) lines.Add("[color=#b8b0a0]right click: more[/color]");
+        if (offers.Count > 1) lines.Add(Ui.Tint(Ui.Colours.Dim, "right click: more"));
         return string.Join("\n", lines);
     }
 
@@ -169,11 +166,7 @@ public partial class TombMain
         if (e is InputEventKey { Pressed: true, Echo: false } key) KeyPressed(key);
         else if (e is InputEventMouseButton { Pressed: true, AltPressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
-            if (_hud.SheetShown)
-            {
-                if (!_game.Over) _hud.CloseSheet();
-                return;
-            }
+            if (Covered) return; // its buttons answer
             UpdateHover(); // for exactly where the click was
             if (button.ButtonIndex == MouseButton.Left) LeftClick();
             else RightClick();
@@ -182,9 +175,21 @@ public partial class TombMain
 
     private void KeyPressed(InputEventKey key)
     {
-        if (_hud.SheetShown && !_game.Over)
+        if (_pause.KeyPressed(key.Keycode)) return;
+        if (key.Keycode == Key.F9)
         {
-            _hud.CloseSheet();
+            QuickLoad();
+            return;
+        }
+        if (_hud.EndShown)
+        {
+            if (key.Keycode is Key.Enter or Key.KpEnter or Key.F8 or Key.R) StartAgain();
+            else if (key.Keycode is Key.Escape or Key.P) _pause.Pause();
+            return;
+        }
+        if (_hud.SheetShown)
+        {
+            if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P or Key.F1) _hud.CloseSheet();
             return;
         }
         switch (key.Keycode)
@@ -193,47 +198,69 @@ public partial class TombMain
                 Select((int)(key.Keycode - Key.Key1));
                 break;
             case Key.Key3:
-                foreach (var who in _game.Up) _selected.Add(who.Index);
+                SelectBoth();
                 break;
             case Key.R:
-                bool run = Chosen.Any(w => !w.Running);
-                foreach (var who in Chosen) _game.SetRunning(who, run);
-                _hud.Say(run ? "At a run. One sees hardly anything that way." : "At a walk, with open eyes.");
+                Run();
                 break;
-            case Key.X:
-                // The heaviest goes first: whoever presses this wants to be quicker.
-                if (Leader is { } bearer && _game.Carried(bearer).MaxBy(_world.Entities.WeightOf) is { } heavy) Drop(bearer, heavy);
+            case Key.T:
+                PutDownHeaviest();
                 break;
-            case Key.P or Key.Space:
-                _paused = !_paused;
+            case Key.O:
+                _hud.Advises = !_hud.Advises;
                 break;
             case Key.B:
                 _highWalls = !_highWalls;
                 break;
-            case Key.C:
+            case Key.Space:
                 if (Leader is { } leader) _camera.CenterOn(FeetOf(leader.Agent));
-                break;
-            case Key.H:
-                _hud.Advises = !_hud.Advises;
-                break;
-            case Key.F1:
-                _hud.ShowIntro();
                 break;
             case Key.F5:
                 QuickSave();
                 break;
-            case Key.F9:
-                QuickLoad();
-                break;
             // It lies between saving and loading: once more to be sure.
-            case Key.F8 when !_game.Over && Time.GetTicksMsec() > _againUntil:
+            case Key.F8 when Time.GetTicksMsec() > _againUntil:
                 _againUntil = Time.GetTicksMsec() + 4000;
                 _hud.Say("Begin the day again? F8 once more.");
                 break;
             case Key.F8:
-                (_againUntil, _paused, _endShown) = (0, false, false);
-                Begin();
+                StartAgain();
+                break;
+            case Key.H or Key.F1:
+                _hud.ShowHelp();
+                break;
+            case Key.Escape or Key.P:
+                _pause.Pause();
                 break;
         }
+    }
+
+    // ---- what keys and buttons do ----
+
+    private GameAction[] Actions() => new GameAction[]
+    {
+        new("Both", "3", "users", "Lead both at once.", SelectBoth) { On = () => _selected.Count == 2, Possible = () => _game.Up.Count() == 2 },
+        new("Run", "R", "footprints", "Half as fast again, but at a run Nessa sees loose slabs too late.", Run) { On = () => Leader?.Running == true },
+        new("Put down", "T", "hand", "Put down the heaviest thing carried: whoever carries less is faster, and lighter on the plates.", PutDownHeaviest) { Possible = () => Leader is { Load: > 0 } },
+        new("Advice", "O", "list-checks", "Say what to try next, and mark it with an arrow.", () => _hud.Advises = !_hud.Advises) { On = () => _hud.Advises },
+        new("Walls", "B", "layers", "The near walls up or down.", () => _highWalls = !_highWalls) { On = () => _highWalls },
+        new("Menu", "Esc", "menu", "Pause, save, load, help and settings.", () => _pause.Pause()),
+    };
+
+    private void SelectBoth()
+    {
+        foreach (var who in _game.Up) _selected.Add(who.Index);
+    }
+
+    private void Run()
+    {
+        bool run = Chosen.Any(w => !w.Running);
+        foreach (var who in Chosen) _game.SetRunning(who, run);
+    }
+
+    /// <summary>The heaviest goes first: whoever asks for this wants to be quicker.</summary>
+    private void PutDownHeaviest()
+    {
+        if (Leader is { } bearer && _game.Carried(bearer).MaxBy(_world.Entities.WeightOf) is { } heavy) Drop(bearer, heavy);
     }
 }

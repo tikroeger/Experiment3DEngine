@@ -58,6 +58,8 @@ public partial class TombMain
         _scriptLooks = true;
         try
         {
+            // Without a window Godot makes do with one of 64 by 64, and clicks would land elsewhere.
+            if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
             await Frames(30);
             await (play switch
             {
@@ -109,16 +111,88 @@ public partial class TombMain
 
     private async Task Point(Vector2 at)
     {
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
+
+    /// <summary>Where on the window a place of the picture is; they differ when words are larger or smaller than usual.</summary>
+    private Vector2 OnWindow(Vector2 at) => GetWindow().GetFinalTransform() * at;
 
     private async Task Click(Vector2 at, MouseButton which = MouseButton.Left)
     {
         await Point(at);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
+    }
+
+    /// <summary>Clicks a button of a sheet or the menu by its words.</summary>
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var button = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Single(b => b.Text == text && b.IsVisibleInTree());
+        await Click(button.GetGlobalRect().GetCenter());
+        await Frames(3);
+    }
+
+    /// <summary>Clicks one of the buttons at the bottom right, counted from the left.</summary>
+    private async Task ClickAction(int which)
+    {
+        var bar = (Control)_hud.FindChild("ActionBar", owned: false);
+        await Click(bar.GetChild<Control>(which).GetGlobalRect().GetCenter());
+    }
+
+    /// <summary>The sheets, the menu and the buttons do what they say, and time stands still behind them.</summary>
+    private async Task TryTheScreen()
+    {
+        _hud.ShowIntro();
+        await Frames(3);
+        double before = _game.Seconds;
+        await Shot("intro");
+        await ClickButton("Begin");
+        Expect(!Covered, "the intro did not go away");
+        await Press(Key.H);
+        await Shot("help");
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        await Shot("menu");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        Expect(_hud.SheetShown && !_pause.Open, "Help in the menu did not open the help");
+        await ClickButton("Go on");
+        Expect(!Covered, "the menu did not go away");
+        Expect(_game.Seconds < before + 0.5 * _speed, "the day went on behind the menu");
+        await ClickAction(0);
+        Expect(_selected.Count == 2, "the button does not choose both");
+        await ClickAction(1);
+        Expect(_game.Party.All(w => w.Running), "the button does not make them run");
+        await Press(Key.R);
+        Expect(!_game.Party.Any(w => w.Running), "R does not make them walk again");
+        var day = _game;
+        await Press(Key.F8);
+        Expect(_game == day && !Covered, "F8 begins again without asking");
+        await Press(Key.F8);
+        Expect(_game != day && _hud.SheetShown, "F8 twice does not begin again");
+        await ClickButton("Begin");
+    }
+
+    /// <summary>The last page: it comes back after the help, tells of a save that cannot be loaded, and begins again at one key.</summary>
+    private async Task TryTheEnd()
+    {
+        Expect(_hud.EndShown, "nothing says that it is won");
+        await Press(Key.Escape);
+        await ClickButton("Help");
+        Expect(_hud.SheetShown && !_hud.EndShown, "no help at the end");
+        await ClickButton("Go on");
+        Expect(_hud.EndShown, "the last page did not come back after the help");
+        using (var file = Godot.FileAccess.Open(ScriptSave, Godot.FileAccess.ModeFlags.Write)) file.StoreString("not a save");
+        await ClickButton("Load the last save");
+        await Shot("bad-save");
+        Expect(_hud.EndShown && _hud.Says, "nobody sees why the save cannot be loaded");
+        var day = _game;
+        await Press(Key.F8);
+        Expect(_game != day && !_game.Over && _hud.SheetShown, "F8 at the end does not begin again");
     }
 
     private async Task LookAt(int x, int z, float zoom = 14)
@@ -167,7 +241,7 @@ public partial class TombMain
     {
         GD.Print($"{name}: {Engine.GetFramesPerSecond()} frames a second, longest frame {_longest * 1000:0} ms since the last");
         _longest = 0;
-        if (_shots == null) return;
+        if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tomb-{name}.png"));
@@ -187,10 +261,6 @@ public partial class TombMain
     {
         await LookAt(21, 6, 17);
         await Shot("camp");
-        _hud.ShowIntro();
-        await Frames(3);
-        await Shot("intro");
-        _hud.CloseSheet();
         _fog.FogOfWar = false;
         await LookAt(21, 24, 44);
         await Shot("whole");
@@ -258,10 +328,15 @@ public partial class TombMain
     private async Task PlayClicks()
     {
         await Shot("start");
+        await TryTheScreen();
         await Walk(0, 21, 12);
         await Walk(1, 15, 14);
         await Walk(1, 12, 14);
         await Use(1, "block", VerbNames.Take);
+        await Use(0, "bag1", VerbNames.Take);
+        // Down with it by a click on the card, and up again.
+        await Click(new Vector2(40, GetViewport().GetVisibleRect().Size.Y - 2 * 130 + 88 + 12 - 8));
+        Expect(_game.Party[0].Load == 0, "a click on the card does not put the sand down");
         await Use(0, "bag1", VerbNames.Take);
         await Use(1, "hall_plate", TombVerbs.Weigh);
         await Until("the gate", () => _game.Find("inner_gate").IsOpen, 5);
@@ -295,5 +370,6 @@ public partial class TombMain
         await Frames(10);
         await Shot("won");
         Expect(_game.Result!.Won && _game.Wounds == 0, "the day did not go well");
+        await TryTheEnd();
     }
 }

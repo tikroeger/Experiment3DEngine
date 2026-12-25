@@ -7,27 +7,32 @@ using Sim;
 using Sim.Scenarios;
 
 /// <summary>
-/// Everything written on the screen of "Notice to Quit": what is to do, the hour, the cards of the three with their nerves,
+/// Everything written on the screen of "Notice to Quit": what to do next, the hour, the cards of the three with their fear,
 /// what somebody says, what a click would do, and the sheets. It reads the game and changes nothing.
 /// </summary>
 public partial class HauntHud : Control
 {
-    private static readonly Color Ink = new(0.05f, 0.045f, 0.05f, 0.86f), Paper = new(0.92f, 0.89f, 0.82f), Dim = new(0.62f, 0.60f, 0.58f);
-    private static readonly Color Gold = new(0.96f, 0.76f, 0.42f), Good = new(0.62f, 0.82f, 0.58f), Bad = new(0.92f, 0.38f, 0.32f);
+    private static UiColours C => Ui.Colours;
 
     private HauntGame _game = null!;
-    private RichTextLabel _goals = null!, _sheet = null!, _hint = null!, _message = null!;
-    private PanelContainer _goalsBox = null!, _sheetBox = null!, _hintBox = null!, _messageBox = null!;
-    private ColorRect _veil = null!;
-    private Label _keys = null!, _hour = null!;
+    private RichTextLabel _goals = null!, _hint = null!;
+    private PanelContainer _goalsBox = null!, _hintBox = null!;
+    private Toast _toast = null!;
+    private Sheet _sheet = null!;
+    private ActionBar _bar = null!;
+    private Hour _hour = null!;
     private readonly List<Card> _cards = new();
-    private double _messageLeft;
     private string _goalsText = "", _hintText = "";
 
     /// <summary>A card was clicked.</summary>
     public event Action<int>? Picked;
+    /// <summary>What the buttons at the bottom right do; to be set before the hud goes on show.</summary>
+    public IReadOnlyList<GameAction> Actions { get; set; } = Array.Empty<GameAction>();
+    /// <summary>Asked for by a button at the end: another night, or the last save.</summary>
+    public event Action? Again, LoadAsked;
     public Func<int, bool> Selected { get; set; } = _ => false;
-    public Func<Vector2> Mouse { get; set; } = () => Vector2.Zero;
+    /// <summary>Does the game stand still behind a sheet or the menu? What is said then waits too.</summary>
+    public Func<bool> Waits { get; set; } = () => false;
 
     public static HauntHud Create(HauntGame game)
     {
@@ -36,86 +41,61 @@ public partial class HauntHud : Control
         return hud;
     }
 
-    private static StyleBoxFlat Panel(Color color, int margin = 12, Color? border = null)
-    {
-        var box = new StyleBoxFlat { BgColor = color };
-        box.SetCornerRadiusAll(4);
-        box.SetContentMarginAll(margin);
-        if (border is { } b)
-        {
-            box.BorderColor = b;
-            box.SetBorderWidthAll(1);
-        }
-        return box;
-    }
-
-    private (PanelContainer Box, RichTextLabel Text) TextBox(int size, float width, int margin = 12, Color? border = null)
-    {
-        var box = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        box.AddThemeStyleboxOverride("panel", Panel(Ink, margin, border));
-        var text = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, MouseFilter = MouseFilterEnum.Ignore, AutowrapMode = width > 0 ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off };
-        if (width > 0) text.CustomMinimumSize = new Vector2(width, 0);
-        text.AddThemeColorOverride("default_color", Paper);
-        foreach (string font in new[] { "normal_font_size", "bold_font_size", "italics_font_size" }) text.AddThemeFontSizeOverride(font, size);
-        box.AddChild(text);
-        AddChild(box);
-        return (box, text);
-    }
-
     public override void _Ready()
     {
-        (_goalsBox, _goals) = TextBox(16, 370);
-        _goalsBox.Position = new Vector2(14, 14);
+        (_goalsBox, _goals) = Ui.TextBox(350);
+        _goalsBox.Position = new Vector2(Ui.Margin, Ui.Margin);
+        AddChild(_goalsBox);
 
-        _hour = SceneKit.HudLabel(26);
-        _hour.SetAnchorsPreset(LayoutPreset.TopRight);
-        _hour.GrowHorizontal = GrowDirection.Begin;
-        (_hour.OffsetLeft, _hour.OffsetRight, _hour.OffsetTop) = (-20, -20, 14);
-        _hour.HorizontalAlignment = HorizontalAlignment.Right;
+        _hour = new Hour { Game = _game, MouseFilter = MouseFilterEnum.Ignore };
+        _hour.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _hour.Position = new Vector2(-Hour.Wide / 2, Ui.Margin);
+        _hour.Size = new Vector2(Hour.Wide, Hour.Tall);
         AddChild(_hour);
 
         for (int i = 0; i < 3; i++)
         {
             int index = i;
-            var card = new Card { Game = _game, Index = i, Hud = this };
+            var card = new Card { Game = _game, Index = i, Hud = this, MouseDefaultCursorShape = CursorShape.PointingHand };
             card.SetAnchorsPreset(LayoutPreset.BottomLeft);
-            card.Position = new Vector2(14, -14 - 122 * (3 - i));
-            card.Size = new Vector2(210, 116);
+            card.Position = new Vector2(Ui.Margin, -Ui.Margin + Ui.Gap - (Card.Tall + Ui.Gap) * (3 - i));
+            card.Size = new Vector2(Card.Wide, Card.Tall);
             card.Clicked += () => Picked?.Invoke(index);
             AddChild(card);
             _cards.Add(card);
         }
 
-        (_messageBox, _message) = TextBox(20, 760, 12);
-        _messageBox.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        _messageBox.GrowHorizontal = GrowDirection.Both;
-        _messageBox.GrowVertical = GrowDirection.Begin;
-        _messageBox.Visible = false;
-
-        _keys = SceneKit.HudLabel(14);
-        _keys.SetAnchorsPreset(LayoutPreset.BottomRight);
-        _keys.HorizontalAlignment = HorizontalAlignment.Right;
-        _keys.GrowHorizontal = GrowDirection.Begin;
-        _keys.GrowVertical = GrowDirection.Begin;
-        _keys.OffsetRight = _keys.OffsetLeft = -16;
-        _keys.OffsetBottom = _keys.OffsetTop = -12;
-        _keys.AddThemeColorOverride("font_color", Dim);
-        AddChild(_keys);
-
-        (_hintBox, _hint) = TextBox(16, 0, 8);
-
-        _veil = new ColorRect { Color = new Color(0.02f, 0.02f, 0.03f, 0.66f), Visible = false, MouseFilter = MouseFilterEnum.Ignore };
-        _veil.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(_veil);
-        (_sheetBox, _sheet) = TextBox(19, 760, 34, Gold);
-        _sheetBox.SetAnchorsPreset(LayoutPreset.Center);
-        _sheetBox.GrowHorizontal = _sheetBox.GrowVertical = GrowDirection.Both;
-        _sheetBox.Visible = false;
+        AddChild(_bar = ActionBar.Create(Actions));
+        (_hintBox, _hint) = Ui.TextBox(0, 9);
+        AddChild(_hintBox);
+        AddChild(_sheet = Sheet.Create());
+        // Above the sheet, so that a load that fails at the end of the night can still say so.
+        AddChild(_toast = Toast.Create(Ui.Margin + Hour.Tall + Ui.Gap));
     }
 
+    /// <summary>What the cards and the buttons leave free at the bottom.</summary>
+    public (float Left, float Right) FreeBelow => (Ui.Margin + Card.Wide + Ui.Gap, _bar.Position.X - Ui.Gap);
+
+    /// <summary>The panels on show, by name: nothing in the world is to be written under them, nor one of them over another.</summary>
+    public IEnumerable<(string Name, Rect2 At)> Panels
+    {
+        get
+        {
+            if (_goalsBox.Visible) yield return ("goal", _goalsBox.GetGlobalRect());
+            yield return ("hour", _hour.GetGlobalRect());
+            if (_toast.Visible) yield return ("message", _toast.GetGlobalRect());
+            foreach (var card in _cards) yield return ($"card {card.Index + 1}", card.GetGlobalRect());
+            yield return ("buttons", _bar.GetGlobalRect());
+        }
+    }
+
+    // ---- what is said ----
+
     private readonly Queue<(int Who, string Text)> _waiting = new();
-    private double _shownFor;
+    private double _messageLeft, _shownFor;
     private int _length;
+    private string _message = "";
+    private bool _waited;
 
     /// <summary>
     /// A line, shown for a while: what somebody says, or what the game has to say. Words of the three wait until those before
@@ -128,7 +108,7 @@ public partial class HauntHud : Control
     }
 
     /// <summary>The words shown now, "" for none.</summary>
-    public string Saying => _messageLeft > 0 ? _message.Text : "";
+    public string Saying => _messageLeft > 0 ? _message : "";
 
     private double ReadingTime => 1 + _length * 0.04;
 
@@ -142,11 +122,24 @@ public partial class HauntHud : Control
     private void Show(Agent? who, string text)
     {
         (_shownFor, _length) = (0, text.Length);
-        _message.Text = who == null ? $"[center]{Tint(Dim, text)}[/center]" : $"[center]{Tint(HauntProps.Colors[HauntProps.IndexOf(_game, who)], who.Name)}   {text}[/center]";
+        _message = who == null ? text : $"[b]{Called(HauntProps.IndexOf(_game, who))}[/b]   {text}";
         _messageLeft = 4 + text.Length * 0.05;
-        _messageBox.ResetSize();
-        _messageBox.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
-        _messageBox.Position -= new Vector2(0, 90);
+        _toast.Say(_message);
+    }
+
+    private void UpdateMessage(double delta)
+    {
+        bool waits = Waits() && !_game.Over;
+        if (!waits)
+        {
+            // The toast runs on behind a sheet, so what was not read yet is said again.
+            if (_waited && _messageLeft > 0) _toast.Say(_message);
+            _messageLeft -= delta;
+            _shownFor += delta;
+            if (_waiting.Count > 0 && (_messageLeft <= 0 || _shownFor >= ReadingTime) && _waiting.Dequeue() is var (speaker, words)) Show(_game.Visitors[speaker], words);
+        }
+        _waited = waits;
+        _toast.Muted = waits || _messageLeft <= 0;
     }
 
     /// <summary>Words beside the mouse: what a click there does. Empty for none. Bbcode.</summary>
@@ -168,106 +161,169 @@ public partial class HauntHud : Control
 
     // ---- sheets ----
 
-    public bool SheetShown => _sheetBox.Visible;
-    public void CloseSheet() => _veil.Visible = _sheetBox.Visible = false;
+    public bool SheetShown => _sheet.Visible;
+    public void CloseSheet() => _sheet.Close();
 
-    private void Sheet(string text)
-    {
-        _sheet.Text = text;
-        _veil.Visible = _sheetBox.Visible = true;
-        _sheetBox.ResetSize();
-        _sheetBox.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
-    }
-
-    private static string Tint(Color color, string text) => $"[color=#{color.ToHtml(false)}]{text}[/color]";
-    private static string Title(string text) => $"[center][font_size=32]{Tint(Gold, text)}[/font_size][/center]\n\n";
-    private static string Key(string keys) => Tint(Gold, keys);
-    private static string GoOn(string words = "Click to go on") => $"\n\n[center]{Tint(Good, words)}[/center]";
+    private static string Tint(Color color, string text) => Ui.Tint(color, text);
+    private static string Lead(string text) => Tint(C.Accent, $"[b]{text}[/b]");
     private string Called(int i) => Tint(HauntProps.Colors[i], _game.Visitors[i].Name);
 
-    public void ShowIntro() => Sheet(Title("Notice to Quit")
-        + "Averil Tonks is dead, and her house has to be empty by six in the morning, when the van comes.\n\n"
-        + $"{Called(0)} is her niece. {Called(1)} lived next door for thirty years. {Called(2)} is from the council and has the list.\n\n"
-        + "There are three of you.\n\n"
-        + $"Click to walk, or to do what the words beside the mouse say.  {Key("1 2 3")} choose somebody, {Key("4")} all three.  {Key("H")} all keys."
-        + GoOn("Click to begin with the kitchen"));
+    public void ShowIntro()
+    {
+        string Who(int i, string what) => $"{Ui.Key((i + 1).ToString())}  [b]{Called(i)}[/b] {what}\n";
+        _sheet.Show("Notice to Quit",
+            "Averil Tonks is dead. Her house has to be empty by six in the morning, when the van comes. There are three of you.\n\n"
+            + Who(0, "is her niece.") + Who(1, "lived next door for thirty years.") + Who(2, "is from the council and has the list.") + "\n"
+            + $"{Lead("Start here:")} click the kitchen table to pack the china, then carry the crate to the front door.\n"
+            + $"{Lead("Mind their fear.")} It grows in the dark and when somebody is alone. The fire in the parlour calms them.",
+            760, ("Begin", "play", CloseSheet));
+    }
 
-    public void ShowHelp() => Sheet(Title("Help")
-        + $"{Key("Left click")}  walk there, or do what the words beside the mouse say\n{Key("Right click")}  everything that can be done there\n"
-        + $"{Key("1  2  3")}  choose one of the three (or click them, or their cards)      {Key("4")}  all three\n"
-        + $"{Key("X")}  put down what is in the hand: each has one hand free, for a lamp or something else\n"
-        + $"{Key("N")}  notebook: what you have read, and a hint what to try next\n"
-        + $"{Key("T")}  turn by turn, or real time again      {Key("Enter")}  end the turn\n\n"
-        + $"{Key("W A S D")}  move the view      {Key("Q  E")}  turn it      {Key("Mouse wheel")}  nearer or farther\n"
-        + $"{Key("Space")}  back to whoever is chosen      {Key("B")}  walls up or down\n"
-        + $"{Key("P")}  pause      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  start again\n\n"
-        + "The bar on a card is fear, and the words under it say why it rises (orange) or what calms (green). Darkness and being alone raise it; company helps, and the fire in the parlour helps most. "
-        + "Whoever is shaken works slowly. Whoever panics runs to the fire. If all three panic at once, the night is over." + GoOn());
-
-    public void ShowPause() => Sheet(Title("Paused") + GoOn().TrimStart('\n'));
+    public void ShowHelp()
+    {
+        string Row(string key, string what) => $"[cell]{Ui.Key(key)}    [/cell][cell]{what}      [/cell]";
+        _sheet.Show("Help",
+            "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there.\n\n"
+            + "[table=4]"
+            + Row("1 2 3", "choose one of the three") + Row("4", "all three")
+            + Row("G", "put down what is in the hand") + Row("N", "notebook, with a hint")
+            + Row("T", "turn by turn, or real time") + Row("Enter", "end this turn")
+            + Row("Space", "back to whoever is chosen") + Row("B", "walls up or down")
+            + Row("W A S D", "move the view") + Row("Q E", "turn the view")
+            + Row("Wheel", "nearer or farther") + Row("P", "pause")
+            + Row("F5", "save") + Row("F9", "load")
+            + "[/table]\n\n"
+            + $"{Lead("Hands.")} Each has one hand free, for a lamp or something else. Small things go into a pocket.\n"
+            + $"{Lead("Fear.")} The card says why it rises or falls. Darkness and being alone raise it. Company helps, the fire in the parlour helps most.\n"
+            + $"{Lead("Shaken")} people work slowly. Whoever {Lead("panics")} runs to the fire and takes no orders. If all three panic at once, the night is over.",
+            860, ("Go on", "play", CloseSheet));
+    }
 
     public void ShowPaper(string name)
     {
-        if (Papers.All.TryGetValue(name, out var paper)) Sheet(Title(paper.Title) + paper.Text + GoOn());
+        if (Papers.All.TryGetValue(name, out var paper)) _sheet.Show(paper.Title, paper.Text, 760, ("Go on", "play", CloseSheet));
     }
 
     public void ShowNotebook()
     {
         var known = _game.Known.ToList();
-        string text = Title("Notebook");
-        if (known.Count == 0) text += Tint(Dim, "Nothing yet. Three people, one house, a list.");
+        string text = $"{Lead("What to try next:")} {_game.Advice.Words}\n\n";
+        if (known.Count == 0) text += Tint(C.Dim, "Nothing written down yet. Three people, one house, a list.");
         else
         {
-            text += $"His name: {Tint(Gold, _game.HisName)}\n\n";
-            text += string.Join("\n\n", known.Select(k => $"[b]{Tint(Gold, Papers.All[k].Title)}[/b]\n{(k == "rent_book" ? Papers.All[k].Text.Replace("\n\n", "\n") : Papers.All[k].Text.Split("\n\n")[^1])}"));
+            text += $"His name: {Lead(_game.HisName)}\n\n";
+            // Of all but the rent book only the line that matters, or the page would grow higher than the picture.
+            text += string.Join("\n", known.Select(k => k == "rent_book" ? $"{Lead(Papers.All[k].Title)}\n{Papers.All[k].Text.Replace("\n\n", "\n")}\n" : $"{Lead(Papers.All[k].Title + ":")} {Papers.All[k].Text.Split("\n\n")[^1]}"));
         }
-        Sheet(text + $"\n\n{Tint(Good, "What to try next: ")}{_game.Advice.Words}" + GoOn());
+        _sheet.Show("Notebook", text, 860, ("Go on", "play", CloseSheet));
     }
 
-    public void ShowEnd()
+    /// <param name="canLoad">Is there a save to go back to?</param>
+    public void ShowEnd(bool canLoad)
     {
         var end = Papers.Endings.GetValueOrDefault(_game.Ending) ?? new(_game.Ending, "");
-        Sheet(Title(end.Title) + end.Text + $"\n\n[center]{Tint(Dim, $"{_game.Story.Clock.TimeText}, after {Math.Max(1, (int)Math.Round(_game.Seconds / 60)) switch { 1 => "one minute", var m => $"{m} minutes" }}")}[/center]\n\n"
-            + $"[center]{Tint(Good, "R: another night")}      {Tint(Dim, "F9: back to the last quick save")}[/center]");
+        string after = Math.Max(1, (int)Math.Round(_game.Seconds / 60)) switch { 1 => "one minute", var m => $"{m} minutes" };
+        var answers = new List<(string, string, Action)> { ("Another night", "rotate-ccw", () => Again?.Invoke()) };
+        if (canLoad) answers.Add(("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
+        _sheet.Show(end.Title, end.Text + $"\n\n[center]{Tint(C.Dim, $"{_game.Story.Clock.TimeText}, after {after}")}[/center]", 760, answers.ToArray());
+    }
+
+    // ---- what to do next ----
+
+    /// <summary>The room the next goal is about, by the name of its zone; "" if it is about none.</summary>
+    public string GoalRoom { get; private set; } = "";
+
+    /// <summary>A goal in a few words, how to go about it as far as the game knows, and the room it is in.</summary>
+    private (string Head, string How, string Room) Words(Objective goal)
+    {
+        var state = _game.Story.State;
+        bool doorThere = _game.Sim.Rooms.Current("passage") == "let" && state.Flag("door_known");
+        const string comeBack = "It comes only while nobody looks: everybody out of the back passage, and then come back.";
+        switch (goal.Name)
+        {
+            case "kitchen":
+                bool table = state.Flag("table_cleared"), dresser = _game.Find(HauntDefs.Dresser)!.Get(HauntKeys.Empty).AsBool;
+                bool crate = (table ? 1 : 0) + (dresser ? 1 : 0) > goal.Progress;
+                return ("Clear the kitchen", crate ? "Carry the crate to the things for the van, by the front door." : !table ? "Pack the china from the kitchen table." : "Pack what is in the dresser.", crate ? "hall" : "kitchen");
+            case "look":
+                return ("One last look round the kitchen", "Everybody out of it for a moment first.", "kitchen");
+            case "book":
+                return ("Find Averil's accounts", "The table is laid for four. Who is the fourth? Her desk is in the study, at the end of the back passage.", "study");
+            case "name":
+                var places = new[] { ("coat_found", "his coat"), ("page_read", "his music"), ("card_read", "his card at the table") }.Where(p => !state.Flag(p.Item1)).Select(p => p.Item2);
+                return ($"Learn his whole name: {_game.HisName}", $"Still to be found: {string.Join(", ", places)}.", "");
+            case "key":
+                return state.Flag("key_left") ? ("Take his key", "He put it down where he stood.", "") : ("Get his key", "He has it on him, and only a mirror shows him.", "");
+            case "room":
+                return doorThere ? ("Go in at the fourth door", "It is there now, in the back passage." + (state.Flag("expected") ? " Whoever has his key should go." : ""), "passage") : ("Find the fourth door in the back passage", comeBack, "passage");
+            case "settle":
+                return ("Call him by his name and give back his key", doorThere ? "Lay it on the table in his room, behind the fourth door in the back passage." : "The fourth door in the back passage is gone. " + comeBack, "passage");
+            default:
+                return (goal.Title, "", "");
+        }
+    }
+
+    private void UpdateGoals()
+    {
+        _goalsBox.Visible = !_game.Over;
+        if (_game.Over) return;
+        var open = _game.Story.Objectives.All.Where(o => o.State == ObjectiveState.Active).ToList();
+        string Little(string words) => $"[font_size={Ui.Small}]{words}[/font_size]";
+        var (head, how, room) = open.Count > 0 ? Words(open[0]) : (_game.Advice.Words, "", "");
+        GoalRoom = room;
+        string text = $"{Little(Lead("NEXT"))}\n[b]{head}[/b]";
+        if (how.Length > 0) text += $"\n{how}";
+        if (open.Count > 0 && open[0].Target > 1) text += "\n" + Little(Tint(C.Dim, $"{open[0].Progress} of {open[0].Target} done"));
+        if (open.Count > 1) text += "\n" + Little(Lead("ALSO") + string.Concat(open.Skip(1).Select(o => "\n" + Tint(C.Dim, Words(o).Head))));
+        if (text == _goalsText) return;
+        _goals.Text = _goalsText = text;
+        _goalsBox.ResetSize();
     }
 
     // ---- per frame ----
 
-    public string KeyLine { set { if (_keys.Text != value) _keys.Text = value; } }
-
     public override void _Process(double delta)
     {
-        if (!SheetShown)
-        {
-            _messageLeft -= delta;
-            _shownFor += delta;
-            if (_waiting.Count > 0 && (_messageLeft <= 0 || _shownFor >= ReadingTime) && _waiting.Dequeue() is var (speaker, words)) Show(_game.Visitors[speaker], words);
-        }
-        _messageBox.Visible = _messageLeft > 0 && !SheetShown;
-        _messageBox.Modulate = new Color(1, 1, 1, (float)Math.Clamp(_messageLeft * 2, 0, 1));
-        _hour.Text = _game.Story.Clock.TimeText;
-        var lines = _game.Story.Objectives.All.Where(o => o.State is ObjectiveState.Active)
-            .Select(o => Tint(Gold, "• ") + o.Title + (o.Name == "name" ? $"  {Tint(Gold, _game.HisName)}" : o.Target > 1 ? $"  {Tint(Dim, $"{o.Progress} of {o.Target}")}" : ""));
-        string text = string.Join("\n", lines);
-        _goalsBox.Visible = text.Length > 0;
-        if (text != _goalsText)
-        {
-            _goals.Text = _goalsText = text;
-            _goalsBox.ResetSize();
-        }
+        UpdateMessage(delta);
+        UpdateGoals();
+        _hour.QueueRedraw();
         foreach (var card in _cards) card.QueueRedraw();
     }
 
-    /// <summary>One of the three: who, how frightened, what is in the hand and the pockets.</summary>
+    /// <summary>What time it is, and until when there is time.</summary>
+    private partial class Hour : Control
+    {
+        public const float Wide = 252, Tall = 48;
+        public required HauntGame Game;
+
+        public override void _Draw()
+        {
+            var clock = Game.Story.Clock;
+            bool late = clock.Hour == 5; // from here on somebody has said so as well
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), C.Panel, late ? C.Warn : C.Edge, late ? 2 : 1);
+            Ui.Write(this, new Vector2(16, 32), clock.TimeText, Ui.Large, late ? C.Warn : C.Text, bold: true);
+            Ui.WriteRight(this, new Vector2(Size.X - 16, 30), "The van comes at six", Ui.Small, C.Dim);
+        }
+    }
+
+    /// <summary>One of the three: who, how frightened and why, what is in the hand and the pockets.</summary>
     private partial class Card : Control
     {
+        public const float Wide = 250, Tall = 128;
         public required HauntGame Game;
         public required HauntHud Hud;
         public required int Index;
         public event Action? Clicked;
 
-        private (string Words, bool Worse) _mood;
+        private (string Words, bool Worse) _mood = ("", false);
         private double _moodAge = 1;
+        private bool _hover;
+
+        public override void _Ready()
+        {
+            MouseEntered += () => _hover = true;
+            MouseExited += () => _hover = false;
+        }
 
         public override void _Process(double delta)
         {
@@ -285,31 +341,36 @@ public partial class HauntHud : Control
 
         public override void _Draw()
         {
+            const float left = 16;
             var who = Game.Visitors[Index];
-            var font = GetThemeDefaultFont();
             var color = HauntProps.Colors[Index];
             bool selected = Hud.Selected(Index), panicked = Game.IsPanicked(who), shaken = Game.IsShaken(who);
-            DrawStyleBox(Panel(selected ? new Color(0.17f, 0.14f, 0.12f, 0.94f) : Ink, border: selected ? color : new Color(1, 1, 1, 0.08f)), new Rect2(Vector2.Zero, Size));
-            DrawCircle(new Vector2(22, 22), 11, color, antialiased: true);
-            DrawString(font, new Vector2(18, 28), $"{Index + 1}", fontSize: 15, modulate: new Color(0.05f, 0.05f, 0.06f));
-            DrawString(font, new Vector2(42, 28), who.Name, fontSize: 18, modulate: Paper);
+            Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), selected ? C.Raised : _hover ? C.Panel.Lightened(0.08f) : C.Panel, selected ? color : C.Edge, selected ? 2 : 1);
+            Ui.DrawNumber(this, new Vector2(left + 11, 25), 13, $"{Index + 1}", color);
+            Ui.Write(this, new Vector2(48, 32), who.Name, Ui.Large, C.Text, bold: true);
+            string doing = who.Working ? "busy" : who.Moving ? "walking" : "";
+            if (doing.Length > 0) Ui.WriteRight(this, new Vector2(Size.X - left, 31), doing, Ui.Small, C.Dim);
 
             float fear = (float)Math.Clamp(Game.Fear(who) / 100, 0, 1);
-            var tone = panicked ? Bad : shaken ? new Color(0.94f, 0.62f, 0.30f) : new Color(0.60f, 0.66f, 0.74f);
-            DrawString(font, new Vector2(100, 28), panicked ? "panicked" : shaken ? "shaken" : fear > 0.25f ? "uneasy" : "calm", HorizontalAlignment.Right, Size.X - 114, 14, tone);
-            DrawRect(new Rect2(14, 42, Size.X - 28, 5), new Color(1, 1, 1, 0.10f));
-            DrawRect(new Rect2(14, 42, (Size.X - 28) * fear, 5), tone);
+            var (word, tone) = panicked ? ("panicked", C.Bad) : shaken ? ("shaken", C.Warn) : fear > 0.25f ? ("uneasy", C.Text) : ("calm", C.Good);
+            Ui.Write(this, new Vector2(left, 57), "Fear", Ui.Small, C.Dim);
+            Ui.DrawBar(this, new Rect2(left + 40, 48, 104, 8), fear, tone);
+            Ui.WriteRight(this, new Vector2(Size.X - left, 57), word, Ui.Small, tone);
 
-            // Why, or what helps; what calms is of no interest to the calm.
-            if (_mood.Worse || fear > 0) DrawString(font, new Vector2(14, 63), _mood.Words, HorizontalAlignment.Left, Size.X - 28, 13, _mood.Worse ? new Color(0.94f, 0.62f, 0.30f) : Good);
+            // Why, or what helps, with an arrow for which way it goes; what calms is of no interest to the calm.
+            if (_mood.Words.Length > 0 && (_mood.Worse || fear > 0))
+            {
+                var ink = _mood.Worse ? C.Warn : C.Good;
+                float up = _mood.Worse ? 1 : -1;
+                var middle = new Vector2(left + 5, 72);
+                DrawColoredPolygon(new[] { middle + new Vector2(0, -5 * up), middle + new Vector2(5, 4 * up), middle + new Vector2(-5, 4 * up) }, ink);
+                Ui.Write(this, new Vector2(left + 16, 77), _mood.Words, Ui.Small, ink, Size.X - 2 * left - 16);
+            }
 
-            var held = Game.World.Entities.HeldBy(who);
-            string hand = Game.InHand(who) is { } e ? HauntGame.Label(e) : "one hand free";
-            DrawString(font, new Vector2(14, 84), hand, HorizontalAlignment.Left, Size.X - 28, 14, Game.InHand(who) != null ? Paper : Dim);
-            string pockets = string.Join(", ", held.Where(h => !HauntDefs.NeedsHand(h)).Select(HauntGame.Label));
-            DrawString(font, new Vector2(14, 104), pockets.Length > 0 ? pockets : Doing(who), HorizontalAlignment.Left, Size.X - 28, 13, pockets.Length > 0 ? Gold : Dim);
+            var hand = Game.InHand(who);
+            Ui.Write(this, new Vector2(left, 98), hand != null ? "Holds " + HauntGame.Label(hand) : "One hand free", Ui.Small, hand != null ? C.Text : C.Dim, Size.X - 2 * left);
+            string pockets = string.Join(", ", Game.World.Entities.HeldBy(who).Where(h => !HauntDefs.NeedsHand(h)).Select(HauntGame.Label));
+            Ui.Write(this, new Vector2(left, 117), pockets.Length > 0 ? pockets : Game.RoomAt(who.Cell), Ui.Small, pockets.Length > 0 ? C.Accent : C.Dim, Size.X - 2 * left);
         }
-
-        private string Doing(Agent who) => who.Working ? "busy ..." : who.Moving ? "walking" : Game.RoomAt(who.Cell);
     }
 }
