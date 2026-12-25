@@ -86,7 +86,10 @@ public partial class PlantMain
                 {
                     heard.AppendLine($"  '{line}' did not go: {e.Message}");
                 }
-                if (_site != site) (site, _) = (_site, heard.AppendLine("  (another yard)"));
+                if (_site == site) continue;
+                site = _site;
+                heard.AppendLine("  (another yard)");
+                Listen(); // it has a simulation of its own
             }
             await File.WriteAllTextAsync($"{_remote}/{n}.done", $"clock {_sim.Tick / 3600}:{_sim.Tick / 60 % 60:00} clicks {_clicks} keys {_keys} tool {_cursor.Tool} hint '{_cursor.Text.Replace('\n', '/')}' warn {_hud.Warns}\n{heard}");
             heard.Clear();
