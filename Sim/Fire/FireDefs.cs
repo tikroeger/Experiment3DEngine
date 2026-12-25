@@ -42,6 +42,12 @@ public sealed record Flammability(int IgniteC)
     /// <summary>Blocks and thin walls: name of the solid that stands in its place once it has burnt out (charred beams), or null to leave a hole.</summary>
     public string? Becomes { get; init; }
 
+    /// <summary>Its flame lights gas that burns (<see cref="GasFireSim"/>). False for one behind a fine mesh; the heat it gives may still do it.</summary>
+    public bool LightsGas { get; init; } = true;
+
+    /// <summary>The flame is behind glass: it lights nothing beside it and burns nobody. It still lights gas (<see cref="LightsGas"/>), and heats the air as <see cref="HeatStepC"/> says.</summary>
+    public bool Guarded { get; init; }
+
     /// <summary>How far one fire of it shines, in metres; 0 gives no light.</summary>
     public int LightRadius { get => _lightRadius; init => _lightRadius = Within(value, 0, LightMap.MaxRadius); }
     public byte LightIntensity { get; init; } = 200;
@@ -59,6 +65,10 @@ public sealed record Flammability(int IgniteC)
     public static readonly Flammability Oil = new(220) { BurnRate = 8, CatchSteps = 1, FlameC = 800, PutOutByWater = false };
     /// <summary>Hard to light, slow and hot.</summary>
     public static readonly Flammability Coal = new(400) { BurnRate = 1, CatchSteps = 100, FlameC = 900, Ash = "ash", UnitsPerAsh = 8, Gives = new[] { new GasYield("smoke", 15) } };
+    /// <summary>A small steady flame for things that are carried (<see cref="EntityDef.BurnsInHand"/>): 255 units last nearly seven minutes. Neither cold nor its own smoke puts it out.</summary>
+    public static readonly Flammability Torch = new(250) { BurnRate = 1, HeatStepC = 60, OutC = -300, LightRadius = 7, LightIntensity = 220, Gives = Array.Empty<GasYield>() };
+    /// <summary>The same behind glass: may stand on a wooden floor.</summary>
+    public static readonly Flammability Lantern = Torch with { Guarded = true, HeatStepC = 0 };
 }
 
 /// <summary>What kind of thing burns.</summary>
@@ -121,7 +131,7 @@ public readonly record struct FireTarget : IComparable<FireTarget>
 
 /// <summary>A fire as a view or a game sees it.</summary>
 /// <param name="Target">What burns.</param>
-/// <param name="Cell">Where: the target's cell, for an entity the cell it is in now.</param>
+/// <param name="Cell">Where: the target's cell, for an entity the cell it is in now, or its bearer.</param>
 /// <param name="Material">The material that burns; 0 for an entity.</param>
 /// <param name="Age">Steps it has burnt, ten a second.</param>
 /// <param name="Burnt">Units burnt so far; for fill, since it caught fire.</param>

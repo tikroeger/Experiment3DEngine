@@ -12,7 +12,7 @@ namespace Sim;
 // asked whenever anything about an entity changes. One in somebody's hand (not in a bag) shines from
 // where its bearer is; the light then goes with Agent.Cell by itself, so no step has to move
 // it. It is out while the bearer is taken out. Whether a thing gives light at all, and how
-// much, is said in one place, LightOf. Heat and gas are only for things that are placed.
+// much, is said in one place, LightOf; for a torch that is whether it burns (Fire.LampChanged tells). Heat and gas are only for things that are placed.
 public sealed partial class Simulation
 {
     private readonly Dictionary<int, (Int3 Cell, int? Heat, ushort Gas, int GasPerStep, int Light, Agent? Bearer)> _effects = new();
@@ -81,6 +81,13 @@ public sealed partial class Simulation
             foreach (var e in store.All) RefreshEffects(e);
         };
         FindLightPlays();
+        Fire.LampChanged = BurningLampChanged;
+        // The file's entities came before its fires: only now is it certain which torches burn.
+        World.Loaded += () =>
+        {
+            foreach (var e in store.All)
+                if (e.Def.ShinesAsItBurns) RefreshEffects(e);
+        };
         foreach (var e in store.All) RefreshEffects(e);
     }
 
@@ -91,8 +98,9 @@ public sealed partial class Simulation
     public bool Shines(Entity e) => _effects.TryGetValue(e.Id, out var effect) && effect.Light != 0;
 
     /// <summary>The light a thing gives in the state it is in, wherever it is: (0, 0) for none.</summary>
-    private static (int Radius, byte Intensity) LightOf(Entity e) =>
-        SwitchedOff(e) ? default : (Math.Clamp(e.Def.LightRadius, 0, LightMap.MaxRadius), e.Def.LightIntensity);
+    private (int Radius, byte Intensity) LightOf(Entity e) =>
+        e.Def.ShinesAsItBurns && Fire.IsBurning(e) ? (e.Def.Burn!.LightRadius, e.Def.Burn.LightIntensity)
+        : SwitchedOff(e) ? default : (Math.Clamp(e.Def.LightRadius, 0, LightMap.MaxRadius), e.Def.LightIntensity);
 
     private static bool SwitchedOff(Entity e) => e.Get(StateKeys.On).Kind != EntityValueKind.None && !e.IsOn;
 
@@ -108,20 +116,20 @@ public sealed partial class Simulation
     {
         var held = World.Entities.HeldBy(agent);
         for (int i = 0; i < held.Count; i++)
-            if (held[i].Def.LightRadius > 0) RefreshEffects(held[i]);
+            if (held[i].Def.IsLamp) RefreshEffects(held[i]);
     }
 
     /// <summary>The same for everybody, when a file has replaced the agents.</summary>
     private void RefreshCarried()
     {
         foreach (var e in World.Entities.All)
-            if (e.Placement == EntityPlacement.Held && e.Def.LightRadius > 0) RefreshEffects(e);
+            if (e.Placement == EntityPlacement.Held && e.Def.IsLamp) RefreshEffects(e);
     }
 
     private void RefreshEffects(Entity e)
     {
         bool had = _effects.Remove(e.Id, out var old);
-        if (e.Def.HeatSource == null && e.Def.EmitsGas == null && e.Def.LightRadius <= 0 && !had) return;
+        if (e.Def.HeatSource == null && e.Def.EmitsGas == null && !e.Def.IsLamp && !had) return;
         if (had)
         {
             PutOut(old.Light, old.Bearer);
@@ -130,9 +138,9 @@ public sealed partial class Simulation
 
         bool held = e.Placement == EntityPlacement.Held;
         if (!e.Alive || !(held || e.Placement is EntityPlacement.Cells or EntityPlacement.Face)) return;
-        if (held && e.Def.LightRadius <= 0) return;
+        if (held && !e.Def.IsLamp) return;
         // A lamp in the world or in a hand, lit or not, is what brings the light map into being.
-        if (e.Def.LightRadius > 0 && _lights == null)
+        if (e.Def.IsLamp && _lights == null)
         {
             CreateLights();
             Fire.SyncLights();

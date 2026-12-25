@@ -157,4 +157,52 @@ public class LightPlayTests
         Assert.Equal(0, Allocations.Of(() => { for (int x = 0; x < 40; x++) sum += sim.Lights.LightAt(new(x, 1, 3)); }));
         Assert.True(sum > 0);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATorchBeginsItsPlayAnewWhenItIsLit_AlsoAfterALoad(bool inHand)
+    {
+        World Hall(bool full)
+        {
+            var defs = Defs();
+            defs.Add(new EntityDef("torch") { Carriable = true, Weight = 1, Burn = Flammability.Torch, BurnsInHand = true });
+            var w = new World(MaterialTable.CreateDefault(), defs);
+            if (full) w.SetSolidBox(new(0, 0, 0), new(20, 0, 6), w.Materials.Id("stone"));
+            return w;
+        }
+        var sim = Dark(Hall(full: true));
+        var torch = sim.World.Entities.Spawn("torch", new(5, 1, 3))!;
+        if (inHand) Assert.True(sim.World.Entities.GiveTo(sim.Spawn("Ann", new(5, 1, 3)), torch));
+        Assert.True(sim.LightPlays.Play(torch, "dying"));
+        Steps(sim, 40);
+        Assert.Equal(0, sim.LightPlays.BeganAt(torch));
+        Assert.True(sim.Fire.Ignite(torch));
+        Assert.True(sim.Shines(torch));
+        Assert.Equal(40, sim.LightPlays.BeganAt(torch));
+        int fresh = At(sim, torch);
+        Assert.True(fresh > 50);
+        Steps(sim, 50);
+
+        var into = NewSim(Hall(full: false));
+        WorldSerializer.LoadInto(into.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        var (share, light) = (sim.LightPlays.ShareOf(torch), At(sim, torch));
+        foreach (var s in new[] { sim, into })
+        {
+            var t = s.World.Entities.Get(torch.Id)!;
+            Assert.Equal(40, s.LightPlays.BeganAt(t));
+            Assert.Equal((share, light), (s.LightPlays.ShareOf(t), At(s, t)));
+            Steps(s, 5000);
+            Assert.True(s.Shines(t));
+            Assert.Equal(0, At(s, t));
+            Assert.True(s.Fire.Extinguish(FireTarget.Of(t)));
+            Assert.False(s.Shines(t));
+            Steps(s, 600);
+            Assert.True(s.Fire.Ignite(t));
+            Assert.Equal(s.Time, s.LightPlays.BeganAt(t));
+            Assert.Equal(fresh, At(s, t));
+            Steps(s, 30);
+        }
+        Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(into.World));
+    }
 }

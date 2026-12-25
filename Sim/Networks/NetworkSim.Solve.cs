@@ -49,6 +49,7 @@ public sealed partial class NetworkSim
             EndStep();
             _world?.EndChange();
         }
+        TellDue(); // (as part of a step of the simulation: later, when that is whole)
     }
 
     private void StepAll()
@@ -57,9 +58,19 @@ public sealed partial class NetworkSim
 
         if (_leaks.Count > 0) StepLeaks();
         StepIntakes();
-        foreach (var net in _active) Solve(net);
+        foreach (var node in _links) StepLink(node);
+        foreach (var net in _active)
+            if (net.Fluid != null) SolveFluid(net);
+            else if (net.Spins) SolveSpin(net);
+            else Solve(net);
         StepNodes();
         if (_heaters.Count > 0) StepHeat();
+        if (Catalog.AnyPhysical)
+        {
+            StepRoom();
+            StepStrain();
+        }
+        if (_gauges.Count > 0) StepGauges();
     }
 
     /// <summary>
@@ -77,9 +88,14 @@ public sealed partial class NetworkSim
         _active.Clear();
         _order.Clear();
         _heaters.Clear();
+        _links.Clear();
+        if (Catalog.AnyPhysical)
+            foreach (var net in _nets)
+                if (net != null) net.Fly = 0;
 
         foreach (var node in _nodes)
         {
+            if (node.Def.Link != null) _links.Add(node);
             if (node.Heating || node.Def.HeatsTo != null) _heaters.Add(node);
             for (int p = 0; p < node.Segs.Length; p++)
             {
@@ -87,11 +103,11 @@ public sealed partial class NetworkSim
                 node.Segs[p] = -1;
                 node.Flows[p] = 0;
                 if (port.World) continue;
-                var cell = node.Cell + port.Offset;
-                foreach (ushort kind in Catalog.KindsOfMedium(node.Mediums[p]))
+                if (PortSegment(node, p) is var id && id >= 0)
                 {
-                    if (!_byCell.TryGetValue((cell, kind), out int id)) continue;
                     node.Segs[p] = id;
+                    if (port.Flywheel > 0) _nets[_segs[id]!.Net]!.Fly += port.Flywheel;
+                    if (port.Role == NetworkPortRole.Through) continue;
                     bool storage = port.Role == NetworkPortRole.Storage;
                     _order.Add(new Entry
                     {
@@ -101,7 +117,6 @@ public sealed partial class NetworkSim
                         Group = (byte)(port.Role == NetworkPortRole.Output ? 0 : storage ? 1 : 2),
                         Priority = storage ? 0 : node.Priority,
                     });
-                    break;
                 }
             }
         }
@@ -126,6 +141,7 @@ public sealed partial class NetworkSim
         {
             _want = new long[_order.Count];
             _got = new long[_order.Count];
+            _asks = new int[_order.Count];
         }
     }
 
@@ -147,7 +163,13 @@ public sealed partial class NetworkSim
                 net.LeakAmount = 0;
             }
             if (net.Content == 0) continue;
+            if (net.Spins) continue;
             var kind = Catalog.Kinds[seg.Kind];
+            if (net.Fluid != null)
+            {
+                LeakFluid(net, kind, seg.Cell + Dirs[key & 7]);
+                continue;
+            }
             ushort medium = Catalog.MediumOfKind(seg.Kind);
             int amount = (int)Math.Min(kind.LeakRate, net.Content);
             int gone = Math.Clamp(Environment.Emit(seg.Cell + Dirs[key & 7], Catalog.Mediums[medium], amount), 0, amount);
@@ -173,6 +195,7 @@ public sealed partial class NetworkSim
                     if (max > 0)
                     {
                         taken = Math.Clamp(Environment.Take(node.Cell + port.Offset, Catalog.Mediums[node.Mediums[p]], max), 0, max);
+                        if (node.Heats != null) BringIn(node, p, taken, node.Cell + port.Offset);
                         node.Levels[p] += taken;
                         TotalsFor(node.Mediums[p]).Taken += taken;
                     }
@@ -204,8 +227,13 @@ public sealed partial class NetworkSim
                     if (port.Role == NetworkPortRole.Input) cycles = Math.Min(cycles, node.Levels[p] / port.Amount);
                     else if (port.Role == NetworkPortRole.Output) cycles = Math.Min(cycles, (node.Caps[p] - node.Levels[p]) / port.Amount);
                 }
+            }
+            if (node.HasCycle)
+            {
+                if (node.Opening < NetworkNode.Wide || node.Pace > 0 || node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1) cycles = Paced(node, cycles);
                 if (cycles > 0)
                 {
+                    if (node.Heats != null) PassHeat(node, cycles);
                     for (int p = 0; p < ports.Length; p++)
                     {
                         var port = ports[p];
@@ -228,6 +256,7 @@ public sealed partial class NetworkSim
                     if (amount > 0)
                     {
                         gone = Math.Clamp(Environment.Emit(node.Cell + port.Offset, Catalog.Mediums[node.Mediums[p]], amount), 0, amount);
+                        if (node.Heats != null) WarmBy(node, p, gone, node.Cell + port.Offset);
                         node.Levels[p] -= gone;
                         TotalsFor(node.Mediums[p]).Emitted += gone;
                     }
@@ -311,6 +340,7 @@ public sealed partial class NetworkSim
         for (int i = net.OutStart; i < net.StoStart; i++)
         {
             var e = _order[i];
+            if (e.Node.Heats != null) LetOut(e.Node, e.Port, (int)_got[i]);
             e.Node.Levels[e.Port] -= (int)_got[i];
             e.Node.Flows[e.Port] = -(int)_got[i];
         }
@@ -332,6 +362,7 @@ public sealed partial class NetworkSim
         for (int i = net.InStart; i < net.End; i++)
         {
             var e = _order[i];
+            if (e.Node.Heats != null) BringIn(e.Node, e.Port, (int)_got[i], e.Node.Cell);
             e.Node.Levels[e.Port] += (int)_got[i];
             e.Node.Flows[e.Port] = (int)_got[i];
         }
@@ -356,6 +387,8 @@ public sealed partial class NetworkSim
                 var e = _order[i];
                 moved += _got[i];
                 int delta = charging ? (int)_got[i] : -(int)_got[i];
+                if (e.Node.Heats != null && delta > 0) BringIn(e.Node, e.Port, delta, e.Node.Cell);
+                else if (e.Node.Heats != null) LetOut(e.Node, e.Port, -delta);
                 e.Node.Levels[e.Port] += delta;
                 e.Node.Flows[e.Port] = delta;
             }

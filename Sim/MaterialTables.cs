@@ -50,6 +50,21 @@ public static class MaterialTables
         return t;
     }
 
+    /// <summary>
+    /// Adds two gases that burn and explode to a table, leaving out names it has already:
+    /// <c>fuelgas</c>, which rises (lamp gas, firedamp), and <c>vapour</c>, which lies on the ground (spirit, lamp oil).
+    /// </summary>
+    public static void AddFuelGases(MaterialTable t)
+    {
+        Add(new("fuelgas", MaterialKind.Gas, 0.80f, 0.78f, 0.55f) { Buoyancy = 40, GasFire = new GasFlammability(500) });
+        Add(new("vapour", MaterialKind.Gas, 0.70f, 0.76f, 0.80f) { Buoyancy = -60, GasFire = new GasFlammability(250) { ExplodesFrom = 150, BlastPower = 25 } });
+
+        void Add(MaterialDef def)
+        {
+            if (!t.TryId(def.Name, out _)) t.Add(def);
+        }
+    }
+
     /// <summary>Adds cloth, oil, coal and ash to a table, leaving out names it has already.</summary>
     public static void AddFuels(MaterialTable t)
     {

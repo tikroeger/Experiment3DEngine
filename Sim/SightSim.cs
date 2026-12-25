@@ -17,7 +17,8 @@ namespace Sim;
 /// one in somebody's hands if its bearer is. What is in a bag, a chest or nowhere is not seen.
 ///
 /// Watches are part of the save, definition and all, so one that a game makes while playing is
-/// there after a load. Those given with the rules of a level are there after any load.
+/// there after a load. Those given with the rules of a level are there after any load, unless the
+/// save says that the game had ended or replaced them.
 /// </summary>
 public sealed class SightSim
 {
@@ -28,10 +29,13 @@ public sealed class SightSim
     public const int LookInterval = Simulation.MaterialInterval;
 
     internal const string StateKey = "sight";
-    internal const int StateVersion = 1;
+    // 2: which watches of the level's rules the game has ended.
+    internal const int StateVersion = 2;
 
     private readonly Simulation _sim;
     private readonly List<SightWatch> _watches = new(); // in the order they were made
+    private readonly List<SightWatchDef> _ofRules = new(); // what the rules of the level state, whether it runs or not
+    private readonly List<string> _ended = new(); // those of them that the game has ended or replaced
     private readonly List<Int3> _cells = new();
     private readonly List<FaceRef> _faces = new();
     private int _nextNumber = 1;
@@ -46,9 +50,9 @@ public sealed class SightSim
         };
         sim.World.Entities.Reset += () => _named++;
         sim.World.Reloaded += () => Restore(null);
-        sim.World.AttachOptionalState(StateKey, StateVersion, Save, (r, _) =>
+        sim.World.AttachOptionalState(StateKey, StateVersion, Save, (r, version) =>
         {
-            var saved = Read(r);
+            var saved = Read(r, version);
             return () => Restore(saved);
         });
         sim.AddSightSystem(info => Step(info.Elapsed));
@@ -60,7 +64,8 @@ public sealed class SightSim
     /// <summary>
     /// Something came into the sight of those who watch for it (true) or has gone out of it for as
     /// long as the watch says (false). Told of one watch after the other, right after its look;
-    /// a new watch tells once how things stand. A handler may do anything.
+    /// a new watch tells once how things stand. A handler may do anything; a watch it makes is
+    /// first looked at in a later step.
     /// </summary>
     public event Action<SightWatch, bool>? Changed;
 
@@ -171,40 +176,68 @@ public sealed class SightSim
     /// Begins to watch. One of the same name is replaced; stated again just as it was, it goes on
     /// as if nothing had been said. It is first looked at within <see cref="LookInterval"/> ticks.
     /// </summary>
-    public SightWatch Watch(SightWatchDef def) => Watch(def, ofRules: false);
-
-    /// <summary>As <see cref="Watch(SightWatchDef)"/>, for the watches that belong to a level's rules: a load puts them back to their beginning, or to what the file says, and does not end them.</summary>
-    internal SightWatch Watch(SightWatchDef def, bool ofRules)
+    public SightWatch Watch(SightWatchDef def)
     {
         ArgumentNullException.ThrowIfNull(def);
+        return Begin(def, ofRules: false);
+    }
+
+    /// <summary>
+    /// A watch that belongs to the rules of the level: a load puts it back to its beginning, or to what the file says, and does not end it.
+    /// Where the rules are read after a load, the file may say that the game had ended it: so it stays.
+    /// </summary>
+    internal void WatchForRules(SightWatchDef def, bool afterLoad)
+    {
+        int stated = _ofRules.FindIndex(d => d.Name == def.Name);
+        if (stated >= 0) _ofRules[stated] = def;
+        else _ofRules.Add(def);
+        if (afterLoad && _ended.Contains(def.Name)) return;
+        Begin(def, ofRules: true);
+        _ended.Remove(def.Name); // afterwards: one that it replaces is not one the game has ended
+    }
+
+    /// <summary>The watches that the rules of the level state, also those that the game has ended.</summary>
+    internal IReadOnlyList<SightWatchDef> OfRules => _ofRules;
+
+    /// <summary>Do the rules know a watch of this name, running or ended?</summary>
+    internal bool Knows(string name) => Find(name) != null || _ofRules.Exists(d => d.Name == name);
+
+    private SightWatch Begin(SightWatchDef def, bool ofRules)
+    {
         if (Problem(def) is { } problem) throw new ArgumentException(problem, nameof(def));
         // Only what is about sight is kept of the eyes, so that a watch read from a file equals the one stated.
         if (def.Eyes is { } e)
             def = def with { Eyes = new SenseConfig { FovRadians = e.FovRadians, ViewRange = e.ViewRange, ProximityRange = e.ProximityRange, DarkNoticeability = e.DarkNoticeability, MinLight = e.MinLight } };
-        for (int i = 0; i < _watches.Count; i++)
+        if (Find(def.Name) is { } old)
         {
-            var old = _watches[i];
-            if (old.Name != def.Name) continue;
             // (One that a file brought becomes the level's once its rules are read.)
             if (old.Def == def)
             {
                 old.OfRules |= ofRules;
                 return old;
             }
-            _watches.RemoveAt(i);
-            break;
+            End(old);
         }
         var watch = new SightWatch(def, _nextNumber++, ofRules, _sim.Time);
         _watches.Add(watch);
         return watch;
     }
 
-    /// <summary>Ends a watch. False if there is none of that name.</summary>
+    /// <summary>
+    /// Ends a watch. False if there is none of that name. One of the level's rules stays ended after a load of a later save,
+    /// and is there again after one of an earlier save.
+    /// </summary>
     public bool Unwatch(string name)
     {
         if (Find(name) is not { } watch) return false;
-        _watches.Remove(watch);
+        End(watch);
         return true;
+    }
+
+    private void End(SightWatch watch)
+    {
+        _watches.Remove(watch);
+        if (watch.OfRules && !_ended.Contains(watch.Name)) _ended.Add(watch.Name);
     }
 
     /// <summary>For how many ticks of simulated time nobody has seen it: 0 if somebody did at the last look, or if nobody ever has (unless <see cref="SightWatchDef.NeverSeenCounts"/>). Null if there is no such watch.</summary>
@@ -227,7 +260,10 @@ public sealed class SightSim
         if (elapsed <= 0 || _watches.Count == 0) return;
         int loads = _sim.World.LoadCount;
         long now = _sim.Time;
-        for (int i = 0; i < _watches.Count; i++)
+        // What a handler begins to watch waits for the next step. Between rounds every watch is due in every
+        // step, and one that is made anew whenever it tells would tell for ever.
+        int newer = _nextNumber;
+        for (int i = 0; i < _watches.Count && _watches[i].Number < newer; i++)
         {
             var watch = _watches[i];
             // One look whenever its beat has come round since this last ran (several ticks pass at once between rounds).
@@ -287,11 +323,12 @@ public sealed class SightSim
 
     // ---- saving ----
 
-    private sealed record Saved(int NextNumber, List<SightWatch> Watches);
+    private sealed record Saved(int NextNumber, List<SightWatch> Watches, List<string> Ended);
 
     private void Save(BinaryWriter w)
     {
-        if (_watches.Count == 0) return;
+        // (Also when all have ended: the number of the next one says on which ticks it looks.)
+        if (_nextNumber == 1) return;
         w.Write(_nextNumber);
         w.Write(_watches.Count);
         foreach (var watch in _watches)
@@ -321,9 +358,11 @@ public sealed class SightSim
             w.Write(watch.LastSeen);
             w.Write((byte)watch.LastTold);
         }
+        w.Write(_ended.Count);
+        foreach (string name in _ended) w.Write(name);
     }
 
-    private static Saved Read(BinaryReader r)
+    private static Saved Read(BinaryReader r, int version)
     {
         int next = r.ReadInt32(), count = Count(r);
         var watches = new List<SightWatch>();
@@ -374,29 +413,46 @@ public sealed class SightSim
             watches.Add(new SightWatch(def, number, ofRules, last) { Seen = seen, By = by, LastTold = (SightWatch.Told)told });
         }
         if (next < 1) throw Damaged();
-        return new Saved(next, watches);
+        var ended = new List<string>();
+        var known = new HashSet<string>(watches.Where(w => w.OfRules).Select(w => w.Name), StringComparer.Ordinal);
+        for (int n = version < 2 ? 0 : Count(r); n > 0; n--)
+        {
+            string name = r.ReadString();
+            if (Scenarios.Scenario.NameProblem(name, "watch") != null || !known.Add(name)) throw Damaged();
+            ended.Add(name);
+        }
+        return new Saved(next, watches, ended);
 
         static bool Flag(BinaryReader r) => r.ReadByte() is var b && b <= 1 ? b == 1 : throw Damaged();
         static int Count(BinaryReader r) => r.ReadInt32() is var n && n >= 0 && n <= r.BaseStream.Length - r.BaseStream.Position ? n : throw Damaged();
         static InvalidDataException Damaged() => new("The watches of what is seen are damaged");
     }
 
-    internal static void Check(BinaryReader r) => Read(r);
+    internal static void Check(BinaryReader r, int version) => Read(r, version);
 
-    /// <summary>What a file says, and beside that the watches of the level's rules as at their beginning.</summary>
+    /// <summary>What a file says, and beside that the watches of the level's rules as at their beginning, apart from those it says were ended.</summary>
     private void Restore(Saved? saved)
     {
-        var rules = _watches.Where(w => w.OfRules).ToList();
         _watches.Clear();
+        _ended.Clear();
         _nextNumber = saved?.NextNumber ?? 1;
-        if (saved != null) _watches.AddRange(saved.Watches);
-        _named++;
-        foreach (var w in rules)
+        if (saved != null)
         {
-            var there = Find(w.Name);
-            if (there?.Def == w.Def) continue;
+            _watches.AddRange(saved.Watches);
+            _ended.AddRange(saved.Ended);
+        }
+        _named++;
+        foreach (var def in _ofRules)
+        {
+            if (_ended.Contains(def.Name)) continue;
+            var there = Find(def.Name);
+            if (there?.Def == def)
+            {
+                there.OfRules = true;
+                continue;
+            }
             if (there != null) _watches.Remove(there);
-            _watches.Add(new SightWatch(w.Def, _nextNumber++, ofRules: true, now: -1));
+            _watches.Add(new SightWatch(def, _nextNumber++, ofRules: true, now: -1));
         }
     }
 }
