@@ -47,6 +47,8 @@ public sealed partial class SteamGame
     private const int SinkingNeedle = 150;
     /// <summary>Under this the card calls the needle low, and the gauge is not green.</summary>
     public const int GoodNeedle = 180;
+    /// <summary>From here on a line shaft has speed enough to take on another floor.</summary>
+    private const int WellUp = 260;
     /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
     private const int Overdraft = 1000;
 
@@ -131,6 +133,9 @@ public sealed partial class SteamGame
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
         if (Threads() is { } threads) return threads;
+        // One pair of hands cannot feed two fires on two floors, and nothing else that could be said helps as long as that is so: not even oil.
+        if (CanHireAnother && FireUpstairs is { } high)
+            return new($"Take on {Helper}", $"A fire burns upstairs now, and {Stoker} cannot feed two on two floors: one goes out while the other is fed. {Helper} takes the upper one and oils what stands there, for {Level.Wage:0.#} crowns a day.", high.Cell, () => Hire(), Act: $"Take on {Helper}", Holds: () => CanHireAnother);
         if (AboutFaults() is { } care) return care;
 
         // ---- fire, water, steam ----
@@ -167,9 +172,6 @@ public sealed partial class SteamGame
                 : new($"{begun.Title}: save up", $"The next piece costs {CostOf(NextOf(begun)!)} crowns.", NextOf(begun)!.Corners[0]);
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
-        // One pair of hands cannot feed two fires on two floors, and nothing else that could be said helps as long as that is so.
-        if (CanHireAnother && Level.SecondIsUp && Of("firebox").FirstOrDefault(f => !f.Broken && f.Entity!.Cell.Y >= Level.Storey && World.Entities.At(f.Entity.Cell + Int3.Up).Any(e => e.Def.Name == "boiler")) is { Entity: { } high })
-            return new($"Take on {Helper}", $"A fire burns upstairs now, and {Stoker} cannot feed two on two floors. {Helper} takes the upper one and oils what stands there, for {Level.Wage:0.#} crowns a day.", high.Cell, () => Hire(), Act: $"Take on {Helper}", Holds: () => CanHireAnother);
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
         if (Rests() is { } old)
             return new("Let the old engine rest", "The new one turns the shaft alone, and makes two thirds more of the steam. Shut the throttle of the old one."
@@ -207,16 +209,18 @@ public sealed partial class SteamGame
         var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
         int wants = takes.Sum(WantsNow);
         if (ThreadsStrain && Sim.Tick - _cutAt is >= 0 and < 6 * 60 && takes.Where(c => c.Spins).Min(c => c.HoldsFor) > 2)
-            return new("The threads strain", $"One floor less: now the shaft needs a moment. It makes {ShaftTurns} turns, and has to come back to {takes.Max(c => c.Breaks)}.", takes[0].Def.Cell, Urgent: true);
+            return new("The threads strain", $"Cut off: now the shaft needs a moment. It makes {ShaftTurns} turns, and has to come back to {takes.Max(c => c.Breaks)}.", takes[0].Def.Cell, Urgent: true);
         if (ThreadsStrain)
         {
-            var one = takes.Where(c => wants - WantsNow(c) <= Makes).OrderBy(WantsNow).FirstOrDefault() ?? takes.MaxBy(WantsNow)!;
-            return new("The threads strain", $"The shaft makes {ShaftTurns} turns. Under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break{(takes.Count > 1 ? " on every floor" : "")}. " + (takes.Count == 1 ? "What is cut off has none to lose."
-                    : $"Cut the {one.Def.Title.ToLowerInvariant()} off{(Pressure >= 100 ? ", and the others can be saved." : ", and the next one if the shaft goes on falling: there is hardly any steam behind it.")}"),
-                one.Def.Cell, () => { CutOff(one, true); return Reason.None; }, true, Act: "Cut it off", Holds: () => ThreadsStrain);
+            // A shaft that has sagged climbs only if something is left over: so all that can stay on stays, but not more than the engines make at this pressure, less a fifth.
+            var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((_, i) => (some >> i & 1) != 0).ToList()).Where(some => some.Sum(WantsNow) * 5 <= MakesNow * 4).MaxBy(some => some.Sum(WantsNow))!;
+            var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(WantsNow)!]; // strong enough, and yet it has sagged: one less helps it up
+            string who = Words(off.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
+            return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} of power, and they want {wants}. " : "")}"
+                + $"Cut off {who} until the shaft is fast again.", off[0].Def.Cell, () => { foreach (var c in off) CutOff(c, true); return Reason.None; }, true, Act: off.Count == 1 ? "Cut it off" : "Cut them off", Holds: () => ThreadsStrain);
         }
-        if (Pressure >= 160 && ShaftTurns >= 230 && _customers.Where(c => c.Signed && c.Open && !c.Away && c.CutOff && c.Def.Thread > 0 && wants + WantsNow(c) <= Makes).MinBy(WantsNow) is { } back)
-            return new($"Let them on again: {back.Def.Title}", "The shaft has speed to spare, and the works can feed them as well.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
+        if (ShaftTurns >= WellUp && _customers.Where(c => c.Signed && c.Open && !c.Away && c.CutOff && c.Def.Thread > 0 && wants + WantsNow(c) <= MakesNow).MinBy(WantsNow) is { } back)
+            return new($"Let them on again: {back.Def.Title}", $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
         return null;
     }
 
@@ -280,6 +284,7 @@ public sealed partial class SteamGame
         if (Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return $"{begun.Title}: not finished. Still missing: {Words(begun.Pieces.Where(p => Missing(p).Count > 0).Select(p => $"the {SteamDefs.Title(p.Thing)}")).Replace(" or ", " and ")}, {CostOf(begun)} crowns."
                 + (CostOf(begun) > Purse.Free ? $" The purse has {Purse.Free}." : "");
+        if (_workers.Count == 1 && FireUpstairs != null) return $"Two fires on two floors, and only {Stoker} to feed them: one goes out while the other is fed. {Helper} would take the upper one, for {Level.Wage:0.#} crowns a day.";
         if (Done && _customers.All(c => !c.Signed || c.GoodDay)) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
         if (_customers.Where(c => c.Signed && !c.Late && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
             return worst.GotToday * 1000 < worst.WantedToday * 900 && Peak() > Makes
@@ -288,6 +293,9 @@ public sealed partial class SteamGame
         if (_customers.FirstOrDefault(IsOffered) is { } next) return $"{next.Def.Title}: they would like to sign. Is there power enough for them?";
         return Shop.FirstOrDefault() is { } set ? $"{set.Title}, {CostOf(set)} crowns: is it worth it?" : "Can tomorrow do with less coal?";
     }
+
+    /// <summary>The fire under a boiler that stands on another floor than the first.</summary>
+    private Entity? FireUpstairs => !Level.SecondIsUp ? null : Of("firebox").Select(f => (f.Broken, Entity: f.Entity!)).FirstOrDefault(f => !f.Broken && f.Entity.Cell.Y >= Level.Storey && World.Entities.At(f.Entity.Cell + Int3.Up).Any(e => e.Def.Name == "boiler")).Entity;
 
     /// <summary>Units of steam that one fire boils in a step.</summary>
     private const int FireBoils = 10;
@@ -310,6 +318,16 @@ public sealed partial class SteamGame
                 (steam, power) = (steam - drinks, drinks * 5 / 3);
             }
             return power + (Of(SteamDefs.SmallEngine).Any(m => !m.Broken) ? Math.Min(steam, SteamDefs.OldDrinks) : 0);
+        }
+    }
+
+    /// <summary>The same as the needle stands now: an engine gives its best from 1.8 bar on, and at 1.4 hardly more than half of it. A seventh is lost on the way.</summary>
+    public int MakesNow
+    {
+        get
+        {
+            int engines = Of(SteamDefs.SmallEngine).Where(m => m is { Broken: false, Node.Opening: > 0 }).Sum(_ => SteamDefs.OldDrinks) + Of(SteamDefs.NewEngine).Where(m => m.Node!.Opening > 0 && Runs(m)).Sum(_ => SteamDefs.NewDrinks * 5 / 3);
+            return Math.Min(Makes, engines * Math.Clamp(Pressure - 50, 0, 130) * 85 / 13_000);
         }
     }
 
