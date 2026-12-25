@@ -200,6 +200,7 @@ public sealed class GasSim
         _tick = 0;
         _emitters.Clear();
         _emitterList = null;
+        Array.Clear(_flows); // they name layers of the old world
     }
 
     private void QueueAll()
