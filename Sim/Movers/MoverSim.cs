@@ -608,6 +608,7 @@ public sealed partial class MoverSim
     {
         if (_telling || !World.IsWhole) return; // in the middle of somebody else's change: in the next tick
         _telling = true;
+        using var telling = World.Telling();
         try
         {
             int loads = World.LoadCount, events = _events.Count, failed = _failed.Count;

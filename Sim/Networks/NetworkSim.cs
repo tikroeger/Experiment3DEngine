@@ -773,7 +773,7 @@ public sealed partial class NetworkSim
     private bool Remove(Int3 cell, ushort kind, bool destroyed)
     {
         if (!Take(cell, kind, destroyed, out var gone)) return false;
-        if (destroyed) SegmentDestroyed?.Invoke(gone);
+        using (_world?.Telling()) if (destroyed) SegmentDestroyed?.Invoke(gone);
         return true;
     }
 
@@ -859,6 +859,7 @@ public sealed partial class NetworkSim
     {
         if (_crushed.Count == 0 || !_crushed.Remove(cell, out var here)) return;
         int loads = _world!.LoadCount;
+        using var telling = _world.Telling();
         foreach (var gone in here)
         {
             if (_world.LoadCount != loads) return;

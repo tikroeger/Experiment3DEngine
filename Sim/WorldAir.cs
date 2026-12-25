@@ -41,7 +41,7 @@ public sealed partial class World
             if (_ambientUnits == value) return;
             _ambientUnits = value;
             TemperatureVersion++;
-            AmbientChanged?.Invoke();
+            using (Telling()) AmbientChanged?.Invoke();
         }
     }
     private int _ambientUnits = DefaultAmbientUnits;

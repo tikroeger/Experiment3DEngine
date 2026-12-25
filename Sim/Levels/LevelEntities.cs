@@ -38,6 +38,7 @@ public static class LevelEntities
     {
         var rest = new List<LevelObject>();
         int loads = level.World.LoadCount;
+        using var building = level.World.Telling();
         foreach (var obj in level.ObjectsToBuild())
         {
             if (level.World.LoadCount != loads) break;
