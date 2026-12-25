@@ -238,7 +238,7 @@ internal sealed class ScenarioReader(Scenario s)
                 else s.State.DefineText(name, text);
             }
             foreach (var p in probes) s.Probes.Add(p);
-            foreach (var w in watches) s.Sim.Sight.Watch(w, ofRules: true);
+            foreach (var w in watches) s.Sim.Sight.WatchForRules(w, s.LoadPending);
             foreach (var t in timers) s.Timers.Add(t);
             foreach (var st in stages) s.Objectives.AddStage(st);
             foreach (var o in objectives) s.Objectives.AddChecked(o);
@@ -761,17 +761,17 @@ internal static class ScenarioWriter
                 if (p.Material != null) w.WriteString("material", p.Material);
             });
             // (Those of the rules. What a game watches by itself it states itself.)
-            List("watches", s.Sim.SightIfAny?.Watches.Where(x => x.OfRules).ToArray() ?? [], x =>
+            List("watches", s.Sim.SightIfAny?.OfRules ?? [], x =>
             {
                 w.WriteString("name", x.Name);
-                if (x.Def.By.Tags.Count == 1) w.WriteString("by", x.Def.By.Tags[0]);
+                if (x.By.Tags.Count == 1) w.WriteString("by", x.By.Tags[0]);
                 else
                 {
                     w.WriteStartArray("by");
-                    foreach (string tag in x.Def.By.Tags) w.WriteStringValue(tag);
+                    foreach (string tag in x.By.Tags) w.WriteStringValue(tag);
                     w.WriteEndArray();
                 }
-                var of = x.Def.Of;
+                var of = x.Of;
                 if (of.Kind == SightTargetKind.Cell)
                 {
                     w.WriteStartArray("cell");
@@ -779,8 +779,8 @@ internal static class ScenarioWriter
                     w.WriteEndArray();
                 }
                 else w.WriteString(of.Kind switch { SightTargetKind.Zone => "zone", SightTargetKind.Tagged => "tagged", _ => "thing" }, of.Name);
-                if (x.Def.After > 0) w.WriteString("after", ScenarioClock.FormatDuration(x.Def.After));
-                if (x.Def.NeverSeenCounts) w.WriteBoolean("neverSeenCounts", true);
+                if (x.After > 0) w.WriteString("after", ScenarioClock.FormatDuration(x.After));
+                if (x.NeverSeenCounts) w.WriteBoolean("neverSeenCounts", true);
             });
             List("timers", s.Timers.All, t =>
             {

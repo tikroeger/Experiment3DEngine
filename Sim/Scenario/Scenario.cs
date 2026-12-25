@@ -415,7 +415,7 @@ public sealed partial class Scenario : INames
         // After a load the world is the save's: a zone may have gone in play, and the rules about it are set up all the same.
         NameKind.Zone => Sim.World.Zones.Has(name) || (_loadPending && _zonesNamedWhilePending.Add(name) | true),
         NameKind.Probe => Probes.Find(name) != null,
-        NameKind.Watch => Sim.SightIfAny?.Find(name) != null,
+        NameKind.Watch => Sim.SightIfAny?.Knows(name) ?? false,
         NameKind.Marker => Sim.World.Markers.Has(name) || _loadPending,
         NameKind.Timer => Timers.Find(name) is { FromSave: false },
         NameKind.Trigger => Triggers.Find(name) != null,
