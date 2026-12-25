@@ -193,6 +193,26 @@ public class PlantBotTests(ITestOutputHelper output)
         Assert.False(bot.First.Keys.Any(k => k.StartsWith("Frozen", StringComparison.Ordinal) || k.StartsWith("Burst", StringComparison.Ordinal)), $"{bot}");
     }
 
+    [Theory]
+    [InlineData(false, 250, 420)] // never lit
+    [InlineData(true, 700, 900)] // lit, and out after 200 s
+    public void LeftColdInTheFrostAPipeFreezesMinutesBeforeItBursts(bool lit, int from, int to)
+    {
+        var bot = new Bot(PlantTests.Build(PlantTests.Text.Replace("ambient 15", "ambient -15"))) { Stokes = lit };
+        if (!lit) bot.Stoke(0);
+        bot.Run(lit ? 1250 : 780, b =>
+        {
+            if (lit && b.Boiler > 400) b["main"].Opening = 1000;
+            if (b.Second != 200) return;
+            b.Stokes = false;
+            b.Stoke(0);
+        });
+        output.WriteLine($"{bot}");
+        Assert.InRange(bot.At("Frozen water_pipe"), from, to);
+        Assert.InRange(bot.At("Creaking water_pipe") - bot.At("Frozen water_pipe"), 180, 600);
+        Assert.InRange(bot.At("Burst water_pipe") - bot.At("Creaking water_pipe"), 5, 30);
+    }
+
     [Fact]
     public void ABurstPipeShutOffAndMendedLeavesThePlantAsItWas()
     {
