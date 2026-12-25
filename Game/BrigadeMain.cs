@@ -245,7 +245,7 @@ public partial class BrigadeMain : Node3D
         UpdateHover();
         _aim.Visible = _game.SprayAt is { } at && !_view.IsHidden(at) && !quiet;
         if (_game.SprayAt is { } spray) _aim.Position = new Vector3(spray.X + 0.5f, spray.Y + 0.02f, spray.Z + 0.5f);
-        _hud.KeyLine = $"{(_closed ? "From outside" : Capital(StoreyName(ShownFloor)))}   (R V: other floors, Tab: back)\nF search   O hatch   L get out   C crawl   T doors   G put down\nSpace: stop time   , . slower faster   H: help{(_game.CanEnd && _game.Seconds > 20 ? "\nEnter: everybody is out, end the call" : "")}";
+        _hud.KeyLine = $"{(_closed ? "From outside" : Capital(StoreyName(ShownFloor)))}\nR V  other floors, Tab  back\nF  search    O  hatch    L  get out\nC  crawl    T  doors    G  put down\nSpace  stop time    , .  slower, faster\nH  help{(_game.CanEnd && _game.Seconds > 20 ? "\nEnter  the crew is out: end the call" : "")}";
         if (_game.Over && !_endShown)
         {
             _endShown = true;

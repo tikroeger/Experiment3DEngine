@@ -88,7 +88,12 @@ public sealed partial class BrigadeGame
             if (fire.Target.Part == FirePart.Entity && World.Entities.Get(fire.Target.EntityId) is { } thing && !thing.Def.FaceMounted)
             {
                 foreach (var c in World.Entities.CellsOf(thing))
-                    foreach (var (dx, dz) in Around) Burns(new Int3(c.X + dx, c.Y, c.Z + dz));
+                    foreach (var (dx, dz) in Around)
+                    {
+                        // Not through a wall or a shut door.
+                        var beside = new Int3(c.X + dx, c.Y, c.Z + dz);
+                        if (beside == c || !World.WallBetween(c, beside) && DoorBetween(c, beside) is not { IsOpen: false }) Burns(beside);
+                    }
                 continue;
             }
             // A floor burns from below: whoever stands on it feels that only when half of it is gone.
