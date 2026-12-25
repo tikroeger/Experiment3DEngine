@@ -110,7 +110,7 @@ public class PlantVoicesTests
                 given.Add((voice, machine));
                 return hall.Add(bank.Voices[voice], machine, (at.X, at.Y, at.Z));
             }, hall.Remove);
-            var spins = PlantKit.WorksEngines.Select(e => e.Name).Append("great_generator").Append("flue_fan").Append("air_pump").Append("condensing_engine").Append("condensing_turbine");
+            var spins = PlantKit.WorksEngines.Select(e => e.Name).Append("great_generator").Concat(PlantKit.Belts.Select(b => b.Name)).Append("flue_fan").Append("air_pump").Append("condensing_engine").Append("condensing_turbine");
             Assert.All(spins.Concat(PlantKit.WorksBoilers.Select(b => b.Shell.Name)).Append("furnace"), name => Assert.True(voices.VoiceOf.ContainsKey(name), name));
             Assert.All(voices.VoiceOf.Values, v => Assert.True(bank.Voices.ContainsKey(v), v));
 
