@@ -23,9 +23,9 @@ public sealed partial class Simulation
     {
         OnDemand(StructureSim.StateKey, StructureSim.StateVersion, () => _structure != null, () => _ = Structure,
             (reader, version) => StructureSim.CheckState(World, reader, version));
+        OnDemand(HazardSim.StateKey, HazardSim.StateVersion, () => _hazards != null, () => _ = Hazards, (reader, version) => HazardSim.Check(World, reader, version));
         OnDemand(FallSim.StateKey, FallSim.StateVersion, () => _falling != null, () => _ = Falls, FallSim.Check);
         OnDemand(MoverSim.StateKey, MoverSim.StateVersion, () => _movers != null, () => _ = Movers, (reader, version) => MoverSim.Check(World.Materials, reader, version));
-        OnDemand(HazardSim.StateKey, HazardSim.StateVersion, () => _hazards != null, () => _ = Hazards, (reader, version) => HazardSim.Check(World, reader, version));
         OnDemand(FlightSim.StateKey, FlightSim.StateVersion, () => _flights != null, () => _ = Flights, static (reader, _) => FlightSim.Check(reader));
         OnDemand(RollSim.StateKey, RollSim.StateVersion, () => _rolling != null, () => _ = Rolling, static (reader, _) => RollSim.Check(reader));
         OnDemand(TrapSim.StateKey, TrapSim.StateVersion, () => _traps != null, () => _ = Traps, static (reader, _) => TrapSim.Check(reader));
@@ -41,6 +41,7 @@ public sealed partial class Simulation
         WatchRooms();
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
+        NetworkSim.CheckWithoutOwner(World);
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
     }

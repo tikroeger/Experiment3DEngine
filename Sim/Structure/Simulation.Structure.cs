@@ -28,6 +28,7 @@ public sealed partial class Simulation
         };
         structure.CameDown = (from, size) => _hazards?.CameDown(from, size);
         AddEngineSystem(StructureSim.StateKey, StepPhase.AfterWorld, 0, rank: 0, _ => structure.Step());
+        LinkBlasts(structure, _networks);
         return structure;
     }
 

@@ -433,7 +433,8 @@ public sealed partial class StructureSim
     /// walls, thin floors and the underside of half blocks stop it: they take the damage and
     /// shield what lies behind them, even if they break. So a wall shields a room unless it
     /// has an opening, behind which the blast fans out again; a lone pillar shields only the
-    /// cells straight behind it. A half block is hit but lets the blast pass over it. Snow,
+    /// cells straight behind it. The walls and full blocks of a mover on its way (<see cref="MoverSim"/>)
+    /// shield too and take no damage. A half block is hit but lets the blast pass over it. Snow,
     /// sand and water neither stop it nor are moved by it. Pieces are damaged in a fixed
     /// order after the spreading is done.
     ///
@@ -453,6 +454,7 @@ public sealed partial class StructureSim
             QueueExplosion(centre, radius, power);
             return 0;
         }
+        if (BlastReached != null) reached ??= _blastReached;
         _exploding = true;
         int damaged = 0, broken = 0, resets = _resets;
         List<Exception>? errors = null; // a handler that fails does not stop the blast
@@ -500,18 +502,28 @@ public sealed partial class StructureSim
                         Hit(Piece.Block(low), centre, reach16, power);
                         continue;
                     }
+                    // A mover on its way takes no damage, but what is inside or behind it is shielded.
+                    if (_world.Claims is { } claims && (claims.Opaque(n) || claims.Face(new FaceRef(low, (Axis)a)))) continue;
                     if (_blastCells.Add(n)) _blastQueue.Enqueue(n);
                 }
             }
 
             _blast = (centre, reach16, power);
             BlastSpread?.Invoke(centre); // where everybody stands now, before anything is changed
+            // Then the pipes, quietly: a file saved by a handler of what follows then has them broken already.
+            if (BlastReached != null)
+            {
+                try { BlastReached(reached!); }
+                catch (Exception e) { World.Note(e, ref errors); } // somebody who heard of water or steam running out
+                if (ReferenceEquals(reached, _blastReached)) reached!.Clear();
+            }
 
             _blastHits.Sort(static (x, y) => x.Piece.CompareTo(y.Piece));
             // Handlers may edit the world while the damage is dealt; the list is what the blast reached.
             var hits = _blastHits.ToArray();
             foreach (var (piece, strength) in hits)
             {
+                if (resets != _resets) break; // a handler loaded another state: the blast is not part of it
                 try
                 {
                     var result = Damage(piece, strength, DamageKind.Blast);
@@ -524,7 +536,6 @@ public sealed partial class StructureSim
                     if (Read(piece).Mat == MaterialTable.Air) broken++;
                     else damaged++;
                 }
-                if (resets != _resets) break; // a handler loaded another state: the blast is not part of it
             }
         }
         finally
@@ -583,6 +594,13 @@ public sealed partial class StructureSim
             Explode(centre, radius, power);
         }
     }
+
+    /// <summary>
+    /// For the networks: the open cells a blast has reached, nearest first, with its strength in each. Called
+    /// before the damage is dealt. It may change the world, but not raise events of its own. Null unless there are networks.
+    /// </summary>
+    internal Action<List<(Int3 Cell, int Strength)>>? BlastReached;
+    private readonly List<(Int3 Cell, int Strength)> _blastReached = new();
 
     private void Hit(Piece piece, Int3 centre, int reach16, int power)
     {

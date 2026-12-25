@@ -81,7 +81,7 @@ public sealed partial class Simulation
             foreach (var e in store.All) RefreshEffects(e);
         };
         FindLightPlays();
-        Fire.LampChanged = RefreshEffects;
+        Fire.LampChanged = BurningLampChanged;
         // The file's entities came before its fires: only now is it certain which torches burn.
         World.Loaded += () =>
         {
