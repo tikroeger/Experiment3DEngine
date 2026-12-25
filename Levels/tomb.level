@@ -1,0 +1,267 @@
+level 1
+name "The Tomb of the Weighing Queen"
+size 44 7 42
+ambient 24
+set light=70
+
+// A temple front in the desert and the tomb behind it, all on one floor. North (low z) is the
+// camp with the camel; the way in is on that side. Everything in here goes by weight in
+// kilograms: Nessa has 50, Bo 90, and what they carry comes on top.
+//
+//   store    |  hall of columns  |  room of sand
+//   ---------+--- stone gate ----+--------------
+//   gallery: darts to the west, open floor to the east
+//   west  | embalmers | burial  | treasury | thorns
+//   way   |           | chamber |          |
+//   ------+-- processional way: the boulder waits at its east end
+//
+// The rules that go with it are in tomb.json; the names here (name=) are what they refer to,
+// label= is what the player reads.
+
+material dune kind=solid color=0.86,0.72,0.47
+material path kind=solid color=0.74,0.60,0.40
+material sandstone kind=solid color=0.80,0.62,0.38
+material limestone kind=solid color=0.72,0.64,0.50
+material flagstone kind=solid color=0.58,0.49,0.37
+material darkstone kind=solid color=0.44,0.37,0.30
+material ledge kind=solid color=0.52,0.42,0.30
+material roofstone kind=solid color=0.76,0.60,0.38
+
+legend
+d = solid dune
+p = solid path
+l = solid limestone
+f = solid flagstone
+k = solid darkstone
+o = solid ledge
+r = floor roofstone
+end
+
+// ---- ground and floors ----
+box d 0,0,0..43,0,41
+box p 20,0,0..23,0,9
+box f 5,0,10..36,0,38
+box l 14,0,10..29,0,18
+box l 14,0,22..28,0,35
+box k 5,0,19..36,0,21
+box k 5,0,22..6,0,38
+box k 7,0,36..36,0,38
+box k 35,0,22..36,0,35
+
+// ---- walls ----
+wall sandstone 5,1,10..36,3,38 around
+wall none 21,1,10..22,2,10 n
+wall sandstone 14,1,10..14,3,18 w
+wall sandstone 29,1,10..29,3,18 e
+wall none 14,1,14..14,2,14 w
+wall sandstone 5,1,19..36,3,19 n
+wall sandstone 7,1,22..34,3,22 n
+wall sandstone 8,1,22..8,3,35 w
+wall sandstone 14,1,22..14,3,35 w
+wall none 14,1,28..14,2,29 w
+wall sandstone 28,1,22..28,3,35 e
+wall none 28,1,28..28,2,29 e
+wall sandstone 35,1,22..35,3,35 w
+wall none 35,1,33..35,2,34 w
+wall sandstone 7,1,36..36,3,36 n
+wall none 20,1,36..21,2,36 n
+
+// Along the way of the boulder runs a ledge, with niches to press oneself into.
+box o 7,1,22..7,1,35
+box . 7,1,25..7,1,25
+box . 7,1,31..7,1,31
+box o 5,1,38..36,1,38
+box . 12,1,38..12,1,38
+box . 24,1,38..24,1,38
+
+box r 5,4,10..36,4,38
+
+// ---- the camp ----
+object camel 24,1,3 facing=s name=camel label="your camel"
+object tent 17,1,2 facing=s
+object campfire 20,1,4
+object palm 12,1,4
+object palm 30,1,3
+object palm 33,1,6
+object obelisk 18,1,8 facing=s
+object obelisk 25,1,8 facing=s
+object guardian 15,1,8 facing=s
+object guardian 28,1,8 facing=s
+
+// ---- the way in, and the gate in the hall ----
+object slab 21,1,10 face=n cut=true name=slab label="entrance slab" open=true
+object stone_gate 21,1,19 face=n cut=true name=inner_gate label="stone gate" locked=true
+object weight_plate 18,1,15 name=hall_plate label="floor plate" limit=60 senses=60
+
+// (No column at 16,12: from where the camera is it would hide the plate.)
+object column 19,1,12
+object column 24,1,12
+object column 27,1,12
+object column 16,1,17
+object column 19,1,17
+object column 24,1,17
+object column 27,1,17
+object brazier 20,1,11
+object brazier 23,1,11
+object brazier 15,1,18
+object brazier 28,1,18
+object altar 25,1,14 facing=s
+
+// ---- the store ----
+object sandbag 7,1,16 name=bag1 label="bag of sand"
+object sandbag 8,1,17 name=bag2 label="bag of sand"
+object sandbag 6,1,17 name=bag3 label="bag of sand"
+object block 11,1,17 name=block label="granite block"
+object urn 6,1,11
+object urn 7,1,11
+object urn 5,1,12
+object jar 12,1,11 name=jar1 label="alabaster jar"
+object brazier 9,1,10
+
+// ---- the room of sand ----
+object low_gate 30,1,14 face=w cut=true name=sand_gate label="stone gate" open=true
+object pedestal 34,1,14 facing=s name=mask_stand label="pedestal" senses=18 holds=mask holds.1.name=mask holds.1.label="golden mask"
+object lever 29,1,16 face=e name=sand_lever label="bronze lever"
+object guardian 36,1,11 facing=w
+object guardian 36,1,17 facing=w
+object brazier 32,1,10
+object brazier 32,1,18
+
+// ---- the gallery ----
+object loose_slab 17,1,19 name=darts1_slab label="loose slab"
+object loose_slab 17,1,20 name=darts1_slab label="loose slab"
+object loose_slab 14,1,20 name=darts2_slab label="loose slab"
+object loose_slab 14,1,21 name=darts2_slab label="loose slab"
+object loose_slab 11,1,19 name=darts3_slab label="loose slab"
+object loose_slab 11,1,20 name=darts3_slab label="loose slab"
+object loose_slab 8,1,20 name=darts4_slab label="loose slab"
+object loose_slab 8,1,21 name=darts4_slab label="loose slab"
+object dart_mouth 17,2,21 face=s
+object dart_mouth 14,2,21 face=s
+object dart_mouth 11,2,21 face=s
+object dart_mouth 8,2,21 face=s
+object skeleton 12,1,21 facing=e
+object torch 25,2,19 face=n
+object torch 31,2,19 face=n
+object torch 19,2,21 face=s
+object torch 10,2,21 face=s
+
+// ---- the west way ----
+object weight_plate 5,1,28 name=spike_plate label="floor plate" limit=100 senses=100
+object weight_plate 6,1,28 name=spike_plate label="floor plate" limit=100 senses=100
+object weight_plate 5,1,29 name=spike_plate label="floor plate" limit=100 senses=100
+object weight_plate 6,1,29 name=spike_plate label="floor plate" limit=100 senses=100
+object torch 5,2,24 face=w
+object torch 5,2,33 face=w
+
+// ---- the way of thorns ----
+object torch 36,2,22 face=e
+object torch 36,2,33 face=e
+
+// ---- the embalmers' room ----
+object sistrum 9,1,24 name=sistrum label="silver sistrum"
+object jar 9,1,34 name=jar2 label="alabaster jar"
+object coffer 12,1,22 facing=s name=coffer label="cedar coffer" holds=amulet holds.1.name=amulet holds.1.label="turquoise amulet"
+object canopic 8,1,30 head=0
+object canopic 8,1,31 head=1
+object canopic 8,1,32 head=2
+object brazier 13,1,34
+
+// ---- the burial chamber ----
+object sarcophagus 21,1,24 facing=s
+object pedestal 21,1,31 facing=s name=heart_stand label="pedestal" senses=12 holds=heart holds.1.name=heart holds.1.label="Queen's Heart"
+object guardian 15,1,23 facing=s
+object guardian 27,1,23 facing=s
+object column 17,1,27
+object column 25,1,27
+object column 17,1,33
+object column 25,1,33
+object brazier 19,1,23
+object brazier 24,1,23
+object brazier 18,1,35
+object brazier 24,1,35
+
+// ---- the treasury ----
+object shelf 32,1,29 facing=s name=gold_shelf label="stone shelf" senses=40 holds=gold_bar,gold_bar,gold_bar holds.1.name=gold1 holds.2.name=gold2 holds.3.name=gold3 holds.1.label="gold bar" holds.2.label="gold bar" holds.3.label="gold bar"
+object cat 30,1,24 name=cat label="lapis cat"
+object urn 33,1,23
+object urn 34,1,23
+object urn 34,1,24
+object brazier 30,1,35
+
+// ---- what waits ----
+object boulder 35,1,36 name=boulder held=true
+
+zone camp 16,1,1..27,2,7
+zone tomb 5,1,10..36,3,38 tags=inside
+zone hall 14,1,10..29,3,18 tags=room label="Hall of Columns"
+zone store 5,1,10..13,3,18 tags=room label="Store"
+zone sand_room 30,1,10..36,3,18 tags=room label="Room of Sand"
+zone gallery 7,1,19..34,3,21 tags=room label="Gallery"
+zone west_way 5,1,19..6,3,35 tags=room label="West Way"
+zone thorn_way 35,1,19..36,3,35 tags=room label="Way of Thorns"
+zone embalmers 8,1,22..13,3,35 tags=room label="Embalmers' Room"
+zone burial 14,1,22..28,3,35 tags=room label="Burial Chamber"
+zone treasury 29,1,22..34,3,35 tags=room label="Treasury"
+zone procession 5,1,36..36,3,38 tags=room label="Processional Way"
+route party 21,1,7 22,1,7
+
+// ---- traps: what sets them off and what they do ----
+
+// Two of the three cells of the gallery are loose: whoever knows it walks past on the third.
+trap darts1 when=darts1_slab delay=0.15s reset=3s hidden=true
+  shoot dart 17,2,21 dir=n speed=12
+end
+trap darts2 when=darts2_slab delay=0.15s reset=3s hidden=true
+  shoot dart 14,2,21 dir=n speed=12
+end
+trap darts3 when=darts3_slab delay=0.15s reset=3s hidden=true
+  shoot dart 11,2,21 dir=n speed=12
+end
+trap darts4 when=darts4_slab delay=0.15s reset=3s hidden=true
+  shoot dart 8,2,21 dir=n speed=12
+end
+
+// Up to 100 kg walk over it unharmed, so it is no danger to walk round.
+trap spikes when=spike_plate delay=0.1s reset=2s avoid=0
+  strike 5,1,28..6,1,29 strength=300 for=0.6s
+end
+
+// These come up in a rhythm, one after the other, whoever is there.
+trap thorns1 every=3s
+  strike 35,1,24..36,2,24 strength=300 for=0.9s
+end
+trap thorns2 every=3s phase=1s
+  strike 35,1,27..36,2,27 strength=300 for=0.9s
+end
+trap thorns3 every=3s phase=2s
+  strike 35,1,30..36,2,30 strength=300 for=0.9s
+end
+
+trap gate when=hall_plate avoid=0
+  set inner_gate locked=false open=true
+back
+  set inner_gate open=false locked=true
+end
+
+// The golden mask weighs 18 kg, and so much its pedestal wants: one bag of sand is not enough, two are.
+trap sand when=!mask_stand once=true avoid=0
+  set sand_gate open=false locked=true
+  noise 33,1,14 loudness=16
+  wait 0.5s
+  pour sand 32,3,12;34,3,12;32,3,16;34,3,16;35,3,14 amount=30 for=45s
+end
+trap lever when=sand_lever avoid=0
+  set sand_gate locked=false open=true
+end
+
+// The Queen's Heart weighs 14 kg. Its pedestal wants 12: a bag of sand will do.
+trap wake when=!heart_stand once=true avoid=0
+  noise 21,1,31 loudness=20
+  wait 0.8s
+  roll boulder dir=w speed=4
+end
+// One bar of gold is not missed.
+trap greed when=!gold_shelf once=true avoid=0
+  trap wake setoff
+end

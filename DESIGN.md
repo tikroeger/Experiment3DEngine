@@ -409,7 +409,7 @@ All games write on the screen with the same parts, so that they read alike and o
 ## 12. Assets
 
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
-- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`, `MysteryProps` (study, cult and tomb). The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
+- **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`, `MysteryProps` (study, cult and tomb), `TombProps` (expedition, scales and grave goods). The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
 - **Audio:** ElevenLabs for voices and effects, Epidemic Sound for music.
@@ -449,7 +449,7 @@ Opera/        rules of a haunted opera house, the third game: the forecast of wh
 Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. start.tscn lists all games (the main scene), snow.tscn is game B, sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
+Game/         Godot project: presentation. start.tscn lists all games (the main scene), snow.tscn is game B, sandbox.tscn the foundation sandbox, heist.tscn the heist, tomb.tscn the tomb, opera.tscn the opera
 DESIGN.md     this document
 ```
 
@@ -1832,3 +1832,32 @@ The careful one opens the hatch first, shuts doors and leaves the burning flat s
 **The end** tells the moments that mattered (`BrigadeGame.Story`), what each of the lost died of, and what made the difference (`Lesson`).
 
 **A bot at the mouse.** While `BrigadeGame.Dictation` is set, orders are checked as always and then only written down. The scripted run `-- --play=good` has the careful bot decide and gives each of its orders by mouse and key events, time stopped, as a player would; it fails if the call is not won or more than one order in six cannot be given that way. `--play=lost` and `--play=tour` play the rest, `--call=easy|middle|hard --seed=n` choose the night, `--log` writes out what happens, `--measure=frames` where the time goes. All but pictures works with `godot --headless` too.
+
+## 36. The Tomb of the Weighing Queen
+
+Two explorers, one light and one strong, and a tomb in which every plate, shelf and pedestal is a scale. It is here to find out whether the engine's traps (section 28) carry a game with a level and a story of its own; the temple in `traps.tscn` shows them one by one. Start: `godot-mono --path Game tomb.tscn`.
+
+**What is where.** The tomb with its traps is `Levels/tomb.level`; what follows from what (lines, timers, objectives) is `Levels/tomb.json`. `Tomb/` holds the rules, without Godot: `TombDefs` the types and weights, `TombGame` loads, wounds and who notices what, `.Actions` the verbs, `.Story` the end and the advice, `TombBot` the automatic players. `Game/Tomb*.cs` shows it; darts, boulder, spikes and sand are drawn by the shared `TrapView`, `FlightView` and `TrapProps`.
+
+**One idea, weight, in kilograms.** `Traps.BodyWeight` is body and load, so nothing in the tomb is a special case:
+
+| | |
+|---|---|
+| Nessa 50, carries 24 | Bo 90, carries 64 |
+| The plate in the hall goes down at 60 | Bo, Nessa with a bag of sand, or the granite block (60) that Bo carries |
+| The plates of the West Way at 100 | Nessa always passes, Bo only with less than 10 in his arms |
+| The Heart's pedestal comes up under 12 | one bag of sand (12) in the place of the Heart (14) |
+| The mask's under 18 | two bags, or the room fills with sand |
+| The gold's shelf under 40 | one of three bars (20 each) is not missed |
+
+A load slows down by up to 45 %. There are three bags of sand, just enough for the Heart and the mask; so all the gold can only be had by waking the tomb on purpose, once everything else is home.
+
+**Waking it** sends the boulder west along the Processional Way, north up the West Way and into the gallery, where it comes to rest half before the gate after 40 seconds; the entrance shuts for good after 75. The boulder rolls at about the speed at which Nessa runs with the Heart. Niches and the way of thorns in the east are safe from it.
+
+**Decided.** One trap may wake another (`greed` sets off `wake`), so the end has one cause in the data. A scale that would feel a theft says so in the hint before the click, and a swap comes first in the list. A known trap is walked round by itself, so noticing (Nessa 5 m at a walk, half of it at a run; Bo 2 m) is what protects, not careful clicking. The camel does not leave while somebody is up in the open tomb. A wound is for the day unless one rests at the camp; whoever has three is out, and what they carried lies there for the other.
+
+**Bots.** Careful (one bag, the Heart, home) 1950 points in 75 s of play; Everything (Heart, mask, one bar, all that stands about) 3925 in 166 s without a sound; Greedy (grabs the Heart and runs past the thorns) 1575; Careless is run over and shut in. People need several times as long; dusk is after 12 minutes.
+
+**Scripted runs.** `-- --play=clicks` plays a day by mouse and keys, with a save and a load in it, and ends with 0 if it is won unhurt; `--play=pictures --shots=folder` goes to every room and into every trap; `--bot=careful|everything|greedy|careless` lets a bot play to watch; `--fast=n` speeds all of them up.
+
+**Left out:** plates one would not press are still walked round only by whoever is told so (`avoid=0` here, because a way round by weight does not exist in the engine); blades that swing (`TrapView` draws every `strike` as spikes); sound.
