@@ -42,8 +42,8 @@ public partial class TombMain
         _hud.Hint(idle || _game.Over ? "" : HintFor(), _mouse);
     }
 
-    /// <summary>Where somebody would go: nowhere nobody has seen yet.</summary>
-    private Int3? Goal() => _pointer.Standing() is { } cell && _fog.WasSeen(cell) ? cell : null;
+    /// <summary>Where somebody would go. Into the dark as well: that is what one is here for.</summary>
+    private Int3? Goal() => _pointer.Standing();
 
     /// <summary>All that can be done to a thing, by the chosen first, and for each what a click does first. What cannot be done says why.</summary>
     private List<(Explorer Who, VerbAction Action)> Offers(Entity e)

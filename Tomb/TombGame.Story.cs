@@ -128,10 +128,10 @@ public sealed partial class TombGame
         if (heart.Placement == EntityPlacement.Held) return ("Bring the Heart to the camel. Mind what it does to your weight: the plates of the West Way carry less than 100 kg.", "camel");
         if (!Find("hall_plate").IsOn && !Up.Any(BehindGate)) return Find("block").Placement == EntityPlacement.Held
             ? ("Set the granite block on the plate: click on the plate with Bo.", "hall_plate")
-            : ("The plate by the columns opens the stone gate at 60 kg. Bo is heavy enough, but then he has to stay. The granite block in the store weighs 60 kg.", "block");
+            : ("The plate by the columns opens the stone gate at 60 kg. Bo is heavy enough, but then he has to stay. The granite block in the store, west of the hall, weighs 60 kg.", "block");
         if (heart.Placement != EntityPlacement.Contained) return ("The Heart lies on the ground. Pick it up!", "heart");
         if (!Up.Any(w => Carried(w).Any(e => e.Def.Name == TombDefs.Sandbag)) && World.Entities.ContentsOf(Find("heart_stand")).All(e => e.Def.Name != TombDefs.Sandbag))
-            return ("The Heart lies on a scale. Take a bag of sand from the store along, to put in its place.", "bag1");
+            return ("The Heart lies on a scale. Take a bag of sand from the store (west of the hall) along, to put in its place.", "bag1");
         return ("The Queen's Heart lies in the burial chamber. Through the gate, west along the gallery (walk, do not run), then south and round: or past the thorns in the east.", "heart_stand");
     }
 

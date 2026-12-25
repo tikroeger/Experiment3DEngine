@@ -109,6 +109,7 @@ public partial class TombMain : Node3D
         _fog = FogView.Create(sim, new FogStyle { Unseen = new Color(0.10f, 0.07f, 0.05f), Remembered = new Color(0.20f, 0.14f, 0.10f), RememberedCover = 0.38f });
         _stage.AddChild(_fog);
         _fog.FogOfWar = true;
+        _fog.Range = 30;
         _traps.Shows = _fog.WasSeen;
         _things.Shows = e => !_traps.Conceals(e) && _fog.Shows(e);
 

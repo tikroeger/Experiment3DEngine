@@ -90,10 +90,10 @@ public partial class TombMain
         while (_game.Sim.Tick < end && !_game.Over) await Frames(1);
     }
 
-    private async Task Until(string what, Func<bool> done, double seconds = 40)
+    private async Task Until(string what, Func<bool> done, double seconds = 25)
     {
         long end = _game.Sim.Tick + (long)(seconds * 60);
-        ulong stuck = Time.GetTicksMsec() + 60_000;
+        ulong stuck = Time.GetTicksMsec() + 20_000;
         while (!done())
         {
             if (_game.Sim.Tick > end || Time.GetTicksMsec() > stuck) throw new TimeoutException($"waited too long for: {what}");
@@ -254,7 +254,8 @@ public partial class TombMain
     {
         await Shot("start");
         await Walk(0, 21, 12);
-        await Walk(1, 22, 12);
+        await Walk(1, 15, 14);
+        await Walk(1, 12, 14);
         await Use(1, "block", VerbNames.Take);
         await Use(0, "bag1", VerbNames.Take);
         await Use(1, "hall_plate", TombVerbs.Weigh);

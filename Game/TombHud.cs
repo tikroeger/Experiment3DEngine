@@ -239,7 +239,7 @@ public sealed partial class TombHud : Control
 
     // ---- the cards ----
 
-    private const float ItemsY = 68;
+    private const float ItemsY = 70;
 
     private IEnumerable<(Entity Item, Rect2 Box, string Text)> ItemsOf(Explorer who)
     {
@@ -281,9 +281,9 @@ public sealed partial class TombHud : Control
         string sum = who.Load > 0 ? $"{who.Profile.Body:0} + {who.Load:0} = " : "";
         card.DrawString(font, new Vector2(56, 50), sum, fontSize: 15, modulate: Dim);
         card.DrawString(font, new Vector2(56 + font.GetStringSize(sum, fontSize: 15).X, 51), $"{who.Weight:0} kg", fontSize: 21, modulate: Gold);
-        var bar = new Rect2(CardWide - 92, 40, 78, 7);
+        var bar = new Rect2(56, 58, CardWide - 70, 5);
         card.DrawRect(bar, new Color(1, 1, 1, 0.14f));
-        card.DrawRect(bar with { Size = new Vector2(78 * (float)Math.Min(1, who.Load / who.Profile.Carries), 7) }, color);
+        card.DrawRect(bar with { Size = new Vector2(bar.Size.X * (float)Math.Min(1, who.Load / who.Profile.Carries), 5) }, color);
         foreach (var (item, box, text) in ItemsOf(who))
         {
             card.DrawStyleBox(Box(TombGame.IsLoot(item) ? new Color(0.50f, 0.36f, 0.10f) : new Color(0.34f, 0.28f, 0.22f), 5, 0), box);

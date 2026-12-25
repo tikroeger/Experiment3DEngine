@@ -175,7 +175,7 @@ public sealed partial class TombGame
             if (e.Kind != HazardKind.Impact || Of(e.Agent) is not { Down: false } who) return;
             if (e.ThingType == TombDefs.Boulder) Hurt(who, 2, "is run over by the boulder");
             else if (e.ThingType == TombDefs.Dart) Hurt(who, 1, "is hit by a dart");
-            else if (e.Cause == "spikes") Hurt(who, 1, $"is too heavy for the plate ({who.Weight:0} kg): spikes!");
+            else if (e.Cause == "spikes") Hurt(who, 1, $"is too heavy for the plate ({who.Weight:0} kg) and gets the spikes");
             else if (e.Cause?.StartsWith("thorns") == true) Hurt(who, 1, "walks into the thorns");
             else Hurt(who, 1, "is hit");
         };

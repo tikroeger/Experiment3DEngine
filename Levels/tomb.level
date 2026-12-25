@@ -93,7 +93,7 @@ object slab 21,1,10 face=n cut=true name=slab label="entrance slab" open=true
 object stone_gate 21,1,19 face=n cut=true name=inner_gate label="stone gate" locked=true
 object weight_plate 18,1,15 name=hall_plate label="floor plate" limit=60 senses=60
 
-object column 16,1,12
+// (No column at 16,12: from where the camera is it would hide the plate.)
 object column 19,1,12
 object column 24,1,12
 object column 27,1,12
@@ -120,7 +120,7 @@ object brazier 9,1,10
 
 // ---- the room of sand ----
 object low_gate 30,1,14 face=w cut=true name=sand_gate label="stone gate" open=true
-object pedestal 34,1,14 name=mask_stand label="pedestal" senses=18 holds=mask holds.1.name=mask holds.1.label="golden mask"
+object pedestal 34,1,14 facing=s name=mask_stand label="pedestal" senses=18 holds=mask holds.1.name=mask holds.1.label="golden mask"
 object lever 29,1,16 face=e name=sand_lever label="bronze lever"
 object guardian 36,1,11 facing=w
 object guardian 36,1,17 facing=w
@@ -136,10 +136,10 @@ object loose_slab 11,1,19 name=darts3_slab label="loose slab"
 object loose_slab 11,1,20 name=darts3_slab label="loose slab"
 object loose_slab 8,1,20 name=darts4_slab label="loose slab"
 object loose_slab 8,1,21 name=darts4_slab label="loose slab"
-object dart_mouth 17,2,19 face=n
-object dart_mouth 14,2,19 face=n
-object dart_mouth 11,2,19 face=n
-object dart_mouth 8,2,19 face=n
+object dart_mouth 17,2,21 face=s
+object dart_mouth 14,2,21 face=s
+object dart_mouth 11,2,21 face=s
+object dart_mouth 8,2,21 face=s
 object skeleton 12,1,21 facing=e
 object torch 25,2,19 face=n
 object torch 31,2,19 face=n
@@ -169,7 +169,7 @@ object brazier 13,1,34
 
 // ---- the burial chamber ----
 object sarcophagus 21,1,24 facing=s
-object pedestal 21,1,31 name=heart_stand label="pedestal" senses=12 holds=heart holds.1.name=heart holds.1.label="Queen's Heart"
+object pedestal 21,1,31 facing=s name=heart_stand label="pedestal" senses=12 holds=heart holds.1.name=heart holds.1.label="Queen's Heart"
 object guardian 15,1,23 facing=s
 object guardian 27,1,23 facing=s
 object column 17,1,27
@@ -210,16 +210,16 @@ route party 21,1,7 22,1,7
 
 // Two of the three cells of the gallery are loose: whoever knows it walks past on the third.
 trap darts1 when=darts1_slab delay=0.15s reset=3s hidden=true
-  shoot dart 17,2,19 dir=s speed=12
+  shoot dart 17,2,21 dir=n speed=12
 end
 trap darts2 when=darts2_slab delay=0.15s reset=3s hidden=true
-  shoot dart 14,2,19 dir=s speed=12
+  shoot dart 14,2,21 dir=n speed=12
 end
 trap darts3 when=darts3_slab delay=0.15s reset=3s hidden=true
-  shoot dart 11,2,19 dir=s speed=12
+  shoot dart 11,2,21 dir=n speed=12
 end
 trap darts4 when=darts4_slab delay=0.15s reset=3s hidden=true
-  shoot dart 8,2,19 dir=s speed=12
+  shoot dart 8,2,21 dir=n speed=12
 end
 
 // Up to 100 kg walk over it unharmed, so it is no danger to walk round.

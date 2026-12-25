@@ -48,7 +48,7 @@ public static class TombProps
         models.Register(TombDefs.Dart, TrapProps.Dart());
         models.Register(TombDefs.Boulder, TrapProps.Boulder(new Color(0.60f, 0.48f, 0.36f)));
 
-        models.Register("dart_mouth", new(_ => DartMouth()) { KeepsWall = false });
+        models.Register("dart_mouth", new(_ => DartMouth()));
         models.Register("torch", new(_ => WallTorch()));
         models.Register("brazier", new(_ => Lit(MysteryProps.Brazier(), 1.3f, 5.5f)));
         models.Register("campfire", new(_ => Lit(Campfire(), 0.7f, 5f)));
