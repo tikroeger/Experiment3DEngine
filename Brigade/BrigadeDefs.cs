@@ -46,7 +46,7 @@ public static class BrigadeDefs
         t.Add(new("lawn", MaterialKind.Solid, 0.17f, 0.25f, 0.17f) { Drain = 3 });
         t.Add(new("cobbles", MaterialKind.Solid, 0.20f, 0.21f, 0.24f) { Drain = 3 });
         t.Add(new("pavement", MaterialKind.Solid, 0.36f, 0.36f, 0.39f) { Drain = 3 });
-        t.Add(new("boards", MaterialKind.Solid, 0.50f, 0.36f, 0.24f) { Conductivity = 0, HitPoints = 60, Span = 4, Burn = Boards });
+        t.Add(new("boards", MaterialKind.Solid, 0.50f, 0.36f, 0.24f) { Conductivity = 0, HitPoints = 60, Span = 3, Burn = Boards });
         t.Add(new("lath", MaterialKind.Solid, 0.70f, 0.66f, 0.56f) { Conductivity = 0, HitPoints = 40, Span = 4, Burn = Lath });
         t.Add(new("treads", MaterialKind.Solid, 0.42f, 0.29f, 0.19f) { Conductivity = 0, HitPoints = 80, Span = 8, Burn = Treads });
         t.Add(new("rafters", MaterialKind.Solid, 0.27f, 0.28f, 0.33f) { Conductivity = 0, HitPoints = 40, Span = 6, Burn = Rafters });

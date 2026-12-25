@@ -1,10 +1,11 @@
 using Sim;
+using Sim.Rules;
 
 namespace Brigade;
 
 // How bad it is to be somewhere, and what the fire does to the house and to whoever stands on it.
 //
-// The engine only takes a floor away. That the boards creak before, that somebody who stood on them falls,
+// The engine takes a floor away and lets fall who stood on it. That the boards creak before, what a fall does to somebody,
 // and that a window breaks in the heat are rules of this game.
 public sealed partial class BrigadeGame
 {
@@ -20,13 +21,18 @@ public sealed partial class BrigadeGame
     private const int CreaksAt = 72;
     /// <summary>What a fall costs, for each storey.</summary>
     private const int FallDamage = 24;
+    /// <summary>Millimetres one can come down without harm: off a step that is gone.</summary>
+    private const int HarmlessFall = 1100;
+
+    /// <summary>World steps from the beginning of the fire until ceilings begin to give, and how hot it has to be under them.</summary>
+    private const int PlasterHolds = 2100, SmoulderC = 520;
+    private RandomStream _embers = null!;
 
     private ushort _smoke, _water;
     private Danger[] _danger = [];
     private Int3 _dangerMin, _dangerSize;
     private long _dangerFire = -1, _dangerGas = -1, _dangerHeat = -1;
     private readonly SortedSet<Piece> _creaking = new();
-    private readonly List<Int3> _fallenCells = new();
 
     /// <summary>Pieces of floor and stairs that will not hold much longer: to be shown before they go.</summary>
     public IReadOnlyCollection<Piece> Creaking => _creaking;
@@ -44,6 +50,8 @@ public sealed partial class BrigadeGame
         Sim.Hazards.Everyone = "anybody";
         Sim.Hazards.Exposed += e => { if (e.Kind == HazardKind.Debris && PersonOf(e.Agent) is { } p) StruckBy(p, e.Strength); };
         Sim.Structure.Broken += OnBroken;
+        SetUpFalls();
+        _embers = Rules.Chance.Stream("embers");
     }
 
     /// <summary>
@@ -83,6 +91,8 @@ public sealed partial class BrigadeGame
                     foreach (var (dx, dz) in Around) Burns(new Int3(c.X + dx, c.Y, c.Z + dz));
                 continue;
             }
+            // A floor burns from below: whoever stands on it feels that only when half of it is gone.
+            if (fire.Target.IsFace && fire.Target.Axis == Axis.Y && fire.Burnt * 2 < fire.Fuel) { Burns(at + Int3.Down); continue; }
             Burns(at);
             if (!fire.Target.IsFace) continue;
             if (fire.Target.Axis == Axis.X) Burns(new Int3(at.X - 1, at.Y, at.Z));
@@ -143,39 +153,49 @@ public sealed partial class BrigadeGame
         }
     }
 
+    /// <summary>
+    /// The plaster under a floor holds for a while; then the boards above a burning room take fire here and there. (By itself fire
+    /// climbs only right above a piece of furniture that burns, and floors would hardly ever come down.)
+    /// </summary>
+    private void Smoulder()
+    {
+        if (WorldSteps < PlasterHolds || WorldSteps % 30 != 0) return;
+        foreach (var room in _rooms)
+        {
+            var b = room.Bounds;
+            var under = new Int3(b.Min.X + _embers.Next(b.Size.X), b.Max.Y, b.Min.Z + _embers.Next(b.Size.Z));
+            if (World.GetTemperature(under) >= SmoulderC) Sim.Fire.Ignite(FireTarget.Face(under + Int3.Up, Axis.Y));
+        }
+    }
+
     private void OnBroken(BrokenEvent e)
     {
         CameDown?.Invoke(e);
     }
 
     /// <summary>
-    /// Whoever has no floor under them any more falls to the next one. The engine leaves an agent standing in
-    /// the air when what it stood on is gone; this is the one place that puts that right.
+    /// The engine lets fall whoever and whatever has no floor any more (<see cref="FallSim"/>), and tells how deep. What
+    /// that does to somebody is decided here. Whoever is carried is not in the house for the engine, and shares the fall.
     /// </summary>
-    private void LetFall()
+    private void SetUpFalls()
     {
-        foreach (var p in _people)
+        Sim.Falls.Enabled = true;
+        Sim.Falls.Started += f =>
         {
-            if (p.State is PersonState.Carried or PersonState.Dead && p.Leader >= 0) continue;
-            var agent = p.Agent;
-            var cell = agent.Cell;
-            if (cell.Y <= House.Min.Y || HoldsUp(cell)) continue;
-            var to = cell;
-            while (to.Y > House.Min.Y && !HoldsUp(to)) to = new Int3(to.X, to.Y - 1, to.Z);
-            int storeys = Math.Max(1, (cell.Y - to.Y + 1) / 3);
-            if (!Nav.IsStandable(World, to, ignoreFill: true) && Nav.SnapToStandable(World, to, 3) is { } beside) to = beside;
-            Sim.Teleport(agent, to);
+            if (PersonOf(f.Agent) is not { } p) return;
             p.Path.Clear();
-            (p.Task, p.Busy, p.DoorBehind) = (PersonTask.None, 0, -1);
+            (p.Task, p.Busy, p.Feeling, p.DoorBehind) = (PersonTask.None, 0, false, -1);
             if (Holder == p) DropNozzle();
-            Tell($"{p.Name} has fallen through the floor!", to, bad: true);
-            Hurt(p, FallDamage * storeys);
-            if (p.Carrying >= 0) Hurt(_people[p.Carrying], FallDamage * storeys);
-        }
-
-        // Furniture and rubble hold somebody up as well as a floor does.
-        bool HoldsUp(Int3 c) => World.GetFace(c, Axis.Y) != MaterialTable.Air || World.GetSolid(c) != MaterialTable.Air
-            || World.GetSolid(new Int3(c.X, c.Y - 1, c.Z)) != MaterialTable.Air || Nav.IsStandable(World, c, ignoreFill: true);
+        };
+        Sim.Falls.Landed += f =>
+        {
+            if (PersonOf(f.Agent) is not { } p || f.Millimetres < HarmlessFall) return;
+            Tell($"{p.Name} has fallen through the floor!", f.To, bad: true);
+            int points = FallDamage * f.Millimetres / 3000;
+            Hurt(p, points);
+            if (p.Carrying >= 0) Hurt(_people[p.Carrying], points);
+        };
+        Sim.Falls.Struck += (f, agent) => { if (PersonOf(agent) is { } p) StruckBy(p, 60 + f.Millimetres / 20); };
     }
 
     private void StruckBy(Person p, int strength)

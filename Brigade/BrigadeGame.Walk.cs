@@ -17,7 +17,7 @@ public sealed partial class BrigadeGame
     {
         foreach (var p in _people)
         {
-            if (!p.OnFeet && p.State != PersonState.Safe || p.Agent.Moving) continue;
+            if (!p.OnFeet && p.State != PersonState.Safe || p.Agent.Moving || Sim.Falls.IsFalling(p.Agent)) continue;
             if (p.Busy > 0)
             {
                 if (--p.Busy > 0) continue;

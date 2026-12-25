@@ -23,6 +23,7 @@ public sealed partial class BrigadeGame
             IndexNames();
             _dangerFire = -1;
             _mind = Rules.Chance.Stream("minds");
+            _embers = Rules.Chance.Stream("embers");
             _tank = Rules.Stats.Get(RuleOwner.Game, "tank");
             _bodies.Clear();
             foreach (var p in _people)

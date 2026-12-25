@@ -136,7 +136,7 @@ public sealed partial class BrigadeGame
         SprayWater();
         BreakGlass();
         WatchFloors();
-        LetFall();
+        Smoulder();
         foreach (var p in _people) Suffer(p);
         LookAround();
         ThinkForResidents();
