@@ -142,6 +142,36 @@ public partial class WorldView : Node3D
         SetCut(Cutaway.None with { Front = Section.AtNearEnd(room, across ?? (room.MaxX - room.MinX < room.MaxZ - room.MinZ ? Axis.X : Axis.Z), Side()) });
 
     /// <summary>
+    /// Lets one storey stand out: walls and floors of the others step back, and where the world is cut open upright a line of brass runs along its floor. Things and people
+    /// are drawn as ever. Null for all alike. It goes over softly from one to the next.
+    /// </summary>
+    /// <param name="storey">From the height people stand at to that of the floor above.</param>
+    /// <param name="building">What the storeys belong to, with a cell around it for its walls; all else stays as it is. The whole world if left out.</param>
+    public void Accent((float From, float To)? storey, Footprint? building = null)
+    {
+        _accent = storey;
+        if (storey == null || building == _accentIn) return;
+        _accentIn = building;
+        (_material as ShaderMaterial)?.SetShaderParameter("storey_in", building is { } b ? new Vector4(b.MinX - 1, b.MinZ - 1, b.MaxX + 2, b.MaxZ + 2) : new Vector4(-1e6f, -1e6f, 1e6f, 1e6f));
+        _accented = Vector3.Zero; // in another building it comes up anew
+    }
+
+    private Footprint? _accentIn;
+
+    private (float From, float To)? _accent;
+    private Vector3 _accented;
+
+    private void ShowAccent(float delta)
+    {
+        var goal = _accent is { } a ? new Vector3(a.From, a.To, 1) : _accented with { Z = 0 };
+        if (goal == _accented) return;
+        // The first one comes up where it is and does not travel there from the ground.
+        if (_accented.Z == 0) _accented = goal with { Z = 0 };
+        _accented = _accented.DistanceTo(goal) < 0.01f ? goal : _accented.Lerp(goal, 1 - Mathf.Exp(-9 * delta));
+        (_material as ShaderMaterial)?.SetShaderParameter("storey", _accented);
+    }
+
+    /// <summary>
     /// Hides everything at or above a level: within the box of <paramref name="wallCut"/>, whose
     /// walls are lowered too, or in the whole world without one.
     /// </summary>
@@ -189,6 +219,7 @@ public partial class WorldView : Node3D
 
     public override void _Process(double delta)
     {
+        ShowAccent((float)delta);
         long start = Stopwatch.GetTimestamp();
         (LastRecut, LastRecutBegan, _cutJustChanged) = (_cutChanged, _cutJustChanged, false);
         LastRebuilt = Work(delta);
