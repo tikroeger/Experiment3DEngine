@@ -202,7 +202,7 @@ public partial class SteamMain
         await ClickButton("Open");
         await Until("the first coin", () => _game.Purse.Cents > 4000, 60);
         GD.Print($"first coin after {_sim.Tick / 60.0:0} s");
-        await Until("somebody to hire", () => { KeepFire(); return _game.CanHire; }, 120);
+        await Until("somebody to hire", () => { KeepFire(); return _game.CanHire && _advice.Title == "Take on a stoker"; }, 120);
         await Picture("04-first-customer");
         await Press(Key.N); // at once: the card has just changed, so this does nothing
         for (double t = Time.GetTicksMsec(); Time.GetTicksMsec() - t < 700;) await Frames(1);
