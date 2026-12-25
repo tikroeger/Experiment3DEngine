@@ -123,6 +123,7 @@ public sealed partial class FireSim
         {
             _nearStale = true; // only now is every burning entity sure to be there
             SyncLights(); // and gas that burns
+            _sidesInFile = null;
         };
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
         world.AttachOptionalState(SidesKey, SidesVersion, SaveSides, PrepareSides);
