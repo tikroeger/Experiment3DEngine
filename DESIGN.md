@@ -490,6 +490,10 @@ Taken on 2026-12-24:
 - **Scale:** up to 128 × 128 × 32 cells.
 - **Working mode:** the foundation is built by AI; the human directs and playtests. No investment in hand-authoring tools beyond the debug editor.
 
+Taken on 2026-12-25:
+
+- **Height:** every game makes real use of it, not only the steam plant. A level says what its height is for, so that going up or down is a decision in play and not scenery. What there is for it: floors, stairs, ladders, gratings, crawling and work places at a height (sections 4, 9 and 30), and a building cut open upright to look into it.
+
 ## 17. Open questions
 
 1. **Occluding walls.** Indoors, the thin walls of the building the leader is in drop to knee height (key V switches back to full walls); other buildings and fences keep their walls. Open point: whether only the walls facing the camera should drop.
