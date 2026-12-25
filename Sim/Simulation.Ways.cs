@@ -46,7 +46,7 @@ public sealed partial class Simulation
     /// what is not a number, is nothing; more than 10,000 counts as that. It is added to what known traps cost (<see cref="TrapDef.Avoid"/>).
     ///
     /// Asked in every search for a way: orders and jobs, in real time and in turns, previews, groups, NPCs, the way to a lift. So it has to be quick,
-    /// to change nothing, and to give the same answer for the same state of the game. It changes where people walk,
+    /// to change nothing (to load a file throws), and to give the same answer for the same state of the game. It changes where people walk,
     /// not how fast they are or what a step costs in action points.
     ///
     /// Before each step the next cell is asked for once more, and if it has become forbidden another way is looked for. For any other change call <see cref="WayCostsChanged"/>.
@@ -90,7 +90,7 @@ public sealed partial class Simulation
         float OfTraps(Agent agent, Int3 cell) => traps!.DangerFor(agent, cell) is var worth && worth == TrapDef.Never ? float.PositiveInfinity : Math.Min(worth, Ways.Most);
         float OfGame(Agent agent, Int3 cell)
         {
-            float cost = game!(agent, cell);
+            float cost = World.Ask(game!, agent, cell);
             return cost > 0 ? float.IsPositiveInfinity(cost) ? cost : Math.Min(cost, Ways.Most) : 0; // not a number: 0
         }
     }

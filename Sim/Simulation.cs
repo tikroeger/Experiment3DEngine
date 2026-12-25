@@ -653,29 +653,32 @@ public sealed partial class Simulation
         var taken = new HashSet<Int3>();
         int moved = 0;
         var replaced = new List<(Agent, WorkOrder?)>();
-        foreach (var agent in ordered)
+        try
         {
-            // With doors about, what is near depends on who has which key: no sharing of lists then.
-            if (World.Blockers != null || World.WayCost != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+            foreach (var agent in ordered)
             {
-                Int3? around = goal;
-                if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
-                    around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
-                // Enough for everybody, in case the others took the nearer ones.
-                spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus, agent) : new List<Int3>();
-                // Nobody is put where they would never go while there is room elsewhere.
-                if (World.WayCost != null) spots = spots.OrderBy(s => s != goal && Shuns(agent, s)).ToList();
-                spotsFor[agent.WadeBonus] = spots;
-            }
-            foreach (var spot in spots)
-            {
-                if (!taken.Add(spot)) continue;
-                if (MoveQuietly(agent, spot, 20000, out var before)) moved++;
-                replaced.Add((agent, before));
-                break;
+                // With doors about, what is near depends on who has which key: no sharing of lists then.
+                if (World.Blockers != null || World.WayCost != null || !spotsFor.TryGetValue(agent.WadeBonus, out var spots))
+                {
+                    Int3? around = goal;
+                    if (anyoneCan && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus))
+                        around = Nav.SnapToStandable(World, goal, wadeBonus: agent.WadeBonus);
+                    // Enough for everybody, in case the others took the nearer ones.
+                    spots = around is { } c ? Nav.NearbyStandable(World, c, 2 * ordered.Count, agent.WadeBonus, agent) : new List<Int3>();
+                    // Nobody is put where they would never go while there is room elsewhere.
+                    if (World.WayCost != null) spots = spots.OrderBy(s => s != goal && Shuns(agent, s)).ToList();
+                    spotsFor[agent.WadeBonus] = spots;
+                }
+                foreach (var spot in spots)
+                {
+                    if (!taken.Add(spot)) continue;
+                    if (MoveQuietly(agent, spot, 20000, out var before)) moved++;
+                    replaced.Add((agent, before));
+                    break;
+                }
             }
         }
-        TellFailed(replaced, Reason.Replaced); // once all are on their way
+        finally { TellFailed(replaced, Reason.Replaced); } // once all are on their way; or those before one for whom a function of the game has failed
         return moved;
     }
 
@@ -733,9 +736,9 @@ public sealed partial class Simulation
         {
             var agent = _agents[i];
             if (agent.TakenOut || (!timeAdvances && IsFreeBystander(agent))) continue;
-            _doorTermsFailed = false;
+            World.AnswerFailed = false;
             try { StepAgent(agent); }
-            catch when (_doorTermsFailed && World.LoadCount == loads)
+            catch when (World.AnswerFailed && World.LoadCount == loads)
             {
                 TurnBack(agent); // or it would fail again in every step, and nobody after it would ever act
                 throw;
