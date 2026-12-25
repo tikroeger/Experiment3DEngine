@@ -173,6 +173,8 @@ public sealed partial class SteamGame
                 + (Of(SteamDefs.Heater).Any() ? " The heater on top of it then has nothing to warm with: take it down, and its price comes back." : ""), old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
         if (_customers.Where(c => c is { Signed: true, Open: true, Away: false, CutOff: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants).ToList() is { Count: > 0 } less) return Short(less);
         if (open && pressure < SinkingNeedle) return LowNeedle();
+        if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
+            return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
         var shop = Shop.ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).OrderBy(s => TakesTheLastPlaceOf(s) != "").ToList(); // first what leaves room for the rest
@@ -197,8 +199,9 @@ public sealed partial class SteamGame
     {
         if (Find("main") is not { } main) return null;
         // The boiler upstairs has a main valve of its own. It is shut only to tighten a joint, and is not to be forgotten then.
-        if (started && OpeningOf("main") >= 1000 && Mains.FirstOrDefault(v => v != main && OpeningAsked(v) == 0 && Sim.Machines.Faults.Warmth(v) >= 1000) is { } other) // a cold pipe would strain its joint
-            return new($"Open the {ValveName(other)}", "The second boiler has a valve of its own, and it is still shut: its steam goes nowhere.", other.Cell, () => SetOpening(other, 1000));
+        if (started && OpeningOf("main") >= 1000 && Mains.FirstOrDefault(v => v != main && OpeningAsked(v) == 0 && UpperIsReady && Sim.Machines.Faults.Warmth(v) >= 1000) is { } other) // a cold pipe would strain its joint, a cold boiler take the steam of the other
+            return new($"Open the {ValveName(other)}", $"The boiler up there has {UpperPressure / 100.0:0.0} bar of its own, and its valve is still shut. Open it, and both work together.", other.Cell, () => SetOpening(other, 1000));
+        if (OpeningOf("main") >= 1000) return null;
         if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
         if (OpeningOf("main") == 0)
             return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the engine is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
@@ -311,7 +314,7 @@ public sealed partial class SteamGame
             if (IsHushed(fault.Name)) continue;
             if (InCare(thing)) return new(fault.Name == Joint ? "The joint is being tightened" : "The bearing is being oiled", Alone ? "Nobody stokes meanwhile: keep an eye on the needle." : "A moment.", thing.Cell);
             if (fault.Name == Bearing)
-                return new(known ? "The bearing is dry again" : "A chirp: do you hear it?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? " Ada has to go down to it, and nobody stokes until she is back." : "")),
+                return new(known ? "The bearing is dry again" : "A chirp: do you hear it?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? $" {Stoker} has to go {(Level.SecondIsUp ? "up" : "down")} to it, and nobody stokes meanwhile." : "")),
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
             if (fault.Name != Joint) continue;
             bool idle = Quiet, bad = fault.Value > 800;

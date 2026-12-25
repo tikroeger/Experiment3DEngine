@@ -69,6 +69,27 @@ public class SteamMillTests
         Assert.Contains("the new engine or the coal store, and half of its price comes back", game.Advise().How);
     }
 
+    /// <summary>A cold boiler swallows all the steam there is. So the one upstairs comes with its valve shut, the works go on, and the card has it opened when it has steam of its own.</summary>
+    [Fact]
+    public void TheUpperBoilerIsJoinedOnlyWhenItHasSteam()
+    {
+        var game = Play(["boiler_mid"], g => g.Phase == SteamPhase.Day && g.IsBuilt(g.Set("boiler_mid")));
+        var valve = game.Find("main_2")!;
+        Assert.Equal(0, game.OpeningAsked(valve));
+        var card = new AdviceBot();
+        int lowest = game.Pressure, seconds = 0;
+        for (; seconds < 240 && game.OpeningAsked(valve) == 0; seconds++)
+        {
+            Assert.True(game.Advise().Title != "Open the main valve", "it is open");
+            for (int i = 0; i < 60; i++) { card.Act(game); game.Step(); }
+            lowest = Math.Min(lowest, game.Pressure);
+        }
+        Assert.InRange(seconds, 10, 200);
+        Assert.True(game.UpperPressure >= 100 && lowest >= 60, $"{game.UpperPressure}, {lowest}");
+        for (int i = 0; i < 30 * 60; i++) { card.Act(game); game.Step(); lowest = Math.Min(lowest, game.Pressure); }
+        Assert.True(lowest >= 60, $"{lowest}");
+    }
+
     /// <summary>With a boiler on two floors the pipe has steam from both sides. Whoever follows the card gets a leaking joint tight all the same, and both valves are open again afterwards.</summary>
     [Fact]
     public void AJointIsTightenedWithTwoBoilersOnThePipe()
@@ -76,6 +97,9 @@ public class SteamMillTests
         var game = Play(["engine_top", "boiler_mid", "regulators"], g => g.IsBuilt(g.Set("boiler_mid")) && g.IsBuilt(g.Set("regulators")) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay < 7 * 3600);
         var (main, second) = (game.Find("main")!, game.Find("main_2")!);
         var card = new AdviceBot();
+        for (int s = 0; s < 200 * 60 && game.OpeningAsked(second) < 1000; s++) { card.Act(game); game.Step(); }
+        // Whoever warms everything patiently never strains a joint; this one was not so patient.
+        Assert.True(game.Sim.Machines.Faults.Set(second, SteamGame.Joint, 400));
         // By the card alone, until a joint has been tightened once more.
         int cured = game.Cured(SteamGame.Joint);
         for (int s = 0; s < 3 * 900 * 60 && game.Phase != SteamPhase.Lost && game.Cured(SteamGame.Joint) == cured; s++) { card.Act(game); game.Step(); }

@@ -77,6 +77,11 @@ public sealed partial class SteamGame
     /// <summary>The valves between the boilers and the engines' pipe: one for the cellar, and one of its own for a boiler upstairs.</summary>
     private IEnumerable<Entity> Mains => new[] { Find("main"), Find("main_2") }.OfType<Entity>();
 
+    /// <summary>What stands before the upper boiler's valve, in hundredths of a bar; 0 without one.</summary>
+    public int UpperPressure => Find("main_2") is { } valve && Sim.Machines.Of(valve)?.Node is { } node ? Math.Max(0, Sim.Networks.Reading(node, 0)) : 0;
+    /// <summary>Can the upper boiler be joined to the others? A cold one swallows all the steam there is, and every floor stands still; it should have nearly as much as they, or plenty.</summary>
+    public bool UpperIsReady => Find("main_2") != null && UpperPressure >= 100 && (UpperPressure >= Pressure - 50 || UpperPressure >= 200);
+
     private string ValveName(Entity valve) => valve == Find("main_2") ? "upper main valve" : "main valve";
 
     /// <summary>What the pipe or shaft reads that a fault leaks into.</summary>

@@ -171,7 +171,7 @@
       "name": "boiler_mid",
       "title": "Second boiler: engine floor",
       "called": "a second boiler on the engine floor",
-      "about": "With a pump and a valve of its own, and the cellar stays free, for a coal store perhaps. Every bucket goes up the stairs: that takes a second pair of hands. Best built before the first floor starts: it comes cold.",
+      "about": "With a pump and a valve of its own, and the cellar stays free, for a coal store perhaps. Every bucket goes up the stairs: that takes a second pair of hands. It comes cold and with its valve shut: open that once it has steam of its own.",
       "instead": [
         "boiler",
         "engine_mid"
@@ -203,8 +203,7 @@
         {
           "thing": "steam_valve",
           "at": "7,6,7",
-          "name": "main_2",
-          "open": 1000
+          "name": "main_2"
         },
         {
           "thing": "water_pipe",
