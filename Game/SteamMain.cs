@@ -40,6 +40,9 @@ public partial class SteamMain : Node3D
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
     private PlantVoices _voices = null!;
+    private MillFloors _floors = null!;
+    /// <summary>When the alarm bell last rang, in ms.</summary>
+    private ulong _rung;
     private readonly List<Warning> _warnings = new();
     private BuildCursor _cursor = null!;
     private SteamMarks _marks = null!;
@@ -121,14 +124,14 @@ public partial class SteamMain : Node3D
 
     private bool IsHouse => _level == "steam-mill";
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 6.7f, 8.5f), 27, 27) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 7.3f, 8.5f), 29, 29) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
 
     private void BeginAnew(bool intro = true)
     {
         Begin(new SteamGame(_level));
         LookAtAll();
         _journal.Write(_game, "begin");
-        SaveFile.Write(MorningPath, _game.Save);
+        KeepMorning();
         if (intro) _hud.ShowIntro(SaveFile.Exists(_savePath) ? () => Load(_savePath) : null);
     }
 
@@ -181,6 +184,7 @@ public partial class SteamMain : Node3D
         _sounds = SoundStage.AddTo(_stage, _camera);
         _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
         _voices.VoiceOf[SteamDefs.SmallEngine] = _voices.VoiceOf[SteamDefs.NewEngine] = "steam_engine";
+        _floors = new MillFloors(game, (voice, source, at) => _sounds.Add(voice, source, new Vector3(at.X, at.Y, at.Z)));
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
         _stage.AddChild(_belts = BeltView.Create(_sim, _machines.MeshOf));
@@ -196,7 +200,7 @@ public partial class SteamMain : Node3D
         _hud = SteamHud.Create(game);
         (_hud.Actions, _hud.Paces) = (Actions(), Paces());
         _hud.DoAsked += () => DoNext("button");
-        _hud.RushAnswered += yes => Act(yes ? "Promise" : "Decline", () => _game.AnswerRush(yes));
+        _hud.RushAnswered += (c, yes) => Act(yes ? "Promise" : "Decline", () => _game.Answer(c, yes));
         _hud.ShowAsked += ShowNext;
         _hud.SignAsked += Sign;
         _hud.CustomerClicked += c => { _selected = game.Find(c.Name); GoTo(c.Def.Cell); };
@@ -230,7 +234,12 @@ public partial class SteamMain : Node3D
         if (news.Text != "") _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;
-        if (news.Bad) _sounds.Ring("ui_warning");
+        // Four floors may break in the same moment: one bell for them, not four on top of each other.
+        if (news.Bad && Time.GetTicksMsec() - _rung > 1000)
+        {
+            _sounds.Ring("ui_warning");
+            _rung = Time.GetTicksMsec();
+        }
         if (news.Bad || news.Calls) SlowDown(news.Text);
     }
 
@@ -279,7 +288,7 @@ public partial class SteamMain : Node3D
             else if (_advice.Where is { } at) { GoTo(at); _hud.Say("Click the outline that glows to build it"); }
         }
         else if (_advice.Do is { } act) Act(_advice.Title, act, by);
-        else if (_game.RushIs == RushState.Asked) _hud.Say("Yes or no is yours to say, on their card");
+        else if (_game.Asked != null) _hud.Say("Yes or no is yours to say, on their card");
         else _hud.Say("There is nothing to do just now but to wait, or to choose for yourself");
     }
 
@@ -299,6 +308,10 @@ public partial class SteamMain : Node3D
         if (room.HasPoint(_camera.UnprojectPosition(at)) && !_hud.Panels().Any(p => p.At.Grow(30).HasPoint(_camera.UnprojectPosition(at)))) return;
         _camera.CenterOn(at);
     }
+
+    /// <summary>Does the card speak of what is there, or is the mouse close to it?</summary>
+    private bool IsNear(Vector3 at) => _advice.Where is { } where && (at - new Vector3(where.X + 0.5f, where.Y + 0.5f, where.Z + 0.5f)).Length() < 1.8f
+        || !_scripted && _camera.UnprojectPosition(at).DistanceTo(GetViewport().GetMousePosition()) < 70;
 
     private void Sign(Customer c) => Act($"Sign {c.Def.Title.ToLowerInvariant()}", () => _game.Accept(c));
 
@@ -332,7 +345,7 @@ public partial class SteamMain : Node3D
         _game.NextMorning();
         _speed = 1;
         _journal.Write(_game, "morning", $"purse {_game.Purse.Crowns:0.00}");
-        SaveFile.Write(MorningPath, _game.Save);
+        KeepMorning();
         _words = 0;
     }
 
@@ -342,7 +355,7 @@ public partial class SteamMain : Node3D
         while (_cursor.Cancel()) { }
         _journal.Write(_game, _game.Phase == SteamPhase.Lost ? "lost" : _game.Done ? "page, done" : "page",
             FormattableString.Invariant($"purse {_game.Purse.Crowns:0.00}; ") + string.Join("; ", _game.Page.Sold.Select(s => $"{s.Title} {s.Share / 10} %")) + "; mood " + string.Join("/", _game.Customers.Where(c => c.Signed).Select(c => c.Mood)));
-        if (_game.Phase == SteamPhase.Lost) _hud.ShowLost(() => Load(MorningPath), () => BeginAnew());
+        if (_game.Phase == SteamPhase.Lost) _hud.ShowLost(BeginDayAgain, () => BeginAnew());
         else _hud.ShowPage(NextDay);
     }
 
@@ -350,10 +363,22 @@ public partial class SteamMain : Node3D
 
     private bool QuickSave()
     {
-        bool done = SaveFile.Write(_savePath, _game.Save);
+        bool done = SaveFile.Write(MorningPath, s => s.Write(_morning)) && SaveFile.Write(_savePath, _game.Save);
         _hud.Say(done ? "Saved. F9 comes back to here" : "The game could not be saved");
         return done;
     }
+
+    /// <summary>The day as the morning found it, for whoever goes under. F5 puts it beside the save, or a day gone on from could only be begun again at the very beginning.</summary>
+    private byte[] _morning = [];
+
+    private void KeepMorning()
+    {
+        using var memory = new MemoryStream();
+        _game.Save(memory);
+        _morning = memory.ToArray();
+    }
+
+    private void BeginDayAgain() => Show(_morning, "The morning of that day");
 
     private void Load(string path)
     {
@@ -362,19 +387,36 @@ public partial class SteamMain : Node3D
             _hud.Say("There is no save yet (F5)");
             return;
         }
+        byte[] saved = Godot.FileAccess.GetFileAsBytes(path);
+        if (!Show(saved, "Loaded")) return;
+        // Without the morning of this very day, as beside older saves, the day begins again where the save was made.
+        byte[] morning = SaveFile.Exists(MorningPath) ? Godot.FileAccess.GetFileAsBytes(MorningPath) : saved;
+        try { _morning = Read(morning) is { Phase: SteamPhase.Day } before && before.Day == _game.Day ? morning : saved; }
+        catch (Exception e) when (e is InvalidDataException or IOException) { _morning = saved; }
+    }
+
+    private SteamGame Read(byte[] saved)
+    {
+        var game = new SteamGame(_level);
+        using var memory = new MemoryStream(saved);
+        game.Load(memory);
+        return game;
+    }
+
+    private bool Show(byte[] saved, string said)
+    {
         try
         {
-            var game = new SteamGame(_level);
-            using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(path));
-            game.Load(memory);
-            Begin(game);
-            _journal.Write(_game, "loaded");
-            _hud.Say("Loaded");
+            Begin(Read(saved));
+            _journal.Write(_game, "loaded", said);
+            _hud.Say(said);
+            return true;
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
-            GD.PrintErr($"{path}: {e.Message}");
+            GD.PrintErr($"{_savePath}: {e.Message}");
             _pause.Tell("Not loaded", Said(e));
+            return false;
         }
     }
 
@@ -416,6 +458,7 @@ public partial class SteamMain : Node3D
 
         (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, _speed);
         _voices.Step(delta * pace);
+        _floors.Step(still ? 0 : delta);
         // Whoever clicks a machine puts an ear to it.
         _sounds.Focus(_selected is { Alive: true } heard ? _voices.Of(heard.Id) : null);
 
@@ -443,6 +486,9 @@ public partial class SteamMain : Node3D
             if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Text, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + new Vector3(-0.2f, 0.95f, 0), "filling cock", Ui.Colours.Text, 1));
+            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
+            // From far off they would lie over each other: then only what the card speaks of and what the mouse is near has its name.
+            if (_camera.Size > 22) _machineTags.RemoveAll(t => t.Text != "main valve" && !IsNear(t.At));
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
             foreach (var agent in _sim.Agents)
@@ -452,7 +498,6 @@ public partial class SteamMain : Node3D
                 var name = new Tag(feet + Vector3.Up * 2.1f, agent.Name, Ui.Colours.Text, 1);
                 _machineTags.Add(UnderPanel(name, lines: 2) ? name with { At = feet + Vector3.Down * 0.2f } : name);
             }
-            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
             foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
                 foreach (var engine in _game.Of(name))
                     if (!engine.Broken && engine.Node != null) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
@@ -496,6 +541,7 @@ public partial class SteamMain : Node3D
         string sound = w.Condition switch
         {
             SteamGame.Joint => w.Strength < 500 ? "a thin hiss" : "a broad hiss",
+            MillFloors.Snapped => "threads snapping",
             SteamGame.Bearing => w.Strength < 450 ? "a chirp, once a turn" : "a squeal without end",
             _ => SoundStage.Bank.Conditions[w.Condition].Title.ToLowerInvariant(),
         };

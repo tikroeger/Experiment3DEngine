@@ -3,7 +3,7 @@ using Sim;
 namespace Steam;
 
 /// <summary>
-/// Somebody who plays the yard after a plan, only by what a player can do too. The plans differ in what they buy, whom they sign and how well they look after the fire,
+/// Somebody who plays after a plan, only by what a player can do too. The plans differ in what they buy, whom they sign and how well they look after the fire,
 /// so that a test can tell whether there is more than one way through the level.
 /// </summary>
 public sealed class SteamBot(SteamBot.Plan plan)
@@ -46,13 +46,20 @@ public sealed class SteamBot(SteamBot.Plan plan)
     {
         if (game.Day > plan.LastDay) return;
         if ((plan.Hires || plan.Forgets > 0 && game.Day > 1) && game.CanHire) game.Hire();
-        foreach (string name in plan.Signs)
+        // The named plans were made for the yard: in another level they sign whoever offers.
+        var signs = game.Customers.Where(c => plan.Signs.Contains(c.Name)).ToList();
+        foreach (var c in signs.Count > 0 || plan.Signs.Length == 0 ? signs : game.Customers)
         {
-            var c = game.Customer(name);
             if (game.IsOffered(c) && (!plan.Waits || game.Peak(c) <= game.Makes)) game.Accept(c);
         }
-        if (_bought < plan.Buys.Length && (game.IsBuilt(game.Set(plan.Buys[_bought])) || Buy(game, game.Set(plan.Buys[_bought])))) _bought++;
+        if (_bought >= plan.Buys.Length) return;
+        var sets = OfKind(game, plan.Buys[_bought]);
+        if (sets.Count == 0 || sets.Any(game.IsBuilt) || sets.FirstOrDefault(game.IsOpen) is { } set && Buy(game, set)) _bought++;
     }
+
+    /// <summary>The set of that name, or where there is none all of its kind: "engine" is a new engine on whichever floor has room. None if the level does not sell such a thing.</summary>
+    private static List<SetDef> OfKind(SteamGame game, string name) =>
+        game.Sets.Where(s => s.Name == name) is var one && one.Any() ? one.ToList() : game.Sets.Where(s => s.Name.StartsWith(name + "_", StringComparison.Ordinal)).ToList();
 
     /// <summary>What somebody does who watches needle and glass: coal, damper, main valve, pump.</summary>
     private void Look(SteamGame game)
@@ -64,7 +71,7 @@ public sealed class SteamBot(SteamBot.Plan plan)
             if (game.HolderOf(fire) == null) Turn(game, fire.Entity!, Math.Clamp((340 - pressure) * 10, 0, 1000));
         }
         MindTheJoint(game, pressure);
-        if (game.RushIs == RushState.Asked) game.AnswerRush(pressure > 200);
+        if (game.Asked is { } wish && game.Pressure > 0) game.Answer(game.Customer(wish.Def.Customer), pressure > 200 && game.PeakWith(wish) <= game.Makes);
         foreach (var (thing, fault) in game.Ails().Where(a => a.Fault.Name == SteamGame.Bearing).ToList()) game.Care(thing, fault.Name);
         // A better engine does it all with less steam.
         foreach (var old in game.Of(SteamDefs.SmallEngine).ToList())

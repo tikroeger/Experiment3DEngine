@@ -23,7 +23,7 @@ public sealed partial class SteamHud : Control
     public event Action? DoAsked, ShowAsked, HandAsked;
     public event Action<Customer>? SignAsked, CustomerClicked;
     /// <summary>Yes or no to whoever asks for more.</summary>
-    public event Action<bool>? RushAnswered;
+    public event Action<Customer, bool>? RushAnswered;
     public event Action<SetDef>? SetChosen;
     public event Action<string>? PieceChosen;
 
@@ -220,8 +220,8 @@ public sealed partial class SteamHud : Control
                     else DrawRect(box, c.Open && !Game.Clock.Paused && Game.Clock.TimeOfDay >= from && Game.Clock.TimeOfDay < to ? ColourOf(c.Service) : C.Accent.Darkened(0.35f));
                 }
             }
-            if (Game.Rush is { } rush && Game.RushIs != RushState.Refused && signed.FindIndex(c => c.Name == rush.Customer) is >= 0 and var at)
-                DrawRect(new Rect2(At(rush.BeginsAt / 3600.0), 20 + at * tall, At(rush.EndsAt / 3600.0) - At(rush.BeginsAt / 3600.0), tall + 2), C.Text, false, 2);
+            foreach (var (rush, state) in Game.Wishes.Where(w => w.Stands).Select(w => (w.Def, w.State)))
+                if (signed.FindIndex(c => c.Name == rush.Customer) is >= 0 and var at) DrawRect(new Rect2(At(rush.BeginsAt / 3600.0), 20 + at * tall, At(rush.EndsAt / 3600.0) - At(rush.BeginsAt / 3600.0), tall + 2), state == RushState.Asked ? C.Accent : C.Text, false, 2);
             float now = At(Game.Clock.TimeOfDay / 3600.0);
             DrawLine(new(now, 19), new(now, Tall - 4), C.Text, 2);
         }
@@ -295,8 +295,8 @@ public sealed partial class SteamHud : Control
             AddChild(_sign = LowButton("Sign", () => Hud.SignAsked?.Invoke(Customer), size: Ui.Body));
             Sheet.MakeMain(_sign);
             (_sign.Position, _sign.Size) = (new(Wide - 78, 14), new(66, 34));
-            AddChild(_yes = LowButton("Yes", () => Hud.RushAnswered?.Invoke(true), size: Ui.Body));
-            AddChild(_no = LowButton("No", () => Hud.RushAnswered?.Invoke(false), size: Ui.Body));
+            AddChild(_yes = LowButton("Yes", () => Hud.RushAnswered?.Invoke(Customer, true), size: Ui.Body));
+            AddChild(_no = LowButton("No", () => Hud.RushAnswered?.Invoke(Customer, false), size: Ui.Body));
             Sheet.MakeMain(_yes);
             (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, 14), new(56, 34), new(Wide - 62, 14), new(50, 34));
         }
@@ -318,7 +318,7 @@ public sealed partial class SteamHud : Control
         }
 
         private bool Known(Customer c) => c.Signed || Hud._game.IsOffered(c);
-        private bool Asks => Hud._game.RushIs == RushState.Asked && Hud._game.Rush!.Customer == Customer.Name;
+        private bool Asks => Hud._game.WishOf(Customer) is { State: RushState.Asked };
 
         public override void _Draw()
         {
@@ -333,11 +333,11 @@ public sealed partial class SteamHud : Control
             if (!known) { Ui.Write(this, new(16, 46), "They hear of good service.", Ui.Small, C.Dim); return; }
             string pays = $"{c.CrownsAnHour:0.0} an hour";
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
-            var rush = Hud._game.Rush is { } r && r.Customer == c.Name && Hud._game.RushIs != RushState.Refused ? r : null;
-            if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From} to {rush.To}: double pay?", Ui.Small, C.Accent); return; }
+            var (rush, state) = Hud._game.WishOf(c) is { } wish ? (wish.Def, wish.State) : (null, RushState.None);
+            if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From}-{rush.To}, {(rush.Pays == 2 ? "double" : $"{rush.Pays:0.#} times")} pay?", Ui.Small, C.Accent); return; }
             Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
             int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
-            string now = waits ? "waits for the shaft" : Hud._game.RushIs == RushState.Agreed && rush != null ? $"wants more from {rush.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
+            string now = waits ? "waits for the shaft" : state == RushState.Agreed ? $"wants more from {rush!.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
                 Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",

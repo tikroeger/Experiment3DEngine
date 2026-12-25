@@ -87,6 +87,23 @@ public class SteamMillTests
         Assert.InRange(game.Customers.Sum(c => c.Broken), all, all + broken + 1);
     }
 
+    /// <summary>At noon the floors shut, and nothing runs that could break: whoever mends the joint then, and is late with the steam at one, has lost time but no threads.</summary>
+    [Fact]
+    public void NoThreadBreaksThatDidNotRun()
+    {
+        var game = Play([], g => g.Day == 2 && g.Customers.Count(c => c.Spins) >= 2 && g.Clock.TimeOfDay > 11 * 3600, emil: false);
+        while (game.Clock.TimeOfDay < 12 * 3600 + 120) game.Step();
+        Assert.DoesNotContain(game.Customers, c => c.Spins);
+        int before = game.Customers.Sum(c => c.Broken);
+        while (game.Clock.TimeOfDay < 13 * 3600 + 1200)
+        {
+            game.Sim.Machines.Of(game.Find("main")!)!.Node!.Opening = 0;
+            game.Step();
+        }
+        Assert.True(game.Customers[0].Open);
+        Assert.Equal(before, game.Customers.Sum(c => c.Broken));
+    }
+
     /// <summary>With two, each stays on their floors: Ada in the cellar, Emil above it, also when he has a fire to stoke there and the coal is down in the cellar.</summary>
     [Fact]
     public void EmilStokesTheFireUpstairs()
@@ -123,6 +140,20 @@ public class SteamMillTests
         Assert.NotNull(game.Find("main_2"));
         Assert.True(game.IsOpen(game.Set("boiler")) && game.IsOpen(game.Set("engine_mid")));
         Assert.False(game.IsOpen(game.Set("third_regulator")));
+    }
+
+    /// <summary>The named plans, which know the yard by its names, can play here as well: a window with <c>--level=mill --bot=greedy</c> is watched by people and by the gate.</summary>
+    [Theory]
+    [InlineData("greedy")] [InlineData("thrifty")] [InlineData("cautious")]
+    public void TheNamedPlansPlayTheMillToo(string name)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.Single(p => p.Name == name));
+        while (game.Day < 6 && game.Phase != SteamPhase.Lost) { bot.Act(game); game.Step(); }
+        Assert.NotEqual(SteamPhase.Lost, game.Phase);
+        Assert.Equal(3, bot.Bought);
+        Assert.Single(game.Sets, s => s.Name.StartsWith("engine") && game.IsBuilt(s));
+        Assert.True(game.Customers.Count(c => c.Signed) >= 3);
     }
 
     [Fact]

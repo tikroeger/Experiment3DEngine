@@ -143,7 +143,7 @@ public sealed class HoistSim
     {
         if (LeverOf(_sim, crank) is not { Linked: true, Spec.Crank: > 0 } h || !h.Loose) return Reason.OutOfService;
         if (Brought(h, agent, crank)) return Reason.None;
-        if (Turns(h, out _, out _, out _)) return Reason.NothingToDo; // the shaft does it
+        if (h.Pace > 0 && h.HandPace == 0) return Reason.NothingToDo; // it goes on what the shaft gave
         if (CrankedTo(h, crank) is not { } to) return Reason.OutOfService;
         if (h.Mover.InGrid && h.Mover.At == to) return Reason.AlreadyDone;
         return _sim.InTurns(agent) && h.Paid > 0 && StateOf(h) == HoistState.Blocked ? Reason.Occupied : Reason.None; // (in real time one waits)
@@ -197,23 +197,17 @@ public sealed class HoistSim
     /// <summary>Could it go that way now, with so many grams more on the end of the first mover?</summary>
     internal bool CanGo(Hoist h, int way, long more) => way == 0 || Lift(h, Difference(h) + more, way) == 0 || Turns(h, out _, out _, out _);
 
-    /// <summary>
-    /// For how many steps of the world a wire on which there was power still counts as having some, a second: longer if what feeds it takes longer
-    /// from one cycle to the next. So who shares the wire with others is not told yes and no in turns.
-    /// </summary>
+    /// <summary>For how many steps of the world a wire on which there was power still counts as having some, a second. So who shares it with others is not told yes and no in turns.</summary>
     private const int PowerLasts = 10;
-    /// <summary>However slow what feeds it is.</summary>
+    /// <summary>What a file may say of it: it was longer once, behind slow machines.</summary>
     private const int MostPowerLasts = 6000;
 
-    /// <summary>Counts on how long there is still power. Nothing else may change that.</summary>
+    /// <summary>Counts on how long there is still power. Nothing else may change that. Whether the winch is on does not matter here: that is asked where it is used.</summary>
     private void Remember(Hoist h, NetworkNode node)
     {
-        if (h.PowerLasts > 0) h.PowerLasts--;
-        int p = DriveOf(node), every = 1, most = 0;
-        bool power = p >= 0 && node.Enabled && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p, out every, out most) > 0;
-        if (power) h.PowerLasts = Math.Max(h.PowerLasts, Math.Min(every, MostPowerLasts));
-        // No longer than one of those that are left on the wire may take: the slowest may be off or gone.
-        h.PowerLasts = Math.Clamp(h.PowerLasts, power ? PowerLasts : 0, Math.Max(PowerLasts, most));
+        int p = DriveOf(node);
+        bool power = p >= 0 && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p) > 0;
+        h.PowerLasts = power ? PowerLasts : Math.Clamp(h.PowerLasts - 1, 0, PowerLasts);
     }
 
     /// <summary>The port that drives a node, -1 if none does.</summary>
@@ -234,7 +228,7 @@ public sealed class HoistSim
         int p = DriveOf(node);
         if (p < 0 || !node.Enabled || node.Opening == 0) return false;
         var port = node.Def.Ports[p];
-        int reading = nets.SupplyAt(node, p, out _, out _);
+        int reading = nets.SupplyAt(node, p);
         if (reading == 0 && h.PowerLasts > 0 && h.NodeId == node.Id && nets.IsWire(node, p)) reading = 1000;
         if (reading <= 0 || reading < port.From) return false;
         if (port.Full <= 0) return true;
@@ -320,13 +314,13 @@ public sealed class HoistSim
         long got = Math.Clamp(node.TotalCycles - h.Seen, 0, MaxPaid / UnitWork);
         h.Seen = node.TotalCycles;
         h.Paid = Math.Min(MaxPaid, h.Paid + got * UnitWork);
+        if (got > 0) h.HandPace = 0; // nobody turns the crank against the shaft
 
         int ask = 0;
         try
         {
             int way = h.Loose ? h.WayToCall() : 0;
             if (way == 0 || Lift(h, Difference(h), way) is not (> 0 and var lift) || !Turns(h, out _, out int speed, out var share)) return;
-            h.HandPace = 0; // nobody turns the crank against the shaft
             long full = Math.Max(1, h.TopSpeed * speed / 1000), perTick = lift * full;
             h.Pace = Math.Min(full, h.Paid / (lift * Simulation.MaterialInterval));
             long wants = InHand * Simulation.MaterialInterval * perTick - h.Paid;

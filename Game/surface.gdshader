@@ -18,6 +18,12 @@ uniform vec3 storey = vec3(0.0);
 uniform vec4 storey_cut = vec4(0.0); // the upright plane it is cut open by: the way across it and where it stands
 uniform vec4 storey_in = vec4(-1e6, -1e6, 1e6, 1e6); // the building it is in: low x and z, high x and z
 
+uniform float spread = 0.55; // how far a large face varies in tone, darkest to palest
+uniform float filth = 0.85;  // how dirty the foot of a wall is, 0 to 1
+
+// How far a lift or a vehicle has gone since it set out: its grain and its clouds go with it.
+instance uniform vec3 gone = vec3(0.0);
+
 varying vec3 at;
 varying vec3 up;
 
@@ -54,7 +60,7 @@ vec2 lumps(vec3 p) {
 }
 
 void vertex() {
-	at = VERTEX;
+	at = VERTEX - gone;
 	up = NORMAL;
 }
 
@@ -67,12 +73,20 @@ vec3 section(vec3 tone, float pixel) {
 	return mix(tone * 0.035 + vec3(0.020, 0.013, 0.009), tone * 0.095 + vec3(0.050, 0.036, 0.026), line * 0.75);
 }
 
+// Broad clouds of tone, squeezed upwards by so much.
+float clouds(float coarse, float fine) {
+	return noise(at * vec3(0.23, coarse, 0.23) + 11.0) * 0.6 + noise(at * vec3(0.9, fine, 0.9) + 3.0) * 0.4;
+}
+
 void fragment() {
 	ALBEDO = linear(COLOR.rgb);
 	ROUGHNESS = 0.9;
 	float most = max(COLOR.r, max(COLOR.g, COLOR.b));
 	vec3 tone = COLOR.rgb / max(most, 0.001);
 	bool cut = COLOR.a < 0.5;
+	bool loose = COLOR.a > 0.95; // snow, sand, water: neither worn nor dirty
+	float foot = clamp((0.9 - COLOR.a) / 0.3, 0.0, 1.0); // 1 where an upright face meets the ground, 0 a metre above
+	float upright = 1.0 - smoothstep(0.3, 0.7, abs(up.y));
 	for (int i = 0; i < (cut ? 0 : grains); i++) {
 		if (distance(tone, grain_colour[i]) > 0.012) continue;
 		vec4 shape = grain_shape[i];
@@ -84,6 +98,9 @@ void fragment() {
 			ALBEDO = c;
 			ROUGHNESS = rough;
 			NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * tilt);
+			// Laid pieces are rubbed pale along the rounded edges of blocks.
+			float edge = smoothstep(0.15, 0.45, abs(up.y)) * (1.0 - smoothstep(0.85, 0.98, abs(up.y)));
+			ALBEDO = mix(ALBEDO, ALBEDO * 1.45 + 0.012, edge * (0.4 + 0.6 * noise(at * 4.0)));
 			break;
 		}
 		float fine = shape.y * (1.0 - smoothstep(0.02, 0.09, pixel)); // no glitter when zoomed out
@@ -104,6 +121,25 @@ void fragment() {
 		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (vec3(crumb.y - 0.5, 0.0, fract(crumb.y * 7.0) - 0.5) * 0.16 * fine));
 		break;
 	}
+	if (!cut && !loose) {
+		// No large face is of one tone: broad clouds, on upright faces drawn out downwards as rain and soot run.
+		// On a rounded edge the two are blended, not their widths: that would draw stripes there, the finer the higher up.
+		float cloud = upright < 1.0 ? clouds(0.23, 0.9) : 0.0;
+		if (upright > 0.0) cloud = mix(cloud, clouds(0.09, 0.22), upright);
+		ALBEDO *= 1.0 + spread * (cloud - 0.5);
+		// Walls are a little deeper in tone, floors trodden and dusty, so that one is told from the other where both are of one material.
+		float grey = dot(ALBEDO, vec3(0.30, 0.55, 0.15));
+		ALBEDO = mix(mix(ALBEDO, vec3(grey) * vec3(1.10, 1.02, 0.92), 0.08 * step(0.98, up.y)), ALBEDO * 0.86, upright);
+		// Splashes and dust at the foot, higher here and lower there.
+		if (foot > 0.0) {
+			float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+			float crumbs = pixel < 0.06 ? (noise(at * 7.0) - 0.5) * (1.0 - smoothstep(0.02, 0.06, pixel)) : 0.0;
+			float high = foot * (0.75 + 0.5 * noise(at * vec3(1.3, 0.0, 1.3))) + 0.12 * crumbs;
+			float grime = smoothstep(0.30, 1.0, high) * filth;
+			ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.34, 0.32, 0.31), grime);
+			ROUGHNESS = mix(ROUGHNESS, 0.95, grime);
+		}
+	}
 	if (cut) {
 		vec3 drawn = section(linear(tone), 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y));
 		ALBEDO = drawn * 0.5;
@@ -111,19 +147,20 @@ void fragment() {
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.0;
 	}
+	vec3 here = at + gone; // where it is in the world now
 	bool upright_face = abs(up.y) < 0.5 && dot(storey_cut.xyz, storey_cut.xyz) > 0.0;
-	if (storey.z > 0.0 && at.x > storey_in.x && at.z > storey_in.y && at.x < storey_in.z && at.z < storey_in.w) {
+	if (storey.z > 0.0 && here.x > storey_in.x && here.z > storey_in.y && here.x < storey_in.z && here.z < storey_in.w) {
 		// A floor hangs just below its storey and belongs to it.
-		float own = step(storey.x - 0.14, at.y) * step(at.y, storey.y - 0.14), back = storey.z * (1.0 - own);
+		float own = step(storey.x - 0.14, here.y) * step(here.y, storey.y - 0.14), back = storey.z * (1.0 - own);
 		ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.30, 0.55, 0.15))) * vec3(0.22, 0.24, 0.30), 0.88 * back);
 		if (cut) {
 			EMISSION *= 1.0 - 0.75 * back;
 		}
 		// The edge of a floor that ends at the plane carries the line as well, or it would break off over every opening.
-		if (cut || upright_face && abs(dot(at, storey_cut.xyz) - storey_cut.w) < 0.2) {
+		if (cut || upright_face && abs(dot(here, storey_cut.xyz) - storey_cut.w) < 0.2) {
 			// Along its floor a line of brass, over all that is cut, as the line in a drawing from which heights are measured.
 			float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y), wide = max(0.05, 1.6 * pixel);
-			float line = storey.z * (1.0 - smoothstep(wide, wide + pixel, abs(at.y - storey.x + 0.06)));
+			float line = storey.z * (1.0 - smoothstep(wide, wide + pixel, abs(here.y - storey.x + 0.06)));
 			ALBEDO = mix(ALBEDO, vec3(0.45, 0.28, 0.09), line);
 			EMISSION = mix(EMISSION, vec3(0.62, 0.37, 0.11), line);
 		}

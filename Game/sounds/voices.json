@@ -130,6 +130,18 @@
         { "sound": "whistle", "level": { "blowing": [[50, -18], [500, 3], [1000, 6]] }, "rate": { "blowing": [[0, 0.88], [700, 1], [1000, 1.01]] }, "bus": "Alarms", "warns": true }
       ]
     },
+    "mill_floor": {
+      "about": "A floor of looms behind a wall, softer than any machine. 'runs' is how much of it is at work, 'pace' only tells one floor from another.",
+      "layers": [
+        { "sound": "looms", "loud": -21, "level": { "runs": [[1, -30], [400, -8], [1000, 0]] }, "rate": { "pace": [[0, 0.94], [1000, 1.06]], "speed": [[500, 0.85], [1060, 1], [1400, 1.06]] } }
+      ]
+    },
+    "mill_threads": {
+      "about": "Threads that break, all in one go: a few dry snaps, softer than the alarm bell.",
+      "layers": [
+        { "sound": "thread_snap", "rises": { "snapped": 500 }, "loud": -12, "level": { "snapped": [[500, 0]] }, "warns": true }
+      ]
+    },
     "boiler_house": {
       "about": "The room itself, very quiet, under everything.",
       "layers": [

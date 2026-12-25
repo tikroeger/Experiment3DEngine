@@ -16,6 +16,8 @@ public sealed class MeshData
     public readonly List<int> Indices = new();
     /// <summary>First vertices of the four-cornered faces where an upright cut goes through something. They are to be drawn as a section, not as the side of a thing.</summary>
     public readonly List<int> Slices = new();
+    /// <summary>First vertices of the upright faces with a floor or the ground at their foot, where dirt gathers. Their first two vertices are the lower ones.</summary>
+    public readonly List<int> Feet = new();
 
     /// <summary>Empties it. The memory stays, for the next mesh.</summary>
     public void Clear()
@@ -25,6 +27,7 @@ public sealed class MeshData
         Colors.Clear();
         Indices.Clear();
         Slices.Clear();
+        Feet.Clear();
     }
 
     /// <summary>A number that is the same for equal meshes and, as good as always, another one for any other.</summary>
@@ -36,6 +39,7 @@ public sealed class MeshData
         Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Colors)));
         Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Indices)));
         Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Slices)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Feet)));
         return print;
 
         void Mix(ReadOnlySpan<byte> bytes)
@@ -256,7 +260,7 @@ public static class ChunkMesher
     /// If this cell is part of a flight of half-metre steps, the direction in which it rises,
     /// as an index into the face directions; otherwise -1. A step has a surface half a metre
     /// lower on one side, and on the other one half a metre higher or, for the last step, level.
-    /// Looks only at directly adjacent columns.
+    /// Looks only at adjacent columns, and those at the corners.
     /// </summary>
     internal static int StairDirection(World w, Int3 p)
     {
@@ -272,11 +276,24 @@ public static class ChunkMesher
             bool rises = slab
                 ? IsLevel(w, down) && w.IsFullSolid(up) && w.GetSolid(up + Int3.Up) == MaterialTable.Air
                 : IsSlab(w, down) && w.GetSolid(down + Int3.Up) == MaterialTable.Air && (IsSlab(w, up + Int3.Up) || IsLevel(w, up + Int3.Up));
+            if (rises && !slab && RisesAcross(w, down, f)) continue; // the floor beside a flight that runs past is no step
             if (!rises || w.WallBetween(p, down) || w.WallBetween(above, up + Int3.Up)) continue;
             if (found >= 0) return -1; // a corner: no single direction
             found = f;
         }
         return found;
+    }
+
+    /// <summary>Is a half step part of a flight that rises at right angles to a direction?</summary>
+    private static bool RisesAcross(World w, Int3 slab, int direction)
+    {
+        foreach (int f in SideFaces)
+        {
+            if (f == direction || f == (direction ^ 1)) continue;
+            Int3 up = slab + Dirs[f], down = slab + Dirs[f ^ 1];
+            if (IsLevel(w, down) && w.IsFullSolid(up) && w.GetSolid(up + Int3.Up) == MaterialTable.Air && !w.WallBetween(slab, down) && !w.WallBetween(slab + Int3.Up, up + Int3.Up)) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -325,6 +342,8 @@ public static class ChunkMesher
     private sealed class Context(World world, MeshData mesh, Cutaway cut)
     {
         private bool Visible(Int3 p) => !cut.IsHidden(p);
+        /// <summary>Does one stand on something in this cell: a block below or a floor?</summary>
+        private bool HasGround(Int3 p) => world.IsFullSolid(p + Int3.Down) || world.GetFace(p, Axis.Y) != MaterialTable.Air;
         /// <summary>Is this cell gone because of the upright cut? A cut around a building hides its neighbours sideways as well, but that is no section.</summary>
         private bool InSection(Int3 p) => cut.Front is { } front && front.Hides(p.X, p.Z);
         private bool Occludes(Int3 p) => !cut.IsHidden(p) && world.IsFullSolid(p);
@@ -362,6 +381,7 @@ public static class ChunkMesher
                 bool sliced = world.IsFullSolid(p + Dirs[f]);
                 float side = sliced ? CutCapShade : 1f;
                 if (sliced && InSection(p + Dirs[f])) mesh.Slices.Add(mesh.VertexCount);
+                else if (!sliced && HasGround(p + Dirs[f])) mesh.Feet.Add(mesh.VertexCount);
                 BoxFace(f, p.X, p.Y, p.Z, p.X + 1, rounded ? top - Bevel : top, p.Z + 1, mat.R * side, mat.G * side, mat.B * side);
             }
             if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
@@ -561,7 +581,9 @@ public static class ChunkMesher
                 x0 = p.X + WallHalf; x1 = p.X + 1 - WallHalf; z0 = p.Z - WallHalf; z1 = p.Z + WallHalf;
                 sideA = PosZ; sideB = NegZ;
             }
+            if (HasGround(p)) mesh.Feet.Add(mesh.VertexCount);
             BoxFace(sideA, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (HasGround(p + Dirs[sideB])) mesh.Feet.Add(mesh.VertexCount);
             BoxFace(sideB, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
 
             bool continues = HasWall(p + Int3.Up, axis);
@@ -616,6 +638,7 @@ public static class ChunkMesher
                 void Face(int f, bool slice)
                 {
                     if (slice) mesh.Slices.Add(mesh.VertexCount);
+                    else MarkFoot(f);
                     float c = slice ? CutCapShade : 1f;
                     BoxFace(f, x0, p.Y, z0, x1, top, z1, mat.R * c, mat.G * c, mat.B * c);
                 }
@@ -623,10 +646,17 @@ public static class ChunkMesher
             else
             {
             // A side is hidden where a wall segment of the same height runs off in that direction.
-            if (za < height) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
-            if (zb < height) BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
-            if (xa < height) BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
-            if (xb < height) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            if (za < height) { MarkFoot(PosX); BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B); }
+            if (zb < height) { MarkFoot(NegX); BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B); }
+            if (xa < height) { MarkFoot(PosZ); BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B); }
+            if (xb < height) { MarkFoot(NegZ); BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B); }
+            }
+
+            // A post stands on the corner of four cells; each of its sides looks into two of them.
+            void MarkFoot(int f)
+            {
+                var (a, b) = f switch { PosX => (p, north), NegX => (west, west + Dirs[NegZ]), PosZ => (p, west), _ => (north, north + Dirs[NegX]) };
+                if (HasGround(a) || HasGround(b)) mesh.Feet.Add(mesh.VertexCount);
             }
 
             bool low = height < 1f;

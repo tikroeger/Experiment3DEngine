@@ -23,7 +23,7 @@ public class SteamDayTests(ITestOutputHelper output)
             var advice = Card.Now(game);
             if (Shown.Count == 0 || Shown[^1].Title != advice.Title) Shown.Add((game.Sim.Tick, advice.Title));
             if (game.Sim.Tick - _acted < 180 || game.Sim.Tick - Shown[^1].Tick < 90) return;
-            if (game.RushIs == RushState.Asked) { game.AnswerRush(game.Pressure > 220); _acted = game.Sim.Tick; return; }
+            if (game.Asked is { } wish) { game.Answer(game.Customer(wish.Def.Customer), game.Pressure > 220 && game.PeakWith(wish) <= game.Makes); _acted = game.Sim.Tick; return; }
             if (!patient && advice.Title == "Open the main valve") { game.SetOpening(game.Find("main")!, 1000); _acted = game.Sim.Tick; return; }
             if (advice.Do == null) return;
             advice.Do();
@@ -114,7 +114,7 @@ public class SteamDayTests(ITestOutputHelper output)
     {
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Thrifty with { Buys = ["regulators"], Signs = [] });
-        while (game.RushIs != RushState.Asked)
+        while (game.Asked == null)
         {
             Assert.Equal(1, game.Day);
             bot.Act(game);
@@ -138,14 +138,14 @@ public class SteamDayTests(ITestOutputHelper output)
     public void ARushIsAnsweredByThePlayerAndAnHonestNoCostsNothing(bool yes)
     {
         var (game, bot) = Asked();
-        var who = game.Customer(game.Rush!.Customer);
-        Assert.True(game.AnswerRush(yes).IsNone);
-        Assert.False(game.AnswerRush(yes).IsNone); // once is enough
+        var who = game.Customer(game.Asked!.Def.Customer);
+        Assert.True(game.Answer(who, yes).IsNone);
+        Assert.False(game.Answer(who, yes).IsNone); // once is enough
         To(game, bot, 15 * Hour - 60);
         int mood = who.Mood;
         long before = who.CentsToday;
         To(game, bot, 16 * Hour + 120);
-        Assert.Equal(RushState.None, game.RushIs);
+        Assert.Null(game.WishOf(who));
         double hours = 1 + 180.0 / 3600, usual = who.CrownsAnHour * hours;
         double earned = (who.CentsToday - before) / 100.0;
         if (yes) Assert.InRange(earned, usual * 2.6, usual * 3.1); // half as much again, for double pay
@@ -161,8 +161,8 @@ public class SteamDayTests(ITestOutputHelper output)
     public void APromiseThatIsBrokenIsHeldAgainstOne()
     {
         var (game, bot) = Asked();
-        var who = game.Customer(game.Rush!.Customer);
-        game.AnswerRush(true);
+        var who = game.Customer(game.Asked!.Def.Customer);
+        game.Answer(game.Customer("joinery"), true);
         To(game, bot, 14 * Hour + 2400); // early enough for Ada to get there, and for the wheels to run down
         game.SetOpening(game.Find("main")!, 0);
         int mood = who.Mood;
@@ -175,21 +175,103 @@ public class SteamDayTests(ITestOutputHelper output)
     public void ARushAFaultAndWhatWasLearntAreInTheSave()
     {
         var (game, bot) = Asked();
-        game.AnswerRush(true);
+        game.Answer(game.Customer("joinery"), true);
         To(game, bot, 15 * Hour + 600);
-        Assert.Equal(RushState.On, game.RushIs);
+        Assert.Equal(RushState.On, game.WishOf(game.Customer("joinery"))!.State);
         using var file = new MemoryStream();
         game.Save(file);
         file.Position = 0;
         var other = new SteamGame();
         other.Load(file);
-        Assert.Equal(game.Rush, other.Rush);
+        Assert.Equal(game.Wishes.Select(w => (w.Def, w.State)), other.Wishes.Select(w => (w.Def, w.State)));
         Assert.Equal(game.Page.Notes, other.Page.Notes);
         Assert.Equal(game.Cured(SteamGame.Joint), other.Cured(SteamGame.Joint));
         for (int i = 0; i < 60 * 60; i++) { game.Step(); other.Step(); }
         Assert.Equal(game.Purse.Cents, other.Purse.Cents);
         Assert.Equal(game.Page.Notes, other.Page.Notes);
         Assert.Equal(game.Page.Notes.Count, game.Page.Notes.Distinct().Count());
+    }
+
+    /// <summary>A save from the day when the largest wish was a smaller one: what an outlet can take at most stands in it, and must not hold anybody short.</summary>
+    [Fact]
+    public void AnOutletTakesAllThatIsWantedAlsoInAnOldSave()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty with { Buys = [], Signs = [] });
+        while (game.Customers[0].Served < 60) { bot.Act(game); game.Step(); }
+        foreach (var c in game.Customers) game.Sim.Machines.Of(game.Find(c.Name)!)!.Node!.Throttle = 9;
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame();
+        other.Load(file);
+        for (int i = 0; i < 60 * 10; i++) other.Step();
+        Assert.InRange(other.Customers[0].Share, 990, 1000);
+    }
+
+    /// <summary>On the first morning the clock stands until the shaft turns. Whoever waits and looks around is told the same thing all the time: open the valve.</summary>
+    [Theory]
+    [InlineData("steam-yard")] [InlineData("steam-mill")]
+    public void WhoeverTakesTheirTimeOnTheFirstMorningIsToldOfTheValve(string level)
+    {
+        var game = new SteamGame(level);
+        while (game.Pressure < 130)
+        {
+            if (game.Advise() is { Do: { } act }) act();
+            for (int i = 0; i < 60; i++) game.Step();
+        }
+        game.SetOpening(game.Find("main")!, 0);
+        for (int s = 0; s < 120; s++)
+        {
+            Assert.Equal("Open the main valve", game.Advise().Title);
+            for (int i = 0; i < 60; i++) game.Step();
+            if (game.Pressure < 125) break; // the fire has burnt down in the meantime
+        }
+    }
+
+    /// <summary>What a day brings is said in its first hour, and all of it: then the morning is there to get ready, or to say no.</summary>
+    [Fact]
+    public void WhatADayBringsIsSaidInTheMorning()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty);
+        while (game.Day < 3) { bot.Act(game); game.Step(); }
+        while (game.Clock.TimeOfDay < 7 * Hour) game.Step();
+        var asked = game.Wishes.Where(w => w.State == RushState.Asked).ToList();
+        Assert.True(asked.Count >= 2, $"{asked.Count} wishes at seven");
+        Assert.All(asked, w => Assert.True(w.Def.BeginsAt >= 9 * Hour));
+        // An answer is one customer's, and the others wait for theirs.
+        var first = game.Customer(asked[0].Def.Customer);
+        Assert.True(game.Answer(first, true).IsNone);
+        Assert.Equal(asked.Count - 1, game.Wishes.Count(w => w.State == RushState.Asked));
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame();
+        other.Load(file);
+        Assert.Equal(game.Wishes.Select(w => (w.Def, w.State)), other.Wishes.Select(w => (w.Def, w.State)));
+        // Whoever never answers has said no.
+        while (game.Clock.TimeOfDay < 9 * Hour + 1800) game.Step();
+        Assert.Equal(RushState.On, game.WishOf(first)!.State);
+        Assert.DoesNotContain(game.Wishes, w => w.State == RushState.Asked && w.Def.BeginsAt < game.Clock.TimeOfDay);
+    }
+
+    /// <summary>An engine without steam and shaft, or a fire without a boiler, is no help: nobody is signed for its sake, and in the evening it is said what is missing.</summary>
+    [Fact]
+    public void WhatIsHalfBuiltDoesNotCount()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty with { Buys = [], Signs = ["weavers", "printers"] });
+        while (game.Purse.Free < 85 || !game.IsOpen(game.Set("engine")) || !game.IsOpen(game.Set("boiler"))) { bot.Act(game); game.Step(); }
+        int before = game.Makes;
+        Assert.True(game.Place(game.Set("engine")).IsNone);
+        Assert.True(game.IsBegun(game.Set("engine")));
+        for (int i = 0; i < 60 * 20; i++) game.Step();
+        Assert.Equal(before, game.Makes);
+        Assert.StartsWith("New engine: not finished.", game.Question());
+        while (!game.IsBuilt(game.Set("engine"))) { game.Place(game.Set("engine")); for (int i = 0; i < 60; i++) game.Step(); }
+        for (int i = 0; i < 60 * 40; i++) { bot.Act(game); game.Step(); }
+        Assert.True(game.Makes > before);
     }
 
     private static int WaterInThePipe(SteamGame game)

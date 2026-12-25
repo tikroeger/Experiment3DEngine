@@ -130,6 +130,9 @@ public sealed class TurnRoutes
     /// <summary>No route ends there, so there is no need to search the whole level for one. (The start may be snowed in deeper.)</summary>
     private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus, mover: Agent);
 
+    /// <summary>It has looked at as many cells as it may, and there would be more.</summary>
+    internal bool GaveUp => _settled >= MaxCells && _open.Count > 0;
+
     private bool Exhausted => _open.Count == 0 || _settled >= MaxCells;
 
     /// <summary>Action points for the cheapest route to a cell, whoever holds it and however many the agent has. Null if there is none.</summary>

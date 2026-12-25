@@ -24,9 +24,20 @@ Bots, seven days, crowns at the end and the first day on which all four floors w
 
 ### Rounds
 
-| Round | What was changed | What the play said |
-|---|---|---|
-| 1 | first version | to come |
+| Round | Level | What was changed | What the play said |
+|---|---|---|---|
+| 1 | 1 | nothing: played as it was | Won on day 4, and from noon of day 4 no longer interested. (1) The card has one sign the fairground on the strength of a half-built engine. (2) Long mornings with nothing to prepare: "I was waiting for 14:00". (3) The shortage is explained, the way out is not. |
+| 2 | 1 | Wishes are said and answered in the first hour of the day, several a day; larger ones on days 4 and 5. Only what runs counts as power. "Too little steam for everybody" names the boiler. The evening says what is missing of a half-built set. | to come |
+| 1 | 2 | first version | to come |
+
+**Candidates for a round of their own, one at a time:**
+
+- *A boiler with its valve delivered shut and a needle of its own:* one warms it alone and joins it when both needles agree. It would give the boiler upstairs a character.
+- *Coal that weighs what it says.* A scuttle is 1 kg in `SteamDefs`, though it stands for 25. So the limits for steep stairs (20 kg) and ladders (10 kg) do not stop coal, and "short ways for people, long ones for coal" is not true yet. Needs a steep stair as the short way, else nothing changes.
+- *A tall engine* that stands in the cellar and is oiled from the engine floor (FOUNDATION builds it: 3 by 2 cells, 6 high, x 4 to 6, z 11 to 12).
+- **Not the hoist.** FOUNDATION measured it in this map: two scuttles from the box to the upper fire and back take 15.8 s by the stairs, 15.9 to 13.1 s with a cage at 1.5 to 3 m/s, and a day earns the same. It would pay where the stairs are a real detour or with loads nobody can carry.
+
+**Measured in round 2:** the longest stretch without a new order or question did not get shorter by that, for the questions moved into the morning. Day 3: 130 s before, 111 after (plan: regulators, heater, engine, boiler); 64 and 120 (cautious). Day 4: 131 and 117; 104 and 100. Whether waiting for something one has prepared feels different, only a player can say. If not, the next thing to try is a button "to the next event".
 
 
 **In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and that needs somebody at the throttle; but the same people are needed at the fire below and at the bearing above. *Who stands where?*

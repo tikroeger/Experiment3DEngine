@@ -245,6 +245,14 @@ public partial class SteamMain
         await ClickButton("Next day");
         Check(_game.Day == 2 && _game.Phase == SteamPhase.Day, "the next day did not come");
         await Picture("10-morning");
+        // Whoever goes on from a save and goes under begins this day again, and not the first one.
+        await Until("some time", () => { FollowCard(); return _game.Clock.TimeOfDay > 7 * 3600; }, 60);
+        await Press(Key.F5);
+        BeginAnew(intro: false);
+        await Press(Key.F9);
+        BeginDayAgain();
+        await Frames(3);
+        Check(_game.Day == 2 && _game.Clock.TimeOfDay < 6 * 3600 + 600, $"the day begins again on day {_game.Day} at {_game.Clock.TimeText}");
         // The new engine, by the same clicks.
         await Press(Key.Key3);
         bool Enough() => _game.IsOpen(_game.Set("engine")) && _game.Purse.Free >= _game.CostOf(_game.Set("engine"));
