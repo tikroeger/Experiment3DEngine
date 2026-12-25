@@ -1064,7 +1064,7 @@ One evening in Tern House, a house on a tidal rock. The sea climbs through it fl
 
 **The riddle** (`Puzzle.cs`, `Lore.cs`). The seed picks one of 64 answers and ten true clues. Any nine of them leave only the answer, most ways to pick seven do, no three do. A clue rules one out, tells a trait two of four share, or ties two questions together. The notebook crosses out only what a clue says outright.
 
-**The water** (`TideGame.Water.cs`). The engine's water does not rise by itself, so one place wells up all water that hangs together with the sea to the sea's level. The sea reaches the ground floor after 5:15, upstairs after 13:20. Under a ceiling a room is filled to 252 of 255: less looks empty, more shows through the floor, and from a difference of 4 on the full sea beside it would flow in for ever.
+**The water** (`TideGame.Water.cs`). The engine's water does not rise by itself, so one place wells up all water that hangs together with the sea to the sea's level. The sea reaches the ground floor after 5:15, upstairs after 13:20. Under a ceiling a room is filled to 252 of 255: water as high as the floor above would show through it, and from a difference of 4 on the full sea beside the room would flow in for ever, with whole chunks meshed anew all the time.
 
 **Light.** A cell from light level 64 on keeps the Drowned out; they have a path search of their own through the dark. Oil is short. The game runs in real time until one of them is after somebody in the dark, then by turns.
 

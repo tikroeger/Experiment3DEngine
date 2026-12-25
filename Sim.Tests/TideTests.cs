@@ -41,7 +41,7 @@ public class TideTests
         RunTo(game, 880);
         Assert.InRange(game.DepthAt(Landing), game.SeaLevel - 7.1, game.SeaLevel - 6.9);
         Assert.Equal(0, game.DepthAt(Roof));
-        RunTo(game, 1200);
+        RunTo(game, 1240); // the tide table has it there from 1210 on
         Assert.True(game.DepthAt(Roof) > 0.1, "The sea never reached the roof");
     }
 
