@@ -214,7 +214,7 @@ public sealed partial class SteamGame
         string who = less.Count == 1 ? less[0].Def.Title : $"{less.Count} customers", title = $"{who}: not enough";
         if (wants <= makes)
             return new(title, Pressure < 200 ? $"The works could do it, but the needle is too low: {Pressure / 100.0:0.0} bar. Coal, a wide damper, and patience." : "The works can do it, but the shaft has lost speed. It has to be brought up again.", less[0].Def.Cell);
-        var helps = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s) && s.Name is "engine" or "boiler" or "heater").ToList();
+        var helps = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s) && s.Name.Split('_')[0] is "engine" or "boiler" or "heater").ToList();
         string why = $"They want {wants} of power, and the works make about {makes}: the shaft loses speed for all of them. ";
         if (helps.Count == 0) return new(title, why + "Cut one of them off for a while, or wait until somebody shuts.", less[0].Def.Cell);
         return helps.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } pays

@@ -33,11 +33,15 @@ public sealed partial class SteamGame
     /// <summary>The piece that comes next, or null if all of it stands.</summary>
     public PieceDef? NextOf(SetDef set) => set.Pieces.FirstOrDefault(p => Missing(p).Count > 0);
     public bool IsBuilt(SetDef set) => NextOf(set) == null;
-    /// <summary>Is a part of it there, but not all?</summary>
-    public bool IsBegun(SetDef set) => !IsBuilt(set) && set.Pieces.Any(p => Missing(p).Count < ItemsOf(p).Count);
+    /// <summary>Is a part of it there, but not all? A pipe or a shaft alone may have been built for something else.</summary>
+    public bool IsBegun(SetDef set) => !IsBuilt(set) && set.Pieces.Any(p => Sim.Building.DefOf(p.Thing)!.Form != BuildForm.Pipe && Missing(p).Count < ItemsOf(p).Count);
 
     /// <summary>Can it be had, apart from the money? A drawing it needs is bought with it.</summary>
-    public bool IsOpen(SetDef set) => set.Pieces.All(p => Has(Things[p.Thing].After)) && (set.Needs ?? []).All(n => IsBuilt(Set(n)));
+    public bool IsOpen(SetDef set) => set.Pieces.All(p => Has(Things[p.Thing].After)) && (set.Needs ?? []).All(n => IsBuilt(Set(n))) && !Sets.Any(o => o != set && Excludes(o, set) && Stands(o));
+
+    private static bool Excludes(SetDef a, SetDef b) => (a.Instead ?? []).Contains(b.Name) || (b.Instead ?? []).Contains(a.Name);
+    /// <summary>Is its own machine there? A pipe or a shaft may have been built for something else.</summary>
+    private bool Stands(SetDef set) => set.Pieces.Any(p => p.Name != null && Missing(p).Count == 0);
 
     private int DrawingFor(PieceDef piece) => IsUnlocked(piece.Thing) ? 0 : Things[piece.Thing].Drawing;
     /// <summary>Crowns for all of it that is not there yet, with the drawing.</summary>
@@ -56,6 +60,9 @@ public sealed partial class SteamGame
         if (IsBuilt(set) || Place(set) is not { IsNone: false } not) return;
         Say($"{set.Title}: {(not == NoMoney ? "the money has gone for something else" : "it could not be put there")}.", null, true);
     }
+
+    /// <summary>Water from the street, in °C.</summary>
+    private const int Cold = 12;
 
     /// <summary>Builds the next piece of a set where it belongs, pays for it and joins it to what it goes by. If somebody stands there it follows by itself once they are gone.</summary>
     public Reason Place(SetDef set)
@@ -83,6 +90,9 @@ public sealed partial class SteamGame
                 if (Find(name) is { } to) Sim.Machines.Point(regulator, to);
             Sim.Machines.Regulate(regulator, piece.Target, piece.Band);
         }
+        var built = piece.Open == null && piece.Water == 0 ? null : Sim.Building.At(piece.Corners[0]).Select(t => t.Entity).FirstOrDefault(e => e?.Def.Name == piece.Thing);
+        if (piece.Open is { } open && built != null && Sim.Machines.Of(built)?.Node is { } node) node.Opening = open;
+        if (piece.Water > 0) Sim.Networks.Put(piece.Corners[0], Sim.Networks.Catalog.KindId(piece.Thing), PlantKit.Water, piece.Water, Cold);
         if (piece.Thing == SteamDefs.SmallEngine && Of(piece.Thing).LastOrDefault() is { Entity: { } engine }) Sim.Machines.Faults.Set(engine, Bearing, DryAtFirst);
         if (IsBuilt(set)) Record($"{set.Title}: ready for work.", piece.Corners[0]);
         return Reason.None;

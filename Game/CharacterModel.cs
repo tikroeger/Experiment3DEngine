@@ -693,13 +693,52 @@ public partial class CharacterModel : Node3D
         }
         rings[folds + 1] = new Ring(0.04f, 0.176f * g, 0.136f * g, belly * 0.6f);
         rings[folds + 2] = new Ring(0.08f, 0.150f * g, 0.115f * g, belly * 0.6f);
-        AddSkirt(coat, rings);
+        AddSkirt(o.Bib == BibStyle.Overalls ? Paint(o.BibColor) : coat, rings);
         Ring[] Band(float y, float rx, float rz, float cz) => new Ring[]
         {
             new(y - 0.025f, rx - 0.004f, rz - 0.004f, cz), new(y, rx + 0.010f, rz + 0.010f, cz), new(y + 0.025f, rx - 0.004f, rz - 0.004f, cz),
         };
         if (longCoat) AddSkirt(trim, Band(0.03f, 0.180f * g, 0.142f * g, belly * 0.6f));
-        else AddSkirt(trim, Band(_hem, hemWidth, _hemDepth, 0));
+        else AddSkirt(o.Bib == BibStyle.Overalls ? Paint(o.BibColor) : trim, Band(_hem, hemWidth, _hemDepth, 0));
+
+        if (o.Bib != BibStyle.None) AddBib();
+
+        // Shells a little narrower than the body and shifted to the front, so that only their front shows.
+        void AddBib()
+        {
+            var cloth = Paint(o.BibColor);
+            bool apron = o.Bib == BibStyle.Apron;
+            float top = apron ? 0.36f : 0.31f, wide = apron ? 0.135f : 0.120f;
+            Part(_torso, SoftMesh.Loft(cloth, new Ring[]
+            {
+                new(0.0f, 0.172f * g, 0.128f * g, 0.018f + belly * 0.5f), new(0.12f, 0.158f * g, 0.130f * g, 0.022f + belly), new(top - 0.03f, wide * g, 0.118f * g, 0.026f + belly * 0.4f), new(top, (wide - 0.012f) * g, 0.108f * g, 0.022f + belly * 0.3f),
+            }, 16, 2.8f));
+            if (apron)
+            {
+                const float low = -0.42f;
+                var fall = new Ring[7];
+                for (int i = 0; i < fall.Length; i++)
+                {
+                    float down = 1 - i / (float)(fall.Length - 1);
+                    fall[i] = new Ring(Mathf.Lerp(0.05f, low, down), Mathf.Lerp(0.165f, 0.172f, down) * g, Mathf.Lerp(0.136f, 0.128f, down) * g, 0.022f + 0.012f * down + belly * 0.6f);
+                }
+                AddSkirt(cloth, fall);
+                AddSkirt(cloth, Band(0.05f, 0.180f * g, 0.142f * g, belly * 0.6f)); // its string, all around
+            }
+            // Over the shoulders, and crossed on the back.
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Vector3 front = new(side * 0.085f * g, top - 0.02f, 0.122f * g + belly * 0.3f), shoulder = new(side * 0.098f * g, 0.462f, 0.012f), back = new(-side * 0.045f * g, 0.10f, -0.134f * g);
+                Vector3 behind = new(side * 0.070f * g, 0.40f, -0.106f * g);
+                Part(_torso, SoftMesh.Ball(Paint(new(0.86f, 0.62f, 0.28f)), 0.020f, 0.020f, 0.012f, 8), front + new Vector3(0, -0.005f, 0.020f)); // a brass button
+                Strap(front, shoulder); Strap(shoulder, behind); Strap(behind, back);
+            }
+            void Strap(Vector3 a, Vector3 b)
+            {
+                var strap = Part(_torso, SoftMesh.Limb(cloth, a.DistanceTo(b), 0.021f, 0.021f));
+                strap.Transform = Bone(a, b, Vector3.Right);
+            }
+        }
 
         // Two blend shapes: the front and the back pushed out.
         void AddSkirt(Material material, Ring[] rings)
@@ -736,8 +775,13 @@ public partial class CharacterModel : Node3D
             var arm = new Limb(Joint(), Joint(), Joint());
             float r = 0.35f + 0.65f * g;
             Part(arm.Upper, SoftMesh.Limb(coat, UpperArm, 0.070f * r, 0.056f * r));
-            Part(arm.Lower, SoftMesh.Limb(coat, Forearm - 0.05f, 0.057f * r, 0.050f * r));
-            Part(arm.Lower, SoftMesh.Loft(trim, new Ring[]
+            bool rolled = o.RolledSleeves;
+            Part(arm.Lower, SoftMesh.Limb(rolled ? Paint(o.Skin) : coat, Forearm - 0.05f, (rolled ? 0.050f : 0.057f) * r, (rolled ? 0.042f : 0.050f) * r));
+            if (rolled) Part(arm.Lower, SoftMesh.Loft(coat, new Ring[]
+            {
+                new(-0.085f, 0.052f * r, 0.052f * r), new(-0.070f, 0.069f * r, 0.069f * r), new(-0.030f, 0.070f * r, 0.070f * r), new(0.01f, 0.055f * r, 0.055f * r),
+            }, 12));
+            else Part(arm.Lower, SoftMesh.Loft(trim, new Ring[]
             {
                 new(-Forearm + 0.015f, 0.046f * r, 0.046f * r), new(-Forearm + 0.035f, 0.060f * r, 0.060f * r), new(-Forearm + 0.06f, 0.052f * r, 0.052f * r),
             }, 10));
@@ -862,6 +906,18 @@ public partial class CharacterModel : Node3D
                     new(0.02f, 0.176f, 0.184f), new(0.09f, 0.166f, 0.176f), new(0.155f, 0.130f, 0.150f), new(0.178f, 0.070f, 0.100f), new(0.168f, 0.02f, 0.05f),
                 }, 16));
                 Part(node, SoftMesh.Loft(trim, new Ring[] { new(0.030f, 0.180f, 0.189f), new(0.035f, 0.182f, 0.191f), new(0.075f, 0.177f, 0.186f), new(0.080f, 0.168f, 0.176f) }, 16, smoothing: 1));
+                break;
+            case HatStyle.Kerchief:
+                // Close around the head, down to the neck, and tied over the brow; its two ends stand up, by which one knows it from afar.
+                Part(node, SoftMesh.Loft(hat, new Ring[]
+                {
+                    new(-0.150f, 0.120f, 0.085f, -0.085f), new(-0.090f, 0.168f, 0.130f, -0.055f), new(-0.010f, 0.184f, 0.180f, -0.012f), new(0.030f, 0.183f, 0.188f), new(0.090f, 0.160f, 0.166f, -0.006f), new(0.130f, 0.095f, 0.100f, -0.010f), new(0.142f, 0.01f, 0.01f, -0.010f),
+                }, 18, 2.1f));
+                // A fold around the brow that rises to the knot.
+                Part(node, SoftMesh.Loft(trim, new Ring[] { new(-0.012f, 0.182f, 0.184f), new(0.0f, 0.194f, 0.199f), new(0.036f, 0.193f, 0.200f), new(0.052f, 0.178f, 0.184f) }, 18), new Vector3(0, 0.012f, 0), new Vector3(-10, 0, 0));
+                Part(node, SoftMesh.Ball(trim, 0.042f, 0.034f, 0.034f, 10), new Vector3(0, 0.095f, 0.175f));
+                foreach (float side in new[] { -1f, 1f })
+                    Part(node, SoftMesh.Ball(trim, 0.036f, 0.080f, 0.018f, 10), new Vector3(side * 0.062f, 0.150f, 0.165f), new Vector3(-8, 0, side * -40));
                 break;
             case HatStyle.Cloche:
                 Part(node, SoftMesh.Loft(hat, new Ring[]

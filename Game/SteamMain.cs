@@ -13,6 +13,8 @@ using Steam;
 public partial class SteamMain : Node3D
 {
     private string _savePath = "user://steam.save", _journalPath = "user://steam-journal.txt";
+    /// <summary>Which level is played: `--level=name`.</summary>
+    private string _level = "steam-yard";
     private string MorningPath => _savePath.Replace(".save", "-morning.save");
 
     private SteamGame _game = null!;
@@ -61,7 +63,7 @@ public partial class SteamMain : Node3D
     public override void _Ready()
     {
         Ui.Use(UiStyle.Steam, this);
-        LookRig.AddTo(this, SteamHall.Light);
+        AddChild(Daylight.Create(LookRig.AddTo(this, SteamHall.Light), () => _game?.Clock.TimeOfDay ?? SteamGame.Dawn));
         SteamHall.AddMaterials(MaterialTables.CreateFlammable()); // for how brick and tile are laid; the colours stand in the level
         _camera = new IsoCamera { Name = "Camera" };
         AddChild(_camera);
@@ -81,7 +83,7 @@ public partial class SteamMain : Node3D
 
     private void BeginAnew(bool intro = true)
     {
-        Begin(new SteamGame());
+        Begin(new SteamGame(_level));
         LookAtAll();
         _journal.Write(_game, "begin");
         SaveFile.Write(MorningPath, _game.Save);
@@ -115,6 +117,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
         _stage.AddChild(SteamScenery.EngineYard(2, 19, 3, 16));
+        _stage.AddChild(SteamScenery.Worn(game));
         foreach (var at in Lamps)
         {
             var lamp = SteamHall.LampPost();
@@ -168,9 +171,7 @@ public partial class SteamMain : Node3D
 
     private void AddPerson(Agent agent)
     {
-        var coat = new Color(0.40f, 0.20f, 0.16f);
-        var outfit = Outfits.Plain(coat) with { Hat = HatStyle.FlatCap, HatColor = coat.Darkened(0.45f), Gloves = new Color(0.40f, 0.30f, 0.20f), Trousers = new(0.24f, 0.22f, 0.22f) };
-        var view = AgentView.Create(agent, coat, _game.World, outfit);
+        var view = AgentView.Create(agent, new Color(0.40f, 0.20f, 0.16f), _game.World, SteamCrew.Of(agent.Name));
         _stage.AddChild(view);
         _people.Add(view);
     }
@@ -317,7 +318,7 @@ public partial class SteamMain : Node3D
         }
         try
         {
-            var game = new SteamGame();
+            var game = new SteamGame(_level);
             using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(path));
             game.Load(memory);
             Begin(game);

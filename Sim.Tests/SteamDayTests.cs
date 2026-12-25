@@ -234,6 +234,29 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.InRange(WaterInThePipe(other), 0, 200);
     }
 
+    /// <summary>The trial of two places: whichever one is chosen, the yard can be won, and the other place is then no longer offered.</summary>
+    [Theory]
+    [InlineData("boiler", "engine")] [InlineData("boiler_down", "engine_up")] [InlineData("boiler_down", "engine")]
+    public void EveryLayoutOfTheTrialReachesTheGoal(string boiler, string engine)
+    {
+        var game = new SteamGame("steam-places");
+        var bot = new SteamBot(new("layout", ["weavers", "printers", "fair"], [boiler, engine, "regulators"]));
+        while (!game.Done && game.Day < 6)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Done, $"{boiler}, {engine}: not done on day {game.Day}");
+        Assert.All(new[] { ("boiler", "boiler_down"), ("boiler", "engine_up"), ("engine", "engine_up") }, p => Assert.False(game.IsBuilt(game.Set(p.Item1)) && game.IsBuilt(game.Set(p.Item2))));
+        Assert.DoesNotContain(game.Sets, s => (s.Name.StartsWith("boiler") || s.Name.StartsWith("engine")) && !game.IsBuilt(s) && game.IsOpen(s));
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame("steam-places");
+        again.Load(memory);
+        Assert.True(again.IsBuilt(again.Set(boiler)) && again.IsBuilt(again.Set(engine)));
+    }
+
     /// <summary>A works with heater and regulators and three customers at the busiest hour of day 2: nothing to do for the player but to send Ada.</summary>
     private static SteamGame Busy()
     {

@@ -1,0 +1,507 @@
+{
+  "name": "The yard, two places",
+  "map": "steam-yard.level",
+  "edition": 5,
+  "purse": 40,
+  "limit": 60,
+  "scuttle": 0.5,
+  "wage": 6,
+  "rent": 4,
+  "rush": [
+    {
+      "day": 1,
+      "customer": "joinery",
+      "asks": "14:00",
+      "from": "15:00",
+      "to": "16:00",
+      "extra": 2,
+      "pays": 2,
+      "why": "a ship in the harbour needs new hatches today. Half as much again from 15:00 to 16:00, for double pay?"
+    },
+    {
+      "day": 2,
+      "customer": "weavers",
+      "asks": "08:30",
+      "from": "09:30",
+      "to": "11:00",
+      "extra": 2,
+      "pays": 2,
+      "why": "the regiment wants its blankets a week early. Half as much again from 9:30 to 11:00, for double pay?"
+    },
+    {
+      "day": 2,
+      "customer": "printers",
+      "asks": "14:45",
+      "from": "15:45",
+      "to": "17:00",
+      "extra": 2,
+      "pays": 2,
+      "why": "the mayor has resigned, and that is a special edition. Half as much again from 15:45 to 17:00, for double pay?"
+    },
+    {
+      "day": 2,
+      "customer": "fair",
+      "asks": "18:30",
+      "from": "19:15",
+      "to": "20:15",
+      "extra": 3,
+      "pays": 2,
+      "why": "the football club has won and wants the big wheel. Half as much again from 19:15 to 20:15, for double pay?"
+    },
+    {
+      "day": 3,
+      "customer": "printers",
+      "asks": "08:15",
+      "from": "09:15",
+      "to": "10:30",
+      "extra": 2,
+      "pays": 2,
+      "why": "posters for the election, forty thousand of them. Half as much again from 9:15 to 10:30, for double pay?"
+    },
+    {
+      "day": 3,
+      "customer": "weavers",
+      "asks": "08:15",
+      "from": "09:15",
+      "to": "10:30",
+      "extra": 2,
+      "pays": 2,
+      "why": "the regatta is on Sunday, and half the sails are missing. Half as much again from 9:15 to 10:30, for double pay?"
+    },
+    {
+      "day": 3,
+      "customer": "joinery",
+      "asks": "14:30",
+      "from": "15:30",
+      "to": "17:00",
+      "extra": 2,
+      "pays": 2,
+      "why": "the storm has broken half the windows in town. Half as much again from 15:30 to 17:00, for double pay?"
+    },
+    {
+      "day": 3,
+      "customer": "fair",
+      "asks": "18:15",
+      "from": "19:00",
+      "to": "20:15",
+      "extra": 3,
+      "pays": 2,
+      "why": "a school has come, with four hundred children. Half as much again from 19:00 to 20:15, for double pay?"
+    }
+  ],
+  "customers": [
+    {
+      "name": "joinery",
+      "title": "Joinery",
+      "type": "power_shaft",
+      "at": "11,1,3",
+      "turn": 3,
+      "wants": 4,
+      "from": 150,
+      "times": [
+        "06:30-12:00",
+        "13:00-18:00"
+      ],
+      "price": 0.13,
+      "per": 75,
+      "sold": "power"
+    },
+    {
+      "name": "weavers",
+      "title": "Weaving shed",
+      "type": "power_shaft",
+      "at": "13,1,3",
+      "turn": 3,
+      "wants": 4,
+      "from": 150,
+      "times": [
+        "06:30-12:00",
+        "13:00-17:00"
+      ],
+      "price": 0.13,
+      "per": 75,
+      "sold": "power"
+    },
+    {
+      "name": "printers",
+      "title": "Printing-house",
+      "type": "power_shaft",
+      "at": "15,1,3",
+      "turn": 3,
+      "wants": 4,
+      "from": 150,
+      "times": [
+        "08:00-18:00"
+      ],
+      "price": 0.17,
+      "per": 75,
+      "sold": "power"
+    },
+    {
+      "name": "fair",
+      "title": "Fairground",
+      "type": "power_shaft",
+      "at": "17,1,3",
+      "turn": 3,
+      "wants": 6,
+      "from": 150,
+      "times": [
+        "14:00-21:00"
+      ],
+      "price": 0.16,
+      "per": 75,
+      "sold": "power"
+    }
+  ],
+  "offers": [
+    {
+      "customer": "joinery",
+      "signed": true
+    },
+    {
+      "customer": "weavers",
+      "after": {
+        "joinery": 90
+      }
+    },
+    {
+      "customer": "printers",
+      "after": {
+        "joinery": 150
+      }
+    },
+    {
+      "customer": "fair",
+      "after": {
+        "joinery": 430
+      }
+    }
+  ],
+  "goal": 4,
+  "sets": [
+    {
+      "name": "regulators",
+      "title": "Two regulators",
+      "called": "two regulators",
+      "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
+      "pieces": [
+        {
+          "thing": "regulator",
+          "at": "3,3,4",
+          "gauge": "boiler",
+          "sets": "fire",
+          "target": 300,
+          "band": 60
+        },
+        {
+          "thing": "regulator",
+          "at": "4,3,4",
+          "gauge": "glass",
+          "sets": "pump",
+          "target": 600,
+          "band": 100
+        }
+      ]
+    },
+    {
+      "name": "heater",
+      "title": "Exhaust heater",
+      "called": "an exhaust heater",
+      "about": "Warms the boiler's water with what the old engine puffs away: a fifth more steam from the same coal.",
+      "pieces": [
+        {
+          "thing": "exhaust_heater",
+          "at": "13,2,7"
+        },
+        {
+          "thing": "water_pipe",
+          "at": "12,2,9 13,2,9 13,2,8"
+        }
+      ]
+    },
+    {
+      "name": "boiler",
+      "title": "Second boiler, on the platform",
+      "called": "a second boiler on the platform",
+      "about": "Beside the first and the coal, and fed by the same pump. Its steam goes through the old main valve, and it takes the place of an engine up here.",
+      "pieces": [
+        {
+          "thing": "firebox",
+          "at": "6,3,7",
+          "turn": 2,
+          "name": "fire_2"
+        },
+        {
+          "thing": "boiler",
+          "at": "6,4,7"
+        },
+        {
+          "thing": "ash_pan",
+          "at": "7,1,9"
+        },
+        {
+          "thing": "safety_valve",
+          "at": "6,5,8"
+        }
+      ],
+      "instead": [
+        "boiler_down",
+        "engine_up"
+      ]
+    },
+    {
+      "name": "boiler_down",
+      "title": "Second boiler, in the yard",
+      "called": "a second boiler in the yard",
+      "instead": [
+        "boiler"
+      ],
+      "about": "With a pump and a valve of its own: the engines get steam even while the main valve is shut. But every bucket goes down the stairs.",
+      "pieces": [
+        {
+          "thing": "firebox",
+          "at": "8,1,12",
+          "turn": 2,
+          "name": "fire_2"
+        },
+        {
+          "thing": "boiler",
+          "at": "8,2,12",
+          "water": 900
+        },
+        {
+          "thing": "safety_valve",
+          "at": "8,3,13"
+        },
+        {
+          "thing": "ash_pan",
+          "at": "9,1,14"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "11,2,12 11,3,12 12,3,12 12,4,12 12,4,8"
+        },
+        {
+          "thing": "steam_valve",
+          "at": "10,2,12",
+          "turn": 0,
+          "name": "main_2",
+          "open": 1000
+        },
+        {
+          "thing": "water_pipe",
+          "at": "11,4,10 11,4,13 11,2,13"
+        },
+        {
+          "thing": "steam_pump",
+          "at": "10,2,13",
+          "turn": 2,
+          "name": "pump_2",
+          "open": 500
+        },
+        {
+          "thing": "water_glass",
+          "at": "7,2,13",
+          "turn": 1,
+          "name": "glass_2"
+        },
+        {
+          "thing": "regulator",
+          "at": "7,1,13",
+          "gauge": "glass_2",
+          "sets": "pump_2",
+          "target": 600,
+          "band": 100
+        }
+      ]
+    },
+    {
+      "name": "engine",
+      "title": "New engine, in the yard",
+      "called": "a new engine in the yard",
+      "about": "Right by the line shaft. Two thirds more power from the same steam, which goes through the old main valve; its bearing is down there.",
+      "pieces": [
+        {
+          "thing": "slide_engine",
+          "at": "15,1,10",
+          "turn": 3,
+          "name": "engine_2"
+        },
+        {
+          "thing": "shaft",
+          "at": "16,1,11 17,1,11 17,1,8"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "12,4,8 12,4,13 15,4,13 15,1,13"
+        }
+      ],
+      "instead": [
+        "engine_up"
+      ]
+    },
+    {
+      "name": "engine_up",
+      "title": "New engine, on the platform",
+      "called": "a new engine on the platform",
+      "instead": [
+        "engine",
+        "boiler"
+      ],
+      "about": "Takes its steam straight from the boiler, and whoever stokes can oil it. But the long shaft eats some of its power, and a second boiler then has to go into the yard.",
+      "pieces": [
+        {
+          "thing": "slide_engine",
+          "at": "3,3,7",
+          "turn": 2,
+          "name": "engine_2"
+        },
+        {
+          "thing": "shaft",
+          "at": "4,3,6 4,5,6 4,5,4 11,5,4 11,2,4"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "6,3,7 6,4,7"
+        },
+        {
+          "thing": "steam_valve",
+          "at": "7,4,7",
+          "turn": 2,
+          "name": "engine_valve",
+          "open": 1000
+        }
+      ]
+    },
+    {
+      "name": "third_regulator",
+      "title": "Third regulator",
+      "called": "a third regulator",
+      "about": "Holds the second fire at 3 bar as well.",
+      "needs": [
+        "regulators"
+      ],
+      "pieces": [
+        {
+          "thing": "regulator",
+          "at": "5,3,4",
+          "gauge": "boiler",
+          "sets": "fire_2",
+          "target": 300,
+          "band": 60
+        }
+      ]
+    }
+  ],
+  "catalogue": [
+    {
+      "heading": "Power",
+      "things": [
+        {
+          "name": "slide_engine",
+          "cost": 62,
+          "after": {
+            "joinery": 300
+          }
+        },
+        {
+          "name": "shaft",
+          "cost": 1,
+          "after": {
+            "joinery": 60
+          }
+        }
+      ]
+    },
+    {
+      "heading": "Looking after itself",
+      "things": [
+        {
+          "name": "regulator",
+          "cost": 10,
+          "after": {
+            "joinery": 60
+          }
+        }
+      ]
+    },
+    {
+      "heading": "Fire and steam",
+      "things": [
+        {
+          "name": "boiler",
+          "cost": 25,
+          "after": {
+            "joinery": 300
+          }
+        },
+        {
+          "name": "firebox",
+          "cost": 12,
+          "after": {
+            "joinery": 300
+          }
+        },
+        {
+          "name": "ash_pan",
+          "cost": 3,
+          "after": {
+            "joinery": 300
+          }
+        },
+        {
+          "name": "safety_valve",
+          "cost": 6
+        },
+        {
+          "name": "whistle",
+          "cost": 2
+        },
+        {
+          "name": "steam_pipe",
+          "cost": 1
+        },
+        {
+          "name": "steam_valve",
+          "cost": 3
+        }
+      ]
+    },
+    {
+      "heading": "Water",
+      "things": [
+        {
+          "name": "exhaust_heater",
+          "cost": 30,
+          "after": {
+            "joinery": 60
+          }
+        },
+        {
+          "name": "steam_pump",
+          "cost": 12,
+          "after": {
+            "joinery": 300
+          }
+        },
+        {
+          "name": "water_pipe",
+          "cost": 1
+        }
+      ]
+    },
+    {
+      "heading": "To see by",
+      "things": [
+        {
+          "name": "pressure_gauge",
+          "cost": 2
+        },
+        {
+          "name": "water_glass",
+          "cost": 2
+        }
+      ]
+    }
+  ]
+}
