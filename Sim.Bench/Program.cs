@@ -10,6 +10,13 @@ if (args.Length > 0 && args[0] == "air")
     return;
 }
 
+// "whole" is a world with every part of the foundation in it; see WholeBench for what it can be asked.
+if (args is ["whole", ..])
+{
+    WholeBench.Run(args.Length > 1 ? args[1] : null);
+    return;
+}
+
 const int Size = 128, Height = 32, Ground = 8;
 
 // "nav" measures the looking for ways alone, "nav lift" only the cases with "lift" in their name.
