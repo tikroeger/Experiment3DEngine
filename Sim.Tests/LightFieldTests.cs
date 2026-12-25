@@ -65,4 +65,30 @@ public class LightFieldTests
             Array.Sort(order);
         }
     }
+
+    /// <summary>The field of a light that is gone serves the next of its size, with nothing left of what the other one lit.</summary>
+    [Fact]
+    public void ALampPutUpAgainNeedsNoNewField()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(79, 0, 9), w.Materials.Id("stone"));
+        using var map = new LightMap(w);
+        Int3 left = new(20, 2, 5), right = new(50, 2, 5);
+        int id = map.AddLight(left, 32, 200);
+        int[] Row() => Enumerable.Range(0, 80).Select(x => (int)map.LightAt(new(x, 1, 5))).ToArray();
+        var before = Row();
+        long bytes = Allocations.Of(() =>
+        {
+            map.RemoveLight(id);
+            id = map.AddLight(left, 32, 200);
+            map.LightAt(new(21, 1, 5));
+        });
+        Assert.True(bytes < 2000, $"{bytes} bytes"); // and not 300,000
+        Assert.Equal(before, Row());
+        map.RemoveLight(id);
+        map.AddLight(right, 32, 200);
+        using var fresh = new LightMap(w);
+        fresh.AddLight(right, 32, 200);
+        Assert.Equal(Enumerable.Range(0, 80).Select(x => (int)fresh.LightAt(new(x, 1, 5))), Row());
+    }
 }

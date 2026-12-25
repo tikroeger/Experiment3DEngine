@@ -45,6 +45,9 @@ public sealed class LightMap : IDisposable
     private readonly Dictionary<Int3, List<Light>> _byChunk = new();
     /// <summary>Lists out of use, so that lights on the move need no new ones.</summary>
     private readonly Stack<List<Light>> _spare = new();
+    /// <summary>Fields of lights that are gone, for the next of the same size: a lamp switched off and on, or taken down and put up, needs no new one.</summary>
+    private readonly List<(byte[] Field, ulong[] Known)> _spareFields = new();
+    private const int MostSpareFields = 8;
     private int _nextId = 1;
     /// <summary>Lamps count downwards, so that the ids a game gets do not depend on them.</summary>
     private int _nextLampId = -1;
@@ -126,6 +129,11 @@ public sealed class LightMap : IDisposable
     {
         if (!_lights.Remove(id, out var light)) return false;
         Index(light, add: false);
+        if (light.Field != null)
+        {
+            if (_spareFields.Count == MostSpareFields) _spareFields.RemoveAt(0);
+            _spareFields.Add((light.Field, light.Known));
+        }
         Version++;
         return true;
     }
@@ -315,6 +323,11 @@ public sealed class LightMap : IDisposable
     private void Begin(Light light)
     {
         int side = 2 * light.Radius + 1, cells = side * side * side;
+        if (light.Field == null && _spareFields.FindIndex(f => f.Field.Length == cells) is >= 0 and var i)
+        {
+            (light.Field, light.Known) = _spareFields[i];
+            _spareFields.RemoveAt(i);
+        }
         if (light.Field == null) (light.Field, light.Known) = (new byte[cells], new ulong[cells + 63 >> 6]);
         else Array.Clear(light.Known);
         light.Stale = false;
