@@ -302,6 +302,16 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
                 seen.Add(n);
                 queue.Enqueue(n);
             }
+            if (agent.Leap == null) continue;
+            foreach (var d in Nav.Leaps)
+            {
+                var n = c - d;
+                if (seen.Contains(n) || !Nav.CanLeap(World, n, c, false, agent.WadeBonus)) continue;
+                if (n == start) { onFoot = true; return false; }
+                if (seen.Count >= most) return false;
+                seen.Add(n);
+                queue.Enqueue(n);
+            }
         }
         _enclosed = seen;
         return true;

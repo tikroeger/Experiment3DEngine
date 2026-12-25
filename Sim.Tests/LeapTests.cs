@@ -1,0 +1,437 @@
+using Sim;
+using Sim.Ai;
+using static Sim.Tests.EntityTestWorld;
+
+namespace Sim.Tests;
+
+/// <summary>Leaping over a cell (<see cref="Agent.Leap"/>): ways, previews, prices, what happens if something breaks meanwhile, saves.</summary>
+public class LeapTests
+{
+    private static World NewWorld() => new(MaterialTable.CreateDefault(), Defs());
+
+    /// <summary>A floor at y 5 with a gap of <paramref name="wide"/> cells from x 6 on, all across, and ground at y 0.</summary>
+    private static Simulation Gap(int wide = 1, bool falling = true, bool canLeap = true)
+    {
+        var w = NewWorld();
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(13, 0, 6), stone);
+        w.SetSolidBox(new(0, 5, 0), new(5, 5, 6), stone);
+        w.SetSolidBox(new(6 + wide, 5, 0), new(13, 5, 6), stone);
+        var sim = new Simulation(w);
+        if (falling) sim.Falls.Enabled = true;
+        var a = sim.Spawn("a", new(2, 6, 3));
+        if (canLeap) a.Leap = new LeapRules();
+        return sim;
+    }
+
+    private static void Run(Simulation sim, int ticks) { for (int i = 0; i < ticks; i++) sim.Step(); }
+
+    private static void UntilInTheAir(Simulation sim, double progress)
+    {
+        var a = sim.Agents[0];
+        for (int i = 0; i < 600; i++)
+        {
+            if (a.InLeap is { } leap && leap.Progress >= progress) return;
+            sim.Step();
+        }
+        Assert.Fail("no leap");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGapOfOneCellIsLeaptOverByWhoCan(bool turns)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        a.MaxActionPoints = 30;
+        var goal = new Int3(9, 6, 3);
+        a.Leap = null;
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, goal).Why);
+        a.Leap = new LeapRules { Points = 7 };
+        if (turns) sim.EnterTurnMode();
+        Assert.True(sim.PreviewMove(a, goal, out var route).Accepted);
+        Assert.Equal(1, Enumerable.Range(1, route!.Cells.Count - 1).Count(i => Nav.IsLeap(route.Cells[i - 1], route.Cells[i])));
+        Assert.DoesNotContain(route.Cells, c => c.X == 6);
+        if (turns) Assert.Equal(3 * 2 + 7 + 2 * 2, route.Points[^1]);
+        int before = a.ActionPoints, leaps = 0, ticks = 0;
+        sim.Leapt += (who, from, to) => { leaps++; Assert.Equal((a, new Int3(5, 6, 3), new Int3(7, 6, 3)), (who, from, to)); };
+        Assert.True(sim.OrderMove(a, goal).Accepted);
+        double highest = 0;
+        while (a.Moving && ticks++ < 1000)
+        {
+            sim.Step();
+            Assert.NotEqual(6, a.Cell.X);
+            highest = Math.Max(highest, a.Y);
+        }
+        Assert.Equal(goal, a.Cell);
+        Assert.Equal(1, leaps);
+        Assert.InRange(highest, 6.3, 6.36);
+        Assert.Equal(6, a.Y);
+        Assert.True(Math.Abs(ticks * Simulation.TickSeconds - route.Seconds) < 0.05, $"{ticks} ticks, {route.Seconds} s");
+        if (turns) Assert.Equal(before - 17, a.ActionPoints);
+    }
+
+    [Fact]
+    public void NobodyLeapsFurtherOrThroughSomething()
+    {
+        var goal = new Int3(9, 6, 3);
+        var two = Gap(wide: 2);
+        Assert.Equal(Reason.Unreachable, two.OrderMove(two.Agents[0], goal).Why);
+        var sim = Gap();
+        var w = sim.World;
+        var a = sim.Agents[0];
+        ushort stone = w.Materials.Id("stone");
+        Int3 from = new(5, 6, 3), to = new(7, 6, 3);
+        Assert.True(Nav.CanLeap(w, from, to));
+        foreach (var c in new Int3[] { new(6, 6, 3), new(6, 7, 3) })
+        {
+            w.SetSolid(c, stone);
+            Assert.False(Nav.CanLeap(w, from, to));
+            w.SetSolid(c, MaterialTable.Air);
+        }
+        foreach (var c in new Int3[] { new(6, 7, 3), new(7, 6, 3) })
+        {
+            w.SetFace(c, Axis.X, stone);
+            Assert.False(Nav.CanLeap(w, from, to));
+            w.SetFace(c, Axis.X, MaterialTable.Air);
+        }
+        w.SetSolid(new(6, 4, 3), stone); // whatever is below
+        Assert.True(Nav.CanLeap(w, from, to));
+        Assert.False(Nav.CanLeap(w, from, new(7, 6, 5)));
+        Assert.False(Nav.CanLeap(w, from, new(6, 6, 4)));
+        // Where one can walk one walks.
+        w.SetSolidBox(new(6, 5, 0), new(6, 5, 6), stone);
+        Assert.True(sim.PreviewMove(a, goal, out var route).Accepted);
+        Assert.Equal(8, route!.Cells.Count);
+    }
+
+    [Fact]
+    public void AMissingTreadOfAStairIsLeaptOverUpAndDown()
+    {
+        for (int broken = 5; broken <= 7; broken++)
+        {
+            var w = NewWorld();
+            ushort stone = w.Materials.Id("stone");
+            w.SetSolidBox(new(0, 0, 0), new(4, 0, 2), stone);
+            // Half a metre a cell: a half block, a full one, and so on.
+            for (int i = 0; i < 6; i++)
+            {
+                int height = i + 1; // in halves above the ground's top
+                var c = new Int3(5 + i, 1 + (height - 1) / 2, 1);
+                if (height % 2 == 1) w.SetSolid(c, stone, CellShape.Slab);
+                else w.SetSolid(c, stone);
+            }
+            w.SetSolidBox(new(11, 3, 0), new(13, 3, 2), stone);
+            foreach (int y in new[] { 1, 2, 3 }) w.SetSolid(new(broken, y, 1), MaterialTable.Air);
+            var sim = new Simulation(w);
+            var a = sim.Spawn("a", new(3, 1, 1));
+            Assert.Equal(Reason.Unreachable, sim.OrderMove(a, new(12, 4, 1)).Why);
+            a.Leap = new LeapRules();
+            foreach (var goal in new Int3[] { new(12, 4, 1), new(3, 1, 1) })
+            {
+                Assert.True(sim.OrderMove(a, goal).Accepted, $"tread {broken} to {goal}");
+                Run(sim, 500);
+                Assert.Equal(goal, a.Cell);
+            }
+        }
+    }
+
+    [Fact]
+    public void IfTheFarSideBreaksTheyFallThere()
+    {
+        foreach (double when in new[] { 0.1, 0.6 })
+        {
+            var sim = Gap();
+            var a = sim.Agents[0];
+            Fall? landed = null;
+            sim.Falls.Landed += f => landed = f;
+            int leaps = 0;
+            sim.Leapt += (_, _, _) => leaps++;
+            sim.OrderMove(a, new(9, 6, 3));
+            UntilInTheAir(sim, when);
+            sim.World.SetSolid(new(7, 5, 3), MaterialTable.Air);
+            Run(sim, 300);
+            Assert.Equal(new Int3(7, 1, 3), a.Cell);
+            Assert.Equal((7.5, 1.0, 3.5), (a.X, a.Y, a.Z));
+            Assert.NotNull(landed);
+            Assert.Equal(0, leaps);
+            Assert.Null(a.InLeap);
+        }
+    }
+
+    [Fact]
+    public void IfWhatTheyLeaptFromBreaksTheyDoNotCare()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.05);
+        sim.World.SetSolid(new(5, 5, 3), MaterialTable.Air);
+        Run(sim, 300);
+        Assert.Equal(new Int3(9, 6, 3), a.Cell);
+    }
+
+    [Fact]
+    public void IfTheFarSideIsShutTheyFallIntoTheGapAndIfTheGapIsTheyComeBack()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        ushort stone = sim.World.Materials.Id("stone");
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.2);
+        sim.World.SetSolidBox(new(7, 6, 0), new(7, 8, 6), stone);
+        Run(sim, 300);
+        Assert.Equal(new Int3(6, 1, 3), a.Cell);
+        Assert.Equal((6.5, 1.0, 3.5), (a.X, a.Y, a.Z));
+
+        sim = Gap();
+        a = sim.Agents[0];
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.2);
+        sim.World.SetSolidBox(new(6, 6, 0), new(6, 8, 6), stone);
+        Run(sim, 300);
+        Assert.Equal(new Int3(5, 6, 3), a.Cell);
+        Assert.Equal((5.5, 6.0, 3.5), (a.X, a.Y, a.Z));
+        Assert.False(a.Moving);
+    }
+
+    [Fact]
+    public void AnOrderInTheAirCountsFromWhereTheyLandAndOneBeforeItAtOnce()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.3);
+        Assert.True(sim.OrderMove(a, new(2, 6, 3)).Accepted);
+        Assert.NotNull(a.InLeap);
+        int leaps = 0;
+        sim.Leapt += (_, _, _) => leaps++;
+        Run(sim, 400);
+        Assert.Equal(new Int3(2, 6, 3), a.Cell);
+        Assert.Equal(2, leaps); // there and back
+        // Told to, and told otherwise before anything has happened.
+        sim.Teleport(a, new(5, 6, 3));
+        Assert.True(sim.OrderMove(a, new(7, 6, 3)).Accepted);
+        sim.Stop(a);
+        Run(sim, 60);
+        Assert.Equal(new Int3(5, 6, 3), a.Cell);
+        sim.OrderMove(a, new(7, 6, 3));
+        sim.OrderMove(a, new(3, 6, 3));
+        Run(sim, 200);
+        Assert.Equal(new Int3(3, 6, 3), a.Cell);
+        Assert.Equal(2, leaps);
+    }
+
+    [Fact]
+    public void TheyAreHeardWhenTheyLand()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        a.FootstepLoudness = 3;
+        a.Leap = new LeapRules { Loudness = 4 };
+        var npcs = sim.EnableNpcs(1);
+        var guard = sim.Spawn("g", new(13, 6, 6));
+        guard.Team = 1;
+        var brain = npcs.Add(guard, new NpcArchetype { Name = "guard", Behaviours = new Behaviour[] { new Idle() } });
+        var heard = new List<(double Loudness, bool InAir, int X)>();
+        sim.NoiseEmitted += n => { if (n.Source == a) heard.Add((n.Loudness, a.InLeap != null, a.Cell.X)); };
+        sim.OrderMove(a, new(9, 6, 3));
+        Run(sim, 300);
+        Assert.Equal(new[] { (3.0, false, 3), (3.0, false, 4), (3.0, false, 5), (12.0, false, 7), (3.0, false, 8), (3.0, false, 9) }, heard);
+        Assert.NotNull(brain);
+    }
+
+    [Fact]
+    public void SomethingBetterNotSteppedOnIsLeaptOver()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        sim.World.SetSolidBox(new(6, 5, 0), new(6, 5, 6), sim.World.Materials.Id("stone"));
+        sim.WayCost = (_, c) => c.X == 6 ? float.PositiveInfinity : 0;
+        Assert.True(sim.OrderMove(a, new(9, 6, 3)).Accepted);
+        for (int i = 0; i < 300; i++)
+        {
+            sim.Step();
+            Assert.NotEqual(6, a.Cell.X);
+        }
+        Assert.Equal(9, a.Cell.X);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SavedInAnyTickItGoesOnTheSame(bool turns)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        a.MaxActionPoints = 40;
+        if (turns) sim.EnterTurnMode();
+        a.Leap = new LeapRules { Seconds = 0.7, Height = 0.5, Points = 9, Cost = 5.5f, Loudness = 1.5 };
+        Assert.True(sim.OrderMove(a, new(9, 6, 3)).Accepted);
+        int inAir = 0;
+        for (int tick = 0; tick < 200; tick++)
+        {
+            if (tick is 0 || a.InLeap != null)
+            {
+                inAir += a.InLeap != null ? 1 : 0;
+                byte[] file = MoverTestWorld.Save(sim);
+                var other = MoverTestWorld.Load(file, NewWorld);
+                Assert.Equal(file, MoverTestWorld.Save(other));
+                Assert.Equal((a.Leap, a.InLeap), (other.Agents[0].Leap, other.Agents[0].InLeap));
+                var twin = MoverTestWorld.Load(file, NewWorld);
+                Run(other, 150);
+                Run(twin, 150);
+                Assert.Equal(new Int3(9, 6, 3), other.Agents[0].Cell);
+                Assert.Equal(MoverTestWorld.Save(twin), MoverTestWorld.Save(other));
+            }
+            sim.Step();
+        }
+        Assert.InRange(inAir, 40, 43);
+        Assert.Equal(new Int3(9, 6, 3), a.Cell);
+    }
+
+    [Fact]
+    public void LoadedIntoARunningGameNothingOfTheOldLeapIsLeft()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        byte[] before = MoverTestWorld.Save(sim);
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.4);
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(before));
+        Assert.Null(sim.Agents[0].InLeap);
+        Assert.Equal(new LeapRules(), sim.Agents[0].Leap);
+        Assert.Equal(before, MoverTestWorld.Save(sim));
+        a.Leap = null;
+        Assert.DoesNotContain(sim.World.CollectState(), b => b.Key == "simulation.leaps");
+    }
+
+    [Fact]
+    public void RandomLeapsNeverLeaveAnybodyHangingAndSavesAreExact()
+    {
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var random = new Random(seed);
+            var w = NewWorld();
+            ushort stone = w.Materials.Id("stone");
+            w.SetSolidBox(new(0, 0, 0), new(11, 0, 11), stone);
+            for (int x = 0; x < 12; x++) for (int z = 0; z < 12; z++) if (random.Next(4) > 0) w.SetSolid(new(x, 5, z), stone);
+            var sim = new Simulation(w);
+            sim.Falls.Enabled = true;
+            for (int i = 0; i < 4; i++)
+            {
+                Int3 c;
+                do c = new(random.Next(12), 6, random.Next(12)); while (!Nav.IsStandable(w, c));
+                sim.Spawn("a" + i, c).Leap = new LeapRules();
+            }
+            for (int round = 0; round < 60; round++)
+            {
+                var who = sim.Agents[random.Next(4)];
+                Int3 at = new(random.Next(12), 6, random.Next(12));
+                switch (random.Next(5))
+                {
+                    case 0: w.SetSolid(at with { Y = 5 }, MaterialTable.Air); break;
+                    case 1: if (!sim.Agents.Any(x => x.Cell == at with { Y = 5 })) w.SetSolid(at with { Y = 5 }, stone); break;
+                    case 2: sim.Stop(who); break;
+                    default: sim.OrderMove(who, at); break;
+                }
+                if (random.Next(6) == 0)
+                {
+                    var copy = MoverTestWorld.Load(MoverTestWorld.Save(sim), NewWorld);
+                    int ticks = random.Next(20);
+                    Run(sim, ticks);
+                    Run(copy, ticks);
+                    Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(copy));
+                }
+                Run(sim, random.Next(30));
+            }
+            Run(sim, 900);
+            foreach (var a in sim.Agents)
+            {
+                Assert.Null(a.InLeap);
+                Assert.True(Nav.IsStandable(w, a.Cell, ignoreFill: true) || w.IsFullSolid(a.Cell + Int3.Up), $"seed {seed}: {a.Cell}");
+                Assert.Equal((a.Cell.X + 0.5, a.Cell.Z + 0.5), (a.X, a.Z));
+            }
+        }
+    }
+
+    [Fact]
+    public void ADamagedSaveIsRefusedWholeOrHarmless()
+    {
+        var sim = Gap();
+        sim.OrderMove(sim.Agents[0], new(9, 6, 3));
+        UntilInTheAir(sim, 0.4);
+        byte[] file = MoverTestWorld.Save(sim);
+        byte[] key = System.Text.Encoding.ASCII.GetBytes("simulation.leaps");
+        int at = file.AsSpan().IndexOf(key);
+        Assert.True(at > 0);
+        int refused = 0;
+        for (int i = at + key.Length; i < Math.Min(file.Length, at + key.Length + 140); i++)
+            foreach (byte flip in new byte[] { 1, 0x80, 0xFF })
+            {
+                var bad = (byte[])file.Clone();
+                bad[i] ^= flip;
+                Simulation other;
+                try { other = MoverTestWorld.Load(bad, NewWorld); }
+                catch (InvalidDataException) { refused++; continue; }
+                Run(other, 120);
+            }
+        Assert.True(refused > 50, $"{refused}");
+    }
+
+    [Fact]
+    public void WhoCanNoLongerLeapStopsBeforeTheGap()
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        sim.OrderMove(a, new(9, 6, 3));
+        Run(sim, 10);
+        a.Leap = null;
+        Run(sim, 300);
+        Assert.Equal(new Int3(5, 6, 3), a.Cell);
+        // In the air it makes no difference any more.
+        a.Leap = new LeapRules();
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.1);
+        a.Leap = null;
+        Run(sim, 300);
+        Assert.Equal(new Int3(9, 6, 3), a.Cell);
+    }
+
+    [Fact]
+    public void OnTheWayToALiftToo()
+    {
+        var (sim, _) = MoverTestWorld.Lift();
+        var a = sim.Spawn("a", new(1, 1, 5));
+        for (int z = 0; z < 30; z++) if (sim.World.IsFullSolid(new(3, 0, z))) sim.World.SetSolid(new(3, 0, z), MaterialTable.Air);
+        Assert.False(sim.OrderMove(a, new(12, 6, 5)).Accepted);
+        a.Leap = new LeapRules();
+        Assert.True(sim.PreviewMove(a, new(12, 6, 5), out var route).Accepted);
+        Assert.NotNull(route!.Ride);
+        Assert.Contains(Enumerable.Range(1, route.Cells.Count - 1), i => Nav.IsLeap(route.Cells[i - 1], route.Cells[i]));
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)).Accepted);
+        MoverTestWorld.Until(sim, () => a.Cell == new Int3(12, 6, 5));
+    }
+
+    [Fact]
+    public void NothingIsAllocatedInTheAir()
+    {
+        var sim = Gap();
+        sim.OrderMove(sim.Agents[0], new(9, 6, 3));
+        UntilInTheAir(sim, 0.1);
+        Assert.Equal(0, Allocations.Of(() => Run(sim, 20)));
+        Assert.NotNull(sim.Agents[0].InLeap);
+    }
+
+    [Fact]
+    public void WhatCannotBeIsRefused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LeapRules { Seconds = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LeapRules { Seconds = double.NaN });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LeapRules { Cost = 1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LeapRules { Points = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LeapRules { Height = 1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LeapRules { Loudness = -1 });
+    }
+}

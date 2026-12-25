@@ -267,6 +267,7 @@ public sealed partial class Simulation
     internal double WalkingTime(Agent? agent, IReadOnlyList<Int3> cells)
     {
         if (agent == null) return 0;
+        if (agent.InLeap is { } leap && cells.Count > 0 && cells[0] == leap.To) return leap.Rules.Seconds - leap.Seconds + WalkingTimeFrom(agent, cells);
         return WalkingTime(agent, cells, agent.X, agent.Y, agent.Z);
     }
 
@@ -279,6 +280,12 @@ public sealed partial class Simulation
         double seconds = 0;
         for (int i = 0; i < cells.Count; i++)
         {
+            if (i > 0 && agent.Leap is { } leap && Nav.IsLeap(cells[i - 1], cells[i]))
+            {
+                seconds += leap.Seconds;
+                (x, y, z) = (cells[i].X + 0.5, Nav.FeetHeight(World, cells[i]), cells[i].Z + 0.5);
+                continue;
+            }
             double tx = cells[i].X + 0.5, ty = Nav.FeetHeight(World, cells[i]), tz = cells[i].Z + 0.5;
             double dx = tx - x, dy = ty - y, dz = tz - z;
             seconds += Math.Sqrt(dx * dx + dy * dy + dz * dz) * Nav.MoveCost(World, cells[i]) / agent.Speed;

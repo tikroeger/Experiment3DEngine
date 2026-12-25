@@ -143,6 +143,7 @@ public sealed class Agent
         Path = path;
         Next = path == null ? 0 : next;
         ThinksAgain = false;
+        if (InLeap is { } leap && (path == null || path[next] != leap.To)) InLeap = null;
         StepCosts = path == null ? null : costs;
     }
 
@@ -156,6 +157,16 @@ public sealed class Agent
 
     /// <summary>What ways cost has changed since it set out: on its next cell it looks for the best one again (<see cref="Simulation.WayCostsChanged"/>).</summary>
     internal bool ThinksAgain;
+
+    /// <summary>
+    /// How it leaps over a cell it cannot walk through, or had better not: null, the default, for not at all. A way then
+    /// may lead from a cell to one two cells further, up or down a stair as well: <see cref="Nav.CanLeap"/>. Saved.
+    /// </summary>
+    public LeapRules? Leap { get; set; }
+    /// <summary>The leap it is in the middle of, if it is.</summary>
+    public LeapInProgress? InLeap { get; internal set; }
+    /// <summary>Its next step is a leap that has not begun, and has not been paid for: it can still think better of it.</summary>
+    internal bool Poised => Leap != null && InLeap == null && StepCosts == null && Path is { } path && Nav.IsLeap(Cell, path[Next]);
 
     /// <summary>Drops everything after the step in progress, at no cost.</summary>
     internal void FinishStep()
@@ -254,6 +265,7 @@ public sealed partial class Simulation
         AttachEndedJobs();
         AttachWays();
         AttachLooks();
+        AttachLeaps();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -454,13 +466,13 @@ public sealed partial class Simulation
     }
 
     /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
-    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting && !agent.AtDoor ? agent.Path[agent.Next] : agent.Cell;
+    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting && !agent.AtDoor && !agent.Poised ? agent.Path[agent.Next] : agent.Cell;
 
     private static void Follow(Agent agent, List<Int3> path)
     {
         agent.Goal = path[^1];
         // One that is waiting stands in a cell. It goes on counting, or an order repeated often would keep it there.
-        bool inStep = agent.Path != null && !agent.Waiting && !agent.AtDoor;
+        bool inStep = agent.Path != null && !agent.Waiting && !agent.AtDoor && !agent.Poised;
         if (path.Count < 2) agent.Held = 0;
         if (inStep) agent.Walk(path, 0);
         else if (path.Count > 1) agent.Walk(path, 1);
@@ -860,7 +872,7 @@ public sealed partial class Simulation
                 agent.AtDoor = true;
                 try
                 {
-                    bool free = Nav.CanStep(World, from, target, wadeBonus: agent.WadeBonus, mover: agent);
+                    bool free = Nav.CanGo(World, from, target, agent.WadeBonus, agent);
                     if (!agent.SetsOut(from, target)) continue; // sent elsewhere by the game's terms for a door
                     if (!free)
                     {
@@ -872,6 +884,11 @@ public sealed partial class Simulation
                 if (replanned) continue;
             }
             else if (AllySpacing && HoldsBack(agent, target)) return;
+            if (agent.InLeap != null || Nav.IsLeap(agent.Cell, target))
+            {
+                if (StepLeap(agent, target)) return;
+                continue;
+            }
             // Doors on the way are opened as the agent sets out through them.
             if (World.Blockers != null && agent.Cell != target)
             {
@@ -934,7 +951,7 @@ public sealed partial class Simulation
         }
 
         var (here, step) = (path[agent.Next], path[agent.Next + 1]);
-        bool open = !LooksForAnotherWay(agent, here, step) && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        bool open = !LooksForAnotherWay(agent, here, step) && Nav.CanGo(World, here, step, agent.WadeBonus, agent);
         // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
         // next step is the same all the same, the answer is about that.
         if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;

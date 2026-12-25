@@ -29,6 +29,8 @@ internal static class Ways
     public static float Length(Func<Agent, Int3, float>? cost, Agent who, List<Int3> path)
     {
         float total = path.Count;
+        if (who.Leap is { } leap)
+            for (int i = 1; i < path.Count; i++) if (Nav.IsLeap(path[i - 1], path[i])) total += leap.Cost - 1;
         if (cost != null)
             for (int i = 1; i < path.Count; i++) total += Math.Min(cost(who, path[i]), Most);
         return total;

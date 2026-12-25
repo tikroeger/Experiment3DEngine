@@ -72,7 +72,7 @@ public sealed partial class Simulation
     /// </summary>
     private void EndWait(Agent agent)
     {
-        if (!agent.Waiting && !(agent.AtDoor && !(InTurns(agent) && IsOccupied(agent.Cell, agent)))) return;
+        if (!agent.Waiting && !agent.Poised && !(agent.AtDoor && !(InTurns(agent) && IsOccupied(agent.Cell, agent)))) return;
         agent.Held = 0;
         agent.Walk(null);
         agent.Goal = agent.Cell;

@@ -5,7 +5,7 @@ namespace Sim;
 /// always in step with the world. A character is one cell wide and two tall
 /// and is identified by the cell its feet are in.
 /// </summary>
-public static class Nav
+public static partial class Nav
 {
     /// <summary>Largest height difference that can be walked without a ladder.</summary>
     public const float MaxStep = 0.5f;
@@ -195,6 +195,7 @@ public static class Nav
     /// </summary>
     public static int StepPoints(World w, Int3 from, Int3 to, Agent? mover = null)
     {
+        if (mover?.Leap is { } leap && IsLeap(from, to)) return leap.Points;
         int basePoints = from.X != to.X && from.Z != to.Z ? DiagonalStepPoints : OrthogonalStepPoints;
         int points = Math.Max(1, (int)MathF.Round(basePoints * MoveCost(w, to), MidpointRounding.AwayFromZero));
         // Opening a closed door on the way costs what its "open" (and "unlock") verbs cost.
@@ -220,6 +221,9 @@ public static class Nav
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
             if (CanStep(w, a, b, ignoreFill, wadeBonus, mover)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
+        if (mover?.Leap is not { } leap) return;
+        foreach (var d in Leaps)
+            if (CanLeap(w, a, a + d, ignoreFill, wadeBonus)) result.Add((a + d, leap.Cost));
     }
 
     /// <summary>
@@ -299,6 +303,15 @@ public static class Nav
                 if (dy != 0 && dx != 0 && dz != 0) continue; // diagonal steps stay level
                 var n = new Int3(c.X + dx, c.Y + dy, c.Z + dz);
                 if (seen.Contains(n) || !CanStep(w, n, c, ignoreFill, wadeBonus, mover)) continue;
+                if (n == start || seen.Count >= PenCheckCells) return false;
+                seen.Add(n);
+                queue.Enqueue(n);
+            }
+            if (mover?.Leap == null) continue;
+            foreach (var d in Leaps)
+            {
+                var n = c - d;
+                if (seen.Contains(n) || !CanLeap(w, n, c, ignoreFill, wadeBonus)) continue;
                 if (n == start || seen.Count >= PenCheckCells) return false;
                 seen.Add(n);
                 queue.Enqueue(n);
