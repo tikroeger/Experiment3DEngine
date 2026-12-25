@@ -195,12 +195,12 @@ public sealed partial class MoverSim
     /// wall, a lever inside. It then goes where the mover goes and is never in its way. (What
     /// merely stands on the deck rides along without this.) But it needs room as what rides does,
     /// and holds the mover up where there is none. False if the mover is not at a stop, or the
-    /// entity is not placed on the mover or right beside its body, or fixed to one already.
+    /// entity is not placed on the mover or right beside its body, or fixed to one already, or on its way with another.
     /// </summary>
     public bool Attach(Mover m, Entity e)
     {
         if (!Holds(m) || !m.InGrid || !e.Alive || World.Entities.Get(e.Id) != e) return false;
-        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null) return false;
+        if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || AttachedTo(e.Id) != null || CarriedByOther(m, e)) return false;
         NoticeBroken(m);
         if (!Beside(m, e, m.Origin)) return false;
         m.Attached.Add(e.Id);
