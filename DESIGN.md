@@ -1369,6 +1369,18 @@ They are in a block of their own, `networks.books`, only if there is a meter or 
 
 `NetworkNodeDef.Ram` makes a node a pump with a steam cylinder of its own; `PlantKit.SteamPump()` is one. Nothing sets its speed but what it has to do: about 1.1 strokes a second at 4 bar, half of that at 2, two thirds of it against 5.5 bar, none if the boiler is stronger than its piston (`Ratio`), and up to 2 when no water comes (`node.RunsEmpty`, 0 to 1000, audible from about 300), which costs steam and moves nothing. `node.TotalCycles / PlantKit.SteamPumpStroke` counts strokes; pictures and sounds go by that, so the beat is the true one. The water keeps its own heat, the steam's leaves with the exhaust.
 
+### Vacuum
+
+Steam that turns back into water leaves next to nothing behind, and an engine that lets its steam out into next to nothing gets more work out of it. The parts are a set of their own, `PlantKit.AddCondensingTo` or `PlantMachines.AddTo(sim, condensing: true)`; a game that does not ask for them has the same numbers and the same saves as before.
+
+- **The pipe.** `NetworkKindDef.HoldsVacuum` (the kit's `exhaust_pipe`): beside its mass and heat it has some air in it, that only adds its pressure. A new pipe is full of it. Its reading goes below 0, down to -100, and `NetworkState.Air` says how much of the pressure is air. So how good a vacuum is follows from two things: how cold the condenser is (50 °C leaves 13, 35 °C leaves 6) and how much air there is. Steam above the pressure of the air blows the air out. The condenser vessel is simply more of this pipe: with more of it, more steam condenses at a time.
+- **Where air comes in:** a little through every joint (`AirLeak`), much through a tear, an open cock (a link into the open that is not `OneWay`) or the fault `air_leak` of a condenser. Between two such pipes a valve evens it out.
+- **The air pump** (`NetworkNodeDef.AirPump`; `air_pump` on a shaft, `electric_air_pump`) draws condensate and air alike, and runs on when there is none. Without it the condenser drowns within a minute or so under a working engine; with the water taken off by something else the air takes several minutes. `NetworkPortDef.Lifts` lets any pump draw water from below the pressure of the air; one without gets none.
+- **The jet condenser** needs no machine: a one-way water valve into the exhaust pipe. The clean water is lost among the cold, and left open it drowns the engine.
+- **The engine** (`NetworkNodeDef.Expansion`; `condensing_engine`, `condensing_turbine`): its work is the heat of its steam, times the fall in temperature from boiling at the pressure before it to boiling at the pressure behind it, times its `Quality`. A piston has no use for less than half a bar behind it (`LeastBehind`), a turbine has for nearly all of it. Measured in the tests, a vacuum gives 44 % more work from the same steam at 4 bar with pistons, and 59 % more at 8 bar with a turbine. Pressure before the engine counts in the same way, so a better boiler pays without another rule. It works in whole units, so there is nothing to keep for later.
+
+A gauge on such a pipe can have marks below 0. The air is in the save block `networks.air`, only there if there is such a pipe; a file without it has them full of air.
+
 ### What goes wrong: faults
 
 A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has two ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).

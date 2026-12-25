@@ -125,6 +125,7 @@ public sealed partial class NetworkSim
             _pending = null;
             _pendingMore = null;
             _pendingBooks = null;
+            _pendingAir = null;
             Reset();
         };
         world.AttachState(StateKey, SaveVersion,
@@ -140,6 +141,7 @@ public sealed partial class NetworkSim
             });
         AttachMore(world);
         AttachBooks(world);
+        AttachAir(world);
     }
 
     /// <summary>
@@ -153,17 +155,20 @@ public sealed partial class NetworkSim
         if (_pending is not { } state) return;
         var more = _pendingMore;
         var books = _pendingBooks;
+        var air = _pendingAir;
         _pending = null;
         _pendingMore = null;
         _pendingBooks = null;
+        _pendingAir = null;
         Place(state, more);
         if (books != null) ResolveBooks(books);
+        if (air != null) ResolveAir(air);
     }
 
     /// <summary>
     /// Writes the complete network state to a stream of its own: segments with their ids, networks
     /// and what is in the pipes, open ends, nodes with their buffers, the step counter and the
-    /// ledgers. The statistics of the last step are not saved; the next step fills them in again. Meters and the books of single machines are only in the file of a world.
+    /// ledgers. The statistics of the last step are not saved; the next step fills them in again. Meters, the books of single machines and how empty a condenser is are only in the file of a world.
     /// </summary>
     public void Write(BinaryWriter w)
     {
@@ -197,6 +202,7 @@ public sealed partial class NetworkSim
         _pending = null;
         _pendingMore = null;
         _pendingBooks = null;
+        _pendingAir = null;
         Place(state, more);
     }
 
@@ -675,6 +681,7 @@ public sealed partial class NetworkSim
             if (node.Heats != null && !_heated.Contains(node.Id))
                 for (int p = 0; p < node.Levels.Length; p++) BringIn(node, p, node.Levels[p], node.Cell);
         _heated.Clear();
+        FillWithAir();
         Touch();
     }
 

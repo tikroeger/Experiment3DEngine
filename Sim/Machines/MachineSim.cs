@@ -481,6 +481,7 @@ public sealed partial class MachineSim
     private bool IsBlank(Machine m)
     {
         if (m.In.Kinds + m.Out.Kinds + m.Taken.Kinds + m.Kept.Count > 0 || m.LooseIn + m.LooseOut + m.Damage + m.ArmHas > 0 || m.RunName.Length > 0) return false;
+        if (Array.Exists(m.Ails, a => a.Amount > 0)) return false; // (warm alone does not count: a lamp that has just been put out goes on the stack)
         if (m.Type is { } type && Array.Exists(type.Recipes, r => Array.Exists(r.Out, o => m.RunsDone % o.Every != 0))) return false; // on the way to a by-product
         if (m.NodeFound == null && m.NodeId >= 0)
         {
