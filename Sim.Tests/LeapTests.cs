@@ -357,27 +357,71 @@ public class LeapTests
     }
 
     [Fact]
-    public void ADamagedSaveIsRefusedWholeOrHarmless()
+    public void ADamagedBlockChangesNothingOrLoadsWhole()
+    {
+        var donor = Gap();
+        donor.OrderMove(donor.Agents[0], new(9, 6, 3));
+        UntilInTheAir(donor, 0.4);
+        var blocks = donor.World.CollectState();
+        byte[] good = blocks.Single(b => b.Key == "simulation.leaps").Bytes;
+        var sim = Gap();
+        byte[] before = MoverTestWorld.Save(sim);
+        int refused = 0, taken = 0;
+
+        void Try(byte[] bytes, bool mustFail)
+        {
+            byte[] file = OldFormats.Write(donor.World, 5, blocks.Select(b => b.Key == "simulation.leaps" ? (b.Key, b.Version, bytes) : b).ToArray());
+            var ex = Record.Exception(() => WorldSerializer.LoadInto(sim.World, new MemoryStream(file)));
+            if (ex != null)
+            {
+                Assert.IsType<InvalidDataException>(ex);
+                Assert.Equal(before, MoverTestWorld.Save(sim));
+                refused++;
+                return;
+            }
+            Assert.False(mustFail);
+            MoverTestWorld.Load(MoverTestWorld.Save(sim), NewWorld); // what was taken can be saved again
+            Run(sim, 700);
+            Assert.Null(sim.Agents[0].InLeap);
+            WorldSerializer.LoadInto(sim.World, new MemoryStream(before));
+            taken++;
+        }
+
+        Try(good, false);
+        for (int cut = 0; cut < good.Length; cut++) Try(good[..cut], true);
+        Try(good.Append((byte)0).ToArray(), true);
+        for (int i = 0; i < good.Length; i++)
+            foreach (byte with in new byte[] { 0, 1, 128, 255 })
+            {
+                var bad = (byte[])good.Clone();
+                bad[i] = with;
+                Try(bad, false);
+            }
+        Assert.True(refused > good.Length + 50 && taken > 20, $"{refused} refused, {taken} taken");
+    }
+
+    private sealed class Watch : Behaviour
+    {
+        public static int Moved;
+        public override double Score(NpcBrain brain) => 1;
+        public override void Update(NpcBrain brain, double dt) => brain.MoveTo(new(9, 6, 3));
+        public override void Relocated(NpcBrain brain) => Moved++;
+    }
+
+    [Fact]
+    public void ForAnNpcALeapIsAStepAndNotATeleport()
     {
         var sim = Gap();
-        sim.OrderMove(sim.Agents[0], new(9, 6, 3));
-        UntilInTheAir(sim, 0.4);
-        byte[] file = MoverTestWorld.Save(sim);
-        byte[] key = System.Text.Encoding.ASCII.GetBytes("simulation.leaps");
-        int at = file.AsSpan().IndexOf(key);
-        Assert.True(at > 0);
-        int refused = 0;
-        for (int i = at + key.Length; i < Math.Min(file.Length, at + key.Length + 140); i++)
-            foreach (byte flip in new byte[] { 1, 0x80, 0xFF })
-            {
-                var bad = (byte[])file.Clone();
-                bad[i] ^= flip;
-                Simulation other;
-                try { other = MoverTestWorld.Load(bad, NewWorld); }
-                catch (InvalidDataException) { refused++; continue; }
-                Run(other, 120);
-            }
-        Assert.True(refused > 50, $"{refused}");
+        var a = sim.Agents[0];
+        a.Team = 1;
+        sim.EnableNpcs(1).Add(a, new NpcArchetype { Name = "guard", Behaviours = new Behaviour[] { new Watch() } });
+        Watch.Moved = 0;
+        for (int i = 0; i < 600 && a.Cell.X < 9; i++) sim.Step();
+        Assert.Equal(new Int3(9, 6, 3), a.Cell);
+        Assert.Equal(0, Watch.Moved);
+        sim.Teleport(a, new(2, 6, 3));
+        Run(sim, 2);
+        Assert.Equal(1, Watch.Moved);
     }
 
     [Fact]
@@ -415,13 +459,17 @@ public class LeapTests
     }
 
     [Fact]
-    public void NothingIsAllocatedInTheAir()
+    public void InTheAirNothingMoreIsAllocated()
     {
         var sim = Gap();
+        sim.Agents[0].Leap = new LeapRules { Seconds = 10 };
         sim.OrderMove(sim.Agents[0], new(9, 6, 3));
         UntilInTheAir(sim, 0.1);
-        Assert.Equal(0, Allocations.Of(() => Run(sim, 20)));
+        long inTheAir = Allocations.Of(() => Run(sim, 18));
         Assert.NotNull(sim.Agents[0].InLeap);
+        Run(sim, 900);
+        Assert.False(sim.Agents[0].Moving);
+        Assert.Equal(Allocations.Of(() => Run(sim, 18)), inTheAir); // what looking after falls takes anyway, with everybody standing
     }
 
     [Fact]
