@@ -1,0 +1,93 @@
+using Sim;
+
+namespace Steam;
+
+public sealed partial class SteamGame
+{
+    private const string SaveKey = "steam";
+
+    /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
+    private void SetUpSaving() => World.AttachState(SaveKey, 1, w =>
+    {
+        w.Write(LevelName);
+        w.Write((byte)Phase);
+        w.Write((byte)((Done ? 1 : 0) | (Helped ? 2 : 0)));
+        w.Write(_netTick);
+        w.Write(_steps);
+        foreach (long n in new[] { _atDawn.Held, _atDawn.Fired, _atDawn.Brought, _atDawn.Worked, _atDawn.ToRooms, _atDawn.Vented }) w.Write(n);
+        Purse.Write(w);
+        foreach (var c in _customers) c.Write(w);
+        w.Write(_drawings.Count);
+        foreach (string d in _drawings.Order(StringComparer.Ordinal)) w.Write(d);
+        w.Write(_workers.Count);
+        foreach (var (agent, since) in _workers) { w.Write(agent); w.Write(since); }
+        w.Write(_heaterAtDawn);
+    }, (r, _) =>
+    {
+        if (r.ReadString() is var level && level != LevelName) throw new InvalidDataException($"The save is of another level: {level}");
+        var phase = (SteamPhase)r.ReadByte();
+        int flags = r.ReadByte();
+        long tick = r.ReadInt64();
+        int steps = r.ReadInt32();
+        long[] heat = Enumerable.Range(0, 6).Select(_ => r.ReadInt64()).ToArray();
+        var purse = Purse.Read(r);
+        var customers = _customers.Select(_ => Steam.Customer.Read(r)).ToArray();
+        var drawings = List(() => r.ReadString());
+        var workers = List(() => (r.ReadInt32(), r.ReadInt32()));
+        long heater = r.ReadInt64();
+        if (!Enum.IsDefined(phase) || flags > 3 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
+        return () =>
+        {
+            (Phase, Done, Helped, _netTick, _steps) = (phase, (flags & 1) != 0, (flags & 2) != 0, tick, steps);
+            _atDawn = new(heat[0], heat[1], heat[2], heat[3], heat[4], heat[5]);
+            Purse.Restore(purse);
+            for (int i = 0; i < customers.Length; i++)
+            {
+                _customers[i].Restore(customers[i]);
+                (_customers[i].Thing, _customers[i].Node) = (null, null);
+            }
+            _drawings.Clear();
+            _drawings.UnionWith(drawings);
+            _workers.Clear();
+            _workers.AddRange(workers);
+            _heaterAtDawn = heater;
+        };
+
+        List<T> List<T>(Func<T> read)
+        {
+            int count = r.ReadInt32();
+            if (count is < 0 or > 10_000) throw new InvalidDataException("The save is damaged: a list");
+            var list = new List<T>(count);
+            for (int i = 0; i < count; i++) list.Add(read());
+            return list;
+        }
+    });
+
+    public void Save(Stream stream) => WorldSerializer.Save(World, stream);
+
+    /// <summary>
+    /// Goes on from a save. If it is no good this throws an <see cref="InvalidDataException"/> or another
+    /// <see cref="IOException"/>, whatever is wrong with it, and the game goes on as it was.
+    /// </summary>
+    public void Load(Stream stream)
+    {
+        using var before = new MemoryStream();
+        Save(before);
+        try { WorldSerializer.LoadInto(World, stream); }
+        catch (AggregateException e) { throw GoneBack(e); }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentException or OutOfMemoryException)
+        {
+            throw new InvalidDataException("The save is damaged", e); // refused while reading: nothing has changed
+        }
+        string? missing = _customers.Select(c => c.Name).Append("coal").FirstOrDefault(name => Find(name) == null);
+        if (missing != null) throw GoneBack(new KeyNotFoundException($"There is no '{missing}' in it"));
+        Sim.Networks.LoadPendingState();
+
+        InvalidDataException GoneBack(Exception why)
+        {
+            before.Position = 0;
+            WorldSerializer.LoadInto(World, before);
+            return new InvalidDataException("The save could not be gone on from", why);
+        }
+    }
+}

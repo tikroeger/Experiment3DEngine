@@ -17,10 +17,12 @@ public sealed class Machine
     /// <summary>While it is being put elsewhere: the node it had, and what governed that.</summary>
     internal NetworkNode? NodeBefore;
     internal NetworkControl[]? Governed;
+    internal NetworkMeter[]? Metered;
     internal int NodeId = -1;
     internal NetworkNode? NodeFound;
     /// <summary>What its media buffers held when it was taken up, until it stands again.</summary>
     internal List<(string Medium, int Units)> Kept = new();
+    internal MachineFaults.Ail[] Ails = Array.Empty<MachineFaults.Ail>();
     internal string RunName = "";
     internal ResolvedRecipe? Run, Wanted;
     internal bool SwitchedOn = true;
@@ -159,6 +161,7 @@ public sealed partial class MachineSim
         (_world, _materials, _networks, _belts) = (world, materials, networks, belts);
         world.Reloaded += Clear;
         world.AttachOptionalState(StateKey, StateVersion, Save, Prepare);
+        Faults = new MachineFaults(world, this, networks);
         var store = world.Entities;
         store.Now += (what, e, key) =>
         {
@@ -171,6 +174,12 @@ public sealed partial class MachineSim
         store.Removed += _ => Refresh();
         store.StateChanged += (_, _) => Refresh();
     }
+
+    /// <summary>What can go wrong with them, and what has.</summary>
+    public MachineFaults Faults { get; }
+    internal List<Machine> Records => _all;
+    /// <summary>Has all of them looked at again before the next answer: something was defined.</summary>
+    internal void Rebind() => _unbound = true;
 
     /// <summary>A machine is doing something else than before: runs, waits for something else, is blocked, broken, switched off. Told once the whole step is done.</summary>
     public event Action<Machine>? StatusChanged;
@@ -514,6 +523,16 @@ public sealed partial class MachineSim
         return true;
     }
 
+    /// <summary>Broken by a fault of its own, within a step: told with the rest of it.</summary>
+    internal void BreakBy(Machine m)
+    {
+        if (m.Broken || m.Def is not { HitPoints: > 0 } def) return;
+        m.Damage = def.HitPoints;
+        m.Broken = true;
+        Enable(m);
+        SetStatus(m, MachineStatus.Broken);
+    }
+
     /// <summary>
     /// Takes damage off a machine; a broken one works again once all of it is gone. Returns how much there was to mend: 0 for one whose
     /// definition the game no longer has, as nobody knows what it is made of. It stays as it is until there is one again.
@@ -534,6 +553,7 @@ public sealed partial class MachineSim
         }
         Enable(m);
         Tell(m);
+        Faults.Repaired(m);
         return mended;
     }
 
@@ -562,7 +582,7 @@ public sealed partial class MachineSim
     internal void Wear(Entity machine, MachineWear wear)
     {
         if (!_types.TryGetValue(machine.Def.Name, out var type) || type.Def.HitPoints == 0) return;
-        var m = _byId.GetValueOrDefault(machine.Id) ?? Note(machine, type);
+        var m = Known(machine)!;
         m.Damage = Math.Min(wear.Damage, type.Def.HitPoints);
         m.Broken = wear.Broken;
         m.Lost = (bool[])wear.Lost.Clone();
@@ -622,13 +642,22 @@ public sealed partial class MachineSim
         {
             var e = m.Entity = store.Get(m.Id);
             m.Type = _types.GetValueOrDefault(m.TypeName);
+            Faults.Fit(m);
             if (e == null) { _stale.Add(m.Id); continue; }
             if (m.Type == null) continue;
             ReadState(m);
+            if (Array.Exists(m.Ails, a => a.Amount > 0))
+            {
+                // Before the networks take their next step: their nodes do not keep it themselves.
+                _networks().LoadPendingState();
+                FindNode(m);
+                Faults.Apply(m);
+            }
             if (m.Run == null && m.RunName.Length > 0 && (m.Run = Array.Find(m.Type.Recipes, r => r.Def.Name == m.RunName)) == null) Abort(m); // not made here any more
             bool stands = e.Placement == EntityPlacement.Cells;
             if (stands != m.Joined || (stands && (e.Cell != m.Cell || e.Rotation != m.Rotation || m.Own.Length != m.Type.Parts.Length))) _stale.Add(m.Id);
         }
+        Faults.AllFitted();
         if (_types.Count == 0) return;
         foreach (var e in store.All)
             if (!_byId.ContainsKey(e.Id) && _types.ContainsKey(e.Def.Name)) _stale.Add(e.Id);
@@ -644,6 +673,7 @@ public sealed partial class MachineSim
             if (m.Joined) Depart(m);
             m.NodeBefore = null;
             m.Governed = null;
+            m.Metered = null;
             m.Entity = null;
             m.Status = MachineStatus.Away;
             Unwire(m);
@@ -669,8 +699,8 @@ public sealed partial class MachineSim
             return;
         }
         if (m.Joined) Depart(m);
-        var (before, governed) = (m.NodeBefore, m.Governed);
-        (m.NodeBefore, m.Governed) = (null, null);
+        var (before, governed, metered) = (m.NodeBefore, m.Governed, m.Metered);
+        (m.NodeBefore, m.Governed, m.Metered) = (null, null, null);
         if (!stands)
         {
             SetStatus(m, MachineStatus.Away);
@@ -684,15 +714,21 @@ public sealed partial class MachineSim
             node.Opening = before.Opening;
             node.Name ??= before.Name;
             _networks().HandOn(governed!, node);
+            _networks().HandOn(metered!, node);
         }
+        Faults.Apply(m);
         if (m.Broken) SetStatus(m, MachineStatus.Broken);
         else if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
     }
+
+    /// <summary>The machine an entity is or, as it has only just been put there, will be once the change is made.</summary>
+    internal Machine? Known(Entity e) => _byId.GetValueOrDefault(e.Id) ?? (_types.TryGetValue(e.Def.Name, out var type) ? Note(e, type) : null);
 
     private Machine Note(Entity e, MachineType type)
     {
         var m = new Machine(this, e.Id) { Type = type, TypeName = e.Def.Name, Entity = e };
         _byId.Add(e.Id, m);
+        Faults.Fit(m);
         int at = _all.Count;
         while (at > 0 && _all[at - 1].Id > e.Id) at--;
         _all.Insert(at, m);
@@ -714,7 +750,7 @@ public sealed partial class MachineSim
             _networks().LoadPendingState(); // right after a load the networks may not have read theirs yet
             FindNode(m);
             LookForLost(m);
-            if ((m.NodeBefore = m.NodeFound) is { } node) m.Governed = _networks().ControlsOf(node);
+            if ((m.NodeBefore = m.NodeFound) is { } node) (m.Governed, m.Metered) = (_networks().ControlsOf(node), _networks().MetersOf(node));
         }
         Leave(m, gone);
     }
@@ -727,6 +763,7 @@ public sealed partial class MachineSim
 
     private void Forget(Machine m)
     {
+        Faults.Gone(m);
         _byId.Remove(m.Id);
         _all.Remove(m);
         _homeless.Remove(m);

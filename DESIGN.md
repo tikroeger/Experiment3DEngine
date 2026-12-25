@@ -365,7 +365,7 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
 - **Gas** (`GasView`, `gas.gdshader`) is drawn as volumes: one small 3D texture per chunk that holds gas, marched through in a shader with drifting noise. It polls `World.GasVersion` about ten times a second and glides between states. Lookups respect walls and floors, so gas does not shine through them. `HeatView` marks heat sources and has a debug overlay of temperatures; the sandbox has tools for both.
 - **Fire** (`Game/FireView.cs`, how it looks: `FireStyle`) draws flames, sparks, light, char and embers for whatever burns, from the state of `Sim.Fire` ten times a second; events only add puffs of steam, smoke and ash. All flames are one draw call, and their colour streams upwards in a pattern laid over the picture, not over the single flame, so that many burning cells are one fire. Lights that are close together become one; the strongest few cast shadows, the others shine through walls. No flame comes out behind the walls and shut doors beside it: it stands off from them, and where there is not room enough it is slimmer. A door charred on one side is black on that one, open or shut, if the view is told how to find it (`NodeOf` and `AtRest`, both in `EntityView`).
 - **Ice** (`Game/IceView.cs`, `IceStyle`) is painted onto the water or ground that is drawn anyway: lids from thin and clear to thick and white, sheets on the ground, cells full of ice, and cracks and floating pieces where it gives way. Its edge follows a smoothed share of ice around, not the cells. Both views use `CellPaint`: values per cell in one small texture per chunk, for a shader that works out the place from the depth buffer.
-- **Surfaces** (`Game/SurfaceLook.cs`): the one material of `WorldView`. Materials named in `SurfaceLook.Grains`, so far soil, get a grain that runs on over cells. Meshes hold no material, so the shader knows it by the hue of the vertex colour.
+- **Surfaces** (`Game/SurfaceLook.cs`): the one material of `WorldView`. Materials named in `SurfaceLook.Grains`, so far soil, get a grain that runs on over cells. Meshes hold no material, so the shader knows it by the hue of the vertex colour. A grain can also be `Laid`: bricks, tiles, chequered floor, boards, plaster or tread plates, drawn by `patterns.gdshaderinc`; no texture files. At most eight materials, each of its own hue.
 - **Floor cutaway:** while the party leader is indoors, everything above their storey is hidden, but only for the building they are in: all that is under the same roof. Other buildings, and terrain or snow outside, stay whole; what the cut slices gets a dark cap. One value, `Cutaway`, describes what is hidden, and meshes, gas, characters and mouse picking all take it, so that what is drawn is what is clicked. It concerns the camera only, never what characters see.
 - **Walls by view:** of the party's storey only the thin walls in front of something are lowered to knee height. An outer wall with nothing of the building behind it, as seen from the camera, stays up to the ceiling, so what hangs on it is seen.
   - `Cutaway.Side` (`ViewSide`) holds the quarter the camera looks from; the default `Any` lowers all walls. `Footprint.IsBackWall` decides from the ground plan alone: behind the wall means the whole quarter away from the camera, one and a half wall heights deep. So walls at a courtyard, or in the corner of an L with a wing behind it, are lowered. A straight piece of outer wall is judged as a whole; inner walls are always lowered.
@@ -392,6 +392,7 @@ Not yet: NPCs reacting during somebody else's turn (overwatch), group tactics be
 - Still to come: per-game modular meshes and materials in place of flat colours.
 - Lighting, fog and post-processing do most of the atmospheric work, since the camera angle is fixed.
 - **Looks are data.** A `Look` (`Game/Look.cs`) describes background gradient, ambient light, sun, fog, tone mapping, colour adjustment, ambient occlusion and weather in the air. `LookRig.AddTo(scene, look)` shows it and setting `LookRig.Look` swaps it while running. Presets: `neutral` (sandbox), `winter` (game B), `night` (a dark interior). Lamps and other local lights belong to the level, not to the look. In the sandbox, L or `--look-preset=name` switches.
+- **Glow and shine** are off unless a look asks for them. `Look.Glow` puts a halo around what is brighter than white. `Look.Shine` gives polished metal something to mirror, a made-up room of tall windows and lamps in the sky map; without it metal in a dark room is nearly black. Both together cost about 0.4 ms at 2560 × 1440.
 - **Shadows** use one map for the whole view. Godot fits it to the range between the near and far plane of an orthographic camera and ignores the light's own shadow distance, so `IsoCamera` keeps those planes tight around the scene: it measures the height range of all meshes four times a second.
 
 ### The screen kit
@@ -410,6 +411,7 @@ All games write on the screen with the same parts, so that they read alike and o
 
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
 - **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`, `MysteryProps` (study, cult and tomb), `TombProps` (expedition, scales and grave goods). The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
+- **Steam plant, 1870 to 1920** (`Game/SteamProps*.cs`, rooms in `SteamHall.cs`, materials in `Stuff.cs`): dark and warm, bottle green, oxblood, brass, brick. Machines are `SteamModel`s: `Show(signs, dt, puffs)` puts every moving part where it belongs. `SteamSigns` are values by name (speed, fire, air, smoke, level, pressure, door, damper, opening, stroke, and faults), so a new condition needs a part that listens and no other change. One is meant to read a machine by eye: governor balls for speed, the colour of the fire for air, a jerk at the dead centres for `loose_big_end`, steam at the rod for `leaking_gland`, smoke and then a glow for `dry_bearing`. All faults go through `SteamSigns.Seen`: nothing up to 0.2, a first small sign at 0.3, unmistakable at 0.5. The screens of the steam game are `UiStyle.Steam` with the frame in `UiDeco.cs`. `steamsheet.tscn` shows all of it without a simulation (number keys and N for the conditions, TAB for hall or yard).
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
 - **Audio:** ElevenLabs for voices and effects, Epidemic Sound for music.
@@ -1352,6 +1354,33 @@ A burst segment is gone, as if destroyed: its neighbours leak, the more the high
 - `PlantHands.AddTo(sim)`: the entity types `handwheel` (verbs `open_more`, `open_less`; state `sets=<name of the machine>`, `turn=<step>`) and `lever` (`toggle`), and the job `mend_pipe` on a cell, which also puts back a segment that is gone if the order names its kind.
 - `Alarm` tells everything in the order it happened, as the engine system `networks` when the step of the world is whole. What is waiting is saved, `SegmentDestroyed` of a burst too, which comes after its `Alarm`. A handler that throws keeps nobody from hearing.
 
+### Customers, meters and books
+
+What a game pays for and what it draws at the end of a day. Prices, days and names of customers are the game's; here is only counted.
+
+- **A customer** is `NetworkNodeDef.Load(name, medium, most, from, full)`, on any medium: power, rotation, steam, heat, water. Its `Throttle` is what it wants in a step, set as often as one likes and saved; `Enabled = false` cuts it off (it then wants nothing), `Priority` says who comes first. It is `OnDemand`: it asks for what it uses in the step and hoards nothing, so a shortage shows at once. Pumps the plant lives by need a higher priority than its customers, or a shortage starves the plant itself.
+- **A meter** (`Networks.Meter(node, port)`) counts units `Wanted`, `Delivered` and `Good`, the last being what came while the reading at the port was between `GoodFrom` and `GoodTo`: a loom at 80 % of its speed spoils cloth. Totals only grow; a bill is the difference of two. `Asks`, `Gets`, `Served` and `Reading` are of the last step. It works at any port that takes or gives, so also for what a generator makes. It goes along when the machine is moved, and goes when the machine goes.
+- **Reserve:** `Networks.CouldRun(node)`, 0 to 1000: how fast it could run at once with things as they are. The fires say whether that would last.
+- **Books of the machines** (`Networks.KeepsBooks = true`): `BookOf(node)` and `BookOf("engine")` say what heat a machine or all of its kind, also those no longer there, `Fired`, `Brought`, `Worked`, let `Away` and `Passed` on; `RoomHeat(kind)` what pipes gave to the rooms. Together they are `HeatBooks`, but for what leaked, burst or was taken away with a pipe.
+
+They are in a block of their own, `networks.books`, only if there is a meter or the books are kept.
+
+### The steam pump
+
+`NetworkNodeDef.Ram` makes a node a pump with a steam cylinder of its own; `PlantKit.SteamPump()` is one. Nothing sets its speed but what it has to do: about 1.1 strokes a second at 4 bar, half of that at 2, two thirds of it against 5.5 bar, none if the boiler is stronger than its piston (`Ratio`), and up to 2 when no water comes (`node.RunsEmpty`, 0 to 1000, audible from about 300), which costs steam and moves nothing. `node.TotalCycles / PlantKit.SteamPumpStroke` counts strokes; pictures and sounds go by that, so the beat is the true one. The water keeps its own heat, the steam's leaves with the exhaust.
+
+### What goes wrong: faults
+
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has two ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+
+- **Causes** are data too, add up, and there is no chance in them: `Running` (by the speed of its shaft), `Standing`, `Always`, `RunningEmpty`, `Reading` (something at a port is too high or too low) and `ColdStart` (driven hard while the iron is still cold; `Faults.Warmth` says how warm it is). Each says in how many minutes it alone would take the machine from nothing to broken; `From` and `UpTo` keep it to a part of the way, so a shock can begin a leak that then grows by itself, and never tears the pipe off.
+- **Fair warning:** a definition that could get from heard to broken in less than 40 seconds, with all causes at once, is refused unless it says `Sudden`.
+- **What it does** grows with it: `Slows` the machine, `Drags` on its shaft (the engine burns steam for it), `Leaks` at a port (real steam into the room, booked like any other), and with `Breaks` the machine stands broken at the end. The size matters more than one thinks: a leak of a tenth of the sandbox plant's steam empties its boiler in five minutes, as nothing there makes up for lost water.
+- **Mending** is the job `mend` with the fault's name as data. `MendStanding` and `MendBelow` say when it is possible; a joint can be tightened only with the steam off it. Repairing a broken machine does away with what broke it. Moving a machine or undoing its removal mends nothing.
+- **For views, sounds and rules:** `Faults.Value(entity, name)` (0 to 1000, no memory taken), `Of`, `Worst`, `Pace`, the event `StageChanged`, in rules the event `<handle>.fault` and `fault('pump', 'dry_bearing')`. Pictures, sounds and texts all go by the same name.
+
+Saved in the block `machines.faults`, only if something is wrong or warm. The networks know only what ails a node (`Slowed`, `Leaking`), not why.
+
 ### In a level
 
 `LevelNetworks.Register(factories, sim)` reads `pipe`, `machine`, `gauge` and `control`. The plant of the tests (`Sim.Tests/PlantTests.cs`), a closed circuit from coal to light:
@@ -1864,7 +1893,19 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 **Left out:** plates one would not press are still walked round only by whoever is told so (`avoid=0` here, because a way round by weight does not exist in the engine); blades that swing (`TrapView` draws every `strike` as spikes); sound.
 
-## 37. Machines one can hear
+## 37. The steam game (Banked Fires)
+
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: the rules of level 1, played by bots, without a scene.
+
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Actions` what a player does beside building, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+
+**A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
+
+**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the first steam arrives. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
+
+**Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.
+
+## 38. Machines one can hear
 
 What a machine sounds like tells the player how it is, before any gauge does. So the sounds are driven by the state of the machine and nothing else, and what does what is data. (The *Sound* of section 10 is another thing: how far a noise carries to an agent.)
 

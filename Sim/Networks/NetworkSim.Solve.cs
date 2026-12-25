@@ -57,6 +57,7 @@ public sealed partial class NetworkSim
         if (_orderDirty) RebuildOrder();
 
         if (_leaks.Count > 0) StepLeaks();
+        if (_ailing) StepAiling();
         StepIntakes();
         foreach (var node in _links) StepLink(node);
         foreach (var net in _active)
@@ -70,6 +71,7 @@ public sealed partial class NetworkSim
             StepRoom();
             StepStrain();
         }
+        if (_meters.Count > 0) StepMeters();
         if (_gauges.Count > 0) StepGauges();
     }
 
@@ -195,7 +197,12 @@ public sealed partial class NetworkSim
                     if (max > 0)
                     {
                         taken = Math.Clamp(Environment.Take(node.Cell + port.Offset, Catalog.Mediums[node.Mediums[p]], max), 0, max);
-                        if (node.Heats != null) BringIn(node, p, taken, node.Cell + port.Offset);
+                        if (node.Heats != null)
+                        {
+                            var before = Sum();
+                            BringIn(node, p, taken, node.Cell + port.Offset);
+                            Enter(node, before);
+                        }
                         node.Levels[p] += taken;
                         TotalsFor(node.Mediums[p]).Taken += taken;
                     }
@@ -210,6 +217,7 @@ public sealed partial class NetworkSim
         foreach (var node in _nodes)
         {
             var ports = node.Ports;
+            var before = Sum();
             int cycles = 0;
             node.TooCold = false;
             if (node.Enabled && node.HasCycle)
@@ -224,14 +232,14 @@ public sealed partial class NetworkSim
                 for (int p = 0; p < ports.Length && cycles > 0; p++)
                 {
                     var port = ports[p];
-                    if (port.Role == NetworkPortRole.Input) cycles = Math.Min(cycles, node.Levels[p] / port.Amount);
-                    else if (port.Role == NetworkPortRole.Output) cycles = Math.Min(cycles, (node.Caps[p] - node.Levels[p]) / port.Amount);
+                    if (port.Role is NetworkPortRole.Input or NetworkPortRole.Output) cycles = Math.Min(cycles, Able(node, p));
                 }
             }
             if (node.HasCycle)
             {
-                if (node.Opening < NetworkNode.Wide || node.Pace > 0 || node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1) cycles = Paced(node, cycles);
-                if (cycles > 0)
+                if (node.Def.Ram != null) cycles = RunRam(node, cycles);
+                else if (node.Opening < NetworkNode.Wide || node.Slowed > 0 || node.Pace > 0 || node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1) cycles = Paced(node, cycles);
+                if (cycles > 0 && node.Def.Ram == null)
                 {
                     if (node.Heats != null) PassHeat(node, cycles);
                     for (int p = 0; p < ports.Length; p++)
@@ -240,8 +248,8 @@ public sealed partial class NetworkSim
                         if (port.Role == NetworkPortRole.Input) node.Levels[p] -= cycles * port.Amount;
                         else if (port.Role == NetworkPortRole.Output) node.Levels[p] += cycles * port.Amount;
                     }
-                    node.TotalCycles += cycles;
                 }
+                node.TotalCycles += cycles;
             }
             node.LastCycles = cycles;
 
@@ -263,6 +271,7 @@ public sealed partial class NetworkSim
                 }
                 node.Flows[p] = -gone;
             }
+            Enter(node, before);
         }
     }
 
@@ -324,7 +333,7 @@ public sealed partial class NetworkSim
         for (int i = net.InStart; i < net.End; i++)
         {
             var e = _order[i];
-            long w = e.Node.Enabled ? Limit(e.Node.Caps[e.Port] - e.Node.Levels[e.Port], e.Node.Rates[e.Port]) : 0;
+            long w = Room(e.Node, e.Port);
             _want[i] = w;
             demand += w;
         }

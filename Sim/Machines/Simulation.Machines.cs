@@ -19,6 +19,7 @@ public sealed partial class Simulation
     // For the scenario, whichever of the two is made first.
     internal event Action<Machine>? MachineStatusNoted;
     internal event Action<EntityDef, long>? GoodsMadeNoted;
+    internal event Action<Machine, FaultDef, FaultStage>? FaultNoted;
 
     private MachineSim CreateMachines()
     {
@@ -27,6 +28,7 @@ public sealed partial class Simulation
             StatusNoted = m => MachineStatusNoted?.Invoke(m),
             MadeNoted = (good, ever) => GoodsMadeNoted?.Invoke(good, ever),
         };
+        machines.Faults.StageNoted = (m, fault, now) => FaultNoted?.Invoke(m, fault, now);
         // What changed in the middle of a handler that saved is put in order before anything else happens.
         AddEngineSystem("machines.begin", StepPhase.BeforeAgents, int.MinValue, rank: 0, _ => machines.Refresh());
         AddEngineSystem(MachineSim.StateKey, StepPhase.AfterWorld, MachineOrder, rank: 0, _ => machines.Step());
@@ -143,6 +145,23 @@ public sealed partial class Simulation
             return m.Damage > 0 ? JobResult.Continue : JobResult.Finished;
         },
     };
+
+    private static readonly JobDef MendJob = new(JobNames.Mend)
+    {
+        Seconds = (sim, _, job) => sim.FaultOf(job)?.MendCost.Bounded.Seconds ?? 1,
+        ActionPoints = (sim, _, job) => sim.FaultOf(job)?.MendCost.Bounded.ActionPoints ?? 1,
+        // Ordered it may be before the machine is stopped or the steam shut off: somebody can see to that on the way.
+        Check = (sim, _, job, phase) => job.Target.Entity is not { } e || sim._machines?.Of(e) is not { Def: not null } m ? Reason.NoMachine
+            : sim._machines.Faults.WhyNotMend(m, job.Data.AsText) is var why && phase == JobPhase.Order && why != Reason.NothingToDo ? Reason.None : why,
+        Complete = (sim, _, job) =>
+        {
+            var (e, faults) = (job.Target.Entity!, sim.Machines.Faults);
+            faults.Mend(e, job.Data.AsText, faults.DefOf(job.Data.AsText)!.MendPerUnit);
+            return e.Alive && faults.Value(e, job.Data.AsText) > 0 ? JobResult.Continue : JobResult.Finished;
+        },
+    };
+
+    private FaultDef? FaultOf(WorkOrder job) => _machines?.Faults.DefOf(job.Data.AsText);
 
     private MachineDef? RepairOf(WorkOrder job) => job.Target.Entity is { } e ? _machines?.Of(e)?.Def : null;
 }

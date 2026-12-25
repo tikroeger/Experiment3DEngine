@@ -28,6 +28,7 @@ public sealed partial class Simulation
         OnDemand(RollSim.StateKey, RollSim.StateVersion, () => _rolling != null, () => _ = Rolling, static (reader, _) => RollSim.Check(reader));
         OnDemand(TrapSim.StateKey, TrapSim.StateVersion, () => _traps != null, () => _ = Traps, static (reader, _) => TrapSim.Check(reader));
         OnDemand(MachineSim.StateKey, MachineSim.StateVersion, () => _machines != null, () => _ = Machines, (reader, version) => MachineSim.Check(World, reader, version));
+        World.CheckStateWithoutOwner(MachineFaults.StateKey, MachineFaults.StateVersion, static (reader, _) => MachineFaults.Check(reader));
         OnDemand(BeltSim.StateKey, BeltSim.StateVersion, () => _belts != null, () => _ = Belts, (reader, version) => BeltSim.Check(World, reader, version));
         OnDemand(Builder.StateKey, Builder.StateVersion, () => _building != null, () => _ = Building, (reader, version) => Builder.Check(World, reader, version));
         OnDemand(Crew.StateKey, Crew.StateVersion, () => _crew != null, () => _ = Crew, (reader, version) => Crew.Check(World, reader, version));

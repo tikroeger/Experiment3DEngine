@@ -39,7 +39,7 @@ public partial class PlantMain : Node3D
     private GameMenu _pause = null!;
     /// <summary>Something to read or choose covers the yard, and it waits.</summary>
     private bool Covered => _hud.SheetShown || _pause.Open;
-    private bool Still => _paused || Covered;
+    private bool Still => _paused || Covered || _frozen;
     private readonly List<AgentView> _people = new();
     private int _speed = 1;
     private bool _paused;

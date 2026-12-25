@@ -96,7 +96,7 @@ public class SavePointHandlerTests
         var parts = new object[]
         {
             sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers, sim.Flights, sim.Rolling, sim.Traps,
-            sim.Machines, sim.Building, sim.Crew, sim.Sight, sim.Spirits, sim.Forces, sim.Rooms, nerves,
+            sim.Machines, sim.Machines.Faults, sim.Building, sim.Crew, sim.Sight, sim.Spirits, sim.Forces, sim.Rooms, nerves,
             sim.Npcs!, sim.Structure, kit.Stats, kit.Effects, kit.Chance.CreateDeck("deck"), sc, sc.State, sc.Zones, sc.Triggers, sc.Objectives, sc.Timers,
         };
         var types = ListenToAll(parts, Heard);
@@ -172,6 +172,7 @@ public class SavePointHandlerTests
         var mill = w.Entities.At(new(20, 1, 24)).Single();
         Do(() => Assert.Equal(3, sim.Machines.Put(mill, Good("grain"), 3)));
         Do(() => { sim.Machines.Hit(mill, 10); sim.Machines.Mend(mill, 10); });
+        Do(() => { sim.Machines.Faults.Add(new FaultDef("loose stone") { On = new[] { "mill" } }); Assert.True(sim.Machines.Faults.Set(mill, "loose stone", 600)); });
         Do(() => { w.Entities.PlaceInCells(mill, new(21, 1, 25)); _ = sim.Machines.Of(mill); });
         Do(() => sim.Crew.Cancel(sim.Crew.Add(Good("grain"), 2, mill, new Int3(18, 1, 26))));
         told.Remove("NetworkSim.SegmentDestroyed");
@@ -258,7 +259,7 @@ public class SavePointHandlerTests
             "ZoneSet.Changed", "MarkerSet.Changed", "RouteSet.Changed",
             "StructureSim.Placed", "StructureSim.Damaged", "StructureSim.Removed", "StructureSim.Broken", "StructureSim.Exploded", "StructureSim.EntityUnseated",
             "StructureSim.BlueprintChanged", "StructureSim.BlueprintCompleted", "StructureSim.BlueprintCancelled",
-            "MachineSim.StatusChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
+            "MachineSim.StatusChanged", "MachineFaults.StageChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
             "NetworkSim.SegmentDestroyed", "FireSim.Ignited", "FireSim.Extinguished",
             "Simulation.AgentSpawned", "Simulation.AgentTakenOut", "Simulation.AgentLeft", "Simulation.Interacted", "Simulation.WorkFailed", "Simulation.NoiseEmitted",
             "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted", "SpiritSim.HiddenChanged", "SpiritSim.Rested", "ForceSim.Happened", "RoomSim.Exchanged", "Nerves.Reacts",

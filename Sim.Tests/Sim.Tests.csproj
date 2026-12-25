@@ -47,6 +47,7 @@
     <ProjectReference Include="..\Brigade\Brigade.csproj" />
     <ProjectReference Include="..\Haunt\Haunt.csproj" />
     <ProjectReference Include="..\Tomb\Tomb.csproj" />
+    <ProjectReference Include="..\Steam\Steam.csproj" />
   </ItemGroup>
 
 </Project>

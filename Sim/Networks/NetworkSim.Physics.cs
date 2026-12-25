@@ -381,6 +381,7 @@ public sealed partial class NetworkSim
                 goes = port.UpTo > 0 && PhaseOf(net).Units >= (long)port.UpTo * World.TemperatureScale || PhaseOf(net).Units >= Substance.Hottest - 1 ? 0 : want;
                 PutIn(net, 0, goes * (long)net.Fluid!.HeatUnit);
                 _fired += goes * (long)net.Fluid.HeatUnit;
+                if (_keepsBooks) node.Book += new NodeBook(goes * (long)net.Fluid.HeatUnit, 0, 0, 0, 0);
             }
             else
             {
@@ -406,7 +407,7 @@ public sealed partial class NetworkSim
             var (node, p) = (_order[i].Node, _order[i].Port);
             var port = node.Ports[p];
             var part = node.Parts![p].Part;
-            int want = node.Enabled ? Limit(node.Caps[p] - node.Levels[p], node.Rates[p]) : 0;
+            int want = Room(node, p);
             node.Flows[p] = 0;
             if (node.Mediums[p] == own) demand += want;
             int reading = part == FluidPart.Heat ? PhaseOf(net).Units / World.TemperatureScale : PressureAt(net, part, node.Cell.Y + port.Offset.Y);
@@ -432,6 +433,7 @@ public sealed partial class NetworkSim
                 {
                     PutIn(net, 0, -goes * (long)net.Fluid!.HeatUnit);
                     _worked += goes * (long)net.Fluid.HeatUnit;
+                    if (_keepsBooks) node.Book += new NodeBook(0, 0, goes * (long)net.Fluid.HeatUnit, 0, 0);
                 }
                 else
                 {
@@ -467,12 +469,13 @@ public sealed partial class NetworkSim
             offered += want;
             supplied += goes;
         }
+        if (_ailing) DragDown(net);
         int speed = SpeedOf(net);
         long asked = 0;
         for (int i = net.InStart; i < net.End; i++)
         {
             var (node, p) = (_order[i].Node, _order[i].Port);
-            int want = node.Enabled ? Limit(node.Caps[p] - node.Levels[p], node.Rates[p]) : 0;
+            int want = Room(node, p);
             demand += want;
             asked += _want[i] = speed < node.Ports[p].From ? 0 : Share(want, speed, node.Ports[p]);
         }
@@ -540,6 +543,7 @@ public sealed partial class NetworkSim
             flow = Math.Sign(difference) * Math.Min(even, most * Math.Abs(difference) / (100 * World.TemperatureScale));
             PutIn(a, 0, -flow * a.Fluid.HeatUnit);
             PutIn(b, 0, flow * a.Fluid.HeatUnit);
+            if (_keepsBooks) node.Book += new NodeBook(0, 0, 0, 0, Math.Abs(flow) * a.Fluid.HeatUnit);
         }
         else if (part != FluidPart.None && a.Fluid != null && (b?.Fluid != null || node.Ports[1].World))
         {
@@ -562,7 +566,12 @@ public sealed partial class NetworkSim
                 else PutIn(to, flow * PerUnit(node, 0), TakeOut(from, part, flow));
                 if (to == a) flow = -flow;
             }
-            else flow = Release(a, part, flow, node.Cell + node.Ports[1].Offset);
+            else
+            {
+                var before = Sum();
+                flow = Release(a, part, flow, node.Cell + node.Ports[1].Offset);
+                Enter(node, before);
+            }
         }
         node.Flows[0] = (int)flow;
         node.Flows[1] = -(int)flow;
@@ -716,17 +725,20 @@ public sealed partial class NetworkSim
     private int Paced(NetworkNode node, int unhurried)
     {
         var def = node.Def;
-        if (def.Rises == 0 && def.Falls == 0 && def.Period <= 1)
+        if (def.Rises == 0 && def.Falls == 0 && def.Period <= 1 && node.Slowed == 0 && def.Ram == null)
+        {
+            node.Pace = 0; // (it was slowed by something, and is not any more)
             return Math.Min(unhurried, (int)(((long)node.Throttle * node.Opening + NetworkNode.Wide - 1) / NetworkNode.Wide));
+        }
 
         int able = node.Enabled && !node.TooCold ? def.MaxCycles : 0;
         for (int p = 0; p < node.Ports.Length && able > 0; p++)
         {
-            var port = node.Ports[p];
-            if (port.Role == NetworkPortRole.Input) able = Math.Min(able, node.Levels[p] / port.Amount);
-            else if (port.Role == NetworkPortRole.Output) able = Math.Min(able, (node.Caps[p] - node.Levels[p]) / port.Amount);
+            if (node.Ports[p].Role is NetworkPortRole.Input or NetworkPortRole.Output) able = Math.Min(able, Able(node, p));
         }
         int aim = able == 0 ? 0 : (int)((long)FullPace * node.Throttle / Math.Max(1, def.MaxCycles) * node.Opening / NetworkNode.Wide);
+        if (node.Slowed > 0) aim = (int)((long)aim * (1000 - node.Slowed) / 1000);
+        if (def.Ram != null) aim = (int)((long)aim * RamShare(node) / 1000);
         if (aim > node.Pace) node.Pace = def.Rises == 0 ? aim : Math.Min(aim, node.Pace + Math.Max(1, FullPace / def.Rises));
         else if (aim < node.Pace) node.Pace = def.Falls == 0 ? aim : Math.Max(aim, node.Pace - Math.Max(1, FullPace / def.Falls));
         node.Due += (long)node.Pace * def.MaxCycles / Math.Max(1, def.Period);
@@ -841,7 +853,9 @@ public sealed partial class NetworkSim
             long most = Math.Abs(difference) * holds / net.Segs.Count / 2 / CellHeat;
             rise = Math.Clamp(rise, -most, most);
             if (rise == 0) continue;
-            PutIn(net, 0, -GiveToCell(seg.Cell, (int)rise));
+            long gave = GiveToCell(seg.Cell, (int)rise);
+            PutIn(net, 0, -gave);
+            if (_keepsBooks) RoomBook(seg.Kind) += gave;
         }
     }
 }
