@@ -147,6 +147,30 @@ public class SectionTests
         Assert.True(found > 0, "nothing was cut");
     }
 
+    /// <summary>A room in solid rock, cut open from above around somebody in it: the rock beside it is cut away sideways too, but by no upright plane.</summary>
+    [Fact]
+    public void ARoomInRockHasSlicesOnlyWhereAPlaneCutsIt()
+    {
+        var w = new World(MaterialTable.CreateDefault(), EntityDefTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(15, 6, 15), w.Materials.Id("stone"));
+        w.SetSolidBox(new(4, 1, 4), new(7, 3, 7), MaterialTable.Air);
+        var inside = new Int3(5, 1, 5);
+        var around = Cutaway.Around(w, inside);
+        Assert.Null(around.Front);
+        Assert.NotNull(around.Area);
+        Assert.All(w.Chunks.Keys, cc => Assert.Empty(ChunkMesher.BuildStructure(w, cc, around).Slices));
+
+        var section = Section.Before(inside, Axis.Z, ViewSide.HighXHighZ);
+        int found = 0;
+        foreach (var cc in w.Chunks.Keys)
+        {
+            var m = ChunkMesher.BuildStructure(w, cc, around with { Front = section });
+            foreach (int first in m.Slices)
+                for (int i = first; i < first + 4; i++, found++) Assert.Equal((float)section.At, m.Positions[3 * i + 2]);
+        }
+        Assert.True(found > 0, "nothing was cut");
+    }
+
     [Fact]
     public void OnlyUprightPlanes() => Assert.Throws<ArgumentException>(() => Section.Before(Someone, Axis.Y, ViewSide.Any));
 }
