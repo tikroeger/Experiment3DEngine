@@ -11,7 +11,7 @@ namespace Sim;
 //   nodes:     int id, int opening, int pace, long due, bool blowing, text name (empty: none), heat of every port's buffer
 //   gauges:    name, byte quantity, cell, kind, int value; marks: int at, two texts (empty: none), bool above
 //   int next control; controls: int id, int gauge (place in the list), int node, int target, int band, bool opens above, bool enabled
-//   news still to be told: byte what, cell, kind, int value, int node, int gauge, int mark, byte sides, int segment
+//   news still to be told: byte what (255: a burst was told, and SegmentDestroyed is still to come), cell, kind, int value, int node, int gauge, int mark, byte sides, int segment
 //
 // Each list begins with its length; networks, segments, nodes and controls are in ascending order. It is
 // checked in the two stages of the other block (NetworkSim.Save.cs): what refers to a slot of it is
@@ -73,7 +73,7 @@ public sealed partial class NetworkSim
                 var more = _fileMore = ParseMore(r);
                 return () => _pendingMore = more;
             });
-        CheckBoth(); // for blocks that were waiting
+        (_fileState, _fileMore) = (null, null); // blocks that were waiting have been compared by CheckWaiting
     }
 
     private void CheckBoth()
@@ -82,13 +82,47 @@ public sealed partial class NetworkSim
         (_fileState, _fileMore) = (null, null);
     }
 
-    /// <summary>For a file loaded while nobody uses networks: damage is found before the world is touched.</summary>
-    internal static void CheckMoreState(BinaryReader r, int version) => ParseMore(r);
+    /// <summary>For files loaded while nobody uses networks: damage, also what one block says against the other, is found before the world is touched.</summary>
+    internal static void CheckWithoutOwner(World world)
+    {
+        SavedState? state = null;
+        SavedMore? more = null;
+        world.StatePreparing += () => (state, more) = (null, null);
+        world.CheckStateWithoutOwner(StateKey, SaveVersion, (r, version) => state = Parse(r, version));
+        world.CheckStateWithoutOwner(MoreStateKey, MoreStateVersion, (r, _) => more = ParseMore(r));
+        world.StatePrepared += () =>
+        {
+            var (s, m) = (state, more);
+            (state, more) = (null, null);
+            if (m != null) CheckAgainst(s, m);
+        };
+    }
+
+    /// <summary>
+    /// The same for blocks a world has kept from before there was a simulation: throws <see cref="InvalidDataException"/>
+    /// before anybody takes them, so that they stay with the world and are in its next save.
+    /// </summary>
+    internal static void CheckWaiting(World world)
+    {
+        if (world.UnclaimedState(MoreStateKey) is not { } more || more.Version > MoreStateVersion) return;
+        var networks = world.UnclaimedState(StateKey);
+        try
+        {
+            CheckAgainst(networks is { } n && n.Version <= SaveVersion ? Parse(Reader(n.Bytes), n.Version) : null, ParseMore(Reader(more.Bytes)));
+        }
+        catch (Exception e) when (e is not InvalidDataException)
+        {
+            throw new InvalidDataException("Network save is damaged", e);
+        }
+
+        static BinaryReader Reader(byte[] bytes) => new(new MemoryStream(bytes, writable: false), System.Text.Encoding.UTF8);
+    }
 
     private static SavedMore ParseMore(BinaryReader r)
     {
         const long most = 1L << 60;
-        var s = new SavedMore { Fired = Signed(), Brought = Signed(), Worked = Signed(), Room = Signed(), Vented = Signed() };
+        // (The books may hold anything: they are only added to, and what one save writes the next has to read.)
+        var s = new SavedMore { Fired = r.ReadInt64(), Brought = r.ReadInt64(), Worked = r.ReadInt64(), Room = r.ReadInt64(), Vented = r.ReadInt64() };
         s.Nets = new (int, long, byte, byte)[Count(r, 14)];
         for (int i = 0; i < s.Nets.Length; i++)
         {
@@ -138,7 +172,7 @@ public sealed partial class NetworkSim
             if (c.Id < 0 || c.Id >= s.NextControl || i > 0 && c.Id <= s.Controls[i - 1].Id || c.Gauge < 0 || c.Gauge >= s.Gauges.Length) Bad("an impossible control");
         }
         if (s.NextControl < 0) Bad("a negative counter of controls");
-        s.News = new (News, string)[Count(r, 39)];
+        s.News = new (News, string)[Count(r, 35)];
         for (int i = 0; i < s.News.Length; i++)
         {
             byte what = r.ReadByte();
@@ -146,7 +180,7 @@ public sealed partial class NetworkSim
             string kind = r.ReadString();
             var news = new News((NetworkAlarmKind)what, cell, 0, r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadByte(), r.ReadInt32());
             bool mark = news.What is NetworkAlarmKind.MarkReached or NetworkAlarmKind.MarkLeft;
-            if (what > (byte)NetworkAlarmKind.MarkLeft || news.Node < -1 || news.Segment < -1 || news.Sides > 63
+            if (what > (byte)NetworkAlarmKind.MarkLeft && news.What != Gone || news.Node < -1 || news.Segment < -1 || news.Sides > 63
                 || (mark ? news.Gauge < 0 || news.Gauge >= s.Gauges.Length || news.Mark < 0 || news.Mark >= s.Gauges[news.Gauge].Marks.Length : news.Gauge != -1 || news.Mark != -1))
                 Bad("impossible news");
             s.News[i] = (news, kind);
@@ -190,12 +224,21 @@ public sealed partial class NetworkSim
                 .Select(n => (n!.Id, n.Heat, (byte)((n.Creaks ? CreaksFlag : 0) | (n.Frozen ? FrozenFlag : 0)),
                     (byte)(n.Fluid == null ? 0 : ForLiquid(n) ? n.Fluid.PerLiquid : 1))).ToArray();
         s.Wear = _segs.Where(g => g is { Wear: > 0 }).Select(g => (g!.Id, g.Wear)).ToArray();
-        s.Nodes = _nodes.Where(n => n.Opening != NetworkNode.Wide || n.Pace != 0 || n.Due != 0 || n.Blowing || !string.IsNullOrEmpty(n.Name) || n.Heats != null && Array.Exists(n.Heats, static h => h != 0))
+        s.Nodes = _nodes.Where(n => n.Opening != NetworkNode.Wide || n.Pace != 0 || n.Due != 0 || n.Blowing || !string.IsNullOrEmpty(n.Name) || HoldsSubstance(n))
             .Select(n => (n.Id, n.Opening, n.Pace, n.Due, n.Blowing, n.Name ?? "", n.Heats ?? Array.Empty<long>())).ToArray();
         s.Gauges = _gauges.Select(g => (g.Name, g.Quantity, g.Cell, g.Kind, g.Value, g.Marks.Select((m, i) => (m, g.Above[i])).ToArray())).ToArray();
         s.Controls = _controls.Select(c => (c.Id, _gauges.IndexOf(c.Gauge), c.Node.Id, c.Target, c.Band, c.OpensAbove, c.Enabled)).ToArray();
         s.News = _news.Select(n => (n, Catalog.Kinds[n.Kind].Name)).ToArray();
         return s;
+    }
+
+    /// <summary>Is there any of a substance in its buffers? Then their heat is written also where it is 0: without it they count as from before the medium had a substance.</summary>
+    private static bool HoldsSubstance(NetworkNode node)
+    {
+        if (node.Heats == null) return false;
+        for (int p = 0; p < node.Heats.Length; p++)
+            if (node.Heats[p] != 0 || node.Levels[p] > 0 && node.Parts![p].Part is FluidPart.Liquid or FluidPart.Gas) return true;
+        return false;
     }
 
     private static void WriteMore(BinaryWriter w, SavedMore s)
@@ -239,19 +282,12 @@ public sealed partial class NetworkSim
         net.Creaks = (flags & CreaksFlag) != 0;
         net.Frozen = (flags & FrozenFlag) != 0;
         net.Content = saved;
-        if (net.Fluid != null && mass > 0) net.Heat = heat;
-        else if (net.Fluid != null)
+        if (net.Fluid != null && mass > 0)
         {
-            // From before the kind had a substance: liquid at the temperature outside, or gas that has just boiled off.
-            int boiling = 100 * World.TemperatureScale;
-            if (ForLiquid(net))
-            {
-                net.Content = saved * net.Fluid.PerLiquid;
-                net.Heat = Substance.InLiquid(Math.Clamp(Outside, 0, boiling), net.Content);
-            }
-            else net.Heat = saved * net.Fluid.InGas(boiling);
-            _brought += net.Heat;
+            net.Heat = Math.Clamp(heat, -MostHeat, MostHeat);
+            _vented += heat - net.Heat;
         }
+        else if (net.Fluid != null) _converted.Add(net); // see Convert
         else if (mass > 0)
         {
             net.Content /= mass;
@@ -259,20 +295,45 @@ public sealed partial class NetworkSim
         }
     }
 
+    /// <summary>More heat than this no network can have, whatever its size; of a damaged file the rest is let go, so that the sums of a game that goes on from it stay readable.</summary>
+    private const long MostHeat = 1L << 50;
+    private readonly List<Net> _converted = new();
+
+    /// <summary>
+    /// Networks from before their kind had a substance, once their segments and wear are known: liquid at the temperature outside, or gas
+    /// that has just boiled off, in walls as warm as it is outside. A pipe that knew no pressure was full to the brim; with one it
+    /// would burst, so it keeps what it stands and the rest is spilled.
+    /// </summary>
+    private void Convert(Net net)
+    {
+        long units = net.Content;
+        int outside = Math.Clamp(Outside, 0, 100 * World.TemperatureScale);
+        bool liquid = ForLiquid(net);
+        net.Content = 0;
+        net.Heat = ShellOf(net) * outside;
+        net.Changed(shape: true);
+        _brought += net.Heat;
+        long stay = MostToPut(net, liquid ? FluidPart.Liquid : FluidPart.Gas, units, liquid ? outside : 100 * World.TemperatureScale);
+        Pour(net, liquid ? FluidPart.Liquid : FluidPart.Gas, stay, liquid ? outside : 100 * World.TemperatureScale);
+        if (stay < units) Spill(TotalsFor(Catalog.MediumOfKind(net.Kind)), units - stay);
+    }
+
     private void ResolveMore(SavedMore more)
     {
         foreach (var (seg, wear) in more.Wear)
             if (_segs[seg] is { } there) there.Wear = wear;
+        _heated.Clear();
         foreach (var saved in more.Nodes)
         {
             var node = NodeById(saved.Id);
             for (int p = 0; p < saved.Heats.Length; p++)
             {
                 // What was cut from a buffer that is smaller now, or carries something else, is gone with its heat.
-                if (node?.Heats != null && p < node.Heats.Length && node.Levels[p] > 0 && node.Parts![p].Part is FluidPart.Liquid or FluidPart.Gas) node.Heats[p] = saved.Heats[p];
-                else _vented += saved.Heats[p];
+                if (node?.Heats != null && p < node.Heats.Length && node.Levels[p] > 0 && node.Parts![p].Part is FluidPart.Liquid or FluidPart.Gas) node.Heats[p] = Math.Clamp(saved.Heats[p], -MostHeat, MostHeat);
+                _vented += saved.Heats[p] - (node?.Heats != null && p < node.Heats.Length ? node.Heats[p] : 0);
             }
             if (node == null) continue;
+            if (saved.Heats.Length > 0) _heated.Add(node.Id);
             node.Opening = saved.Opening;
             node.Pace = saved.Pace;
             node.Due = saved.Due;
@@ -297,6 +358,7 @@ public sealed partial class NetworkSim
     private void ResetMore()
     {
         _generation++;
+        _converted.Clear();
         _fired = _brought = _worked = _room = _vented = 0;
         _links.Clear();
         _gauges.Clear();

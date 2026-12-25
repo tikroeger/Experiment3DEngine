@@ -185,7 +185,7 @@ public class NetworkPhysicsTests
         Lay(net, "water_pipe", new(5, 2, 4));
         net.AddNode(Source("water", 3), new(3, 2, 4));
         Steps(sim, 30);
-        Assert.Equal(0, net.StateAt(new(3, 2, 4), pipe).Ice);
+        Assert.InRange(net.StateAt(new(3, 2, 4), pipe).Ice, 0, 100); // (full, and at rest in the frost, it begins again)
         Assert.True(net.StateAt(new(5, 2, 4), pipe).Liquid > 10);
     }
 
@@ -441,5 +441,90 @@ public class NetworkPhysicsTests
         Assert.Throws<ArgumentException>(() => c.AddKind(PlantKit.WaterPipe with { RatedSpeed = 3 }));
         Assert.Throws<ArgumentException>(() => new NetworkNodeDef("half", 0, NetworkPortDef.Through("water")));
         Assert.False(c.AnyPhysical);
+    }
+
+    // ---- filling ----
+
+    [Theory]
+    [InlineData("water_pipe", "water", 400, null)]
+    [InlineData("water_pipe", "water", 360, 90)]
+    [InlineData("steam_pipe", "steam", 5000, 200)]
+    [InlineData("boiler", "steam", 100_000, null)]
+    [InlineData("shaft", "rotation", 5000, null)]
+    public void WhoFillsAPipeDoesNotBurstIt(string kind, string medium, int units, int? celsius)
+    {
+        var net = Net();
+        ushort k = Lay(net, kind, new(0, 0, 0), 10);
+        var alarms = new List<NetworkAlarm>();
+        net.Alarm += alarms.Add;
+        int went = net.Put(new(0, 0, 0), k, medium, units, celsius);
+        Assert.InRange(went, 1, units - 1);
+        Assert.InRange(net.StateAt(new(0, 0, 0), k).Strain, 600, 749);
+        Assert.Equal(0, net.Put(new(0, 0, 0), k, medium, units, celsius));
+        Steps(net, 100);
+        Assert.Empty(alarms);
+        Books(net);
+        // On purpose it goes on.
+        Assert.True(net.Put(new(0, 0, 0), k, medium, units, celsius, beyond: true) > 0);
+        Steps(net, 100);
+        Assert.Contains(alarms, a => a.What == NetworkAlarmKind.Burst);
+        Books(net);
+    }
+
+    [Theory]
+    [InlineData("water_pipe", "water")]
+    [InlineData("steam_pipe", "steam")]
+    public void AMachineWithoutALimitStopsInTimeAndOneWithAHighOneBurstsThePipe(string kind, string medium)
+    {
+        foreach (int upTo in new[] { 0, 3000 })
+        {
+            var net = Net();
+            ushort k = Lay(net, kind, new(0, 0, 0), 5);
+            var alarms = new List<NetworkAlarm>();
+            net.Alarm += alarms.Add;
+            net.AddNode(Source(medium, 20, upTo), new(0, 0, 0));
+            Steps(net, 300);
+            Assert.Equal(upTo > 0, alarms.Exists(a => a.What == NetworkAlarmKind.Burst));
+            if (upTo > 0) continue;
+            Assert.Empty(alarms);
+            Assert.InRange(net.StateAt(new(0, 0, 0), k).Strain, 600, 749);
+        }
+    }
+
+    [Fact]
+    public void AVeryHighLimitIsAsGoodAsNone()
+    {
+        var net = Net();
+        ushort pipe = Lay(net, "steam_pipe", new(0, 0, 0), 5);
+        Lay(net, "steam_pipe", new(10, 0, 0), 3);
+        Lay(net, "steam_pipe", new(14, 0, 0), 3);
+        net.AddNode(Source("steam", 5, int.MaxValue), new(0, 0, 0));
+        net.AddNode(new NetworkNodeDef("hot", 5, NetworkPortDef.Out("heat", 1) with { UpTo = int.MaxValue }), new(0, 0, 0));
+        net.Put(new(10, 0, 0), pipe, "steam", 100, 150);
+        net.AddNode(PlantKit.ReducingValve("wide", "steam", 50, int.MaxValue), new(13, 0, 0));
+        Steps(net, 10);
+        var state = net.StateAt(new(0, 0, 0), pipe);
+        Assert.True(state.Gas + state.Liquid * 8 >= 40, $"{state}");
+        var behind = net.StateAt(new(14, 0, 0), pipe); // (much of it condenses in the cold pipe)
+        Assert.True(behind.Gas + behind.Liquid * 8 > 20, $"{behind}");
+        Assert.True(net.HeatBooks.Fired > 0);
+        Books(net);
+    }
+
+    [Fact]
+    public void TheBetterItLosesHeatTheMoreItWarms()
+    {
+        long last = 0;
+        foreach (int loss in new[] { 1, 4, 16, 32, 64 })
+        {
+            var sim = Room(15);
+            var net = sim.Networks;
+            ushort kind = net.Catalog.AddKind(PlantKit.Radiator with { Name = "r", HeatLoss = loss, Shell = 1000 });
+            net.AddSegment(new(3, 2, 4), kind);
+            net.Put(new(3, 2, 4), kind, "steam", 100, 150);
+            Steps(sim, 16);
+            Assert.True(net.HeatBooks.ToRooms > last, $"{loss}: {net.HeatBooks.ToRooms} after {last}");
+            last = net.HeatBooks.ToRooms;
+        }
     }
 }

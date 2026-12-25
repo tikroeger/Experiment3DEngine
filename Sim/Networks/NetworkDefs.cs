@@ -65,7 +65,7 @@ public sealed record NetworkKindDef(string Name, string Medium)
     /// <summary>
     /// How well heat passes between what is in it and the cell it runs through, 0 to 64: the
     /// share in 1/256 of the difference that the cell warms by per step. A bare pipe has about 4,
-    /// a well wrapped one 1, a radiator 32. 0 keeps all heat in.
+    /// a well wrapped one 1, a radiator 16. Beyond 16 each more counts for a quarter: 64 is not quite twice 16. 0 keeps all heat in.
     /// </summary>
     public int HeatLoss { get; init; }
     /// <summary>What the walls of a segment are worth in heat, as so many units of liquid: a boiler of thick iron stays hot when it has run dry.</summary>
@@ -140,7 +140,7 @@ public sealed record NetworkPortDef(NetworkPortRole Role, string Medium, int Amo
     public int From { get; init; }
     /// <summary>The reading at which an input gets all it asks for; in between, its share. 0, or no more than <see cref="From"/>: all of it at once.</summary>
     public int Full { get; init; }
-    /// <summary>The reading an output can push against: what a pump reaches, how fast an engine turns, how hot a fire makes it. 0: no limit; for a shaft its rated speed.</summary>
+    /// <summary>The reading an output can push against: what a pump reaches, how fast an engine turns, how hot a fire makes it. 0: water and steam as far as the pipe stands without creaking, heat without a limit, a shaft its rated speed.</summary>
     public int UpTo { get; init; }
     /// <summary>On a shaft: a flywheel that holds this much energy at the rated speed.</summary>
     public int Flywheel { get; init; }
