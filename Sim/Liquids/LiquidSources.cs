@@ -314,7 +314,7 @@ public sealed class LiquidSources
 
     /// <summary>
     /// Other cells are where it stood: it stands there again as far as there is room, and what there is none for the sources have taken back.
-    /// Liquid of the same kind that came with the new cells is counted in.
+    /// To liquid of the same kind that came with the new cells it is added; what does not fit into the cell any more is taken back as well.
     /// </summary>
     internal void StandAgain(List<Standing> all)
     {
@@ -325,7 +325,12 @@ public sealed class LiquidSources
             var (c, source, amount) = all[i];
             var (mat, there) = _world.GetFill(c);
             if (_world.IsFullSolid(c) || _world.ClaimedByMover(c) || there > 0 && mat != source.Liquid) over[i] = amount;
-            else if (there < amount) _world.SetFill(c, source.Liquid, amount);
+            else
+            {
+                int both = Math.Min(there + amount, Full);
+                over[i] = there + amount - both;
+                if (both != there) _world.SetFill(c, source.Liquid, (byte)both);
+            }
         }
         for (int i = 0; i < over.Length; i++) all[i].Source.Taken += over[i];
     }

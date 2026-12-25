@@ -132,6 +132,75 @@ public class SeaRoomTests
         Assert.Equal((before, before), (Total(sim), (int)Books(sim)));
     }
 
+    /// <summary>Something that listens in throws at every single change of an exchange in turn, also while the sea is put into the new cells.</summary>
+    [Fact]
+    public void AnExchangeThatFailsAnywhereLeavesTheSeaTheRoomAndTheBooksAsTheyWere()
+    {
+        var sim = Coast();
+        var w = sim.World;
+        var sea = sim.Liquids.Add("sea", "water", Sea, 2.6);
+        Calm(sim);
+        var coin = sim.Entities.Spawn("coin", new(7, 1, 6))!;
+        (ushort, byte, ushort)[] Look() => [.. new Box3(new(0, 0, 0), new(16, 7, 9)).Cells().Select(c => (w.GetFill(c).Mat, w.GetFill(c).Amt, w.GetSolid(c)))];
+        var look = Look();
+        var books = (sea.Given, sea.Taken);
+        int at = 0;
+        for (bool failed = true; failed; at++)
+        {
+            int left = at;
+            void Fail(Int3 _) { if (left-- == 0) throw new InvalidOperationException("told"); }
+            w.ChangedNow += Fail;
+            failed = false;
+            try { Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "pillars")); }
+            catch (InvalidOperationException e) when (e.Message == "told") { failed = true; }
+            finally { w.ChangedNow -= Fail; }
+            Assert.Equal(failed ? "wide" : "pillars", sim.Rooms.Current("hall"));
+            if (!failed) break;
+            Assert.Equal(books, (sea.Given, sea.Taken));
+            Assert.True(look.AsSpan().SequenceEqual(Look()), $"failed at change {at}");
+            Assert.Equal((EntityPlacement.Cells, new Int3(7, 1, 6)), (coin.Placement, coin.Cell));
+        }
+        Assert.True(at > 100, $"{at}");
+        Assert.Equal(Books(sim), Total(sim));
+    }
+
+    /// <summary>What is in the mouth of a source that is shut is put away with the room. The sea may stand there when it comes back: then both are there, and what is too much is counted.</summary>
+    [Fact]
+    public void WaterThatComesBackToWhereTheSeaStandsByNowIsNotLost()
+    {
+        var sim = Coast();
+        var sea = sim.Liquids.Add("sea", "water", Sea, 2.6);
+        Calm(sim);
+        sea.Open = false;
+        Calm(sim);
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("pier", "stones"));
+        Assert.True(Books(sim) > Total(sim)); // put away
+        sea.Open = true;
+        Calm(sim);
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("pier", "open"));
+        Assert.Equal(Books(sim), Total(sim));
+        Calm(sim);
+        LevelEverywhere(sim, sea.Level);
+        Assert.Equal(Books(sim), Total(sim));
+    }
+
+    [Theory]
+    [InlineData(1.3)] [InlineData(2.6)]
+    public void APuddleOfTheNewVariantIsAddedToTheSea(double level)
+    {
+        var sim = Coast();
+        var sea = sim.Liquids.Add("sea", "water", Sea, level);
+        Calm(sim);
+        foreach (string variant in new[] { "puddle", "wide", "puddle" }) // (once it is in the sea it is the sea's)
+        {
+            Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", variant));
+            Assert.Equal(6 * 100, Total(sim) - Books(sim));
+            Calm(sim);
+            LevelEverywhere(sim, sea.Level);
+            Assert.Equal(6 * 100, Total(sim) - Books(sim));
+        }
+    }
+
     /// <summary>Rooms exchanged at any time while the sea comes and goes; one game is saved and loaded now and then, also right before an exchange, and nobody can tell.</summary>
     [Theory]
     [InlineData(1)] [InlineData(2)] [InlineData(26)]
