@@ -154,8 +154,9 @@ public sealed partial class SteamSheet : Node3D
         Put(SteamProps.AirPump(true), 16f, 1, 10.5f);
         Put(SteamProps.TownMain(), 3.5f, 1, 13f);
         Put(SteamProps.ExhaustHeater(), 5.2f, 1, 13f);
+        Put(SteamProps.SlideEngine(), 2.5f, 1, 16f);
         // Where power leaves the plant: by shaft, by belt, by wire.
-        Put(SteamProps.ShaftOut(), 4.6f, 1, 16f);
+        Put(SteamProps.ShaftOut(), 5.2f, 1, 16f);
         Put(SteamProps.BeltOut(), 7.6f, 1, 16f);
         Put(SteamProps.LineOut(), 10.8f, 1, 16f);
         Put(SteamProps.PowerPole(), 15.2f, 1, 15.6f, 90);
