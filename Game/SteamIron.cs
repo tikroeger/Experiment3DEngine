@@ -51,7 +51,15 @@ public static class SteamIron
         return b.Build("Railing");
     }
 
-    private static void Rails(ModelBuilder b, Vector3 from, Vector3 to, bool last = true)
+    /// <summary>The same along the open side of a stair, with a rail of dark wood: it lies across a wall, where a line of brass would be taken for a pipe.</summary>
+    public static Node3D Handrail(Vector3 from, Vector3 to)
+    {
+        var b = new ModelBuilder();
+        Rails(b, from, to, rail: b.Paint(new(0.10f, 0.055f, 0.035f), 0.45f));
+        return b.Build("Handrail");
+    }
+
+    private static void Rails(ModelBuilder b, Vector3 from, Vector3 to, bool last = true, Material? rail = null)
     {
         float length = from.DistanceTo(to);
         int fields = Mathf.Max(1, Mathf.RoundToInt(length / 1.25f));
@@ -59,9 +67,9 @@ public static class SteamIron
         {
             var at = from.Lerp(to, i / (float)fields);
             b.Rod(Iron, at, at + Vector3.Up * RailHigh, 0.018f, 8);
-            foreach (float y in new[] { 0.55f, RailHigh }) b.Add(SoftMesh.Ball(Brass, 0.032f, 0.032f, 0.032f, 10), at + Vector3.Up * y);
+            foreach (float y in new[] { 0.55f, RailHigh }) b.Add(SoftMesh.Ball(rail == null ? Brass : Iron, 0.032f, 0.032f, 0.032f, 10), at + Vector3.Up * y);
         }
-        b.Rod(Brass, from + Vector3.Up * RailHigh, to + Vector3.Up * RailHigh, 0.018f, 8);
+        b.Rod(rail ?? Brass, from + Vector3.Up * RailHigh, to + Vector3.Up * RailHigh, rail == null ? 0.018f : 0.03f, 8);
         b.Rod(Iron, from + Vector3.Up * 0.55f, to + Vector3.Up * 0.55f, 0.013f, 6);
     }
 
