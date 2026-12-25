@@ -148,6 +148,7 @@ public sealed partial class Simulation
         if (Jobs.Find(job.Name) is not { } def) return Reason.UnknownJob;
 
         // First all that the game is asked, the cost included, which is settled with this.
+        using var asking = World.Telling();
         int loads = World.LoadCount;
         var why = Obstacle(agent, job, def, JobPhase.Order);
         if (World.LoadCount != loads) return Reason.Cancelled;
@@ -506,7 +507,7 @@ public sealed partial class Simulation
         if (!job.Started)
         {
             job.Started = true;
-            WorkStarted?.Invoke(agent, job);
+            using (World.Telling()) WorkStarted?.Invoke(agent, job);
             if (Over()) return;
             points = InTurns(agent) ? PointsFor(agent, job, def) : 0;
             if (Over()) return;
@@ -550,13 +551,14 @@ public sealed partial class Simulation
         if (failed)
         {
             Refund(agent, bill);
-            WorkFailed?.Invoke(agent, job, result.Failure);
+            using (World.Telling()) WorkFailed?.Invoke(agent, job, result.Failure);
             return;
         }
         job.UnitsDone++;
         job.EffectCell = null; // the next unit chooses anew
         using (World.As(agent)) def.Done?.Invoke(this, agent, job);
         if (World.LoadCount != loads) return;
+        using var telling = World.Telling();
         if (!result.More) WorkCompleted?.Invoke(agent, job);
         else if (!job.EndedBy.IsNone) WorkFailed?.Invoke(agent, job, job.EndedBy);
     }

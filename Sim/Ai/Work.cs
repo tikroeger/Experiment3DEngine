@@ -340,6 +340,7 @@ public sealed partial class NpcBrain
     /// </summary>
     public void Reset()
     {
+        using var telling = Sim.World.Telling(); // Exit is the game's code
         int epoch = ++_epoch; // whoever is in the middle of thinking with this brain stops there
         var old = Current;
         Current = null; // before its Exit is called, which may reset again
@@ -375,6 +376,7 @@ public sealed partial class NpcBrain
         _besideRejected = 0;
         _besideRetryAt = 0;
         int epoch = _epoch;
+        using var telling = Sim.World.Telling();
         for (int i = 0; i < _behaviours.Count; i++)
         {
             _behaviours[i].Relocated(this);
