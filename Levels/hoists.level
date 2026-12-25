@@ -1,0 +1,36 @@
+level 1
+name "The hoists"
+// A quay of six metres, two baskets over a wheel that go by the weight of who stands in them, and two
+// coal hoists on one shaft, alike but for the counterweight of the second. Read by Game/HoistsSite.cs.
+size 18 12 22
+
+legend
+# = solid stone
+b = solid brick
+w = solid wood
+end
+
+box # 0,0,0..17,0,21
+box b 8,1,0..17,5,21             // the quay: one stands on it at 6
+
+// Two baskets on one rope: whichever is heavier goes down. The lever on the post holds them.
+object mover 6,1,2 name="left basket" up=5 size=2x2 speed=1 acceleration=1.5 start=up
+object mover 6,1,6 name="right basket" up=5 size=2x2 speed=1 acceleration=1.5
+object hoist 6,1,2 name=baskets mover="@left basket" other="@right basket" weight=40 counterweight=40 speed_per_kg=12 braked=true
+box w 10,6,5..10,7,5
+object "brake lever" 9,6,5 face=e hoist=@baskets
+
+// Coal: 2000 kg in a cage of 200. The counterweight is the cage and half of the load.
+object hoist 6,1,11 name=plain up=5 size=2x2 speed=1 acceleration=1.5 weight=200 node="@plain winch"
+object hoist 6,1,15 name=balanced up=5 size=2x2 speed=1 acceleration=1.5 weight=200 counterweight=1200 node="@balanced winch"
+object "coal tub" 7,1,11
+object "coal tub" 7,1,15
+
+object shaft 12,6,11 facing=s length=9 sides=line
+object machine 12,6,19 type=yard_engine name=yard_engine
+object machine 12,6,12 type=winch name="plain winch"
+object machine 12,6,16 type=winch name="balanced winch"
+
+marker Ada 9,6,2
+marker Ben 9,6,3
+marker Cleo 4,1,7

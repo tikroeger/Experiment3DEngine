@@ -61,7 +61,7 @@ public sealed partial class SteamGame
         Sim.Building.Funds = Purse;
         Sim.Building.Unlocked = (_, def) => IsUnlocked(def.Name);
         Sim.Building.TakeDownRule = (_, thing) => thing.Entity is { } e && e.Get(Given).AsBool ? BelongsToTheWorks : Reason.None;
-        if (LevelPlant.Spawn(Sim, map, (_, e) => e.Set(Given, true)) is { Count: > 0 } left) throw new InvalidDataException($"{Level.Map}: nobody knows what a {left[0].Type} is");
+        if (LevelPlant.Spawn(Sim, map, (_, e) => e.Set(Given, true), LevelMovers.Register(new(), Sim)) is { Count: > 0 } left) throw new InvalidDataException($"{Level.Map}: nobody knows what a {left[0].Type} is");
         _customers = Level.Customers.Select(c => new Customer(c, Level.Offers.First(o => o.Customer == c.Name))).ToList();
         foreach (var c in _customers)
         {

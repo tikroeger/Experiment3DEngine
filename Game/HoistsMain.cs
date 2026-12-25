@@ -37,6 +37,8 @@ public partial class HoistsMain : Node3D
     private string _said = "";
     private double _saidFor;
 
+    private static string ReadLevel() => File.ReadAllText(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "Levels", HoistsSite.LevelName));
+
     public override void _Ready()
     {
         Ui.Use(UiStyle.Plant, this);
@@ -52,7 +54,7 @@ public partial class HoistsMain : Node3D
         var (box, text) = Ui.TextBox(430);
         (box.Position, _text) = (new Vector2(16, 16), text);
         _layer.AddChild(box);
-        Begin(HoistsSite.New());
+        Begin(HoistsSite.New(ReadLevel()));
         ReadArguments();
     }
 
@@ -240,7 +242,7 @@ public partial class HoistsMain : Node3D
             case Key.F: _speed = _speed == 1 ? 4 : 1; break;
             case Key.F5: Say(SaveFile.Write(_savePath, _site.Save) ? "Saved" : "It could not be saved"); break;
             case Key.F9: QuickLoad(); break;
-            case Key.F8: Begin(HoistsSite.New()); break;
+            case Key.F8: Begin(HoistsSite.New(ReadLevel())); break;
             case Key.Escape: GetTree().Quit(); break;
         }
     }
