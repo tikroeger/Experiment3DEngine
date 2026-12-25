@@ -237,4 +237,54 @@ public class ForceTests
         Assert.Throws<ArgumentException>(() => sim.Forces.Register(new Force("x") { Speed = 0 }));
         Assert.Throws<ArgumentException>(() => sim.Forces.Lift("unknown", new Int3(5, 1, 5), chair));
     }
+
+    [Fact]
+    public void WhatRollsCanBeTaken_AndDoesNotRollWhileItHangs()
+    {
+        var w = Room();
+        w.Entities.Defs.Add(new EntityDef("ball") { Weight = 5, Rolls = new RollRules() });
+        var sim = Make(w);
+        sim.Forces.Register(new Force("far") { Lifts = 50, Reach = 40 });
+        var ball = w.Entities.Spawn("ball", new(3, 1, 5))!;
+        sim.Step();
+        var log = new List<ForceNewsKind>();
+        sim.Forces.Happened += n => log.Add(n.Kind);
+        Assert.True(sim.Rolling.Push(ball, new(1, 0, 0), 3000));
+        Steps(sim, 15);
+        Assert.NotNull(sim.Rolling.Of(ball));
+        Assert.Equal(Reason.None, sim.Forces.Lift("far", new Int3(5, 1, 8), ball, 3));
+        Assert.Null(sim.Rolling.Of(ball));
+        Int3 up = ball.Cell + new Int3(0, 3, 0);
+        Steps(sim, 60);
+        w.SetSolid(ball.Cell + new Int3(1, -1, 0), w.Materials.Id("wood")); // something changes beside it
+        Assert.False(sim.Rolling.Push(ball, new(1, 0, 0), 3000));
+        Steps(sim, 240);
+        Assert.Equal((up, 0), (ball.Cell, sim.Rolling.Count));
+        Assert.Equal([ForceNewsKind.Lifted, ForceNewsKind.Arrived], log);
+        Assert.True(sim.Forces.Drop(ball));
+        Steps(sim, 240);
+        Assert.Equal(1, ball.Cell.Y);
+        Assert.True(sim.Rolling.Push(ball, new(0, 0, 1), 3000));
+    }
+
+    /// <summary>What flies was only brought into being in the step in which a force let go, and then began a tick later than in a game where somebody listened to it.</summary>
+    [Fact]
+    public void WhatAForceLosesInAStepFallsOnTheSameTicks_WhoeverHasAskedForFlights()
+    {
+        var sim = Make();
+        var ann = sim.Spawn("Ann", new(5, 1, 5));
+        var chair = sim.World.Entities.Spawn("chair", new(4, 1, 8))!;
+        Assert.Equal(Reason.None, sim.Forces.Lift("unrest", ann, chair, 3));
+        Steps(sim, 200);
+        var into = Make(new World(MaterialTable.CreateDefault(), sim.World.Entities.Defs));
+        WorldSerializer.LoadInto(into.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        into.Flights.Happened += _ => { };
+        foreach (var s in new[] { sim, into }) s.TakeOut(s.Agents[0]); // the force is gone with it
+        for (int i = 0; i < 120; i++)
+        {
+            Steps(sim, 1); Steps(into, 1);
+            Assert.Equal(ScenarioKit.Saved(sim.World), ScenarioKit.Saved(into.World));
+        }
+        Assert.Equal((EntityPlacement.Cells, 1), (chair.Placement, chair.Cell.Y));
+    }
 }
