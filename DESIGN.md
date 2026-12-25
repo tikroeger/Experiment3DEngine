@@ -1235,7 +1235,8 @@ One body with **two numbers: how much is in it, and how much heat**. Temperature
 - Pressures are hundredths of a bar above that of the air. A kind for the gas has the pressure of its steam. A kind for the liquid has a cushion of air that is pressed together as it fills, so a pump has something to push against; one with `OpenTop` has only the weight of the water.
 - **Height:** for liquid a tenth of a bar per metre. A pump of 1 bar lifts water ten metres.
 - **The walls** (`Shell`) hold heat too. A cold steam pipe first condenses what comes into it, and an empty boiler over a fire gets hot rather than infinitely hot.
-- **The rooms:** each segment shares heat with its cell, both ways, by `HeatLoss`: a bare pipe 4, a wrapped one 1, a radiator 32. This goes from segment to segment, an eighth of them a step.
+- **The rooms:** each segment shares heat with its cell, both ways, by `HeatLoss`: a bare pipe 4, a wrapped one 1, a radiator 16 (up to 64; beyond 16 each more counts for a quarter). This goes from segment to segment, an eighth of them a step.
+- **Filling:** `Put` and `put=` in a level fill a pipe only as far as it stands without creaking, which for a water pipe of 8 bar is 34 of its 40 units a cell; a level that asks for more is told so. `beyond: true` fills on, to burst it. An output that names no `UpTo` stops there too; one whose author wants it to overfill the pipe names one above what the pipe stands. Heat has no such limit: fire, a stuck damper and a shut valve burst a boiler as ever. A pipe from a save made before its kind had a substance was full to the brim: it keeps what it stands, and the rest is spilled.
 - **Ice:** below 0 °C the water freezes bit by bit. From half on nothing liquid gets through (`NetworkState.Blocked`), unless there is hardly any water in the pipe: a film of ice thaws in what comes. Frozen through and at least half full, the pipe wears and bursts, unless it `StandsFrost`.
 - **Ports** of water, steam and heat plug into any kind that holds the substance: a boiler takes water, gives steam and is heated. `Kind` on a port says which, if several share the cell. `From`, `Full` and `UpTo` are the readings at which an input begins to get something and gets all it wants, and against which an output can push.
 
@@ -1264,7 +1265,7 @@ A burst segment is gone, as if destroyed: its neighbours leak, the more the high
 - `AddGauge(name, quantity, cell, kind, marks…)`: pressure, temperature, speed, level, strain, satisfied, flow. A **mark** tells when the reading comes up to it and when it has fallen a twentieth below it again (so a trembling needle rings once), by `Alarm` and, if it names one, as a scenario event with the reading as value and the gauge's name as text. In conditions: `reading('boiler') >= 400`. An unknown gauge reads 0; it is not checked when the rules are read, since gauges come and go.
 - `AddControl(gauge, node, target, band, opensAbove)`: sets the opening of a node by a gauge on every step, in proportion within the band. A governor, a float valve, a damper. `Enabled = false` hands it back to whoever is at the wheel.
 - `PlantHands.AddTo(sim)`: the entity types `handwheel` (verbs `open_more`, `open_less`; state `sets=<name of the machine>`, `turn=<step>`) and `lever` (`toggle`), and the job `mend_pipe` on a cell, which also puts back a segment that is gone if the order names its kind.
-- `Alarm` tells everything in the order it happened, as the engine system `networks` when the step of the world is whole. What is waiting is saved.
+- `Alarm` tells everything in the order it happened, as the engine system `networks` when the step of the world is whole. What is waiting is saved, `SegmentDestroyed` of a burst too, which comes after its `Alarm`. A handler that throws keeps nobody from hearing.
 
 ### In a level
 
@@ -1332,7 +1333,7 @@ The numbers of `PlantKit` were set by a bot that runs this plant well and badly 
 
 ### What a view reads
 
-`Segments` with kind, links and open ends as before; `StateAt(cell, kind)` or `TryGetState(network)` for pressure, temperature, level, speed, ice, whether it blocks, strain, wear, weak spot and creaking; `WearOf(cell, kind)`; of a node `Speed`, `Opening`, `Blowing`, `Flow(port)` (a whistle sounds while it is not 0) and `LastCycles`; `Gauges` with `Value`. All of it is there after a load, once the catalog is filled and `LoadPendingState` or a step has run.
+`Segments` with kind, links and open ends as before; `StateAt(cell, kind)` or `TryGetState(network)` for pressure, temperature, level, speed, ice, whether it blocks, strain, wear, weak spot and creaking; `WearOf(cell, kind)`; of a node `Speed`, `Opening`, `Blowing`, `Flow(port)` (a whistle sounds while it is not 0) and `LastCycles`; `Gauges` with `Value`. All of it is there right after a load: the first question puts the saved networks in place, if the catalog holds everything they name (`reading(…)` answers even before). Only `Flow` and the `NetworkStats` count what the last step did and are there again with the next. Whoever lays or changes pipes that early calls `LoadPendingState` first.
 
 ### Books and saves
 

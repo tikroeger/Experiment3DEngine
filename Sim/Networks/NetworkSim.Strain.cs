@@ -15,7 +15,8 @@ public sealed partial class NetworkSim
     /// <summary>
     /// Warnings and what came of them: creaking, bursting, freezing, safety valves, marks of
     /// gauges. Raised when the step is whole, in the order in which things happened. Handlers may
-    /// do anything; what is not told when one throws or saves is told next.
+    /// do anything. One that throws keeps nobody from hearing the rest; its exception comes out at the end.
+    /// In a file saved by one is all that has not been told yet.
     /// </summary>
     public event Action<NetworkAlarm>? Alarm;
 
@@ -56,7 +57,7 @@ public sealed partial class NetworkSim
                     Note(new News(blocked ? NetworkAlarmKind.Frozen : NetworkAlarmKind.Thawed, _segs[net.Weakest]!.Cell, net.Kind, phase.Ice));
                 }
                 reading = Gauge(net);
-                if (kind.StandsHeat > 0 && phase.Units > kind.StandsHeat * World.TemperatureScale)
+                if (kind.StandsHeat > 0 && phase.Units > (long)kind.StandsHeat * World.TemperatureScale)
                     wear += 1 + (phase.Units / World.TemperatureScale - kind.StandsHeat) / 8;
                 if (!kind.StandsFrost && phase.Ice >= 1000 && phase.Liquid * 2 >= Volume(net))
                 {
@@ -109,6 +110,7 @@ public sealed partial class NetworkSim
         var kind = Catalog.Kinds[seg.Kind];
         bool explodes = kind.Blast > 0 && !frost && (net.Spins || net.Fluid != null && Gauge(net) > 0);
         Note(new News(NetworkAlarmKind.Burst, seg.Cell, seg.Kind, strain, Sides: seg.Mask, Segment: seg.Id));
+        Note(new News(Gone, seg.Cell, seg.Kind, 0, Sides: seg.Mask, Segment: seg.Id));
         if (net.Fluid != null)
         {
             var phase = PhaseOf(net);
@@ -149,9 +151,11 @@ public sealed partial class NetworkSim
     /// <summary>
     /// Puts units of a medium into the network a segment belongs to, from outside its books: a boiler that is
     /// half full when the game begins. For kinds with a substance either form of it, at <paramref name="celsius"/>
-    /// (without: liquid as warm as the cell, gas at 100 °C), as much as there is room for. Returns how many went in.
+    /// (without: liquid as warm as the cell, gas at 100 °C), as much as there is room for and as it stands without
+    /// creaking. Returns how many went in.
     /// </summary>
-    public int Put(Int3 cell, ushort kind, string medium, int units, int? celsius = null)
+    /// <param name="beyond">Also more than it stands: to burst it on purpose.</param>
+    public int Put(Int3 cell, ushort kind, string medium, int units, int? celsius = null, bool beyond = false)
     {
         RequireLoaded();
         if (units <= 0 || !_byCell.TryGetValue((cell, kind), out int id)) return 0;
@@ -161,20 +165,58 @@ public sealed partial class NetworkSim
         {
             if (m != Catalog.MediumOfKind(kind)) return 0;
             if (net.Spins && _orderDirty) CountFlywheels();
-            int fits = (int)Math.Clamp((net.Spins ? Inertia(net) * 4 : Volume(net)) - net.Content, 0, units);
+            long most = !net.Spins ? Volume(net) : !beyond && Quiet(net) is > 0 and var speed ? Math.Min(Inertia(net) * 4, EnergyAt(net, speed)) : Inertia(net) * 4;
+            int fits = (int)Math.Clamp(most - net.Content, 0, units);
             net.Content += fits;
             return fits;
         }
         var (of, part) = Catalog.PartOf(m);
         if (of != net.Fluid || part is not (FluidPart.Liquid or FluidPart.Gas)) return 0;
-        int goes = part == FluidPart.Liquid ? (int)Math.Clamp(Volume(net) - PhaseOf(net).Liquid, 0, units) : units;
         int boiling = 100 * World.TemperatureScale;
         int warm = celsius is { } c ? Math.Clamp(c, 0, 1000) * World.TemperatureScale : part == FluidPart.Gas ? boiling : Math.Clamp(CellUnits(cell), 0, boiling);
-        long mass = part == FluidPart.Liquid ? goes * (long)of.PerLiquid : goes;
-        long heat = part == FluidPart.Liquid ? Substance.InLiquid(warm, mass) : goes * of.InGas(warm);
-        PutIn(net, mass, heat);
-        _brought += heat;
+        int goes = (int)MostToPut(net, part, units, warm, beyond);
+        Pour(net, part, goes, warm);
         return goes;
+    }
+
+    private void Pour(Net net, FluidPart part, long units, int warm)
+    {
+        long heat = HeatOf(net.Fluid!, part, units, warm);
+        PutIn(net, units * MassOf(net.Fluid!, part), heat);
+        _brought += heat;
+    }
+
+    private static long MassOf(Substance of, FluidPart part) => part == FluidPart.Liquid ? of.PerLiquid : 1;
+    private static long HeatOf(Substance of, FluidPart part, long units, int warm) => part == FluidPart.Liquid ? Substance.InLiquid(warm, units * of.PerLiquid) : units * of.InGas(warm);
+
+    /// <summary>The highest reading at which a network does not creak yet; 0 if it stands everything.</summary>
+    private int Quiet(Net net) => Stands(net) is > 0 and var stands ? (int)Math.Max(1, ((long)stands * CreaksFrom - 1) / Broken) : 0;
+
+    /// <summary>How many of these units have room, and are stood without creaking. (Whoever fills a pipe does not mean to burst it.)</summary>
+    private long MostToPut(Net net, FluidPart part, long units, int warm, bool beyond = false)
+    {
+        if (part == FluidPart.Liquid) units = Math.Clamp(Volume(net) - PhaseOf(net).Liquid, 0, units);
+        int quiet = beyond ? 0 : Quiet(net);
+        if (quiet == 0 || units == 0) return units;
+        var (content, heat) = (net.Content, net.Heat);
+        int most = Math.Max(quiet, Gauge(net)); // cold water into a boiler that creaks already does it good
+        long low = Stood(units) ? units : 0, high = units;
+        while (high - low > 1)
+        {
+            long middle = low + (high - low) / 2;
+            if (Stood(middle)) low = middle;
+            else high = middle;
+        }
+        (net.Content, net.Heat, net.Stale) = (content, heat, true);
+        return low;
+
+        bool Stood(long n)
+        {
+            net.Content = content + n * MassOf(net.Fluid!, part);
+            net.Heat = heat + HeatOf(net.Fluid!, part, n, warm);
+            net.Stale = true;
+            return Gauge(net) <= most;
+        }
     }
 
     /// <summary>
@@ -239,11 +281,16 @@ public sealed partial class NetworkSim
     }
 
     /// <summary>Wear of a segment, 0–999; 0 if there is none.</summary>
-    public int WearOf(Int3 cell, ushort kind) => _byCell.TryGetValue((cell, kind), out int id) ? _segs[id]!.Wear : 0;
+    public int WearOf(Int3 cell, ushort kind)
+    {
+        Settle();
+        return _byCell.TryGetValue((cell, kind), out int id) ? _segs[id]!.Wear : 0;
+    }
 
     /// <summary>The oldest node of that name.</summary>
     public NetworkNode? FindNode(string name)
     {
+        Settle();
         foreach (var node in _nodes)
             if (node.Name == name) return node;
         return null;
@@ -252,6 +299,7 @@ public sealed partial class NetworkSim
     /// <summary>The node with an id, if it is there.</summary>
     public NetworkNode? NodeById(int id)
     {
+        Settle();
         int low = 0, high = _nodes.Count - 1;
         while (low <= high)
         {
@@ -269,8 +317,8 @@ public sealed partial class NetworkSim
     private readonly List<NetworkControl> _controls = new(); // ascending id
     private int _nextControlId;
 
-    public IReadOnlyList<NetworkGauge> Gauges => _gauges;
-    public IReadOnlyList<NetworkControl> Controls => _controls;
+    public IReadOnlyList<NetworkGauge> Gauges { get { Settle(); return _gauges; } }
+    public IReadOnlyList<NetworkControl> Controls { get { Settle(); return _controls; } }
 
     /// <summary>
     /// Puts a gauge on a segment. The name must be new. Its marks are taken as reached or not from
@@ -292,9 +340,20 @@ public sealed partial class NetworkSim
 
     public NetworkGauge? FindGauge(string name)
     {
+        Settle();
         foreach (var gauge in _gauges)
             if (gauge.Name == name) return gauge;
         return null;
+    }
+
+    /// <summary>What a gauge of that name shows; 0 if there is none. From the file as long as that waits for the catalog.</summary>
+    internal int Shown(string name)
+    {
+        if (FindGauge(name) is { } gauge) return gauge.Value;
+        if (_pending != null && _pendingMore is { } more)
+            foreach (var saved in more.Gauges)
+                if (saved.Name == name) return saved.Value;
+        return 0;
     }
 
     /// <summary>Takes a gauge away, and the controls that go by it.</summary>
@@ -313,6 +372,7 @@ public sealed partial class NetworkSim
     /// <summary>What a gauge shows at this moment.</summary>
     public int Read(NetworkGauge gauge)
     {
+        Settle();
         if (!Catalog.TryKindId(gauge.Kind, out ushort kind) || !_byCell.TryGetValue((gauge.Cell, kind), out int id)) return 0;
         var net = _nets[_segs[id]!.Net]!;
         switch (gauge.Quantity)
@@ -392,8 +452,11 @@ public sealed partial class NetworkSim
     /// <summary>Something to be told. Gauges by their place in the list, nodes by id, so that it can be saved.</summary>
     private readonly record struct News(NetworkAlarmKind What, Int3 Cell, ushort Kind, int Value, int Node = -1, int Gauge = -1, int Mark = -1, byte Sides = 0, int Segment = -1);
 
+    /// <summary>Not an alarm but <see cref="SegmentDestroyed"/>, that comes after the news of a burst: one of its own, so that a file saved by who hears the first still has the second.</summary>
+    private const NetworkAlarmKind Gone = (NetworkAlarmKind)255;
+
     private readonly Queue<News> _news = new();
-    private const int MostToldAtOnce = 1000;
+    private const int MostToldAtOnce = 2000;
     private bool _telling;
     private int _generation;
     /// <summary>Called when there is something that will have to be told outside the step of the world; see <see cref="Simulation.Networks"/>.</summary>
@@ -410,22 +473,38 @@ public sealed partial class NetworkSim
     {
         if (_telling || _news.Count == 0 || _world is { IsWhole: false }) return;
         int generation = _generation;
+        List<Exception>? errors = null;
         _telling = true;
         try
         {
             // (A handler that breaks something at every news would have no end: the rest is told at the next step.)
-            for (int told = 0; told < MostToldAtOnce && _news.TryDequeue(out var news); told++)
+            for (int told = 0; told < MostToldAtOnce && generation == _generation && _news.TryDequeue(out var news); told++)
             {
+                if (news.What == Gone)
+                {
+                    var gone = new NetworkSegment(news.Segment, news.Cell, news.Kind, (NetworkSides)news.Sides, NetworkSides.None, NetworkSides.None, false, -1);
+                    foreach (var handler in Delegate.EnumerateInvocationList(SegmentDestroyed))
+                    {
+                        try { handler(gone); }
+                        catch (Exception e) { World.Note(e, ref errors); }
+                        if (generation != _generation) break; // it has loaded another state
+                    }
+                    continue;
+                }
                 var gauge = news.Gauge >= 0 && news.Gauge < _gauges.Count ? _gauges[news.Gauge] : null;
                 var mark = gauge != null && news.Mark >= 0 && news.Mark < gauge.Marks.Count ? gauge.Marks[news.Mark] : null;
                 if (news.Gauge >= 0 && mark == null) continue; // taken away by a handler before
-                Alarm?.Invoke(new NetworkAlarm(news.What, news.Cell, news.Kind, news.Value, news.Node >= 0 ? NodeById(news.Node) : null, gauge, mark));
-                if (generation != _generation) return;
-                if (news.What != NetworkAlarmKind.Burst) continue;
-                SegmentDestroyed?.Invoke(new NetworkSegment(news.Segment, news.Cell, news.Kind, (NetworkSides)news.Sides, NetworkSides.None, NetworkSides.None, false, -1));
-                if (generation != _generation) return;
+                var alarm = new NetworkAlarm(news.What, news.Cell, news.Kind, news.Value, news.Node >= 0 ? NodeById(news.Node) : null, gauge, mark);
+                foreach (var handler in Delegate.EnumerateInvocationList(Alarm))
+                {
+                    // One that throws keeps nobody from hearing.
+                    try { handler(alarm); }
+                    catch (Exception e) { World.Note(e, ref errors); }
+                    if (generation != _generation) break;
+                }
             }
         }
         finally { _telling = false; }
+        World.Throw(errors);
     }
 }

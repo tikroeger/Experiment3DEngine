@@ -154,7 +154,7 @@ public class PlantMachineTests(ITestOutputHelper output)
         var sim = Room();
         var (w, net) = (sim.World, sim.Networks);
         ushort pipe = Lay(net, "water_pipe", new(4, 1, 4), new(5, 1, 4), new(6, 1, 4));
-        net.Put(new(4, 1, 4), pipe, "water", 110);
+        net.Put(new(4, 1, 4), pipe, "water", 100);
         var tap = Set(net, "tap", new(4, 1, 4), 0);
         Steps(sim, 20);
         Assert.Equal(0, net.Ledger("water").Emitted);
@@ -172,7 +172,7 @@ public class PlantMachineTests(ITestOutputHelper output)
         Assert.InRange(half, 32, 44);
         Assert.InRange(full, 32, 44);
         Assert.Equal(shut, net.Ledger("water").Emitted);
-        Assert.Equal(110, shut + net.StateAt(new(4, 1, 4), pipe).Liquid + tap.Level(0) + tap.Level(1));
+        Assert.Equal(100, shut + net.StateAt(new(4, 1, 4), pipe).Liquid + tap.Level(0) + tap.Level(1));
     }
 
     [Fact]

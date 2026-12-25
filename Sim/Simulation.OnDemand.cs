@@ -45,7 +45,7 @@ public sealed partial class Simulation
         WatchRooms();
         // The scenario is made by the game's first use of it; a damaged block fails the load before that too.
         World.CheckStateWithoutOwner(Scenarios.Scenario.StateKey, Scenarios.Scenario.StateVersion, Scenarios.Scenario.CheckState);
-        World.CheckStateWithoutOwner(NetworkSim.MoreStateKey, NetworkSim.MoreStateVersion, NetworkSim.CheckMoreState);
+        NetworkSim.CheckWithoutOwner(World);
         World.Reloaded += CreateSystemsWithWaitingState;
         CreateSystemsWithWaitingState();
     }
