@@ -434,6 +434,8 @@ Game/         Godot project: presentation. snow.tscn is game B (the main scene),
 DESIGN.md     this document
 ```
 
+Debug builds are optimised as well (`Directory.Build.props`): whoever starts the game from a shell or the editor plays a Debug build, and unoptimised code takes two to six times as long, fire, smoke and searches most of all. To step through code with a debugger, build with `-p:Optimize=false`. Asserts and `#if DEBUG` stay as they are.
+
 Each game keeps its rules in its own plain C# library next to `Sim/`, so they can be tested and played by a bot without the engine. `Game/` only shows state and passes on input.
 
 Run the game with `godot-mono --path Game`, the sandbox with `godot-mono --path Game sandbox.tscn`, the tests with `dotnet test` in `Sim.Tests/`.
