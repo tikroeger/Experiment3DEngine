@@ -447,7 +447,8 @@ public sealed partial class MachineSim
         if (m.Type is { } type && Array.Exists(type.Recipes, r => Array.Exists(r.Out, o => m.RunsDone % o.Every != 0))) return false; // on the way to a by-product
         if (m.NodeFound == null && m.NodeId >= 0)
         {
-            _networks().LoadPendingState();
+            _ = _networks().Nodes; // a file is read then, if the game has defined all it names; until then nobody can say what is in the machine
+            if (_networks().HasPendingState) return false;
             FindNode(m);
         }
         if (m.NodeFound is { } node)
