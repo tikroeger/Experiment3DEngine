@@ -47,7 +47,7 @@ public sealed partial class Simulation
         EmitNoise(BodyOf(agent), loudness > 0 && double.IsFinite(loudness) ? Times(loudness, LoudnessOf(agent)) : loudness, agent, kind);
 
     /// <summary>Where what an agent does is heard from: a metre above its feet, by the cell it counts as being in while it rides (<see cref="FeetOf"/>).</summary>
-    internal Vec3d BodyOf(Agent agent) => FeetOf(agent) is var f ? new Vec3d(f.X, f.Y + 1, f.Z) : default;
+    internal Vec3d BodyOf(Agent agent) => FeetOf(agent) is var f ? new Vec3d(f.X, f.Y + HeightOn(agent, 1, LowHands), f.Z) : default;
 
     private double Clatter(IReadOnlyList<Entity> things, int depth)
     {

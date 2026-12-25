@@ -538,12 +538,13 @@ public sealed partial class FallSim
     }
 
     /// <summary>Is somebody with their feet in a cell in the way of an entity that comes down by one from the cells it is in?</summary>
-    private static bool Under(List<Int3> cells, Int3 feet)
+    private bool Under(List<Int3> cells, Int3 feet, Agent who)
     {
+        var head = Nav.HeadIn(World, feet, who);
         foreach (var c in cells)
         {
             var next = c + Int3.Down;
-            if ((feet == next || feet + Int3.Up == next) && !cells.Contains(next)) return true;
+            if ((feet == next || head == next) && !cells.Contains(next)) return true;
         }
         return false;
     }
@@ -553,7 +554,7 @@ public sealed partial class FallSim
     {
         foreach (int id in _entities.Keys)
             if (World.Entities.Get(id) is { Placement: EntityPlacement.Cells } e && e.Def.BlocksMovement && !e.Def.FaceMounted
-                && World.Entities.CellsOf(e) is var cells && Under(cells, agent.Cell) && !Under(cells, to)) return true;
+                && World.Entities.CellsOf(e) is var cells && Under(cells, agent.Cell, agent) && !Under(cells, to, agent)) return true;
         return false;
     }
 
@@ -565,7 +566,7 @@ public sealed partial class FallSim
         foreach (var a in _sim.Agents)
         {
             if (!a.InTheWay) continue;
-            if (!Under(cells, a.Cell) && !(a.Path is { } p && Under(cells, p[a.Next]))) continue;
+            if (!Under(cells, a.Cell, a) && !(a.Path is { } p && Under(cells, p[a.Next], a))) continue;
             clear = false; // until it has stepped out
             if (f.Speed > 2 * Gravity) Note(Kind.Struck, null, e, f.From, e.Cell, f.FromY - f.Y, struck: a.Id);
             if (IsFalling(a)) continue;
@@ -576,12 +577,13 @@ public sealed partial class FallSim
                 continue;
             }
             Int3? free = null, taken = null;
+            var low = a.Crawl != null ? a : null;
             foreach (var s in Around)
             {
                 var to = a.Cell + s;
-                if (cells.Exists(c => c.X == to.X && c.Z == to.Z) || !Nav.IsStandable(World, to, ignoreFill: true) || !Nav.CanStep(World, a.Cell, to, ignoreFill: true)) continue;
+                if (cells.Exists(c => c.X == to.X && c.Z == to.Z) || !Nav.IsStandable(World, to, ignoreFill: true, mover: low) || !Nav.CanStep(World, a.Cell, to, ignoreFill: true, mover: low)) continue;
                 // Not through a shut door: opening one is an act of its own, with terms of its own.
-                if (World.Entities.FaceBlocksMovement(FaceRef.Between(a.Cell, to)) || World.Entities.FaceBlocksMovement(FaceRef.Between(a.Cell + Int3.Up, to + Int3.Up))) continue;
+                if (World.Entities.FaceBlocksMovement(FaceRef.Between(a.Cell, to)) || !Nav.LiesLow(World, a.Cell, a) && !Nav.LiesLow(World, to, a) && World.Entities.FaceBlocksMovement(FaceRef.Between(a.Cell + Int3.Up, to + Int3.Up))) continue;
                 if (_sim.IsOccupied(to, a)) { taken ??= to; continue; } // only if there is no other place
                 free = to;
                 break;

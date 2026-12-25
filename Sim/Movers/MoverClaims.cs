@@ -172,6 +172,7 @@ public sealed partial class EntityStore
         foreach (var e in things)
         {
             if (e.Def.Climb != null) NoteClimb(e, false);
+            if (e.Def.Carries && e.Blocking) NoteOpened(e);
             if (e.Def.CanBlock) foreach (var c in CellsOf(e)) touched.Add(c);
             if (e.Placement == EntityPlacement.Cells) foreach (var c in CellsOf(e)) Drop(_byCell, c, e);
             else foreach (var f in FacesOf(e)) Drop(_byFace, f, e);
