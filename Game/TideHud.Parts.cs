@@ -27,8 +27,8 @@ public partial class TideHud
             Ui.Write(this, new Vector2(x, 31), word, Ui.Body, tone, bold: true);
             if (Game.Ebbing || next == 4) return;
             string when = Roughly(left);
-            Ui.WriteRight(this, new Vector2(Wide - 16, 31), when, Ui.Body, hurry ? C.Warn : C.Text, bold: true);
-            Ui.WriteRight(this, new Vector2(Wide - 16 - Ui.Bold.GetStringSize(when, fontSize: Ui.Body).X - 8, 31), Next[next], Ui.Body, C.Dim);
+            Ui.WriteRight(this, new Vector2(Size.X - 16, 31), when, Ui.Body, hurry ? C.Warn : C.Text, bold: true);
+            Ui.WriteRight(this, new Vector2(Size.X - 16 - Ui.Bold.GetStringSize(when, fontSize: Ui.Body).X - 8, 31), Next[next], Ui.Body, C.Dim);
         }
     }
 

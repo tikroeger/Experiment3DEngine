@@ -65,10 +65,9 @@ public partial class TideHud : Control
         AddChild(_goalsBox);
 
         _sea = new SeaBar { Game = _game, MouseFilter = MouseFilterEnum.Ignore };
-        _sea.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _sea.Position = new Vector2(-SeaBar.Wide / 2, Ui.Margin);
-        _sea.Size = new Vector2(SeaBar.Wide, SeaBar.Tall);
         AddChild(_sea);
+        PlaceSea();
+        Resized += PlaceSea;
 
         _house = new HouseGauge { Game = _game, Hud = this, MouseDefaultCursorShape = CursorShape.PointingHand };
         _house.SetAnchorsPreset(LayoutPreset.TopRight);
@@ -101,6 +100,16 @@ public partial class TideHud : Control
         _hintBox.Visible = false;
         AddChild(_hintBox);
         AddChild(_sheet = Sheet.Create());
+    }
+
+    /// <summary>In the middle, but never under its neighbours: with large words there is less room between them.</summary>
+    private void PlaceSea()
+    {
+        const float goals = 350 + 2 * 12;
+        float from = Ui.Margin + goals + Ui.Gap, to = Size.X - Ui.Margin - HouseGauge.Wide - Ui.Gap;
+        float wide = Mathf.Min(SeaBar.Wide, to - from);
+        _sea.Size = new Vector2(wide, SeaBar.Tall);
+        _sea.Position = new Vector2(Mathf.Clamp((Size.X - wide) / 2, from, to - wide), Ui.Margin);
     }
 
     private const float ToastTop = Ui.Margin + SeaBar.Tall + Ui.Gap;
