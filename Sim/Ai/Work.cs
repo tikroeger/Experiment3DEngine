@@ -325,7 +325,7 @@ public sealed partial class NpcBrain
         CancelMove();
         _besideTarget = null;
         CancelWork();
-        if (Agent.Moving || Agent.Work != null) Sim.Stop(Agent);
+        if (Sim.UnderWayTo(Agent) != null || Agent.Work != null) Sim.Stop(Agent);
     }
 
     /// <summary>

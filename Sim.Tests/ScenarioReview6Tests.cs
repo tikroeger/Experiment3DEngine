@@ -22,31 +22,31 @@ public class ScenarioReview6Tests
     [Theory] [InlineData(600, 600)] [InlineData(1800, 1800)] [InlineData(3600, 3600)] [InlineData(28800, 3600)]
     public void ARuleThatStopsItsTimerAndWaitsIsBounded(int night, int wait)
     {
-        var w = new System.Diagnostics.Stopwatch(); bool cut = false; long calls = 0, peak = 0;
+        var w = new WorkTime(); bool cut = false; long calls = 0, peak = 0, before = 0;
         var s = Make($$"""{ "timers":[{"name":"tick","after":"1s","every":"1s","start":true},{"name":"beat","after":"1s","every":"1s","start":true}],"triggers":[{"name":"bed","on":{"event":"sleep"},"do":[{"call":"wait","arg":"{{night * 60}}"}]},{"name":"r","on":{"timer":"tick"},"do":[{"stop":"tick"},{"call":"wait","arg":"{{wait * 60}}"}]}] }""",
-            cut: () => { calls++; if (calls % 100 == 0) peak = Math.Max(peak, GC.GetTotalMemory(false)); return cut |= w.Elapsed.TotalSeconds > 8 || peak > 3L << 30; });
-        long before = GC.GetTotalMemory(true); w.Start(); s.Scenario.Raise("sleep");
-        string line = $"stop+wait, night {night} s, wait {wait} s: {(cut ? "CUT OFF" : "ended")} after {calls} waits, {w.ElapsedMilliseconds} ms, peak +{(peak - before) >> 20} MiB, clock {s.Scenario.Clock.Ticks / 3600 / 60} h, overflows {s.Scenario.Overflows}"; Note(line);
-        Assert.True(!cut && w.Elapsed.TotalSeconds < 2, line);
+            cut: () => { calls++; if (calls % 100 == 0) peak = Math.Max(peak, GC.GetAllocatedBytesForCurrentThread()); return cut |= w.Seconds > 8 || peak - before > 3L << 30; });
+        before = GC.GetAllocatedBytesForCurrentThread(); w.Start(); s.Scenario.Raise("sleep");
+        string line = $"stop+wait, night {night} s, wait {wait} s: {(cut ? "CUT OFF" : "ended")} after {calls} waits, {w.Milliseconds} ms, allocated {(peak - before) >> 20} MiB, clock {s.Scenario.Clock.Ticks / 3600 / 60} h, overflows {s.Scenario.Overflows}"; Note(line);
+        Assert.True(!cut && w.Seconds < 2, line);
     }
     // A1b: without the trick: a timer with an end of its day (every minute until 06:00), a night's sleep past that end, and its rule waits an hour
     [Theory] [InlineData("00:05", "1s")] [InlineData("00:01", "1s")] [InlineData("00:05", "0.1s")] [InlineData("00:01", "0.1s")]
     public void ARuleOnATimerThatHasEndedForTodayIsBounded(string every, string beat)
     {
-        var w = new System.Diagnostics.Stopwatch(); bool cut = false; long calls = 0, peak = 0;
+        var w = new WorkTime(); bool cut = false; long calls = 0, peak = 0, before = 0;
         var s = Make($$"""{ "clock":{"rate":1,"time":"22:00"},"timers":[{"name":"rounds","at":"00:00","every":"{{every}}","until":"06:00","daily":true},{"name":"beat","after":"1s","every":"{{beat}}","start":true}],"triggers":[{"name":"bed","on":{"event":"sleep"},"do":[{"call":"wait","arg":"1944000"}]},{"name":"r","on":{"timer":"rounds"},"do":[{"call":"wait","arg":"216000"}]}] }""",
-            cut: () => { calls++; peak = Math.Max(peak, GC.GetTotalMemory(false)); return cut |= w.Elapsed.TotalSeconds > 8 || peak > 3L << 30; });
-        long before = GC.GetTotalMemory(true); w.Start(); s.Scenario.Raise("sleep"); peak = Math.Max(peak, GC.GetTotalMemory(false));
-        string line = $"rounds every {every} until 06:00, slept to 07:00, rule waits 1 h, unheard beat {beat}: {(cut ? "CUT OFF" : "ended")} after {calls} waits, {w.ElapsedMilliseconds} ms, peak +{(peak - before) >> 20} MiB, clock {s.Scenario.Clock.Ticks / 3600 / 60} h, overflows {s.Scenario.Overflows}"; Note(line);
-        Assert.True(!cut && w.Elapsed.TotalSeconds < 2, line);
+            cut: () => { calls++; peak = Math.Max(peak, GC.GetAllocatedBytesForCurrentThread()); return cut |= w.Seconds > 8 || peak - before > 3L << 30; });
+        before = GC.GetAllocatedBytesForCurrentThread(); w.Start(); s.Scenario.Raise("sleep"); peak = Math.Max(peak, GC.GetAllocatedBytesForCurrentThread());
+        string line = $"rounds every {every} until 06:00, slept to 07:00, rule waits 1 h, unheard beat {beat}: {(cut ? "CUT OFF" : "ended")} after {calls} waits, {w.Milliseconds} ms, allocated {(peak - before) >> 20} MiB, clock {s.Scenario.Clock.Ticks / 3600 / 60} h, overflows {s.Scenario.Overflows}"; Note(line);
+        Assert.True(!cut && w.Seconds < 2, line);
     }
     // A2: the same without the trick: a rule that waits a little less than its timer's period, all night
     [Theory] [InlineData("60s", 59, "1s")] [InlineData("60s", 59, "0.1s")] [InlineData("300s", 299, "0.1s")]
     public void ARuleThatWaitsLessThanItsPeriodAllNight(string period, int wait, string beat)
     {
         var s = Make($$"""{ "timers":[{"name":"tick","after":"{{period}}","every":"{{period}}","start":true},{"name":"beat","after":"1s","every":"{{beat}}","start":true}],"triggers":[{"name":"bed","on":{"event":"sleep"},"do":[{"call":"wait","arg":"1728000"}]},{"name":"r","on":{"timer":"tick"},"do":[{"call":"wait","arg":"{{wait * 60}}"}]}] }""");
-        var w = System.Diagnostics.Stopwatch.StartNew(); s.Scenario.Raise("sleep"); Note($"night of 8 h, every {period} wait {wait} s, beat {beat}: {w.ElapsedMilliseconds} ms, clock {s.Scenario.Clock.Ticks / 3600.0 / 60:0.0} h, overflows {s.Scenario.Overflows}");
-        Assert.True(w.Elapsed.TotalSeconds < 2);
+        var w = WorkTime.StartNew(); s.Scenario.Raise("sleep"); Note($"night of 8 h, every {period} wait {wait} s, beat {beat}: {w.Milliseconds} ms, clock {s.Scenario.Clock.Ticks / 3600.0 / 60:0.0} h, overflows {s.Scenario.Overflows}");
+        Assert.True(w.Seconds < 2);
     }
     // A3: a rule on any timer hears the beat, so the wait is charged for it
     [Fact]

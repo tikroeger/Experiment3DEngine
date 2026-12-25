@@ -220,6 +220,7 @@ public sealed partial class Simulation
         if (!Materials.RestoredFromSave) Materials.WakeAll();
         Air = new Atmosphere(world, Materials);
         Fire = CreateFire();
+        GasFire = CreateGasFire();
         Ice = CreateIce();
         // A file fully says what state the world is in: what it does not hold starts afresh,
         // rather than carrying on from whatever was running before the load.
@@ -230,6 +231,7 @@ public sealed partial class Simulation
             ActionTicks = 0;
             _random = RandomSeed;
             _ambientRate = (1, 1);
+            _endedJobs.Clear();
             _owed = null;
             // If the file holds agents, its block replaces those here once everybody has been told.
             if (!world.IsLoadingState(AgentStateKey)) ClearAgents();
@@ -237,6 +239,7 @@ public sealed partial class Simulation
         Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
+        AttachEndedJobs();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -387,6 +390,8 @@ public sealed partial class Simulation
         agent.Walk(null);
         agent.Held = 0;
         agent.Goal = null;
+        _movers?.Forget(agent);
+        _falling?.Forget(agent);
         Place(agent, cell);
         FailWork(agent, Reason.Cancelled);
     }
@@ -416,11 +421,19 @@ public sealed partial class Simulation
     {
         before = null;
         if (!agent.Present) return Reason.AgentAway;
+        if (_falling?.IsFalling(agent) == true) return Reason.Falling;
         if (InTurns(agent)) return OrderMoveTurn(agent, goal, out before);
+        // Where there are lifts to ride, the way may lead through them (Sim/Movers/MoverSim.Trips.cs).
+        if (_movers?.Order(agent, goal, maxExpanded) is { } ordered)
+        {
+            if (ordered) before = TakeWork(agent, Reason.Replaced);
+            return ordered;
+        }
         var standing = StandingOf(agent);
         var path = Nav.FindPath(World, standing.Start, goal, maxExpanded, wadeBonus: agent.WadeBonus, mover: agent);
         var why = After(agent, standing, path == null ? Reason.Unreachable : Reason.None);
         if (!why.IsNone) return why;
+        _movers?.Forget(agent);
         Follow(agent, path!);
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
@@ -472,10 +485,10 @@ public sealed partial class Simulation
 
         if (chosen is { } kept)
         {
-            int r = Math.Abs(kept.X - from.X) + Math.Abs(kept.Z - from.Z);
+            long r = Math.Abs((long)kept.X - from.X) + Math.Abs((long)kept.Z - from.Z); // (it may come from a damaged file)
             foreach (var (sx, sz) in stackalloc[] { (dz, dx), (-dz, -dx), (dx, dz) })
                 if (r >= 1 && r <= reach && kept.X == from.X + sx * r && kept.Z == from.Z + sz * r
-                    && Landing(from, sx, sz, r) is { } column && In(column) is { } still)
+                    && Landing(from, sx, sz, (int)r) is { } column && In(column) is { } still)
                     return still;
         }
 
@@ -668,6 +681,7 @@ public sealed partial class Simulation
 
     private void StopWalking(Agent agent)
     {
+        _movers?.Forget(agent);
         EndWait(agent);
         if (agent.Path == null) return;
         if (InTurns(agent))
@@ -720,17 +734,11 @@ public sealed partial class Simulation
         RunSystems(StepPhase.AfterAgents, elapsed);
         if (World.LoadCount != loads) return;
 
-        if (turnBased)
-        {
-            // The world only moves while somebody acts, counted on its own clock so that
-            // the time a player spends thinking makes no difference to the outcome.
-            if (!acting) return;
-            ActionTicks++;
-            if (ActionTicks % MaterialInterval != 0) return;
-        }
-        else if (Tick % MaterialInterval != 0) return;
-
-        StepWorld();
+        // In turn-based mode the world only moves while somebody acts, counted on its own clock so
+        // that the time a player spends thinking makes no difference to the outcome.
+        if (acting) ActionTicks++;
+        if (timeAdvances && (turnBased ? ActionTicks : Tick) % MaterialInterval == 0) StepWorld();
+        else TellBlows(); // the very last of a tick, so that a save made meanwhile, or an exception, loses nothing of it
     }
 
     /// <summary>
