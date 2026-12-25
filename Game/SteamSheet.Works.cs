@@ -140,6 +140,16 @@ public sealed partial class SteamSheet
             Stand("exhaust_head", at.X, at.Y, at.Z);
         }
 
+        // The upright engine, with a shaft that goes up from its top as in the mill of level 2.
+        LargeMachines.AddUprightTo(sim);
+        Stand(LargeMachines.Upright, 27, 1, 22);
+        var steamed = new Int3(30, 2, 23);
+        net.AddSegment(steamed, endless);
+        net.Put(steamed, endless, "water", 600_000, 160);
+        net.AddNode(new NetworkNodeDef("fire_upright", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = 160 }), steamed);
+        for (int y = 6; y <= 9; y++) net.AddSegment(new(28, y, 22), Kind("shaft"));
+        Takes("drive_upright", new(28, 9, 22), 40);
+
         for (int i = 0; i < Math.Max(Skip, 1) * 60; i++) StepWorks();
         if (OS.GetCmdlineUserArgs().Contains("--pressures"))
             foreach (var n in _tried.Select(NodeOf).Where(n => n != null))
