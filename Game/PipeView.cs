@@ -21,6 +21,8 @@ public sealed record PipeLook(Color Color, float Radius)
     public bool OnFloor { get; init; }
     /// <summary>Shapes of its own, with their own materials, in place of a round pipe: from the middle of a cell half a metre up along Y, and what sits in the middle where it does not run straight.</summary>
     public Func<(Mesh Arm, Mesh Hub)>? Meshes { get; init; }
+    /// <summary>For a shaft: a bearing on the floor half a metre below, for a shaft along X, and a case of gears for where it turns a corner or another joins it. They stand still.</summary>
+    public Func<(Mesh Bearing, Mesh Gears)>? Stands { get; init; }
     /// <summary>It is as big as its cell: a boiler or tank that no machine stands for.</summary>
     public bool Vessel { get; init; }
 }
@@ -219,6 +221,12 @@ public sealed partial class PipeView : Node3D
             // A straight run needs nothing in the middle.
             bool straight = arms is NetworkSides.AlongX or NetworkSides.AlongY or NetworkSides.AlongZ;
             if (!straight || look.OnFloor) Add(kind.Name, 1, look, new(Basis.Identity, at), s.Network, default);
+            if (look.Stands == null) continue;
+            bool turns = !straight && count > 1, alongZ = arms == NetworkSides.AlongZ;
+            if (turns) Add(kind.Name, 3, look, new(Basis.Identity, at), s.Network, default);
+            // A bearing under every second piece, and under every case.
+            if ((turns || straight && arms != NetworkSides.AlongY && ((alongZ ? s.Cell.Z : s.Cell.X) & 1) == 0) && _sim.World.IsFullSolid(s.Cell + Int3.Down) && !_sim.Entities.At(s.Cell).Any())
+                Add(kind.Name, 2, look, new(alongZ ? new Basis(Vector3.Up, Mathf.Pi / 2) : Basis.Identity, at), s.Network, default);
         }
         foreach (var batch in _batches.Values)
         {
@@ -245,10 +253,10 @@ public sealed partial class PipeView : Node3D
         {
             var paint = new ShaderMaterial { Shader = _code ??= new Shader { Code = PipeShader } };
             if (look.OnFloor) paint.SetShaderParameter("glow", new Color(1f, 0.80f, 0.20f));
-            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = look.Meshes?.Invoke() is { } own ? part == 0 ? own.Arm : own.Hub : part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
-            var node = new MultiMeshInstance3D { Name = $"{kind}_{(part == 0 ? "arms" : "hubs")}", Multimesh = multi };
+            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = part > 1 ? part == 2 ? look.Stands!().Bearing : look.Stands!().Gears : look.Meshes?.Invoke() is { } own ? part == 0 ? own.Arm : own.Hub : part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
+            var node = new MultiMeshInstance3D { Name = $"{kind}_{(part switch { 0 => "arms", 1 => "hubs", 2 => "bearings", _ => "gears" })}", Multimesh = multi };
             AddChild(node);
-            _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };
+            _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = part < 2 && _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };
         }
         batch.Pieces.Add((place, net, axis));
     }

@@ -20,14 +20,33 @@ public static partial class SteamProps
         hub.Add(ModelKit.Box(Iron, new(0.46f, 0.03f, 0.46f), 0.01f), new(0, wide / 2 + 0.02f, 0)); // a lid, to sweep
         hub.Add(ModelKit.Ring(Brass, 0.07f, 0.02f), new(0, wide / 2 + 0.05f, 0));
         return (MeshOf(arm), MeshOf(hub));
+    }
 
-        static Mesh MeshOf(ModelBuilder b)
+    /// <summary>What a line shaft runs in: a slim iron stand with a brass cap, and a case for the bevel wheels at a corner.</summary>
+    private static (Mesh Bearing, Mesh Gears) ShaftStands()
+    {
+        var stand = new ModelBuilder();
+        stand.Add(ModelKit.Box(Iron, new(0.20f, 0.04f, 0.42f), 0.01f), new(0, -0.48f, 0));
+        foreach (int s in new[] { -1, 1 }) stand.Rod(Green, new(0, -0.47f, s * 0.16f), new(0, -0.06f, s * 0.045f), 0.030f, 8);
+        stand.Add(ModelKit.Box(Green, new(0.06f, 0.035f, 0.20f), 0.008f), new(0, -0.27f, 0));
+        stand.Add(ModelKit.Disc(Brass, 0.092f, 0.12f, 0.012f, 20), default, AlongX);
+        var gears = new ModelBuilder();
+        gears.Add(ModelKit.Box(Green, new(0.30f, 0.27f, 0.30f), 0.05f), default);
+        gears.Add(ModelKit.Disc(Brass, 0.10f, 0.03f, 0.008f, 20), new(0, 0.145f, 0));
+        foreach (int s in new[] { -1, 1 })
         {
-            var node = b.Build("Flue");
-            var mesh = node.Mesh;
-            node.Free();
-            return mesh;
+            gears.Add(ModelKit.Disc(Brass, 0.095f, 0.04f, 0.008f, 20), new(s * 0.155f, 0, 0), AlongX);
+            gears.Add(ModelKit.Disc(Brass, 0.095f, 0.04f, 0.008f, 20), new(0, 0, s * 0.155f), AlongZ);
         }
+        return (MeshOf(stand), MeshOf(gears));
+    }
+
+    private static Mesh MeshOf(ModelBuilder b)
+    {
+        var node = b.Build("Piece");
+        var mesh = node.Mesh;
+        node.Free();
+        return mesh;
     }
 
     private static void FlueCollar(ModelBuilder b)

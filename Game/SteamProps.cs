@@ -22,7 +22,7 @@ public static partial class SteamProps
         // Harder steel for more pressure: dark, with thick bolted rings.
         ["steel_steam_pipe"] = new(new(0.20f, 0.20f, 0.22f), 0.14f) { Flange = 0.23f, FlangeColor = new(0.42f, 0.42f, 0.45f), Glow = 0.08f },
         ["flue"] = new(BrickTone, 0.44f) { Flange = 0, Meshes = FlueMeshes },
-        ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0 },
+        ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0, Stands = ShaftStands },
     };
 
     /// <summary>

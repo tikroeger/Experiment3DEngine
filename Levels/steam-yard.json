@@ -27,9 +27,9 @@
     { "customer": "joinery", "signed": true },
     { "customer": "weavers", "after": { "joinery": 90 } },
     { "customer": "printers", "after": { "joinery": 150 } },
-    { "customer": "fair", "after": { "joinery": 500 } }
+    { "customer": "fair", "after": { "joinery": 430 } }
   ],
-  "goal": 3,
+  "goal": 4,
   "sets": [
     {
       "name": "regulators", "title": "Two regulators", "called": "two regulators", "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
