@@ -55,6 +55,9 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     /// <summary>What a second of service at its best brings, in cents.</summary>
     public double CentsASecond => def.Wants * 10 * def.Price * 100 / def.Per;
 
+    /// <summary>The same for an hour of their day.</summary>
+    public double CrownsAnHour => CentsASecond * 3600 / SteamGame.ClockRate / 100;
+
     internal void NewDay()
     {
         Away = Open = Late = false;

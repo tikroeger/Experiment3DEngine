@@ -7,8 +7,8 @@ using static PropKit;
 /// </summary>
 public static class SteamIron
 {
-    /// <summary>From one floor of an engine house to the next, and how high a railing is.</summary>
-    public const float Storey = 3.6f, RailHigh = 1.0f;
+    /// <summary>From one floor of an engine house to the next, and how high a railing is. Floors lie on the borders of cells, so walks are whole metres high, long and wide.</summary>
+    public const float Storey = 4, RailHigh = 1.0f;
 
     private static Material Iron => Stuff.Enamel(new(0.075f, 0.072f, 0.075f), 0.50f, 0.8f);
     private static Material Green => Stuff.Enamel(SteamProps.Bottle, 0.36f);
@@ -66,8 +66,8 @@ public static class SteamIron
     }
 
     /// <summary>
-    /// Open iron stairs that climb towards -Z: foot at the origin, <paramref name="rise"/> up over <paramref name="run"/>. As steep as they are long
-    /// (45 degrees) they fit the half-metre steps of the world; steeper ones are for ships.
+    /// Open iron stairs that climb towards -Z: foot at the origin, <paramref name="rise"/> up over <paramref name="run"/>. People walk up half a metre
+    /// per metre; what is steeper needs the rules for steep stairs or ladders.
     /// </summary>
     public static Node3D Stairs(float rise, float run, float wide = 0.9f)
     {
@@ -116,6 +116,34 @@ public static class SteamIron
             b.Rod(Green, way * 0.06f + Vector3.Up * (high - 0.55f), way * 0.42f + Vector3.Up * (high - 0.19f), 0.022f, 8);
         }
         return b.Build("Post");
+    }
+
+    /// <summary>A connecting rod of the large engine, ready to be put in, on two wooden trestles. Along X, 2.9 m long.</summary>
+    public static Node3D SpareRod()
+    {
+        var b = new ModelBuilder();
+        var wood = Stuff.Of(Laid.Boards, new(0.36f, 0.22f, 0.12f), new(0.16f, 0.09f, 0.05f), 0.8f);
+        foreach (int s in new[] { -1, 1 })
+        {
+            b.Add(ModelKit.Box(wood, new(0.12f, 0.10f, 0.80f), 0.01f), new(s * 0.85f, 0.66f, 0));
+            foreach (int z in new[] { -1, 1 }) foreach (int x in new[] { -1, 1 }) b.Rod(wood, new(s * 0.85f + x * 0.17f, 0, z * 0.32f), new(s * 0.85f, 0.64f, z * 0.28f), 0.032f, 6);
+        }
+        b.Rod(Steel, new(-1.2f, 0.79f, 0), new(1.2f, 0.79f, 0), 0.075f, 18);
+        foreach (int s in new[] { -1, 1 }) b.Add(ModelKit.Ring(Brass, s < 0 ? 0.21f : 0.15f, 0.12f), new(s * 1.33f, 0.79f, 0));
+        return b.Build("SpareRod");
+    }
+
+    /// <summary>A small drum of oil with a brass tap, 0.8 m high.</summary>
+    public static Node3D OilDrum()
+    {
+        var b = new ModelBuilder();
+        var paint = Stuff.Enamel(SteamProps.Oxblood, 0.45f, 0.6f);
+        b.Add(ModelKit.Disc(paint, 0.27f, 0.78f, 0.02f, 28), new(0, 0.40f, 0));
+        foreach (float y in new[] { 0.05f, 0.28f, 0.53f, 0.76f }) b.Add(ModelKit.Disc(Iron, 0.285f, 0.035f, 0.01f, 28), new(0, y, 0));
+        b.Rod(Brass, new(0, 0.14f, 0.26f), new(0, 0.14f, 0.37f), 0.025f, 10);
+        b.Rod(Brass, new(0, 0.14f, 0.34f), new(0, 0.21f, 0.34f), 0.012f, 8);
+        b.Add(ModelKit.Disc(Brass, 0.05f, 0.03f, 0.008f, 14), new(0.12f, 0.80f, 0.08f));
+        return b.Build("OilDrum");
     }
 
     /// <summary>A crane that runs under the roof: two girders along Z on a bridge, a crab with its drum, and the hook <paramref name="drop"/> metres below.</summary>

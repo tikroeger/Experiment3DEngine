@@ -412,7 +412,10 @@ All games write on the screen with the same parts, so that they read alike and o
 - **Prototyping:** generated block meshes plus free CC0 kits (Kenney, Quaternius, KayKit) and Mixamo animations.
 - **Props from code:** most things that stand around are built from simple solids (`Game/ModelKit.cs`, `SoftMesh.cs`), one file per theme: `SnowProps`, `MuseumProps`, `OperaProps`, `PlantProps`, `MysteryProps` (study, cult and tomb), `TombProps` (expedition, scales and grave goods). The gallery scene shows them side by side in every light: `godot-mono --path Game gallery.tscn`.
 - **Steam plant, 1870 to 1920** (`Game/SteamProps*.cs`, rooms in `SteamHall.cs`, materials in `Stuff.cs`): dark and warm, bottle green, oxblood, brass, brick. Machines are `SteamModel`s: `Show(signs, dt, puffs)` puts every moving part where it belongs. `SteamSigns` are values by name (speed, fire, air, smoke, level, pressure, door, damper, opening, stroke, and faults), so a new condition needs a part that listens and no other change. One is meant to read a machine by eye: governor balls for speed, the colour of the fire for air, a jerk at the dead centres for `loose_big_end`, steam at the rod for `leaking_gland`, smoke and then a glow for `dry_bearing`. All faults go through `SteamSigns.Seen`: nothing up to 0.2, a first small sign at 0.3, unmistakable at 0.5. The screens of the steam game are `UiStyle.Steam` with the frame in `UiDeco.cs`. `steamsheet.tscn` shows all of it without a simulation (number keys and N for the conditions, TAB for hall or yard). In a game: `SteamProps.Register(models)` after `PlantModels.Register`, and a `SteamView` beside the `MachineView`; it reads `Machines.Faults`, networks and shafts and tells the models. Two rules: foundations, frames and bearings never move, whatever ails a machine, and each sign has one cause (steam at the piston rod is the packing and nothing else).
-- **Many floors** (`Game/SteamIron.cs`): walks of open grating with real bars, railings, stairs, ladders, posts, a crane, the ribs of a ship; one storey is 3.6 m (`SteamIron.Storey`), a railing 1 m. Machines as high as a house are in `SteamProps.Great.cs`: `StandingEngine` makes a mill engine with a wheel through two floors or a ship's engine from the same parts, `TallBoiler` is fired on the first floor and drops its ashes on the ground. So that one still sees people and gauges from the usual camera (about 30 degrees down): walks are grating and never plate, at most 3 m deep towards the viewer, and what one reads sits at the front of a machine above the walk before it.
+- **Many floors** (`Game/SteamIron.cs`): walks of open grating with real bars, railings, stairs, ladders, posts, a crane, the ribs of a ship; one storey is 4 m (`SteamIron.Storey`), walks take whole cells, a railing 1 m. Machines as high as a house are in `SteamProps.Great.cs`: `StandingEngine` makes a mill engine with a wheel through two floors or a ship's engine from the same parts, `TallBoiler` is fired on the first floor and drops its ashes on the ground. So that one still sees people and gauges from the usual camera (about 30 degrees down): walks are grating and never plate, at most 3 m deep towards the viewer, and what one reads sits at the front of a machine above the walk before it.
+- **Dials.** A green arc shows where the hand should stand (`Dial(..., good:)`), so that one can tell from afar without a number. It must be where the machine really works: the old boiler at 2.3 to 3.8 of its 7 bar.
+- **Vacuum.** `condensing_engine`, `condensing_turbine`, `surface_condenser`, `air_pump` and `electric_air_pump` have models one cell high. The condenser's dial shows the pipe before it. A pipe that holds a vacuum is drawn full while it does its work, not pale as an empty one. `steamsheet.tscn -- --level --vacuum [--ail]` runs both engines on real networks.
+- **Pictures** wait until the graphics card is ready: on a busy machine the first second after a start is black.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
 - **Audio:** ElevenLabs for voices and effects, Epidemic Sound for music.
@@ -1378,9 +1381,50 @@ Steam that turns back into water leaves next to nothing behind, and an engine th
 - **Where air comes in:** a little through every joint (`AirLeak`), much through a tear, an open cock (a link into the open that is not `OneWay`) or the fault `air_leak` of a condenser. Between two such pipes a valve evens it out.
 - **The air pump** (`NetworkNodeDef.AirPump`; `air_pump` on a shaft, `electric_air_pump`) draws condensate and air alike, and runs on when there is none. Without it the condenser drowns within a minute or so under a working engine; with the water taken off by something else the air takes several minutes. `NetworkPortDef.Lifts` lets any pump draw water from below the pressure of the air; one without gets none.
 - **The jet condenser** needs no machine: a one-way water valve into the exhaust pipe. The clean water is lost among the cold, and left open it drowns the engine.
-- **The engine** (`NetworkNodeDef.Expansion`; `condensing_engine`, `condensing_turbine`): its work is the heat of its steam, times the fall in temperature from boiling at the pressure before it to boiling at the pressure behind it, times its `Quality`. A piston has no use for less than half a bar behind it (`LeastBehind`), a turbine has for nearly all of it. Measured in the tests, a vacuum gives 44 % more work from the same steam at 4 bar with pistons, and 59 % more at 8 bar with a turbine. Pressure before the engine counts in the same way, so a better boiler pays without another rule. It works in whole units, so there is nothing to keep for later.
+- **The engine** (`NetworkNodeDef.Expansion`; `condensing_engine`, `condensing_turbine`): its work is the heat of its steam, times the fall in temperature from boiling at the pressure before it to boiling at the pressure behind it, times its `Quality`. A piston has no use for less than half a bar behind it (`LeastBehind`), a turbine has for nearly all of it. Measured in the tests, a vacuum gives 32 % more work from the same steam at 4 bar with pistons, and 59 % more at 8 bar with a turbine. Pressure before the engine counts in the same way, so a better boiler pays without another rule. It works in whole units, so there is nothing to keep for later.
 
 A gauge on such a pipe can have marks below 0. The air is in the save block `networks.air`, only there if there is such a pipe; a file without it has them full of air.
+
+### Draught
+
+A fire needs air, and what draws it is a warm chimney. A set of its own again, `PlantKit.AddDraughtTo` or `PlantMachines.AddTo(sim, draught: true)`; the plain `firebox` burns as ever without any of it.
+
+- **The flue** (`NetworkKindDef.IsFlue`; the kit's `flue`) is a network with a temperature and no content: what goes through it is gone in a second. How hard it draws, the **draught** in tenths of a millimetre of water, is worked out anew in every step as that at which as much goes up the chimneys as comes in through the fires and the holes. Every fire on one flue has the same draught. So a second fire takes away from the first, and one that is out but open lets in cold air and cools the flue for all.
+- **The chimney** (`NetworkNodeDef.Chimney`): `Height` and warmth make the pull, `Draws` is how wide it is, its opening is the damper all its fires share. `short_chimney` (4 m) is right for one furnace, `chimney` (9 m) for four to six, `tall_chimney` (16 m) for twenty. A cold one does not draw: a new fire smokes for a quarter of a minute until the flue is warm. A regulator can set the damper by a `draught_gauge`; it turns that slowly, ten seconds from shut to open, because a flue answers at once.
+- **The fire** (`NetworkNodeDef.Fire`; `furnace`, the size of a firebox, with the flue at its back): `NetworkNode.Air` is the air it gets as a share of what it needs. At 1000 to 1250 nearly three quarters of the heat of the coal get to the boiler, as much as from a plain firebox. With less it burns low, smokes (`NetworkNode.Smoke`, at the chimney as well) and leaves coal unburnt; at 500 not half of the heat arrives. With more it heats the sky: a tenth less at 1600, a fifth at 2000. Below 300 the smoke comes out at the door. How far it is open is how strongly it burns *and* how much air it lets through, so the share stays what it is and the damper of the chimney puts it right.
+- **Fans** (`Pulls`; `flue_fan`, `electric_flue_fan`, `steam_jet`) add to the pull of the chimneys on their flue, also of cold ones, and do nothing without one.
+- **Heat out of the smoke.** `economiser` (feed water) and `superheater` (steam) are ordinary links for heat with one end on the flue. What they take out makes the chimney colder, so it draws less: an economiser on four furnaces gives a tenth of their heat back and costs an eighth of the draught.
+
+Nothing of it is saved by itself: it follows from the heat of the flue and how far things are open. `NetworkQuantity.Draught` is for gauges and marks, `NetworkSim.GoodDraught` (100) the reading at which a fire has just what it needs. The heat books hold: what goes up the chimney is `Vented`, coal that does not burn was never `Fired`.
+
+### Boilers and engines of the later years
+
+A third set, `PlantKit.AddWorksTo` or `PlantMachines.AddTo(sim, works: true)`, which brings the two before along. Almost all of it is data; the engine got two rules for it (`NetworkExpansionDef`):
+
+- **`Span`: one cylinder can use only so much of a fall.** 60 °C, from 4 bar to the open air or from 14 bar to 3; of what is beyond only half is of use. So high pressure pays with two or three cylinders in a row, each with a steam pipe to the next and all on one shaft: that is a compound engine, and needs no rule of its own. How much the next one draws sets the pressure between them.
+- **`Throttled`: a simple governor weakens the steam** when less work is wanted. Trip gear (Corliss, drop valves) cuts it off early instead and loses nothing.
+
+Measured, as work for a unit of steam with a good vacuum:
+
+| Engine | At | Work | What else |
+|---|---|---|---|
+| `slide_engine` | 4 bar | 1.7 | 1.3 without a vacuum; loses a quarter at a third of its load |
+| `mill_engine` | 4 bar | 2.2 | large, its wheel takes 17 s to get going; loses an eighth, by friction |
+| `high_cylinder` + `low_cylinder` | 9 bar | 3.5 | |
+| with a `middle_cylinder` | 14 bar | 4.6 | hardly better than two at 9 bar |
+| `great_turbine` | 14 bar | 5.8 | 3.0 without a vacuum; a minute to get going |
+
+The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
+
+**Boilers** come with their fires in them (`FiredBoiler`: a furnace whose heat goes into the vessel it is built into; `MachineDef` has `Node` and `Vessel` together). They need a flue and a chimney.
+
+| Boiler | Stands | 4 bar, half full and cold, after | |
+|---|---|---|---|
+| `cornish_boiler` | 5 bar | 3 minutes | one fire |
+| `lancashire_boiler` | 10 bar | 3 minutes | two fires; its hot water carries it over a rush; a burst is the worst there is |
+| `water_tube_boiler` | 18 bar | 1 minute | two fires; next to no water, so the level runs away; a burst is a tube |
+
+`steel_steam_pipe` stands 20 bar and joins the ordinary pipe only through a machine or a valve. A burst boiler is known by the `Blast` of its kind, not by its name.
 
 ### What goes wrong: faults
 
@@ -1912,15 +1956,23 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: the rules of level 1, played by bots, without a scene.
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`; what has no model yet is a stand-in (`SteamStandIns`).
 
-**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Actions` what a player does beside building, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 
 **A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
 
 **Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the first steam arrives. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
 
 **Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.
+
+**Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
+
+**Advice** is a rule and not a text of the screen: `SteamGame.Advise` names the one thing most worth doing and can do it. `AdviceBot` does nothing else and gets through the level, so a test notices when the advice leads nowhere.
+
+**The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
+
+**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
 
 ## 38. Machines one can hear
 
