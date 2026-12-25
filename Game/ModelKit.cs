@@ -43,13 +43,15 @@ public sealed class ModelBuilder
         {
             var material = mesh.SurfaceGetMaterial(s) ?? throw new ArgumentException("A part needs a material", nameof(mesh));
             if (!_surfaces.TryGetValue(material, out var surface)) _surfaces[material] = surface = new Surface();
-            var arrays = mesh.SurfaceGetArrays(s);
-            var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+            Finalizers.Settle();
+            using var arrays = mesh.SurfaceGetArrays(s);
+            using var points = arrays[(int)Mesh.ArrayType.Vertex];
+            using var normals = arrays[(int)Mesh.ArrayType.Normal];
+            using var indices = arrays[(int)Mesh.ArrayType.Index];
             int first = surface.Points.Count;
-            foreach (var p in points) surface.Points.Add(place * p);
-            foreach (var n in normals) surface.Normals.Add((turn * n).Normalized());
-            foreach (int i in arrays[(int)Mesh.ArrayType.Index].AsInt32Array()) surface.Indices.Add(first + i);
+            foreach (var p in points.AsVector3Array()) surface.Points.Add(place * p);
+            foreach (var n in normals.AsVector3Array()) surface.Normals.Add((turn * n).Normalized());
+            foreach (int i in indices.AsInt32Array()) surface.Indices.Add(first + i);
         }
     }
 
@@ -69,9 +71,9 @@ public sealed class ModelBuilder
         {
             using var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
-            arrays[(int)Mesh.ArrayType.Vertex] = surface.Points.ToArray();
-            arrays[(int)Mesh.ArrayType.Normal] = surface.Normals.ToArray();
-            arrays[(int)Mesh.ArrayType.Index] = surface.Indices.ToArray();
+            arrays.Put(Mesh.ArrayType.Vertex, surface.Points.ToArray());
+            arrays.Put(Mesh.ArrayType.Normal, surface.Normals.ToArray());
+            arrays.Put(Mesh.ArrayType.Index, surface.Indices.ToArray());
             mesh.AddTriangles(arrays);
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
         }
@@ -206,9 +208,9 @@ public static class ModelKit
     {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-        arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+        arrays.Put(Mesh.ArrayType.Vertex, points.ToArray());
+        arrays.Put(Mesh.ArrayType.Normal, normals.ToArray());
+        arrays.Put(Mesh.ArrayType.Index, indices.ToArray());
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);
         mesh.SurfaceSetMaterial(0, material);
