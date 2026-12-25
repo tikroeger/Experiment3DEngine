@@ -1,0 +1,128 @@
+{
+  // The first night in the house of Mrs Tonks. What follows from what; the house itself is in
+  // haunt-first-night.level. The game's own: "say" (somebody in the house says it: the one who
+  // sees the thing named after the @, else whoever set the rule off), "shock" (whoever sees the
+  // thing), "leaves_key", "lamps_lit".
+  "forces": [ { "name": "habit", "lifts": 8, "reach": 12 } ],
+
+  "nerves": [
+    { "name": "visitor",
+      "sources": [
+                { "cause": "dark", "level": 40, "perSecond": 1.2 },
+        { "cause": "alone", "within": 7, "perSecond": 0.5 },
+        { "cause": "company", "within": 5, "perSecond": -0.25 },
+        { "cause": "near", "thing": "hearth", "within": 5, "perSecond": -4 },
+        { "cause": "sees", "who": "lodger", "within": 12, "perSecond": 1.5, "shock": 9, "again": "30s" },
+        { "cause": "hears", "level": 6, "shock": 5, "again": "20s" },
+        { "cause": "panic", "reaction": "panicked", "within": 6, "perSecond": 1 }
+      ],
+      "reactions": [ { "name": "shaken", "from": 45, "until": 25, "tag": "shaken" }, { "name": "panicked", "from": 85, "until": 40, "tag": "panicked" } ] }
+  ],
+
+  "kinds": [
+    { "name": "nell", "tags": [ "visitors", "nell" ], "nerves": "visitor", "stats": { "fearfulness": 1 }, "carrySlots": 6, "carryCapacity": 20 },
+    { "name": "tobit", "tags": [ "visitors", "tobit" ], "nerves": "visitor", "stats": { "fearfulness": 1 }, "carrySlots": 6, "carryCapacity": 20 },
+    { "name": "imre", "tags": [ "visitors", "imre" ], "nerves": "visitor", "stats": { "fearfulness": 1 }, "carrySlots": 6, "carryCapacity": 20 },
+    // Doors and people are nothing to him, walls are. Only glass shows him.
+    { "name": "lodger", "team": "the lodger", "tags": [ "lodger" ], "carrySlots": 4, "carryCapacity": 10,
+      "body": { "things": true, "traceless": true, "seen": [ { "inMirror": true }, { "through": "lodger", "within": 9 } ] },
+      "behaviours": [ "habits" ] }
+  ],
+
+  // Nine hours in fifteen minutes.
+  "clock": { "rate": 36, "day": 1, "time": "21:00" },
+  "flags": { "table_cleared": false, "book_read": false, "coat_found": false, "page_read": false, "card_read": false, "key_left": false, "seen_table": false, "door_known": false },
+
+  "watches": [
+    { "name": "table", "by": "visitors", "thing": "kitchen_table", "after": "1s" },
+    { "name": "coats", "by": "visitors", "thing": "coat_stand", "after": "1s" },
+    { "name": "pages", "by": "visitors", "thing": "piano", "after": "1s" },
+    { "name": "chair", "by": "visitors", "thing": "other_chair", "after": "3s" },
+    { "name": "passage", "by": "visitors", "zone": "passage", "after": "2s" },
+    { "name": "him", "by": "visitors", "tagged": "lodger" }
+  ],
+  "timers": [
+    { "name": "morning", "at": "06:00" },
+    { "name": "five", "at": "05:00" }
+  ],
+
+  "objectives": [
+    { "name": "kitchen", "title": "Clear the kitchen: pack the china from the table and carry it to the front door, then the dresser", "target": 2 },
+    { "name": "book", "title": "Four places. Who is the fourth? Aunt Averil kept accounts, at her desk in the study", "state": "hidden" },
+    { "name": "name", "title": "His name, in three parts: his coat, his music, his place at table", "target": 3, "state": "hidden" },
+    { "name": "key", "title": "His key. He will have it on him, and only glass shows him", "state": "hidden" },
+    { "name": "room", "title": "The fourth door in the back passage, which has three", "state": "hidden" },
+    { "name": "settle", "title": "In his room: call him by his name and lay his key on the table", "state": "hidden" }
+  ],
+
+  "triggers": [
+    // ---- the table ----
+    { "name": "packed", "on": { "event": "packed_table" }, "once": true, "do": [ { "set": "table_cleared", "to": true } ] },
+    { "name": "stacked", "on": { "event": "stacked" }, "do": [ { "progress": "kitchen" } ] },
+    // Everybody has left the kitchen, and nobody looks in: it is laid again, for four.
+    { "name": "lays_out_of_sight", "on": { "sight": "table", "becomes": false }, "if": "table_cleared and count(kitchen, 'visitors') == 0",
+      "do": [ { "entity": "kitchen_table", "state": "on_table", "to": "laid" } ] },
+    { "name": "lays_when_left", "on": { "leave": "kitchen" }, "if": "table_cleared and count(kitchen, 'visitors') == 0 and out_of_sight(table) > 0",
+      "do": [ { "entity": "kitchen_table", "state": "on_table", "to": "laid" } ] },
+    { "name": "table_seen", "on": { "sight": "table", "becomes": true }, "if": "table_cleared and not seen_table and laid()",
+      "do": [ { "set": "seen_table", "to": true }, { "raise": "look_at", "text": "kitchen_table" }, { "call": "shock", "arg": "kitchen_table 14" },
+              { "call": "say", "arg": "@kitchen_table I packed that away. ... There are three of us." },
+              { "bring": "lodger", "to": "his_place", "name": "The lodger" }, { "call": "gets_key" },
+              { "objective": "book", "state": "active" } ] },
+
+    // ---- the rent book ----
+    { "name": "book", "on": { "entity": "rent_book", "state": "placement", "becomes": "held" }, "once": true,
+      "do": [ { "set": "book_read", "to": true }, { "raise": "paper", "text": "rent_book" }, { "objective": "book", "state": "done" },
+              { "objective": "name", "state": "active" }, { "objective": "key", "state": "active" }, { "objective": "room", "state": "active" },
+              { "force": "habit", "use": "study_door", "verb": "close", "hard": true },
+              { "lamps": "study_lamp", "play": "guttering" } ] },
+
+    // ---- his coat, his music, his place ----
+    { "name": "fourth_coat", "on": { "sight": "coats", "becomes": false }, "if": "book_read", "once": true,
+      "do": [ { "entity": "coat_stand", "state": "coats", "to": 4 } ] },
+    { "name": "page_turned", "on": { "sight": "pages", "becomes": false }, "if": "book_read and played()", "once": true,
+      "do": [ { "entity": "piano", "state": "turned", "to": true } ] },
+    { "name": "coat", "on": { "event": "coat" }, "once": true, "do": [ { "set": "coat_found", "to": true }, { "raise": "paper", "text": "coat" }, { "progress": "name" } ] },
+    { "name": "page", "on": { "event": "page" }, "once": true, "do": [ { "set": "page_read", "to": true }, { "raise": "paper", "text": "page" }, { "progress": "name" } ] },
+    { "name": "card", "on": { "event": "card" }, "once": true, "do": [ { "set": "card_read", "to": true }, { "raise": "paper", "text": "card" }, { "progress": "name" } ] },
+
+    // ---- himself ----
+    { "name": "met", "on": { "sight": "him", "becomes": true }, "if": "not key_left",
+      "do": [ { "set": "key_left", "to": true }, { "call": "leaves_key" }, { "raise": "look_at", "text": "room_key" },
+              { "call": "say", "arg": "There, in the glass! A man in his shirtsleeves. He looked straight at me ... and put something down." } ] },
+    { "name": "key", "on": { "entity": "room_key", "state": "placement", "becomes": "held" }, "if": "key_left and key_taken()", "once": true,
+      "do": [ { "objective": "key", "state": "done" }, { "raise": "paper", "text": "key" } ] },
+
+    // Where he walks, the lamps go out one after the other.
+    { "name": "dark_passage", "on": { "enter": "passage" }, "if": "tagged('lodger')", "cooldown": "100s",
+      "do": [ { "lamps": "passage_lamp", "play": "guttering", "from": "his_place", "apart": "1.4s" } ] },
+    { "name": "dark_hall", "on": { "enter": "hall" }, "if": "tagged('lodger') and book_read", "cooldown": "170s", "do": [ { "lamps": "hall_lamp", "play": "guttering" } ] },
+    { "name": "dark_study", "on": { "enter": "study" }, "if": "tagged('lodger') and book_read", "cooldown": "140s", "do": [ { "lamps": "study_lamp", "play": "guttering" } ] },
+    { "name": "door", "on": { "leave": "kitchen" }, "if": "tagged('lodger')", "cooldown": "60s", "do": [ { "force": "habit", "use": "scullery_door", "verb": "close", "hard": true } ] },
+
+    // Every time nobody looks, his chair is nearer to hers.
+    { "name": "chair", "on": { "sight": "chair", "becomes": false }, "if": "seen_table", "do": [ { "move": "other_chair", "along": "chair_way" } ] },
+
+    // ---- the fourth door ----
+    // It is there when everybody has looked away, waits until it has been seen, and is gone when everybody has looked away again.
+    { "name": "door_comes", "on": { "sight": "passage", "becomes": false }, "if": "book_read and not door_known and room_is(passage, plain)",
+      "do": [ { "room": "passage", "becomes": "let", "unseenBy": "visitors", "waits": true } ] },
+    { "name": "door_goes", "on": { "sight": "passage", "becomes": false }, "if": "door_known",
+      "do": [ { "room": "passage", "becomes": "plain", "unseenBy": "visitors", "waits": true } ] },
+    { "name": "door_there", "on": { "sight": "passage", "becomes": true }, "if": "room_is(passage, let)", "do": [ { "set": "door_known", "to": true } ] },
+    { "name": "door_gone", "on": { "room": "passage", "becomes": "plain" }, "do": [ { "set": "door_known", "to": false } ] },
+    { "name": "door_seen", "on": { "sight": "passage", "becomes": true }, "if": "room_is(passage, let)", "once": true,
+      "do": [ { "raise": "look_at", "text": "fourth_door" }, { "call": "shock", "arg": "fourth_door 6" },
+              { "call": "say", "arg": "One, two, three ... four. There were three doors here." } ] },
+    { "name": "in_the_room", "on": { "enter": "lodging" }, "if": "tagged('visitors')", "once": true,
+      "do": [ { "objective": "room", "state": "done" }, { "objective": "settle", "state": "active" },
+              { "call": "say", "arg": "It is warm in here. Somebody has kept it nice." } ] },
+
+    // ---- how it ends ----
+    { "name": "settled", "on": { "event": "settled" }, "do": [
+        { "objective": "settle", "state": "done" }, { "takeAway": "lodger" }, { "call": "lamps_lit" }, { "win": "settled" } ] },
+    { "name": "five", "on": { "timer": "five" }, "do": [ { "call": "say", "arg": "Five o'clock. The van comes at six." } ] },
+    { "name": "morning", "on": { "timer": "morning" }, "do": [ { "lose": "morning" } ] },
+    { "name": "all_out", "on": { "tag": "panicked", "becomes": true }, "if": "agents('visitors', 'panicked') == agents('visitors')", "do": [ { "lose": "fled" } ] }
+  ]
+}

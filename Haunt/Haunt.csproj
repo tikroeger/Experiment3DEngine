@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sim/Sim.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The house and its rules are data; they travel inside the library. -->
+    <EmbeddedResource Include="../Levels/haunt-first-night.level" LogicalName="haunt-first-night.level" />
+    <EmbeddedResource Include="../Levels/haunt-first-night.json" LogicalName="haunt-first-night.json" />
+  </ItemGroup>
+</Project>
