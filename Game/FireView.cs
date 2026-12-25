@@ -319,7 +319,7 @@ public sealed partial class FireView : Node3D
     private bool IsShown(FireInfo info)
     {
         var t = info.Target;
-        var c = info.Cell;
+        var c = t.IsFace ? t.Cell : info.Cell; // (that of the fire may be on the other side of a wall)
         switch (t.Part)
         {
             case FirePart.Block:
@@ -374,7 +374,7 @@ public sealed partial class FireView : Node3D
     private void Place(Blaze blaze)
     {
         var (seed, look, info) = (blaze.Seed, blaze.Look, blaze.Info);
-        var c = info.Cell;
+        var c = info.Target.IsFace ? info.Target.Cell : info.Cell;
         var corner = new Vector3(c.X, c.Y, c.Z);
         // Inside a fire flames stay hot up to their ends; only at its upper edge do they cool to tips.
         float goesOn = Math.Min(_crowd.GetValueOrDefault(c + Int3.Up), 1);

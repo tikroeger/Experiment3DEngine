@@ -38,11 +38,17 @@ public sealed partial class FireSim
         return FaceOpen(face.Cell, face.Opposite) ? FaceSide.Both : f.Side;
     }
 
-    private static bool IsThrough(Flame f, Flammability burn, int units) => f.Burnt * 100L >= (long)units * burn.BurnsThrough;
+    /// <summary>Where a fire is: the place of the thing, and while a thin piece burns on one side the cell on that side.</summary>
+    private Int3 CellOf(FireTarget t, Flame f, Entity? entity) =>
+        SideNow(t, f, entity) == FaceSide.Negative ? new FaceRef(entity?.Cell ?? t.Cell, AxisOf(t, entity)).Opposite : PlaceOf(t, entity);
 
-    private void ComeThrough(Flame f)
+    /// <summary>Has as much burnt as has to? Counted in sixteenths of a unit, as the warmth behind it is, so that both get there in the same step.</summary>
+    private static bool IsThrough(Flame f, Flammability burn, int units) => (f.Burnt * 16L + f.Sub) * 100 >= units * 16L * burn.BurnsThrough;
+
+    private void ComeThrough(FireTarget t, Flame f, Entity? entity)
     {
         f.Side = FaceSide.Both;
+        f.Cell = CellOf(t, f, entity);
         FlamesChanged();
     }
 
@@ -52,13 +58,13 @@ public sealed partial class FireSim
     {
         if (IsThrough(f, burn, units) || !HasTwoSides(t, burn, entity))
         {
-            ComeThrough(f);
+            ComeThrough(t, f, entity);
             return;
         }
         if (now == FaceSide.Both) return; // it stands open
         var behind = Rent();
         AirCells(t, entity, behind, f.Side == FaceSide.Positive ? FaceSide.Negative : FaceSide.Positive);
-        // How far it has got, of how far it has to: sixteenths of a unit, so that it warms smoothly.
+        // How far it has got, of how far it has to.
         long gone = (f.Burnt * 16L + f.Sub) * 100, all = units * 16L * burn.BurnsThrough;
         int ambient = _world.AmbientTemperatureUnits, ignites = Units(burn.IgniteC);
         int target = (int)Math.Min(ambient + (ignites - (long)ambient) * gone / all, Units(burn.FlameC));
@@ -71,7 +77,7 @@ public sealed partial class FireSim
             if (own < target && step > 0) _world.SetTemperatureUnits(c, Math.Min(target, own + step));
         }
         Return(behind);
-        if (hot) ComeThrough(f);
+        if (hot) ComeThrough(t, f, entity);
     }
 
     // ---- saving ----

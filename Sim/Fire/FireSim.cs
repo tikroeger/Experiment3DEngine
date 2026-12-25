@@ -320,7 +320,7 @@ public sealed partial class FireSim
     {
         if (!_flames.TryGetValue(target, out var f)) return null;
         if (!Resolve(target, out _, out ushort mat, out int units, out var entity) || mat != f.Mat) return null;
-        return Info(target, f, units, PlaceOf(target, entity), entity);
+        return Info(target, f, units, CellOf(target, f, entity), entity);
     }
 
     /// <summary>Every fire, in the order of <see cref="FireTarget"/>. A new list on every call.</summary>
@@ -514,10 +514,11 @@ public sealed partial class FireSim
         if (IsFireproof(t, entity)) return Try.Never;
         if (_depth >= MaxNesting || _flames.Count >= _maxBurning || _damp.ContainsKey(t) || IsBeingTaken(t) || Quenched(t, burn, entity)) return Try.NotNow;
 
-        var flame = new Flame { Mat = mat, Cell = PlaceOf(t, entity) };
+        var flame = new Flame { Mat = mat };
         if (_scorched.TryGetValue(t, out var before) && before.Mat == mat) flame.Burnt = before.Burnt;
         if (from is { } cell && HasTwoSides(t, burn, entity) && !IsThrough(flame, burn, units)) flame.Side = SideTowards(t, entity, cell);
         if (!HasAir(t, burn, entity, SideNow(t, flame, entity))) return Try.NotNow;
+        flame.Cell = CellOf(t, flame, entity);
         _scorched.Remove(t);
         _flames[t] = flame;
         CountNear(t, flame);
@@ -587,7 +588,7 @@ public sealed partial class FireSim
         ForgetNear(f);
         _doused.Remove(t);
         bool there = Resolve(t, out _, out ushort mat, out int units, out var entity) && mat == f.Mat;
-        var info = Info(t, f, there ? units : 0, there ? PlaceOf(t, entity) : f.Cell, entity);
+        var info = Info(t, f, there ? units : 0, there ? CellOf(t, f, entity) : f.Cell, entity);
         // A thing that somebody has picked up is not there to burn, but it is as charred as before.
         bool kept = there || t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Removing: false };
         if (kept && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt);
@@ -688,7 +689,7 @@ public sealed partial class FireSim
             End(t, FireEnd.Doused);
             return;
         }
-        f.Cell = PlaceOf(t, entity);
+        f.Cell = CellOf(t, f, entity);
         var air = Rent();
         try
         {
@@ -800,7 +801,7 @@ public sealed partial class FireSim
             int otherLevel = Level(other, otherEntity);
             int factor = otherLevel > level ? 1 : otherLevel == level ? 4 : 12;
             if (f.Age < (long)burn.CatchSteps * factor * (96 + Jitter(other)) / 128) continue;
-            if (behind) ComeThrough(burning!);
+            if (behind) ComeThrough(other, burning!, otherEntity);
             else TryIgnite(other, from[i]);
         }
         Return(from);
@@ -891,7 +892,8 @@ public sealed partial class FireSim
 
     /// <summary>
     /// Something in or around a cell has changed: water, snow or sand may have come to a fire,
-    /// or what kept them from it may have gone.
+    /// or what kept them from it may have gone. Or a door that burns on one side was opened or shut
+    /// (or its doorway walled up), and now shines on both sides or on one.
     /// </summary>
     private void DouseAround(Int3 p)
     {
@@ -902,9 +904,15 @@ public sealed partial class FireSim
         found.Add(FireTarget.Block(p));
         for (int k = 0; k < 6; k++) found.Add(FireTarget.Block(Neighbour(p, k)));
         found.Add(FireTarget.Fill(p + Int3.Down));
+        bool shines = false;
         foreach (var t in found)
-            if (_flames.ContainsKey(t) && Resolve(t, out var burn, out _, out _, out var entity) && Quenched(t, burn, entity)) _doused.Add(t);
+        {
+            if (!_flames.TryGetValue(t, out var f) || !Resolve(t, out var burn, out _, out _, out var entity)) continue;
+            if (Quenched(t, burn, entity)) _doused.Add(t);
+            shines |= entity != null && f.Side != FaceSide.Both;
+        }
         ReturnTargets(found);
+        if (shines) FlamesChanged();
     }
 
     // Most cells that change are nowhere near a fire. So the fires are counted by chunk, each in
@@ -1008,7 +1016,7 @@ public sealed partial class FireSim
         if (_flames.TryGetValue(t, out var f))
         {
             CountNear(t, f);
-            if (Resolve(t, out _, out _, out _, out _)) f.Cell = PlaceOf(t, e);
+            if (Resolve(t, out _, out _, out _, out _)) f.Cell = CellOf(t, f, e);
             // It may have been put into water, or into sand.
             if (Resolve(t, out var burn, out _, out _, out var entity) && Quenched(t, burn, entity)) _doused.Add(t);
             FlamesChanged();
