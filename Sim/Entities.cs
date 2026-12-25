@@ -335,6 +335,15 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>How far above its lowest corner a type stands on the floor.</summary>
     internal static int FootLevel(EntityDef def) => def.Foundation is { } feet ? feet.Min(c => c.Y) : 0;
 
+    /// <summary>Would a wall or floor run through a thing with a <see cref="EntityDef.Shape"/> of its own if it stood there?</summary>
+    internal bool IsCutThrough(EntityDef def, Int3 origin, int rotation)
+    {
+        if (def.Shape == null) return false;
+        var cells = new List<Int3>();
+        Footprint(def, origin, rotation, cells);
+        return IsCutThrough(cells);
+    }
+
     /// <summary>Do a wall, a floor or something mounted in one run between two of these cells?</summary>
     private bool IsCutThrough(List<Int3> cells)
     {

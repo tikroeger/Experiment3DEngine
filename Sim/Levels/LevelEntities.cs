@@ -139,7 +139,7 @@ public static class LevelEntities
                     if (facing % 90 != 0) throw new InvalidOperationException($"{obj}: an entity turns by quarter turns only, not to {facing} degrees");
                     int rotation = facing / 90;
                     if (!store.CanPlaceInCells(def, obj.Cell, rotation))
-                        throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; the cell is solid or something stands in it");
+                        throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; {(store.IsCutThrough(def, obj.Cell, rotation) ? "a wall or floor runs through it" : "the cell is solid or something stands in it")}");
                     entity = store.Spawn(def.Name, obj.Cell, rotation);
                 }
                 if (entity == null) throw new InvalidOperationException($"{obj}: the '{def.Name}' could not be placed");

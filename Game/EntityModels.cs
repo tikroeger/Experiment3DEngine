@@ -73,7 +73,7 @@ public sealed class EntityModels
 
     public void Register(string typeName, EntityModel model) => _byName[typeName] = model;
 
-    public EntityModel For(EntityDef def) => _byName.GetValueOrDefault(def.Name) ?? (def.Climb != null ? ClimbModels.For(def) : def.ReachOver ? ClimbModels.Railing : Fallback);
+    public EntityModel For(EntityDef def) => _byName.GetValueOrDefault(def.Name) ?? (def.Climb != null ? ClimbModels.For(def) : def.ReachOver ? ClimbModels.Railing : def.Shape != null ? ShapeModels.Blocks : Fallback);
 
     public Furnishing StyleOf(Entity e) =>
         e.Get("style") is { Kind: EntityValueKind.Text } name && Styles.TryGetValue(name.AsText, out var style) ? style : Style;

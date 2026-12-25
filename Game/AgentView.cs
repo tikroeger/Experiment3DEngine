@@ -84,6 +84,9 @@ public partial class AgentView : Node3D
         switch (e.Placement)
         {
             // The agent faces the middle of it. Handles, locks and buttons are at hand height if the thing reaches up there.
+            case EntityPlacement.Cells when e.Def.WorkPlaces.Count > 0: // before the place itself, wherever on the thing that is
+                height = 1.05f;
+                break;
             case EntityPlacement.Cells:
                 height = e.Cell.Y - Position.Y + (e.Def.Carriable && !e.Def.BlocksMovement ? 0.12f : Mathf.Min(e.Def.Size.Y * 0.55f, 1.05f));
                 break;
@@ -151,6 +154,7 @@ public partial class AgentView : Node3D
 
         _figure.ReachTo = ReachPoint();
         _figure.Climbing = OnRungs || _world != null && Agent.InClimb == null && HangsOnLadder();
+        _figure.Crawling = _world != null && Agent.Crawl != null && Agent.Spirit == null && Nav.IsCrawlway(_world, Agent.Cell);
 
         // The steps follow the movement on screen, but not a jump to somewhere else.
         float moved = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();
