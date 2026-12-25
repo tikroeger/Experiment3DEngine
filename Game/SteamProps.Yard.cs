@@ -135,9 +135,38 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Iron, new(1.94f, 0.07f, 0.04f), 0.01f), new(0, 0.94f, 0.95f));
             foreach (float x in new[] { -0.90f, 0.90f }) foreach (float y in new[] { 0.25f, 0.94f }) b.Add(ModelKit.Disc(Brass, 0.035f, 0.05f, 0.01f, 8), new(x, y, 0.975f), AlongZ);
             b.Add(ModelKit.Box(Soot, new(0.50f, 0.50f, 0.06f), 0.02f), new(0.5f, 0.5f, -0.97f));
+            // A hearth plate with a lip in front. The coal of the simulation lies in this cell, and where the floor ends here its edge would hang out below.
+            b.Add(ModelKit.Box(Iron, new(1.98f, 0.44f, 0.09f), 0.02f), new(0, -0.10f, 1.0f));
+            b.Add(ModelKit.Box(Steel, new(1.98f, 0.025f, 0.10f), 0.008f), new(0, 0.125f, 1.0f));
+            for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Iron, 0.022f, 0.03f, 0.008f, 8), new(-0.85f + 0.34f * i, -0.22f, 1.045f), AlongZ);
         }));
         Hearth(model, new(0, 0.60f, 0.95f), 0.32f);
+        // Each time the door is opened a little smoke comes out over it, for thirty years now.
+        model.With(new MeshInstance3D { Name = "Blackened", Mesh = new QuadMesh { Size = new(1.72f, 0.84f) }, MaterialOverride = Smoked, Position = new(0, 0.55f, 0.9345f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }, (_, _, _) => { });
         return model;
+    }
+
+    private static StandardMaterial3D? _smoked;
+    /// <summary>Soot on a wall over a fire door: black above it, thinner to the sides and upwards.</summary>
+    private static StandardMaterial3D Smoked => _smoked ??= new() { AlbedoTexture = Smoke(), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 1, Roughness = 0.95f };
+
+    private static ImageTexture Smoke()
+    {
+        const int wide = 192, high = 108;
+        var noise = new FastNoiseLite { Seed = 3, Frequency = 0.03f };
+        var bytes = new byte[wide * high * 4];
+        for (int y = 0; y < high; y++)
+            for (int x = 0; x < wide; x++)
+            {
+                float u = (x + 0.5f) / wide * 2 - 1, up = 1 - (y + 0.5f) / high; // the door ends at about two thirds
+                float spread = Mathf.Lerp(0.62f, 1.05f, up), side = 1 - Mathf.SmoothStep(spread * 0.40f, spread, Mathf.Abs(u) + 0.10f * noise.GetNoise2D(x * 2, y));
+                float dark = side * Mathf.SmoothStep(-0.10f, 0.62f, up) * (0.86f + 0.3f * noise.GetNoise2D(x * 3, y * 0.7f + 200));
+                (bytes[4 * (y * wide + x)], bytes[4 * (y * wide + x) + 1], bytes[4 * (y * wide + x) + 2]) = (9, 8, 8);
+                bytes[4 * (y * wide + x) + 3] = (byte)(255 * Mathf.Clamp(0.92f * dark, 0, 1));
+            }
+        var image = Image.CreateFromData(wide, high, false, Image.Format.Rgba8, bytes);
+        image.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(image);
     }
 
     /// <summary>
