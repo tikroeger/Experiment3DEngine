@@ -14,7 +14,7 @@ public static partial class SteamProps
         {
             var light = (OmniLight3D)n;
             light.LightColor = HeatColour(Mathf.Max(s.Heat, 0.35f));
-            light.LightEnergy = (0.5f + 1.5f * s.Door) * s.Fire * Flicker(t);
+            light.LightEnergy = (1.2f + 1.8f * s.Door) * s.Fire * Flicker(t);
             light.Visible = s.Fire > 0.02f;
         });
 

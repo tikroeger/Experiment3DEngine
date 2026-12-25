@@ -108,7 +108,10 @@ public sealed partial class SteamSheet : Node3D
         return thing;
     }
 
-    private void Person(Color coat, float x, float z, float turn) => Put(CharacterModel.Create(Outfits.Plain(coat)), x, 1, z, turn);
+    private void Person(Color coat, float x, float z, float turn) => Put(CharacterModel.Create(Worker(coat)), x, 1, z, turn);
+
+    /// <summary>Dark clothes and a light neckerchief, by which one finds people among dark machines.</summary>
+    private static Outfit Worker(Color coat) => Outfits.Plain(coat) with { Scarf = new(0.86f, 0.78f, 0.62f), ScarfStripe = new(0.62f, 0.16f, 0.10f), Hat = HatStyle.FlatCap, HatColor = coat.Lightened(0.12f) };
 
     private void BuildYard()
     {
@@ -130,7 +133,7 @@ public sealed partial class SteamSheet : Node3D
         Put(SteamProps.Flue(), 12.5f, 1, 2.5f, 90);
         Put(SteamProps.Flue(corner: true), 13.5f, 1, 2.5f, 180);
         Put(SteamProps.UprightBoiler(1.4f), 15.5f, 1, 2.5f);
-        Put(SteamHall.LampPost(shadows: true), 7.2f, 1, 10.6f);
+        Put(SteamHall.LampPost(shadows: true), 7.1f, 1, 9.3f);
         Put(SteamHall.LampPost(), 16.6f, 1, 6.2f);
         Put(SteamHall.LampPost(), 3.4f, 1, 6.6f);
         Put(SteamProps.OldFirebox(), 14f, 1, 5f);
@@ -143,8 +146,14 @@ public sealed partial class SteamSheet : Node3D
         Put(SteamProps.StopValve(), 15.5f, 1, 8.5f);
         Put(SteamProps.ValveStand(), 15.5f, 1, 8.5f);
         Put(SteamProps.UprightBoiler(), 17.5f, 1, 7.5f);
+        // Right in front what works with a vacuum: engine, turbine, condenser and the pumps that keep the air out.
+        Put(SteamProps.CondensingEngine(), 5f, 1, 10.5f);
+        Put(SteamProps.CondensingTurbine(), 8.5f, 1, 10.5f);
+        Put(SteamProps.SurfaceCondenser(), 12f, 1, 10.5f);
+        Put(SteamProps.AirPump(false), 14.5f, 1, 10.5f);
+        Put(SteamProps.AirPump(true), 16f, 1, 10.5f);
         Put(PlantProps.CoalHeap(), 17.6f, 1, 9.8f);
-        Person(new(0.30f, 0.20f, 0.13f), 12.4f, 10.2f, 200);
+        Person(new(0.30f, 0.20f, 0.13f), 12.4f, 9.5f, 200);
         Person(new(0.10f, 0.14f, 0.20f), 2.6f, 8.2f, 120);
     }
 

@@ -7,8 +7,8 @@ using static PropKit;
 /// </summary>
 public static class SteamIron
 {
-    /// <summary>From one floor of an engine house to the next, and how high a railing is.</summary>
-    public const float Storey = 3.6f, RailHigh = 1.0f;
+    /// <summary>From one floor of an engine house to the next, and how high a railing is. Floors lie on the borders of cells, so walks are whole metres high, long and wide.</summary>
+    public const float Storey = 4, RailHigh = 1.0f;
 
     private static Material Iron => Stuff.Enamel(new(0.075f, 0.072f, 0.075f), 0.50f, 0.8f);
     private static Material Green => Stuff.Enamel(SteamProps.Bottle, 0.36f);
@@ -66,8 +66,8 @@ public static class SteamIron
     }
 
     /// <summary>
-    /// Open iron stairs that climb towards -Z: foot at the origin, <paramref name="rise"/> up over <paramref name="run"/>. As steep as they are long
-    /// (45 degrees) they fit the half-metre steps of the world; steeper ones are for ships.
+    /// Open iron stairs that climb towards -Z: foot at the origin, <paramref name="rise"/> up over <paramref name="run"/>. People walk up half a metre
+    /// per metre; what is steeper needs the rules for steep stairs or ladders.
     /// </summary>
     public static Node3D Stairs(float rise, float run, float wide = 0.9f)
     {

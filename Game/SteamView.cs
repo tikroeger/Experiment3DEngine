@@ -95,6 +95,13 @@ public sealed partial class SteamView : Node3D
         if (m.Node is not { } node) return;
         Go("opening", node.Opening / 1000f, 0.9f);
 
+        // What has no shaft of its own, such as a pump with a motor, turns while it works.
+        if (s.Shaft == null && node.Def.MaxCycles > 0)
+        {
+            float pace = node.LastCycles / (float)node.Def.MaxCycles;
+            Go("speed", 0.75f * pace, 1.5f);
+            signs.Turn = (signs.Turn + (dt < 100 ? dt : 0) * Mathf.Tau * 1.2f * signs.Speed) % Mathf.Tau;
+        }
         for (int port = 0; port < node.Def.Ports.Count; port++)
         {
             var def = node.Def.Ports[port];

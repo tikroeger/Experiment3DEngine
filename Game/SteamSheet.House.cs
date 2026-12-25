@@ -6,7 +6,7 @@ public sealed partial class SteamSheet
 {
     /// <summary>The floor of the house; under it there is room for the pit of the wheel.</summary>
     private const int Ground = 2;
-    private const float First = Ground + SteamIron.Storey, Second = Ground + 6.8f;
+    private const float First = Ground + SteamIron.Storey, Second = Ground + 7;
 
     private static Vector3 V(float x, float y, float z) => new(x, y, z);
 
@@ -20,14 +20,14 @@ public sealed partial class SteamSheet
     private void BuildHouse()
     {
         const int wide = 20, deep = 12, high = 14;
-        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (32, 28, 17, new(10.2f, 6.3f, 5.5f));
+        (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (32, 28, 17, new(10.2f, 6.5f, 5.5f));
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
         ushort Mat(string name) => table.Id(name);
         world.SetSolidBox(new(0, 0, 0), new(wide, 1, deep), Mat("stokehold"));
         world.SetSolidBox(new(9, 1, 1), new(wide, 1, deep), Mat("hall_tile"));
-        world.SetSolidBox(new(10, 1, 3), new(10, 1, 8), MaterialTable.Air); // the pit of the wheel
+        world.SetSolidBox(new(10, 1, 4), new(10, 1, 8), MaterialTable.Air); // the pit of the wheel
         foreach (var (min, max) in new[] { (new Int3(0, 2, 0), new Int3(wide, high, 0)), (new Int3(0, 2, 0), new Int3(0, high, deep)) })
         {
             world.SetSolidBox(min, max, Mat("hall_wall"));
@@ -42,7 +42,7 @@ public sealed partial class SteamSheet
         foreach (int x in new[] { 8, 12, 16 }) Put(SteamHall.Window(2, 4), x + 1, 9, 1);
         foreach (int x in new[] { 12, 16 }) Put(SteamHall.Window(2, 2), x + 1, 3, 1);
         foreach (int z in new[] { 3, 8 }) Put(SteamHall.Window(2, 4), 1, 9, z + 1, 90);
-        foreach (float y in new[] { 5.02f, 8.5f, 14.8f })
+        foreach (float y in new[] { 5.02f, 8.6f, 14.8f })
         {
             Put(SteamHall.Moulding(wide, 0.22f), 1 + wide / 2f, y, 1);
             Put(SteamHall.Moulding(deep, 0.22f), 1, y, 1 + deep / 2f, 90);
@@ -51,38 +51,38 @@ public sealed partial class SteamSheet
         foreach (float z in new[] { 7.0f, 11.6f }) Put(SteamHall.Pilaster(high + 1 - Ground), 1, Ground, z, 90);
 
         Put(SteamProps.TallBoiler(), 4, Ground, 3.1f);
-        Put(SteamProps.GreatEngine(), 14.2f, Ground, 6.5f);
+        Put(SteamProps.GreatEngine(), 10.5f - SteamProps.GreatWheelX, Ground, 6.5f);
 
         // First floor: before the fires, along the back wall and round the engine; the wheel turns between them.
-        Walk(1.2f, 4.95f, 7.2f, 7.9f, First);
-        Walk(6.3f, 1.1f, 7.5f, 4.95f, First);
-        Walk(7.5f, 1.1f, 19.4f, 2.3f, First);
-        Walk(12.1f, 2.3f, 13.3f, 4.2f, First);
-        Walk(11.9f, 4.2f, 17.4f, 5.2f, First);
-        Walk(11.9f, 7.8f, 17.4f, 8.8f, First);
-        Walk(16.4f, 5.2f, 17.4f, 7.8f, First);
-        Walk(17.4f, 2.3f, 18.8f, 5.2f, First);
-        Put(SteamIron.Railing(V(1.25f, First, 7.85f), V(7.15f, First, 7.85f), V(7.15f, First, 5.0f)), 0, 0, 0);
-        Put(SteamIron.Railing(V(7.45f, First, 4.9f), V(7.45f, First, 2.3f), V(12.05f, First, 2.3f), V(12.05f, First, 4.2f), V(11.95f, First, 5.1f)), 0, 0, 0);
-        Put(SteamIron.Railing(V(13.35f, First, 4.15f), V(13.35f, First, 2.3f), V(17.35f, First, 2.3f), V(17.35f, First, 4.15f)), 0, 0, 0);
-        Put(SteamIron.Railing(V(11.95f, First, 7.85f), V(11.95f, First, 8.75f), V(17.35f, First, 8.75f), V(17.35f, First, 5.3f)), 0, 0, 0);
-        Posts(Ground, SteamIron.Storey, (1.5f, 7.6f), (4.2f, 7.6f), (6.9f, 7.6f), (12.2f, 8.5f), (17.1f, 8.5f), (9.4f, 2.0f), (17.1f, 2.6f), (12.4f, 3.6f));
+        Walk(1, 5, 7, 8, First);
+        Walk(6, 1, 7, 5, First);
+        Walk(7, 1, 19, 2, First);
+        Walk(12, 2, 13, 4, First);
+        Walk(12, 4, 17, 5, First);
+        Walk(12, 8, 17, 9, First);
+        Walk(16, 5, 17, 8, First);
+        Walk(17, 2, 18, 5, First);
+        Put(SteamIron.Railing(V(1.05f, First, 7.95f), V(6.95f, First, 7.95f), V(6.95f, First, 2.05f), V(11.95f, First, 2.05f), V(12.05f, First, 4.9f)), 0, 0, 0);
+        Put(SteamIron.Railing(V(12.95f, First, 3.95f), V(12.95f, First, 2.05f), V(16.95f, First, 2.05f), V(16.95f, First, 3.95f)), 0, 0, 0);
+        Put(SteamIron.Railing(V(12.05f, First, 8.05f), V(12.05f, First, 8.95f), V(16.95f, First, 8.95f), V(16.95f, First, 5.1f)), 0, 0, 0);
+        Put(SteamIron.Railing(V(18.95f, First, 1.95f), V(17.95f, First, 2.05f), V(17.95f, First, 4.95f)), 0, 0, 0);
+        Posts(Ground, SteamIron.Storey, (1.3f, 7.7f), (4.0f, 7.7f), (6.7f, 7.7f), (12.3f, 8.7f), (16.7f, 8.7f), (9.5f, 1.8f), (16.7f, 2.4f), (12.3f, 3.7f));
 
         // Second floor: before the drums, over to the heads of the cylinders.
-        Walk(1.2f, 4.95f, 11.9f, 6.0f, Second);
-        Walk(11.9f, 4.4f, 17.4f, 5.4f, Second);
-        Put(SteamIron.Railing(V(1.25f, Second, 5.95f), V(11.95f, Second, 5.95f)), 0, 0, 0);
-        Put(SteamIron.Railing(V(6.2f, Second, 5.0f), V(11.95f, Second, 5.0f), V(11.95f, Second, 4.45f), V(16.3f, Second, 4.45f)), 0, 0, 0);
-        Put(SteamIron.Railing(V(17.35f, Second, 4.5f), V(17.35f, Second, 5.35f), V(16.4f, Second, 5.35f)), 0, 0, 0);
-        Posts(First, Second - First, (6.6f, 5.4f), (12.2f, 4.6f), (17.1f, 4.6f));
+        Walk(1, 5, 12, 6, Second);
+        Walk(12, 4, 17, 5, Second);
+        Put(SteamIron.Railing(V(1.05f, Second, 5.95f), V(11.95f, Second, 5.95f), V(12.0f, Second, 5.0f)), 0, 0, 0);
+        Put(SteamIron.Railing(V(6.2f, Second, 5.05f), V(11.95f, Second, 5.05f), V(12.05f, Second, 4.05f), V(16.0f, Second, 4.05f)), 0, 0, 0);
+        Put(SteamIron.Railing(V(16.95f, Second, 4.05f), V(16.95f, Second, 4.95f), V(15.9f, Second, 4.95f)), 0, 0, 0);
+        Posts(First, Second - First, (6.7f, 5.5f), (12.3f, 4.3f), (16.7f, 4.3f));
 
-        Put(SteamIron.Stairs(SteamIron.Storey, SteamIron.Storey), 18.1f, Ground, 8.8f);
-        Put(SteamIron.Stairs(Second - First, 1.9f, 0.7f), 16.8f, First, 4.4f, 180);
-        Put(SteamIron.Ladder(Second - First), 7.0f, First, 4.75f);
+        Put(SteamIron.Stairs(SteamIron.Storey, SteamIron.Storey), 17.5f, Ground, 9.0f);
+        Put(SteamIron.Stairs(Second - First, 1.9f, 0.7f), 16.5f, First, 2.1f, 180);
+        Put(SteamIron.Ladder(Second - First), 6.5f, First, 4.85f);
 
         // Steam along under the roof and down to the small cylinder; the spent steam goes away through the floor.
-        Put(SteamProps.SteamPipe(0.13f, V(6.3f, 10.98f, 2.9f), V(7.4f, 10.98f, 2.9f), V(7.4f, 12.3f, 2.9f), V(15.3f, 12.3f, 2.9f), V(15.3f, 12.3f, 6.5f), V(15.3f, 9.2f, 6.5f)), 0, 0, 0);
-        Put(SteamProps.SteamPipe(0.24f, V(13.25f, 8.0f, 5.65f), V(13.25f, 8.0f, 3.3f), V(11.4f, 8.0f, 3.3f), V(11.4f, 2.05f, 3.3f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.13f, V(6.3f, 10.73f, 2.9f), V(7.4f, 10.73f, 2.9f), V(7.4f, 12.3f, 2.9f), V(14.55f, 12.3f, 2.9f), V(14.55f, 12.3f, 6.5f), V(14.55f, 9.2f, 6.5f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.24f, V(12.5f, 8.0f, 5.65f), V(12.5f, 8.0f, 3.4f), V(11.5f, 8.0f, 3.4f), V(11.5f, 2.05f, 3.4f)), 0, 0, 0);
         Put(SteamProps.SteamPipe(0.10f, V(1.3f, 7.9f, 9.6f), V(1.3f, 7.9f, 1.35f), V(19f, 7.9f, 1.35f)), 0, 0, 0);
         Put(SteamProps.SteamPipe(0.07f, V(1.3f, 7.6f, 9.6f), V(1.3f, 7.6f, 1.30f), V(19f, 7.6f, 1.30f)), 0, 0, 0);
         foreach (float z in new[] { 1.2f }) Put(SteamHall.Girder(wide - 0.2f), 1 + wide / 2f, 13.2f, z);
@@ -91,7 +91,7 @@ public sealed partial class SteamSheet
         // Light where somebody works.
         foreach (float x in new[] { 9.4f, 14f, 18f }) Put(SteamHall.Sconce(1.4f), x, First + 1.9f, 1.12f);
         Put(SteamHall.Sconce(1.3f), 9.4f, Ground + 1.8f, 1.12f);
-        Put(SteamHall.Pendant(1.5f, 2.2f), 9.4f, Second - 0.2f, 5.5f);
+        Put(SteamHall.Pendant(1.5f, 2.2f), 9.0f, Second - 0.2f, 5.5f);
         Put(SteamHall.Pendant(1.0f, 2.6f, shadows: true), 14.6f, 12.4f, 7.6f);
         Put(SteamHall.Pendant(0.8f, 2.0f), 6.5f, Second - 0.2f, 5.7f);
         Put(SteamHall.LampPost(3.4f, 3.0f, shadows: true), 9.0f, Ground, 10.6f);
@@ -99,12 +99,12 @@ public sealed partial class SteamSheet
 
         var stoker = new Color(0.30f, 0.20f, 0.13f);
         var driver = new Color(0.10f, 0.14f, 0.20f);
-        void Man(Color coat, float x, float y, float z, float turn) => Put(CharacterModel.Create(Outfits.Plain(coat)), x, y, z, turn);
+        void Man(Color coat, float x, float y, float z, float turn) => Put(CharacterModel.Create(Worker(coat)), x, y, z, turn);
         Man(stoker, 3.0f, First, 6.4f, 180);
         Man(stoker, 5.6f, First, 6.9f, 240);
-        Man(stoker, 3.4f, Ground, 6.2f, 200);
-        Man(driver, 13.1f, First, 8.3f, 180);
-        Man(driver, 15.6f, Second, 4.9f, 0);
+        Man(stoker, 2.9f, Ground, 6.4f, 200);
+        Man(driver, 13.4f, First, 8.5f, 180);
+        Man(driver, 15.2f, Second, 4.5f, 0);
         Man(driver, 7.4f, Ground, 9.4f, 100);
         Put(PlantProps.CoalHeap(), 1.9f, First, 7.1f);
         Put(PlantProps.CoalHeap(), 2.6f, Ground, 5.5f, 40);
@@ -138,10 +138,10 @@ public sealed partial class SteamSheet
         Put(SteamProps.ShipEngine(), 4.9f, 1, 2.6f);
 
         // A walk on each side at the height of the cylinders, only as wide as a man, and steep stairs down.
-        const float up = 1 + 2.05f;
-        Walk(0.2f, 0.75f, 8.8f, 1.45f, up);
-        Put(SteamIron.Railing(V(1.5f, up, 1.42f), V(8.75f, up, 1.42f)), 0, 0, 0);
-        Put(SteamIron.Stairs(2.05f, 1.25f, 0.62f), 0.65f, 1, 2.7f);
+        const float up = 3;
+        Walk(0, 0.5f, 9, 1.5f, up);
+        Put(SteamIron.Railing(V(1.1f, up, 1.45f), V(8.95f, up, 1.45f)), 0, 0, 0);
+        Put(SteamIron.Stairs(2, 1.2f, 0.62f), 0.55f, 1, 2.7f);
 
         // Pipes wherever there is room.
         Put(SteamProps.SteamPipe(0.11f, V(0.1f, 4.75f, 1.6f), V(6.2f, 4.75f, 1.6f), V(6.2f, 4.75f, 2.6f), V(6.2f, 3.75f, 2.6f)), 0, 0, 0);
@@ -155,7 +155,7 @@ public sealed partial class SteamSheet
         Put(SteamProps.StopValve(), 1.6f, 3.6f, 0.9f);
         foreach (float x in new[] { 2.2f, 5.2f, 8.0f }) Put(SteamHall.Sconce(1.0f), x, 4.15f, 0.42f);
         Put(SteamHall.Pendant(0.5f, 2.0f, shadows: true), 7.6f, 5.3f, 3.0f);
-        Put(CharacterModel.Create(Outfits.Plain(new(0.10f, 0.14f, 0.20f))), 5.2f, 1, 3.95f, 200);
-        Put(CharacterModel.Create(Outfits.Plain(new(0.30f, 0.20f, 0.13f))), 2.1f, up, 1.05f, 20);
+        Put(CharacterModel.Create(Worker(new(0.10f, 0.14f, 0.20f))), 5.2f, 1, 3.95f, 200);
+        Put(CharacterModel.Create(Worker(new(0.30f, 0.20f, 0.13f))), 8.2f, up, 1.0f, 20);
     }
 }
